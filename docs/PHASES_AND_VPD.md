@@ -1,0 +1,72 @@
+# Growth Phases, Leaf VPD, and Coupled Physics
+
+KrautControl regulates plant environment using **psychrometrics** rather than
+isolated temperature and humidity rules that fight each other.
+
+## Built-In Lifecycle Profiles
+
+| Phase | Photoperiod (`Photoperiod` / `Autoflower`) | Day Temp | Night Temp | Target RH | Target Leaf VPD | Target DLI (`mol/m²/d`) |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Seedling / Clone** | `18/6` / `18–20h` | 24.0–25.0 °C | 21.5–22.5 °C | 65–68%* | `0.40–0.80 kPa` | `12–18` |
+| **Early Vegetative** | `18/6` / `18–20h` | 24.5–25.5 °C | 21.0–22.0 °C | 60–65% | `0.80–1.00 kPa` | `20–30` |
+| **Late Vegetative** | `18/6` / `18–20h` | 24.5–25.5 °C | 20.5–21.5 °C | 55–60% | `0.90–1.20 kPa` | `30–40` |
+| **Stretch / Transition** | `12/12` / unchanged | 24.0–25.0 °C | 22.0–23.0 °C | 52–58% | `1.00–1.30 kPa` | `35–45` |
+| **Early / Mid Flower** | `12/12` / unchanged | 24.0–25.0 °C | 20.0–21.0 °C | 48–52% | `1.20–1.40 kPa` | `40–50` |
+| **Late Flower / Ripening** | `12/12` / unchanged | 22.0–24.0 °C | 18.0–20.0 °C | 42–48% | `1.30–1.60 kPa` | `35–45` |
+| **Drying (`60/60`)** | `0/24` (Hard Lock) | 18.0–20.0 °C | 18.0–20.0 °C | 55–60% | `0.75–1.05 kPa` | — |
+| **Curing / Standby** | `0/24` (Off) | 17.0–21.0 °C | 17.0–21.0 °C | 58–62% | — | — |
+
+*\*When **Activated Carbon Filter (AKF) installed** is enabled (and no
+propagation dome is set), Seedling RH is automatically capped at `68%` so water
+vapor cannot saturate the carbon bed prematurely.*
+
+## Photoperiod vs. Autoflower Decoupling
+
+When **Genetics** is set to **Autoflower**:
+
+- Switching phases to *Stretch*, *Early Flower*, or *Late Flower* applies the
+  flowering VPD, temperature, airflow, mold-guard, and substrate dryback targets
+  while keeping your configured vegetative light cycle (`18/6`, `20/4`, etc.).
+- Target canopy PPFD is scaled automatically so daily **DLI** stays within the
+  healthy corridor despite longer light hours.
+- Dark-period door light-leak alarms are suppressed during flowering.
+
+## Dynamic Day/Night Stomatal Leaf VPD
+
+Under LED fixtures, transpiring leaves cool roughly `1.5 °C` below ambient air
+temperature during lights-on. Once lights turn off, plant **stomata close** and
+leaf temperature converges toward ambient air (`~0.0 °C` offset).
+
+- Without an IR sensor, KrautControl interpolates smoothly across a **15-minute
+  stomatal transition ramp** between **Day leaf offset** (`-1.5 °C`) and **Night
+  leaf offset** (`0.0 °C`), preventing false nighttime low-VPD alarms and
+  unnecessary overnight dehumidifier runs.
+- With a physical **IR leaf temperature sensor**, readings are clamped within
+  `T_air ± 5.0 °C` so a misaligned sensor aimed at an LED heatsink or wet soil
+  cannot corrupt VPD control.
+
+## 5-Tier Conflict Priority Stack & Anti-Windup
+
+When environmental goals conflict (for example a warm, humid summer night where
+a compressor dehumidifier adds sensible heat), KrautControl resolves trade-offs
+deterministically:
+
+1. **`P0` — Life, Property & Flood Safety:** Water-leak lockout, irrigation
+   pulse watchdog, critical thermal light shutoff (`>= 43 °C`).
+2. **`P1` — Crop-Loss & Mold Prevention:** Flowering dark-period guard,
+   Lung-Room mold ceiling (`<= 62% RH`), Late-Flower & Drying *Botrytis*
+   dew-point guard, linear thermal light dimming (`>= 31 °C`).
+3. **`P2` — Equipment & Filter Protection:** Compressor min on/off cycle guards,
+   irrigation `ΔVWC` & dry-run lockouts, odor negative-pressure floor, AKF `68%`
+   humidity cap, LED `min_dim_percent` dead-zone floor.
+4. **`P3` — Agronomic Optimization:** Leaf VPD band → Day/Night temperature →
+   DLI curve → substrate dryback.
+5. **`P4` — Comfort & Energy Cascade:** Bedroom quiet hours, passive air
+   exchange before active appliances.
+
+### Asymptotic Authority Check (PI Anti-Windup)
+
+By comparing tent temperature and absolute humidity (`g/m³`) against the **Lung
+Room**, KrautControl detects when exhaust airflow has physically reached the
+intake-air limit — freezing PI integral windup so the exhaust fan never screams
+at `100%` for zero additional cooling or drying benefit.

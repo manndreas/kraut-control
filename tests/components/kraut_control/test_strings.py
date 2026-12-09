@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import re
+import struct
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -127,3 +130,35 @@ def test_translations_match_strings_and_enum_options() -> None:
     assert set(strings["services"]) == set(services_yaml)
     assert set(strings["triggers"]) == set(triggers_yaml) == set(TRIGGERS)
     assert set(strings["conditions"]) == set(conditions_yaml) == set(CONDITIONS)
+
+
+def test_icons_brand_assets_and_version_metadata_parity() -> None:
+    """Verify icons.json coverage, 256x256 PNG brand assets, and version parity."""
+    strings = _load_json(_STRINGS_PATH)
+    icons = _load_json(_COMPONENT_DIR / "icons.json")
+    manifest = _load_json(_COMPONENT_DIR / "manifest.json")
+    pyproject = tomllib.loads(
+        (_COMPONENT_DIR.parents[1] / "pyproject.toml").read_text(encoding="utf-8")
+    )
+
+    assert manifest["version"] == pyproject["project"]["version"]
+
+    mdi_re = re.compile(r"^mdi:[a-z0-9-]+$")
+    assert set(icons["entity"]) == set(strings["entity"])
+    for platform, entries in strings["entity"].items():
+        assert set(icons["entity"][platform]) == set(entries)
+        for key, spec in icons["entity"][platform].items():
+            assert mdi_re.match(spec["default"]), f"Invalid icon on {platform}.{key}"
+            for st_icon in spec.get("state", {}).values():
+                assert mdi_re.match(st_icon)
+
+    assert set(icons["services"]) == set(strings["services"])
+    for srv_spec in icons["services"].values():
+        assert mdi_re.match(srv_spec["service"])
+
+    for asset_name in ("icon.png", "logo.png"):
+        asset = _COMPONENT_DIR / "brand" / asset_name
+        raw = asset.read_bytes()
+        assert raw.startswith(b"\x89PNG\r\n\x1a\n")
+        width, height = struct.unpack(">II", raw[16:24])
+        assert (width, height) == (256, 256)

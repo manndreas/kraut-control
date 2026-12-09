@@ -1,6 +1,6 @@
 # KrautControl — Architecture, UX, and Feature Master Plan
 
-> **Status:** Architecture finalized, ready for Phase 1 (`v0.1.0-skeleton`)  
+> **Status:** Feature-complete release candidate (`v0.5.0`), ready for live hardware burn-in  
 > **Repository / package slug:** `kraut-control`  
 > **Home Assistant domain:** `kraut_control`  
 > **Target distribution:** HACS & Home Assistant Marketplace
@@ -487,8 +487,8 @@ Enabled only when one or more `"irrigation_zone"` subentries exist:
 ### Phase 6 — Live Burn-In, Documentation & HACS / Marketplace Release (`v1.0.0`)
 
 - [ ] Multi-week live burn-in validation (single-tent & multi-tent shared lung-room scenarios with AC Infinity, Meltem, smart plugs, and BLE sensors)
-- [ ] Local brand assets (`custom_components/kraut_control/brand/icon.png` & `logo.png`) and `icons.json`
-- [ ] Complete UI and entity translations (`en`, `de`, plus additional locales)
-- [ ] User documentation suite (`SETUP.md`, `CONTROLS.md`, `PHASES_AND_VPD.md`, `IRRIGATION.md`, `DRYING_AND_CURING.md`, `DASHBOARD.md`, `AUTOMATION_EXAMPLES.md`, `DIAGNOSTICS.md`, `REMOVE_INTEGRATION.md`)
-- [ ] Internal Home Assistant Integration Quality Scale review (`docs/dev/INTEGRATION_QUALITY_SCALE.md`)
+- [x] Local brand assets (`custom_components/kraut_control/brand/icon.png` & `logo.png`) and `icons.json`
+- [x] Complete UI and entity translations (`en`, `de`, plus additional locales)
+- [x] User documentation suite (`SETUP.md`, `CONTROLS.md`, `PHASES_AND_VPD.md`, `IRRIGATION.md`, `DRYING_AND_CURING.md`, `DASHBOARD.md`, `AUTOMATION_EXAMPLES.md`, `DIAGNOSTICS.md`, `REMOVE_INTEGRATION.md`)
+- [x] Internal Home Assistant Integration Quality Scale review (`docs/dev/INTEGRATION_QUALITY_SCALE.md`)
 - [ ] Tag `v1.0.0`, build release archive, and publish to HACS / Home Assistant Marketplace

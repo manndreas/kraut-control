@@ -1,1 +1,228 @@
-{}
+{
+  "entity": {
+    "binary_sensor": {
+      "condensation_risk": {
+        "default": "mdi:water-alert"
+      },
+      "curing_burp_needed": {
+        "default": "mdi:bottle-tonic-outline"
+      },
+      "drying_equilibrium_ready": {
+        "default": "mdi:check-decagram"
+      },
+      "irrigation_lockout": {
+        "default": "mdi:water-off"
+      },
+      "reservoir_nutrient_drift": {
+        "default": "mdi:flask-outline"
+      },
+      "sensor_degraded": {
+        "default": "mdi:sensor-off"
+      }
+    },
+    "button": {
+      "inspection_light": {
+        "default": "mdi:flashlight"
+      },
+      "maintenance_pause": {
+        "default": "mdi:pause-circle-outline"
+      },
+      "reset_irrigation_lockout": {
+        "default": "mdi:lock-open-check-outline"
+      },
+      "resume_autopilot": {
+        "default": "mdi:play-circle-outline"
+      },
+      "water_now": {
+        "default": "mdi:watering-can"
+      }
+    },
+    "climate": {
+      "growbox_climate": {
+        "default": "mdi:greenhouse"
+      }
+    },
+    "number": {
+      "day_leaf_temp_offset": {
+        "default": "mdi:leaf-circle-outline"
+      },
+      "day_temp_offset": {
+        "default": "mdi:white-balance-sunny"
+      },
+      "max_exhaust_speed": {
+        "default": "mdi:fan-plus"
+      },
+      "min_exhaust_speed": {
+        "default": "mdi:fan-minus"
+      },
+      "night_leaf_temp_offset": {
+        "default": "mdi:leaf"
+      },
+      "night_temp_offset": {
+        "default": "mdi:weather-night"
+      },
+      "sunrise_ramp_duration": {
+        "default": "mdi:weather-sunset-up"
+      },
+      "vpd_offset": {
+        "default": "mdi:gauge"
+      }
+    },
+    "select": {
+      "growth_phase": {
+        "default": "mdi:sprout",
+        "state": {
+          "curing": "mdi:bottle-tonic",
+          "drying": "mdi:weather-windy",
+          "early_flower": "mdi:flower-outline",
+          "early_veg": "mdi:sprout",
+          "late_flower": "mdi:flower",
+          "late_veg": "mdi:leaf",
+          "seedling": "mdi:seed-outline",
+          "stretch": "mdi:arrow-expand-up"
+        }
+      },
+      "operating_mode": {
+        "default": "mdi:robot-outline",
+        "state": {
+          "advisor": "mdi:eye-check-outline",
+          "autopilot": "mdi:robot-outline",
+          "standby": "mdi:power-standby"
+        }
+      }
+    },
+    "sensor": {
+      "absolute_humidity": {
+        "default": "mdi:water-opacity"
+      },
+      "canopy_humidity": {
+        "default": "mdi:water-percent"
+      },
+      "canopy_temperature": {
+        "default": "mdi:thermometer"
+      },
+      "carbon_filter_wear_hours": {
+        "default": "mdi:air-filter"
+      },
+      "curing_jar_humidity": {
+        "default": "mdi:bottle-tonic-outline"
+      },
+      "daily_light_integral": {
+        "default": "mdi:brightness-7"
+      },
+      "dew_point": {
+        "default": "mdi:thermometer-water"
+      },
+      "dew_point_spread": {
+        "default": "mdi:thermometer-lines"
+      },
+      "irrigation_daily_runtime": {
+        "default": "mdi:timer-outline"
+      },
+      "irrigation_status": {
+        "default": "mdi:watering-can-outline",
+        "state": {
+          "dark_window_blocked": "mdi:weather-night",
+          "idle": "mdi:check-circle-outline",
+          "locked_daily_cap": "mdi:water-off",
+          "locked_empty_reservoir": "mdi:barrel-outline",
+          "locked_leak": "mdi:pipe-leak",
+          "locked_no_moisture_response": "mdi:alert-octagon-outline",
+          "locked_pulse_watchdog": "mdi:timer-alert-outline",
+          "manual_pulse": "mdi:watering-can",
+          "pulsing": "mdi:water",
+          "soaking": "mdi:timer-sand",
+          "standby": "mdi:power-standby"
+        }
+      },
+      "leaf_vpd": {
+        "default": "mdi:leaf-circle-outline"
+      },
+      "lifetime_energy": {
+        "default": "mdi:lightning-bolt-circle"
+      },
+      "lung_room_absolute_humidity": {
+        "default": "mdi:home-thermometer-outline"
+      },
+      "maintenance_pause_ends_at": {
+        "default": "mdi:timer-pause-outline"
+      },
+      "manual_hold_ends_at": {
+        "default": "mdi:hand-back-right-outline"
+      },
+      "phase_day": {
+        "default": "mdi:calendar-today"
+      },
+      "reservoir_ec": {
+        "default": "mdi:flash-triangle-outline"
+      },
+      "reservoir_ph": {
+        "default": "mdi:ph"
+      },
+      "reservoir_water_temperature": {
+        "default": "mdi:coolant-temperature"
+      },
+      "run_day": {
+        "default": "mdi:calendar-range"
+      },
+      "run_electricity_cost": {
+        "default": "mdi:cash-multiple"
+      },
+      "run_energy": {
+        "default": "mdi:lightning-bolt"
+      },
+      "soil_moisture": {
+        "default": "mdi:water-percent"
+      },
+      "stability_score": {
+        "default": "mdi:shield-check-outline"
+      },
+      "status": {
+        "default": "mdi:sprout",
+        "state": {
+          "advisor_observing": "mdi:eye-outline",
+          "cooling_active": "mdi:snowflake",
+          "cooling_passive": "mdi:fan",
+          "dehumidifying": "mdi:water-minus",
+          "emergency_leak_lockout": "mdi:pipe-leak",
+          "emergency_thermal_cutoff": "mdi:thermometer-alert",
+          "fault_empty_tank": "mdi:water-alert-outline",
+          "heating": "mdi:fire",
+          "humidifying": "mdi:air-humidifier",
+          "manual_override": "mdi:hand-back-right-outline",
+          "optimal": "mdi:check-circle-outline",
+          "paused_door_open": "mdi:door-open",
+          "paused_maintenance": "mdi:account-wrench-outline",
+          "paused_window_open": "mdi:window-open-variant",
+          "pre_dark_purge": "mdi:weather-sunset-down",
+          "standby": "mdi:power-standby"
+        }
+      }
+    },
+    "switch": {
+      "auto_tending_enabled": {
+        "default": "mdi:door-sliding-lock"
+      },
+      "inspection_dim_enabled": {
+        "default": "mdi:brightness-6"
+      },
+      "quiet_hours_enabled": {
+        "default": "mdi:volume-off"
+      }
+    }
+  },
+  "services": {
+    "export_dashboard_config": {
+      "service": "mdi:view-dashboard-edit-outline"
+    },
+    "finish_run": {
+      "service": "mdi:flag-checkered"
+    },
+    "set_phase_day": {
+      "service": "mdi:calendar-edit"
+    },
+    "start_new_run": {
+      "service": "mdi:sprout-outline"
+    }
+  }
+}

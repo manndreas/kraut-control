@@ -1,0 +1,52 @@
+# Connoisseur Drying (`60/60`) & Curing Guide
+
+Post-harvest drying and curing make or break terpene preservation and smoothness.
+KrautControl includes dedicated physics guards for both stages.
+
+## Starting Post-Harvest Drying
+
+Either select **Drying (60/60)** on the growbox **Growth phase** entity, or call
+the `kraut_control.finish_run` action (which also archives your cultivation
+run's total days, flowering days, `kWh`, and electricity cost).
+
+### Automatic `60/60` Drying Protections
+
+1. **Hard Light Lockout (`0/24`):**
+   Grow lights are locked off regardless of genetics mode (`Photoperiod` or
+   `Autoflower`) so UV/blue light cannot degrade THC into CBN. Need to inspect
+   trichomes or stems? Press **Inspection light (10 min)** for a bounded `15%`
+   low-intensity window that shuts off automatically.
+2. **Anti-Case-Hardening Circulation Lock:**
+   During Veg and Flower, KrautControl boosts canopy fans on humidity spikes. In
+   **Drying**, circulation humidity boost is **strictly disabled** and held at a
+   gentle indirect minimum (`25%`) so outer bracts never dry crispy while inner
+   stems remain wet.
+3. **Odor Negative-Pressure Floor:**
+   Exhaust modulation stays active above your minimum negative-pressure speed so
+   harvest aromas never escape the carbon filter.
+4. **Dehumidifier Heat-Trap Prevention:**
+   In-tent compressor dehumidifiers release sensible + latent condensation heat
+   that can push a small drying tent past `23 °C` and volatilize monoterpenes
+   (myrcene, limonene). KrautControl suppresses in-zone dehumidifier activation
+   near the `20 °C` ceiling unless `P1` *Botrytis* dew-point/mold risk requires
+   emergency intervention, preferring passive Lung-Room air exchange first.
+5. **24-Hour Drying Equilibrium Detector:**
+   Once tent humidity holds steady inside `58–62% RH` for 24 continuous hours
+   without active humidification or dehumidification, the **Drying equilibrium
+   reached** binary sensor (`drying_equilibrium_ready`) turns `on` — signaling
+   that buds are ready for final trim and jarring.
+
+---
+
+## Curing Jars & Grove Bags (`curing_container` Subentries)
+
+Drop inexpensive wireless/BLE hygrometers (such as Govee, Xiaomi/BTHome, or
+SwitchBot probes) into your curing jars or Grove Bags and add a **Curing Jar /
+Bag** subentry per container:
+
+- Creates a dedicated child device with live **Jar humidity** (`%`) and **Burp
+  jar needed** (`binary_sensor`).
+- Whenever container humidity reaches or exceeds your **Burp alert threshold**
+  (default `64.0% RH`), **Burp jar needed** turns `on` and fires the
+  `kraut_control.curing_burp_needed` automation trigger so you can vent moisture
+  before mold or ammonia notes develop.

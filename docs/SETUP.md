@@ -1,0 +1,115 @@
+# Setup and Configuration Guide
+
+**KrautControl** (`kraut_control`) works with any sensor and actuator entities
+already available in Home Assistant — Zigbee/Thread climate sensors, BLE
+hygrometers, ESPHome/Shelly relays and `0–10 V` dimmers, AC Infinity UIS ports,
+Meltem room ventilation, smart plugs with power monitoring, and irrigation
+solenoid valves.
+
+## Prerequisites
+
+- **Home Assistant `2026.11.0` or newer**
+- At least one **temperature** sensor (`sensor.*` with `device_class:
+  temperature`) and one **relative humidity** sensor (`sensor.*` with
+  `device_class: humidity`) inside your growbox or drying tent.
+- All actuators (lights, fans, humidifiers, dehumidifiers, heaters, ACs,
+  valves) are **optional** — you can start with monitoring or `Advisor` mode and
+  add hardware later.
+
+## Installation
+
+### Via HACS (Recommended)
+
+1. Open **HACS** in Home Assistant.
+2. Add `https://github.com/manndreas/kraut-control` as a custom repository
+   (**Category:** *Integration*) or search for **KrautControl**.
+3. Select **Download**, then **restart Home Assistant**.
+
+### Manual Installation
+
+1. Copy `custom_components/kraut_control/` into `<config>/custom_components/kraut_control/`.
+2. Restart Home Assistant.
+
+---
+
+## Quick 60-Second Setup (3 Steps)
+
+Go to **Settings → Devices & services → Add integration → KrautControl**.
+
+### Step 1 — Tent & Genetics Basics
+
+| Field | Description |
+| --- | --- |
+| **Growbox name** | Display name for this tent, cabinet, or drying space (e.g. `Flower Tent`). |
+| **Tent temperature sensor(s)** | Select one probe, or multiple probes (canopy + lower zone) for automatic sensor fusion. |
+| **Tent humidity sensor(s)** | Select one or more relative humidity sensors inside the tent. |
+| **Plant genetics** | **Photoperiod** (`12/12` flowering + dark-period light-leak guard) or **Autoflower** (retains veg light schedule across flowering phases). |
+| **Current growth phase** | Initial lifecycle profile (*Seedling* through *Drying* & *Curing*). |
+| **Current day in phase** | Defaults to `1`. Increase this when onboarding a tent that is already mid-grow (e.g. Flower Day `21`). |
+
+### Step 2 — Core Tent Actuators & Photoperiod Anchor
+
+All hardware fields are optional:
+
+- **Grow light or dimmer:** `light.*`, `switch.*`, or `number.*` (`0–10 V` / PWM).
+- **Daily lights-on time:** Wall-clock start of the plant day. Always confirm
+  this when onboarding a live flowering tent so KrautControl never switches
+  lights on during an active dark period.
+- **Exhaust fan:** `fan.*`, `switch.*`, `select.*`, or an AC Infinity UIS
+  `0–10` speed `number.*` (optionally paired with **Controller mode select** and
+  **Exhaust power sensor**).
+- **Activated carbon filter (AKF) installed:** Enabled by default; caps
+  seedling humidity at `68% RH` to prevent waterlogging activated carbon.
+- **Canopy circulation fan(s):** One or more clip/canopy `fan.*` or `switch.*`
+  entities.
+
+### Step 3 — Climate Helpers & Initial Operating Mode
+
+- Optionally link a tent **humidifier**, **dehumidifier**, **heater / heat
+  mat**, or **cooler / AC**.
+- Choose the **Initial operating mode**:
+  - **Autopilot (Active control):** Immediately regulates connected hardware.
+  - **Advisor / Shadow Mode:** Computes VPD, DLI, and control curves and shows
+    recommendations without switching any devices — ideal for verifying
+    behavior mid-grow before handing over live control.
+  - **Standby:** Passive monitoring and alerts only.
+
+---
+
+## Multi-Tent Setups & Modular Subentries
+
+Every physical growbox is an independent `ConfigEntry` — click **Add Growbox**
+again on the KrautControl integration page to add `2..N` tents (propagation,
+mother, veg, flower, drying).
+
+Under each growbox entry, you can attach optional modular building blocks at any
+time:
+
+1. **Add Lung Room (`0..1` per growbox):**
+   Links room sensors, window contacts, room ventilation (e.g. Meltem), room
+   dehumidifier/humidifier, room AC/heating, and window shading covers.
+   - **1-Click Room Sharing:** If another growbox already configured a Lung
+     Room, KrautControl offers to share it in one click and automatically
+     arbitrates shared room hardware across all tents in that room.
+2. **Add Irrigation Zone (`0..N` per growbox):**
+   Configures a shared tent pump or per-pot solenoid valves with substrate
+   presets and 5-layer flood watchdogs. See [Irrigation Guide](./IRRIGATION.md).
+3. **Add Custom Phase Recipe (`0..N` per growbox):**
+   Adds custom temperature, RH, Leaf-VPD, and photoperiod profiles to the
+   growbox's phase selector.
+4. **Add Curing Jar / Bag (`0..N` per growbox):**
+   Monitors wireless/BLE hygrometers inside curing jars or Grove Bags for burp
+   alerts. See [Drying & Curing Guide](./DRYING_AND_CURING.md).
+
+## Reconfiguring & Tuning Options
+
+- Use **Reconfigure** on a growbox (or on any subentry) to change bound hardware
+  entities or core settings.
+- Select **Configure** (gear icon) on a growbox for:
+  - **Control, Leaf VPD & Quiet Hours:** Multi-sensor fusion strategy, day/night
+    leaf temperature offsets, minimum LED dim percentage, autoflower hours,
+    propagation dome toggle, manual override hold minutes, bedroom quiet hours,
+    and electricity price per `kWh`.
+  - **Optional Auxiliary Sensors:** IR leaf temperature probe, tent door/zipper
+    contact, floor water-leak sensor, canopy PPFD/Lux sensor, CO2 sensor, light
+    power sensor (`W`), and outdoor `weather.*` reference.

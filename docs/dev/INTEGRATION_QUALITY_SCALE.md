@@ -1,0 +1,110 @@
+# Home Assistant Integration Quality Scale
+
+Repository review date: **December 9, 2026**.
+
+This document records an internal assessment of **KrautControl** (`kraut_control`)
+against the official Home Assistant
+[Integration Quality Scale](https://developers.home-assistant.io/docs/core/integration-quality-scale/),
+[checklist](https://developers.home-assistant.io/docs/core/integration-quality-scale/checklist),
+and [rules](https://developers.home-assistant.io/docs/core/integration-quality-scale/rules).
+It is an engineering self-assessment, not an official Home Assistant Core review.
+
+## Summary
+
+`KrautControl` is distributed via HACS as a Custom integration and ships its
+local brand images under [`custom_components/kraut_control/brand/`](../../custom_components/kraut_control/brand)
+(supported natively since Home Assistant `2026.3`).
+
+Excluding the Core-only central `home-assistant/brands` pull request (`brands`),
+**every applicable Bronze, Silver, Gold, and Platinum rule is met** — backed by
+a pure clock-free `engine/`, strict `mypy` + `pyright` typing, `>= 98%`
+statement and branch coverage, and `92` Syrupy snapshots.
+
+## Status Legend
+
+- ✅ **Met** — verified by code, tests, or documentation in this repository.
+- ➖ **Not applicable** — rule targets hardware discovery, cloud auth, or
+  external library I/O that does not apply to a local calculated helper/device
+  integration (`iot_class: "calculated"`).
+- ❌ **Open (Core-only)** — requires upstream Core repository registration.
+
+---
+
+## Bronze
+
+| Status | Rule | Evidence |
+| --- | --- | --- |
+| ✅ | `action-setup` | Domain actions (`start_new_run`, `set_phase_day`, `finish_run`, `export_dashboard_config`) are registered in `async_setup`. [`__init__.py`](../../custom_components/kraut_control/__init__.py), [`services.py`](../../custom_components/kraut_control/services.py) |
+| ✅ | `appropriate-polling` | Evaluates a pure local state snapshot every `30 s` alongside event-driven binary-sensor listeners and exact UTC pulse timers, with `30 s` adapter write coalescing. [`coordinator.py`](../../custom_components/kraut_control/coordinator.py), [`adapters/base.py`](../../custom_components/kraut_control/adapters/base.py) |
+| ❌ | `brands` | Ships `256×256` RGBA [`icon.png`](../../custom_components/kraut_control/brand/icon.png) and [`logo.png`](../../custom_components/kraut_control/brand/logo.png) locally for HACS/Home Assistant `2026.3+`; central `home-assistant/brands` registration would only be needed for Core inclusion. |
+| ✅ | `common-modules` | Cleanly separated into [`engine/`](../../custom_components/kraut_control/engine), [`adapters/`](../../custom_components/kraut_control/adapters), [`frontend/`](../../custom_components/kraut_control/frontend), [`coordinator.py`](../../custom_components/kraut_control/coordinator.py), [`flow_helpers.py`](../../custom_components/kraut_control/flow_helpers.py), and [`store.py`](../../custom_components/kraut_control/store.py). |
+| ✅ | `config-flow-test-coverage` | Full coverage across 3-step `ConfigFlow`, `Reconfigure`, `OptionsFlow`, and all 4 `ConfigSubentryFlow`s (`99%+`). [`test_flows.py`](../../tests/components/kraut_control/test_flows.py) |
+| ✅ | `config-flow` | UI-configured with `data_description` on 100% of fields (enforced by [`test_strings.py`](../../tests/components/kraut_control/test_strings.py)) and full `en` / `de` translations. [`config_flow.py`](../../custom_components/kraut_control/config_flow.py), [`strings.json`](../../custom_components/kraut_control/strings.json) |
+| ✅ | `dependency-transparency` | Zero external PyPI runtime dependencies (`"requirements": []` in [`manifest.json`](../../custom_components/kraut_control/manifest.json)). |
+| ✅ | `docs-actions` | All 4 service actions and parameters are documented in [`CONTROLS.md`](../CONTROLS.md) and [`AUTOMATION_EXAMPLES.md`](../AUTOMATION_EXAMPLES.md). |
+| ✅ | `docs-conditions` | All 3 custom conditions are documented with YAML examples in [`AUTOMATION_EXAMPLES.md`](../AUTOMATION_EXAMPLES.md). |
+| ✅ | `docs-high-level-description` | Clear architecture and capability summary in [`README.md`](../../README.md). |
+| ✅ | `docs-installation-instructions` | HACS and manual installation documented in [`README.md`](../../README.md) and [`SETUP.md`](../SETUP.md). |
+| ✅ | `docs-removal-instructions` | Subentry, config-entry, HACS, and manual removal documented in [`REMOVE_INTEGRATION.md`](../REMOVE_INTEGRATION.md). |
+| ✅ | `docs-triggers` | All 4 custom triggers are documented with YAML examples in [`AUTOMATION_EXAMPLES.md`](../AUTOMATION_EXAMPLES.md). |
+| ✅ | `entity-event-setup` | State listeners are cleaned up deterministically on unload via `async_stop()` / `async_shutdown_entry()`. [`__init__.py`](../../custom_components/kraut_control/__init__.py) |
+| ✅ | `entity-unique-id` | Every entity receives an immutable `entry_id` / `subentry_id`-anchored `unique_id`. [`identifiers.py`](../../custom_components/kraut_control/identifiers.py), [`entity.py`](../../custom_components/kraut_control/entity.py) |
+| ✅ | `has-entity-name` | `KrautControlEntity` enforces `_attr_has_entity_name = True` across all platforms. [`entity.py`](../../custom_components/kraut_control/entity.py) |
+| ✅ | `runtime-data` | Typed `KrautControlRuntimeData` attached to `ConfigEntry.runtime_data`. [`models.py`](../../custom_components/kraut_control/models.py), [`__init__.py`](../../custom_components/kraut_control/__init__.py) |
+| ➖ | `test-before-configure` | Calculated local controller binding existing HA entities; validates non-empty sensor selections and safety bounds in flows. |
+| ➖ | `test-before-setup` | No network socket or external hardware bus; gracefully handles booting entities via `StartupGraceTracker`. |
+| ✅ | `unique-config-entry` | Slugified growbox `unique_id` prevents duplicate entries while supporting `1..N` distinct growboxes. [`config_flow.py`](../../custom_components/kraut_control/config_flow.py) |
+
+---
+
+## Silver
+
+| Status | Rule | Evidence |
+| --- | --- | --- |
+| ✅ | `action-exceptions` | Raises translated `ServiceValidationError` (`translation_domain=DOMAIN`) on unmatched/unloaded targets. [`services.py`](../../custom_components/kraut_control/services.py) |
+| ✅ | `config-entry-unloading` | Cleanly unloads all 7 platforms, unregisters shared Lung-Room arbitration, and cancels timers/listeners. [`__init__.py`](../../custom_components/kraut_control/__init__.py) |
+| ✅ | `docs-configuration-parameters` | Options, subentries, and tuning entities documented in [`SETUP.md`](../SETUP.md) and [`CONTROLS.md`](../CONTROLS.md). |
+| ✅ | `docs-installation-parameters` | Setup wizard fields documented in [`SETUP.md`](../SETUP.md). |
+| ✅ | `entity-unavailable` | Missing sensor values propagate `None` (`unknown`) cleanly and surface `sensor_degraded` + Repairs after startup grace. [`sensor.py`](../../custom_components/kraut_control/sensor.py), [`repairs.py`](../../custom_components/kraut_control/repairs.py) |
+| ✅ | `integration-owner` | `@manndreas` declared in `codeowners` in [`manifest.json`](../../custom_components/kraut_control/manifest.json). |
+| ➖ | `log-when-unavailable` | No external network/serial transport; missing source entities create structured Repair issues rather than log spam. |
+| ✅ | `parallel-updates` | Every entity platform declares `PARALLEL_UPDATES = 0`. [`select.py`](../../custom_components/kraut_control/select.py), [`sensor.py`](../../custom_components/kraut_control/sensor.py), [`climate.py`](../../custom_components/kraut_control/climate.py) |
+| ➖ | `reauthentication-flow` | Local calculated integration with no credentials or tokens. |
+| ✅ | `test-coverage` | Enforces `>= 98%` statement **and** branch coverage in [`pyproject.toml`](../../pyproject.toml) and CI. |
+
+---
+
+## Gold
+
+| Status | Rule | Evidence |
+| --- | --- | --- |
+| ✅ | `devices` | Registers a primary growbox device plus linked child devices (`via_device_id`) for Lung Rooms, Irrigation Zones, and Curing Containers. [`entity.py`](../../custom_components/kraut_control/entity.py) |
+| ✅ | `diagnostics` | Redacted diagnostics export implemented and snapshot-tested. [`diagnostics.py`](../../custom_components/kraut_control/diagnostics.py), [`test_snapshots.py`](../../tests/components/kraut_control/test_snapshots.py) |
+| ➖ | `discovery` / `discovery-update-info` | Virtual controller over user-selected HA entities; offers 1-click Lung-Room discovery across sibling tents. [`subentry_flow.py`](../../custom_components/kraut_control/subentry_flow.py) |
+| ✅ | `docs-data-update` | Update cadence, instant listeners, pulse timers, and startup grace documented in [`DIAGNOSTICS.md`](../DIAGNOSTICS.md). |
+| ✅ | `docs-examples` | Executable YAML automations documented in [`AUTOMATION_EXAMPLES.md`](../AUTOMATION_EXAMPLES.md). |
+| ✅ | `docs-known-limitations` | Documented in [`README.md`](../../README.md) (e.g. `v1.0` read-only EC/pH telemetry without active acid/nutrient peristaltic dosing). |
+| ✅ | `docs-supported-devices` | Supported entity domains and composite hardware documented in [`README.md`](../../README.md) and [`SETUP.md`](../SETUP.md). |
+| ✅ | `docs-supported-functions` | Documented across [`CONTROLS.md`](../CONTROLS.md), [`PHASES_AND_VPD.md`](../PHASES_AND_VPD.md), [`IRRIGATION.md`](../IRRIGATION.md), and [`DRYING_AND_CURING.md`](../DRYING_AND_CURING.md). |
+| ✅ | `docs-troubleshooting` | Symptom/resolution table documented in [`DIAGNOSTICS.md`](../DIAGNOSTICS.md). |
+| ✅ | `docs-use-cases` | Single-tent, bedroom quiet-hours, perpetual multi-tent, crop-steering, and 60/60 drying use cases documented in [`README.md`](../../README.md). |
+| ✅ | `dynamic-devices` | Modular subentries (`lung_room`, `irrigation_zone`, `phase_recipe`, `curing_container`) add/remove child devices dynamically. |
+| ✅ | `entity-category` | Strictly separates primary controls, `EntityCategory.CONFIG`, and `EntityCategory.DIAGNOSTIC`. |
+| ✅ | `entity-device-class` | Uses `ENUM`, `TIMESTAMP`, `PRESSURE`, `TEMPERATURE`, `HUMIDITY`, `MOISTURE`, `PH`, `ENERGY`, `MONETARY`, `DURATION`, and `TEMPERATURE_DELTA`. |
+| ✅ | `entity-disabled-by-default` | Expert psychrometric diagnostics (`absolute_humidity`, `dew_point_spread`, `carbon_filter_wear_hours`) are disabled by default. [`sensor.py`](../../custom_components/kraut_control/sensor.py) |
+| ✅ | `entity-translations` | Full `en` and `de` translations for all entities, ENUM states, selectors, flows, repairs, services, triggers, and conditions. [`strings.json`](../../custom_components/kraut_control/strings.json), [`de.json`](../../custom_components/kraut_control/translations/de.json) |
+| ✅ | `exception-translations` | Service exceptions use `translation_domain=DOMAIN` + `exceptions` table. [`services.py`](../../custom_components/kraut_control/services.py) |
+| ✅ | `icon-translations` | Complete entity, state, and service icon mapping in [`icons.json`](../../custom_components/kraut_control/icons.json). |
+| ✅ | `reconfiguration-flow` | Full `reconfigure` steps implemented on both `ConfigFlow` and all 4 `ConfigSubentryFlow`s. |
+| ✅ | `repair-issues` | Interactive `RepairsFlow`s for renamed sensors, AC Infinity mode conflicts, empty tanks, and irrigation lockouts. [`repairs.py`](../../custom_components/kraut_control/repairs.py) |
+| ✅ | `stale-devices` | Subentry removal cleans up child devices automatically via Home Assistant's subentry registry binding. |
+
+---
+
+## Platinum
+
+| Status | Rule | Evidence |
+| --- | --- | --- |
+| ✅ | `async-dependency` | 100% non-blocking `asyncio` integration layer + pure CPU-instant `engine/` with zero blocking I/O. |
+| ➖ | `inject-websession` | Integration makes zero outbound HTTP requests (`iot_class: "calculated"`). |
+| ✅ | `strict-typing` | Enforces both `mypy --strict` and `pyright` across `custom_components`, `tests`, and `tools` with `0` errors. [`pyproject.toml`](../../pyproject.toml) |

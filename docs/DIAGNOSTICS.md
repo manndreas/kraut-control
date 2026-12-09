@@ -1,0 +1,68 @@
+# Data Updates, Repairs, Diagnostics & Troubleshooting
+
+## How Data Updates & Control Ticks Work
+
+KrautControl combines a predictable periodic control loop with instant event
+reactions and exact sub-minute pulse timers:
+
+1. **Periodic Evaluation Tick (`30 s`):**
+   Every `30 s`, `KrautControlCoordinator` fuses sensor probes, computes
+   psychrometric metrics across Growbox, Lung Room, and Outdoor zones, runs the
+   pure `engine/` priority stack, arbitrates shared Lung-Room hardware, and
+   persists counters to disk.
+2. **Instant Safety & Tending Event Listeners (`0 s` latency):**
+   State changes on linked **floor water-leak**, **tent door/zipper**,
+   **reservoir empty float**, and **lung-room window** binary sensors trigger an
+   immediate out-of-band evaluation tick.
+3. **Exact Point-in-Time Irrigation Timers:**
+   Active watering pulses and soak windows schedule exact UTC wakeup callbacks
+   so a `12 s` shot closes at `12.0 s` rather than waiting for the next `30 s`
+   tick.
+4. **Write Coalescing & Rate Limiting:**
+   Hardware adapters deduplicate converged setpoints (`1.0%` deadband) and
+   enforce a `30 s` minimum adjustment interval on continuous `P3`/`P4` climate
+   actuators to protect relays, Zigbee meshes, Cloud APIs, and controller EEPROM
+   flash — while `P0`/`P1` emergency cutoffs and irrigation pulses execute
+   immediately.
+
+## Startup Grace Period (`90 s`)
+
+When Home Assistant restarts, Zigbee2MQTT, ESPHome, and BLE proxies often take
+`15–60 s` to publish initial states. KrautControl waits for
+`EVENT_HOMEASSISTANT_STARTED` plus a **90-second grace window** before flagging
+`sensor_degraded` or raising missing-entity Repair issues.
+
+## Interactive Repairs (`Settings → System → Repairs`)
+
+KrautControl automatically creates and clears interactive Repair issues:
+
+- **Missing / Renamed Source Sensor:** Opens a selector form letting you pick
+  the replacement entity and updates `ConfigEntry` / `Options` / `Subentries` in
+  one click.
+- **AC Infinity Mode Conflict:** Detects when a bound UIS port is running an
+  internal `Auto` / `VPD` / `Schedule` loop instead of manual HA control and
+  offers a 1-click switch to `On`.
+- **Empty Appliance Tank:** Alerts when an active humidifier or dehumidifier
+  smart plug draws `< 2.5 W` after warm-up.
+- **Irrigation Safety Lockout:** Guides you through physical inspection before
+  clearing a latched flood/dry-run/`ΔVWC` lockout.
+
+## Downloading Redacted Diagnostics & System Health
+
+- **Diagnostics:** Open **Settings → Devices & services → KrautControl**, open
+  the three-dots menu next to a growbox, and select **Download diagnostics**.
+  Location-identifying weather references (`outdoor_weather_entity`,
+  coordinates) are automatically redacted (`**REDACTED**`) before download so
+  the JSON file is safe to attach to GitHub issues.
+- **System Health:** Open **Settings → System → Repairs → ⋮ → System
+  information** to view loaded growboxes, active Autopilot count, shared
+  Lung-Room arbiters, irrigation zones, and active safety lockouts at a glance.
+
+## Troubleshooting
+
+| Symptom | Cause & Resolution |
+| --- | --- |
+| Status shows **Manual override hold** | Someone changed a bound actuator outside KrautControl (UI click, wall switch, or vendor app). Press **Resume autopilot** or wait for the hold timer to expire. |
+| Exhaust fan caps below `100%` at night | **Quiet hours** is enabled and no `P0`/`P1` thermal or mold limit is breached. Toggle **Quiet hours** off if full airflow is desired overnight. |
+| Irrigation status shows **Waiting for daytime steering window** | Normal crop-steering protection: watering is held until `post_lights_on_delay` after sunrise and blocked within `pre_lights_off_cutoff` before lights-off. Use **Water now** if you want an immediate manual pulse. |
+| Seedling RH stops at `68%` | **Activated carbon filter (AKF) installed** is protecting your carbon bed from waterlogging. Enable **Propagation dome used** in Options if seedlings are under a humidity dome or no AKF is attached yet. |
