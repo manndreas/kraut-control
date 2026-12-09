@@ -85,6 +85,7 @@ from .const import (
     CONF_TARGET_VPD_LOW_KPA,
     CONF_TEMP_SENSORS,
     CONF_TENT_DOOR_SENSOR,
+    CONF_WATER_TEMP_SENSOR,
     CONF_WINDOW_SENSORS,
     CONF_ZONE_NAME,
     DEFAULT_AUTOFLOWER_HOURS_ON,
@@ -633,6 +634,12 @@ def build_irrigation_zone_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                 _opt_entity(CONF_RESERVOIR_EMPTY_SENSOR, defaults, domain="binary_sensor"),
                 _opt_entity(CONF_EC_SENSOR, defaults, domain="sensor"),
                 _opt_entity(CONF_PH_SENSOR, defaults, domain="sensor"),
+                _opt_entity(
+                    CONF_WATER_TEMP_SENSOR,
+                    defaults,
+                    domain="sensor",
+                    device_class=SensorDeviceClass.TEMPERATURE,
+                ),
             ]
         )
     )

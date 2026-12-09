@@ -471,10 +471,10 @@ Enabled only when one or more `"irrigation_zone"` subentries exist:
 
 ### Phase 4 — Modular Irrigation & Substrate Steering (`v0.4`)
 
-- [ ] Pure irrigation state machine (`engine/irrigation.py`) supporting `1..N` independent zones and substrate presets (*Standard Soil*, *Living Soil*, *Coco / Rockwool*)
-- [ ] Schedule/interval watering mode (daytime-guarded) and Moisture Autopilot (*Pulse & Soak* with vegetative/generative crop-steering windows)
-- [ ] Mandatory 5-layer safety interlocks: pulse watchdog, `Store`-persisted daily cap, closed-loop `ΔVWC` response watchdog, leak-sensor emergency lockout, empty-tank/wattage lockout
-- [ ] Read-only EC, pH, and reservoir temperature monitoring + drift alerts + bounded "Water Now" button
+- [x] Pure irrigation state machine (`engine/irrigation.py`) supporting `1..N` independent zones and substrate presets (*Standard Soil*, *Living Soil*, *Coco / Rockwool*)
+- [x] Schedule/interval watering mode (daytime-guarded) and Moisture Autopilot (*Pulse & Soak* with vegetative/generative crop-steering windows)
+- [x] Mandatory 5-layer safety interlocks: pulse watchdog, `Store`-persisted daily cap, closed-loop `ΔVWC` response watchdog, leak-sensor emergency lockout, empty-tank/wattage lockout
+- [x] Read-only EC, pH, and reservoir temperature monitoring + drift alerts + bounded "Water Now" button
 
 ### Phase 5 — Built-In Dashboard, Repairs & HA Ecosystem Polish (`v0.5`)
 

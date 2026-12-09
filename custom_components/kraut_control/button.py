@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from homeassistant.components.button import ButtonEntity, ButtonEntityDescription
+from homeassistant.config_entries import ConfigSubentry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -63,6 +65,15 @@ async def async_setup_entry(
         ]
     )
 
+    for irr_sub in coordinator.irrigation_zone_subentries:
+        async_add_entities(
+            [
+                KrautControlWaterNowButton(coordinator, irr_sub),
+                KrautControlResetIrrigationLockoutButton(coordinator, irr_sub),
+            ],
+            config_subentry_id=irr_sub.subentry_id,
+        )
+
 
 class KrautControlButton(KrautControlEntity, ButtonEntity):
     """Action button bound to a ``KrautControlCoordinator`` method."""
@@ -80,3 +91,42 @@ class KrautControlButton(KrautControlEntity, ButtonEntity):
     async def async_press(self) -> None:
         """Execute the button action."""
         await self.entity_description.press_fn(self.coordinator)
+
+
+class KrautControlWaterNowButton(KrautControlEntity, ButtonEntity):
+    """Primary manual bounded 'Water Now' pulse button for an irrigation zone."""
+
+    _attr_translation_key = "water_now"
+
+    def __init__(self, coordinator: KrautControlCoordinator, subentry: ConfigSubentry) -> None:
+        super().__init__(
+            coordinator,
+            "water_now",
+            subentry=subentry,
+            subentry_model="Modular Irrigation Zone",
+        )
+        self._subentry_id = subentry.subentry_id
+
+    async def async_press(self) -> None:
+        """Trigger a single watchdog-bounded watering pulse."""
+        await self.coordinator.async_water_zone_now(self._subentry_id)
+
+
+class KrautControlResetIrrigationLockoutButton(KrautControlEntity, ButtonEntity):
+    """Diagnostic button resetting a latched irrigation zone safety lockout."""
+
+    _attr_translation_key = "reset_irrigation_lockout"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: KrautControlCoordinator, subentry: ConfigSubentry) -> None:
+        super().__init__(
+            coordinator,
+            "reset_irrigation_lockout",
+            subentry=subentry,
+            subentry_model="Modular Irrigation Zone",
+        )
+        self._subentry_id = subentry.subentry_id
+
+    async def async_press(self) -> None:
+        """Clear latched irrigation lockout after grower inspection."""
+        await self.coordinator.async_clear_zone_lockout(self._subentry_id)

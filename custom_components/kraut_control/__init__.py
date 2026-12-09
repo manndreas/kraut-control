@@ -100,6 +100,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
         data=entry.data,
         options=entry.options,
         override_tracker=override_tracker,
+        subentries=entry.subentries.values(),
     )
 
     domain_arbiter = LungRoomDomainCoordinator.async_get(hass)

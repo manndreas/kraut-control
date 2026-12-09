@@ -327,7 +327,8 @@
             "daily_max_seconds": "Tägliches Maximal-Zeitlimit",
             "reservoir_empty_sensor": "Füllstandssensor / Schwimmerschalter",
             "ec_sensor": "Tank- / Substrat-EC-Sensor",
-            "ph_sensor": "Tank-pH-Sensor"
+            "ph_sensor": "Tank-pH-Sensor",
+            "water_temp_sensor": "Tank-Wassertemperatursensor"
           },
           "data_description": {
             "zone_name": "Anzeigename dieser Bewässerungszone (z. B. Hauptbeet oder Topf 1).",
@@ -341,7 +342,8 @@
             "daily_max_seconds": "Neustartsicheres Tageslimit der Pumpenlaufzeit gegen Überflutung.",
             "reservoir_empty_sensor": "Optionaler Schwimmerschalter zum Trockenlaufschutz der Pumpe.",
             "ec_sensor": "Optionaler EC-Sensor zur Überwachung der Nährlösung.",
-            "ph_sensor": "Optionaler pH-Sensor für Drift-Warnungen im Tank."
+            "ph_sensor": "Optionaler pH-Sensor für Drift-Warnungen im Tank.",
+            "water_temp_sensor": "Optionaler Wassertemperatursensor zum Schutz des Sauerstoffgehalts an den Wurzeln."
           }
         },
         "reconfigure": {
@@ -359,7 +361,8 @@
             "daily_max_seconds": "Tägliches Maximal-Zeitlimit",
             "reservoir_empty_sensor": "Füllstandssensor / Schwimmerschalter",
             "ec_sensor": "Tank- / Substrat-EC-Sensor",
-            "ph_sensor": "Tank-pH-Sensor"
+            "ph_sensor": "Tank-pH-Sensor",
+            "water_temp_sensor": "Tank-Wassertemperatursensor"
           },
           "data_description": {
             "zone_name": "Anzeigename dieser Bewässerungszone (z. B. Hauptbeet oder Topf 1).",
@@ -373,7 +376,8 @@
             "daily_max_seconds": "Neustartsicheres Tageslimit der Pumpenlaufzeit gegen Überflutung.",
             "reservoir_empty_sensor": "Optionaler Schwimmerschalter zum Trockenlaufschutz der Pumpe.",
             "ec_sensor": "Optionaler EC-Sensor zur Überwachung der Nährlösung.",
-            "ph_sensor": "Optionaler pH-Sensor für Drift-Warnungen im Tank."
+            "ph_sensor": "Optionaler pH-Sensor für Drift-Warnungen im Tank.",
+            "water_temp_sensor": "Optionaler Wassertemperatursensor zum Schutz des Sauerstoffgehalts an den Wurzeln."
           }
         }
       },
@@ -604,6 +608,37 @@
       },
       "curing_jar_humidity": {
         "name": "Glas-Luftfeuchte"
+      },
+      "irrigation_status": {
+        "name": "Bewässerungsstatus",
+        "state": {
+          "idle": "Bereit",
+          "pulsing": "Gießimpuls aktiv",
+          "soaking": "Einweichpause (Soak)",
+          "manual_pulse": "Manueller Gießimpuls",
+          "dark_window_blocked": "Wartet auf Tag-Gießfenster",
+          "locked_leak": "Gesperrt (Wasserleck)",
+          "locked_empty_reservoir": "Gesperrt (Tank leer)",
+          "locked_daily_cap": "Gesperrt (Tageslimit erreicht)",
+          "locked_pulse_watchdog": "Gesperrt (Impuls-Watchdog)",
+          "locked_no_moisture_response": "Gesperrt (Kein Bodenfeuchte-Anstieg)",
+          "standby": "Standby"
+        }
+      },
+      "irrigation_daily_runtime": {
+        "name": "Bewässerungsdauer heute"
+      },
+      "soil_moisture": {
+        "name": "Bodenfeuchte"
+      },
+      "reservoir_ec": {
+        "name": "Tank-EC"
+      },
+      "reservoir_ph": {
+        "name": "Tank-pH"
+      },
+      "reservoir_water_temperature": {
+        "name": "Tank-Wassertemperatur"
       }
     },
     "binary_sensor": {
@@ -618,6 +653,12 @@
       },
       "curing_burp_needed": {
         "name": "Glas lüften (Burp nötig)"
+      },
+      "irrigation_lockout": {
+        "name": "Bewässerungs-Sicherheitssperre"
+      },
+      "reservoir_nutrient_drift": {
+        "name": "Tank-EC/pH/Temp Abweichung"
       }
     },
     "number": {
@@ -666,6 +707,12 @@
       },
       "inspection_light": {
         "name": "Inspektionslicht (10 Min)"
+      },
+      "water_now": {
+        "name": "Jetzt gießen (Einzelimpuls)"
+      },
+      "reset_irrigation_lockout": {
+        "name": "Bewässerungssperre zurücksetzen"
       }
     },
     "climate": {

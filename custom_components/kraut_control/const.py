@@ -161,11 +161,19 @@ CONF_DAILY_MAX_SECONDS: Final = "daily_max_seconds"
 CONF_RESERVOIR_EMPTY_SENSOR: Final = "reservoir_empty_sensor"
 CONF_EC_SENSOR: Final = "ec_sensor"
 CONF_PH_SENSOR: Final = "ph_sensor"
+CONF_WATER_TEMP_SENSOR: Final = "water_temp_sensor"
 DEFAULT_IRRIGATION_ZONE_NAME: Final = "Zone 1"
 DEFAULT_INTERVAL_HOURS: Final = 24
 DEFAULT_PULSE_SECONDS: Final = 20
 DEFAULT_MAX_PULSE_WATCHDOG_SECONDS: Final = 60
 DEFAULT_DAILY_MAX_SECONDS: Final = 180
+DEFAULT_PUMP_MIN_WATTS: Final = 3.0
+DEFAULT_MIN_EC_MS_CM: Final = 0.4
+DEFAULT_MAX_EC_MS_CM: Final = 3.2
+DEFAULT_MIN_PH: Final = 5.4
+DEFAULT_MAX_PH: Final = 6.8
+DEFAULT_MIN_WATER_TEMP_C: Final = 16.0
+DEFAULT_MAX_WATER_TEMP_C: Final = 24.0
 
 # Subentry: Custom Phase Recipe
 CONF_RECIPE_NAME: Final = "recipe_name"

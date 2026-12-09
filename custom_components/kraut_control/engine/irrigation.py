@@ -1,0 +1,744 @@
+"""Pure 5-layer safe modular irrigation & substrate crop-steering state machine."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from enum import StrEnum
+
+from ..const import (
+    DEFAULT_DAILY_MAX_SECONDS,
+    DEFAULT_INTERVAL_HOURS,
+    DEFAULT_MAX_EC_MS_CM,
+    DEFAULT_MAX_PH,
+    DEFAULT_MAX_PULSE_WATCHDOG_SECONDS,
+    DEFAULT_MAX_WATER_TEMP_C,
+    DEFAULT_MIN_EC_MS_CM,
+    DEFAULT_MIN_PH,
+    DEFAULT_MIN_WATER_TEMP_C,
+    DEFAULT_PULSE_SECONDS,
+    DEFAULT_PUMP_MIN_WATTS,
+)
+from .models import (
+    ActuatorCommand,
+    ActuatorRole,
+    GrowthPhase,
+    OperatingMode,
+    PriorityTier,
+    RangeBand,
+    SafetyEvent,
+    SubstrateType,
+    ZoneKind,
+)
+from .photoperiod import PhotoperiodWindow
+from .profiles import get_substrate_profile
+
+_FLOWER_STEERING_PHASES = frozenset(
+    {
+        GrowthPhase.STRETCH,
+        GrowthPhase.EARLY_FLOWER,
+        GrowthPhase.LATE_FLOWER,
+    }
+)
+_NO_IRRIGATION_PHASES = frozenset({GrowthPhase.DRYING, GrowthPhase.CURING})
+
+
+class IrrigationMode(StrEnum):
+    """Supported irrigation operating modes."""
+
+    INTERVAL = "interval"
+    MOISTURE_AUTOPILOT = "moisture_autopilot"
+
+
+class IrrigationZoneStatus(StrEnum):
+    """Recorder-clean ENUM states for an irrigation zone."""
+
+    IDLE = "idle"
+    PULSING = "pulsing"
+    SOAKING = "soaking"
+    MANUAL_PULSE = "manual_pulse"
+    DARK_WINDOW_BLOCKED = "dark_window_blocked"
+    LOCKED_LEAK = "locked_leak"
+    LOCKED_EMPTY_RESERVOIR = "locked_empty_reservoir"
+    LOCKED_DAILY_CAP = "locked_daily_cap"
+    LOCKED_PULSE_WATCHDOG = "locked_pulse_watchdog"
+    LOCKED_NO_MOISTURE_RESPONSE = "locked_no_moisture_response"
+    STANDBY = "standby"
+
+
+@dataclass(frozen=True, slots=True)
+class IrrigationZoneConfig:
+    """Immutable configuration of a single modular irrigation zone."""
+
+    zone_id: str
+    name: str
+    actuator_id: str
+    substrate: SubstrateType = SubstrateType.STANDARD_SOIL
+    mode: IrrigationMode = IrrigationMode.INTERVAL
+    interval_hours: float = DEFAULT_INTERVAL_HOURS
+    pulse_seconds: float = DEFAULT_PULSE_SECONDS
+    max_pulse_watchdog_seconds: float = DEFAULT_MAX_PULSE_WATCHDOG_SECONDS
+    daily_max_seconds: float = DEFAULT_DAILY_MAX_SECONDS
+    min_ec_ms_cm: float = DEFAULT_MIN_EC_MS_CM
+    max_ec_ms_cm: float = DEFAULT_MAX_EC_MS_CM
+    min_ph: float = DEFAULT_MIN_PH
+    max_ph: float = DEFAULT_MAX_PH
+    min_water_temp_c: float = DEFAULT_MIN_WATER_TEMP_C
+    max_water_temp_c: float = DEFAULT_MAX_WATER_TEMP_C
+
+
+@dataclass(frozen=True, slots=True)
+class IrrigationZoneTelemetry:
+    """Observed sensor inputs for one irrigation zone on the current tick."""
+
+    soil_moisture_vwc_pct: float | None = None
+    leak_detected: bool = False
+    reservoir_empty: bool = False
+    actuator_is_on: bool = False
+    pump_power_w: float | None = None
+    ec_ms_cm: float | None = None
+    ph: float | None = None
+    water_temp_c: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class IrrigationZonePersistentState:
+    """Reboot-persisted state of one irrigation zone across ticks and restarts."""
+
+    daily_runtime_seconds: float = 0.0
+    pulse_started_at: datetime | None = None
+    pulse_is_manual: bool = False
+    soak_until: datetime | None = None
+    last_completed_watering_at: datetime | None = None
+    cycle_baseline_vwc_pct: float | None = None
+    pulses_in_current_cycle: int = 0
+    locked_status: IrrigationZoneStatus | None = None
+    manual_pulse_requested: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class IrrigationZoneResult:
+    """Deterministic decision output for one irrigation zone."""
+
+    zone_id: str
+    status: IrrigationZoneStatus
+    command: ActuatorCommand
+    state: IrrigationZonePersistentState
+    target_vwc_band: RangeBand
+    safety_events: tuple[SafetyEvent, ...] = ()
+    nutrient_drift_detected: bool = False
+    next_transition_utc: datetime | None = None
+    advisor_recommendation: str | None = None
+
+
+_DEFAULT_ZONE_STATE = IrrigationZonePersistentState()
+
+
+def resolve_zone_vwc_band(substrate: SubstrateType, phase: GrowthPhase) -> RangeBand:
+    """Return the phase-aware vegetative or generative substrate VWC target band."""
+    profile = get_substrate_profile(substrate)
+    if phase in _FLOWER_STEERING_PHASES:
+        return profile.flower_vwc_pct
+    return profile.veg_vwc_pct
+
+
+def evaluate_irrigation_zone(
+    *,
+    now_utc: datetime,
+    operating_mode: OperatingMode,
+    phase: GrowthPhase,
+    photoperiod: PhotoperiodWindow,
+    config: IrrigationZoneConfig,
+    telemetry: IrrigationZoneTelemetry,
+    state: IrrigationZonePersistentState = _DEFAULT_ZONE_STATE,
+    dt_seconds: float = 0.0,
+) -> IrrigationZoneResult:
+    """Evaluate 5-layer safety interlocks, crop-steering windows, and Pulse & Soak logic."""
+    sub_profile = get_substrate_profile(config.substrate)
+    vwc_band = resolve_zone_vwc_band(config.substrate, phase)
+    events: list[SafetyEvent] = []
+
+    nutrient_drift = _check_reservoir_telemetry(config, telemetry, events)
+
+    # Accumulate actual pump runtime into reboot-persisted daily budget
+    was_running = state.pulse_started_at is not None or telemetry.actuator_is_on
+    daily_s = state.daily_runtime_seconds + (max(0.0, dt_seconds) if was_running else 0.0)
+    daily_s = round(daily_s, 3)
+
+    # ------------------------------------------------------------------
+    # Layer 1: Leak-Sensor Emergency Lockout (P0 — Non-Negotiable)
+    # ------------------------------------------------------------------
+    if telemetry.leak_detected or state.locked_status is IrrigationZoneStatus.LOCKED_LEAK:
+        events.append(
+            SafetyEvent(
+                code=f"irrigation_leak_lockout:{config.zone_id}",
+                priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+                message_key="irrigation_emergency_leak_cutoff",
+                zone=ZoneKind.GROWBOX,
+            )
+        )
+        return _locked_result(
+            config=config,
+            status=IrrigationZoneStatus.LOCKED_LEAK,
+            priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+            reason_key="emergency_leak_lockout",
+            daily_s=daily_s,
+            last_watered=state.last_completed_watering_at,
+            vwc_band=vwc_band,
+            events=events,
+            nutrient_drift=nutrient_drift,
+        )
+
+    # ------------------------------------------------------------------
+    # Layer 2: Dry-Run & Empty-Reservoir Lockout (float switch or low pump W)
+    # ------------------------------------------------------------------
+    low_pump_wattage_dry_run = (
+        state.pulse_started_at is not None
+        and (now_utc - state.pulse_started_at).total_seconds() >= 5.0
+        and telemetry.pump_power_w is not None
+        and telemetry.pump_power_w < DEFAULT_PUMP_MIN_WATTS
+    )
+    if (
+        telemetry.reservoir_empty
+        or low_pump_wattage_dry_run
+        or state.locked_status is IrrigationZoneStatus.LOCKED_EMPTY_RESERVOIR
+    ):
+        events.append(
+            SafetyEvent(
+                code=f"irrigation_empty_reservoir:{config.zone_id}",
+                priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+                message_key="irrigation_reservoir_empty_or_dry_run",
+            )
+        )
+        return _locked_result(
+            config=config,
+            status=IrrigationZoneStatus.LOCKED_EMPTY_RESERVOIR,
+            priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+            reason_key="empty_reservoir_lockout",
+            daily_s=daily_s,
+            last_watered=state.last_completed_watering_at,
+            vwc_band=vwc_band,
+            events=events,
+            nutrient_drift=nutrient_drift,
+        )
+
+    # ------------------------------------------------------------------
+    # Layer 3: Max-Pulse Runtime Watchdog (catches stuck relays / missed ticks)
+    # ------------------------------------------------------------------
+    if state.locked_status is IrrigationZoneStatus.LOCKED_PULSE_WATCHDOG or (
+        state.pulse_started_at is not None
+        and (now_utc - state.pulse_started_at).total_seconds() >= config.max_pulse_watchdog_seconds
+    ):
+        events.append(
+            SafetyEvent(
+                code=f"irrigation_pulse_watchdog:{config.zone_id}",
+                priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+                message_key="irrigation_max_pulse_watchdog_tripped",
+            )
+        )
+        return _locked_result(
+            config=config,
+            status=IrrigationZoneStatus.LOCKED_PULSE_WATCHDOG,
+            priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+            reason_key="max_pulse_watchdog_cutoff",
+            daily_s=daily_s,
+            last_watered=state.last_completed_watering_at,
+            vwc_band=vwc_band,
+            events=events,
+            nutrient_drift=nutrient_drift,
+        )
+
+    # ------------------------------------------------------------------
+    # Layer 4: Persistent Daily Runtime Cap
+    # ------------------------------------------------------------------
+    if (
+        state.locked_status is IrrigationZoneStatus.LOCKED_DAILY_CAP
+        or daily_s >= config.daily_max_seconds
+    ):
+        events.append(
+            SafetyEvent(
+                code=f"irrigation_daily_cap:{config.zone_id}",
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                message_key="irrigation_daily_runtime_cap_reached",
+            )
+        )
+        return _locked_result(
+            config=config,
+            status=IrrigationZoneStatus.LOCKED_DAILY_CAP,
+            priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+            reason_key="daily_runtime_cap_cutoff",
+            daily_s=daily_s,
+            last_watered=state.last_completed_watering_at,
+            vwc_band=vwc_band,
+            events=events,
+            nutrient_drift=nutrient_drift,
+        )
+
+    # ------------------------------------------------------------------
+    # Layer 5: Closed-Loop ΔVWC Response Watchdog (dislodged dripper/probe)
+    # ------------------------------------------------------------------
+    if state.locked_status is IrrigationZoneStatus.LOCKED_NO_MOISTURE_RESPONSE:
+        events.append(
+            SafetyEvent(
+                code=f"irrigation_no_vwc_response:{config.zone_id}",
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                message_key="irrigation_no_soil_moisture_response",
+            )
+        )
+        return _locked_result(
+            config=config,
+            status=IrrigationZoneStatus.LOCKED_NO_MOISTURE_RESPONSE,
+            priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+            reason_key="no_moisture_response_lockout",
+            daily_s=daily_s,
+            last_watered=state.last_completed_watering_at,
+            vwc_band=vwc_band,
+            events=events,
+            nutrient_drift=nutrient_drift,
+        )
+
+    # Standby / Drying / Curing: never irrigate automatically unless manual Water Now
+    if (
+        (operating_mode is OperatingMode.STANDBY or phase in _NO_IRRIGATION_PHASES)
+        and not state.manual_pulse_requested
+        and not state.pulse_is_manual
+    ):
+        clean_state = IrrigationZonePersistentState(
+            daily_runtime_seconds=daily_s,
+            last_completed_watering_at=state.last_completed_watering_at,
+        )
+        return IrrigationZoneResult(
+            zone_id=config.zone_id,
+            status=IrrigationZoneStatus.STANDBY,
+            command=ActuatorCommand(
+                actuator_id=config.actuator_id,
+                role=ActuatorRole.IRRIGATION_VALVE,
+                turn_on=False,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                reason_key="standby",
+            ),
+            state=clean_state,
+            target_vwc_band=vwc_band,
+            safety_events=tuple(events),
+            nutrient_drift_detected=nutrient_drift,
+        )
+
+    # ------------------------------------------------------------------
+    # Active Pulse Handling (Automatic or Manual Bounded "Water Now")
+    # ------------------------------------------------------------------
+    remaining_budget = max(0.0, config.daily_max_seconds - daily_s)
+    bounded_pulse_s = min(
+        config.pulse_seconds,
+        config.max_pulse_watchdog_seconds,
+        remaining_budget,
+    )
+
+    if state.manual_pulse_requested and state.pulse_started_at is None:
+        end_at = now_utc + timedelta(seconds=bounded_pulse_s)
+        next_state = IrrigationZonePersistentState(
+            daily_runtime_seconds=daily_s,
+            pulse_started_at=now_utc,
+            pulse_is_manual=True,
+            last_completed_watering_at=state.last_completed_watering_at,
+            cycle_baseline_vwc_pct=state.cycle_baseline_vwc_pct,
+            pulses_in_current_cycle=state.pulses_in_current_cycle,
+        )
+        return IrrigationZoneResult(
+            zone_id=config.zone_id,
+            status=IrrigationZoneStatus.MANUAL_PULSE,
+            command=ActuatorCommand(
+                actuator_id=config.actuator_id,
+                role=ActuatorRole.IRRIGATION_VALVE,
+                turn_on=True,
+                priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+                reason_key="manual_water_now_pulse",
+            ),
+            state=next_state,
+            target_vwc_band=vwc_band,
+            safety_events=tuple(events),
+            nutrient_drift_detected=nutrient_drift,
+            next_transition_utc=end_at,
+        )
+
+    if state.pulse_started_at is not None:
+        elapsed_pulse = (now_utc - state.pulse_started_at).total_seconds()
+        target_dur = min(config.pulse_seconds, config.max_pulse_watchdog_seconds)
+        if elapsed_pulse < target_dur:
+            end_at = state.pulse_started_at + timedelta(seconds=target_dur)
+            status = (
+                IrrigationZoneStatus.MANUAL_PULSE
+                if state.pulse_is_manual
+                else IrrigationZoneStatus.PULSING
+            )
+            return IrrigationZoneResult(
+                zone_id=config.zone_id,
+                status=status,
+                command=ActuatorCommand(
+                    actuator_id=config.actuator_id,
+                    role=ActuatorRole.IRRIGATION_VALVE,
+                    turn_on=True,
+                    priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                    reason_key="active_irrigation_pulse",
+                ),
+                state=IrrigationZonePersistentState(
+                    daily_runtime_seconds=daily_s,
+                    pulse_started_at=state.pulse_started_at,
+                    pulse_is_manual=state.pulse_is_manual,
+                    last_completed_watering_at=state.last_completed_watering_at,
+                    cycle_baseline_vwc_pct=state.cycle_baseline_vwc_pct,
+                    pulses_in_current_cycle=state.pulses_in_current_cycle,
+                ),
+                target_vwc_band=vwc_band,
+                safety_events=tuple(events),
+                nutrient_drift_detected=nutrient_drift,
+                next_transition_utc=end_at,
+            )
+
+        # Pulse completed! Enter soak if Moisture Autopilot, otherwise return to IDLE
+        if state.pulse_is_manual or config.mode is IrrigationMode.INTERVAL:
+            done_state = IrrigationZonePersistentState(
+                daily_runtime_seconds=daily_s,
+                last_completed_watering_at=now_utc,
+            )
+            return IrrigationZoneResult(
+                zone_id=config.zone_id,
+                status=IrrigationZoneStatus.IDLE,
+                command=ActuatorCommand(
+                    actuator_id=config.actuator_id,
+                    role=ActuatorRole.IRRIGATION_VALVE,
+                    turn_on=False,
+                    priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                    reason_key="pulse_complete",
+                ),
+                state=done_state,
+                target_vwc_band=vwc_band,
+                safety_events=tuple(events),
+                nutrient_drift_detected=nutrient_drift,
+            )
+
+        soak_end = now_utc + timedelta(minutes=sub_profile.soak_minutes)
+        soak_state = IrrigationZonePersistentState(
+            daily_runtime_seconds=daily_s,
+            soak_until=soak_end,
+            last_completed_watering_at=now_utc,
+            cycle_baseline_vwc_pct=state.cycle_baseline_vwc_pct,
+            pulses_in_current_cycle=state.pulses_in_current_cycle + 1,
+        )
+        return IrrigationZoneResult(
+            zone_id=config.zone_id,
+            status=IrrigationZoneStatus.SOAKING,
+            command=ActuatorCommand(
+                actuator_id=config.actuator_id,
+                role=ActuatorRole.IRRIGATION_VALVE,
+                turn_on=False,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                reason_key="soak_pause",
+            ),
+            state=soak_state,
+            target_vwc_band=vwc_band,
+            safety_events=tuple(events),
+            nutrient_drift_detected=nutrient_drift,
+            next_transition_utc=soak_end,
+        )
+
+    # ------------------------------------------------------------------
+    # Soak Window & Closed-Loop ΔVWC Evaluation
+    # ------------------------------------------------------------------
+    if state.soak_until is not None:
+        if now_utc < state.soak_until:
+            return IrrigationZoneResult(
+                zone_id=config.zone_id,
+                status=IrrigationZoneStatus.SOAKING,
+                command=ActuatorCommand(
+                    actuator_id=config.actuator_id,
+                    role=ActuatorRole.IRRIGATION_VALVE,
+                    turn_on=False,
+                    priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                    reason_key="soak_pause",
+                ),
+                state=IrrigationZonePersistentState(
+                    daily_runtime_seconds=daily_s,
+                    soak_until=state.soak_until,
+                    last_completed_watering_at=state.last_completed_watering_at,
+                    cycle_baseline_vwc_pct=state.cycle_baseline_vwc_pct,
+                    pulses_in_current_cycle=state.pulses_in_current_cycle,
+                ),
+                target_vwc_band=vwc_band,
+                safety_events=tuple(events),
+                nutrient_drift_detected=nutrient_drift,
+                next_transition_utc=state.soak_until,
+            )
+
+        # Soak finished: verify closed-loop ΔVWC response after max_unresponsive_pulses!
+        if (
+            telemetry.soil_moisture_vwc_pct is not None
+            and state.cycle_baseline_vwc_pct is not None
+            and state.pulses_in_current_cycle >= sub_profile.max_unresponsive_pulses
+            and (telemetry.soil_moisture_vwc_pct - state.cycle_baseline_vwc_pct)
+            < sub_profile.min_delta_vwc_pct
+        ):
+            events.append(
+                SafetyEvent(
+                    code=f"irrigation_no_vwc_response:{config.zone_id}",
+                    priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                    message_key="irrigation_no_soil_moisture_response",
+                )
+            )
+            return _locked_result(
+                config=config,
+                status=IrrigationZoneStatus.LOCKED_NO_MOISTURE_RESPONSE,
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                reason_key="no_moisture_response_lockout",
+                daily_s=daily_s,
+                last_watered=state.last_completed_watering_at,
+                vwc_band=vwc_band,
+                events=events,
+                nutrient_drift=nutrient_drift,
+            )
+
+        # Target VWC reached -> complete Pulse & Soak session cleanly
+        if (
+            telemetry.soil_moisture_vwc_pct is not None
+            and telemetry.soil_moisture_vwc_pct >= vwc_band.high
+        ):
+            return IrrigationZoneResult(
+                zone_id=config.zone_id,
+                status=IrrigationZoneStatus.IDLE,
+                command=ActuatorCommand(
+                    actuator_id=config.actuator_id,
+                    role=ActuatorRole.IRRIGATION_VALVE,
+                    turn_on=False,
+                    priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                    reason_key="target_vwc_reached",
+                ),
+                state=IrrigationZonePersistentState(
+                    daily_runtime_seconds=daily_s,
+                    last_completed_watering_at=state.last_completed_watering_at,
+                ),
+                target_vwc_band=vwc_band,
+                safety_events=tuple(events),
+                nutrient_drift_detected=nutrient_drift,
+            )
+
+    # ------------------------------------------------------------------
+    # Crop-Steering Daytime Guard (P1 post-lights-on & pre-lights-off cutoff)
+    # ------------------------------------------------------------------
+    in_steering_window = (
+        photoperiod.is_lights_on
+        and photoperiod.minutes_into_period >= sub_profile.post_lights_on_delay_minutes
+        and photoperiod.minutes_until_transition >= sub_profile.pre_lights_off_cutoff_minutes
+    )
+
+    should_start_pulse = False
+    reason = "idle"
+    in_active_soak_cycle = state.pulses_in_current_cycle > 0
+
+    if config.mode is IrrigationMode.INTERVAL:
+        if state.last_completed_watering_at is None:
+            due = True
+        else:
+            elapsed_h = (now_utc - state.last_completed_watering_at).total_seconds() / 3600.0
+            due = elapsed_h >= config.interval_hours
+        if due:
+            if in_steering_window:
+                should_start_pulse = True
+                reason = "interval_schedule_due"
+            else:
+                return _blocked_window_result(
+                    config=config,
+                    daily_s=daily_s,
+                    state=state,
+                    vwc_band=vwc_band,
+                    events=events,
+                    nutrient_drift=nutrient_drift,
+                )
+    else:
+        vwc = telemetry.soil_moisture_vwc_pct
+        if vwc is not None and (
+            vwc <= vwc_band.low or (in_active_soak_cycle and vwc < vwc_band.high)
+        ):
+            if in_steering_window:
+                should_start_pulse = True
+                reason = "crop_steering_next_pulse" if in_active_soak_cycle else "dryback_reached"
+            else:
+                return _blocked_window_result(
+                    config=config,
+                    daily_s=daily_s,
+                    state=state,
+                    vwc_band=vwc_band,
+                    events=events,
+                    nutrient_drift=nutrient_drift,
+                )
+
+    if should_start_pulse:
+        if operating_mode is OperatingMode.ADVISOR:
+            return IrrigationZoneResult(
+                zone_id=config.zone_id,
+                status=IrrigationZoneStatus.IDLE,
+                command=ActuatorCommand(
+                    actuator_id=config.actuator_id,
+                    role=ActuatorRole.IRRIGATION_VALVE,
+                    turn_on=False,
+                    priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                    reason_key="advisor_observing",
+                ),
+                state=IrrigationZonePersistentState(
+                    daily_runtime_seconds=daily_s,
+                    last_completed_watering_at=state.last_completed_watering_at,
+                ),
+                target_vwc_band=vwc_band,
+                safety_events=tuple(events),
+                nutrient_drift_detected=nutrient_drift,
+                advisor_recommendation=f"Irrigate {config.name} for {bounded_pulse_s:.0f}s ({reason})",
+            )
+
+        baseline = (
+            state.cycle_baseline_vwc_pct
+            if in_active_soak_cycle and state.cycle_baseline_vwc_pct is not None
+            else telemetry.soil_moisture_vwc_pct
+        )
+        end_at = now_utc + timedelta(seconds=bounded_pulse_s)
+        return IrrigationZoneResult(
+            zone_id=config.zone_id,
+            status=IrrigationZoneStatus.PULSING,
+            command=ActuatorCommand(
+                actuator_id=config.actuator_id,
+                role=ActuatorRole.IRRIGATION_VALVE,
+                turn_on=True,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                reason_key=reason,
+            ),
+            state=IrrigationZonePersistentState(
+                daily_runtime_seconds=daily_s,
+                pulse_started_at=now_utc,
+                last_completed_watering_at=state.last_completed_watering_at,
+                cycle_baseline_vwc_pct=baseline,
+                pulses_in_current_cycle=state.pulses_in_current_cycle,
+            ),
+            target_vwc_band=vwc_band,
+            safety_events=tuple(events),
+            nutrient_drift_detected=nutrient_drift,
+            next_transition_utc=end_at,
+        )
+
+    return IrrigationZoneResult(
+        zone_id=config.zone_id,
+        status=IrrigationZoneStatus.IDLE,
+        command=ActuatorCommand(
+            actuator_id=config.actuator_id,
+            role=ActuatorRole.IRRIGATION_VALVE,
+            turn_on=False,
+            priority=PriorityTier.P3_AGRONOMIC_TARGET,
+            reason_key="idle",
+        ),
+        state=IrrigationZonePersistentState(
+            daily_runtime_seconds=daily_s,
+            last_completed_watering_at=state.last_completed_watering_at,
+        ),
+        target_vwc_band=vwc_band,
+        safety_events=tuple(events),
+        nutrient_drift_detected=nutrient_drift,
+    )
+
+
+def _check_reservoir_telemetry(
+    config: IrrigationZoneConfig,
+    telemetry: IrrigationZoneTelemetry,
+    events: list[SafetyEvent],
+) -> bool:
+    drift = False
+    if telemetry.ec_ms_cm is not None and not (
+        config.min_ec_ms_cm <= telemetry.ec_ms_cm <= config.max_ec_ms_cm
+    ):
+        drift = True
+        events.append(
+            SafetyEvent(
+                code=f"reservoir_ec_drift:{config.zone_id}",
+                priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+                message_key="reservoir_ec_out_of_range",
+            )
+        )
+    if telemetry.ph is not None and not (config.min_ph <= telemetry.ph <= config.max_ph):
+        drift = True
+        events.append(
+            SafetyEvent(
+                code=f"reservoir_ph_drift:{config.zone_id}",
+                priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+                message_key="reservoir_ph_out_of_range",
+            )
+        )
+    if telemetry.water_temp_c is not None and not (
+        config.min_water_temp_c <= telemetry.water_temp_c <= config.max_water_temp_c
+    ):
+        drift = True
+        events.append(
+            SafetyEvent(
+                code=f"reservoir_temp_drift:{config.zone_id}",
+                priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+                message_key="reservoir_water_temp_out_of_range",
+            )
+        )
+    return drift
+
+
+def _locked_result(
+    *,
+    config: IrrigationZoneConfig,
+    status: IrrigationZoneStatus,
+    priority: PriorityTier,
+    reason_key: str,
+    daily_s: float,
+    last_watered: datetime | None,
+    vwc_band: RangeBand,
+    events: list[SafetyEvent],
+    nutrient_drift: bool,
+) -> IrrigationZoneResult:
+    return IrrigationZoneResult(
+        zone_id=config.zone_id,
+        status=status,
+        command=ActuatorCommand(
+            actuator_id=config.actuator_id,
+            role=ActuatorRole.IRRIGATION_VALVE,
+            turn_on=False,
+            level_pct=0.0,
+            priority=priority,
+            reason_key=reason_key,
+        ),
+        state=IrrigationZonePersistentState(
+            daily_runtime_seconds=daily_s,
+            last_completed_watering_at=last_watered,
+            locked_status=status,
+        ),
+        target_vwc_band=vwc_band,
+        safety_events=tuple(events),
+        nutrient_drift_detected=nutrient_drift,
+    )
+
+
+def _blocked_window_result(
+    *,
+    config: IrrigationZoneConfig,
+    daily_s: float,
+    state: IrrigationZonePersistentState,
+    vwc_band: RangeBand,
+    events: list[SafetyEvent],
+    nutrient_drift: bool,
+) -> IrrigationZoneResult:
+    return IrrigationZoneResult(
+        zone_id=config.zone_id,
+        status=IrrigationZoneStatus.DARK_WINDOW_BLOCKED,
+        command=ActuatorCommand(
+            actuator_id=config.actuator_id,
+            role=ActuatorRole.IRRIGATION_VALVE,
+            turn_on=False,
+            priority=PriorityTier.P3_AGRONOMIC_TARGET,
+            reason_key="awaiting_daytime_crop_steering_window",
+        ),
+        state=IrrigationZonePersistentState(
+            daily_runtime_seconds=daily_s,
+            last_completed_watering_at=state.last_completed_watering_at,
+        ),
+        target_vwc_band=vwc_band,
+        safety_events=tuple(events),
+        nutrient_drift_detected=nutrient_drift,
+    )

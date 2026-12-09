@@ -327,7 +327,8 @@
             "daily_max_seconds": "Daily maximum runtime cap",
             "reservoir_empty_sensor": "Reservoir empty float sensor",
             "ec_sensor": "Reservoir / substrate EC sensor",
-            "ph_sensor": "Reservoir pH sensor"
+            "ph_sensor": "Reservoir pH sensor",
+            "water_temp_sensor": "Reservoir water temperature sensor"
           },
           "data_description": {
             "zone_name": "Display name for this irrigation zone (e.g. Main Bed or Pot 1).",
@@ -341,7 +342,8 @@
             "daily_max_seconds": "Reboot-persisted maximum pump runtime per day preventing floods.",
             "reservoir_empty_sensor": "Optional float switch locking out dry-run pump operation.",
             "ec_sensor": "Optional read-only EC sensor for nutrient monitoring.",
-            "ph_sensor": "Optional read-only pH sensor for reservoir drift alerts."
+            "ph_sensor": "Optional read-only pH sensor for reservoir drift alerts.",
+            "water_temp_sensor": "Optional read-only water temperature sensor protecting root-zone dissolved oxygen."
           }
         },
         "reconfigure": {
@@ -359,7 +361,8 @@
             "daily_max_seconds": "Daily maximum runtime cap",
             "reservoir_empty_sensor": "Reservoir empty float sensor",
             "ec_sensor": "Reservoir / substrate EC sensor",
-            "ph_sensor": "Reservoir pH sensor"
+            "ph_sensor": "Reservoir pH sensor",
+            "water_temp_sensor": "Reservoir water temperature sensor"
           },
           "data_description": {
             "zone_name": "Display name for this irrigation zone (e.g. Main Bed or Pot 1).",
@@ -373,7 +376,8 @@
             "daily_max_seconds": "Reboot-persisted maximum pump runtime per day preventing floods.",
             "reservoir_empty_sensor": "Optional float switch locking out dry-run pump operation.",
             "ec_sensor": "Optional read-only EC sensor for nutrient monitoring.",
-            "ph_sensor": "Optional read-only pH sensor for reservoir drift alerts."
+            "ph_sensor": "Optional read-only pH sensor for reservoir drift alerts.",
+            "water_temp_sensor": "Optional read-only water temperature sensor protecting root-zone dissolved oxygen."
           }
         }
       },
@@ -604,6 +608,37 @@
       },
       "curing_jar_humidity": {
         "name": "Jar humidity"
+      },
+      "irrigation_status": {
+        "name": "Irrigation status",
+        "state": {
+          "idle": "Idle",
+          "pulsing": "Watering pulse",
+          "soaking": "Soaking pause",
+          "manual_pulse": "Manual watering pulse",
+          "dark_window_blocked": "Waiting for daytime steering window",
+          "locked_leak": "Locked (Water leak)",
+          "locked_empty_reservoir": "Locked (Empty reservoir)",
+          "locked_daily_cap": "Locked (Daily runtime cap)",
+          "locked_pulse_watchdog": "Locked (Pulse watchdog)",
+          "locked_no_moisture_response": "Locked (No soil moisture response)",
+          "standby": "Standby"
+        }
+      },
+      "irrigation_daily_runtime": {
+        "name": "Daily irrigation runtime"
+      },
+      "soil_moisture": {
+        "name": "Soil moisture"
+      },
+      "reservoir_ec": {
+        "name": "Reservoir EC"
+      },
+      "reservoir_ph": {
+        "name": "Reservoir pH"
+      },
+      "reservoir_water_temperature": {
+        "name": "Reservoir water temperature"
       }
     },
     "binary_sensor": {
@@ -618,6 +653,12 @@
       },
       "curing_burp_needed": {
         "name": "Burp jar needed"
+      },
+      "irrigation_lockout": {
+        "name": "Irrigation safety lockout"
+      },
+      "reservoir_nutrient_drift": {
+        "name": "Reservoir EC/pH/temp drift"
       }
     },
     "number": {
@@ -666,6 +707,12 @@
       },
       "inspection_light": {
         "name": "Inspection light (10 min)"
+      },
+      "water_now": {
+        "name": "Water now (bounded pulse)"
+      },
+      "reset_irrigation_lockout": {
+        "name": "Reset irrigation lockout"
       }
     },
     "climate": {

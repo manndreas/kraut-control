@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant
 
 from ..const import (
@@ -17,9 +18,11 @@ from ..const import (
     CONF_GROW_LIGHT,
     CONF_HEATER,
     CONF_HUMIDIFIER,
+    CONF_IRRIGATION_ACTUATOR,
     CONF_MIN_DIM_PERCENT,
     CONF_POWER_SENSOR,
     DEFAULT_MIN_DIM_PERCENT,
+    SUBENTRY_TYPE_IRRIGATION_ZONE,
 )
 from ..engine.models import ActuatorRole
 from .base import DEFAULT_WRITE_GUARD, HardwareAdapter, WriteGuardConfig
@@ -100,6 +103,7 @@ def build_tent_adapters(
     data: Mapping[str, Any],
     options: Mapping[str, Any],
     override_tracker: ManualOverrideTracker,
+    subentries: Iterable[ConfigSubentry] = (),
 ) -> dict[str, HardwareAdapter]:
     """Build all configured primary tent adapters for a growbox ConfigEntry."""
     adapters: dict[str, HardwareAdapter] = {}
@@ -160,6 +164,20 @@ def build_tent_adapters(
                 entity_id=entity_id,
                 role=role,
                 override_tracker=override_tracker,
+            )
+
+    # Irrigation actuators execute crisp short pulses -> 0s rate-limit guard
+    pulse_guard = WriteGuardConfig(min_command_interval_s=0.0)
+    for sub in subentries:
+        if sub.subentry_type != SUBENTRY_TYPE_IRRIGATION_ZONE:
+            continue
+        if (act_id := _optional_str(sub.data.get(CONF_IRRIGATION_ACTUATOR))) is not None:
+            adapters[act_id] = create_entity_adapter(
+                hass,
+                entity_id=act_id,
+                role=ActuatorRole.IRRIGATION_VALVE,
+                override_tracker=override_tracker,
+                write_guard=pulse_guard,
             )
 
     return adapters

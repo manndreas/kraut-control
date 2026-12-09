@@ -1,0 +1,537 @@
+"""Deterministic unit and Home Assistant integration tests for Phase 4 Modular Irrigation."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, time, timedelta
+
+import pytest
+from homeassistant import config_entries
+from homeassistant.const import ATTR_ENTITY_ID, CONF_NAME
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant.common import async_fire_time_changed
+
+from custom_components.kraut_control.const import (
+    CONF_CARBON_FILTER_INSTALLED,
+    CONF_CIRCULATION_FANS,
+    CONF_DAILY_MAX_SECONDS,
+    CONF_EC_SENSOR,
+    CONF_GENETICS_TYPE,
+    CONF_GROW_LIGHT,
+    CONF_HUMIDITY_SENSORS,
+    CONF_INITIAL_PHASE,
+    CONF_INTERVAL_HOURS,
+    CONF_IRRIGATION_ACTUATOR,
+    CONF_IRRIGATION_MODE,
+    CONF_LEAK_SENSOR,
+    CONF_LIGHTS_ON_TIME,
+    CONF_MAX_PULSE_WATCHDOG_SECONDS,
+    CONF_OPERATING_MODE,
+    CONF_PH_SENSOR,
+    CONF_PHASE_DAY,
+    CONF_PULSE_SECONDS,
+    CONF_RESERVOIR_EMPTY_SENSOR,
+    CONF_SOIL_MOISTURE_SENSOR,
+    CONF_SUBSTRATE_TYPE,
+    CONF_TEMP_SENSORS,
+    CONF_WATER_TEMP_SENSOR,
+    CONF_ZONE_NAME,
+    DOMAIN,
+    IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+    SUBENTRY_TYPE_IRRIGATION_ZONE,
+)
+from custom_components.kraut_control.engine import (
+    GrowthPhase,
+    IrrigationMode,
+    IrrigationZoneConfig,
+    IrrigationZonePersistentState,
+    IrrigationZoneStatus,
+    IrrigationZoneTelemetry,
+    OperatingMode,
+    PhotoperiodWindow,
+    SubstrateType,
+    evaluate_irrigation_zone,
+    resolve_zone_vwc_band,
+)
+from custom_components.kraut_control.store import StoredGrowboxState
+
+
+def _midday_window() -> PhotoperiodWindow:
+    return PhotoperiodWindow(
+        is_lights_on=True,
+        minutes_into_period=240.0,
+        minutes_until_transition=360.0,
+        in_pre_dark_purge=False,
+    )
+
+
+def _dark_window() -> PhotoperiodWindow:
+    return PhotoperiodWindow(
+        is_lights_on=False,
+        minutes_into_period=120.0,
+        minutes_until_transition=480.0,
+        in_pre_dark_purge=False,
+    )
+
+
+def test_five_layer_flood_and_hardware_safety_interlocks() -> None:
+    """Verify Leak, Empty-Reservoir/Dry-Run, Pulse-Watchdog, Daily-Cap, and closed-loop dVWC."""
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    cfg = IrrigationZoneConfig(
+        zone_id="z1",
+        name="Coco Bed",
+        actuator_id="valve.coco",
+        substrate=SubstrateType.COCO_ROCKWOOL,
+        mode=IrrigationMode.MOISTURE_AUTOPILOT,
+        pulse_seconds=12.0,
+        max_pulse_watchdog_seconds=30.0,
+        daily_max_seconds=90.0,
+    )
+
+    # Layer 1: Leak sensor triggers immediate P0 lockout
+    r_leak = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=30.0, leak_detected=True),
+        state=IrrigationZonePersistentState(pulse_started_at=now - timedelta(seconds=4)),
+    )
+    assert r_leak.status is IrrigationZoneStatus.LOCKED_LEAK
+    assert r_leak.command.turn_on is False
+    assert r_leak.state.locked_status is IrrigationZoneStatus.LOCKED_LEAK
+
+    # Layer 2: Dry-run wattage (< 3W after 5s running) and float switch lockout
+    r_dry = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=30.0, pump_power_w=0.8),
+        state=IrrigationZonePersistentState(pulse_started_at=now - timedelta(seconds=7)),
+    )
+    assert r_dry.status is IrrigationZoneStatus.LOCKED_EMPTY_RESERVOIR
+    assert r_dry.command.turn_on is False
+
+    # Layer 3: Max-pulse runtime watchdog trips at >= 30s
+    r_wd = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=30.0),
+        state=IrrigationZonePersistentState(pulse_started_at=now - timedelta(seconds=31)),
+    )
+    assert r_wd.status is IrrigationZoneStatus.LOCKED_PULSE_WATCHDOG
+    assert r_wd.command.turn_on is False
+
+    # Layer 4: Reboot-persisted daily runtime cap trips at >= 90s
+    r_cap = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=30.0, actuator_is_on=True),
+        state=IrrigationZonePersistentState(daily_runtime_seconds=85.0),
+        dt_seconds=6.0,
+    )
+    assert r_cap.status is IrrigationZoneStatus.LOCKED_DAILY_CAP
+    assert r_cap.command.turn_on is False
+
+    # Layer 5: Closed-loop dVWC response watchdog catches dislodged dripper / dead probe!
+    # Coco requires >= 2.0% rise after 2 pulses; probe stays flat at 34.0% -> LOCKED!
+    st = IrrigationZonePersistentState()
+    for _ in range(2):
+        # Start pulse
+        p_start = evaluate_irrigation_zone(
+            now_utc=now,
+            operating_mode=OperatingMode.AUTOPILOT,
+            phase=GrowthPhase.EARLY_FLOWER,
+            photoperiod=_midday_window(),
+            config=cfg,
+            telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=34.0),
+            state=st,
+        )
+        assert p_start.status is IrrigationZoneStatus.PULSING
+        assert p_start.command.turn_on is True
+        now += timedelta(seconds=12)
+
+        # End pulse -> enters 4-min soak
+        p_soak = evaluate_irrigation_zone(
+            now_utc=now,
+            operating_mode=OperatingMode.AUTOPILOT,
+            phase=GrowthPhase.EARLY_FLOWER,
+            photoperiod=_midday_window(),
+            config=cfg,
+            telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=34.0),
+            state=p_start.state,
+            dt_seconds=12.0,
+        )
+        assert p_soak.status is IrrigationZoneStatus.SOAKING
+        assert p_soak.command.turn_on is False
+
+        # Mid-soak tick holds valve closed
+        now += timedelta(minutes=2)
+        mid_soak = evaluate_irrigation_zone(
+            now_utc=now,
+            operating_mode=OperatingMode.AUTOPILOT,
+            phase=GrowthPhase.EARLY_FLOWER,
+            photoperiod=_midday_window(),
+            config=cfg,
+            telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=34.2),
+            state=p_soak.state,
+            dt_seconds=120.0,
+        )
+        assert mid_soak.status is IrrigationZoneStatus.SOAKING
+
+        # Finish soak
+        now += timedelta(minutes=3)
+        after_soak = evaluate_irrigation_zone(
+            now_utc=now,
+            operating_mode=OperatingMode.AUTOPILOT,
+            phase=GrowthPhase.EARLY_FLOWER,
+            photoperiod=_midday_window(),
+            config=cfg,
+            telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=34.2),
+            state=mid_soak.state,
+            dt_seconds=180.0,
+        )
+        st = after_soak.state
+
+    assert st.locked_status is IrrigationZoneStatus.LOCKED_NO_MOISTURE_RESPONSE
+
+    # Latched NO_MOISTURE_RESPONSE stays locked on subsequent ticks + survives Store serialization
+    still_locked = evaluate_irrigation_zone(
+        now_utc=now + timedelta(minutes=1),
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=34.2),
+        state=st,
+    )
+    assert still_locked.status is IrrigationZoneStatus.LOCKED_NO_MOISTURE_RESPONSE
+
+    env = StoredGrowboxState(irrigation_zones={"z1": st})
+    restored = StoredGrowboxState.from_dict(env.to_dict())
+    assert (
+        restored.irrigation_zones["z1"].locked_status
+        is IrrigationZoneStatus.LOCKED_NO_MOISTURE_RESPONSE
+    )
+    bad_lock = StoredGrowboxState.from_dict(
+        {"irrigation_zones": {"z1": {"locked_status": "bogus_status"}}}
+    )
+    assert bad_lock.irrigation_zones["z1"].locked_status is None
+
+
+def test_crop_steering_saturation_interval_advisor_standby_and_drift() -> None:
+    """Verify Pulse & Soak completion, daytime guard, interval mode, Advisor, and EC/pH drift."""
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    assert resolve_zone_vwc_band(SubstrateType.LIVING_SOIL, GrowthPhase.EARLY_VEG).low == 48.0
+    assert resolve_zone_vwc_band(SubstrateType.LIVING_SOIL, GrowthPhase.LATE_FLOWER).low == 45.0
+
+    coco_cfg = IrrigationZoneConfig(
+        zone_id="z1",
+        name="Pot 1",
+        actuator_id="valve.p1",
+        substrate=SubstrateType.COCO_ROCKWOOL,
+        mode=IrrigationMode.MOISTURE_AUTOPILOT,
+        pulse_seconds=12.0,
+    )
+
+    # Reaching target VWC >= 62% at end of soak finishes cycle cleanly -> IDLE
+    saturated = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.LATE_FLOWER,
+        photoperiod=_midday_window(),
+        config=coco_cfg,
+        telemetry=IrrigationZoneTelemetry(
+            soil_moisture_vwc_pct=63.5,
+            ec_ms_cm=4.1,
+            ph=7.4,
+            water_temp_c=27.5,
+        ),
+        state=IrrigationZonePersistentState(
+            soak_until=now - timedelta(seconds=1),
+            cycle_baseline_vwc_pct=34.0,
+            pulses_in_current_cycle=2,
+        ),
+    )
+    assert saturated.status is IrrigationZoneStatus.IDLE
+    assert saturated.nutrient_drift_detected is True
+    assert len(saturated.safety_events) == 3
+
+    # Dark period blocks dryback watering -> DARK_WINDOW_BLOCKED
+    dark_blocked = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.LATE_FLOWER,
+        photoperiod=_dark_window(),
+        config=coco_cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=30.0),
+    )
+    assert dark_blocked.status is IrrigationZoneStatus.DARK_WINDOW_BLOCKED
+    assert dark_blocked.command.turn_on is False
+
+    # Advisor mode emits recommendation without opening valve
+    advisor_res = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.ADVISOR,
+        phase=GrowthPhase.LATE_FLOWER,
+        photoperiod=_midday_window(),
+        config=coco_cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=30.0),
+    )
+    assert advisor_res.command.turn_on is False
+    assert advisor_res.advisor_recommendation is not None
+
+    # Interval mode: dark blocked -> midday pulse -> mid-pulse hold -> complete -> not yet due
+    int_cfg = IrrigationZoneConfig(
+        zone_id="z2",
+        name="Soil Bed",
+        actuator_id="switch.pump",
+        substrate=SubstrateType.STANDARD_SOIL,
+        mode=IrrigationMode.INTERVAL,
+        interval_hours=24.0,
+        pulse_seconds=20.0,
+    )
+    int_dark = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        photoperiod=_dark_window(),
+        config=int_cfg,
+        telemetry=IrrigationZoneTelemetry(),
+    )
+    assert int_dark.status is IrrigationZoneStatus.DARK_WINDOW_BLOCKED
+
+    int_start = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        photoperiod=_midday_window(),
+        config=int_cfg,
+        telemetry=IrrigationZoneTelemetry(),
+    )
+    assert int_start.status is IrrigationZoneStatus.PULSING
+    assert int_start.command.turn_on is True
+
+    int_mid = evaluate_irrigation_zone(
+        now_utc=now + timedelta(seconds=10),
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        photoperiod=_midday_window(),
+        config=int_cfg,
+        telemetry=IrrigationZoneTelemetry(),
+        state=int_start.state,
+        dt_seconds=10.0,
+    )
+    assert int_mid.status is IrrigationZoneStatus.PULSING
+    assert int_mid.command.turn_on is True
+
+    int_done = evaluate_irrigation_zone(
+        now_utc=now + timedelta(seconds=21),
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        photoperiod=_midday_window(),
+        config=int_cfg,
+        telemetry=IrrigationZoneTelemetry(),
+        state=int_mid.state,
+        dt_seconds=11.0,
+    )
+    assert int_done.status is IrrigationZoneStatus.IDLE
+    assert int_done.command.turn_on is False
+
+    int_wait = evaluate_irrigation_zone(
+        now_utc=now + timedelta(hours=4),
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        photoperiod=_midday_window(),
+        config=int_cfg,
+        telemetry=IrrigationZoneTelemetry(),
+        state=int_done.state,
+    )
+    assert int_wait.status is IrrigationZoneStatus.IDLE
+    assert int_wait.command.turn_on is False
+
+    # Standby / Drying mode stays STANDBY unless manual Water Now is requested
+    stby = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.STANDBY,
+        phase=GrowthPhase.DRYING,
+        photoperiod=_dark_window(),
+        config=int_cfg,
+        telemetry=IrrigationZoneTelemetry(),
+    )
+    assert stby.status is IrrigationZoneStatus.STANDBY
+
+    man = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.STANDBY,
+        phase=GrowthPhase.EARLY_VEG,
+        photoperiod=_dark_window(),
+        config=int_cfg,
+        telemetry=IrrigationZoneTelemetry(),
+        state=IrrigationZonePersistentState(manual_pulse_requested=True),
+    )
+    assert man.status is IrrigationZoneStatus.MANUAL_PULSE
+    assert man.command.turn_on is True
+
+    man_mid = evaluate_irrigation_zone(
+        now_utc=now + timedelta(seconds=5),
+        operating_mode=OperatingMode.STANDBY,
+        phase=GrowthPhase.EARLY_VEG,
+        photoperiod=_dark_window(),
+        config=int_cfg,
+        telemetry=IrrigationZoneTelemetry(),
+        state=man.state,
+        dt_seconds=5.0,
+    )
+    assert man_mid.status is IrrigationZoneStatus.MANUAL_PULSE
+
+
+async def test_irrigation_subentry_entities_water_now_and_lockout_reset_in_ha(
+    hass: HomeAssistant,
+) -> None:
+    """Verify end-to-end HA subentry entities, Water Now button, leak lockout, and reset."""
+    valve_calls: list[ServiceCall] = []
+
+    async def _rec_valve(call: ServiceCall) -> None:
+        valve_calls.append(call)
+
+    for srv in ("open_valve", "close_valve", "set_valve_position"):
+        if not hass.services.has_service("valve", srv):
+            hass.services.async_register("valve", srv, _rec_valve)
+    for srv in ("turn_on", "turn_off"):
+        if not hass.services.has_service("light", srv):
+            hass.services.async_register("light", srv, _rec_valve)
+
+    hass.states.async_set("sensor.tent_t", "24.5")
+    hass.states.async_set("sensor.tent_h", "55.0")
+    hass.states.async_set("light.led", "on")
+    hass.states.async_set("valve.bed_1", "closed", {"supported_features": 0})
+    hass.states.async_set("sensor.bed_1_vwc", "54.0")
+    hass.states.async_set("sensor.res_ec", "2.1")
+    hass.states.async_set("sensor.res_ph", "5.9")
+    hass.states.async_set("sensor.res_temp", "20.2")
+    hass.states.async_set("binary_sensor.res_empty", "off")
+    hass.states.async_set("binary_sensor.floor_leak", "off")
+
+    s1 = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    fid = str(s1.get("flow_id"))
+    await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_NAME: "Coco Tent",
+            CONF_TEMP_SENSORS: ["sensor.tent_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.tent_h"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_flower",
+            CONF_PHASE_DAY: 7,
+        },
+    )
+    await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_GROW_LIGHT: "light.led",
+            CONF_LIGHTS_ON_TIME: time(0, 0).isoformat(),
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+        },
+    )
+    done = await hass.config_entries.flow.async_configure(
+        fid,
+        {CONF_OPERATING_MODE: "autopilot"},
+    )
+    entry = done.get("result")
+    assert entry is not None
+
+    opt_menu = await hass.config_entries.options.async_init(entry.entry_id)
+    opt_aux = await hass.config_entries.options.async_configure(
+        str(opt_menu.get("flow_id")),
+        {"next_step_id": "auxiliary_sensors"},
+    )
+    await hass.config_entries.options.async_configure(
+        str(opt_aux.get("flow_id")),
+        {CONF_LEAK_SENSOR: "binary_sensor.floor_leak"},
+    )
+    await hass.async_block_till_done()
+
+    # Add Irrigation Zone subentry with VWC, EC, pH, Water Temp, and Reservoir Empty float
+    irr_init = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(irr_init.get("flow_id")),
+        {
+            CONF_ZONE_NAME: "Bed 1",
+            CONF_IRRIGATION_ACTUATOR: "valve.bed_1",
+            CONF_SUBSTRATE_TYPE: "coco_rockwool",
+            CONF_IRRIGATION_MODE: IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+            CONF_SOIL_MOISTURE_SENSOR: "sensor.bed_1_vwc",
+            CONF_INTERVAL_HOURS: 24,
+            CONF_PULSE_SECONDS: 12,
+            CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
+            CONF_DAILY_MAX_SECONDS: 180,
+            CONF_RESERVOIR_EMPTY_SENSOR: "binary_sensor.res_empty",
+            CONF_EC_SENSOR: "sensor.res_ec",
+            CONF_PH_SENSOR: "sensor.res_ph",
+            CONF_WATER_TEMP_SENSOR: "sensor.res_temp",
+        },
+    )
+    await hass.async_block_till_done()
+
+    # Verify capability-driven sensors on the Bed 1 child device
+    assert hass.states.get("sensor.bed_1_irrigation_status") is not None
+    assert float(hass.states.get("sensor.bed_1_soil_moisture").state) == pytest.approx(54.0)  # type: ignore[union-attr]
+    assert float(hass.states.get("sensor.bed_1_reservoir_ec").state) == pytest.approx(2.1)  # type: ignore[union-attr]
+    assert float(hass.states.get("sensor.bed_1_reservoir_ph").state) == pytest.approx(5.9)  # type: ignore[union-attr]
+    assert (
+        float(hass.states.get("sensor.bed_1_reservoir_water_temperature").state)  # type: ignore[union-attr]
+        == pytest.approx(20.2)
+    )
+    assert hass.states.get("binary_sensor.bed_1_reservoir_ec_ph_temp_drift").state == "off"  # type: ignore[union-attr]
+
+    # Press "Water Now" button -> opens valve.bed_1, schedules exact pulse timer, and auto-closes!
+    await hass.services.async_call(
+        "button",
+        "press",
+        {ATTR_ENTITY_ID: "button.bed_1_water_now_bounded_pulse"},
+        blocking=True,
+    )
+    assert hass.states.get("sensor.bed_1_irrigation_status").state == "manual_pulse"  # type: ignore[union-attr]
+    assert any(c.service == "open_valve" for c in valve_calls)
+
+    # Fire exact 13s wakeup timer -> pulse ends automatically and resets daily budget on rollover
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=13))
+    await hass.async_block_till_done()
+
+    entry.runtime_data.state.daily_budget_date = "2020-01-01"
+    entry.runtime_data.state.maintenance_pause_until = dt_util.utcnow() - timedelta(seconds=1)
+    entry.runtime_data.state.inspection_light_until = dt_util.utcnow() - timedelta(seconds=1)
+    await entry.runtime_data.coordinator.async_refresh()
+
+    # Trigger floor water-leak sensor -> immediate P0 emergency lockout & close_valve!
+    hass.states.async_set("valve.bed_1", "open", {"supported_features": 0})
+    hass.states.async_set("binary_sensor.floor_leak", "on")
+    await hass.async_block_till_done()
+
+    assert hass.states.get("sensor.bed_1_irrigation_status").state == "locked_leak"  # type: ignore[union-attr]
+    assert hass.states.get("binary_sensor.bed_1_irrigation_safety_lockout").state == "on"  # type: ignore[union-attr]
+    assert any(c.service == "close_valve" for c in valve_calls)
+
+    # Clear leak and press "Reset irrigation lockout" button -> zone returns to idle/ready!
+    hass.states.async_set("binary_sensor.floor_leak", "off")
+    await hass.services.async_call(
+        "button",
+        "press",
+        {ATTR_ENTITY_ID: "button.bed_1_reset_irrigation_lockout"},
+        blocking=True,
+    )
+    assert hass.states.get("binary_sensor.bed_1_irrigation_safety_lockout").state == "off"  # type: ignore[union-attr]

@@ -8,6 +8,7 @@ from typing import Any
 
 from custom_components.kraut_control.binary_sensor import GROWBOX_BINARY_SENSOR_DESCRIPTIONS
 from custom_components.kraut_control.button import BUTTON_DESCRIPTIONS
+from custom_components.kraut_control.engine import IrrigationZoneStatus
 from custom_components.kraut_control.engine.models import (
     ControllerStatus,
     FusionStrategy,
@@ -20,6 +21,7 @@ from custom_components.kraut_control.engine.models import (
 from custom_components.kraut_control.number import NUMBER_DESCRIPTIONS
 from custom_components.kraut_control.sensor import (
     GROWBOX_SENSOR_DESCRIPTIONS,
+    IRRIGATION_SENSOR_DESCRIPTIONS,
     LUNG_ROOM_ABSOLUTE_HUMIDITY_DESCRIPTION,
 )
 from custom_components.kraut_control.switch import SWITCH_DESCRIPTIONS
@@ -82,18 +84,28 @@ def test_translations_match_strings_and_enum_options() -> None:
     }
     assert set(selectors["substrate_type"]["options"]) == {e.value for e in SubstrateType}
 
-    # Verify every Phase 3 entity translation_key and ControllerStatus ENUM state is translated
+    # Verify every Phase 3 & Phase 4 entity translation_key and ENUM state is translated
     ent = strings["entity"]
     assert set(ent["sensor"]["status"]["state"]) == {s.value for s in ControllerStatus}
+    assert set(ent["sensor"]["irrigation_status"]["state"]) == {
+        s.value for s in IrrigationZoneStatus
+    }
     assert set(ent["sensor"]) == {
         *(d.key for d in GROWBOX_SENSOR_DESCRIPTIONS),
+        *(d.key for d in IRRIGATION_SENSOR_DESCRIPTIONS),
         LUNG_ROOM_ABSOLUTE_HUMIDITY_DESCRIPTION.key,
         "curing_jar_humidity",
     }
     assert set(ent["binary_sensor"]) == {
         *(d.key for d in GROWBOX_BINARY_SENSOR_DESCRIPTIONS),
         "curing_burp_needed",
+        "irrigation_lockout",
+        "reservoir_nutrient_drift",
     }
     assert set(ent["number"]) == {d.key for d in NUMBER_DESCRIPTIONS}
     assert set(ent["switch"]) == {d.key for d in SWITCH_DESCRIPTIONS}
-    assert set(ent["button"]) == {d.key for d in BUTTON_DESCRIPTIONS}
+    assert set(ent["button"]) == {
+        *(d.key for d in BUTTON_DESCRIPTIONS),
+        "water_now",
+        "reset_irrigation_lockout",
+    }

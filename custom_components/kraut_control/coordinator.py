@@ -12,7 +12,11 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
-from homeassistant.helpers.event import EventStateChangedData, async_track_state_change_event
+from homeassistant.helpers.event import (
+    EventStateChangedData,
+    async_track_point_in_utc_time,
+    async_track_state_change_event,
+)
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
@@ -32,29 +36,38 @@ from .const import (
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_NAME,
     CONF_CONTAINER_TEMP_SENSOR,
+    CONF_DAILY_MAX_SECONDS,
     CONF_DAY_LEAF_TEMP_OFFSET_C,
     CONF_DAY_TEMP_HIGH_C,
     CONF_DAY_TEMP_LOW_C,
+    CONF_EC_SENSOR,
     CONF_FUSION_STRATEGY,
     CONF_GENETICS_TYPE,
     CONF_HUMIDITY_SENSORS,
+    CONF_INTERVAL_HOURS,
     CONF_IR_LEAF_TEMP_SENSOR,
+    CONF_IRRIGATION_ACTUATOR,
+    CONF_IRRIGATION_MODE,
     CONF_LEAK_SENSOR,
     CONF_LIGHTS_ON_TIME,
+    CONF_MAX_PULSE_WATCHDOG_SECONDS,
     CONF_MAX_ROOM_RH_PCT,
     CONF_MIN_DIM_PERCENT,
     CONF_NIGHT_LEAF_TEMP_OFFSET_C,
     CONF_NIGHT_TEMP_HIGH_C,
     CONF_NIGHT_TEMP_LOW_C,
     CONF_OUTDOOR_WEATHER_ENTITY,
+    CONF_PH_SENSOR,
     CONF_PHOTOPERIOD_HOURS_ON,
     CONF_PPFD_SENSOR,
     CONF_PROPAGATION_DOME_USED,
+    CONF_PULSE_SECONDS,
     CONF_QUIET_HOURS_ENABLED,
     CONF_QUIET_HOURS_END,
     CONF_QUIET_HOURS_START,
     CONF_QUIET_MAX_FAN_PCT,
     CONF_RECIPE_NAME,
+    CONF_RESERVOIR_EMPTY_SENSOR,
     CONF_ROOM_CLIMATE,
     CONF_ROOM_DEHUMIDIFIER,
     CONF_ROOM_EXTRACT_FAN,
@@ -63,26 +76,34 @@ from .const import (
     CONF_ROOM_TEMP_SENSORS,
     CONF_ROOM_VENTILATION_ENTITY,
     CONF_SHADING_COVERS,
+    CONF_SOIL_MOISTURE_SENSOR,
     CONF_STANDBY_BASELINE_PRESET,
     CONF_STANDBY_RELEASE_POLICY,
+    CONF_SUBSTRATE_TYPE,
     CONF_TARGET_RH_HIGH_PCT,
     CONF_TARGET_RH_LOW_PCT,
     CONF_TARGET_VPD_HIGH_KPA,
     CONF_TARGET_VPD_LOW_KPA,
     CONF_TEMP_SENSORS,
     CONF_TENT_DOOR_SENSOR,
+    CONF_WATER_TEMP_SENSOR,
     CONF_WINDOW_SENSORS,
+    CONF_ZONE_NAME,
     DEFAULT_AUTOFLOWER_HOURS_ON,
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_CURING_JAR_BURP_RH_PCT,
+    DEFAULT_DAILY_MAX_SECONDS,
     DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
+    DEFAULT_INTERVAL_HOURS,
     DEFAULT_LIGHTS_ON_TIME,
     DEFAULT_LUNG_ROOM_MAX_RH_PCT,
     DEFAULT_MAINTENANCE_PAUSE_MINUTES,
     DEFAULT_MAX_EXHAUST_PCT,
+    DEFAULT_MAX_PULSE_WATCHDOG_SECONDS,
     DEFAULT_MIN_DIM_PERCENT,
     DEFAULT_MIN_ODOR_EXHAUST_PCT,
     DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
+    DEFAULT_PULSE_SECONDS,
     DEFAULT_QUIET_HOURS_END,
     DEFAULT_QUIET_HOURS_START,
     DEFAULT_QUIET_MAX_FAN_PCT,
@@ -99,6 +120,7 @@ from .const import (
     OPT_SUNRISE_RAMP_MINUTES,
     OPT_VPD_OFFSET_KPA,
     SUBENTRY_TYPE_CURING_CONTAINER,
+    SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
     SUBENTRY_TYPE_PHASE_RECIPE,
 )
@@ -110,21 +132,29 @@ from .engine import (
     FusionStrategy,
     GeneticsType,
     GrowthPhase,
+    IrrigationMode,
+    IrrigationZoneConfig,
+    IrrigationZonePersistentState,
+    IrrigationZoneResult,
+    IrrigationZoneTelemetry,
     LungRoomArbitrationResult,
     LungRoomDemand,
     OperatingMode,
     PersistentCounters,
     PhaseProfile,
+    PhotoperiodWindow,
     RangeBand,
     SensorPlacement,
     SensorSample,
     SharedLungRoomTargets,
     StandbyReleasePolicy,
+    SubstrateType,
     TickResult,
     TickSnapshot,
     ZoneEnvironment,
     ZoneKind,
     arbitrate_lung_room,
+    evaluate_irrigation_zone,
     evaluate_photoperiod_window,
     evaluate_tick,
     fuse_zone_environment,
@@ -317,12 +347,22 @@ class LungRoomDomainCoordinator:
 
 
 @dataclass(frozen=True, slots=True)
+class IrrigationZoneRuntime:
+    """Evaluated telemetry + decision for one configured Irrigation Zone."""
+
+    config: IrrigationZoneConfig
+    telemetry: IrrigationZoneTelemetry
+    result: IrrigationZoneResult
+
+
+@dataclass(frozen=True, slots=True)
 class GrowboxCoordinatorData:
     """Latest evaluated snapshot + decision exposed to all KrautControl entities."""
 
     snapshot: TickSnapshot
     result: TickResult
     room_arbitration: LungRoomArbitrationResult | None
+    irrigation_zones: dict[str, IrrigationZoneRuntime]
     sensor_degraded: bool
     in_startup_grace: bool
 
@@ -358,6 +398,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self._domain_arbiter = domain_arbiter
         self._room_key: str | None = None
         self._unsub_critical: CALLBACK_TYPE | None = None
+        self._unsub_pulse_timer: CALLBACK_TYPE | None = None
         self._suppress_next_reload = False
 
         lung_sub = self.lung_room_subentry
@@ -384,6 +425,15 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             for sub in self.entry.subentries.values()
             if sub.subentry_type == SUBENTRY_TYPE_PHASE_RECIPE
         }
+
+    @property
+    def irrigation_zone_subentries(self) -> tuple[ConfigSubentry, ...]:
+        """Return configured Irrigation Zone subentries."""
+        return tuple(
+            sub
+            for sub in self.entry.subentries.values()
+            if sub.subentry_type == SUBENTRY_TYPE_IRRIGATION_ZONE
+        )
 
     @property
     def curing_container_subentries(self) -> tuple[ConfigSubentry, ...]:
@@ -414,6 +464,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         for key in (CONF_TENT_DOOR_SENSOR, CONF_LEAK_SENSOR):
             if (eid := _opt_str(self.entry.options.get(key))) is not None:
                 watched.append(eid)
+        for irr_sub in self.irrigation_zone_subentries:
+            if (res_id := _opt_str(irr_sub.data.get(CONF_RESERVOIR_EMPTY_SENSOR))) is not None:
+                watched.append(res_id)
         lung_sub = self.lung_room_subentry
         if lung_sub is not None:
             for win_id in lung_sub.data.get(CONF_WINDOW_SENSORS, ()):
@@ -427,10 +480,13 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             )
 
     def async_stop_listeners(self) -> None:
-        """Unsubscribe critical sensor listeners."""
+        """Unsubscribe critical sensor and pulse wakeup listeners."""
         if self._unsub_critical is not None:
             self._unsub_critical()
             self._unsub_critical = None
+        if self._unsub_pulse_timer is not None:
+            self._unsub_pulse_timer()
+            self._unsub_pulse_timer = None
 
     async def async_shutdown_entry(self) -> None:
         """Cleanly unregister from the domain Lung-Room arbiter on entry unload."""
@@ -536,6 +592,39 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             self._suppress_next_reload = False
         await self.async_refresh()
 
+    async def async_water_zone_now(self, subentry_id: str) -> None:
+        """Trigger a single watchdog-bounded manual watering pulse on ``subentry_id``."""
+        prev = self.stored_state.irrigation_zones.get(
+            subentry_id,
+            IrrigationZonePersistentState(),
+        )
+        self.stored_state.irrigation_zones[subentry_id] = IrrigationZonePersistentState(
+            daily_runtime_seconds=prev.daily_runtime_seconds,
+            pulse_started_at=prev.pulse_started_at,
+            pulse_is_manual=prev.pulse_is_manual,
+            soak_until=prev.soak_until,
+            last_completed_watering_at=prev.last_completed_watering_at,
+            cycle_baseline_vwc_pct=prev.cycle_baseline_vwc_pct,
+            pulses_in_current_cycle=prev.pulses_in_current_cycle,
+            locked_status=prev.locked_status,
+            manual_pulse_requested=True,
+        )
+        await self.store.async_save(self.stored_state)
+        await self.async_refresh()
+
+    async def async_clear_zone_lockout(self, subentry_id: str) -> None:
+        """Reset a latched irrigation lockout on ``subentry_id`` after grower inspection."""
+        prev = self.stored_state.irrigation_zones.get(
+            subentry_id,
+            IrrigationZonePersistentState(),
+        )
+        self.stored_state.irrigation_zones[subentry_id] = IrrigationZonePersistentState(
+            daily_runtime_seconds=prev.daily_runtime_seconds,
+            last_completed_watering_at=prev.last_completed_watering_at,
+        )
+        await self.store.async_save(self.stored_state)
+        await self.async_refresh()
+
     async def _async_update_data(self) -> GrowboxCoordinatorData:
         """Gather live HA states, execute pure ``evaluate_tick``, and apply commands."""
         now_utc = dt_util.utcnow()
@@ -559,6 +648,25 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 last_tick_utc=prev.last_tick_utc,
                 stability_score_ema=prev.stability_score_ema,
             )
+            for z_id, z_st in list(self.stored_state.irrigation_zones.items()):
+                self.stored_state.irrigation_zones[z_id] = IrrigationZonePersistentState(
+                    daily_runtime_seconds=0.0,
+                    pulse_started_at=z_st.pulse_started_at,
+                    pulse_is_manual=z_st.pulse_is_manual,
+                    soak_until=z_st.soak_until,
+                    last_completed_watering_at=z_st.last_completed_watering_at,
+                    cycle_baseline_vwc_pct=z_st.cycle_baseline_vwc_pct,
+                    pulses_in_current_cycle=z_st.pulses_in_current_cycle,
+                    locked_status=z_st.locked_status,
+                    manual_pulse_requested=z_st.manual_pulse_requested,
+                )
+
+        prev_tick_utc = self.stored_state.counters.last_tick_utc
+        dt_seconds = (
+            min(600.0, max(0.0, (now_utc - prev_tick_utc).total_seconds()))
+            if prev_tick_utc is not None
+            else 0.0
+        )
 
         cfg = self._build_controller_config()
         targets = self._build_effective_targets()
@@ -600,7 +708,31 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         )
 
         result = evaluate_tick(snapshot, growbox_id=self.entry.entry_id)
-        self.stored_state.counters = result.counters
+        irrigation_runtimes, next_irr_wakeup = self._evaluate_all_irrigation_zones(
+            now_utc=now_utc,
+            dt_seconds=dt_seconds,
+            targets=targets,
+            photoperiod=photo_win,
+            tent_leak_detected=growbox_env.leak_detected,
+        )
+        daily_irr_pairs = tuple(
+            (z_id, rt.result.state.daily_runtime_seconds)
+            for z_id, rt in sorted(irrigation_runtimes.items())
+        )
+        rc = result.counters
+        self.stored_state.counters = PersistentCounters(
+            run_started_at=rc.run_started_at,
+            phase_started_at=rc.phase_started_at,
+            accumulated_dli_mol_m2_d=rc.accumulated_dli_mol_m2_d,
+            daily_irrigation_seconds=daily_irr_pairs,
+            carbon_filter_wear_hours=rc.carbon_filter_wear_hours,
+            energy_kwh_current_run=rc.energy_kwh_current_run,
+            pi_integral_error=rc.pi_integral_error,
+            drying_equilibrium_hours=rc.drying_equilibrium_hours,
+            last_door_open_utc=rc.last_door_open_utc,
+            last_tick_utc=rc.last_tick_utc,
+            stability_score_ema=rc.stability_score_ema,
+        )
 
         if (
             self.stored_state.maintenance_pause_until is not None
@@ -620,6 +752,13 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             if adapter is not None:
                 await adapter.async_apply(cmd, now_utc=now_utc)
 
+        for rt in irrigation_runtimes.values():
+            adapter = self.adapters.get(rt.result.command.actuator_id)
+            if adapter is not None:
+                await adapter.async_apply(rt.result.command, now_utc=now_utc)
+
+        self._schedule_pulse_wakeup(next_irr_wakeup)
+
         room_arb: LungRoomArbitrationResult | None = None
         if self._room_key is not None:
             room_arb = await self._domain_arbiter.async_update_demand(
@@ -633,9 +772,108 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             snapshot=snapshot,
             result=result,
             room_arbitration=room_arb,
+            irrigation_zones=irrigation_runtimes,
             sensor_degraded=temp_res.degraded or rh_res.degraded,
             in_startup_grace=self.startup_grace.in_grace_period(),
         )
+
+    def _schedule_pulse_wakeup(self, next_utc: datetime | None) -> None:
+        """Schedule an exact point-in-time refresh so short watering pulses end on the second."""
+        if self._unsub_pulse_timer is not None:
+            self._unsub_pulse_timer()
+            self._unsub_pulse_timer = None
+        if next_utc is None:
+            return
+
+        @callback
+        def _on_timer(_fired_at: datetime) -> None:
+            self._unsub_pulse_timer = None
+            self.hass.async_create_task(self.async_request_refresh())
+
+        self._unsub_pulse_timer = async_track_point_in_utc_time(
+            self.hass,
+            _on_timer,
+            next_utc,
+        )
+
+    def _evaluate_all_irrigation_zones(
+        self,
+        *,
+        now_utc: datetime,
+        dt_seconds: float,
+        targets: EffectivePhaseTargets,
+        photoperiod: PhotoperiodWindow,
+        tent_leak_detected: bool,
+    ) -> tuple[dict[str, IrrigationZoneRuntime], datetime | None]:
+        runtimes: dict[str, IrrigationZoneRuntime] = {}
+        earliest_wakeup: datetime | None = None
+
+        for sub in self.irrigation_zone_subentries:
+            d = sub.data
+            act_id = str(d.get(CONF_IRRIGATION_ACTUATOR, ""))
+            cfg = IrrigationZoneConfig(
+                zone_id=sub.subentry_id,
+                name=str(d.get(CONF_ZONE_NAME, sub.title)),
+                actuator_id=act_id,
+                substrate=_safe_enum(
+                    SubstrateType,
+                    d.get(CONF_SUBSTRATE_TYPE),
+                    SubstrateType.STANDARD_SOIL,
+                ),
+                mode=_safe_enum(
+                    IrrigationMode,
+                    d.get(CONF_IRRIGATION_MODE),
+                    IrrigationMode.INTERVAL,
+                ),
+                interval_hours=float(d.get(CONF_INTERVAL_HOURS, DEFAULT_INTERVAL_HOURS)),
+                pulse_seconds=float(d.get(CONF_PULSE_SECONDS, DEFAULT_PULSE_SECONDS)),
+                max_pulse_watchdog_seconds=float(
+                    d.get(CONF_MAX_PULSE_WATCHDOG_SECONDS, DEFAULT_MAX_PULSE_WATCHDOG_SECONDS)
+                ),
+                daily_max_seconds=float(d.get(CONF_DAILY_MAX_SECONDS, DEFAULT_DAILY_MAX_SECONDS)),
+            )
+
+            adapter = self.adapters.get(act_id)
+            act_snap = adapter.read_snapshot(now_utc=now_utc) if adapter is not None else None
+            telemetry = IrrigationZoneTelemetry(
+                soil_moisture_vwc_pct=self._read_numeric(
+                    _opt_str(d.get(CONF_SOIL_MOISTURE_SENSOR))
+                ),
+                leak_detected=tent_leak_detected,
+                reservoir_empty=self._read_binary(_opt_str(d.get(CONF_RESERVOIR_EMPTY_SENSOR))),
+                actuator_is_on=bool(act_snap and act_snap.is_on),
+                pump_power_w=act_snap.power_w if act_snap is not None else None,
+                ec_ms_cm=self._read_numeric(_opt_str(d.get(CONF_EC_SENSOR))),
+                ph=self._read_numeric(_opt_str(d.get(CONF_PH_SENSOR))),
+                water_temp_c=self._read_numeric(_opt_str(d.get(CONF_WATER_TEMP_SENSOR))),
+            )
+
+            prev_state = self.stored_state.irrigation_zones.get(
+                sub.subentry_id,
+                IrrigationZonePersistentState(),
+            )
+            irr_res = evaluate_irrigation_zone(
+                now_utc=now_utc,
+                operating_mode=self.stored_state.operating_mode,
+                phase=targets.phase,
+                photoperiod=photoperiod,
+                config=cfg,
+                telemetry=telemetry,
+                state=prev_state,
+                dt_seconds=dt_seconds,
+            )
+            self.stored_state.irrigation_zones[sub.subentry_id] = irr_res.state
+            runtimes[sub.subentry_id] = IrrigationZoneRuntime(
+                config=cfg,
+                telemetry=telemetry,
+                result=irr_res,
+            )
+            if irr_res.next_transition_utc is not None and (
+                earliest_wakeup is None or irr_res.next_transition_utc < earliest_wakeup
+            ):
+                earliest_wakeup = irr_res.next_transition_utc
+
+        return runtimes, earliest_wakeup
 
     def _build_controller_config(self) -> ControllerConfig:
         data = self.entry.data

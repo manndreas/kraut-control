@@ -16,6 +16,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .const import CONF_EC_SENSOR, CONF_PH_SENSOR, CONF_WATER_TEMP_SENSOR
 from .coordinator import GrowboxCoordinatorData, KrautControlCoordinator
 from .entity import KrautControlEntity
 from .models import KrautControlConfigEntry
@@ -74,6 +75,16 @@ async def async_setup_entry(
             config_subentry_id=jar_sub.subentry_id,
         )
 
+    for irr_sub in coordinator.irrigation_zone_subentries:
+        zone_bins: list[BinarySensorEntity] = [
+            KrautControlIrrigationLockoutBinarySensor(coordinator, irr_sub)
+        ]
+        if any(
+            irr_sub.data.get(k) for k in (CONF_EC_SENSOR, CONF_PH_SENSOR, CONF_WATER_TEMP_SENSOR)
+        ):
+            zone_bins.append(KrautControlIrrigationNutrientDriftBinarySensor(coordinator, irr_sub))
+        async_add_entities(zone_bins, config_subentry_id=irr_sub.subentry_id)
+
 
 class KrautControlBinarySensor(KrautControlEntity, BinarySensorEntity):
     """Growbox diagnostic binary sensor."""
@@ -113,3 +124,48 @@ class KrautControlCuringBurpBinarySensor(KrautControlEntity, BinarySensorEntity)
     def is_on(self) -> bool:
         """Return True when this jar requires burping to prevent mold."""
         return self._subentry_id in self.coordinator.data.result.curing_burp_container_ids
+
+
+class KrautControlIrrigationLockoutBinarySensor(KrautControlEntity, BinarySensorEntity):
+    """Safety alert indicating an irrigation zone is locked out by a watchdog."""
+
+    _attr_translation_key = "irrigation_lockout"
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+
+    def __init__(self, coordinator: KrautControlCoordinator, subentry: ConfigSubentry) -> None:
+        super().__init__(
+            coordinator,
+            "irrigation_lockout",
+            subentry=subentry,
+            subentry_model="Modular Irrigation Zone",
+        )
+        self._subentry_id = subentry.subentry_id
+
+    @property
+    def is_on(self) -> bool:
+        """Return True when any of the 5 flood/hardware safety interlocks latched."""
+        rt = self.coordinator.data.irrigation_zones.get(self._subentry_id)
+        return bool(rt is not None and rt.result.state.locked_status is not None)
+
+
+class KrautControlIrrigationNutrientDriftBinarySensor(KrautControlEntity, BinarySensorEntity):
+    """Alert indicating reservoir EC, pH, or water temperature is out of range."""
+
+    _attr_translation_key = "reservoir_nutrient_drift"
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator: KrautControlCoordinator, subentry: ConfigSubentry) -> None:
+        super().__init__(
+            coordinator,
+            "reservoir_nutrient_drift",
+            subentry=subentry,
+            subentry_model="Modular Irrigation Zone",
+        )
+        self._subentry_id = subentry.subentry_id
+
+    @property
+    def is_on(self) -> bool:
+        """Return True when reservoir EC, pH, or water temperature drifted out of bounds."""
+        rt = self.coordinator.data.irrigation_zones.get(self._subentry_id)
+        return bool(rt is not None and rt.result.nutrient_drift_detected)

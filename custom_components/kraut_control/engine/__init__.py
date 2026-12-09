@@ -9,6 +9,16 @@ from .arbiter import (
 )
 from .controller import evaluate_tick
 from .fusion import fuse_sensor_samples, fuse_zone_environment
+from .irrigation import (
+    IrrigationMode,
+    IrrigationZoneConfig,
+    IrrigationZonePersistentState,
+    IrrigationZoneResult,
+    IrrigationZoneStatus,
+    IrrigationZoneTelemetry,
+    evaluate_irrigation_zone,
+    resolve_zone_vwc_band,
+)
 from .models import (
     ActuatorCommand,
     ActuatorRole,
@@ -94,6 +104,12 @@ __all__ = [
     "FusionStrategy",
     "GeneticsType",
     "GrowthPhase",
+    "IrrigationMode",
+    "IrrigationZoneConfig",
+    "IrrigationZonePersistentState",
+    "IrrigationZoneResult",
+    "IrrigationZoneStatus",
+    "IrrigationZoneTelemetry",
     "LightScheduleDecision",
     "LungRoomArbitrationResult",
     "LungRoomDemand",
@@ -131,6 +147,7 @@ __all__ = [
     "dli_from_ppfd",
     "effective_leaf_temperature_c",
     "estimate_rh_at_temperature_pct",
+    "evaluate_irrigation_zone",
     "evaluate_light_and_dark_guards",
     "evaluate_photoperiod_window",
     "evaluate_tick",
@@ -144,6 +161,7 @@ __all__ = [
     "leaf_vpd_kpa",
     "ppfd_from_dli",
     "resolve_effective_targets",
+    "resolve_zone_vwc_band",
     "saturation_vapor_pressure_kpa",
     "time_to_minutes",
     "would_dehumidifier_breach_temp_ceiling",

@@ -15,6 +15,7 @@ from .const import (
     STORAGE_MINOR_VERSION,
     STORAGE_VERSION,
 )
+from .engine.irrigation import IrrigationZonePersistentState, IrrigationZoneStatus
 from .engine.models import GrowthPhase, OperatingMode, PersistentCounters
 
 
@@ -41,6 +42,7 @@ class StoredGrowboxState:
     maintenance_pause_until: datetime | None = None
     inspection_light_until: datetime | None = None
     climate_temp_offset_c: float = 0.0
+    irrigation_zones: dict[str, IrrigationZonePersistentState] = field(default_factory=dict)
     last_run_summary: LastRunSummary | None = None
 
     def to_dict(self) -> dict[str, Any]:
@@ -67,6 +69,10 @@ class StoredGrowboxState:
             "maintenance_pause_until": _dt_to_iso(self.maintenance_pause_until),
             "inspection_light_until": _dt_to_iso(self.inspection_light_until),
             "climate_temp_offset_c": round(self.climate_temp_offset_c, 2),
+            "irrigation_zones": {
+                zone_id: _zone_state_to_dict(z_state)
+                for zone_id, z_state in sorted(self.irrigation_zones.items())
+            },
             "last_run_summary": (
                 {
                     "finished_at": _dt_to_iso(self.last_run_summary.finished_at),
@@ -139,6 +145,13 @@ class StoredGrowboxState:
         raw_recipe = raw.get("custom_recipe_subentry_id")
         recipe_id = raw_recipe if isinstance(raw_recipe, str) and raw_recipe else None
 
+        zones_map: dict[str, IrrigationZonePersistentState] = {}
+        raw_zones = raw.get("irrigation_zones")
+        if isinstance(raw_zones, dict):
+            for z_id, z_payload in raw_zones.items():
+                if isinstance(z_payload, dict):
+                    zones_map[str(z_id)] = _zone_state_from_dict(z_payload)
+
         return cls(
             active_phase=phase,
             custom_recipe_subentry_id=recipe_id,
@@ -148,6 +161,7 @@ class StoredGrowboxState:
             maintenance_pause_until=_iso_to_dt(raw.get("maintenance_pause_until")),
             inspection_light_until=_iso_to_dt(raw.get("inspection_light_until")),
             climate_temp_offset_c=_signed_float(raw.get("climate_temp_offset_c")),
+            irrigation_zones=zones_map,
             last_run_summary=last_run,
         )
 
@@ -226,3 +240,41 @@ def _parse_enum[EnumT](enum_cls: type[EnumT], raw_value: Any, fallback: EnumT) -
         except ValueError:
             return fallback
     return fallback
+
+
+def _zone_state_to_dict(state: IrrigationZonePersistentState) -> dict[str, Any]:
+    return {
+        "daily_runtime_seconds": round(state.daily_runtime_seconds, 3),
+        "pulse_started_at": _dt_to_iso(state.pulse_started_at),
+        "pulse_is_manual": state.pulse_is_manual,
+        "soak_until": _dt_to_iso(state.soak_until),
+        "last_completed_watering_at": _dt_to_iso(state.last_completed_watering_at),
+        "cycle_baseline_vwc_pct": state.cycle_baseline_vwc_pct,
+        "pulses_in_current_cycle": state.pulses_in_current_cycle,
+        "locked_status": state.locked_status.value if state.locked_status is not None else None,
+        "manual_pulse_requested": state.manual_pulse_requested,
+    }
+
+
+def _zone_state_from_dict(raw: dict[str, Any]) -> IrrigationZonePersistentState:
+    raw_base = raw.get("cycle_baseline_vwc_pct")
+    baseline = float(raw_base) if isinstance(raw_base, (int, float)) else None
+    raw_lock = raw.get("locked_status")
+    locked: IrrigationZoneStatus | None = None
+    if isinstance(raw_lock, str):
+        try:
+            locked = IrrigationZoneStatus(raw_lock)
+        except ValueError:
+            locked = None
+
+    return IrrigationZonePersistentState(
+        daily_runtime_seconds=_non_negative_float(raw.get("daily_runtime_seconds")),
+        pulse_started_at=_iso_to_dt(raw.get("pulse_started_at")),
+        pulse_is_manual=bool(raw.get("pulse_is_manual", False)),
+        soak_until=_iso_to_dt(raw.get("soak_until")),
+        last_completed_watering_at=_iso_to_dt(raw.get("last_completed_watering_at")),
+        cycle_baseline_vwc_pct=baseline,
+        pulses_in_current_cycle=max(0, int(raw.get("pulses_in_current_cycle", 0))),
+        locked_status=locked,
+        manual_pulse_requested=bool(raw.get("manual_pulse_requested", False)),
+    )

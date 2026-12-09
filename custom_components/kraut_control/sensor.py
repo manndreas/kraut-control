@@ -28,14 +28,22 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import (
     CONF_CARBON_FILTER_INSTALLED,
+    CONF_EC_SENSOR,
     CONF_EXHAUST_FAN,
     CONF_GROW_LIGHT,
+    CONF_PH_SENSOR,
     CONF_POWER_SENSOR,
     CONF_PPFD_SENSOR,
+    CONF_SOIL_MOISTURE_SENSOR,
+    CONF_WATER_TEMP_SENSOR,
     DEFAULT_CARBON_FILTER_INSTALLED,
 )
-from .coordinator import GrowboxCoordinatorData, KrautControlCoordinator
-from .engine import ControllerStatus
+from .coordinator import (
+    GrowboxCoordinatorData,
+    IrrigationZoneRuntime,
+    KrautControlCoordinator,
+)
+from .engine import ControllerStatus, IrrigationZoneStatus
 from .entity import KrautControlEntity
 from .models import KrautControlConfigEntry
 
@@ -293,6 +301,41 @@ async def async_setup_entry(
             config_subentry_id=jar_sub.subentry_id,
         )
 
+    for irr_sub in coordinator.irrigation_zone_subentries:
+        zone_sensors: list[SensorEntity] = [
+            KrautControlIrrigationZoneSensor(coordinator, irr_sub, IRRIGATION_STATUS_DESCRIPTION),
+            KrautControlIrrigationZoneSensor(
+                coordinator,
+                irr_sub,
+                IRRIGATION_DAILY_RUNTIME_DESCRIPTION,
+            ),
+        ]
+        if irr_sub.data.get(CONF_SOIL_MOISTURE_SENSOR):
+            zone_sensors.append(
+                KrautControlIrrigationZoneSensor(
+                    coordinator,
+                    irr_sub,
+                    IRRIGATION_SOIL_MOISTURE_DESCRIPTION,
+                )
+            )
+        if irr_sub.data.get(CONF_EC_SENSOR):
+            zone_sensors.append(
+                KrautControlIrrigationZoneSensor(coordinator, irr_sub, IRRIGATION_EC_DESCRIPTION)
+            )
+        if irr_sub.data.get(CONF_PH_SENSOR):
+            zone_sensors.append(
+                KrautControlIrrigationZoneSensor(coordinator, irr_sub, IRRIGATION_PH_DESCRIPTION)
+            )
+        if irr_sub.data.get(CONF_WATER_TEMP_SENSOR):
+            zone_sensors.append(
+                KrautControlIrrigationZoneSensor(
+                    coordinator,
+                    irr_sub,
+                    IRRIGATION_WATER_TEMP_DESCRIPTION,
+                )
+            )
+        async_add_entities(zone_sensors, config_subentry_id=irr_sub.subentry_id)
+
 
 class KrautControlSensor(KrautControlEntity, SensorEntity):
     """Standard declarative sensor backed by ``KrautControlCoordinator``."""
@@ -353,3 +396,106 @@ class KrautControlCuringJarHumiditySensor(KrautControlEntity, SensorEntity):
             if jar.container_id == self._subentry_id:
                 return jar.humidity_pct
         return None
+
+
+@dataclass(frozen=True, kw_only=True)
+class KrautControlIrrigationSensorDescription(SensorEntityDescription):
+    """Declarative sensor description scoped to an ``IrrigationZoneRuntime``."""
+
+    value_fn: Callable[[IrrigationZoneRuntime], float | int | str | None]
+
+
+IRRIGATION_STATUS_DESCRIPTION = KrautControlIrrigationSensorDescription(
+    key="irrigation_status",
+    translation_key="irrigation_status",
+    device_class=SensorDeviceClass.ENUM,
+    options=[s.value for s in IrrigationZoneStatus],
+    value_fn=lambda rt: rt.result.status.value,
+)
+
+IRRIGATION_DAILY_RUNTIME_DESCRIPTION = KrautControlIrrigationSensorDescription(
+    key="irrigation_daily_runtime",
+    translation_key="irrigation_daily_runtime",
+    device_class=SensorDeviceClass.DURATION,
+    native_unit_of_measurement=UnitOfTime.SECONDS,
+    state_class=SensorStateClass.TOTAL,
+    entity_category=EntityCategory.DIAGNOSTIC,
+    suggested_display_precision=0,
+    value_fn=lambda rt: rt.result.state.daily_runtime_seconds,
+)
+
+IRRIGATION_SOIL_MOISTURE_DESCRIPTION = KrautControlIrrigationSensorDescription(
+    key="soil_moisture",
+    translation_key="soil_moisture",
+    device_class=SensorDeviceClass.MOISTURE,
+    native_unit_of_measurement=PERCENTAGE,
+    state_class=SensorStateClass.MEASUREMENT,
+    suggested_display_precision=1,
+    value_fn=lambda rt: rt.telemetry.soil_moisture_vwc_pct,
+)
+
+IRRIGATION_EC_DESCRIPTION = KrautControlIrrigationSensorDescription(
+    key="reservoir_ec",
+    translation_key="reservoir_ec",
+    native_unit_of_measurement="mS/cm",
+    state_class=SensorStateClass.MEASUREMENT,
+    suggested_display_precision=2,
+    value_fn=lambda rt: rt.telemetry.ec_ms_cm,
+)
+
+IRRIGATION_PH_DESCRIPTION = KrautControlIrrigationSensorDescription(
+    key="reservoir_ph",
+    translation_key="reservoir_ph",
+    device_class=SensorDeviceClass.PH,
+    state_class=SensorStateClass.MEASUREMENT,
+    suggested_display_precision=2,
+    value_fn=lambda rt: rt.telemetry.ph,
+)
+
+IRRIGATION_WATER_TEMP_DESCRIPTION = KrautControlIrrigationSensorDescription(
+    key="reservoir_water_temperature",
+    translation_key="reservoir_water_temperature",
+    device_class=SensorDeviceClass.TEMPERATURE,
+    native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+    state_class=SensorStateClass.MEASUREMENT,
+    suggested_display_precision=1,
+    value_fn=lambda rt: rt.telemetry.water_temp_c,
+)
+
+IRRIGATION_SENSOR_DESCRIPTIONS: tuple[KrautControlIrrigationSensorDescription, ...] = (
+    IRRIGATION_STATUS_DESCRIPTION,
+    IRRIGATION_DAILY_RUNTIME_DESCRIPTION,
+    IRRIGATION_SOIL_MOISTURE_DESCRIPTION,
+    IRRIGATION_EC_DESCRIPTION,
+    IRRIGATION_PH_DESCRIPTION,
+    IRRIGATION_WATER_TEMP_DESCRIPTION,
+)
+
+
+class KrautControlIrrigationZoneSensor(KrautControlEntity, SensorEntity):
+    """Per-zone irrigation status and substrate/reservoir telemetry sensor."""
+
+    entity_description: KrautControlIrrigationSensorDescription
+
+    def __init__(
+        self,
+        coordinator: KrautControlCoordinator,
+        subentry: ConfigSubentry,
+        description: KrautControlIrrigationSensorDescription,
+    ) -> None:
+        super().__init__(
+            coordinator,
+            description.key,
+            subentry=subentry,
+            subentry_model="Modular Irrigation Zone",
+        )
+        self.entity_description = description
+        self._subentry_id = subentry.subentry_id
+
+    @property
+    def native_value(self) -> float | int | str | None:
+        """Return the evaluated zone value."""
+        rt = self.coordinator.data.irrigation_zones.get(self._subentry_id)
+        if rt is None:
+            return None
+        return self.entity_description.value_fn(rt)
