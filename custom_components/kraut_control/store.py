@@ -1,0 +1,195 @@
+"""Versioned Home Assistant Store persistence for KrautControl runtime state (ADR-5)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from .const import (
+    DOMAIN,
+    STORAGE_MINOR_VERSION,
+    STORAGE_VERSION,
+)
+from .engine.models import GrowthPhase, OperatingMode, PersistentCounters
+
+
+@dataclass(frozen=True, slots=True)
+class LastRunSummary:
+    """Archived summary of the most recently completed grow run."""
+
+    finished_at: datetime
+    total_days: int
+    flower_days: int
+    total_energy_kwh: float
+    average_stability_score: float | None = None
+
+
+@dataclass(slots=True)
+class StoredGrowboxState:
+    """Mutable coordinator persistence envelope backed by ``KrautControlStore``."""
+
+    active_phase: GrowthPhase = GrowthPhase.EARLY_VEG
+    operating_mode: OperatingMode = OperatingMode.AUTOPILOT
+    counters: PersistentCounters = field(default_factory=PersistentCounters)
+    daily_budget_date: str | None = None
+    maintenance_pause_until: datetime | None = None
+    last_run_summary: LastRunSummary | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize runtime state into a JSON-compatible dictionary."""
+        return {
+            "active_phase": self.active_phase.value,
+            "operating_mode": self.operating_mode.value,
+            "run_started_at": _dt_to_iso(self.counters.run_started_at),
+            "phase_started_at": _dt_to_iso(self.counters.phase_started_at),
+            "accumulated_dli_mol_m2_d": round(self.counters.accumulated_dli_mol_m2_d, 4),
+            "daily_irrigation_seconds": {
+                zone_id: round(seconds, 3)
+                for zone_id, seconds in self.counters.daily_irrigation_seconds
+            },
+            "carbon_filter_wear_hours": round(self.counters.carbon_filter_wear_hours, 4),
+            "energy_kwh_current_run": round(self.counters.energy_kwh_current_run, 4),
+            "daily_budget_date": self.daily_budget_date,
+            "maintenance_pause_until": _dt_to_iso(self.maintenance_pause_until),
+            "last_run_summary": (
+                {
+                    "finished_at": _dt_to_iso(self.last_run_summary.finished_at),
+                    "total_days": self.last_run_summary.total_days,
+                    "flower_days": self.last_run_summary.flower_days,
+                    "total_energy_kwh": round(self.last_run_summary.total_energy_kwh, 4),
+                    "average_stability_score": self.last_run_summary.average_stability_score,
+                }
+                if self.last_run_summary is not None
+                else None
+            ),
+        }
+
+    @classmethod
+    def from_dict(
+        cls,
+        raw: dict[str, Any] | None,
+        *,
+        default_phase: GrowthPhase = GrowthPhase.EARLY_VEG,
+        default_mode: OperatingMode = OperatingMode.AUTOPILOT,
+    ) -> StoredGrowboxState:
+        """Deserialize persisted state safely, falling back on invalid or missing fields."""
+        if not isinstance(raw, dict):
+            return cls(active_phase=default_phase, operating_mode=default_mode)
+
+        phase = _parse_enum(GrowthPhase, raw.get("active_phase"), default_phase)
+        mode = _parse_enum(OperatingMode, raw.get("operating_mode"), default_mode)
+
+        raw_irrig = raw.get("daily_irrigation_seconds")
+        irrig_pairs: tuple[tuple[str, float], ...] = ()
+        if isinstance(raw_irrig, dict):
+            irrig_pairs = tuple(
+                (str(k), max(0.0, float(v)))
+                for k, v in sorted(raw_irrig.items())
+                if isinstance(v, (int, float))
+            )
+
+        counters = PersistentCounters(
+            run_started_at=_iso_to_dt(raw.get("run_started_at")),
+            phase_started_at=_iso_to_dt(raw.get("phase_started_at")),
+            accumulated_dli_mol_m2_d=_non_negative_float(raw.get("accumulated_dli_mol_m2_d")),
+            daily_irrigation_seconds=irrig_pairs,
+            carbon_filter_wear_hours=_non_negative_float(raw.get("carbon_filter_wear_hours")),
+            energy_kwh_current_run=_non_negative_float(raw.get("energy_kwh_current_run")),
+        )
+
+        last_run: LastRunSummary | None = None
+        raw_summary = raw.get("last_run_summary")
+        if isinstance(raw_summary, dict):
+            finished_at = _iso_to_dt(raw_summary.get("finished_at"))
+            if finished_at is not None:
+                raw_score = raw_summary.get("average_stability_score")
+                last_run = LastRunSummary(
+                    finished_at=finished_at,
+                    total_days=max(0, int(raw_summary.get("total_days", 0))),
+                    flower_days=max(0, int(raw_summary.get("flower_days", 0))),
+                    total_energy_kwh=_non_negative_float(raw_summary.get("total_energy_kwh")),
+                    average_stability_score=(
+                        float(raw_score) if isinstance(raw_score, (int, float)) else None
+                    ),
+                )
+
+        raw_date = raw.get("daily_budget_date")
+        budget_date = raw_date if isinstance(raw_date, str) and raw_date else None
+
+        return cls(
+            active_phase=phase,
+            operating_mode=mode,
+            counters=counters,
+            daily_budget_date=budget_date,
+            maintenance_pause_until=_iso_to_dt(raw.get("maintenance_pause_until")),
+            last_run_summary=last_run,
+        )
+
+
+class KrautControlStore:
+    """Atomic, versioned ``Store`` wrapper scoped to a single growbox ``ConfigEntry``."""
+
+    def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
+        self._store: Store[dict[str, Any]] = Store(
+            hass,
+            STORAGE_VERSION,
+            f"{DOMAIN}.{entry_id}",
+            minor_version=STORAGE_MINOR_VERSION,
+        )
+
+    @property
+    def key(self) -> str:
+        """Return the underlying storage key."""
+        return self._store.key
+
+    async def async_load(
+        self,
+        *,
+        default_phase: GrowthPhase = GrowthPhase.EARLY_VEG,
+        default_mode: OperatingMode = OperatingMode.AUTOPILOT,
+    ) -> StoredGrowboxState:
+        """Load persisted growbox runtime state or initialize clean defaults."""
+        raw = await self._store.async_load()
+        return StoredGrowboxState.from_dict(
+            raw,
+            default_phase=default_phase,
+            default_mode=default_mode,
+        )
+
+    async def async_save(self, state: StoredGrowboxState) -> None:
+        """Persist growbox runtime state atomically."""
+        await self._store.async_save(state.to_dict())
+
+    async def async_remove(self) -> None:
+        """Delete the persisted storage file when the config entry is removed."""
+        await self._store.async_remove()
+
+
+def _dt_to_iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+def _iso_to_dt(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    return dt_util.parse_datetime(value)
+
+
+def _non_negative_float(value: Any) -> float:
+    if isinstance(value, (int, float)):
+        return max(0.0, float(value))
+    return 0.0
+
+
+def _parse_enum[EnumT](enum_cls: type[EnumT], raw_value: Any, fallback: EnumT) -> EnumT:
+    if isinstance(raw_value, str):
+        try:
+            return enum_cls(raw_value)  # type: ignore[call-arg]
+        except ValueError:
+            return fallback
+    return fallback

@@ -1,0 +1,819 @@
+"""Shared Voluptuous/Probatio selector schemas for KrautControl flows."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+import probatio as vol
+from homeassistant.components.binary_sensor import BinarySensorDeviceClass
+from homeassistant.components.sensor import SensorDeviceClass
+from homeassistant.const import CONF_NAME, UnitOfTemperature, UnitOfTime
+from homeassistant.helpers import selector
+
+from .const import (
+    CONF_AUTOFLOWER_HOURS_ON,
+    CONF_BASE_PHASE,
+    CONF_BURP_ALERT_RH_PCT,
+    CONF_CARBON_FILTER_INSTALLED,
+    CONF_CIRCULATION_FANS,
+    CONF_CO2_SENSOR,
+    CONF_CONTAINER_HUMIDITY_SENSOR,
+    CONF_CONTAINER_NAME,
+    CONF_CONTAINER_TEMP_SENSOR,
+    CONF_COOLER,
+    CONF_DAILY_MAX_SECONDS,
+    CONF_DAY_LEAF_TEMP_OFFSET_C,
+    CONF_DAY_TEMP_HIGH_C,
+    CONF_DAY_TEMP_LOW_C,
+    CONF_DEHUMIDIFIER,
+    CONF_EC_SENSOR,
+    CONF_EXHAUST_FAN,
+    CONF_EXHAUST_MODE_SELECT,
+    CONF_EXHAUST_POWER_SENSOR,
+    CONF_FUSION_STRATEGY,
+    CONF_GENETICS_TYPE,
+    CONF_GROW_LIGHT,
+    CONF_HEATER,
+    CONF_HUMIDIFIER,
+    CONF_HUMIDITY_SENSORS,
+    CONF_INITIAL_PHASE,
+    CONF_INTERVAL_HOURS,
+    CONF_IR_LEAF_TEMP_SENSOR,
+    CONF_IRRIGATION_ACTUATOR,
+    CONF_IRRIGATION_MODE,
+    CONF_LEAK_SENSOR,
+    CONF_LIGHTS_ON_TIME,
+    CONF_MANUAL_HOLD_MINUTES,
+    CONF_MAX_PULSE_WATCHDOG_SECONDS,
+    CONF_MAX_ROOM_RH_PCT,
+    CONF_MIN_DIM_PERCENT,
+    CONF_NIGHT_LEAF_TEMP_OFFSET_C,
+    CONF_NIGHT_TEMP_HIGH_C,
+    CONF_NIGHT_TEMP_LOW_C,
+    CONF_OPERATING_MODE,
+    CONF_OUTDOOR_WEATHER_ENTITY,
+    CONF_PH_SENSOR,
+    CONF_PHASE_DAY,
+    CONF_PHOTOPERIOD_HOURS_ON,
+    CONF_POWER_SENSOR,
+    CONF_PPFD_SENSOR,
+    CONF_PROPAGATION_DOME_USED,
+    CONF_PULSE_SECONDS,
+    CONF_QUIET_HOURS_ENABLED,
+    CONF_QUIET_HOURS_END,
+    CONF_QUIET_HOURS_START,
+    CONF_QUIET_MAX_FAN_PCT,
+    CONF_RECIPE_NAME,
+    CONF_RESERVOIR_EMPTY_SENSOR,
+    CONF_ROOM_CLIMATE,
+    CONF_ROOM_DEHUMIDIFIER,
+    CONF_ROOM_EXTRACT_FAN,
+    CONF_ROOM_HUMIDIFIER,
+    CONF_ROOM_HUMIDITY_SENSORS,
+    CONF_ROOM_NAME,
+    CONF_ROOM_TEMP_SENSORS,
+    CONF_ROOM_VENTILATION_ENTITY,
+    CONF_SHADING_COVERS,
+    CONF_SOIL_MOISTURE_SENSOR,
+    CONF_STANDBY_BASELINE_PRESET,
+    CONF_STANDBY_RELEASE_POLICY,
+    CONF_SUBSTRATE_TYPE,
+    CONF_TARGET_RH_HIGH_PCT,
+    CONF_TARGET_RH_LOW_PCT,
+    CONF_TARGET_VPD_HIGH_KPA,
+    CONF_TARGET_VPD_LOW_KPA,
+    CONF_TEMP_SENSORS,
+    CONF_TENT_DOOR_SENSOR,
+    CONF_WINDOW_SENSORS,
+    CONF_ZONE_NAME,
+    DEFAULT_AUTOFLOWER_HOURS_ON,
+    DEFAULT_CARBON_FILTER_INSTALLED,
+    DEFAULT_CURING_CONTAINER_NAME,
+    DEFAULT_CURING_JAR_BURP_RH_PCT,
+    DEFAULT_DAILY_MAX_SECONDS,
+    DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
+    DEFAULT_INTERVAL_HOURS,
+    DEFAULT_IRRIGATION_ZONE_NAME,
+    DEFAULT_LIGHTS_ON_TIME,
+    DEFAULT_LUNG_ROOM_MAX_RH_PCT,
+    DEFAULT_LUNG_ROOM_NAME,
+    DEFAULT_MANUAL_HOLD_MINUTES,
+    DEFAULT_MAX_PULSE_WATCHDOG_SECONDS,
+    DEFAULT_MIN_DIM_PERCENT,
+    DEFAULT_NAME,
+    DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
+    DEFAULT_PHASE_DAY,
+    DEFAULT_PULSE_SECONDS,
+    DEFAULT_QUIET_HOURS_END,
+    DEFAULT_QUIET_HOURS_START,
+    DEFAULT_QUIET_MAX_FAN_PCT,
+    DEFAULT_STANDBY_BASELINE_PRESET,
+    IRRIGATION_MODE_INTERVAL,
+    IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+)
+from .engine.models import (
+    FusionStrategy,
+    GeneticsType,
+    GrowthPhase,
+    OperatingMode,
+    StandbyReleasePolicy,
+    SubstrateType,
+)
+
+
+def _opt_entity(
+    key: str,
+    defaults: Mapping[str, Any],
+    *,
+    domain: str | list[str],
+    device_class: str | list[str] | None = None,
+) -> tuple[Any, selector.EntitySelector]:
+    current = defaults.get(key)
+    marker = (
+        vol.Optional(key, description={"suggested_value": current})
+        if current
+        else vol.Optional(key)
+    )
+    cfg = (
+        selector.EntitySelectorConfig(domain=domain, device_class=device_class)
+        if device_class is not None
+        else selector.EntitySelectorConfig(domain=domain)
+    )
+    return marker, selector.EntitySelector(cfg)
+
+
+def build_step_user_schema(defaults: Mapping[str, Any]) -> vol.Schema:
+    """Step 1 of 3: Tent name, primary environmental sensors, genetics, and phase."""
+    return vol.Schema(
+        {
+            vol.Required(CONF_NAME, default=defaults.get(CONF_NAME, DEFAULT_NAME)): (
+                selector.TextSelector()
+            ),
+            vol.Required(
+                CONF_TEMP_SENSORS,
+                default=list(defaults.get(CONF_TEMP_SENSORS, [])),
+            ): selector.EntitySelector(
+                selector.EntitySelectorConfig(
+                    domain="sensor",
+                    device_class=SensorDeviceClass.TEMPERATURE,
+                    multiple=True,
+                )
+            ),
+            vol.Required(
+                CONF_HUMIDITY_SENSORS,
+                default=list(defaults.get(CONF_HUMIDITY_SENSORS, [])),
+            ): selector.EntitySelector(
+                selector.EntitySelectorConfig(
+                    domain="sensor",
+                    device_class=SensorDeviceClass.HUMIDITY,
+                    multiple=True,
+                )
+            ),
+            vol.Required(
+                CONF_GENETICS_TYPE,
+                default=defaults.get(CONF_GENETICS_TYPE, GeneticsType.PHOTOPERIOD.value),
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[g.value for g in GeneticsType],
+                    translation_key="genetics_type",
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            vol.Required(
+                CONF_INITIAL_PHASE,
+                default=defaults.get(CONF_INITIAL_PHASE, GrowthPhase.EARLY_VEG.value),
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[p.value for p in GrowthPhase],
+                    translation_key="growth_phase",
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            vol.Required(
+                CONF_PHASE_DAY,
+                default=int(defaults.get(CONF_PHASE_DAY, DEFAULT_PHASE_DAY)),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=1,
+                    max=365,
+                    step=1,
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+        }
+    )
+
+
+def build_step_actuators_schema(defaults: Mapping[str, Any]) -> vol.Schema:
+    """Step 2 of 3: Core tent actuators and mid-run photoperiod anchor."""
+    fields: dict[Any, Any] = dict(
+        [
+            _opt_entity(CONF_GROW_LIGHT, defaults, domain=["light", "switch", "number"]),
+        ]
+    )
+    fields[
+        vol.Required(
+            CONF_LIGHTS_ON_TIME,
+            default=defaults.get(CONF_LIGHTS_ON_TIME, DEFAULT_LIGHTS_ON_TIME),
+        )
+    ] = selector.TimeSelector()
+    fields.update(
+        dict(
+            [
+                _opt_entity(
+                    CONF_EXHAUST_FAN,
+                    defaults,
+                    domain=["fan", "switch", "number", "select"],
+                ),
+                _opt_entity(CONF_EXHAUST_MODE_SELECT, defaults, domain="select"),
+                _opt_entity(
+                    CONF_EXHAUST_POWER_SENSOR,
+                    defaults,
+                    domain="sensor",
+                    device_class=SensorDeviceClass.POWER,
+                ),
+            ]
+        )
+    )
+    fields[
+        vol.Required(
+            CONF_CARBON_FILTER_INSTALLED,
+            default=bool(
+                defaults.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)
+            ),
+        )
+    ] = selector.BooleanSelector()
+    fields[
+        vol.Optional(
+            CONF_CIRCULATION_FANS,
+            default=list(defaults.get(CONF_CIRCULATION_FANS, [])),
+        )
+    ] = selector.EntitySelector(
+        selector.EntitySelectorConfig(domain=["fan", "switch"], multiple=True)
+    )
+    return vol.Schema(fields)
+
+
+def build_step_climate_schema(defaults: Mapping[str, Any]) -> vol.Schema:
+    """Step 3 of 3: Optional climate appliances and initial operating mode."""
+    fields: dict[Any, Any] = dict(
+        [
+            _opt_entity(CONF_HUMIDIFIER, defaults, domain=["humidifier", "switch", "fan"]),
+            _opt_entity(
+                CONF_DEHUMIDIFIER,
+                defaults,
+                domain=["humidifier", "switch", "fan", "climate"],
+            ),
+            _opt_entity(CONF_HEATER, defaults, domain=["climate", "switch"]),
+            _opt_entity(CONF_COOLER, defaults, domain=["climate", "switch", "fan"]),
+        ]
+    )
+    fields[
+        vol.Required(
+            CONF_OPERATING_MODE,
+            default=defaults.get(CONF_OPERATING_MODE, OperatingMode.AUTOPILOT.value),
+        )
+    ] = selector.SelectSelector(
+        selector.SelectSelectorConfig(
+            options=[m.value for m in OperatingMode],
+            translation_key="operating_mode",
+            mode=selector.SelectSelectorMode.DROPDOWN,
+        )
+    )
+    return vol.Schema(fields)
+
+
+def build_options_tuning_schema(defaults: Mapping[str, Any]) -> vol.Schema:
+    """Options form 1: Sensor fusion, leaf offsets, dimmer floor, and quiet hours."""
+    return vol.Schema(
+        {
+            vol.Required(
+                CONF_FUSION_STRATEGY,
+                default=defaults.get(CONF_FUSION_STRATEGY, FusionStrategy.AVERAGE.value),
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[f.value for f in FusionStrategy],
+                    translation_key="fusion_strategy",
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            vol.Required(
+                CONF_DAY_LEAF_TEMP_OFFSET_C,
+                default=float(
+                    defaults.get(CONF_DAY_LEAF_TEMP_OFFSET_C, DEFAULT_DAY_LEAF_TEMP_OFFSET_C)
+                ),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=-5.0,
+                    max=2.0,
+                    step=0.1,
+                    unit_of_measurement=UnitOfTemperature.CELSIUS,
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Required(
+                CONF_NIGHT_LEAF_TEMP_OFFSET_C,
+                default=float(
+                    defaults.get(CONF_NIGHT_LEAF_TEMP_OFFSET_C, DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C)
+                ),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=-3.0,
+                    max=2.0,
+                    step=0.1,
+                    unit_of_measurement=UnitOfTemperature.CELSIUS,
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Required(
+                CONF_MIN_DIM_PERCENT,
+                default=float(defaults.get(CONF_MIN_DIM_PERCENT, DEFAULT_MIN_DIM_PERCENT)),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=1.0,
+                    max=40.0,
+                    step=1.0,
+                    unit_of_measurement="%",
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Required(
+                CONF_AUTOFLOWER_HOURS_ON,
+                default=float(defaults.get(CONF_AUTOFLOWER_HOURS_ON, DEFAULT_AUTOFLOWER_HOURS_ON)),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=12.0,
+                    max=24.0,
+                    step=1.0,
+                    unit_of_measurement=UnitOfTime.HOURS,
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Required(
+                CONF_PROPAGATION_DOME_USED,
+                default=bool(defaults.get(CONF_PROPAGATION_DOME_USED, False)),
+            ): selector.BooleanSelector(),
+            vol.Required(
+                CONF_MANUAL_HOLD_MINUTES,
+                default=int(defaults.get(CONF_MANUAL_HOLD_MINUTES, DEFAULT_MANUAL_HOLD_MINUTES)),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0,
+                    max=240,
+                    step=5,
+                    unit_of_measurement=UnitOfTime.MINUTES,
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Required(
+                CONF_QUIET_HOURS_ENABLED,
+                default=bool(defaults.get(CONF_QUIET_HOURS_ENABLED, False)),
+            ): selector.BooleanSelector(),
+            vol.Required(
+                CONF_QUIET_HOURS_START,
+                default=defaults.get(CONF_QUIET_HOURS_START, DEFAULT_QUIET_HOURS_START),
+            ): selector.TimeSelector(),
+            vol.Required(
+                CONF_QUIET_HOURS_END,
+                default=defaults.get(CONF_QUIET_HOURS_END, DEFAULT_QUIET_HOURS_END),
+            ): selector.TimeSelector(),
+            vol.Required(
+                CONF_QUIET_MAX_FAN_PCT,
+                default=float(defaults.get(CONF_QUIET_MAX_FAN_PCT, DEFAULT_QUIET_MAX_FAN_PCT)),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=10.0,
+                    max=100.0,
+                    step=5.0,
+                    unit_of_measurement="%",
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+        }
+    )
+
+
+def build_options_auxiliary_sensors_schema(defaults: Mapping[str, Any]) -> vol.Schema:
+    """Options form 2: Optional IR leaf, door, leak, PPFD, CO2, power, and outdoor sensors."""
+    return vol.Schema(
+        dict(
+            [
+                _opt_entity(
+                    CONF_IR_LEAF_TEMP_SENSOR,
+                    defaults,
+                    domain="sensor",
+                    device_class=SensorDeviceClass.TEMPERATURE,
+                ),
+                _opt_entity(CONF_TENT_DOOR_SENSOR, defaults, domain="binary_sensor"),
+                _opt_entity(
+                    CONF_LEAK_SENSOR,
+                    defaults,
+                    domain="binary_sensor",
+                    device_class=BinarySensorDeviceClass.MOISTURE,
+                ),
+                _opt_entity(CONF_PPFD_SENSOR, defaults, domain="sensor"),
+                _opt_entity(
+                    CONF_CO2_SENSOR,
+                    defaults,
+                    domain="sensor",
+                    device_class=SensorDeviceClass.CO2,
+                ),
+                _opt_entity(
+                    CONF_POWER_SENSOR,
+                    defaults,
+                    domain="sensor",
+                    device_class=SensorDeviceClass.POWER,
+                ),
+                _opt_entity(CONF_OUTDOOR_WEATHER_ENTITY, defaults, domain=["weather", "sensor"]),
+            ]
+        )
+    )
+
+
+def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
+    """Schema for configuring or editing a Lung Room subentry."""
+    fields: dict[Any, Any] = {
+        vol.Required(
+            CONF_ROOM_NAME,
+            default=defaults.get(CONF_ROOM_NAME, DEFAULT_LUNG_ROOM_NAME),
+        ): selector.TextSelector(),
+        vol.Required(
+            CONF_ROOM_TEMP_SENSORS,
+            default=list(defaults.get(CONF_ROOM_TEMP_SENSORS, [])),
+        ): selector.EntitySelector(
+            selector.EntitySelectorConfig(
+                domain="sensor",
+                device_class=SensorDeviceClass.TEMPERATURE,
+                multiple=True,
+            )
+        ),
+        vol.Required(
+            CONF_ROOM_HUMIDITY_SENSORS,
+            default=list(defaults.get(CONF_ROOM_HUMIDITY_SENSORS, [])),
+        ): selector.EntitySelector(
+            selector.EntitySelectorConfig(
+                domain="sensor",
+                device_class=SensorDeviceClass.HUMIDITY,
+                multiple=True,
+            )
+        ),
+        vol.Optional(
+            CONF_WINDOW_SENSORS,
+            default=list(defaults.get(CONF_WINDOW_SENSORS, [])),
+        ): selector.EntitySelector(
+            selector.EntitySelectorConfig(domain="binary_sensor", multiple=True)
+        ),
+    }
+    fields.update(
+        dict(
+            [
+                _opt_entity(
+                    CONF_ROOM_VENTILATION_ENTITY,
+                    defaults,
+                    domain=["select", "fan"],
+                ),
+                _opt_entity(CONF_ROOM_EXTRACT_FAN, defaults, domain="fan"),
+                _opt_entity(
+                    CONF_ROOM_DEHUMIDIFIER,
+                    defaults,
+                    domain=["humidifier", "switch", "fan", "climate"],
+                ),
+                _opt_entity(
+                    CONF_ROOM_HUMIDIFIER,
+                    defaults,
+                    domain=["humidifier", "switch", "fan"],
+                ),
+                _opt_entity(CONF_ROOM_CLIMATE, defaults, domain=["climate", "switch"]),
+            ]
+        )
+    )
+    fields[
+        vol.Optional(
+            CONF_SHADING_COVERS,
+            default=list(defaults.get(CONF_SHADING_COVERS, [])),
+        )
+    ] = selector.EntitySelector(selector.EntitySelectorConfig(domain="cover", multiple=True))
+    fields[
+        vol.Required(
+            CONF_MAX_ROOM_RH_PCT,
+            default=float(defaults.get(CONF_MAX_ROOM_RH_PCT, DEFAULT_LUNG_ROOM_MAX_RH_PCT)),
+        )
+    ] = selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=45.0,
+            max=75.0,
+            step=1.0,
+            unit_of_measurement="%",
+            mode=selector.NumberSelectorMode.BOX,
+        )
+    )
+    fields[
+        vol.Required(
+            CONF_STANDBY_RELEASE_POLICY,
+            default=defaults.get(
+                CONF_STANDBY_RELEASE_POLICY,
+                StandbyReleasePolicy.RELEASE_ONLY.value,
+            ),
+        )
+    ] = selector.SelectSelector(
+        selector.SelectSelectorConfig(
+            options=[p.value for p in StandbyReleasePolicy],
+            translation_key="standby_release_policy",
+            mode=selector.SelectSelectorMode.DROPDOWN,
+        )
+    )
+    fields[
+        vol.Required(
+            CONF_STANDBY_BASELINE_PRESET,
+            default=defaults.get(CONF_STANDBY_BASELINE_PRESET, DEFAULT_STANDBY_BASELINE_PRESET),
+        )
+    ] = selector.TextSelector()
+    return vol.Schema(fields)
+
+
+def build_irrigation_zone_schema(defaults: Mapping[str, Any]) -> vol.Schema:
+    """Schema for adding or reconfiguring an Irrigation Zone subentry."""
+    fields: dict[Any, Any] = {
+        vol.Required(
+            CONF_ZONE_NAME,
+            default=defaults.get(CONF_ZONE_NAME, DEFAULT_IRRIGATION_ZONE_NAME),
+        ): selector.TextSelector(),
+        vol.Required(
+            CONF_IRRIGATION_ACTUATOR,
+            **(
+                {"default": defaults[CONF_IRRIGATION_ACTUATOR]}
+                if CONF_IRRIGATION_ACTUATOR in defaults
+                else {}
+            ),
+        ): selector.EntitySelector(selector.EntitySelectorConfig(domain=["switch", "valve"])),
+        vol.Required(
+            CONF_SUBSTRATE_TYPE,
+            default=defaults.get(CONF_SUBSTRATE_TYPE, SubstrateType.STANDARD_SOIL.value),
+        ): selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=[s.value for s in SubstrateType],
+                translation_key="substrate_type",
+                mode=selector.SelectSelectorMode.DROPDOWN,
+            )
+        ),
+        vol.Required(
+            CONF_IRRIGATION_MODE,
+            default=defaults.get(CONF_IRRIGATION_MODE, IRRIGATION_MODE_INTERVAL),
+        ): selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=[IRRIGATION_MODE_INTERVAL, IRRIGATION_MODE_MOISTURE_AUTOPILOT],
+                translation_key="irrigation_mode",
+                mode=selector.SelectSelectorMode.DROPDOWN,
+            )
+        ),
+    }
+    fields.update(dict([_opt_entity(CONF_SOIL_MOISTURE_SENSOR, defaults, domain="sensor")]))
+    fields[
+        vol.Required(
+            CONF_INTERVAL_HOURS,
+            default=int(defaults.get(CONF_INTERVAL_HOURS, DEFAULT_INTERVAL_HOURS)),
+        )
+    ] = selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=1,
+            max=168,
+            step=1,
+            unit_of_measurement=UnitOfTime.HOURS,
+            mode=selector.NumberSelectorMode.BOX,
+        )
+    )
+    fields[
+        vol.Required(
+            CONF_PULSE_SECONDS,
+            default=int(defaults.get(CONF_PULSE_SECONDS, DEFAULT_PULSE_SECONDS)),
+        )
+    ] = selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=1,
+            max=600,
+            step=1,
+            unit_of_measurement=UnitOfTime.SECONDS,
+            mode=selector.NumberSelectorMode.BOX,
+        )
+    )
+    fields[
+        vol.Required(
+            CONF_MAX_PULSE_WATCHDOG_SECONDS,
+            default=int(
+                defaults.get(CONF_MAX_PULSE_WATCHDOG_SECONDS, DEFAULT_MAX_PULSE_WATCHDOG_SECONDS)
+            ),
+        )
+    ] = selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=5,
+            max=900,
+            step=1,
+            unit_of_measurement=UnitOfTime.SECONDS,
+            mode=selector.NumberSelectorMode.BOX,
+        )
+    )
+    fields[
+        vol.Required(
+            CONF_DAILY_MAX_SECONDS,
+            default=int(defaults.get(CONF_DAILY_MAX_SECONDS, DEFAULT_DAILY_MAX_SECONDS)),
+        )
+    ] = selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=5,
+            max=3600,
+            step=5,
+            unit_of_measurement=UnitOfTime.SECONDS,
+            mode=selector.NumberSelectorMode.BOX,
+        )
+    )
+    fields.update(
+        dict(
+            [
+                _opt_entity(CONF_RESERVOIR_EMPTY_SENSOR, defaults, domain="binary_sensor"),
+                _opt_entity(CONF_EC_SENSOR, defaults, domain="sensor"),
+                _opt_entity(CONF_PH_SENSOR, defaults, domain="sensor"),
+            ]
+        )
+    )
+    return vol.Schema(fields)
+
+
+def build_phase_recipe_schema(defaults: Mapping[str, Any]) -> vol.Schema:
+    """Schema for adding or editing a Custom Phase Recipe subentry."""
+    return vol.Schema(
+        {
+            vol.Required(
+                CONF_RECIPE_NAME,
+                default=defaults.get(CONF_RECIPE_NAME, ""),
+            ): selector.TextSelector(),
+            vol.Required(
+                CONF_BASE_PHASE,
+                default=defaults.get(CONF_BASE_PHASE, GrowthPhase.EARLY_FLOWER.value),
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[p.value for p in GrowthPhase],
+                    translation_key="growth_phase",
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            vol.Required(
+                CONF_PHOTOPERIOD_HOURS_ON,
+                default=float(defaults.get(CONF_PHOTOPERIOD_HOURS_ON, 12.0)),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0.0,
+                    max=24.0,
+                    step=0.5,
+                    unit_of_measurement=UnitOfTime.HOURS,
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Required(
+                CONF_DAY_TEMP_LOW_C,
+                default=float(defaults.get(CONF_DAY_TEMP_LOW_C, 23.0)),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=10.0,
+                    max=35.0,
+                    step=0.5,
+                    unit_of_measurement=UnitOfTemperature.CELSIUS,
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Required(
+                CONF_DAY_TEMP_HIGH_C,
+                default=float(defaults.get(CONF_DAY_TEMP_HIGH_C, 25.0)),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=10.0,
+                    max=35.0,
+                    step=0.5,
+                    unit_of_measurement=UnitOfTemperature.CELSIUS,
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Required(
+                CONF_NIGHT_TEMP_LOW_C,
+                default=float(defaults.get(CONF_NIGHT_TEMP_LOW_C, 19.0)),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=10.0,
+                    max=35.0,
+                    step=0.5,
+                    unit_of_measurement=UnitOfTemperature.CELSIUS,
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Required(
+                CONF_NIGHT_TEMP_HIGH_C,
+                default=float(defaults.get(CONF_NIGHT_TEMP_HIGH_C, 21.0)),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=10.0,
+                    max=35.0,
+                    step=0.5,
+                    unit_of_measurement=UnitOfTemperature.CELSIUS,
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Required(
+                CONF_TARGET_RH_LOW_PCT,
+                default=float(defaults.get(CONF_TARGET_RH_LOW_PCT, 48.0)),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=20.0,
+                    max=85.0,
+                    step=1.0,
+                    unit_of_measurement="%",
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Required(
+                CONF_TARGET_RH_HIGH_PCT,
+                default=float(defaults.get(CONF_TARGET_RH_HIGH_PCT, 54.0)),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=20.0,
+                    max=85.0,
+                    step=1.0,
+                    unit_of_measurement="%",
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Required(
+                CONF_TARGET_VPD_LOW_KPA,
+                default=float(defaults.get(CONF_TARGET_VPD_LOW_KPA, 1.1)),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0.2,
+                    max=2.5,
+                    step=0.05,
+                    unit_of_measurement="kPa",
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Required(
+                CONF_TARGET_VPD_HIGH_KPA,
+                default=float(defaults.get(CONF_TARGET_VPD_HIGH_KPA, 1.4)),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0.2,
+                    max=2.5,
+                    step=0.05,
+                    unit_of_measurement="kPa",
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+        }
+    )
+
+
+def build_curing_container_schema(defaults: Mapping[str, Any]) -> vol.Schema:
+    """Schema for adding or editing a BLE Curing Jar / Grove-Bag subentry."""
+    fields: dict[Any, Any] = {
+        vol.Required(
+            CONF_CONTAINER_NAME,
+            default=defaults.get(CONF_CONTAINER_NAME, DEFAULT_CURING_CONTAINER_NAME),
+        ): selector.TextSelector(),
+        vol.Required(
+            CONF_CONTAINER_HUMIDITY_SENSOR,
+            **(
+                {"default": defaults[CONF_CONTAINER_HUMIDITY_SENSOR]}
+                if CONF_CONTAINER_HUMIDITY_SENSOR in defaults
+                else {}
+            ),
+        ): selector.EntitySelector(
+            selector.EntitySelectorConfig(
+                domain="sensor",
+                device_class=SensorDeviceClass.HUMIDITY,
+            )
+        ),
+    }
+    fields.update(
+        dict(
+            [
+                _opt_entity(
+                    CONF_CONTAINER_TEMP_SENSOR,
+                    defaults,
+                    domain="sensor",
+                    device_class=SensorDeviceClass.TEMPERATURE,
+                )
+            ]
+        )
+    )
+    fields[
+        vol.Required(
+            CONF_BURP_ALERT_RH_PCT,
+            default=float(defaults.get(CONF_BURP_ALERT_RH_PCT, DEFAULT_CURING_JAR_BURP_RH_PCT)),
+        )
+    ] = selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=55.0,
+            max=75.0,
+            step=0.5,
+            unit_of_measurement="%",
+            mode=selector.NumberSelectorMode.BOX,
+        )
+    )
+    return vol.Schema(fields)

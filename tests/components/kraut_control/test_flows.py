@@ -1,0 +1,573 @@
+"""Tests for ConfigFlow, Reconfigure, OptionsFlow, and all 4 ConfigSubentryFlows."""
+
+from __future__ import annotations
+
+from homeassistant import config_entries
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_NAME
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+
+from custom_components.kraut_control.const import (
+    CONF_AUTOFLOWER_HOURS_ON,
+    CONF_BASE_PHASE,
+    CONF_BURP_ALERT_RH_PCT,
+    CONF_CARBON_FILTER_INSTALLED,
+    CONF_CIRCULATION_FANS,
+    CONF_CONTAINER_HUMIDITY_SENSOR,
+    CONF_CONTAINER_NAME,
+    CONF_DAILY_MAX_SECONDS,
+    CONF_DAY_LEAF_TEMP_OFFSET_C,
+    CONF_DAY_TEMP_HIGH_C,
+    CONF_DAY_TEMP_LOW_C,
+    CONF_FUSION_STRATEGY,
+    CONF_GENETICS_TYPE,
+    CONF_GROW_LIGHT,
+    CONF_HUMIDITY_SENSORS,
+    CONF_INITIAL_PHASE,
+    CONF_INTERVAL_HOURS,
+    CONF_IR_LEAF_TEMP_SENSOR,
+    CONF_IRRIGATION_ACTUATOR,
+    CONF_IRRIGATION_MODE,
+    CONF_LEAK_SENSOR,
+    CONF_LIGHTS_ON_TIME,
+    CONF_MANUAL_HOLD_MINUTES,
+    CONF_MAX_PULSE_WATCHDOG_SECONDS,
+    CONF_MAX_ROOM_RH_PCT,
+    CONF_MIN_DIM_PERCENT,
+    CONF_NIGHT_LEAF_TEMP_OFFSET_C,
+    CONF_NIGHT_TEMP_HIGH_C,
+    CONF_NIGHT_TEMP_LOW_C,
+    CONF_OPERATING_MODE,
+    CONF_PHASE_DAY,
+    CONF_PHOTOPERIOD_HOURS_ON,
+    CONF_PROPAGATION_DOME_USED,
+    CONF_PULSE_SECONDS,
+    CONF_QUIET_HOURS_ENABLED,
+    CONF_QUIET_HOURS_END,
+    CONF_QUIET_HOURS_START,
+    CONF_QUIET_MAX_FAN_PCT,
+    CONF_RECIPE_NAME,
+    CONF_ROOM_HUMIDITY_SENSORS,
+    CONF_ROOM_NAME,
+    CONF_ROOM_TEMP_SENSORS,
+    CONF_ROOM_VENTILATION_ENTITY,
+    CONF_SHARED_LUNG_ROOM_SOURCE,
+    CONF_SOIL_MOISTURE_SENSOR,
+    CONF_STANDBY_BASELINE_PRESET,
+    CONF_STANDBY_RELEASE_POLICY,
+    CONF_SUBSTRATE_TYPE,
+    CONF_TARGET_RH_HIGH_PCT,
+    CONF_TARGET_RH_LOW_PCT,
+    CONF_TARGET_VPD_HIGH_KPA,
+    CONF_TARGET_VPD_LOW_KPA,
+    CONF_TEMP_SENSORS,
+    CONF_ZONE_NAME,
+    DOMAIN,
+    IRRIGATION_MODE_INTERVAL,
+    IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+    SHARED_LUNG_ROOM_NEW,
+    SUBENTRY_TYPE_CURING_CONTAINER,
+    SUBENTRY_TYPE_IRRIGATION_ZONE,
+    SUBENTRY_TYPE_LUNG_ROOM,
+    SUBENTRY_TYPE_PHASE_RECIPE,
+)
+
+
+async def _create_growbox_entry(
+    hass: HomeAssistant,
+    name: str = "Flower Tent",
+) -> ConfigEntry[object]:
+    s1 = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    fid = str(s1.get("flow_id"))
+    await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_NAME: name,
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_flower",
+            CONF_PHASE_DAY: 10,
+        },
+    )
+    await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_GROW_LIGHT: "light.led",
+            CONF_LIGHTS_ON_TIME: "20:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: ["fan.clip"],
+        },
+    )
+    done = await hass.config_entries.flow.async_configure(
+        fid,
+        {CONF_OPERATING_MODE: "autopilot"},
+    )
+    entry = done.get("result")
+    assert entry is not None
+    return entry
+
+
+async def test_config_flow_validation_and_full_reconfigure(hass: HomeAssistant) -> None:
+    """Test input validation errors in Step 1 and 3-step reconfiguration of an entry."""
+    init = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    fid = str(init["flow_id"])
+
+    bad = await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_NAME: "   ",
+            CONF_TEMP_SENSORS: [],
+            CONF_HUMIDITY_SENSORS: [],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 1,
+        },
+    )
+    assert bad.get("type") is FlowResultType.FORM
+    assert bad.get("errors") == {
+        CONF_NAME: "invalid_name",
+        CONF_TEMP_SENSORS: "sensors_required",
+        CONF_HUMIDITY_SENSORS: "sensors_required",
+    }
+
+    entry = await _create_growbox_entry(hass, "Tent Alpha")
+    await _create_growbox_entry(hass, "Tent Beta")
+
+    # Start reconfigure on Tent Alpha; verify collision check against Tent Beta + error recovery
+    reconf = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
+    )
+    rfid = str(reconf["flow_id"])
+    bad_reconf = await hass.config_entries.flow.async_configure(
+        rfid,
+        {
+            CONF_NAME: " ",
+            CONF_TEMP_SENSORS: [],
+            CONF_HUMIDITY_SENSORS: [],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_flower",
+            CONF_PHASE_DAY: 10,
+        },
+    )
+    assert bad_reconf.get("errors") is not None
+
+    s2 = await hass.config_entries.flow.async_configure(
+        rfid,
+        {
+            CONF_NAME: "Tent Alpha Renamed",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_GENETICS_TYPE: "autoflower",
+            CONF_INITIAL_PHASE: "late_flower",
+            CONF_PHASE_DAY: 42,
+        },
+    )
+    assert s2.get("step_id") == "actuators"
+
+    # Omit grow_light on reconfigure to verify cleared optional actuators are removed cleanly
+    s3 = await hass.config_entries.flow.async_configure(
+        rfid,
+        {
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_CARBON_FILTER_INSTALLED: False,
+            CONF_CIRCULATION_FANS: [],
+        },
+    )
+    assert s3.get("step_id") == "climate"
+
+    finished = await hass.config_entries.flow.async_configure(
+        rfid,
+        {CONF_OPERATING_MODE: "advisor"},
+    )
+    assert finished.get("type") is FlowResultType.ABORT
+    assert finished.get("reason") == "reconfigure_successful"
+    assert entry.title == "Tent Alpha Renamed"
+    assert CONF_GROW_LIGHT not in entry.data
+
+
+async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssistant) -> None:
+    """Verify OptionsFlow 2-branch menu and setting/clearing optional tent sensors."""
+    entry = await _create_growbox_entry(hass, "Options Tent")
+
+    menu = await hass.config_entries.options.async_init(entry.entry_id)
+    assert menu.get("type") is FlowResultType.MENU
+
+    tuning_form = await hass.config_entries.options.async_configure(
+        str(menu["flow_id"]),
+        {"next_step_id": "tuning"},
+    )
+    assert tuning_form.get("step_id") == "tuning"
+    tuning_done = await hass.config_entries.options.async_configure(
+        str(tuning_form["flow_id"]),
+        {
+            CONF_FUSION_STRATEGY: "canopy_priority",
+            CONF_DAY_LEAF_TEMP_OFFSET_C: -1.8,
+            CONF_NIGHT_LEAF_TEMP_OFFSET_C: -0.2,
+            CONF_MIN_DIM_PERCENT: 12.0,
+            CONF_AUTOFLOWER_HOURS_ON: 20.0,
+            CONF_PROPAGATION_DOME_USED: True,
+            CONF_MANUAL_HOLD_MINUTES: 45,
+            CONF_QUIET_HOURS_ENABLED: True,
+            CONF_QUIET_HOURS_START: "22:30:00",
+            CONF_QUIET_HOURS_END: "06:30:00",
+            CONF_QUIET_MAX_FAN_PCT: 40.0,
+        },
+    )
+    assert tuning_done.get("type") is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert entry.options[CONF_FUSION_STRATEGY] == "canopy_priority"
+
+    # Auxiliary sensors: set then clear
+    menu2 = await hass.config_entries.options.async_init(entry.entry_id)
+    aux_form = await hass.config_entries.options.async_configure(
+        str(menu2["flow_id"]),
+        {"next_step_id": "auxiliary_sensors"},
+    )
+    await hass.config_entries.options.async_configure(
+        str(aux_form["flow_id"]),
+        {
+            CONF_IR_LEAF_TEMP_SENSOR: "sensor.ir_leaf",
+            CONF_LEAK_SENSOR: "binary_sensor.leak",
+        },
+    )
+    await hass.async_block_till_done()
+    assert entry.options[CONF_LEAK_SENSOR] == "binary_sensor.leak"
+
+    menu3 = await hass.config_entries.options.async_init(entry.entry_id)
+    aux_form2 = await hass.config_entries.options.async_configure(
+        str(menu3["flow_id"]),
+        {"next_step_id": "auxiliary_sensors"},
+    )
+    await hass.config_entries.options.async_configure(str(aux_form2["flow_id"]), {})
+    await hass.async_block_till_done()
+    assert CONF_LEAK_SENSOR not in entry.options
+
+
+async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
+    hass: HomeAssistant,
+) -> None:
+    """Verify Lung Room creation, 1-per-tent limit, 1-click multi-tent sharing, and reconfigure."""
+    tent_a = await _create_growbox_entry(hass, "Veg Tent")
+    tent_b = await _create_growbox_entry(hass, "Flower Tent")
+    tent_c = await _create_growbox_entry(hass, "Drying Tent")
+
+    # Tent A: first Lung Room goes directly to details; validate errors first
+    sub_init = await hass.config_entries.subentries.async_init(
+        (tent_a.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    assert sub_init.get("step_id") == "details"
+
+    bad = await hass.config_entries.subentries.async_configure(
+        str(sub_init["flow_id"]),
+        {
+            CONF_ROOM_NAME: " ",
+            CONF_ROOM_TEMP_SENSORS: [],
+            CONF_ROOM_HUMIDITY_SENSORS: [],
+            CONF_MAX_ROOM_RH_PCT: 62.0,
+            CONF_STANDBY_RELEASE_POLICY: "release_only",
+            CONF_STANDBY_BASELINE_PRESET: "low",
+        },
+    )
+    assert bad.get("errors") == {
+        CONF_ROOM_NAME: "invalid_name",
+        CONF_ROOM_TEMP_SENSORS: "sensors_required",
+        CONF_ROOM_HUMIDITY_SENSORS: "sensors_required",
+    }
+
+    created = await hass.config_entries.subentries.async_configure(
+        str(sub_init["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Basement Lung Room",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
+            CONF_ROOM_VENTILATION_ENTITY: "select.meltem_basement",
+            CONF_MAX_ROOM_RH_PCT: 60.0,
+            CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
+            CONF_STANDBY_BASELINE_PRESET: "low",
+        },
+    )
+    assert created.get("type") is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+
+    # Adding a second Lung Room on Tent A aborts cleanly
+    dup = await hass.config_entries.subentries.async_init(
+        (tent_a.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    assert dup.get("type") is FlowResultType.ABORT
+    assert dup.get("reason") == "already_configured"
+
+    # Tent B: gets 1-click "Share existing Lung Room" prompt and links Basement Lung Room!
+    sub_a = next(iter(tent_a.subentries.values()))
+    share_init = await hass.config_entries.subentries.async_init(
+        (tent_b.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    assert share_init.get("step_id") == "user"
+    share_done = await hass.config_entries.subentries.async_configure(
+        str(share_init["flow_id"]),
+        {CONF_SHARED_LUNG_ROOM_SOURCE: f"{tent_a.entry_id}:{sub_a.subentry_id}"},
+    )
+    assert share_done.get("type") is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    sub_b = next(iter(tent_b.subentries.values()))
+    assert sub_b.data[CONF_ROOM_VENTILATION_ENTITY] == "select.meltem_basement"
+
+    # Tent C: chooses SHARED_LUNG_ROOM_NEW to configure a separate Attic room
+    new_init = await hass.config_entries.subentries.async_init(
+        (tent_c.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    step_details = await hass.config_entries.subentries.async_configure(
+        str(new_init["flow_id"]),
+        {CONF_SHARED_LUNG_ROOM_SOURCE: SHARED_LUNG_ROOM_NEW},
+    )
+    assert step_details.get("step_id") == "details"
+
+    # Reconfigure Lung Room on Tent A (with validation check + update)
+    reconf = await hass.config_entries.subentries.async_init(
+        (tent_a.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={
+            "source": config_entries.SOURCE_RECONFIGURE,
+            "subentry_id": sub_a.subentry_id,
+        },
+    )
+    bad_rec = await hass.config_entries.subentries.async_configure(
+        str(reconf["flow_id"]),
+        {
+            CONF_ROOM_NAME: "",
+            CONF_ROOM_TEMP_SENSORS: [],
+            CONF_ROOM_HUMIDITY_SENSORS: [],
+            CONF_MAX_ROOM_RH_PCT: 60.0,
+            CONF_STANDBY_RELEASE_POLICY: "release_only",
+            CONF_STANDBY_BASELINE_PRESET: "low",
+        },
+    )
+    assert bad_rec.get("errors") is not None
+
+    ok_rec = await hass.config_entries.subentries.async_configure(
+        str(reconf["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Basement Lung Room",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
+            CONF_ROOM_VENTILATION_ENTITY: "select.meltem_basement",
+            CONF_MAX_ROOM_RH_PCT: 58.0,
+            CONF_STANDBY_RELEASE_POLICY: "release_only",
+            CONF_STANDBY_BASELINE_PRESET: "low",
+        },
+    )
+    assert ok_rec.get("type") is FlowResultType.ABORT
+    assert ok_rec.get("reason") == "reconfigure_successful"
+
+
+async def test_irrigation_recipe_and_curing_subentries(hass: HomeAssistant) -> None:
+    """Verify validation, creation, and reconfiguration of Irrigation, Recipes, and Jars."""
+    tent = await _create_growbox_entry(hass, "Full Modular Tent")
+
+    # 1) Irrigation Zone: test safety-cap & moisture-sensor validation, then create & reconfigure
+    irr_init = await hass.config_entries.subentries.async_init(
+        (tent.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    irr_bad = await hass.config_entries.subentries.async_configure(
+        str(irr_init["flow_id"]),
+        {
+            CONF_ZONE_NAME: " ",
+            CONF_IRRIGATION_ACTUATOR: "valve.pot1",
+            CONF_SUBSTRATE_TYPE: "coco_rockwool",
+            CONF_IRRIGATION_MODE: IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+            CONF_INTERVAL_HOURS: 24,
+            CONF_PULSE_SECONDS: 40,
+            CONF_MAX_PULSE_WATCHDOG_SECONDS: 20,
+            CONF_DAILY_MAX_SECONDS: 30,
+        },
+    )
+    assert irr_bad.get("errors") == {
+        CONF_ZONE_NAME: "invalid_name",
+        CONF_SOIL_MOISTURE_SENSOR: "moisture_sensor_required",
+        CONF_MAX_PULSE_WATCHDOG_SECONDS: "watchdog_below_pulse",
+        CONF_DAILY_MAX_SECONDS: "daily_cap_below_pulse",
+    }
+
+    irr_ok = await hass.config_entries.subentries.async_configure(
+        str(irr_init["flow_id"]),
+        {
+            CONF_ZONE_NAME: "Pot 1",
+            CONF_IRRIGATION_ACTUATOR: "valve.pot1",
+            CONF_SUBSTRATE_TYPE: "coco_rockwool",
+            CONF_IRRIGATION_MODE: IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+            CONF_SOIL_MOISTURE_SENSOR: "sensor.pot1_vwc",
+            CONF_INTERVAL_HOURS: 24,
+            CONF_PULSE_SECONDS: 15,
+            CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
+            CONF_DAILY_MAX_SECONDS: 180,
+        },
+    )
+    assert irr_ok.get("type") is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    irr_sub = next(
+        s for s in tent.subentries.values() if s.subentry_type == SUBENTRY_TYPE_IRRIGATION_ZONE
+    )
+
+    irr_rec = await hass.config_entries.subentries.async_init(
+        (tent.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
+        context={
+            "source": config_entries.SOURCE_RECONFIGURE,
+            "subentry_id": irr_sub.subentry_id,
+        },
+    )
+    irr_rec_done = await hass.config_entries.subentries.async_configure(
+        str(irr_rec["flow_id"]),
+        {
+            CONF_ZONE_NAME: "Pot 1 Updated",
+            CONF_IRRIGATION_ACTUATOR: "valve.pot1",
+            CONF_SUBSTRATE_TYPE: "living_soil",
+            CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+            CONF_INTERVAL_HOURS: 48,
+            CONF_PULSE_SECONDS: 20,
+            CONF_MAX_PULSE_WATCHDOG_SECONDS: 60,
+            CONF_DAILY_MAX_SECONDS: 120,
+        },
+    )
+    assert irr_rec_done.get("reason") == "reconfigure_successful"
+
+    # 2) Custom Phase Recipe: test min > max validation, create, and reconfigure
+    rec_init = await hass.config_entries.subentries.async_init(
+        (tent.entry_id, SUBENTRY_TYPE_PHASE_RECIPE),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    rec_bad = await hass.config_entries.subentries.async_configure(
+        str(rec_init["flow_id"]),
+        {
+            CONF_RECIPE_NAME: " ",
+            CONF_BASE_PHASE: "late_flower",
+            CONF_PHOTOPERIOD_HOURS_ON: 12.0,
+            CONF_DAY_TEMP_LOW_C: 25.0,
+            CONF_DAY_TEMP_HIGH_C: 22.0,
+            CONF_NIGHT_TEMP_LOW_C: 21.0,
+            CONF_NIGHT_TEMP_HIGH_C: 18.0,
+            CONF_TARGET_RH_LOW_PCT: 55.0,
+            CONF_TARGET_RH_HIGH_PCT: 45.0,
+            CONF_TARGET_VPD_LOW_KPA: 1.6,
+            CONF_TARGET_VPD_HIGH_KPA: 1.2,
+        },
+    )
+    assert rec_bad.get("errors") == {
+        CONF_RECIPE_NAME: "invalid_name",
+        CONF_DAY_TEMP_HIGH_C: "min_above_max",
+        CONF_NIGHT_TEMP_HIGH_C: "min_above_max",
+        CONF_TARGET_RH_HIGH_PCT: "min_above_max",
+        CONF_TARGET_VPD_HIGH_KPA: "min_above_max",
+    }
+
+    rec_ok = await hass.config_entries.subentries.async_configure(
+        str(rec_init["flow_id"]),
+        {
+            CONF_RECIPE_NAME: "Autumn Terp Finish",
+            CONF_BASE_PHASE: "late_flower",
+            CONF_PHOTOPERIOD_HOURS_ON: 11.5,
+            CONF_DAY_TEMP_LOW_C: 21.0,
+            CONF_DAY_TEMP_HIGH_C: 23.0,
+            CONF_NIGHT_TEMP_LOW_C: 17.0,
+            CONF_NIGHT_TEMP_HIGH_C: 19.0,
+            CONF_TARGET_RH_LOW_PCT: 42.0,
+            CONF_TARGET_RH_HIGH_PCT: 47.0,
+            CONF_TARGET_VPD_LOW_KPA: 1.35,
+            CONF_TARGET_VPD_HIGH_KPA: 1.55,
+        },
+    )
+    assert rec_ok.get("type") is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    recipe_sub = next(
+        s for s in tent.subentries.values() if s.subentry_type == SUBENTRY_TYPE_PHASE_RECIPE
+    )
+    rec_edit = await hass.config_entries.subentries.async_init(
+        (tent.entry_id, SUBENTRY_TYPE_PHASE_RECIPE),
+        context={
+            "source": config_entries.SOURCE_RECONFIGURE,
+            "subentry_id": recipe_sub.subentry_id,
+        },
+    )
+    rec_edit_done = await hass.config_entries.subentries.async_configure(
+        str(rec_edit["flow_id"]),
+        {**recipe_sub.data, CONF_RECIPE_NAME: "Autumn Terp Finish v2"},
+    )
+    assert rec_edit_done.get("reason") == "reconfigure_successful"
+
+    # 3) Curing Container: test empty name, create, and reconfigure
+    jar_init = await hass.config_entries.subentries.async_init(
+        (tent.entry_id, SUBENTRY_TYPE_CURING_CONTAINER),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    jar_bad = await hass.config_entries.subentries.async_configure(
+        str(jar_init["flow_id"]),
+        {
+            CONF_CONTAINER_NAME: " ",
+            CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar1_rh",
+            CONF_BURP_ALERT_RH_PCT: 64.0,
+        },
+    )
+    assert jar_bad.get("errors") == {CONF_CONTAINER_NAME: "invalid_name"}
+
+    jar_ok = await hass.config_entries.subentries.async_configure(
+        str(jar_init["flow_id"]),
+        {
+            CONF_CONTAINER_NAME: "Jar #1 — Super Lemon Haze",
+            CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar1_rh",
+            CONF_BURP_ALERT_RH_PCT: 63.5,
+        },
+    )
+    assert jar_ok.get("type") is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    jar_sub = next(
+        s for s in tent.subentries.values() if s.subentry_type == SUBENTRY_TYPE_CURING_CONTAINER
+    )
+    jar_edit = await hass.config_entries.subentries.async_init(
+        (tent.entry_id, SUBENTRY_TYPE_CURING_CONTAINER),
+        context={
+            "source": config_entries.SOURCE_RECONFIGURE,
+            "subentry_id": jar_sub.subentry_id,
+        },
+    )
+    jar_edit_bad = await hass.config_entries.subentries.async_configure(
+        str(jar_edit["flow_id"]),
+        {
+            CONF_CONTAINER_NAME: "",
+            CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar1_rh",
+            CONF_BURP_ALERT_RH_PCT: 63.5,
+        },
+    )
+    assert jar_edit_bad.get("errors") == {CONF_CONTAINER_NAME: "invalid_name"}
+    jar_edit_ok = await hass.config_entries.subentries.async_configure(
+        str(jar_edit["flow_id"]),
+        {
+            CONF_CONTAINER_NAME: "Grove Bag #1",
+            CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar1_rh",
+            CONF_BURP_ALERT_RH_PCT: 64.0,
+        },
+    )
+    assert jar_edit_ok.get("reason") == "reconfigure_successful"
+
+    # Reconfiguring a subentry while parent entry is unloaded uses async_update_reload_and_abort
+    assert await hass.config_entries.async_unload(tent.entry_id)
+    unloaded_edit = await hass.config_entries.subentries.async_init(
+        (tent.entry_id, SUBENTRY_TYPE_CURING_CONTAINER),
+        context={
+            "source": config_entries.SOURCE_RECONFIGURE,
+            "subentry_id": jar_sub.subentry_id,
+        },
+    )
+    unloaded_done = await hass.config_entries.subentries.async_configure(
+        str(unloaded_edit["flow_id"]),
+        {
+            CONF_CONTAINER_NAME: "Grove Bag #1 Reloaded",
+            CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar1_rh",
+            CONF_BURP_ALERT_RH_PCT: 64.0,
+        },
+    )
+    assert unloaded_done.get("reason") == "reconfigure_successful"

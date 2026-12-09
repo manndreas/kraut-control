@@ -1,0 +1,237 @@
+"""Startup grace-period and ``event.context`` manual-override tracking."""
+
+from __future__ import annotations
+
+import time
+from collections import deque
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any
+
+from homeassistant.const import (
+    EVENT_HOMEASSISTANT_STARTED,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+)
+from homeassistant.core import CALLBACK_TYPE, Context, Event, HomeAssistant, State, callback
+from homeassistant.helpers.event import EventStateChangedData, async_track_state_change_event
+from homeassistant.util import dt as dt_util
+
+from ..const import (
+    DEFAULT_ECHO_SUPPRESSION_SECONDS,
+    DEFAULT_MANUAL_HOLD_MINUTES,
+    DEFAULT_STARTUP_GRACE_SECONDS,
+)
+
+_MAX_TRACKED_CONTEXT_IDS = 256
+_CONTROL_ATTRIBUTES = (
+    "brightness",
+    "percentage",
+    "preset_mode",
+    "temperature",
+    "target_temp_low",
+    "target_temp_high",
+    "humidity",
+    "mode",
+    "current_position",
+    "current_valve_position",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _PendingEcho:
+    """Short window suppressing expected hardware echo updates lacking HA context."""
+
+    expected_state: str | None
+    expires_monotonic: float
+
+
+class StartupGraceTracker:
+    """Suppress false sensor/repair alarms while Zigbee/ESPHome/BLE entities settle on boot."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        *,
+        grace_seconds: float = DEFAULT_STARTUP_GRACE_SECONDS,
+        monotonic_fn: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._hass = hass
+        self._grace_seconds = max(0.0, grace_seconds)
+        self._monotonic = monotonic_fn
+        self._started_monotonic: float | None = None
+        self._unsub_started: CALLBACK_TYPE | None = None
+
+    def async_start(self) -> None:
+        """Start tracking Home Assistant startup or entry-reload stabilization."""
+        if self._hass.is_running:
+            self._started_monotonic = self._monotonic()
+            return
+
+        @callback
+        def _on_ha_started(_event: Event[Any]) -> None:
+            self._unsub_started = None
+            self._started_monotonic = self._monotonic()
+
+        self._unsub_started = self._hass.bus.async_listen_once(
+            EVENT_HOMEASSISTANT_STARTED,
+            _on_ha_started,
+        )
+
+    def async_stop(self) -> None:
+        """Unsubscribe any pending startup listener."""
+        if self._unsub_started is not None:
+            self._unsub_started()
+            self._unsub_started = None
+
+    def in_grace_period(self, *, now_monotonic: float | None = None) -> bool:
+        """Return True while Home Assistant is still starting or inside the grace window."""
+        if self._started_monotonic is None:
+            return True
+        now = self._monotonic() if now_monotonic is None else now_monotonic
+        return (now - self._started_monotonic) < self._grace_seconds
+
+
+class ManualOverrideTracker:
+    """Track KrautControl ``Context`` IDs so external user edits pause only that actuator."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        *,
+        hold_minutes: float = DEFAULT_MANUAL_HOLD_MINUTES,
+        echo_suppression_seconds: float = DEFAULT_ECHO_SUPPRESSION_SECONDS,
+        monotonic_fn: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._hass = hass
+        self._hold_minutes = max(0.0, hold_minutes)
+        self._echo_suppression_s = max(0.0, echo_suppression_seconds)
+        self._monotonic = monotonic_fn
+
+        self._issued_context_queue: deque[str] = deque(maxlen=_MAX_TRACKED_CONTEXT_IDS)
+        self._issued_context_set: set[str] = set()
+        self._entity_to_actuators: dict[str, set[str]] = {}
+        self._pending_echo_by_entity: dict[str, _PendingEcho] = {}
+        self._holds_until_utc: dict[str, datetime] = {}
+        self._unsub_state: CALLBACK_TYPE | None = None
+
+    @property
+    def hold_minutes(self) -> float:
+        """Return the configured manual hold duration in minutes."""
+        return self._hold_minutes
+
+    def set_hold_minutes(self, hold_minutes: float) -> None:
+        """Update the manual hold duration for subsequent overrides."""
+        self._hold_minutes = max(0.0, hold_minutes)
+
+    def register_actuator(self, actuator_id: str, entity_ids: Iterable[str]) -> None:
+        """Map one logical actuator to the underlying Home Assistant entity IDs it controls."""
+        for entity_id in entity_ids:
+            self._entity_to_actuators.setdefault(entity_id, set()).add(actuator_id)
+
+    def async_start(self) -> None:
+        """Start listening for state changes on all registered actuator entities."""
+        self.async_stop()
+        watched = sorted(self._entity_to_actuators)
+        if not watched:
+            return
+        self._unsub_state = async_track_state_change_event(
+            self._hass,
+            watched,
+            self._async_handle_state_change,
+        )
+
+    def async_stop(self) -> None:
+        """Stop listening for state changes."""
+        if self._unsub_state is not None:
+            self._unsub_state()
+            self._unsub_state = None
+
+    def create_command_context(
+        self,
+        entity_ids: Iterable[str] = (),
+        *,
+        expected_state: str | None = None,
+    ) -> Context:
+        """Create and register a ``Context`` for an outgoing KrautControl service call."""
+        ctx = Context()
+        if len(self._issued_context_queue) == _MAX_TRACKED_CONTEXT_IDS:
+            evicted = self._issued_context_queue.popleft()
+            self._issued_context_set.discard(evicted)
+        self._issued_context_queue.append(ctx.id)
+        self._issued_context_set.add(ctx.id)
+
+        if self._echo_suppression_s > 0.0:
+            expires = self._monotonic() + self._echo_suppression_s
+            echo = _PendingEcho(expected_state=expected_state, expires_monotonic=expires)
+            for entity_id in entity_ids:
+                self._pending_echo_by_entity[entity_id] = echo
+        return ctx
+
+    def hold_until(self, actuator_id: str, *, now_utc: datetime | None = None) -> datetime | None:
+        """Return the active UTC hold expiration for ``actuator_id``, pruning expired holds."""
+        until = self._holds_until_utc.get(actuator_id)
+        if until is None:
+            return None
+        current = dt_util.utcnow() if now_utc is None else now_utc
+        if until <= current:
+            self._holds_until_utc.pop(actuator_id, None)
+            return None
+        return until
+
+    def is_on_hold(self, actuator_id: str, *, now_utc: datetime | None = None) -> bool:
+        """Return True if ``actuator_id`` is currently under a manual override hold."""
+        return self.hold_until(actuator_id, now_utc=now_utc) is not None
+
+    def clear_hold(self, actuator_id: str | None = None) -> None:
+        """Clear manual override hold for one actuator or all actuators (*Resume Autopilot*)."""
+        if actuator_id is None:
+            self._holds_until_utc.clear()
+        else:
+            self._holds_until_utc.pop(actuator_id, None)
+
+    @callback
+    def _async_handle_state_change(self, event: Event[EventStateChangedData]) -> None:
+        """Inspect state transitions to detect genuine human or external overrides."""
+        if self._hold_minutes <= 0.0:
+            return
+
+        ctx = event.context
+        if ctx.id in self._issued_context_set or (
+            ctx.parent_id is not None and ctx.parent_id in self._issued_context_set
+        ):
+            return
+
+        data = event.data
+        old_state: State | None = data.get("old_state")
+        new_state: State | None = data.get("new_state")
+        if old_state is None or new_state is None:
+            return
+        if old_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE) or new_state.state in (
+            STATE_UNKNOWN,
+            STATE_UNAVAILABLE,
+        ):
+            return
+        if not _control_state_changed(old_state, new_state):
+            return
+
+        entity_id = data["entity_id"]
+        if ctx.user_id is None:
+            pending = self._pending_echo_by_entity.get(entity_id)
+            if pending is not None and self._monotonic() <= pending.expires_monotonic:
+                if pending.expected_state is None or new_state.state == pending.expected_state:
+                    return
+
+        until = dt_util.utcnow() + timedelta(minutes=self._hold_minutes)
+        for actuator_id in self._entity_to_actuators.get(entity_id, ()):
+            self._holds_until_utc[actuator_id] = until
+
+
+def _control_state_changed(old_state: State, new_state: State) -> bool:
+    """Return True only if primary state or control setpoints changed (ignoring power noise)."""
+    if old_state.state != new_state.state:
+        return True
+    old_attrs = old_state.attributes
+    new_attrs = new_state.attributes
+    return any(old_attrs.get(attr) != new_attrs.get(attr) for attr in _CONTROL_ATTRIBUTES)

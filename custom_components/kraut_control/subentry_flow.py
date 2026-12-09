@@ -1,0 +1,395 @@
+"""Modular ConfigSubentryFlows for Lung Room, Irrigation, Phase Recipes, and Curing."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+import probatio as vol
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigSubentry,
+    ConfigSubentryFlow,
+    SubentryFlowResult,
+)
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import selector
+
+from .const import (
+    CONF_CONTAINER_NAME,
+    CONF_DAILY_MAX_SECONDS,
+    CONF_DAY_TEMP_HIGH_C,
+    CONF_DAY_TEMP_LOW_C,
+    CONF_IRRIGATION_MODE,
+    CONF_MAX_PULSE_WATCHDOG_SECONDS,
+    CONF_NIGHT_TEMP_HIGH_C,
+    CONF_NIGHT_TEMP_LOW_C,
+    CONF_PULSE_SECONDS,
+    CONF_RECIPE_NAME,
+    CONF_ROOM_HUMIDITY_SENSORS,
+    CONF_ROOM_NAME,
+    CONF_ROOM_TEMP_SENSORS,
+    CONF_SHARED_LUNG_ROOM_SOURCE,
+    CONF_SOIL_MOISTURE_SENSOR,
+    CONF_TARGET_RH_HIGH_PCT,
+    CONF_TARGET_RH_LOW_PCT,
+    CONF_TARGET_VPD_HIGH_KPA,
+    CONF_TARGET_VPD_LOW_KPA,
+    CONF_ZONE_NAME,
+    DOMAIN,
+    IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+    SHARED_LUNG_ROOM_NEW,
+    SUBENTRY_TYPE_LUNG_ROOM,
+)
+from .flow_helpers import (
+    build_curing_container_schema,
+    build_irrigation_zone_schema,
+    build_lung_room_schema,
+    build_phase_recipe_schema,
+)
+from .identifiers import config_entry_unique_id
+
+
+def _discover_shareable_lung_rooms(
+    hass: HomeAssistant,
+    *,
+    exclude_entry_id: str,
+) -> dict[str, tuple[str, ConfigSubentry]]:
+    """Find Lung Room subentries configured on sibling growboxes for 1-click sharing."""
+    found: dict[str, tuple[str, ConfigSubentry]] = {}
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if entry.entry_id == exclude_entry_id:
+            continue
+        for subentry in entry.subentries.values():
+            if subentry.subentry_type == SUBENTRY_TYPE_LUNG_ROOM:
+                token = f"{entry.entry_id}:{subentry.subentry_id}"
+                label = f"{subentry.title} ({entry.title})"
+                found[token] = (label, subentry)
+    return found
+
+
+class LungRoomSubentryFlow(ConfigSubentryFlow):
+    """Add (or 1-click share) a Lung Room module, or reconfigure an existing one."""
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Offer 1-click room sharing when another tent already has a Lung Room, else details."""
+        entry = self._get_entry()
+        if any(sub.subentry_type == SUBENTRY_TYPE_LUNG_ROOM for sub in entry.subentries.values()):
+            return self.async_abort(reason="already_configured")
+
+        shareable = _discover_shareable_lung_rooms(self.hass, exclude_entry_id=entry.entry_id)
+        if not shareable:
+            return await self.async_step_details()
+
+        if user_input is not None:
+            choice = str(user_input[CONF_SHARED_LUNG_ROOM_SOURCE])
+            if choice == SHARED_LUNG_ROOM_NEW:
+                return await self.async_step_details()
+            if choice in shareable:
+                _, source_sub = shareable[choice]
+                data = dict(source_sub.data)
+                room_name = str(data.get(CONF_ROOM_NAME, source_sub.title)).strip()
+                return self.async_create_entry(
+                    title=room_name,
+                    data=data,
+                    unique_id=config_entry_unique_id(room_name),
+                )
+
+        options = [
+            selector.SelectOptionDict(value=token, label=label)
+            for token, (label, _) in shareable.items()
+        ]
+        options.append(
+            selector.SelectOptionDict(
+                value=SHARED_LUNG_ROOM_NEW,
+                label="Configure a separate new Lung Room",
+            )
+        )
+        return self.async_show_form(
+            step_id="user",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_SHARED_LUNG_ROOM_SOURCE,
+                        default=next(iter(shareable)),
+                    ): selector.SelectSelector(
+                        selector.SelectSelectorConfig(
+                            options=options,
+                            mode=selector.SelectSelectorMode.DROPDOWN,
+                        )
+                    )
+                }
+            ),
+        )
+
+    async def async_step_details(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> SubentryFlowResult:
+        """Configure sensors, actuators, mold ceiling, and standby policy of a Lung Room."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            room_name = str(user_input.get(CONF_ROOM_NAME, "")).strip()
+            if not room_name:
+                errors[CONF_ROOM_NAME] = "invalid_name"
+            if not user_input.get(CONF_ROOM_TEMP_SENSORS):
+                errors[CONF_ROOM_TEMP_SENSORS] = "sensors_required"
+            if not user_input.get(CONF_ROOM_HUMIDITY_SENSORS):
+                errors[CONF_ROOM_HUMIDITY_SENSORS] = "sensors_required"
+
+            if not errors:
+                cleaned = {**user_input, CONF_ROOM_NAME: room_name}
+                return self.async_create_entry(
+                    title=room_name,
+                    data=cleaned,
+                    unique_id=config_entry_unique_id(room_name),
+                )
+
+        return self.async_show_form(
+            step_id="details",
+            data_schema=build_lung_room_schema(user_input or {}),
+            errors=errors,
+        )
+
+    async def async_step_reconfigure(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> SubentryFlowResult:
+        """Edit an existing Lung Room subentry."""
+        entry = self._get_entry()
+        subentry = self._get_reconfigure_subentry()
+        errors: dict[str, str] = {}
+
+        if user_input is not None:
+            room_name = str(user_input.get(CONF_ROOM_NAME, "")).strip()
+            if not room_name:
+                errors[CONF_ROOM_NAME] = "invalid_name"
+            if not user_input.get(CONF_ROOM_TEMP_SENSORS):
+                errors[CONF_ROOM_TEMP_SENSORS] = "sensors_required"
+            if not user_input.get(CONF_ROOM_HUMIDITY_SENSORS):
+                errors[CONF_ROOM_HUMIDITY_SENSORS] = "sensors_required"
+
+            if not errors:
+                cleaned = {**user_input, CONF_ROOM_NAME: room_name}
+                return _finish_subentry_reconfigure(
+                    self,
+                    entry,
+                    subentry,
+                    title=room_name,
+                    data=cleaned,
+                )
+
+        defaults = user_input if user_input is not None else subentry.data
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=build_lung_room_schema(defaults),
+            errors=errors,
+        )
+
+
+class IrrigationZoneSubentryFlow(ConfigSubentryFlow):
+    """Add or reconfigure one of ``1..N`` modular Irrigation Zones."""
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Configure a new Irrigation Zone with mandatory flood watchdogs."""
+        errors = _validate_irrigation_zone(user_input) if user_input is not None else {}
+        if user_input is not None and not errors:
+            zone_name = str(user_input[CONF_ZONE_NAME]).strip()
+            cleaned = {**user_input, CONF_ZONE_NAME: zone_name}
+            return self.async_create_entry(
+                title=zone_name,
+                data=cleaned,
+                unique_id=config_entry_unique_id(zone_name),
+            )
+
+        return self.async_show_form(
+            step_id="user",
+            data_schema=build_irrigation_zone_schema(user_input or {}),
+            errors=errors,
+        )
+
+    async def async_step_reconfigure(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> SubentryFlowResult:
+        """Edit an existing Irrigation Zone."""
+        entry = self._get_entry()
+        subentry = self._get_reconfigure_subentry()
+        errors = _validate_irrigation_zone(user_input) if user_input is not None else {}
+
+        if user_input is not None and not errors:
+            zone_name = str(user_input[CONF_ZONE_NAME]).strip()
+            cleaned = {**user_input, CONF_ZONE_NAME: zone_name}
+            return _finish_subentry_reconfigure(
+                self,
+                entry,
+                subentry,
+                title=zone_name,
+                data=cleaned,
+            )
+
+        defaults = user_input if user_input is not None else subentry.data
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=build_irrigation_zone_schema(defaults),
+            errors=errors,
+        )
+
+
+class PhaseRecipeSubentryFlow(ConfigSubentryFlow):
+    """Add or edit a Custom Phase Recipe subentry."""
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Create a custom lifecycle phase recipe."""
+        errors = _validate_phase_recipe(user_input) if user_input is not None else {}
+        if user_input is not None and not errors:
+            name = str(user_input[CONF_RECIPE_NAME]).strip()
+            cleaned = {**user_input, CONF_RECIPE_NAME: name}
+            return self.async_create_entry(
+                title=name,
+                data=cleaned,
+                unique_id=config_entry_unique_id(name),
+            )
+
+        return self.async_show_form(
+            step_id="user",
+            data_schema=build_phase_recipe_schema(user_input or {}),
+            errors=errors,
+        )
+
+    async def async_step_reconfigure(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> SubentryFlowResult:
+        """Edit an existing custom phase recipe."""
+        entry = self._get_entry()
+        subentry = self._get_reconfigure_subentry()
+        errors = _validate_phase_recipe(user_input) if user_input is not None else {}
+
+        if user_input is not None and not errors:
+            name = str(user_input[CONF_RECIPE_NAME]).strip()
+            cleaned = {**user_input, CONF_RECIPE_NAME: name}
+            return _finish_subentry_reconfigure(
+                self,
+                entry,
+                subentry,
+                title=name,
+                data=cleaned,
+            )
+
+        defaults = user_input if user_input is not None else subentry.data
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=build_phase_recipe_schema(defaults),
+            errors=errors,
+        )
+
+
+class CuringContainerSubentryFlow(ConfigSubentryFlow):
+    """Add or edit a BLE curing jar / Grove-Bag hygrometer monitor."""
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Create a curing container monitor."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            name = str(user_input.get(CONF_CONTAINER_NAME, "")).strip()
+            if not name:
+                errors[CONF_CONTAINER_NAME] = "invalid_name"
+            else:
+                cleaned = {**user_input, CONF_CONTAINER_NAME: name}
+                return self.async_create_entry(
+                    title=name,
+                    data=cleaned,
+                    unique_id=config_entry_unique_id(name),
+                )
+
+        return self.async_show_form(
+            step_id="user",
+            data_schema=build_curing_container_schema(user_input or {}),
+            errors=errors,
+        )
+
+    async def async_step_reconfigure(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> SubentryFlowResult:
+        """Edit an existing curing container monitor."""
+        entry = self._get_entry()
+        subentry = self._get_reconfigure_subentry()
+        errors: dict[str, str] = {}
+
+        if user_input is not None:
+            name = str(user_input.get(CONF_CONTAINER_NAME, "")).strip()
+            if not name:
+                errors[CONF_CONTAINER_NAME] = "invalid_name"
+            else:
+                cleaned = {**user_input, CONF_CONTAINER_NAME: name}
+                return _finish_subentry_reconfigure(
+                    self,
+                    entry,
+                    subentry,
+                    title=name,
+                    data=cleaned,
+                )
+
+        defaults = user_input if user_input is not None else subentry.data
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=build_curing_container_schema(defaults),
+            errors=errors,
+        )
+
+
+def _finish_subentry_reconfigure(
+    flow: ConfigSubentryFlow,
+    entry: ConfigEntry[Any],
+    subentry: ConfigSubentry,
+    *,
+    title: str,
+    data: Mapping[str, Any],
+) -> SubentryFlowResult:
+    """Update a subentry safely whether its parent entry is loaded or unloaded."""
+    if entry.update_listeners:
+        return flow.async_update_and_abort(entry, subentry, title=title, data=data)
+    return flow.async_update_reload_and_abort(
+        entry,
+        subentry,
+        title=title,
+        data=data,
+        reload_even_if_entry_is_unchanged=False,
+    )
+
+
+def _validate_irrigation_zone(user_input: dict[str, Any]) -> dict[str, str]:
+    errors: dict[str, str] = {}
+    if not str(user_input.get(CONF_ZONE_NAME, "")).strip():
+        errors[CONF_ZONE_NAME] = "invalid_name"
+
+    if user_input.get(
+        CONF_IRRIGATION_MODE
+    ) == IRRIGATION_MODE_MOISTURE_AUTOPILOT and not user_input.get(CONF_SOIL_MOISTURE_SENSOR):
+        errors[CONF_SOIL_MOISTURE_SENSOR] = "moisture_sensor_required"
+
+    pulse = int(user_input.get(CONF_PULSE_SECONDS, 1))
+    watchdog = int(user_input.get(CONF_MAX_PULSE_WATCHDOG_SECONDS, 1))
+    daily_cap = int(user_input.get(CONF_DAILY_MAX_SECONDS, 1))
+    if watchdog < pulse:
+        errors[CONF_MAX_PULSE_WATCHDOG_SECONDS] = "watchdog_below_pulse"
+    if daily_cap < pulse:
+        errors[CONF_DAILY_MAX_SECONDS] = "daily_cap_below_pulse"
+    return errors
+
+
+def _validate_phase_recipe(user_input: dict[str, Any]) -> dict[str, str]:
+    errors: dict[str, str] = {}
+    if not str(user_input.get(CONF_RECIPE_NAME, "")).strip():
+        errors[CONF_RECIPE_NAME] = "invalid_name"
+    if float(user_input[CONF_DAY_TEMP_LOW_C]) > float(user_input[CONF_DAY_TEMP_HIGH_C]):
+        errors[CONF_DAY_TEMP_HIGH_C] = "min_above_max"
+    if float(user_input[CONF_NIGHT_TEMP_LOW_C]) > float(user_input[CONF_NIGHT_TEMP_HIGH_C]):
+        errors[CONF_NIGHT_TEMP_HIGH_C] = "min_above_max"
+    if float(user_input[CONF_TARGET_RH_LOW_PCT]) > float(user_input[CONF_TARGET_RH_HIGH_PCT]):
+        errors[CONF_TARGET_RH_HIGH_PCT] = "min_above_max"
+    if float(user_input[CONF_TARGET_VPD_LOW_KPA]) > float(user_input[CONF_TARGET_VPD_HIGH_KPA]):
+        errors[CONF_TARGET_VPD_HIGH_KPA] = "min_above_max"
+    return errors

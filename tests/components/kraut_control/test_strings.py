@@ -1,0 +1,74 @@
+"""Quality-scale verification of strings.json, data_description coverage, and i18n parity."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from custom_components.kraut_control.engine.models import (
+    FusionStrategy,
+    GeneticsType,
+    GrowthPhase,
+    OperatingMode,
+    StandbyReleasePolicy,
+    SubstrateType,
+)
+
+_COMPONENT_DIR = Path(__file__).resolve().parents[3] / "custom_components" / "kraut_control"
+_STRINGS_PATH = _COMPONENT_DIR / "strings.json"
+_EN_PATH = _COMPONENT_DIR / "translations" / "en.json"
+_DE_PATH = _COMPONENT_DIR / "translations" / "de.json"
+
+
+def _load_json(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8"))  # type: ignore[no-any-return]
+
+
+def _flatten_keys(payload: object, prefix: str = "") -> set[str]:
+    keys: set[str] = set()
+    if isinstance(payload, dict):
+        for key, value in payload.items():
+            path = f"{prefix}/{key}"
+            keys.add(path)
+            keys |= _flatten_keys(value, path)
+    return keys
+
+
+def test_every_flow_field_has_a_data_description() -> None:
+    """Enforce Home Assistant Quality Scale config-flow rule across all steps and subentries."""
+    strings = _load_json(_STRINGS_PATH)
+
+    step_groups = (
+        *((flow_type, strings[flow_type]["step"]) for flow_type in ("config", "options")),
+        *(
+            (f"config_subentries.{sub_type}", sub["step"])
+            for sub_type, sub in strings.get("config_subentries", {}).items()
+        ),
+    )
+
+    for group_name, steps in step_groups:
+        for step_id, step in steps.items():
+            fields = set(step.get("data", {}))
+            descriptions = set(step.get("data_description", {}))
+            assert descriptions == fields, f"Mismatch in {group_name}.{step_id}"
+
+
+def test_translations_match_strings_and_enum_options() -> None:
+    """Verify en.json equals strings.json, de.json has identical keys, and selectors match enums."""
+    strings = _load_json(_STRINGS_PATH)
+    en = _load_json(_EN_PATH)
+    de = _load_json(_DE_PATH)
+
+    assert en == strings
+    assert _flatten_keys(de) == _flatten_keys(strings)
+
+    selectors = strings["selector"]
+    assert set(selectors["genetics_type"]["options"]) == {e.value for e in GeneticsType}
+    assert set(selectors["growth_phase"]["options"]) == {e.value for e in GrowthPhase}
+    assert set(selectors["operating_mode"]["options"]) == {e.value for e in OperatingMode}
+    assert set(selectors["fusion_strategy"]["options"]) == {e.value for e in FusionStrategy}
+    assert set(selectors["standby_release_policy"]["options"]) == {
+        e.value for e in StandbyReleasePolicy
+    }
+    assert set(selectors["substrate_type"]["options"]) == {e.value for e in SubstrateType}

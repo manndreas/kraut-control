@@ -1,0 +1,38 @@
+"""Immutable Home Assistant device and entity identifier helpers (ADR-4)."""
+
+from __future__ import annotations
+
+from homeassistant.util import slugify
+
+from .const import DOMAIN
+
+
+def config_entry_unique_id(name: str) -> str:
+    """Normalize a growbox name into a deduplicated ConfigEntry unique_id."""
+    stripped = name.strip()
+    if not stripped:
+        return "growbox"
+    normalized = slugify(stripped)
+    return "growbox" if normalized in ("", "unknown") else normalized
+
+
+def growbox_device_identifier(entry_id: str) -> tuple[str, str]:
+    """Return the immutable device registry identifier for a growbox ConfigEntry."""
+    return (DOMAIN, entry_id)
+
+
+def subentry_device_identifier(entry_id: str, subentry_id: str) -> tuple[str, str]:
+    """Return the immutable device registry identifier for a modular subentry."""
+    return (DOMAIN, f"{entry_id}_{subentry_id}")
+
+
+def entity_unique_id(
+    entry_id: str,
+    entity_key: str,
+    *,
+    subentry_id: str | None = None,
+) -> str:
+    """Build an immutable entity unique_id anchored to entry/subentry IDs, never names."""
+    if subentry_id is not None:
+        return f"{entry_id}_{subentry_id}_{entity_key}"
+    return f"{entry_id}_{entity_key}"

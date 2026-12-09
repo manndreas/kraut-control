@@ -453,12 +453,12 @@ Enabled only when one or more `"irrigation_zone"` subentries exist:
 
 ### Phase 2 — Universal Hardware Adapters, Flows & Persistence (`v0.2`)
 
-- [ ] Hardware adapters (`adapters/`) for `fan`, `switch`, `light` (with `min_dim_percent`), `humidifier`, `climate`, `number`, `select`, `valve`, `cover`
-- [ ] Composite adapters for **AC Infinity UIS** (with controller mode-conflict check) and **Room Ventilation / Meltem**, plus write coalescing / rate limiting
-- [ ] Startup grace-period manager & `event.context`-based Manual Override tracker (`Manual Hold` + auto-resume)
-- [ ] Concise 3-step `ConfigFlow` (multi-tent ready, mid-run `lights_on_time` + phase day support, `Autopilot` / `Advisor` / `Standby` selection)
-- [ ] `OptionsFlow`, `ConfigSubentryFlow` scaffolding (`lung_room` with 1-click room sharing, `irrigation_zone`, `phase_recipe`, `curing_container`), versioned `Store`, and `migration.py`
-- [ ] Full flow, adapter, and `data_description` completeness tests
+- [x] Hardware adapters (`adapters/`) for `fan`, `switch`, `light` (with `min_dim_percent`), `humidifier`, `climate`, `number`, `select`, `valve`, `cover`
+- [x] Composite adapters for **AC Infinity UIS** (with controller mode-conflict check) and **Room Ventilation / Meltem**, plus write coalescing / rate limiting
+- [x] Startup grace-period manager & `event.context`-based Manual Override tracker (`Manual Hold` + auto-resume)
+- [x] Concise 3-step `ConfigFlow` (multi-tent ready, mid-run `lights_on_time` + phase day support, `Autopilot` / `Advisor` / `Standby` selection)
+- [x] `OptionsFlow`, `ConfigSubentryFlow` scaffolding (`lung_room` with 1-click room sharing, `irrigation_zone`, `phase_recipe`, `curing_container`), versioned `Store`, and `migration.py`
+- [x] Full flow, adapter, and `data_description` completeness tests
 
 ### Phase 3 — Climate/Light Autopilot, Multi-Tent Arbiter & Core Entities (`v0.3` Live Dogfood Slice)
 

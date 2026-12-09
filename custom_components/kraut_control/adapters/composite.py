@@ -1,0 +1,447 @@
+"""Composite hardware adapters (AC Infinity UIS and Room Ventilation / Meltem)."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Final
+
+from homeassistant.components.fan import FanEntityFeature
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    SERVICE_TURN_OFF,
+    SERVICE_TURN_ON,
+    STATE_OFF,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+)
+from homeassistant.core import HomeAssistant
+
+from ..const import DEFAULT_STANDBY_BASELINE_PRESET
+from ..engine.models import ActuatorCommand, StandbyReleasePolicy
+from .base import AdapterWriteResult, HardwareAdapter
+
+_UIS_CONFLICTING_MODES: Final[frozenset[str]] = frozenset(
+    {
+        "auto",
+        "vpd",
+        "timer to on",
+        "timer to off",
+        "cycle",
+        "schedule",
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class RoomVentilationSnapshot:
+    """Captured transient state of a room ventilation unit prior to a temporary override."""
+
+    primary_entity_id: str
+    primary_state: str
+    primary_percentage: float | None = None
+    primary_preset: str | None = None
+    extract_entity_id: str | None = None
+    extract_state: str | None = None
+    extract_percentage: float | None = None
+
+
+class AcInfinityUisAdapter(HardwareAdapter):
+    """Composite adapter for AC Infinity UIS ports (``number`` 0-10 + ``select`` mode + power).
+
+    Prevents control wars by checking whether the UIS port is still running an
+    autonomous internal ``Auto`` / ``VPD`` / ``Schedule`` loop.
+    """
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        *,
+        speed_number_entity_id: str,
+        mode_select_entity_id: str | None = None,
+        on_mode_option: str = "On",
+        off_mode_option: str = "Off",
+        auto_takeover_mode: bool = False,
+        **kwargs: Any,
+    ) -> None:
+        self._speed_entity_id = speed_number_entity_id
+        self._mode_entity_id = mode_select_entity_id
+        self._on_mode_option = on_mode_option
+        self._off_mode_option = off_mode_option
+        self._auto_takeover_mode = auto_takeover_mode
+        super().__init__(hass, **kwargs)
+
+    @property
+    def watched_entity_ids(self) -> tuple[str, ...]:
+        if self._mode_entity_id is not None:
+            return (self._speed_entity_id, self._mode_entity_id)
+        return (self._speed_entity_id,)
+
+    def has_controller_mode_conflict(self) -> bool:
+        """Return True when the UIS port is locked in an autonomous internal mode."""
+        if self._mode_entity_id is None:
+            return False
+        mode_state = self._hass.states.get(self._mode_entity_id)
+        if mode_state is None or mode_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            return False
+        return mode_state.state.strip().lower() in _UIS_CONFLICTING_MODES
+
+    def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
+        speed_state = self._hass.states.get(self._speed_entity_id)
+        if speed_state is None or speed_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            return False, None, None
+
+        try:
+            raw_level = float(speed_state.state)
+        except ValueError:
+            return False, None, None
+        if not math.isfinite(raw_level):
+            return False, None, None
+
+        max_level = float(speed_state.attributes.get("max", 10.0))
+        max_level = max(1.0, max_level)
+        pct = round(min(100.0, max(0.0, (raw_level / max_level) * 100.0)), 1)
+
+        if self._mode_entity_id is not None:
+            mode_state = self._hass.states.get(self._mode_entity_id)
+            if (
+                mode_state is not None
+                and mode_state.state.strip().lower() == self._off_mode_option.lower()
+            ):
+                return False, 0.0, mode_state.last_changed
+
+        return pct > 0.0, pct, speed_state.last_changed
+
+    async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
+        if self.has_controller_mode_conflict() and not self._auto_takeover_mode:
+            return AdapterWriteResult(
+                dispatched=False,
+                mode_conflict=True,
+                reason="ac_infinity_autonomous_mode_conflict",
+            )
+
+        speed_state = self._hass.states.get(self._speed_entity_id)
+        max_level = float(speed_state.attributes.get("max", 10.0)) if speed_state else 10.0
+        max_level = max(1.0, max_level)
+
+        if not command.turn_on or (command.level_pct is not None and command.level_pct <= 0.0):
+            ctx = self._new_context()
+            if self._mode_entity_id is not None:
+                await self._hass.services.async_call(
+                    "select",
+                    "select_option",
+                    {ATTR_ENTITY_ID: self._mode_entity_id, "option": self._off_mode_option},
+                    blocking=True,
+                    context=ctx,
+                )
+            await self._hass.services.async_call(
+                "number",
+                "set_value",
+                {ATTR_ENTITY_ID: self._speed_entity_id, "value": 0},
+                blocking=True,
+                context=ctx,
+            )
+            return AdapterWriteResult(dispatched=True)
+
+        pct = 100.0 if command.level_pct is None else min(100.0, max(1.0, command.level_pct))
+        step_level = max(1, min(round(max_level), round((pct / 100.0) * max_level)))
+        ctx = self._new_context()
+
+        if self._mode_entity_id is not None:
+            mode_state = self._hass.states.get(self._mode_entity_id)
+            if mode_state is None or mode_state.state != self._on_mode_option:
+                await self._hass.services.async_call(
+                    "select",
+                    "select_option",
+                    {ATTR_ENTITY_ID: self._mode_entity_id, "option": self._on_mode_option},
+                    blocking=True,
+                    context=ctx,
+                )
+
+        await self._hass.services.async_call(
+            "number",
+            "set_value",
+            {ATTR_ENTITY_ID: self._speed_entity_id, "value": step_level},
+            blocking=True,
+            context=ctx,
+        )
+        return AdapterWriteResult(dispatched=True)
+
+
+class RoomVentilationAdapter(HardwareAdapter):
+    """Composite Lung-Room ventilation adapter (Meltem preset ``select`` or HRV ``fan`` pair).
+
+    Implements ADR-2 two-tier state handling:
+    - ``capture_transient_snapshot()`` / ``async_restore_transient_snapshot()`` for short
+      mid-run throttling overrides.
+    - ``async_apply_standby()`` for clean release or baseline preset restoration when all
+      sharing growboxes enter standby.
+    """
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        *,
+        primary_entity_id: str,
+        extract_fan_entity_id: str | None = None,
+        preset_options: tuple[str, ...] = ("inactive", "low", "medium", "high", "intensive"),
+        **kwargs: Any,
+    ) -> None:
+        self._primary_entity_id = primary_entity_id
+        self._extract_entity_id = extract_fan_entity_id
+        self._preset_options = preset_options
+        self._transient_snapshot: RoomVentilationSnapshot | None = None
+        super().__init__(hass, **kwargs)
+
+    @property
+    def watched_entity_ids(self) -> tuple[str, ...]:
+        if self._extract_entity_id is not None:
+            return (self._primary_entity_id, self._extract_entity_id)
+        return (self._primary_entity_id,)
+
+    @property
+    def has_transient_snapshot(self) -> bool:
+        """Return True if a short-term pre-override snapshot is currently stored."""
+        return self._transient_snapshot is not None
+
+    def capture_transient_snapshot(self) -> RoomVentilationSnapshot | None:
+        """Capture current room ventilation state before applying a temporary override."""
+        primary = self._hass.states.get(self._primary_entity_id)
+        if primary is None or primary.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            return None
+
+        extract = (
+            self._hass.states.get(self._extract_entity_id)
+            if self._extract_entity_id is not None
+            else None
+        )
+        raw_p_pct = primary.attributes.get("percentage")
+        raw_e_pct = extract.attributes.get("percentage") if extract is not None else None
+        raw_preset = primary.attributes.get("preset_mode")
+
+        snap = RoomVentilationSnapshot(
+            primary_entity_id=self._primary_entity_id,
+            primary_state=primary.state,
+            primary_percentage=float(raw_p_pct) if isinstance(raw_p_pct, (int, float)) else None,
+            primary_preset=str(raw_preset) if isinstance(raw_preset, str) else None,
+            extract_entity_id=self._extract_entity_id,
+            extract_state=(
+                extract.state
+                if extract is not None and extract.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE)
+                else None
+            ),
+            extract_percentage=float(raw_e_pct) if isinstance(raw_e_pct, (int, float)) else None,
+        )
+        self._transient_snapshot = snap
+        return snap
+
+    async def async_restore_transient_snapshot(self) -> bool:
+        """Restore the previously captured transient room ventilation state and clear it."""
+        snap = self._transient_snapshot
+        if snap is None:
+            return False
+        self._transient_snapshot = None
+        ctx = self._new_context()
+
+        if snap.primary_entity_id.startswith("select."):
+            await self._hass.services.async_call(
+                "select",
+                "select_option",
+                {ATTR_ENTITY_ID: snap.primary_entity_id, "option": snap.primary_state},
+                blocking=True,
+                context=ctx,
+            )
+            return True
+
+        await self._async_restore_single_fan(
+            snap.primary_entity_id,
+            snap.primary_state,
+            snap.primary_percentage,
+            snap.primary_preset,
+            ctx=ctx,
+        )
+        if snap.extract_entity_id is not None and snap.extract_state is not None:
+            await self._async_restore_single_fan(
+                snap.extract_entity_id,
+                snap.extract_state,
+                snap.extract_percentage,
+                None,
+                ctx=ctx,
+            )
+        return True
+
+    async def async_apply_standby(
+        self,
+        policy: StandbyReleasePolicy,
+        *,
+        baseline_preset: str = DEFAULT_STANDBY_BASELINE_PRESET,
+    ) -> bool:
+        """Execute ADR-2 standby behavior when no active growbox claims the lung room."""
+        self._transient_snapshot = None
+        if policy is StandbyReleasePolicy.RELEASE_ONLY:
+            return False
+
+        ctx = self._new_context()
+        if self._primary_entity_id.startswith("select."):
+            await self._hass.services.async_call(
+                "select",
+                "select_option",
+                {ATTR_ENTITY_ID: self._primary_entity_id, "option": baseline_preset},
+                blocking=True,
+                context=ctx,
+            )
+            return True
+
+        primary = self._hass.states.get(self._primary_entity_id)
+        features = int(primary.attributes.get("supported_features", 0)) if primary else 0
+        if features & FanEntityFeature.PRESET_MODE:
+            await self._hass.services.async_call(
+                "fan",
+                "set_preset_mode",
+                {ATTR_ENTITY_ID: self._primary_entity_id, "preset_mode": baseline_preset},
+                blocking=True,
+                context=ctx,
+            )
+        else:
+            await self._hass.services.async_call(
+                "fan",
+                SERVICE_TURN_ON,
+                {ATTR_ENTITY_ID: self._primary_entity_id},
+                blocking=True,
+                context=ctx,
+            )
+        return True
+
+    def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
+        primary = self._hass.states.get(self._primary_entity_id)
+        if primary is None or primary.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            return False, None, None
+
+        if self._primary_entity_id.startswith("select."):
+            off_opt = self._preset_options[0] if self._preset_options else "inactive"
+            if primary.state in (off_opt, STATE_OFF):
+                return False, 0.0, primary.last_changed
+            active = self._preset_options[1:]
+            if primary.state in active and active:
+                idx = active.index(primary.state) + 1
+                return True, round((idx / len(active)) * 100.0, 1), primary.last_changed
+            return True, 100.0, primary.last_changed
+
+        is_on = primary.state == STATE_ON
+        raw_pct = primary.attributes.get("percentage")
+        pct = float(raw_pct) if isinstance(raw_pct, (int, float)) else (100.0 if is_on else 0.0)
+        return is_on, pct, primary.last_changed
+
+    async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
+        ctx = self._new_context()
+        if self._primary_entity_id.startswith("select."):
+            off_opt = self._preset_options[0] if self._preset_options else "inactive"
+            active = self._preset_options[1:]
+            if not command.turn_on or (command.level_pct is not None and command.level_pct <= 0.0):
+                option = off_opt
+            elif command.preset_mode is not None:
+                option = command.preset_mode
+            elif command.level_pct is not None and active:
+                scaled = min(1.0, max(0.01, command.level_pct / 100.0))
+                idx = min(len(active) - 1, math.ceil(scaled * len(active)) - 1)
+                option = active[idx]
+            else:
+                option = active[0] if active else STATE_ON
+
+            await self._hass.services.async_call(
+                "select",
+                "select_option",
+                {ATTR_ENTITY_ID: self._primary_entity_id, "option": option},
+                blocking=True,
+                context=ctx,
+            )
+            return AdapterWriteResult(dispatched=True)
+
+        for fan_id in self.watched_entity_ids:
+            await self._async_drive_fan(fan_id, command, ctx=ctx)
+        return AdapterWriteResult(dispatched=True)
+
+    async def _async_drive_fan(self, fan_id: str, command: ActuatorCommand, *, ctx: Any) -> None:
+        if not command.turn_on or (command.level_pct is not None and command.level_pct <= 0.0):
+            await self._hass.services.async_call(
+                "fan",
+                SERVICE_TURN_OFF,
+                {ATTR_ENTITY_ID: fan_id},
+                blocking=True,
+                context=ctx,
+            )
+            return
+
+        state = self._hass.states.get(fan_id)
+        features = int(state.attributes.get("supported_features", 0)) if state else 0
+        if command.preset_mode is not None and (features & FanEntityFeature.PRESET_MODE):
+            await self._hass.services.async_call(
+                "fan",
+                "set_preset_mode",
+                {ATTR_ENTITY_ID: fan_id, "preset_mode": command.preset_mode},
+                blocking=True,
+                context=ctx,
+            )
+        elif command.level_pct is not None and (features & FanEntityFeature.SET_SPEED):
+            await self._hass.services.async_call(
+                "fan",
+                "set_percentage",
+                {
+                    ATTR_ENTITY_ID: fan_id,
+                    "percentage": round(min(100.0, max(1.0, command.level_pct))),
+                },
+                blocking=True,
+                context=ctx,
+            )
+        else:
+            await self._hass.services.async_call(
+                "fan",
+                SERVICE_TURN_ON,
+                {ATTR_ENTITY_ID: fan_id},
+                blocking=True,
+                context=ctx,
+            )
+
+    async def _async_restore_single_fan(
+        self,
+        fan_id: str,
+        prior_state: str,
+        prior_pct: float | None,
+        prior_preset: str | None,
+        *,
+        ctx: Any,
+    ) -> None:
+        if prior_state == STATE_OFF:
+            await self._hass.services.async_call(
+                "fan",
+                SERVICE_TURN_OFF,
+                {ATTR_ENTITY_ID: fan_id},
+                blocking=True,
+                context=ctx,
+            )
+        elif prior_preset is not None:
+            await self._hass.services.async_call(
+                "fan",
+                "set_preset_mode",
+                {ATTR_ENTITY_ID: fan_id, "preset_mode": prior_preset},
+                blocking=True,
+                context=ctx,
+            )
+        elif prior_pct is not None and prior_pct > 0.0:
+            await self._hass.services.async_call(
+                "fan",
+                "set_percentage",
+                {ATTR_ENTITY_ID: fan_id, "percentage": round(prior_pct)},
+                blocking=True,
+                context=ctx,
+            )
+        else:
+            await self._hass.services.async_call(
+                "fan",
+                SERVICE_TURN_ON,
+                {ATTR_ENTITY_ID: fan_id},
+                blocking=True,
+                context=ctx,
+            )

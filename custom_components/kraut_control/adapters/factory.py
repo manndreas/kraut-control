@@ -1,0 +1,171 @@
+"""Factory helpers constructing hardware adapters from config-entry bindings."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from homeassistant.core import HomeAssistant
+
+from ..const import (
+    CONF_CIRCULATION_FANS,
+    CONF_COOLER,
+    CONF_DEHUMIDIFIER,
+    CONF_EXHAUST_FAN,
+    CONF_EXHAUST_MODE_SELECT,
+    CONF_EXHAUST_POWER_SENSOR,
+    CONF_GROW_LIGHT,
+    CONF_HEATER,
+    CONF_HUMIDIFIER,
+    CONF_MIN_DIM_PERCENT,
+    CONF_POWER_SENSOR,
+    DEFAULT_MIN_DIM_PERCENT,
+)
+from ..engine.models import ActuatorRole
+from .base import DEFAULT_WRITE_GUARD, HardwareAdapter, WriteGuardConfig
+from .composite import AcInfinityUisAdapter
+from .entities import (
+    ClimateActuatorAdapter,
+    CoverActuatorAdapter,
+    FanActuatorAdapter,
+    HumidifierActuatorAdapter,
+    LightActuatorAdapter,
+    NumberActuatorAdapter,
+    SelectActuatorAdapter,
+    SwitchActuatorAdapter,
+    ValveActuatorAdapter,
+)
+from .override import ManualOverrideTracker
+
+
+def create_entity_adapter(
+    hass: HomeAssistant,
+    *,
+    entity_id: str,
+    role: ActuatorRole,
+    actuator_id: str | None = None,
+    override_tracker: ManualOverrideTracker | None = None,
+    power_sensor_entity_id: str | None = None,
+    min_dim_percent: float = DEFAULT_MIN_DIM_PERCENT,
+    write_guard: WriteGuardConfig = DEFAULT_WRITE_GUARD,
+) -> HardwareAdapter:
+    """Instantiate the appropriate ``HardwareAdapter`` for an entity domain."""
+    resolved_id = actuator_id or entity_id
+    domain = entity_id.split(".", maxsplit=1)[0]
+    common: dict[str, Any] = {
+        "actuator_id": resolved_id,
+        "role": role,
+        "override_tracker": override_tracker,
+        "power_sensor_entity_id": power_sensor_entity_id,
+        "write_guard": write_guard,
+    }
+
+    if domain == "light":
+        return LightActuatorAdapter(
+            hass,
+            entity_id=entity_id,
+            min_dim_percent=min_dim_percent,
+            **common,
+        )
+    if domain == "fan":
+        return FanActuatorAdapter(hass, entity_id=entity_id, **common)
+    if domain == "switch":
+        return SwitchActuatorAdapter(hass, entity_id=entity_id, **common)
+    if domain == "number":
+        dim_floor = min_dim_percent if role is ActuatorRole.GROW_LIGHT else 0.0
+        return NumberActuatorAdapter(
+            hass,
+            entity_id=entity_id,
+            min_dim_percent=dim_floor,
+            **common,
+        )
+    if domain == "select":
+        return SelectActuatorAdapter(hass, entity_id=entity_id, **common)
+    if domain == "humidifier":
+        return HumidifierActuatorAdapter(hass, entity_id=entity_id, **common)
+    if domain == "climate":
+        return ClimateActuatorAdapter(hass, entity_id=entity_id, **common)
+    if domain == "valve":
+        return ValveActuatorAdapter(hass, entity_id=entity_id, **common)
+    if domain == "cover":
+        return CoverActuatorAdapter(hass, entity_id=entity_id, **common)
+
+    msg = f"Unsupported entity domain '{domain}' for KrautControl actuator '{entity_id}'"
+    raise ValueError(msg)
+
+
+def build_tent_adapters(
+    hass: HomeAssistant,
+    *,
+    data: Mapping[str, Any],
+    options: Mapping[str, Any],
+    override_tracker: ManualOverrideTracker,
+) -> dict[str, HardwareAdapter]:
+    """Build all configured primary tent adapters for a growbox ConfigEntry."""
+    adapters: dict[str, HardwareAdapter] = {}
+    min_dim = float(options.get(CONF_MIN_DIM_PERCENT, DEFAULT_MIN_DIM_PERCENT))
+    light_power = _optional_str(options.get(CONF_POWER_SENSOR))
+
+    if (light_id := _optional_str(data.get(CONF_GROW_LIGHT))) is not None:
+        adapters[light_id] = create_entity_adapter(
+            hass,
+            entity_id=light_id,
+            role=ActuatorRole.GROW_LIGHT,
+            override_tracker=override_tracker,
+            power_sensor_entity_id=light_power,
+            min_dim_percent=min_dim,
+        )
+
+    if (exhaust_id := _optional_str(data.get(CONF_EXHAUST_FAN))) is not None:
+        exhaust_mode = _optional_str(data.get(CONF_EXHAUST_MODE_SELECT))
+        exhaust_power = _optional_str(data.get(CONF_EXHAUST_POWER_SENSOR))
+        if exhaust_id.startswith("number.") and exhaust_mode is not None:
+            adapters[exhaust_id] = AcInfinityUisAdapter(
+                hass,
+                actuator_id=exhaust_id,
+                role=ActuatorRole.EXHAUST_FAN,
+                speed_number_entity_id=exhaust_id,
+                mode_select_entity_id=exhaust_mode,
+                override_tracker=override_tracker,
+                power_sensor_entity_id=exhaust_power,
+            )
+        else:
+            adapters[exhaust_id] = create_entity_adapter(
+                hass,
+                entity_id=exhaust_id,
+                role=ActuatorRole.EXHAUST_FAN,
+                override_tracker=override_tracker,
+                power_sensor_entity_id=exhaust_power,
+            )
+
+    for fan_id in data.get(CONF_CIRCULATION_FANS, ()):
+        if isinstance(fan_id, str) and fan_id:
+            adapters[fan_id] = create_entity_adapter(
+                hass,
+                entity_id=fan_id,
+                role=ActuatorRole.CIRCULATION_FAN,
+                override_tracker=override_tracker,
+            )
+
+    role_keys: tuple[tuple[str, ActuatorRole], ...] = (
+        (CONF_HUMIDIFIER, ActuatorRole.HUMIDIFIER),
+        (CONF_DEHUMIDIFIER, ActuatorRole.DEHUMIDIFIER),
+        (CONF_HEATER, ActuatorRole.HEATER),
+        (CONF_COOLER, ActuatorRole.COOLER),
+    )
+    for conf_key, role in role_keys:
+        if (entity_id := _optional_str(data.get(conf_key))) is not None:
+            adapters[entity_id] = create_entity_adapter(
+                hass,
+                entity_id=entity_id,
+                role=role,
+                override_tracker=override_tracker,
+            )
+
+    return adapters
+
+
+def _optional_str(value: Any) -> str | None:
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return None

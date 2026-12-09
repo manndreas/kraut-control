@@ -56,3 +56,116 @@ DEFAULT_STARTUP_GRACE_SECONDS: Final = 90
 DEFAULT_MANUAL_HOLD_MINUTES: Final = 30
 DEFAULT_MAINTENANCE_PAUSE_MINUTES: Final = 30
 DEFAULT_INSPECTION_LIGHT_DIM_PCT: Final = 15.0
+DEFAULT_LIGHTS_ON_TIME: Final = "06:00:00"
+DEFAULT_PHASE_DAY: Final = 1
+DEFAULT_QUIET_HOURS_START: Final = "22:00:00"
+DEFAULT_QUIET_HOURS_END: Final = "07:00:00"
+DEFAULT_QUIET_MAX_FAN_PCT: Final = 45.0
+DEFAULT_COMMAND_MIN_INTERVAL_SECONDS: Final = 30.0
+DEFAULT_LEVEL_DEADBAND_PCT: Final = 1.0
+DEFAULT_ECHO_SUPPRESSION_SECONDS: Final = 3.0
+
+# ConfigEntry schema version & persistent storage version
+CONFIG_ENTRY_VERSION: Final = 1
+CONFIG_ENTRY_MINOR_VERSION: Final = 2
+STORAGE_VERSION: Final = 1
+STORAGE_MINOR_VERSION: Final = 1
+
+# Main ConfigEntry data keys (3-step setup)
+CONF_TEMP_SENSORS: Final = "temp_sensors"
+CONF_HUMIDITY_SENSORS: Final = "humidity_sensors"
+CONF_GENETICS_TYPE: Final = "genetics_type"
+CONF_INITIAL_PHASE: Final = "initial_phase"
+CONF_PHASE_DAY: Final = "phase_day"
+CONF_GROW_LIGHT: Final = "grow_light"
+CONF_LIGHTS_ON_TIME: Final = "lights_on_time"
+CONF_EXHAUST_FAN: Final = "exhaust_fan"
+CONF_EXHAUST_MODE_SELECT: Final = "exhaust_mode_select"
+CONF_EXHAUST_POWER_SENSOR: Final = "exhaust_power_sensor"
+CONF_CARBON_FILTER_INSTALLED: Final = "carbon_filter_installed"
+CONF_CIRCULATION_FANS: Final = "circulation_fans"
+CONF_HUMIDIFIER: Final = "humidifier"
+CONF_DEHUMIDIFIER: Final = "dehumidifier"
+CONF_HEATER: Final = "heater"
+CONF_COOLER: Final = "cooler"
+CONF_OPERATING_MODE: Final = "operating_mode"
+
+# OptionsFlow keys (fine-tuning & optional tent sensors)
+CONF_FUSION_STRATEGY: Final = "fusion_strategy"
+CONF_IR_LEAF_TEMP_SENSOR: Final = "ir_leaf_temp_sensor"
+CONF_DAY_LEAF_TEMP_OFFSET_C: Final = "day_leaf_temp_offset_c"
+CONF_NIGHT_LEAF_TEMP_OFFSET_C: Final = "night_leaf_temp_offset_c"
+CONF_MIN_DIM_PERCENT: Final = "min_dim_percent"
+CONF_AUTOFLOWER_HOURS_ON: Final = "autoflower_hours_on"
+CONF_PROPAGATION_DOME_USED: Final = "propagation_dome_used"
+CONF_MANUAL_HOLD_MINUTES: Final = "manual_hold_minutes"
+CONF_QUIET_HOURS_ENABLED: Final = "quiet_hours_enabled"
+CONF_QUIET_HOURS_START: Final = "quiet_hours_start"
+CONF_QUIET_HOURS_END: Final = "quiet_hours_end"
+CONF_QUIET_MAX_FAN_PCT: Final = "quiet_max_fan_pct"
+CONF_TENT_DOOR_SENSOR: Final = "tent_door_sensor"
+CONF_LEAK_SENSOR: Final = "leak_sensor"
+CONF_PPFD_SENSOR: Final = "ppfd_sensor"
+CONF_CO2_SENSOR: Final = "co2_sensor"
+CONF_POWER_SENSOR: Final = "power_sensor"
+CONF_OUTDOOR_WEATHER_ENTITY: Final = "outdoor_weather_entity"
+
+# Subentry: Lung Room
+CONF_SHARED_LUNG_ROOM_SOURCE: Final = "shared_lung_room_source"
+SHARED_LUNG_ROOM_NEW: Final = "__new__"
+CONF_ROOM_NAME: Final = "room_name"
+CONF_ROOM_TEMP_SENSORS: Final = "room_temp_sensors"
+CONF_ROOM_HUMIDITY_SENSORS: Final = "room_humidity_sensors"
+CONF_WINDOW_SENSORS: Final = "window_sensors"
+CONF_ROOM_VENTILATION_ENTITY: Final = "room_ventilation_entity"
+CONF_ROOM_EXTRACT_FAN: Final = "room_extract_fan"
+CONF_ROOM_DEHUMIDIFIER: Final = "room_dehumidifier"
+CONF_ROOM_HUMIDIFIER: Final = "room_humidifier"
+CONF_ROOM_CLIMATE: Final = "room_climate"
+CONF_SHADING_COVERS: Final = "shading_covers"
+CONF_MAX_ROOM_RH_PCT: Final = "max_room_rh_pct"
+CONF_STANDBY_RELEASE_POLICY: Final = "standby_release_policy"
+CONF_STANDBY_BASELINE_PRESET: Final = "standby_baseline_preset"
+DEFAULT_LUNG_ROOM_NAME: Final = "Lung Room"
+DEFAULT_STANDBY_BASELINE_PRESET: Final = "low"
+
+# Subentry: Irrigation Zone
+CONF_ZONE_NAME: Final = "zone_name"
+CONF_IRRIGATION_ACTUATOR: Final = "irrigation_actuator"
+CONF_SUBSTRATE_TYPE: Final = "substrate_type"
+CONF_IRRIGATION_MODE: Final = "irrigation_mode"
+IRRIGATION_MODE_INTERVAL: Final = "interval"
+IRRIGATION_MODE_MOISTURE_AUTOPILOT: Final = "moisture_autopilot"
+CONF_SOIL_MOISTURE_SENSOR: Final = "soil_moisture_sensor"
+CONF_INTERVAL_HOURS: Final = "interval_hours"
+CONF_PULSE_SECONDS: Final = "pulse_seconds"
+CONF_MAX_PULSE_WATCHDOG_SECONDS: Final = "max_pulse_watchdog_seconds"
+CONF_DAILY_MAX_SECONDS: Final = "daily_max_seconds"
+CONF_RESERVOIR_EMPTY_SENSOR: Final = "reservoir_empty_sensor"
+CONF_EC_SENSOR: Final = "ec_sensor"
+CONF_PH_SENSOR: Final = "ph_sensor"
+DEFAULT_IRRIGATION_ZONE_NAME: Final = "Zone 1"
+DEFAULT_INTERVAL_HOURS: Final = 24
+DEFAULT_PULSE_SECONDS: Final = 20
+DEFAULT_MAX_PULSE_WATCHDOG_SECONDS: Final = 60
+DEFAULT_DAILY_MAX_SECONDS: Final = 180
+
+# Subentry: Custom Phase Recipe
+CONF_RECIPE_NAME: Final = "recipe_name"
+CONF_BASE_PHASE: Final = "base_phase"
+CONF_PHOTOPERIOD_HOURS_ON: Final = "photoperiod_hours_on"
+CONF_DAY_TEMP_LOW_C: Final = "day_temp_low_c"
+CONF_DAY_TEMP_HIGH_C: Final = "day_temp_high_c"
+CONF_NIGHT_TEMP_LOW_C: Final = "night_temp_low_c"
+CONF_NIGHT_TEMP_HIGH_C: Final = "night_temp_high_c"
+CONF_TARGET_RH_LOW_PCT: Final = "target_rh_low_pct"
+CONF_TARGET_RH_HIGH_PCT: Final = "target_rh_high_pct"
+CONF_TARGET_VPD_LOW_KPA: Final = "target_vpd_low_kpa"
+CONF_TARGET_VPD_HIGH_KPA: Final = "target_vpd_high_kpa"
+
+# Subentry: Curing Container
+CONF_CONTAINER_NAME: Final = "container_name"
+CONF_CONTAINER_HUMIDITY_SENSOR: Final = "container_humidity_sensor"
+CONF_CONTAINER_TEMP_SENSOR: Final = "container_temp_sensor"
+CONF_BURP_ALERT_RH_PCT: Final = "burp_alert_rh_pct"
+DEFAULT_CURING_CONTAINER_NAME: Final = "Jar 1"
