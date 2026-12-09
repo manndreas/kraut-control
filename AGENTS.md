@@ -17,29 +17,39 @@
   integration version
 - `custom_components/kraut_control/const.py`: Home Assistant-free domain
   constants and defaults
-- `custom_components/kraut_control/config_flow.py`: setup wizard (keep <= 3
-  concise steps with autopilot enabled by default)
-- `custom_components/kraut_control/engine/`: pure-Python psychrometrics, sensor
-  fusion, phase profiles, climate/VPD controller, and irrigation state machine
+- `custom_components/kraut_control/config_flow.py`: multi-tent setup wizard
+  (keep `<= 3` concise steps, mid-run safe, supporting `1..N` growboxes)
+- `custom_components/kraut_control/engine/`: pure clock-free Python
+  psychrometrics, sensor fusion, phase/substrate profiles, 5-tier priority
+  controller, multi-tent lung-room arbiter, and irrigation state machine
 - `custom_components/kraut_control/adapters/`: entity-domain and composite
   hardware adapters (standard HA entities, AC Infinity UIS, room ventilation,
-  smart plugs with power monitoring, irrigation valves/pumps)
-- `custom_components/kraut_control/frontend/`: built-in Lovelace dashboard
-  strategy
+  smart plugs with power monitoring, irrigation valves/pumps, `event.context`
+  manual-override tracking)
+- `custom_components/kraut_control/frontend/`: thin-JS wrapper for the
+  Python-backed Lovelace `sections` dashboard strategy (`custom:kraut-control`)
 - `tests/components/kraut_control/`: pytest suite, Windows POSIX shims, and
   Syrupy snapshots
 - `tools/`: standalone simulation and verification scripts
 
 ## Working rules
 
-- Preserve **Progressive Disclosure**: never turn the initial `ConfigFlow` into
-  an overwhelming form, and never create entities for unconfigured capabilities
+- Preserve **Progressive Disclosure** and **Multi-Tent Independence**: support
+  `1..N` growbox `ConfigEntries` (`single_config_entry = False`), keep the
+  initial `ConfigFlow` `<= 3` concise steps, and never create entities for
+  unconfigured capabilities
 - Keep `docs/dev/plans/MASTER_PLAN.md` checkboxes up to date as milestones and
   work items are completed or refined
-- Keep `engine/` independent of Home Assistant runtime imports so physics,
-  control loops, and safety interlocks can be tested deterministically
-- Never weaken safety interlocks (irrigation max-runtime watchdogs, leak cutoffs,
-  over-temperature light shutoff, lung-room mold ceiling)
+- Keep `engine/` strictly pure and clock-free (`TickSnapshot -> TickResult` with
+  zero `homeassistant`, `datetime.now()`, `time.monotonic()`, or `asyncio`
+  imports) so physics, multi-tent arbitration, and safety interlocks can be
+  tested deterministically
+- Base entity `unique_id`s on immutable `entry.entry_id` (and
+  `subentry.subentry_id`), never on mutable display names, and avoid Recorder
+  churn by using `SensorDeviceClass.ENUM` and `SensorDeviceClass.TIMESTAMP`
+- Never weaken the 5-tier safety priority stack (leak cutoffs, irrigation
+  pulse/daily/`ΔVWC` watchdogs, over-temperature light shutoff, lung-room and
+  late-flower mold ceilings)
 - When changing versioned release metadata, update
   `custom_components/kraut_control/manifest.json`, `pyproject.toml`, and
   `CHANGELOG.md` together

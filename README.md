@@ -14,29 +14,33 @@ greenhouses, and drying tents.
 
 ## Highlights (Planned)
 
-- **Autopilot by default, simple to use:** Set up a growbox in under a minute by
-  selecting its sensors, optional actuators, and current growth phase — while
-  keeping optional modules (Lung Room coupling, Irrigation zones, Custom phase
-  recipes) tucked neatly into modular subentries without cluttering the UI.
-- **3-zone psychrometric intelligence:** Coordinates **Growbox ↔ Lung Room ↔
-  Outdoor air** using live Air/Leaf VPD (`kPa`), dew point (`°C`), and absolute
-  humidity (`g/m³`) so humidifiers, dehumidifiers, heaters, ACs, and room
-  ventilation never fight each other.
-- **Universal hardware adapters:** Works with any Home Assistant entities —
-  standard `fan`, `light`, `switch`, `humidifier`, `climate`, `valve`, `number`,
-  and `select` entities, as well as composite setups such as **AC Infinity UIS**
-  controllers, **Meltem** room ventilation, and smart plugs with power (`W`)
-  monitoring.
-- **Growth phase profiles & photoperiod protection:** Built-in presets from
-  *Seedling* and *Vegetative* through *Flowering*, *Drying*, and *Curing*,
-  reboot-safe light scheduling, pre-lights-off purge, thermal dimming/shutoff,
-  and dark-period light-leak alerts.
-- **Safe modular irrigation:** Time-based or soil-moisture *Pulse & Soak*
-  watering with mandatory max-runtime watchdogs, daily volume caps, leak-sensor
-  cutoffs, and empty-tank detection.
-- **Built-in Lovelace dashboard:** Ships with a native `sections` dashboard
-  strategy (`custom:kraut-control`) that adapts automatically to your configured
-  sensors and modules without requiring third-party frontend cards.
+- **Multi-tent & progressive by design (`1..N` growboxes):** Run a single
+  bedroom tent or a full perpetual-harvest fleet across separate rooms or a
+  shared Lung Room. Set up each tent in under a minute (including mid-grow
+  onboarding and a risk-free **Advisor / Shadow Mode**), keeping optional
+  modules (Lung Room, Irrigation zones, Custom phase recipes, Curing jars)
+  neatly organized in `ConfigSubentries`.
+- **3-zone psychrometric intelligence & priority arbitration:** Coordinates
+  **Growbox ↔ Lung Room ↔ Outdoor air** using live day/night Leaf VPD (`kPa`),
+  dew-point spread (`°C`), absolute humidity (`g/m³`), and actuator thermal
+  side effects — including multi-tent arbitration when several tents share one
+  room.
+- **Universal hardware adapters & manual-override respect:** Works with any
+  Home Assistant entities (`fan`, `light`, `switch`, `humidifier`, `climate`,
+  `valve`, `number`, `select`, `cover`), **AC Infinity UIS** controllers,
+  **Meltem** room ventilation, and power-monitored smart plugs — while tracking
+  `event.context` so the controller never fights manual adjustments.
+- **Photoperiod & Autoflower awareness + connoisseur drying/curing:** Built-in
+  presets from *Seedling* through *Late Flower*, *Drying (`60/60`)*, and
+  *Curing*, decoupled genetics modes, carbon-filter (AKF) moisture protection,
+  anti-case-hardening airflow, and BLE curing-jar burp alerts.
+- **5-layer safe modular irrigation:** Substrate-aware interval or *Pulse &
+  Soak* soil-moisture watering (*Soil*, *Living Soil*, *Coco/Rockwool*) backed
+  by pulse watchdogs, persistent daily caps, closed-loop `ΔVWC` response
+  verification, leak cutoffs, and empty-reservoir detection.
+- **Built-in multi-tent Lovelace dashboard:** Ships with a Python-generated
+  `sections` dashboard strategy (`custom:kraut-control`) and YAML/JSON export
+  requiring zero third-party frontend cards.
 
 ## Documentation
 
