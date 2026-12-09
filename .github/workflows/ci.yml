@@ -27,6 +27,7 @@ jobs:
 
   hacs:
     name: HACS Validation
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-26.04
 
     steps:
