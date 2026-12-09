@@ -1,0 +1,25 @@
+/**
+ * KrautControl Thin-JS Lovelace Dashboard Strategy (`custom:kraut-control`).
+ *
+ * All dashboard layout, multi-tent overview generation, and capability
+ * filtering live in Python (`kraut_control/dashboard_config` WebSocket),
+ * keeping this module zero-build and 100% snapshot-tested in pytest.
+ */
+class KrautControlDashboardStrategy extends HTMLElement {
+  static async generate(config, hass) {
+    const dashboard = await hass.callWS({
+      type: "kraut_control/dashboard_config",
+    });
+    if (config && config.title) {
+      return { ...dashboard, title: config.title };
+    }
+    return dashboard;
+  }
+}
+
+if (!customElements.get("ll-strategy-dashboard-kraut-control")) {
+  customElements.define(
+    "ll-strategy-dashboard-kraut-control",
+    KrautControlDashboardStrategy,
+  );
+}

@@ -169,7 +169,8 @@
           "quiet_hours_enabled": "Schlafzimmer-Nachtruhe aktivieren",
           "quiet_hours_start": "Beginn der Nachtruhe",
           "quiet_hours_end": "Ende der Nachtruhe",
-          "quiet_max_fan_pct": "Maximale Lüfterstufe während der Nachtruhe"
+          "quiet_max_fan_pct": "Maximale Lüfterstufe während der Nachtruhe",
+          "electricity_price_per_kwh": "Strompreis pro kWh"
         },
         "data_description": {
           "fusion_strategy": "Gewichtung mehrerer Temperatur- und Feuchtesonden im Zelt.",
@@ -182,7 +183,8 @@
           "quiet_hours_enabled": "Begrenzt die Abluftdrehzahl in Ruhezeiten, solange keine Sicherheitsgrenze greift.",
           "quiet_hours_start": "Lokale Startzeit der Lüfterbegrenzung.",
           "quiet_hours_end": "Lokale Endzeit der Lüfterbegrenzung.",
-          "quiet_max_fan_pct": "Maximale Lüfterleistung während der Nachtruhe ohne Sicherheitsalarm."
+          "quiet_max_fan_pct": "Maximale Lüfterleistung während der Nachtruhe ohne Sicherheitsalarm.",
+          "electricity_price_per_kwh": "Arbeitspreis pro kWh in deiner Home-Assistant-Währung zur Kostenberechnung pro Grow."
         }
       },
       "auxiliary_sensors": {
@@ -603,6 +605,12 @@
       "run_energy": {
         "name": "Energieverbrauch (Run)"
       },
+      "lifetime_energy": {
+        "name": "Gesamt-Energieverbrauch"
+      },
+      "run_electricity_cost": {
+        "name": "Stromkosten (Run)"
+      },
       "lung_room_absolute_humidity": {
         "name": "Raum Absolute Luftfeuchte"
       },
@@ -719,6 +727,202 @@
       "growbox_climate": {
         "name": "Klima"
       }
+    }
+  },
+  "services": {
+    "start_new_run": {
+      "name": "Neuen Grow-Run starten",
+      "description": "Archiviert die Zusammenfassung des aktuellen Runs und setzt Tag- sowie Energiezähler auf Tag 1 zurück.",
+      "fields": {
+        "initial_phase": {
+          "name": "Start-Wachstumsphase",
+          "description": "Phase für Tag 1 des neuen Durchgangs."
+        }
+      }
+    },
+    "set_phase_day": {
+      "name": "Aktuellen Phasentag setzen",
+      "description": "Passt den Tageszähler der aktiven Wachstumsphase an.",
+      "fields": {
+        "phase_day": {
+          "name": "Phasentag",
+          "description": "Tag innerhalb der aktuellen Phase (1–365)."
+        }
+      }
+    },
+    "finish_run": {
+      "name": "Grow-Run abschließen",
+      "description": "Archiviert Gesamttage, Blütetage, Energie und Stabilitätswert und wechselt in Trocknung oder Curing.",
+      "fields": {
+        "next_phase": {
+          "name": "Ernte-Folgephase",
+          "description": "Wechsel in 60/60-Trocknung oder Curing / Standby."
+        }
+      }
+    },
+    "export_dashboard_config": {
+      "name": "Lovelace-Dashboard exportieren",
+      "description": "Gibt das komplett generierte Multi-Zelt-Lovelace-Dashboard als YAML oder JSON zurück.",
+      "fields": {
+        "format": {
+          "name": "Ausgabeformat",
+          "description": "YAML-Text samt Struktur oder reine JSON-Struktur."
+        }
+      }
+    }
+  },
+  "triggers": {
+    "condensation_risk": {
+      "name": "Kondensations- oder Schimmelrisiko erkannt",
+      "description": "Löst aus, wenn der Blatt-Taupunktabstand im Zelt in den kritischen Bereich fällt.",
+      "fields": {
+        "behavior": {
+          "name": "Auslösen wenn"
+        },
+        "for": {
+          "name": "Mindestens für"
+        }
+      }
+    },
+    "irrigation_lockout": {
+      "name": "Bewässerungs-Sicherheitssperre ausgelöst",
+      "description": "Löst aus, wenn eine Bewässerungszone wegen Leck, leerem Tank, Zeitlimit oder fehlendem Feuchteanstieg sperrt.",
+      "fields": {
+        "behavior": {
+          "name": "Auslösen wenn"
+        },
+        "for": {
+          "name": "Mindestens für"
+        }
+      }
+    },
+    "curing_burp_needed": {
+      "name": "Curing-Glas lüften erforderlich",
+      "description": "Löst aus, wenn ein überwachtes Curing-Glas seine Burp-Luftfeuchteschwelle überschreitet.",
+      "fields": {
+        "behavior": {
+          "name": "Auslösen wenn"
+        },
+        "for": {
+          "name": "Mindestens für"
+        }
+      }
+    },
+    "drying_equilibrium_ready": {
+      "name": "Trocknungs-Gleichgewicht erreicht",
+      "description": "Löst aus, wenn das Trockenzelt über 24 Stunden stabil im Einmachglas-Zielbereich bleibt.",
+      "fields": {
+        "behavior": {
+          "name": "Auslösen wenn"
+        },
+        "for": {
+          "name": "Mindestens für"
+        }
+      }
+    }
+  },
+  "conditions": {
+    "condensation_risk": {
+      "name": "Kondensations- oder Schimmelrisiko aktiv",
+      "description": "Prüft, ob eine gewählte Growbox aktuell Kondensations- oder Schimmelgefahr meldet.",
+      "fields": {
+        "behavior": {
+          "name": "Bedingung erfüllt wenn"
+        },
+        "for": {
+          "name": "Mindestens für"
+        }
+      }
+    },
+    "irrigation_lockout": {
+      "name": "Bewässerungs-Sicherheitssperre aktiv",
+      "description": "Prüft, ob eine Bewässerungszone aktuell durch einen Sicherheits-Watchdog gesperrt ist.",
+      "fields": {
+        "behavior": {
+          "name": "Bedingung erfüllt wenn"
+        },
+        "for": {
+          "name": "Mindestens für"
+        }
+      }
+    },
+    "curing_burp_needed": {
+      "name": "Curing-Glas lüften erforderlich",
+      "description": "Prüft, ob ein Curing-Behälter aktuell gelüftet werden muss.",
+      "fields": {
+        "behavior": {
+          "name": "Bedingung erfüllt wenn"
+        },
+        "for": {
+          "name": "Mindestens für"
+        }
+      }
+    }
+  },
+  "issues": {
+    "missing_source_entity": {
+      "title": "{growbox}: Quellsensor {entity_id} fehlt",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Fehlenden Sensor neu zuordnen",
+            "description": "Die Entität `{entity_id}` existiert nicht mehr in Home Assistant. Wähle die Ersatz-Entität aus, um KrautControl automatisch zu aktualisieren.",
+            "data": {
+              "replacement_entity": "Ersatz-Entität"
+            },
+            "data_description": {
+              "replacement_entity": "Neue Sensor-Entität, die den umbenannten oder ersetzten Sensor übernimmt."
+            }
+          }
+        },
+        "abort": {
+          "entry_not_found": "Der Growbox-Konfigurationseintrag wurde nicht gefunden."
+        }
+      }
+    },
+    "ac_infinity_mode_conflict": {
+      "title": "{growbox}: AC-Infinity-Moduskonflikt auf {entity_id}",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "AC-Infinity-Port auf manuelle HA-Steuerung stellen",
+            "description": "`{entity_id}` läuft aktuell in einem internen Automatikmodus (Auto/VPD/Schedule). Bestätigen, um auf `On` umzuschalten, damit KrautControl konfliktfrei regeln kann."
+          }
+        }
+      }
+    },
+    "empty_appliance_tank": {
+      "title": "{growbox}: Wassertank von Be-/Entfeuchter vermutlich leer",
+      "description": "Ein eingeschaltetes Klimagerät nimmt nahezu 0 W Leistung auf. Bitte Wassertank prüfen und bestätigen."
+    },
+    "irrigation_zone_lockout": {
+      "title": "{growbox}: Bewässerungszone {zone} gesperrt ({reason})",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Bewässerungs-Sicherheitssperre zurücksetzen",
+            "description": "Bitte Tropfer, Sitz des Bodenfeuchtesensors, Tankfüllstand und Zeltboden prüfen, bevor die Sperre aufgehoben wird."
+          }
+        },
+        "abort": {
+          "entry_not_found": "Der Growbox-Konfigurationseintrag wurde nicht gefunden."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "no_target_growbox_found": {
+      "message": "Keine geladene KrautControl-Growbox passt zum angegebenen Gerät oder zur angegebenen Entität."
+    }
+  },
+  "system_health": {
+    "info": {
+      "loaded_growboxes": "Geladene Growboxen",
+      "autopilot_growboxes": "Growboxen im Autopilot",
+      "shared_lung_rooms": "Aktive Lung-Room-Arbiter",
+      "configured_irrigation_zones": "Eingerichtete Bewässerungszonen",
+      "active_safety_lockouts": "Aktive Bewässerungssperren",
+      "degraded_sensor_zones": "Zonen mit eingeschränkter Sensorik"
     }
   }
 }

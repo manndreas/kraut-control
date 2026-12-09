@@ -28,8 +28,10 @@ from .const import (
 )
 from .coordinator import KrautControlCoordinator, LungRoomDomainCoordinator
 from .engine.models import GrowthPhase, OperatingMode, PersistentCounters
+from .frontend import async_setup_frontend
 from .migration import async_migrate_entry
 from .models import KrautControlConfigEntry, KrautControlRuntimeData
+from .services import async_setup_services
 from .store import KrautControlStore
 
 __all__ = [
@@ -56,14 +58,18 @@ PLATFORMS: Final[tuple[Platform, ...]] = (
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Set up the KrautControl domain."""
+    """Set up the KrautControl domain, service actions, and Lovelace strategy."""
     del config
     LungRoomDomainCoordinator.async_get(hass)
+    async_setup_services(hass)
+    await async_setup_frontend(hass)
     return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry) -> bool:
     """Set up a KrautControl growbox from a ConfigEntry."""
+    async_setup_services(hass)
+    await async_setup_frontend(hass)
     default_phase = _safe_phase(entry.data.get(CONF_INITIAL_PHASE))
     default_mode = _safe_mode(entry.data.get(CONF_OPERATING_MODE))
 

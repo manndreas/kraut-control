@@ -6,8 +6,11 @@ import json
 from pathlib import Path
 from typing import Any
 
+from homeassistant.util.yaml import load_yaml_dict
+
 from custom_components.kraut_control.binary_sensor import GROWBOX_BINARY_SENSOR_DESCRIPTIONS
 from custom_components.kraut_control.button import BUTTON_DESCRIPTIONS
+from custom_components.kraut_control.condition import CONDITIONS
 from custom_components.kraut_control.engine import IrrigationZoneStatus
 from custom_components.kraut_control.engine.models import (
     ControllerStatus,
@@ -25,6 +28,7 @@ from custom_components.kraut_control.sensor import (
     LUNG_ROOM_ABSOLUTE_HUMIDITY_DESCRIPTION,
 )
 from custom_components.kraut_control.switch import SWITCH_DESCRIPTIONS
+from custom_components.kraut_control.trigger import TRIGGERS
 
 _COMPONENT_DIR = Path(__file__).resolve().parents[3] / "custom_components" / "kraut_control"
 _STRINGS_PATH = _COMPONENT_DIR / "strings.json"
@@ -55,6 +59,11 @@ def test_every_flow_field_has_a_data_description() -> None:
         *(
             (f"config_subentries.{sub_type}", sub["step"])
             for sub_type, sub in strings.get("config_subentries", {}).items()
+        ),
+        *(
+            (f"issues.{issue_key}.fix_flow", issue["fix_flow"]["step"])
+            for issue_key, issue in strings.get("issues", {}).items()
+            if "fix_flow" in issue
         ),
     )
 
@@ -95,6 +104,8 @@ def test_translations_match_strings_and_enum_options() -> None:
         *(d.key for d in IRRIGATION_SENSOR_DESCRIPTIONS),
         LUNG_ROOM_ABSOLUTE_HUMIDITY_DESCRIPTION.key,
         "curing_jar_humidity",
+        "lifetime_energy",
+        "run_electricity_cost",
     }
     assert set(ent["binary_sensor"]) == {
         *(d.key for d in GROWBOX_BINARY_SENSOR_DESCRIPTIONS),
@@ -109,3 +120,10 @@ def test_translations_match_strings_and_enum_options() -> None:
         "water_now",
         "reset_irrigation_lockout",
     }
+
+    services_yaml = load_yaml_dict(str(_COMPONENT_DIR / "services.yaml"))
+    triggers_yaml = load_yaml_dict(str(_COMPONENT_DIR / "triggers.yaml"))
+    conditions_yaml = load_yaml_dict(str(_COMPONENT_DIR / "conditions.yaml"))
+    assert set(strings["services"]) == set(services_yaml)
+    assert set(strings["triggers"]) == set(triggers_yaml) == set(TRIGGERS)
+    assert set(strings["conditions"]) == set(conditions_yaml) == set(CONDITIONS)

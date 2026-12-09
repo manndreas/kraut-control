@@ -28,6 +28,7 @@ from .const import (
     CONF_DAY_TEMP_LOW_C,
     CONF_DEHUMIDIFIER,
     CONF_EC_SENSOR,
+    CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_EXHAUST_FAN,
     CONF_EXHAUST_MODE_SELECT,
     CONF_EXHAUST_POWER_SENSOR,
@@ -94,6 +95,7 @@ from .const import (
     DEFAULT_CURING_JAR_BURP_RH_PCT,
     DEFAULT_DAILY_MAX_SECONDS,
     DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
+    DEFAULT_ELECTRICITY_PRICE_PER_KWH,
     DEFAULT_INTERVAL_HOURS,
     DEFAULT_IRRIGATION_ZONE_NAME,
     DEFAULT_LIGHTS_ON_TIME,
@@ -388,6 +390,22 @@ def build_options_tuning_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                     max=100.0,
                     step=5.0,
                     unit_of_measurement="%",
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Required(
+                CONF_ELECTRICITY_PRICE_PER_KWH,
+                default=float(
+                    defaults.get(
+                        CONF_ELECTRICITY_PRICE_PER_KWH,
+                        DEFAULT_ELECTRICITY_PRICE_PER_KWH,
+                    )
+                ),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0.0,
+                    max=5.0,
+                    step=0.01,
                     mode=selector.NumberSelectorMode.BOX,
                 )
             ),

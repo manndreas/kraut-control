@@ -1,6 +1,10 @@
 {
   "domain": "kraut_control",
   "name": "KrautControl",
+  "after_dependencies": [
+    "http",
+    "websocket_api"
+  ],
   "codeowners": [
     "@manndreas"
   ],

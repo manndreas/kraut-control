@@ -20,6 +20,7 @@ from custom_components.kraut_control.const import (
     CONF_DAY_LEAF_TEMP_OFFSET_C,
     CONF_DAY_TEMP_HIGH_C,
     CONF_DAY_TEMP_LOW_C,
+    CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_FUSION_STRATEGY,
     CONF_GENETICS_TYPE,
     CONF_GROW_LIGHT,
@@ -214,6 +215,7 @@ async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssis
             CONF_QUIET_HOURS_START: "22:30:00",
             CONF_QUIET_HOURS_END: "06:30:00",
             CONF_QUIET_MAX_FAN_PCT: 40.0,
+            CONF_ELECTRICITY_PRICE_PER_KWH: 0.34,
         },
     )
     assert tuning_done.get("type") is FlowResultType.CREATE_ENTRY

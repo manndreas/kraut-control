@@ -1,0 +1,68 @@
+"""Purpose-specific Home Assistant conditions for KrautControl."""
+
+from __future__ import annotations
+
+from homeassistant.const import STATE_ON
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.condition import Condition, EntityStateConditionBase
+
+from .automation import (
+    MOISTURE_DOMAIN_SPECS,
+    PROBLEM_DOMAIN_SPECS,
+    filter_kraut_binary_entities,
+)
+
+
+class CondensationRiskCondition(EntityStateConditionBase):
+    """Check whether a growbox currently reports canopy condensation / mold risk."""
+
+    _domain_specs = MOISTURE_DOMAIN_SPECS
+    _states = {STATE_ON}
+
+    def entity_filter(self, entities: set[str]) -> set[str]:
+        return filter_kraut_binary_entities(
+            self._hass,
+            super().entity_filter(entities),
+            unique_id_suffix="_condensation_risk",
+        )
+
+
+class IrrigationLockoutCondition(EntityStateConditionBase):
+    """Check whether an irrigation zone is currently locked out by a watchdog."""
+
+    _domain_specs = PROBLEM_DOMAIN_SPECS
+    _states = {STATE_ON}
+
+    def entity_filter(self, entities: set[str]) -> set[str]:
+        return filter_kraut_binary_entities(
+            self._hass,
+            super().entity_filter(entities),
+            unique_id_suffix="_irrigation_lockout",
+        )
+
+
+class CuringBurpNeededCondition(EntityStateConditionBase):
+    """Check whether a curing jar currently requires burping."""
+
+    _domain_specs = PROBLEM_DOMAIN_SPECS
+    _states = {STATE_ON}
+
+    def entity_filter(self, entities: set[str]) -> set[str]:
+        return filter_kraut_binary_entities(
+            self._hass,
+            super().entity_filter(entities),
+            unique_id_suffix="_curing_burp_needed",
+        )
+
+
+CONDITIONS: dict[str, type[Condition]] = {
+    "condensation_risk": CondensationRiskCondition,
+    "irrigation_lockout": IrrigationLockoutCondition,
+    "curing_burp_needed": CuringBurpNeededCondition,
+}
+
+
+async def async_get_conditions(hass: HomeAssistant) -> dict[str, type[Condition]]:
+    """Return custom automation conditions provided by KrautControl."""
+    del hass
+    return CONDITIONS

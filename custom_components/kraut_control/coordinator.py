@@ -162,7 +162,8 @@ from .engine import (
     resolve_effective_targets,
 )
 from .identifiers import config_entry_unique_id
-from .store import KrautControlStore, StoredGrowboxState
+from .repairs import sync_coordinator_repairs
+from .store import KrautControlStore, LastRunSummary, StoredGrowboxState
 
 _LOGGER = logging.getLogger(__name__)
 _CUSTOM_PHASE_PREFIX = "recipe:"
@@ -189,6 +190,11 @@ class LungRoomDomainCoordinator:
     def __init__(self, hass: HomeAssistant) -> None:
         self._hass = hass
         self._rooms: dict[str, _SharedRoomRuntime] = {}
+
+    @property
+    def shared_room_count(self) -> int:
+        """Return the number of active Lung-Room arbitration groups."""
+        return len(self._rooms)
 
     @classmethod
     def async_get(cls, hass: HomeAssistant) -> LungRoomDomainCoordinator:
@@ -625,6 +631,100 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         await self.store.async_save(self.stored_state)
         await self.async_refresh()
 
+    async def async_start_new_run(
+        self,
+        *,
+        initial_phase: GrowthPhase = GrowthPhase.SEEDLING,
+    ) -> None:
+        """Archive any active run and start a fresh grow run at Day 1."""
+        now = dt_util.utcnow()
+        prev = self.stored_state.counters
+        if prev.run_started_at is not None and prev.energy_kwh_current_run > 0.0:
+            self.stored_state.last_run_summary = _build_run_summary(
+                now=now,
+                counters=prev,
+                active_phase=self.stored_state.active_phase,
+            )
+        self.stored_state.active_phase = initial_phase
+        self.stored_state.custom_recipe_subentry_id = None
+        self.stored_state.climate_temp_offset_c = 0.0
+        self.stored_state.counters = PersistentCounters(
+            run_started_at=now,
+            phase_started_at=now,
+            accumulated_dli_mol_m2_d=0.0,
+            daily_irrigation_seconds=prev.daily_irrigation_seconds,
+            carbon_filter_wear_hours=prev.carbon_filter_wear_hours,
+            energy_kwh_current_run=0.0,
+            pi_integral_error=0.0,
+            drying_equilibrium_hours=0.0,
+            last_door_open_utc=None,
+            last_tick_utc=prev.last_tick_utc,
+            stability_score_ema=100.0,
+        )
+        await self.store.async_save(self.stored_state)
+        await self.async_refresh()
+
+    async def async_set_phase_day(self, phase_day: int) -> None:
+        """Adjust the current phase day (1..365) for mid-grow onboarding or corrections."""
+        clamped_day = max(1, min(365, int(phase_day)))
+        now = dt_util.utcnow()
+        new_phase_start = now - timedelta(days=clamped_day - 1)
+        prev = self.stored_state.counters
+        run_start = (
+            min(prev.run_started_at, new_phase_start)
+            if prev.run_started_at is not None
+            else new_phase_start
+        )
+        self.stored_state.counters = PersistentCounters(
+            run_started_at=run_start,
+            phase_started_at=new_phase_start,
+            accumulated_dli_mol_m2_d=prev.accumulated_dli_mol_m2_d,
+            daily_irrigation_seconds=prev.daily_irrigation_seconds,
+            carbon_filter_wear_hours=prev.carbon_filter_wear_hours,
+            energy_kwh_current_run=prev.energy_kwh_current_run,
+            pi_integral_error=prev.pi_integral_error,
+            drying_equilibrium_hours=prev.drying_equilibrium_hours,
+            last_door_open_utc=prev.last_door_open_utc,
+            last_tick_utc=prev.last_tick_utc,
+            stability_score_ema=prev.stability_score_ema,
+        )
+        await self.store.async_save(self.stored_state)
+        await self.async_refresh()
+
+    async def async_finish_run(
+        self,
+        *,
+        next_phase: GrowthPhase = GrowthPhase.DRYING,
+    ) -> None:
+        """Finish the active cultivation run, archive telemetry, and enter Drying or Curing."""
+        now = dt_util.utcnow()
+        prev = self.stored_state.counters
+        self.stored_state.last_run_summary = _build_run_summary(
+            now=now,
+            counters=prev,
+            active_phase=self.stored_state.active_phase,
+        )
+        self.stored_state.active_phase = next_phase
+        self.stored_state.custom_recipe_subentry_id = None
+        self.stored_state.climate_temp_offset_c = 0.0
+        if next_phase is GrowthPhase.CURING:
+            self.stored_state.operating_mode = OperatingMode.STANDBY
+        self.stored_state.counters = PersistentCounters(
+            run_started_at=now,
+            phase_started_at=now,
+            accumulated_dli_mol_m2_d=0.0,
+            daily_irrigation_seconds=prev.daily_irrigation_seconds,
+            carbon_filter_wear_hours=prev.carbon_filter_wear_hours,
+            energy_kwh_current_run=0.0,
+            pi_integral_error=0.0,
+            drying_equilibrium_hours=0.0,
+            last_door_open_utc=prev.last_door_open_utc,
+            last_tick_utc=prev.last_tick_utc,
+            stability_score_ema=100.0,
+        )
+        await self.store.async_save(self.stored_state)
+        await self.async_refresh()
+
     async def _async_update_data(self) -> GrowboxCoordinatorData:
         """Gather live HA states, execute pure ``evaluate_tick``, and apply commands."""
         now_utc = dt_util.utcnow()
@@ -768,7 +868,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 now_utc=now_utc,
             )
 
-        return GrowboxCoordinatorData(
+        coord_data = GrowboxCoordinatorData(
             snapshot=snapshot,
             result=result,
             room_arbitration=room_arb,
@@ -776,6 +876,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             sensor_degraded=temp_res.degraded or rh_res.degraded,
             in_startup_grace=self.startup_grace.in_grace_period(),
         )
+        sync_coordinator_repairs(self, coord_data)
+        return coord_data
 
     def _schedule_pulse_wakeup(self, next_utc: datetime | None) -> None:
         """Schedule an exact point-in-time refresh so short watering pulses end on the second."""
@@ -1127,6 +1229,32 @@ def _parse_time(raw: Any, *, default_str: str) -> time:
     candidate = raw if isinstance(raw, str) and raw else default_str
     parsed = dt_util.parse_time(candidate)
     return parsed if parsed is not None else time(6, 0)
+
+
+def _build_run_summary(
+    *,
+    now: datetime,
+    counters: PersistentCounters,
+    active_phase: GrowthPhase,
+) -> LastRunSummary:
+    total_days = (
+        max(1, int((now - counters.run_started_at).total_seconds() // 86400) + 1)
+        if counters.run_started_at is not None
+        else 1
+    )
+    flower_days = (
+        max(1, int((now - counters.phase_started_at).total_seconds() // 86400) + 1)
+        if counters.phase_started_at is not None
+        and active_phase in (GrowthPhase.STRETCH, GrowthPhase.EARLY_FLOWER, GrowthPhase.LATE_FLOWER)
+        else 0
+    )
+    return LastRunSummary(
+        finished_at=now,
+        total_days=total_days,
+        flower_days=flower_days,
+        total_energy_kwh=round(counters.energy_kwh_current_run, 4),
+        average_stability_score=round(counters.stability_score_ema, 2),
+    )
 
 
 def _safe_enum[EnumT](cls: type[EnumT], raw: Any, fallback: EnumT) -> EnumT:

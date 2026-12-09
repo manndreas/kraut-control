@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
+    RestoreSensor,
     SensorDeviceClass,
     SensorEntity,
     SensorEntityDescription,
@@ -29,6 +30,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .const import (
     CONF_CARBON_FILTER_INSTALLED,
     CONF_EC_SENSOR,
+    CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_EXHAUST_FAN,
     CONF_GROW_LIGHT,
     CONF_PH_SENSOR,
@@ -37,6 +39,7 @@ from .const import (
     CONF_SOIL_MOISTURE_SENSOR,
     CONF_WATER_TEMP_SENSOR,
     DEFAULT_CARBON_FILTER_INSTALLED,
+    DEFAULT_ELECTRICITY_PRICE_PER_KWH,
 )
 from .coordinator import (
     GrowboxCoordinatorData,
@@ -243,7 +246,7 @@ GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
         translation_key="run_energy",
         device_class=SensorDeviceClass.ENERGY,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-        state_class=SensorStateClass.TOTAL_INCREASING,
+        state_class=SensorStateClass.TOTAL,
         entity_category=EntityCategory.DIAGNOSTIC,
         suggested_display_precision=2,
         capability_fn=_has_power_telemetry,
@@ -275,11 +278,18 @@ async def async_setup_entry(
     del hass
     coordinator = entry.runtime_data.coordinator
 
-    tent_entities = [
+    tent_entities: list[SensorEntity] = [
         KrautControlSensor(coordinator, desc)
         for desc in GROWBOX_SENSOR_DESCRIPTIONS
         if desc.capability_fn(coordinator)
     ]
+    if _has_power_telemetry(coordinator):
+        tent_entities.extend(
+            [
+                KrautControlLifetimeEnergySensor(coordinator),
+                KrautControlRunCostSensor(coordinator),
+            ]
+        )
     async_add_entities(tent_entities)
 
     if (lung_sub := coordinator.lung_room_subentry) is not None:
@@ -369,6 +379,94 @@ class KrautControlSensor(KrautControlEntity, SensorEntity):
         if self.entity_description.extra_attrs_fn is None:
             return None
         return self.entity_description.extra_attrs_fn(self.coordinator.data)
+
+
+class KrautControlLifetimeEnergySensor(KrautControlEntity, RestoreSensor):
+    """Monotonic lifetime ``kWh`` ``RestoreSensor`` for the HA Energy Dashboard."""
+
+    _attr_translation_key = "lifetime_energy"
+    _attr_device_class = SensorDeviceClass.ENERGY
+    _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, coordinator: KrautControlCoordinator) -> None:
+        super().__init__(coordinator, "lifetime_energy")
+        self._restored_total_kwh = 0.0
+        self._last_seen_run_kwh = coordinator.data.result.counters.energy_kwh_current_run
+
+    async def async_added_to_hass(self) -> None:
+        """Restore cumulative lifetime kWh across Home Assistant restarts and run resets."""
+        await super().async_added_to_hass()
+        last_data = await self.async_get_last_sensor_data()
+        current_run = self.coordinator.data.result.counters.energy_kwh_current_run
+        if last_data is not None and isinstance(last_data.native_value, (int, float)):
+            self._restored_total_kwh = max(float(last_data.native_value), current_run)
+        else:
+            self._restored_total_kwh = current_run
+        self._last_seen_run_kwh = current_run
+
+    @property
+    def native_value(self) -> float:
+        """Return monotonically increasing lifetime energy in ``kWh``."""
+        current_run = self.coordinator.data.result.counters.energy_kwh_current_run
+        delta = current_run - self._last_seen_run_kwh
+        if delta > 0.0:
+            self._restored_total_kwh = round(self._restored_total_kwh + delta, 4)
+        self._last_seen_run_kwh = current_run
+        return round(self._restored_total_kwh, 4)
+
+
+class KrautControlRunCostSensor(KrautControlEntity, SensorEntity):
+    """Electricity cost of the active grow run plus archived previous-run summary."""
+
+    _attr_translation_key = "run_electricity_cost"
+    _attr_device_class = SensorDeviceClass.MONETARY
+    _attr_state_class = SensorStateClass.TOTAL
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, coordinator: KrautControlCoordinator) -> None:
+        super().__init__(coordinator, "run_electricity_cost")
+
+    @property
+    def native_unit_of_measurement(self) -> str:
+        """Use the Home Assistant instance's configured currency (e.g. EUR or USD)."""
+        return self.hass.config.currency
+
+    @property
+    def native_value(self) -> float:
+        """Return current-run electricity cost."""
+        price = float(
+            self.coordinator.entry.options.get(
+                CONF_ELECTRICITY_PRICE_PER_KWH,
+                DEFAULT_ELECTRICITY_PRICE_PER_KWH,
+            )
+        )
+        kwh = self.coordinator.data.result.counters.energy_kwh_current_run
+        return round(kwh * max(0.0, price), 2)
+
+    @property
+    def extra_state_attributes(self) -> Mapping[str, Any] | None:
+        """Expose archived previous-run summary when available."""
+        summary = self.coordinator.stored_state.last_run_summary
+        if summary is None:
+            return None
+        price = float(
+            self.coordinator.entry.options.get(
+                CONF_ELECTRICITY_PRICE_PER_KWH,
+                DEFAULT_ELECTRICITY_PRICE_PER_KWH,
+            )
+        )
+        return {
+            "last_run_finished_at": summary.finished_at.isoformat(),
+            "last_run_total_days": summary.total_days,
+            "last_run_flower_days": summary.flower_days,
+            "last_run_energy_kwh": summary.total_energy_kwh,
+            "last_run_cost": round(summary.total_energy_kwh * max(0.0, price), 2),
+            "last_run_stability_score": summary.average_stability_score,
+        }
 
 
 class KrautControlCuringJarHumiditySensor(KrautControlEntity, SensorEntity):

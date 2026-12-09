@@ -1,0 +1,497 @@
+"""Tests for Phase 5 services, dashboard strategy, triggers/conditions, repairs, & system health."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from homeassistant import config_entries
+from homeassistant.components.diagnostics import REDACTED
+from homeassistant.const import ATTR_ENTITY_ID, CONF_NAME
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.condition import ConditionConfig
+from homeassistant.helpers.trigger import TriggerConfig
+
+from custom_components.kraut_control.condition import (
+    CondensationRiskCondition,
+    CuringBurpNeededCondition,
+    IrrigationLockoutCondition,
+    async_get_conditions,
+)
+from custom_components.kraut_control.const import (
+    CONF_BURP_ALERT_RH_PCT,
+    CONF_CARBON_FILTER_INSTALLED,
+    CONF_CIRCULATION_FANS,
+    CONF_CONTAINER_HUMIDITY_SENSOR,
+    CONF_CONTAINER_NAME,
+    CONF_DAILY_MAX_SECONDS,
+    CONF_EXHAUST_FAN,
+    CONF_EXHAUST_MODE_SELECT,
+    CONF_GENETICS_TYPE,
+    CONF_GROW_LIGHT,
+    CONF_HUMIDIFIER,
+    CONF_HUMIDITY_SENSORS,
+    CONF_INITIAL_PHASE,
+    CONF_INTERVAL_HOURS,
+    CONF_IRRIGATION_ACTUATOR,
+    CONF_IRRIGATION_MODE,
+    CONF_LEAK_SENSOR,
+    CONF_LIGHTS_ON_TIME,
+    CONF_MAX_PULSE_WATCHDOG_SECONDS,
+    CONF_MAX_ROOM_RH_PCT,
+    CONF_OPERATING_MODE,
+    CONF_OUTDOOR_WEATHER_ENTITY,
+    CONF_PHASE_DAY,
+    CONF_POWER_SENSOR,
+    CONF_PULSE_SECONDS,
+    CONF_ROOM_HUMIDITY_SENSORS,
+    CONF_ROOM_NAME,
+    CONF_ROOM_TEMP_SENSORS,
+    CONF_SOIL_MOISTURE_SENSOR,
+    CONF_STANDBY_BASELINE_PRESET,
+    CONF_STANDBY_RELEASE_POLICY,
+    CONF_SUBSTRATE_TYPE,
+    CONF_TEMP_SENSORS,
+    CONF_ZONE_NAME,
+    DOMAIN,
+    IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+    SERVICE_EXPORT_DASHBOARD_CONFIG,
+    SERVICE_FINISH_RUN,
+    SERVICE_SET_PHASE_DAY,
+    SERVICE_START_NEW_RUN,
+    SUBENTRY_TYPE_CURING_CONTAINER,
+    SUBENTRY_TYPE_IRRIGATION_ZONE,
+    SUBENTRY_TYPE_LUNG_ROOM,
+    WS_TYPE_DASHBOARD_CONFIG,
+)
+from custom_components.kraut_control.diagnostics import async_get_config_entry_diagnostics
+from custom_components.kraut_control.frontend import (
+    async_setup_frontend,
+    build_dashboard_config,
+)
+from custom_components.kraut_control.repairs import (
+    CONF_REPLACEMENT_ENTITY,
+    ISSUE_EMPTY_TANK_PREFIX,
+    ISSUE_IRRIGATION_LOCKOUT_PREFIX,
+    ISSUE_MISSING_ENTITY_PREFIX,
+    ISSUE_UIS_CONFLICT_PREFIX,
+    AcInfinityConflictRepairFlow,
+    IrrigationLockoutRepairFlow,
+    RebindMissingEntityRepairFlow,
+    async_create_fix_flow,
+)
+from custom_components.kraut_control.system_health import async_register, system_health_info
+from custom_components.kraut_control.trigger import (
+    CondensationRiskTrigger,
+    CuringBurpNeededTrigger,
+    DryingEquilibriumTrigger,
+    IrrigationLockoutTrigger,
+    async_get_triggers,
+)
+
+
+async def _create_tent(
+    hass: HomeAssistant,
+    name: str,
+    *,
+    with_uis: bool = False,
+) -> Any:
+    hass.states.async_set("sensor.t1", "24.5")
+    hass.states.async_set("sensor.h1", "52.0")
+    hass.states.async_set("light.led", "on")
+    hass.states.async_set("sensor.power_w", "250.0")
+    hass.states.async_set("humidifier.hum", "off")
+    if with_uis:
+        hass.states.async_set("number.uis_speed", "4", {"min": 0, "max": 10})
+        hass.states.async_set("select.uis_mode", "VPD")
+
+    s1 = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    fid = str(s1.get("flow_id"))
+    await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_NAME: name,
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_flower",
+            CONF_PHASE_DAY: 14,
+        },
+    )
+    act_input: dict[str, Any] = {
+        CONF_GROW_LIGHT: "light.led",
+        CONF_LIGHTS_ON_TIME: "06:00:00",
+        CONF_CARBON_FILTER_INSTALLED: True,
+        CONF_CIRCULATION_FANS: [],
+    }
+    if with_uis:
+        act_input[CONF_EXHAUST_FAN] = "number.uis_speed"
+        act_input[CONF_EXHAUST_MODE_SELECT] = "select.uis_mode"
+    await hass.config_entries.flow.async_configure(fid, act_input)
+
+    done = await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_HUMIDIFIER: "humidifier.hum",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+    )
+    entry = done.get("result")
+    assert entry is not None
+
+    opt_menu = await hass.config_entries.options.async_init(entry.entry_id)
+    opt_aux = await hass.config_entries.options.async_configure(
+        str(opt_menu.get("flow_id")),
+        {"next_step_id": "auxiliary_sensors"},
+    )
+    await hass.config_entries.options.async_configure(
+        str(opt_aux.get("flow_id")),
+        {
+            CONF_POWER_SENSOR: "sensor.power_w",
+            CONF_LEAK_SENSOR: "binary_sensor.leak",
+            CONF_OUTDOOR_WEATHER_ENTITY: "weather.secret_home",
+        },
+    )
+    await hass.async_block_till_done()
+    return entry
+
+
+async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
+    hass: HomeAssistant,
+) -> None:
+    """Verify start_new_run, set_phase_day, finish_run, lifetime energy, and dashboard export."""
+    # Empty dashboard fallback before any tent is configured
+    empty_dash = build_dashboard_config(hass)
+    assert len(empty_dash["views"]) == 1
+
+    # Static HTTP path registration branch when hass.http is present
+    hass.data.pop("kraut_control_frontend_registered", None)
+    mock_http = SimpleNamespace(async_register_static_paths=AsyncMock())
+    hass.http = mock_http  # type: ignore[assignment]
+    await async_setup_frontend(hass)
+    mock_http.async_register_static_paths.assert_awaited_once()
+
+    tent1 = await _create_tent(hass, "Bloom Tent")
+    tent2 = await _create_tent(hass, "Veg Tent")
+
+    # WebSocket handler returns Multi-Tent Overview + 2 per-tent views (= 3 views!)
+    ws_handlers = hass.data["websocket_api"]
+    ws_handler, _ = ws_handlers[WS_TYPE_DASHBOARD_CONFIG]
+    mock_conn = MagicMock()
+    ws_handler(hass, mock_conn, {"id": 42, "type": WS_TYPE_DASHBOARD_CONFIG})
+    ws_payload = mock_conn.send_result.call_args[0][1]
+    assert len(ws_payload["views"]) == 3
+    assert ws_payload["views"][0]["path"] == "overview"
+
+    # Export service in YAML and JSON modes
+    yaml_resp = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_EXPORT_DASHBOARD_CONFIG,
+        {"format": "yaml"},
+        blocking=True,
+        return_response=True,
+    )
+    assert yaml_resp is not None
+    assert "All Growboxes" in str(yaml_resp["yaml"])
+
+    json_resp = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_EXPORT_DASHBOARD_CONFIG,
+        {"format": "json"},
+        blocking=True,
+        return_response=True,
+    )
+    assert json_resp is not None
+    assert json_resp["format"] == "json"
+
+    # Accumulate run energy, verify lifetime_energy & run_electricity_cost, then finish_run!
+    coord1 = tent1.runtime_data.coordinator
+    coord1.stored_state.counters = coord1.stored_state.counters.__class__(
+        run_started_at=datetime.now(tz=UTC) - timedelta(days=60),
+        phase_started_at=datetime.now(tz=UTC) - timedelta(days=42),
+        energy_kwh_current_run=125.0,
+        last_tick_utc=datetime.now(tz=UTC) - timedelta(seconds=60),
+    )
+    await coord1.async_refresh()
+
+    lifetime_before = float(hass.states.get("sensor.bloom_tent_lifetime_energy").state)  # type: ignore[union-attr]
+    assert lifetime_before >= 125.0
+    cost_state = hass.states.get("sensor.bloom_tent_grow_run_electricity_cost")
+    assert cost_state is not None
+    assert float(cost_state.state) == pytest.approx(40.0, rel=0.1)
+
+    # Target by entity_id: set_phase_day -> 30, then finish_run -> drying
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SET_PHASE_DAY,
+        {
+            ATTR_ENTITY_ID: "sensor.bloom_tent_controller_status",
+            "phase_day": 30,
+        },
+        blocking=True,
+    )
+    assert int(hass.states.get("sensor.bloom_tent_phase_day").state) == 30  # type: ignore[union-attr]
+
+    dev_reg = dr.async_get(hass)
+    tent1_dev = dev_reg.async_get_device_by_identifier((DOMAIN, tent1.entry_id), tent1.entry_id)
+    assert tent1_dev is not None
+
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_FINISH_RUN,
+        {
+            "device_id": tent1_dev.id,
+            "next_phase": "curing",
+        },
+        blocking=True,
+    )
+    # Run energy reset to 0, previous run archived in cost sensor attributes, lifetime preserved!
+    cost_after = hass.states.get("sensor.bloom_tent_grow_run_electricity_cost")
+    assert cost_after is not None
+    assert cost_after.attributes["last_run_energy_kwh"] >= 125.0
+    assert float(hass.states.get("sensor.bloom_tent_lifetime_energy").state) >= 125.0  # type: ignore[union-attr]
+
+    # Start new run while current run has non-zero energy -> archives summary automatically!
+    coord1.stored_state.counters = coord1.stored_state.counters.__class__(
+        run_started_at=datetime.now(tz=UTC) - timedelta(days=10),
+        phase_started_at=datetime.now(tz=UTC) - timedelta(days=5),
+        energy_kwh_current_run=12.5,
+    )
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_START_NEW_RUN,
+        {
+            ATTR_ENTITY_ID: "sensor.bloom_tent_controller_status",
+            "initial_phase": "early_veg",
+        },
+        blocking=True,
+    )
+    assert hass.states.get("select.bloom_tent_growth_phase").state == "early_veg"  # type: ignore[union-attr]
+
+    # Invalid target raises translated ServiceValidationError
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_SET_PHASE_DAY,
+            {ATTR_ENTITY_ID: "sensor.non_existent_entity", "phase_day": 5},
+            blocking=True,
+        )
+
+    assert tent2 is not None
+
+
+async def test_repairs_triggers_conditions_diagnostics_and_system_health(
+    hass: HomeAssistant,
+) -> None:
+    """Verify interactive Repair flows, custom triggers/conditions, diagnostics, and health."""
+    # System health with 0 loaded growboxes
+    reg_mock = MagicMock()
+    async_register(hass, reg_mock)
+    reg_mock.async_register_info.assert_called_once()
+    assert await system_health_info(hass) == {"loaded_growboxes": 0}
+
+    hass.states.async_set("binary_sensor.leak", "off")
+    hass.states.async_set("valve.z1", "closed", {"supported_features": 0})
+    hass.states.async_set("sensor.z1_vwc", "45.0")
+    hass.states.async_set("sensor.room_t", "21.0")
+    hass.states.async_set("sensor.room_h", "50.0")
+    hass.states.async_set("sensor.jar1_rh", "65.0")
+
+    entry = await _create_tent(hass, "Repair Tent", with_uis=True)
+
+    # Add Lung Room, Irrigation Zone, and Curing Jar so dashboard & diagnostics cover every section
+    lr = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(lr.get("flow_id")),
+        {
+            CONF_ROOM_NAME: "Cellar",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
+            CONF_MAX_ROOM_RH_PCT: 62.0,
+            CONF_STANDBY_RELEASE_POLICY: "release_only",
+            CONF_STANDBY_BASELINE_PRESET: "low",
+        },
+    )
+    await hass.async_block_till_done()
+
+    irr = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(irr.get("flow_id")),
+        {
+            CONF_ZONE_NAME: "Pot A",
+            CONF_IRRIGATION_ACTUATOR: "valve.z1",
+            CONF_SUBSTRATE_TYPE: "coco_rockwool",
+            CONF_IRRIGATION_MODE: IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+            CONF_SOIL_MOISTURE_SENSOR: "sensor.z1_vwc",
+            CONF_INTERVAL_HOURS: 24,
+            CONF_PULSE_SECONDS: 12,
+            CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
+            CONF_DAILY_MAX_SECONDS: 180,
+        },
+    )
+    await hass.async_block_till_done()
+
+    jar = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_TYPE_CURING_CONTAINER),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(jar.get("flow_id")),
+        {
+            CONF_CONTAINER_NAME: "Jar A",
+            CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar1_rh",
+            CONF_BURP_ALERT_RH_PCT: 64.0,
+        },
+    )
+    await hass.async_block_till_done()
+
+    # Single-tent dashboard covers Lung Room + Irrigation + Drying/Curing sections!
+    single_dash = build_dashboard_config(hass)
+    assert len(single_dash["views"]) == 1
+    assert len(single_dash["views"][0]["sections"]) == 6
+
+    # Redacted diagnostics hides outdoor_weather_entity!
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    assert diag["entry"]["options"][CONF_OUTDOOR_WEATHER_ENTITY] == REDACTED
+    assert "runtime" in diag
+
+    # Expire startup grace so automated Repair issue detection activates!
+    coord = entry.runtime_data.coordinator
+    entry.runtime_data.startup_grace._started_monotonic = -1000.0
+
+    # Trigger 1) missing sensor (remove sensor.t1), 2) UIS VPD conflict, 3) empty tank, 4) leak lockout!
+    hass.states.async_remove("sensor.t1")
+    hass.states.async_set("sensor.replacement_t1", "24.2")
+    hass.states.async_set("humidifier.hum", "on")
+    hass.states.async_set("sensor.power_w", "0.5")
+    hass.states.async_set("binary_sensor.leak", "on")
+    await coord.async_refresh()
+
+    issue_reg = ir.async_get(hass)
+    missing_id = f"{ISSUE_MISSING_ENTITY_PREFIX}{entry.entry_id}_sensor.t1"
+    uis_id = f"{ISSUE_UIS_CONFLICT_PREFIX}{entry.entry_id}_number.uis_speed"
+    irr_sub = coord.irrigation_zone_subentries[0]
+    lock_id = f"{ISSUE_IRRIGATION_LOCKOUT_PREFIX}{entry.entry_id}_{irr_sub.subentry_id}"
+
+    assert issue_reg.async_get_issue(DOMAIN, missing_id) is not None
+    assert issue_reg.async_get_issue(DOMAIN, uis_id) is not None
+    assert issue_reg.async_get_issue(DOMAIN, lock_id) is not None
+
+    # System health reflects active lockout & degraded sensor zone!
+    health = await system_health_info(hass)
+    assert health["loaded_growboxes"] == 1
+    assert "Pot A" in health["active_safety_lockouts"]
+    assert "Repair Tent" in health["degraded_sensor_zones"]
+
+    # Execute Interactive Repair Flow 1: Rebind missing sensor.t1 -> sensor.replacement_t1!
+    fix1 = await async_create_fix_flow(
+        hass,
+        missing_id,
+        {"entry_id": entry.entry_id, "missing_entity_id": "sensor.t1"},
+    )
+    assert isinstance(fix1, RebindMissingEntityRepairFlow)
+    fix1.hass = hass
+    fix1.issue_id = missing_id
+    form1 = await fix1.async_step_init(None)
+    assert form1.get("type") is not None
+    done1 = await fix1.async_step_init({CONF_REPLACEMENT_ENTITY: "sensor.replacement_t1"})
+    assert done1.get("type") is not None
+    await hass.async_block_till_done()
+    assert entry.data[CONF_TEMP_SENSORS] == ["sensor.replacement_t1"]
+
+    # Also test rebinding a subentry sensor (sensor.z1_vwc -> sensor.z1_vwc_new)
+    hass.states.async_set("sensor.z1_vwc_new", "48.0")
+    fix_sub = await async_create_fix_flow(
+        hass,
+        f"{ISSUE_MISSING_ENTITY_PREFIX}{entry.entry_id}_sensor.z1_vwc",
+        {"entry_id": entry.entry_id, "missing_entity_id": "sensor.z1_vwc"},
+    )
+    assert isinstance(fix_sub, RebindMissingEntityRepairFlow)
+    fix_sub.hass = hass
+    await fix_sub.async_step_init({CONF_REPLACEMENT_ENTITY: "sensor.z1_vwc_new"})
+    await hass.async_block_till_done()
+
+    # Abort branch when entry is missing
+    fix1_bad = await async_create_fix_flow(hass, missing_id, {"entry_id": "missing"})
+    assert isinstance(fix1_bad, RebindMissingEntityRepairFlow)
+    fix1_bad.hass = hass
+    assert (await fix1_bad.async_step_init(None)).get("type") is not None
+
+    # Execute Interactive Repair Flow 2: AC Infinity mode conflict
+    fix2 = await async_create_fix_flow(
+        hass,
+        uis_id,
+        {"entry_id": entry.entry_id, "mode_entity_id": "select.uis_mode"},
+    )
+    assert isinstance(fix2, AcInfinityConflictRepairFlow)
+    fix2.hass = hass
+    assert (await fix2.async_step_init(None)).get("type") is not None
+    assert (await fix2.async_step_init({})).get("type") is not None
+
+    # Execute Interactive Repair Flow 3: Irrigation lockout reset
+    hass.states.async_set("binary_sensor.leak", "off")
+    fix3 = await async_create_fix_flow(
+        hass,
+        lock_id,
+        {"entry_id": entry.entry_id, "zone_id": irr_sub.subentry_id},
+    )
+    assert isinstance(fix3, IrrigationLockoutRepairFlow)
+    fix3.hass = hass
+    assert (await fix3.async_step_init(None)).get("type") is not None
+    assert (await fix3.async_step_init({})).get("type") is not None
+
+    fix3_bad = await async_create_fix_flow(hass, lock_id, {"entry_id": "missing"})
+    assert isinstance(fix3_bad, IrrigationLockoutRepairFlow)
+    fix3_bad.hass = hass
+    assert (await fix3_bad.async_step_init(None)).get("type") is not None
+
+    # ConfirmRepairFlow fallback for empty_tank notice
+    fix4 = await async_create_fix_flow(hass, f"{ISSUE_EMPTY_TANK_PREFIX}{entry.entry_id}", None)
+    assert fix4 is not None
+
+    # Custom Triggers & Conditions registration + proper TriggerConfig / ConditionConfig filtering
+    triggers = await async_get_triggers(hass)
+    conditions = await async_get_conditions(hass)
+    assert set(triggers) == {
+        "condensation_risk",
+        "irrigation_lockout",
+        "curing_burp_needed",
+        "drying_equilibrium_ready",
+    }
+    assert set(conditions) == {
+        "condensation_risk",
+        "irrigation_lockout",
+        "curing_burp_needed",
+    }
+
+    all_entity_ids = {s.entity_id for s in hass.states.async_all()}
+    target = {"entity_id": sorted(all_entity_ids)}
+    for key, trig_cls in (
+        ("condensation_risk", CondensationRiskTrigger),
+        ("irrigation_lockout", IrrigationLockoutTrigger),
+        ("curing_burp_needed", CuringBurpNeededTrigger),
+        ("drying_equilibrium_ready", DryingEquilibriumTrigger),
+    ):
+        trig = trig_cls(hass, TriggerConfig(key=f"{DOMAIN}.{key}", target=target, options={}))
+        assert len(trig.entity_filter(all_entity_ids)) >= 1
+
+    for cond_cls in (
+        CondensationRiskCondition,
+        IrrigationLockoutCondition,
+        CuringBurpNeededCondition,
+    ):
+        cond = cond_cls(hass, ConditionConfig(target=target, options={"behavior": "any"}))
+        assert len(cond.entity_filter(all_entity_ids)) >= 1
+        cond.async_unload()

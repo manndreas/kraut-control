@@ -204,3 +204,15 @@ OPT_MAX_EXHAUST_PCT: Final = "max_exhaust_pct"
 OPT_SUNRISE_RAMP_MINUTES: Final = "sunrise_ramp_minutes"
 OPT_AUTO_TENDING_ENABLED: Final = "auto_tending_enabled"
 OPT_INSPECTION_DIM_ENABLED: Final = "inspection_dim_enabled"
+CONF_ELECTRICITY_PRICE_PER_KWH: Final = "electricity_price_per_kwh"
+DEFAULT_ELECTRICITY_PRICE_PER_KWH: Final = 0.32
+
+# Service action names & fields
+SERVICE_START_NEW_RUN: Final = "start_new_run"
+SERVICE_SET_PHASE_DAY: Final = "set_phase_day"
+SERVICE_FINISH_RUN: Final = "finish_run"
+SERVICE_EXPORT_DASHBOARD_CONFIG: Final = "export_dashboard_config"
+
+# Frontend & WebSocket constants
+WS_TYPE_DASHBOARD_CONFIG: Final = "kraut_control/dashboard_config"
+FRONTEND_STATIC_URL: Final = "/kraut_control_static/kraut-control-strategy.js"

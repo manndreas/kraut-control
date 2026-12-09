@@ -169,7 +169,8 @@
           "quiet_hours_enabled": "Enable bedroom quiet hours",
           "quiet_hours_start": "Quiet hours start",
           "quiet_hours_end": "Quiet hours end",
-          "quiet_max_fan_pct": "Maximum fan speed during quiet hours"
+          "quiet_max_fan_pct": "Maximum fan speed during quiet hours",
+          "electricity_price_per_kwh": "Electricity price per kWh"
         },
         "data_description": {
           "fusion_strategy": "How multiple temperature/humidity probes in the tent are weighted.",
@@ -182,7 +183,8 @@
           "quiet_hours_enabled": "Caps non-emergency exhaust speed during sleep or work hours.",
           "quiet_hours_start": "Local start time of the quiet-hours fan cap.",
           "quiet_hours_end": "Local end time of the quiet-hours fan cap.",
-          "quiet_max_fan_pct": "Upper fan speed ceiling during quiet hours unless safety limits are exceeded."
+          "quiet_max_fan_pct": "Upper fan speed ceiling during quiet hours unless safety limits are exceeded.",
+          "electricity_price_per_kwh": "Unit price per kWh in your Home Assistant currency for grow-run cost tracking."
         }
       },
       "auxiliary_sensors": {
@@ -603,6 +605,12 @@
       "run_energy": {
         "name": "Grow run energy"
       },
+      "lifetime_energy": {
+        "name": "Lifetime energy"
+      },
+      "run_electricity_cost": {
+        "name": "Grow run electricity cost"
+      },
       "lung_room_absolute_humidity": {
         "name": "Room absolute humidity"
       },
@@ -719,6 +727,202 @@
       "growbox_climate": {
         "name": "Climate"
       }
+    }
+  },
+  "services": {
+    "start_new_run": {
+      "name": "Start new grow run",
+      "description": "Archives the current grow run summary and resets run/phase day and energy counters to Day 1.",
+      "fields": {
+        "initial_phase": {
+          "name": "Initial growth phase",
+          "description": "Phase to activate for Day 1 of the new run."
+        }
+      }
+    },
+    "set_phase_day": {
+      "name": "Set current phase day",
+      "description": "Adjusts the elapsed day counter of the active growth phase.",
+      "fields": {
+        "phase_day": {
+          "name": "Phase day",
+          "description": "Day number in the current phase (1–365)."
+        }
+      }
+    },
+    "finish_run": {
+      "name": "Finish grow run",
+      "description": "Archives total days, flower days, energy, and stability score of the run and transitions to Drying or Curing.",
+      "fields": {
+        "next_phase": {
+          "name": "Post-harvest phase",
+          "description": "Transition into 60/60 Drying or Curing / Standby."
+        }
+      }
+    },
+    "export_dashboard_config": {
+      "name": "Export Lovelace dashboard config",
+      "description": "Returns the complete generated multi-tent Lovelace sections dashboard as YAML or JSON for customization.",
+      "fields": {
+        "format": {
+          "name": "Output format",
+          "description": "Return YAML text plus structure or JSON structure only."
+        }
+      }
+    }
+  },
+  "triggers": {
+    "condensation_risk": {
+      "name": "Condensation or mold risk detected",
+      "description": "Triggers when canopy leaf dew-point spread enters the condensation danger zone.",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "irrigation_lockout": {
+      "name": "Irrigation safety lockout tripped",
+      "description": "Triggers when an irrigation zone locks out due to a leak, empty tank, runtime cap, or missing moisture response.",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "curing_burp_needed": {
+      "name": "Curing jar burp needed",
+      "description": "Triggers when a monitored curing jar or bag exceeds its burp humidity threshold.",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "drying_equilibrium_ready": {
+      "name": "Drying equilibrium reached",
+      "description": "Triggers when a drying tent holds steady jar-ready humidity over 24 hours.",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    }
+  },
+  "conditions": {
+    "condensation_risk": {
+      "name": "Condensation or mold risk active",
+      "description": "Checks whether a selected growbox currently reports condensation or mold risk.",
+      "fields": {
+        "behavior": {
+          "name": "Condition passes if"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "irrigation_lockout": {
+      "name": "Irrigation safety lockout active",
+      "description": "Checks whether an irrigation zone is currently locked out by a safety watchdog.",
+      "fields": {
+        "behavior": {
+          "name": "Condition passes if"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "curing_burp_needed": {
+      "name": "Curing jar burp needed",
+      "description": "Checks whether a curing container currently exceeds its burp humidity threshold.",
+      "fields": {
+        "behavior": {
+          "name": "Condition passes if"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    }
+  },
+  "issues": {
+    "missing_source_entity": {
+      "title": "{growbox}: Source sensor {entity_id} is missing",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Rebind missing sensor entity",
+            "description": "Entity `{entity_id}` no longer exists in Home Assistant. Select the replacement entity to update KrautControl automatically.",
+            "data": {
+              "replacement_entity": "Replacement entity"
+            },
+            "data_description": {
+              "replacement_entity": "New sensor entity replacing the renamed or removed sensor."
+            }
+          }
+        },
+        "abort": {
+          "entry_not_found": "The growbox configuration entry could not be found."
+        }
+      }
+    },
+    "ac_infinity_mode_conflict": {
+      "title": "{growbox}: AC Infinity controller mode conflict on {entity_id}",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Switch AC Infinity port to manual HA control",
+            "description": "`{entity_id}` is currently running an autonomous internal controller mode (Auto/VPD/Schedule). Submit to switch it to manual `On` mode so KrautControl can regulate speed cleanly."
+          }
+        }
+      }
+    },
+    "empty_appliance_tank": {
+      "title": "{growbox}: Humidifier or dehumidifier tank likely empty",
+      "description": "An active climate appliance is drawing near-zero wattage. Refill or empty the water tank and confirm to clear this notice."
+    },
+    "irrigation_zone_lockout": {
+      "title": "{growbox}: Irrigation zone {zone} locked ({reason})",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Reset irrigation safety lockout",
+            "description": "Inspect drippers, soil moisture probe placement, reservoir water level, and tent floor before clearing the safety lockout."
+          }
+        },
+        "abort": {
+          "entry_not_found": "The growbox configuration entry could not be found."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "no_target_growbox_found": {
+      "message": "No loaded KrautControl growbox matched the specified target device or entity."
+    }
+  },
+  "system_health": {
+    "info": {
+      "loaded_growboxes": "Loaded growboxes",
+      "autopilot_growboxes": "Growboxes in Autopilot",
+      "shared_lung_rooms": "Active Lung-Room arbiters",
+      "configured_irrigation_zones": "Configured irrigation zones",
+      "active_safety_lockouts": "Active irrigation lockouts",
+      "degraded_sensor_zones": "Degraded sensor zones"
     }
   }
 }

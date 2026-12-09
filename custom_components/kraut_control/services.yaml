@@ -1,0 +1,66 @@
+start_new_run:
+  target:
+    device:
+      integration: kraut_control
+    entity:
+      integration: kraut_control
+  fields:
+    initial_phase:
+      required: false
+      default: seedling
+      selector:
+        select:
+          options:
+            - seedling
+            - early_veg
+            - late_veg
+            - stretch
+            - early_flower
+            - late_flower
+            - drying
+            - curing
+          translation_key: growth_phase
+
+set_phase_day:
+  target:
+    device:
+      integration: kraut_control
+    entity:
+      integration: kraut_control
+  fields:
+    phase_day:
+      required: true
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 365
+          step: 1
+
+finish_run:
+  target:
+    device:
+      integration: kraut_control
+    entity:
+      integration: kraut_control
+  fields:
+    next_phase:
+      required: false
+      default: drying
+      selector:
+        select:
+          options:
+            - drying
+            - curing
+          translation_key: growth_phase
+
+export_dashboard_config:
+  fields:
+    format:
+      required: false
+      default: yaml
+      selector:
+        select:
+          options:
+            - yaml
+            - json

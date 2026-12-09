@@ -478,11 +478,11 @@ Enabled only when one or more `"irrigation_zone"` subentries exist:
 
 ### Phase 5 — Built-In Dashboard, Repairs & HA Ecosystem Polish (`v0.5`)
 
-- [ ] Thin-JS / Fat-Python Lovelace Dashboard Strategy (`custom:kraut-control`) with Multi-Tent Overview + per-growbox capability tabs + YAML/JSON export service
-- [ ] Run lifecycle actions (`start_new_run`, `set_phase_day`, `finish_run`) + per-run energy/cost `RestoreSensor` & last-run archive
-- [ ] Custom device triggers (`triggers.yaml`), conditions (`conditions.yaml`), and service actions (`services.yaml`)
-- [ ] Interactive Repair flows (`repairs.py`) for renamed/missing entities, AC Infinity mode conflicts, irrigation `ΔVWC` / empty-tank lockouts
-- [ ] Redacted `diagnostics.py`, `system_health.py`, and Syrupy entity/dashboard/diagnostics snapshots (`test_snapshots.py`)
+- [x] Thin-JS / Fat-Python Lovelace Dashboard Strategy (`custom:kraut-control`) with Multi-Tent Overview + per-growbox capability tabs + YAML/JSON export service
+- [x] Run lifecycle actions (`start_new_run`, `set_phase_day`, `finish_run`) + per-run energy/cost `RestoreSensor` & last-run archive
+- [x] Custom device triggers (`triggers.yaml`), conditions (`conditions.yaml`), and service actions (`services.yaml`)
+- [x] Interactive Repair flows (`repairs.py`) for renamed/missing entities, AC Infinity mode conflicts, irrigation `ΔVWC` / empty-tank lockouts
+- [x] Redacted `diagnostics.py`, `system_health.py`, and Syrupy entity/dashboard/diagnostics snapshots (`test_snapshots.py`)
 
 ### Phase 6 — Live Burn-In, Documentation & HACS / Marketplace Release (`v1.0.0`)
 
