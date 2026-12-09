@@ -1,0 +1,143 @@
+"""Optional ClimateEntity exposing active phase corridor and temporary offsets (ADR-4)."""
+
+# pyright: reportIncompatibleVariableOverride=false
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.components.climate import (
+    ATTR_TARGET_TEMP_HIGH,
+    ATTR_TARGET_TEMP_LOW,
+    ClimateEntity,
+    ClimateEntityFeature,
+    HVACAction,
+    HVACMode,
+)
+from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from .coordinator import KrautControlCoordinator
+from .engine import ControllerStatus, OperatingMode
+from .entity import KrautControlEntity
+from .models import KrautControlConfigEntry
+
+PARALLEL_UPDATES = 0
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: KrautControlConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Set up the growbox ClimateEntity."""
+    del hass
+    async_add_entities([KrautControlClimateEntity(entry.runtime_data.coordinator)])
+
+
+class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
+    """Growbox climate overview treating manual setpoint edits as temporary phase offsets."""
+
+    _attr_translation_key = "growbox_climate"
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_hvac_modes = [HVACMode.AUTO, HVACMode.OFF]
+    _attr_supported_features = (
+        ClimateEntityFeature.TARGET_TEMPERATURE_RANGE
+        | ClimateEntityFeature.TURN_ON
+        | ClimateEntityFeature.TURN_OFF
+    )
+    _attr_min_temp = 12.0
+    _attr_max_temp = 35.0
+    _attr_target_temperature_step = 0.5
+
+    def __init__(self, coordinator: KrautControlCoordinator) -> None:
+        super().__init__(coordinator, "growbox_climate")
+
+    @property
+    def hvac_mode(self) -> HVACMode:
+        """Return ``OFF`` in Standby, ``AUTO`` in Autopilot/Advisor."""
+        if self.coordinator.stored_state.operating_mode is OperatingMode.STANDBY:
+            return HVACMode.OFF
+        return HVACMode.AUTO
+
+    @property
+    def hvac_action(self) -> HVACAction:
+        """Map ``ControllerStatus`` to standard Home Assistant ``HVACAction``."""
+        status = self.coordinator.data.result.status
+        if status is ControllerStatus.STANDBY:
+            return HVACAction.OFF
+        if status in (ControllerStatus.COOLING_ACTIVE, ControllerStatus.COOLING_PASSIVE):
+            return HVACAction.COOLING
+        if status is ControllerStatus.HEATING:
+            return HVACAction.HEATING
+        if status is ControllerStatus.DEHUMIDIFYING:
+            return HVACAction.DRYING
+        return HVACAction.IDLE
+
+    @property
+    def native_current_temperature(self) -> float | None:
+        """Return fused canopy temperature."""
+        return self.coordinator.data.snapshot.growbox.temperature_c
+
+    @property
+    def current_humidity(self) -> float | None:
+        """Return fused canopy relative humidity."""
+        return self.coordinator.data.snapshot.growbox.relative_humidity_pct
+
+    @property
+    def native_target_temperature_low(self) -> float:
+        """Return lower bound of the active day/night phase temperature corridor."""
+        d = self.coordinator.data
+        band = (
+            d.snapshot.targets.day_temp_c
+            if d.result.is_lights_on
+            else d.snapshot.targets.night_temp_c
+        )
+        return band.low
+
+    @property
+    def native_target_temperature_high(self) -> float:
+        """Return upper bound of the active day/night phase temperature corridor."""
+        d = self.coordinator.data
+        band = (
+            d.snapshot.targets.day_temp_c
+            if d.result.is_lights_on
+            else d.snapshot.targets.night_temp_c
+        )
+        return band.high
+
+    async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
+        """Switch between Standby (``OFF``) and Autopilot (``AUTO``)."""
+        if hvac_mode is HVACMode.OFF:
+            await self.coordinator.async_set_operating_mode(OperatingMode.STANDBY)
+        else:
+            await self.coordinator.async_set_operating_mode(OperatingMode.AUTOPILOT)
+
+    async def async_turn_on(self) -> None:
+        """Engage Autopilot mode."""
+        await self.async_set_hvac_mode(HVACMode.AUTO)
+
+    async def async_turn_off(self) -> None:
+        """Enter Standby mode."""
+        await self.async_set_hvac_mode(HVACMode.OFF)
+
+    async def async_set_temperature(self, **kwargs: Any) -> None:
+        """Translate a user setpoint adjustment into a temporary phase offset (ADR-4)."""
+        d = self.coordinator.data
+        band = (
+            d.snapshot.targets.day_temp_c
+            if d.result.is_lights_on
+            else d.snapshot.targets.night_temp_c
+        )
+        base_mid = band.midpoint - self.coordinator.stored_state.climate_temp_offset_c
+
+        if ATTR_TARGET_TEMP_LOW in kwargs and ATTR_TARGET_TEMP_HIGH in kwargs:
+            desired_mid = (
+                float(kwargs[ATTR_TARGET_TEMP_LOW]) + float(kwargs[ATTR_TARGET_TEMP_HIGH])
+            ) / 2.0
+        elif ATTR_TEMPERATURE in kwargs:
+            desired_mid = float(kwargs[ATTR_TEMPERATURE])
+        else:
+            return
+
+        await self.coordinator.async_set_climate_temp_offset(desired_mid - base_mid)

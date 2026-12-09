@@ -1,0 +1,272 @@
+"""Reboot-safe wall-clock photoperiod scheduler, ramps, DLI, and light guards."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import time
+from typing import Final
+
+from ..const import (
+    DEFAULT_GHOST_POWER_MAX_WATTS,
+    DEFAULT_LAMP_FAULT_MIN_WATTS,
+    DEFAULT_MIN_DIM_PERCENT,
+    DEFAULT_PRE_DARK_PURGE_MINUTES,
+    DEFAULT_SUNRISE_RAMP_MINUTES,
+    DEFAULT_SUNSET_RAMP_MINUTES,
+    DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C,
+    DEFAULT_THERMAL_DIM_START_TEMP_C,
+)
+from .models import PriorityTier, SafetyEvent
+
+_MINUTES_PER_DAY: Final = 1440.0
+_UMOL_PER_MOL: Final = 1_000_000.0
+
+
+@dataclass(frozen=True, slots=True)
+class PhotoperiodWindow:
+    """Evaluated wall-clock position inside a 24-hour photoperiod cycle."""
+
+    is_lights_on: bool
+    minutes_into_period: float
+    minutes_until_transition: float
+    in_pre_dark_purge: bool
+
+
+@dataclass(frozen=True, slots=True)
+class LightScheduleDecision:
+    """Desired grow-light command parameters and safety state for the current instant."""
+
+    turn_on: bool
+    level_pct: float
+    priority: PriorityTier
+    reason_key: str
+    thermal_shutoff_active: bool = False
+    thermal_dimming_active: bool = False
+
+
+def time_to_minutes(local_time: time) -> float:
+    """Convert a wall-clock ``time`` into fractional minutes since midnight ``[0, 1440)``."""
+    return (
+        local_time.hour * 60.0
+        + local_time.minute
+        + (local_time.second + local_time.microsecond / 1_000_000.0) / 60.0
+    )
+
+
+def is_time_in_window(current: time, start: time, end: time) -> bool:
+    """Return True if ``current`` falls inside ``[start, end)`` (handles overnight wrap)."""
+    cur_m = time_to_minutes(current)
+    start_m = time_to_minutes(start)
+    end_m = time_to_minutes(end)
+    if start_m == end_m:
+        return True
+    if start_m < end_m:
+        return start_m <= cur_m < end_m
+    return cur_m >= start_m or cur_m < end_m
+
+
+def evaluate_photoperiod_window(
+    local_time: time,
+    *,
+    lights_on_time: time,
+    hours_on: float,
+    lock_light_off: bool = False,
+    pre_dark_purge_minutes: float = DEFAULT_PRE_DARK_PURGE_MINUTES,
+) -> PhotoperiodWindow:
+    """Reconcile wall-clock photoperiod state (reboot-safe across power outages)."""
+    if lock_light_off or hours_on <= 0.0:
+        return PhotoperiodWindow(
+            is_lights_on=False,
+            minutes_into_period=_MINUTES_PER_DAY,
+            minutes_until_transition=_MINUTES_PER_DAY,
+            in_pre_dark_purge=False,
+        )
+
+    if hours_on >= 24.0:
+        return PhotoperiodWindow(
+            is_lights_on=True,
+            minutes_into_period=_MINUTES_PER_DAY,
+            minutes_until_transition=_MINUTES_PER_DAY,
+            in_pre_dark_purge=False,
+        )
+
+    on_duration_m = hours_on * 60.0
+    dark_duration_m = _MINUTES_PER_DAY - on_duration_m
+    elapsed_since_on = (time_to_minutes(local_time) - time_to_minutes(lights_on_time)) % (
+        _MINUTES_PER_DAY
+    )
+
+    if elapsed_since_on < on_duration_m:
+        until_off = on_duration_m - elapsed_since_on
+        in_purge = pre_dark_purge_minutes > 0.0 and until_off <= pre_dark_purge_minutes
+        return PhotoperiodWindow(
+            is_lights_on=True,
+            minutes_into_period=round(elapsed_since_on, 3),
+            minutes_until_transition=round(until_off, 3),
+            in_pre_dark_purge=in_purge,
+        )
+
+    into_dark = elapsed_since_on - on_duration_m
+    until_on = dark_duration_m - into_dark
+    return PhotoperiodWindow(
+        is_lights_on=False,
+        minutes_into_period=round(into_dark, 3),
+        minutes_until_transition=round(until_on, 3),
+        in_pre_dark_purge=False,
+    )
+
+
+def compute_light_schedule_decision(
+    window: PhotoperiodWindow,
+    *,
+    hours_on: float,
+    lock_light_off: bool = False,
+    canopy_temp_c: float | None = None,
+    min_dim_percent: float = DEFAULT_MIN_DIM_PERCENT,
+    max_dim_percent: float = 100.0,
+    sunrise_ramp_minutes: float = DEFAULT_SUNRISE_RAMP_MINUTES,
+    sunset_ramp_minutes: float = DEFAULT_SUNSET_RAMP_MINUTES,
+    thermal_dim_start_c: float = DEFAULT_THERMAL_DIM_START_TEMP_C,
+    thermal_critical_shutoff_c: float = DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C,
+    inspection_dim_pct: float | None = None,
+) -> LightScheduleDecision:
+    """Compute dead-zone-aware grow-light state, ramps, and P0/P1 thermal protection."""
+    if canopy_temp_c is not None and canopy_temp_c >= thermal_critical_shutoff_c:
+        return LightScheduleDecision(
+            turn_on=False,
+            level_pct=0.0,
+            priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+            reason_key="emergency_thermal_cutoff",
+            thermal_shutoff_active=True,
+        )
+
+    floor = min(100.0, max(1.0, min_dim_percent))
+    ceiling = min(100.0, max(floor, max_dim_percent))
+
+    if inspection_dim_pct is not None and inspection_dim_pct > 0.0:
+        level = min(ceiling, max(floor, inspection_dim_pct))
+        return LightScheduleDecision(
+            turn_on=True,
+            level_pct=round(level, 1),
+            priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+            reason_key="inspection_light_dim",
+        )
+
+    if lock_light_off or not window.is_lights_on or hours_on <= 0.0:
+        return LightScheduleDecision(
+            turn_on=False,
+            level_pct=0.0,
+            priority=(
+                PriorityTier.P1_CROP_AND_MOLD_GUARD
+                if lock_light_off
+                else PriorityTier.P3_AGRONOMIC_TARGET
+            ),
+            reason_key="drying_light_locked" if lock_light_off else "dark_period",
+        )
+
+    level = ceiling
+    reason = "photoperiod_day"
+    if hours_on < 24.0:
+        if sunrise_ramp_minutes > 0.0 and window.minutes_into_period < sunrise_ramp_minutes:
+            ratio = max(0.0, window.minutes_into_period) / sunrise_ramp_minutes
+            level = floor + (ceiling - floor) * ratio
+            reason = "sunrise_ramp"
+        elif sunset_ramp_minutes > 0.0 and window.minutes_until_transition < sunset_ramp_minutes:
+            ratio = max(0.0, window.minutes_until_transition) / sunset_ramp_minutes
+            level = floor + (ceiling - floor) * ratio
+            reason = "sunset_ramp"
+
+    if (
+        canopy_temp_c is not None
+        and canopy_temp_c > thermal_dim_start_c
+        and thermal_critical_shutoff_c > thermal_dim_start_c
+    ):
+        span = thermal_critical_shutoff_c - thermal_dim_start_c
+        over = min(span, canopy_temp_c - thermal_dim_start_c)
+        thermal_cap = ceiling - (ceiling - floor) * (over / span)
+        if thermal_cap < level:
+            return LightScheduleDecision(
+                turn_on=True,
+                level_pct=round(max(floor, thermal_cap), 1),
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                reason_key="thermal_light_dimming",
+                thermal_dimming_active=True,
+            )
+
+    return LightScheduleDecision(
+        turn_on=True,
+        level_pct=round(level, 1),
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        reason_key=reason,
+    )
+
+
+def integrate_dli_step(
+    accumulated_dli_mol_m2_d: float,
+    *,
+    dt_seconds: float,
+    is_lights_on: bool,
+    measured_ppfd_umol: float | None,
+    nominal_ppfd_umol: float,
+    dim_level_pct: float | None,
+) -> float:
+    """Integrate Daily Light Integral (``mol/m²/d``) over ``dt_seconds``."""
+    if dt_seconds <= 0.0 or not is_lights_on:
+        return round(max(0.0, accumulated_dli_mol_m2_d), 4)
+
+    if measured_ppfd_umol is not None and measured_ppfd_umol >= 0.0:
+        effective_ppfd = measured_ppfd_umol
+    else:
+        scale = 1.0 if dim_level_pct is None else min(1.0, max(0.0, dim_level_pct / 100.0))
+        effective_ppfd = max(0.0, nominal_ppfd_umol) * scale
+
+    delta_mol = (effective_ppfd * dt_seconds) / _UMOL_PER_MOL
+    return round(max(0.0, accumulated_dli_mol_m2_d) + delta_mol, 4)
+
+
+def evaluate_light_and_dark_guards(
+    *,
+    scheduled_on: bool,
+    observed_power_w: float | None,
+    dark_period_light_leak_guard: bool,
+    tent_door_open: bool,
+    maintenance_pause_active: bool = False,
+    lamp_fault_min_watts: float = DEFAULT_LAMP_FAULT_MIN_WATTS,
+    ghost_power_max_watts: float = DEFAULT_GHOST_POWER_MAX_WATTS,
+) -> tuple[SafetyEvent, ...]:
+    """Check wattage plausibility (lamp failure / stuck relay) and flowering light leaks."""
+    events: list[SafetyEvent] = []
+
+    if observed_power_w is not None:
+        if scheduled_on and observed_power_w < lamp_fault_min_watts:
+            events.append(
+                SafetyEvent(
+                    code="grow_light_no_power",
+                    priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+                    message_key="grow_light_zero_wattage_while_scheduled_on",
+                )
+            )
+        elif not scheduled_on and observed_power_w > ghost_power_max_watts:
+            events.append(
+                SafetyEvent(
+                    code="grow_light_stuck_on",
+                    priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                    message_key="grow_light_drawing_power_during_dark_period",
+                )
+            )
+
+    if (
+        not scheduled_on
+        and dark_period_light_leak_guard
+        and tent_door_open
+        and not maintenance_pause_active
+    ):
+        events.append(
+            SafetyEvent(
+                code="flowering_dark_period_door_open",
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                message_key="tent_door_opened_during_flowering_dark_period",
+            )
+        )
+
+    return tuple(events)

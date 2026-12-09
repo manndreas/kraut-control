@@ -1,0 +1,115 @@
+"""Diagnostic and safety binary sensors for KrautControl."""
+
+# pyright: reportIncompatibleVariableOverride=false
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from homeassistant.components.binary_sensor import (
+    BinarySensorDeviceClass,
+    BinarySensorEntity,
+    BinarySensorEntityDescription,
+)
+from homeassistant.config_entries import ConfigSubentry
+from homeassistant.const import EntityCategory
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from .coordinator import GrowboxCoordinatorData, KrautControlCoordinator
+from .entity import KrautControlEntity
+from .models import KrautControlConfigEntry
+
+PARALLEL_UPDATES = 0
+
+
+@dataclass(frozen=True, kw_only=True)
+class KrautControlBinarySensorDescription(BinarySensorEntityDescription):
+    """Declarative binary sensor description."""
+
+    is_on_fn: Callable[[GrowboxCoordinatorData], bool]
+
+
+GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, ...] = (
+    KrautControlBinarySensorDescription(
+        key="condensation_risk",
+        translation_key="condensation_risk",
+        device_class=BinarySensorDeviceClass.MOISTURE,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        is_on_fn=lambda d: bool(
+            d.result.growbox_metrics and d.result.growbox_metrics.condensation_risk
+        ),
+    ),
+    KrautControlBinarySensorDescription(
+        key="sensor_degraded",
+        translation_key="sensor_degraded",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        is_on_fn=lambda d: d.sensor_degraded and not d.in_startup_grace,
+    ),
+    KrautControlBinarySensorDescription(
+        key="drying_equilibrium_ready",
+        translation_key="drying_equilibrium_ready",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        is_on_fn=lambda d: d.result.drying_equilibrium_reached,
+    ),
+)
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: KrautControlConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Set up KrautControl binary sensors."""
+    del hass
+    coordinator = entry.runtime_data.coordinator
+    async_add_entities(
+        [KrautControlBinarySensor(coordinator, desc) for desc in GROWBOX_BINARY_SENSOR_DESCRIPTIONS]
+    )
+
+    for jar_sub in coordinator.curing_container_subentries:
+        async_add_entities(
+            [KrautControlCuringBurpBinarySensor(coordinator, jar_sub)],
+            config_subentry_id=jar_sub.subentry_id,
+        )
+
+
+class KrautControlBinarySensor(KrautControlEntity, BinarySensorEntity):
+    """Growbox diagnostic binary sensor."""
+
+    entity_description: KrautControlBinarySensorDescription
+
+    def __init__(
+        self,
+        coordinator: KrautControlCoordinator,
+        description: KrautControlBinarySensorDescription,
+    ) -> None:
+        super().__init__(coordinator, description.key)
+        self.entity_description = description
+
+    @property
+    def is_on(self) -> bool:
+        """Return True when the diagnostic condition is active."""
+        return self.entity_description.is_on_fn(self.coordinator.data)
+
+
+class KrautControlCuringBurpBinarySensor(KrautControlEntity, BinarySensorEntity):
+    """Alert binary sensor indicating a curing jar exceeds ``burp_alert_rh_pct``."""
+
+    _attr_translation_key = "curing_burp_needed"
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+
+    def __init__(self, coordinator: KrautControlCoordinator, subentry: ConfigSubentry) -> None:
+        super().__init__(
+            coordinator,
+            "curing_burp_needed",
+            subentry=subentry,
+            subentry_model="Curing Container Monitor",
+        )
+        self._subentry_id = subentry.subentry_id
+
+    @property
+    def is_on(self) -> bool:
+        """Return True when this jar requires burping to prevent mold."""
+        return self._subentry_id in self.coordinator.data.result.curing_burp_container_ids

@@ -510,5 +510,168 @@
         "reconfigure_successful": "Curing container updated."
       }
     }
+  },
+  "entity": {
+    "select": {
+      "operating_mode": {
+        "name": "Operating mode",
+        "state": {
+          "autopilot": "Autopilot",
+          "advisor": "Advisor (Shadow)",
+          "standby": "Standby"
+        }
+      },
+      "growth_phase": {
+        "name": "Growth phase",
+        "state": {
+          "seedling": "Seedling / Clone",
+          "early_veg": "Early Vegetative",
+          "late_veg": "Late Vegetative",
+          "stretch": "Stretch / Transition",
+          "early_flower": "Early / Mid Flower",
+          "late_flower": "Late Flower / Ripening",
+          "drying": "Drying (60/60)",
+          "curing": "Curing / Standby"
+        }
+      }
+    },
+    "sensor": {
+      "status": {
+        "name": "Controller status",
+        "state": {
+          "optimal": "Optimal",
+          "cooling_passive": "Cooling (passive exhaust)",
+          "cooling_active": "Cooling (active)",
+          "heating": "Heating",
+          "humidifying": "Humidifying",
+          "dehumidifying": "Dehumidifying",
+          "pre_dark_purge": "Pre-dark moisture purge",
+          "paused_door_open": "Paused (door open)",
+          "paused_window_open": "Paused (room window open)",
+          "paused_maintenance": "Maintenance pause",
+          "manual_override": "Manual override hold",
+          "advisor_observing": "Advisor observing",
+          "standby": "Standby",
+          "fault_empty_tank": "Check appliance water tank",
+          "emergency_thermal_cutoff": "Emergency thermal light cutoff",
+          "emergency_leak_lockout": "Emergency water-leak lockout"
+        }
+      },
+      "leaf_vpd": {
+        "name": "Leaf VPD"
+      },
+      "canopy_temperature": {
+        "name": "Canopy temperature"
+      },
+      "canopy_humidity": {
+        "name": "Canopy humidity"
+      },
+      "maintenance_pause_ends_at": {
+        "name": "Maintenance pause ends"
+      },
+      "manual_hold_ends_at": {
+        "name": "Manual hold ends"
+      },
+      "phase_day": {
+        "name": "Phase day"
+      },
+      "run_day": {
+        "name": "Grow run day"
+      },
+      "dew_point": {
+        "name": "Dew point"
+      },
+      "absolute_humidity": {
+        "name": "Absolute humidity"
+      },
+      "dew_point_spread": {
+        "name": "Leaf dew-point spread"
+      },
+      "stability_score": {
+        "name": "Climate stability score"
+      },
+      "daily_light_integral": {
+        "name": "Daily light integral (DLI)"
+      },
+      "carbon_filter_wear_hours": {
+        "name": "Carbon filter weighted wear"
+      },
+      "run_energy": {
+        "name": "Grow run energy"
+      },
+      "lung_room_absolute_humidity": {
+        "name": "Room absolute humidity"
+      },
+      "curing_jar_humidity": {
+        "name": "Jar humidity"
+      }
+    },
+    "binary_sensor": {
+      "condensation_risk": {
+        "name": "Condensation / mold risk"
+      },
+      "sensor_degraded": {
+        "name": "Sensor fusion degraded"
+      },
+      "drying_equilibrium_ready": {
+        "name": "Drying equilibrium reached"
+      },
+      "curing_burp_needed": {
+        "name": "Burp jar needed"
+      }
+    },
+    "number": {
+      "day_temp_offset": {
+        "name": "Day temperature offset"
+      },
+      "night_temp_offset": {
+        "name": "Night temperature offset"
+      },
+      "vpd_offset": {
+        "name": "Leaf VPD target offset"
+      },
+      "day_leaf_temp_offset": {
+        "name": "Day leaf temperature offset"
+      },
+      "night_leaf_temp_offset": {
+        "name": "Night leaf temperature offset"
+      },
+      "min_exhaust_speed": {
+        "name": "Minimum exhaust speed"
+      },
+      "max_exhaust_speed": {
+        "name": "Maximum exhaust speed"
+      },
+      "sunrise_ramp_duration": {
+        "name": "Sunrise / sunset ramp"
+      }
+    },
+    "switch": {
+      "quiet_hours_enabled": {
+        "name": "Quiet hours"
+      },
+      "auto_tending_enabled": {
+        "name": "Door-triggered auto-tending"
+      },
+      "inspection_dim_enabled": {
+        "name": "Tending inspection dim"
+      }
+    },
+    "button": {
+      "maintenance_pause": {
+        "name": "Maintenance pause (30 min)"
+      },
+      "resume_autopilot": {
+        "name": "Resume autopilot"
+      },
+      "inspection_light": {
+        "name": "Inspection light (10 min)"
+      }
+    },
+    "climate": {
+      "growbox_climate": {
+        "name": "Climate"
+      }
+    }
   }
 }

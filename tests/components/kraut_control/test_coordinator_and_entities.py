@@ -1,0 +1,539 @@
+"""Integration tests for KrautControlCoordinator, Multi-Tent Arbiter, and all 7 Entity Platforms."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from homeassistant import config_entries
+from homeassistant.components.climate import (
+    ATTR_HVAC_MODE,
+    ATTR_TARGET_TEMP_HIGH,
+    ATTR_TARGET_TEMP_LOW,
+    SERVICE_SET_HVAC_MODE,
+    SERVICE_SET_TEMPERATURE,
+    HVACAction,
+    HVACMode,
+)
+from homeassistant.components.climate import (
+    DOMAIN as CLIMATE_DOMAIN,
+)
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    ATTR_OPTION,
+    CONF_NAME,
+    EVENT_CALL_SERVICE,
+    SERVICE_TURN_OFF,
+    SERVICE_TURN_ON,
+)
+from homeassistant.core import Event, HomeAssistant, ServiceCall, State
+
+from custom_components.kraut_control.const import (
+    CONF_BASE_PHASE,
+    CONF_BURP_ALERT_RH_PCT,
+    CONF_CARBON_FILTER_INSTALLED,
+    CONF_CIRCULATION_FANS,
+    CONF_CO2_SENSOR,
+    CONF_CONTAINER_HUMIDITY_SENSOR,
+    CONF_CONTAINER_NAME,
+    CONF_CONTAINER_TEMP_SENSOR,
+    CONF_COOLER,
+    CONF_DAY_TEMP_HIGH_C,
+    CONF_DAY_TEMP_LOW_C,
+    CONF_DEHUMIDIFIER,
+    CONF_EXHAUST_FAN,
+    CONF_GENETICS_TYPE,
+    CONF_GROW_LIGHT,
+    CONF_HEATER,
+    CONF_HUMIDIFIER,
+    CONF_HUMIDITY_SENSORS,
+    CONF_INITIAL_PHASE,
+    CONF_LEAK_SENSOR,
+    CONF_LIGHTS_ON_TIME,
+    CONF_MAX_ROOM_RH_PCT,
+    CONF_NIGHT_TEMP_HIGH_C,
+    CONF_NIGHT_TEMP_LOW_C,
+    CONF_OPERATING_MODE,
+    CONF_OUTDOOR_WEATHER_ENTITY,
+    CONF_PHASE_DAY,
+    CONF_PHOTOPERIOD_HOURS_ON,
+    CONF_POWER_SENSOR,
+    CONF_PPFD_SENSOR,
+    CONF_RECIPE_NAME,
+    CONF_ROOM_CLIMATE,
+    CONF_ROOM_DEHUMIDIFIER,
+    CONF_ROOM_HUMIDIFIER,
+    CONF_ROOM_HUMIDITY_SENSORS,
+    CONF_ROOM_NAME,
+    CONF_ROOM_TEMP_SENSORS,
+    CONF_ROOM_VENTILATION_ENTITY,
+    CONF_SHADING_COVERS,
+    CONF_SHARED_LUNG_ROOM_SOURCE,
+    CONF_STANDBY_BASELINE_PRESET,
+    CONF_STANDBY_RELEASE_POLICY,
+    CONF_TARGET_RH_HIGH_PCT,
+    CONF_TARGET_RH_LOW_PCT,
+    CONF_TARGET_VPD_HIGH_KPA,
+    CONF_TARGET_VPD_LOW_KPA,
+    CONF_TEMP_SENSORS,
+    CONF_TENT_DOOR_SENSOR,
+    CONF_WINDOW_SENSORS,
+    DOMAIN,
+    SUBENTRY_TYPE_CURING_CONTAINER,
+    SUBENTRY_TYPE_LUNG_ROOM,
+    SUBENTRY_TYPE_PHASE_RECIPE,
+)
+from custom_components.kraut_control.coordinator import custom_recipe_label
+
+
+def _require_state(hass: HomeAssistant, entity_id: str) -> State:
+    state = hass.states.get(entity_id)
+    assert state is not None, f"Missing state for {entity_id}"
+    return state
+
+
+def _track_service_calls(hass: HomeAssistant) -> list[dict[str, Any]]:
+    """Record every service call via EVENT_CALL_SERVICE without shadowing entity platforms."""
+    recorded: list[dict[str, Any]] = []
+
+    def _on_call(event: Event[dict[str, Any]]) -> None:
+        recorded.append(dict(event.data))
+
+    hass.bus.async_listen(EVENT_CALL_SERVICE, _on_call)
+
+    async def _noop(_call: ServiceCall) -> None:
+        return None
+
+    for dom, srvs in (
+        ("light", ("turn_on", "turn_off")),
+        ("fan", ("turn_on", "turn_off", "set_percentage", "set_preset_mode")),
+        ("humidifier", ("turn_on", "turn_off", "set_humidity", "set_mode")),
+        ("cover", ("open_cover", "close_cover", "set_cover_position")),
+    ):
+        for s in srvs:
+            if not hass.services.has_service(dom, s):
+                hass.services.async_register(dom, s, _noop)
+    return recorded
+
+
+async def _setup_equipped_growbox(hass: HomeAssistant, name: str = "Main Tent"):
+    hass.states.async_set("sensor.tent_t", "24.5")
+    hass.states.async_set("sensor.tent_h", "51.0")
+    hass.states.async_set(
+        "light.grow_led", "on", {"brightness": 255, "supported_color_modes": ["brightness"]}
+    )
+    hass.states.async_set("fan.tent_exhaust", "on", {"percentage": 35, "supported_features": 1})
+    hass.states.async_set("fan.tent_clip", "on", {"percentage": 30, "supported_features": 1})
+    hass.states.async_set("sensor.led_power", "265.0")
+    hass.states.async_set("sensor.canopy_ppfd", "790.0")
+    hass.states.async_set("sensor.tent_co2", "610.0")
+    hass.states.async_set("binary_sensor.tent_door", "off")
+    hass.states.async_set("binary_sensor.tent_leak", "off")
+    hass.states.async_set("weather.home", "sunny", {"temperature": 21.0, "humidity": 50.0})
+
+    s1 = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    fid = str(s1.get("flow_id"))
+    await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_NAME: name,
+            CONF_TEMP_SENSORS: ["sensor.tent_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.tent_h"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_flower",
+            CONF_PHASE_DAY: 21,
+        },
+    )
+    await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_GROW_LIGHT: "light.grow_led",
+            CONF_LIGHTS_ON_TIME: "00:00:00",
+            CONF_EXHAUST_FAN: "fan.tent_exhaust",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: ["fan.tent_clip"],
+        },
+    )
+    done = await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_HUMIDIFIER: "humidifier.tent_hum",
+            CONF_DEHUMIDIFIER: "humidifier.tent_dehum",
+            CONF_HEATER: "climate.tent_heater",
+            CONF_COOLER: "fan.tent_ac",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+    )
+    entry = done.get("result")
+    assert entry is not None
+
+    # Link auxiliary sensors via OptionsFlow
+    opt_menu = await hass.config_entries.options.async_init(entry.entry_id)
+    opt_aux = await hass.config_entries.options.async_configure(
+        str(opt_menu.get("flow_id")),
+        {"next_step_id": "auxiliary_sensors"},
+    )
+    await hass.config_entries.options.async_configure(
+        str(opt_aux.get("flow_id")),
+        {
+            CONF_TENT_DOOR_SENSOR: "binary_sensor.tent_door",
+            CONF_LEAK_SENSOR: "binary_sensor.tent_leak",
+            CONF_PPFD_SENSOR: "sensor.canopy_ppfd",
+            CONF_CO2_SENSOR: "sensor.tent_co2",
+            CONF_POWER_SENSOR: "sensor.led_power",
+            CONF_OUTDOOR_WEATHER_ENTITY: "weather.home",
+        },
+    )
+    await hass.async_block_till_done()
+    return entry
+
+
+async def test_all_seven_entity_platforms_and_live_controls(hass: HomeAssistant) -> None:
+    """Verify select, sensor, binary_sensor, number, switch, button, and climate platforms."""
+    _track_service_calls(hass)
+    hass.states.async_set("humidifier.tent_hum", "off")
+    hass.states.async_set("humidifier.tent_dehum", "off")
+    hass.states.async_set("climate.tent_heater", "off")
+    hass.states.async_set("fan.tent_ac", "off")
+    entry = await _setup_equipped_growbox(hass, "Connoisseur Tent")
+
+    # 1) Primary ENUM Status Sensor + Leaf VPD + Phase Day
+    status_state = hass.states.get("sensor.connoisseur_tent_controller_status")
+    assert status_state is not None
+    assert status_state.attributes.get("reason_key") is not None
+
+    vpd_state = hass.states.get("sensor.connoisseur_tent_leaf_vpd")
+    assert vpd_state is not None
+    assert float(vpd_state.state) > 0.5
+
+    phase_day_state = hass.states.get("sensor.connoisseur_tent_phase_day")
+    assert phase_day_state is not None
+    assert int(phase_day_state.state) >= 21
+
+    # 2) Select entities: switch Operating Mode -> advisor, switch Growth Phase -> late_flower
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {
+            ATTR_ENTITY_ID: "select.connoisseur_tent_operating_mode",
+            ATTR_OPTION: "advisor",
+        },
+        blocking=True,
+    )
+    assert (
+        _require_state(hass, "sensor.connoisseur_tent_controller_status").state
+        == "advisor_observing"
+    )
+
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {
+            ATTR_ENTITY_ID: "select.connoisseur_tent_growth_phase",
+            ATTR_OPTION: "late_flower",
+        },
+        blocking=True,
+    )
+    assert _require_state(hass, "select.connoisseur_tent_growth_phase").state == "late_flower"
+
+    # 3) Buttons: Maintenance Pause sets TIMESTAMP sensor; Resume Autopilot clears it; Inspection Light
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {
+            ATTR_ENTITY_ID: "select.connoisseur_tent_operating_mode",
+            ATTR_OPTION: "autopilot",
+        },
+        blocking=True,
+    )
+    await hass.services.async_call(
+        "button",
+        "press",
+        {ATTR_ENTITY_ID: "button.connoisseur_tent_maintenance_pause_30_min"},
+        blocking=True,
+    )
+    assert (
+        _require_state(hass, "sensor.connoisseur_tent_controller_status").state
+        == "paused_maintenance"
+    )
+    assert _require_state(hass, "sensor.connoisseur_tent_maintenance_pause_ends").state != "unknown"
+
+    await hass.services.async_call(
+        "button",
+        "press",
+        {ATTR_ENTITY_ID: "button.connoisseur_tent_resume_autopilot"},
+        blocking=True,
+    )
+    assert _require_state(hass, "sensor.connoisseur_tent_maintenance_pause_ends").state == "unknown"
+
+    await hass.services.async_call(
+        "button",
+        "press",
+        {ATTR_ENTITY_ID: "button.connoisseur_tent_inspection_light_10_min"},
+        blocking=True,
+    )
+
+    # 4) CONFIG Number & Switch entities update in-place without tearing down runtime_data
+    await hass.services.async_call(
+        "number",
+        "set_value",
+        {
+            ATTR_ENTITY_ID: "number.connoisseur_tent_minimum_exhaust_speed",
+            "value": 35.0,
+        },
+        blocking=True,
+    )
+    assert float(
+        _require_state(hass, "number.connoisseur_tent_minimum_exhaust_speed").state
+    ) == pytest.approx(35.0)
+    # Setting identical value exercises no-op suppression cleanup
+    await hass.services.async_call(
+        "number",
+        "set_value",
+        {
+            ATTR_ENTITY_ID: "number.connoisseur_tent_minimum_exhaust_speed",
+            "value": 35.0,
+        },
+        blocking=True,
+    )
+
+    await hass.services.async_call(
+        "switch",
+        SERVICE_TURN_ON,
+        {ATTR_ENTITY_ID: "switch.connoisseur_tent_quiet_hours"},
+        blocking=True,
+    )
+    assert _require_state(hass, "switch.connoisseur_tent_quiet_hours").state == "on"
+    await hass.services.async_call(
+        "switch",
+        SERVICE_TURN_OFF,
+        {ATTR_ENTITY_ID: "switch.connoisseur_tent_quiet_hours"},
+        blocking=True,
+    )
+    assert _require_state(hass, "switch.connoisseur_tent_quiet_hours").state == "off"
+
+    # 5) ClimateEntity: range setpoint offset + turn_off (Standby) + turn_on (Autopilot)
+    clim_id = "climate.connoisseur_tent_climate"
+    clim_state = _require_state(hass, clim_id)
+    assert clim_state.state == HVACMode.AUTO
+    assert clim_state.attributes.get("hvac_action") in tuple(HVACAction)
+
+    await hass.services.async_call(
+        CLIMATE_DOMAIN,
+        SERVICE_SET_TEMPERATURE,
+        {
+            ATTR_ENTITY_ID: clim_id,
+            ATTR_TARGET_TEMP_LOW: 24.0,
+            ATTR_TARGET_TEMP_HIGH: 26.0,
+        },
+        blocking=True,
+    )
+    # Direct single-temperature and empty-kwargs paths on ClimateEntity
+    clim_entity = hass.data["entity_components"][CLIMATE_DOMAIN].get_entity(clim_id)
+    assert clim_entity is not None
+    await clim_entity.async_set_temperature(temperature=24.5)
+    await clim_entity.async_set_temperature()
+
+    await hass.services.async_call(
+        CLIMATE_DOMAIN,
+        SERVICE_SET_HVAC_MODE,
+        {ATTR_ENTITY_ID: clim_id, ATTR_HVAC_MODE: HVACMode.OFF},
+        blocking=True,
+    )
+    assert _require_state(hass, clim_id).state == HVACMode.OFF
+    assert _require_state(hass, clim_id).attributes.get("hvac_action") == HVACAction.OFF
+    await hass.services.async_call(
+        CLIMATE_DOMAIN,
+        SERVICE_TURN_ON,
+        {ATTR_ENTITY_ID: clim_id},
+        blocking=True,
+    )
+    assert _require_state(hass, clim_id).state == HVACMode.AUTO
+
+    # Exercise HEATING, COOLING, and DRYING HVACAction mappings via canopy state shifts
+    coord = entry.runtime_data.coordinator
+    hass.states.async_set("sensor.tent_t", "17.0")
+    hass.states.async_set("sensor.tent_h", "44.0")
+    await coord.async_refresh()
+    assert _require_state(hass, clim_id).attributes.get("hvac_action") == HVACAction.HEATING
+
+    hass.states.async_set("sensor.tent_t", "29.0")
+    hass.states.async_set("sensor.tent_h", "42.0")
+    await coord.async_refresh()
+    assert _require_state(hass, clim_id).attributes.get("hvac_action") == HVACAction.COOLING
+
+    hass.states.async_set("sensor.tent_t", "23.0")
+    hass.states.async_set("sensor.tent_h", "70.0")
+    await coord.async_refresh()
+    assert _require_state(hass, clim_id).attributes.get("hvac_action") == HVACAction.DRYING
+
+    await hass.services.async_call(
+        CLIMATE_DOMAIN,
+        SERVICE_TURN_OFF,
+        {ATTR_ENTITY_ID: clim_id},
+        blocking=True,
+    )
+    assert _require_state(hass, clim_id).state == HVACMode.OFF
+
+    # 6) Critical binary sensor event (water leak!) triggers immediate refresh
+    await hass.services.async_call(
+        CLIMATE_DOMAIN,
+        SERVICE_TURN_ON,
+        {ATTR_ENTITY_ID: clim_id},
+        blocking=True,
+    )
+    hass.states.async_set("binary_sensor.tent_leak", "on")
+    await hass.async_block_till_done()
+    assert (
+        _require_state(hass, "sensor.connoisseur_tent_controller_status").state
+        == "emergency_leak_lockout"
+    )
+
+
+async def test_multi_tent_shared_lung_room_custom_recipe_and_curing_jar_entities(
+    hass: HomeAssistant,
+) -> None:
+    """Verify multi-tent LungRoomDomainCoordinator, custom phase recipes, and curing jar alerts."""
+    calls = _track_service_calls(hass)
+    hass.states.async_set("sensor.room_t", "21.5")
+    hass.states.async_set("sensor.room_h", "65.0")
+    hass.states.async_set("binary_sensor.room_win", "off")
+    hass.states.async_set("fan.room_hrv", "on", {"percentage": 30, "supported_features": 1})
+    hass.states.async_set("humidifier.room_dehum", "off")
+    hass.states.async_set("humidifier.room_hum", "off")
+    hass.states.async_set("climate.room_ac", "off")
+    hass.states.async_set(
+        "cover.room_shade", "open", {"current_position": 100, "supported_features": 4}
+    )
+    hass.states.async_set("sensor.jar_rh", "67.2")
+    hass.states.async_set("sensor.jar_t", "19.0")
+
+    tent_a = await _setup_equipped_growbox(hass, "Tent A")
+    tent_b = await _setup_equipped_growbox(hass, "Tent B")
+
+    # Add Lung Room to Tent A
+    lr_init = await hass.config_entries.subentries.async_init(
+        (tent_a.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(lr_init.get("flow_id")),
+        {
+            CONF_ROOM_NAME: "Shared Cellar",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
+            CONF_WINDOW_SENSORS: ["binary_sensor.room_win"],
+            CONF_ROOM_VENTILATION_ENTITY: "fan.room_hrv",
+            CONF_ROOM_DEHUMIDIFIER: "humidifier.room_dehum",
+            CONF_ROOM_HUMIDIFIER: "humidifier.room_hum",
+            CONF_ROOM_CLIMATE: "climate.room_ac",
+            CONF_SHADING_COVERS: ["cover.room_shade"],
+            CONF_MAX_ROOM_RH_PCT: 60.0,
+            CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
+            CONF_STANDBY_BASELINE_PRESET: "low",
+        },
+    )
+    await hass.async_block_till_done()
+
+    # Share Lung Room in 1 click on Tent B
+    sub_a = next(iter(tent_a.subentries.values()))
+    lr_b = await hass.config_entries.subentries.async_init(
+        (tent_b.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(lr_b.get("flow_id")),
+        {CONF_SHARED_LUNG_ROOM_SOURCE: f"{tent_a.entry_id}:{sub_a.subentry_id}"},
+    )
+    await hass.async_block_till_done()
+
+    # Room RH 65% > 60% mold ceiling -> shared room dehumidifier was turned on!
+    assert any(
+        c.get("domain") == "humidifier"
+        and c.get("service") == "turn_on"
+        and c.get("service_data", {}).get("entity_id") == "humidifier.room_dehum"
+        for c in calls
+    )
+
+    # Add Custom Phase Recipe & Curing Container subentries on Tent A
+    rec_init = await hass.config_entries.subentries.async_init(
+        (tent_a.entry_id, SUBENTRY_TYPE_PHASE_RECIPE),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(rec_init.get("flow_id")),
+        {
+            CONF_RECIPE_NAME: "Lotus Cool Finish",
+            CONF_BASE_PHASE: "late_flower",
+            CONF_PHOTOPERIOD_HOURS_ON: 11.5,
+            CONF_DAY_TEMP_LOW_C: 20.0,
+            CONF_DAY_TEMP_HIGH_C: 22.5,
+            CONF_NIGHT_TEMP_LOW_C: 17.0,
+            CONF_NIGHT_TEMP_HIGH_C: 19.0,
+            CONF_TARGET_RH_LOW_PCT: 42.0,
+            CONF_TARGET_RH_HIGH_PCT: 48.0,
+            CONF_TARGET_VPD_LOW_KPA: 1.3,
+            CONF_TARGET_VPD_HIGH_KPA: 1.55,
+        },
+    )
+    await hass.async_block_till_done()
+
+    jar_init = await hass.config_entries.subentries.async_init(
+        (tent_a.entry_id, SUBENTRY_TYPE_CURING_CONTAINER),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(jar_init.get("flow_id")),
+        {
+            CONF_CONTAINER_NAME: "Jar 1 Haze",
+            CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar_rh",
+            CONF_CONTAINER_TEMP_SENSOR: "sensor.jar_t",
+            CONF_BURP_ALERT_RH_PCT: 64.0,
+        },
+    )
+    await hass.async_block_till_done()
+
+    coord_a = tent_a.runtime_data.coordinator
+    rec_sub = next(iter(coord_a.custom_recipe_subentries.values()))
+    assert custom_recipe_label(rec_sub) == "Lotus Cool Finish"
+    recipe_token = f"recipe:{rec_sub.subentry_id}"
+    await coord_a.async_select_phase_option(recipe_token)
+    assert coord_a.active_phase_option() == recipe_token
+
+    with pytest.raises(ValueError, match="Unknown custom phase recipe"):
+        await coord_a.async_select_phase_option("recipe:non_existent")
+
+    # Curing Jar RH 67.2% >= 64.0% -> Burp binary sensor is ON!
+    burp_state = hass.states.get("binary_sensor.jar_1_haze_burp_jar_needed")
+    assert burp_state is not None
+    assert burp_state.state == "on"
+    jar_rh_state = hass.states.get("sensor.jar_1_haze_jar_humidity")
+    assert jar_rh_state is not None
+    assert float(jar_rh_state.state) == pytest.approx(67.2)
+
+    # Put both Tent A and Tent B into Standby -> triggers ref-counted room standby baseline!
+    await tent_a.runtime_data.coordinator.async_set_operating_mode(
+        tent_a.runtime_data.state.operating_mode.__class__("standby")
+    )
+    await tent_b.runtime_data.coordinator.async_set_operating_mode(
+        tent_b.runtime_data.state.operating_mode.__class__("standby")
+    )
+    assert any(
+        c.get("domain") == "fan" and c.get("service_data", {}).get("entity_id") == "fan.room_hrv"
+        for c in calls
+    )
+
+    # Dry room + Tent A in Early Veg triggers transient ventilation throttle snapshot & restore
+    hass.states.async_set("sensor.room_h", "35.0")
+    hass.states.async_set("sensor.tent_t", "25.0")
+    hass.states.async_set("sensor.tent_h", "35.0")
+    await tent_a.runtime_data.coordinator.async_select_phase_option("early_veg")
+    await tent_a.runtime_data.coordinator.async_set_operating_mode(
+        tent_a.runtime_data.state.operating_mode.__class__("autopilot")
+    )
+    hass.states.async_set("sensor.tent_h", "62.0")
+    await tent_a.runtime_data.coordinator.async_refresh()
+
+    # Unloading both tents unregisters and cleans up the shared room runtime
+    assert await hass.config_entries.async_unload(tent_a.entry_id)
+    assert await hass.config_entries.async_unload(tent_b.entry_id)

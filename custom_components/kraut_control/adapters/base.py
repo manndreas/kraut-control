@@ -11,6 +11,7 @@ from datetime import datetime
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Context, HomeAssistant, State
+from homeassistant.exceptions import ServiceNotFound
 
 from ..const import (
     DEFAULT_COMMAND_MIN_INTERVAL_SECONDS,
@@ -156,7 +157,13 @@ class HardwareAdapter(ABC):
                 reason="rate_limited",
             )
 
-        result = await self._async_dispatch_command(command)
+        try:
+            result = await self._async_dispatch_command(command)
+        except ServiceNotFound:
+            return AdapterWriteResult(
+                dispatched=False,
+                reason="service_not_ready",
+            )
         if result.dispatched:
             self._last_write_monotonic = now_mono
             self._last_applied_command = command

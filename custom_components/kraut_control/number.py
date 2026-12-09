@@ -1,0 +1,209 @@
+"""Capability-driven CONFIG number entities for fine-tuning KrautControl."""
+
+# pyright: reportIncompatibleVariableOverride=false
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from homeassistant.components.number import (
+    NumberDeviceClass,
+    NumberEntity,
+    NumberEntityDescription,
+    NumberMode,
+)
+from homeassistant.const import (
+    PERCENTAGE,
+    EntityCategory,
+    UnitOfPressure,
+    UnitOfTemperature,
+    UnitOfTime,
+)
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from .const import (
+    CONF_DAY_LEAF_TEMP_OFFSET_C,
+    CONF_EXHAUST_FAN,
+    CONF_GROW_LIGHT,
+    CONF_NIGHT_LEAF_TEMP_OFFSET_C,
+    DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
+    DEFAULT_MAX_EXHAUST_PCT,
+    DEFAULT_MIN_ODOR_EXHAUST_PCT,
+    DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
+    DEFAULT_SUNRISE_RAMP_MINUTES,
+    OPT_DAY_TEMP_OFFSET_C,
+    OPT_MAX_EXHAUST_PCT,
+    OPT_MIN_EXHAUST_PCT,
+    OPT_NIGHT_TEMP_OFFSET_C,
+    OPT_SUNRISE_RAMP_MINUTES,
+    OPT_VPD_OFFSET_KPA,
+)
+from .coordinator import KrautControlCoordinator
+from .entity import KrautControlEntity
+from .models import KrautControlConfigEntry
+
+PARALLEL_UPDATES = 0
+
+
+@dataclass(frozen=True, kw_only=True)
+class KrautControlNumberDescription(NumberEntityDescription):
+    """Declarative ``EntityCategory.CONFIG`` number setting stored in ``entry.options``."""
+
+    option_key: str
+    default_value: float
+    capability_fn: Callable[[KrautControlCoordinator], bool] = lambda _c: True
+
+
+NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
+    KrautControlNumberDescription(
+        key="day_temp_offset",
+        translation_key="day_temp_offset",
+        option_key=OPT_DAY_TEMP_OFFSET_C,
+        default_value=0.0,
+        device_class=NumberDeviceClass.TEMPERATURE_DELTA,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        native_min_value=-5.0,
+        native_max_value=5.0,
+        native_step=0.5,
+        mode=NumberMode.BOX,
+        entity_category=EntityCategory.CONFIG,
+    ),
+    KrautControlNumberDescription(
+        key="night_temp_offset",
+        translation_key="night_temp_offset",
+        option_key=OPT_NIGHT_TEMP_OFFSET_C,
+        default_value=0.0,
+        device_class=NumberDeviceClass.TEMPERATURE_DELTA,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        native_min_value=-5.0,
+        native_max_value=5.0,
+        native_step=0.5,
+        mode=NumberMode.BOX,
+        entity_category=EntityCategory.CONFIG,
+    ),
+    KrautControlNumberDescription(
+        key="vpd_offset",
+        translation_key="vpd_offset",
+        option_key=OPT_VPD_OFFSET_KPA,
+        default_value=0.0,
+        native_unit_of_measurement=UnitOfPressure.KPA,
+        native_min_value=-0.5,
+        native_max_value=0.5,
+        native_step=0.05,
+        mode=NumberMode.BOX,
+        entity_category=EntityCategory.CONFIG,
+    ),
+    KrautControlNumberDescription(
+        key="day_leaf_temp_offset",
+        translation_key="day_leaf_temp_offset",
+        option_key=CONF_DAY_LEAF_TEMP_OFFSET_C,
+        default_value=DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
+        device_class=NumberDeviceClass.TEMPERATURE_DELTA,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        native_min_value=-5.0,
+        native_max_value=2.0,
+        native_step=0.1,
+        mode=NumberMode.BOX,
+        entity_category=EntityCategory.CONFIG,
+    ),
+    KrautControlNumberDescription(
+        key="night_leaf_temp_offset",
+        translation_key="night_leaf_temp_offset",
+        option_key=CONF_NIGHT_LEAF_TEMP_OFFSET_C,
+        default_value=DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
+        device_class=NumberDeviceClass.TEMPERATURE_DELTA,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        native_min_value=-3.0,
+        native_max_value=2.0,
+        native_step=0.1,
+        mode=NumberMode.BOX,
+        entity_category=EntityCategory.CONFIG,
+    ),
+    KrautControlNumberDescription(
+        key="min_exhaust_speed",
+        translation_key="min_exhaust_speed",
+        option_key=OPT_MIN_EXHAUST_PCT,
+        default_value=DEFAULT_MIN_ODOR_EXHAUST_PCT,
+        native_unit_of_measurement=PERCENTAGE,
+        native_min_value=0.0,
+        native_max_value=100.0,
+        native_step=5.0,
+        mode=NumberMode.SLIDER,
+        entity_category=EntityCategory.CONFIG,
+        capability_fn=lambda c: bool(c.entry.data.get(CONF_EXHAUST_FAN)),
+    ),
+    KrautControlNumberDescription(
+        key="max_exhaust_speed",
+        translation_key="max_exhaust_speed",
+        option_key=OPT_MAX_EXHAUST_PCT,
+        default_value=DEFAULT_MAX_EXHAUST_PCT,
+        native_unit_of_measurement=PERCENTAGE,
+        native_min_value=20.0,
+        native_max_value=100.0,
+        native_step=5.0,
+        mode=NumberMode.SLIDER,
+        entity_category=EntityCategory.CONFIG,
+        capability_fn=lambda c: bool(c.entry.data.get(CONF_EXHAUST_FAN)),
+    ),
+    KrautControlNumberDescription(
+        key="sunrise_ramp_duration",
+        translation_key="sunrise_ramp_duration",
+        option_key=OPT_SUNRISE_RAMP_MINUTES,
+        default_value=DEFAULT_SUNRISE_RAMP_MINUTES,
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        native_min_value=0.0,
+        native_max_value=90.0,
+        native_step=5.0,
+        mode=NumberMode.BOX,
+        entity_category=EntityCategory.CONFIG,
+        capability_fn=lambda c: bool(c.entry.data.get(CONF_GROW_LIGHT)),
+    ),
+)
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: KrautControlConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Set up capability-gated CONFIG number entities."""
+    del hass
+    coordinator = entry.runtime_data.coordinator
+    async_add_entities(
+        [
+            KrautControlConfigNumber(coordinator, desc)
+            for desc in NUMBER_DESCRIPTIONS
+            if desc.capability_fn(coordinator)
+        ]
+    )
+
+
+class KrautControlConfigNumber(KrautControlEntity, NumberEntity):
+    """Number entity persisting fine-tuning offsets into ``entry.options``."""
+
+    entity_description: KrautControlNumberDescription
+
+    def __init__(
+        self,
+        coordinator: KrautControlCoordinator,
+        description: KrautControlNumberDescription,
+    ) -> None:
+        super().__init__(coordinator, description.key)
+        self.entity_description = description
+
+    @property
+    def native_value(self) -> float:
+        """Return the current configured value."""
+        raw = self.coordinator.entry.options.get(
+            self.entity_description.option_key,
+            self.entity_description.default_value,
+        )
+        return float(raw)
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Persist the updated tuning value and trigger an evaluation tick."""
+        await self.coordinator.async_update_option_value(
+            self.entity_description.option_key,
+            float(value),
+        )

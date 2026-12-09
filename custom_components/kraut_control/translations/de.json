@@ -510,5 +510,168 @@
         "reconfigure_successful": "Curing-Behälter wurde aktualisiert."
       }
     }
+  },
+  "entity": {
+    "select": {
+      "operating_mode": {
+        "name": "Betriebsmodus",
+        "state": {
+          "autopilot": "Autopilot",
+          "advisor": "Advisor (Shadow)",
+          "standby": "Standby"
+        }
+      },
+      "growth_phase": {
+        "name": "Wachstumsphase",
+        "state": {
+          "seedling": "Sämling / Steckling",
+          "early_veg": "Frühe Wachstumsphase (Veg)",
+          "late_veg": "Späte Wachstumsphase (Veg)",
+          "stretch": "Stretch / Umstellung",
+          "early_flower": "Frühe / Mittlere Blüte",
+          "late_flower": "Späte Blüte / Reifung",
+          "drying": "Trocknung (60/60)",
+          "curing": "Curing / Standby"
+        }
+      }
+    },
+    "sensor": {
+      "status": {
+        "name": "Regler-Status",
+        "state": {
+          "optimal": "Optimal",
+          "cooling_passive": "Kühlung (Passive Abluft)",
+          "cooling_active": "Kühlung (Aktiv)",
+          "heating": "Heizen",
+          "humidifying": "Befeuchten",
+          "dehumidifying": "Entfeuchten",
+          "pre_dark_purge": "Vor-Nacht-Feuchtespülung",
+          "paused_door_open": "Pausiert (Zelttür offen)",
+          "paused_window_open": "Pausiert (Raumfenster offen)",
+          "paused_maintenance": "Wartungspause",
+          "manual_override": "Manuelle Übersteuerung",
+          "advisor_observing": "Advisor beobachtet",
+          "standby": "Standby",
+          "fault_empty_tank": "Wassertank prüfen",
+          "emergency_thermal_cutoff": "Thermische Licht-Notabschaltung",
+          "emergency_leak_lockout": "Not-Aus Wasserleck"
+        }
+      },
+      "leaf_vpd": {
+        "name": "Blatt-VPD"
+      },
+      "canopy_temperature": {
+        "name": "Blätterdach-Temperatur"
+      },
+      "canopy_humidity": {
+        "name": "Blätterdach-Luftfeuchte"
+      },
+      "maintenance_pause_ends_at": {
+        "name": "Ende der Wartungspause"
+      },
+      "manual_hold_ends_at": {
+        "name": "Ende der manuellen Übersteuerung"
+      },
+      "phase_day": {
+        "name": "Phasentag"
+      },
+      "run_day": {
+        "name": "Grow-Tag"
+      },
+      "dew_point": {
+        "name": "Taupunkt"
+      },
+      "absolute_humidity": {
+        "name": "Absolute Luftfeuchte"
+      },
+      "dew_point_spread": {
+        "name": "Blatt-Taupunktabstand"
+      },
+      "stability_score": {
+        "name": "Klima-Stabilitätswert"
+      },
+      "daily_light_integral": {
+        "name": "Tägliches Lichtintegral (DLI)"
+      },
+      "carbon_filter_wear_hours": {
+        "name": "AKF-Belastungsstunden"
+      },
+      "run_energy": {
+        "name": "Energieverbrauch (Run)"
+      },
+      "lung_room_absolute_humidity": {
+        "name": "Raum Absolute Luftfeuchte"
+      },
+      "curing_jar_humidity": {
+        "name": "Glas-Luftfeuchte"
+      }
+    },
+    "binary_sensor": {
+      "condensation_risk": {
+        "name": "Kondensations- / Schimmelrisiko"
+      },
+      "sensor_degraded": {
+        "name": "Sensor-Fusion eingeschränkt"
+      },
+      "drying_equilibrium_ready": {
+        "name": "Trocknungs-Gleichgewicht erreicht"
+      },
+      "curing_burp_needed": {
+        "name": "Glas lüften (Burp nötig)"
+      }
+    },
+    "number": {
+      "day_temp_offset": {
+        "name": "Tagtemperatur-Offset"
+      },
+      "night_temp_offset": {
+        "name": "Nachttemperatur-Offset"
+      },
+      "vpd_offset": {
+        "name": "Blatt-VPD Soll-Offset"
+      },
+      "day_leaf_temp_offset": {
+        "name": "Tag-Blatttemperatur-Offset"
+      },
+      "night_leaf_temp_offset": {
+        "name": "Nacht-Blatttemperatur-Offset"
+      },
+      "min_exhaust_speed": {
+        "name": "Minimale Abluftstufe"
+      },
+      "max_exhaust_speed": {
+        "name": "Maximale Abluftstufe"
+      },
+      "sunrise_ramp_duration": {
+        "name": "Sonnenauf-/untergangs-Rampe"
+      }
+    },
+    "switch": {
+      "quiet_hours_enabled": {
+        "name": "Nachtruhe"
+      },
+      "auto_tending_enabled": {
+        "name": "Tür-gesteuerter Pflegemodus"
+      },
+      "inspection_dim_enabled": {
+        "name": "Pflege-Dimmlicht"
+      }
+    },
+    "button": {
+      "maintenance_pause": {
+        "name": "Wartungspause (30 Min)"
+      },
+      "resume_autopilot": {
+        "name": "Autopilot fortsetzen"
+      },
+      "inspection_light": {
+        "name": "Inspektionslicht (10 Min)"
+      }
+    },
+    "climate": {
+      "growbox_climate": {
+        "name": "Klima"
+      }
+    }
   }
 }

@@ -313,7 +313,7 @@ DLI remains in range:
 | **Stretch / Transition** | `12/12` / unchanged | 24–25 °C | 22–23 °C | 52–58% | `1.0–1.3 kPa` | Tight day/night ΔT (`<= 2–3 K`) to limit internode stretch |
 | **Early / Mid Flower** | `12/12` / unchanged | 24–25 °C | 20–21 °C | 48–52% | `1.2–1.4 kPa` | Peak DLI (`40–50`), photoperiod dark-period light-leak guard |
 | **Late Flower / Ripening** | `12/12` / unchanged | 22–24 °C | 18–20 °C | 42–48% | `1.3–1.6 kPa` | `P1` *Botrytis* dew-point guard & terpene-preserving cooler finish |
-| **Drying (`60/60`)** | `0/24` (Hard Lock) | 18–20 °C | 18–20 °C | 55–60% | `0.7–0.9 kPa` | Light locked off, circulation boost disabled (anti-case-hardening), odor negative pressure, equilibrium hint |
+| **Drying (`60/60`)** | `0/24` (Hard Lock) | 18–20 °C | 18–20 °C | 55–60% | `0.75–1.05 kPa` | Light locked off, circulation boost disabled (anti-case-hardening), odor negative pressure, equilibrium hint |
 | **Curing / Standby** | `0/24` (Off) | Monitor | Monitor | 58–62% | — | Tent actuators released; optional jar/Grove-Bag hygrometer & burp alerts |
 
 ### 4.2 Lighting, Photoperiod & Plant Protection
@@ -462,12 +462,12 @@ Enabled only when one or more `"irrigation_zone"` subentries exist:
 
 ### Phase 3 — Climate/Light Autopilot, Multi-Tent Arbiter & Core Entities (`v0.3` Live Dogfood Slice)
 
-- [ ] Priority-driven controller (`engine/controller.py`): 5-tier priority stack, passive-before-active cascade, PI control with asymptotic authority anti-windup, min on/off guards
-- [ ] Domain-level Multi-Tent `LungRoomArbiter` (`engine/arbiter.py`) + two-tier lung-room standby restore
-- [ ] Reboot-safe photoperiod scheduler, sunrise/sunset ramps, pre-lights-off purge, DLI integrator, thermal dimming/shutoff, wattage plausibility, and flowering dark-period guard
-- [ ] Tending & connoisseur features: timed Maintenance Pause (with inspection dim), door auto-tending, AKF wear counter, `Drying` anti-case-hardening & equilibrium detector, `Curing` jar alerts
-- [ ] Coordinator + Core HA Entity Platforms (`select`, `sensor` incl. `ENUM` status & `TIMESTAMP` timers, `binary_sensor`, `number`, `switch`, `button`, optional `climate`) — **enables live dogfooding in `Advisor` and `Autopilot` modes!**
-- [ ] Standalone multi-day physics/controller simulator under `tools/` + scenario & invariant tests
+- [x] Priority-driven controller (`engine/controller.py`): 5-tier priority stack, passive-before-active cascade, PI control with asymptotic authority anti-windup, min on/off guards
+- [x] Domain-level Multi-Tent `LungRoomArbiter` (`engine/arbiter.py`) + two-tier lung-room standby restore
+- [x] Reboot-safe photoperiod scheduler, sunrise/sunset ramps, pre-lights-off purge, DLI integrator, thermal dimming/shutoff, wattage plausibility, and flowering dark-period guard
+- [x] Tending & connoisseur features: timed Maintenance Pause (with inspection dim), door auto-tending, AKF wear counter, `Drying` anti-case-hardening & equilibrium detector, `Curing` jar alerts
+- [x] Coordinator + Core HA Entity Platforms (`select`, `sensor` incl. `ENUM` status & `TIMESTAMP` timers, `binary_sensor`, `number`, `switch`, `button`, optional `climate`) — **enables live dogfooding in `Advisor` and `Autopilot` modes!**
+- [x] Standalone multi-day physics/controller simulator under `tools/` + scenario & invariant tests
 
 ### Phase 4 — Modular Irrigation & Substrate Steering (`v0.4`)
 

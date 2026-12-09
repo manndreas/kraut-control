@@ -6,6 +6,27 @@ from dataclasses import dataclass, field
 from datetime import datetime, time
 from enum import IntEnum, StrEnum
 
+from ..const import (
+    DEFAULT_AUTO_TENDING_LINGER_SECONDS,
+    DEFAULT_CURING_JAR_BURP_RH_PCT,
+    DEFAULT_DRYING_CIRCULATION_PCT,
+    DEFAULT_INSPECTION_LIGHT_DIM_PCT,
+    DEFAULT_LUNG_ROOM_MAX_RH_PCT,
+    DEFAULT_MAX_EXHAUST_PCT,
+    DEFAULT_MIN_CIRCULATION_PCT,
+    DEFAULT_MIN_CYCLE_OFF_SECONDS,
+    DEFAULT_MIN_CYCLE_ON_SECONDS,
+    DEFAULT_MIN_DIM_PERCENT,
+    DEFAULT_MIN_ODOR_EXHAUST_PCT,
+    DEFAULT_NOMINAL_PPFD_UMOL,
+    DEFAULT_PRE_DARK_PURGE_MINUTES,
+    DEFAULT_QUIET_MAX_FAN_PCT,
+    DEFAULT_SUNRISE_RAMP_MINUTES,
+    DEFAULT_SUNSET_RAMP_MINUTES,
+    DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C,
+    DEFAULT_THERMAL_DIM_START_TEMP_C,
+)
+
 
 class OperatingMode(StrEnum):
     """Top-level operating modes of a growbox controller."""
@@ -361,6 +382,66 @@ class SafetyEvent:
 
 
 @dataclass(frozen=True, slots=True)
+class ControllerConfig:
+    """Immutable tuning and safety bounds evaluated by the pure controller."""
+
+    lights_on_time: time = time(6, 0)
+    sunrise_ramp_minutes: float = DEFAULT_SUNRISE_RAMP_MINUTES
+    sunset_ramp_minutes: float = DEFAULT_SUNSET_RAMP_MINUTES
+    pre_dark_purge_minutes: float = DEFAULT_PRE_DARK_PURGE_MINUTES
+    min_dim_percent: float = DEFAULT_MIN_DIM_PERCENT
+    nominal_ppfd_umol: float = DEFAULT_NOMINAL_PPFD_UMOL
+    thermal_dim_start_c: float = DEFAULT_THERMAL_DIM_START_TEMP_C
+    thermal_critical_shutoff_c: float = DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C
+    min_exhaust_pct: float = DEFAULT_MIN_ODOR_EXHAUST_PCT
+    max_exhaust_pct: float = DEFAULT_MAX_EXHAUST_PCT
+    min_circulation_pct: float = DEFAULT_MIN_CIRCULATION_PCT
+    drying_circulation_pct: float = DEFAULT_DRYING_CIRCULATION_PCT
+    quiet_hours_enabled: bool = False
+    quiet_hours_start: time = time(22, 0)
+    quiet_hours_end: time = time(7, 0)
+    quiet_max_fan_pct: float = DEFAULT_QUIET_MAX_FAN_PCT
+    min_cycle_on_seconds: float = DEFAULT_MIN_CYCLE_ON_SECONDS
+    min_cycle_off_seconds: float = DEFAULT_MIN_CYCLE_OFF_SECONDS
+    lung_room_max_rh_pct: float = DEFAULT_LUNG_ROOM_MAX_RH_PCT
+    auto_tending_enabled: bool = False
+    auto_tending_linger_seconds: float = DEFAULT_AUTO_TENDING_LINGER_SECONDS
+    inspection_dim_enabled: bool = True
+    inspection_light_dim_pct: float = DEFAULT_INSPECTION_LIGHT_DIM_PCT
+
+
+@dataclass(frozen=True, slots=True)
+class CuringContainerSnapshot:
+    """Observed state of a BLE hygrometer inside a curing jar or Grove Bag."""
+
+    container_id: str
+    name: str
+    humidity_pct: float | None
+    temperature_c: float | None = None
+    burp_alert_rh_pct: float = DEFAULT_CURING_JAR_BURP_RH_PCT
+
+
+@dataclass(frozen=True, slots=True)
+class LungRoomDemand:
+    """Room-conditioning request emitted by one growbox for multi-tent arbitration."""
+
+    growbox_id: str
+    operating_mode: OperatingMode
+    phase: GrowthPhase
+    priority: PriorityTier
+    window_open: bool = False
+    request_dehumidify: bool = False
+    request_humidify: bool = False
+    request_cool: bool = False
+    request_heat: bool = False
+    throttle_ventilation: bool = False
+    desired_ventilation_pct: float | None = None
+    close_shading: bool = False
+    max_room_rh_pct: float = DEFAULT_LUNG_ROOM_MAX_RH_PCT
+    reason_key: str = "optimal"
+
+
+@dataclass(frozen=True, slots=True)
 class PersistentCounters:
     """Reboot-persisted operational counters carried across ticks."""
 
@@ -370,6 +451,11 @@ class PersistentCounters:
     daily_irrigation_seconds: tuple[tuple[str, float], ...] = ()
     carbon_filter_wear_hours: float = 0.0
     energy_kwh_current_run: float = 0.0
+    pi_integral_error: float = 0.0
+    drying_equilibrium_hours: float = 0.0
+    last_door_open_utc: datetime | None = None
+    last_tick_utc: datetime | None = None
+    stability_score_ema: float = 100.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -385,7 +471,10 @@ class TickSnapshot:
     outdoor: ZoneEnvironment | None = None
     actuators: tuple[ActuatorStateSnapshot, ...] = ()
     counters: PersistentCounters = field(default_factory=PersistentCounters)
+    config: ControllerConfig = field(default_factory=ControllerConfig)
+    curing_containers: tuple[CuringContainerSnapshot, ...] = ()
     maintenance_pause_until: datetime | None = None
+    inspection_light_until: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -400,3 +489,9 @@ class TickResult:
     next_wakeup_utc: datetime
     counters: PersistentCounters
     advisor_recommendation: str | None = None
+    growbox_metrics: PsychrometricMetrics | None = None
+    lung_room_metrics: PsychrometricMetrics | None = None
+    lung_room_demand: LungRoomDemand | None = None
+    is_lights_on: bool = False
+    drying_equilibrium_reached: bool = False
+    curing_burp_container_ids: tuple[str, ...] = ()

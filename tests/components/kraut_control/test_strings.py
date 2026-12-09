@@ -6,7 +6,10 @@ import json
 from pathlib import Path
 from typing import Any
 
+from custom_components.kraut_control.binary_sensor import GROWBOX_BINARY_SENSOR_DESCRIPTIONS
+from custom_components.kraut_control.button import BUTTON_DESCRIPTIONS
 from custom_components.kraut_control.engine.models import (
+    ControllerStatus,
     FusionStrategy,
     GeneticsType,
     GrowthPhase,
@@ -14,6 +17,12 @@ from custom_components.kraut_control.engine.models import (
     StandbyReleasePolicy,
     SubstrateType,
 )
+from custom_components.kraut_control.number import NUMBER_DESCRIPTIONS
+from custom_components.kraut_control.sensor import (
+    GROWBOX_SENSOR_DESCRIPTIONS,
+    LUNG_ROOM_ABSOLUTE_HUMIDITY_DESCRIPTION,
+)
+from custom_components.kraut_control.switch import SWITCH_DESCRIPTIONS
 
 _COMPONENT_DIR = Path(__file__).resolve().parents[3] / "custom_components" / "kraut_control"
 _STRINGS_PATH = _COMPONENT_DIR / "strings.json"
@@ -72,3 +81,19 @@ def test_translations_match_strings_and_enum_options() -> None:
         e.value for e in StandbyReleasePolicy
     }
     assert set(selectors["substrate_type"]["options"]) == {e.value for e in SubstrateType}
+
+    # Verify every Phase 3 entity translation_key and ControllerStatus ENUM state is translated
+    ent = strings["entity"]
+    assert set(ent["sensor"]["status"]["state"]) == {s.value for s in ControllerStatus}
+    assert set(ent["sensor"]) == {
+        *(d.key for d in GROWBOX_SENSOR_DESCRIPTIONS),
+        LUNG_ROOM_ABSOLUTE_HUMIDITY_DESCRIPTION.key,
+        "curing_jar_humidity",
+    }
+    assert set(ent["binary_sensor"]) == {
+        *(d.key for d in GROWBOX_BINARY_SENSOR_DESCRIPTIONS),
+        "curing_burp_needed",
+    }
+    assert set(ent["number"]) == {d.key for d in NUMBER_DESCRIPTIONS}
+    assert set(ent["switch"]) == {d.key for d in SWITCH_DESCRIPTIONS}
+    assert set(ent["button"]) == {d.key for d in BUTTON_DESCRIPTIONS}

@@ -1,0 +1,900 @@
+"""DataUpdateCoordinator and Domain Lung-Room Arbiter for KrautControl."""
+
+from __future__ import annotations
+
+import logging
+import math
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import datetime, time, timedelta
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry, ConfigSubentry
+from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
+from homeassistant.helpers.event import EventStateChangedData, async_track_state_change_event
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.util import dt as dt_util
+
+from .adapters import (
+    HardwareAdapter,
+    ManualOverrideTracker,
+    RoomVentilationAdapter,
+    StartupGraceTracker,
+    create_entity_adapter,
+)
+from .const import (
+    CONF_AUTOFLOWER_HOURS_ON,
+    CONF_BASE_PHASE,
+    CONF_BURP_ALERT_RH_PCT,
+    CONF_CARBON_FILTER_INSTALLED,
+    CONF_CO2_SENSOR,
+    CONF_CONTAINER_HUMIDITY_SENSOR,
+    CONF_CONTAINER_NAME,
+    CONF_CONTAINER_TEMP_SENSOR,
+    CONF_DAY_LEAF_TEMP_OFFSET_C,
+    CONF_DAY_TEMP_HIGH_C,
+    CONF_DAY_TEMP_LOW_C,
+    CONF_FUSION_STRATEGY,
+    CONF_GENETICS_TYPE,
+    CONF_HUMIDITY_SENSORS,
+    CONF_IR_LEAF_TEMP_SENSOR,
+    CONF_LEAK_SENSOR,
+    CONF_LIGHTS_ON_TIME,
+    CONF_MAX_ROOM_RH_PCT,
+    CONF_MIN_DIM_PERCENT,
+    CONF_NIGHT_LEAF_TEMP_OFFSET_C,
+    CONF_NIGHT_TEMP_HIGH_C,
+    CONF_NIGHT_TEMP_LOW_C,
+    CONF_OUTDOOR_WEATHER_ENTITY,
+    CONF_PHOTOPERIOD_HOURS_ON,
+    CONF_PPFD_SENSOR,
+    CONF_PROPAGATION_DOME_USED,
+    CONF_QUIET_HOURS_ENABLED,
+    CONF_QUIET_HOURS_END,
+    CONF_QUIET_HOURS_START,
+    CONF_QUIET_MAX_FAN_PCT,
+    CONF_RECIPE_NAME,
+    CONF_ROOM_CLIMATE,
+    CONF_ROOM_DEHUMIDIFIER,
+    CONF_ROOM_EXTRACT_FAN,
+    CONF_ROOM_HUMIDIFIER,
+    CONF_ROOM_HUMIDITY_SENSORS,
+    CONF_ROOM_TEMP_SENSORS,
+    CONF_ROOM_VENTILATION_ENTITY,
+    CONF_SHADING_COVERS,
+    CONF_STANDBY_BASELINE_PRESET,
+    CONF_STANDBY_RELEASE_POLICY,
+    CONF_TARGET_RH_HIGH_PCT,
+    CONF_TARGET_RH_LOW_PCT,
+    CONF_TARGET_VPD_HIGH_KPA,
+    CONF_TARGET_VPD_LOW_KPA,
+    CONF_TEMP_SENSORS,
+    CONF_TENT_DOOR_SENSOR,
+    CONF_WINDOW_SENSORS,
+    DEFAULT_AUTOFLOWER_HOURS_ON,
+    DEFAULT_CARBON_FILTER_INSTALLED,
+    DEFAULT_CURING_JAR_BURP_RH_PCT,
+    DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
+    DEFAULT_LIGHTS_ON_TIME,
+    DEFAULT_LUNG_ROOM_MAX_RH_PCT,
+    DEFAULT_MAINTENANCE_PAUSE_MINUTES,
+    DEFAULT_MAX_EXHAUST_PCT,
+    DEFAULT_MIN_DIM_PERCENT,
+    DEFAULT_MIN_ODOR_EXHAUST_PCT,
+    DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
+    DEFAULT_QUIET_HOURS_END,
+    DEFAULT_QUIET_HOURS_START,
+    DEFAULT_QUIET_MAX_FAN_PCT,
+    DEFAULT_STANDBY_BASELINE_PRESET,
+    DEFAULT_SUNRISE_RAMP_MINUTES,
+    DEFAULT_TICK_INTERVAL_SECONDS,
+    DOMAIN,
+    OPT_AUTO_TENDING_ENABLED,
+    OPT_DAY_TEMP_OFFSET_C,
+    OPT_INSPECTION_DIM_ENABLED,
+    OPT_MAX_EXHAUST_PCT,
+    OPT_MIN_EXHAUST_PCT,
+    OPT_NIGHT_TEMP_OFFSET_C,
+    OPT_SUNRISE_RAMP_MINUTES,
+    OPT_VPD_OFFSET_KPA,
+    SUBENTRY_TYPE_CURING_CONTAINER,
+    SUBENTRY_TYPE_LUNG_ROOM,
+    SUBENTRY_TYPE_PHASE_RECIPE,
+)
+from .engine import (
+    ActuatorRole,
+    ControllerConfig,
+    CuringContainerSnapshot,
+    EffectivePhaseTargets,
+    FusionStrategy,
+    GeneticsType,
+    GrowthPhase,
+    LungRoomArbitrationResult,
+    LungRoomDemand,
+    OperatingMode,
+    PersistentCounters,
+    PhaseProfile,
+    RangeBand,
+    SensorPlacement,
+    SensorSample,
+    SharedLungRoomTargets,
+    StandbyReleasePolicy,
+    TickResult,
+    TickSnapshot,
+    ZoneEnvironment,
+    ZoneKind,
+    arbitrate_lung_room,
+    evaluate_photoperiod_window,
+    evaluate_tick,
+    fuse_zone_environment,
+    get_phase_profile,
+    resolve_effective_targets,
+)
+from .identifiers import config_entry_unique_id
+from .store import KrautControlStore, StoredGrowboxState
+
+_LOGGER = logging.getLogger(__name__)
+_CUSTOM_PHASE_PREFIX = "recipe:"
+
+
+@dataclass(slots=True)
+class _SharedRoomRuntime:
+    """Shared adapters and active per-growbox demands for one Lung Room."""
+
+    room_key: str
+    targets: SharedLungRoomTargets
+    adapters: dict[str, HardwareAdapter]
+    ventilation_adapter: RoomVentilationAdapter | None
+    standby_policy: StandbyReleasePolicy
+    standby_preset: str
+    demands: dict[str, LungRoomDemand]
+    was_standby: bool = False
+    last_result: LungRoomArbitrationResult | None = None
+
+
+class LungRoomDomainCoordinator:
+    """Domain-singleton coordinating shared Lung-Room hardware across ``1..N`` growboxes."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self._hass = hass
+        self._rooms: dict[str, _SharedRoomRuntime] = {}
+
+    @classmethod
+    def async_get(cls, hass: HomeAssistant) -> LungRoomDomainCoordinator:
+        """Return or initialize the domain-level Lung-Room coordinator."""
+        existing = hass.data.get(DOMAIN)
+        if isinstance(existing, cls):
+            return existing
+        instance = cls(hass)
+        hass.data[DOMAIN] = instance
+        return instance
+
+    def register_growbox_room(
+        self,
+        entry_id: str,
+        subentry: ConfigSubentry,
+        override_tracker: ManualOverrideTracker,
+    ) -> str:
+        """Register or attach to a shared Lung Room runtime from ``subentry``."""
+        room_key = config_entry_unique_id(str(subentry.data.get("room_name", subentry.title)))
+        if room_key in self._rooms:
+            return room_key
+
+        data = subentry.data
+        vent_id = _opt_str(data.get(CONF_ROOM_VENTILATION_ENTITY))
+        extract_id = _opt_str(data.get(CONF_ROOM_EXTRACT_FAN))
+        dehum_id = _opt_str(data.get(CONF_ROOM_DEHUMIDIFIER))
+        hum_id = _opt_str(data.get(CONF_ROOM_HUMIDIFIER))
+        clim_id = _opt_str(data.get(CONF_ROOM_CLIMATE))
+        covers = tuple(c for c in data.get(CONF_SHADING_COVERS, ()) if isinstance(c, str) and c)
+
+        adapters: dict[str, HardwareAdapter] = {}
+        vent_adapter: RoomVentilationAdapter | None = None
+        if vent_id is not None:
+            vent_adapter = RoomVentilationAdapter(
+                self._hass,
+                actuator_id=vent_id,
+                role=ActuatorRole.ROOM_VENTILATION,
+                primary_entity_id=vent_id,
+                extract_fan_entity_id=extract_id,
+                override_tracker=override_tracker,
+            )
+            adapters[vent_id] = vent_adapter
+
+        for entity_id, role in (
+            (dehum_id, ActuatorRole.DEHUMIDIFIER),
+            (hum_id, ActuatorRole.HUMIDIFIER),
+            (clim_id, ActuatorRole.COOLER),
+        ):
+            if entity_id is not None and entity_id not in adapters:
+                adapters[entity_id] = create_entity_adapter(
+                    self._hass,
+                    entity_id=entity_id,
+                    role=role,
+                    override_tracker=override_tracker,
+                )
+        for cov_id in covers:
+            if cov_id not in adapters:
+                adapters[cov_id] = create_entity_adapter(
+                    self._hass,
+                    entity_id=cov_id,
+                    role=ActuatorRole.SHADING_COVER,
+                    override_tracker=override_tracker,
+                )
+
+        policy_raw = str(
+            data.get(CONF_STANDBY_RELEASE_POLICY, StandbyReleasePolicy.RELEASE_ONLY.value)
+        )
+        try:
+            policy = StandbyReleasePolicy(policy_raw)
+        except ValueError:
+            policy = StandbyReleasePolicy.RELEASE_ONLY
+
+        targets = SharedLungRoomTargets(
+            ventilation_id=vent_id,
+            dehumidifier_id=dehum_id,
+            humidifier_id=hum_id,
+            cooler_id=clim_id,
+            heater_id=clim_id,
+            shading_cover_ids=covers,
+        )
+        self._rooms[room_key] = _SharedRoomRuntime(
+            room_key=room_key,
+            targets=targets,
+            adapters=adapters,
+            ventilation_adapter=vent_adapter,
+            standby_policy=policy,
+            standby_preset=str(
+                data.get(CONF_STANDBY_BASELINE_PRESET, DEFAULT_STANDBY_BASELINE_PRESET)
+            ),
+            demands={},
+        )
+        del entry_id
+        return room_key
+
+    async def async_update_demand(
+        self,
+        room_key: str,
+        entry_id: str,
+        demand: LungRoomDemand | None,
+        *,
+        now_utc: datetime,
+    ) -> LungRoomArbitrationResult | None:
+        """Record ``entry_id``'s latest Lung-Room demand and apply arbitrated commands."""
+        room = self._rooms.get(room_key)
+        if room is None:
+            return None
+
+        if demand is None:
+            room.demands.pop(entry_id, None)
+        else:
+            room.demands[entry_id] = demand
+
+        result = arbitrate_lung_room(tuple(room.demands.values()), room.targets)
+        room.last_result = result
+
+        if result.all_standby:
+            if not room.was_standby:
+                room.was_standby = True
+                if room.ventilation_adapter is not None:
+                    await room.ventilation_adapter.async_apply_standby(
+                        room.standby_policy,
+                        baseline_preset=room.standby_preset,
+                    )
+            return result
+
+        room.was_standby = False
+        if room.ventilation_adapter is not None:
+            if result.transient_ventilation_throttled:
+                if not room.ventilation_adapter.has_transient_snapshot:
+                    room.ventilation_adapter.capture_transient_snapshot()
+            elif room.ventilation_adapter.has_transient_snapshot and not any(
+                c.actuator_id == room.targets.ventilation_id for c in result.commands
+            ):
+                await room.ventilation_adapter.async_restore_transient_snapshot()
+
+        for cmd in result.commands:
+            adapter = room.adapters.get(cmd.actuator_id)
+            if adapter is not None:
+                await adapter.async_apply(cmd, now_utc=now_utc)
+        return result
+
+    async def async_unregister_growbox(
+        self,
+        room_key: str | None,
+        entry_id: str,
+        *,
+        now_utc: datetime,
+    ) -> None:
+        """Remove ``entry_id`` from a shared Lung Room and release hardware if last user."""
+        if room_key is None or room_key not in self._rooms:
+            return
+        await self.async_update_demand(room_key, entry_id, None, now_utc=now_utc)
+        room = self._rooms[room_key]
+        if not room.demands:
+            self._rooms.pop(room_key, None)
+
+
+@dataclass(frozen=True, slots=True)
+class GrowboxCoordinatorData:
+    """Latest evaluated snapshot + decision exposed to all KrautControl entities."""
+
+    snapshot: TickSnapshot
+    result: TickResult
+    room_arbitration: LungRoomArbitrationResult | None
+    sensor_degraded: bool
+    in_startup_grace: bool
+
+
+class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
+    """Per-growbox coordinator bridging HA states/events to the pure ``engine``."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        *,
+        entry: ConfigEntry[Any],
+        store: KrautControlStore,
+        state: StoredGrowboxState,
+        startup_grace: StartupGraceTracker,
+        override_tracker: ManualOverrideTracker,
+        adapters: dict[str, HardwareAdapter],
+        domain_arbiter: LungRoomDomainCoordinator,
+    ) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=f"{DOMAIN}_{entry.entry_id}",
+            update_interval=timedelta(seconds=DEFAULT_TICK_INTERVAL_SECONDS),
+        )
+        self.entry = entry
+        self.store = store
+        self.stored_state = state
+        self.startup_grace = startup_grace
+        self.override_tracker = override_tracker
+        self.adapters = adapters
+        self._domain_arbiter = domain_arbiter
+        self._room_key: str | None = None
+        self._unsub_critical: CALLBACK_TYPE | None = None
+        self._suppress_next_reload = False
+
+        lung_sub = self.lung_room_subentry
+        if lung_sub is not None:
+            self._room_key = self._domain_arbiter.register_growbox_room(
+                entry.entry_id,
+                lung_sub,
+                override_tracker,
+            )
+
+    @property
+    def lung_room_subentry(self) -> ConfigSubentry | None:
+        """Return the configured Lung Room subentry, if any."""
+        for sub in self.entry.subentries.values():
+            if sub.subentry_type == SUBENTRY_TYPE_LUNG_ROOM:
+                return sub
+        return None
+
+    @property
+    def custom_recipe_subentries(self) -> dict[str, ConfigSubentry]:
+        """Return configured Custom Phase Recipe subentries keyed by subentry_id."""
+        return {
+            sub.subentry_id: sub
+            for sub in self.entry.subentries.values()
+            if sub.subentry_type == SUBENTRY_TYPE_PHASE_RECIPE
+        }
+
+    @property
+    def curing_container_subentries(self) -> tuple[ConfigSubentry, ...]:
+        """Return configured Curing Container subentries."""
+        return tuple(
+            sub
+            for sub in self.entry.subentries.values()
+            if sub.subentry_type == SUBENTRY_TYPE_CURING_CONTAINER
+        )
+
+    def available_phase_options(self) -> list[str]:
+        """Return all selectable built-in phases plus custom recipe tokens."""
+        built_in = [p.value for p in GrowthPhase]
+        custom = [f"{_CUSTOM_PHASE_PREFIX}{sid}" for sid in sorted(self.custom_recipe_subentries)]
+        return [*built_in, *custom]
+
+    def active_phase_option(self) -> str:
+        """Return the currently active phase option key."""
+        recipe_id = self.stored_state.custom_recipe_subentry_id
+        if recipe_id is not None and recipe_id in self.custom_recipe_subentries:
+            return f"{_CUSTOM_PHASE_PREFIX}{recipe_id}"
+        return self.stored_state.active_phase.value
+
+    def async_start_listeners(self) -> None:
+        """Subscribe to immediate critical binary sensors (tent door, leak, windows)."""
+        self.async_stop_listeners()
+        watched: list[str] = []
+        for key in (CONF_TENT_DOOR_SENSOR, CONF_LEAK_SENSOR):
+            if (eid := _opt_str(self.entry.options.get(key))) is not None:
+                watched.append(eid)
+        lung_sub = self.lung_room_subentry
+        if lung_sub is not None:
+            for win_id in lung_sub.data.get(CONF_WINDOW_SENSORS, ()):
+                if isinstance(win_id, str) and win_id:
+                    watched.append(win_id)
+        if watched:
+            self._unsub_critical = async_track_state_change_event(
+                self.hass,
+                sorted(set(watched)),
+                self._async_on_critical_sensor_event,
+            )
+
+    def async_stop_listeners(self) -> None:
+        """Unsubscribe critical sensor listeners."""
+        if self._unsub_critical is not None:
+            self._unsub_critical()
+            self._unsub_critical = None
+
+    async def async_shutdown_entry(self) -> None:
+        """Cleanly unregister from the domain Lung-Room arbiter on entry unload."""
+        self.async_stop_listeners()
+        await self._domain_arbiter.async_unregister_growbox(
+            self._room_key,
+            self.entry.entry_id,
+            now_utc=dt_util.utcnow(),
+        )
+
+    @callback
+    def _async_on_critical_sensor_event(self, _event: Event[EventStateChangedData]) -> None:
+        """Trigger an immediate evaluation tick when door, window, or leak state flips."""
+        self.hass.async_create_task(self.async_request_refresh())
+
+    async def async_set_operating_mode(self, mode: OperatingMode) -> None:
+        """Switch between ``Autopilot``, ``Advisor``, and ``Standby`` immediately."""
+        self.stored_state.operating_mode = mode
+        await self.store.async_save(self.stored_state)
+        await self.async_refresh()
+
+    async def async_select_phase_option(self, option: str) -> None:
+        """Activate a built-in ``GrowthPhase`` or custom recipe and reset temporary offsets."""
+        now = dt_util.utcnow()
+        if option.startswith(_CUSTOM_PHASE_PREFIX):
+            sub_id = option.removeprefix(_CUSTOM_PHASE_PREFIX)
+            sub = self.custom_recipe_subentries.get(sub_id)
+            if sub is None:
+                msg = f"Unknown custom phase recipe '{option}'"
+                raise ValueError(msg)
+            self.stored_state.custom_recipe_subentry_id = sub_id
+            base_raw = str(sub.data.get(CONF_BASE_PHASE, GrowthPhase.EARLY_FLOWER.value))
+            self.stored_state.active_phase = GrowthPhase(base_raw)
+        else:
+            self.stored_state.custom_recipe_subentry_id = None
+            self.stored_state.active_phase = GrowthPhase(option)
+
+        self.stored_state.climate_temp_offset_c = 0.0
+        prev = self.stored_state.counters
+        self.stored_state.counters = PersistentCounters(
+            run_started_at=prev.run_started_at or now,
+            phase_started_at=now,
+            accumulated_dli_mol_m2_d=prev.accumulated_dli_mol_m2_d,
+            daily_irrigation_seconds=prev.daily_irrigation_seconds,
+            carbon_filter_wear_hours=prev.carbon_filter_wear_hours,
+            energy_kwh_current_run=prev.energy_kwh_current_run,
+            pi_integral_error=0.0,
+            drying_equilibrium_hours=0.0,
+            last_door_open_utc=prev.last_door_open_utc,
+            last_tick_utc=prev.last_tick_utc,
+            stability_score_ema=prev.stability_score_ema,
+        )
+        await self.store.async_save(self.stored_state)
+        await self.async_refresh()
+
+    async def async_start_maintenance_pause(
+        self,
+        *,
+        minutes: float = DEFAULT_MAINTENANCE_PAUSE_MINUTES,
+    ) -> None:
+        """Engage a timed tending pause and gentle inspection dim."""
+        self.stored_state.maintenance_pause_until = dt_util.utcnow() + timedelta(
+            minutes=max(1.0, minutes)
+        )
+        await self.store.async_save(self.stored_state)
+        await self.async_refresh()
+
+    async def async_resume_autopilot(self) -> None:
+        """Clear Maintenance Pause, Inspection Light, and all Manual Override holds."""
+        self.stored_state.maintenance_pause_until = None
+        self.stored_state.inspection_light_until = None
+        self.override_tracker.clear_hold()
+        await self.store.async_save(self.stored_state)
+        await self.async_refresh()
+
+    async def async_trigger_inspection_light(self, *, minutes: float = 10.0) -> None:
+        """Temporarily turn on gentle inspection lighting (e.g. for checking drying buds)."""
+        self.stored_state.inspection_light_until = dt_util.utcnow() + timedelta(
+            minutes=max(1.0, minutes)
+        )
+        await self.store.async_save(self.stored_state)
+        await self.async_refresh()
+
+    async def async_set_climate_temp_offset(self, offset_c: float) -> None:
+        """Apply a temporary temperature offset from ``ClimateEntity`` (ADR-4)."""
+        self.stored_state.climate_temp_offset_c = round(min(5.0, max(-5.0, offset_c)), 2)
+        await self.store.async_save(self.stored_state)
+        await self.async_refresh()
+
+    def consume_reload_suppression(self) -> bool:
+        """Return True once when an option update came from an in-place CONFIG entity."""
+        if self._suppress_next_reload:
+            self._suppress_next_reload = False
+            return True
+        return False
+
+    async def async_update_option_value(self, key: str, value: Any) -> None:
+        """Persist a ``CONFIG`` number/switch adjustment into ``entry.options`` without reload."""
+        self._suppress_next_reload = True
+        new_opts = {**self.entry.options, key: value}
+        changed = self.hass.config_entries.async_update_entry(self.entry, options=new_opts)
+        if not changed:
+            self._suppress_next_reload = False
+        await self.async_refresh()
+
+    async def _async_update_data(self) -> GrowboxCoordinatorData:
+        """Gather live HA states, execute pure ``evaluate_tick``, and apply commands."""
+        now_utc = dt_util.utcnow()
+        local_dt = dt_util.as_local(now_utc)
+        today_iso = local_dt.date().isoformat()
+
+        # Midnight rollover for daily DLI & daily irrigation caps
+        if self.stored_state.daily_budget_date != today_iso:
+            prev = self.stored_state.counters
+            self.stored_state.daily_budget_date = today_iso
+            self.stored_state.counters = PersistentCounters(
+                run_started_at=prev.run_started_at,
+                phase_started_at=prev.phase_started_at,
+                accumulated_dli_mol_m2_d=0.0,
+                daily_irrigation_seconds=(),
+                carbon_filter_wear_hours=prev.carbon_filter_wear_hours,
+                energy_kwh_current_run=prev.energy_kwh_current_run,
+                pi_integral_error=prev.pi_integral_error,
+                drying_equilibrium_hours=prev.drying_equilibrium_hours,
+                last_door_open_utc=prev.last_door_open_utc,
+                last_tick_utc=prev.last_tick_utc,
+                stability_score_ema=prev.stability_score_ema,
+            )
+
+        cfg = self._build_controller_config()
+        targets = self._build_effective_targets()
+
+        photo_win = evaluate_photoperiod_window(
+            local_dt.time(),
+            lights_on_time=cfg.lights_on_time,
+            hours_on=targets.hours_on,
+            lock_light_off=targets.lock_light_off,
+            pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
+        )
+
+        growbox_env, temp_res, rh_res = self._read_growbox_zone(
+            is_lights_on=photo_win.is_lights_on,
+            minutes_into_period=photo_win.minutes_into_period,
+        )
+        lung_env = self._read_lung_room_zone()
+        outdoor_env = self._read_outdoor_zone()
+        jars = self._read_curing_containers()
+
+        actuator_snaps = tuple(
+            adapter.read_snapshot(now_utc=now_utc) for adapter in self.adapters.values()
+        )
+
+        snapshot = TickSnapshot(
+            now_utc=now_utc,
+            local_time=local_dt.time(),
+            operating_mode=self.stored_state.operating_mode,
+            targets=targets,
+            growbox=growbox_env,
+            lung_room=lung_env,
+            outdoor=outdoor_env,
+            actuators=actuator_snaps,
+            counters=self.stored_state.counters,
+            config=cfg,
+            curing_containers=jars,
+            maintenance_pause_until=self.stored_state.maintenance_pause_until,
+            inspection_light_until=self.stored_state.inspection_light_until,
+        )
+
+        result = evaluate_tick(snapshot, growbox_id=self.entry.entry_id)
+        self.stored_state.counters = result.counters
+
+        if (
+            self.stored_state.maintenance_pause_until is not None
+            and self.stored_state.maintenance_pause_until <= now_utc
+        ):
+            self.stored_state.maintenance_pause_until = None
+        if (
+            self.stored_state.inspection_light_until is not None
+            and self.stored_state.inspection_light_until <= now_utc
+        ):
+            self.stored_state.inspection_light_until = None
+
+        await self.store.async_save(self.stored_state)
+
+        for cmd in result.commands:
+            adapter = self.adapters.get(cmd.actuator_id)
+            if adapter is not None:
+                await adapter.async_apply(cmd, now_utc=now_utc)
+
+        room_arb: LungRoomArbitrationResult | None = None
+        if self._room_key is not None:
+            room_arb = await self._domain_arbiter.async_update_demand(
+                self._room_key,
+                self.entry.entry_id,
+                result.lung_room_demand,
+                now_utc=now_utc,
+            )
+
+        return GrowboxCoordinatorData(
+            snapshot=snapshot,
+            result=result,
+            room_arbitration=room_arb,
+            sensor_degraded=temp_res.degraded or rh_res.degraded,
+            in_startup_grace=self.startup_grace.in_grace_period(),
+        )
+
+    def _build_controller_config(self) -> ControllerConfig:
+        data = self.entry.data
+        opts = self.entry.options
+        lung_sub = self.lung_room_subentry
+        max_room_rh = (
+            float(lung_sub.data.get(CONF_MAX_ROOM_RH_PCT, DEFAULT_LUNG_ROOM_MAX_RH_PCT))
+            if lung_sub is not None
+            else DEFAULT_LUNG_ROOM_MAX_RH_PCT
+        )
+        return ControllerConfig(
+            lights_on_time=_parse_time(
+                data.get(CONF_LIGHTS_ON_TIME),
+                default_str=DEFAULT_LIGHTS_ON_TIME,
+            ),
+            sunrise_ramp_minutes=float(
+                opts.get(OPT_SUNRISE_RAMP_MINUTES, DEFAULT_SUNRISE_RAMP_MINUTES)
+            ),
+            sunset_ramp_minutes=float(
+                opts.get(OPT_SUNRISE_RAMP_MINUTES, DEFAULT_SUNRISE_RAMP_MINUTES)
+            ),
+            min_dim_percent=float(opts.get(CONF_MIN_DIM_PERCENT, DEFAULT_MIN_DIM_PERCENT)),
+            min_exhaust_pct=float(opts.get(OPT_MIN_EXHAUST_PCT, DEFAULT_MIN_ODOR_EXHAUST_PCT)),
+            max_exhaust_pct=float(opts.get(OPT_MAX_EXHAUST_PCT, DEFAULT_MAX_EXHAUST_PCT)),
+            quiet_hours_enabled=bool(opts.get(CONF_QUIET_HOURS_ENABLED, False)),
+            quiet_hours_start=_parse_time(
+                opts.get(CONF_QUIET_HOURS_START),
+                default_str=DEFAULT_QUIET_HOURS_START,
+            ),
+            quiet_hours_end=_parse_time(
+                opts.get(CONF_QUIET_HOURS_END),
+                default_str=DEFAULT_QUIET_HOURS_END,
+            ),
+            quiet_max_fan_pct=float(opts.get(CONF_QUIET_MAX_FAN_PCT, DEFAULT_QUIET_MAX_FAN_PCT)),
+            lung_room_max_rh_pct=max_room_rh,
+            auto_tending_enabled=bool(opts.get(OPT_AUTO_TENDING_ENABLED, False)),
+            inspection_dim_enabled=bool(opts.get(OPT_INSPECTION_DIM_ENABLED, True)),
+        )
+
+    def _build_effective_targets(self) -> EffectivePhaseTargets:
+        data = self.entry.data
+        opts = self.entry.options
+        genetics = _safe_enum(
+            GeneticsType,
+            data.get(CONF_GENETICS_TYPE),
+            GeneticsType.PHOTOPERIOD,
+        )
+
+        phase_or_profile: GrowthPhase | PhaseProfile = self.stored_state.active_phase
+        recipe_id = self.stored_state.custom_recipe_subentry_id
+        if recipe_id is not None and (sub := self.custom_recipe_subentries.get(recipe_id)):
+            phase_or_profile = _profile_from_recipe_subentry(sub)
+
+        day_off = (
+            float(opts.get(OPT_DAY_TEMP_OFFSET_C, 0.0)) + self.stored_state.climate_temp_offset_c
+        )
+        night_off = (
+            float(opts.get(OPT_NIGHT_TEMP_OFFSET_C, 0.0)) + self.stored_state.climate_temp_offset_c
+        )
+        vpd_off = float(opts.get(OPT_VPD_OFFSET_KPA, 0.0))
+
+        return resolve_effective_targets(
+            phase_or_profile,
+            genetics=genetics,
+            autoflower_hours_on=float(
+                opts.get(CONF_AUTOFLOWER_HOURS_ON, DEFAULT_AUTOFLOWER_HOURS_ON)
+            ),
+            carbon_filter_installed=bool(
+                data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)
+            ),
+            propagation_dome_used=bool(opts.get(CONF_PROPAGATION_DOME_USED, False)),
+            day_temp_offset_c=day_off,
+            night_temp_offset_c=night_off,
+            vpd_offset_kpa=vpd_off,
+        )
+
+    def _read_growbox_zone(
+        self,
+        *,
+        is_lights_on: bool,
+        minutes_into_period: float,
+    ) -> tuple[ZoneEnvironment, Any, Any]:
+        data = self.entry.data
+        opts = self.entry.options
+        strategy = _safe_enum(
+            FusionStrategy,
+            opts.get(CONF_FUSION_STRATEGY),
+            FusionStrategy.AVERAGE,
+        )
+
+        temp_samples = self._read_sensor_list(data.get(CONF_TEMP_SENSORS, ()))
+        rh_samples = self._read_sensor_list(data.get(CONF_HUMIDITY_SENSORS, ()))
+        ir_id = _opt_str(opts.get(CONF_IR_LEAF_TEMP_SENSOR))
+        ir_samples = self._read_sensor_list((ir_id,) if ir_id else ())
+
+        return fuse_zone_environment(
+            ZoneKind.GROWBOX,
+            temperature_samples=temp_samples,
+            humidity_samples=rh_samples,
+            strategy=strategy,
+            is_lights_on=is_lights_on,
+            ir_leaf_samples=ir_samples,
+            day_leaf_offset_c=float(
+                opts.get(CONF_DAY_LEAF_TEMP_OFFSET_C, DEFAULT_DAY_LEAF_TEMP_OFFSET_C)
+            ),
+            night_leaf_offset_c=float(
+                opts.get(CONF_NIGHT_LEAF_TEMP_OFFSET_C, DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C)
+            ),
+            minutes_since_light_transition=minutes_into_period,
+            co2_ppm=self._read_numeric(_opt_str(opts.get(CONF_CO2_SENSOR))),
+            ppfd_umol=self._read_numeric(_opt_str(opts.get(CONF_PPFD_SENSOR))),
+            contact_open=self._read_binary(_opt_str(opts.get(CONF_TENT_DOOR_SENSOR))),
+            leak_detected=self._read_binary(_opt_str(opts.get(CONF_LEAK_SENSOR))),
+        )
+
+    def _read_lung_room_zone(self) -> ZoneEnvironment | None:
+        sub = self.lung_room_subentry
+        if sub is None:
+            return None
+        temp_samples = self._read_sensor_list(sub.data.get(CONF_ROOM_TEMP_SENSORS, ()))
+        rh_samples = self._read_sensor_list(sub.data.get(CONF_ROOM_HUMIDITY_SENSORS, ()))
+        win_open = any(
+            self._read_binary(wid)
+            for wid in sub.data.get(CONF_WINDOW_SENSORS, ())
+            if isinstance(wid, str)
+        )
+        env, _, _ = fuse_zone_environment(
+            ZoneKind.LUNG_ROOM,
+            temperature_samples=temp_samples,
+            humidity_samples=rh_samples,
+            contact_open=win_open,
+        )
+        return env
+
+    def _read_outdoor_zone(self) -> ZoneEnvironment | None:
+        entity_id = _opt_str(self.entry.options.get(CONF_OUTDOOR_WEATHER_ENTITY))
+        if entity_id is None:
+            return None
+        state: State | None = self.hass.states.get(entity_id)
+        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            return None
+        if entity_id.startswith("weather."):
+            raw_t = state.attributes.get("temperature")
+            raw_h = state.attributes.get("humidity")
+            t_val = float(raw_t) if isinstance(raw_t, (int, float)) else None
+            h_val = float(raw_h) if isinstance(raw_h, (int, float)) else None
+            return ZoneEnvironment(ZoneKind.OUTDOOR, t_val, h_val)
+        return None
+
+    def _read_curing_containers(self) -> tuple[CuringContainerSnapshot, ...]:
+        items: list[CuringContainerSnapshot] = []
+        for sub in self.curing_container_subentries:
+            rh_id = _opt_str(sub.data.get(CONF_CONTAINER_HUMIDITY_SENSOR))
+            t_id = _opt_str(sub.data.get(CONF_CONTAINER_TEMP_SENSOR))
+            items.append(
+                CuringContainerSnapshot(
+                    container_id=sub.subentry_id,
+                    name=str(sub.data.get(CONF_CONTAINER_NAME, sub.title)),
+                    humidity_pct=self._read_numeric(rh_id),
+                    temperature_c=self._read_numeric(t_id),
+                    burp_alert_rh_pct=float(
+                        sub.data.get(CONF_BURP_ALERT_RH_PCT, DEFAULT_CURING_JAR_BURP_RH_PCT)
+                    ),
+                )
+            )
+        return tuple(items)
+
+    def _read_sensor_list(self, entity_ids: Any) -> tuple[SensorSample, ...]:
+        samples: list[SensorSample] = []
+        for idx, entity_id in enumerate(entity_ids or ()):
+            if not isinstance(entity_id, str) or not entity_id:
+                continue
+            placement = SensorPlacement.CANOPY if idx == 0 else SensorPlacement.LOWER
+            val = self._read_numeric(entity_id)
+            samples.append(
+                SensorSample(
+                    sensor_id=entity_id,
+                    value=val,
+                    placement=placement,
+                    is_available=val is not None,
+                )
+            )
+        return tuple(samples)
+
+    def _read_numeric(self, entity_id: str | None) -> float | None:
+        if entity_id is None:
+            return None
+        state = self.hass.states.get(entity_id)
+        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            return None
+        try:
+            val = float(state.state)
+        except ValueError:
+            return None
+        return val if math.isfinite(val) else None
+
+    def _read_binary(self, entity_id: str | None) -> bool:
+        if entity_id is None:
+            return False
+        state = self.hass.states.get(entity_id)
+        return state is not None and state.state == STATE_ON
+
+
+def _profile_from_recipe_subentry(subentry: ConfigSubentry) -> PhaseProfile:
+    d: Mapping[str, Any] = subentry.data
+    base = get_phase_profile(
+        _safe_enum(GrowthPhase, d.get(CONF_BASE_PHASE), GrowthPhase.EARLY_FLOWER)
+    )
+    rh_high = float(d.get(CONF_TARGET_RH_HIGH_PCT, base.target_rh_pct.high))
+    return PhaseProfile(
+        phase=base.phase,
+        photoperiod_hours_on=float(d.get(CONF_PHOTOPERIOD_HOURS_ON, base.photoperiod_hours_on)),
+        day_temp_c=RangeBand(
+            float(d.get(CONF_DAY_TEMP_LOW_C, base.day_temp_c.low)),
+            float(d.get(CONF_DAY_TEMP_HIGH_C, base.day_temp_c.high)),
+        ),
+        night_temp_c=RangeBand(
+            float(d.get(CONF_NIGHT_TEMP_LOW_C, base.night_temp_c.low)),
+            float(d.get(CONF_NIGHT_TEMP_HIGH_C, base.night_temp_c.high)),
+        ),
+        target_rh_pct=RangeBand(
+            float(d.get(CONF_TARGET_RH_LOW_PCT, base.target_rh_pct.low)),
+            rh_high,
+        ),
+        hard_max_rh_pct=max(rh_high + 4.0, base.hard_max_rh_pct),
+        target_leaf_vpd_kpa=RangeBand(
+            float(d.get(CONF_TARGET_VPD_LOW_KPA, 1.0)),
+            float(d.get(CONF_TARGET_VPD_HIGH_KPA, 1.4)),
+        ),
+        target_dli_mol_m2_d=base.target_dli_mol_m2_d,
+        min_dew_point_spread_c=base.min_dew_point_spread_c,
+        lock_light_off=base.lock_light_off,
+        dark_period_light_leak_guard=base.dark_period_light_leak_guard,
+        allow_circulation_humidity_boost=base.allow_circulation_humidity_boost,
+        enforce_odor_negative_pressure=base.enforce_odor_negative_pressure,
+    )
+
+
+def custom_recipe_label(subentry: ConfigSubentry) -> str:
+    """Return display name of a custom phase recipe."""
+    return str(subentry.data.get(CONF_RECIPE_NAME, subentry.title))
+
+
+def _opt_str(val: Any) -> str | None:
+    if isinstance(val, str) and val.strip():
+        return val.strip()
+    return None
+
+
+def _parse_time(raw: Any, *, default_str: str) -> time:
+    candidate = raw if isinstance(raw, str) and raw else default_str
+    parsed = dt_util.parse_time(candidate)
+    return parsed if parsed is not None else time(6, 0)
+
+
+def _safe_enum[EnumT](cls: type[EnumT], raw: Any, fallback: EnumT) -> EnumT:
+    if isinstance(raw, str):
+        try:
+            return cls(raw)  # type: ignore[call-arg]
+        except ValueError:
+            return fallback
+    return fallback

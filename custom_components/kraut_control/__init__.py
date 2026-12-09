@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import Any
+from typing import Any, Final
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
@@ -25,6 +26,7 @@ from .const import (
     DEFAULT_PHASE_DAY,
     DOMAIN,
 )
+from .coordinator import KrautControlCoordinator, LungRoomDomainCoordinator
 from .engine.models import GrowthPhase, OperatingMode, PersistentCounters
 from .migration import async_migrate_entry
 from .models import KrautControlConfigEntry, KrautControlRuntimeData
@@ -32,6 +34,7 @@ from .store import KrautControlStore
 
 __all__ = [
     "CONFIG_SCHEMA",
+    "PLATFORMS",
     "async_migrate_entry",
     "async_remove_entry",
     "async_setup",
@@ -41,10 +44,21 @@ __all__ = [
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
+PLATFORMS: Final[tuple[Platform, ...]] = (
+    Platform.SELECT,
+    Platform.SENSOR,
+    Platform.BINARY_SENSOR,
+    Platform.NUMBER,
+    Platform.SWITCH,
+    Platform.BUTTON,
+    Platform.CLIMATE,
+)
+
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Set up the KrautControl domain."""
-    del hass, config
+    del config
+    LungRoomDomainCoordinator.async_get(hass)
     return True
 
 
@@ -60,13 +74,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
         phase_day = max(1, int(entry.data.get(CONF_PHASE_DAY, DEFAULT_PHASE_DAY)))
         now = dt_util.utcnow()
         inferred_start = now - timedelta(days=phase_day - 1)
+        prev = state.counters
         state.counters = PersistentCounters(
-            run_started_at=state.counters.run_started_at or inferred_start,
-            phase_started_at=state.counters.phase_started_at or inferred_start,
-            accumulated_dli_mol_m2_d=state.counters.accumulated_dli_mol_m2_d,
-            daily_irrigation_seconds=state.counters.daily_irrigation_seconds,
-            carbon_filter_wear_hours=state.counters.carbon_filter_wear_hours,
-            energy_kwh_current_run=state.counters.energy_kwh_current_run,
+            run_started_at=prev.run_started_at or inferred_start,
+            phase_started_at=prev.phase_started_at or inferred_start,
+            accumulated_dli_mol_m2_d=prev.accumulated_dli_mol_m2_d,
+            daily_irrigation_seconds=prev.daily_irrigation_seconds,
+            carbon_filter_wear_hours=prev.carbon_filter_wear_hours,
+            energy_kwh_current_run=prev.energy_kwh_current_run,
+            pi_integral_error=prev.pi_integral_error,
+            drying_equilibrium_hours=prev.drying_equilibrium_hours,
+            last_door_open_utc=prev.last_door_open_utc,
+            last_tick_utc=prev.last_tick_utc,
+            stability_score_ema=prev.stability_score_ema,
         )
         await store.async_save(state)
 
@@ -81,7 +101,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
         options=entry.options,
         override_tracker=override_tracker,
     )
+
+    domain_arbiter = LungRoomDomainCoordinator.async_get(hass)
+    coordinator = KrautControlCoordinator(
+        hass,
+        entry=entry,
+        store=store,
+        state=state,
+        startup_grace=startup_grace,
+        override_tracker=override_tracker,
+        adapters=adapters,
+        domain_arbiter=domain_arbiter,
+    )
     override_tracker.async_start()
+    await coordinator.async_config_entry_first_refresh()
+    coordinator.async_start_listeners()
 
     entry.runtime_data = KrautControlRuntimeData(
         store=store,
@@ -89,19 +123,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
         startup_grace=startup_grace,
         override_tracker=override_tracker,
         adapters=adapters,
+        coordinator=coordinator,
     )
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: KrautControlConfigEntry) -> bool:
     """Unload a KrautControl ConfigEntry and clean up active listeners."""
-    del hass
-    runtime_data: KrautControlRuntimeData | None = getattr(entry, "runtime_data", None)
-    if runtime_data is not None:
-        runtime_data.override_tracker.async_stop()
-        runtime_data.startup_grace.async_stop()
-    return True
+    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unload_ok:
+        runtime_data: KrautControlRuntimeData | None = getattr(entry, "runtime_data", None)
+        if runtime_data is not None:
+            await runtime_data.coordinator.async_shutdown_entry()
+            runtime_data.override_tracker.async_stop()
+            runtime_data.startup_grace.async_stop()
+    return unload_ok
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry[Any]) -> None:
@@ -110,7 +148,10 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry[Any]) -> No
 
 
 async def _async_reload_entry(hass: HomeAssistant, entry: KrautControlConfigEntry) -> None:
-    """Reload a growbox ConfigEntry when options or subentries are modified."""
+    """Reload a growbox ConfigEntry unless an in-place CONFIG entity already handled it."""
+    runtime_data: KrautControlRuntimeData | None = getattr(entry, "runtime_data", None)
+    if runtime_data is not None and runtime_data.coordinator.consume_reload_suppression():
+        return
     await hass.config_entries.async_reload(entry.entry_id)
 
 

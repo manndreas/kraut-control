@@ -34,16 +34,20 @@ class StoredGrowboxState:
     """Mutable coordinator persistence envelope backed by ``KrautControlStore``."""
 
     active_phase: GrowthPhase = GrowthPhase.EARLY_VEG
+    custom_recipe_subentry_id: str | None = None
     operating_mode: OperatingMode = OperatingMode.AUTOPILOT
     counters: PersistentCounters = field(default_factory=PersistentCounters)
     daily_budget_date: str | None = None
     maintenance_pause_until: datetime | None = None
+    inspection_light_until: datetime | None = None
+    climate_temp_offset_c: float = 0.0
     last_run_summary: LastRunSummary | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize runtime state into a JSON-compatible dictionary."""
         return {
             "active_phase": self.active_phase.value,
+            "custom_recipe_subentry_id": self.custom_recipe_subentry_id,
             "operating_mode": self.operating_mode.value,
             "run_started_at": _dt_to_iso(self.counters.run_started_at),
             "phase_started_at": _dt_to_iso(self.counters.phase_started_at),
@@ -54,8 +58,15 @@ class StoredGrowboxState:
             },
             "carbon_filter_wear_hours": round(self.counters.carbon_filter_wear_hours, 4),
             "energy_kwh_current_run": round(self.counters.energy_kwh_current_run, 4),
+            "pi_integral_error": round(self.counters.pi_integral_error, 4),
+            "drying_equilibrium_hours": round(self.counters.drying_equilibrium_hours, 4),
+            "last_door_open_utc": _dt_to_iso(self.counters.last_door_open_utc),
+            "last_tick_utc": _dt_to_iso(self.counters.last_tick_utc),
+            "stability_score_ema": round(self.counters.stability_score_ema, 2),
             "daily_budget_date": self.daily_budget_date,
             "maintenance_pause_until": _dt_to_iso(self.maintenance_pause_until),
+            "inspection_light_until": _dt_to_iso(self.inspection_light_until),
+            "climate_temp_offset_c": round(self.climate_temp_offset_c, 2),
             "last_run_summary": (
                 {
                     "finished_at": _dt_to_iso(self.last_run_summary.finished_at),
@@ -100,6 +111,11 @@ class StoredGrowboxState:
             daily_irrigation_seconds=irrig_pairs,
             carbon_filter_wear_hours=_non_negative_float(raw.get("carbon_filter_wear_hours")),
             energy_kwh_current_run=_non_negative_float(raw.get("energy_kwh_current_run")),
+            pi_integral_error=_signed_float(raw.get("pi_integral_error")),
+            drying_equilibrium_hours=_non_negative_float(raw.get("drying_equilibrium_hours")),
+            last_door_open_utc=_iso_to_dt(raw.get("last_door_open_utc")),
+            last_tick_utc=_iso_to_dt(raw.get("last_tick_utc")),
+            stability_score_ema=_bounded_float(raw.get("stability_score_ema"), 100.0, 0.0, 100.0),
         )
 
         last_run: LastRunSummary | None = None
@@ -120,13 +136,18 @@ class StoredGrowboxState:
 
         raw_date = raw.get("daily_budget_date")
         budget_date = raw_date if isinstance(raw_date, str) and raw_date else None
+        raw_recipe = raw.get("custom_recipe_subentry_id")
+        recipe_id = raw_recipe if isinstance(raw_recipe, str) and raw_recipe else None
 
         return cls(
             active_phase=phase,
+            custom_recipe_subentry_id=recipe_id,
             operating_mode=mode,
             counters=counters,
             daily_budget_date=budget_date,
             maintenance_pause_until=_iso_to_dt(raw.get("maintenance_pause_until")),
+            inspection_light_until=_iso_to_dt(raw.get("inspection_light_until")),
+            climate_temp_offset_c=_signed_float(raw.get("climate_temp_offset_c")),
             last_run_summary=last_run,
         )
 
@@ -184,6 +205,18 @@ def _non_negative_float(value: Any) -> float:
     if isinstance(value, (int, float)):
         return max(0.0, float(value))
     return 0.0
+
+
+def _signed_float(value: Any) -> float:
+    if isinstance(value, (int, float)):
+        return float(value)
+    return 0.0
+
+
+def _bounded_float(value: Any, default: float, low: float, high: float) -> float:
+    if isinstance(value, (int, float)):
+        return min(high, max(low, float(value)))
+    return default
 
 
 def _parse_enum[EnumT](enum_cls: type[EnumT], raw_value: Any, fallback: EnumT) -> EnumT:

@@ -1,0 +1,1139 @@
+"""Pure 5-tier priority climate, photoperiod, tending, drying, and curing controller."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from typing import Final
+
+from ..const import (
+    DEFAULT_DRYING_EQUILIBRIUM_HOURS,
+    DEFAULT_DRYING_EQUILIBRIUM_MAX_RH_PCT,
+    DEFAULT_DRYING_EQUILIBRIUM_MIN_RH_PCT,
+    DEFAULT_EMPTY_TANK_MIN_WATTS,
+    DEFAULT_HUMIDITY_BOOST_CIRCULATION_PCT,
+    DEFAULT_TICK_INTERVAL_SECONDS,
+)
+from .models import (
+    ActuatorCommand,
+    ActuatorRole,
+    ActuatorStateSnapshot,
+    ControllerStatus,
+    CuringContainerSnapshot,
+    GrowthPhase,
+    LungRoomDemand,
+    OperatingMode,
+    PersistentCounters,
+    PriorityTier,
+    PsychrometricMetrics,
+    SafetyEvent,
+    TickResult,
+    TickSnapshot,
+    ZoneKind,
+)
+from .photoperiod import (
+    compute_light_schedule_decision,
+    evaluate_light_and_dark_guards,
+    evaluate_photoperiod_window,
+    integrate_dli_step,
+    is_time_in_window,
+)
+from .psychrometrics import (
+    carbon_filter_wear_multiplier,
+    compute_psychrometrics,
+    effective_leaf_temperature_c,
+    evaluate_ventilation_feasibility,
+    would_dehumidifier_breach_temp_ceiling,
+)
+
+_KP_TEMP: Final = 16.0
+_KP_VPD_LOW: Final = 90.0
+_KI_EXHAUST: Final = 2.0
+_MAX_PI_INTEGRAL: Final = 20.0
+_SECONDS_PER_HOUR: Final = 3600.0
+
+
+def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> TickResult:
+    """Evaluate a complete deterministic controller tick without I/O or wall-clock calls."""
+    cfg = snapshot.config
+    targets = snapshot.targets
+    now = snapshot.now_utc
+
+    dt_seconds = _compute_dt_seconds(now, snapshot.counters.last_tick_utc)
+    next_wakeup = now + timedelta(seconds=DEFAULT_TICK_INTERVAL_SECONDS)
+
+    photo_win = evaluate_photoperiod_window(
+        snapshot.local_time,
+        lights_on_time=cfg.lights_on_time,
+        hours_on=targets.hours_on,
+        lock_light_off=targets.lock_light_off,
+        pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
+    )
+
+    grow_metrics = _zone_metrics(
+        snapshot,
+        is_lights_on=photo_win.is_lights_on,
+        minutes_into_period=photo_win.minutes_into_period,
+    )
+    lung_metrics = (
+        compute_psychrometrics(
+            snapshot.lung_room.temperature_c,
+            snapshot.lung_room.relative_humidity_pct,
+            min_dew_point_spread_c=targets.min_dew_point_spread_c,
+        )
+        if snapshot.lung_room is not None
+        and snapshot.lung_room.temperature_c is not None
+        and snapshot.lung_room.relative_humidity_pct is not None
+        else None
+    )
+
+    safety_events: list[SafetyEvent] = []
+    burp_ids = _evaluate_curing_containers(snapshot.curing_containers, safety_events)
+
+    # Track door auto-tending timestamp
+    last_door_open = snapshot.counters.last_door_open_utc
+    if snapshot.growbox.contact_open:
+        last_door_open = now
+
+    manual_maint_active = (
+        snapshot.maintenance_pause_until is not None and snapshot.maintenance_pause_until > now
+    )
+    auto_tending_active = (
+        cfg.auto_tending_enabled
+        and photo_win.is_lights_on
+        and (
+            snapshot.growbox.contact_open
+            or (
+                last_door_open is not None
+                and (now - last_door_open).total_seconds() <= cfg.auto_tending_linger_seconds
+            )
+        )
+    )
+    tending_active = manual_maint_active or auto_tending_active
+
+    inspection_active = (
+        snapshot.inspection_light_until is not None and snapshot.inspection_light_until > now
+    ) or (tending_active and photo_win.is_lights_on and cfg.inspection_dim_enabled)
+
+    # P0 Emergency Flood / Leak Check
+    leak_detected = snapshot.growbox.leak_detected or (
+        snapshot.lung_room is not None and snapshot.lung_room.leak_detected
+    )
+    if leak_detected:
+        safety_events.append(
+            SafetyEvent(
+                code="water_leak_detected",
+                priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+                message_key="emergency_water_leak_lockout",
+            )
+        )
+
+    # Photoperiod & P0/P1 thermal light decision
+    light_decision = compute_light_schedule_decision(
+        photo_win,
+        hours_on=targets.hours_on,
+        lock_light_off=targets.lock_light_off,
+        canopy_temp_c=snapshot.growbox.temperature_c,
+        min_dim_percent=cfg.min_dim_percent,
+        sunrise_ramp_minutes=cfg.sunrise_ramp_minutes,
+        sunset_ramp_minutes=cfg.sunset_ramp_minutes,
+        thermal_dim_start_c=cfg.thermal_dim_start_c,
+        thermal_critical_shutoff_c=cfg.thermal_critical_shutoff_c,
+        inspection_dim_pct=(cfg.inspection_light_dim_pct if inspection_active else None),
+    )
+    if light_decision.thermal_shutoff_active:
+        safety_events.append(
+            SafetyEvent(
+                code="critical_over_temperature",
+                priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+                message_key="emergency_thermal_light_shutoff",
+            )
+        )
+    elif light_decision.thermal_dimming_active:
+        safety_events.append(
+            SafetyEvent(
+                code="high_temperature_dimming",
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                message_key="thermal_light_dimming_active",
+            )
+        )
+
+    light_actuators = _by_role(snapshot.actuators, ActuatorRole.GROW_LIGHT)
+    observed_light_w = light_actuators[0].power_w if light_actuators else None
+    safety_events.extend(
+        evaluate_light_and_dark_guards(
+            scheduled_on=light_decision.turn_on,
+            observed_power_w=observed_light_w,
+            dark_period_light_leak_guard=targets.dark_period_light_leak_guard,
+            tent_door_open=snapshot.growbox.contact_open,
+            maintenance_pause_active=manual_maint_active,
+        )
+    )
+
+    # Appliance empty-tank / fault detection (smart-plug wattage check)
+    empty_tank_detected = _check_empty_tank_wattage(snapshot.actuators, now, safety_events)
+
+    # Standby / Curing mode: release actuators & track telemetry only
+    if snapshot.operating_mode is OperatingMode.STANDBY or targets.phase is GrowthPhase.CURING:
+        updated_counters = _update_counters(
+            snapshot,
+            dt_seconds=dt_seconds,
+            is_lights_on=False,
+            light_level_pct=0.0,
+            grow_metrics=grow_metrics,
+            exhaust_on=False,
+            new_pi_integral=0.0,
+            active_moisture_intervention=False,
+            last_door_open=last_door_open,
+        )
+        return TickResult(
+            status=ControllerStatus.STANDBY,
+            reason_key="standby_monitoring",
+            active_priority=PriorityTier.P4_COMFORT_AND_EFFICIENCY,
+            commands=(),
+            safety_events=tuple(safety_events),
+            next_wakeup_utc=next_wakeup,
+            counters=updated_counters,
+            growbox_metrics=grow_metrics,
+            lung_room_metrics=lung_metrics,
+            lung_room_demand=_standby_lung_demand(
+                growbox_id, targets.phase, cfg.lung_room_max_rh_pct
+            ),
+            is_lights_on=False,
+            curing_burp_container_ids=burp_ids,
+        )
+
+    # Compute coordinated actuator commands across tent + lung room demand
+    (
+        commands,
+        status,
+        reason_key,
+        active_priority,
+        new_pi_integral,
+        lung_demand,
+        active_moisture_intervention,
+    ) = _compute_climate_and_fan_plan(
+        snapshot,
+        growbox_id=growbox_id,
+        photo_win=photo_win,
+        light_decision=light_decision,
+        grow_metrics=grow_metrics,
+        lung_metrics=lung_metrics,
+        tending_active=tending_active,
+        manual_maint_active=manual_maint_active,
+        leak_detected=leak_detected,
+        empty_tank_detected=empty_tank_detected,
+        safety_events=safety_events,
+    )
+
+    updated_counters = _update_counters(
+        snapshot,
+        dt_seconds=dt_seconds,
+        is_lights_on=light_decision.turn_on,
+        light_level_pct=light_decision.level_pct,
+        grow_metrics=grow_metrics,
+        exhaust_on=any(
+            c.role is ActuatorRole.EXHAUST_FAN and c.turn_on and (c.level_pct or 0.0) > 0.0
+            for c in commands
+        ),
+        new_pi_integral=new_pi_integral,
+        active_moisture_intervention=active_moisture_intervention,
+        last_door_open=last_door_open,
+    )
+    drying_eq = (
+        targets.phase is GrowthPhase.DRYING
+        and updated_counters.drying_equilibrium_hours >= DEFAULT_DRYING_EQUILIBRIUM_HOURS
+    )
+
+    if snapshot.operating_mode is OperatingMode.ADVISOR:
+        recommendation = _format_advisor_summary(status, reason_key, commands)
+        return TickResult(
+            status=ControllerStatus.ADVISOR_OBSERVING,
+            reason_key=reason_key,
+            active_priority=active_priority,
+            commands=(),
+            safety_events=tuple(safety_events),
+            next_wakeup_utc=next_wakeup,
+            counters=updated_counters,
+            advisor_recommendation=recommendation,
+            growbox_metrics=grow_metrics,
+            lung_room_metrics=lung_metrics,
+            lung_room_demand=lung_demand,
+            is_lights_on=photo_win.is_lights_on,
+            drying_equilibrium_reached=drying_eq,
+            curing_burp_container_ids=burp_ids,
+        )
+
+    return TickResult(
+        status=status,
+        reason_key=reason_key,
+        active_priority=active_priority,
+        commands=commands,
+        safety_events=tuple(safety_events),
+        next_wakeup_utc=next_wakeup,
+        counters=updated_counters,
+        growbox_metrics=grow_metrics,
+        lung_room_metrics=lung_metrics,
+        lung_room_demand=lung_demand,
+        is_lights_on=photo_win.is_lights_on,
+        drying_equilibrium_reached=drying_eq,
+        curing_burp_container_ids=burp_ids,
+    )
+
+
+def _compute_climate_and_fan_plan(
+    snapshot: TickSnapshot,
+    *,
+    growbox_id: str,
+    photo_win: object,
+    light_decision: object,
+    grow_metrics: PsychrometricMetrics | None,
+    lung_metrics: PsychrometricMetrics | None,
+    tending_active: bool,
+    manual_maint_active: bool,
+    leak_detected: bool,
+    empty_tank_detected: bool,
+    safety_events: list[SafetyEvent],
+) -> tuple[
+    tuple[ActuatorCommand, ...],
+    ControllerStatus,
+    str,
+    PriorityTier,
+    float,
+    LungRoomDemand | None,
+    bool,
+]:
+    from .photoperiod import LightScheduleDecision, PhotoperiodWindow
+
+    assert isinstance(photo_win, PhotoperiodWindow)
+    assert isinstance(light_decision, LightScheduleDecision)
+
+    cfg = snapshot.config
+    targets = snapshot.targets
+    now = snapshot.now_utc
+    commands: list[ActuatorCommand] = []
+
+    # 1. Always emit Grow Light command when configured
+    for light in _by_role(snapshot.actuators, ActuatorRole.GROW_LIGHT):
+        commands.append(
+            ActuatorCommand(
+                actuator_id=light.actuator_id,
+                role=ActuatorRole.GROW_LIGHT,
+                turn_on=light_decision.turn_on,
+                level_pct=light_decision.level_pct,
+                priority=light_decision.priority,
+                reason_key=light_decision.reason_key,
+            )
+        )
+
+    # P0 Leak lockout immediately closes any irrigation valves
+    if leak_detected:
+        for valve in _by_role(snapshot.actuators, ActuatorRole.IRRIGATION_VALVE):
+            commands.append(
+                ActuatorCommand(
+                    actuator_id=valve.actuator_id,
+                    role=ActuatorRole.IRRIGATION_VALVE,
+                    turn_on=False,
+                    level_pct=0.0,
+                    priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+                    reason_key="emergency_leak_lockout",
+                )
+            )
+
+    min_exhaust = cfg.min_exhaust_pct if targets.enforce_odor_negative_pressure else 0.0
+    max_exhaust = max(min_exhaust, cfg.max_exhaust_pct)
+    in_quiet = cfg.quiet_hours_enabled and is_time_in_window(
+        snapshot.local_time,
+        cfg.quiet_hours_start,
+        cfg.quiet_hours_end,
+    )
+    comfort_max_exhaust = (
+        max(min_exhaust, min(max_exhaust, cfg.quiet_max_fan_pct)) if in_quiet else max_exhaust
+    )
+
+    # Tending / Maintenance Pause mode: gentle odor-safe minimum, pause active appliances
+    if tending_active and not light_decision.thermal_shutoff_active and not leak_detected:
+        for exh in _by_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN):
+            commands.append(
+                ActuatorCommand(
+                    actuator_id=exh.actuator_id,
+                    role=ActuatorRole.EXHAUST_FAN,
+                    turn_on=min_exhaust > 0.0,
+                    level_pct=min_exhaust,
+                    priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+                    reason_key="tending_gentle_exhaust",
+                )
+            )
+        for circ in _by_role(snapshot.actuators, ActuatorRole.CIRCULATION_FAN):
+            commands.append(
+                ActuatorCommand(
+                    actuator_id=circ.actuator_id,
+                    role=ActuatorRole.CIRCULATION_FAN,
+                    turn_on=True,
+                    level_pct=cfg.min_circulation_pct,
+                    priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                    reason_key="tending_gentle_breeze",
+                )
+            )
+        for role in (
+            ActuatorRole.HUMIDIFIER,
+            ActuatorRole.DEHUMIDIFIER,
+            ActuatorRole.HEATER,
+            ActuatorRole.COOLER,
+            ActuatorRole.CO2_VALVE,
+        ):
+            for act in _by_role(snapshot.actuators, role):
+                commands.append(
+                    _guarded_binary_command(
+                        act,
+                        desired_on=False,
+                        now_utc=now,
+                        min_on_s=cfg.min_cycle_on_seconds,
+                        min_off_s=cfg.min_cycle_off_seconds,
+                        priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+                        reason_key="paused_tending",
+                    )
+                )
+        pause_status = (
+            ControllerStatus.PAUSED_MAINTENANCE
+            if manual_maint_active
+            else ControllerStatus.PAUSED_DOOR_OPEN
+        )
+        return (
+            tuple(commands),
+            pause_status,
+            "maintenance_pause" if manual_maint_active else "door_open_auto_tending",
+            PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+            snapshot.counters.pi_integral_error,
+            _standby_lung_demand(growbox_id, targets.phase, cfg.lung_room_max_rh_pct),
+            False,
+        )
+
+    temp_band = targets.day_temp_c if photo_win.is_lights_on else targets.night_temp_c
+    t_tent = snapshot.growbox.temperature_c
+    rh_tent = snapshot.growbox.relative_humidity_pct
+
+    # Evaluate Lung Room ventilation feasibility & PI authority
+    feasibility = (
+        evaluate_ventilation_feasibility(
+            source_zone=ZoneKind.LUNG_ROOM,
+            source_temp_c=lung_metrics.air_temp_c,
+            source_rh_pct=lung_metrics.relative_humidity_pct,
+            target_zone=ZoneKind.GROWBOX,
+            target_temp_c=grow_metrics.air_temp_c,
+            target_rh_pct=grow_metrics.relative_humidity_pct,
+        )
+        if grow_metrics is not None and lung_metrics is not None
+        else None
+    )
+
+    # Check P1 Botrytis / Mold / AKF ceilings
+    mold_risk = False
+    akf_ceiling_hit = False
+    if grow_metrics is not None:
+        mold_risk = (
+            grow_metrics.condensation_risk
+            or grow_metrics.relative_humidity_pct > targets.effective_max_rh_pct
+        )
+        akf_ceiling_hit = (
+            targets.akf_rh_cap_active
+            and grow_metrics.relative_humidity_pct > targets.effective_max_rh_pct
+        )
+        if mold_risk and targets.phase in (GrowthPhase.LATE_FLOWER, GrowthPhase.DRYING):
+            safety_events.append(
+                SafetyEvent(
+                    code="botrytis_mold_ceiling",
+                    priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                    message_key="high_humidity_or_dew_point_mold_guard",
+                )
+            )
+
+    # Determine error signals for PI exhaust controller
+    temp_err = temp_band.signed_error(t_tent) if t_tent is not None else 0.0
+    vpd_err = 0.0
+    if grow_metrics is not None and targets.target_leaf_vpd_kpa is not None:
+        vpd_err = targets.target_leaf_vpd_kpa.signed_error(grow_metrics.leaf_vpd_kpa)
+
+    need_cooling = temp_err > 0.0
+    need_heating = temp_err < 0.0
+    # Low VPD = air too humid; High VPD = air too dry
+    need_drying = (
+        mold_risk or vpd_err < 0.0 or (rh_tent is not None and rh_tent > targets.target_rh_pct.high)
+    )
+    need_humidifying = (
+        not mold_risk
+        and not akf_ceiling_hit
+        and not photo_win.in_pre_dark_purge
+        and (
+            vpd_err > 0.0
+            or (
+                targets.target_leaf_vpd_kpa is None
+                and rh_tent is not None
+                and rh_tent < targets.target_rh_pct.low
+            )
+        )
+    )
+
+    can_vent_cool = (
+        True
+        if feasibility is None
+        else (feasibility.can_cool_target and not feasibility.cooling_authority_exhausted)
+    )
+    can_vent_dry = (
+        True
+        if feasibility is None
+        else (feasibility.can_dehumidify_target and not feasibility.drying_authority_exhausted)
+    )
+
+    # PI calculation with asymptotic anti-windup freeze
+    pi_integral = snapshot.counters.pi_integral_error
+    proportional = 0.0
+    if need_cooling and can_vent_cool:
+        proportional = max(proportional, temp_err * _KP_TEMP)
+    if need_drying and can_vent_dry:
+        vpd_deficit = abs(min(0.0, vpd_err))
+        rh_excess = max(0.0, (rh_tent or 0.0) - targets.target_rh_pct.high)
+        proportional = max(proportional, vpd_deficit * _KP_VPD_LOW, rh_excess * 4.0)
+
+    authority_saturated = (need_cooling and not can_vent_cool) or (need_drying and not can_vent_dry)
+    if proportional > 0.0 and not authority_saturated:
+        raw_err = max(temp_err if can_vent_cool else 0.0, abs(min(0.0, vpd_err)) * 3.0)
+        pi_integral = min(_MAX_PI_INTEGRAL, pi_integral + raw_err * 0.25)
+    elif not need_cooling and not need_drying:
+        pi_integral = max(0.0, pi_integral * 0.6 - 0.5)
+
+    is_safety_override = (
+        light_decision.thermal_shutoff_active or light_decision.thermal_dimming_active or mold_risk
+    )
+    effective_fan_cap = max_exhaust if is_safety_override else comfort_max_exhaust
+
+    if light_decision.thermal_shutoff_active:
+        desired_exhaust = max_exhaust
+        exhaust_prio = PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+        exhaust_reason = "emergency_thermal_purge"
+    elif mold_risk and can_vent_dry:
+        desired_exhaust = max_exhaust
+        exhaust_prio = PriorityTier.P1_CROP_AND_MOLD_GUARD
+        exhaust_reason = "mold_guard_purge"
+    elif photo_win.in_pre_dark_purge and can_vent_dry:
+        desired_exhaust = min(effective_fan_cap, max(min_exhaust, 70.0))
+        exhaust_prio = PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
+        exhaust_reason = "pre_dark_purge"
+    elif need_humidifying or need_heating:
+        desired_exhaust = min_exhaust
+        exhaust_prio = PriorityTier.P3_AGRONOMIC_TARGET
+        exhaust_reason = "retain_heat_or_moisture"
+    elif proportional > 0.0:
+        raw_fan = min_exhaust + proportional + pi_integral * _KI_EXHAUST
+        desired_exhaust = min(effective_fan_cap, max(min_exhaust, raw_fan))
+        exhaust_prio = (
+            PriorityTier.P1_CROP_AND_MOLD_GUARD
+            if light_decision.thermal_dimming_active
+            else PriorityTier.P3_AGRONOMIC_TARGET
+        )
+        exhaust_reason = "passive_exhaust_modulation"
+    else:
+        desired_exhaust = min_exhaust
+        exhaust_prio = PriorityTier.P3_AGRONOMIC_TARGET
+        exhaust_reason = "odor_baseline"
+
+    desired_exhaust = round(desired_exhaust, 1)
+    for exh in _by_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN):
+        commands.append(
+            ActuatorCommand(
+                actuator_id=exh.actuator_id,
+                role=ActuatorRole.EXHAUST_FAN,
+                turn_on=desired_exhaust > 0.0,
+                level_pct=desired_exhaust,
+                priority=exhaust_prio,
+                reason_key=exhaust_reason,
+            )
+        )
+
+    # Canopy circulation breeze choreography (strict anti-case-hardening lock during Drying!)
+    if targets.phase is GrowthPhase.DRYING or not targets.allow_circulation_humidity_boost:
+        circ_pct = cfg.drying_circulation_pct
+        circ_reason = "drying_gentle_anti_case_hardening"
+    elif mold_risk or (rh_tent is not None and rh_tent > targets.target_rh_pct.high + 3.0):
+        circ_pct = DEFAULT_HUMIDITY_BOOST_CIRCULATION_PCT
+        circ_reason = "humidity_spike_canopy_boost"
+    else:
+        circ_pct = cfg.min_circulation_pct
+        circ_reason = "canopy_baseline_breeze"
+
+    for circ in _by_role(snapshot.actuators, ActuatorRole.CIRCULATION_FAN):
+        commands.append(
+            ActuatorCommand(
+                actuator_id=circ.actuator_id,
+                role=ActuatorRole.CIRCULATION_FAN,
+                turn_on=circ_pct > 0.0,
+                level_pct=circ_pct,
+                priority=(
+                    PriorityTier.P1_CROP_AND_MOLD_GUARD
+                    if mold_risk and targets.allow_circulation_humidity_boost
+                    else PriorityTier.P3_AGRONOMIC_TARGET
+                ),
+                reason_key=circ_reason,
+            )
+        )
+
+    # Active appliance cascade + Mutual-Exclusion Interlocks + Dehumidifier Heat-Trap Check
+    want_cooler = need_cooling and (
+        not can_vent_cool or desired_exhaust >= effective_fan_cap * 0.85
+    )
+    want_heater = need_heating and not want_cooler
+
+    # Dehumidifier heat-trap protection: in Drying (max 20 °C), avoid cooking terpenes unless P1 mold!
+    dehum_heat_blocked = (
+        t_tent is not None
+        and not mold_risk
+        and would_dehumidifier_breach_temp_ceiling(t_tent, temp_band.high + 0.8)
+    )
+    want_dehum = (
+        need_drying
+        and (mold_risk or not can_vent_dry or desired_exhaust >= effective_fan_cap * 0.75)
+        and not dehum_heat_blocked
+    )
+    # Never humidify while dehumidifying or high-exhaust purging
+    want_hum = need_humidifying and not want_dehum and desired_exhaust <= (min_exhaust + 15.0)
+    want_co2 = (
+        photo_win.is_lights_on
+        and snapshot.growbox.co2_ppm is not None
+        and snapshot.growbox.co2_ppm < 800.0
+        and desired_exhaust <= (min_exhaust + 15.0)
+    )
+
+    for hum in _by_role(snapshot.actuators, ActuatorRole.HUMIDIFIER):
+        commands.append(
+            _guarded_binary_command(
+                hum,
+                desired_on=want_hum,
+                now_utc=now,
+                min_on_s=cfg.min_cycle_on_seconds,
+                min_off_s=cfg.min_cycle_off_seconds,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                reason_key="vpd_humidifying" if want_hum else "idle",
+                target_level=targets.target_rh_pct.midpoint,
+            )
+        )
+    for dehum in _by_role(snapshot.actuators, ActuatorRole.DEHUMIDIFIER):
+        dehum_prio = (
+            PriorityTier.P1_CROP_AND_MOLD_GUARD if mold_risk else PriorityTier.P3_AGRONOMIC_TARGET
+        )
+        commands.append(
+            _guarded_binary_command(
+                dehum,
+                desired_on=want_dehum,
+                now_utc=now,
+                min_on_s=cfg.min_cycle_on_seconds,
+                min_off_s=cfg.min_cycle_off_seconds,
+                priority=dehum_prio,
+                reason_key="dehumidifying" if want_dehum else "idle",
+                target_level=targets.target_rh_pct.midpoint,
+            )
+        )
+    for heater in _by_role(snapshot.actuators, ActuatorRole.HEATER):
+        commands.append(
+            _guarded_binary_command(
+                heater,
+                desired_on=want_heater,
+                now_utc=now,
+                min_on_s=cfg.min_cycle_on_seconds,
+                min_off_s=cfg.min_cycle_off_seconds,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                reason_key="heating" if want_heater else "idle",
+                target_level=temp_band.midpoint,
+            )
+        )
+    for cooler in _by_role(snapshot.actuators, ActuatorRole.COOLER):
+        commands.append(
+            _guarded_binary_command(
+                cooler,
+                desired_on=want_cooler,
+                now_utc=now,
+                min_on_s=cfg.min_cycle_on_seconds,
+                min_off_s=cfg.min_cycle_off_seconds,
+                priority=(
+                    PriorityTier.P1_CROP_AND_MOLD_GUARD
+                    if light_decision.thermal_dimming_active
+                    else PriorityTier.P3_AGRONOMIC_TARGET
+                ),
+                reason_key="active_cooling" if want_cooler else "idle",
+                target_level=temp_band.midpoint,
+            )
+        )
+    for co2 in _by_role(snapshot.actuators, ActuatorRole.CO2_VALVE):
+        commands.append(
+            ActuatorCommand(
+                actuator_id=co2.actuator_id,
+                role=ActuatorRole.CO2_VALVE,
+                turn_on=want_co2,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                reason_key="co2_enrichment" if want_co2 else "co2_suspended_for_exhaust",
+            )
+        )
+
+    lung_demand = _build_lung_room_demand(
+        snapshot,
+        growbox_id=growbox_id,
+        lung_metrics=lung_metrics,
+        need_cooling=need_cooling,
+        need_heating=need_heating,
+        need_drying=need_drying,
+        need_humidifying=need_humidifying,
+        mold_risk=mold_risk,
+        dehum_heat_blocked=dehum_heat_blocked,
+        authority_saturated=authority_saturated,
+        safety_events=safety_events,
+    )
+
+    status, reason, prio = _resolve_headline_status(
+        snapshot=snapshot,
+        light_thermal_shutoff=light_decision.thermal_shutoff_active,
+        leak_detected=leak_detected,
+        empty_tank_detected=empty_tank_detected,
+        lung_window_open=bool(snapshot.lung_room and snapshot.lung_room.contact_open),
+        in_pre_dark_purge=photo_win.in_pre_dark_purge,
+        want_cooler=want_cooler,
+        need_cooling=need_cooling,
+        can_vent_cool=can_vent_cool,
+        want_heater=want_heater,
+        want_dehum=want_dehum,
+        mold_risk=mold_risk,
+        want_hum=want_hum,
+    )
+    active_moisture = want_hum or want_dehum
+    return (
+        tuple(commands),
+        status,
+        reason,
+        prio,
+        round(pi_integral, 4),
+        lung_demand,
+        active_moisture,
+    )
+
+
+def _build_lung_room_demand(
+    snapshot: TickSnapshot,
+    *,
+    growbox_id: str,
+    lung_metrics: PsychrometricMetrics | None,
+    need_cooling: bool,
+    need_heating: bool,
+    need_drying: bool,
+    need_humidifying: bool,
+    mold_risk: bool,
+    dehum_heat_blocked: bool,
+    authority_saturated: bool,
+    safety_events: list[SafetyEvent],
+) -> LungRoomDemand | None:
+    if snapshot.lung_room is None:
+        return None
+
+    cfg = snapshot.config
+    targets = snapshot.targets
+    window_open = snapshot.lung_room.contact_open
+
+    room_mold_breach = lung_metrics is not None and (
+        lung_metrics.relative_humidity_pct > cfg.lung_room_max_rh_pct
+        or lung_metrics.condensation_risk
+    )
+    if room_mold_breach:
+        safety_events.append(
+            SafetyEvent(
+                code="lung_room_mold_ceiling",
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                message_key="lung_room_humidity_ceiling_exceeded",
+                zone=ZoneKind.LUNG_ROOM,
+            )
+        )
+
+    outdoor_feas = (
+        evaluate_ventilation_feasibility(
+            source_zone=ZoneKind.OUTDOOR,
+            source_temp_c=snapshot.outdoor.temperature_c,
+            source_rh_pct=snapshot.outdoor.relative_humidity_pct,
+            target_zone=ZoneKind.LUNG_ROOM,
+            target_temp_c=lung_metrics.air_temp_c,
+            target_rh_pct=lung_metrics.relative_humidity_pct,
+        )
+        if lung_metrics is not None
+        and snapshot.outdoor is not None
+        and snapshot.outdoor.temperature_c is not None
+        and snapshot.outdoor.relative_humidity_pct is not None
+        else None
+    )
+
+    req_dehum = (
+        room_mold_breach
+        or mold_risk
+        or (need_drying and (authority_saturated or dehum_heat_blocked))
+    )
+    req_hum = need_humidifying and not room_mold_breach and not req_dehum
+    req_cool = need_cooling and authority_saturated
+    req_heat = need_heating and not req_cool
+
+    # Prevent exhausting expensive humidifier moisture outdoors when outdoor air is drier
+    throttle_vent = req_hum and (outdoor_feas is None or outdoor_feas.can_dehumidify_target)
+
+    desired_vent_pct: float | None = None
+    if room_mold_breach and (outdoor_feas is None or outdoor_feas.can_dehumidify_target):
+        desired_vent_pct = 100.0
+    elif throttle_vent:
+        desired_vent_pct = 0.0
+    elif req_dehum and outdoor_feas is not None and outdoor_feas.can_dehumidify_target:
+        desired_vent_pct = 75.0
+    elif req_cool and outdoor_feas is not None and outdoor_feas.can_cool_target:
+        desired_vent_pct = 75.0
+
+    close_shading = (
+        req_cool
+        and snapshot.outdoor is not None
+        and snapshot.outdoor.temperature_c is not None
+        and snapshot.outdoor.temperature_c >= 24.0
+    )
+
+    prio = (
+        PriorityTier.P1_CROP_AND_MOLD_GUARD
+        if (
+            room_mold_breach
+            or mold_risk
+            or (req_dehum and targets.phase in (GrowthPhase.LATE_FLOWER, GrowthPhase.DRYING))
+        )
+        else PriorityTier.P3_AGRONOMIC_TARGET
+    )
+
+    return LungRoomDemand(
+        growbox_id=growbox_id,
+        operating_mode=snapshot.operating_mode,
+        phase=targets.phase,
+        priority=prio,
+        window_open=window_open,
+        request_dehumidify=req_dehum and not window_open,
+        request_humidify=req_hum and not window_open,
+        request_cool=req_cool and not window_open,
+        request_heat=req_heat and not window_open,
+        throttle_ventilation=throttle_vent,
+        desired_ventilation_pct=desired_vent_pct,
+        close_shading=close_shading,
+        max_room_rh_pct=cfg.lung_room_max_rh_pct,
+        reason_key="window_open_pause" if window_open else "coupled_room_assist",
+    )
+
+
+def _standby_lung_demand(
+    growbox_id: str,
+    phase: GrowthPhase,
+    max_room_rh_pct: float,
+) -> LungRoomDemand:
+    return LungRoomDemand(
+        growbox_id=growbox_id,
+        operating_mode=OperatingMode.STANDBY,
+        phase=phase,
+        priority=PriorityTier.P4_COMFORT_AND_EFFICIENCY,
+        max_room_rh_pct=max_room_rh_pct,
+        reason_key="standby",
+    )
+
+
+def _guarded_binary_command(
+    actuator: ActuatorStateSnapshot,
+    *,
+    desired_on: bool,
+    now_utc: datetime,
+    min_on_s: float,
+    min_off_s: float,
+    priority: PriorityTier,
+    reason_key: str,
+    target_level: float | None = None,
+) -> ActuatorCommand:
+    """Enforce minimum on-time and off-time cycle guards to protect compressors and relays."""
+    final_on = desired_on
+    final_reason = reason_key
+
+    if (
+        not priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+        and actuator.last_changed_at is not None
+        and desired_on != actuator.is_on
+    ):
+        elapsed = max(0.0, (now_utc - actuator.last_changed_at).total_seconds())
+        if actuator.is_on and elapsed < min_on_s:
+            final_on = True
+            final_reason = "min_on_cycle_guard"
+        elif not actuator.is_on and elapsed < min_off_s:
+            final_on = False
+            final_reason = "min_off_cycle_guard"
+
+    return ActuatorCommand(
+        actuator_id=actuator.actuator_id,
+        role=actuator.role,
+        turn_on=final_on,
+        level_pct=round(target_level, 1) if (final_on and target_level is not None) else None,
+        priority=priority,
+        reason_key=final_reason,
+    )
+
+
+def _check_empty_tank_wattage(
+    actuators: tuple[ActuatorStateSnapshot, ...],
+    now_utc: datetime,
+    safety_events: list[SafetyEvent],
+) -> bool:
+    fault = False
+    for act in actuators:
+        if (
+            act.role in (ActuatorRole.HUMIDIFIER, ActuatorRole.DEHUMIDIFIER)
+            and act.is_on
+            and act.power_w is not None
+            and act.power_w < DEFAULT_EMPTY_TANK_MIN_WATTS
+            and (
+                act.last_changed_at is None
+                or (now_utc - act.last_changed_at).total_seconds() >= 60.0
+            )
+        ):
+            fault = True
+            safety_events.append(
+                SafetyEvent(
+                    code=f"{act.role.value}_tank_empty_or_idle",
+                    priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+                    message_key="appliance_low_wattage_check_tank",
+                )
+            )
+    return fault
+
+
+def _evaluate_curing_containers(
+    containers: tuple[CuringContainerSnapshot, ...],
+    safety_events: list[SafetyEvent],
+) -> tuple[str, ...]:
+    burp: list[str] = []
+    for jar in containers:
+        if jar.humidity_pct is not None and jar.humidity_pct >= jar.burp_alert_rh_pct:
+            burp.append(jar.container_id)
+            safety_events.append(
+                SafetyEvent(
+                    code=f"curing_burp_needed:{jar.container_id}",
+                    priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                    message_key="curing_jar_humidity_high_burp_needed",
+                )
+            )
+    return tuple(burp)
+
+
+def _resolve_headline_status(
+    *,
+    snapshot: TickSnapshot,
+    light_thermal_shutoff: bool,
+    leak_detected: bool,
+    empty_tank_detected: bool,
+    lung_window_open: bool,
+    in_pre_dark_purge: bool,
+    want_cooler: bool,
+    need_cooling: bool,
+    can_vent_cool: bool,
+    want_heater: bool,
+    want_dehum: bool,
+    mold_risk: bool,
+    want_hum: bool,
+) -> tuple[ControllerStatus, str, PriorityTier]:
+    if leak_detected:
+        return (
+            ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
+            "water_leak_detected",
+            PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+        )
+    if light_thermal_shutoff:
+        return (
+            ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
+            "critical_over_temperature",
+            PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+        )
+    if any(
+        a.manual_hold_until is not None and a.manual_hold_until > snapshot.now_utc
+        for a in snapshot.actuators
+    ):
+        return (
+            ControllerStatus.MANUAL_OVERRIDE,
+            "manual_actuator_hold_active",
+            PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+        )
+    if empty_tank_detected:
+        return (
+            ControllerStatus.FAULT_EMPTY_TANK,
+            "appliance_tank_likely_empty",
+            PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+        )
+    if mold_risk or want_dehum:
+        return (
+            ControllerStatus.DEHUMIDIFYING,
+            "mold_ceiling_guard" if mold_risk else "vpd_dehumidifying",
+            PriorityTier.P1_CROP_AND_MOLD_GUARD if mold_risk else PriorityTier.P3_AGRONOMIC_TARGET,
+        )
+    if want_cooler:
+        return (
+            ControllerStatus.COOLING_ACTIVE,
+            "active_cooling_engaged",
+            PriorityTier.P3_AGRONOMIC_TARGET,
+        )
+    if need_cooling and can_vent_cool:
+        return (
+            ControllerStatus.COOLING_PASSIVE,
+            "passive_exhaust_cooling",
+            PriorityTier.P3_AGRONOMIC_TARGET,
+        )
+    if want_heater:
+        return (
+            ControllerStatus.HEATING,
+            "active_heating_engaged",
+            PriorityTier.P3_AGRONOMIC_TARGET,
+        )
+    if want_hum:
+        return (
+            ControllerStatus.HUMIDIFYING,
+            "vpd_humidifying",
+            PriorityTier.P3_AGRONOMIC_TARGET,
+        )
+    if in_pre_dark_purge:
+        return (
+            ControllerStatus.PRE_DARK_PURGE,
+            "pre_lights_off_moisture_purge",
+            PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+        )
+    if lung_window_open:
+        return (
+            ControllerStatus.PAUSED_WINDOW_OPEN,
+            "lung_room_window_open",
+            PriorityTier.P3_AGRONOMIC_TARGET,
+        )
+    return (
+        ControllerStatus.OPTIMAL,
+        "vpd_and_climate_in_target_band",
+        PriorityTier.P3_AGRONOMIC_TARGET,
+    )
+
+
+def _zone_metrics(
+    snapshot: TickSnapshot,
+    *,
+    is_lights_on: bool,
+    minutes_into_period: float,
+) -> PsychrometricMetrics | None:
+    if snapshot.growbox.temperature_c is None or snapshot.growbox.relative_humidity_pct is None:
+        return None
+    leaf_t = (
+        snapshot.growbox.leaf_temperature_c
+        if snapshot.growbox.leaf_temperature_c is not None
+        else effective_leaf_temperature_c(
+            snapshot.growbox.temperature_c,
+            is_lights_on=is_lights_on,
+            minutes_since_light_transition=minutes_into_period,
+        )
+    )
+    return compute_psychrometrics(
+        snapshot.growbox.temperature_c,
+        snapshot.growbox.relative_humidity_pct,
+        leaf_temp_c=leaf_t,
+        min_dew_point_spread_c=snapshot.targets.min_dew_point_spread_c,
+    )
+
+
+def _update_counters(
+    snapshot: TickSnapshot,
+    *,
+    dt_seconds: float,
+    is_lights_on: bool,
+    light_level_pct: float,
+    grow_metrics: PsychrometricMetrics | None,
+    exhaust_on: bool,
+    new_pi_integral: float,
+    active_moisture_intervention: bool,
+    last_door_open: datetime | None,
+) -> PersistentCounters:
+    prev = snapshot.counters
+    dt_hours = dt_seconds / _SECONDS_PER_HOUR
+
+    # Reset daily DLI at lights-on transition when entering early minutes of photoperiod
+    dli = integrate_dli_step(
+        prev.accumulated_dli_mol_m2_d,
+        dt_seconds=dt_seconds,
+        is_lights_on=is_lights_on,
+        measured_ppfd_umol=snapshot.growbox.ppfd_umol,
+        nominal_ppfd_umol=snapshot.config.nominal_ppfd_umol,
+        dim_level_pct=light_level_pct,
+    )
+
+    akf_wear = prev.carbon_filter_wear_hours
+    if exhaust_on and dt_hours > 0.0:
+        rh = grow_metrics.relative_humidity_pct if grow_metrics is not None else 55.0
+        akf_wear = round(akf_wear + dt_hours * carbon_filter_wear_multiplier(rh), 4)
+
+    total_watts = sum(a.power_w for a in snapshot.actuators if a.power_w is not None)
+    energy_kwh = round(prev.energy_kwh_current_run + (total_watts * dt_hours) / 1000.0, 5)
+
+    # Connoisseur 60/60 drying steady-state equilibrium tracker
+    eq_hours = prev.drying_equilibrium_hours
+    if snapshot.targets.phase is GrowthPhase.DRYING and grow_metrics is not None:
+        in_jar_window = (
+            DEFAULT_DRYING_EQUILIBRIUM_MIN_RH_PCT
+            <= grow_metrics.relative_humidity_pct
+            <= DEFAULT_DRYING_EQUILIBRIUM_MAX_RH_PCT
+        )
+        if in_jar_window and not active_moisture_intervention:
+            eq_hours = round(eq_hours + dt_hours, 4)
+        elif active_moisture_intervention or grow_metrics.relative_humidity_pct > (
+            DEFAULT_DRYING_EQUILIBRIUM_MAX_RH_PCT + 2.0
+        ):
+            eq_hours = 0.0
+    else:
+        eq_hours = 0.0
+
+    # Exponential moving stability score (0..100%)
+    instant_score = 100.0
+    if grow_metrics is not None and snapshot.targets.target_leaf_vpd_kpa is not None:
+        vpd_dev = abs(snapshot.targets.target_leaf_vpd_kpa.signed_error(grow_metrics.leaf_vpd_kpa))
+        instant_score = max(0.0, 100.0 - vpd_dev * 120.0)
+    stability = round(prev.stability_score_ema * 0.9 + instant_score * 0.1, 2)
+
+    return PersistentCounters(
+        run_started_at=prev.run_started_at,
+        phase_started_at=prev.phase_started_at,
+        accumulated_dli_mol_m2_d=dli,
+        daily_irrigation_seconds=prev.daily_irrigation_seconds,
+        carbon_filter_wear_hours=akf_wear,
+        energy_kwh_current_run=energy_kwh,
+        pi_integral_error=new_pi_integral,
+        drying_equilibrium_hours=eq_hours,
+        last_door_open_utc=last_door_open,
+        last_tick_utc=snapshot.now_utc,
+        stability_score_ema=stability,
+    )
+
+
+def _compute_dt_seconds(now_utc: datetime, last_tick_utc: datetime | None) -> float:
+    if last_tick_utc is None:
+        return 0.0
+    raw = (now_utc - last_tick_utc).total_seconds()
+    return min(600.0, max(0.0, raw))
+
+
+def _by_role(
+    actuators: tuple[ActuatorStateSnapshot, ...],
+    role: ActuatorRole,
+) -> tuple[ActuatorStateSnapshot, ...]:
+    return tuple(a for a in actuators if a.role is role)
+
+
+def _format_advisor_summary(
+    status: ControllerStatus,
+    reason_key: str,
+    commands: tuple[ActuatorCommand, ...],
+) -> str:
+    parts = [f"{status.value} ({reason_key})"]
+    for cmd in commands:
+        state_txt = (
+            f"{cmd.level_pct:.0f}%"
+            if (cmd.turn_on and cmd.level_pct is not None)
+            else ("on" if cmd.turn_on else "off")
+        )
+        parts.append(f"{cmd.role.value}={state_txt}")
+    return " · ".join(parts)
