@@ -1,0 +1,57 @@
+name: Bug report
+description: Report a problem with the KrautControl integration.
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before opening an issue, check whether it has already been reported.
+        Review diagnostic files and remove private details before attaching them.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe what you expected and what happened instead.
+      placeholder: Exhaust fan stayed at minimum level despite high temperature.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: List the steps, or say when/how often the problem occurs.
+      placeholder: |
+        1. Configure ...
+        2. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: setup
+    attributes:
+      label: Configured sensors and actuators (if relevant)
+      description: Mention the entity domains or hardware adapters involved (for example AC Infinity UIS, smart plug humidifier, room ventilation).
+    validations:
+      required: false
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Versions
+      placeholder: |
+        Home Assistant: 2026.11.0
+        KrautControl: 0.1.0
+    validations:
+      required: false
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics or relevant log excerpt (optional)
+      description: Attach the integration diagnostics after creating the issue, if useful.
+    validations:
+      required: false

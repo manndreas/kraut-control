@@ -1,0 +1,16 @@
+version: 2
+updates:
+  # Keeps the SHA-pinned workflow actions current.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  # Keeps the lint and test tools in requirements-test.txt current.
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # These follow the supported Home Assistant release and move together by hand.
+      - dependency-name: homeassistant
+      - dependency-name: pytest-homeassistant

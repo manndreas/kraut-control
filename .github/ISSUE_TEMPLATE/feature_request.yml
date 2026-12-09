@@ -1,0 +1,34 @@
+name: Feature request
+description: Suggest a capability, adapter, or improvement for KrautControl.
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check existing issues before submitting. Keep user experience simple by default when proposing advanced options.
+
+  - type: textarea
+    id: request
+    attributes:
+      label: What problem or need would this address?
+      description: Describe the growbox or automation use case and what you would like KrautControl to do.
+      placeholder: I would like to ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: hardware
+    attributes:
+      label: Hardware / Home Assistant entities involved (optional)
+      description: List entity domains, attributes, or device integrations that should be supported.
+    validations:
+      required: false
+
+  - type: textarea
+    id: additional_context
+    attributes:
+      label: Additional context (optional)
+    validations:
+      required: false

@@ -1,0 +1,10 @@
+# Test and lint dependencies.
+#
+# Pin Home Assistant and its official test helpers to the supported release.
+homeassistant==2026.11.0
+pytest-homeassistant @ https://github.com/home-assistant/core/archive/refs/tags/2026.11.0.tar.gz#subdirectory=packages/pytest-homeassistant
+ruff==0.17.6
+# Type-check against the Home Assistant release above.
+mypy==2.4.1
+# Coverage gate of the CI test run; the threshold is in pyproject.toml.
+pytest-cov==7.1.0

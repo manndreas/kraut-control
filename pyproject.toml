@@ -1,0 +1,37 @@
+[project]
+name = "kraut-control"
+version = "0.1.0"
+requires-python = ">=3.14"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p tests.components.kraut_control._windows_shims -p no:respx"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["."]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["ASYNC", "B", "E4", "E7", "E9", "F", "I", "UP"]
+ignore = ["B009", "B010"]
+
+[tool.mypy]
+python_version = "3.14"
+files = ["custom_components/kraut_control"]
+strict = true
+
+[tool.pyright]
+include = ["custom_components", "tests", "tools"]
+pythonVersion = "3.14"
+
+[tool.coverage.run]
+source = ["custom_components/kraut_control"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 98
+show_missing = true
+skip_covered = true

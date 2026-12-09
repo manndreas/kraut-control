@@ -1,0 +1,19 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Growbox einrichten",
+        "description": "Erstellt eine neue KrautControl-Steuerung für eine Growbox.",
+        "data": {
+          "name": "Name"
+        },
+        "data_description": {
+          "name": "Anzeigename dieser Growbox."
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Eine Growbox mit diesem Namen ist bereits eingerichtet."
+    }
+  }
+}

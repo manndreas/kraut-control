@@ -1,0 +1,19 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up Growbox",
+        "description": "Create a KrautControl growbox controller.",
+        "data": {
+          "name": "Name"
+        },
+        "data_description": {
+          "name": "Display name for this growbox."
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "A growbox with this name is already configured."
+    }
+  }
+}
