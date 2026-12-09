@@ -1,0 +1,402 @@
+"""Immutable, Home Assistant-free domain models for KrautControl."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, time
+from enum import IntEnum, StrEnum
+
+
+class OperatingMode(StrEnum):
+    """Top-level operating modes of a growbox controller."""
+
+    AUTOPILOT = "autopilot"
+    ADVISOR = "advisor"
+    STANDBY = "standby"
+
+
+class GeneticsType(StrEnum):
+    """Plant genetics determining photoperiod coupling across phases."""
+
+    PHOTOPERIOD = "photoperiod"
+    AUTOFLOWER = "autoflower"
+
+
+class GrowthPhase(StrEnum):
+    """Lifecycle stages from propagation through drying and curing."""
+
+    SEEDLING = "seedling"
+    EARLY_VEG = "early_veg"
+    LATE_VEG = "late_veg"
+    STRETCH = "stretch"
+    EARLY_FLOWER = "early_flower"
+    LATE_FLOWER = "late_flower"
+    DRYING = "drying"
+    CURING = "curing"
+
+
+class SubstrateType(StrEnum):
+    """Root-zone media presets for irrigation and crop steering."""
+
+    STANDARD_SOIL = "standard_soil"
+    LIVING_SOIL = "living_soil"
+    COCO_ROCKWOOL = "coco_rockwool"
+
+
+class ZoneKind(StrEnum):
+    """Coupled environmental zones modeled by the psychrometric engine."""
+
+    GROWBOX = "growbox"
+    LUNG_ROOM = "lung_room"
+    OUTDOOR = "outdoor"
+
+
+class SensorPlacement(StrEnum):
+    """Physical placement of a sensor inside a zone."""
+
+    CANOPY = "canopy"
+    LOWER = "lower"
+    CONTROLLER_PROBE = "controller_probe"
+    AMBIENT = "ambient"
+
+
+class FusionStrategy(StrEnum):
+    """Multi-sensor aggregation strategy."""
+
+    AVERAGE = "average"
+    CANOPY_PRIORITY = "canopy_priority"
+    WORST_CASE = "worst_case"
+
+
+class PriorityTier(IntEnum):
+    """5-tier conflict-resolution hierarchy (lower value = higher urgency)."""
+
+    P0_LIFE_AND_FLOOD_SAFETY = 0
+    P1_CROP_AND_MOLD_GUARD = 1
+    P2_EQUIPMENT_AND_FILTER_GUARD = 2
+    P3_AGRONOMIC_TARGET = 3
+    P4_COMFORT_AND_EFFICIENCY = 4
+
+    def outranks_or_equals(self, other: PriorityTier) -> bool:
+        """Return True when this tier has higher or equal urgency than ``other``."""
+        return int(self) <= int(other)
+
+
+class ControllerStatus(StrEnum):
+    """Discrete, Recorder-friendly ENUM states for ``sensor.<name>_status``."""
+
+    OPTIMAL = "optimal"
+    COOLING_PASSIVE = "cooling_passive"
+    COOLING_ACTIVE = "cooling_active"
+    HEATING = "heating"
+    HUMIDIFYING = "humidifying"
+    DEHUMIDIFYING = "dehumidifying"
+    PRE_DARK_PURGE = "pre_dark_purge"
+    PAUSED_DOOR_OPEN = "paused_door_open"
+    PAUSED_WINDOW_OPEN = "paused_window_open"
+    PAUSED_MAINTENANCE = "paused_maintenance"
+    MANUAL_OVERRIDE = "manual_override"
+    ADVISOR_OBSERVING = "advisor_observing"
+    STANDBY = "standby"
+    FAULT_EMPTY_TANK = "fault_empty_tank"
+    EMERGENCY_THERMAL_CUTOFF = "emergency_thermal_cutoff"
+    EMERGENCY_LEAK_LOCKOUT = "emergency_leak_lockout"
+
+
+class ActuatorRole(StrEnum):
+    """Standardized capability roles mapped by hardware adapters."""
+
+    GROW_LIGHT = "grow_light"
+    EXHAUST_FAN = "exhaust_fan"
+    CIRCULATION_FAN = "circulation_fan"
+    HUMIDIFIER = "humidifier"
+    DEHUMIDIFIER = "dehumidifier"
+    HEATER = "heater"
+    COOLER = "cooler"
+    ROOM_VENTILATION = "room_ventilation"
+    SHADING_COVER = "shading_cover"
+    CO2_VALVE = "co2_valve"
+    IRRIGATION_VALVE = "irrigation_valve"
+
+
+class StandbyReleasePolicy(StrEnum):
+    """Lung-room actuator behavior once all sharing growboxes enter standby."""
+
+    RELEASE_ONLY = "release_only"
+    APPLY_BASELINE_PRESET = "apply_baseline_preset"
+
+
+class ThermalEffect(StrEnum):
+    """Direction of sensible thermal side effects caused by an actuator."""
+
+    HEATS = "heats"
+    COOLS = "cools"
+    NEUTRAL = "neutral"
+
+
+class MoistureEffect(StrEnum):
+    """Direction of absolute-humidity change caused by an actuator."""
+
+    HUMIDIFIES = "humidifies"
+    DEHUMIDIFIES = "dehumidifies"
+    EXCHANGES_AIR = "exchanges_air"
+    NEUTRAL = "neutral"
+
+
+@dataclass(frozen=True, slots=True)
+class RangeBand:
+    """Closed target interval ``[low, high]``."""
+
+    low: float
+    high: float
+
+    def __post_init__(self) -> None:
+        if self.low > self.high:
+            msg = f"RangeBand low ({self.low}) must be <= high ({self.high})"
+            raise ValueError(msg)
+
+    @property
+    def midpoint(self) -> float:
+        """Return the center of the target band."""
+        return (self.low + self.high) / 2.0
+
+    def contains(self, value: float, *, tolerance: float = 0.0) -> bool:
+        """Return True if ``value`` lies inside ``[low - tolerance, high + tolerance]``."""
+        return (self.low - tolerance) <= value <= (self.high + tolerance)
+
+    def signed_error(self, value: float) -> float:
+        """Return ``0.0`` inside band, negative below ``low``, positive above ``high``."""
+        if value < self.low:
+            return value - self.low
+        if value > self.high:
+            return value - self.high
+        return 0.0
+
+    def shifted(
+        self, delta: float, *, floor: float | None = None, ceiling: float | None = None
+    ) -> RangeBand:
+        """Return a shifted band optionally clamped to ``[floor, ceiling]``."""
+        low = self.low + delta
+        high = self.high + delta
+        if floor is not None:
+            low = max(floor, low)
+            high = max(floor, high)
+        if ceiling is not None:
+            low = min(ceiling, low)
+            high = min(ceiling, high)
+        return RangeBand(low=round(low, 4), high=round(high, 4))
+
+
+@dataclass(frozen=True, slots=True)
+class ActuatorSideEffectProfile:
+    """Coupled thermodynamic impact of running an actuator."""
+
+    role: ActuatorRole
+    thermal_effect: ThermalEffect
+    moisture_effect: MoistureEffect
+    sensible_heat_factor: float = 0.0
+    causes_heat_trap_in_closed_zone: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class SensorSample:
+    """Single environmental sensor input prior to fusion."""
+
+    sensor_id: str
+    value: float | None
+    placement: SensorPlacement = SensorPlacement.AMBIENT
+    is_available: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class FusedChannelResult:
+    """Result of multi-sensor fusion and outlier/availability filtering."""
+
+    value: float | None
+    active_sensor_ids: tuple[str, ...] = ()
+    rejected_outlier_ids: tuple[str, ...] = ()
+    unavailable_sensor_ids: tuple[str, ...] = ()
+    degraded: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ZoneEnvironment:
+    """Fused environmental state of one zone at a single instant."""
+
+    zone: ZoneKind
+    temperature_c: float | None
+    relative_humidity_pct: float | None
+    leaf_temperature_c: float | None = None
+    co2_ppm: float | None = None
+    ppfd_umol: float | None = None
+    contact_open: bool = False
+    leak_detected: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class PsychrometricMetrics:
+    """Derived psychrometric metrics for a zone."""
+
+    air_temp_c: float
+    relative_humidity_pct: float
+    leaf_temp_c: float
+    saturation_vapor_pressure_air_kpa: float
+    actual_vapor_pressure_kpa: float
+    air_vpd_kpa: float
+    leaf_vpd_kpa: float
+    dew_point_c: float
+    air_dew_point_spread_c: float
+    leaf_dew_point_spread_c: float
+    absolute_humidity_g_m3: float
+    condensation_risk: bool
+
+
+@dataclass(frozen=True, slots=True)
+class VentilationFeasibility:
+    """Physical air-exchange feasibility and PI anti-windup authority state."""
+
+    source_zone: ZoneKind
+    target_zone: ZoneKind
+    temp_delta_c: float
+    absolute_humidity_delta_g_m3: float
+    can_cool_target: bool
+    can_heat_target: bool
+    can_dehumidify_target: bool
+    can_humidify_target: bool
+    cooling_authority_exhausted: bool
+    drying_authority_exhausted: bool
+
+
+@dataclass(frozen=True, slots=True)
+class PhaseProfile:
+    """Horticultural preset before genetics and hardware adjustments."""
+
+    phase: GrowthPhase
+    photoperiod_hours_on: float
+    day_temp_c: RangeBand
+    night_temp_c: RangeBand
+    target_rh_pct: RangeBand
+    hard_max_rh_pct: float
+    target_leaf_vpd_kpa: RangeBand | None
+    target_dli_mol_m2_d: RangeBand | None
+    min_dew_point_spread_c: float
+    lock_light_off: bool = False
+    dark_period_light_leak_guard: bool = False
+    allow_circulation_humidity_boost: bool = True
+    enforce_odor_negative_pressure: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class EffectivePhaseTargets:
+    """Resolved targets after applying genetics, AKF caps, and user offsets."""
+
+    phase: GrowthPhase
+    genetics: GeneticsType
+    hours_on: float
+    hours_off: float
+    day_temp_c: RangeBand
+    night_temp_c: RangeBand
+    target_rh_pct: RangeBand
+    effective_max_rh_pct: float
+    akf_rh_cap_active: bool
+    target_leaf_vpd_kpa: RangeBand | None
+    target_dli_mol_m2_d: RangeBand | None
+    target_ppfd_umol: RangeBand | None
+    min_dew_point_spread_c: float
+    lock_light_off: bool
+    dark_period_light_leak_guard: bool
+    allow_circulation_humidity_boost: bool
+    enforce_odor_negative_pressure: bool
+
+
+@dataclass(frozen=True, slots=True)
+class SubstrateProfile:
+    """Irrigation and crop-steering parameters for a root-zone medium."""
+
+    substrate: SubstrateType
+    veg_vwc_pct: RangeBand
+    flower_vwc_pct: RangeBand
+    pulse_seconds: int
+    soak_minutes: int
+    post_lights_on_delay_minutes: int
+    pre_lights_off_cutoff_minutes: int
+    min_delta_vwc_pct: float
+    max_unresponsive_pulses: int
+
+
+@dataclass(frozen=True, slots=True)
+class ActuatorStateSnapshot:
+    """Current observed state of a managed hardware actuator."""
+
+    actuator_id: str
+    role: ActuatorRole
+    is_on: bool
+    level_pct: float | None = None
+    power_w: float | None = None
+    manual_hold_until: datetime | None = None
+    last_changed_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ActuatorCommand:
+    """Desired command emitted by the pure controller engine."""
+
+    actuator_id: str
+    role: ActuatorRole
+    turn_on: bool
+    level_pct: float | None = None
+    preset_mode: str | None = None
+    priority: PriorityTier = PriorityTier.P3_AGRONOMIC_TARGET
+    reason_key: str = "optimal"
+
+
+@dataclass(frozen=True, slots=True)
+class SafetyEvent:
+    """Structured safety or hardware-health event raised during a tick."""
+
+    code: str
+    priority: PriorityTier
+    message_key: str
+    zone: ZoneKind = ZoneKind.GROWBOX
+
+
+@dataclass(frozen=True, slots=True)
+class PersistentCounters:
+    """Reboot-persisted operational counters carried across ticks."""
+
+    run_started_at: datetime | None = None
+    phase_started_at: datetime | None = None
+    accumulated_dli_mol_m2_d: float = 0.0
+    daily_irrigation_seconds: tuple[tuple[str, float], ...] = ()
+    carbon_filter_wear_hours: float = 0.0
+    energy_kwh_current_run: float = 0.0
+
+
+@dataclass(frozen=True, slots=True)
+class TickSnapshot:
+    """Complete immutable input snapshot for a single deterministic engine tick."""
+
+    now_utc: datetime
+    local_time: time
+    operating_mode: OperatingMode
+    targets: EffectivePhaseTargets
+    growbox: ZoneEnvironment
+    lung_room: ZoneEnvironment | None = None
+    outdoor: ZoneEnvironment | None = None
+    actuators: tuple[ActuatorStateSnapshot, ...] = ()
+    counters: PersistentCounters = field(default_factory=PersistentCounters)
+    maintenance_pause_until: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TickResult:
+    """Complete deterministic decision output produced by one engine tick."""
+
+    status: ControllerStatus
+    reason_key: str
+    active_priority: PriorityTier
+    commands: tuple[ActuatorCommand, ...]
+    safety_events: tuple[SafetyEvent, ...]
+    next_wakeup_utc: datetime
+    counters: PersistentCounters
+    advisor_recommendation: str | None = None

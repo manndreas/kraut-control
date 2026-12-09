@@ -1,0 +1,280 @@
+"""Built-in horticulture lifecycle presets, genetics scaling, and substrate profiles."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from types import MappingProxyType
+from typing import Final
+
+from ..const import (
+    DEFAULT_AUTOFLOWER_HOURS_ON,
+    DEFAULT_CARBON_FILTER_INSTALLED,
+    DEFAULT_CARBON_FILTER_MAX_RH_PCT,
+    DEFAULT_MIN_DEW_POINT_SPREAD_C,
+    FLOWER_MIN_DEW_POINT_SPREAD_C,
+    LATE_FLOWER_MIN_DEW_POINT_SPREAD_C,
+    MAX_VALID_RH_PCT,
+    MIN_VALID_RH_PCT,
+)
+from .models import (
+    EffectivePhaseTargets,
+    GeneticsType,
+    GrowthPhase,
+    PhaseProfile,
+    RangeBand,
+    SubstrateProfile,
+    SubstrateType,
+)
+
+_SECONDS_PER_HOUR: Final = 3600.0
+_UMOL_PER_MOL: Final = 1_000_000.0
+
+PHASE_PROFILES: Final[Mapping[GrowthPhase, PhaseProfile]] = MappingProxyType(
+    {
+        GrowthPhase.SEEDLING: PhaseProfile(
+            phase=GrowthPhase.SEEDLING,
+            photoperiod_hours_on=18.0,
+            day_temp_c=RangeBand(24.0, 25.0),
+            night_temp_c=RangeBand(21.5, 22.5),
+            target_rh_pct=RangeBand(65.0, 72.0),
+            hard_max_rh_pct=75.0,
+            target_leaf_vpd_kpa=RangeBand(0.4, 0.8),
+            target_dli_mol_m2_d=RangeBand(12.0, 18.0),
+            min_dew_point_spread_c=DEFAULT_MIN_DEW_POINT_SPREAD_C,
+        ),
+        GrowthPhase.EARLY_VEG: PhaseProfile(
+            phase=GrowthPhase.EARLY_VEG,
+            photoperiod_hours_on=18.0,
+            day_temp_c=RangeBand(24.5, 25.5),
+            night_temp_c=RangeBand(21.0, 22.0),
+            target_rh_pct=RangeBand(60.0, 65.0),
+            hard_max_rh_pct=68.0,
+            target_leaf_vpd_kpa=RangeBand(0.8, 1.0),
+            target_dli_mol_m2_d=RangeBand(20.0, 30.0),
+            min_dew_point_spread_c=DEFAULT_MIN_DEW_POINT_SPREAD_C,
+        ),
+        GrowthPhase.LATE_VEG: PhaseProfile(
+            phase=GrowthPhase.LATE_VEG,
+            photoperiod_hours_on=18.0,
+            day_temp_c=RangeBand(24.5, 25.5),
+            night_temp_c=RangeBand(20.5, 21.5),
+            target_rh_pct=RangeBand(55.0, 60.0),
+            hard_max_rh_pct=65.0,
+            target_leaf_vpd_kpa=RangeBand(0.9, 1.2),
+            target_dli_mol_m2_d=RangeBand(30.0, 40.0),
+            min_dew_point_spread_c=DEFAULT_MIN_DEW_POINT_SPREAD_C,
+        ),
+        GrowthPhase.STRETCH: PhaseProfile(
+            phase=GrowthPhase.STRETCH,
+            photoperiod_hours_on=12.0,
+            day_temp_c=RangeBand(24.0, 25.0),
+            night_temp_c=RangeBand(22.0, 23.0),
+            target_rh_pct=RangeBand(52.0, 58.0),
+            hard_max_rh_pct=62.0,
+            target_leaf_vpd_kpa=RangeBand(1.0, 1.3),
+            target_dli_mol_m2_d=RangeBand(35.0, 45.0),
+            min_dew_point_spread_c=FLOWER_MIN_DEW_POINT_SPREAD_C,
+            dark_period_light_leak_guard=True,
+        ),
+        GrowthPhase.EARLY_FLOWER: PhaseProfile(
+            phase=GrowthPhase.EARLY_FLOWER,
+            photoperiod_hours_on=12.0,
+            day_temp_c=RangeBand(24.0, 25.0),
+            night_temp_c=RangeBand(20.0, 21.0),
+            target_rh_pct=RangeBand(48.0, 52.0),
+            hard_max_rh_pct=58.0,
+            target_leaf_vpd_kpa=RangeBand(1.2, 1.4),
+            target_dli_mol_m2_d=RangeBand(40.0, 50.0),
+            min_dew_point_spread_c=FLOWER_MIN_DEW_POINT_SPREAD_C,
+            dark_period_light_leak_guard=True,
+        ),
+        GrowthPhase.LATE_FLOWER: PhaseProfile(
+            phase=GrowthPhase.LATE_FLOWER,
+            photoperiod_hours_on=12.0,
+            day_temp_c=RangeBand(22.0, 24.0),
+            night_temp_c=RangeBand(18.0, 20.0),
+            target_rh_pct=RangeBand(42.0, 48.0),
+            hard_max_rh_pct=52.0,
+            target_leaf_vpd_kpa=RangeBand(1.3, 1.6),
+            target_dli_mol_m2_d=RangeBand(35.0, 45.0),
+            min_dew_point_spread_c=LATE_FLOWER_MIN_DEW_POINT_SPREAD_C,
+            dark_period_light_leak_guard=True,
+        ),
+        GrowthPhase.DRYING: PhaseProfile(
+            phase=GrowthPhase.DRYING,
+            photoperiod_hours_on=0.0,
+            day_temp_c=RangeBand(18.0, 20.0),
+            night_temp_c=RangeBand(18.0, 20.0),
+            target_rh_pct=RangeBand(55.0, 60.0),
+            hard_max_rh_pct=62.0,
+            target_leaf_vpd_kpa=RangeBand(0.7, 0.9),
+            target_dli_mol_m2_d=None,
+            min_dew_point_spread_c=FLOWER_MIN_DEW_POINT_SPREAD_C,
+            lock_light_off=True,
+            allow_circulation_humidity_boost=False,
+            enforce_odor_negative_pressure=True,
+        ),
+        GrowthPhase.CURING: PhaseProfile(
+            phase=GrowthPhase.CURING,
+            photoperiod_hours_on=0.0,
+            day_temp_c=RangeBand(17.0, 21.0),
+            night_temp_c=RangeBand(17.0, 21.0),
+            target_rh_pct=RangeBand(58.0, 62.0),
+            hard_max_rh_pct=64.0,
+            target_leaf_vpd_kpa=None,
+            target_dli_mol_m2_d=None,
+            min_dew_point_spread_c=FLOWER_MIN_DEW_POINT_SPREAD_C,
+            lock_light_off=True,
+            allow_circulation_humidity_boost=False,
+            enforce_odor_negative_pressure=False,
+        ),
+    }
+)
+
+SUBSTRATE_PROFILES: Final[Mapping[SubstrateType, SubstrateProfile]] = MappingProxyType(
+    {
+        SubstrateType.STANDARD_SOIL: SubstrateProfile(
+            substrate=SubstrateType.STANDARD_SOIL,
+            veg_vwc_pct=RangeBand(38.0, 62.0),
+            flower_vwc_pct=RangeBand(32.0, 58.0),
+            pulse_seconds=20,
+            soak_minutes=5,
+            post_lights_on_delay_minutes=30,
+            pre_lights_off_cutoff_minutes=120,
+            min_delta_vwc_pct=1.5,
+            max_unresponsive_pulses=3,
+        ),
+        SubstrateType.LIVING_SOIL: SubstrateProfile(
+            substrate=SubstrateType.LIVING_SOIL,
+            veg_vwc_pct=RangeBand(48.0, 60.0),
+            flower_vwc_pct=RangeBand(45.0, 56.0),
+            pulse_seconds=15,
+            soak_minutes=8,
+            post_lights_on_delay_minutes=30,
+            pre_lights_off_cutoff_minutes=150,
+            min_delta_vwc_pct=1.0,
+            max_unresponsive_pulses=3,
+        ),
+        SubstrateType.COCO_ROCKWOOL: SubstrateProfile(
+            substrate=SubstrateType.COCO_ROCKWOOL,
+            veg_vwc_pct=RangeBand(50.0, 68.0),
+            flower_vwc_pct=RangeBand(35.0, 62.0),
+            pulse_seconds=12,
+            soak_minutes=4,
+            post_lights_on_delay_minutes=90,
+            pre_lights_off_cutoff_minutes=180,
+            min_delta_vwc_pct=2.0,
+            max_unresponsive_pulses=2,
+        ),
+    }
+)
+
+
+def get_phase_profile(phase: GrowthPhase) -> PhaseProfile:
+    """Return the built-in horticultural profile for ``phase``."""
+    return PHASE_PROFILES[phase]
+
+
+def get_substrate_profile(substrate: SubstrateType) -> SubstrateProfile:
+    """Return the built-in irrigation steering profile for ``substrate``."""
+    return SUBSTRATE_PROFILES[substrate]
+
+
+def dli_from_ppfd(ppfd_umol: float, hours_on: float) -> float:
+    """Compute Daily Light Integral (``mol/m²/d``) from instantaneous PPFD and hours on."""
+    if ppfd_umol <= 0.0 or hours_on <= 0.0:
+        return 0.0
+    clamped_hours = min(24.0, hours_on)
+    return round((ppfd_umol * clamped_hours * _SECONDS_PER_HOUR) / _UMOL_PER_MOL, 3)
+
+
+def ppfd_from_dli(dli_mol_m2_d: float, hours_on: float) -> float:
+    """Compute target canopy PPFD (``µmol/m²/s``) required to reach ``dli_mol_m2_d``."""
+    if dli_mol_m2_d <= 0.0 or hours_on <= 0.0:
+        return 0.0
+    clamped_hours = min(24.0, hours_on)
+    return round((dli_mol_m2_d * _UMOL_PER_MOL) / (clamped_hours * _SECONDS_PER_HOUR), 1)
+
+
+def resolve_effective_targets(
+    phase: GrowthPhase | PhaseProfile,
+    *,
+    genetics: GeneticsType = GeneticsType.PHOTOPERIOD,
+    autoflower_hours_on: float = DEFAULT_AUTOFLOWER_HOURS_ON,
+    hours_on_override: float | None = None,
+    carbon_filter_installed: bool = DEFAULT_CARBON_FILTER_INSTALLED,
+    propagation_dome_used: bool = False,
+    akf_max_rh_pct: float = DEFAULT_CARBON_FILTER_MAX_RH_PCT,
+    day_temp_offset_c: float = 0.0,
+    night_temp_offset_c: float = 0.0,
+    vpd_offset_kpa: float = 0.0,
+) -> EffectivePhaseTargets:
+    """Resolve effective targets after applying genetics, AKF moisture caps, and user offsets."""
+    profile = phase if isinstance(phase, PhaseProfile) else PHASE_PROFILES[phase]
+
+    if profile.lock_light_off:
+        hours_on = 0.0
+        leak_guard = False
+    elif hours_on_override is not None:
+        hours_on = min(24.0, max(0.0, hours_on_override))
+        leak_guard = profile.dark_period_light_leak_guard and genetics is GeneticsType.PHOTOPERIOD
+    elif genetics is GeneticsType.AUTOFLOWER:
+        hours_on = min(24.0, max(1.0, autoflower_hours_on))
+        leak_guard = False
+    else:
+        hours_on = profile.photoperiod_hours_on
+        leak_guard = profile.dark_period_light_leak_guard
+
+    hours_off = round(24.0 - hours_on, 4)
+
+    effective_max_rh = profile.hard_max_rh_pct
+    rh_low = profile.target_rh_pct.low
+    rh_high = profile.target_rh_pct.high
+    akf_cap_active = False
+
+    if carbon_filter_installed and not propagation_dome_used and effective_max_rh > akf_max_rh_pct:
+        effective_max_rh = akf_max_rh_pct
+        akf_cap_active = True
+        rh_high = min(rh_high, akf_max_rh_pct)
+        rh_low = min(rh_low, rh_high)
+
+    target_rh = RangeBand(
+        low=max(MIN_VALID_RH_PCT, round(rh_low, 2)),
+        high=min(MAX_VALID_RH_PCT, round(rh_high, 2)),
+    )
+
+    day_temp = profile.day_temp_c.shifted(day_temp_offset_c)
+    night_temp = profile.night_temp_c.shifted(night_temp_offset_c)
+
+    target_vpd = (
+        profile.target_leaf_vpd_kpa.shifted(vpd_offset_kpa, floor=0.1, ceiling=3.0)
+        if profile.target_leaf_vpd_kpa is not None
+        else None
+    )
+
+    target_ppfd: RangeBand | None = None
+    if profile.target_dli_mol_m2_d is not None and hours_on > 0.0:
+        target_ppfd = RangeBand(
+            low=ppfd_from_dli(profile.target_dli_mol_m2_d.low, hours_on),
+            high=ppfd_from_dli(profile.target_dli_mol_m2_d.high, hours_on),
+        )
+
+    return EffectivePhaseTargets(
+        phase=profile.phase,
+        genetics=genetics,
+        hours_on=hours_on,
+        hours_off=hours_off,
+        day_temp_c=day_temp,
+        night_temp_c=night_temp,
+        target_rh_pct=target_rh,
+        effective_max_rh_pct=round(effective_max_rh, 2),
+        akf_rh_cap_active=akf_cap_active,
+        target_leaf_vpd_kpa=target_vpd,
+        target_dli_mol_m2_d=profile.target_dli_mol_m2_d,
+        target_ppfd_umol=target_ppfd,
+        min_dew_point_spread_c=profile.min_dew_point_spread_c,
+        lock_light_off=profile.lock_light_off,
+        dark_period_light_leak_guard=leak_guard,
+        allow_circulation_humidity_boost=profile.allow_circulation_humidity_boost,
+        enforce_odor_negative_pressure=profile.enforce_odor_negative_pressure,
+    )

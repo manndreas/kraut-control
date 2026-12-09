@@ -445,11 +445,11 @@ Enabled only when one or more `"irrigation_zone"` subentries exist:
 
 ### Phase 1 — Pure Domain Models, Physics & Profiles (`v0.1`)
 
-- [ ] Immutable typed models (`TickSnapshot`, `TickResult`, zones, side effects, priority levels) (`engine/models.py`, `const.py`)
-- [ ] Psychrometrics engine (`engine/psychrometrics.py`): Air VPD, day/night Leaf VPD with stomatal transition ramp, dew-point spread, `g/m³` feasibility, and actuator thermal side effects
-- [ ] Multi-sensor fusion (`engine/fusion.py`): weighting modes, IR leaf-probe plausibility clamping, outlier filtering, and offline-sensor fallback
-- [ ] Built-in phase & substrate profiles (`engine/profiles.py`): *Seedling* through *Drying (`60/60`)* & *Curing*, decoupled `Photoperiod` vs. `Autoflower` genetics, AKF humidity ceiling
-- [ ] Deterministic unit & property-based tests (`>= 98%` statement and branch coverage)
+- [x] Immutable typed models (`TickSnapshot`, `TickResult`, zones, side effects, priority levels) (`engine/models.py`, `const.py`)
+- [x] Psychrometrics engine (`engine/psychrometrics.py`): Air VPD, day/night Leaf VPD with stomatal transition ramp, dew-point spread, `g/m³` feasibility, and actuator thermal side effects
+- [x] Multi-sensor fusion (`engine/fusion.py`): weighting modes, IR leaf-probe plausibility clamping, outlier filtering, and offline-sensor fallback
+- [x] Built-in phase & substrate profiles (`engine/profiles.py`): *Seedling* through *Drying (`60/60`)* & *Curing*, decoupled `Photoperiod` vs. `Autoflower` genetics, AKF humidity ceiling
+- [x] Deterministic unit & property-based tests (`>= 98%` statement and branch coverage)
 
 ### Phase 2 — Universal Hardware Adapters, Flows & Persistence (`v0.2`)
 
