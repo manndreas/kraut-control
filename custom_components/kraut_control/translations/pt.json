@@ -799,6 +799,9 @@
       "condensation_risk": {
         "name": "Risco de condensação / mofo"
       },
+      "dark_period_light_leak": {
+        "name": "Fuga de luz no período escuro da floração"
+      },
       "sensor_degraded": {
         "name": "Fusão de sensores degradada"
       },
@@ -1001,6 +1004,18 @@
         }
       }
     },
+    "dark_period_light_leak": {
+      "name": "Fuga de luz detetada no período escuro da floração",
+      "description": "Dispara imediatamente quando a porta da tenda abre durante o período escuro da floração fotoperiódica sem pausa de manutenção.",
+      "fields": {
+        "behavior": {
+          "name": "Acionar quando"
+        },
+        "for": {
+          "name": "Durante pelo menos"
+        }
+      }
+    },
     "irrigation_lockout": {
       "name": "Bloqueio de segurança da rega acionado",
       "description": "Aciona quando uma zona de rega bloqueia devido a fuga, depósito vazio, limite diário ou falta de resposta da humidade.",
@@ -1063,6 +1078,18 @@
         }
       }
     },
+    "dark_period_light_leak": {
+      "name": "Fuga de luz ativa no período escuro da floração",
+      "description": "Verifica se a porta da tenda está aberta durante o período escuro da floração fotoperiódica.",
+      "fields": {
+        "behavior": {
+          "name": "A condição passa se"
+        },
+        "for": {
+          "name": "Durante pelo menos"
+        }
+      }
+    },
     "irrigation_lockout": {
       "name": "Bloqueio de segurança da rega ativo",
       "description": "Verifica se uma zona de rega está atualmente bloqueada por um watchdog de segurança.",
@@ -1102,17 +1129,17 @@
   },
   "issues": {
     "missing_source_entity": {
-      "title": "{growbox}: Sensor de origem {entity_id} em falta",
+      "title": "{growbox}: Entidade configurada {entity_id} em falta",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "Reassociar entidade de sensor em falta",
+            "title": "Reassociar entidade em falta",
             "description": "A entidade `{entity_id}` já não existe no Home Assistant. Selecione a entidade de substituição para atualizar o KrautControl automaticamente.",
             "data": {
               "replacement_entity": "Entidade de substituição"
             },
             "data_description": {
-              "replacement_entity": "Nova entidade de sensor que substitui o sensor renomeado ou removido."
+              "replacement_entity": "Nova entidade do Home Assistant que substitui a entidade renomeada ou removida."
             }
           }
         },
@@ -1134,7 +1161,7 @@
     },
     "empty_appliance_tank": {
       "title": "{growbox}: Depósito do humidificador ou desumidificador provavelmente vazio",
-      "description": "Um aparelho climático ativo está a consumir quase zero watts. Encha ou esvazie o depósito de água e confirme para limpar este aviso."
+      "description": "Um humidificador ou desumidificador ativo consome quase zero watts. Encha ou esvazie o depósito; este aviso desaparece automaticamente quando o consumo normal regressar."
     },
     "irrigation_zone_lockout": {
       "title": "{growbox}: Zona de rega {zone} bloqueada ({reason})",

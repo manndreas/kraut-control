@@ -799,6 +799,9 @@
       "condensation_risk": {
         "name": "Condensation / mold risk"
       },
+      "dark_period_light_leak": {
+        "name": "Flowering dark-period light leak"
+      },
       "sensor_degraded": {
         "name": "Sensor fusion degraded"
       },
@@ -1001,6 +1004,18 @@
         }
       }
     },
+    "dark_period_light_leak": {
+      "name": "Flowering dark-period light leak detected",
+      "description": "Triggers immediately when a linked tent door opens during a photoperiod flowering dark period without Maintenance Pause active.",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
     "device_fault": {
       "name": "Device or sensor fault detected",
       "description": "Triggers when a configured sensor, actuator, or appliance reports an outage or hardware fault.",
@@ -1063,6 +1078,18 @@
         }
       }
     },
+    "dark_period_light_leak": {
+      "name": "Flowering dark-period light leak active",
+      "description": "Checks whether a growbox currently has an open tent door during a photoperiod flowering dark period.",
+      "fields": {
+        "behavior": {
+          "name": "Condition passes if"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
     "device_fault": {
       "name": "Device or sensor fault active",
       "description": "Checks whether a selected growbox currently reports a sensor, actuator, or hardware fault.",
@@ -1102,17 +1129,17 @@
   },
   "issues": {
     "missing_source_entity": {
-      "title": "{growbox}: Source sensor {entity_id} is missing",
+      "title": "{growbox}: Configured entity {entity_id} is missing",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "Rebind missing sensor entity",
+            "title": "Rebind missing entity",
             "description": "Entity `{entity_id}` no longer exists in Home Assistant. Select the replacement entity to update KrautControl automatically.",
             "data": {
               "replacement_entity": "Replacement entity"
             },
             "data_description": {
-              "replacement_entity": "New sensor entity replacing the renamed or removed sensor."
+              "replacement_entity": "New Home Assistant entity replacing the renamed or removed entity."
             }
           }
         },
@@ -1134,7 +1161,7 @@
     },
     "empty_appliance_tank": {
       "title": "{growbox}: Humidifier or dehumidifier tank likely empty",
-      "description": "An active climate appliance is drawing near-zero wattage. Refill or empty the water tank and confirm to clear this notice."
+      "description": "An active humidifier or dehumidifier is drawing near-zero wattage. Refill or empty the water tank; this notice clears automatically once normal power draw resumes."
     },
     "irrigation_zone_lockout": {
       "title": "{growbox}: Irrigation zone {zone} locked ({reason})",

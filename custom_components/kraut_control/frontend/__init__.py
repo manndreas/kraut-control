@@ -11,6 +11,7 @@ from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, add_extra_j
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_YAML
 from homeassistant.components.lovelace.dashboard import LovelaceConfig
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.json import cached_json_fragment, json_fragment
 
@@ -22,7 +23,7 @@ from ..const import (
     FRONTEND_STATIC_URL,
     WS_TYPE_DASHBOARD_CONFIG,
 )
-from .dashboard import build_dashboard_config, export_dashboard_yaml
+from .dashboard import build_dashboard_config, export_dashboard_yaml, status_tile_color
 
 __all__ = [
     "KrautControlLovelaceDashboard",
@@ -30,6 +31,7 @@ __all__ = [
     "async_sync_sidebar_dashboard",
     "build_dashboard_config",
     "export_dashboard_yaml",
+    "status_tile_color",
 ]
 
 _JS_FILE = Path(__file__).resolve().parent / "kraut-control-strategy.js"
@@ -103,16 +105,28 @@ async def async_sync_sidebar_dashboard(
     hass: HomeAssistant,
     *,
     unloading_entry_id: str | None = None,
+    removing_entry_id: str | None = None,
 ) -> None:
     """Register, refresh, or remove the built-in KrautControl sidebar dashboard."""
     if LOVELACE_DATA not in hass.data:
         return
 
     lovelace_data = hass.data[LOVELACE_DATA]
-    loaded_entries = [
+    candidate_entries = [
         entry
         for entry in hass.config_entries.async_entries(DOMAIN)
-        if entry.entry_id != unloading_entry_id and getattr(entry, "runtime_data", None) is not None
+        if entry.entry_id != removing_entry_id
+        and entry.disabled_by is None
+        and (
+            (
+                entry.entry_id != unloading_entry_id
+                and getattr(entry, "runtime_data", None) is not None
+            )
+            or (
+                entry.entry_id == unloading_entry_id
+                and entry.state is ConfigEntryState.UNLOAD_IN_PROGRESS
+            )
+        )
     ]
     want_sidebar = any(
         bool(
@@ -121,7 +135,7 @@ async def async_sync_sidebar_dashboard(
                 DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
             )
         )
-        for entry in loaded_entries
+        for entry in candidate_entries
     )
 
     existing = lovelace_data.dashboards.get(DASHBOARD_URL_PATH)

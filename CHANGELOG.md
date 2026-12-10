@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-10
+
 ### Added
 
 - **Camera Report Snapshots (JPEG) & Timelapse GIF:** Linked tent cameras
@@ -21,17 +23,66 @@ All notable changes to this project will be documented in this file.
   timelines, harvest notes, and drying stats), optional automatic post-harvest
   report backups, and the `kraut_control.export_run_data` action (`JSON`,
   `Markdown`, `CSV` enriched with Home Assistant Long-Term Statistics).
+- **Flowering Dark-Period Light-Leak Sensor, Trigger & Blueprint Alert:** Added
+  a capability-gated `Flowering dark-period light leak` binary sensor (created
+  whenever a tent door sensor is linked), matching
+  `kraut_control.dark_period_light_leak` trigger and condition, a conditional
+  Cockpit alert card, and immediate alert support in the **Critical Safety &
+  Outage Alerts** blueprint.
+- **PPFD Sensor Occlusion Guard & Expanded Entity Repairs:** Closed-loop
+  `ppfd_target` control now freezes output and flags `ppfd_sensor_occluded` on
+  `device_fault` if canopy PPFD drops to `<= 10 µmol/m²/s` while the grow light
+  is lit, and **Settings → System → Repairs** now offers 1-click rebinding for
+  missing or renamed actuators and outdoor weather entities as well as sensors.
 
 ### Changed
 
-- **Cleaner Default Entity List:** Disabled rarely touched expert tuning
-  numbers (`day_leaf_temp_offset`, `night_leaf_temp_offset`, and
-  `sunrise_ramp_duration`) by default in the entity registry (they remain
-  available in **Options** and can be re-enabled per entity at any time).
-- **Coordinator Modularization & Feature Backlog:** Split shared Lung-Room
-  arbitration (`lung_room.py`) and grow-run lifecycle archiving
-  (`run_lifecycle.py`) out of `coordinator.py`, and consolidated future feature
-  ideas in `docs/dev/IDEAS.md`.
+- **Direct Thermostat-to-Offset Synchronization:** Adjusting setpoints on the
+  growbox `Climate` entity now writes directly to **Day temperature offset**
+  (during lights-on) or **Night temperature offset** (during lights-off) instead
+  of maintaining a separate hidden offset.
+- **Localized, Live-Updating Dashboard & Advisor Visibility:** Localized
+  built-in dashboard headings and lifecycle prompts (German & English), added
+  live sidebar refreshes on phase/mode/VPD changes, dynamic status tile colors
+  for emergencies/overrides/standby, inline `advisor_recommendation` display in
+  Advisor mode, and automatic min/max fan speed slider coupling.
+- **Full-Range `ppfd_target` Dimming:** `ppfd_target` mode can now scale all the
+  way up to **Maximum grow-light intensity** so lower-wattage propagation and
+  veg fixtures can reach target canopy PPFD.
+- **Cleaner Default Entity List & Coordinator Modularization:** Disabled rarely
+  touched expert tuning numbers (`day_leaf_temp_offset`,
+  `night_leaf_temp_offset`, and `sunrise_ramp_duration`) by default, split
+  `lung_room.py` and `run_lifecycle.py` out of `coordinator.py`, and
+  consolidated post-`v1.0` ideas in `docs/dev/IDEAS.md`.
+
+### Fixed
+
+- **Dropdown-Drying Run Archive Protection:** Switching into `Drying` via the
+  **Growth phase** selector before calling `finish_run` or `start_new_run` now
+  archives the active run instead of overwriting an earlier run's summary, and
+  starting a new run from `Drying` refreshes auto-exported reports with drying
+  metrics.
+- **Phase Mold Ceiling in `condensation_risk`:** The growbox **Condensation /
+  mold risk** binary sensor and trigger now activate whenever canopy RH exceeds
+  the active phase's mold ceiling (not only on leaf dew-point contact).
+- **Power Plausibility & Shared-Plug Deduplication:** Eliminated false
+  `grow_light_stuck_on`, `grow_light_no_power`, and `empty_tank` alerts after
+  Inspection Light shutoff, during low-wattage sunrise/sunset ramps, or on
+  shared tent power strips, and deduplicated `kWh` across all shared power
+  sensors.
+- **Reload, Shared Lung-Room & Home Assistant `2026.12` Stability:** Single-tent
+  reloads no longer drop the sidebar dashboard, manual overrides persist across
+  reloads and restarts, post-boot reloads no longer trigger a 90-second startup
+  grace blackout, reconfiguring a shared Lung Room syncs sibling growboxes, and
+  **Reconfigure** pre-fills live phase/day state using `2026.12`-compatible
+  update listeners.
+- **Lung-Room Setpoints, TRV Setback, Standby & Export Accuracy:** Propagates
+  target temperature and RH setpoints to Lung-Room HVAC/humidifiers, supports
+  radiator TRVs without `HVACMode.OFF` via idle temperature setback, tracks DLI
+  and 24h drying equilibrium in `Standby`, includes temperature deviations and
+  tending-free run averaging in **Climate stability score**, preserves
+  historical `last_run_cost`, converts `empty_appliance_tank` Repair notices to
+  auto-clearing warnings, and formats Recorder daily export dates in local time.
 
 ## [0.7.0] - 2026-12-10
 

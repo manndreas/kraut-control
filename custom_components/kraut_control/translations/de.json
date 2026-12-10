@@ -799,6 +799,9 @@
       "condensation_risk": {
         "name": "Kondensations- / Schimmelrisiko"
       },
+      "dark_period_light_leak": {
+        "name": "Störlicht in Blüte-Dunkelphase"
+      },
       "sensor_degraded": {
         "name": "Sensor-Fusion eingeschränkt"
       },
@@ -1001,6 +1004,18 @@
         }
       }
     },
+    "dark_period_light_leak": {
+      "name": "Störlicht in Blüte-Dunkelphase erkannt",
+      "description": "Löst sofort aus, wenn sich die Zelttür während der photoperiodischen Blüte-Dunkelphase ohne aktive Wartungspause öffnet.",
+      "fields": {
+        "behavior": {
+          "name": "Auslösen wenn"
+        },
+        "for": {
+          "name": "Mindestens für"
+        }
+      }
+    },
     "device_fault": {
       "name": "Geräte- oder Sensorausfall erkannt",
       "description": "Löst aus, wenn ein konfigurierter Sensor, Aktor oder ein Gerät einen Ausfall oder Hardware-Fehler meldet.",
@@ -1063,6 +1078,18 @@
         }
       }
     },
+    "dark_period_light_leak": {
+      "name": "Störlicht in Blüte-Dunkelphase aktiv",
+      "description": "Prüft, ob in einer Growbox während der photoperiodischen Blüte-Dunkelphase aktuell die Zelttür offen steht.",
+      "fields": {
+        "behavior": {
+          "name": "Bedingung erfüllt wenn"
+        },
+        "for": {
+          "name": "Mindestens für"
+        }
+      }
+    },
     "device_fault": {
       "name": "Geräte- oder Sensorausfall aktiv",
       "description": "Prüft, ob eine gewählte Growbox aktuell einen Sensor-, Aktor- oder Hardware-Fehler meldet.",
@@ -1102,17 +1129,17 @@
   },
   "issues": {
     "missing_source_entity": {
-      "title": "{growbox}: Quellsensor {entity_id} fehlt",
+      "title": "{growbox}: Verknüpfte Entität {entity_id} fehlt",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "Fehlenden Sensor neu zuordnen",
+            "title": "Fehlende Entität neu zuordnen",
             "description": "Die Entität `{entity_id}` existiert nicht mehr in Home Assistant. Wähle die Ersatz-Entität aus, um KrautControl automatisch zu aktualisieren.",
             "data": {
               "replacement_entity": "Ersatz-Entität"
             },
             "data_description": {
-              "replacement_entity": "Neue Sensor-Entität, die den umbenannten oder ersetzten Sensor übernimmt."
+              "replacement_entity": "Neue Home-Assistant-Entität, die den umbenannten oder ersetzten Sensor bzw. Aktor übernimmt."
             }
           }
         },
@@ -1134,7 +1161,7 @@
     },
     "empty_appliance_tank": {
       "title": "{growbox}: Wassertank von Be-/Entfeuchter vermutlich leer",
-      "description": "Ein eingeschaltetes Klimagerät nimmt nahezu 0 W Leistung auf. Bitte Wassertank prüfen und bestätigen."
+      "description": "Ein eingeschalteter Be- oder Entfeuchter nimmt nahezu 0 W Leistung auf. Bitte Wassertank nachfüllen bzw. leeren — diese Meldung verschwindet automatisch, sobald wieder normale Leistung fließt."
     },
     "irrigation_zone_lockout": {
       "title": "{growbox}: Bewässerungszone {zone} gesperrt ({reason})",

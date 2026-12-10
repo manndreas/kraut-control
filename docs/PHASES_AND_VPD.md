@@ -39,8 +39,9 @@ grow-light intensity** (`10–100%`) as `EntityCategory.CONFIG` controls:
   canopy PPFD/Lux sensor is linked. Adjusts fixture output gradually (`<= 2%`
   per `30 s` tick) toward the active phase's target PPFD midpoint, strictly
   clamped to `[min_dim_percent, max_light_intensity]` and frozen during
-  sunrise/sunset ramps, tending pauses, or open-door periods so shadows never
-  cause light bleaching.
+  sunrise/sunset ramps, tending pauses, open-door periods, or sensor occlusion
+  (`<= 10 µmol/m²/s` while lit, which also flags `ppfd_sensor_occluded` on
+  `device_fault`) so shadows or covered probes never cause light bleaching.
 - **Automatic `lx → PPFD` conversion:** If the linked light sensor reports in
   `lx` (`device_class: illuminance`), KrautControl automatically converts
   illuminance to `µmol/m²/s` using the configurable **Lux-to-PPFD conversion

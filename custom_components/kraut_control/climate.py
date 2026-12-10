@@ -17,6 +17,7 @@ from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .const import OPT_DAY_TEMP_OFFSET_C, OPT_NIGHT_TEMP_OFFSET_C
 from .coordinator import KrautControlCoordinator
 from .engine import ActuatorRole, ControllerStatus, OperatingMode
 from .entity import KrautControlEntity
@@ -152,14 +153,13 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
         await self.async_set_hvac_mode(HVACMode.OFF)
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
-        """Translate a user setpoint adjustment into a temporary phase offset (ADR-4)."""
+        """Synchronize thermostat adjustments directly with the active day/night offset."""
         d = self.coordinator.data
-        band = (
-            d.snapshot.targets.day_temp_c
-            if d.result.is_lights_on
-            else d.snapshot.targets.night_temp_c
-        )
-        base_mid = band.midpoint - self.coordinator.stored_state.climate_temp_offset_c
+        is_day = d.result.is_lights_on
+        opt_key = OPT_DAY_TEMP_OFFSET_C if is_day else OPT_NIGHT_TEMP_OFFSET_C
+        current_offset = float(self.coordinator.entry.options.get(opt_key, 0.0))
+        band = d.snapshot.targets.day_temp_c if is_day else d.snapshot.targets.night_temp_c
+        base_mid = band.midpoint - current_offset
 
         if ATTR_TARGET_TEMP_LOW in kwargs and ATTR_TARGET_TEMP_HIGH in kwargs:
             desired_mid = (
@@ -170,4 +170,6 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
         else:
             return
 
-        await self.coordinator.async_set_climate_temp_offset(desired_mid - base_mid)
+        clamped_delta = min(5.0, max(-5.0, desired_mid - base_mid))
+        snapped_offset = round(round(clamped_delta * 2.0) / 2.0, 2)
+        await self.coordinator.async_update_option_value(opt_key, snapped_offset)

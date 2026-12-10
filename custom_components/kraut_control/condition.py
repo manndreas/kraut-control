@@ -28,6 +28,21 @@ class CondensationRiskCondition(EntityStateConditionBase):
         )
 
 
+class DarkPeriodLightLeakCondition(EntityStateConditionBase):
+    """Check whether a growbox currently reports a flowering dark-period light leak."""
+
+    _domain_specs = PROBLEM_DOMAIN_SPECS
+    _states = {STATE_ON}
+    _primary_entities_only = False
+
+    def entity_filter(self, entities: set[str]) -> set[str]:
+        return filter_kraut_binary_entities(
+            self._hass,
+            super().entity_filter(entities),
+            unique_id_suffix="_dark_period_light_leak",
+        )
+
+
 class DeviceFaultCondition(EntityStateConditionBase):
     """Check whether a growbox currently reports a sensor, actuator, or hardware fault."""
 
@@ -75,6 +90,7 @@ class CuringBurpNeededCondition(EntityStateConditionBase):
 
 CONDITIONS: dict[str, type[Condition]] = {
     "condensation_risk": CondensationRiskCondition,
+    "dark_period_light_leak": DarkPeriodLightLeakCondition,
     "device_fault": DeviceFaultCondition,
     "irrigation_lockout": IrrigationLockoutCondition,
     "curing_burp_needed": CuringBurpNeededCondition,

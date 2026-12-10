@@ -34,18 +34,19 @@ When Home Assistant restarts, Zigbee2MQTT, ESPHome, and BLE proxies often take
 
 ## Interactive Repairs (`Settings → System → Repairs`)
 
-KrautControl automatically creates and clears interactive Repair issues:
+KrautControl automatically creates and clears Repair issues:
 
-- **Missing / Renamed Source Sensor:** Opens a selector form letting you pick
-  the replacement entity and updates `ConfigEntry` / `Options` / `Subentries` in
-  one click.
+- **Missing / Renamed Entity:** Detects missing or renamed sensors, outdoor
+  weather entities, and bound actuators, opening a selector form that updates
+  `ConfigEntry` / `Options` / `Subentries` in one click.
 - **AC Infinity Mode Conflict:** Detects when a bound UIS port is running an
   internal `Auto` / `VPD` / `Schedule` loop instead of manual HA control and
   offers a 1-click switch to `On`.
-- **Empty Appliance Tank:** Alerts when an active humidifier or dehumidifier
-  with a linked **Humidifier power sensor** or **Dehumidifier power sensor**
-  (**Configure → Optional Auxiliary Sensors & Camera**) draws `< 2.5 W` after a
-  `60 s` warm-up.
+- **Empty Appliance Tank:** Raises a warning notice when an active humidifier or
+  dehumidifier with a dedicated **Humidifier power sensor** or **Dehumidifier
+  power sensor** (**Configure → Optional Auxiliary Sensors & Camera**) draws
+  `< 2.5 W` after a `60 s` warm-up, clearing automatically once normal power
+  draw resumes.
 - **Irrigation Safety Lockout:** Guides you through physical inspection before
   clearing a latched flood/dry-run/`ΔVWC` lockout.
 

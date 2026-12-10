@@ -1608,3 +1608,205 @@ def test_v061_ppfd_ramps_thermal_quantization_inspection_and_drying_quiet() -> N
     assert next(
         c for c in dry_quiet.commands if c.role is ActuatorRole.CIRCULATION_FAN
     ).level_pct == pytest.approx(15.0)
+
+
+def test_v080_ppfd_ceiling_occlusion_shared_power_standby_stability_and_arbiter_setpoints() -> None:
+    """Verify v0.8.0 PPFD full range + occlusion, shared power dedup, Standby, & stability."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    seedling = resolve_effective_targets(GrowthPhase.SEEDLING)
+
+    # 1) PPFD_TARGET reaches beyond 60% up to max_light_intensity_pct (90%) for weak fixtures,
+    # while <= 10 µmol/m²/s while already lit freezes output and emits ppfd_sensor_occluded!
+    cfg_ppfd = ControllerConfig(
+        lights_on_time=time(6, 0),
+        sunrise_ramp_minutes=0.0,
+        sunset_ramp_minutes=0.0,
+        max_light_intensity_pct=90.0,
+        light_intensity_mode=LightIntensityMode.PPFD_TARGET,
+    )
+    weak_res = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=seedling,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 66.0, ppfd_umol=90.0),
+            config=cfg_ppfd,
+            counters=PersistentCounters(ppfd_target_dim_pct=89.0),
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 89.0),),
+        )
+    )
+    assert weak_res.counters.ppfd_target_dim_pct == pytest.approx(90.0)
+    assert not any(ev.code == "ppfd_sensor_occluded" for ev in weak_res.safety_events)
+
+    occ_res = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=seedling,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 66.0, ppfd_umol=4.0),
+            config=cfg_ppfd,
+            counters=PersistentCounters(ppfd_target_dim_pct=65.0),
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 65.0),),
+        )
+    )
+    assert occ_res.counters.ppfd_target_dim_pct == pytest.approx(65.0)
+    assert any(ev.code == "ppfd_sensor_occluded" for ev in occ_res.safety_events)
+
+    # Overlapping sunrise & sunset ramps on ultra-short custom window pick min(sunrise, sunset)
+    short_win = evaluate_photoperiod_window(time(6, 20), lights_on_time=time(6, 0), hours_on=0.5)
+    short_dec = compute_light_schedule_decision(
+        short_win, hours_on=0.5, sunrise_ramp_minutes=25.0, sunset_ramp_minutes=25.0
+    )
+    assert short_dec.reason_key == "sunset_ramp"
+
+    # 2) Inspection light expiring in dark period & <90s switch lag & shared power sensor:
+    # zero false grow_light_stuck_on, zero false empty_tank, and deduplicated kWh!
+    insp_exp = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(2, 10),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=resolve_effective_targets(GrowthPhase.EARLY_FLOWER),
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 20.5, 50.0),
+            actuators=(
+                ActuatorStateSnapshot(
+                    "light.led",
+                    ActuatorRole.GROW_LIGHT,
+                    True,
+                    15.0,
+                    power_w=45.0,
+                    last_changed_at=now - timedelta(minutes=10),
+                ),
+            ),
+            inspection_light_until=now,
+        )
+    )
+    assert not any(ev.code == "grow_light_stuck_on" for ev in insp_exp.safety_events)
+
+    shared_acts = (
+        ActuatorStateSnapshot(
+            "light.led",
+            ActuatorRole.GROW_LIGHT,
+            False,
+            0.0,
+            power_w=35.0,
+            last_changed_at=now - timedelta(minutes=30),
+            power_sensor_id="sensor.tent_strip_w",
+            power_sensor_shared=True,
+        ),
+        ActuatorStateSnapshot(
+            "hum.tent",
+            ActuatorRole.HUMIDIFIER,
+            True,
+            power_w=1.0,
+            last_changed_at=now - timedelta(minutes=30),
+            power_sensor_id="sensor.tent_strip_w",
+            power_sensor_shared=True,
+        ),
+        ActuatorStateSnapshot(
+            "fan.exh",
+            ActuatorRole.EXHAUST_FAN,
+            True,
+            30.0,
+            last_changed_at=now - timedelta(minutes=30),
+        ),
+    )
+    shared_res = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(2, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=resolve_effective_targets(GrowthPhase.EARLY_FLOWER),
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 20.5, 50.0),
+            config=ControllerConfig(carbon_filter_installed=False),
+            counters=PersistentCounters(last_tick_utc=now - timedelta(minutes=10)),
+            actuators=shared_acts,
+        )
+    )
+    assert not any(ev.code == "grow_light_stuck_on" for ev in shared_res.safety_events)
+    assert shared_res.status is not ControllerStatus.FAULT_EMPTY_TANK
+    # 35W * (1/6 h) / 1000 = 0.00583 kWh (counted ONCE, not 35W + 1W!) and AKF wear stays 0.0!
+    assert shared_res.counters.energy_kwh_current_run == pytest.approx(0.00583, abs=1e-4)
+    assert shared_res.counters.lifetime_energy_kwh == pytest.approx(0.00583, abs=1e-4)
+    assert shared_res.counters.carbon_filter_wear_hours == 0.0
+
+    # 3) Standby mode reports drying_equilibrium_reached=True & integrates DLI from live PPFD!
+    stby_dry = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.STANDBY,
+            targets=resolve_effective_targets(GrowthPhase.DRYING),
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 60.0),
+            counters=PersistentCounters(
+                drying_equilibrium_hours=23.95,
+                last_tick_utc=now - timedelta(minutes=6),
+            ),
+        )
+    )
+    assert stby_dry.drying_equilibrium_reached is True
+
+    stby_dli = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.STANDBY,
+            targets=resolve_effective_targets(GrowthPhase.EARLY_VEG),
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 62.0, ppfd_umol=500.0),
+            counters=PersistentCounters(last_tick_utc=now - timedelta(minutes=10)),
+        )
+    )
+    assert stby_dli.counters.accumulated_dli_mol_m2_d > 0.25
+
+    # 4) Stability score penalizes 38 °C / 78% RH (despite VPD ~1.35 kPa!) & Curing RH deviation
+    hot_humid = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=resolve_effective_targets(GrowthPhase.EARLY_FLOWER),
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 38.0, 78.0),
+            counters=PersistentCounters(last_tick_utc=now - timedelta(minutes=5)),
+        )
+    )
+    assert hot_humid.counters.stability_score_ema < 95.0
+    assert hot_humid.counters.run_stability_hours > 0.0
+
+    cure_off = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.STANDBY,
+            targets=resolve_effective_targets(GrowthPhase.CURING),
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 75.0),
+            counters=PersistentCounters(last_tick_utc=now - timedelta(minutes=5)),
+        )
+    )
+    assert cure_off.counters.stability_score_ema < 100.0
+
+    # 5) Lung-room arbiter propagates target_room_temp_c and target_room_rh_pct setpoints
+    arb_setpoints = arbitrate_lung_room(
+        [
+            LungRoomDemand(
+                growbox_id="t1",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.EARLY_VEG,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                request_humidify=True,
+                request_heat=True,
+                target_room_temp_c=23.5,
+                target_room_rh_pct=56.0,
+                max_room_rh_pct=62.0,
+            )
+        ],
+        SharedLungRoomTargets(
+            humidifier_id="humidifier.room",
+            cooler_id="climate.room",
+            heater_id="climate.room",
+        ),
+    )
+    by_id = {c.actuator_id: c for c in arb_setpoints.commands}
+    assert by_id["humidifier.room"].level_pct == pytest.approx(56.0)
+    assert by_id["climate.room"].level_pct == pytest.approx(23.5)

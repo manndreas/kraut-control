@@ -799,6 +799,9 @@
       "condensation_risk": {
         "name": "Ryzyko kondensacji / pleśni"
       },
+      "dark_period_light_leak": {
+        "name": "Przeciek światła w fazie ciemnej kwitnienia"
+      },
       "sensor_degraded": {
         "name": "Zdegradowana fuzja czujników"
       },
@@ -1001,6 +1004,18 @@
         }
       }
     },
+    "dark_period_light_leak": {
+      "name": "Wykryto przeciek światła w fazie ciemnej kwitnienia",
+      "description": "Wyzwala natychmiast po otwarciu drzwi namiotu podczas fazy ciemnej kwitnienia fotoperiodycznego bez aktywnej przerwy serwisowej.",
+      "fields": {
+        "behavior": {
+          "name": "Wyzwól, gdy"
+        },
+        "for": {
+          "name": "Przez co najmniej"
+        }
+      }
+    },
     "irrigation_lockout": {
       "name": "Zadziałała blokada bezpieczeństwa nawadniania",
       "description": "Wyzwala, gdy strefa nawadniania zostaje zablokowana z powodu wycieku, pustego zbiornika, limitu dziennego lub braku reakcji wilgotności.",
@@ -1063,6 +1078,18 @@
         }
       }
     },
+    "dark_period_light_leak": {
+      "name": "Aktywny przeciek światła w fazie ciemnej kwitnienia",
+      "description": "Sprawdza, czy drzwi namiotu są otwarte podczas fazy ciemnej kwitnienia fotoperiodycznego.",
+      "fields": {
+        "behavior": {
+          "name": "Warunek spełniony, jeśli"
+        },
+        "for": {
+          "name": "Przez co najmniej"
+        }
+      }
+    },
     "irrigation_lockout": {
       "name": "Aktywna blokada bezpieczeństwa nawadniania",
       "description": "Sprawdza, czy strefa nawadniania jest obecnie zablokowana przez watchdoga bezpieczeństwa.",
@@ -1102,17 +1129,17 @@
   },
   "issues": {
     "missing_source_entity": {
-      "title": "{growbox}: Brak czujnika źródłowego {entity_id}",
+      "title": "{growbox}: Brak skonfigurowanej encji {entity_id}",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "Przypisz ponownie brakującą encję czujnika",
+            "title": "Przypisz ponownie brakującą encję",
             "description": "Encja `{entity_id}` nie istnieje już w Home Assistant. Wybierz encję zastępczą, aby automatycznie zaktualizować KrautControl.",
             "data": {
               "replacement_entity": "Encja zastępcza"
             },
             "data_description": {
-              "replacement_entity": "Nowa encja czujnika zastępująca przemianowany lub usunięty czujnik."
+              "replacement_entity": "Nowa encja Home Assistant zastępująca zmienioną lub usuniętą encję."
             }
           }
         },
@@ -1134,7 +1161,7 @@
     },
     "empty_appliance_tank": {
       "title": "{growbox}: Zbiornik nawilżacza lub osuszacza prawdopodobnie pusty",
-      "description": "Aktywne urządzenie klimatyczne pobiera niemal zero watów. Napełnij lub opróżnij zbiornik wody i potwierdź, aby usunąć to powiadomienie."
+      "description": "Włączony nawilżacz lub osuszacz pobiera niemal zero watów. Napełnij lub opróżnij zbiornik — powiadomienie zniknie automatycznie po powrocie normalnego poboru mocy."
     },
     "irrigation_zone_lockout": {
       "title": "{growbox}: Strefa nawadniania {zone} zablokowana ({reason})",

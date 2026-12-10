@@ -82,6 +82,7 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
         ),
         daily_budget_date="2026-12-09",
         maintenance_pause_until=t_pause,
+        manual_holds={"fan.exhaust": t_pause},
         last_run_summary=LastRunSummary(
             finished_at=t0,
             total_days=88,
@@ -100,6 +101,7 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
     assert reloaded.counters.carbon_filter_wear_hours == pytest.approx(312.75)
     assert reloaded.daily_budget_date == "2026-12-09"
     assert reloaded.maintenance_pause_until == t_pause
+    assert reloaded.manual_holds == {"fan.exhaust": t_pause}
     assert reloaded.last_run_summary is not None
     assert reloaded.last_run_summary.flower_days == 63
     assert reloaded.last_run_summary.average_stability_score == pytest.approx(94.2)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from collections import deque
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -104,6 +104,7 @@ class ManualOverrideTracker:
         echo_suppression_seconds: float = DEFAULT_ECHO_SUPPRESSION_SECONDS,
         settle_seconds: float = 0.0,
         startup_grace: StartupGraceTracker | None = None,
+        on_hold_changed: Callable[[], Any] | None = None,
         monotonic_fn: Callable[[], float] = time.monotonic,
     ) -> None:
         self._hass = hass
@@ -111,6 +112,7 @@ class ManualOverrideTracker:
         self._echo_suppression_s = max(0.0, echo_suppression_seconds)
         self._settle_seconds = max(0.0, settle_seconds)
         self._startup_grace = startup_grace
+        self._on_hold_changed = on_hold_changed
         self._monotonic = monotonic_fn
 
         self._issued_context_queue: deque[str] = deque(maxlen=_MAX_TRACKED_CONTEXT_IDS)
@@ -231,6 +233,22 @@ class ManualOverrideTracker:
                 active[actuator_id] = until
         return active
 
+    def set_on_hold_changed(self, callback_fn: Callable[[], Any] | None) -> None:
+        """Register or clear a callback invoked whenever an external manual hold latches."""
+        self._on_hold_changed = callback_fn
+
+    def restore_holds(
+        self,
+        holds: Mapping[str, datetime],
+        *,
+        now_utc: datetime | None = None,
+    ) -> None:
+        """Restore unexpired manual override holds from persisted growbox storage."""
+        current = dt_util.utcnow() if now_utc is None else now_utc
+        for actuator_id, until in holds.items():
+            if until > current:
+                self._holds_until_utc[actuator_id] = until
+
     def clear_hold(self, actuator_id: str | None = None) -> None:
         """Clear manual override hold for one actuator or all actuators (*Resume Autopilot*)."""
         if actuator_id is None:
@@ -284,12 +302,16 @@ class ManualOverrideTracker:
                     return
 
         until = dt_util.utcnow() + timedelta(minutes=self._hold_minutes)
+        recorded = False
         for actuator_id in self._entity_to_actuators.get(entity_id, ()):
             if ctx.user_id is None:
                 check_fn = self._convergence_checks.get(actuator_id)
                 if check_fn is not None and check_fn():
                     continue
             self._holds_until_utc[actuator_id] = until
+            recorded = True
+        if recorded and self._on_hold_changed is not None:
+            self._on_hold_changed()
 
 
 def _control_state_changed(old_state: State, new_state: State) -> bool:

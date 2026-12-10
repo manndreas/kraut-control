@@ -21,6 +21,7 @@ from homeassistant.helpers.trigger import TriggerConfig
 from custom_components.kraut_control.condition import (
     CondensationRiskCondition,
     CuringBurpNeededCondition,
+    DarkPeriodLightLeakCondition,
     DeviceFaultCondition,
     IrrigationLockoutCondition,
     async_get_conditions,
@@ -54,6 +55,7 @@ from custom_components.kraut_control.const import (
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_NAME,
     CONF_ROOM_TEMP_SENSORS,
+    CONF_SHADING_COVERS,
     CONF_SOIL_MOISTURE_SENSOR,
     CONF_STANDBY_RELEASE_POLICY,
     CONF_SUBSTRATE_TYPE,
@@ -91,6 +93,7 @@ from custom_components.kraut_control.system_health import async_register, system
 from custom_components.kraut_control.trigger import (
     CondensationRiskTrigger,
     CuringBurpNeededTrigger,
+    DarkPeriodLightLeakTrigger,
     DeviceFaultTrigger,
     DryingEquilibriumTrigger,
     IrrigationLockoutTrigger,
@@ -318,6 +321,7 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
             CONF_ROOM_NAME: "Cellar",
             CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
             CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
+            CONF_SHADING_COVERS: ["cover.cellar_shade"],
             CONF_MAX_ROOM_RH_PCT: 62.0,
             CONF_STANDBY_RELEASE_POLICY: "release_only",
         },
@@ -476,6 +480,7 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     conditions = await async_get_conditions(hass)
     assert set(triggers) == {
         "condensation_risk",
+        "dark_period_light_leak",
         "device_fault",
         "irrigation_lockout",
         "curing_burp_needed",
@@ -483,6 +488,7 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     }
     assert set(conditions) == {
         "condensation_risk",
+        "dark_period_light_leak",
         "device_fault",
         "irrigation_lockout",
         "curing_burp_needed",
@@ -1900,3 +1906,238 @@ async def test_device_fault_detection_and_critical_safety_alerts_blueprint(
     st_stuck = hass.states.get(fault_eid)
     assert st_stuck is not None and st_stuck.state == "on"
     assert "grow_light_stuck_on" in st_stuck.attributes["fault_reasons"]
+
+    # D) Dark-period flowering light-leak trigger, condition, binary_sensor, & blueprint alert!
+    await coord.async_select_phase_option("early_flower")
+    hass.states.async_set("sensor.bp_power", "0.0")
+    hass.states.async_set("light.bp_led", "off")
+    # Move lights_on_time to 18:00 so 12:00 local is inside the 12/12 flowering dark period
+    hass.config_entries.async_update_entry(
+        entry,
+        data={**entry.data, CONF_LIGHTS_ON_TIME: "18:00:00"},
+    )
+    await hass.async_block_till_done()
+    coord = entry.runtime_data.coordinator
+
+    light_leak_eid = "binary_sensor.blueprint_tent_flowering_dark_period_light_leak"
+    assert hass.states.get(light_leak_eid) is not None
+    assert hass.states.get(light_leak_eid).state == "off"  # type: ignore[union-attr]
+
+    all_eids = {s.entity_id for s in hass.states.async_all()}
+    ll_trig = DarkPeriodLightLeakTrigger(
+        hass,
+        TriggerConfig(
+            key=f"{DOMAIN}.dark_period_light_leak",
+            target={"entity_id": sorted(all_eids)},
+            options={},
+        ),
+    )
+    assert light_leak_eid in ll_trig.entity_filter(all_eids)
+    ll_cond = DarkPeriodLightLeakCondition(
+        hass,
+        ConditionConfig(target={"entity_id": sorted(all_eids)}, options={"behavior": "any"}),
+    )
+    assert light_leak_eid in ll_cond.entity_filter(all_eids)
+    ll_cond.async_unload()
+
+    persistent_calls.clear()
+    notify_calls.clear()
+    hass.states.async_set("binary_sensor.bp_door", "on")
+    await hass.async_block_till_done()
+    assert hass.states.get(light_leak_eid).state == "on"  # type: ignore[union-attr]
+    assert any("light leak" in c["title"].lower() for c in persistent_calls)
+    assert any("light leak" in c["title"].lower() for c in notify_calls)
+
+
+async def test_v080_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_dashboard(
+    hass: HomeAssistant,
+    tmp_path: Any,
+) -> None:
+    """Verify dropdown-drying archive safety, thermostat->offset sync, slider coupling, & DE UI."""
+    from homeassistant.components.climate import (
+        ATTR_TARGET_TEMP_HIGH,
+        ATTR_TARGET_TEMP_LOW,
+        SERVICE_SET_TEMPERATURE,
+    )
+    from homeassistant.components.climate import (
+        DOMAIN as CLIMATE_DOMAIN,
+    )
+    from homeassistant.components.lovelace import LovelaceData
+    from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_STORAGE
+    from homeassistant.core import Context
+
+    from custom_components.kraut_control.const import (
+        CONF_AUTO_EXPORT_ON_FINISH,
+        CONF_CIRCULATION_FANS,
+        CONF_EXHAUST_FAN,
+        CONF_PPFD_SENSOR,
+        CONF_TENT_DOOR_SENSOR,
+        DASHBOARD_URL_PATH,
+        OPT_DAY_TEMP_OFFSET_C,
+        OPT_LIGHT_INTENSITY_MODE,
+        OPT_MAX_CIRCULATION_PCT,
+        OPT_MAX_EXHAUST_PCT,
+        OPT_MIN_CIRCULATION_PCT,
+        OPT_MIN_EXHAUST_PCT,
+        OPT_VPD_OFFSET_KPA,
+    )
+    from custom_components.kraut_control.engine.models import ControllerStatus
+    from custom_components.kraut_control.frontend import status_tile_color
+
+    hass.config.config_dir = str(tmp_path)
+    hass.data[LOVELACE_DATA] = LovelaceData(
+        resource_mode=MODE_STORAGE,
+        dashboards={None: None},  # type: ignore[dict-item]
+        resources=None,  # type: ignore[arg-type]
+        yaml_dashboards={},
+    )
+    hass.states.async_set("fan.exh_v080", "on", {"percentage": 35, "supported_features": 1})
+    hass.states.async_set("fan.circ_v080", "on", {"percentage": 30, "supported_features": 1})
+    hass.states.async_set("binary_sensor.door_v080", "off")
+    hass.states.async_set("sensor.ppfd_v080", "2.0")
+
+    tent = await _create_tent(hass, "V080 Tent")
+    hass.config_entries.async_update_entry(
+        tent,
+        data={
+            **tent.data,
+            CONF_EXHAUST_FAN: "fan.exh_v080",
+            CONF_CIRCULATION_FANS: ["fan.circ_v080"],
+        },
+        options={
+            **tent.options,
+            CONF_AUTO_EXPORT_ON_FINISH: True,
+            CONF_TENT_DOOR_SENSOR: "binary_sensor.door_v080",
+            CONF_PPFD_SENSOR: "sensor.ppfd_v080",
+            OPT_LIGHT_INTENSITY_MODE: "ppfd_target",
+        },
+    )
+    await hass.async_block_till_done()
+    # Single-tent reload kept sidebar dashboard registered continuously!
+    assert DASHBOARD_URL_PATH in hass.data[LOVELACE_DATA].dashboards
+
+    coord = tent.runtime_data.coordinator
+    now = datetime.now(tz=UTC)
+
+    # 1) Archive Run #1 normally, then grow Run #2, switch to 'drying' via dropdown (NOT finish_run),
+    # and call start_new_run -> Run #2 MUST be archived (Run #1 untouched)!
+    coord.stored_state.current_run_name = "Run One"
+    await coord.async_finish_run(
+        next_phase=coord.stored_state.active_phase.__class__("drying"),
+        save_export=True,
+    )
+    await coord.async_start_new_run(run_name="Run Two")
+    assert coord.stored_state.current_run_id == "run-002"
+
+    coord.stored_state.counters = coord.stored_state.counters.__class__(
+        run_started_at=now - timedelta(days=75),
+        phase_started_at=now - timedelta(days=50),
+        energy_kwh_current_run=190.0,
+        last_tick_utc=now - timedelta(seconds=30),
+    )
+    # Grower switches Growth Phase dropdown to drying instead of calling finish_run
+    await coord.async_select_phase_option("drying")
+    assert len(coord.stored_state.run_history) == 1
+    # 8 days later, grower clicks Finish Run (curing) -> archives Run Two without clobbering Run One!
+    await coord.async_finish_run(
+        next_phase=coord.stored_state.active_phase.__class__("curing"),
+    )
+    await coord.async_start_new_run(
+        run_name="Run Three",
+        initial_phase=coord.stored_state.active_phase.__class__("early_flower"),
+    )
+    assert len(coord.stored_state.run_history) == 2
+    assert coord.stored_state.run_history[0].run_name == "Run One"
+    assert coord.stored_state.run_history[1].run_name == "Run Two"
+    assert coord.stored_state.run_history[1].drying_days is not None
+
+    # Also test dropdown -> drying -> start_new_run directly on Run Three
+    coord.stored_state.counters = coord.stored_state.counters.__class__(
+        run_started_at=now - timedelta(days=20),
+        phase_started_at=now - timedelta(days=10),
+        energy_kwh_current_run=55.0,
+        last_tick_utc=now - timedelta(seconds=30),
+    )
+    await coord.async_select_phase_option("drying")
+    await coord.async_start_new_run(
+        run_name="Run Four", initial_phase=coord.stored_state.active_phase.__class__("early_flower")
+    )
+    assert len(coord.stored_state.run_history) == 3
+
+    # Expire startup grace -> occluded PPFD sensor (2.0 µmol while LED is on) surfaces in device_fault!
+    tent.runtime_data.startup_grace._started_monotonic = -1000.0
+    await coord.async_update_option_value(OPT_VPD_OFFSET_KPA, 0.1)
+    assert "ppfd_sensor_occluded" in coord.data.device_fault_reasons
+
+    # 2) Thermostat writes directly to OPT_DAY_TEMP_OFFSET_C (single source of truth!)
+    await hass.services.async_call(
+        CLIMATE_DOMAIN,
+        SERVICE_SET_TEMPERATURE,
+        {
+            ATTR_ENTITY_ID: "climate.v080_tent_climate",
+            ATTR_TARGET_TEMP_LOW: 25.5,
+            ATTR_TARGET_TEMP_HIGH: 26.5,
+        },
+        blocking=True,
+    )
+    assert tent.options[OPT_DAY_TEMP_OFFSET_C] == pytest.approx(1.5)
+
+    # 3) Min/max speed slider coupling maintains min <= max in both directions
+    await coord.async_update_option_value(OPT_MAX_EXHAUST_PCT, 50.0)
+    await coord.async_update_option_value(OPT_MIN_EXHAUST_PCT, 70.0)
+    assert tent.options[OPT_MAX_EXHAUST_PCT] == pytest.approx(70.0)
+    await coord.async_update_option_value(OPT_MAX_EXHAUST_PCT, 40.0)
+    assert tent.options[OPT_MIN_EXHAUST_PCT] == pytest.approx(40.0)
+
+    await coord.async_update_option_value(OPT_MAX_CIRCULATION_PCT, 45.0)
+    await coord.async_update_option_value(OPT_MIN_CIRCULATION_PCT, 60.0)
+    assert tent.options[OPT_MAX_CIRCULATION_PCT] == pytest.approx(60.0)
+    await coord.async_update_option_value(OPT_MAX_CIRCULATION_PCT, 35.0)
+    assert tent.options[OPT_MIN_CIRCULATION_PCT] == pytest.approx(35.0)
+
+    # 4) Manual Hold survives a full ConfigEntry reload!
+    hass.states.async_set(
+        "fan.exh_v080",
+        "on",
+        {"percentage": 80, "supported_features": 1},
+        context=Context(user_id="grower"),
+    )
+    await hass.async_block_till_done()
+    assert tent.runtime_data.override_tracker.is_on_hold("fan.exh_v080") is True
+    assert await hass.config_entries.async_reload(tent.entry_id)
+    await hass.async_block_till_done()
+    assert tent.runtime_data.override_tracker.is_on_hold("fan.exh_v080") is True
+
+    # 5) German dashboard localization + status_tile_color coverage + Advisor state_content
+    orig_lang = hass.config.language
+    try:
+        hass.config.language = "de"
+        await tent.runtime_data.coordinator.async_set_operating_mode(
+            tent.runtime_data.state.operating_mode.__class__("advisor")
+        )
+        de_dash = build_dashboard_config(hass)
+        headings = [
+            sec["cards"][0].get("heading")
+            for sec in de_dash["views"][0]["sections"]
+            if sec["cards"]
+        ]
+        assert "Blätterdach & Blatt-VPD" in headings
+        status_card = next(
+            c
+            for c in de_dash["views"][0]["sections"][0]["cards"]
+            if c.get("type") == "tile" and "controller_status" in str(c.get("entity"))
+        )
+        assert status_card["color"] == "cyan"
+        assert status_card["state_content"] == ["state", "advisor_recommendation"]
+    finally:
+        hass.config.language = orig_lang
+
+    assert status_tile_color(ControllerStatus.EMERGENCY_LEAK_LOCKOUT) == "red"
+    assert status_tile_color(ControllerStatus.MANUAL_OVERRIDE) == "orange"
+    assert status_tile_color(ControllerStatus.PAUSED_MAINTENANCE) == "amber"
+    assert status_tile_color(ControllerStatus.STANDBY) == "grey"
+    assert status_tile_color(ControllerStatus.OPTIMAL) == "green"
+
+    # Removing the sole growbox removes the sidebar dashboard cleanly
+    assert await hass.config_entries.async_remove(tent.entry_id)
+    assert DASHBOARD_URL_PATH not in hass.data[LOVELACE_DATA].dashboards

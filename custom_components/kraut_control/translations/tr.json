@@ -799,6 +799,9 @@
       "condensation_risk": {
         "name": "Yoğuşma / küf riski"
       },
+      "dark_period_light_leak": {
+        "name": "Çiçeklenme karanlık dönem ışık sızıntısı"
+      },
       "sensor_degraded": {
         "name": "Sensör füzyonu zayıfladı"
       },
@@ -1001,6 +1004,18 @@
         }
       }
     },
+    "dark_period_light_leak": {
+      "name": "Çiçeklenme karanlık döneminde ışık sızıntısı algılandı",
+      "description": "Bakım molası etkin değilken fotoperiyodik çiçeklenme karanlık döneminde çadır kapısı açıldığında anında tetiklenir.",
+      "fields": {
+        "behavior": {
+          "name": "Tetikleme koşulu"
+        },
+        "for": {
+          "name": "En az süre"
+        }
+      }
+    },
     "irrigation_lockout": {
       "name": "Sulama güvenlik kilitlemesi tetiklendi",
       "description": "Bir sulama bölgesi kaçak, boş depo, günlük sınır veya nem tepkisi eksikliği nedeniyle kilitlendiğinde tetiklenir.",
@@ -1063,6 +1078,18 @@
         }
       }
     },
+    "dark_period_light_leak": {
+      "name": "Çiçeklenme karanlık dönem ışık sızıntısı etkin",
+      "description": "Fotoperiyodik çiçeklenme karanlık döneminde çadır kapısının açık olup olmadığını kontrol eder.",
+      "fields": {
+        "behavior": {
+          "name": "Koşul sağlanır eğer"
+        },
+        "for": {
+          "name": "En az süre"
+        }
+      }
+    },
     "irrigation_lockout": {
       "name": "Sulama güvenlik kilitlemesi etkin",
       "description": "Bir sulama bölgesinin şu anda bir güvenlik koruması tarafından kilitli olup olmadığını kontrol eder.",
@@ -1102,17 +1129,17 @@
   },
   "issues": {
     "missing_source_entity": {
-      "title": "{growbox}: Kaynak sensör {entity_id} eksik",
+      "title": "{growbox}: Yapılandırılan {entity_id} varlığı eksik",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "Eksik sensör varlığını yeniden bağla",
+            "title": "Eksik varlığı yeniden bağla",
             "description": "`{entity_id}` varlığı artık Home Assistant'ta mevcut değil. KrautControl'ü otomatik olarak güncellemek için yedek varlığı seçin.",
             "data": {
               "replacement_entity": "Yedek varlık"
             },
             "data_description": {
-              "replacement_entity": "Yeniden adlandırılan veya kaldırılan sensörün yerini alan yeni sensör varlığı."
+              "replacement_entity": "Yeniden adlandırılan veya kaldırılan varlığın yerini alacak yeni Home Assistant varlığı."
             }
           }
         },
@@ -1134,7 +1161,7 @@
     },
     "empty_appliance_tank": {
       "title": "{growbox}: Nemlendirici veya nem alıcı tankı muhtemelen boş",
-      "description": "Aktif bir iklim cihazı neredeyse sıfır watt çekiyor. Su tankını doldurun veya boşaltın ve bu bildirimi temizlemek için onaylayın."
+      "description": "Etkin bir nemlendirici veya nem alma cihazı sıfıra yakın güç çekiyor. Su haznesini doldurun veya boşaltın; normal güç tüketimi döndüğünde bu uyarı otomatik olarak kapanır."
     },
     "irrigation_zone_lockout": {
       "title": "{growbox}: Sulama bölgesi {zone} kilitli ({reason})",

@@ -52,6 +52,7 @@ def create_entity_adapter(
     actuator_id: str | None = None,
     override_tracker: ManualOverrideTracker | None = None,
     power_sensor_entity_id: str | None = None,
+    power_sensor_shared: bool = False,
     min_dim_percent: float = DEFAULT_MIN_DIM_PERCENT,
     write_guard: WriteGuardConfig = DEFAULT_WRITE_GUARD,
 ) -> HardwareAdapter:
@@ -63,6 +64,7 @@ def create_entity_adapter(
         "role": role,
         "override_tracker": override_tracker,
         "power_sensor_entity_id": power_sensor_entity_id,
+        "power_sensor_shared": power_sensor_shared,
         "write_guard": write_guard,
     }
 
@@ -110,8 +112,23 @@ def build_tent_adapters(
 ) -> dict[str, HardwareAdapter]:
     """Build all configured primary tent adapters for a growbox ConfigEntry."""
     adapters: dict[str, HardwareAdapter] = {}
+    subentry_list = tuple(subentries)
     min_dim = float(options.get(CONF_MIN_DIM_PERCENT, DEFAULT_MIN_DIM_PERCENT))
     light_power = _optional_str(options.get(CONF_POWER_SENSOR))
+    raw_exhaust_power = _optional_str(data.get(CONF_EXHAUST_POWER_SENSOR))
+    hum_power = _optional_str(options.get(CONF_HUMIDIFIER_POWER_SENSOR))
+    dehum_power = _optional_str(options.get(CONF_DEHUMIDIFIER_POWER_SENSOR))
+    pump_powers = [
+        _optional_str(sub.data.get(CONF_PUMP_POWER_SENSOR))
+        for sub in subentry_list
+        if sub.subentry_type == SUBENTRY_TYPE_IRRIGATION_ZONE
+    ]
+
+    power_counts: dict[str, int] = {}
+    for pid in (light_power, raw_exhaust_power, hum_power, dehum_power, *pump_powers):
+        if pid is not None:
+            power_counts[pid] = power_counts.get(pid, 0) + 1
+    shared_power_ids = {pid for pid, count in power_counts.items() if count >= 2}
 
     if (light_id := _optional_str(data.get(CONF_GROW_LIGHT))) is not None:
         adapters[light_id] = create_entity_adapter(
@@ -120,12 +137,13 @@ def build_tent_adapters(
             role=ActuatorRole.GROW_LIGHT,
             override_tracker=override_tracker,
             power_sensor_entity_id=light_power,
+            power_sensor_shared=bool(light_power in shared_power_ids),
             min_dim_percent=min_dim,
         )
 
     if (exhaust_id := _optional_str(data.get(CONF_EXHAUST_FAN))) is not None:
         exhaust_mode = _optional_str(data.get(CONF_EXHAUST_MODE_SELECT))
-        exhaust_power = _optional_str(data.get(CONF_EXHAUST_POWER_SENSOR))
+        exhaust_power = raw_exhaust_power
         if light_id is not None and exhaust_power == light_power:
             exhaust_power = None
         if exhaust_id.startswith("number.") and exhaust_mode is not None:
@@ -137,6 +155,7 @@ def build_tent_adapters(
                 mode_select_entity_id=exhaust_mode,
                 override_tracker=override_tracker,
                 power_sensor_entity_id=exhaust_power,
+                power_sensor_shared=bool(exhaust_power in shared_power_ids),
             )
         else:
             adapters[exhaust_id] = create_entity_adapter(
@@ -145,6 +164,7 @@ def build_tent_adapters(
                 role=ActuatorRole.EXHAUST_FAN,
                 override_tracker=override_tracker,
                 power_sensor_entity_id=exhaust_power,
+                power_sensor_shared=bool(exhaust_power in shared_power_ids),
             )
 
     for fan_id in data.get(CONF_CIRCULATION_FANS, ()):
@@ -160,12 +180,12 @@ def build_tent_adapters(
         (
             CONF_HUMIDIFIER,
             ActuatorRole.HUMIDIFIER,
-            _optional_str(options.get(CONF_HUMIDIFIER_POWER_SENSOR)),
+            hum_power,
         ),
         (
             CONF_DEHUMIDIFIER,
             ActuatorRole.DEHUMIDIFIER,
-            _optional_str(options.get(CONF_DEHUMIDIFIER_POWER_SENSOR)),
+            dehum_power,
         ),
         (CONF_HEATER, ActuatorRole.HEATER, None),
         (CONF_COOLER, ActuatorRole.COOLER, None),
@@ -180,11 +200,12 @@ def build_tent_adapters(
                 role=role,
                 override_tracker=override_tracker,
                 power_sensor_entity_id=appliance_power,
+                power_sensor_shared=bool(appliance_power in shared_power_ids),
             )
 
     # Irrigation actuators execute crisp short pulses -> 0s rate-limit guard
     pulse_guard = WriteGuardConfig(min_command_interval_s=0.0)
-    for sub in subentries:
+    for sub in subentry_list:
         if sub.subentry_type != SUBENTRY_TYPE_IRRIGATION_ZONE:
             continue
         if (irr_act_id := _optional_str(sub.data.get(CONF_IRRIGATION_ACTUATOR))) is not None:
@@ -197,6 +218,7 @@ def build_tent_adapters(
                 role=ActuatorRole.IRRIGATION_VALVE,
                 override_tracker=override_tracker,
                 power_sensor_entity_id=pump_power,
+                power_sensor_shared=bool(pump_power in shared_power_ids),
                 write_guard=pulse_guard,
             )
 

@@ -202,9 +202,8 @@ async def test_config_flow_validation_and_full_reconfigure(hass: HomeAssistant) 
     assert entry.runtime_data.state.active_phase.value == "late_flower"  # type: ignore[attr-defined]
     assert entry.runtime_data.state.flower_started_at is not None  # type: ignore[attr-defined]
 
-    # Reconfiguring back out of flowering clears flower_started_at, completed_flower_days, & offset
+    # Reconfiguring back out of flowering preserves completed_flower_days (>= 1h) & phase history!
     entry.runtime_data.state.completed_flower_days = 14  # type: ignore[attr-defined]
-    entry.runtime_data.state.climate_temp_offset_c = 1.5  # type: ignore[attr-defined]
     reconf2 = await hass.config_entries.flow.async_init(
         DOMAIN,
         context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
@@ -237,8 +236,74 @@ async def test_config_flow_validation_and_full_reconfigure(hass: HomeAssistant) 
     await hass.async_block_till_done()
     assert entry.runtime_data.state.active_phase.value == "early_veg"  # type: ignore[attr-defined]
     assert entry.runtime_data.state.flower_started_at is None  # type: ignore[attr-defined]
-    assert entry.runtime_data.state.completed_flower_days == 0  # type: ignore[attr-defined]
-    assert entry.runtime_data.state.climate_temp_offset_c == 0.0  # type: ignore[attr-defined]
+    assert entry.runtime_data.state.completed_flower_days >= 14  # type: ignore[attr-defined]
+    assert entry.runtime_data.state.current_run_phase_history[-1].phase == "early_veg"  # type: ignore[attr-defined]
+
+    # Pure phase_day reconfigure (same phase) adjusts phase_day without resetting counters
+    reconf3 = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
+    )
+    rfid3 = str(reconf3["flow_id"])
+    await hass.config_entries.flow.async_configure(
+        rfid3,
+        {
+            CONF_NAME: "Tent Alpha Renamed",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 9,
+        },
+    )
+    await hass.config_entries.flow.async_configure(
+        rfid3,
+        {
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_CARBON_FILTER_INSTALLED: False,
+            CONF_CIRCULATION_FANS: [],
+        },
+    )
+    done3 = await hass.config_entries.flow.async_configure(
+        rfid3,
+        {CONF_OPERATING_MODE: "autopilot"},
+    )
+    assert done3.get("reason") == "reconfigure_successful"
+    await hass.async_block_till_done()
+    assert int(hass.states.get("sensor.tent_alpha_phase_day").state) == 9  # type: ignore[union-attr]
+
+    # Reconfiguring while unloaded exercises disk-backed _async_load_live_state & fallback reload
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    entry.runtime_data = None
+    reconf_unloaded = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
+    )
+    rfid_u = str(reconf_unloaded["flow_id"])
+    await hass.config_entries.flow.async_configure(
+        rfid_u,
+        {
+            CONF_NAME: "Tent Alpha Renamed",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 9,
+        },
+    )
+    await hass.config_entries.flow.async_configure(
+        rfid_u,
+        {
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_CARBON_FILTER_INSTALLED: False,
+            CONF_CIRCULATION_FANS: [],
+        },
+    )
+    done_u = await hass.config_entries.flow.async_configure(
+        rfid_u,
+        {CONF_OPERATING_MODE: "autopilot"},
+    )
+    assert done_u.get("reason") == "reconfigure_successful"
 
 
 async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssistant) -> None:
@@ -629,6 +694,10 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
     )
     assert ok_rec.get("type") is FlowResultType.ABORT
     assert ok_rec.get("reason") == "reconfigure_successful"
+    await hass.async_block_till_done()
+    # Shared Lung Room sibling Tent B automatically synced to max_room_rh_pct = 58.0!
+    synced_sub_b = next(iter(tent_b.subentries.values()))
+    assert synced_sub_b.data[CONF_MAX_ROOM_RH_PCT] == 58.0
 
 
 async def test_irrigation_recipe_and_curing_subentries(hass: HomeAssistant) -> None:

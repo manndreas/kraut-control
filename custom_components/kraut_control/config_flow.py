@@ -38,7 +38,8 @@ from .flow_helpers import (
 )
 from .identifiers import config_entry_unique_id
 from .options_flow import KrautControlOptionsFlow
-from .store import KrautControlStore
+from .run_lifecycle import FLOWER_PHASES, apply_set_phase_day, close_open_phase_record
+from .store import KrautControlStore, PhaseRecord, StoredGrowboxState
 from .subentry_flow import (
     CuringContainerSubentryFlow,
     IrrigationZoneSubentryFlow,
@@ -56,6 +57,7 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
     def __init__(self) -> None:
         self._draft: dict[str, Any] = {}
         self._is_reconfigure = False
+        self._reconfigure_baseline: tuple[str, str, int] | None = None
 
     @staticmethod
     @callback
@@ -111,7 +113,31 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
         """Step 1 of 3 when reconfiguring an existing growbox ConfigEntry."""
         entry = self._get_reconfigure_entry()
         if not self._draft:
-            self._draft = dict(entry.data)
+            live_state = await self._async_load_live_state(entry)
+            now = dt_util.utcnow()
+            live_day = (
+                max(
+                    1,
+                    min(
+                        365,
+                        int((now - live_state.counters.phase_started_at).total_seconds() // 86400)
+                        + 1,
+                    ),
+                )
+                if live_state.counters.phase_started_at is not None
+                else int(entry.data.get(CONF_PHASE_DAY, DEFAULT_PHASE_DAY))
+            )
+            self._reconfigure_baseline = (
+                live_state.operating_mode.value,
+                live_state.active_phase.value,
+                live_day,
+            )
+            self._draft = {
+                **entry.data,
+                CONF_OPERATING_MODE: live_state.operating_mode.value,
+                CONF_INITIAL_PHASE: live_state.active_phase.value,
+                CONF_PHASE_DAY: live_day,
+            }
         self._is_reconfigure = True
 
         errors: dict[str, str] = {}
@@ -173,11 +199,19 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
             if self._is_reconfigure:
                 entry = self._get_reconfigure_entry()
                 await self._async_sync_reconfigured_store(entry)
+                if entry.update_listeners:
+                    return self.async_update_and_abort(
+                        entry,
+                        unique_id=config_entry_unique_id(name),
+                        title=name,
+                        data=dict(self._draft),
+                    )
                 return self.async_update_reload_and_abort(
                     entry,
                     unique_id=config_entry_unique_id(name),
                     title=name,
                     data=dict(self._draft),
+                    reload_even_if_entry_is_unchanged=False,
                 )
 
             return self.async_create_entry(title=name, data=dict(self._draft))
@@ -185,6 +219,22 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="climate",
             data_schema=build_step_climate_schema(self._draft),
+        )
+
+    async def _async_load_live_state(self, entry: ConfigEntry[Any]) -> StoredGrowboxState:
+        """Return in-memory or disk-persisted runtime state for ``entry``."""
+        runtime = getattr(entry, "runtime_data", None)
+        if runtime is not None:
+            return runtime.state  # type: ignore[no-any-return]
+        fallback_phase = GrowthPhase(
+            str(entry.data.get(CONF_INITIAL_PHASE, GrowthPhase.EARLY_VEG.value))
+        )
+        fallback_mode = OperatingMode(
+            str(entry.data.get(CONF_OPERATING_MODE, OperatingMode.AUTOPILOT.value))
+        )
+        return await KrautControlStore(self.hass, entry.entry_id).async_load(
+            default_phase=fallback_phase,
+            default_mode=fallback_mode,
         )
 
     async def _async_sync_reconfigured_store(self, entry: ConfigEntry[Any]) -> None:
@@ -196,37 +246,63 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
         new_phase = GrowthPhase(
             str(self._draft.get(CONF_INITIAL_PHASE, GrowthPhase.EARLY_VEG.value))
         )
-        state = await store.async_load(default_phase=new_phase, default_mode=new_mode)
+        state = await self._async_load_live_state(entry)
+        now = dt_util.utcnow()
+        current_day = (
+            max(
+                1,
+                min(
+                    365,
+                    int((now - state.counters.phase_started_at).total_seconds() // 86400) + 1,
+                ),
+            )
+            if state.counters.phase_started_at is not None
+            else int(entry.data.get(CONF_PHASE_DAY, DEFAULT_PHASE_DAY))
+        )
+        base_mode, base_phase, base_day = self._reconfigure_baseline or (
+            state.operating_mode.value,
+            state.active_phase.value,
+            current_day,
+        )
         changed = False
 
-        if self._draft.get(CONF_OPERATING_MODE) != entry.data.get(CONF_OPERATING_MODE):
+        if new_mode.value != base_mode:
             state.operating_mode = new_mode
             changed = True
 
-        phase_changed = self._draft.get(CONF_INITIAL_PHASE) != entry.data.get(CONF_INITIAL_PHASE)
-        day_changed = self._draft.get(CONF_PHASE_DAY) != entry.data.get(CONF_PHASE_DAY)
-        if phase_changed or day_changed:
-            now = dt_util.utcnow()
-            phase_day = max(1, int(self._draft.get(CONF_PHASE_DAY, DEFAULT_PHASE_DAY)))
+        phase_day = max(1, min(365, int(self._draft.get(CONF_PHASE_DAY, DEFAULT_PHASE_DAY))))
+        phase_changed = new_phase.value != base_phase
+        day_changed = phase_day != base_day
+        if phase_changed:
+            was_flowering = state.active_phase in FLOWER_PHASES
+            now_flowering = new_phase in FLOWER_PHASES
+            if was_flowering and not now_flowering:
+                anchor = state.flower_started_at or state.counters.phase_started_at
+                if anchor is not None and (now - anchor).total_seconds() >= 3600.0:
+                    elapsed_days = max(1, int((now - anchor).total_seconds() // 86400) + 1)
+                    state.completed_flower_days += elapsed_days
+                state.flower_started_at = None
+
+            closed_history = close_open_phase_record(
+                state.current_run_phase_history,
+                now=now,
+                fallback_phase=state.active_phase.value,
+                fallback_started_at=state.counters.phase_started_at,
+            )
             new_phase_start = now - timedelta(days=phase_day - 1)
+            closed_history.append(PhaseRecord(phase=new_phase.value, started_at=new_phase_start))
+            state.current_run_phase_history = closed_history
+            state.active_phase = new_phase
+            state.custom_recipe_subentry_id = None
+            if now_flowering and state.flower_started_at is None:
+                state.flower_started_at = new_phase_start
+
             prev = state.counters
             run_start = (
                 min(prev.run_started_at, new_phase_start)
                 if prev.run_started_at is not None
                 else new_phase_start
             )
-            state.active_phase = new_phase
-            state.custom_recipe_subentry_id = None
-            state.climate_temp_offset_c = 0.0
-            state.completed_flower_days = 0
-            if new_phase in (
-                GrowthPhase.STRETCH,
-                GrowthPhase.EARLY_FLOWER,
-                GrowthPhase.LATE_FLOWER,
-            ):
-                state.flower_started_at = new_phase_start
-            else:
-                state.flower_started_at = None
             state.counters = PersistentCounters(
                 run_started_at=run_start,
                 phase_started_at=new_phase_start,
@@ -234,13 +310,19 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
                 daily_irrigation_seconds=prev.daily_irrigation_seconds,
                 carbon_filter_wear_hours=prev.carbon_filter_wear_hours,
                 energy_kwh_current_run=prev.energy_kwh_current_run,
-                pi_integral_error=0.0 if phase_changed else prev.pi_integral_error,
-                drying_equilibrium_hours=0.0 if phase_changed else prev.drying_equilibrium_hours,
+                lifetime_energy_kwh=prev.lifetime_energy_kwh,
+                pi_integral_error=0.0,
+                drying_equilibrium_hours=0.0,
                 last_door_open_utc=prev.last_door_open_utc,
                 last_tick_utc=prev.last_tick_utc,
                 stability_score_ema=prev.stability_score_ema,
-                ppfd_target_dim_pct=None if phase_changed else prev.ppfd_target_dim_pct,
+                run_stability_sum_hours=prev.run_stability_sum_hours,
+                run_stability_hours=prev.run_stability_hours,
+                ppfd_target_dim_pct=None,
             )
+            changed = True
+        elif day_changed:
+            apply_set_phase_day(state, now=now, phase_day=phase_day)
             changed = True
 
         if changed:

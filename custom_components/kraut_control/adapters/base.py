@@ -59,6 +59,7 @@ class HardwareAdapter(ABC):
         role: ActuatorRole,
         override_tracker: ManualOverrideTracker | None = None,
         power_sensor_entity_id: str | None = None,
+        power_sensor_shared: bool = False,
         write_guard: WriteGuardConfig = DEFAULT_WRITE_GUARD,
         monotonic_fn: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -67,6 +68,7 @@ class HardwareAdapter(ABC):
         self._role = role
         self._override_tracker = override_tracker
         self._power_sensor_entity_id = power_sensor_entity_id
+        self._power_sensor_shared = power_sensor_shared
         self._write_guard = write_guard
         self._monotonic = monotonic_fn
         self._last_write_monotonic: float | None = None
@@ -123,6 +125,8 @@ class HardwareAdapter(ABC):
             power_w=self._read_power_watts(),
             manual_hold_until=hold_until,
             last_changed_at=last_changed,
+            power_sensor_id=self._power_sensor_entity_id,
+            power_sensor_shared=self._power_sensor_shared,
         )
 
     async def async_apply(
@@ -197,6 +201,10 @@ class HardwareAdapter(ABC):
                 expected_state=expected_state,
             )
         return Context()
+
+    def sync_sibling_command(self, command: ActuatorCommand) -> None:
+        """Record a command applied to the same underlying entity by a sibling role adapter."""
+        self._last_applied_command = command
 
     def is_converged_with_last_command(self) -> bool:
         """Return True if live hardware state matches the last command KrautControl dispatched."""

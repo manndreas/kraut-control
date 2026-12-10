@@ -98,6 +98,14 @@ blueprint:
       default: true
       selector:
         boolean: {}
+    include_light_leak:
+      name: Alert on flowering dark-period light leak
+      description: >-
+        Immediately notify when a linked tent door sensor opens during a
+        photoperiod flowering dark period without Maintenance Pause active.
+      default: true
+      selector:
+        boolean: {}
 
 mode: queued
 max: 10
@@ -124,11 +132,19 @@ triggers:
     options:
       behavior: each
       for: "00:00:00"
+  - id: dark_period_light_leak
+    trigger: kraut_control.dark_period_light_leak
+    target:
+      device_id: !input monitored_devices
+    options:
+      behavior: each
+      for: "00:00:00"
 
 variables:
   include_device_fault: !input include_device_fault
   include_mold_risk: !input include_mold_risk
   include_irrigation_lockout: !input include_irrigation_lockout
+  include_light_leak: !input include_light_leak
   notify_entities: !input notify_entities
   create_persistent_notification: !input create_persistent_notification
   trigger_entity: "{{ trigger.entity_id | default('') }}"
@@ -145,6 +161,8 @@ variables:
       KrautControl · {{ device_name }}: Device or sensor fault
     {% elif trigger.id == 'mold_risk' %}
       KrautControl · {{ device_name }}: Condensation / mold risk
+    {% elif trigger.id == 'dark_period_light_leak' %}
+      KrautControl · {{ device_name }}: Flowering dark-period light leak!
     {% else %}
       KrautControl · {{ device_name }}: Irrigation safety lockout
     {% endif %}
@@ -155,6 +173,8 @@ variables:
       {%- if affected_entities | length > 0 %} Affected: {{ affected_entities | join(', ') }}.{% endif -%}
     {% elif trigger.id == 'mold_risk' %}
       High humidity or low dew-point spread detected on {{ device_name }}. Check airflow, exhaust, and dehumidification.
+    {% elif trigger.id == 'dark_period_light_leak' %}
+      Tent door opened during photoperiod flowering dark period on {{ device_name }}. Close tent immediately to prevent light-stress hermaphroditism or reveg.
     {% else %}
       Irrigation safety watchdog locked out watering on {{ device_name }}. Inspect reservoir, leak sensor, and soil probe, then clear the Repair issue.
     {% endif %}
@@ -166,6 +186,7 @@ conditions:
         (trigger.id == 'device_fault' and include_device_fault)
         or (trigger.id == 'mold_risk' and include_mold_risk)
         or (trigger.id == 'irrigation_lockout' and include_irrigation_lockout)
+        or (trigger.id == 'dark_period_light_leak' and include_light_leak)
       }}
 
 actions:

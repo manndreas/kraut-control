@@ -24,7 +24,7 @@ from homeassistant.const import (
     UnitOfTemperature,
     UnitOfTime,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import (
@@ -136,6 +136,7 @@ def _status_extra_attributes(data: GrowboxCoordinatorData) -> Mapping[str, Any]:
         ),
         "manual_override_active": bool(held_actuators),
         "manual_override_actuators": held_actuators,
+        "safety_events": [ev.code for ev in data.result.safety_events],
     }
 
 
@@ -589,30 +590,52 @@ class KrautControlLifetimeEnergySensor(KrautControlEntity, RestoreSensor):
 
     def __init__(self, coordinator: KrautControlCoordinator) -> None:
         super().__init__(coordinator, "lifetime_energy")
-        self._restored_total_kwh = 0.0
-        self._last_seen_run_kwh = coordinator.data.result.counters.energy_kwh_current_run
+        counters = coordinator.data.result.counters
+        self._restored_total_kwh = max(
+            counters.lifetime_energy_kwh,
+            counters.energy_kwh_current_run,
+        )
+        self._last_seen_run_kwh = counters.energy_kwh_current_run
+
+    def _sync_accumulated_kwh(self) -> None:
+        counters = self.coordinator.data.result.counters
+        current_run = counters.energy_kwh_current_run
+        if current_run >= self._last_seen_run_kwh:
+            self._restored_total_kwh += current_run - self._last_seen_run_kwh
+        elif current_run > 0.0:
+            self._restored_total_kwh += current_run
+        self._restored_total_kwh = max(self._restored_total_kwh, counters.lifetime_energy_kwh)
+        self._last_seen_run_kwh = current_run
 
     async def async_added_to_hass(self) -> None:
         """Restore cumulative lifetime kWh across Home Assistant restarts and run resets."""
         await super().async_added_to_hass()
         last_data = await self.async_get_last_sensor_data()
-        current_run = self.coordinator.data.result.counters.energy_kwh_current_run
+        counters = self.coordinator.data.result.counters
+        current_run = counters.energy_kwh_current_run
+        base_total = max(counters.lifetime_energy_kwh, current_run)
         if last_data is not None and isinstance(last_data.native_value, (int, float)):
-            self._restored_total_kwh = max(float(last_data.native_value), current_run)
+            self._restored_total_kwh = max(float(last_data.native_value), base_total)
         else:
-            self._restored_total_kwh = current_run
+            self._restored_total_kwh = base_total
         self._last_seen_run_kwh = current_run
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Advance monotonic lifetime kWh on coordinator updates before writing state."""
+        self._sync_accumulated_kwh()
+        super()._handle_coordinator_update()
 
     @property
     def native_value(self) -> float:
         """Return monotonically increasing lifetime energy in ``kWh``."""
-        current_run = self.coordinator.data.result.counters.energy_kwh_current_run
-        if current_run >= self._last_seen_run_kwh:
-            self._restored_total_kwh += current_run - self._last_seen_run_kwh
-        elif current_run > 0.0:
-            self._restored_total_kwh += current_run
-        self._last_seen_run_kwh = current_run
-        return round(self._restored_total_kwh, 4)
+        return round(
+            max(
+                self._restored_total_kwh,
+                self.coordinator.data.result.counters.lifetime_energy_kwh,
+            ),
+            4,
+        )
 
 
 class KrautControlRunCostSensor(KrautControlEntity, SensorEntity):
@@ -657,6 +680,11 @@ class KrautControlRunCostSensor(KrautControlEntity, SensorEntity):
                 DEFAULT_ELECTRICITY_PRICE_PER_KWH,
             )
         )
+        archived_cost = (
+            summary.estimated_cost
+            if summary.estimated_cost is not None
+            else round(summary.total_energy_kwh * max(0.0, price), 2)
+        )
         return {
             "last_run_id": summary.run_id,
             "last_run_name": summary.run_name,
@@ -665,7 +693,7 @@ class KrautControlRunCostSensor(KrautControlEntity, SensorEntity):
             "last_run_flower_days": summary.flower_days,
             "last_run_drying_days": summary.drying_days,
             "last_run_energy_kwh": summary.total_energy_kwh,
-            "last_run_cost": round(summary.total_energy_kwh * max(0.0, price), 2),
+            "last_run_cost": archived_cost,
             "last_run_stability_score": summary.average_stability_score,
             "archived_runs_count": len(state.run_history) if state.run_history else 1,
         }

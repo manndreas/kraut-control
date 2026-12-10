@@ -27,11 +27,17 @@ By default, KrautControl automatically registers a live **KrautControl**
 your first growbox is set up — no YAML copy-pasting required.
 
 - Every time you add a growbox, Lung Room, irrigation zone, camera, or curing
-  jar, the dashboard updates itself automatically.
-- Active override/pause countdowns, **Resume autopilot**, **Device or sensor
-  fault**, **Condensation risk**, **Irrigation lockout reset**, and **Curing
-  burp** banners use native Lovelace conditional `visibility` so your screen
-  stays clean during normal operation.
+  jar — or switch growth phases, operating modes, or VPD offsets — the
+  dashboard updates itself automatically in open browser tabs (without dropping
+  the sidebar panel during single-tent reloads).
+- Section headings and run-lifecycle confirmation dialogs automatically adapt
+  to your Home Assistant language (including English and German), status tiles
+  reflect active emergency/override/standby colors truthfully, and **Advisor**
+  mode displays live control recommendations directly on the status card.
+- Active override/pause countdowns, **Resume autopilot**, **Flowering
+  dark-period light leak**, **Device or sensor fault**, **Condensation risk**,
+  **Irrigation lockout reset**, and **Curing burp** banners use native Lovelace
+  conditional `visibility` so your screen stays clean during normal operation.
 - The **Run Telemetry & Energy** section includes confirmation-protected
   **Finish run (Drying)**, **Finish drying (Curing)**, and **Start new run**
   buttons with phase-aware visibility so you can complete a harvest or start

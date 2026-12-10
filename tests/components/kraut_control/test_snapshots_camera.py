@@ -387,7 +387,36 @@ async def test_fetch_camera_bytes_and_capture_errors(hass: HomeAssistant, tmp_pa
 
     assert await async_fetch_camera_bytes(hass, "sensor.not_a_camera") is None
 
-    # Corrupt bytes fail encoding cleanly
+    # Corrupt bytes fail encoding cleanly; duplicate-second captures auto-suffix _2.jpg
+    with patch(
+        "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+        new=AsyncMock(return_value=png_bytes),
+    ):
+        same_ts = datetime(2026, 12, 10, 12, 0, 0, tzinfo=UTC)
+        rec_a = await async_capture_run_snapshot(
+            hass,
+            camera_entity_id="camera.tent_cam",
+            growbox_name="Tent",
+            run_id="run-001",
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            now_utc=same_ts,
+        )
+        rec_b = await async_capture_run_snapshot(
+            hass,
+            camera_entity_id="camera.tent_cam",
+            growbox_name="Tent",
+            run_id="run-001",
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            now_utc=same_ts,
+        )
+        assert rec_a is not None and rec_b is not None
+        assert rec_a.file_path != rec_b.file_path
+        assert rec_b.file_path.endswith("_2.jpg")
+
     with patch(
         "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
         new=AsyncMock(return_value=b"corrupt-bytes"),

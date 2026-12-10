@@ -11,6 +11,8 @@ from ..const import (
     DEFAULT_DRYING_EQUILIBRIUM_MIN_RH_PCT,
     DEFAULT_EMPTY_TANK_MIN_WATTS,
     DEFAULT_FLOWER_MIN_SAFE_CIRCULATION_PCT,
+    DEFAULT_LIGHT_POWER_SETTLE_SECONDS,
+    DEFAULT_MIN_DEW_POINT_SPREAD_C,
     DEFAULT_TICK_INTERVAL_SECONDS,
 )
 from .models import (
@@ -86,7 +88,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         compute_psychrometrics(
             snapshot.lung_room.temperature_c,
             snapshot.lung_room.relative_humidity_pct,
-            min_dew_point_spread_c=targets.min_dew_point_spread_c,
+            min_dew_point_spread_c=DEFAULT_MIN_DEW_POINT_SPREAD_C,
         )
         if snapshot.lung_room is not None
         and snapshot.lung_room.temperature_c is not None
@@ -205,21 +207,50 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
                 message_key="thermal_light_dimming_active",
             )
         )
+    if light_decision.ppfd_occluded:
+        safety_events.append(
+            SafetyEvent(
+                code="ppfd_sensor_occluded",
+                priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+                message_key="ppfd_sensor_zero_or_occluded_while_lit",
+            )
+        )
+
+    maint_just_expired = (
+        snapshot.maintenance_pause_until is not None and snapshot.maintenance_pause_until <= now
+    )
+    phase_just_changed = snapshot.counters.phase_started_at is not None and (
+        snapshot.counters.last_tick_utc is None
+        or snapshot.counters.last_tick_utc < snapshot.counters.phase_started_at
+    )
 
     if snapshot.operating_mode is not OperatingMode.STANDBY:
         observed_light_w: float | None = None
+        light_power_shared = False
         if light_actuators:
             primary_light = light_actuators[0]
+            light_power_shared = primary_light.power_sensor_shared
             light_held = (
                 primary_light.manual_hold_until is not None
                 and primary_light.manual_hold_until > now
             )
             just_transitioned = primary_light.is_on != light_decision.turn_on and (
-                photo_win.minutes_into_period < 1.0 or light_decision.thermal_shutoff_active
+                photo_win.minutes_into_period < 2.0
+                or light_decision.thermal_shutoff_active
+                or inspection_just_expired
+                or maint_just_expired
+                or phase_just_changed
+            )
+            recently_switched = (
+                primary_light.last_changed_at is not None
+                and 0.0
+                <= (now - primary_light.last_changed_at).total_seconds()
+                < DEFAULT_LIGHT_POWER_SETTLE_SECONDS
             )
             if (
                 not light_held
                 and not just_transitioned
+                and not recently_switched
                 and light_decision.reason_key != "inspection_light_dim"
             ):
                 observed_light_w = primary_light.power_w
@@ -230,6 +261,8 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
                 dark_period_light_leak_guard=targets.dark_period_light_leak_guard,
                 tent_door_open=snapshot.growbox.contact_open,
                 maintenance_pause_active=manual_maint_active,
+                target_level_pct=light_decision.level_pct,
+                power_sensor_shared=light_power_shared,
             )
         )
 
@@ -276,18 +309,45 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         standby_insp_on = (
             manual_inspection_active and bool(light_actuators) and light_decision.turn_on
         )
+        standby_live_light_on = (
+            standby_insp_on
+            or any(a.is_on for a in light_actuators)
+            or (
+                photo_win.is_lights_on
+                and snapshot.growbox.ppfd_umol is not None
+                and snapshot.growbox.ppfd_umol > 0.0
+            )
+        )
+        standby_light_pct = (
+            light_decision.level_pct
+            if standby_insp_on
+            else (
+                max((a.level_pct or 100.0) for a in light_actuators if a.is_on)
+                if any(a.is_on for a in light_actuators)
+                else 0.0
+            )
+        )
+        standby_exhaust_on = any(
+            a.is_on for a in _by_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN)
+        )
         updated_counters = _update_counters(
             snapshot,
             dt_seconds=dt_seconds,
             crossed_lights_on=crossed_lights_on,
-            is_lights_on=False,
-            light_level_pct=0.0,
+            is_lights_on=standby_live_light_on,
+            photo_is_day=standby_insp_on or photo_win.is_lights_on,
+            light_level_pct=standby_light_pct,
             grow_metrics=grow_metrics,
-            exhaust_on=False,
+            exhaust_on=standby_exhaust_on,
             new_pi_integral=0.0,
             active_moisture_intervention=False,
+            tending_active=True,
             last_door_open=last_door_open,
             ppfd_target_dim_pct=snapshot.counters.ppfd_target_dim_pct,
+        )
+        standby_drying_eq = (
+            targets.phase is GrowthPhase.DRYING
+            and updated_counters.drying_equilibrium_hours >= DEFAULT_DRYING_EQUILIBRIUM_HOURS
         )
         standby_status = (
             ControllerStatus.EMERGENCY_LEAK_LOCKOUT
@@ -333,7 +393,8 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
                 cfg.lung_room_max_rh_pct,
                 window_open=debounced_lung_window_open,
             ),
-            is_lights_on=standby_insp_on,
+            is_lights_on=standby_insp_on or photo_win.is_lights_on,
+            drying_equilibrium_reached=standby_drying_eq,
             curing_burp_container_ids=burp_ids,
         )
 
@@ -386,11 +447,13 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         dt_seconds=dt_seconds,
         crossed_lights_on=crossed_lights_on,
         is_lights_on=observed_light_on,
+        photo_is_day=photo_win.is_lights_on,
         light_level_pct=observed_light_level,
         grow_metrics=grow_metrics,
         exhaust_on=observed_exhaust_on,
         new_pi_integral=new_pi_integral,
         active_moisture_intervention=active_moisture_intervention,
+        tending_active=tending_active,
         last_door_open=last_door_open,
         ppfd_target_dim_pct=(
             snapshot.counters.ppfd_target_dim_pct
@@ -984,6 +1047,7 @@ def _compute_climate_and_fan_plan(
     lung_demand = _build_lung_room_demand(
         snapshot,
         growbox_id=growbox_id,
+        is_lights_on=photo_win.is_lights_on,
         lung_metrics=lung_metrics,
         window_open=lung_window_open,
         need_cooling=need_cooling,
@@ -1040,6 +1104,7 @@ def _build_lung_room_demand(
     snapshot: TickSnapshot,
     *,
     growbox_id: str,
+    is_lights_on: bool,
     lung_metrics: PsychrometricMetrics | None,
     window_open: bool,
     need_cooling: bool,
@@ -1139,6 +1204,19 @@ def _build_lung_room_demand(
         else PriorityTier.P3_AGRONOMIC_TARGET
     )
 
+    temp_band = targets.day_temp_c if is_lights_on else targets.night_temp_c
+    target_room_temp_c: float | None = None
+    if req_cool:
+        target_room_temp_c = round(max(16.0, temp_band.low - 1.5), 1)
+    elif req_heat:
+        target_room_temp_c = round(min(26.0, temp_band.midpoint), 1)
+
+    target_room_rh_pct = (
+        round(min(cfg.lung_room_max_rh_pct - 3.0, targets.target_rh_pct.midpoint), 1)
+        if req_hum
+        else None
+    )
+
     return LungRoomDemand(
         growbox_id=growbox_id,
         operating_mode=snapshot.operating_mode,
@@ -1154,6 +1232,8 @@ def _build_lung_room_demand(
         close_shading=close_shading,
         room_mold_breach=room_mold_breach,
         max_room_rh_pct=cfg.lung_room_max_rh_pct,
+        target_room_temp_c=target_room_temp_c,
+        target_room_rh_pct=target_room_rh_pct,
         reason_key="window_open_pause" if window_open else "coupled_room_assist",
     )
 
@@ -1241,6 +1321,7 @@ def _check_empty_tank_wattage(
         if (
             act.role in (ActuatorRole.HUMIDIFIER, ActuatorRole.DEHUMIDIFIER)
             and act.is_on
+            and not act.power_sensor_shared
             and act.power_w is not None
             and act.power_w < DEFAULT_EMPTY_TANK_MIN_WATTS
             and (
@@ -1413,11 +1494,13 @@ def _update_counters(
     dt_seconds: float,
     crossed_lights_on: bool,
     is_lights_on: bool,
+    photo_is_day: bool,
     light_level_pct: float,
     grow_metrics: PsychrometricMetrics | None,
     exhaust_on: bool,
     new_pi_integral: float,
     active_moisture_intervention: bool,
+    tending_active: bool,
     last_door_open: datetime | None,
     ppfd_target_dim_pct: float | None,
 ) -> PersistentCounters:
@@ -1442,12 +1525,23 @@ def _update_counters(
     )
 
     akf_wear = prev.carbon_filter_wear_hours
-    if exhaust_on and dt_hours > 0.0:
+    if snapshot.config.carbon_filter_installed and exhaust_on and dt_hours > 0.0:
         rh = grow_metrics.relative_humidity_pct if grow_metrics is not None else 55.0
         akf_wear = round(akf_wear + dt_hours * carbon_filter_wear_multiplier(rh), 4)
 
-    total_watts = sum(max(0.0, a.power_w) for a in snapshot.actuators if a.power_w is not None)
-    energy_kwh = round(prev.energy_kwh_current_run + (total_watts * dt_hours) / 1000.0, 5)
+    seen_power_sensors: set[str] = set()
+    total_watts = 0.0
+    for act in snapshot.actuators:
+        if act.power_w is None:
+            continue
+        if act.power_sensor_id is not None:
+            if act.power_sensor_id in seen_power_sensors:
+                continue
+            seen_power_sensors.add(act.power_sensor_id)
+        total_watts += max(0.0, act.power_w)
+    delta_kwh = (total_watts * dt_hours) / 1000.0
+    energy_kwh = round(prev.energy_kwh_current_run + delta_kwh, 5)
+    lifetime_kwh = round(prev.lifetime_energy_kwh + delta_kwh, 5)
 
     # Connoisseur 60/60 drying steady-state equilibrium tracker (preserve across sensor blips)
     eq_hours = prev.drying_equilibrium_hours
@@ -1467,12 +1561,32 @@ def _update_counters(
     else:
         eq_hours = 0.0
 
-    # Exponential moving stability score (0..100%)
+    # Exponential moving stability score (0..100%) + cumulative time-weighted run stability
     instant_score = 100.0
-    if grow_metrics is not None and snapshot.targets.target_leaf_vpd_kpa is not None:
-        vpd_dev = abs(snapshot.targets.target_leaf_vpd_kpa.signed_error(grow_metrics.leaf_vpd_kpa))
-        instant_score = max(0.0, 100.0 - vpd_dev * 120.0)
+    if grow_metrics is not None:
+        temp_band = snapshot.targets.day_temp_c if photo_is_day else snapshot.targets.night_temp_c
+        temp_penalty = abs(temp_band.signed_error(grow_metrics.air_temp_c)) * 18.0
+        if snapshot.targets.target_leaf_vpd_kpa is not None:
+            vpd_dev = abs(
+                snapshot.targets.target_leaf_vpd_kpa.signed_error(grow_metrics.leaf_vpd_kpa)
+            )
+            moisture_penalty = vpd_dev * 120.0
+        else:
+            rh_dev = abs(
+                snapshot.targets.target_rh_pct.signed_error(grow_metrics.relative_humidity_pct)
+            )
+            moisture_penalty = rh_dev * 4.0
+        combined_penalty = max(temp_penalty, moisture_penalty) + 0.35 * min(
+            temp_penalty, moisture_penalty
+        )
+        instant_score = max(0.0, 100.0 - combined_penalty)
     stability = round(prev.stability_score_ema * 0.9 + instant_score * 0.1, 2)
+
+    run_stab_sum = prev.run_stability_sum_hours
+    run_stab_hours = prev.run_stability_hours
+    if not tending_active and dt_hours > 0.0 and grow_metrics is not None:
+        run_stab_sum = round(run_stab_sum + instant_score * dt_hours, 4)
+        run_stab_hours = round(run_stab_hours + dt_hours, 4)
 
     return PersistentCounters(
         run_started_at=prev.run_started_at,
@@ -1481,11 +1595,14 @@ def _update_counters(
         daily_irrigation_seconds=prev.daily_irrigation_seconds,
         carbon_filter_wear_hours=akf_wear,
         energy_kwh_current_run=energy_kwh,
+        lifetime_energy_kwh=lifetime_kwh,
         pi_integral_error=new_pi_integral,
         drying_equilibrium_hours=eq_hours,
         last_door_open_utc=last_door_open,
         last_tick_utc=snapshot.now_utc,
         stability_score_ema=stability,
+        run_stability_sum_hours=run_stab_sum,
+        run_stability_hours=run_stab_hours,
         ppfd_target_dim_pct=ppfd_target_dim_pct,
     )
 

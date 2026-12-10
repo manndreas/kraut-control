@@ -14,7 +14,6 @@ from homeassistant.util import dt as dt_util
 
 from .adapters import (
     ManualOverrideTracker,
-    StartupGraceTracker,
     build_tent_adapters,
 )
 from .const import (
@@ -121,9 +120,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
         ]
         await store.async_save(state)
 
-    startup_grace = StartupGraceTracker(hass)
-    startup_grace.async_start()
-    entry.async_on_unload(startup_grace.async_stop)
+    domain_arbiter = LungRoomDomainCoordinator.async_get(hass)
+    startup_grace = domain_arbiter.startup_grace
 
     hold_minutes = float(entry.options.get(CONF_MANUAL_HOLD_MINUTES, DEFAULT_MANUAL_HOLD_MINUTES))
     override_tracker = ManualOverrideTracker(
@@ -132,6 +130,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
         settle_seconds=DEFAULT_SETUP_OVERRIDE_SETTLE_SECONDS,
         startup_grace=startup_grace,
     )
+    override_tracker.restore_holds(state.manual_holds)
     adapters = build_tent_adapters(
         hass,
         data=entry.data,
@@ -140,7 +139,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
         subentries=entry.subentries.values(),
     )
 
-    domain_arbiter = LungRoomDomainCoordinator.async_get(hass)
     coordinator = KrautControlCoordinator(
         hass,
         entry=entry,
@@ -152,6 +150,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
         domain_arbiter=domain_arbiter,
     )
     await coordinator.async_config_entry_first_refresh()
+    override_tracker.set_on_hold_changed(
+        lambda: hass.async_create_task(coordinator.async_request_refresh())
+    )
     override_tracker.async_start()
     entry.async_on_unload(override_tracker.async_stop)
     coordinator.async_start_listeners()
@@ -177,9 +178,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: KrautControlConfigEntry
     if unload_ok:
         runtime_data: KrautControlRuntimeData | None = getattr(entry, "runtime_data", None)
         if runtime_data is not None:
+            runtime_data.override_tracker.set_on_hold_changed(None)
+            runtime_data.state.manual_holds = runtime_data.override_tracker.active_holds()
+            await runtime_data.store.async_save(runtime_data.state)
             await runtime_data.coordinator.async_shutdown_entry()
             runtime_data.override_tracker.async_stop()
-            runtime_data.startup_grace.async_stop()
         await async_sync_sidebar_dashboard(hass, unloading_entry_id=entry.entry_id)
     return unload_ok
 
@@ -188,6 +191,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry[Any]) -> No
     """Remove persisted growbox storage and repair issues when a ConfigEntry is deleted."""
     delete_entry_repair_issues(hass, entry.entry_id)
     await KrautControlStore(hass, entry.entry_id).async_remove()
+    await async_sync_sidebar_dashboard(hass, removing_entry_id=entry.entry_id)
 
 
 async def _async_reload_entry(hass: HomeAssistant, entry: KrautControlConfigEntry) -> None:

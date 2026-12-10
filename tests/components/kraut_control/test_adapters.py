@@ -2357,3 +2357,75 @@ async def test_v061_select_safety_and_override_convergence_hardening(
     assert "select.kwl_standby" in tracker.active_holds()
     assert tracker.active_holds(now_utc=dt_util.utcnow() + timedelta(hours=2)) == {}
     tracker.async_stop()
+
+    # 6) TRV / AC without HVACMode.OFF falls back to temperature setback (15°C heat / 30°C cool)
+    from homeassistant.components.climate import ClimateEntityFeature
+
+    hass.states.async_set(
+        "climate.z2m_trv",
+        HVACMode.HEAT,
+        {
+            "hvac_modes": [HVACMode.HEAT, HVACMode.AUTO],
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+            "min_temp": 5.0,
+            "max_temp": 30.0,
+            "temperature": 22.0,
+        },
+    )
+    z2m_trv = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.z2m_trv",
+        role=ActuatorRole.HEATER,
+        entity_id="climate.z2m_trv",
+        write_guard=no_guard,
+    )
+    assert z2m_trv.read_snapshot(now_utc=now).is_on is True
+    calls_trv = _register_recording_services(
+        hass, {"climate": ("set_hvac_mode", "set_temperature")}
+    )
+    res_setback = await z2m_trv.async_apply(
+        ActuatorCommand("climate.z2m_trv", ActuatorRole.HEATER, False),
+        now_utc=now,
+    )
+    assert res_setback.dispatched is True
+    assert calls_trv[-1].service == "set_temperature"
+    assert calls_trv[-1].data["temperature"] == pytest.approx(15.0)
+    hass.states.async_set(
+        "climate.z2m_trv",
+        HVACMode.HEAT,
+        {
+            "hvac_modes": [HVACMode.HEAT, HVACMode.AUTO],
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+            "min_temp": 5.0,
+            "max_temp": 30.0,
+            "temperature": 15.0,
+        },
+    )
+    assert z2m_trv.read_snapshot(now_utc=now).is_on is False
+    assert (
+        await z2m_trv.async_apply(
+            ActuatorCommand("climate.z2m_trv", ActuatorRole.HEATER, False),
+            now_utc=now,
+        )
+    ).coalesced is True
+
+    # Cooler without OFF sets idle ceiling setback 30.0°C
+    hass.states.async_set(
+        "climate.no_off_ac",
+        HVACMode.COOL,
+        {
+            "hvac_modes": [HVACMode.COOL],
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+            "min_temp": 16.0,
+            "max_temp": 32.0,
+            "temperature": 30.0,
+        },
+    )
+    no_off_ac = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.no_off_ac",
+        role=ActuatorRole.COOLER,
+        entity_id="climate.no_off_ac",
+        write_guard=no_guard,
+    )
+    assert no_off_ac.read_snapshot(now_utc=now).is_on is False

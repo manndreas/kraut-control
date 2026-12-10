@@ -9,8 +9,8 @@ only created for hardware and modules you actually configure.
 | --- | --- | --- |
 | `select` | **Operating mode** | Switch between `autopilot`, `advisor` (shadow dry-run), and `standby`. |
 | `select` | **Growth phase** | Select any built-in lifecycle phase or custom phase recipe (`recipe:<id>`). |
-| `climate` | **Climate** | Shows active phase temperature corridor and current canopy temp/RH; adjusting setpoints applies a temporary offset until the next phase change, and toggling `HVACMode.OFF` / `HVACMode.AUTO` switches between `standby` and `autopilot`. |
-| `sensor` | **Controller status** (`ENUM`) | Localized discrete controller state (`optimal`, `cooling_passive`, `dehumidifying`, `paused_maintenance`, `inspection_light`, `manual_override`, etc.) with `reason_key`, `active_priority`, `operating_mode`, `advisor_recommendation`, `maintenance_pause_active`, `inspection_light_active`, `inspection_light_ends_at`, `manual_override_active`, and `manual_override_actuators` attributes. |
+| `climate` | **Climate** | Shows active phase temperature corridor and current canopy temp/RH; adjusting setpoints directly updates **Day temperature offset** (during lights-on) or **Night temperature offset** (during lights-off), and toggling `HVACMode.OFF` / `HVACMode.AUTO` switches between `standby` and `autopilot`. |
+| `sensor` | **Controller status** (`ENUM`) | Localized discrete controller state (`optimal`, `cooling_passive`, `dehumidifying`, `paused_maintenance`, `inspection_light`, `manual_override`, etc.) with `reason_key`, `active_priority`, `operating_mode`, `advisor_recommendation`, `maintenance_pause_active`, `inspection_light_active`, `inspection_light_ends_at`, `manual_override_active`, `manual_override_actuators`, and `safety_events` attributes. |
 | `sensor` | **Leaf VPD** (`kPa`) | Live canopy leaf-to-air vapor-pressure deficit. |
 | `sensor` | **Canopy temperature / humidity** | Fused, outlier-filtered tent environment. |
 | `button` | **Maintenance pause (30 min)** | Gently holds odor-safe minimum exhaust, pauses active misting/CO2, and dims grow lights to `15%` inspection level while you tend plants. |
@@ -29,9 +29,9 @@ are persisted in `entry.options`):
 | `number` | **Leaf VPD target offset** | Always | Shifts the active phase's target Leaf VPD band by `-0.50..+0.50 kPa` (default `0.00 kPa`). |
 | `number` | **Day leaf temperature offset** | Always *(disabled by default)* | Assumed `T_leaf - T_air` difference during lights-on when no IR leaf sensor is linked (default `-1.5 °C`, range `-5.0..+2.0 °C`; also configurable in Options). |
 | `number` | **Night leaf temperature offset** | Always *(disabled by default)* | Assumed `T_leaf - T_air` difference during lights-off (default `0.0 °C`, range `-3.0..+2.0 °C`; smoothly interpolated over 15 min at light transitions; also configurable in Options). |
-| `number` | **Minimum exhaust speed** | Exhaust fan configured | Lower exhaust speed floor (`0–100%`, default `25%`) enforcing odor negative pressure whenever the tent is active (except Standby/Curing). |
-| `number` | **Maximum exhaust speed** | Exhaust fan configured | Upper exhaust speed ceiling (`20–100%`, default `100%`) used during normal `P3` control (`P0`/`P1` safety emergencies can still override). |
-| `number` | **Minimum circulation speed** | Variable/stepped circulation fan | Lower canopy fan floor (`0–100%`, default `30%`). Hidden for simple on/off `switch` fans. |
+| `number` | **Minimum exhaust speed** | Exhaust fan configured | Lower exhaust speed floor (`0–100%`, default `25%`) enforcing odor negative pressure whenever the tent is active (except Standby/Curing); automatically coupled so min never exceeds max. |
+| `number` | **Maximum exhaust speed** | Exhaust fan configured | Upper exhaust speed ceiling (`20–100%`, default `100%`) used during normal `P3` control (`P0`/`P1` safety emergencies can still override); coupled with minimum exhaust speed. |
+| `number` | **Minimum circulation speed** | Variable/stepped circulation fan | Lower canopy fan floor (`0–100%`, default `30%`). Hidden for simple on/off `switch` fans; automatically coupled with maximum circulation speed. |
 | `number` | **Maximum circulation speed** | Variable/stepped circulation fan | Upper canopy fan ceiling (`10–100%`, default `75%`). Also caps Drying circulation if set below `25%`. |
 | `number` | **Maximum grow-light intensity** | Dimmable/stepped grow light | Upper dimmer ceiling (`10–100%`, default `100%`), and the direct target level when **Light intensity mode** is `manual_percent`. |
 | `select` | **Light intensity mode** | Dimmable/stepped grow light | Chooses between `manual_percent` (fixed max), `phase_preset` (phase-scaled 35–100%), and `ppfd_target` (opt-in closed-loop PPFD control, unlocked when a PPFD/Lux sensor is linked). |
@@ -92,7 +92,7 @@ Curing Guide](./DRYING_AND_CURING.md)):
 | `sensor` | **Dew point** (`°C`) | Always | Magnus-formula dew point calculated from fused **Canopy temperature** and **Canopy humidity**. |
 | `sensor` | **Leaf dew-point spread** (`°C`) | Always *(disabled by default)* | `T_leaf - T_dew_point`. Values near or below `2.5–3.5 °C` (phase-dependent) indicate condensation/mold risk on leaves. |
 | `sensor` | **Absolute humidity** (`g/m³`) | Always *(disabled by default)* | Water vapor mass per cubic meter of tent air, derived from fused canopy temperature and RH for cross-zone drying/cooling comparisons. |
-| `sensor` | **Climate stability score** (`%`) | Always | Exponential moving average (`0–100%`) tracking how consistently canopy temperature and Leaf VPD remain inside the active phase targets. |
+| `sensor` | **Climate stability score** (`%`) | Always | Live exponential moving average (`0–100%`) tracking how consistently canopy temperature and Leaf VPD remain inside the active phase targets (archived run reports record the tending-free time-weighted average across the entire grow run). |
 | `sensor` | **Daily light integral (DLI)** (`mol/m²/d`) | Grow light or PPFD/Lux sensor | Cumulative daily photon flux integrated over lights-on time from live PPFD/Lux (converted via `lux_to_ppfd_factor`) or estimated from fixture dim level (`750 µmol/m²/s` nominal at `100%`); resets daily at `lights_on_time`. |
 | `sensor` | **Carbon filter weighted wear** (`h`) | Exhaust fan + AKF enabled *(disabled by default)* | Operating hours weighted by humidity stress above `60% RH` (persisted in `Store`). |
 | `sensor` | **Grow run energy** (`kWh`) | Any power sensor linked | Cumulative `kWh` integrated across bound power sensors (light, exhaust, humidifier, dehumidifier, irrigation pump; deduplicated if shared) for the current grow run. |
@@ -101,8 +101,9 @@ Curing Guide](./DRYING_AND_CURING.md)):
 | `sensor` | **Maintenance pause ends** (`TIMESTAMP`) | Always | UTC timestamp when an active 30-minute Maintenance Pause expires (`unknown` when inactive); rendered as a live browser countdown without Recorder spam. |
 | `sensor` | **Manual hold ends** (`TIMESTAMP`) | Always | Latest UTC expiry timestamp across any tent or shared Lung-Room actuators currently in **Manual Hold** (`unknown` when inactive). |
 | `binary_sensor` | **Condensation / mold risk** | Always | Turns `on` when `Leaf dew-point spread` drops below the phase safety margin or RH exceeds the phase hard mold ceiling. |
+| `binary_sensor` | **Flowering dark-period light leak** | Tent door sensor linked | Turns `on` immediately if the tent door opens during a photoperiod flowering dark period without **Maintenance pause** active. |
 | `binary_sensor` | **Sensor fusion degraded** | Always | Turns `on` (after the `90 s` startup grace window) when a primary tent temperature/humidity probe is unavailable or rejected as a physical outlier. |
-| `binary_sensor` | **Device or sensor fault** | Always | Turns `on` (after `90 s` startup grace) on degraded/offline primary or auxiliary sensors, unavailable actuators, empty appliance tanks (`< 2.5 W`), or grow-light power faults (`fault_reasons` & `affected_entities` attributes). |
+| `binary_sensor` | **Device or sensor fault** | Always | Turns `on` (after `90 s` startup grace) on degraded/offline primary or auxiliary sensors, unavailable actuators, external controller mode conflicts, occluded PPFD probes, empty appliance tanks (`< 2.5 W`), or grow-light power faults (`fault_reasons` & `affected_entities` attributes). |
 | `binary_sensor` | **Drying equilibrium reached** | Always | Turns `on` once a tent in **Drying (`60/60`)** holds steady within `58–62% RH` for `24` continuous hours without active humidification/dehumidification. |
 
 ## Respectful Manual Override Tracking (`event.context`)

@@ -76,6 +76,13 @@ class LungRoomDomainCoordinator:
     def __init__(self, hass: HomeAssistant) -> None:
         self._hass = hass
         self._rooms: dict[str, _SharedRoomRuntime] = {}
+        self._startup_grace = StartupGraceTracker(hass)
+        self._startup_grace.async_start()
+
+    @property
+    def startup_grace(self) -> StartupGraceTracker:
+        """Return the domain-wide Home Assistant startup grace tracker."""
+        return self._startup_grace
 
     @property
     def shared_room_count(self) -> int:
@@ -104,13 +111,11 @@ class LungRoomDomainCoordinator:
         if existing is not None:
             room_tracker = existing.override_tracker
         else:
-            room_grace = StartupGraceTracker(self._hass)
-            room_grace.async_start()
             room_tracker = ManualOverrideTracker(
                 self._hass,
                 hold_minutes=override_tracker.hold_minutes,
                 settle_seconds=override_tracker.settle_seconds,
-                startup_grace=room_grace,
+                startup_grace=self._startup_grace,
             )
         room_tracker.async_stop()
         room_tracker.reset_registrations()
@@ -351,6 +356,4 @@ class LungRoomDomainCoordinator:
         await self.async_update_demand(room_key, entry_id, None, now_utc=now_utc)
         if not room.demands and not room.registered_entries:
             room.override_tracker.async_stop()
-            if room.override_tracker.startup_grace is not None:
-                room.override_tracker.startup_grace.async_stop()
             self._rooms.pop(room_key, None)

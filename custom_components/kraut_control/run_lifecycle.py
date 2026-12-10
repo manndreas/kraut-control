@@ -124,12 +124,17 @@ def build_run_summary(
         if electricity_price_per_kwh is not None
         else None
     )
+    avg_stability = (
+        round(counters.run_stability_sum_hours / counters.run_stability_hours, 2)
+        if counters.run_stability_hours > 0.0
+        else round(counters.stability_score_ema, 2)
+    )
     return LastRunSummary(
         finished_at=now,
         total_days=total_days,
         flower_days=flower_days,
         total_energy_kwh=kwh,
-        average_stability_score=round(counters.stability_score_ema, 2),
+        average_stability_score=avg_stability,
         run_id=run_id,
         run_number=max(1, run_number),
         run_name=run_name,
@@ -293,6 +298,34 @@ async def async_maybe_auto_export(
     return saved_path
 
 
+def _current_run_already_archived(state: StoredGrowboxState) -> bool:
+    """Return True when ``state.current_run_id`` already exists as the latest archived run."""
+    latest = state.last_run_summary or (state.run_history[-1] if state.run_history else None)
+    return latest is not None and latest.run_id == state.current_run_id
+
+
+def _archive_unarchived_post_harvest_run(
+    hass: HomeAssistant,
+    entry: ConfigEntry[Any],
+    state: StoredGrowboxState,
+    *,
+    now: datetime,
+    notes: str | None = None,
+) -> LastRunSummary:
+    """Archive a run that entered Drying/Curing via the phase dropdown without finish_run."""
+    summary = archive_active_cultivation_run(hass, entry, state, now=now, notes=notes)
+    if state.active_phase is GrowthPhase.DRYING:
+        anchor = state.counters.phase_started_at or now
+        drying_days = max(1, int((now - anchor).total_seconds() // 86400) + 1)
+        summary = replace(
+            summary,
+            drying_days=drying_days,
+            drying_finished_at=now,
+        )
+        state.update_latest_archived_run(summary)
+    return summary
+
+
 def apply_start_new_run(
     hass: HomeAssistant,
     entry: ConfigEntry[Any],
@@ -307,17 +340,22 @@ def apply_start_new_run(
     """Archive any active run without clobbering post-harvest archives and reset for a new run."""
     prev = state.counters
     was_post_harvest = state.active_phase in POST_HARVEST_PHASES
+    already_archived = _current_run_already_archived(state)
     archived_summary: LastRunSummary | None = None
     should_increment_counter = False
 
-    if state.active_phase is GrowthPhase.DRYING and (
-        state.last_run_summary is not None or state.run_history
-    ):
-        enrich_latest_run_with_drying(state, now=now)
+    if state.active_phase is GrowthPhase.DRYING and already_archived:
+        archived_summary = enrich_latest_run_with_drying(state, now=now)
         should_increment_counter = True
-    elif state.active_phase is GrowthPhase.CURING and (
-        state.last_run_summary is not None or state.run_history
+    elif state.active_phase is GrowthPhase.CURING and already_archived:
+        should_increment_counter = True
+    elif (
+        was_post_harvest
+        and not already_archived
+        and prev.run_started_at is not None
+        and (prev.energy_kwh_current_run > 0.0 or prev.last_tick_utc is not None)
     ):
+        archived_summary = _archive_unarchived_post_harvest_run(hass, entry, state, now=now)
         should_increment_counter = True
     elif (
         not was_post_harvest
@@ -339,7 +377,6 @@ def apply_start_new_run(
     state.active_phase = initial_phase
     state.custom_recipe_subentry_id = None
     state.current_run_name = clean_optional_text(run_name)
-    state.climate_temp_offset_c = 0.0
     state.maintenance_pause_until = None
     state.inspection_light_until = None
     state.flower_started_at = start_ts if initial_phase in FLOWER_PHASES else None
@@ -359,6 +396,7 @@ def apply_start_new_run(
         daily_irrigation_seconds=prev.daily_irrigation_seconds,
         carbon_filter_wear_hours=prev.carbon_filter_wear_hours,
         energy_kwh_current_run=0.0,
+        lifetime_energy_kwh=prev.lifetime_energy_kwh,
         pi_integral_error=0.0,
         drying_equilibrium_hours=0.0,
         last_door_open_utc=None,
@@ -414,11 +452,14 @@ def apply_set_phase_day(
         daily_irrigation_seconds=prev.daily_irrigation_seconds,
         carbon_filter_wear_hours=prev.carbon_filter_wear_hours,
         energy_kwh_current_run=prev.energy_kwh_current_run,
+        lifetime_energy_kwh=prev.lifetime_energy_kwh,
         pi_integral_error=prev.pi_integral_error,
         drying_equilibrium_hours=prev.drying_equilibrium_hours,
         last_door_open_utc=prev.last_door_open_utc,
         last_tick_utc=prev.last_tick_utc,
         stability_score_ema=prev.stability_score_ema,
+        run_stability_sum_hours=prev.run_stability_sum_hours,
+        run_stability_hours=prev.run_stability_hours,
         ppfd_target_dim_pct=prev.ppfd_target_dim_pct,
     )
 
@@ -435,26 +476,30 @@ def apply_finish_run(
     """Finish the active run, archive/enrich telemetry, and enter Drying or Curing."""
     prev = state.counters
     summary: LastRunSummary | None = None
+    already_archived = _current_run_already_archived(state)
 
-    if state.active_phase is GrowthPhase.DRYING and (
-        state.last_run_summary is not None or state.run_history
-    ):
+    if state.active_phase is GrowthPhase.DRYING and already_archived:
         summary = enrich_latest_run_with_drying(state, now=now, notes=notes)
-    elif state.active_phase is GrowthPhase.CURING and (
-        state.last_run_summary is not None or state.run_history
-    ):
+    elif state.active_phase is GrowthPhase.CURING and already_archived:
         latest = state.last_run_summary or state.run_history[-1]
         cleaned = clean_optional_text(notes)
         if cleaned is not None:
             latest = replace(latest, notes=merge_notes(latest.notes, cleaned))
             state.update_latest_archived_run(latest)
         summary = latest
+    elif state.active_phase in POST_HARVEST_PHASES and not already_archived:
+        summary = _archive_unarchived_post_harvest_run(
+            hass,
+            entry,
+            state,
+            now=now,
+            notes=notes,
+        )
     else:
         summary = archive_active_cultivation_run(hass, entry, state, now=now, notes=notes)
 
     state.active_phase = next_phase
     state.custom_recipe_subentry_id = None
-    state.climate_temp_offset_c = 0.0
     state.flower_started_at = None
     state.completed_flower_days = 0
     state.current_run_phase_history = [PhaseRecord(phase=next_phase.value, started_at=now)]
@@ -468,6 +513,7 @@ def apply_finish_run(
         daily_irrigation_seconds=prev.daily_irrigation_seconds,
         carbon_filter_wear_hours=prev.carbon_filter_wear_hours,
         energy_kwh_current_run=0.0,
+        lifetime_energy_kwh=prev.lifetime_energy_kwh,
         pi_integral_error=0.0,
         drying_equilibrium_hours=0.0,
         last_door_open_utc=prev.last_door_open_utc,

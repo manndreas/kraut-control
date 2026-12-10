@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Final
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_NAME
@@ -19,8 +19,99 @@ from ..const import (
     SERVICE_FINISH_RUN,
     SERVICE_START_NEW_RUN,
 )
+from ..engine.models import ControllerStatus, OperatingMode
 from ..identifiers import entity_unique_id
 from ..models import KrautControlConfigEntry, KrautControlRuntimeData
+
+_DASHBOARD_LABELS: Final[dict[str, dict[str, str]]] = {
+    "en": {
+        "empty_md": (
+            "## KrautControl\n"
+            "Add a growbox in **Settings → Devices & services → "
+            "KrautControl** to populate this dashboard automatically."
+        ),
+        "all_growboxes": "All Growboxes",
+        "cockpit": "{name} · Cockpit",
+        "canopy": "Canopy & Leaf VPD",
+        "light_airflow": "Light & Airflow",
+        "lung_room": "Lung Room · {title}",
+        "irrigation": "Irrigation & Substrate",
+        "drying_curing": "Drying & Curing",
+        "telemetry": "Run Telemetry & Energy",
+        "btn_finish_drying": "Finish run (Drying)",
+        "confirm_finish_drying": (
+            "Finish active grow run in {name}, archive its summary, and switch to 60/60 Drying?"
+        ),
+        "btn_finish_curing": "Finish drying (Curing)",
+        "confirm_finish_curing": (
+            "Record drying duration for {name}, move to Curing, and switch the growbox to Standby?"
+        ),
+        "btn_start_new": "Start new run",
+        "confirm_start_new": (
+            "Start a fresh grow run in {name} at Seedling Day 1? "
+            "Active cultivation telemetry is archived automatically and "
+            "drying metrics are preserved."
+        ),
+    },
+    "de": {
+        "empty_md": (
+            "## KrautControl\n"
+            "Richte unter **Einstellungen → Geräte & Dienste → "
+            "KrautControl** eine Growbox ein, um dieses Dashboard automatisch zu füllen."
+        ),
+        "all_growboxes": "Alle Growboxen",
+        "cockpit": "{name} · Cockpit",
+        "canopy": "Blätterdach & Blatt-VPD",
+        "light_airflow": "Licht & Luftstrom",
+        "lung_room": "Lung Room · {title}",
+        "irrigation": "Bewässerung & Substrat",
+        "drying_curing": "Trocknung & Curing",
+        "telemetry": "Durchgang & Energie",
+        "btn_finish_drying": "Grow abschließen (Trocknung)",
+        "confirm_finish_drying": (
+            "Aktiven Grow in {name} abschließen, Zusammenfassung archivieren "
+            "und auf 60/60-Trocknung umschalten?"
+        ),
+        "btn_finish_curing": "Trocknung beenden (Curing)",
+        "confirm_finish_curing": (
+            "Trocknungsdauer für {name} speichern, auf Curing umstellen "
+            "und die Growbox in Standby schalten?"
+        ),
+        "btn_start_new": "Neuen Durchgang starten",
+        "confirm_start_new": (
+            "Neuen Grow-Durchgang in {name} bei Sämling Tag 1 starten? "
+            "Laufende Anbaudaten werden automatisch archiviert und Trocknungsdaten bleiben erhalten."
+        ),
+    },
+}
+
+
+def _labels_for_hass(hass: HomeAssistant) -> dict[str, str]:
+    lang = str(getattr(hass.config, "language", "en") or "en").split("-", maxsplit=1)[0].lower()
+    return _DASHBOARD_LABELS.get(lang, _DASHBOARD_LABELS["en"])
+
+
+def status_tile_color(status: ControllerStatus | None) -> str:
+    """Return a truthful Lovelace tile accent color for ``status``."""
+    if status in (
+        ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
+        ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
+    ):
+        return "red"
+    if status in (ControllerStatus.FAULT_EMPTY_TANK, ControllerStatus.MANUAL_OVERRIDE):
+        return "orange"
+    if status in (
+        ControllerStatus.PAUSED_MAINTENANCE,
+        ControllerStatus.PAUSED_DOOR_OPEN,
+        ControllerStatus.PAUSED_WINDOW_OPEN,
+        ControllerStatus.INSPECTION_LIGHT,
+    ):
+        return "amber"
+    if status is ControllerStatus.ADVISOR_OBSERVING:
+        return "cyan"
+    if status is ControllerStatus.STANDBY:
+        return "grey"
+    return "green"
 
 
 def build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
@@ -33,6 +124,7 @@ def build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
       inline dropdowns/sliders, conditional alert ``visibility``, ``gauge``,
       decoupled ``sensor`` sparklines, ``thermostat``, and optional ``picture-entity``).
     """
+    labels = _labels_for_hass(hass)
     entity_reg = er.async_get(hass)
     loaded_entries: list[KrautControlConfigEntry] = [
         entry
@@ -56,11 +148,7 @@ def build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
                             "cards": [
                                 {
                                     "type": "markdown",
-                                    "content": (
-                                        "## KrautControl\n"
-                                        "Add a growbox in **Settings → Devices & services → "
-                                        "KrautControl** to populate this dashboard automatically."
-                                    ),
+                                    "content": labels["empty_md"],
                                 }
                             ],
                         }
@@ -96,6 +184,7 @@ def build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
                 entity_reg,
                 loaded_entries,
                 entry_paths=entry_paths,
+                labels=labels,
             )
         )
 
@@ -105,6 +194,7 @@ def build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
                 entity_reg,
                 entry,
                 view_path=entry_paths[entry.entry_id],
+                labels=labels,
             )
         )
 
@@ -144,6 +234,7 @@ def _tile_if_present(
     columns: int | str | None = None,
     features: list[dict[str, Any]] | None = None,
     visibility: list[dict[str, Any]] | None = None,
+    state_content: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     eid = _lookup_entity_id(entity_reg, entry_id, key, subentry_id=subentry_id)
     if eid is None:
@@ -151,6 +242,8 @@ def _tile_if_present(
     card: dict[str, Any] = {"type": "tile", "entity": eid}
     if color is not None:
         card["color"] = color
+    if state_content is not None:
+        card["state_content"] = state_content
     if features is not None:
         card["features"] = features
     if columns is not None:
@@ -182,15 +275,32 @@ def _camera_entity_id(entry: KrautControlConfigEntry) -> str | None:
     return None
 
 
+def _entry_status_color_and_content(
+    entry: KrautControlConfigEntry,
+) -> tuple[str, list[str] | None]:
+    runtime_data: KrautControlRuntimeData | None = getattr(entry, "runtime_data", None)
+    coord = runtime_data.coordinator if runtime_data is not None else None
+    cur_status = (
+        coord.data.result.status if (coord is not None and coord.data is not None) else None
+    )
+    is_advisor = coord is not None and coord.stored_state.operating_mode is OperatingMode.ADVISOR
+    return (
+        status_tile_color(cur_status),
+        ["state", "advisor_recommendation"] if is_advisor else None,
+    )
+
+
 def _build_multi_tent_overview_view(
     entity_reg: er.EntityRegistry,
     entries: list[KrautControlConfigEntry],
     *,
     entry_paths: dict[str, str],
+    labels: dict[str, str],
 ) -> dict[str, Any]:
     sections: list[dict[str, Any]] = []
     for entry in entries:
         name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+        st_color, st_content = _entry_status_color_and_content(entry)
         heading_card: dict[str, Any] = {
             "type": "heading",
             "heading": name,
@@ -226,8 +336,9 @@ def _build_multi_tent_overview_view(
                 entity_reg,
                 entry.entry_id,
                 "status",
-                color="green",
+                color=st_color,
                 columns="full",
+                state_content=st_content,
             )
         )
         cards.extend(
@@ -254,7 +365,7 @@ def _build_multi_tent_overview_view(
 
     return {
         "type": "sections",
-        "title": "All Growboxes",
+        "title": labels["all_growboxes"],
         "path": "overview",
         "icon": "mdi:sprout",
         "max_columns": 3,
@@ -267,16 +378,18 @@ def _build_growbox_view(
     entry: KrautControlConfigEntry,
     *,
     view_path: str,
+    labels: dict[str, str],
 ) -> dict[str, Any]:
     runtime_data: KrautControlRuntimeData = entry.runtime_data
     coord = runtime_data.coordinator
     name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    st_color, st_content = _entry_status_color_and_content(entry)
     sections: list[dict[str, Any]] = []
 
     # Section 1: Cockpit, Active Alerts & Primary Mode/Tending Controls
     cockpit_heading: dict[str, Any] = {
         "type": "heading",
-        "heading": f"{name} · Cockpit",
+        "heading": labels["cockpit"].format(name=name),
         "heading_style": "title",
         "icon": "mdi:sprout",
     }
@@ -300,10 +413,24 @@ def _build_growbox_view(
             entity_reg,
             entry.entry_id,
             "status",
-            color="green",
+            color=st_color,
             columns="full",
+            state_content=st_content,
         )
     )
+    if (
+        light_leak_eid := _lookup_entity_id(entity_reg, entry.entry_id, "dark_period_light_leak")
+    ) is not None:
+        control_cards.extend(
+            _tile_if_present(
+                entity_reg,
+                entry.entry_id,
+                "dark_period_light_leak",
+                color="red",
+                columns="full",
+                visibility=[{"condition": "state", "entity": light_leak_eid, "state": "on"}],
+            )
+        )
     if (fault_eid := _lookup_entity_id(entity_reg, entry.entry_id, "device_fault")) is not None:
         control_cards.extend(
             _tile_if_present(
@@ -433,7 +560,7 @@ def _build_growbox_view(
     # Section 2: Canopy Physics, Leaf VPD & Decoupled Trend Graphs
     canopy_heading: dict[str, Any] = {
         "type": "heading",
-        "heading": "Canopy & Leaf VPD",
+        "heading": labels["canopy"],
         "heading_style": "title",
         "icon": "mdi:leaf-circle-outline",
     }
@@ -565,7 +692,7 @@ def _build_growbox_view(
     if hw_cards:
         hw_heading: dict[str, Any] = {
             "type": "heading",
-            "heading": "Light & Airflow",
+            "heading": labels["light_airflow"],
             "heading_style": "title",
             "icon": "mdi:fan",
         }
@@ -578,7 +705,7 @@ def _build_growbox_view(
         lsid = lung_sub.subentry_id
         lung_heading: dict[str, Any] = {
             "type": "heading",
-            "heading": f"Lung Room · {lung_sub.title}",
+            "heading": labels["lung_room"].format(title=lung_sub.title),
             "heading_style": "title",
             "icon": "mdi:home-thermometer-outline",
         }
@@ -633,7 +760,7 @@ def _build_growbox_view(
         irr_cards: list[dict[str, Any]] = [
             {
                 "type": "heading",
-                "heading": "Irrigation & Substrate",
+                "heading": labels["irrigation"],
                 "heading_style": "title",
                 "icon": "mdi:watering-can-outline",
             }
@@ -712,7 +839,7 @@ def _build_growbox_view(
         cure_cards: list[dict[str, Any]] = [
             {
                 "type": "heading",
-                "heading": "Drying & Curing",
+                "heading": labels["drying_curing"],
                 "heading_style": "title",
                 "icon": "mdi:bottle-tonic-outline",
             },
@@ -766,7 +893,7 @@ def _build_growbox_view(
             [
                 {
                     "type": "button",
-                    "name": "Finish run (Drying)",
+                    "name": labels["btn_finish_drying"],
                     "icon": "mdi:flag-checkered",
                     "show_state": False,
                     "grid_options": {"columns": 6, "rows": "auto"},
@@ -782,17 +909,12 @@ def _build_growbox_view(
                         "perform_action": f"{DOMAIN}.{SERVICE_FINISH_RUN}",
                         "target": {"entity_id": phase_eid},
                         "data": {"next_phase": "drying"},
-                        "confirmation": {
-                            "text": (
-                                f"Finish active grow run in {name}, archive its summary, "
-                                "and switch to 60/60 Drying?"
-                            )
-                        },
+                        "confirmation": {"text": labels["confirm_finish_drying"].format(name=name)},
                     },
                 },
                 {
                     "type": "button",
-                    "name": "Finish drying (Curing)",
+                    "name": labels["btn_finish_curing"],
                     "icon": "mdi:bottle-tonic-outline",
                     "show_state": False,
                     "grid_options": {"columns": 6, "rows": "auto"},
@@ -808,17 +930,12 @@ def _build_growbox_view(
                         "perform_action": f"{DOMAIN}.{SERVICE_FINISH_RUN}",
                         "target": {"entity_id": phase_eid},
                         "data": {"next_phase": "curing"},
-                        "confirmation": {
-                            "text": (
-                                f"Record drying duration for {name}, move to Curing, "
-                                "and switch the growbox to Standby?"
-                            )
-                        },
+                        "confirmation": {"text": labels["confirm_finish_curing"].format(name=name)},
                     },
                 },
                 {
                     "type": "button",
-                    "name": "Start new run",
+                    "name": labels["btn_start_new"],
                     "icon": "mdi:sprout-outline",
                     "show_state": False,
                     "grid_options": {"columns": 6, "rows": "auto"},
@@ -827,13 +944,7 @@ def _build_growbox_view(
                         "perform_action": f"{DOMAIN}.{SERVICE_START_NEW_RUN}",
                         "target": {"entity_id": phase_eid},
                         "data": {"initial_phase": "seedling"},
-                        "confirmation": {
-                            "text": (
-                                f"Start a fresh grow run in {name} at Seedling Day 1? "
-                                "Active cultivation telemetry is archived automatically and "
-                                "drying metrics are preserved."
-                            )
-                        },
+                        "confirmation": {"text": labels["confirm_start_new"].format(name=name)},
                     },
                 },
             ]
@@ -845,7 +956,7 @@ def _build_growbox_view(
                 "cards": [
                     {
                         "type": "heading",
-                        "heading": "Run Telemetry & Energy",
+                        "heading": labels["telemetry"],
                         "heading_style": "title",
                         "icon": "mdi:chart-box-outline",
                     },

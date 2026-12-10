@@ -205,10 +205,20 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
                 errors[CONF_ROOM_HUMIDITY_SENSORS] = "sensors_required"
 
             if not errors:
+                old_room_key = config_entry_unique_id(
+                    str(subentry.data.get(CONF_ROOM_NAME, subentry.title))
+                )
                 cleaned = self._merge_lung_room_input(subentry.data, user_input, room_name)
                 self._draft = cleaned
                 if self._needs_standby_baseline_step(cleaned):
                     return await self.async_step_standby_baseline()
+                _sync_shared_lung_room_siblings(
+                    self.hass,
+                    source_entry_id=entry.entry_id,
+                    old_room_key=old_room_key,
+                    room_name=room_name,
+                    data=cleaned,
+                )
                 return _finish_subentry_reconfigure(
                     self,
                     entry,
@@ -246,6 +256,16 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
             if self._is_reconfigure:
                 entry = self._get_entry()
                 subentry = self._get_reconfigure_subentry()
+                old_room_key = config_entry_unique_id(
+                    str(subentry.data.get(CONF_ROOM_NAME, subentry.title))
+                )
+                _sync_shared_lung_room_siblings(
+                    self.hass,
+                    source_entry_id=entry.entry_id,
+                    old_room_key=old_room_key,
+                    room_name=room_name,
+                    data=merged,
+                )
                 return _finish_subentry_reconfigure(
                     self,
                     entry,
@@ -294,7 +314,8 @@ class IrrigationZoneSubentryFlow(ConfigSubentryFlow):
         errors = _validate_irrigation_zone(user_input) if user_input is not None else {}
         if user_input is not None and not errors:
             zone_name = str(user_input[CONF_ZONE_NAME]).strip()
-            cleaned = {**user_input, CONF_ZONE_NAME: zone_name}
+            cleaned = {k: v for k, v in user_input.items() if v not in ("", None)}
+            cleaned[CONF_ZONE_NAME] = zone_name
             return self.async_create_entry(
                 title=zone_name,
                 data=cleaned,
@@ -318,7 +339,8 @@ class IrrigationZoneSubentryFlow(ConfigSubentryFlow):
 
         if user_input is not None and not errors:
             zone_name = str(user_input[CONF_ZONE_NAME]).strip()
-            cleaned = {**user_input, CONF_ZONE_NAME: zone_name}
+            cleaned = {k: v for k, v in user_input.items() if v not in ("", None)}
+            cleaned[CONF_ZONE_NAME] = zone_name
             return _finish_subentry_reconfigure(
                 self,
                 entry,
@@ -395,7 +417,8 @@ class CuringContainerSubentryFlow(ConfigSubentryFlow):
             if not name:
                 errors[CONF_CONTAINER_NAME] = "invalid_name"
             else:
-                cleaned = {**user_input, CONF_CONTAINER_NAME: name}
+                cleaned = {k: v for k, v in user_input.items() if v not in ("", None)}
+                cleaned[CONF_CONTAINER_NAME] = name
                 return self.async_create_entry(
                     title=name,
                     data=cleaned,
@@ -422,7 +445,8 @@ class CuringContainerSubentryFlow(ConfigSubentryFlow):
             if not name:
                 errors[CONF_CONTAINER_NAME] = "invalid_name"
             else:
-                cleaned = {**user_input, CONF_CONTAINER_NAME: name}
+                cleaned = {k: v for k, v in user_input.items() if v not in ("", None)}
+                cleaned[CONF_CONTAINER_NAME] = name
                 return _finish_subentry_reconfigure(
                     self,
                     entry,
@@ -437,6 +461,35 @@ class CuringContainerSubentryFlow(ConfigSubentryFlow):
             data_schema=build_curing_container_schema(defaults),
             errors=errors,
         )
+
+
+def _sync_shared_lung_room_siblings(
+    hass: HomeAssistant,
+    *,
+    source_entry_id: str,
+    old_room_key: str,
+    room_name: str,
+    data: Mapping[str, Any],
+) -> None:
+    """Propagate Lung Room reconfigure changes to sibling growboxes sharing the same room."""
+    new_uid = config_entry_unique_id(room_name)
+    for other_entry in hass.config_entries.async_entries(DOMAIN):
+        if other_entry.entry_id == source_entry_id:
+            continue
+        for other_sub in list(other_entry.subentries.values()):
+            if other_sub.subentry_type != SUBENTRY_TYPE_LUNG_ROOM:
+                continue
+            other_key = config_entry_unique_id(
+                str(other_sub.data.get(CONF_ROOM_NAME, other_sub.title))
+            )
+            if other_key == old_room_key:
+                hass.config_entries.async_update_subentry(
+                    other_entry,
+                    other_sub,
+                    title=room_name,
+                    data=dict(data),
+                    unique_id=new_uid,
+                )
 
 
 def _finish_subentry_reconfigure(

@@ -12,6 +12,7 @@ from ..const import (
     DEFAULT_LIGHT_SLEW_PCT_PER_TICK,
     DEFAULT_MAX_LIGHT_INTENSITY_PCT,
     DEFAULT_MIN_DIM_PERCENT,
+    DEFAULT_PPFD_OCCLUSION_FLOOR_UMOL,
     DEFAULT_PRE_DARK_PURGE_MINUTES,
     DEFAULT_SUNRISE_RAMP_MINUTES,
     DEFAULT_SUNSET_RAMP_MINUTES,
@@ -22,7 +23,6 @@ from .models import LightIntensityMode, PriorityTier, RangeBand, SafetyEvent
 
 _MINUTES_PER_DAY: Final = 1440.0
 _UMOL_PER_MOL: Final = 1_000_000.0
-_PPFD_SAFETY_HEADROOM_PCT: Final = 25.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +46,7 @@ class LightScheduleDecision:
     thermal_shutoff_active: bool = False
     thermal_dimming_active: bool = False
     ppfd_target_dim_pct: float | None = None
+    ppfd_occluded: bool = False
 
 
 def time_to_minutes(local_time: time) -> float:
@@ -194,15 +195,13 @@ def compute_light_schedule_decision(
     )
 
     next_ppfd_target: float | None = None
+    ppfd_occluded = False
     reason = "photoperiod_day"
     if intensity_mode is LightIntensityMode.PHASE_PRESET:
         ceiling = phase_target
         reason = "phase_light_preset"
     elif intensity_mode is LightIntensityMode.PPFD_TARGET:
-        safe_ppfd_ceiling = max(
-            floor,
-            min(hard_ceiling, phase_default_pct + _PPFD_SAFETY_HEADROOM_PCT),
-        )
+        safe_ppfd_ceiling = hard_ceiling
         if ppfd_target_dim_pct is not None:
             seed = ppfd_target_dim_pct
         elif not in_ramp and current_light_pct is not None and current_light_pct > 0.0:
@@ -210,7 +209,20 @@ def compute_light_schedule_decision(
         else:
             seed = phase_target
         base = max(floor, min(safe_ppfd_ceiling, seed))
+        already_lit = (current_light_pct is not None and current_light_pct >= floor) or (
+            ppfd_target_dim_pct is not None and ppfd_target_dim_pct >= floor
+        )
         if (
+            not freeze_ppfd_loop
+            and not in_ramp
+            and not thermal_dim_active
+            and already_lit
+            and measured_ppfd_umol is not None
+            and 0.0 <= measured_ppfd_umol <= DEFAULT_PPFD_OCCLUSION_FLOOR_UMOL
+        ):
+            ppfd_occluded = True
+            ceiling = round(base, 2)
+        elif (
             freeze_ppfd_loop
             or in_ramp
             or thermal_dim_active
@@ -237,13 +249,29 @@ def compute_light_schedule_decision(
 
     level = ceiling
     if hours_on < 24.0:
-        if sunrise_ramp_minutes > 0.0 and window.minutes_into_period < sunrise_ramp_minutes:
-            ratio = max(0.0, window.minutes_into_period) / sunrise_ramp_minutes
-            level = floor + (ceiling - floor) * ratio
+        in_sunrise = (
+            sunrise_ramp_minutes > 0.0 and window.minutes_into_period < sunrise_ramp_minutes
+        )
+        in_sunset = (
+            sunset_ramp_minutes > 0.0 and window.minutes_until_transition < sunset_ramp_minutes
+        )
+        sunrise_lvl = (
+            floor
+            + (ceiling - floor) * (max(0.0, window.minutes_into_period) / sunrise_ramp_minutes)
+            if in_sunrise
+            else ceiling
+        )
+        sunset_lvl = (
+            floor
+            + (ceiling - floor) * (max(0.0, window.minutes_until_transition) / sunset_ramp_minutes)
+            if in_sunset
+            else ceiling
+        )
+        if in_sunrise and (not in_sunset or sunrise_lvl <= sunset_lvl):
+            level = sunrise_lvl
             reason = "sunrise_ramp"
-        elif sunset_ramp_minutes > 0.0 and window.minutes_until_transition < sunset_ramp_minutes:
-            ratio = max(0.0, window.minutes_until_transition) / sunset_ramp_minutes
-            level = floor + (ceiling - floor) * ratio
+        elif in_sunset:
+            level = sunset_lvl
             reason = "sunset_ramp"
 
     if thermal_dim_active and canopy_temp_c is not None:
@@ -258,6 +286,7 @@ def compute_light_schedule_decision(
                 reason_key="thermal_light_dimming",
                 thermal_dimming_active=True,
                 ppfd_target_dim_pct=next_ppfd_target,
+                ppfd_occluded=ppfd_occluded,
             )
 
     return LightScheduleDecision(
@@ -266,6 +295,7 @@ def compute_light_schedule_decision(
         priority=PriorityTier.P3_AGRONOMIC_TARGET,
         reason_key=reason,
         ppfd_target_dim_pct=next_ppfd_target,
+        ppfd_occluded=ppfd_occluded,
     )
 
 
@@ -299,6 +329,8 @@ def evaluate_light_and_dark_guards(
     dark_period_light_leak_guard: bool,
     tent_door_open: bool,
     maintenance_pause_active: bool = False,
+    target_level_pct: float | None = None,
+    power_sensor_shared: bool = False,
     lamp_fault_min_watts: float = DEFAULT_LAMP_FAULT_MIN_WATTS,
     ghost_power_max_watts: float = DEFAULT_GHOST_POWER_MAX_WATTS,
 ) -> tuple[SafetyEvent, ...]:
@@ -306,7 +338,15 @@ def evaluate_light_and_dark_guards(
     events: list[SafetyEvent] = []
 
     if observed_power_w is not None:
-        if scheduled_on and observed_power_w < lamp_fault_min_watts:
+        effective_min_watts = (
+            min(
+                lamp_fault_min_watts,
+                max(1.5, lamp_fault_min_watts * (max(1.0, target_level_pct) / 100.0)),
+            )
+            if (target_level_pct is not None and target_level_pct < 100.0)
+            else lamp_fault_min_watts
+        )
+        if scheduled_on and observed_power_w < effective_min_watts:
             events.append(
                 SafetyEvent(
                     code="grow_light_no_power",
@@ -314,7 +354,11 @@ def evaluate_light_and_dark_guards(
                     message_key="grow_light_zero_wattage_while_scheduled_on",
                 )
             )
-        elif not scheduled_on and observed_power_w > ghost_power_max_watts:
+        elif (
+            not scheduled_on
+            and not power_sensor_shared
+            and observed_power_w > ghost_power_max_watts
+        ):
             events.append(
                 SafetyEvent(
                     code="grow_light_stuck_on",

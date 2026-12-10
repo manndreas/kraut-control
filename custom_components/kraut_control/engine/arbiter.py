@@ -187,15 +187,25 @@ def arbitrate_lung_room(
             )
         )
     if targets.humidifier_id is not None:
+        hum_level: float | None = None
+        if run_hum and hum_demands:
+            raw_hum_target = hum_demands[0].target_room_rh_pct
+            resolved_hum = (
+                raw_hum_target if raw_hum_target is not None else min(effective_max_rh - 3.0, 55.0)
+            )
+            hum_level = round(min(effective_max_rh - 2.0, max(30.0, resolved_hum)), 1)
         commands.append(
             ActuatorCommand(
                 actuator_id=targets.humidifier_id,
                 role=ActuatorRole.HUMIDIFIER,
                 turn_on=run_hum,
+                level_pct=hum_level,
                 priority=moisture_prio,
                 reason_key="arbiter_room_humidify" if run_hum else "idle",
             )
         )
+    cool_target_temp = cool_demands[0].target_room_temp_c if (run_cool and cool_demands) else None
+    heat_target_temp = heat_demands[0].target_room_temp_c if (run_heat and heat_demands) else None
     if targets.cooler_id is not None and targets.cooler_id == targets.heater_id:
         if run_cool:
             commands.append(
@@ -203,6 +213,7 @@ def arbitrate_lung_room(
                     actuator_id=targets.cooler_id,
                     role=ActuatorRole.COOLER,
                     turn_on=True,
+                    level_pct=cool_target_temp,
                     preset_mode="cool",
                     priority=cool_demands[0].priority,
                     reason_key="arbiter_room_cool",
@@ -214,6 +225,7 @@ def arbitrate_lung_room(
                     actuator_id=targets.cooler_id,
                     role=ActuatorRole.HEATER,
                     turn_on=True,
+                    level_pct=heat_target_temp,
                     preset_mode="heat",
                     priority=heat_demands[0].priority,
                     reason_key="arbiter_room_heat",
@@ -236,6 +248,7 @@ def arbitrate_lung_room(
                     actuator_id=targets.cooler_id,
                     role=ActuatorRole.COOLER,
                     turn_on=run_cool,
+                    level_pct=cool_target_temp,
                     priority=(
                         cool_demands[0].priority if run_cool else PriorityTier.P3_AGRONOMIC_TARGET
                     ),
@@ -248,6 +261,7 @@ def arbitrate_lung_room(
                     actuator_id=targets.heater_id,
                     role=ActuatorRole.HEATER,
                     turn_on=run_heat,
+                    level_pct=heat_target_temp,
                     priority=(
                         heat_demands[0].priority if run_heat else PriorityTier.P3_AGRONOMIC_TARGET
                     ),

@@ -267,9 +267,10 @@ def evaluate_irrigation_zone(
         state.pulse_started_at is not None
         and (now_utc - state.pulse_started_at).total_seconds() >= target_pulse_dur
     )
+    cap_tolerance = 5.0 if pulse_completing_now else 0.5
     if (
         state.locked_status is IrrigationZoneStatus.LOCKED_DAILY_CAP
-        or daily_s > config.daily_max_seconds + 0.5
+        or daily_s > config.daily_max_seconds + cap_tolerance
         or (
             daily_s >= config.daily_max_seconds
             and (

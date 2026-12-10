@@ -501,6 +501,11 @@ def _build_current_run_dict(
     flower_days = max(0, state.completed_flower_days) + active_flower_days
     kwh = round(counters.energy_kwh_current_run, 4)
     cost = round(kwh * max(0.0, price_per_kwh), 2)
+    avg_stability = (
+        round(counters.run_stability_sum_hours / counters.run_stability_hours, 2)
+        if counters.run_stability_hours > 0.0
+        else round(counters.stability_score_ema, 2)
+    )
     phases = state.current_run_phase_history
     if not phases and counters.phase_started_at is not None:
         phases = [PhaseRecord(phase=state.active_phase.value, started_at=counters.phase_started_at)]
@@ -524,7 +529,7 @@ def _build_current_run_dict(
         "electricity_price_per_kwh": round(max(0.0, price_per_kwh), 4),
         "estimated_cost": cost,
         "currency": currency,
-        "average_stability_score": round(counters.stability_score_ema, 2),
+        "average_stability_score": avg_stability,
         "phase_history": [_phase_record_to_export_dict(rec, now=now) for rec in phases],
         "snapshots": [_snapshot_record_to_export_dict(rec) for rec in state.current_run_snapshots],
         "timelapse_path": None,
@@ -610,9 +615,14 @@ async def _async_query_period_statistics(
             entry_row: dict[str, Any] = {}
             raw_start = row.get("start")
             if isinstance(raw_start, (int, float)):
-                entry_row["date"] = datetime.fromtimestamp(raw_start, tz=UTC).date().isoformat()
+                entry_row["date"] = (
+                    dt_util.as_local(datetime.fromtimestamp(raw_start, tz=UTC)).date().isoformat()
+                )
             elif isinstance(raw_start, datetime):
-                entry_row["date"] = raw_start.date().isoformat()
+                aware_start = (
+                    raw_start.replace(tzinfo=UTC) if raw_start.tzinfo is None else raw_start
+                )
+                entry_row["date"] = dt_util.as_local(aware_start).date().isoformat()
             for col, bucket in (
                 ("min", mins),
                 ("mean", means),

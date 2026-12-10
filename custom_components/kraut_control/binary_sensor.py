@@ -17,7 +17,12 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import CONF_EC_SENSOR, CONF_PH_SENSOR, CONF_WATER_TEMP_SENSOR
+from .const import (
+    CONF_EC_SENSOR,
+    CONF_PH_SENSOR,
+    CONF_TENT_DOOR_SENSOR,
+    CONF_WATER_TEMP_SENSOR,
+)
 from .coordinator import GrowboxCoordinatorData, KrautControlCoordinator
 from .entity import KrautControlEntity
 from .models import KrautControlConfigEntry
@@ -30,6 +35,7 @@ class KrautControlBinarySensorDescription(BinarySensorEntityDescription):
     """Declarative binary sensor description."""
 
     is_on_fn: Callable[[GrowboxCoordinatorData], bool]
+    capability_fn: Callable[[KrautControlCoordinator], bool] = lambda _c: True
     extra_attrs_fn: Callable[[GrowboxCoordinatorData], Mapping[str, Any]] | None = None
 
 
@@ -40,7 +46,22 @@ GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, .
         device_class=BinarySensorDeviceClass.MOISTURE,
         entity_category=EntityCategory.DIAGNOSTIC,
         is_on_fn=lambda d: bool(
-            d.result.growbox_metrics and d.result.growbox_metrics.condensation_risk
+            d.result.growbox_metrics is not None
+            and (
+                d.result.growbox_metrics.condensation_risk
+                or d.result.growbox_metrics.relative_humidity_pct
+                > d.snapshot.targets.effective_max_rh_pct
+            )
+        ),
+    ),
+    KrautControlBinarySensorDescription(
+        key="dark_period_light_leak",
+        translation_key="dark_period_light_leak",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        capability_fn=lambda c: bool(c.entry.options.get(CONF_TENT_DOOR_SENSOR)),
+        is_on_fn=lambda d: any(
+            ev.code == "flowering_dark_period_door_open" for ev in d.result.safety_events
         ),
     ),
     KrautControlBinarySensorDescription(
@@ -79,7 +100,11 @@ async def async_setup_entry(
     del hass
     coordinator = entry.runtime_data.coordinator
     async_add_entities(
-        [KrautControlBinarySensor(coordinator, desc) for desc in GROWBOX_BINARY_SENSOR_DESCRIPTIONS]
+        [
+            KrautControlBinarySensor(coordinator, desc)
+            for desc in GROWBOX_BINARY_SENSOR_DESCRIPTIONS
+            if desc.capability_fn(coordinator)
+        ]
     )
 
     if (lung_sub := coordinator.lung_room_subentry) is not None:
@@ -213,11 +238,14 @@ class KrautControlLungRoomMoldRiskBinarySensor(KrautControlEntity, BinarySensorE
 
     @property
     def is_on(self) -> bool:
-        """Return True when room RH breaches max_room_rh_pct or condensation risk is active."""
+        """Return True when room RH breaches effective max_room_rh_pct or condensation risk."""
         d = self.coordinator.data
         m = d.result.lung_room_metrics
         if m is None:
             return False
-        return m.condensation_risk or (
-            m.relative_humidity_pct > d.snapshot.config.lung_room_max_rh_pct
+        max_rh = (
+            d.room_arbitration.effective_max_room_rh_pct
+            if d.room_arbitration is not None
+            else d.snapshot.config.lung_room_max_rh_pct
         )
+        return m.condensation_risk or (m.relative_humidity_pct > max_rh)

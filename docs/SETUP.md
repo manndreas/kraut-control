@@ -101,8 +101,9 @@ time:
    Standby, a context-aware follow-up step lets you pick either a real device
    preset or a `0–100%` standby fan speed.
    - **1-Click Room Sharing:** If another growbox already configured a Lung
-     Room, KrautControl offers to share it in one click and automatically
-     arbitrates shared room hardware across all tents in that room.
+     Room, KrautControl offers to share it in one click, arbitrates shared room
+     hardware across all tents in that room, and automatically syncs sibling
+     growboxes whenever the shared Lung Room is reconfigured.
 2. **Add Irrigation Zone (`0..N` per growbox):**
    Configures a shared tent pump or per-pot solenoid valves (`switch.*` /
    `valve.*`) with substrate presets, schedule/pulse/watchdog/daily-cap bounds,
@@ -135,4 +136,7 @@ time:
     power sensor** (`W`) for empty-tank `< 2.5 W` alerts and `kWh` tracking,
     outdoor reference (`weather.*` or `sensor.*`), optional tent `camera.*` /
     `image.*` entity, daily lights-on JPEG report snapshots (`0` / `1` / `2`
-    per day), and automatic timelapse GIF generation for grow reports.
+    per day), and automatic timelapse GIF generation for grow reports. If a
+    tent-wide power strip sensor is shared across multiple slots, KrautControl
+    deduplicates `kWh` automatically and suppresses single-appliance wattage
+    fault checks on that shared sensor.

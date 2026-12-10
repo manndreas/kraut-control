@@ -86,7 +86,7 @@ class StoredGrowboxState:
     daily_budget_date: str | None = None
     maintenance_pause_until: datetime | None = None
     inspection_light_until: datetime | None = None
-    climate_temp_offset_c: float = 0.0
+    manual_holds: dict[str, datetime] = field(default_factory=dict)
     flower_started_at: datetime | None = None
     completed_flower_days: int = 0
     irrigation_zones: dict[str, IrrigationZonePersistentState] = field(default_factory=dict)
@@ -144,11 +144,14 @@ class StoredGrowboxState:
             },
             "carbon_filter_wear_hours": round(self.counters.carbon_filter_wear_hours, 4),
             "energy_kwh_current_run": round(self.counters.energy_kwh_current_run, 5),
+            "lifetime_energy_kwh": round(self.counters.lifetime_energy_kwh, 5),
             "pi_integral_error": round(self.counters.pi_integral_error, 4),
             "drying_equilibrium_hours": round(self.counters.drying_equilibrium_hours, 4),
             "last_door_open_utc": _dt_to_iso(self.counters.last_door_open_utc),
             "last_tick_utc": _dt_to_iso(self.counters.last_tick_utc),
             "stability_score_ema": round(self.counters.stability_score_ema, 2),
+            "run_stability_sum_hours": round(self.counters.run_stability_sum_hours, 4),
+            "run_stability_hours": round(self.counters.run_stability_hours, 4),
             "ppfd_target_dim_pct": (
                 round(self.counters.ppfd_target_dim_pct, 2)
                 if self.counters.ppfd_target_dim_pct is not None
@@ -157,7 +160,9 @@ class StoredGrowboxState:
             "daily_budget_date": self.daily_budget_date,
             "maintenance_pause_until": _dt_to_iso(self.maintenance_pause_until),
             "inspection_light_until": _dt_to_iso(self.inspection_light_until),
-            "climate_temp_offset_c": round(self.climate_temp_offset_c, 2),
+            "manual_holds": {
+                act_id: _dt_to_iso(until) for act_id, until in sorted(self.manual_holds.items())
+            },
             "irrigation_zones": {
                 zone_id: _zone_state_to_dict(z_state)
                 for zone_id, z_state in sorted(self.irrigation_zones.items())
@@ -211,11 +216,14 @@ class StoredGrowboxState:
             daily_irrigation_seconds=irrig_pairs,
             carbon_filter_wear_hours=_non_negative_float(raw.get("carbon_filter_wear_hours")),
             energy_kwh_current_run=_non_negative_float(raw.get("energy_kwh_current_run")),
+            lifetime_energy_kwh=_non_negative_float(raw.get("lifetime_energy_kwh")),
             pi_integral_error=_signed_float(raw.get("pi_integral_error")),
             drying_equilibrium_hours=_non_negative_float(raw.get("drying_equilibrium_hours")),
             last_door_open_utc=_iso_to_dt(raw.get("last_door_open_utc")),
             last_tick_utc=_iso_to_dt(raw.get("last_tick_utc")),
             stability_score_ema=_bounded_float(raw.get("stability_score_ema"), 100.0, 0.0, 100.0),
+            run_stability_sum_hours=_non_negative_float(raw.get("run_stability_sum_hours")),
+            run_stability_hours=_non_negative_float(raw.get("run_stability_hours")),
             ppfd_target_dim_pct=ppfd_dim,
         )
 
@@ -275,6 +283,14 @@ class StoredGrowboxState:
                 if isinstance(z_payload, dict):
                     zones_map[str(z_id)] = _zone_state_from_dict(z_payload)
 
+        holds_map: dict[str, datetime] = {}
+        raw_holds = raw.get("manual_holds")
+        if isinstance(raw_holds, dict):
+            for act_id, raw_until in raw_holds.items():
+                parsed_until = _iso_to_dt(raw_until)
+                if isinstance(act_id, str) and act_id and parsed_until is not None:
+                    holds_map[act_id] = parsed_until
+
         return cls(
             active_phase=phase,
             custom_recipe_subentry_id=recipe_id,
@@ -283,7 +299,7 @@ class StoredGrowboxState:
             daily_budget_date=budget_date,
             maintenance_pause_until=_iso_to_dt(raw.get("maintenance_pause_until")),
             inspection_light_until=_iso_to_dt(raw.get("inspection_light_until")),
-            climate_temp_offset_c=_signed_float(raw.get("climate_temp_offset_c")),
+            manual_holds=holds_map,
             flower_started_at=_iso_to_dt(raw.get("flower_started_at")),
             completed_flower_days=max(
                 0, int(_non_negative_float(raw.get("completed_flower_days")))

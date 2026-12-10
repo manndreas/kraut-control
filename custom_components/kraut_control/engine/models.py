@@ -8,6 +8,7 @@ from enum import IntEnum, StrEnum
 
 from ..const import (
     DEFAULT_AUTO_TENDING_LINGER_SECONDS,
+    DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_CURING_JAR_BURP_RH_PCT,
     DEFAULT_DRYING_CIRCULATION_PCT,
     DEFAULT_INSPECTION_LIGHT_DIM_PCT,
@@ -388,6 +389,8 @@ class ActuatorStateSnapshot:
     power_w: float | None = None
     manual_hold_until: datetime | None = None
     last_changed_at: datetime | None = None
+    power_sensor_id: str | None = None
+    power_sensor_shared: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -429,6 +432,7 @@ class ControllerConfig:
     thermal_critical_shutoff_c: float = DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C
     min_exhaust_pct: float = DEFAULT_MIN_ODOR_EXHAUST_PCT
     max_exhaust_pct: float = DEFAULT_MAX_EXHAUST_PCT
+    carbon_filter_installed: bool = DEFAULT_CARBON_FILTER_INSTALLED
     min_circulation_pct: float = DEFAULT_MIN_CIRCULATION_PCT
     max_circulation_pct: float = DEFAULT_MAX_CIRCULATION_PCT
     drying_circulation_pct: float = DEFAULT_DRYING_CIRCULATION_PCT
@@ -477,6 +481,8 @@ class LungRoomDemand:
     close_shading: bool = False
     room_mold_breach: bool = False
     max_room_rh_pct: float = DEFAULT_LUNG_ROOM_MAX_RH_PCT
+    target_room_temp_c: float | None = None
+    target_room_rh_pct: float | None = None
     reason_key: str = "optimal"
 
 
@@ -490,11 +496,14 @@ class PersistentCounters:
     daily_irrigation_seconds: tuple[tuple[str, float], ...] = ()
     carbon_filter_wear_hours: float = 0.0
     energy_kwh_current_run: float = 0.0
+    lifetime_energy_kwh: float = 0.0
     pi_integral_error: float = 0.0
     drying_equilibrium_hours: float = 0.0
     last_door_open_utc: datetime | None = None
     last_tick_utc: datetime | None = None
     stability_score_ema: float = 100.0
+    run_stability_sum_hours: float = 0.0
+    run_stability_hours: float = 0.0
     ppfd_target_dim_pct: float | None = None
 
 

@@ -7,6 +7,9 @@
       "curing_burp_needed": {
         "default": "mdi:bottle-tonic-outline"
       },
+      "dark_period_light_leak": {
+        "default": "mdi:lightbulb-alert-outline"
+      },
       "device_fault": {
         "default": "mdi:alert-circle-outline"
       },

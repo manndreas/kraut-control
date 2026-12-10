@@ -799,6 +799,9 @@
       "condensation_risk": {
         "name": "Riesgo de condensación / moho"
       },
+      "dark_period_light_leak": {
+        "name": "Fuga de luz en periodo oscuro de floración"
+      },
       "sensor_degraded": {
         "name": "Fusión de sensores degradada"
       },
@@ -1001,6 +1004,18 @@
         }
       }
     },
+    "dark_period_light_leak": {
+      "name": "Fuga de luz detectada en periodo oscuro de floración",
+      "description": "Se activa al instante cuando la puerta de la carpa se abre durante el periodo oscuro de floración fotoperiódica sin pausa de mantenimiento.",
+      "fields": {
+        "behavior": {
+          "name": "Activar cuando"
+        },
+        "for": {
+          "name": "Durante al menos"
+        }
+      }
+    },
     "irrigation_lockout": {
       "name": "Bloqueo de seguridad del riego activado",
       "description": "Se activa cuando una zona de riego se bloquea por fuga, depósito vacío, límite diario o falta de respuesta de humedad.",
@@ -1063,6 +1078,18 @@
         }
       }
     },
+    "dark_period_light_leak": {
+      "name": "Fuga de luz activa en periodo oscuro de floración",
+      "description": "Comprueba si la puerta de una carpa está abierta durante el periodo oscuro de floración fotoperiódica.",
+      "fields": {
+        "behavior": {
+          "name": "La condición se cumple si"
+        },
+        "for": {
+          "name": "Durante al menos"
+        }
+      }
+    },
     "irrigation_lockout": {
       "name": "Bloqueo de seguridad del riego activo",
       "description": "Comprueba si una zona de riego está actualmente bloqueada por un watchdog de seguridad.",
@@ -1102,17 +1129,17 @@
   },
   "issues": {
     "missing_source_entity": {
-      "title": "{growbox}: Falta el sensor de origen {entity_id}",
+      "title": "{growbox}: Falta la entidad configurada {entity_id}",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "Reasignar entidad de sensor faltante",
+            "title": "Reasignar entidad faltante",
             "description": "La entidad `{entity_id}` ya no existe en Home Assistant. Selecciona la entidad de reemplazo para actualizar KrautControl automáticamente.",
             "data": {
               "replacement_entity": "Entidad de reemplazo"
             },
             "data_description": {
-              "replacement_entity": "Nueva entidad de sensor que sustituye al sensor renombrado o eliminado."
+              "replacement_entity": "Nueva entidad de Home Assistant que reemplaza la entidad renombrada o eliminada."
             }
           }
         },
@@ -1134,7 +1161,7 @@
     },
     "empty_appliance_tank": {
       "title": "{growbox}: Depósito del humidificador o deshumidificador probablemente vacío",
-      "description": "Un equipo climático activo está consumiendo casi cero vatios. Rellena o vacía el depósito de agua y confirma para borrar este aviso."
+      "description": "Un humidificador o deshumidificador activo consume casi cero vatios. Rellene o vacíe el depósito; este aviso desaparece automáticamente al restablecerse el consumo normal."
     },
     "irrigation_zone_lockout": {
       "title": "{growbox}: Zona de riego {zone} bloqueada ({reason})",

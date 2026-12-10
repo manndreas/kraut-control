@@ -799,6 +799,9 @@
       "condensation_risk": {
         "name": "Rischio condensa / muffa"
       },
+      "dark_period_light_leak": {
+        "name": "Infiltrazione di luce nel buio di fioritura"
+      },
       "sensor_degraded": {
         "name": "Fusione sensori degradata"
       },
@@ -1001,6 +1004,18 @@
         }
       }
     },
+    "dark_period_light_leak": {
+      "name": "Infiltrazione di luce rilevata nel buio di fioritura",
+      "description": "Si attiva subito quando la porta della growbox si apre durante il periodo di buio in fioritura fotoperiodica senza pausa di manutenzione.",
+      "fields": {
+        "behavior": {
+          "name": "Attiva quando"
+        },
+        "for": {
+          "name": "Per almeno"
+        }
+      }
+    },
     "irrigation_lockout": {
       "name": "Blocco di sicurezza irrigazione attivato",
       "description": "Si attiva quando una zona di irrigazione si blocca per perdita, serbatoio vuoto, limite giornaliero o mancata risposta dell'umidità.",
@@ -1063,6 +1078,18 @@
         }
       }
     },
+    "dark_period_light_leak": {
+      "name": "Infiltrazione di luce attiva nel buio di fioritura",
+      "description": "Verifica se la porta della growbox è aperta durante il periodo di buio in fioritura fotoperiodica.",
+      "fields": {
+        "behavior": {
+          "name": "La condizione è soddisfatta se"
+        },
+        "for": {
+          "name": "Per almeno"
+        }
+      }
+    },
     "irrigation_lockout": {
       "name": "Blocco di sicurezza irrigazione attivo",
       "description": "Verifica se una zona di irrigazione è attualmente bloccata da un watchdog di sicurezza.",
@@ -1102,17 +1129,17 @@
   },
   "issues": {
     "missing_source_entity": {
-      "title": "{growbox}: Sensore sorgente {entity_id} mancante",
+      "title": "{growbox}: Entità configurata {entity_id} mancante",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "Riassegna entità sensore mancante",
+            "title": "Ricollega entità mancante",
             "description": "L'entità `{entity_id}` non esiste più in Home Assistant. Seleziona l'entità sostitutiva per aggiornare automaticamente KrautControl.",
             "data": {
               "replacement_entity": "Entità sostitutiva"
             },
             "data_description": {
-              "replacement_entity": "Nuova entità sensore che sostituisce il sensore rinominato o rimosso."
+              "replacement_entity": "Nuova entità Home Assistant che sostituisce l'entità rinominata o rimossa."
             }
           }
         },
@@ -1134,7 +1161,7 @@
     },
     "empty_appliance_tank": {
       "title": "{growbox}: Serbatoio umidificatore o deumidificatore probabilmente vuoto",
-      "description": "Un apparecchio climatico attivo assorbe quasi zero watt. Riempi o svuota il serbatoio dell'acqua e conferma per chiudere questo avviso."
+      "description": "Un umidificatore o deumidificatore attivo assorbe quasi zero watt. Riempi o svuota il serbatoio; questo avviso si chiude automaticamente al ritorno del normale assorbimento."
     },
     "irrigation_zone_lockout": {
       "title": "{growbox}: Zona di irrigazione {zone} bloccata ({reason})",

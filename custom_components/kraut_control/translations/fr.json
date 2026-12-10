@@ -799,6 +799,9 @@
       "condensation_risk": {
         "name": "Risque de condensation / moisissure"
       },
+      "dark_period_light_leak": {
+        "name": "Fuite lumineuse en période nocturne de floraison"
+      },
       "sensor_degraded": {
         "name": "Fusion de capteurs dégradée"
       },
@@ -1001,6 +1004,18 @@
         }
       }
     },
+    "dark_period_light_leak": {
+      "name": "Fuite lumineuse détectée en période nocturne de floraison",
+      "description": "Se déclenche immédiatement lorsqu'une porte de tente s'ouvre pendant la période nocturne de floraison photopériodique sans pause de maintenance.",
+      "fields": {
+        "behavior": {
+          "name": "Déclencher quand"
+        },
+        "for": {
+          "name": "Pendant au moins"
+        }
+      }
+    },
     "irrigation_lockout": {
       "name": "Verrouillage de sécurité de l'irrigation déclenché",
       "description": "Se déclenche lorsqu'une zone d'irrigation se verrouille suite à une fuite, un réservoir vide, un plafond journalier ou une absence de réponse d'humidité.",
@@ -1063,6 +1078,18 @@
         }
       }
     },
+    "dark_period_light_leak": {
+      "name": "Fuite lumineuse active en période nocturne de floraison",
+      "description": "Vérifie si une porte de tente est ouverte pendant la période nocturne de floraison photopériodique.",
+      "fields": {
+        "behavior": {
+          "name": "La condition est remplie si"
+        },
+        "for": {
+          "name": "Pendant au moins"
+        }
+      }
+    },
     "irrigation_lockout": {
       "name": "Verrouillage de sécurité de l'irrigation actif",
       "description": "Vérifie si une zone d'irrigation est actuellement verrouillée par un chien de garde de sécurité.",
@@ -1102,17 +1129,17 @@
   },
   "issues": {
     "missing_source_entity": {
-      "title": "{growbox} : Le capteur source {entity_id} est manquant",
+      "title": "{growbox} : L'entité configurée {entity_id} est introuvable",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "Réassocier l'entité de capteur manquante",
+            "title": "Réassocier l'entité manquante",
             "description": "L'entité `{entity_id}` n'existe plus dans Home Assistant. Sélectionnez l'entité de remplacement pour mettre à jour KrautControl automatiquement.",
             "data": {
               "replacement_entity": "Entité de remplacement"
             },
             "data_description": {
-              "replacement_entity": "Nouvelle entité de capteur remplaçant le capteur renommé ou supprimé."
+              "replacement_entity": "Nouvelle entité Home Assistant remplaçant l'entité renommée ou supprimée."
             }
           }
         },
@@ -1134,7 +1161,7 @@
     },
     "empty_appliance_tank": {
       "title": "{growbox} : Réservoir de l'humidificateur ou déshumidificateur probablement vide",
-      "description": "Un appareil climatique actif consomme presque zéro watt. Remplissez ou videz le réservoir d'eau et confirmez pour effacer cet avis."
+      "description": "Un humidificateur ou déshumidificateur actif consomme presque zéro watt. Remplissez ou videz le réservoir ; cet avis disparaît automatiquement dès que la consommation normale reprend."
     },
     "irrigation_zone_lockout": {
       "title": "{growbox} : Zone d'irrigation {zone} verrouillée ({reason})",

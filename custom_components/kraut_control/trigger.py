@@ -29,6 +29,21 @@ class CondensationRiskTrigger(EntityTargetStateTriggerBase):
         )
 
 
+class DarkPeriodLightLeakTrigger(EntityTargetStateTriggerBase):
+    """Trigger when a tent door opens during a photoperiod flowering dark period."""
+
+    _domain_specs = PROBLEM_DOMAIN_SPECS
+    _to_states = {STATE_ON}
+    _primary_entities_only = False
+
+    def entity_filter(self, entities: set[str]) -> set[str]:
+        return filter_kraut_binary_entities(
+            self._hass,
+            super().entity_filter(entities),
+            unique_id_suffix="_dark_period_light_leak",
+        )
+
+
 class DeviceFaultTrigger(EntityTargetStateTriggerBase):
     """Trigger when a growbox reports a sensor, actuator, or appliance fault."""
 
@@ -91,6 +106,7 @@ class DryingEquilibriumTrigger(EntityTargetStateTriggerBase):
 
 TRIGGERS: dict[str, type[Trigger]] = {
     "condensation_risk": CondensationRiskTrigger,
+    "dark_period_light_leak": DarkPeriodLightLeakTrigger,
     "device_fault": DeviceFaultTrigger,
     "irrigation_lockout": IrrigationLockoutTrigger,
     "curing_burp_needed": CuringBurpNeededTrigger,

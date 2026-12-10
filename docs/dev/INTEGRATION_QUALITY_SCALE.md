@@ -42,11 +42,11 @@ statement and branch coverage, and `112` Syrupy snapshots.
 | ✅ | `config-flow` | UI-configured with `data_description` on 100% of fields (enforced by [`test_strings.py`](../../tests/components/kraut_control/test_strings.py)) and full translations across 10 locales (`ar`, `de`, `en`, `es`, `fr`, `it`, `pl`, `pt`, `tr`, `uk`). [`config_flow.py`](../../custom_components/kraut_control/config_flow.py), [`strings.json`](../../custom_components/kraut_control/strings.json) |
 | ✅ | `dependency-transparency` | Zero external PyPI runtime dependencies (`"requirements": []` in [`manifest.json`](../../custom_components/kraut_control/manifest.json)). |
 | ✅ | `docs-actions` | All 6 service actions and parameters are documented in [`CONTROLS.md`](../CONTROLS.md) and [`AUTOMATION_EXAMPLES.md`](../AUTOMATION_EXAMPLES.md). |
-| ✅ | `docs-conditions` | All 4 custom conditions are documented with YAML examples in [`AUTOMATION_EXAMPLES.md`](../AUTOMATION_EXAMPLES.md). |
+| ✅ | `docs-conditions` | All 5 custom conditions are documented with YAML examples in [`AUTOMATION_EXAMPLES.md`](../AUTOMATION_EXAMPLES.md). |
 | ✅ | `docs-high-level-description` | Clear architecture and capability summary in [`README.md`](../../README.md). |
 | ✅ | `docs-installation-instructions` | HACS and manual installation documented in [`README.md`](../../README.md) and [`SETUP.md`](../SETUP.md). |
 | ✅ | `docs-removal-instructions` | Subentry, config-entry, HACS, and manual removal documented in [`REMOVE_INTEGRATION.md`](../REMOVE_INTEGRATION.md). |
-| ✅ | `docs-triggers` | All 5 custom triggers are documented with YAML examples in [`AUTOMATION_EXAMPLES.md`](../AUTOMATION_EXAMPLES.md). |
+| ✅ | `docs-triggers` | All 6 custom triggers are documented with YAML examples in [`AUTOMATION_EXAMPLES.md`](../AUTOMATION_EXAMPLES.md). |
 | ✅ | `entity-event-setup` | State listeners are cleaned up deterministically on unload via `async_stop()` / `async_shutdown_entry()`. [`__init__.py`](../../custom_components/kraut_control/__init__.py) |
 | ✅ | `entity-unique-id` | Every entity receives an immutable `entry_id` / `subentry_id`-anchored `unique_id`. [`identifiers.py`](../../custom_components/kraut_control/identifiers.py), [`entity.py`](../../custom_components/kraut_control/entity.py) |
 | ✅ | `has-entity-name` | `KrautControlEntity` enforces `_attr_has_entity_name = True` across all platforms. [`entity.py`](../../custom_components/kraut_control/entity.py) |

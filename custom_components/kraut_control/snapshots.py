@@ -206,11 +206,15 @@ async def async_capture_run_snapshot(
     gb_slug = slugify(growbox_name) or "growbox"
     run_slug = slugify(run_id) or "run"
     stamp = now_utc.strftime("%Y%m%d_%H%M%S")
-    filename = f"day{max(1, run_day):03d}_{stamp}.jpg"
-    rel_path = f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}/{filename}"
-
+    base_name = f"day{max(1, run_day):03d}_{stamp}"
     export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    rel_path = f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}/{base_name}.jpg"
     target_path = (export_dir / rel_path).resolve()
+    suffix = 2
+    while target_path.exists():
+        rel_path = f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}/{base_name}_{suffix}.jpg"
+        target_path = (export_dir / rel_path).resolve()
+        suffix += 1
 
     try:
         await hass.async_add_executor_job(_encode_and_write_jpeg, raw_bytes, target_path)

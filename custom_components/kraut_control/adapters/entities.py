@@ -650,6 +650,22 @@ class ClimateActuatorAdapter(HardwareAdapter):
             or bool(_supported_features(state) & ClimateEntityFeature.TARGET_TEMPERATURE)
         )
 
+    def _idle_setback_ha_temp(self, state: State | None) -> float | None:
+        """Return an idle setback setpoint when HVACMode.OFF is unsupported on a TRV/AC."""
+        if (
+            state is None
+            or self._role not in (ActuatorRole.HEATER, ActuatorRole.COOLER)
+            or "supported_features" not in state.attributes
+            or not bool(_supported_features(state) & ClimateEntityFeature.TARGET_TEMPERATURE)
+        ):
+            return None
+        min_t = _finite_num(state.attributes.get("min_temp"))
+        max_t = _finite_num(state.attributes.get("max_temp"))
+        if min_t is not None and max_t is not None and max_t < min_t:
+            return None
+        idle_c = 15.0 if self._role is ActuatorRole.HEATER else 30.0
+        return self._clamped_ha_temp(state, idle_c)
+
     def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
         state = self._hass.states.get(self._entity_id)
         if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
@@ -660,6 +676,16 @@ class ClimateActuatorAdapter(HardwareAdapter):
             and state.state in (HVACMode.HEAT_COOL, HVACMode.AUTO)
         )
         raw_temp = _finite_num(state.attributes.get("temperature"))
+        if (
+            is_on
+            and raw_temp is not None
+            and not self._supports_hvac_mode(state, HVACMode.OFF)
+            and (setback := self._idle_setback_ha_temp(state)) is not None
+        ):
+            if self._role is ActuatorRole.HEATER and raw_temp <= setback + 0.25:
+                is_on = False
+            elif self._role is ActuatorRole.COOLER and raw_temp >= setback - 0.25:
+                is_on = False
         temp = self._from_ha_temp(raw_temp) if raw_temp is not None else None
         return is_on, temp, state.last_changed
 
@@ -668,9 +694,12 @@ class ClimateActuatorAdapter(HardwareAdapter):
         if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
             return False
         if not command.turn_on:
-            if not self._supports_hvac_mode(state, HVACMode.OFF):
-                return False
-            return state.state == HVACMode.OFF
+            if self._supports_hvac_mode(state, HVACMode.OFF):
+                return state.state == HVACMode.OFF
+            if (setback := self._idle_setback_ha_temp(state)) is not None:
+                raw_temp = _finite_num(state.attributes.get("temperature"))
+                return raw_temp is not None and abs(raw_temp - setback) <= 0.25
+            return False
         expected_mode = command.preset_mode or self._target_hvac_mode(command.role).value
         if not self._supports_hvac_mode(state, expected_mode):
             return False
@@ -691,16 +720,25 @@ class ClimateActuatorAdapter(HardwareAdapter):
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
         state = self._hass.states.get(self._entity_id)
         if not command.turn_on:
-            if not self._supports_hvac_mode(state, HVACMode.OFF):
-                return AdapterWriteResult(dispatched=False, reason="unsupported_hvac_mode")
-            await self._hass.services.async_call(
-                "climate",
-                "set_hvac_mode",
-                {ATTR_ENTITY_ID: self._entity_id, "hvac_mode": HVACMode.OFF},
-                blocking=True,
-                context=self._new_context(expected_state=HVACMode.OFF),
-            )
-            return AdapterWriteResult(dispatched=True)
+            if self._supports_hvac_mode(state, HVACMode.OFF):
+                await self._hass.services.async_call(
+                    "climate",
+                    "set_hvac_mode",
+                    {ATTR_ENTITY_ID: self._entity_id, "hvac_mode": HVACMode.OFF},
+                    blocking=True,
+                    context=self._new_context(expected_state=HVACMode.OFF),
+                )
+                return AdapterWriteResult(dispatched=True)
+            if (setback := self._idle_setback_ha_temp(state)) is not None:
+                await self._hass.services.async_call(
+                    "climate",
+                    "set_temperature",
+                    {ATTR_ENTITY_ID: self._entity_id, "temperature": setback},
+                    blocking=True,
+                    context=self._new_context(),
+                )
+                return AdapterWriteResult(dispatched=True)
+            return AdapterWriteResult(dispatched=False, reason="unsupported_hvac_mode")
 
         hvac_mode = command.preset_mode or self._target_hvac_mode(command.role).value
         if not self._supports_hvac_mode(state, hvac_mode):

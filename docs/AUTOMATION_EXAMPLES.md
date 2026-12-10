@@ -27,6 +27,9 @@ What it monitors out of the box (with configurable confirmation delays):
   danger zone.
 - **Irrigation safety lockout (`kraut_control.irrigation_lockout`):**
   Immediately alerts on water leaks, empty reservoirs, or watchdog lockouts.
+- **Flowering dark-period light leak (`kraut_control.dark_period_light_leak`):**
+  Immediately alerts if a linked tent door opens during a photoperiod flowering
+  dark period without **Maintenance pause** active.
 
 You can target `notify.*` entities (`notify.send_message`), Home Assistant
 sidebar notifications (`persistent_notification.create`), and/or custom actions
@@ -37,11 +40,13 @@ such as `notify.mobile_app_*` using the `{{ alert_title }}` and
 
 ### Triggers (`triggers.yaml`)
 
-- `kraut_control.condensation_risk` — Canopy dew-point spread (or a targeted
-  coupled lung room) enters the mold danger zone.
+- `kraut_control.condensation_risk` — Canopy dew-point spread or RH mold
+  ceiling (or a targeted coupled lung room) enters the mold danger zone.
+- `kraut_control.dark_period_light_leak` — A linked tent door opens during a
+  photoperiod flowering dark period without Maintenance Pause active.
 - `kraut_control.device_fault` — A configured sensor, bound actuator, or
-  appliance reports an outage, empty tank, or grow-light power fault (after the
-  `90 s` startup grace period).
+  appliance reports an outage, controller mode conflict, occluded PPFD sensor,
+  empty tank, or grow-light power fault (after the `90 s` startup grace period).
 - `kraut_control.irrigation_lockout` — An irrigation zone latches any of the 5
   flood/hardware safety watchdogs.
 - `kraut_control.curing_burp_needed` — A curing jar or Grove Bag exceeds its
@@ -53,8 +58,10 @@ such as `notify.mobile_app_*` using the `{{ alert_title }}` and
 
 - `kraut_control.condensation_risk` — True while a growbox or coupled lung room
   reports condensation/mold risk.
+- `kraut_control.dark_period_light_leak` — True while a growbox has an open tent
+  door during a photoperiod flowering dark period.
 - `kraut_control.device_fault` — True while a growbox has an active sensor,
-  actuator, empty-tank, or grow-light power fault.
+  actuator, mode-conflict, occluded-PPFD, empty-tank, or grow-light power fault.
 - `kraut_control.irrigation_lockout` — True while an irrigation zone is latched
   in any safety lockout.
 - `kraut_control.curing_burp_needed` — True while a curing jar or Grove Bag
@@ -185,8 +192,9 @@ mode: single
 
 ## Example 6 — Guard Custom Automations With KrautControl Conditions
 
-All four conditions (`condensation_risk`, `device_fault`, `irrigation_lockout`,
-`curing_burp_needed`) share the same YAML shape (`behavior: any` or `all`):
+All five conditions (`condensation_risk`, `dark_period_light_leak`,
+`device_fault`, `irrigation_lockout`, `curing_burp_needed`) share the same YAML
+shape (`behavior: any` or `all`):
 
 ```yaml
 conditions:

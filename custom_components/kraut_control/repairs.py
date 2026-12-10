@@ -14,24 +14,39 @@ from homeassistant.helpers import selector
 
 from .adapters import AcInfinityUisAdapter
 from .const import (
+    CONF_CIRCULATION_FANS,
     CONF_CO2_SENSOR,
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_TEMP_SENSOR,
+    CONF_COOLER,
+    CONF_DEHUMIDIFIER,
     CONF_DEHUMIDIFIER_POWER_SENSOR,
     CONF_EC_SENSOR,
+    CONF_EXHAUST_FAN,
     CONF_EXHAUST_MODE_SELECT,
     CONF_EXHAUST_POWER_SENSOR,
+    CONF_GROW_LIGHT,
+    CONF_HEATER,
+    CONF_HUMIDIFIER,
     CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_HUMIDITY_SENSORS,
     CONF_IR_LEAF_TEMP_SENSOR,
+    CONF_IRRIGATION_ACTUATOR,
     CONF_LEAK_SENSOR,
+    CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_PH_SENSOR,
     CONF_POWER_SENSOR,
     CONF_PPFD_SENSOR,
     CONF_PUMP_POWER_SENSOR,
     CONF_RESERVOIR_EMPTY_SENSOR,
+    CONF_ROOM_CLIMATE,
+    CONF_ROOM_DEHUMIDIFIER,
+    CONF_ROOM_EXTRACT_FAN,
+    CONF_ROOM_HUMIDIFIER,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_TEMP_SENSORS,
+    CONF_ROOM_VENTILATION_ENTITY,
+    CONF_SHADING_COVERS,
     CONF_SOIL_MOISTURE_SENSOR,
     CONF_TEMP_SENSORS,
     CONF_TENT_CAMERA,
@@ -73,6 +88,7 @@ def collect_referenced_sensor_entities(entry: ConfigEntry[Any]) -> set[str]:
         CONF_POWER_SENSOR,
         CONF_HUMIDIFIER_POWER_SENSOR,
         CONF_DEHUMIDIFIER_POWER_SENSOR,
+        CONF_OUTDOOR_WEATHER_ENTITY,
         CONF_TENT_CAMERA,
     ):
         val = entry.options.get(opt_key)
@@ -97,6 +113,45 @@ def collect_referenced_sensor_entities(entry: ConfigEntry[Any]) -> set[str]:
             val = sub.data.get(single_key)
             if isinstance(val, str) and val:
                 refs.add(val)
+
+    return refs
+
+
+def collect_referenced_actuator_entities(entry: ConfigEntry[Any]) -> set[str]:
+    """Collect all configured actuator entity IDs referenced by ``entry`` and its subentries."""
+    refs: set[str] = set()
+    for single_key in (
+        CONF_GROW_LIGHT,
+        CONF_EXHAUST_FAN,
+        CONF_EXHAUST_MODE_SELECT,
+        CONF_HUMIDIFIER,
+        CONF_DEHUMIDIFIER,
+        CONF_HEATER,
+        CONF_COOLER,
+    ):
+        val = entry.data.get(single_key)
+        if isinstance(val, str) and val:
+            refs.add(val)
+
+    for item in entry.data.get(CONF_CIRCULATION_FANS, ()):
+        if isinstance(item, str) and item:
+            refs.add(item)
+
+    for sub in entry.subentries.values():
+        for sub_key in (
+            CONF_ROOM_VENTILATION_ENTITY,
+            CONF_ROOM_EXTRACT_FAN,
+            CONF_ROOM_DEHUMIDIFIER,
+            CONF_ROOM_HUMIDIFIER,
+            CONF_ROOM_CLIMATE,
+            CONF_IRRIGATION_ACTUATOR,
+        ):
+            val = sub.data.get(sub_key)
+            if isinstance(val, str) and val:
+                refs.add(val)
+        for cov in sub.data.get(CONF_SHADING_COVERS, ()):
+            if isinstance(cov, str) and cov:
+                refs.add(cov)
 
     return refs
 
@@ -139,8 +194,11 @@ def sync_coordinator_repairs(
     growbox_name = str(entry.data.get(CONF_NAME, entry.title))
     active_issue_ids: set[str] = set()
 
-    # 1) Missing / renamed source sensor entities
-    for entity_id in sorted(collect_referenced_sensor_entities(entry)):
+    # 1) Missing / renamed source sensor or actuator entities
+    referenced_all = collect_referenced_sensor_entities(
+        entry
+    ) | collect_referenced_actuator_entities(entry)
+    for entity_id in sorted(referenced_all):
         if hass.states.get(entity_id) is None:
             issue_id = f"{ISSUE_MISSING_ENTITY_PREFIX}{entry.entry_id}_{entity_id}"
             active_issue_ids.add(issue_id)
@@ -184,7 +242,7 @@ def sync_coordinator_repairs(
                 },
             )
 
-    # 3) Empty humidifier / dehumidifier tank detection (including Advisor & Manual Hold)
+    # 3) Empty humidifier / dehumidifier tank detection (auto-clears once refilled)
     if data.result.status is ControllerStatus.FAULT_EMPTY_TANK or any(
         ev.code.endswith("_tank_empty_or_idle") for ev in data.result.safety_events
     ):
@@ -194,7 +252,7 @@ def sync_coordinator_repairs(
             hass,
             DOMAIN,
             tank_issue_id,
-            is_fixable=True,
+            is_fixable=False,
             severity=ir.IssueSeverity.WARNING,
             translation_key="empty_appliance_tank",
             translation_placeholders={"growbox": growbox_name},
