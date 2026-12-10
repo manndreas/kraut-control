@@ -2,6 +2,8 @@ start_new_run:
   target:
     entity:
       - integration: kraut_control
+    device:
+      - integration: kraut_control
   fields:
     initial_phase:
       required: false
@@ -23,6 +25,8 @@ set_phase_day:
   target:
     entity:
       - integration: kraut_control
+    device:
+      - integration: kraut_control
   fields:
     phase_day:
       required: true
@@ -36,6 +40,8 @@ set_phase_day:
 finish_run:
   target:
     entity:
+      - integration: kraut_control
+    device:
       - integration: kraut_control
   fields:
     next_phase:

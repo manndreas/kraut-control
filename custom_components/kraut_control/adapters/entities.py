@@ -27,8 +27,10 @@ from homeassistant.const import (
     STATE_ON,
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
+    UnitOfTemperature,
 )
 from homeassistant.core import HomeAssistant, State
+from homeassistant.util.unit_conversion import TemperatureConverter
 
 from ..const import DEFAULT_MIN_DIM_PERCENT
 from ..engine.models import ActuatorCommand, ActuatorRole
@@ -270,9 +272,9 @@ class NumberActuatorAdapter(HardwareAdapter):
     def _bounds(self, state: State | None) -> tuple[float, float, float]:
         if state is None:
             return 0.0, 100.0, 1.0
-        min_v = float(state.attributes.get("min", 0.0))
-        max_v = float(state.attributes.get("max", 100.0))
-        step = float(state.attributes.get("step", 1.0))
+        min_v = _attr_float(state, "min", 0.0)
+        max_v = _attr_float(state, "max", 100.0)
+        step = _attr_float(state, "step", 1.0)
         return min_v, max(min_v + 1e-6, max_v), max(1e-6, step)
 
     def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
@@ -431,6 +433,34 @@ class HumidifierActuatorAdapter(HardwareAdapter):
         target_hum = float(raw_hum) if isinstance(raw_hum, (int, float)) else None
         return is_on, target_hum, state.last_changed
 
+    def _clamped_humidity(self, state: State | None, level_pct: float) -> int:
+        min_h = _attr_float(state, "min_humidity", 0.0)
+        max_h = _attr_float(state, "max_humidity", 100.0)
+        if max_h < min_h:
+            min_h, max_h = 0.0, 100.0
+        return round(min(max_h, max(min_h, level_pct)))
+
+    def _is_already_converged(self, command: ActuatorCommand) -> bool:
+        state = self._hass.states.get(self._entity_id)
+        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            return False
+        if not command.turn_on:
+            return state.state != STATE_ON
+        if state.state != STATE_ON:
+            return False
+        features = _supported_features(state)
+        if command.preset_mode is not None and (features & HumidifierEntityFeature.MODES):
+            if str(state.attributes.get("mode")) != command.preset_mode:
+                return False
+        if command.level_pct is not None:
+            raw_hum = state.attributes.get("humidity")
+            if isinstance(raw_hum, (int, float)) and not isinstance(raw_hum, bool):
+                target_h = self._clamped_humidity(state, command.level_pct)
+                return abs(float(raw_hum) - target_h) <= max(
+                    1.0, self._write_guard.level_deadband_pct
+                )
+        return True
+
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
         if not command.turn_on:
             await self._hass.services.async_call(
@@ -459,7 +489,7 @@ class HumidifierActuatorAdapter(HardwareAdapter):
                 "set_humidity",
                 {
                     ATTR_ENTITY_ID: self._entity_id,
-                    "humidity": round(min(100.0, max(0.0, command.level_pct))),
+                    "humidity": self._clamped_humidity(state, command.level_pct),
                 },
                 blocking=True,
                 context=ctx,
@@ -494,13 +524,43 @@ class ClimateActuatorAdapter(HardwareAdapter):
             return HVACMode.DRY
         return HVACMode.HEAT
 
+    def _to_ha_temp(self, temp_c: float) -> float:
+        if self._hass.config.units.temperature_unit == UnitOfTemperature.FAHRENHEIT:
+            return round(
+                TemperatureConverter.convert(
+                    temp_c, UnitOfTemperature.CELSIUS, UnitOfTemperature.FAHRENHEIT
+                ),
+                1,
+            )
+        return round(temp_c, 1)
+
+    def _from_ha_temp(self, temp_ha: float) -> float:
+        if self._hass.config.units.temperature_unit == UnitOfTemperature.FAHRENHEIT:
+            return round(
+                TemperatureConverter.convert(
+                    temp_ha, UnitOfTemperature.FAHRENHEIT, UnitOfTemperature.CELSIUS
+                ),
+                2,
+            )
+        return temp_ha
+
     def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
         state = self._hass.states.get(self._entity_id)
         if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
             return False, None, None
-        is_on = state.state != HVACMode.OFF
+        target_mode = self._target_hvac_mode().value
+        is_on = state.state == target_mode or (
+            self._role in (ActuatorRole.HEATER, ActuatorRole.COOLER)
+            and state.state in (HVACMode.HEAT_COOL, HVACMode.AUTO)
+        )
         raw_temp = state.attributes.get("temperature")
-        temp = float(raw_temp) if isinstance(raw_temp, (int, float)) else None
+        temp = (
+            self._from_ha_temp(float(raw_temp))
+            if isinstance(raw_temp, (int, float))
+            and not isinstance(raw_temp, bool)
+            and math.isfinite(raw_temp)
+            else None
+        )
         return is_on, temp, state.last_changed
 
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
@@ -517,8 +577,9 @@ class ClimateActuatorAdapter(HardwareAdapter):
             ActuatorRole.COOLER,
         ):
             raw_temp = state.attributes.get("temperature")
-            if isinstance(raw_temp, (int, float)):
-                return abs(float(raw_temp) - round(command.level_pct, 1)) <= 0.25
+            if isinstance(raw_temp, (int, float)) and not isinstance(raw_temp, bool):
+                target_ha = self._to_ha_temp(command.level_pct)
+                return abs(float(raw_temp) - target_ha) <= 0.25
         return True
 
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
@@ -555,7 +616,10 @@ class ClimateActuatorAdapter(HardwareAdapter):
             await self._hass.services.async_call(
                 "climate",
                 "set_temperature",
-                {ATTR_ENTITY_ID: self._entity_id, "temperature": round(command.level_pct, 1)},
+                {
+                    ATTR_ENTITY_ID: self._entity_id,
+                    "temperature": self._to_ha_temp(command.level_pct),
+                },
                 blocking=True,
                 context=ctx,
             )
@@ -581,6 +645,25 @@ class ValveActuatorAdapter(HardwareAdapter):
         raw_pos = state.attributes.get("current_position")
         pos = float(raw_pos) if isinstance(raw_pos, (int, float)) else (100.0 if is_open else 0.0)
         return is_open, pos, state.last_changed
+
+    def _is_already_converged(self, command: ActuatorCommand) -> bool:
+        state = self._hass.states.get(self._entity_id)
+        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            return False
+        is_open, current_pos, _ = self._read_hardware_state()
+        if not command.turn_on or (command.level_pct is not None and command.level_pct <= 0.0):
+            return not is_open
+        if not is_open:
+            return False
+        features = _supported_features(state)
+        if (
+            command.level_pct is not None
+            and (features & ValveEntityFeature.SET_POSITION)
+            and current_pos is not None
+        ):
+            target = round(min(100.0, max(1.0, command.level_pct)))
+            return abs(current_pos - target) <= max(1.0, self._write_guard.level_deadband_pct)
+        return True
 
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
         state = self._hass.states.get(self._entity_id)
@@ -642,6 +725,25 @@ class CoverActuatorAdapter(HardwareAdapter):
         is_shading = state.state in (STATE_CLOSED, STATE_CLOSING)
         return is_shading, (100.0 if is_shading else 0.0), state.last_changed
 
+    def _is_already_converged(self, command: ActuatorCommand) -> bool:
+        state = self._hass.states.get(self._entity_id)
+        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            return False
+        is_shading, current_shading, _ = self._read_hardware_state()
+        if not command.turn_on or (command.level_pct is not None and command.level_pct <= 0.0):
+            return not is_shading
+        if not is_shading:
+            return False
+        features = _supported_features(state)
+        if (
+            command.level_pct is not None
+            and (features & CoverEntityFeature.SET_POSITION)
+            and current_shading is not None
+        ):
+            target = round(min(100.0, max(0.0, command.level_pct)))
+            return abs(current_shading - target) <= max(1.0, self._write_guard.level_deadband_pct)
+        return True
+
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
         state = self._hass.states.get(self._entity_id)
         features = _supported_features(state)
@@ -675,6 +777,15 @@ class CoverActuatorAdapter(HardwareAdapter):
             context=self._new_context(expected_state=STATE_CLOSED),
         )
         return AdapterWriteResult(dispatched=True)
+
+
+def _attr_float(state: State | None, key: str, default: float) -> float:
+    if state is None:
+        return default
+    raw = state.attributes.get(key)
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool) and math.isfinite(raw):
+        return float(raw)
+    return default
 
 
 def _supported_features(state: State | None) -> int:

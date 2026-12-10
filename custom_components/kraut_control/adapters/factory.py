@@ -123,6 +123,8 @@ def build_tent_adapters(
     if (exhaust_id := _optional_str(data.get(CONF_EXHAUST_FAN))) is not None:
         exhaust_mode = _optional_str(data.get(CONF_EXHAUST_MODE_SELECT))
         exhaust_power = _optional_str(data.get(CONF_EXHAUST_POWER_SENSOR))
+        if light_id is not None and exhaust_power == light_power:
+            exhaust_power = None
         if exhaust_id.startswith("number.") and exhaust_mode is not None:
             adapters[exhaust_id] = AcInfinityUisAdapter(
                 hass,

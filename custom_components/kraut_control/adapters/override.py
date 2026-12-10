@@ -130,6 +130,10 @@ class ManualOverrideTracker:
         for entity_id in entity_ids:
             self._entity_to_actuators.setdefault(entity_id, set()).add(actuator_id)
 
+    def reset_registrations(self) -> None:
+        """Clear watched entity-to-actuator mappings before rebuilding a shared room."""
+        self._entity_to_actuators.clear()
+
     def async_start(self) -> None:
         """Start listening for state changes on all registered actuator entities."""
         self.async_stop()

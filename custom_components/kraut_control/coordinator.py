@@ -5,12 +5,12 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import datetime, time, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
-from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfTemperature
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
 from homeassistant.helpers.event import (
     EventStateChangedData,
@@ -19,6 +19,7 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_conversion import TemperatureConverter
 
 from .adapters import (
     HardwareAdapter,
@@ -41,8 +42,10 @@ from .const import (
     CONF_DAY_TEMP_HIGH_C,
     CONF_DAY_TEMP_LOW_C,
     CONF_EC_SENSOR,
+    CONF_EXHAUST_POWER_SENSOR,
     CONF_FUSION_STRATEGY,
     CONF_GENETICS_TYPE,
+    CONF_GROW_LIGHT,
     CONF_HUMIDITY_SENSORS,
     CONF_INTERVAL_HOURS,
     CONF_IR_LEAF_TEMP_SENSOR,
@@ -59,6 +62,7 @@ from .const import (
     CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_PH_SENSOR,
     CONF_PHOTOPERIOD_HOURS_ON,
+    CONF_POWER_SENSOR,
     CONF_PPFD_SENSOR,
     CONF_PROPAGATION_DOME_USED,
     CONF_PULSE_SECONDS,
@@ -188,6 +192,7 @@ class _SharedRoomRuntime:
     standby_policy: StandbyReleasePolicy
     standby_preset: str
     demands: dict[str, LungRoomDemand]
+    registered_entries: set[str] = field(default_factory=set)
     was_standby: bool = False
     last_result: LungRoomArbitrationResult | None = None
 
@@ -229,6 +234,7 @@ class LungRoomDomainCoordinator:
             else ManualOverrideTracker(self._hass, hold_minutes=override_tracker.hold_minutes)
         )
         room_tracker.async_stop()
+        room_tracker.reset_registrations()
         room_tracker.set_hold_minutes(override_tracker.hold_minutes)
 
         data = subentry.data
@@ -236,7 +242,16 @@ class LungRoomDomainCoordinator:
         extract_id = _opt_str(data.get(CONF_ROOM_EXTRACT_FAN))
         dehum_id = _opt_str(data.get(CONF_ROOM_DEHUMIDIFIER))
         hum_id = _opt_str(data.get(CONF_ROOM_HUMIDIFIER))
-        clim_id = _opt_str(data.get(CONF_ROOM_CLIMATE))
+        raw_clim_id = _opt_str(data.get(CONF_ROOM_CLIMATE))
+        # Only multi-mode climate.* entities can safely handle both cooling and heating
+        clim_id = raw_clim_id if (raw_clim_id and raw_clim_id.startswith("climate.")) else None
+        if raw_clim_id is not None and clim_id is None:
+            _LOGGER.warning(
+                "Ignoring non-climate room_climate entity '%s' in lung room '%s' to prevent "
+                "turning a single-mode switch on for opposite thermal demands",
+                raw_clim_id,
+                room_key,
+            )
         covers = tuple(c for c in data.get(CONF_SHADING_COVERS, ()) if isinstance(c, str) and c)
 
         adapters: dict[str, HardwareAdapter] = {}
@@ -297,6 +312,8 @@ class LungRoomDomainCoordinator:
             heater_id=clim_id,
             shading_cover_ids=covers,
         )
+        registered = set(existing.registered_entries) if existing is not None else set()
+        registered.add(entry_id)
         self._rooms[room_key] = _SharedRoomRuntime(
             room_key=room_key,
             targets=targets,
@@ -308,11 +325,16 @@ class LungRoomDomainCoordinator:
                 data.get(CONF_STANDBY_BASELINE_PRESET, DEFAULT_STANDBY_BASELINE_PRESET)
             ),
             demands=existing.demands if existing is not None else {},
+            registered_entries=registered,
             was_standby=existing.was_standby if existing is not None else False,
             last_result=existing.last_result if existing is not None else None,
         )
-        del entry_id
         return room_key
+
+    def clear_room_holds(self, room_key: str | None) -> None:
+        """Clear manual override holds on shared Lung-Room actuators."""
+        if room_key is not None and (room := self._rooms.get(room_key)) is not None:
+            room.override_tracker.clear_hold()
 
     async def async_update_demand(
         self,
@@ -372,9 +394,10 @@ class LungRoomDomainCoordinator:
         """Remove ``entry_id`` from a shared Lung Room and release hardware if last user."""
         if room_key is None or room_key not in self._rooms:
             return
-        await self.async_update_demand(room_key, entry_id, None, now_utc=now_utc)
         room = self._rooms[room_key]
-        if not room.demands:
+        room.registered_entries.discard(entry_id)
+        await self.async_update_demand(room_key, entry_id, None, now_utc=now_utc)
+        if not room.demands and not room.registered_entries:
             room.override_tracker.async_stop()
             self._rooms.pop(room_key, None)
 
@@ -606,6 +629,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self.stored_state.maintenance_pause_until = None
         self.stored_state.inspection_light_until = None
         self.override_tracker.clear_hold()
+        self._domain_arbiter.clear_room_holds(self._room_key)
         await self.store.async_save(self.stored_state)
         await self.async_refresh()
 
@@ -641,6 +665,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
     async def async_water_zone_now(self, subentry_id: str) -> None:
         """Trigger a single watchdog-bounded manual watering pulse on ``subentry_id``."""
+        sub = self.entry.subentries.get(subentry_id)
+        if sub is not None and (act_id := _opt_str(sub.data.get(CONF_IRRIGATION_ACTUATOR))):
+            self.override_tracker.clear_hold(act_id)
         prev = self.stored_state.irrigation_zones.get(
             subentry_id,
             IrrigationZonePersistentState(),
@@ -648,6 +675,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self.stored_state.irrigation_zones[subentry_id] = IrrigationZonePersistentState(
             daily_runtime_seconds=prev.daily_runtime_seconds,
             pulse_started_at=prev.pulse_started_at,
+            pulse_target_seconds=prev.pulse_target_seconds,
             pulse_is_manual=prev.pulse_is_manual,
             soak_until=prev.soak_until,
             last_completed_watering_at=prev.last_completed_watering_at,
@@ -680,7 +708,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         """Archive any active run and start a fresh grow run at Day 1."""
         now = dt_util.utcnow()
         prev = self.stored_state.counters
-        if prev.run_started_at is not None and prev.energy_kwh_current_run > 0.0:
+        if prev.run_started_at is not None and (
+            prev.energy_kwh_current_run > 0.0 or prev.last_tick_utc is not None
+        ):
             self.stored_state.last_run_summary = _build_run_summary(
                 now=now,
                 counters=prev,
@@ -723,13 +753,15 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         if self.stored_state.active_phase in _FLOWER_PHASES:
             if (
                 self.stored_state.flower_started_at is None
-                or self.stored_state.completed_flower_days == 0
+                or prev.phase_started_at is None
+                or self.stored_state.flower_started_at == prev.phase_started_at
             ):
                 self.stored_state.flower_started_at = new_phase_start
             else:
+                delta = new_phase_start - prev.phase_started_at
                 self.stored_state.flower_started_at = min(
-                    self.stored_state.flower_started_at,
                     new_phase_start,
+                    self.stored_state.flower_started_at + delta,
                 )
         self.stored_state.counters = PersistentCounters(
             run_started_at=run_start,
@@ -812,6 +844,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 self.stored_state.irrigation_zones[z_id] = IrrigationZonePersistentState(
                     daily_runtime_seconds=0.0,
                     pulse_started_at=z_st.pulse_started_at,
+                    pulse_target_seconds=z_st.pulse_target_seconds,
                     pulse_is_manual=z_st.pulse_is_manual,
                     soak_until=z_st.soak_until,
                     last_completed_watering_at=z_st.last_completed_watering_at,
@@ -880,19 +913,24 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             for z_id, rt in sorted(irrigation_runtimes.items())
         )
         rc = result.counters
-        self.stored_state.counters = PersistentCounters(
+        standalone_watts = self._read_standalone_power_watts()
+        extra_kwh = (standalone_watts * (dt_seconds / 3600.0)) / 1000.0 if standalone_watts else 0.0
+        updated_counters = PersistentCounters(
             run_started_at=rc.run_started_at,
             phase_started_at=rc.phase_started_at,
             accumulated_dli_mol_m2_d=rc.accumulated_dli_mol_m2_d,
             daily_irrigation_seconds=daily_irr_pairs,
             carbon_filter_wear_hours=rc.carbon_filter_wear_hours,
-            energy_kwh_current_run=rc.energy_kwh_current_run,
+            energy_kwh_current_run=round(rc.energy_kwh_current_run + extra_kwh, 5),
             pi_integral_error=rc.pi_integral_error,
             drying_equilibrium_hours=rc.drying_equilibrium_hours,
             last_door_open_utc=rc.last_door_open_utc,
             last_tick_utc=rc.last_tick_utc,
             stability_score_ema=rc.stability_score_ema,
         )
+        self.stored_state.counters = updated_counters
+        if extra_kwh > 0.0:
+            result = replace(result, counters=updated_counters)
 
         if (
             self.stored_state.maintenance_pause_until is not None
@@ -1017,7 +1055,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 pump_power_w=act_snap.power_w if act_snap is not None else None,
                 ec_ms_cm=self._read_numeric(_opt_str(d.get(CONF_EC_SENSOR))),
                 ph=self._read_numeric(_opt_str(d.get(CONF_PH_SENSOR))),
-                water_temp_c=self._read_numeric(_opt_str(d.get(CONF_WATER_TEMP_SENSOR))),
+                water_temp_c=self._read_temperature_c(_opt_str(d.get(CONF_WATER_TEMP_SENSOR))),
             )
 
             prev_state = self.stored_state.irrigation_zones.get(
@@ -1140,10 +1178,10 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             FusionStrategy.AVERAGE,
         )
 
-        temp_samples = self._read_sensor_list(data.get(CONF_TEMP_SENSORS, ()))
+        temp_samples = self._read_sensor_list(data.get(CONF_TEMP_SENSORS, ()), is_temperature=True)
         rh_samples = self._read_sensor_list(data.get(CONF_HUMIDITY_SENSORS, ()))
         ir_id = _opt_str(opts.get(CONF_IR_LEAF_TEMP_SENSOR))
-        ir_samples = self._read_sensor_list((ir_id,) if ir_id else ())
+        ir_samples = self._read_sensor_list((ir_id,) if ir_id else (), is_temperature=True)
 
         return fuse_zone_environment(
             ZoneKind.GROWBOX,
@@ -1169,7 +1207,10 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         sub = self.lung_room_subentry
         if sub is None:
             return None
-        temp_samples = self._read_sensor_list(sub.data.get(CONF_ROOM_TEMP_SENSORS, ()))
+        temp_samples = self._read_sensor_list(
+            sub.data.get(CONF_ROOM_TEMP_SENSORS, ()),
+            is_temperature=True,
+        )
         rh_samples = self._read_sensor_list(sub.data.get(CONF_ROOM_HUMIDITY_SENSORS, ()))
         win_open = any(
             self._read_binary(wid)
@@ -1194,16 +1235,31 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         if entity_id.startswith("weather."):
             raw_t = state.attributes.get("temperature")
             raw_h = state.attributes.get("humidity")
-            t_val = float(raw_t) if isinstance(raw_t, (int, float)) else None
-            h_val = float(raw_h) if isinstance(raw_h, (int, float)) else None
+            t_val = (
+                _convert_to_celsius(
+                    float(raw_t),
+                    state.attributes.get("temperature_unit")
+                    or self.hass.config.units.temperature_unit,
+                )
+                if isinstance(raw_t, (int, float))
+                and not isinstance(raw_t, bool)
+                and math.isfinite(raw_t)
+                else None
+            )
+            h_val = (
+                float(raw_h)
+                if isinstance(raw_h, (int, float))
+                and not isinstance(raw_h, bool)
+                and math.isfinite(raw_h)
+                else None
+            )
             return ZoneEnvironment(ZoneKind.OUTDOOR, t_val, h_val)
         if entity_id.startswith("sensor."):
-            val = self._read_numeric(entity_id)
-            if val is None:
-                return None
             if state.attributes.get("device_class") == "humidity":
-                return ZoneEnvironment(ZoneKind.OUTDOOR, None, val)
-            return ZoneEnvironment(ZoneKind.OUTDOOR, val, None)
+                val = self._read_numeric(entity_id)
+                return ZoneEnvironment(ZoneKind.OUTDOOR, None, val) if val is not None else None
+            val = self._read_temperature_c(entity_id)
+            return ZoneEnvironment(ZoneKind.OUTDOOR, val, None) if val is not None else None
         return None
 
     def _read_curing_containers(self) -> tuple[CuringContainerSnapshot, ...]:
@@ -1216,7 +1272,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                     container_id=sub.subentry_id,
                     name=str(sub.data.get(CONF_CONTAINER_NAME, sub.title)),
                     humidity_pct=self._read_numeric(rh_id),
-                    temperature_c=self._read_numeric(t_id),
+                    temperature_c=self._read_temperature_c(t_id),
                     burp_alert_rh_pct=float(
                         sub.data.get(CONF_BURP_ALERT_RH_PCT, DEFAULT_CURING_JAR_BURP_RH_PCT)
                     ),
@@ -1224,13 +1280,22 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             )
         return tuple(items)
 
-    def _read_sensor_list(self, entity_ids: Any) -> tuple[SensorSample, ...]:
+    def _read_sensor_list(
+        self,
+        entity_ids: Any,
+        *,
+        is_temperature: bool = False,
+    ) -> tuple[SensorSample, ...]:
         samples: list[SensorSample] = []
         for idx, entity_id in enumerate(entity_ids or ()):
             if not isinstance(entity_id, str) or not entity_id:
                 continue
             placement = SensorPlacement.CANOPY if idx == 0 else SensorPlacement.LOWER
-            val = self._read_numeric(entity_id)
+            val = (
+                self._read_temperature_c(entity_id)
+                if is_temperature
+                else self._read_numeric(entity_id)
+            )
             samples.append(
                 SensorSample(
                     sensor_id=entity_id,
@@ -1240,6 +1305,34 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 )
             )
         return tuple(samples)
+
+    def _read_temperature_c(self, entity_id: str | None) -> float | None:
+        val = self._read_numeric(entity_id)
+        if val is None or entity_id is None:
+            return None
+        state = self.hass.states.get(entity_id)
+        unit = state.attributes.get("unit_of_measurement") if state is not None else None
+        return _convert_to_celsius(val, unit)
+
+    def _read_standalone_power_watts(self) -> float:
+        """Read CONF_POWER_SENSOR when no grow_light adapter owns it."""
+        power_eid = _opt_str(self.entry.options.get(CONF_POWER_SENSOR))
+        if (
+            power_eid is None
+            or _opt_str(self.entry.data.get(CONF_GROW_LIGHT)) is not None
+            or power_eid == _opt_str(self.entry.data.get(CONF_EXHAUST_POWER_SENSOR))
+        ):
+            return 0.0
+        val = self._read_numeric(power_eid)
+        if val is None or val < 0.0:
+            return 0.0
+        state = self.hass.states.get(power_eid)
+        unit = str(state.attributes.get("unit_of_measurement", "")).strip().lower() if state else ""
+        if unit == "kw":
+            val *= 1000.0
+        elif unit == "mw":
+            val /= 1000.0
+        return round(val, 2)
 
     def _read_numeric(self, entity_id: str | None) -> float | None:
         if entity_id is None:
@@ -1298,6 +1391,24 @@ def _profile_from_recipe_subentry(subentry: ConfigSubentry) -> PhaseProfile:
 def custom_recipe_label(subentry: ConfigSubentry) -> str:
     """Return display name of a custom phase recipe."""
     return str(subentry.data.get(CONF_RECIPE_NAME, subentry.title))
+
+
+def _convert_to_celsius(value: float, unit: Any) -> float:
+    if unit == UnitOfTemperature.FAHRENHEIT:
+        return round(
+            TemperatureConverter.convert(
+                value, UnitOfTemperature.FAHRENHEIT, UnitOfTemperature.CELSIUS
+            ),
+            3,
+        )
+    if unit == UnitOfTemperature.KELVIN:
+        return round(
+            TemperatureConverter.convert(
+                value, UnitOfTemperature.KELVIN, UnitOfTemperature.CELSIUS
+            ),
+            3,
+        )
+    return value
 
 
 def _opt_str(val: Any) -> str | None:

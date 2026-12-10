@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -64,7 +64,7 @@ class StoredGrowboxState:
                 for zone_id, seconds in self.counters.daily_irrigation_seconds
             },
             "carbon_filter_wear_hours": round(self.counters.carbon_filter_wear_hours, 4),
-            "energy_kwh_current_run": round(self.counters.energy_kwh_current_run, 4),
+            "energy_kwh_current_run": round(self.counters.energy_kwh_current_run, 5),
             "pi_integral_error": round(self.counters.pi_integral_error, 4),
             "drying_equilibrium_hours": round(self.counters.drying_equilibrium_hours, 4),
             "last_door_open_utc": _dt_to_iso(self.counters.last_door_open_utc),
@@ -112,7 +112,7 @@ class StoredGrowboxState:
             irrig_pairs = tuple(
                 (str(k), max(0.0, float(v)))
                 for k, v in sorted(raw_irrig.items())
-                if isinstance(v, (int, float))
+                if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
             )
 
         counters = PersistentCounters(
@@ -134,14 +134,13 @@ class StoredGrowboxState:
         if isinstance(raw_summary, dict):
             finished_at = _iso_to_dt(raw_summary.get("finished_at"))
             if finished_at is not None:
-                raw_score = raw_summary.get("average_stability_score")
                 last_run = LastRunSummary(
                     finished_at=finished_at,
-                    total_days=max(0, int(raw_summary.get("total_days", 0))),
-                    flower_days=max(0, int(raw_summary.get("flower_days", 0))),
+                    total_days=_non_negative_int(raw_summary.get("total_days")),
+                    flower_days=_non_negative_int(raw_summary.get("flower_days")),
                     total_energy_kwh=_non_negative_float(raw_summary.get("total_energy_kwh")),
-                    average_stability_score=(
-                        float(raw_score) if isinstance(raw_score, (int, float)) else None
+                    average_stability_score=_optional_float(
+                        raw_summary.get("average_stability_score")
                     ),
                 )
 
@@ -221,7 +220,22 @@ def _dt_to_iso(value: datetime | None) -> str | None:
 def _iso_to_dt(value: Any) -> datetime | None:
     if not isinstance(value, str) or not value:
         return None
-    return dt_util.parse_datetime(value)
+    parsed = dt_util.parse_datetime(value)
+    if parsed is None:
+        return None
+    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed
+
+
+def _non_negative_int(value: Any) -> int:
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+        return max(0, int(value))
+    return 0
+
+
+def _optional_float(value: Any) -> float | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+        return float(value)
+    return None
 
 
 def _non_negative_float(value: Any) -> float:
@@ -255,6 +269,7 @@ def _zone_state_to_dict(state: IrrigationZonePersistentState) -> dict[str, Any]:
     return {
         "daily_runtime_seconds": round(state.daily_runtime_seconds, 3),
         "pulse_started_at": _dt_to_iso(state.pulse_started_at),
+        "pulse_target_seconds": state.pulse_target_seconds,
         "pulse_is_manual": state.pulse_is_manual,
         "soak_until": _dt_to_iso(state.soak_until),
         "last_completed_watering_at": _dt_to_iso(state.last_completed_watering_at),
@@ -266,8 +281,9 @@ def _zone_state_to_dict(state: IrrigationZonePersistentState) -> dict[str, Any]:
 
 
 def _zone_state_from_dict(raw: dict[str, Any]) -> IrrigationZonePersistentState:
-    raw_base = raw.get("cycle_baseline_vwc_pct")
-    baseline = float(raw_base) if isinstance(raw_base, (int, float)) else None
+    baseline = _optional_float(raw.get("cycle_baseline_vwc_pct"))
+    raw_target = _optional_float(raw.get("pulse_target_seconds"))
+    pulse_target = max(0.0, raw_target) if raw_target is not None else None
     raw_lock = raw.get("locked_status")
     locked: IrrigationZoneStatus | None = None
     if isinstance(raw_lock, str):
@@ -279,11 +295,12 @@ def _zone_state_from_dict(raw: dict[str, Any]) -> IrrigationZonePersistentState:
     return IrrigationZonePersistentState(
         daily_runtime_seconds=_non_negative_float(raw.get("daily_runtime_seconds")),
         pulse_started_at=_iso_to_dt(raw.get("pulse_started_at")),
+        pulse_target_seconds=pulse_target,
         pulse_is_manual=bool(raw.get("pulse_is_manual", False)),
         soak_until=_iso_to_dt(raw.get("soak_until")),
         last_completed_watering_at=_iso_to_dt(raw.get("last_completed_watering_at")),
         cycle_baseline_vwc_pct=baseline,
-        pulses_in_current_cycle=max(0, int(raw.get("pulses_in_current_cycle", 0))),
+        pulses_in_current_cycle=_non_negative_int(raw.get("pulses_in_current_cycle")),
         locked_status=locked,
         manual_pulse_requested=bool(raw.get("manual_pulse_requested", False)),
     )

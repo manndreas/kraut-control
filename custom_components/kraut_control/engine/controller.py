@@ -388,7 +388,6 @@ def _compute_climate_and_fan_plan(
             ActuatorRole.DEHUMIDIFIER,
             ActuatorRole.HEATER,
             ActuatorRole.COOLER,
-            ActuatorRole.CO2_VALVE,
         ):
             for act in _by_role(snapshot.actuators, role):
                 commands.append(
@@ -402,6 +401,16 @@ def _compute_climate_and_fan_plan(
                         reason_key="paused_tending",
                     )
                 )
+        for co2 in _by_role(snapshot.actuators, ActuatorRole.CO2_VALVE):
+            commands.append(
+                ActuatorCommand(
+                    actuator_id=co2.actuator_id,
+                    role=ActuatorRole.CO2_VALVE,
+                    turn_on=False,
+                    priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+                    reason_key="paused_tending",
+                )
+            )
         pause_status = (
             ControllerStatus.PAUSED_MAINTENANCE
             if manual_maint_active
@@ -503,7 +512,9 @@ def _compute_climate_and_fan_plan(
         rh_excess = max(0.0, (rh_tent or 0.0) - targets.target_rh_pct.high)
         proportional = max(proportional, vpd_deficit * _KP_VPD_LOW, rh_excess * 4.0)
 
-    authority_saturated = (need_cooling and not can_vent_cool) or (need_drying and not can_vent_dry)
+    cooling_saturated = need_cooling and not can_vent_cool
+    drying_saturated = need_drying and not can_vent_dry
+    authority_saturated = cooling_saturated or drying_saturated
     if proportional > 0.0 and not authority_saturated:
         raw_err = max(temp_err if can_vent_cool else 0.0, abs(min(0.0, vpd_err)) * 3.0)
         pi_integral = min(_MAX_PI_INTEGRAL, pi_integral + raw_err * 0.25)
@@ -514,6 +525,14 @@ def _compute_climate_and_fan_plan(
         light_decision.thermal_shutoff_active or light_decision.thermal_dimming_active or mold_risk
     )
     effective_fan_cap = max_exhaust if is_safety_override else comfort_max_exhaust
+    proportional_exhaust = (
+        min(
+            effective_fan_cap,
+            max(min_exhaust, min_exhaust + proportional + pi_integral * _KI_EXHAUST),
+        )
+        if proportional > 0.0
+        else min_exhaust
+    )
 
     if light_decision.thermal_shutoff_active:
         desired_exhaust = max_exhaust
@@ -523,8 +542,13 @@ def _compute_climate_and_fan_plan(
         desired_exhaust = max_exhaust
         exhaust_prio = PriorityTier.P1_CROP_AND_MOLD_GUARD
         exhaust_reason = "mold_guard_purge"
+    elif light_decision.thermal_dimming_active and proportional > 0.0:
+        desired_exhaust = proportional_exhaust
+        exhaust_prio = PriorityTier.P1_CROP_AND_MOLD_GUARD
+        exhaust_reason = "passive_exhaust_modulation"
     elif photo_win.in_pre_dark_purge and can_vent_dry:
-        desired_exhaust = min(effective_fan_cap, max(min_exhaust, 70.0))
+        purge_floor = min(effective_fan_cap, max(min_exhaust, 70.0))
+        desired_exhaust = max(purge_floor, proportional_exhaust)
         exhaust_prio = PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
         exhaust_reason = "pre_dark_purge"
     elif (need_heating and not mold_risk) or (
@@ -534,13 +558,8 @@ def _compute_climate_and_fan_plan(
         exhaust_prio = PriorityTier.P3_AGRONOMIC_TARGET
         exhaust_reason = "retain_heat_or_moisture"
     elif proportional > 0.0:
-        raw_fan = min_exhaust + proportional + pi_integral * _KI_EXHAUST
-        desired_exhaust = min(effective_fan_cap, max(min_exhaust, raw_fan))
-        exhaust_prio = (
-            PriorityTier.P1_CROP_AND_MOLD_GUARD
-            if light_decision.thermal_dimming_active
-            else PriorityTier.P3_AGRONOMIC_TARGET
-        )
+        desired_exhaust = proportional_exhaust
+        exhaust_prio = PriorityTier.P3_AGRONOMIC_TARGET
         exhaust_reason = "passive_exhaust_modulation"
     else:
         desired_exhaust = min_exhaust
@@ -693,10 +712,12 @@ def _compute_climate_and_fan_plan(
         need_humidifying=need_humidifying,
         mold_risk=mold_risk,
         dehum_heat_blocked=dehum_heat_blocked,
-        authority_saturated=authority_saturated,
+        cooling_saturated=cooling_saturated,
+        drying_saturated=drying_saturated,
         safety_events=safety_events,
     )
 
+    has_exhaust = bool(_by_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN))
     has_cooler = bool(_by_role(snapshot.actuators, ActuatorRole.COOLER))
     has_heater = bool(_by_role(snapshot.actuators, ActuatorRole.HEATER))
     has_dehum = bool(_by_role(snapshot.actuators, ActuatorRole.DEHUMIDIFIER))
@@ -715,7 +736,7 @@ def _compute_climate_and_fan_plan(
         lung_window_open=bool(snapshot.lung_room and snapshot.lung_room.contact_open),
         in_pre_dark_purge=photo_win.in_pre_dark_purge,
         want_cooler=has_cooler and (want_cooler or actual_cooler_on),
-        need_cooling=need_cooling,
+        need_cooling=need_cooling and has_exhaust,
         can_vent_cool=can_vent_cool,
         want_heater=has_heater and (want_heater or actual_heater_on),
         want_dehum=has_dehum and (want_dehum or actual_dehum_on),
@@ -745,7 +766,8 @@ def _build_lung_room_demand(
     need_humidifying: bool,
     mold_risk: bool,
     dehum_heat_blocked: bool,
-    authority_saturated: bool,
+    cooling_saturated: bool,
+    drying_saturated: bool,
     safety_events: list[SafetyEvent],
 ) -> LungRoomDemand | None:
     if snapshot.lung_room is None:
@@ -788,10 +810,22 @@ def _build_lung_room_demand(
     req_dehum = (
         room_mold_breach
         or mold_risk
-        or (need_drying and (authority_saturated or dehum_heat_blocked))
+        or (
+            need_drying
+            and (
+                drying_saturated
+                or (
+                    dehum_heat_blocked
+                    and (
+                        lung_metrics is None
+                        or lung_metrics.relative_humidity_pct >= targets.target_rh_pct.low
+                    )
+                )
+            )
+        )
     )
     req_hum = need_humidifying and not room_mold_breach and not req_dehum
-    req_cool = need_cooling and authority_saturated
+    req_cool = need_cooling and cooling_saturated
     req_heat = need_heating and not req_cool
 
     # Prevent exhausting expensive humidifier moisture outdoors when outdoor air is drier
@@ -1096,7 +1130,7 @@ def _update_counters(
         rh = grow_metrics.relative_humidity_pct if grow_metrics is not None else 55.0
         akf_wear = round(akf_wear + dt_hours * carbon_filter_wear_multiplier(rh), 4)
 
-    total_watts = sum(a.power_w for a in snapshot.actuators if a.power_w is not None)
+    total_watts = sum(max(0.0, a.power_w) for a in snapshot.actuators if a.power_w is not None)
     energy_kwh = round(prev.energy_kwh_current_run + (total_watts * dt_hours) / 1000.0, 5)
 
     # Connoisseur 60/60 drying steady-state equilibrium tracker

@@ -176,17 +176,20 @@ def _build_growbox_view(
         vpd_band = coord.data.snapshot.targets.target_leaf_vpd_kpa
         low = vpd_band.low if vpd_band is not None else 0.6
         high = vpd_band.high if vpd_band is not None else 1.4
+        low_seg = max(0.25, round(low, 2))
+        high_seg = max(low_seg + 0.05, round(high, 2))
+        gauge_max = max(2.2, round(high_seg + 0.4, 2))
         canopy_cards.append(
             {
                 "type": "gauge",
                 "entity": vpd_eid,
                 "min": 0.2,
-                "max": 2.2,
+                "max": gauge_max,
                 "needle": True,
                 "segments": [
                     {"from": 0.2, "color": "#42a5f5"},
-                    {"from": round(low, 2), "color": "#66bb6a"},
-                    {"from": round(high, 2), "color": "#ffa726"},
+                    {"from": low_seg, "color": "#66bb6a"},
+                    {"from": high_seg, "color": "#ffa726"},
                 ],
             }
         )
@@ -301,9 +304,15 @@ def _build_growbox_view(
         sections.append({"type": "grid", "cards": cure_cards})
 
     base_path = slugify(name) or entry.entry_id.lower()
-    view_path = (
-        f"{base_path}-{entry.entry_id[:6].lower()}" if base_path in used_paths else base_path
-    )
+    if base_path not in used_paths:
+        view_path = base_path
+    else:
+        suffix_candidate = f"{base_path}-{entry.entry_id[-6:].lower()}"
+        view_path = (
+            suffix_candidate
+            if suffix_candidate not in used_paths
+            else f"{base_path}-{entry.entry_id.lower()}"
+        )
     used_paths.add(view_path)
 
     return {

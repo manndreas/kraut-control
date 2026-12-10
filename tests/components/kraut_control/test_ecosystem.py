@@ -631,3 +631,143 @@ async def test_device_targeted_automations_frontend_loader_area_service_and_sub6
     )
     await hass.config_entries.async_remove(t_over2.entry_id)
     assert issue_reg.async_get_issue(DOMAIN, f"{ISSUE_EMPTY_TANK_PREFIX}{t_over2.entry_id}") is None
+
+
+async def test_floor_label_targets_ulid_path_dedup_repairs_and_none_data_guards(
+    hass: HomeAssistant,
+    freezer: Any,
+) -> None:
+    """Verify floor/label service targeting, ULID view path dedup, repairs, & None-data guards."""
+    from homeassistant.helpers import (
+        area_registry as ar,
+    )
+    from homeassistant.helpers import (
+        entity_registry as er,
+    )
+    from homeassistant.helpers import (
+        floor_registry as fr,
+    )
+    from homeassistant.helpers import (
+        label_registry as lr,
+    )
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.const import CONF_EXHAUST_POWER_SENSOR
+    from custom_components.kraut_control.engine import OperatingMode
+    from custom_components.kraut_control.repairs import (
+        _replace_entity_in_mapping,
+        _resolve_select_on_option,
+        collect_referenced_sensor_entities,
+    )
+
+    t1 = await _create_tent(hass, "Floor Tent", with_uis=True)
+    t2 = await _create_tent(hass, "Label Tent")
+
+    # 1) floor_id and label_id targeting (area, device, and entity labels)
+    floor_reg = fr.async_get(hass)
+    area_reg = ar.async_get(hass)
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+    label_reg = lr.async_get(hass)
+
+    basement_floor = floor_reg.async_create("Basement")
+    grow_area = area_reg.async_create("Basement Room", floor_id=basement_floor.floor_id)
+    lbl = label_reg.async_create("Harvest Batch")
+
+    dev1 = dev_reg.async_get_device_by_identifier((DOMAIN, t1.entry_id), t1.entry_id)
+    dev2 = dev_reg.async_get_device_by_identifier((DOMAIN, t2.entry_id), t2.entry_id)
+    assert dev1 is not None and dev2 is not None
+    dev_reg.async_update_device(dev1.id, area_id=grow_area.id)
+    dev_reg.async_update_device(dev2.id, labels={lbl.label_id})
+
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SET_PHASE_DAY,
+        {"floor_id": [basement_floor.floor_id], "phase_day": 11},
+        blocking=True,
+    )
+    assert int(hass.states.get("sensor.floor_tent_phase_day").state) == 11  # type: ignore[union-attr]
+
+    area_reg.async_update(grow_area.id, labels={lbl.label_id})
+    ent_reg.async_update_entity("sensor.label_tent_controller_status", labels={lbl.label_id})
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SET_PHASE_DAY,
+        {"label_id": lbl.label_id, "phase_day": 15},
+        blocking=True,
+    )
+    assert int(hass.states.get("sensor.floor_tent_phase_day").state) == 15  # type: ignore[union-attr]
+    assert int(hass.states.get("sensor.label_tent_phase_day").state) == 15  # type: ignore[union-attr]
+
+    # 2) Dashboard ULID prefix collision deduplication (shared entry_id[:6] = "01KRAU")
+    hass.states.async_set("sensor.u_t", "24.0")
+    hass.states.async_set("sensor.u_h", "50.0")
+    u1 = MockConfigEntry(
+        domain=DOMAIN,
+        entry_id="01KRAUTSAMEPREFIX000AAAAAA",
+        unique_id="dup_1",
+        title="Overview",
+        data={
+            CONF_NAME: "Overview",
+            CONF_TEMP_SENSORS: ["sensor.u_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.u_h"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 1,
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+            CONF_OPERATING_MODE: "autopilot",
+        },
+    )
+    u2 = MockConfigEntry(
+        domain=DOMAIN,
+        entry_id="01KRAUTSAMEPREFIX000BBBBBB",
+        unique_id="dup_2",
+        title="Overview",
+        data=dict(u1.data),
+    )
+    u1.add_to_hass(hass)
+    u2.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(u1.entry_id)
+    assert await hass.config_entries.async_setup(u2.entry_id)
+    dash = build_dashboard_config(hass)
+    paths = [v["path"] for v in dash["views"]]
+    assert len(paths) == len(set(paths))
+
+    # 3) Repairs: CONF_EXHAUST_POWER_SENSOR, deduplicated rebind, lowercase "on", Advisor empty tank
+    hass.config_entries.async_update_entry(
+        t1,
+        data={**t1.data, CONF_EXHAUST_POWER_SENSOR: "sensor.missing_exh_w"},
+    )
+    await hass.async_block_till_done()
+    assert "sensor.missing_exh_w" in collect_referenced_sensor_entities(t1)
+
+    dedup_map: dict[str, Any] = {"temp_sensors": ["sensor.old", "sensor.new"]}
+    assert _replace_entity_in_mapping(dedup_map, "sensor.old", "sensor.new") is True
+    assert dedup_map["temp_sensors"] == ["sensor.new"]
+
+    hass.states.async_set("select.lc_uis", "auto", {"options": ["off", "on", "auto"]})
+    assert _resolve_select_on_option(hass, "select.lc_uis") == "on"
+
+    # Advisor mode with empty humidifier tank still creates empty_appliance_tank Repair issue!
+    t1.runtime_data.startup_grace._started_monotonic = -1000.0
+    t1.runtime_data.state.operating_mode = OperatingMode.ADVISOR
+    hass.states.async_set("humidifier.hum", "on")
+    hass.states.async_set("sensor.power_w", "0.5")
+    t1.runtime_data.adapters["humidifier.hum"]._power_sensor_entity_id = "sensor.power_w"
+    freezer.tick(timedelta(minutes=2))
+    await t1.runtime_data.coordinator.async_refresh()
+    issue_reg = ir.async_get(hass)
+    assert issue_reg.async_get_issue(DOMAIN, f"{ISSUE_EMPTY_TANK_PREFIX}{t1.entry_id}") is not None
+
+    # 4) Diagnostics & System Health survive coordinator.data is None cleanly
+    orig_data = t2.runtime_data.coordinator.data
+    t2.runtime_data.coordinator.data = None  # type: ignore[assignment]
+    try:
+        diag = await async_get_config_entry_diagnostics(hass, t2)
+        assert "runtime" not in diag
+        health = await system_health_info(hass)
+        assert health["loaded_growboxes"] >= 1
+    finally:
+        t2.runtime_data.coordinator.data = orig_data

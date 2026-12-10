@@ -71,10 +71,12 @@ def arbitrate_lung_room(
       Drying)* needs dehumidification, the higher-priority / mold-sensitive stage wins,
       preventing conflicting humidify + dehumidify activation.
     """
-    effective_max_rh = (
-        min(d.max_room_rh_pct for d in demands) if demands else DEFAULT_LUNG_ROOM_MAX_RH_PCT
-    )
     active = [d for d in demands if d.operating_mode is OperatingMode.AUTOPILOT]
+    rh_source = active if active else demands
+    effective_max_rh = (
+        min(d.max_room_rh_pct for d in rh_source) if rh_source else DEFAULT_LUNG_ROOM_MAX_RH_PCT
+    )
+    window_open = any(d.window_open for d in demands)
 
     if not active:
         return LungRoomArbitrationResult(
@@ -82,7 +84,7 @@ def arbitrate_lung_room(
             winning_growbox_id=None,
             winning_priority=PriorityTier.P4_COMFORT_AND_EFFICIENCY,
             effective_max_room_rh_pct=effective_max_rh,
-            window_open_paused=any(d.window_open for d in demands),
+            window_open_paused=window_open,
             transient_ventilation_throttled=False,
             commands=(),
         )
@@ -92,7 +94,6 @@ def arbitrate_lung_room(
         key=lambda d: (int(d.priority), _PHASE_SENSITIVITY_RANK[d.phase], d.growbox_id),
     )
     leader = ranked[0]
-    window_open = any(d.window_open for d in active)
 
     commands: list[ActuatorCommand] = []
 
@@ -316,5 +317,20 @@ def arbitrate_lung_room(
         effective_max_room_rh_pct=effective_max_rh,
         window_open_paused=False,
         transient_ventilation_throttled=throttled,
-        commands=tuple(commands),
+        commands=_deduplicate_commands(commands),
     )
+
+
+def _deduplicate_commands(commands: Sequence[ActuatorCommand]) -> tuple[ActuatorCommand, ...]:
+    """Ensure each shared entity ID receives at most one winning command per tick."""
+    by_id: dict[str, ActuatorCommand] = {}
+    for cmd in commands:
+        prev = by_id.get(cmd.actuator_id)
+        if prev is None:
+            by_id[cmd.actuator_id] = cmd
+            continue
+        if (cmd.turn_on and not prev.turn_on) or (
+            cmd.turn_on == prev.turn_on and int(cmd.priority) < int(prev.priority)
+        ):
+            by_id[cmd.actuator_id] = cmd
+    return tuple(by_id.values())

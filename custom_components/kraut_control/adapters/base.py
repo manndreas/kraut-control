@@ -181,33 +181,17 @@ class HardwareAdapter(ABC):
         return Context()
 
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
-        """Return True if live Home Assistant state already matches ``command`` within deadband."""
+        """Return True if live Home Assistant state already matches binary ``command``."""
         for entity_id in self.watched_entity_ids:
             state = self._hass.states.get(entity_id)
             if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
                 return False
 
-        is_on, current_level, _ = self._read_hardware_state()
-        if not command.turn_on:
-            return not is_on
-
-        if not is_on:
-            return False
-
-        if command.preset_mode is not None:
-            primary = self._hass.states.get(self.watched_entity_ids[0])
-            if primary is None:
-                return False
-            current_preset = primary.attributes.get("preset_mode") or primary.state
-            return str(current_preset) == command.preset_mode
-
-        if command.level_pct is not None and current_level is not None:
-            return abs(current_level - command.level_pct) <= self._write_guard.level_deadband_pct
-
-        return True
+        is_on, _, _ = self._read_hardware_state()
+        return is_on == command.turn_on
 
     def _read_power_watts(self) -> float | None:
-        """Read optional smart-plug power consumption in Watts."""
+        """Read optional smart-plug power consumption normalized to Watts."""
         if self._power_sensor_entity_id is None:
             return None
         state: State | None = self._hass.states.get(self._power_sensor_entity_id)
@@ -217,4 +201,11 @@ class HardwareAdapter(ABC):
             watts = float(state.state)
         except ValueError:
             return None
-        return round(watts, 2) if math.isfinite(watts) and watts >= 0.0 else None
+        if not math.isfinite(watts) or watts < 0.0:
+            return None
+        unit = str(state.attributes.get("unit_of_measurement", "")).strip().lower()
+        if unit == "kw":
+            watts *= 1000.0
+        elif unit == "mw":
+            watts /= 1000.0
+        return round(watts, 2)

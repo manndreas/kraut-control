@@ -1258,3 +1258,407 @@ async def test_quantized_and_binary_adapter_convergence_and_climate_dry_safety(
             now_utc=now,
         )
     ).dispatched is True
+
+
+async def test_shared_climate_role_state_fahrenheit_units_convergence_and_composite_hardening(
+    hass: HomeAssistant,
+) -> None:
+    """Verify kW/mW power scaling, role-aware Climate state, °F units, and adapter convergence."""
+    from homeassistant.const import UnitOfTemperature
+    from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
+
+    calls = _register_recording_services(
+        hass,
+        {
+            "switch": ("turn_on", "turn_off"),
+            "fan": ("turn_on", "turn_off", "set_percentage", "set_preset_mode"),
+            "number": ("set_value",),
+            "select": ("select_option",),
+            "humidifier": ("turn_on", "turn_off", "set_humidity", "set_mode"),
+            "climate": ("set_hvac_mode", "set_temperature"),
+            "valve": ("open_valve", "close_valve", "set_valve_position"),
+            "cover": ("open_cover", "close_cover", "set_cover_position"),
+        },
+    )
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
+
+    # 1) Power sensor unit normalization (kW -> W, mW -> W) and deduplicated factory power sensor
+    hass.states.async_set("switch.lamp", "on")
+    hass.states.async_set("sensor.lamp_kw", "0.35", {"unit_of_measurement": "kW"})
+    sw_kw = SwitchActuatorAdapter(
+        hass,
+        actuator_id="switch.lamp",
+        role=ActuatorRole.GROW_LIGHT,
+        entity_id="switch.lamp",
+        power_sensor_entity_id="sensor.lamp_kw",
+        write_guard=no_guard,
+    )
+    assert sw_kw.read_snapshot(now_utc=now).power_w == pytest.approx(350.0)
+    hass.states.async_set("sensor.lamp_kw", "500", {"unit_of_measurement": "mW"})
+    assert sw_kw.read_snapshot(now_utc=now).power_w == pytest.approx(0.5)
+    # Binary switch converges cleanly even when controller attaches a target_level (e.g. 24.5 °C)
+    assert (
+        await sw_kw.async_apply(
+            ActuatorCommand("switch.lamp", ActuatorRole.HEATER, True, level_pct=24.5),
+            now_utc=now,
+        )
+    ).coalesced is True
+
+    built_dedup = build_tent_adapters(
+        hass,
+        data={
+            CONF_GROW_LIGHT: "switch.lamp",
+            CONF_EXHAUST_FAN: "fan.exh",
+            CONF_EXHAUST_POWER_SENSOR: "sensor.lamp_kw",
+        },
+        options={CONF_POWER_SENSOR: "sensor.lamp_kw"},
+        override_tracker=ManualOverrideTracker(hass),
+    )
+    assert built_dedup["fan.exh"].read_snapshot(now_utc=now).power_w is None
+
+    # 2) Role-aware ClimateActuatorAdapter._read_hardware_state prevents shared heater/cooler clash
+    hass.states.async_set("climate.shared", HVACMode.HEAT, {"temperature": 24.0})
+    clim_heat = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.shared",
+        role=ActuatorRole.HEATER,
+        entity_id="climate.shared",
+        write_guard=no_guard,
+    )
+    clim_cool = ClimateActuatorAdapter(
+        hass,
+        actuator_id="cooler:climate.shared",
+        role=ActuatorRole.COOLER,
+        entity_id="climate.shared",
+        write_guard=no_guard,
+    )
+    assert clim_heat.read_snapshot(now_utc=now).is_on is True
+    assert clim_cool.read_snapshot(now_utc=now).is_on is False
+
+    # Fahrenheit HA unit system converts °C <-> °F cleanly on climate read/write/convergence
+    orig_units = hass.config.units
+    try:
+        hass.config.units = US_CUSTOMARY_SYSTEM
+        assert hass.config.units.temperature_unit == UnitOfTemperature.FAHRENHEIT
+        hass.states.async_set("climate.shared", HVACMode.OFF)
+        await clim_heat.async_apply(
+            ActuatorCommand("climate.shared", ActuatorRole.HEATER, True, level_pct=25.0),
+            now_utc=now,
+        )
+        assert calls[-1].data["temperature"] == pytest.approx(77.0)
+        hass.states.async_set("climate.shared", HVACMode.HEAT, {"temperature": 77.0})
+        assert clim_heat.read_snapshot(now_utc=now).level_pct == pytest.approx(25.0)
+        assert (
+            await clim_heat.async_apply(
+                ActuatorCommand("climate.shared", ActuatorRole.HEATER, True, level_pct=25.0),
+                now_utc=now,
+            )
+        ).coalesced is True
+    finally:
+        hass.config.units = orig_units
+
+    # 3) Humidifier min/max clamping & mode attribute convergence
+    hass.states.async_set(
+        "humidifier.clamp",
+        "on",
+        {
+            "humidity": 40,
+            "min_humidity": 40,
+            "max_humidity": 70,
+            "mode": "eco",
+            "supported_features": int(HumidifierEntityFeature.MODES),
+        },
+    )
+    hum_clamp = HumidifierActuatorAdapter(
+        hass,
+        actuator_id="humidifier.clamp",
+        role=ActuatorRole.HUMIDIFIER,
+        entity_id="humidifier.clamp",
+        write_guard=no_guard,
+    )
+    # 30% clamps to min_humidity 40% and mode matches "eco" -> converged!
+    assert (
+        await hum_clamp.async_apply(
+            ActuatorCommand(
+                "humidifier.clamp",
+                ActuatorRole.HUMIDIFIER,
+                True,
+                level_pct=30.0,
+                preset_mode="eco",
+            ),
+            now_utc=now,
+        )
+    ).coalesced is True
+    # Different mode "boost" is NOT converged -> dispatches!
+    assert (
+        await hum_clamp.async_apply(
+            ActuatorCommand(
+                "humidifier.clamp",
+                ActuatorRole.HUMIDIFIER,
+                True,
+                level_pct=30.0,
+                preset_mode="boost",
+            ),
+            now_utc=now,
+        )
+    ).dispatched is True
+    assert calls[-2].data["humidity"] == 40
+    # Inverted bounds fallback safely
+    hass.states.async_set("humidifier.clamp", "off", {"min_humidity": 80, "max_humidity": 20})
+    assert hum_clamp._clamped_humidity(hass.states.get("humidifier.clamp"), 55.0) == 55
+    assert (
+        await hum_clamp.async_apply(
+            ActuatorCommand("humidifier.clamp", ActuatorRole.HUMIDIFIER, False),
+            now_utc=now,
+        )
+    ).coalesced is True
+    hass.states.async_set("humidifier.clamp", "on", {})
+    assert (
+        await hum_clamp.async_apply(
+            ActuatorCommand("humidifier.clamp", ActuatorRole.HUMIDIFIER, True, level_pct=55.0),
+            now_utc=now,
+        )
+    ).coalesced is True
+
+    # 4) Cover & Valve convergence for binary & positioned variants + nullable Number attributes
+    hass.states.async_set("cover.bin", "closed", {"supported_features": 0})
+    cov_bin = CoverActuatorAdapter(
+        hass,
+        actuator_id="cover.bin",
+        role=ActuatorRole.SHADING_COVER,
+        entity_id="cover.bin",
+        write_guard=no_guard,
+    )
+    assert (
+        await cov_bin.async_apply(
+            ActuatorCommand("cover.bin", ActuatorRole.SHADING_COVER, True, level_pct=85.0),
+            now_utc=now,
+        )
+    ).coalesced is True
+    hass.states.async_set("cover.bin", "open", {"supported_features": 0})
+    assert (
+        await cov_bin.async_apply(
+            ActuatorCommand("cover.bin", ActuatorRole.SHADING_COVER, True, level_pct=0.0),
+            now_utc=now,
+        )
+    ).coalesced is True
+    hass.states.async_set(
+        "cover.pos",
+        "open",
+        {"current_position": 15, "supported_features": int(CoverEntityFeature.SET_POSITION)},
+    )
+    cov_pos = CoverActuatorAdapter(
+        hass,
+        actuator_id="cover.pos",
+        role=ActuatorRole.SHADING_COVER,
+        entity_id="cover.pos",
+        write_guard=no_guard,
+    )
+    assert (
+        await cov_pos.async_apply(
+            ActuatorCommand("cover.pos", ActuatorRole.SHADING_COVER, True, level_pct=85.0),
+            now_utc=now,
+        )
+    ).coalesced is True
+
+    hass.states.async_set("valve.bin", "open", {"supported_features": 0})
+    val_bin = ValveActuatorAdapter(
+        hass,
+        actuator_id="valve.bin",
+        role=ActuatorRole.IRRIGATION_VALVE,
+        entity_id="valve.bin",
+        write_guard=no_guard,
+    )
+    assert (
+        await val_bin.async_apply(
+            ActuatorCommand("valve.bin", ActuatorRole.IRRIGATION_VALVE, True, level_pct=50.0),
+            now_utc=now,
+        )
+    ).coalesced is True
+    hass.states.async_set(
+        "valve.pos",
+        "open",
+        {"current_position": 80, "supported_features": int(ValveEntityFeature.SET_POSITION)},
+    )
+    val_pos = ValveActuatorAdapter(
+        hass,
+        actuator_id="valve.pos",
+        role=ActuatorRole.IRRIGATION_VALVE,
+        entity_id="valve.pos",
+        write_guard=no_guard,
+    )
+    assert (
+        await val_pos.async_apply(
+            ActuatorCommand("valve.pos", ActuatorRole.IRRIGATION_VALVE, True, level_pct=80.0),
+            now_utc=now,
+        )
+    ).coalesced is True
+    hass.states.async_set("valve.pos", "closed", {"supported_features": 0})
+    assert (
+        await val_pos.async_apply(
+            ActuatorCommand("valve.pos", ActuatorRole.IRRIGATION_VALVE, False),
+            now_utc=now,
+        )
+    ).coalesced is True
+
+    hass.states.async_set("number.null_bounds", "50", {"min": None, "max": None, "step": None})
+    num_null = NumberActuatorAdapter(
+        hass,
+        actuator_id="number.null_bounds",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="number.null_bounds",
+        write_guard=no_guard,
+    )
+    assert num_null.read_snapshot(now_utc=now).level_pct == pytest.approx(50.0)
+
+    # 5) AcInfinityUisAdapter lowercase option resolution & RoomVentilationAdapter hardening
+    hass.states.async_set("number.uis_lc", "0", {"min": 0, "max": 10})
+    hass.states.async_set("select.uis_lc_mode", "off", {"options": ["off", "on", "auto"]})
+    uis_lc = AcInfinityUisAdapter(
+        hass,
+        actuator_id="uis_lc",
+        role=ActuatorRole.EXHAUST_FAN,
+        speed_number_entity_id="number.uis_lc",
+        mode_select_entity_id="select.uis_lc_mode",
+        write_guard=no_guard,
+    )
+    await uis_lc.async_apply(
+        ActuatorCommand("uis_lc", ActuatorRole.EXHAUST_FAN, True, level_pct=50.0),
+        now_utc=now,
+    )
+    assert calls[-2].data["option"] == "on"
+    hass.states.async_set("select.uis_lc_mode", "on", {"options": ["off", "on", "auto"]})
+    hass.states.async_set("number.uis_lc", "5", {"min": 0, "max": 10})
+    assert (
+        await uis_lc.async_apply(
+            ActuatorCommand("uis_lc", ActuatorRole.EXHAUST_FAN, True, level_pct=50.0),
+            now_utc=now,
+        )
+    ).coalesced is True
+
+    # RoomVentilationAdapter with custom non-Meltem options & RELEASE_ONLY snapshot restore
+    hass.states.async_set(
+        "select.custom_hrv", "eco", {"options": ["off", "eco", "normal", "boost"]}
+    )
+    rv_custom = RoomVentilationAdapter(
+        hass,
+        actuator_id="rv_custom",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="select.custom_hrv",
+        write_guard=no_guard,
+    )
+    assert rv_custom.read_snapshot(now_utc=now).is_on is True
+    assert rv_custom.capture_transient_snapshot() is not None
+    await rv_custom.async_apply(
+        ActuatorCommand("rv_custom", ActuatorRole.ROOM_VENTILATION, True, level_pct=100.0),
+        now_utc=now,
+    )
+    assert calls[-1].data["option"] == "boost"
+    # RELEASE_ONLY restores captured transient snapshot ("eco") instead of leaving HRV on "boost"!
+    assert await rv_custom.async_apply_standby(StandbyReleasePolicy.RELEASE_ONLY) is True
+    assert calls[-1].data["option"] == "eco"
+    assert rv_custom.has_transient_snapshot is False
+
+    # Dual-fan convergence checks BOTH fans and APPLY_BASELINE_PRESET updates both fans
+    hass.states.async_set(
+        "fan.hrv_a",
+        "on",
+        {"percentage": 80, "supported_features": int(FanEntityFeature.SET_SPEED)},
+    )
+    hass.states.async_set(
+        "fan.hrv_b",
+        "on",
+        {"percentage": 40, "supported_features": int(FanEntityFeature.SET_SPEED)},
+    )
+    rv_dual = RoomVentilationAdapter(
+        hass,
+        actuator_id="rv_dual",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="fan.hrv_a",
+        extract_fan_entity_id="fan.hrv_b",
+        write_guard=no_guard,
+    )
+    # Extract fan is at 40% != 80% -> NOT converged!
+    assert (
+        await rv_dual.async_apply(
+            ActuatorCommand("rv_dual", ActuatorRole.ROOM_VENTILATION, True, level_pct=80.0),
+            now_utc=now,
+        )
+    ).dispatched is True
+    hass.states.async_set(
+        "fan.hrv_b",
+        "on",
+        {"percentage": 80, "supported_features": int(FanEntityFeature.SET_SPEED)},
+    )
+    assert (
+        await rv_dual.async_apply(
+            ActuatorCommand("rv_dual", ActuatorRole.ROOM_VENTILATION, True, level_pct=80.0),
+            now_utc=now,
+        )
+    ).coalesced is True
+    # Binary fan & preset fan convergence + ServiceNotFound resilience on restore/standby
+    hass.states.async_set(
+        "select.meltem_opts",
+        "eco",
+        {"options": ["inactive", "eco", "boost"]},
+    )
+    rv_meltem_opts = RoomVentilationAdapter(
+        hass,
+        actuator_id="rv_meltem_opts",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="select.meltem_opts",
+        write_guard=no_guard,
+    )
+    assert (
+        await rv_meltem_opts.async_apply(
+            ActuatorCommand("rv_meltem_opts", ActuatorRole.ROOM_VENTILATION, True, level_pct=40.0),
+            now_utc=now,
+        )
+    ).coalesced is True
+
+    hass.states.async_set(
+        "fan.bin_hrv",
+        "on",
+        {"preset_mode": "auto", "supported_features": int(FanEntityFeature.PRESET_MODE)},
+    )
+    rv_bin = RoomVentilationAdapter(
+        hass,
+        actuator_id="rv_bin",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="fan.bin_hrv",
+        write_guard=no_guard,
+    )
+    assert (
+        await rv_bin.async_apply(
+            ActuatorCommand("rv_bin", ActuatorRole.ROOM_VENTILATION, True, preset_mode="auto"),
+            now_utc=now,
+        )
+    ).coalesced is True
+    hass.states.async_set("fan.bin_hrv", "on", {"supported_features": 0})
+    assert (
+        await rv_bin.async_apply(
+            ActuatorCommand("rv_bin", ActuatorRole.ROOM_VENTILATION, True, level_pct=75.0),
+            now_utc=now,
+        )
+    ).coalesced is True
+    hass.states.async_set("fan.bin_hrv", "off", {"supported_features": 0})
+    assert (
+        await rv_bin.async_apply(
+            ActuatorCommand("rv_bin", ActuatorRole.ROOM_VENTILATION, True, level_pct=0.0),
+            now_utc=now,
+        )
+    ).coalesced is True
+    assert (
+        await rv_bin.async_apply(
+            ActuatorCommand("rv_bin", ActuatorRole.ROOM_VENTILATION, True, level_pct=50.0),
+            now_utc=now,
+        )
+    ).dispatched is True
+
+    hass.services.async_remove("select", "select_option")
+    hass.states.async_set("select.custom_hrv", "eco", {"options": ["off", "eco", "boost"]})
+    rv_custom.capture_transient_snapshot()
+    assert await rv_custom.async_restore_transient_snapshot() is False
+    assert rv_custom.has_transient_snapshot is True
+    assert await rv_custom.async_apply_standby(StandbyReleasePolicy.APPLY_BASELINE_PRESET) is False

@@ -102,29 +102,60 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
     assert reloaded.last_run_summary.flower_days == 63
     assert reloaded.last_run_summary.average_stability_score == pytest.approx(94.2)
 
-    # Malformed fields (including bools and NaN/Inf) fall back without raising
+    # Malformed fields (including bools, NaN/Inf, strings, and naive datetimes) fall back safely
     corrupted = StoredGrowboxState.from_dict(
         {
             "active_phase": "bogus",
             "operating_mode": 999,
-            "run_started_at": "",
+            "run_started_at": "2026-10-01T08:00:00",
+            "phase_started_at": "not-a-timestamp",
             "accumulated_dli_mol_m2_d": True,
             "pi_integral_error": float("nan"),
             "stability_score_ema": False,
             "completed_flower_days": True,
-            "daily_irrigation_seconds": {"ok": 12, "bad": "str"},
+            "daily_irrigation_seconds": {"ok": 12, "bad": "str", "flag": True, "inf": float("inf")},
             "daily_budget_date": "",
-            "last_run_summary": {"finished_at": None},
+            "last_run_summary": {
+                "finished_at": "2026-10-15T12:00:00",
+                "total_days": "bad",
+                "flower_days": True,
+                "total_energy_kwh": float("nan"),
+                "average_stability_score": True,
+            },
+            "irrigation_zones": {
+                "z1": {
+                    "pulse_target_seconds": 10.5,
+                    "cycle_baseline_vwc_pct": True,
+                    "pulses_in_current_cycle": "bad",
+                }
+            },
         }
     )
     assert corrupted.active_phase is GrowthPhase.EARLY_VEG
     assert corrupted.operating_mode is OperatingMode.AUTOPILOT
+    assert corrupted.counters.run_started_at == datetime(2026, 10, 1, 8, 0, tzinfo=UTC)
+    assert corrupted.counters.phase_started_at is None
     assert corrupted.counters.accumulated_dli_mol_m2_d == 0.0
     assert corrupted.counters.pi_integral_error == 0.0
     assert corrupted.counters.stability_score_ema == 100.0
     assert corrupted.completed_flower_days == 0
     assert corrupted.counters.daily_irrigation_seconds == (("ok", 12.0),)
-    assert corrupted.last_run_summary is None
+    assert corrupted.last_run_summary is not None
+    assert corrupted.last_run_summary.finished_at == datetime(2026, 10, 15, 12, 0, tzinfo=UTC)
+    assert corrupted.last_run_summary.total_days == 0
+    assert corrupted.last_run_summary.flower_days == 0
+    assert corrupted.last_run_summary.average_stability_score is None
+    assert corrupted.irrigation_zones["z1"].pulse_target_seconds == pytest.approx(10.5)
+    assert corrupted.irrigation_zones["z1"].cycle_baseline_vwc_pct is None
+    assert corrupted.irrigation_zones["z1"].pulses_in_current_cycle == 0
+
+    # Sub-6W 5-decimal energy precision survives Store save/reload without truncation
+    sub6w = StoredGrowboxState(
+        counters=PersistentCounters(energy_kwh_current_run=0.00004),
+    )
+    await store.async_save(sub6w)
+    reloaded_sub6w = await store.async_load()
+    assert reloaded_sub6w.counters.energy_kwh_current_run == pytest.approx(0.00004)
 
     await store.async_remove()
     after_remove = await store.async_load()

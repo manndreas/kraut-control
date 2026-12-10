@@ -713,3 +713,63 @@ async def test_irrigation_subentry_entities_water_now_and_lockout_reset_in_ha(
         blocking=True,
     )
     assert hass.states.get("binary_sensor.bed_1_irrigation_safety_lockout").state == "off"  # type: ignore[union-attr]
+
+
+def test_bounded_final_pulse_completes_without_overshoot_or_false_daily_cap_lockout() -> None:
+    """Bounded pulse (remaining budget < pulse_seconds) must end on budget without false lockout."""
+    t0 = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    cfg = IrrigationZoneConfig(
+        zone_id="z_bound",
+        name="Bounded Zone",
+        actuator_id="switch.pump",
+        substrate=SubstrateType.STANDARD_SOIL,
+        mode=IrrigationMode.INTERVAL,
+        interval_hours=24.0,
+        pulse_seconds=20.0,
+        max_pulse_watchdog_seconds=60.0,
+        daily_max_seconds=50.0,
+    )
+
+    # Remaining daily budget is 10s (< 20s pulse_seconds) -> pulse is bounded to 10s
+    started = evaluate_irrigation_zone(
+        now_utc=t0,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(),
+        state=IrrigationZonePersistentState(daily_runtime_seconds=40.0),
+    )
+    assert started.status is IrrigationZoneStatus.PULSING
+    assert started.state.pulse_target_seconds == pytest.approx(10.0)
+    assert started.next_transition_utc == t0 + timedelta(seconds=10)
+
+    # Mid-pulse tick at t=5s preserves the 10s cutoff (must NOT extend next_transition_utc to t+20s)
+    mid = evaluate_irrigation_zone(
+        now_utc=t0 + timedelta(seconds=5),
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(actuator_is_on=True),
+        state=started.state,
+        dt_seconds=5.0,
+    )
+    assert mid.status is IrrigationZoneStatus.PULSING
+    assert mid.next_transition_utc == t0 + timedelta(seconds=10)
+
+    # Exact completion at t=10s (daily_s == 50.0) finishes cleanly as IDLE without LOCKED_DAILY_CAP
+    done = evaluate_irrigation_zone(
+        now_utc=t0 + timedelta(seconds=10),
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        photoperiod=_midday_window(),
+        config=cfg,
+        telemetry=IrrigationZoneTelemetry(actuator_is_on=True),
+        state=mid.state,
+        dt_seconds=5.0,
+    )
+    assert done.status is IrrigationZoneStatus.IDLE
+    assert done.state.locked_status is None
+    assert done.state.daily_runtime_seconds == pytest.approx(50.0)
+    assert done.command.turn_on is False

@@ -107,6 +107,7 @@ class IrrigationZonePersistentState:
 
     daily_runtime_seconds: float = 0.0
     pulse_started_at: datetime | None = None
+    pulse_target_seconds: float | None = None
     pulse_is_manual: bool = False
     soak_until: datetime | None = None
     last_completed_watering_at: datetime | None = None
@@ -256,7 +257,12 @@ def evaluate_irrigation_zone(
     # ------------------------------------------------------------------
     # Layer 4: Persistent Daily Runtime Cap
     # ------------------------------------------------------------------
-    target_pulse_dur = min(config.pulse_seconds, config.max_pulse_watchdog_seconds)
+    base_pulse_dur = min(config.pulse_seconds, config.max_pulse_watchdog_seconds)
+    target_pulse_dur = (
+        min(base_pulse_dur, max(0.0, state.pulse_target_seconds))
+        if state.pulse_target_seconds is not None
+        else base_pulse_dur
+    )
     pulse_completing_now = (
         state.pulse_started_at is not None
         and (now_utc - state.pulse_started_at).total_seconds() >= target_pulse_dur
@@ -355,6 +361,7 @@ def evaluate_irrigation_zone(
         next_state = IrrigationZonePersistentState(
             daily_runtime_seconds=daily_s,
             pulse_started_at=now_utc,
+            pulse_target_seconds=round(bounded_pulse_s, 3),
             pulse_is_manual=True,
             last_completed_watering_at=state.last_completed_watering_at,
             cycle_baseline_vwc_pct=state.cycle_baseline_vwc_pct,
@@ -379,9 +386,12 @@ def evaluate_irrigation_zone(
 
     if state.pulse_started_at is not None:
         elapsed_pulse = (now_utc - state.pulse_started_at).total_seconds()
-        target_dur = min(config.pulse_seconds, config.max_pulse_watchdog_seconds)
-        if elapsed_pulse < target_dur:
-            end_at = state.pulse_started_at + timedelta(seconds=target_dur)
+        if elapsed_pulse < target_pulse_dur:
+            remaining_pulse_s = min(
+                target_pulse_dur - elapsed_pulse,
+                max(0.0, config.daily_max_seconds - daily_s),
+            )
+            end_at = now_utc + timedelta(seconds=remaining_pulse_s)
             status = (
                 IrrigationZoneStatus.MANUAL_PULSE
                 if state.pulse_is_manual
@@ -400,6 +410,7 @@ def evaluate_irrigation_zone(
                 state=IrrigationZonePersistentState(
                     daily_runtime_seconds=daily_s,
                     pulse_started_at=state.pulse_started_at,
+                    pulse_target_seconds=target_pulse_dur,
                     pulse_is_manual=state.pulse_is_manual,
                     last_completed_watering_at=state.last_completed_watering_at,
                     cycle_baseline_vwc_pct=state.cycle_baseline_vwc_pct,
@@ -650,6 +661,7 @@ def evaluate_irrigation_zone(
             state=IrrigationZonePersistentState(
                 daily_runtime_seconds=daily_s,
                 pulse_started_at=now_utc,
+                pulse_target_seconds=round(bounded_pulse_s, 3),
                 last_completed_watering_at=state.last_completed_watering_at,
                 cycle_baseline_vwc_pct=baseline,
                 pulses_in_current_cycle=active_pulses,

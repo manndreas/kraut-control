@@ -503,7 +503,7 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                     defaults,
                     domain=["humidifier", "switch", "fan"],
                 ),
-                _opt_entity(CONF_ROOM_CLIMATE, defaults, domain=["climate", "switch"]),
+                _opt_entity(CONF_ROOM_CLIMATE, defaults, domain="climate"),
             ]
         )
     )

@@ -66,8 +66,8 @@ All actions are registered at domain setup (`kraut_control.*`):
 
 ### `kraut_control.start_new_run`
 
-Archives the completed grow run (when energy > 0) into `last_run_summary` and
-resets run day, phase day, and per-run energy to Day 1.
+Archives any active grow run into `last_run_summary` and resets run day, phase
+day, and per-run energy to Day 1.
 
 - **Target:** Growbox entity/device
 - **`initial_phase`** *(optional, default `seedling`)*: Starting lifecycle phase.

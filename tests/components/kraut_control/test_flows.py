@@ -191,6 +191,45 @@ async def test_config_flow_validation_and_full_reconfigure(hass: HomeAssistant) 
     # Persisted runtime state reflects reconfigured mode, phase, and phase_day!
     assert entry.runtime_data.state.operating_mode.value == "advisor"  # type: ignore[attr-defined]
     assert entry.runtime_data.state.active_phase.value == "late_flower"  # type: ignore[attr-defined]
+    assert entry.runtime_data.state.flower_started_at is not None  # type: ignore[attr-defined]
+
+    # Reconfiguring back out of flowering clears flower_started_at, completed_flower_days, & offset
+    entry.runtime_data.state.completed_flower_days = 14  # type: ignore[attr-defined]
+    entry.runtime_data.state.climate_temp_offset_c = 1.5  # type: ignore[attr-defined]
+    reconf2 = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
+    )
+    rfid2 = str(reconf2["flow_id"])
+    await hass.config_entries.flow.async_configure(
+        rfid2,
+        {
+            CONF_NAME: "Tent Alpha Renamed",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 3,
+        },
+    )
+    await hass.config_entries.flow.async_configure(
+        rfid2,
+        {
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_CARBON_FILTER_INSTALLED: False,
+            CONF_CIRCULATION_FANS: [],
+        },
+    )
+    done2 = await hass.config_entries.flow.async_configure(
+        rfid2,
+        {CONF_OPERATING_MODE: "autopilot"},
+    )
+    assert done2.get("reason") == "reconfigure_successful"
+    await hass.async_block_till_done()
+    assert entry.runtime_data.state.active_phase.value == "early_veg"  # type: ignore[attr-defined]
+    assert entry.runtime_data.state.flower_started_at is None  # type: ignore[attr-defined]
+    assert entry.runtime_data.state.completed_flower_days == 0  # type: ignore[attr-defined]
+    assert entry.runtime_data.state.climate_temp_offset_c == 0.0  # type: ignore[attr-defined]
 
 
 async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssistant) -> None:

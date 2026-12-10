@@ -41,6 +41,8 @@ async def system_health_info(hass: HomeAssistant) -> dict[str, Any]:
         if runtime_data.state.operating_mode is OperatingMode.AUTOPILOT:
             autopilot_count += 1
         data = runtime_data.coordinator.data
+        if data is None:
+            continue
         if data.sensor_degraded and not data.in_startup_grace:
             degraded_tents.append(entry.title)
         irrigation_zone_count += len(data.irrigation_zones)

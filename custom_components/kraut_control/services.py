@@ -14,6 +14,7 @@ from homeassistant.core import (
     callback,
 )
 from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -80,33 +81,44 @@ def _resolve_target_coordinators(
             loaded[entry.entry_id] = runtime.coordinator
 
     matched_entry_ids: set[str] = set()
+    area_reg = ar.async_get(hass)
     dev_reg = dr.async_get(hass)
     ent_reg = er.async_get(hass)
 
-    raw_devs = call.data.get("device_id")
-    dev_ids = [raw_devs] if isinstance(raw_devs, str) else list(raw_devs or ())
-    for dev_id in dev_ids:
-        dev = dev_reg.async_get(str(dev_id))
+    def _add_device(dev: dr.BaseDeviceEntry | None) -> None:
         if dev is not None:
             for entry_id in dev.config_entries:
                 if entry_id in loaded:
                     matched_entry_ids.add(entry_id)
 
-    raw_ents = call.data.get("entity_id")
-    ent_ids = [raw_ents] if isinstance(raw_ents, str) else list(raw_ents or ())
-    for ent_id in ent_ids:
-        ent = ent_reg.async_get(str(ent_id))
+    def _add_area(area_id: str) -> None:
+        for dev in dr.async_entries_for_area(dev_reg, area_id):
+            _add_device(dev)
+        for ent in er.async_entries_for_area(ent_reg, area_id):
+            if ent.config_entry_id in loaded:
+                matched_entry_ids.add(ent.config_entry_id)
+
+    for dev_id in _as_str_list(call.data.get("device_id")):
+        _add_device(dev_reg.async_get(dev_id))
+
+    for ent_id in _as_str_list(call.data.get("entity_id")):
+        ent = ent_reg.async_get(ent_id)
         if ent is not None and ent.config_entry_id in loaded:
             matched_entry_ids.add(ent.config_entry_id)
 
-    raw_areas = call.data.get("area_id")
-    area_ids = [raw_areas] if isinstance(raw_areas, str) else list(raw_areas or ())
-    for area_id in area_ids:
-        for dev in dr.async_entries_for_area(dev_reg, str(area_id)):
-            for entry_id in dev.config_entries:
-                if entry_id in loaded:
-                    matched_entry_ids.add(entry_id)
-        for ent in er.async_entries_for_area(ent_reg, str(area_id)):
+    for area_id in _as_str_list(call.data.get("area_id")):
+        _add_area(area_id)
+
+    for floor_id in _as_str_list(call.data.get("floor_id")):
+        for area in ar.async_entries_for_floor(area_reg, floor_id):
+            _add_area(area.id)
+
+    for label_id in _as_str_list(call.data.get("label_id")):
+        for area in ar.async_entries_for_label(area_reg, label_id):
+            _add_area(area.id)
+        for dev in dr.async_entries_for_label(dev_reg, label_id):
+            _add_device(dev)
+        for ent in er.async_entries_for_label(ent_reg, label_id):
             if ent.config_entry_id in loaded:
                 matched_entry_ids.add(ent.config_entry_id)
 
@@ -117,6 +129,12 @@ def _resolve_target_coordinators(
         )
 
     return [loaded[eid] for eid in sorted(matched_entry_ids)]
+
+
+def _as_str_list(raw: Any) -> list[str]:
+    if isinstance(raw, str):
+        return [raw]
+    return [str(item) for item in (raw or ())]
 
 
 @callback

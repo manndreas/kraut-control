@@ -62,7 +62,7 @@ async def async_get_config_entry_diagnostics(
         },
     }
 
-    if runtime_data is not None:
+    if runtime_data is not None and runtime_data.coordinator.data is not None:
         coord = runtime_data.coordinator
         data = coord.data
         payload["runtime"] = {

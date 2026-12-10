@@ -572,3 +572,195 @@ def test_shared_single_climate_entity_arbiter_cooling_heating_and_idle() -> None
     )
     assert len(win_arb.commands) == 1
     assert win_arb.commands[0].turn_on is False
+
+
+def test_split_authority_saturation_pre_dark_purge_co2_tending_and_arbiter_dedup() -> None:
+    """Verify split cooling/drying saturation, pre-dark P1 cooling, CO2 tending, & arbiter dedup."""
+    now = datetime(2026, 12, 10, 17, 50, tzinfo=UTC)
+    targets = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+
+    # 1) Drying saturated (lung room wetter AH than tent) while cooling authority is healthy
+    # (lung room 18 °C vs tent 27 °C): must NOT falsely request lung-room cooling!
+    dry_sat_res = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.0, 56.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 18.0, 95.0),
+            actuators=_full_actuators(now),
+        )
+    )
+    assert dry_sat_res.lung_room_demand is not None
+    assert dry_sat_res.lung_room_demand.request_cool is False
+    assert dry_sat_res.lung_room_demand.request_dehumidify is True
+
+    # Cooling saturated (lung room warm 26.5 °C, dry 25% RH) while drying authority is healthy:
+    # must request lung-room cooling, NOT lung-room dehumidifying!
+    cool_sat_res = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.0, 54.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 26.5, 25.0),
+            actuators=_full_actuators(now),
+        )
+    )
+    assert cool_sat_res.lung_room_demand is not None
+    assert cool_sat_res.lung_room_demand.request_cool is True
+    assert cool_sat_res.lung_room_demand.request_dehumidify is False
+
+    # 2) Pre-dark purge (17:50 with 06:00-18:00 schedule):
+    # Strong cooling (34 °C) must not be capped at 70%, and P1 thermal dimming (38 °C) outranks P2!
+    pre_dark_warm = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(17, 50),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 34.0, 48.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 40.0),
+            actuators=_full_actuators(now),
+        )
+    )
+    exh_warm = next(c for c in pre_dark_warm.commands if c.role is ActuatorRole.EXHAUST_FAN)
+    assert exh_warm.level_pct == 100.0
+    assert exh_warm.reason_key == "pre_dark_purge"
+
+    pre_dark_hot = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(17, 50),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 38.0, 48.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 40.0),
+            actuators=_full_actuators(now),
+        )
+    )
+    exh_cmd = next(c for c in pre_dark_hot.commands if c.role is ActuatorRole.EXHAUST_FAN)
+    assert exh_cmd.level_pct == 100.0
+    assert exh_cmd.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+
+    # 3) CO2 solenoid valve turns OFF immediately during maintenance pause (no min_on_cycle_guard!)
+    co2_just_on = ActuatorStateSnapshot(
+        "switch.co2",
+        ActuatorRole.CO2_VALVE,
+        True,
+        power_w=-5.0,
+        last_changed_at=now - timedelta(seconds=10),
+    )
+    tend_res = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
+            actuators=(co2_just_on,),
+            counters=PersistentCounters(
+                energy_kwh_current_run=1.0,
+                last_tick_utc=now - timedelta(seconds=60),
+            ),
+            maintenance_pause_until=now + timedelta(minutes=10),
+        )
+    )
+    co2_cmd = next(c for c in tend_res.commands if c.role is ActuatorRole.CO2_VALVE)
+    assert co2_cmd.turn_on is False
+    assert co2_cmd.reason_key == "paused_tending"
+    # Negative power_w reading must not decrement run energy
+    assert tend_res.counters.energy_kwh_current_run == pytest.approx(1.0)
+
+    # 4) Monitor-only tent (no exhaust fan) does not falsely report COOLING_PASSIVE
+    monitor_hot = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 28.0, 45.0),
+            actuators=(),
+        )
+    )
+    assert monitor_hot.status is not ControllerStatus.COOLING_PASSIVE
+
+    # 5) Arbiter: STANDBY tent does not lower active max_room_rh_pct; shared entity across
+    # dehumidifier + cooler deduplicates to one winning command; advisor window_open pauses room!
+    shared_multi = SharedLungRoomTargets(
+        dehumidifier_id="climate.room_combo",
+        cooler_id="climate.room_combo",
+        heater_id="climate.room_combo",
+    )
+    arb_dedup = arbitrate_lung_room(
+        [
+            LungRoomDemand(
+                growbox_id="tent_active",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.EARLY_VEG,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                request_cool=True,
+                max_room_rh_pct=62.0,
+            ),
+            LungRoomDemand(
+                growbox_id="tent_standby",
+                operating_mode=OperatingMode.STANDBY,
+                phase=GrowthPhase.LATE_FLOWER,
+                priority=PriorityTier.P4_COMFORT_AND_EFFICIENCY,
+                max_room_rh_pct=48.0,
+            ),
+        ],
+        shared_multi,
+    )
+    assert arb_dedup.effective_max_room_rh_pct == 62.0
+    assert len(arb_dedup.commands) == 1
+    assert arb_dedup.commands[0].turn_on is True
+    assert arb_dedup.commands[0].preset_mode == "cool"
+
+    # Both dehumidify (P1) and cool (P3) requested on same entity -> P1 dehumidify wins!
+    arb_prio = arbitrate_lung_room(
+        [
+            LungRoomDemand(
+                growbox_id="tent_cool",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.EARLY_VEG,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                request_cool=True,
+            ),
+            LungRoomDemand(
+                growbox_id="tent_mold",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.LATE_FLOWER,
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                request_dehumidify=True,
+            ),
+        ],
+        shared_multi,
+    )
+    assert len(arb_prio.commands) == 1
+    assert arb_prio.commands[0].role is ActuatorRole.DEHUMIDIFIER
+
+    # Advisor tent detecting open room window pauses active Autopilot room conditioning
+    arb_adv_win = arbitrate_lung_room(
+        [
+            LungRoomDemand(
+                growbox_id="tent_auto",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.EARLY_VEG,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                request_cool=True,
+            ),
+            LungRoomDemand(
+                growbox_id="tent_adv",
+                operating_mode=OperatingMode.ADVISOR,
+                phase=GrowthPhase.EARLY_VEG,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                window_open=True,
+            ),
+        ],
+        shared_multi,
+    )
+    assert arb_adv_win.window_open_paused is True
+    assert all(not c.turn_on for c in arb_adv_win.commands)

@@ -19,6 +19,7 @@ from .const import (
     CONF_CONTAINER_TEMP_SENSOR,
     CONF_EC_SENSOR,
     CONF_EXHAUST_MODE_SELECT,
+    CONF_EXHAUST_POWER_SENSOR,
     CONF_HUMIDITY_SENSORS,
     CONF_IR_LEAF_TEMP_SENSOR,
     CONF_LEAK_SENSOR,
@@ -32,6 +33,7 @@ from .const import (
     CONF_TEMP_SENSORS,
     CONF_TENT_DOOR_SENSOR,
     CONF_WATER_TEMP_SENSOR,
+    CONF_WINDOW_SENSORS,
     DOMAIN,
 )
 from .engine import ControllerStatus
@@ -55,6 +57,9 @@ def collect_referenced_sensor_entities(entry: ConfigEntry[Any]) -> set[str]:
             if isinstance(item, str) and item:
                 refs.add(item)
 
+    if isinstance(exh_pw := entry.data.get(CONF_EXHAUST_POWER_SENSOR), str) and exh_pw:
+        refs.add(exh_pw)
+
     for opt_key in (
         CONF_IR_LEAF_TEMP_SENSOR,
         CONF_TENT_DOOR_SENSOR,
@@ -68,7 +73,7 @@ def collect_referenced_sensor_entities(entry: ConfigEntry[Any]) -> set[str]:
             refs.add(val)
 
     for sub in entry.subentries.values():
-        for list_key in (CONF_ROOM_TEMP_SENSORS, CONF_ROOM_HUMIDITY_SENSORS):
+        for list_key in (CONF_ROOM_TEMP_SENSORS, CONF_ROOM_HUMIDITY_SENSORS, CONF_WINDOW_SENSORS):
             for item in sub.data.get(list_key, ()):
                 if isinstance(item, str) and item:
                     refs.add(item)
@@ -171,8 +176,10 @@ def sync_coordinator_repairs(
                 },
             )
 
-    # 3) Empty humidifier / dehumidifier tank detection
-    if data.result.status is ControllerStatus.FAULT_EMPTY_TANK:
+    # 3) Empty humidifier / dehumidifier tank detection (including Advisor & Manual Hold)
+    if data.result.status is ControllerStatus.FAULT_EMPTY_TANK or any(
+        ev.code.endswith("_tank_empty_or_idle") for ev in data.result.safety_events
+    ):
         tank_issue_id = f"{ISSUE_EMPTY_TANK_PREFIX}{entry.entry_id}"
         active_issue_ids.add(tank_issue_id)
         ir.async_create_issue(
@@ -231,7 +238,8 @@ def _replace_entity_in_mapping(
             mapping[key] = new_entity_id
             changed = True
         elif isinstance(val, list) and old_entity_id in val:
-            mapping[key] = [new_entity_id if item == old_entity_id else item for item in val]
+            replaced = [new_entity_id if item == old_entity_id else item for item in val]
+            mapping[key] = list(dict.fromkeys(replaced))
             changed = True
     return changed
 
@@ -298,10 +306,11 @@ class AcInfinityConflictRepairFlow(RepairsFlow):
             entry = self.hass.config_entries.async_get_entry(entry_id) if entry_id else None
             runtime_data = getattr(entry, "runtime_data", None) if entry is not None else None
             if mode_entity_id and self.hass.services.has_service("select", "select_option"):
+                on_option = _resolve_select_on_option(self.hass, mode_entity_id)
                 ctx = (
                     runtime_data.override_tracker.create_command_context(
                         (mode_entity_id,),
-                        expected_state="On",
+                        expected_state=on_option,
                     )
                     if runtime_data is not None
                     else None
@@ -309,7 +318,7 @@ class AcInfinityConflictRepairFlow(RepairsFlow):
                 await self.hass.services.async_call(
                     "select",
                     "select_option",
-                    {ATTR_ENTITY_ID: mode_entity_id, "option": "On"},
+                    {ATTR_ENTITY_ID: mode_entity_id, "option": on_option},
                     blocking=True,
                     context=ctx,
                 )
@@ -349,6 +358,17 @@ class IrrigationLockoutRepairFlow(RepairsFlow):
             step_id="init",
             data_schema=vol.Schema({}),
         )
+
+
+def _resolve_select_on_option(hass: HomeAssistant, entity_id: str) -> str:
+    state = hass.states.get(entity_id)
+    if state is not None:
+        raw_opts = state.attributes.get("options")
+        if isinstance(raw_opts, (list, tuple)):
+            for opt in raw_opts:
+                if str(opt).strip().lower() == "on":
+                    return str(opt)
+    return "On"
 
 
 async def async_create_fix_flow(

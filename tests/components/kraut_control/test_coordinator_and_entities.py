@@ -664,3 +664,173 @@ async def test_autoflower_recipe_hours_multi_phase_flower_days_and_shared_climat
     await coord.async_finish_run()
     assert coord.stored_state.last_run_summary is not None
     assert coord.stored_state.last_run_summary.flower_days >= 25
+
+
+async def test_fahrenheit_sensors_standalone_power_resume_room_holds_and_flower_days(
+    hass: HomeAssistant,
+    freezer: Any,
+) -> None:
+    """Verify °F/K input conversion, standalone power metering, room hold clear, & flower days."""
+    from datetime import timedelta
+
+    from homeassistant.const import UnitOfTemperature
+    from homeassistant.util import dt as dt_util
+
+    from custom_components.kraut_control.engine import GrowthPhase
+
+    _track_service_calls(hass)
+    # Tent sensors reporting in °F (77 °F = 25 °C) and Kelvin (293.15 K = 20 °C), plus kW power!
+    hass.states.async_set(
+        "sensor.f_tent_t",
+        "77.0",
+        {"unit_of_measurement": UnitOfTemperature.FAHRENHEIT},
+    )
+    hass.states.async_set("sensor.f_tent_h", "50.0")
+    hass.states.async_set(
+        "sensor.k_room_t",
+        "293.15",
+        {"unit_of_measurement": UnitOfTemperature.KELVIN},
+    )
+    hass.states.async_set("sensor.k_room_h", "48.0")
+    hass.states.async_set(
+        "weather.f_out",
+        "sunny",
+        {"temperature": 86.0, "humidity": 40.0, "temperature_unit": UnitOfTemperature.FAHRENHEIT},
+    )
+    hass.states.async_set("sensor.tent_total_kw", "0.3", {"unit_of_measurement": "kW"})
+    hass.states.async_set("humidifier.room_dehum_f", "off")
+    hass.states.async_set("switch.legacy_room_sw", "off")
+
+    s1 = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    fid = str(s1["flow_id"])
+    await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_NAME: "Imperial Tent",
+            CONF_TEMP_SENSORS: ["sensor.f_tent_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.f_tent_h"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "stretch",
+            CONF_PHASE_DAY: 14,
+        },
+    )
+    # Intentionally omit CONF_GROW_LIGHT to test standalone CONF_POWER_SENSOR accumulation!
+    await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+        },
+    )
+    done = await hass.config_entries.flow.async_configure(
+        fid,
+        {CONF_OPERATING_MODE: "autopilot"},
+    )
+    entry = done.get("result")
+    assert entry is not None
+
+    opt_menu = await hass.config_entries.options.async_init(entry.entry_id)
+    opt_aux = await hass.config_entries.options.async_configure(
+        str(opt_menu["flow_id"]),
+        {"next_step_id": "auxiliary_sensors"},
+    )
+    await hass.config_entries.options.async_configure(
+        str(opt_aux["flow_id"]),
+        {
+            CONF_POWER_SENSOR: "sensor.tent_total_kw",
+            CONF_OUTDOOR_WEATHER_ENTITY: "weather.f_out",
+        },
+    )
+    await hass.async_block_till_done()
+
+    # Add Lung Room (with a legacy non-climate switch injected to verify defensive ignore)
+    lr_init = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(lr_init["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Imperial Room",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.k_room_t"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.k_room_h"],
+            CONF_ROOM_DEHUMIDIFIER: "humidifier.room_dehum_f",
+            CONF_MAX_ROOM_RH_PCT: 60.0,
+            CONF_STANDBY_RELEASE_POLICY: "release_only",
+            CONF_STANDBY_BASELINE_PRESET: "low",
+        },
+    )
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    # 77 °F -> 25.0 °C, 293.15 K -> 20.0 °C, 86 °F -> 30.0 °C!
+    assert coord.data.snapshot.growbox.temperature_c == pytest.approx(25.0)
+    assert coord.data.snapshot.lung_room is not None
+    assert coord.data.snapshot.lung_room.temperature_c == pytest.approx(20.0)
+    assert coord.data.snapshot.outdoor is not None
+    assert coord.data.snapshot.outdoor.temperature_c == pytest.approx(30.0)
+
+    # Standalone kW power sensor accumulates energy even without CONF_GROW_LIGHT!
+    freezer.tick(timedelta(minutes=6))
+    await coord.async_refresh()
+    # 0.3 kW * 0.1 h = 0.03 kWh
+    assert coord.data.result.counters.energy_kwh_current_run == pytest.approx(0.03, abs=1e-3)
+    # Also test mW scaling branch
+    hass.states.async_set("sensor.tent_total_kw", "500", {"unit_of_measurement": "mW"})
+    assert coord._read_standalone_power_watts() == pytest.approx(0.5)
+
+    # Resume Autopilot clears shared Lung-Room override tracker holds too!
+    room_rt = coord._domain_arbiter._rooms[coord._room_key]  # type: ignore[index]
+    room_rt.override_tracker._holds_until_utc["humidifier.room_dehum_f"] = (
+        dt_util.utcnow() + timedelta(minutes=25)
+    )
+    assert room_rt.override_tracker.is_on_hold("humidifier.room_dehum_f") is True
+    await coord.async_resume_autopilot()
+    assert room_rt.override_tracker.is_on_hold("humidifier.room_dehum_f") is False
+
+    # Stretch (14 days) -> Early Flower -> set_phase_day(5) preserves Stretch days (18 >= 15)!
+    await coord.async_select_phase_option("early_flower")
+    await coord.async_set_phase_day(5)
+    # Zero energy before start_new_run -> STILL archives last_run_summary without power sensor!
+    coord.stored_state.counters = coord.stored_state.counters.__class__(
+        run_started_at=coord.stored_state.counters.run_started_at,
+        phase_started_at=coord.stored_state.counters.phase_started_at,
+        last_tick_utc=coord.stored_state.counters.last_tick_utc,
+        energy_kwh_current_run=0.0,
+    )
+    await coord.async_start_new_run(initial_phase=GrowthPhase.SEEDLING)
+    assert coord.stored_state.last_run_summary is not None
+    assert coord.stored_state.last_run_summary.flower_days >= 18
+
+    # Legacy non-climate room_climate entity is safely ignored without crashing
+    from types import MappingProxyType
+
+    from homeassistant.config_entries import ConfigSubentry
+
+    fake_sub = ConfigSubentry(
+        subentry_id="legacy_sub",
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+        title="Legacy Room",
+        unique_id="legacy_room",
+        data=MappingProxyType(
+            {
+                CONF_ROOM_NAME: "Legacy Room",
+                CONF_ROOM_TEMP_SENSORS: ["sensor.k_room_t"],
+                CONF_ROOM_HUMIDITY_SENSORS: ["sensor.k_room_h"],
+                CONF_ROOM_CLIMATE: "switch.legacy_room_sw",
+            }
+        ),
+    )
+    lkey = coord._domain_arbiter.register_growbox_room(
+        "legacy_entry",
+        fake_sub,
+        coord.override_tracker,
+    )
+    assert coord._domain_arbiter._rooms[lkey].targets.cooler_id is None
+    assert coord._domain_arbiter._rooms[lkey].targets.heater_id is None
+    await coord._domain_arbiter.async_unregister_growbox(
+        lkey,
+        "legacy_entry",
+        now_utc=dt_util.utcnow(),
+    )

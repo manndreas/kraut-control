@@ -151,7 +151,7 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
                 "exhaust_power_sensor",
             ):
                 self._draft.pop(opt_key, None)
-            self._draft.update(user_input)
+            self._draft.update({k: v for k, v in user_input.items() if v not in ("", None)})
             return await self.async_step_climate()
 
         return self.async_show_form(
@@ -167,7 +167,7 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             for opt_key in ("humidifier", "dehumidifier", "heater", "cooler"):
                 self._draft.pop(opt_key, None)
-            self._draft.update(user_input)
+            self._draft.update({k: v for k, v in user_input.items() if v not in ("", None)})
             name = str(self._draft[CONF_NAME])
 
             if self._is_reconfigure:
@@ -217,12 +217,16 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
             )
             state.active_phase = new_phase
             state.custom_recipe_subentry_id = None
+            state.climate_temp_offset_c = 0.0
+            state.completed_flower_days = 0
             if new_phase in (
                 GrowthPhase.STRETCH,
                 GrowthPhase.EARLY_FLOWER,
                 GrowthPhase.LATE_FLOWER,
             ):
                 state.flower_started_at = new_phase_start
+            else:
+                state.flower_started_at = None
             state.counters = PersistentCounters(
                 run_started_at=run_start,
                 phase_started_at=new_phase_start,
