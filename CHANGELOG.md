@@ -7,8 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-11
+
 ### Added
 
+- **Lung-Room comfort temperature guardrails (`min_room_temp_c` /
+  `max_room_temp_c`):** Added configurable room comfort temperature bounds
+  (defaults `16.0 °C` / `26.0 °C`, synced across shared Lung-Room subentries)
+  so KrautControl never chills a bedroom below your floor with cooling or cold
+  outdoor ventilation boosts (while preserving `P1` mold safety) and never
+  actively heats the room above your ceiling.
+- **`SwitchedDimmerAdapter` & Hardware Recipes guide:** Added a brand-agnostic
+  composite adapter pairing an upstream `switch.*` power relay (configurable
+  under Step 2's collapsible **Advanced: Separate grow-light power switch**
+  section) with any dimmable `light.*`, `number.*`, or `select.*` grow light
+  for clean `0 W` dark-period cutoffs, plus a dedicated
+  `docs/HARDWARE_RECIPES.md` guide covering popular brand combinations.
+- **Optional Read-Only AI Grow Check blueprint:** Added
+  `blueprints/automation/kraut_control/ai_grow_check.yaml` (documented in
+  `docs/AUTOMATION_EXAMPLES.md`), connecting `kraut_control.export_run_data`
+  and an optional lights-on camera image to Home Assistant's native
+  `ai_task.generate_data` action (supporting local Ollama or cloud providers,
+  strictly opt-in and read-only).
 - **Phase-advance orientation in cockpit tips:** Every growth phase in the
   growbox cockpit **Field Guide · Phase Tip** card (EN & DE) now includes a
   concise *"When to advance"* / *"Wann weiter"* cue so newer growers know when
@@ -350,7 +370,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `set_phase_day`, `finish_run`), energy and cost tracking, automation
   triggers/conditions, interactive Repair wizards, and 10 UI languages.
 
-[Unreleased]: https://github.com/manndreas/kraut-control/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/manndreas/kraut-control/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/manndreas/kraut-control/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/manndreas/kraut-control/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/manndreas/kraut-control/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/manndreas/kraut-control/compare/v0.6.1...v0.7.0

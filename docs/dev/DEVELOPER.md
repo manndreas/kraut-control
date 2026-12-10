@@ -16,7 +16,8 @@ in:
 - [Contributing & Validation Commands](../../CONTRIBUTING.md)
 - Completed historical plans:
   [Dogfooding & UX Refinement Plan](./plans/archive/DOGFOOD_UX_REFINEMENT_PLAN.md) (`v0.6.0`) ·
-  [Run Lifecycle & Export Plan](./plans/archive/RUN_LIFECYCLE_AND_EXPORT_PLAN.md) (`v0.8.0`)
+  [Run Lifecycle & Export Plan](./plans/archive/RUN_LIFECYCLE_AND_EXPORT_PLAN.md) (`v0.8.0`) ·
+  [Q&A Action Plan](./plans/archive/QA_ACTION_PLAN.md) (`v0.9.0`)
 
 ## Architectural Principles
 

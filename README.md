@@ -19,7 +19,7 @@ mold, and flood safety first.
 
 ## At a Glance
 
-| | |
+| Area | Highlights |
 | --- | --- |
 | 🌡️ **Leaf-VPD climate control** | Day/night Leaf VPD, dew-point spread, and absolute humidity across **Growbox ↔ Lung Room ↔ Outdoor** air — fans only ramp when the incoming air can actually cool or dry the tent. |
 | 🔒 **100% local, offline & deterministic** | Runs completely offline with zero cloud dependencies, zero subscriptions, and **no AI in the control loop** — every climate and safety decision is reproducible physics and deterministic priority rules. |
@@ -156,9 +156,10 @@ it can be used.
 - **Actuators:** `light`, `fan`, `switch`, `number` (e.g. `0–10 V` / PWM
   dimmers), `select` (stepped speeds and dimmers), `humidifier`, `climate`,
   `valve`, and `cover` entities.
-- **Dedicated adapters:** AC Infinity UIS ports, Meltem room ventilation, and
-  power-monitored smart plugs — alongside any ESPHome, Shelly, Zigbee, Thread,
-  or Matter device.
+- **Dedicated adapters:** AC Infinity UIS ports, Meltem room ventilation,
+  switched dimmers (`switch` + `0–10 V`/PWM dimmer for `0 W` dark-period
+  cutoffs), and power-monitored smart plugs — alongside any ESPHome, Shelly,
+  Zigbee, Thread, or Matter device. See [Hardware Recipes](./docs/HARDWARE_RECIPES.md).
 - **Automations:** Native triggers and conditions for `condensation_risk`,
   `dark_period_light_leak`, `device_fault`, `irrigation_lockout`,
   `curing_burp_needed`, and `drying_equilibrium_ready`, plus service actions
@@ -183,6 +184,7 @@ it can be used.
 ### Using KrautControl
 
 - [Setup, Multi-Tent & Subentry Guide](./docs/SETUP.md)
+- [Hardware Recipes & Tested Brand Setups](./docs/HARDWARE_RECIPES.md)
 - [Controls, Entities & Service Actions](./docs/CONTROLS.md)
 - [Growth Phases, Leaf VPD & Coupled Physics](./docs/PHASES_AND_VPD.md)
 - [Modular Irrigation & 5-Layer Safety Watchdogs](./docs/IRRIGATION.md)
