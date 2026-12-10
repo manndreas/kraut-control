@@ -16,6 +16,13 @@ solenoid valves.
   valves) are **optional** — you can start with monitoring or `Advisor` mode and
   add hardware later.
 
+> **New to Home Assistant?** Add your physical devices (for example a Zigbee,
+> Thread, ESPHome, or BLE temperature/humidity sensor and any smart plugs) to
+> Home Assistant first so they show up under **Settings → Devices & services**.
+> If a temperature or humidity sensor does not appear in KrautControl's setup
+> dropdown, check under **Developer Tools → States** that it has
+> `device_class: temperature` or `device_class: humidity` set.
+
 ## Installation
 
 ### Via HACS (Recommended)
@@ -79,6 +86,17 @@ All hardware fields are optional:
     recommendations without switching any devices — ideal for verifying
     behavior mid-grow before handing over live control.
   - **Standby:** Passive monitoring and alerts only.
+
+### First 3 Steps After Setup
+
+1. **Open the `KrautControl` sidebar dashboard:** Verify that canopy
+   temperature, humidity, Leaf VPD, and your active phase look right.
+2. **Skim the built-in Field Guide:** Check the **Field Guide · Phase Tip**
+   card in your tent cockpit (including when to switch to the next phase) or
+   open the **Field Guide** tab for Chapter `00` and live calculators.
+3. **Add extras only when you need them:** Lung Room, Irrigation Zones, Custom
+   Phase Recipes, and Curing Jars are all optional — let the basics run
+   smoothly for a couple of days first.
 
 ---
 

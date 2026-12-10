@@ -1,7 +1,9 @@
 # Growth Phases, Leaf VPD, and Coupled Physics
 
-KrautControl regulates plant environment using **psychrometrics** rather than
-isolated temperature and humidity rules that fight each other.
+KrautControl regulates plant environment **100% locally and offline** using
+deterministic **psychrometrics** and fixed safety priorities — with no cloud
+service and no black-box AI in the control loop — rather than isolated
+temperature and humidity rules that fight each other.
 
 ## Built-In Lifecycle Profiles
 

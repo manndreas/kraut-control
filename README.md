@@ -22,6 +22,7 @@ mold, and flood safety first.
 | | |
 | --- | --- |
 | 🌡️ **Leaf-VPD climate control** | Day/night Leaf VPD, dew-point spread, and absolute humidity across **Growbox ↔ Lung Room ↔ Outdoor** air — fans only ramp when the incoming air can actually cool or dry the tent. |
+| 🔒 **100% local, offline & deterministic** | Runs completely offline with zero cloud dependencies, zero subscriptions, and **no AI in the control loop** — every climate and safety decision is reproducible physics and deterministic priority rules. |
 | 💡 **Light & photoperiod** | Photoperiod and Autoflower schedules, sunrise/sunset ramps, phase presets or closed-loop target PPFD, live DLI, thermal dimming, and a flowering dark-period light-leak guard. |
 | 💧 **Safe irrigation** | Substrate-aware *Interval* or *Pulse & Soak* crop steering, guarded by five independent flood, dry-run, and sensor-plausibility layers. |
 | 🏠 **Multi-tent & shared rooms** | `1..N` independent growboxes; tents sharing a Lung Room are arbitrated automatically so devices never work against each other. |
@@ -94,6 +95,18 @@ cockpit.
 - At least one **temperature** and one **humidity** sensor in the tent
 - Everything else — lights, fans, climate devices, valves, cameras — is
   optional and can be added later
+
+### New to Home Assistant?
+
+KrautControl coordinates devices you have already added to Home Assistant:
+
+1. Pair at least one tent temperature/humidity sensor (for example a Zigbee,
+   Thread, ESPHome, or BLE hygrometer) and any optional smart plugs in Home
+   Assistant first so their values appear in your entity list.
+2. Install [HACS](https://hacs.xyz/) once if you have not already, then use the
+   button below to install KrautControl.
+3. Start in **Advisor (shadow mode)** for your first 24 hours if you want to
+   verify readings and schedules before handing over live control.
 
 ### Installation
 
@@ -196,5 +209,9 @@ it can be used.
 Bug reports, ideas, and pull requests are welcome — please read
 [Contributing](./CONTRIBUTING.md) and [Support](./SUPPORT.md) first. All notable
 changes are listed in the [Changelog](./CHANGELOG.md).
+
+If KrautControl helps your grows, you can optionally support ongoing
+development via [GitHub Sponsors](https://github.com/sponsors/manndreas) or
+[Ko-fi](https://ko-fi.com/manndreas).
 
 KrautControl is released under the [MIT License](./LICENSE).

@@ -21,12 +21,12 @@ All dashboard generation runs in Python via WebSocket
   Unconfigured capabilities (such as Lung Room, Irrigation, Camera, or Curing
   Jars) are omitted automatically.
 - **Built-In Bilingual Field Guide Tab (`field-guide`):** Automatically
-  appended when enabled (default: on), combining the zero-dependency
-  interactive `custom:kraut-control-field-guide-card` (leaf-symptom & pest
-  triage, live PPFD↔DLI & Leaf-VPD/dew-point calculators, live-highlighted
-  phase/substrate matrices, searchable 10-chapter summary, and live `EN | DE`
-  toggle) with native Markdown reference tables and links to the full
-  [English](./guide/en/README.md) and [German](./guide/de/README.md) handbook.
+  appended when enabled (default: on), hosting the zero-dependency interactive
+  `custom:kraut-control-field-guide-card` (leaf-symptom & pest triage, live
+  PPFD↔DLI & Leaf-VPD/dew-point calculators, live-highlighted phase/substrate
+  matrices with a quick `60/60` drying & curing checklist, searchable
+  10-chapter summary linking to the full [English](./guide/en/README.md) and
+  [German](./guide/de/README.md) handbook, and live `EN | DE` toggle).
 
 ## Zero-Setup Sidebar Dashboard (Default)
 

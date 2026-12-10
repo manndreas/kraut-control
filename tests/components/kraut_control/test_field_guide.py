@@ -58,9 +58,7 @@ from custom_components.kraut_control.frontend.field_guide import (
     CHAPTERS,
     build_field_guide_card_config,
     build_field_guide_view,
-    build_phase_matrix_markdown,
     build_phase_tip_markdown,
-    build_substrate_and_handbook_markdown,
     chapter_url,
     cockpit_guide_heading,
     normalize_guide_language,
@@ -170,29 +168,43 @@ def test_field_guide_metadata_and_markdown_bilingual_coverage() -> None:
     assert living_sub["ec_veg"] == "Water / Organic"
     assert living_sub["de_ec_veg"] == "Wasser / Organisch"
 
-    # Regression for T1 (.5 banker's rounding) and T6 (localized DE strings/commas)
-    matrix_en = build_phase_matrix_markdown("en")
-    matrix_de = build_phase_matrix_markdown("de")
-    matrix_unclipped = build_phase_matrix_markdown("en", carbon_filter_installed=False)
-    assert "21.5–22.5°C" in matrix_en
-    assert "24.5–25.5°" in matrix_en
-    assert "`65–68%`*" in matrix_en
-    assert "22–22" not in matrix_en
-    assert "24–26" not in matrix_en
-    assert "21,5–22,5°C" in matrix_de
-    assert "24,5–25,5°" in matrix_de
-    assert "0,40–0,80" in matrix_de
-    assert "`65–72%`" in matrix_unclipped
-    assert "`65–68%`*" not in matrix_unclipped
+    # Regression for .5 banker's rounding, localized DE commas, AKF capping, 60/60 note & advance cues
+    veg_en = build_phase_tip_markdown(
+        GrowthPhase.EARLY_VEG,
+        genetics=GeneticsType.PHOTOPERIOD,
+        substrates=[],
+        language="en",
+    )
+    veg_de = build_phase_tip_markdown(
+        GrowthPhase.EARLY_VEG,
+        genetics=GeneticsType.PHOTOPERIOD,
+        substrates=[],
+        language="de",
+    )
+    assert "24.5–25.5 °C" in veg_en
+    assert "0.80–1.00 kPa" in veg_en
+    assert "24,5–25,5 °C" in veg_de
+    assert "0,80–1,00 kPa" in veg_de
 
-    sub_en = build_substrate_and_handbook_markdown("en")
-    sub_de = build_substrate_and_handbook_markdown("de")
-    assert "Water / Organic" in sub_en
-    assert "Wasser / Organisch" in sub_de
-    assert "Water / Organic" not in sub_de
-    assert "6,0–6,8" in sub_de
+    seedling_akf = build_phase_tip_markdown(
+        GrowthPhase.SEEDLING,
+        genetics=GeneticsType.PHOTOPERIOD,
+        substrates=[],
+        language="en",
+        carbon_filter_installed=True,
+    )
+    seedling_unclipped = build_phase_tip_markdown(
+        GrowthPhase.SEEDLING,
+        genetics=GeneticsType.PHOTOPERIOD,
+        substrates=[],
+        language="en",
+        carbon_filter_installed=False,
+    )
+    assert "65–68% RH" in seedling_akf
+    assert "65–72% RH" in seedling_unclipped
 
     for lang in ("en", "de"):
+        advance_marker = "**When to advance:**" if lang == "en" else "**Wann weiter:**"
         for phase in GrowthPhase:
             tip_photo = build_phase_tip_markdown(
                 phase,
@@ -212,6 +224,9 @@ def test_field_guide_metadata_and_markdown_bilingual_coverage() -> None:
             assert "Coco" in tip_photo
             assert "Living Soil" in tip_auto
             assert "(Custom Kush)" in tip_auto
+            assert advance_marker in tip_photo
+            if phase is GrowthPhase.DRYING:
+                assert "60 °F" in tip_photo
 
     card_minimal = build_field_guide_card_config(language="en")
     assert card_minimal["type"] == "custom:kraut-control-field-guide-card"
@@ -246,7 +261,7 @@ def test_field_guide_metadata_and_markdown_bilingual_coverage() -> None:
     )
     assert view_de["path"] == FIELD_GUIDE_VIEW_PATH
     assert view_de["title"] == "Kraut-Guide"
-    assert len(view_de["sections"]) == 3
+    assert len(view_de["sections"]) == 1
 
 
 async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
@@ -439,3 +454,9 @@ def test_field_guide_card_fallback_data_matches_python_profiles() -> None:
         expected = expected_subs[str(row["substrate"])]
         for key, value in row.items():
             assert value == expected[key], f"FALLBACK_SUBSTRATES[{row['substrate']}].{key} drifted"
+
+    # Verify inline 60/60 checklist + explanation and subtle support links exist in the JS card
+    assert "60 °F" in card_js
+    assert "drying_checklist_title" in card_js
+    assert "https://github.com/sponsors/manndreas" in card_js
+    assert "https://ko-fi.com/manndreas" in card_js

@@ -211,6 +211,8 @@ _PHASE_GUIDANCE: Final[dict[GrowthPhase, dict[str, Any]]] = {
             "the next small watering.",
             "Keep root-zone temperature around `21–24 °C` and feed very mild EC "
             "(`0.3–0.6 mS/cm`, water only in pre-fertilized soil).",
+            "**When to advance:** Switch to *Early Veg* once 3–4 sets of true "
+            "serrated leaves form and roots anchor the pot (~10–14 days).",
         ),
         "de": (
             "Sanftes Licht (`12–18 mol/m²/d`) und hohe lokale Luftfeuchte (oder "
@@ -218,6 +220,8 @@ _PHASE_GUIDANCE: Final[dict[GrowthPhase, dict[str, Any]]] = {
             "Junge Wurzeln nicht ertränken — erst gießen, wenn das Substrat spürbar leichter wird.",
             "Wurzeltemperatur bei `21–24 °C` halten und nur sehr mild düngen "
             "(`0,3–0,6 mS/cm`; in vorgedüngter Erde nur Wasser).",
+            "**Wann weiter:** Auf *Frühe Vegi* wechseln, sobald 3–4 echte "
+            "Blattpaare stehen und die Pflanze stabil wurzelt (~10–14 Tage).",
         ),
     },
     GrowthPhase.EARLY_VEG: {
@@ -229,6 +233,8 @@ _PHASE_GUIDANCE: Final[dict[GrowthPhase, dict[str, Any]]] = {
             "a flat, even canopy.",
             "Introduce balanced vegetative nutrition (`N` + `Ca/Mg`) and verify "
             "feed pH matches your substrate window.",
+            "**When to advance:** Switch to *Late Veg* once side branches accelerate "
+            "and foliage covers ~50% of the tent footprint (~2–3 weeks).",
         ),
         "de": (
             "DLI schrittweise auf `20–30 mol/m²/d` steigern und Blatt-VPD bei "
@@ -237,6 +243,8 @@ _PHASE_GUIDANCE: Final[dict[GrowthPhase, dict[str, Any]]] = {
             "ebenes Blätterdach starten.",
             "Ausgewogene Vegi-Versorgung (`N` + `Ca/Mg`) beginnen und pH sauber "
             "im Substrat-Fenster prüfen.",
+            "**Wann weiter:** Auf *Späte Vegi* wechseln, sobald Seitentriebe kräftig "
+            "zulegen und ~50% der Zeltfläche begrünt sind (~2–3 Wochen).",
         ),
     },
     GrowthPhase.LATE_VEG: {
@@ -248,6 +256,8 @@ _PHASE_GUIDANCE: Final[dict[GrowthPhase, dict[str, Any]]] = {
             "easiest before flowers form.",
             "Check tent zippers and glowing device LEDs for dark-period light "
             "leaks prior to `12/12`.",
+            "**When to advance:** Switch to *Stretch* at ~60–70% canopy fill "
+            "(photoperiods flip to `12/12`; autoflowers on first white pistils).",
         ),
         "de": (
             "Struktur-Training (Topping, SCROG-Einflechten) `5–7 Tage` vor der "
@@ -256,6 +266,8 @@ _PHASE_GUIDANCE: Final[dict[GrowthPhase, dict[str, Any]]] = {
             "Blütenbildung ist IPM am effektivsten.",
             "Reißverschlüsse und Geräte-LEDs vor `12/12` auf Störlicht in der "
             "Dunkelphase kontrollieren.",
+            "**Wann weiter:** Auf *Stretch* wechseln, wenn ~60–70% der Fläche voll "
+            "sind (Photoperiodisch: `12/12`-Umstellung; Autoflower: erste weiße Blütenfäden).",
         ),
     },
     GrowthPhase.STRETCH: {
@@ -267,6 +279,8 @@ _PHASE_GUIDANCE: Final[dict[GrowthPhase, dict[str, Any]]] = {
             "internode elongation and prevents night RH spikes.",
             "Plan final lower-canopy lollipopping around flowering day `18–21` "
             "and add a support net before colas get heavy.",
+            "**When to advance:** Switch to *Early / Mid Flower* once vertical "
+            "stretch slows and distinct bud clusters form (~flower week 2–3).",
         ),
         "de": (
             "Plane `1,5×–2,5×` Höhenwachstum über 2–3 Wochen ein und passe den "
@@ -275,6 +289,8 @@ _PHASE_GUIDANCE: Final[dict[GrowthPhase, dict[str, Any]]] = {
             "übermäßigen Stretch und verhindert Nacht-rF-Spitzen.",
             "Abschließendes Lollipopping um Blütetag `18–21` einplanen und ein "
             "Stütznetz spannen, bevor die Colas schwer werden.",
+            "**Wann weiter:** Auf *Frühe / Mittlere Blüte* wechseln, sobald der "
+            "Höhenschub abklingt und klare Blütenansätze stehen (~Blütewoche 2–3).",
         ),
     },
     GrowthPhase.EARLY_FLOWER: {
@@ -286,6 +302,8 @@ _PHASE_GUIDANCE: Final[dict[GrowthPhase, dict[str, Any]]] = {
             "`K` steady — avoid excessive PK mega-doses.",
             "Stop all foliar sprays now; rely strictly on climate control and "
             "beneficial predators if pests appear.",
+            "**When to advance:** Switch to *Late Flower* once new white pistils "
+            "slow down and bracts begin swelling (~2–3 weeks before harvest).",
         ),
         "de": (
             "Haupt-Photosynthesephase (`40–50 mol/m²/d` DLI): Blatt-VPD bei "
@@ -294,6 +312,8 @@ _PHASE_GUIDANCE: Final[dict[GrowthPhase, dict[str, Any]]] = {
             "halten — extreme PK-Überdosen vermeiden.",
             "Ab jetzt keinerlei Blattspritzungen mehr; bei Schädlingen nur "
             "Nützlinge und Klima einsetzen.",
+            "**Wann weiter:** Auf *Späte Blüte* wechseln, wenn kaum neue weiße "
+            "Fäden nachkommen und die Blütenkelche anschwellen (~2–3 Wochen vor Ernte).",
         ),
     },
     GrowthPhase.LATE_FLOWER: {
@@ -305,6 +325,8 @@ _PHASE_GUIDANCE: Final[dict[GrowthPhase, dict[str, Any]]] = {
             "plausibly reduce loss of volatile monoterpenes.",
             "Inspect glandular trichomes on flower **bracts** (not sugar leaves) "
             "at `30×–60×` for cloudy + `10–30%` amber ripeness.",
+            "**When to advance:** Press **Finish run (Drying)** once bract "
+            "trichomes are mostly cloudy with `10–30%` amber.",
         ),
         "de": (
             "Botrytis-Schutz hat Vorrang: rF bei `42–48%` (hart `<= 52%`), "
@@ -313,25 +335,33 @@ _PHASE_GUIDANCE: Final[dict[GrowthPhase, dict[str, Any]]] = {
             "(`35–45`) verringern plausibel den Verlust flüchtiger Monoterpene.",
             "Drüsentrichome auf den **Brakteen** („Kelchen“, nicht Zuckerblättern) mit "
             "`30×–60×` prüfen: milchig + `10–30%` bernstein.",
+            "**Wann weiter:** **Durchgang beenden (Trocknung)** auslösen, sobald "
+            "Brakteen-Trichome überwiegend milchig + `10–30%` bernstein zeigen.",
         ),
     },
     GrowthPhase.DRYING: {
         "chapter": "harvest",
         "en": (
-            "Target slow `60/60` drying (`18–20 °C`, `55–60% RH`, `0/24` darkness) "
-            "over `10–14 days` for clean chlorophyll breakdown.",
+            "Target slow `60/60` drying (named after the US `60 °F ≈ 15.5 °C` / "
+            "`60% RH` rule; tuned for home rooms to `18–20 °C`, `55–60% RH`, "
+            "`0/24` darkness) over `10–14 days` for clean chlorophyll breakdown.",
             "Never aim fans directly at hanging branches — gentle indirect airflow "
             "prevents crispy outsides with damp stems (case hardening).",
             "Watch `drying_equilibrium_ready` (`58–62% RH` steady for `24 h`) "
             "and test clean snap on small stems before jarring.",
+            "**When to advance:** Press **Finish drying (Curing)** once small "
+            "stems snap cleanly and `drying_equilibrium_ready` turns on.",
         ),
         "de": (
-            "Langsame `60/60`-Trocknung (`18–20 °C`, `55–60% rF`, `0/24` dunkel) "
-            "über `10–14 Tage` für sauberen Chlorophyll-Abbau.",
+            "Langsame `60/60`-Trocknung (benannt nach der US-Faustformel "
+            "`60 °F ≈ 15,5 °C` / `60% rF`; wohnraumtauglich auf `18–20 °C`, "
+            "`55–60% rF`, `0/24` dunkel) über `10–14 Tage` für sauberen Chlorophyll-Abbau.",
             "Ventilatoren nie direkt auf Äste richten — nur sanfte indirekte "
             "Umluft verhindert Case Hardening.",
             "`drying_equilibrium_ready` (`58–62% rF` stabil über `24 h`) und "
             "sauberes Knacken kleiner Stängel vor dem Einglasen prüfen.",
+            "**Wann weiter:** **Trocknung beenden (Curing)** drücken, sobald "
+            "kleine Stängel sauber knacken und `drying_equilibrium_ready` aktiv ist.",
         ),
     },
     GrowthPhase.CURING: {
@@ -342,6 +372,8 @@ _PHASE_GUIDANCE: Final[dict[GrowthPhase, dict[str, Any]]] = {
             "Burp jars for `10–15 min` whenever container RH hits `>= 64%` "
             "(spread out briefly if any jar spikes above `68%`).",
             "Flavor and smoothness peak after `2–4 weeks` of stable curing.",
+            "**When to advance:** Keep jars sealed at `58–62% RH` for long-term "
+            "storage, or press **Start new run** when starting your next cycle.",
         ),
         "de": (
             "Gläser zu `70–75%` füllen und dunkel bei `17–21 °C` in der goldenen "
@@ -349,6 +381,8 @@ _PHASE_GUIDANCE: Final[dict[GrowthPhase, dict[str, Any]]] = {
             "Gläser `10–15 Min.` lüften („Burpen“), sobald die Glas-rF `>= 64%` "
             "erreicht (über `68%` kurz offen nachlüften).",
             "Aroma und Milde entfalten sich besonders ab `2–4 Wochen` stabilem Curing.",
+            "**Wann weiter:** Gläser bei `58–62% rF` stabil lagern oder "
+            "**Neuen Durchgang starten** für den nächsten Zyklus.",
         ),
     },
 }
@@ -358,50 +392,17 @@ _GUIDE_TEXT: Final[dict[str, dict[str, str]]] = {
         "view_title": "Field Guide",
         "cockpit_heading": "Field Guide · Phase Tip",
         "interactive_heading": "Interactive Diagnostics, Calculators & Quick Reference",
-        "phase_matrix_heading": "Phase Targets Matrix (Single Source of Truth)",
-        "substrate_handbook_heading": "Substrates, pH/EC & Complete Handbook",
         "targets_label": "Targets",
         "substrate_label": "Substrate",
         "read_full": "Read full chapter",
-        "open_interactive": "Open interactive diagnostics & calculators → Field Guide tab",
-        "handbook_intro": (
-            "All 10 science-backed chapters are available in **English** and **Deutsch**:"
-        ),
-        "switch_lang_label": "Deutsche Version des Handbuchs öffnen",
-        "drying_checklist_heading": "### Quick `60/60` Drying & Curing Checklist",
-        "drying_checklist": (
-            "- **Drying:** `18–20 °C` · `55–60% RH` · `0/24` darkness · indirect airflow only · `10–14 days`\n"
-            "- **Ready to jar:** Small stems snap cleanly & tent holds `58–62% RH` for `24 h`\n"
-            "- **Curing:** `58–62% RH` (`aw 0.58–0.62`) · burp jars if `>= 64% RH`"
-        ),
-        "akf_rh_footnote": (
-            "*Up to `65–72%` (`75%` max) with a propagation dome or without an "
-            "activated carbon filter.*"
-        ),
     },
     "de": {
         "view_title": "Kraut-Guide",
         "cockpit_heading": "Kraut-Guide · Phasen-Tipp",
         "interactive_heading": "Interaktive Diagnose, Rechner & Schnellreferenz",
-        "phase_matrix_heading": "Phasen-Zielwerte (direkt aus den Profilen)",
-        "substrate_handbook_heading": "Substrate, pH/EC & Komplettes Handbuch",
         "targets_label": "Zielwerte",
         "substrate_label": "Substrat",
         "read_full": "Vollständiges Kapitel lesen",
-        "open_interactive": "Interaktive Diagnose & Rechner → Tab „Kraut-Guide“ öffnen",
-        "handbook_intro": (
-            "Alle 10 wissenschaftlich fundierten Kapitel auf **Deutsch** und **Englisch**:"
-        ),
-        "switch_lang_label": "Open English Handbook on GitHub",
-        "drying_checklist_heading": "### Kurz-Checkliste `60/60`-Trocknung & Curing",
-        "drying_checklist": (
-            "- **Trocknung:** `18–20 °C` · `55–60% rF` · `0/24` dunkel · nur indirekte Umluft · `10–14 Tage`\n"
-            "- **Bereit fürs Glas:** Kleine Stängel knacken sauber & Zelt hält `58–62% rF` über `24 h`\n"
-            "- **Curing:** `58–62% rF` (`aw 0,58–0,62`) · Gläser lüften ab `>= 64% rF`"
-        ),
-        "akf_rh_footnote": (
-            "*Bis `65–72%` (`75%` Max) mit Anzuchthaube oder ohne Aktivkohlefilter.*"
-        ),
     },
 }
 
@@ -619,114 +620,6 @@ def build_phase_tip_markdown(
     return "\n".join(lines)
 
 
-def build_phase_matrix_markdown(
-    language: str,
-    *,
-    carbon_filter_installed: bool = DEFAULT_CARBON_FILTER_INSTALLED,
-    propagation_dome_used: bool = False,
-) -> str:
-    """Build a compact native Markdown phase target matrix from ``PHASE_PROFILES``."""
-    lang = normalize_guide_language(language)
-    if lang == "de":
-        header = "| Phase | Licht | Tag / Nacht | rF | Blatt-VPD | DLI |\n| --- | --- | --- | --- | --- | --- |"
-    else:
-        header = "| Phase | Light | Day / Night | RH | Leaf VPD | DLI |\n| --- | --- | --- | --- | --- | --- |"
-
-    rows: list[str] = [header]
-    any_akf_capped = False
-    for phase, prof in PHASE_PROFILES.items():
-        eff = resolve_effective_targets(
-            prof,
-            carbon_filter_installed=carbon_filter_installed,
-            propagation_dome_used=propagation_dome_used,
-        )
-        name = _PHASE_LABELS[lang][phase]
-        light = (
-            "0/24"
-            if prof.lock_light_off
-            else f"{int(prof.photoperiod_hours_on)}/{int(24 - prof.photoperiod_hours_on)}"
-        )
-        day_str = _fmt_band(eff.day_temp_c.low, eff.day_temp_c.high, lang)
-        night_str = _fmt_band(eff.night_temp_c.low, eff.night_temp_c.high, lang)
-        temps = f"{day_str}° / {night_str}°C"
-        rh_band = _fmt_band(eff.target_rh_pct.low, eff.target_rh_pct.high, lang)
-        if eff.akf_rh_cap_active:
-            any_akf_capped = True
-            rh_cell = f"`{rh_band}%`*"
-        else:
-            rh_cell = f"`{rh_band}%`"
-        vpd = (
-            _fmt_band(
-                eff.target_leaf_vpd_kpa.low,
-                eff.target_leaf_vpd_kpa.high,
-                lang,
-                decimals=2,
-            )
-            if eff.target_leaf_vpd_kpa is not None
-            else "—"
-        )
-        dli = (
-            _fmt_band(
-                eff.target_dli_mol_m2_d.low,
-                eff.target_dli_mol_m2_d.high,
-                lang,
-            )
-            if eff.target_dli_mol_m2_d is not None
-            else "—"
-        )
-        vpd_cell = f"`{vpd}`" if eff.target_leaf_vpd_kpa is not None else "—"
-        dli_cell = f"`{dli}`" if eff.target_dli_mol_m2_d is not None else "—"
-        rows.append(f"| **{name}** | `{light}` | `{temps}` | {rh_cell} | {vpd_cell} | {dli_cell} |")
-    if any_akf_capped:
-        rows.extend(["", _GUIDE_TEXT[lang]["akf_rh_footnote"]])
-    return "\n".join(rows)
-
-
-def build_substrate_and_handbook_markdown(language: str) -> str:
-    """Build native Markdown substrate pH/EC reference and full bilingual chapter links."""
-    lang = normalize_guide_language(language)
-    txt = _GUIDE_TEXT[lang]
-    if lang == "de":
-        sub_header = (
-            "| Substrat | Vegi VWC | Blüte VWC | pH | EC (mS/cm) |\n| --- | --- | --- | --- | --- |"
-        )
-    else:
-        sub_header = "| Substrate | Veg VWC | Flower VWC | pH | EC (mS/cm) |\n| --- | --- | --- | --- | --- |"
-
-    lines: list[str] = [sub_header]
-    for sub_type, prof in SUBSTRATE_PROFILES.items():
-        meta = _SUBSTRATE_INFO[sub_type]
-        name = meta["de_name"] if lang == "de" else meta["en_name"]
-        ec_veg = meta["de_ec_veg"] if lang == "de" else meta["ec_veg"]
-        ec_flower = meta["de_ec_flower"] if lang == "de" else meta["ec_flower"]
-        ec_span = ec_veg if ec_veg == ec_flower else f"{ec_veg} / {ec_flower}"
-        ph_str = str(meta["ph_range"]).replace(".", ",") if lang == "de" else meta["ph_range"]
-        veg_vwc = _fmt_band(prof.veg_vwc_pct.low, prof.veg_vwc_pct.high, lang)
-        flw_vwc = _fmt_band(prof.flower_vwc_pct.low, prof.flower_vwc_pct.high, lang)
-        lines.append(f"| **{name}** | `{veg_vwc}%` | `{flw_vwc}%` | `{ph_str}` | `{ec_span}` |")
-
-    other_lang = "en" if lang == "de" else "de"
-    lines.extend(
-        [
-            "",
-            txt["drying_checklist_heading"],
-            "",
-            txt["drying_checklist"],
-            "",
-            txt["handbook_intro"],
-            "",
-            *(
-                f"- [{ch.number} — {ch.de_title if lang == 'de' else ch.en_title}]"
-                f"({chapter_url(ch.key, lang)})"
-                for ch in CHAPTERS
-            ),
-            "",
-            f"[{txt['switch_lang_label']}]({DOCS_GUIDE_BASE_URL}/{other_lang}/README.md)",
-        ]
-    )
-    return "\n".join(lines)
-
-
 def build_field_guide_card_config(
     *,
     language: str,
@@ -811,40 +704,6 @@ def build_field_guide_view(
                         active_entries=active_entries,
                         live_telemetry=live_telemetry,
                     ),
-                ],
-            },
-            {
-                "type": "grid",
-                "cards": [
-                    {
-                        "type": "heading",
-                        "heading": txt["phase_matrix_heading"],
-                        "heading_style": "title",
-                        "icon": "mdi:table-large",
-                    },
-                    {
-                        "type": "markdown",
-                        "content": build_phase_matrix_markdown(
-                            lang,
-                            carbon_filter_installed=carbon_filter_installed,
-                            propagation_dome_used=propagation_dome_used,
-                        ),
-                    },
-                ],
-            },
-            {
-                "type": "grid",
-                "cards": [
-                    {
-                        "type": "heading",
-                        "heading": txt["substrate_handbook_heading"],
-                        "heading_style": "title",
-                        "icon": "mdi:book-open-page-variant-outline",
-                    },
-                    {
-                        "type": "markdown",
-                        "content": build_substrate_and_handbook_markdown(lang),
-                    },
                 ],
             },
         ],

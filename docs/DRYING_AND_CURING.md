@@ -3,6 +3,13 @@
 Post-harvest drying and curing make or break terpene preservation and smoothness.
 KrautControl includes dedicated physics guards for both stages.
 
+> **Why is it called `60/60`?** The term comes from the classic US slow-drying
+> rule of thumb: **`60 °F` (`~15.5 °C`) and `60%` relative humidity**. Because
+> `15.5 °C` is rarely achievable in normal living spaces without dedicated AC
+> and raises cold-surface condensation risk, KrautControl's built-in **Drying
+> (`60/60`)** profile targets a practical indoor corridor of **`18–20 °C`** and
+> **`55–60% RH`** (`0.75–1.05 kPa` surface VPD) over `10–14 days`.
+
 ## Starting Post-Harvest Drying
 
 You can enter post-harvest drying in three ways:

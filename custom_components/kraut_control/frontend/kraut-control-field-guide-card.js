@@ -277,8 +277,19 @@ const UI = {
     col_pulse: "Pulse / Soak",
     col_ph: "pH",
     col_ec: "EC (mS/cm)",
+    drying_checklist_title: "Quick 60/60 Drying & Curing Checklist",
+    drying_checklist_note:
+      'Named after the classic US "60 °F (≈ 15.5 °C) / 60% RH" rule; KrautControl targets a practical indoor 18–20 °C & 55–60% RH.',
+    drying_checklist_items: [
+      "Drying: 18–20 °C · 55–60% RH · 0/24 darkness · gentle indirect airflow only · 10–14 days",
+      "Ready to jar: Small stems snap cleanly & tent holds 58–62% RH steadily for 24 h",
+      "Curing: 58–62% RH (aw 0.58–0.62) · burp airtight jars if ≥ 64% RH",
+    ],
     search_placeholder: "Filter chapters (e.g. VPD, Cal-Mag, Botrytis, 60/60)...",
     no_matches: "No matching chapters found.",
+    footer_prefix: "KrautControl is free & open source · Support development:",
+    footer_sponsors: "GitHub Sponsors",
+    footer_kofi: "Ko-fi",
   },
   de: {
     title: "Kraut-Praxis-Guide",
@@ -351,8 +362,19 @@ const UI = {
     col_pulse: "Puls / Soak",
     col_ph: "pH",
     col_ec: "EC (mS/cm)",
+    drying_checklist_title: "Kurz-Checkliste 60/60-Trocknung & Curing",
+    drying_checklist_note:
+      'Benannt nach der US-Faustformel „60 °F (≈ 15,5 °C) / 60% rF“; KrautControl regelt wohnraumtauglich auf 18–20 °C & 55–60% rF.',
+    drying_checklist_items: [
+      "Trocknung: 18–20 °C · 55–60% rF · 0/24 dunkel · nur sanfte indirekte Umluft · 10–14 Tage",
+      "Bereit fürs Glas: Kleine Stängel knacken sauber & Zelt hält 58–62% rF stabil über 24 h",
+      "Curing: 58–62% rF (aw 0,58–0,62) · luftdichte Gläser lüften („Burpen“) ab ≥ 64% rF",
+    ],
     search_placeholder: "Kapitel filtern (z. B. VPD, Cal-Mag, Botrytis, 60/60)...",
     no_matches: "Keine passenden Kapitel gefunden.",
+    footer_prefix: "KrautControl ist kostenlos & Open Source · Entwicklung unterstützen:",
+    footer_sponsors: "GitHub Sponsors",
+    footer_kofi: "Ko-fi",
   },
 };
 
@@ -1077,12 +1099,12 @@ const CHAPTERS_QUICK = [
     keywords: "harvest trichomes drying 60/60 curing water activity burp jars storage terpenes ernte trocknung trichome lagerung",
     en_points: [
       "Inspect glandular trichomes on flower bracts (not sugar leaves): cloudy + 10–30% amber is the classic sweet spot.",
-      "Slow 60/60 drying (18–20 °C, 55–60% RH, 0/24 dark, gentle indirect air) over 10–14 days prevents hay smell.",
+      "Slow 60/60 drying (US rule: 60 °F ≈ 15.5 °C / 60% RH; indoor target 18–20 °C, 55–60% RH, 0/24 dark, indirect air) over 10–14 days prevents hay smell.",
       "Cure sealed at 58–62% RH (aw 0.58–0.62) and burp jars whenever humidity reaches ≥ 64%.",
     ],
     de_points: [
       "Trichome auf den Brakteen („Kelchen“) prüfen, nicht auf Zuckerblättern: milchig + 10–30% bernstein ist der Klassiker.",
-      "Langsame 60/60-Trocknung (18–20 °C, 55–60% rF, 0/24 dunkel, sanfte indirekte Luft) über 10–14 Tage schützt Terpene.",
+      "Langsame 60/60-Trocknung (US-Faustformel: 60 °F ≈ 15,5 °C / 60% rF; Wohnraum-Ziel 18–20 °C, 55–60% rF, 0/24 dunkel, indirekte Luft) über 10–14 Tage schützt Terpene.",
       "Curing bei 58–62% rF (aw 0,58–0,62); Gläser ab ≥ 64% rF regelmäßig kurz lüften.",
     ],
   },
@@ -1589,6 +1611,14 @@ class KrautControlFieldGuideCard extends HTMLElement {
             <tbody>${subRows}</tbody>
           </table>
         </div>
+
+        <div class="checklist-box">
+          <div class="panel-title" style="margin-bottom: 4px;">${esc(t.drying_checklist_title)}</div>
+          <div class="hint" style="margin-bottom: 6px;">${esc(t.drying_checklist_note)}</div>
+          <ul class="clean-list">
+            ${t.drying_checklist_items.map((item) => `<li>${esc(item)}</li>`).join("")}
+          </ul>
+        </div>
       </div>
     `;
   }
@@ -1965,6 +1995,32 @@ class KrautControlFieldGuideCard extends HTMLElement {
           background: var(--primary-color, #03a9f4);
           color: var(--text-primary-color, #fff);
         }
+        .checklist-box {
+          margin-top: 16px;
+          padding: 12px 14px;
+          border-radius: 10px;
+          border: 1px solid var(--divider-color, rgba(127,127,127,0.22));
+          background: color-mix(in srgb, var(--primary-color, #03a9f4) 4%, transparent);
+        }
+        .card-footer {
+          margin-top: 14px;
+          padding-top: 10px;
+          border-top: 1px solid var(--divider-color, rgba(127,127,127,0.2));
+          font-size: 0.78rem;
+          color: var(--secondary-text-color);
+          display: flex;
+          flex-wrap: wrap;
+          gap: 6px;
+          align-items: center;
+        }
+        .footer-link {
+          color: var(--secondary-text-color);
+          text-decoration: underline;
+          text-underline-offset: 2px;
+        }
+        .footer-link:hover {
+          color: var(--primary-color, #03a9f4);
+        }
       </style>
       <ha-card>
         <div class="header">
@@ -1979,6 +2035,12 @@ class KrautControlFieldGuideCard extends HTMLElement {
         </div>
         <div class="tab-bar" role="tablist">${tabsHtml}</div>
         ${body}
+        <div class="card-footer">
+          <span>${esc(t.footer_prefix)}</span>
+          <a class="footer-link" href="https://github.com/sponsors/manndreas" target="_blank" rel="noopener noreferrer">${esc(t.footer_sponsors)}</a>
+          <span>·</span>
+          <a class="footer-link" href="https://ko-fi.com/manndreas" target="_blank" rel="noopener noreferrer">${esc(t.footer_kofi)}</a>
+        </div>
       </ha-card>
     `;
 

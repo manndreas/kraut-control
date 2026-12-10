@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Phase-advance orientation in cockpit tips:** Every growth phase in the
+  growbox cockpit **Field Guide · Phase Tip** card (EN & DE) now includes a
+  concise *"When to advance"* / *"Wann weiter"* cue so newer growers know when
+  to switch to the next stage.
+- **Beginner onboarding & local-first positioning in docs:** Added *"New to
+  Home Assistant?"*, *"First 3 Steps After Setup"*, and missing-`device_class`
+  troubleshooting notes to `README.md`, `docs/SETUP.md`, and
+  `docs/DIAGNOSTICS.md`, highlighted 100% local, offline, deterministic
+  operation (no cloud, no AI in the control loop) in `README.md` and
+  `docs/PHASES_AND_VPD.md`, and added subtle optional GitHub Sponsors / Ko-fi
+  links to `README.md` and the Field Guide card footer.
+
+### Changed
+
+- **Streamlined Field Guide dashboard tab:** Removed the duplicate static
+  Markdown phase, substrate, and handbook sections below
+  `custom:kraut-control-field-guide-card` and moved the compact `60/60` drying
+  & curing checklist directly into the card's **Targets** tab.
+- **Inline `60/60` drying terminology explanation:** Explained the classic US
+  `60 °F (≈ 15.5 °C) / 60% RH` origin alongside KrautControl's practical indoor
+  `18–20 °C / 55–60% RH` target directly in the cockpit drying tip, the Field
+  Guide card's checklist and Chapter `08` summary, and `docs/DRYING_AND_CURING.md`.
+
 ## [0.8.1] - 2026-12-10
 
 ### Changed
