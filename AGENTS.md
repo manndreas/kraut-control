@@ -60,6 +60,13 @@
 - When changing versioned release metadata, update
   `custom_components/kraut_control/manifest.json`, `pyproject.toml`, and
   `CHANGELOG.md` together
+- Keep `custom_components/kraut_control/manifest.json` (`dependencies` /
+  `after_dependencies`), `strings.json`, `translations/*.json`, and
+  `services.yaml` Hassfest-compliant: declare every imported
+  `homeassistant.components.*` integration (such as `recorder` or `lovelace`),
+  never wrap `{placeholder}` tokens in single quotes (e.g. `'{name}'`), use
+  only `[a-z0-9_-]+` translation keys without leading/trailing `_` or `-`, and
+  avoid `device` filters in `services.yaml` `target` blocks
 
 ## Validation
 
@@ -70,3 +77,8 @@
   `npx --yes pyright@1.1.414 --pythonpath "$(command -v python)" custom_components tests tools`
 - Lint Markdown with
   `git ls-files -z -- '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.0`
+- Run Hassfest locally when Docker is available:
+  `docker run --rm -v "$PWD":/github/workspace ghcr.io/home-assistant/hassfest`
+- After pushing, verify that all GitHub Actions `CI` jobs (including `Hassfest`
+  and `HACS Validation`) pass using `gh run list --limit 3` / `gh run watch`
+  before reporting completion
