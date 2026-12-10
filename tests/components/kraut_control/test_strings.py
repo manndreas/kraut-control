@@ -79,14 +79,39 @@ def test_every_flow_field_has_a_data_description() -> None:
             assert descriptions == fields, f"Mismatch in {group_name}.{step_id}"
 
 
+def _flatten_leaves(payload: object, prefix: str = "") -> dict[str, str]:
+    leaves: dict[str, str] = {}
+    if isinstance(payload, dict):
+        for key, value in payload.items():
+            path = f"{prefix}/{key}"
+            if isinstance(value, dict):
+                leaves.update(_flatten_leaves(value, path))
+            else:
+                leaves[path] = str(value)
+    return leaves
+
+
 def test_translations_match_strings_and_enum_options() -> None:
-    """Verify en.json equals strings.json, de.json has identical keys, and selectors match enums."""
+    """Verify en.json equals strings.json, all 10 locales match keys/placeholders, and enums."""
     strings = _load_json(_STRINGS_PATH)
     en = _load_json(_EN_PATH)
     de = _load_json(_DE_PATH)
 
     assert en == strings
     assert _flatten_keys(de) == _flatten_keys(strings)
+
+    string_leaves = _flatten_leaves(strings)
+    ph_re = re.compile(r"\{[a-zA-Z0-9_]+\}")
+    translation_files = sorted((_COMPONENT_DIR / "translations").glob("*.json"))
+    assert len(translation_files) >= 10
+    for tr_path in translation_files:
+        tr_data = _load_json(tr_path)
+        tr_leaves = _flatten_leaves(tr_data)
+        assert set(tr_leaves) == set(string_leaves), f"Key mismatch in {tr_path.name}"
+        for key_path, en_val in string_leaves.items():
+            assert set(ph_re.findall(tr_leaves[key_path])) == set(ph_re.findall(en_val)), (
+                f"Placeholder mismatch in {tr_path.name}:{key_path}"
+            )
 
     selectors = strings["selector"]
     assert set(selectors["genetics_type"]["options"]) == {e.value for e in GeneticsType}

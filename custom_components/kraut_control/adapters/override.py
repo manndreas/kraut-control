@@ -221,6 +221,16 @@ class ManualOverrideTracker:
         """Return True if ``actuator_id`` is currently under a manual override hold."""
         return self.hold_until(actuator_id, now_utc=now_utc) is not None
 
+    def active_holds(self, *, now_utc: datetime | None = None) -> dict[str, datetime]:
+        """Return all active ``{actuator_id: until_utc}`` holds, pruning expired ones."""
+        current = dt_util.utcnow() if now_utc is None else now_utc
+        active: dict[str, datetime] = {}
+        for actuator_id in list(self._holds_until_utc):
+            until = self.hold_until(actuator_id, now_utc=current)
+            if until is not None:
+                active[actuator_id] = until
+        return active
+
     def clear_hold(self, actuator_id: str | None = None) -> None:
         """Clear manual override hold for one actuator or all actuators (*Resume Autopilot*)."""
         if actuator_id is None:

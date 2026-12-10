@@ -70,6 +70,11 @@ class StoredGrowboxState:
             "last_door_open_utc": _dt_to_iso(self.counters.last_door_open_utc),
             "last_tick_utc": _dt_to_iso(self.counters.last_tick_utc),
             "stability_score_ema": round(self.counters.stability_score_ema, 2),
+            "ppfd_target_dim_pct": (
+                round(self.counters.ppfd_target_dim_pct, 2)
+                if self.counters.ppfd_target_dim_pct is not None
+                else None
+            ),
             "daily_budget_date": self.daily_budget_date,
             "maintenance_pause_until": _dt_to_iso(self.maintenance_pause_until),
             "inspection_light_until": _dt_to_iso(self.inspection_light_until),
@@ -115,6 +120,9 @@ class StoredGrowboxState:
                 if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
             )
 
+        raw_ppfd_dim = _optional_float(raw.get("ppfd_target_dim_pct"))
+        ppfd_dim = min(100.0, max(1.0, raw_ppfd_dim)) if raw_ppfd_dim is not None else None
+
         counters = PersistentCounters(
             run_started_at=_iso_to_dt(raw.get("run_started_at")),
             phase_started_at=_iso_to_dt(raw.get("phase_started_at")),
@@ -127,6 +135,7 @@ class StoredGrowboxState:
             last_door_open_utc=_iso_to_dt(raw.get("last_door_open_utc")),
             last_tick_utc=_iso_to_dt(raw.get("last_tick_utc")),
             stability_score_ema=_bounded_float(raw.get("stability_score_ema"), 100.0, 0.0, 100.0),
+            ppfd_target_dim_pct=ppfd_dim,
         )
 
         last_run: LastRunSummary | None = None

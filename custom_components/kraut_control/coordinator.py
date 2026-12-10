@@ -251,16 +251,17 @@ class LungRoomDomainCoordinator:
         """Register or refresh a shared Lung Room runtime from ``subentry``."""
         room_key = config_entry_unique_id(str(subentry.data.get("room_name", subentry.title)))
         existing = self._rooms.get(room_key)
-        room_tracker = (
-            existing.override_tracker
-            if existing is not None
-            else ManualOverrideTracker(
+        if existing is not None:
+            room_tracker = existing.override_tracker
+        else:
+            room_grace = StartupGraceTracker(self._hass)
+            room_grace.async_start()
+            room_tracker = ManualOverrideTracker(
                 self._hass,
                 hold_minutes=override_tracker.hold_minutes,
                 settle_seconds=override_tracker.settle_seconds,
-                startup_grace=override_tracker.startup_grace,
+                startup_grace=room_grace,
             )
-        )
         room_tracker.async_stop()
         room_tracker.reset_registrations()
         room_tracker.set_hold_minutes(override_tracker.hold_minutes)
@@ -282,23 +283,33 @@ class LungRoomDomainCoordinator:
             )
         covers = tuple(c for c in data.get(CONF_SHADING_COVERS, ()) if isinstance(c, str) and c)
 
+        existing_adapters = existing.adapters if existing is not None else {}
         adapters: dict[str, HardwareAdapter] = {}
         vent_adapter: RoomVentilationAdapter | None = None
         if vent_id is not None:
-            vent_adapter = RoomVentilationAdapter(
-                self._hass,
-                actuator_id=vent_id,
-                role=ActuatorRole.ROOM_VENTILATION,
-                primary_entity_id=vent_id,
-                extract_fan_entity_id=extract_id,
-                override_tracker=room_tracker,
-            )
+            prev_vent = existing.ventilation_adapter if existing is not None else None
             if (
-                existing is not None
-                and existing.ventilation_adapter is not None
-                and existing.ventilation_adapter._transient_snapshot is not None
+                prev_vent is not None
+                and prev_vent.primary_entity_id == vent_id
+                and prev_vent.extract_entity_id == extract_id
             ):
-                vent_adapter._transient_snapshot = existing.ventilation_adapter._transient_snapshot
+                vent_adapter = prev_vent
+                room_tracker.register_actuator(
+                    vent_adapter.actuator_id,
+                    vent_adapter.watched_entity_ids,
+                    convergence_check=vent_adapter.is_converged_with_last_command,
+                )
+            else:
+                vent_adapter = RoomVentilationAdapter(
+                    self._hass,
+                    actuator_id=vent_id,
+                    role=ActuatorRole.ROOM_VENTILATION,
+                    primary_entity_id=vent_id,
+                    extract_fan_entity_id=extract_id,
+                    override_tracker=room_tracker,
+                )
+                if prev_vent is not None and prev_vent._transient_snapshot is not None:
+                    vent_adapter._transient_snapshot = prev_vent._transient_snapshot
             adapters[vent_id] = vent_adapter
 
         for entity_id, role in (
@@ -307,20 +318,38 @@ class LungRoomDomainCoordinator:
             (clim_id, ActuatorRole.COOLER),
         ):
             if entity_id is not None and entity_id not in adapters:
-                adapters[entity_id] = create_entity_adapter(
-                    self._hass,
-                    entity_id=entity_id,
-                    role=role,
-                    override_tracker=room_tracker,
-                )
+                reused = existing_adapters.get(entity_id)
+                if reused is not None and reused.role is role:
+                    room_tracker.register_actuator(
+                        reused.actuator_id,
+                        reused.watched_entity_ids,
+                        convergence_check=reused.is_converged_with_last_command,
+                    )
+                    adapters[entity_id] = reused
+                else:
+                    adapters[entity_id] = create_entity_adapter(
+                        self._hass,
+                        entity_id=entity_id,
+                        role=role,
+                        override_tracker=room_tracker,
+                    )
         for cov_id in covers:
             if cov_id not in adapters:
-                adapters[cov_id] = create_entity_adapter(
-                    self._hass,
-                    entity_id=cov_id,
-                    role=ActuatorRole.SHADING_COVER,
-                    override_tracker=room_tracker,
-                )
+                reused_cov = existing_adapters.get(cov_id)
+                if reused_cov is not None and reused_cov.role is ActuatorRole.SHADING_COVER:
+                    room_tracker.register_actuator(
+                        reused_cov.actuator_id,
+                        reused_cov.watched_entity_ids,
+                        convergence_check=reused_cov.is_converged_with_last_command,
+                    )
+                    adapters[cov_id] = reused_cov
+                else:
+                    adapters[cov_id] = create_entity_adapter(
+                        self._hass,
+                        entity_id=cov_id,
+                        role=ActuatorRole.SHADING_COVER,
+                        override_tracker=room_tracker,
+                    )
 
         room_tracker.async_start()
 
@@ -348,6 +377,12 @@ class LungRoomDomainCoordinator:
             and math.isfinite(raw_fan_pct)
             else None
         )
+        raw_preset = data.get(CONF_STANDBY_BASELINE_PRESET)
+        standby_preset = (
+            str(raw_preset).strip()
+            if isinstance(raw_preset, str) and raw_preset.strip()
+            else ("" if standby_fan_pct is not None else DEFAULT_STANDBY_BASELINE_PRESET)
+        )
         registered = set(existing.registered_entries) if existing is not None else set()
         registered.add(entry_id)
         self._rooms[room_key] = _SharedRoomRuntime(
@@ -357,9 +392,7 @@ class LungRoomDomainCoordinator:
             adapters=adapters,
             ventilation_adapter=vent_adapter,
             standby_policy=policy,
-            standby_preset=str(
-                data.get(CONF_STANDBY_BASELINE_PRESET, DEFAULT_STANDBY_BASELINE_PRESET)
-            ),
+            standby_preset=standby_preset,
             standby_fan_pct=standby_fan_pct,
             demands=existing.demands if existing is not None else {},
             registered_entries=registered,
@@ -372,6 +405,17 @@ class LungRoomDomainCoordinator:
         """Clear manual override holds on shared Lung-Room actuators."""
         if room_key is not None and (room := self._rooms.get(room_key)) is not None:
             room.override_tracker.clear_hold()
+
+    def active_room_holds(
+        self,
+        room_key: str | None,
+        *,
+        now_utc: datetime,
+    ) -> dict[str, datetime]:
+        """Return active manual override holds on shared Lung-Room actuators."""
+        if room_key is not None and (room := self._rooms.get(room_key)) is not None:
+            return room.override_tracker.active_holds(now_utc=now_utc)
+        return {}
 
     async def async_update_demand(
         self,
@@ -445,6 +489,8 @@ class LungRoomDomainCoordinator:
         await self.async_update_demand(room_key, entry_id, None, now_utc=now_utc)
         if not room.demands and not room.registered_entries:
             room.override_tracker.async_stop()
+            if room.override_tracker.startup_grace is not None:
+                room.override_tracker.startup_grace.async_stop()
             self._rooms.pop(room_key, None)
 
 
@@ -467,6 +513,7 @@ class GrowboxCoordinatorData:
     irrigation_zones: dict[str, IrrigationZoneRuntime]
     sensor_degraded: bool
     in_startup_grace: bool
+    room_manual_holds: Mapping[str, datetime] = field(default_factory=dict)
 
 
 class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
@@ -821,6 +868,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             last_door_open_utc=prev.last_door_open_utc,
             last_tick_utc=prev.last_tick_utc,
             stability_score_ema=prev.stability_score_ema,
+            ppfd_target_dim_pct=prev.ppfd_target_dim_pct,
         )
         await self.store.async_save(self.stored_state)
         await self.async_refresh()
@@ -885,6 +933,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 last_door_open_utc=prev.last_door_open_utc,
                 last_tick_utc=prev.last_tick_utc,
                 stability_score_ema=prev.stability_score_ema,
+                ppfd_target_dim_pct=prev.ppfd_target_dim_pct,
             )
             for z_id, z_st in list(self.stored_state.irrigation_zones.items()):
                 self.stored_state.irrigation_zones[z_id] = IrrigationZonePersistentState(
@@ -974,6 +1023,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             last_door_open_utc=rc.last_door_open_utc,
             last_tick_utc=rc.last_tick_utc,
             stability_score_ema=rc.stability_score_ema,
+            ppfd_target_dim_pct=rc.ppfd_target_dim_pct,
         )
         self.stored_state.counters = updated_counters
         if extra_kwh > 0.0:
@@ -1059,6 +1109,10 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             irrigation_zones=irrigation_runtimes,
             sensor_degraded=temp_res.degraded or rh_res.degraded,
             in_startup_grace=self.startup_grace.in_grace_period(),
+            room_manual_holds=self._domain_arbiter.active_room_holds(
+                self._room_key,
+                now_utc=now_utc,
+            ),
         )
         sync_coordinator_repairs(self, coord_data)
         return coord_data

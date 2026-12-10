@@ -13,9 +13,12 @@ All dashboard generation runs in Python via WebSocket
   `2` or more growboxes are configured, giving a side-by-side status, Leaf-VPD,
   phase, and canopy overview of your entire perpetual-harvest setup.
 - **Per-Growbox Capability Tabs:** One tab per growbox using native Home
-  Assistant `heading`, `tile`, `gauge` (with phase-calibrated Leaf-VPD color
-  segments), and 24-hour `history-graph` cards. Unconfigured capabilities (such
-  as Lung Room, Irrigation, or Curing Jars) are omitted automatically.
+  Assistant `heading` (with inline badges), interactive `tile` (dropdowns and
+  sliders), conditional alert `visibility`, `gauge` (with phase-calibrated
+  Leaf-VPD color segments), decoupled 24-hour `sensor` line sparklines,
+  `thermostat`, and optional `picture-entity` camera cards. Unconfigured
+  capabilities (such as Lung Room, Irrigation, Camera, or Curing Jars) are
+  omitted automatically.
 
 ## Zero-Setup Sidebar Dashboard (Default)
 
@@ -30,7 +33,8 @@ your first growbox is set up — no YAML copy-pasting required.
   conditional `visibility` so your screen stays clean during normal operation.
 - If you prefer to hide the automatic sidebar entry, toggle **Show KrautControl
   dashboard in Home Assistant sidebar** off under **Configure → Control, Leaf
-  VPD & Quiet Hours**.
+  VPD & Quiet Hours** (with multiple growboxes, disable it on all growboxes to
+  hide the shared sidebar entry).
 
 ## Option A — Custom Strategy Dashboard
 

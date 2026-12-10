@@ -328,23 +328,27 @@ def _build_growbox_view(
         )
 
     status_eid = _lookup_entity_id(entity_reg, entry.entry_id, "status")
-    resume_vis = (
-        [
+    resume_conditions: list[dict[str, Any]] = []
+    if status_eid is not None:
+        resume_conditions.extend(
+            {"condition": "state", "entity": status_eid, "state": st}
+            for st in (
+                "paused_maintenance",
+                "paused_door_open",
+                "manual_override",
+                "inspection_light",
+            )
+        )
+    if hold_end_eid is not None:
+        resume_conditions.append(
             {
-                "condition": "or",
-                "conditions": [
-                    {"condition": "state", "entity": status_eid, "state": st}
-                    for st in (
-                        "paused_maintenance",
-                        "paused_door_open",
-                        "manual_override",
-                        "inspection_light",
-                    )
-                ],
+                "condition": "state",
+                "entity": hold_end_eid,
+                "state_not": ["unknown", "unavailable"],
             }
-        ]
-        if status_eid is not None
-        else None
+        )
+    resume_vis = (
+        [{"condition": "or", "conditions": resume_conditions}] if resume_conditions else None
     )
     control_cards.extend(
         _tile_if_present(

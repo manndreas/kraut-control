@@ -195,7 +195,7 @@
           "quiet_max_circulation_pct": "Maximale Umluftleistung während der Nachtruhe (wird bei Schimmelrisiko überstimmt).",
           "tent_door_open_delay_seconds": "Sekunden, die die Zelttür offen stehen muss, bevor der Pflegemodus Aktoren umschaltet.",
           "electricity_price_per_kwh": "Arbeitspreis pro kWh in deiner Home-Assistant-Währung zur Kostenberechnung pro Grow.",
-          "register_sidebar_dashboard": "Blendet das automatisch aktualisierte KrautControl-Dashboard direkt links in Home Assistant ein."
+          "register_sidebar_dashboard": "Blendet das automatisch aktualisierte KrautControl-Dashboard direkt links in Home Assistant ein (bei mehreren Zelten in allen deaktivieren, um es auszublenden)."
         }
       },
       "auxiliary_sensors": {

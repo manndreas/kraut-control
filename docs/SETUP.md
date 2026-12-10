@@ -52,7 +52,10 @@ Go to **Settings → Devices & services → Add integration → KrautControl**.
 All hardware fields are optional:
 
 - **Grow light or dimmer:** `light.*`, `switch.*`, `number.*` (`0–10 V` / PWM),
-  or stepped `select.*` dimmers.
+  or stepped `select.*` dimmers (automatically detects standard `off`/`0%`/
+  `inactive` options and ascending numeric/percentage levels, and refuses to
+  guess an unrecognized off option on grow lights to prevent flowering dark-
+  period light leaks).
 - **Daily lights-on time:** Wall-clock start of the plant day. Always confirm
   this when onboarding a live flowering tent so KrautControl never switches
   lights on during an active dark period.

@@ -195,7 +195,7 @@
           "electricity_price_per_kwh": "Prix unitaire par kWh dans votre devise Home Assistant pour le suivi du coût de la culture.",
           "quiet_max_circulation_pct": "Plafond du brassage pendant les heures calmes sauf risque de moisissure.",
           "tent_door_open_delay_seconds": "Secondes d'ouverture avant la mise en pause automatique des appareils.",
-          "register_sidebar_dashboard": "Enregistre automatiquement le tableau de bord KrautControl dans le menu latéral Home Assistant."
+          "register_sidebar_dashboard": "Enregistre automatiquement le tableau de bord KrautControl dans le menu latéral Home Assistant (désactivez sur toutes les tentes pour le masquer)."
         }
       },
       "auxiliary_sensors": {

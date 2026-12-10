@@ -128,8 +128,17 @@ async def async_sync_sidebar_dashboard(
     if want_sidebar:
         if existing is not None and not isinstance(existing, KrautControlLovelaceDashboard):
             return
+        if existing is None and frontend.async_panel_exists(hass, DASHBOARD_URL_PATH):
+            return
         if isinstance(existing, KrautControlLovelaceDashboard):
-            existing.notify_updated()
+
+            @callback
+            def _notify_if_still_registered() -> None:
+                current = lovelace_data.dashboards.get(DASHBOARD_URL_PATH)
+                if isinstance(current, KrautControlLovelaceDashboard):
+                    current.notify_updated()
+
+            hass.loop.call_soon(_notify_if_still_registered)
         else:
             lovelace_data.dashboards[DASHBOARD_URL_PATH] = KrautControlLovelaceDashboard(
                 hass,

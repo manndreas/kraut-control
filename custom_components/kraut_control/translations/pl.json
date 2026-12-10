@@ -195,7 +195,7 @@
           "electricity_price_per_kwh": "Cena jednostkowa za kWh w walucie Home Assistant do obliczania kosztów uprawy.",
           "quiet_max_circulation_pct": "Limit wentylatorów mieszających w godzinach ciszy, o ile nie ma ryzyka pleśni.",
           "tent_door_open_delay_seconds": "Czas otwarcia drzwi w sekundach przed wstrzymaniem urządzeń.",
-          "register_sidebar_dashboard": "Automatycznie dodaje panel KrautControl do bocznego menu Home Assistant."
+          "register_sidebar_dashboard": "Automatycznie dodaje panel KrautControl do bocznego menu Home Assistant (wyłącz we wszystkich namiotach, aby go ukryć)."
         }
       },
       "auxiliary_sensors": {

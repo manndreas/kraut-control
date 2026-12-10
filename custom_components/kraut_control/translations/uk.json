@@ -195,7 +195,7 @@
           "electricity_price_per_kwh": "Ціна за кВт·год у вашій валюті Home Assistant для підрахунку вартості електроенергії за цикл.",
           "quiet_max_circulation_pct": "Верхня межа швидкості циркуляційних вентиляторів уночі за відсутності ризику плісняви.",
           "tent_door_open_delay_seconds": "Секунди відкритого стану дверцят перед паузою приладів.",
-          "register_sidebar_dashboard": "Автоматично додає живу панель KrautControl до лівої панелі Home Assistant."
+          "register_sidebar_dashboard": "Автоматично додає живу панель KrautControl до лівої панелі Home Assistant (вимкніть у всіх гроубоксах, щоб приховати)."
         }
       },
       "auxiliary_sensors": {

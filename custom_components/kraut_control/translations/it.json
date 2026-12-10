@@ -195,7 +195,7 @@
           "electricity_price_per_kwh": "Prezzo unitario per kWh nella tua valuta Home Assistant per il calcolo dei costi del ciclo.",
           "quiet_max_circulation_pct": "Limite superiore della ventilazione interna nelle ore silenziose salvo rischio muffa.",
           "tent_door_open_delay_seconds": "Secondi di apertura prima di mettere in pausa gli apparecchi.",
-          "register_sidebar_dashboard": "Registra automaticamente la dashboard KrautControl nella barra laterale di Home Assistant."
+          "register_sidebar_dashboard": "Registra automaticamente la dashboard KrautControl nella barra laterale di Home Assistant (disattiva su tutte le growbox per nasconderla)."
         }
       },
       "auxiliary_sensors": {

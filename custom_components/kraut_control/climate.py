@@ -18,7 +18,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import KrautControlCoordinator
-from .engine import ControllerStatus, OperatingMode
+from .engine import ActuatorRole, ControllerStatus, OperatingMode
 from .entity import KrautControlEntity
 from .models import KrautControlConfigEntry
 
@@ -62,8 +62,11 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
 
     @property
     def hvac_action(self) -> HVACAction:
-        """Map ``ControllerStatus`` to standard Home Assistant ``HVACAction``."""
-        status = self.coordinator.data.result.status
+        """Map ``ControllerStatus`` and active commands to Home Assistant ``HVACAction``."""
+        if self.coordinator.stored_state.operating_mode is OperatingMode.STANDBY:
+            return HVACAction.OFF
+        res = self.coordinator.data.result
+        status = res.status
         if status is ControllerStatus.STANDBY:
             return HVACAction.OFF
         if status in (ControllerStatus.COOLING_ACTIVE, ControllerStatus.COOLING_PASSIVE):
@@ -72,6 +75,33 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
             return HVACAction.HEATING
         if status is ControllerStatus.DEHUMIDIFYING:
             return HVACAction.DRYING
+        if status is ControllerStatus.INSPECTION_LIGHT:
+            if any(
+                c.role is ActuatorRole.DEHUMIDIFIER
+                and (c.turn_on or c.reason_key == "min_off_cycle_guard")
+                for c in res.commands
+            ):
+                return HVACAction.DRYING
+            if any(
+                c.role is ActuatorRole.COOLER
+                and (c.turn_on or c.reason_key == "min_off_cycle_guard")
+                for c in res.commands
+            ):
+                return HVACAction.COOLING
+            if any(
+                c.role is ActuatorRole.HEATER
+                and (c.turn_on or c.reason_key == "min_off_cycle_guard")
+                for c in res.commands
+            ):
+                return HVACAction.HEATING
+            snap = self.coordinator.data.snapshot
+            band = snap.targets.day_temp_c if res.is_lights_on else snap.targets.night_temp_c
+            if (
+                snap.growbox.temperature_c is not None
+                and snap.growbox.temperature_c > band.high
+                and any(c.role is ActuatorRole.EXHAUST_FAN and c.turn_on for c in res.commands)
+            ):
+                return HVACAction.COOLING
         return HVACAction.IDLE
 
     @property

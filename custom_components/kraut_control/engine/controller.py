@@ -135,6 +135,15 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
     manual_inspection_active = (
         snapshot.inspection_light_until is not None and snapshot.inspection_light_until > now
     )
+    inspection_just_expired = (
+        snapshot.inspection_light_until is not None and snapshot.inspection_light_until <= now
+    )
+    if (
+        manual_inspection_active
+        and snapshot.inspection_light_until is not None
+        and snapshot.inspection_light_until < next_wakeup
+    ):
+        next_wakeup = snapshot.inspection_light_until
     inspection_active = manual_inspection_active or (
         tending_active and photo_win.is_lights_on and cfg.inspection_dim_enabled
     )
@@ -172,6 +181,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         measured_ppfd_umol=snapshot.growbox.ppfd_umol,
         target_ppfd_band=targets.target_ppfd_umol,
         current_light_pct=current_light_pct,
+        ppfd_target_dim_pct=snapshot.counters.ppfd_target_dim_pct,
         freeze_ppfd_loop=tending_active or snapshot.growbox.contact_open,
         sunrise_ramp_minutes=cfg.sunrise_ramp_minutes,
         sunset_ramp_minutes=cfg.sunset_ramp_minutes,
@@ -226,10 +236,12 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
     # Appliance empty-tank / fault detection (smart-plug wattage check)
     empty_tank_detected = _check_empty_tank_wattage(snapshot.actuators, now, safety_events)
 
-    # Standby / Curing mode: release actuators & track telemetry only (P0 leak still locks valves)
+    # Standby / Curing mode: release actuators & track telemetry only (P0 leak still locks valves,
+    # and explicit Inspection Light button still works safely with automatic turn-off on expiry)
     if snapshot.operating_mode is OperatingMode.STANDBY or targets.phase is GrowthPhase.CURING:
-        standby_commands = (
-            tuple(
+        standby_cmd_list: list[ActuatorCommand] = []
+        if leak_detected:
+            standby_cmd_list.extend(
                 ActuatorCommand(
                     actuator_id=valve.actuator_id,
                     role=ActuatorRole.IRRIGATION_VALVE,
@@ -240,8 +252,29 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
                 )
                 for valve in _by_role(snapshot.actuators, ActuatorRole.IRRIGATION_VALVE)
             )
-            if leak_detected
-            else ()
+        if light_actuators and (manual_inspection_active or inspection_just_expired):
+            standby_cmd_list.extend(
+                ActuatorCommand(
+                    actuator_id=light.actuator_id,
+                    role=ActuatorRole.GROW_LIGHT,
+                    turn_on=light_decision.turn_on if manual_inspection_active else False,
+                    level_pct=light_decision.level_pct if manual_inspection_active else 0.0,
+                    priority=(
+                        light_decision.priority
+                        if manual_inspection_active
+                        else PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
+                    ),
+                    reason_key=(
+                        light_decision.reason_key
+                        if manual_inspection_active
+                        else "inspection_light_expired"
+                    ),
+                )
+                for light in light_actuators
+            )
+        standby_commands = tuple(standby_cmd_list)
+        standby_insp_on = (
+            manual_inspection_active and bool(light_actuators) and light_decision.turn_on
         )
         updated_counters = _update_counters(
             snapshot,
@@ -254,19 +287,40 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             new_pi_integral=0.0,
             active_moisture_intervention=False,
             last_door_open=last_door_open,
+            ppfd_target_dim_pct=snapshot.counters.ppfd_target_dim_pct,
+        )
+        standby_status = (
+            ControllerStatus.EMERGENCY_LEAK_LOCKOUT
+            if leak_detected
+            else ControllerStatus.EMERGENCY_THERMAL_CUTOFF
+            if (manual_inspection_active and light_decision.thermal_shutoff_active)
+            else ControllerStatus.INSPECTION_LIGHT
+            if standby_insp_on
+            else ControllerStatus.STANDBY
+        )
+        standby_reason = (
+            "water_leak_detected"
+            if leak_detected
+            else "critical_over_temperature"
+            if (manual_inspection_active and light_decision.thermal_shutoff_active)
+            else "inspection_light_active"
+            if standby_insp_on
+            else "standby_monitoring"
+        )
+        standby_prio = (
+            PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+            if (
+                leak_detected
+                or (manual_inspection_active and light_decision.thermal_shutoff_active)
+            )
+            else PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
+            if standby_insp_on
+            else PriorityTier.P4_COMFORT_AND_EFFICIENCY
         )
         return TickResult(
-            status=(
-                ControllerStatus.EMERGENCY_LEAK_LOCKOUT
-                if leak_detected
-                else ControllerStatus.STANDBY
-            ),
-            reason_key="water_leak_detected" if leak_detected else "standby_monitoring",
-            active_priority=(
-                PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
-                if leak_detected
-                else PriorityTier.P4_COMFORT_AND_EFFICIENCY
-            ),
+            status=standby_status,
+            reason_key=standby_reason,
+            active_priority=standby_prio,
             commands=standby_commands,
             safety_events=tuple(safety_events),
             next_wakeup_utc=next_wakeup,
@@ -279,7 +333,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
                 cfg.lung_room_max_rh_pct,
                 window_open=debounced_lung_window_open,
             ),
-            is_lights_on=False,
+            is_lights_on=standby_insp_on,
             curing_burp_container_ids=burp_ids,
         )
 
@@ -338,6 +392,11 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         new_pi_integral=new_pi_integral,
         active_moisture_intervention=active_moisture_intervention,
         last_door_open=last_door_open,
+        ppfd_target_dim_pct=(
+            snapshot.counters.ppfd_target_dim_pct
+            if snapshot.operating_mode is OperatingMode.ADVISOR
+            else light_decision.ppfd_target_dim_pct
+        ),
     )
     drying_eq = (
         targets.phase is GrowthPhase.DRYING
@@ -699,6 +758,8 @@ def _compute_climate_and_fan_plan(
 
     if targets.phase is GrowthPhase.DRYING or not targets.allow_circulation_humidity_boost:
         drying_cap = min(raw_max_circ, cfg.drying_circulation_pct)
+        if in_quiet and not mold_risk:
+            drying_cap = min(drying_cap, max(0.0, cfg.quiet_max_circulation_pct))
         circ_pct = round(
             max(DEFAULT_FLOWER_MIN_SAFE_CIRCULATION_PCT, drying_cap) if mold_risk else drying_cap,
             1,
@@ -1260,11 +1321,23 @@ def _resolve_headline_status(
             "appliance_tank_likely_empty",
             PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
         )
-    if mold_risk or want_dehum:
+    if mold_risk:
         return (
             ControllerStatus.DEHUMIDIFYING,
-            "mold_ceiling_guard" if mold_risk else "vpd_dehumidifying",
-            PriorityTier.P1_CROP_AND_MOLD_GUARD if mold_risk else PriorityTier.P3_AGRONOMIC_TARGET,
+            "mold_ceiling_guard",
+            PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        )
+    if manual_inspection_active:
+        return (
+            ControllerStatus.INSPECTION_LIGHT,
+            "inspection_light_active",
+            PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+        )
+    if want_dehum:
+        return (
+            ControllerStatus.DEHUMIDIFYING,
+            "vpd_dehumidifying",
+            PriorityTier.P3_AGRONOMIC_TARGET,
         )
     if want_cooler:
         return (
@@ -1301,12 +1374,6 @@ def _resolve_headline_status(
             ControllerStatus.PAUSED_WINDOW_OPEN,
             "lung_room_window_open",
             PriorityTier.P3_AGRONOMIC_TARGET,
-        )
-    if manual_inspection_active:
-        return (
-            ControllerStatus.INSPECTION_LIGHT,
-            "inspection_light_active",
-            PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
         )
     return (
         ControllerStatus.OPTIMAL,
@@ -1352,6 +1419,7 @@ def _update_counters(
     new_pi_integral: float,
     active_moisture_intervention: bool,
     last_door_open: datetime | None,
+    ppfd_target_dim_pct: float | None,
 ) -> PersistentCounters:
     prev = snapshot.counters
     dt_hours = dt_seconds / _SECONDS_PER_HOUR
@@ -1418,6 +1486,7 @@ def _update_counters(
         last_door_open_utc=last_door_open,
         last_tick_utc=snapshot.now_utc,
         stability_score_ema=stability,
+        ppfd_target_dim_pct=ppfd_target_dim_pct,
     )
 
 

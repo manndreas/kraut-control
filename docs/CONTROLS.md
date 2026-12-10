@@ -15,7 +15,7 @@ only created for hardware and modules you actually configure.
 | `sensor` | **Canopy temperature / humidity** | Fused, outlier-filtered tent environment. |
 | `button` | **Maintenance pause (30 min)** | Gently holds odor-safe minimum exhaust, pauses active misting/CO2, and dims grow lights to `15%` inspection level while you tend plants. |
 | `button` | **Resume autopilot** | Immediately clears Maintenance Pause, Inspection Light, and any active Manual Override holds. |
-| `button` | **Inspection light (10 min)** | Created when a grow light is configured; provides bounded safe work light (including during dark drying inspection). |
+| `button` | **Inspection light (10 min)** | Created when a grow light is configured; provides bounded safe work light (including during dark drying, curing, or standby inspection) with automatic turn-off and surfaces `inspection_light` status above routine climate actions so **Resume autopilot** remains accessible. |
 
 ## Configuration Entities (`EntityCategory.CONFIG`)
 
@@ -25,12 +25,12 @@ Changes take effect immediately in place without reloading the integration:
 - **Leaf VPD target offset** (`-0.5..+0.5 kPa`)
 - **Day / Night leaf temperature offset** (`°C`)
 - **Minimum / Maximum exhaust speed** (`%`, when an exhaust fan is configured)
-- **Minimum / Maximum circulation speed** (`%`, when circulation fans are configured)
+- **Minimum / Maximum circulation speed** (`%`, when variable-speed or stepped circulation fans are configured)
 - **Maximum grow-light intensity** (`%`, when a dimmable grow light is configured)
 - **Light intensity mode** (`select`: `manual_percent`, `phase_preset`, or
   bounded `ppfd_target` when a PPFD/Lux sensor is linked)
 - **Sunrise / sunset ramp** (`min`, when a dimmable grow light is configured)
-- **Quiet hours** (`switch`, when an exhaust fan is configured)
+- **Quiet hours** (`switch`, when an exhaust or circulation fan is configured)
 - **Door-triggered auto-tending** (`switch`, when a tent door contact sensor is configured)
 - **Tending inspection dim** (`switch`, when a grow light is configured)
 
@@ -71,6 +71,13 @@ UI, a physical wall switch, or a vendor app), KrautControl detects the external
 context and places **only that actuator** into a timed **Manual Hold** (default
 `30 min`) instead of fighting you on the next tick.
 
+- Uncontextualized device updates during boot/reload stabilization (`90 s`
+  startup grace and `15 s` post-restart settle window) or readbacks already
+  converged with the last commanded state are ignored so slow polling, MQTT,
+  Zigbee, or Modbus devices do not trigger false overrides.
+- Active manual holds on both tent actuators and shared Lung-Room actuators
+  appear in **Manual hold ends** (`manual_hold_ends_at`) and the controller
+  status `manual_override_actuators` attribute.
 - Critical `P0` / `P1` safety interlocks (water leak, thermal shutoff, late-flower
   mold ceiling) always override a manual hold.
 - Press **Resume autopilot** at any time to hand control back immediately.

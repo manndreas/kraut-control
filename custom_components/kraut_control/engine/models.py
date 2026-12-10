@@ -495,6 +495,7 @@ class PersistentCounters:
     last_door_open_utc: datetime | None = None
     last_tick_utc: datetime | None = None
     stability_score_ema: float = 100.0
+    ppfd_target_dim_pct: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

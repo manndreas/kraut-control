@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import math
+import re
 from datetime import datetime
-from typing import Any
+from typing import Any, Final
 
 from homeassistant.components.climate import ClimateEntityFeature, HVACMode
 from homeassistant.components.cover import CoverEntityFeature
@@ -336,6 +337,35 @@ class NumberActuatorAdapter(HardwareAdapter):
         return AdapterWriteResult(dispatched=True)
 
 
+_OFF_OPTION_TOKENS: Final[frozenset[str]] = frozenset(
+    {
+        "off",
+        "inactive",
+        "none",
+        "standby",
+        "stop",
+        "stopped",
+        "aus",
+        "0",
+        "0%",
+        "level 0",
+        "speed 0",
+    }
+)
+_AUTO_OPTION_TOKENS: Final[frozenset[str]] = frozenset({"auto", "automatic", "schedule", "smart"})
+_NUMERIC_OPTION_RE: Final = re.compile(
+    r"^(?:(?:level|speed|step|stage|stufe)\s*)?(\d+(?:\.\d+)?)\s*%?$"
+)
+
+
+def _numeric_option_value(option: str) -> float | None:
+    match = _NUMERIC_OPTION_RE.match(option.strip().lower())
+    if match is None:
+        return None
+    val = float(match.group(1))
+    return val if math.isfinite(val) else None
+
+
 class SelectActuatorAdapter(HardwareAdapter):
     """Discrete ``select.*`` adapter mapping ``off`` and ordered speed/preset options."""
 
@@ -357,20 +387,59 @@ class SelectActuatorAdapter(HardwareAdapter):
     def watched_entity_ids(self) -> tuple[str, ...]:
         return (self._entity_id,)
 
-    def _resolve_options(self, state: State | None) -> tuple[str, tuple[str, ...]]:
+    def _resolve_options(self, state: State | None) -> tuple[str | None, tuple[str, ...]]:
         if state is not None:
             raw_opts = state.attributes.get("options")
             if isinstance(raw_opts, (list, tuple)) and len(raw_opts) >= 2:
                 opts = [str(o) for o in raw_opts]
-                if self._off_option in opts:
-                    active = tuple(o for o in self._active_options if o in opts) or tuple(
-                        o for o in opts if o != self._off_option
-                    )
-                    return self._off_option, active
+                off_opt = self._find_off_option(opts)
+                candidates = [o for o in opts if o != off_opt]
+                active = self._order_active_options(
+                    candidates, matched_default=(off_opt == self._off_option)
+                )
+                if off_opt is not None:
+                    return off_opt, active
+                if self._role is ActuatorRole.GROW_LIGHT:
+                    return None, active
                 return opts[0], tuple(opts[1:])
         return self._off_option, self._active_options
 
-    def _target_option(self, state: State | None, command: ActuatorCommand) -> str:
+    def _find_off_option(self, opts: list[str]) -> str | None:
+        if self._off_option in opts:
+            return self._off_option
+        target_lower = self._off_option.strip().lower()
+        for opt in opts:
+            if opt.strip().lower() == target_lower:
+                return opt
+        for opt in opts:
+            if opt.strip().lower() in _OFF_OPTION_TOKENS:
+                return opt
+        return None
+
+    def _order_active_options(
+        self,
+        candidates: list[str],
+        *,
+        matched_default: bool,
+    ) -> tuple[str, ...]:
+        if matched_default:
+            preferred = tuple(o for o in self._active_options if o in candidates)
+            if preferred:
+                return preferred
+        non_auto = [o for o in candidates if o.strip().lower() not in _AUTO_OPTION_TOKENS]
+        pool = non_auto if non_auto else candidates
+        parsed = [_numeric_option_value(o) for o in pool]
+        if pool and all(v is not None for v in parsed):
+            paired = sorted(
+                zip(pool, parsed, strict=True),
+                key=lambda item: float(item[1] or 0.0),
+            )
+            return tuple(opt for opt, _ in paired)
+        return tuple(pool)
+
+    def _target_option(self, state: State | None, command: ActuatorCommand) -> str | None:
+        if state is None and command.preset_mode is None:
+            return None
         off_opt, active_opts = self._resolve_options(state)
         if not command.turn_on or (command.level_pct is not None and command.level_pct <= 0.0):
             return off_opt
@@ -388,7 +457,7 @@ class SelectActuatorAdapter(HardwareAdapter):
             return False, None, None
         off_opt, active_opts = self._resolve_options(state)
         current = state.state
-        if current in (off_opt, STATE_OFF):
+        if current == off_opt or current.strip().lower() in _OFF_OPTION_TOKENS:
             return False, 0.0, state.last_changed
         if current in active_opts and active_opts:
             idx = active_opts.index(current) + 1
@@ -400,11 +469,17 @@ class SelectActuatorAdapter(HardwareAdapter):
         state = self._hass.states.get(self._entity_id)
         if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
             return False
-        return state.state == self._target_option(state, command)
+        target = self._target_option(state, command)
+        return target is not None and state.state == target
 
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
         state = self._hass.states.get(self._entity_id)
         option = self._target_option(state, command)
+        if option is None:
+            return AdapterWriteResult(
+                dispatched=False,
+                reason="entity_unavailable" if state is None else "no_off_option",
+            )
 
         await self._hass.services.async_call(
             "select",

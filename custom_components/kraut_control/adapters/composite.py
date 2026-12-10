@@ -250,6 +250,16 @@ class RoomVentilationAdapter(HardwareAdapter):
         super().__init__(hass, **kwargs)
 
     @property
+    def primary_entity_id(self) -> str:
+        """Return the primary room ventilation entity ID."""
+        return self._primary_entity_id
+
+    @property
+    def extract_entity_id(self) -> str | None:
+        """Return the optional secondary extract fan entity ID."""
+        return self._extract_entity_id
+
+    @property
     def watched_entity_ids(self) -> tuple[str, ...]:
         if self._extract_entity_id is not None:
             return (self._primary_entity_id, self._extract_entity_id)
@@ -313,6 +323,16 @@ class RoomVentilationAdapter(HardwareAdapter):
                     blocking=True,
                     context=ctx,
                 )
+                primary = self._hass.states.get(snap.primary_entity_id)
+                off_opt, _ = self._resolve_select_options(primary)
+                is_on = snap.primary_state not in (off_opt, STATE_OFF)
+                self._last_applied_command = ActuatorCommand(
+                    actuator_id=self._actuator_id,
+                    role=self._role,
+                    turn_on=is_on,
+                    preset_mode=snap.primary_state if is_on else None,
+                    reason_key="restore_transient_snapshot",
+                )
             elif snap.primary_entity_id.startswith("number."):
                 try:
                     restored_val = float(snap.primary_state)
@@ -335,6 +355,19 @@ class RoomVentilationAdapter(HardwareAdapter):
                         None,
                         ctx=ctx,
                     )
+                primary = self._hass.states.get(snap.primary_entity_id)
+                min_v, max_v, _ = _number_bounds(primary)
+                pct = min(
+                    100.0,
+                    max(0.0, round(((restored_val - min_v) / (max_v - min_v)) * 100.0, 1)),
+                )
+                self._last_applied_command = ActuatorCommand(
+                    actuator_id=self._actuator_id,
+                    role=self._role,
+                    turn_on=pct > 0.0,
+                    level_pct=pct,
+                    reason_key="restore_transient_snapshot",
+                )
             else:
                 await self._async_restore_single_fan(
                     snap.primary_entity_id,
@@ -351,6 +384,15 @@ class RoomVentilationAdapter(HardwareAdapter):
                         None,
                         ctx=ctx,
                     )
+                is_on = snap.primary_state == STATE_ON
+                self._last_applied_command = ActuatorCommand(
+                    actuator_id=self._actuator_id,
+                    role=self._role,
+                    turn_on=is_on,
+                    level_pct=snap.primary_percentage if is_on else 0.0,
+                    preset_mode=snap.primary_preset if is_on else None,
+                    reason_key="restore_transient_snapshot",
+                )
         except ServiceNotFound:
             return False
 
@@ -385,6 +427,15 @@ class RoomVentilationAdapter(HardwareAdapter):
                     blocking=True,
                     context=ctx,
                 )
+                off_opt, _ = self._resolve_select_options(primary)
+                is_on = resolved not in (off_opt, STATE_OFF)
+                self._last_applied_command = ActuatorCommand(
+                    actuator_id=self._actuator_id,
+                    role=self._role,
+                    turn_on=is_on,
+                    preset_mode=resolved if is_on else None,
+                    reason_key="standby_baseline",
+                )
                 return True
 
             if self._primary_entity_id.startswith("number."):
@@ -409,15 +460,27 @@ class RoomVentilationAdapter(HardwareAdapter):
                         baseline_fan_pct=baseline_fan_pct,
                         ctx=ctx,
                     )
+                self._last_applied_command = ActuatorCommand(
+                    actuator_id=self._actuator_id,
+                    role=self._role,
+                    turn_on=pct > 0.0,
+                    level_pct=pct,
+                    reason_key="standby_baseline",
+                )
                 return True
 
+            applied_cmd: ActuatorCommand | None = None
             for fan_id in self.watched_entity_ids:
-                await self._async_apply_standby_fan(
+                cmd = await self._async_apply_standby_fan(
                     fan_id,
                     baseline_preset=baseline_preset,
                     baseline_fan_pct=baseline_fan_pct,
                     ctx=ctx,
                 )
+                if fan_id == self._primary_entity_id:
+                    applied_cmd = cmd
+            if applied_cmd is not None:
+                self._last_applied_command = applied_cmd
         except ServiceNotFound:
             return False
         return True
@@ -429,7 +492,7 @@ class RoomVentilationAdapter(HardwareAdapter):
         baseline_preset: str,
         baseline_fan_pct: float | None,
         ctx: Any,
-    ) -> None:
+    ) -> ActuatorCommand:
         fan_state = self._hass.states.get(fan_id)
         features = int(fan_state.attributes.get("supported_features", 0)) if fan_state else 0
         resolved_preset = (
@@ -445,7 +508,14 @@ class RoomVentilationAdapter(HardwareAdapter):
                 blocking=True,
                 context=ctx,
             )
-        elif baseline_fan_pct is not None and (features & FanEntityFeature.SET_SPEED):
+            return ActuatorCommand(
+                actuator_id=self._actuator_id,
+                role=self._role,
+                turn_on=True,
+                preset_mode=resolved_preset,
+                reason_key="standby_baseline",
+            )
+        if baseline_fan_pct is not None and (features & FanEntityFeature.SET_SPEED):
             if baseline_fan_pct <= 0.0:
                 await self._hass.services.async_call(
                     "fan",
@@ -454,25 +524,44 @@ class RoomVentilationAdapter(HardwareAdapter):
                     blocking=True,
                     context=ctx,
                 )
-            else:
-                await self._hass.services.async_call(
-                    "fan",
-                    "set_percentage",
-                    {
-                        ATTR_ENTITY_ID: fan_id,
-                        "percentage": round(min(100.0, max(1.0, baseline_fan_pct))),
-                    },
-                    blocking=True,
-                    context=ctx,
+                return ActuatorCommand(
+                    actuator_id=self._actuator_id,
+                    role=self._role,
+                    turn_on=False,
+                    level_pct=0.0,
+                    reason_key="standby_baseline",
                 )
-        else:
+            clamped_pct = float(round(min(100.0, max(1.0, baseline_fan_pct))))
             await self._hass.services.async_call(
                 "fan",
-                SERVICE_TURN_ON,
-                {ATTR_ENTITY_ID: fan_id},
+                "set_percentage",
+                {
+                    ATTR_ENTITY_ID: fan_id,
+                    "percentage": int(clamped_pct),
+                },
                 blocking=True,
                 context=ctx,
             )
+            return ActuatorCommand(
+                actuator_id=self._actuator_id,
+                role=self._role,
+                turn_on=True,
+                level_pct=clamped_pct,
+                reason_key="standby_baseline",
+            )
+        await self._hass.services.async_call(
+            "fan",
+            SERVICE_TURN_ON,
+            {ATTR_ENTITY_ID: fan_id},
+            blocking=True,
+            context=ctx,
+        )
+        return ActuatorCommand(
+            actuator_id=self._actuator_id,
+            role=self._role,
+            turn_on=True,
+            reason_key="standby_baseline",
+        )
 
     def _resolve_select_options(self, primary: State | None) -> tuple[str, tuple[str, ...]]:
         default_off = self._preset_options[0] if self._preset_options else "inactive"

@@ -13,6 +13,7 @@ from custom_components.kraut_control.engine import (
     ControllerStatus,
     CuringContainerSnapshot,
     GrowthPhase,
+    LightIntensityMode,
     LungRoomDemand,
     OperatingMode,
     PersistentCounters,
@@ -1418,3 +1419,192 @@ def test_contact_debounce_light_modes_circulation_bounds_inspection_and_lung_sta
     assert next(
         c for c in dry_mold_circ.commands if c.role is ActuatorRole.CIRCULATION_FAN
     ).level_pct == pytest.approx(20.0)
+
+
+def test_v061_ppfd_ramps_thermal_quantization_inspection_and_drying_quiet() -> None:
+    """Verify v0.6.1 PPFD state persistence, inspection light precedence/standby, & drying quiet."""
+    now = datetime(2026, 6, 15, 6, 5, tzinfo=UTC)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # default_light_intensity_pct=100
+    veg = resolve_effective_targets(GrowthPhase.LATE_VEG)  # default_light_intensity_pct=75
+
+    # 1) PPFD_TARGET sunrise ramp must ramp toward phase target (75%), NOT pin at min_dim (10%)!
+    cfg_ppfd = ControllerConfig(
+        lights_on_time=time(6, 0),
+        sunrise_ramp_minutes=20.0,
+        sunset_ramp_minutes=20.0,
+        min_dim_percent=10.0,
+        light_intensity_mode=LightIntensityMode.PPFD_TARGET,
+    )
+    t0 = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(6, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=veg,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 55.0, ppfd_umol=100.0),
+            config=cfg_ppfd,
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),),
+        )
+    )
+    assert t0.counters.ppfd_target_dim_pct == pytest.approx(75.0)
+    assert next(c for c in t0.commands if c.role is ActuatorRole.GROW_LIGHT).level_pct == 10.0
+
+    # Tick 1 (10 min into 20 min sunrise, hardware reports 10%): ramps halfway to 75% -> 42.5%!
+    t1 = evaluate_tick(
+        TickSnapshot(
+            now_utc=now + timedelta(minutes=10),
+            local_time=time(6, 10),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=veg,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 55.0, ppfd_umol=100.0),
+            config=cfg_ppfd,
+            counters=t0.counters,
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 10.0),),
+        )
+    )
+    assert t1.counters.ppfd_target_dim_pct == pytest.approx(75.0)
+    assert next(
+        c for c in t1.commands if c.role is ActuatorRole.GROW_LIGHT
+    ).level_pct == pytest.approx(42.5)
+
+    # 2) PPFD_TARGET sunset ramp stays linear even when hardware reads back dimmed sunset value
+    t_sun = evaluate_tick(
+        TickSnapshot(
+            now_utc=now + timedelta(hours=17, minutes=50),
+            local_time=time(23, 50),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=veg,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 55.0, ppfd_umol=200.0),
+            config=cfg_ppfd,
+            counters=t1.counters,
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 42.5),),
+        )
+    )
+    assert t_sun.counters.ppfd_target_dim_pct == pytest.approx(75.0)
+    assert next(
+        c for c in t_sun.commands if c.role is ActuatorRole.GROW_LIGHT
+    ).level_pct == pytest.approx(42.5)
+
+    # 3) PPFD_TARGET accumulates sub-deadband steps across ticks even when quantized HW stays at 70%
+    counters_acc = PersistentCounters(ppfd_target_dim_pct=70.0)
+    for step in range(4):
+        tick = evaluate_tick(
+            TickSnapshot(
+                now_utc=now + timedelta(hours=6, seconds=30 * step),
+                local_time=time(12, 0),
+                operating_mode=OperatingMode.AUTOPILOT,
+                targets=flower,
+                growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 50.0, ppfd_umol=530.0),
+                config=cfg_ppfd,
+                counters=counters_acc,
+                actuators=(
+                    ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 70.0),
+                ),
+            )
+        )
+        counters_acc = tick.counters
+    assert counters_acc.ppfd_target_dim_pct is not None
+    assert counters_acc.ppfd_target_dim_pct > 73.0
+
+    # 4) Thermal dimming & inspection dim preserve ppfd_target_dim_pct instead of collapsing it
+    saved_target = counters_acc.ppfd_target_dim_pct
+    t_hot = evaluate_tick(
+        TickSnapshot(
+            now_utc=now + timedelta(hours=7),
+            local_time=time(13, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 35.0, 50.0, ppfd_umol=500.0),
+            config=cfg_ppfd,
+            counters=counters_acc,
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 55.0),),
+        )
+    )
+    assert t_hot.counters.ppfd_target_dim_pct == pytest.approx(saved_target)
+    t_insp_ppfd = evaluate_tick(
+        TickSnapshot(
+            now_utc=now + timedelta(hours=7, minutes=1),
+            local_time=time(13, 1),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 50.0, ppfd_umol=100.0),
+            config=cfg_ppfd,
+            counters=t_hot.counters,
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 15.0),),
+            inspection_light_until=now + timedelta(hours=7, minutes=10),
+        )
+    )
+    assert t_insp_ppfd.counters.ppfd_target_dim_pct == pytest.approx(saved_target)
+
+    # 5) INSPECTION_LIGHT outranks P3 cooling/dehumidifying, still yields to P1 mold_risk
+    t_insp_cool = evaluate_tick(
+        TickSnapshot(
+            now_utc=now + timedelta(hours=6),
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 28.0, 48.0),
+            actuators=(
+                ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 100.0),
+                ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 50.0),
+            ),
+            inspection_light_until=now + timedelta(hours=6, minutes=5),
+        )
+    )
+    assert t_insp_cool.status is ControllerStatus.INSPECTION_LIGHT
+
+    # 6) INSPECTION_LIGHT works in STANDBY / CURING and auto-turns OFF on exact expiry wakeup
+    exp_at = now + timedelta(seconds=15)
+    t_curing_on = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.STANDBY,
+            targets=resolve_effective_targets(GrowthPhase.CURING),
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 60.0),
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),),
+            inspection_light_until=exp_at,
+        )
+    )
+    assert t_curing_on.status is ControllerStatus.INSPECTION_LIGHT
+    assert t_curing_on.next_wakeup_utc == exp_at
+    assert next(c for c in t_curing_on.commands if c.role is ActuatorRole.GROW_LIGHT).turn_on
+
+    t_curing_exp = evaluate_tick(
+        TickSnapshot(
+            now_utc=exp_at,
+            local_time=time(12, 0, 15),
+            operating_mode=OperatingMode.STANDBY,
+            targets=resolve_effective_targets(GrowthPhase.CURING),
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 60.0),
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 15.0),),
+            inspection_light_until=exp_at,
+        )
+    )
+    assert t_curing_exp.status is ControllerStatus.STANDBY
+    assert (
+        next(c for c in t_curing_exp.commands if c.role is ActuatorRole.GROW_LIGHT).turn_on is False
+    )
+
+    # 7) DRYING honors quiet_max_circulation_pct (< 25%) when not in mold_risk
+    dry_quiet = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(23, 30),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=resolve_effective_targets(GrowthPhase.DRYING),
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 58.0),
+            config=ControllerConfig(
+                quiet_hours_enabled=True,
+                quiet_hours_start=time(22, 0),
+                quiet_hours_end=time(7, 0),
+                quiet_max_circulation_pct=15.0,
+            ),
+            actuators=(
+                ActuatorStateSnapshot("fan.clip", ActuatorRole.CIRCULATION_FAN, True, 25.0),
+            ),
+        )
+    )
+    assert next(
+        c for c in dry_quiet.commands if c.role is ActuatorRole.CIRCULATION_FAN
+    ).level_pct == pytest.approx(15.0)

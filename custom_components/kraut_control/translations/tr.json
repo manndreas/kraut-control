@@ -195,7 +195,7 @@
           "electricity_price_per_kwh": "Yetiştirme maliyeti takibi için Home Assistant para biriminizde kWh başına birim fiyat.",
           "quiet_max_circulation_pct": "Küf riski olmadıkça sessiz saatlerde sirkülasyon fanı üst sınırı.",
           "tent_door_open_delay_seconds": "Cihazlar duraklatılmadan önce kapının açık kalması gereken saniye.",
-          "register_sidebar_dashboard": "Canlı KrautControl panelini Home Assistant sol menüsüne otomatik ekler."
+          "register_sidebar_dashboard": "Canlı KrautControl panelini Home Assistant sol menüsüne otomatik ekler (gizlemek için tüm kabinlerde kapatın)."
         }
       },
       "auxiliary_sensors": {

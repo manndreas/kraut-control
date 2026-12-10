@@ -195,7 +195,7 @@
           "electricity_price_per_kwh": "Preço unitário por kWh na sua moeda do Home Assistant para cálculo de custos do cultivo.",
           "quiet_max_circulation_pct": "Limite superior da circulação nas horas de silêncio salvo risco de bolor.",
           "tent_door_open_delay_seconds": "Segundos que a porta deve ficar aberta antes de pausar equipamentos.",
-          "register_sidebar_dashboard": "Regista automaticamente o painel KrautControl na barra lateral do Home Assistant."
+          "register_sidebar_dashboard": "Regista automaticamente o painel KrautControl na barra lateral do Home Assistant (desative em todas as estufas para ocultar)."
         }
       },
       "auxiliary_sensors": {

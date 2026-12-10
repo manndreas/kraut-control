@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from homeassistant.components.fan import FanEntityFeature
 from homeassistant.components.number import (
     NumberDeviceClass,
     NumberEntity,
@@ -71,6 +72,28 @@ def has_dimmable_grow_light(coordinator: KrautControlCoordinator) -> bool:
         if isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes:
             return any(mode not in ("onoff", "unknown") for mode in raw_modes)
         return True
+    return False
+
+
+def has_variable_circulation_fan(coordinator: KrautControlCoordinator) -> bool:
+    """Return True when at least one variable-speed or stepped circulation fan is configured."""
+    raw_fans = coordinator.entry.data.get(CONF_CIRCULATION_FANS)
+    if not isinstance(raw_fans, (list, tuple)):
+        return False
+    for item in raw_fans:
+        if not isinstance(item, str) or not item.strip():
+            continue
+        entity_id = item.strip()
+        if entity_id.startswith("switch."):
+            continue
+        if entity_id.startswith(("number.", "select.")):
+            return True
+        if entity_id.startswith("fan."):
+            state = coordinator.hass.states.get(entity_id)
+            if state is None or "supported_features" not in state.attributes:
+                return True
+            if int(state.attributes["supported_features"]) & FanEntityFeature.SET_SPEED:
+                return True
     return False
 
 
@@ -185,7 +208,7 @@ NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         native_step=5.0,
         mode=NumberMode.SLIDER,
         entity_category=EntityCategory.CONFIG,
-        capability_fn=lambda c: bool(c.entry.data.get(CONF_CIRCULATION_FANS)),
+        capability_fn=has_variable_circulation_fan,
     ),
     KrautControlNumberDescription(
         key="max_circulation_speed",
@@ -198,7 +221,7 @@ NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         native_step=5.0,
         mode=NumberMode.SLIDER,
         entity_category=EntityCategory.CONFIG,
-        capability_fn=lambda c: bool(c.entry.data.get(CONF_CIRCULATION_FANS)),
+        capability_fn=has_variable_circulation_fan,
     ),
     KrautControlNumberDescription(
         key="max_light_intensity",

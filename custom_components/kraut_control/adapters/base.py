@@ -141,6 +141,7 @@ class HardwareAdapter(ABC):
             )
 
         if self._is_already_converged(command):
+            self._last_applied_command = command
             return AdapterWriteResult(
                 dispatched=False,
                 coalesced=True,

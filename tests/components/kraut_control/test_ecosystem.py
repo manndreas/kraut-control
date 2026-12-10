@@ -1007,3 +1007,206 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
         hass.data[LOVELACE_DATA].dashboards[DASHBOARD_URL_PATH],
         KrautControlLovelaceDashboard,
     )
+
+
+async def test_v061_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
+    hass: HomeAssistant,
+) -> None:
+    """Verify v0.6.1 standby_fan_pct, room holds, non-lovelace panel guard, & fan gating."""
+    from homeassistant.components import frontend as ha_frontend
+    from homeassistant.components.fan import FanEntityFeature
+    from homeassistant.components.lovelace import LovelaceData
+    from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_STORAGE
+    from homeassistant.core import Context
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.const import (
+        CONF_CIRCULATION_FANS,
+        CONF_ROOM_EXTRACT_FAN,
+        CONF_ROOM_HUMIDITY_SENSORS,
+        CONF_ROOM_NAME,
+        CONF_ROOM_TEMP_SENSORS,
+        CONF_ROOM_VENTILATION_ENTITY,
+        CONF_STANDBY_BASELINE_FAN_PCT,
+        CONF_STANDBY_RELEASE_POLICY,
+        DASHBOARD_URL_PATH,
+        SUBENTRY_TYPE_LUNG_ROOM,
+    )
+    from custom_components.kraut_control.coordinator import LungRoomDomainCoordinator
+    from custom_components.kraut_control.engine import OperatingMode
+    from custom_components.kraut_control.frontend import async_sync_sidebar_dashboard
+    from custom_components.kraut_control.number import has_variable_circulation_fan
+
+    calls: list[Any] = []
+
+    async def _cap(call: Any) -> None:
+        calls.append(call)
+
+    for domain, srvs in (
+        ("fan", ("turn_on", "turn_off", "set_percentage", "set_preset_mode")),
+        ("switch", ("turn_on", "turn_off")),
+        ("number", ("set_value",)),
+    ):
+        for srv in srvs:
+            hass.services.async_register(domain, srv, _cap)
+
+    # Foreign non-lovelace panel at kraut-control must never be clobbered!
+    hass.data[LOVELACE_DATA] = LovelaceData(
+        resource_mode=MODE_STORAGE,
+        dashboards={None: None},  # type: ignore[dict-item]
+        resources=None,  # type: ignore[arg-type]
+        yaml_dashboards={},
+    )
+    ha_frontend.async_register_built_in_panel(
+        hass,
+        "custom_panel",
+        sidebar_title="Foreign Panel",
+        frontend_url_path=DASHBOARD_URL_PATH,
+    )
+
+    hass.states.async_set("sensor.v061_t", "24.0")
+    hass.states.async_set("sensor.v061_h", "55.0")
+    hass.states.async_set("sensor.v061_rt", "21.0")
+    hass.states.async_set("sensor.v061_rh", "50.0")
+    hass.states.async_set("switch.v061_circ_plug", "on")
+    hass.states.async_set(
+        "fan.v061_hrv",
+        "on",
+        {
+            "percentage": 50,
+            "preset_modes": ["low", "high"],
+            "supported_features": int(FanEntityFeature.SET_SPEED | FanEntityFeature.PRESET_MODE),
+        },
+    )
+    hass.states.async_set("number.v061_kwl", "2", {"min": 0, "max": 4, "step": 1})
+
+    # Tent 1: binary switch.* circulation fan only (no exhaust) -> quiet_hours created,
+    # min/max_circulation_speed omitted; standby_baseline_fan_pct=40% without preset!
+    t1 = MockConfigEntry(
+        domain=DOMAIN,
+        title="Binary Circ Tent",
+        data={
+            CONF_NAME: "Binary Circ Tent",
+            CONF_TEMP_SENSORS: ["sensor.v061_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.v061_h"],
+            CONF_CIRCULATION_FANS: ["switch.v061_circ_plug"],
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Shared V061 Room",
+                "unique_id": "shared_v061_room",
+                "data": {
+                    CONF_ROOM_NAME: "Shared V061 Room",
+                    CONF_ROOM_TEMP_SENSORS: ["sensor.v061_rt"],
+                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.v061_rh"],
+                    CONF_ROOM_VENTILATION_ENTITY: "number.v061_kwl",
+                    CONF_ROOM_EXTRACT_FAN: "fan.v061_hrv",
+                    CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
+                    CONF_STANDBY_BASELINE_FAN_PCT: 40.0,
+                },
+            }
+        ],
+    )
+    t1.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(t1.entry_id)
+    await hass.async_block_till_done()
+
+    # Foreign panel was preserved
+    assert DASHBOARD_URL_PATH not in hass.data[LOVELACE_DATA].dashboards
+    await async_sync_sidebar_dashboard(hass)
+    assert DASHBOARD_URL_PATH not in hass.data[LOVELACE_DATA].dashboards
+
+    # Capability gating: quiet_hours exists for circulation-only tent; speed sliders omitted for switch.*
+    assert hass.states.get("switch.binary_circ_tent_quiet_hours") is not None
+    assert hass.states.get("number.binary_circ_tent_minimum_circulation_speed") is None
+    assert hass.states.get("number.binary_circ_tent_maximum_circulation_speed") is None
+
+    # Exercise has_variable_circulation_fan across number.*, binary fan.*, and SET_SPEED fan.*
+    hass.states.async_set("fan.v061_onoff_only", "on", {"supported_features": 0})
+    fake_coord = SimpleNamespace(
+        hass=hass,
+        entry=SimpleNamespace(data={CONF_CIRCULATION_FANS: ["number.v061_kwl"]}),
+    )
+    assert has_variable_circulation_fan(fake_coord) is True  # type: ignore[arg-type]
+    fake_coord.entry.data = {CONF_CIRCULATION_FANS: ["fan.v061_onoff_only"]}
+    assert has_variable_circulation_fan(fake_coord) is False  # type: ignore[arg-type]
+    fake_coord.entry.data = {CONF_CIRCULATION_FANS: ["fan.v061_hrv"]}
+    assert has_variable_circulation_fan(fake_coord) is True  # type: ignore[arg-type]
+    fake_coord.entry.data = {CONF_CIRCULATION_FANS: [""]}
+    assert has_variable_circulation_fan(fake_coord) is False  # type: ignore[arg-type]
+
+    # Switching to Standby honors standby_baseline_fan_pct=40% on fan.v061_hrv (NOT preset "low"!)
+    arbiter = LungRoomDomainCoordinator.async_get(hass)
+    room_rt = arbiter._rooms["shared_v061_room"]
+    room_rt.was_standby = False
+    calls.clear()
+    await t1.runtime_data.coordinator.async_set_operating_mode(OperatingMode.STANDBY)
+    await hass.async_block_till_done()
+    assert any(
+        c.domain == "fan" and c.service == "set_percentage" and c.data.get("percentage") == 40
+        for c in calls
+    )
+    assert not any(c.service == "set_preset_mode" for c in calls)
+
+    # Lung-room manual override surfaces on growbox manual_hold_ends_at & status attributes
+    hass.states.async_set(
+        "fan.v061_hrv",
+        "on",
+        {
+            "percentage": 80,
+            "preset_modes": ["low", "high"],
+            "supported_features": int(FanEntityFeature.SET_SPEED | FanEntityFeature.PRESET_MODE),
+        },
+        context=Context(user_id="grower"),
+    )
+    await hass.async_block_till_done()
+    await t1.runtime_data.coordinator.async_refresh()
+    hold_st = hass.states.get("sensor.binary_circ_tent_manual_hold_ends")
+    assert hold_st is not None and hold_st.state not in ("unknown", "unavailable")
+    st = hass.states.get("sensor.binary_circ_tent_controller_status")
+    assert st is not None
+    assert st.attributes["manual_override_active"] is True
+    assert "number.v061_kwl" in st.attributes["manual_override_actuators"]
+
+    # Second tent joins shared room -> existing ventilation adapter instance is preserved
+    orig_vent_adapter = room_rt.ventilation_adapter
+    t2 = MockConfigEntry(
+        domain=DOMAIN,
+        title="Partner Tent",
+        data={
+            CONF_NAME: "Partner Tent",
+            CONF_TEMP_SENSORS: ["sensor.v061_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.v061_h"],
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Shared V061 Room",
+                "unique_id": "shared_v061_room",
+                "data": {
+                    CONF_ROOM_NAME: "Shared V061 Room",
+                    CONF_ROOM_TEMP_SENSORS: ["sensor.v061_rt"],
+                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.v061_rh"],
+                    CONF_ROOM_VENTILATION_ENTITY: "number.v061_kwl",
+                    CONF_ROOM_EXTRACT_FAN: "fan.v061_hrv",
+                    CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
+                    CONF_STANDBY_BASELINE_FAN_PCT: 40.0,
+                },
+            }
+        ],
+    )
+    t2.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(t2.entry_id)
+    await hass.async_block_till_done()
+    assert arbiter._rooms["shared_v061_room"].ventilation_adapter is orig_vent_adapter
+
+    # Unloading tent 1 keeps room's own StartupGraceTracker alive for tent 2
+    assert await hass.config_entries.async_unload(t1.entry_id)
+    assert "shared_v061_room" in arbiter._rooms
+    assert await hass.config_entries.async_unload(t2.entry_id)
+    assert "shared_v061_room" not in arbiter._rooms

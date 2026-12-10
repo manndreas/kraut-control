@@ -13,6 +13,7 @@ from homeassistant.components.humidifier import HumidifierEntityFeature
 from homeassistant.components.valve import ValveEntityFeature
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import Context, CoreState, HomeAssistant, ServiceCall
+from homeassistant.util import dt as dt_util
 
 from custom_components.kraut_control.adapters import (
     AcInfinityUisAdapter,
@@ -2146,3 +2147,179 @@ async def test_override_startup_settle_convergence_and_room_vent_number_and_melt
     assert calls[-1].data["value"] == 0
     assert await kwl_solo.async_restore_transient_snapshot() is True
     assert await kwl_solo.async_apply_standby(StandbyReleasePolicy.APPLY_BASELINE_PRESET) is True
+
+
+async def test_v061_select_safety_and_override_convergence_hardening(
+    hass: HomeAssistant,
+) -> None:
+    """Verify SelectActuatorAdapter option resolution, already_converged & standby tracking."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    calls = _register_recording_services(
+        hass,
+        {
+            "select": ("select_option",),
+            "light": ("turn_on", "turn_off"),
+        },
+    )
+    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
+
+    # 1) Grow-light select with reversed percentage options ["100%", "50%", "25%", "off"]:
+    # OFF must pick "off" (never "100%"), and 30% must pick "25%" (ascending numeric order)!
+    hass.states.async_set(
+        "select.led_steps",
+        "100%",
+        {"options": ["100%", "50%", "25%", "off"]},
+    )
+    led_sel = SelectActuatorAdapter(
+        hass,
+        actuator_id="select.led_steps",
+        role=ActuatorRole.GROW_LIGHT,
+        entity_id="select.led_steps",
+        write_guard=no_guard,
+    )
+    res_off = await led_sel.async_apply(
+        ActuatorCommand("select.led_steps", ActuatorRole.GROW_LIGHT, False),
+        now_utc=now,
+    )
+    assert res_off.dispatched is True
+    assert calls[-1].data["option"] == "off"
+
+    res_low = await led_sel.async_apply(
+        ActuatorCommand("select.led_steps", ActuatorRole.GROW_LIGHT, True, level_pct=30.0),
+        now_utc=now,
+    )
+    assert res_low.dispatched is True
+    assert calls[-1].data["option"] == "25%"
+
+    # 2) Select with ["auto", "off", "low", "high"]: skips "auto" for OFF and speed steps
+    hass.states.async_set(
+        "select.fan_modes",
+        "high",
+        {"options": ["auto", "off", "low", "high"]},
+    )
+    fan_sel = SelectActuatorAdapter(
+        hass,
+        actuator_id="select.fan_modes",
+        role=ActuatorRole.CIRCULATION_FAN,
+        entity_id="select.fan_modes",
+        write_guard=no_guard,
+    )
+    await fan_sel.async_apply(
+        ActuatorCommand("select.fan_modes", ActuatorRole.CIRCULATION_FAN, False),
+        now_utc=now,
+    )
+    assert calls[-1].data["option"] == "off"
+    await fan_sel.async_apply(
+        ActuatorCommand("select.fan_modes", ActuatorRole.CIRCULATION_FAN, True, level_pct=20.0),
+        now_utc=now,
+    )
+    assert calls[-1].data["option"] == "low"
+
+    # 3) Grow-light select with NO recognizable OFF option refuses to guess opts[0]
+    hass.states.async_set("select.led_no_off", "high", {"options": ["low", "high"]})
+    led_unsafe = SelectActuatorAdapter(
+        hass,
+        actuator_id="select.led_no_off",
+        role=ActuatorRole.GROW_LIGHT,
+        entity_id="select.led_no_off",
+        write_guard=no_guard,
+    )
+    res_refused = await led_unsafe.async_apply(
+        ActuatorCommand("select.led_no_off", ActuatorRole.GROW_LIGHT, False),
+        now_utc=now,
+    )
+    assert res_refused.dispatched is False
+    assert res_refused.reason == "no_off_option"
+
+    # Unavailable select entity refuses to dispatch guessed options
+    sel_unavail = SelectActuatorAdapter(
+        hass,
+        actuator_id="select.not_loaded",
+        role=ActuatorRole.GROW_LIGHT,
+        entity_id="select.not_loaded",
+        write_guard=no_guard,
+    )
+    res_unavail = await sel_unavail.async_apply(
+        ActuatorCommand("select.not_loaded", ActuatorRole.GROW_LIGHT, False),
+        now_utc=now,
+    )
+    assert res_unavail.dispatched is False
+    assert res_unavail.reason == "entity_unavailable"
+
+    # 4) already_converged records _last_applied_command so later polling jitter != manual_override
+    clock = [300.0]
+    tracker = ManualOverrideTracker(
+        hass,
+        hold_minutes=30.0,
+        echo_suppression_seconds=15.0,
+        monotonic_fn=lambda: clock[0],
+    )
+    hass.states.async_set(
+        "light.boot_on",
+        "on",
+        {"brightness": 254, "supported_color_modes": ["brightness"]},
+    )
+    light_ad = LightActuatorAdapter(
+        hass,
+        actuator_id="light.boot_on",
+        role=ActuatorRole.GROW_LIGHT,
+        entity_id="light.boot_on",
+        override_tracker=tracker,
+    )
+    tracker.async_start()
+    conv_res = await light_ad.async_apply(
+        ActuatorCommand("light.boot_on", ActuatorRole.GROW_LIGHT, True, level_pct=100.0),
+        now_utc=now,
+    )
+    assert conv_res.coalesced is True
+    assert light_ad.is_converged_with_last_command() is True
+    clock[0] = 350.0
+    hass.states.async_set(
+        "light.boot_on",
+        "on",
+        {"brightness": 255, "supported_color_modes": ["brightness"]},
+    )
+    await hass.async_block_till_done()
+    assert tracker.is_on_hold("light.boot_on") is False
+
+    # 5) RoomVentilationAdapter standby records _last_applied_command -> late echo != override
+    hass.states.async_set(
+        "select.kwl_standby",
+        "high",
+        {"options": ["inactive", "low", "medium", "high"]},
+    )
+    kwl_ad = RoomVentilationAdapter(
+        hass,
+        actuator_id="select.kwl_standby",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="select.kwl_standby",
+        override_tracker=tracker,
+    )
+    tracker.async_start()
+    assert (
+        await kwl_ad.async_apply_standby(
+            StandbyReleasePolicy.APPLY_BASELINE_PRESET,
+            baseline_preset="low",
+        )
+        is True
+    )
+    clock[0] = 400.0  # Past 15s echo suppression window
+    hass.states.async_set(
+        "select.kwl_standby",
+        "low",
+        {"options": ["inactive", "low", "medium", "high"]},
+    )
+    await hass.async_block_till_done()
+    assert tracker.is_on_hold("select.kwl_standby") is False
+
+    # active_holds() returns active holds and prunes expired holds
+    hass.states.async_set(
+        "select.kwl_standby",
+        "medium",
+        {"options": ["inactive", "low", "medium", "high"]},
+        context=Context(user_id="grower"),
+    )
+    await hass.async_block_till_done()
+    assert "select.kwl_standby" in tracker.active_holds()
+    assert tracker.active_holds(now_utc=dt_util.utcnow() + timedelta(hours=2)) == {}
+    tracker.async_stop()

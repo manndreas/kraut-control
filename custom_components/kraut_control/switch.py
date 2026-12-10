@@ -13,6 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import (
+    CONF_CIRCULATION_FANS,
     CONF_EXHAUST_FAN,
     CONF_GROW_LIGHT,
     CONF_QUIET_HOURS_ENABLED,
@@ -43,7 +44,9 @@ SWITCH_DESCRIPTIONS: tuple[KrautControlSwitchDescription, ...] = (
         option_key=CONF_QUIET_HOURS_ENABLED,
         default_value=False,
         entity_category=EntityCategory.CONFIG,
-        capability_fn=lambda c: bool(c.entry.data.get(CONF_EXHAUST_FAN)),
+        capability_fn=lambda c: bool(
+            c.entry.data.get(CONF_EXHAUST_FAN) or c.entry.data.get(CONF_CIRCULATION_FANS)
+        ),
     ),
     KrautControlSwitchDescription(
         key="auto_tending_enabled",

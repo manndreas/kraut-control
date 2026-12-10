@@ -95,6 +95,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
             last_door_open_utc=prev.last_door_open_utc,
             last_tick_utc=prev.last_tick_utc,
             stability_score_ema=prev.stability_score_ema,
+            ppfd_target_dim_pct=prev.ppfd_target_dim_pct,
         )
         if (
             state.active_phase

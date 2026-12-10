@@ -2,6 +2,54 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.6.1] - 2026-12-10
+
+### Fixed
+
+- **PPFD Closed-Loop Stability & Quantized Dimmer Support:** Persisted the
+  steady-state `ppfd_target_dim_pct` target in `PersistentCounters` and
+  `KrautControlStore` so `ppfd_target` mode no longer collapses sunrise/sunset
+  ramps, thermal light dimming, or post-inspection recovery, and sub-deadband
+  slew increments accumulate cleanly across `light.*` deadbands and stepped
+  `number.*`/`select.*` dimmers without deadlocking.
+- **Stepped `select.*` Grow-Light & Fan Safety:** Hardened
+  `SelectActuatorAdapter` to recognize standard off tokens (`off`, `inactive`,
+  `none`, `0`, `0%`, `aus`, etc.) at any list position, skip `auto` modes when
+  mapping speed steps, sort numeric/percentage options ascending, and refuse to
+  guess an unrecognized off option on `grow_light` entities (preventing dark-
+  period light leaks) or dispatch guessed options while an entity is
+  unavailable.
+- **Inspection Light Visibility & Standby/Curing Support:** Prioritized
+  `ControllerStatus.INSPECTION_LIGHT` above routine `P3` climate states (while
+  preserving `P0` emergencies, `P1` mold guard, and accurate `ClimateEntity`
+  `hvac_action` reporting), enabled `Inspection Light` in `Standby`/`Curing`
+  with exact automatic turn-off wakeup, and surfaced shared Lung-Room manual
+  override holds in `manual_hold_ends_at`, `status` attributes, and the
+  dashboard **Resume autopilot** visibility condition.
+- **Sidebar Dashboard Sync & Panel Collision Guard:** Deferred live sidebar
+  `notify_updated()` broadcasts until after `async_setup_entry` transitions to
+  `LOADED` (preventing transient missing views on reload or multi-tent setup)
+  and guarded against overwriting non-Lovelace panels registered at
+  `kraut-control`.
+- **Manual Override & Shared Lung-Room Hardening:** Recorded
+  `_last_applied_command` on `already_converged` ticks as well as
+  `RoomVentilationAdapter` standby/restore writes, gave each shared Lung Room
+  its own lifecycle-scoped `StartupGraceTracker`, preserved existing shared
+  room adapter instances across multi-tent joins/reloads, and prevented the
+  default `"low"` preset fallback from overriding an explicitly configured
+  `standby_baseline_fan_pct`.
+- **Capability Gating & Drying Quiet Hours:** Exposed `quiet_hours_enabled`
+  whenever either exhaust or circulation fans are configured, omitted
+  `min_circulation_speed` / `max_circulation_speed` sliders for binary-only
+  `switch.*` or on/off-only circulation fans, and honored
+  `quiet_max_circulation_pct` during `Drying` (with `P1` mold override intact).
+
+### Changed
+
+- **Translation & Test Parity:** Extended `test_strings.py` to validate key and
+  placeholder parity across all 10 translation files and clarified multi-tent
+  sidebar toggle behavior in UI copy and documentation.
+
 ## [0.6.0] - 2026-12-10
 
 ### Added

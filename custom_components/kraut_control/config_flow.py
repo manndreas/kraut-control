@@ -239,6 +239,7 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
                 last_door_open_utc=prev.last_door_open_utc,
                 last_tick_utc=prev.last_tick_utc,
                 stability_score_ema=prev.stability_score_ema,
+                ppfd_target_dim_pct=None if phase_changed else prev.ppfd_target_dim_pct,
             )
             changed = True
 

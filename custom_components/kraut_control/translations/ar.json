@@ -195,7 +195,7 @@
           "electricity_price_per_kwh": "سعر الوحدة لكل كيلوواط ساعة بعملة Home Assistant لتتبع تكلفة دورة الزراعة.",
           "quiet_max_circulation_pct": "الحد الأعلى لمراوح التدوير أثناء ساعات الهدوء ما لم يوجد خطر عفن.",
           "tent_door_open_delay_seconds": "عدد الثواني التي يجب أن يبقى فيها الباب مفتوحاً قبل إيقاف الأجهزة مؤقتاً.",
-          "register_sidebar_dashboard": "يسجل لوحة تحكم KrautControl تلقائياً في القائمة الجانبية لـ Home Assistant."
+          "register_sidebar_dashboard": "يسجل لوحة تحكم KrautControl تلقائياً في القائمة الجانبية لـ Home Assistant (عطّله في جميع الخيام لإخفائه)."
         }
       },
       "auxiliary_sensors": {

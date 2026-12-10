@@ -195,7 +195,7 @@
           "quiet_max_circulation_pct": "Upper circulation fan ceiling during quiet hours unless mold risk overrides it.",
           "tent_door_open_delay_seconds": "Seconds the tent door must stay open before auto-tending pauses appliances.",
           "electricity_price_per_kwh": "Unit price per kWh in your Home Assistant currency for grow-run cost tracking.",
-          "register_sidebar_dashboard": "Automatically registers the live KrautControl sections dashboard in the left sidebar."
+          "register_sidebar_dashboard": "Automatically registers the live KrautControl sections dashboard in the left sidebar (disable on all growboxes to hide)."
         }
       },
       "auxiliary_sensors": {

@@ -70,11 +70,13 @@ class KrautControlSensorDescription(SensorEntityDescription):
 
 
 def _manual_hold_max_until(data: GrowboxCoordinatorData) -> datetime | None:
+    now = data.snapshot.now_utc
     holds = [
         a.manual_hold_until
         for a in data.snapshot.actuators
-        if a.manual_hold_until is not None and a.manual_hold_until > data.snapshot.now_utc
+        if a.manual_hold_until is not None and a.manual_hold_until > now
     ]
+    holds.extend(until for until in data.room_manual_holds.values() if until > now)
     return max(holds) if holds else None
 
 
@@ -112,6 +114,9 @@ def _status_extra_attributes(data: GrowboxCoordinatorData) -> Mapping[str, Any]:
         for a in data.snapshot.actuators
         if a.manual_hold_until is not None and a.manual_hold_until > now
     ]
+    for room_act_id, room_until in sorted(data.room_manual_holds.items()):
+        if room_until > now and room_act_id not in held_actuators:
+            held_actuators.append(room_act_id)
     return {
         "reason_key": data.result.reason_key,
         "active_priority": data.result.active_priority.name,
