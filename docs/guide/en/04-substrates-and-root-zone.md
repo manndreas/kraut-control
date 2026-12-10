@@ -67,10 +67,13 @@ When a pot stays waterlogged, oxygen diffuses `~10,000×` slower through water t
 **Cation Exchange Capacity (CEC)** describes a substrate's ability to store positively charged nutrient ions (`Ca²⁺`, `Mg²⁺`, `K⁺`, `NH₄⁺`) and trade them smoothly with roots:
 
 - **Organic soil & humus** have high CEC and buffer gradual nutrient release naturally.
-- **Unbuffered coco coir** locks onto `Ca²⁺` and `Mg²⁺` while dumping excess `K⁺` and `Na⁺`. Always buy **pre-washed, Ca/Mg-buffered coco** (or soak raw bricks twice in a Cal-Mag solution before planting) and include Cal-Mag in every feed.
+- **Unbuffered coco coir** locks onto `Ca²⁺` and `Mg²⁺` while dumping excess `K⁺` and `Na⁺`. Always buy **pre-washed, Ca/Mg-buffered coco** (or soak raw bricks twice in a Cal-Mag solution before planting). With soft/RO water or a nutrient line not made for coco, add Cal-Mag to every feed; coco-specific base nutrients and moderately hard tap water often already cover it — check your base EC and the label.
 - **Rockwool & expanded clay** have virtually zero CEC — every mineral must arrive dissolved at exact target pH and EC.
 
 ## Dryback & Crop Steering Basics
+
+> [!NOTE]
+> **Advanced topic:** Crop steering pays off mainly with Coco/Rockwool, automated drip irrigation, and calibrated moisture sensors. On your first soil grow you can safely skip this section — the hand-watering basics above are all you need.
 
 **Dryback** is the percentage drop in Volumetric Water Content (`VWC`) between irrigation cycles. Especially in Coco and Rockwool, steering dryback shapes hormone signaling:
 

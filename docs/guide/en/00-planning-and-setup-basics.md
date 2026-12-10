@@ -4,14 +4,14 @@
 
 **Reading time:** ~6 min · **Related tech doc:** [Setup Guide](../../SETUP.md)
 
-Before you germinate a single seed or buy your first sensor, a little upfront planning prevents 80% of the headaches indoor growers run into later. Most climate battles, cramped canopies, loud fans, and unexpected odor problems start with a mismatched tent size, an unsuited room, or undersized hardware. This opening chapter walks through the practical fundamentals of choosing your growbox dimensions, planning vertical clearance, sizing your LED and exhaust fan properly, and picking a room that works *with* your setup rather than against it.
+Before you germinate a single seed or buy your first sensor, a little upfront planning prevents most of the headaches indoor growers run into later. Most climate battles, cramped canopies, loud fans, and unexpected odor problems start with a mismatched tent size, an unsuited room, or undersized hardware. This opening chapter walks through the practical fundamentals of choosing your growbox dimensions, planning vertical clearance, sizing your LED and exhaust fan properly, picking a room that works *with* your setup rather than against it, and the safety rules that matter most.
 
 > [!TIP]
 > **At a Glance (TL;DR)**
 >
 > - **Vertical height matters as much as floor area:** Plan for `180–200 cm` tent height whenever space allows — pot, hanging LED, carbon filter, and safe lamp distance eat `80–100 cm` fast.
 > - **Match plant count to canopy area, not pot count:** One well-trained plant can easily fill `60 × 60 cm` or `80 × 80 cm`; crowding too many pots invites mold and uneven lighting.
-> - **Oversize your EC exhaust fan and run it slow (`25–45%`):** A larger fan dimmed down moves the same air at a fraction of the noise while leaving headroom for hot summer days.
+> - **Oversize your EC exhaust fan and run it slow (`25–50%`):** A larger fan dimmed down moves the same air at a fraction of the noise while leaving headroom for hot summer days.
 > - **Your Lung Room sets your climate floor:** A tent can never be cooler or drier than the intake air surrounding it.
 
 ## On This Page
@@ -22,6 +22,7 @@ Before you germinate a single seed or buy your first sensor, a little upfront pl
 - [Choosing the Location (Your Lung Room)](#choosing-the-location-your-lung-room)
 - [Sizing LED Light & Exhaust Hardware](#sizing-led-light--exhaust-hardware)
 - [Starter Equipment Checklist](#starter-equipment-checklist)
+- [Safety & Responsibility](#safety--responsibility)
 - [How KrautControl Helps](#how-krautcontrol-helps)
 - [Scientific References](#scientific-references)
 
@@ -85,7 +86,7 @@ A quick, reliable baseline for air exchange is refreshing the tent volume **`1�
 - **`60 × 60` to `80 × 80 cm`:** `100 mm` or `125 mm` EC inline fan (`~250–400 m³/h` max), run quietly at `25–50%`.
 - **`100 × 100 cm` (`300–400 W`):** `150 mm` EC inline fan (`~500–650 m³/h` max), run quietly at `25–50%`.
 - **`120 × 120 cm` (`450–600 W`):** `150–160 mm` EC inline fan (`~680–800 m³/h` max), leaving quiet summer headroom after carbon-filter static pressure drop.
-- **Match the carbon filter's rated airflow** to your fan's *operating* range — filters perform best between `25%` and `100%` of their rated `m³/h` (pulling air far too slowly or far too fast reduces contact time or creates noise).
+- **Match the carbon filter to the fan:** The filter's rated airflow should be at least your fan's *real* maximum. An undersized filter chokes the fan, gets loud, and leaks odor. A moderately larger filter does no harm — slower air through the carbon actually *increases* contact time. Going beyond roughly twice the fan's need only costs space and money.
 - **Prefer EC (brushless DC) motors** over cheap AC fans: EC fans dim smoothly without humming and use far less electricity.
 
 ## Starter Equipment Checklist
@@ -98,9 +99,18 @@ Focus your initial budget on the fundamentals that directly govern plant health 
 | **Essential** | `1–2` gentle oscillating canopy circulation fans | Prevents stagnant humid pockets and strengthens stems |
 | **Essential** | `2` accurate digital temp/RH sensors (canopy + Lung Room) | Reliable climate & VPD control (calibrate/compare side-by-side first) |
 | **Essential** | Pots + saucers/drip tray + watering can or pressure sprayer | Clean runoff management and healthy root aeration |
-| **Essential** | Reliable `pH` meter (or drops for soil) + `EC` meter (for Coco/mineral feeds) | Eliminates 80% of nutrient guesswork |
+| **Essential** | Reliable `pH` meter (or drops for soil) + `EC` meter (for Coco/mineral feeds) | Replaces nutrient guesswork with real measurements |
 | **Essential** | `30×–60×` jeweler's loupe + clean pruning snips + `70%` alcohol | Pest scouting, clean training, and accurate trichome harvest checks |
 | **Nice to Have** | Humidifier / Lung-Room dehumidifier, smart power plugs, leak sensor, irrigation pump, BLE jar hygrometers | Automation, flood protection, and effortless `60/60` drying/curing |
+
+## Safety & Responsibility
+
+A growbox is a 24/7 appliance that combines water, heat, and chemicals in a small space — a few firm rules protect you, your home, and the people around you:
+
+- **Electrical:** Run everything on a circuit protected by an **RCD/GFCI**, never daisy-chain power strips, and add up the continuous load of all devices before you start. Power strips and drivers belong **above** any possible water line — route cables with a downward **drip loop** so water cannot run along them into plugs.
+- **Fire safety:** Use only properly certified equipment, never bury drivers or plugs under insulation or fabric, and mount a **smoke detector** near the tent.
+- **Chemicals:** Handle pH-Down (phosphoric or nitric acid) and bleach with gloves and eye protection, store them out of children's reach, and **never mix bleach with acids** — it releases toxic chlorine gas.
+- **Laws & people around you:** Rules for home cultivation differ widely between countries and regions (e.g. plant counts, possession limits, storage). Check the rules that apply to you before you start, follow them, and make sure children, pets, and unauthorized people cannot access plants, harvest, or chemicals.
 
 ## How KrautControl Helps
 

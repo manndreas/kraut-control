@@ -83,7 +83,7 @@ The single highest mold window in indoor growing occurs **15–45 minutes after 
 **Four proven habits to eliminate night spikes:**
 
 - **Stop watering `2–3 hours` before lights-off** so transpiration tapers before darkness arrives.
-- **Keep day/night drop moderate (`2–4 °C`)** — and even tighter (`~2 °C`) during Stretch to curb stem elongation.
+- **Keep day/night drop moderate (`2–4 °C`)** — and even tighter (`~2 °C`) during Stretch, which likely helps curb stem elongation (well documented in ornamentals, hardly studied in kraut).
 - **Schedule lights-on at night during hot summers** (`20:00–08:00` for `12/12`) so cool night air offsets LED heat while warm daytime air keeps dark-period RH down!
 - **Condition the Lung Room (`<= 62% RH`):** Dehumidifying the surrounding room is far gentler and avoids trapping compressor waste heat inside a small tent.
 

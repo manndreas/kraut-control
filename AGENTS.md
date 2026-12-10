@@ -1,84 +1,135 @@
 # AGENTS.md
 
+Guidance for AI agents and contributors working in this repository. Rationale
+and architecture details live in [docs/dev/DEVELOPER.md](./docs/dev/DEVELOPER.md)
+and [docs/dev/plans/MASTER_PLAN.md](./docs/dev/plans/MASTER_PLAN.md); this file
+holds the actionable rules.
+
 ## Project
 
-- Home Assistant custom integration for brand-agnostic growbox climate, VPD,
-  photoperiod, lung-room, and irrigation automation
-- Integration name: `KrautControl`
-- Repository / package slug: `kraut-control`
-- Integration domain: `kraut_control`
+- **KrautControl** — Home Assistant custom integration for brand-agnostic
+  growbox climate, Leaf-VPD, photoperiod, lung-room, irrigation, drying, and
+  curing automation
+- Repository / package slug: `kraut-control` · integration domain:
+  `kraut_control` · Python `3.14` · Home Assistant `>= 2026.11.0`
 
-## Important files
+## Setup & Quick Check
 
-- `docs/dev/plans/MASTER_PLAN.md`: authoritative product specification, UX rules,
-  architecture layers, feature catalog, and milestone checklist (`[ ]` / `[x]`)
-- `docs/dev/IDEAS.md`: lightweight backlog for future feature wishes and
-  deferred post-`v1.0` ideas
-- `docs/dev/DEVELOPER.md`: core architectural invariants and design rules
-- `custom_components/kraut_control/manifest.json`: Home Assistant metadata and
-  integration version
-- `custom_components/kraut_control/const.py`: Home Assistant-free domain
-  constants and defaults
-- `custom_components/kraut_control/config_flow.py`: multi-tent setup wizard
-  (keep `<= 3` concise steps, mid-run safe, supporting `1..N` growboxes)
-- `custom_components/kraut_control/engine/`: pure clock-free Python
-  psychrometrics, sensor fusion, phase/substrate profiles, 5-tier priority
-  controller, multi-tent lung-room arbiter, and irrigation state machine
-- `custom_components/kraut_control/adapters/`: entity-domain and composite
-  hardware adapters (standard HA entities, AC Infinity UIS, room ventilation,
-  smart plugs with power monitoring, irrigation valves/pumps, `event.context`
-  manual-override tracking)
-- `custom_components/kraut_control/frontend/`: thin-JS wrapper for the
-  Python-backed Lovelace `sections` dashboard strategy (`custom:kraut-control`)
-- `tests/components/kraut_control/`: pytest suite, Windows POSIX shims, and
-  Syrupy snapshots
-- `tools/`: standalone simulation and verification scripts
+The local virtual environment lives in `.venv` (tools are not on `PATH` unless
+it is activated):
 
-## Working rules
+```bash
+python3.14 -m venv .venv && .venv/bin/pip install -r requirements-test.txt  # one-time
+source .venv/bin/activate
+```
 
-- Preserve **Progressive Disclosure** and **Multi-Tent Independence**: support
-  `1..N` growbox `ConfigEntries` (`single_config_entry = False`), keep the
-  initial `ConfigFlow` `<= 3` concise steps, and never create entities for
-  unconfigured capabilities
-- Keep `docs/dev/plans/MASTER_PLAN.md` checkboxes up to date as milestones and
-  work items are completed or refined
+Full local check (mirrors `.github/workflows/ci.yml`):
+
+```bash
+ruff format --check custom_components tests tools
+ruff check custom_components tests tools
+mypy
+npx --yes pyright@1.1.414 --pythonpath "$(command -v python)" custom_components tests tools
+pytest -n auto --dist worksteal --cov --cov-report=term
+git ls-files -z -- '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.0
+```
+
+## Repository Map
+
+| Path | Contents |
+| --- | --- |
+| `custom_components/kraut_control/engine/` | Pure, clock-free physics: psychrometrics, sensor fusion, phase/substrate profiles (`profiles.py`), 5-tier controller, lung-room arbiter, irrigation state machine |
+| `custom_components/kraut_control/adapters/` | Entity-domain and composite hardware adapters, `event.context` manual-override tracking |
+| `coordinator.py`, `lung_room.py`, `run_lifecycle.py`, `snapshots.py`, `export.py` | Home Assistant runtime glue, run history, camera snapshots, report export |
+| `config_flow.py`, `options_flow.py`, `subentry_flow.py`, `flow_helpers.py` | Setup wizard (`<= 3` steps), options, and subentries (`lung_room`, `irrigation_zone`, `phase_recipe`, `curing_container`) |
+| `store.py`, `migration.py` | Versioned runtime `Store` and config-entry migrations |
+| `services.py` + `services.yaml`, `trigger.py` + `triggers.yaml`, `condition.py` + `conditions.yaml` | Service actions, automation triggers, and conditions |
+| `strings.json`, `translations/*.json`, `icons.json` | UI strings (10 languages) and entity/service icons |
+| `frontend/` | Python-built Lovelace dashboard strategy (`dashboard.py`), Field Guide builders (`field_guide.py`), zero-build JS cards |
+| `docs/` | User docs; `docs/guide/{en,de}/` is the bilingual Kraut Field Guide; `docs/dev/` holds developer docs and plans |
+| `blueprints/automation/kraut_control/` | Importable critical-safety alert blueprint |
+| `tests/components/kraut_control/` | pytest suite with Syrupy snapshots (`snapshots/`) and Windows POSIX shims |
+| `tools/` | Climate simulator and screenshot generator (`capture_screenshots.py`, uses `.venv-screenshots`) |
+
+## Invariants
+
+1. **Progressive disclosure & multi-tent independence:** Support `1..N`
+   growbox `ConfigEntries` (`single_config_entry = False`), keep the initial
+   `ConfigFlow` `<= 3` concise, mid-run-safe steps, model optional subsystems
+   as subentries, and never create entities for unconfigured capabilities.
+2. **Pure engine:** `engine/` and `const.py` never import `homeassistant`,
+   `asyncio`, `datetime.now()`, or `time.monotonic()`. Time enters only via
+   `TickSnapshot` (`now_utc`, `local_time`); the engine maps
+   `TickSnapshot -> TickResult` deterministically.
+3. **Safety stack is non-negotiable:** Never weaken the `P0`–`P4` priority
+   order described in [docs/PHASES_AND_VPD.md](./docs/PHASES_AND_VPD.md) (leak
+   cutoffs, irrigation pulse/daily/`ΔVWC` watchdogs, thermal light shutoff,
+   lung-room and late-flower mold ceilings). A lower tier must never override a
+   higher one.
+4. **Protect flowering nights:** Whenever `dark_period_light_leak_guard` is
+   active and the photoperiod window is dark, nothing may switch on a grow
+   light or capture a camera snapshot — including comfort features such as the
+   inspection light. Enforce this in the engine *and* refuse the user action.
+5. **Stable identities & Recorder hygiene:** Base `unique_id`s on immutable
+   `entry.entry_id` / `subentry.subentry_id`, use `has_entity_name = True`, and
+   prefer translated `SensorDeviceClass.ENUM` / `TIMESTAMP` sensors over
+   free-text states.
+6. **"Kraut" terminology:** User-facing text, docs, and the Field Guide say
+   "kraut", never the botanical genus name. Scientific citations keep their
+   original titles with the genus written as `Ca…is`. The guide test fails on
+   the full term.
+7. **Hassfest compliance:** Declare every imported
+   `homeassistant.components.*` integration in `manifest.json`
+   (`dependencies` / `after_dependencies`), never wrap `{placeholder}` tokens in
+   quotes (e.g. `'{name}'`), use only `[a-z0-9_-]+` translation keys without
+   leading/trailing `_` or `-`, and avoid `device` filters in `services.yaml`
+   `target` blocks.
+
+## Change Checklist
+
+When you change… update all of these together:
+
+| Change | Also update |
+| --- | --- |
+| Any UI string / error message | `strings.json`, `translations/en.json` (must be identical), and all other `translations/*.json` with the same keys and placeholders (`test_strings.py`) |
+| New or changed entity | Capability gating, `strings.json` + translations, `icons.json`, `docs/CONTROLS.md`, dashboard (`frontend/dashboard.py`) if user-visible |
+| New or changed service action | `services.yaml`, `services.py`, strings + translations, `icons.json`, `docs/CONTROLS.md` |
+| Trigger or condition | `trigger.py` / `condition.py`, `triggers.yaml` / `conditions.yaml`, strings + translations, `docs/AUTOMATION_EXAMPLES.md`, blueprint if safety-relevant |
+| Phase or substrate profile (`engine/profiles.py`) | Field Guide tables in `docs/guide/{en,de}/`, `FALLBACK_PHASES` / `FALLBACK_SUBSTRATES` in `frontend/kraut-control-field-guide-card.js` (`test_field_guide.py` checks sync), `docs/PHASES_AND_VPD.md`, `docs/IRRIGATION.md` |
+| Persisted runtime state (`store.py`) | Bump `STORAGE_MINOR_VERSION` and migrate old data |
+| Config-entry data or options schema | Bump `CONFIG_ENTRY_MINOR_VERSION` and extend `migration.py` |
+| Field Guide content | Keep EN and DE structurally identical (same sections, tables, and references); check `frontend/field_guide.py` tips and the JS card's triage and chapter summaries |
+| Visible dashboard or config-flow UI | Snapshots (`pytest --snapshot-update`, then review the diff line by line); regenerate README screenshots per [docs/dev/DEVELOPER.md](./docs/dev/DEVELOPER.md) when the look changes noticeably |
+
+## Validation & Quality Gates
+
+- **Coverage gate:** `>= 98%` statement + branch coverage (`pyproject.toml`).
+  The project sits close to the threshold, so every new branch needs a test.
+- **Tests that would fail without the change:** Add focused tests for new
+  behavior or fixes, preferably in the existing test module for that area.
+- **Typing:** `mypy --strict` on `custom_components/kraut_control` and
+  `pyright` on `custom_components`, `tests`, and `tools`.
+- **JavaScript cards:** No build step; run `node --check <file>` after editing.
+- **Tool versions:** CI pins `ruff==0.17.6`, `pyright@1.1.414`, and
+  `markdownlint-cli2@0.24.0`; prefer the same versions locally.
+- **Hassfest:** Run locally only when Docker is available
+  (`docker run --rm -v "$PWD":/github/workspace ghcr.io/home-assistant/hassfest`);
+  otherwise rely on the CI `Hassfest` and `HACS Validation` jobs.
+
+## Docs, Changelog & Release
+
 - For every notable feature, user-facing change, or architectural refactor,
-  proactively update `CHANGELOG.md` (`## [Unreleased]`), `README.md`, and any
-  affected user or developer docs (`docs/*.md`, `docs/dev/IDEAS.md`,
-  `docs/dev/INTEGRATION_QUALITY_SCALE.md`, `docs/dev/DEVELOPER.md`) before
-  committing
-- Keep `engine/` strictly pure and clock-free (`TickSnapshot -> TickResult` with
-  zero `homeassistant`, `datetime.now()`, `time.monotonic()`, or `asyncio`
-  imports) so physics, multi-tent arbitration, and safety interlocks can be
-  tested deterministically
-- Base entity `unique_id`s on immutable `entry.entry_id` (and
-  `subentry.subentry_id`), never on mutable display names, and avoid Recorder
-  churn by using `SensorDeviceClass.ENUM` and `SensorDeviceClass.TIMESTAMP`
-- Never weaken the 5-tier safety priority stack (leak cutoffs, irrigation
-  pulse/daily/`ΔVWC` watchdogs, over-temperature light shutoff, lung-room and
-  late-flower mold ceilings)
-- When changing versioned release metadata, update
-  `custom_components/kraut_control/manifest.json`, `pyproject.toml`, and
-  `CHANGELOG.md` together
-- Keep `custom_components/kraut_control/manifest.json` (`dependencies` /
-  `after_dependencies`), `strings.json`, `translations/*.json`, and
-  `services.yaml` Hassfest-compliant: declare every imported
-  `homeassistant.components.*` integration (such as `recorder` or `lovelace`),
-  never wrap `{placeholder}` tokens in single quotes (e.g. `'{name}'`), use
-  only `[a-z0-9_-]+` translation keys without leading/trailing `_` or `-`, and
-  avoid `device` filters in `services.yaml` `target` blocks
-
-## Validation
-
-- Run tests with `pytest -n auto --dist worksteal --cov --cov-report=term`
-- Lint and format with `ruff format --check custom_components tests tools` and
-  `ruff check custom_components tests tools`
-- Type-check with `mypy` and
-  `npx --yes pyright@1.1.414 --pythonpath "$(command -v python)" custom_components tests tools`
-- Lint Markdown with
-  `git ls-files -z -- '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.0`
-- Run Hassfest locally when Docker is available:
-  `docker run --rm -v "$PWD":/github/workspace ghcr.io/home-assistant/hassfest`
-- After pushing, verify that all GitHub Actions `CI` jobs (including `Hassfest`
-  and `HACS Validation`) pass using `gh run list --limit 3` / `gh run watch`
-  before reporting completion
+  update `CHANGELOG.md` under `## [Unreleased]` (Keep a Changelog sections
+  `Added` / `Changed` / `Fixed`, written for users), `README.md`, and affected
+  docs in `docs/` and `docs/dev/` before committing.
+- Keep `docs/dev/plans/MASTER_PLAN.md` checkboxes current and park post-`v1.0`
+  ideas in `docs/dev/IDEAS.md`.
+- **Versioning:** Change the version in `custom_components/kraut_control/manifest.json`,
+  `pyproject.toml`, and `CHANGELOG.md` together (including the compare links at
+  the bottom of the changelog). Releases are created by pushing
+  a `vX.Y.Z` tag on `main` after CI is green; `release.yml` rejects tags that
+  disagree with both version files.
+- **Commits:** Conventional Commits (`feat(scope): …`, `fix(scope): …`,
+  `docs: …`, `chore(release): …`).
+- After pushing, verify that all GitHub Actions `CI` jobs pass
+  (`gh run list --limit 3` / `gh run watch`) before reporting completion.

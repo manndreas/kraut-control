@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from types import MappingProxyType
@@ -404,3 +405,37 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     card_cfg = dash_en["views"][-1]["sections"][0]["cards"][1]
     assert "active_substrate" not in card_cfg
     assert "live_telemetry" not in card_cfg
+
+
+def _parse_js_fallback_array(source: str, const_name: str) -> list[dict[str, object]]:
+    """Parse a plain JS object-literal array constant (``const NAME = [...];``) into Python."""
+    match = re.search(rf"^const {const_name} = (\[.*?^\]);", source, re.MULTILINE | re.DOTALL)
+    assert match is not None, f"{const_name} not found in field guide card"
+    literal = re.sub(r"^(\s*)([A-Za-z_]\w*):", r'\1"\2":', match.group(1), flags=re.MULTILINE)
+    literal = re.sub(r",(\s*[\]}])", r"\1", literal)
+    parsed = json.loads(literal)
+    assert isinstance(parsed, list)
+    return parsed
+
+
+def test_field_guide_card_fallback_data_matches_python_profiles() -> None:
+    """Keep the JS card's offline fallback tables in sync with PHASE/SUBSTRATE_PROFILES."""
+    card_js = (
+        _REPO_ROOT / "custom_components/kraut_control/frontend/kraut-control-field-guide-card.js"
+    ).read_text(encoding="utf-8")
+
+    expected_phases = {row["phase"]: row for row in serialize_phase_reference()}
+    fallback_phases = _parse_js_fallback_array(card_js, "FALLBACK_PHASES")
+    assert [row["phase"] for row in fallback_phases] == list(expected_phases)
+    for row in fallback_phases:
+        expected = expected_phases[str(row["phase"])]
+        for key, value in row.items():
+            assert value == expected[key], f"FALLBACK_PHASES[{row['phase']}].{key} drifted"
+
+    expected_subs = {row["substrate"]: row for row in serialize_substrate_reference()}
+    fallback_subs = _parse_js_fallback_array(card_js, "FALLBACK_SUBSTRATES")
+    assert [row["substrate"] for row in fallback_subs] == list(expected_subs)
+    for row in fallback_subs:
+        expected = expected_subs[str(row["substrate"])]
+        for key, value in row.items():
+            assert value == expected[key], f"FALLBACK_SUBSTRATES[{row['substrate']}].{key} drifted"

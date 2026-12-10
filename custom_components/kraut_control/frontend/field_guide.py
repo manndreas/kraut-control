@@ -233,7 +233,7 @@ _PHASE_GUIDANCE: Final[dict[GrowthPhase, dict[str, Any]]] = {
         "de": (
             "DLI schrittweise auf `20–30 mol/m²/d` steigern und Blatt-VPD bei "
             "`0,80–1,00 kPa` für stabilen Kalziumtransport halten.",
-            "Ab der 4.–5. Nodie mit sanftem Low-Stress Training (LST) für ein "
+            "Ab dem 4.–5. Nodium (Blattknoten) mit sanftem Low-Stress Training (LST) für ein "
             "ebenes Blätterdach starten.",
             "Ausgewogene Vegi-Versorgung (`N` + `Ca/Mg`) beginnen und pH sauber "
             "im Substrat-Fenster prüfen.",
@@ -263,18 +263,18 @@ _PHASE_GUIDANCE: Final[dict[GrowthPhase, dict[str, Any]]] = {
         "en": (
             "Expect `1.5×–2.5×` vertical stretch over 2–3 weeks; keep LED height "
             "calibrated as tops rise.",
-            "Keep day/night temperatures close (`~2 °C` DIF) to limit excessive "
-            "internode elongation and prevent night RH spikes.",
+            "Keep day/night temperatures close (`~2 °C` DIF) — likely limits excessive "
+            "internode elongation and prevents night RH spikes.",
             "Plan final lower-canopy lollipopping around flowering day `18–21` "
-            "to open airflow under developing colas.",
+            "and add a support net before colas get heavy.",
         ),
         "de": (
             "Plane `1,5×–2,5×` Höhenwachstum über 2–3 Wochen ein und passe den "
             "LED-Abstand laufend an.",
-            "Geringe Tag/Nacht-Temperaturdifferenz (`~2 °C` DIF) dämpft "
-            "übermäßigen Stretch und Nacht-rF-Spitzen.",
-            "Abschließendes Lollipopping im unteren Schattenbereich um Blütetag "
-            "`18–21` für sauberen Luftstrom einplanen.",
+            "Geringe Tag/Nacht-Temperaturdifferenz (`~2 °C` DIF) dämpft vermutlich "
+            "übermäßigen Stretch und verhindert Nacht-rF-Spitzen.",
+            "Abschließendes Lollipopping um Blütetag `18–21` einplanen und ein "
+            "Stütznetz spannen, bevor die Colas schwer werden.",
         ),
     },
     GrowthPhase.EARLY_FLOWER: {
@@ -302,7 +302,7 @@ _PHASE_GUIDANCE: Final[dict[GrowthPhase, dict[str, Any]]] = {
             "Botrytis protection first: keep RH `42–48%` (`<= 52%` hard max), "
             "dew-point spread `>= 3.5 °C`, and inspect dense tops daily.",
             "Slightly cooler temps (`22–24 °C`) and gentle DLI taper (`35–45`) "
-            "help preserve volatile monoterpenes.",
+            "plausibly reduce loss of volatile monoterpenes.",
             "Inspect glandular trichomes on flower **bracts** (not sugar leaves) "
             "at `30×–60×` for cloudy + `10–30%` amber ripeness.",
         ),
@@ -310,8 +310,8 @@ _PHASE_GUIDANCE: Final[dict[GrowthPhase, dict[str, Any]]] = {
             "Botrytis-Schutz hat Vorrang: rF bei `42–48%` (hart `<= 52%`), "
             "Taupunktabstand `>= 3,5 °C` und dichte Blüten täglich prüfen.",
             "Leicht kühlere Temperaturen (`22–24 °C`) und sanftes DLI-Tapering "
-            "(`35–45`) schützen flüchtige Monoterpene.",
-            "Drüsentrichome auf den **Blütenkelchen** (nicht Zuckerblättern) mit "
+            "(`35–45`) verringern plausibel den Verlust flüchtiger Monoterpene.",
+            "Drüsentrichome auf den **Brakteen** („Kelchen“, nicht Zuckerblättern) mit "
             "`30×–60×` prüfen: milchig + `10–30%` bernstein.",
         ),
     },

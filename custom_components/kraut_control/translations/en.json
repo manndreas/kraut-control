@@ -1190,6 +1190,9 @@
     "no_camera_configured": {
       "message": "Growbox {growbox} has no linked tent camera configured in Options."
     },
+    "dark_period_inspection_blocked": {
+      "message": "Inspection light refused in {growbox}: the photoperiod flowering dark period must stay uninterrupted. Use a green work light instead."
+    },
     "dark_period_snapshot_blocked": {
       "message": "Blocked camera snapshot in {growbox} during lights-off. Pass allow_dark: true to override."
     },

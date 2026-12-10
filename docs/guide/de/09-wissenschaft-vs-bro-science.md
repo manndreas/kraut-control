@@ -9,8 +9,8 @@ Die Indoor-Grow-Szene hat eine lange DIY-Tradition, in der Wissen jahrzehntelang
 > [!TIP]
 > **Kurzfassung (TL;DR)**
 >
-> - **Saubere Grundlagen** — passende Genetik, gleichmäßiger DLI, stabiler Blatt-VPD, sauerstoffreiche Wurzeln, stimmiger pH/EC und geduldige `60/60`-Trocknung — machen **`95%+`** von Ertrag und Aroma aus.
-> - Spare dir riskante Letzte-Woche-Experimente (48 h Dunkelheit, Eiswasser, Stamm spalten, extremes Aushungern) — Studien zeigen keinen belegten Nutzen, aber echte Schimmel- und Ertragsrisiken.
+> - **Saubere Grundlagen** — passende Genetik, gleichmäßiger DLI, stabiler Blatt-VPD, sauerstoffreiche Wurzeln, stimmiger pH/EC und geduldige `60/60`-Trocknung — machen den **allergrößten Teil** von Ertrag und Aroma aus.
+> - Spare dir riskante Letzte-Woche-Experimente (48 h Dunkelheit, Eiswasser, Stamm spalten, extremes Aushungern) — es gibt keinen Beleg für einen Nutzen, aber echte Schimmel- und Ertragsrisiken.
 > - Führe ein knappes Grow-Logbuch und ändere immer **nur eine Sache pro Durchgang**, um echte Verbesserungen von Placebo-Effekten zu trennen.
 
 ## Auf dieser Seite
@@ -25,15 +25,18 @@ Die Indoor-Grow-Szene hat eine lange DIY-Tradition, in der Wissen jahrzehntelang
 
 | Beliebte Behauptung („Bro-Science“) | Urteil | Warum sie entstand & was die Wissenschaft zeigt |
 | --- | --- | --- |
-| **„48–72 Stunden totale Dunkelheit vor der Ernte steigern das Harz“** | **Mythos** | Da Terpene bei warmem Licht leicht ausgasen, ist Ernten kurz *vor* Licht-An durchaus sinnvoll. Kontrollierte Labortests über 48–72 h Dunkelheit zeigen jedoch keinen belastbaren Harz- oder Terpengewinn — während kalte, feuchte Dunkelheit in dichten Blüten das *Botrytis*-Risiko drastisch erhöht. |
-| **„14 Tage mit reinem Wasser spülen (Flushing) entfernt Dünger für weiße Asche“** | **Weitgehend Mythos** | Kontrollierte Blind- und Laborstudien (u. a. Rx Green Technologies) fanden **keinen signifikanten Unterschied** bei Mineralgehalten in Blüten, Geschmack oder Milde zwischen 0, 7, 10 und 14 Tagen Spülen. Aschefarbe und Milde hängen primär von **sauberer Trocknung/Curing-Feuchte** (`58–62% rF`) ab. |
-| **„Eiswasser in den Topf vor der Ernte bringt mehr Harz & lila Farben“** | **Mythos** | Kälte-induzierte Violettfärbung existiert — entsteht aber durch Genetik + sanft kühle **Nachtluft** (`18–20 °C`) über 2–3 Wochen. Eiswasser (`< 12 °C`) an den Wurzeln schädigt Zellmembranen und bremst die Aufnahme, ohne mehr Harz zu erzeugen. |
+| **„48–72 Stunden totale Dunkelheit vor der Ernte steigern das Harz“** | **Mythos** | Da Terpene bei warmem Licht leicht ausgasen, ist Ernten kurz *vor* Licht-An durchaus sinnvoll. Es gibt jedoch keine veröffentlichten kontrollierten Belege für einen belastbaren Harz- oder Terpengewinn durch 48–72 h Dunkelheit — während kalte, feuchte Dunkelheit in dichten Blüten das *Botrytis*-Risiko drastisch erhöht. |
+| **„14 Tage mit reinem Wasser spülen (Flushing) entfernt Dünger für weiße Asche“** | **Weitgehend Mythos** | Ein Blindverkostungs- und Gewebeanalyse-Versuch von Rx Green Technologies (Industriestudie, nicht peer-reviewed) fand **keinen signifikanten Unterschied** bei Mineralgehalten in Blüten, Geschmack oder Milde zwischen 0, 7, 10 und 14 Tagen Spülen. Aschefarbe und Milde hängen primär von **sauberer Trocknung/Curing-Feuchte** (`58–62% rF`) ab. |
+| **„Eiswasser in den Topf vor der Ernte bringt mehr Harz & lila Farben“** | **Mythos** | Kälte-induzierte Violettfärbung existiert — entsteht aber durch Genetik + spürbar kühlere **Nachtluft** über 2–3 Wochen. Eiswasser (`< 12 °C`) an den Wurzeln schädigt Zellmembranen und bremst die Aufnahme, ohne mehr Harz zu erzeugen. |
 | **„Grünes Licht ist nutzlos — lila LEDs sind effizienter“** | **Mythos** | Frühe LEDs hatten nur effiziente rote und blaue Chips, woraus die Vereinfachung „Pflanzen reflektieren Grün“ entstand. Moderne Vollspektrum-Weiß-LEDs mit `660 nm`-Rot schlagen Rot/Blau-„Blurple“-Lampen, weil Grün (`500–600 nm`) tief ins untere Blätterdach dringt und saubere Blattdiagnose erlaubt. |
 | **„Einen Nagel durch den Hauptstamm treiben steigert das Aroma“** | **Mythos** | Basiert auf einer fehlgeleiteten Übertragung von mildem Trockenstress. Eine offene Wunde im Hauptstamm öffnet Pilzen und Bakterien Tür und Tor — ohne jeden reproduzierbaren Beleg für mehr Terpene. |
-| **„Extreme Phosphor-PK-Booster (`150+ ppm P`) verdoppeln die Blüten“** | **Mythos** | Alte Gartenbau-Überlieferung verband viel `P` pauschal mit großen Blüten. Peer-Review-Studien (u. a. Utah State University) zeigen bei Kraut ein klares Ertragsplateau ab **`40–60 ppm`** elementarem `P`; Überschüsse blockieren `Fe`, `Zn` und `Ca`. |
+| **„Extreme Phosphor-PK-Booster (`150+ ppm P`) verdoppeln die Blüten“** | **Mythos** | Alte Gartenbau-Überlieferung verband viel `P` pauschal mit großen Blüten. In einem peer-reviewten kontrollierten Versuch (Utah State University) lieferten bereits **`25 ppm`** elementarer `P` maximalen Ertrag und Qualität; `50–75 ppm` vervielfachten nur den `P`-Verlust im Sickerwasser. Zudem ist bekannt, dass `P`-Überschüsse die Aufnahme von `Fe`, `Zn` und `Ca` behindern. |
 | **„80% der Fächerblätter radikal entfernen („Schwazzing“) bringt immer mehr Ertrag“** | **Überschätzt** | Gezieltes Lollipopping und Luftstrom-Auslichten helfen enorm gegen Schimmel — doch kahles Entlauben raubt Photosynthese-Fläche und mobile Nährstoffreserven und schadet in normalen Home-Zelten meist mehr als es nutzt. |
 | **„Autoflowers auf `24/0` Dauerlicht schlagen immer `18/6` oder `20/4`“** | **Überschätzt** | Entscheidend ist der **tägliche DLI**, nicht die Stundenzahl allein. Sobald `40–50 mol/m²/d` bei `18/6` oder `20/4` erreicht sind, treibt `24/0` nur Stromkosten und Wärme nach oben — ohne belegten Mehrertrag gegenüber einer kurzen Dunkelpause. |
-| **„Sanftes Absenken von Temperatur & DLI in der Spätblüte schützt Terpene“** | **Belegt** | Etwas kühlere Temperaturen in der Spätblüte (`22–24 °C` Tag / `18–20 °C` Nacht) und moderates DLI-Tapering (`40–50 → 35–45`) verringern das Ausgasen empfindlicher Monoterpene ohne die Pflanze auszuhungern. |
+| **„UV-B-Lampen steigern die Potenz“** | **Mythos** | Beruht auf Beobachtungen an Hochland-Landsorten und älteren kleinen Studien. Ein kontrollierter Indoor-Versuch mit steigender UV-B-Dosis fand **keinen kommerziell relevanten Cannabinoid- oder Terpengewinn** — stattdessen geringeren Ertrag und schlechtere Qualität bei den getesteten Sorten. |
+| **„Indica = entspannend & körperlich, Sativa = energetisch & kopflastig“** | **Mythos** | Die Begriffe beschrieben ursprünglich Wuchsform und Herkunft; heute ist fast alles ein Hybrid. Große chemische Analysen zeigen, dass die Indica/Sativa-Labels **nicht zuverlässig** zu Cannabinoid- und Terpenprofilen passen — entscheidend ist der **Chemotyp**, nicht das Label. |
+| **„Bernsteinfarbene Trichome bedeuten mehr CBN und eine müdere Wirkung“** | **Überschätzt** | Bernsteinfarbene Köpfe zeigen Alterung und Oxidation des Harzes. CBN entsteht vor allem durch THC-Abbau über Wärme, Licht und Sauerstoff — überwiegend *nach* der Ernte bei schlechter Lagerung. Die Trichomfarbe ist ein brauchbarer Reife-Wegweiser, kein präziser Wirkungsregler. |
+| **„Sanftes Absenken von Temperatur & DLI in der Spätblüte schützt Terpene“** | **Plausibel** | Etwas kühlere Temperaturen in der Spätblüte (`22–24 °C` Tag / `18–20 °C` Nacht) und moderates DLI-Tapering (`40–50 → 35–45`) verringern plausibel das Ausgasen empfindlicher Monoterpene, ohne die Pflanze auszuhungern. Das folgt aus der Flüchtigkeit der Terpene; direkte Kraut-Studien sind noch rar. |
 
 ## Die drei größten Mythen im Detail
 
@@ -47,11 +50,11 @@ Kratzigkeit und dunkle, schlecht brennende Asche entstehen fast immer durch **zu
 
 ### 3. Kontrollierter agronomischer Stress vs. destruktiver Stress
 
-Die Pflanzenphysiologie kennt durchaus nützlichen leichten Stress — etwa kalibriertes **generatives Dryback** in Coco/Steinwolle oder sanft kühlere Nächte in der Endblüte für feste Blüten und Terpenschutz. Destruktive Eingriffe (Wurzeln einfrieren, Stämme durchstechen, zwei Wochen aushungern oder drei Tage nasses Dunkelzelt) tauschen dagegen echten Ertrag und Schimmelsicherheit gegen Foren-Placebos.
+Die Pflanzenphysiologie kennt durchaus nützlichen leichten Stress — etwa kalibriertes **generatives Dryback** in Coco/Steinwolle oder sanft kühlere Nächte in der Endblüte, die Blüten festigen und Terpene schützen können. Destruktive Eingriffe (Wurzeln einfrieren, Stämme durchstechen, zwei Wochen aushungern oder drei Tage nasses Dunkelzelt) tauschen dagegen echten Ertrag und Schimmelsicherheit gegen Foren-Placebos.
 
 ## Was die Qualität nachweislich steigert
 
-Wer messbar dichtere Blüten, klareres Aroma und verlässliche Ernten möchte, investiert in die fünf wissenschaftlich belegten Haupthebel:
+Wer messbar dichtere Blüten, klareres Aroma und verlässliche Ernten möchte, investiert in die fünf am besten belegten Haupthebel:
 
 1. **Bewährte Genetik passend zum Zelt:** Vitale, schimmelresistente Sorten schlagen schwaches Saatgut unter jeder Hardware.
 2. **Ebenes Blätterdach + passender DLI:** `40–50 mol/m²/d` gleichmäßig in der Hauptblüte (`35–45` in der Spätblüte) ohne verbrannte Spitzen.
@@ -67,9 +70,11 @@ Wer messbar dichtere Blüten, klareres Aroma und verlässliche Ernten möchte, i
 ## Wissenschaftliche Quellen
 
 - Bugbee, B. (2016). *Toward an Optimal Spectral Quality for Plant Growth and Development: The Importance of Radiation Capture*. Acta Horticulturae, 1134, 1–12. *(Warum Vollspektrum-Weiß-LEDs mit Rot ältere Rot/Blau-Lampen bei der Lichtausbeute im Blätterdach schlagen.)*
-- Rodriguez-Morrison, V., Llewellyn, D., & Zheng, Y. (2021). *Kraut Yield, Potency, and Leaf Photosynthesis Respond Differently to Increasing Light Levels in an Indoor Environment*. Frontiers in Plant Science, 12, 646020. *(Peer-Review-Studie der University of Guelph zu Lichtsättigung, DLI und Qualitätsmerkmalen unter Indoor-LEDs.)*
-- Westmoreland, F. M., & Bugbee, B. (2022). *Sustainable Kraut Nutrition: Elevated root-zone phosphorus significantly increases leachate P and does not improve yield or quality*. Frontiers in Plant Science, 13, 1015652. *(Peer-Review-Studie der Utah State University zum Phosphor-Plateau bei `25–60 ppm` statt Mega-PK-Boostern.)*
-- Rx Green Technologies (2020). *Impact of Different Flushing Times on Quality and Taste* (kontrollierte Blind- und Gewebe-Mineralanalyse). *(Kein statistisch signifikanter Rückgang der Blüten-Mineralgehalte oder Geschmacksgewinn durch 14-tägiges Spülen mit reinem Wasser.)*
+- Rodriguez-Morrison, V., Llewellyn, D., & Zheng, Y. (2021). *Ca…is Yield, Potency, and Leaf Photosynthesis Respond Differently to Increasing Light Levels in an Indoor Environment*. Frontiers in Plant Science, 12, 646020. *(Peer-Review-Studie der University of Guelph: Der Blütenertrag stieg linear bis `~1800 µmol/m²/s`, während die Blatt-Photosynthese deutlich früher sättigte.)*
+- Rodriguez-Morrison, V., Llewellyn, D., & Zheng, Y. (2021). *Ca…is Inflorescence Yield and Cannabinoid Concentration Are Not Increased With Exposure to Short-Wavelength Ultraviolet-B Radiation*. Frontiers in Plant Science, 12, 725078. *(Kein kommerziell relevanter Potenzgewinn durch UV-B, stattdessen Ertrags- und Qualitätsverluste.)*
+- Westmoreland, F. M., & Bugbee, B. (2022). *Sustainable Ca…is Nutrition: Elevated root-zone phosphorus significantly increases leachate P and does not improve yield or quality*. Frontiers in Plant Science, 13, 1015652. *(Peer-Review-Studie der Utah State University: `25 mg/L` P reichten für maximalen Ertrag und Qualität; `50–75 mg/L` erhöhten nur die P-Auswaschung.)*
+- Smith, C. J., Vergara, D., Keepers, B., & Jikomes, N. (2022). *The phytochemical diversity of commercial Ca…is in the United States*. PLOS ONE, 17(5), e0267498. *(Indica/Hybrid/Sativa-Labels unterscheiden chemische Profile nicht zuverlässig.)*
+- Rx Green Technologies (2020). *Impact of Different Flushing Times on Quality and Taste* (kontrollierte Blind- und Gewebe-Mineralanalyse). *(Industriestudie, nicht peer-reviewed — kein statistisch signifikanter Rückgang der Blüten-Mineralgehalte oder Geschmacksgewinn durch 14-tägiges Spülen mit reinem Wasser.)*
 - Fontana, A. J., Jr. (2007). *Minimum Water Activity Limits for Growth of Microorganisms*. In *Water Activity in Foods* (S. 405–407). Blackwell Publishing / IFT Press. *(Gleichgewichtsfeuchte nach der Ernte als realer Treiber für Milde und Haltbarkeit.)*
 
 ---

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -27,7 +28,9 @@ from homeassistant.const import (
     SERVICE_TURN_ON,
 )
 from homeassistant.core import Event, HomeAssistant, ServiceCall, State, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 
 from custom_components.kraut_control.const import (
     CONF_BASE_PHASE,
@@ -191,8 +194,14 @@ async def _setup_equipped_growbox(hass: HomeAssistant, name: str = "Main Tent"):
     return entry
 
 
-async def test_all_seven_entity_platforms_and_live_controls(hass: HomeAssistant) -> None:
+async def test_all_seven_entity_platforms_and_live_controls(
+    hass: HomeAssistant, freezer: Any
+) -> None:
     """Verify select, sensor, binary_sensor, number, switch, button, and climate platforms."""
+    lights_on_local = dt_util.as_utc(
+        dt_util.now().replace(year=2026, month=6, day=15, hour=8, minute=0, second=0)
+    )
+    freezer.move_to(lights_on_local)
     _track_service_calls(hass)
     hass.states.async_set("humidifier.tent_hum", "off")
     hass.states.async_set("humidifier.tent_dehum", "off")
@@ -269,12 +278,26 @@ async def test_all_seven_entity_platforms_and_live_controls(hass: HomeAssistant)
     )
     assert _require_state(hass, "sensor.connoisseur_tent_maintenance_pause_ends").state == "unknown"
 
+    # Inspection light is refused during the photoperiod flowering dark period (12/12 from 00:00)
+    freezer.move_to(lights_on_local + timedelta(hours=8))
+    with pytest.raises(ServiceValidationError) as dark_err:
+        await hass.services.async_call(
+            "button",
+            "press",
+            {ATTR_ENTITY_ID: "button.connoisseur_tent_inspection_light_10_min"},
+            blocking=True,
+        )
+    assert dark_err.value.translation_key == "dark_period_inspection_blocked"
+    assert entry.runtime_data.coordinator.stored_state.inspection_light_until is None
+
+    freezer.move_to(lights_on_local)
     await hass.services.async_call(
         "button",
         "press",
         {ATTR_ENTITY_ID: "button.connoisseur_tent_inspection_light_10_min"},
         blocking=True,
     )
+    assert entry.runtime_data.coordinator.stored_state.inspection_light_until is not None
 
     # 4) CONFIG Number & Switch entities update in-place without tearing down runtime_data
     ent_reg = er.async_get(hass)

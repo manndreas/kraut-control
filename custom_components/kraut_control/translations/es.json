@@ -1190,6 +1190,9 @@
     "no_camera_configured": {
       "message": "El armario {growbox} no tiene ninguna cámara configurada en Opciones."
     },
+    "dark_period_inspection_blocked": {
+      "message": "Luz de inspección rechazada en {growbox}: el periodo oscuro de floración fotoperiódica debe permanecer ininterrumpido. Usa una luz de trabajo verde."
+    },
     "dark_period_snapshot_blocked": {
       "message": "Captura bloqueada en {growbox} durante el periodo oscuro. Pasa allow_dark: true para anular."
     },

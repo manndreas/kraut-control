@@ -5,21 +5,25 @@ isolated temperature and humidity rules that fight each other.
 
 ## Built-In Lifecycle Profiles
 
-| Phase | Photoperiod (`Photoperiod` / `Autoflower`) | Day Temp | Night Temp | Target RH | Target Leaf VPD | Target DLI (`mol/m²/d`) |
-| --- | --- | --- | --- | --- | --- | --- |
-| **Seedling / Clone** | `18/6` / `18–20h` | 24.0–25.0 °C | 21.5–22.5 °C | 65–68%* | `0.40–0.80 kPa` | `12–18` |
-| **Early Vegetative** | `18/6` / `18–20h` | 24.5–25.5 °C | 21.0–22.0 °C | 60–65% | `0.80–1.00 kPa` | `20–30` |
-| **Late Vegetative** | `18/6` / `18–20h` | 24.5–25.5 °C | 20.5–21.5 °C | 55–60% | `0.90–1.20 kPa` | `30–40` |
-| **Stretch / Transition** | `12/12` / unchanged | 24.0–25.0 °C | 22.0–23.0 °C | 52–58% | `1.00–1.30 kPa` | `35–45` |
-| **Early / Mid Flower** | `12/12` / unchanged | 24.0–25.0 °C | 20.0–21.0 °C | 48–52% | `1.20–1.40 kPa` | `40–50` |
-| **Late Flower / Ripening** | `12/12` / unchanged | 22.0–24.0 °C | 18.0–20.0 °C | 42–48% | `1.30–1.60 kPa` | `35–45` |
-| **Drying (`60/60`)** | `0/24` (Hard Lock) | 18.0–20.0 °C | 18.0–20.0 °C | 55–60% | `0.75–1.05 kPa` | — |
-| **Curing / Standby** | `0/24` (Off) | 17.0–21.0 °C | 17.0–21.0 °C | 58–62% | — | — |
+| Phase | Photoperiod (`Photoperiod` / `Autoflower`) | Day Temp | Night Temp | Target RH | Hard Max RH | Min Dew-Point Spread | Target Leaf VPD | Target DLI (`mol/m²/d`) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **Seedling / Clone** | `18/6` / `18–20h` | 24.0–25.0 °C | 21.5–22.5 °C | 65–68%* | 68%* | `2.5 °C` | `0.40–0.80 kPa` | `12–18` |
+| **Early Vegetative** | `18/6` / `18–20h` | 24.5–25.5 °C | 21.0–22.0 °C | 60–65% | 68% | `2.5 °C` | `0.80–1.00 kPa` | `20–30` |
+| **Late Vegetative** | `18/6` / `18–20h` | 24.5–25.5 °C | 20.5–21.5 °C | 55–60% | 65% | `2.5 °C` | `0.90–1.20 kPa` | `30–40` |
+| **Stretch / Transition** | `12/12` / unchanged | 24.0–25.0 °C | 22.0–23.0 °C | 52–58% | 62% | `3.0 °C` | `1.00–1.30 kPa` | `35–45` |
+| **Early / Mid Flower** | `12/12` / unchanged | 24.0–25.0 °C | 20.0–21.0 °C | 48–52% | 58% | `3.0 °C` | `1.20–1.40 kPa` | `40–50` |
+| **Late Flower / Ripening** | `12/12` / unchanged | 22.0–24.0 °C | 18.0–20.0 °C | 42–48% | 52% | `3.5 °C` | `1.30–1.60 kPa` | `35–45` |
+| **Drying (`60/60`)** | `0/24` (Hard Lock) | 18.0–20.0 °C | 18.0–20.0 °C | 55–60% | 62% | `3.0 °C` | `0.75–1.05 kPa`† | — |
+| **Curing / Standby** | `0/24` (Off) | 17.0–21.0 °C | 17.0–21.0 °C | 58–62% | 64% | `3.0 °C` | — | — |
 
 *\*Without an AKF or when **Propagation dome used** is enabled in Options,
 Seedling RH targets `65–72%` (`75%` hard maximum). When **Activated Carbon
 Filter (AKF) installed** is enabled without a dome, Seedling RH is automatically
 capped at `68%` so water vapor cannot saturate the carbon bed prematurely.*
+
+*†Target Leaf VPD bands apply to the active lights-on transpiration period; at
+night stomata close, so dew-point spread and hard RH ceilings take priority.
+During `60/60` **Drying**, `0.75–1.05 kPa` represents air/surface VPD.*
 
 ## Grow-Light Intensity Modes & Automatic Lux-to-PPFD Conversion
 
@@ -57,7 +61,10 @@ When **Genetics** is set to **Autoflower**:
   while keeping your configured vegetative light cycle (`18/6`, `20/4`, etc.).
 - Target canopy PPFD is scaled automatically so daily **DLI** stays within the
   healthy corridor despite longer light hours.
-- Dark-period door light-leak alarms are suppressed during flowering.
+- Dark-period door light-leak alarms are suppressed during flowering, and the
+  **Inspection light (10 min)** button remains available during dark hours
+  (unlike photoperiod flowering, where it is refused to protect the
+  uninterrupted night).
 
 ## Dynamic Day/Night Stomatal Leaf VPD
 

@@ -4,12 +4,12 @@
 
 **Reading time:** ~6 min · **Related tech doc:** [Modular Irrigation](../../IRRIGATION.md)
 
-Walk into any hydroponics shop and you will face a wall of colorful bottles promising "explosive resin" and "mega buds." In reality, plants cannot tell whether a nitrate or potassium ion came from a $60 designer bottle or a $15 agricultural salt — they only care that the **right elements** arrive in a **balanced ratio**, at the **right pH**, and at a **sane EC**. This chapter cuts through fertilizer marketing to help you pick the right nutrient system for your substrate, mix solutions cleanly without precipitation, and master the pH/EC fundamentals that prevent 90% of feeding issues.
+Walk into any hydroponics shop and you will face a wall of colorful bottles promising "explosive resin" and "mega buds." In reality, plants cannot tell whether a nitrate or potassium ion came from a $60 designer bottle or a $15 agricultural salt — they only care that the **right elements** arrive in a **balanced ratio**, at the **right pH**, and at a **sane EC**. This chapter cuts through fertilizer marketing to help you pick the right nutrient system for your substrate, mix solutions cleanly without precipitation, and master the pH/EC fundamentals that prevent most feeding issues.
 
 > [!TIP]
 > **At a Glance (TL;DR)**
 >
-> - **Keep your nutrient lineup simple:** A balanced base fertilizer (1-part or A+B), **Cal-Mag** (if using soft/RO water or Coco), and **pH Down** cover `95%+` of what your plants ever need.
+> - **Keep your nutrient lineup simple:** A balanced base fertilizer (1-part or A+B), **Cal-Mag** (if using soft/RO water or Coco), and **pH Down** cover practically everything your plants need.
 > - **Check pH and runoff EC before adding more fertilizer** — most apparent "deficiencies" are actually **pH lockout** or **salt accumulation**, not empty soil.
 > - **Mobile nutrients** (`N, P, K, Mg`) show up on **lower, older leaves** first; **immobile nutrients** (`Ca, Fe, S, B, Mn, Zn`) show up on **upper, new growth** first.
 
@@ -51,7 +51,7 @@ When mixing mineral nutrients, **never mix concentrated liquids together undilut
 3. Add **Cal-Mag** and stir well.
 4. Add **Base A** (calcium/nitrogen part), stir thoroughly, then add **Base B** (phosphorus/magnesium/sulfate part).
 5. Measure **EC** — dilute with plain water if too strong.
-6. Adjust **pH last**, let sit 5–10 minutes, and recheck.
+6. Adjust **pH last**, let sit 5–10 minutes, and recheck. Handle concentrated pH-Down acids with gloves and eye protection, always add acid to water (never the reverse), and never let acids come into contact with bleach.
 
 > [!IMPORTANT]
 > **Care for your pH pen:** Cheap uncalibrated pens drift silently and cause endless mystery lockouts. Calibrate monthly with `pH 4.01` and `7.01` buffer solutions, rinse after use, and **always store glass probes wet in KCl storage solution** — never dry and never in distilled/RO water!
@@ -112,7 +112,7 @@ Roots pull water by **osmosis** — water moves from lower salt concentration (s
 Excess of one mineral actively blocks absorption of another at the root membrane (**antagonism**):
 
 - **Excess Potassium (`K`)** → blocks **Magnesium (`Mg`)** and **Calcium (`Ca`)** (the classic PK-booster mistake!).
-- **Excess Phosphorus (`P`)** → precipitates **Zinc (`Zn`)**, **Iron (`Fe`)**, and **Calcium (`Ca`)**. Controlled kraut trials show peak flower performance around `40–60 ppm` elemental `P` — mega-dosing `150+ ppm P` adds salt stress without increasing yield.
+- **Excess Phosphorus (`P`)** → precipitates **Zinc (`Zn`)**, **Iron (`Fe`)**, and **Calcium (`Ca`)**. In a controlled kraut trial, just `25 ppm` (mg/L) elemental `P` in continuous liquid feed was already enough for maximum yield and cannabinoid content — `50` and `75 ppm` added no yield, only far more `P` in the runoff. Mega-dosing `150+ ppm P` therefore only adds salt load.
 - **Excess Calcium (`Ca`)** → competes with **Magnesium (`Mg`)** and **Potassium (`K`)** (aim roughly for a `3:1` to `4:1` `Ca:Mg` ratio).
 - **Excess Ammonium Nitrogen (`NH₄⁺`)** → suppresses `Ca/Mg/K` uptake and acidifies the root zone rapidly.
 
@@ -134,7 +134,7 @@ Check your local municipal water report (or measure starting EC):
 - Marschner, P. (Ed.). (2012). *Marschner's Mineral Nutrition of Higher Plants* (3rd ed.). Academic Press. *(Phloem mobility vs. immobility of macro- and micronutrients, rhizosphere pH availability, and xylem-only calcium transport.)*
 - Bugbee, B. (2004). *Nutrient Management in Recirculating Hydroponic Culture*. Acta Horticulturae, 648, 99–112. *(Mass-balance mineral nutrition, EC/pH stability, and avoiding excessive phosphorus accumulation.)*
 - Mulder, D. (1953). *Les éléments mineurs en culture fruitière*. Convegno Nazionale di Frutticoltura, Ferrara. *(Foundational framework for mineral antagonisms and synergisms — "Mulder's Chart".)*
-- Westmoreland, F. M., & Bugbee, B. (2022). *Sustainable Kraut Nutrition: Elevated root-zone phosphorus significantly increases leachate P and does not improve yield or quality*. Frontiers in Plant Science, 13, 1015652. *(Peer-reviewed demonstration of optimal flower development at moderate elemental `P` around `25–60 ppm` without mega-dose PK boosters.)*
+- Westmoreland, F. M., & Bugbee, B. (2022). *Sustainable Ca…is Nutrition: Elevated root-zone phosphorus significantly increases leachate P and does not improve yield or quality*. Frontiers in Plant Science, 13, 1015652. *(`25 mg/L` P was sufficient for maximum yield and quality; `50–75 mg/L` only increased P leaching.)*
 
 ---
 

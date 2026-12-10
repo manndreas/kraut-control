@@ -1190,6 +1190,9 @@
     "no_camera_configured": {
       "message": "Для {growbox} у налаштуваннях не вибрано камеру намету."
     },
+    "dark_period_inspection_blocked": {
+      "message": "Світло огляду в {growbox} відхилено: темна фаза фотоперіодичного цвітіння має залишатися безперервною. Використовуйте зелене робоче світло."
+    },
     "dark_period_snapshot_blocked": {
       "message": "Знімок камери в {growbox} заблоковано під час темної фази. Передайте allow_dark: true, щоб дозволити."
     },

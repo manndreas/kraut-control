@@ -1190,6 +1190,9 @@
     "no_camera_configured": {
       "message": "Nessuna telecamera configurata nelle opzioni per {growbox}."
     },
+    "dark_period_inspection_blocked": {
+      "message": "Luce di ispezione rifiutata in {growbox}: il periodo di buio della fioritura fotoperiodica deve restare ininterrotto. Usa invece una luce da lavoro verde."
+    },
     "dark_period_snapshot_blocked": {
       "message": "Scatto bloccato in {growbox} durante il periodo di buio. Usa allow_dark: true per forzare."
     },

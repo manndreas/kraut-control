@@ -1,6 +1,6 @@
 # KrautControl — Architecture, UX, and Feature Master Plan
 
-> **Status:** Feature-complete release candidate (`v0.8.0`), ready for live hardware burn-in  
+> **Status:** Feature-complete release candidate (`v0.8.1`), ready for live hardware burn-in  
 > **Repository / package slug:** `kraut-control`  
 > **Home Assistant domain:** `kraut_control`  
 > **Target distribution:** HACS & Home Assistant Marketplace
@@ -331,7 +331,8 @@ DLI remains in range:
   - Alerts if scheduled `on` with `0 W` draw (driver/lamp fault) or scheduled
     `off` with residual/full draw (stuck relay / reverse-polarity LED ghosting).
   - Raises an immediate critical alert if the tent door opens during the dark
-    period of a `Photoperiod` flowering phase.
+    period of a `Photoperiod` flowering phase, and refuses (and ignores in the
+    engine) the **Inspection light (10 min)** button during that dark period.
 - **Photoperiod-Aware DLI Tracking:** Integrates live PPFD/Lux or nominal
   fixture PPFD into daily `mol/m²/d` (`Store`-persisted across restarts).
 
@@ -483,17 +484,18 @@ Enabled only when one or more `"irrigation_zone"` subentries exist:
 - [x] Thin-JS / Fat-Python Lovelace Dashboard Strategy (`custom:kraut-control`) with Multi-Tent Overview + per-growbox capability tabs + YAML/JSON export service
 - [x] Run lifecycle actions (`start_new_run`, `set_phase_day`, `finish_run`) + per-run energy/cost `RestoreSensor` & last-run archive
 - [x] Custom device triggers (`triggers.yaml`), conditions (`conditions.yaml`), and service actions (`services.yaml`)
-- [x] Interactive Repair flows (`repairs.py`) for renamed/missing entities, AC Infinity mode conflicts, irrigation `ΔVWC` / empty-tank lockouts
+- [x] Interactive Repair flows (`repairs.py`) for renamed/missing entities, AC Infinity mode conflicts, and irrigation `ΔVWC`/lockout resets, plus auto-clearing empty-tank warning notices (`is_fixable=False`)
 - [x] Redacted `diagnostics.py`, `system_health.py`, and Syrupy entity/dashboard/diagnostics snapshots (`test_snapshots.py`)
 
 ### Phase 6 — Live Burn-In, Documentation & HACS / Marketplace Release (`v1.0.0`)
 
 - [ ] Multi-week live burn-in validation (single-tent & multi-tent shared lung-room scenarios with external controllers, Meltem, smart plugs, and BLE sensors)
-- [x] First-run dogfooding UX & control refinements ([DOGFOOD_UX_REFINEMENT_PLAN.md](./DOGFOOD_UX_REFINEMENT_PLAN.md)): convergence-aware override tracker, contact open-delay hysteresis, circulation & grow-light modes, smart Lung-Room standby & telemetry suite, tent camera, and auto-registered sidebar dashboard
+- [x] First-run dogfooding UX & control refinements ([archive/DOGFOOD_UX_REFINEMENT_PLAN.md](./archive/DOGFOOD_UX_REFINEMENT_PLAN.md)): convergence-aware override tracker, contact open-delay hysteresis, circulation & grow-light modes, smart Lung-Room standby & telemetry suite, tent camera, and auto-registered sidebar dashboard
 - [x] Device & sensor fault detection (`device_fault`), importable critical safety & outage alert blueprint, and optional appliance/pump power-sensor bindings (`v0.7.0`)
-- [x] Grow run lifecycle UX, multi-run history, and data export ([RUN_LIFECYCLE_AND_EXPORT_PLAN.md](./RUN_LIFECYCLE_AND_EXPORT_PLAN.md)): confirmation-protected dashboard run buttons, interactive `OptionsFlow` run management, drying-safe multi-run archive with phase timelines, optional auto-export backups, and `kraut_control.export_run_data` (`JSON`/`Markdown`/`CSV` + HA Long-Term Statistics)
+- [x] Grow run lifecycle UX, multi-run history, and data export ([archive/RUN_LIFECYCLE_AND_EXPORT_PLAN.md](./archive/RUN_LIFECYCLE_AND_EXPORT_PLAN.md)): confirmation-protected dashboard run buttons, interactive `OptionsFlow` run management, drying-safe multi-run archive with phase timelines, optional auto-export backups, and `kraut_control.export_run_data` (`JSON`/`Markdown`/`CSV` + HA Long-Term Statistics)
 - [x] Lights-on camera JPEG report snapshots, on-demand `kraut_control.capture_snapshot`, and animated timelapse `.gif` generation embedded in exported grow reports (`snapshots.py`)
 - [x] `v0.8.0` bugfix, UX & reliability hardening: `dark_period_light_leak` binary sensor/trigger/condition/blueprint, full-range `ppfd_target` with occlusion guard, direct thermostat-to-offset sync, localized live-refreshing dashboard, persisted manual holds, shared Lung-Room reconfigure sync, TRV setback fallback, dropdown-drying archive protection, and bilingual 10-chapter **Kraut Field Guide** (`docs/guide/{en,de}/`, `frontend/field_guide.py`, `custom:kraut-control-field-guide-card`)
+- [x] `v0.8.1` Field Guide accuracy review (EN/DE guide, dashboard card & phase tips), inspection-light flowering dark-period guard, and root README overhaul
 - [x] Local brand assets (`custom_components/kraut_control/brand/icon.png` & `logo.png`) and `icons.json`
 - [x] Complete UI and entity translations (`en`, `de`, plus additional locales)
 - [x] User documentation suite (`SETUP.md`, `CONTROLS.md`, `PHASES_AND_VPD.md`, `IRRIGATION.md`, `DRYING_AND_CURING.md`, `DASHBOARD.md`, `AUTOMATION_EXAMPLES.md`, `DIAGNOSTICS.md`, `REMOVE_INTEGRATION.md`)

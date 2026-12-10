@@ -42,13 +42,13 @@ Jeder Samen besitzt einen eigenen **Genotyp** (seinen genetischen Code) — selb
 Phänotyp = Genotyp (G) + Umwelt (E) + Wechselwirkung (G × E)
 ```
 
-Zwei identische Stecklinge teilen exakt denselben Genotyp, doch eine Pflanze bei `25 °C` und `45 mol/m²/d` DLI entwickelt sich sichtbar und aromatisch anders als ein Klon bei `19 °C` und schwachem Licht. Kühlere Nächte in der Endblüte (`18–20 °C`) aktivieren beispielsweise bei vielen Linien violette Anthocyane.
+Zwei identische Stecklinge teilen exakt denselben Genotyp, doch eine Pflanze bei `25 °C` und `45 mol/m²/d` DLI entwickelt sich sichtbar und aromatisch anders als ein Klon bei `19 °C` und schwachem Licht. Spürbar kühlere Nächte in der Endblüte können beispielsweise violette Anthocyane sichtbar machen — allerdings nur bei genetisch dafür veranlagten Linien; Kälte verstärkt die Farbe, erzeugt sie aber nicht.
 
 Die moderne Pflanzenforschung ordnet Kraut primär nach dem **Chemotyp** ein — also dem messbaren Profil aus Harzbestandteilen und aromatischen **Terpenen** (wie Myrcen, Limonen, Pinen, Caryophyllen, Terpinolen und Linalool) statt allein nach breiten oder schmalen Blättern.
 
 ## Photoperiodisch vs. Autoflower
 
-Botanisch ist **photoperiodisches** Kraut eine quantitative **Kurztagpflanze**: Seine Blätter messen über das lichtempfindliche **Phytochrom-System (`Pr/Pfr`)** die Dauer der ununterbrochenen Dunkelheit und leiten die Blüte ein, sobald die Nächte ca. `12 Stunden` erreichen. **Autoflower**-Kraut trägt rezessive **tagneutrale** Blüte-Genetik aus nördlichen Kurzsommer-Linien und beginnt unabhängig von der Tageslänge nach ca. `3–5 Wochen` automatisch zu blühen.
+Botanisch ist **photoperiodisches** Kraut eine **Kurztagpflanze**: Seine Blätter messen über das lichtempfindliche **Phytochrom-System (`Pr/Pfr`)** die Dauer der ununterbrochenen Dunkelheit und leiten die Blüte ein, sobald die Tageslänge unter eine sortenabhängige kritische Schwelle fällt. Viele Sorten beginnen bereits bei `13–14 h` Licht zu blühen; `12/12` ist der Praxis-Standard, weil er bei praktisch allen photoperiodischen Genetiken zuverlässig und schnell auslöst. **Autoflower**-Kraut trägt rezessive **tagneutrale** Blüte-Genetik aus nördlichen Kurzsommer-Linien und beginnt unabhängig von der Tageslänge nach ca. `3–5 Wochen` automatisch zu blühen.
 
 | Merkmal | Photoperiodisches Kraut | Autoflower-Kraut |
 | --- | --- | --- |
@@ -66,7 +66,7 @@ Für zuverlässige Keimung braucht ein Samen nur **Feuchte, Wärme (`22–25 °C
 
 1. **Direkt ins leicht feuchte Substrat (geringstes Wurzelrisiko):** Samen `0,5–1,0 cm` tief in einen kleinen Anzucht-Plug oder lockere Anzuchterde legen, locker bedecken und sanft befeuchten.
 2. **Feuchtes Küchentuch:** Samen zwischen feuchtes (nicht tropfendes) Papier in einer leicht belüfteten Box bei `23–25 °C` legen. Sobald eine `0,5–1,5 cm` weiße Keimwurzel erscheint (`24–72 h`), vorsichtig mit der Wurzel nach unten einsetzen, ohne die feinen Wurzelhaare zu berühren.
-3. **Umfallkrankheit („Damping-off“) vermeiden:** Der häufigste Sämlingskiller ist kaltes, dauernasses Substrat, in dem *Pythium*-Pilze den zarten Stängel am Boden abfaulen lassen. Substrat luftig und angenehm warm halten und Anzuchthauben entfernen, sobald die ersten echten gezackten Blätter sauber stehen.
+3. **Umfallkrankheit („Damping-off“) vermeiden:** Der häufigste Sämlingskiller ist kaltes, dauernasses Substrat, in dem *Pythium* — ein pilzähnlicher Eipilz (Oomyzet) — den zarten Stängel am Boden abfaulen lässt. Substrat luftig und angenehm warm halten und Anzuchthauben entfernen, sobald die ersten echten gezackten Blätter sauber stehen.
 
 ## Pflanzenanatomie, Lebenszyklus & Geschlecht
 
@@ -75,7 +75,7 @@ Kraut ist von Natur aus **zweihäusig (diözisch)** und durchläuft fünf klare 
 1. **Sämling / Steckling (`1–2 Wochen`):** Wurzelaufbau und erste echte Blattpaare unter sanftem Licht (`12–18 mol/m²/d`).
 2. **Wachstum / Vegi (`3–6+ Wochen`):** Schneller Ausbau von Wurzeln, Stängeln und Laub; ideale Zeit für Training.
 3. **Stretch / Übergang (`2–3 Wochen`):** Hormonschübe (Gibberelline & Auxine) erzeugen `1,5×–2,5×` Höhenwachstum, während Vorblüten das Geschlecht an den Blattachseln zeigen.
-4. **Blüte / Reife (`6–8+ Wochen`):** Weibliche Blütenstände bilden paarige weiße bis bernsteinfarbene Narben („Pistillen“) aus geschwollenen Kelchblättern voller **Drüsentrichome** (Harz- und Terpenfabriken). Männliche Pflanzen bilden glatte traubenartige Pollensäcke; Bestäubung lenkt Energie von Harz in Samenbildung um.
+4. **Blüte / Reife (`6–8+ Wochen`):** Weibliche Blütenstände bilden paarige weiße bis bernsteinfarbene Narben („Pistillen“) aus geschwollenen **Brakteen** (Tragblätter, umgangssprachlich „Kelche“) voller **Drüsentrichome** (Harz- und Terpenfabriken). Männliche Pflanzen bilden glatte traubenartige Pollensäcke; Bestäubung lenkt Energie von Harz in Samenbildung um.
 5. **Seneszenz & Ernte:** Das Wachstum klingt ab, Trichome reifen aus und ältere Fächerblätter hellen natürlich auf.
 
 ## Mutterpflanzen & Stecklinge
@@ -83,11 +83,11 @@ Kraut ist von Natur aus **zweihäusig (diözisch)** und durchläuft fünf klare 
 Stecklinge einer bewährten weiblichen Mutterpflanze sichern exakt einen **Genotyp** für gleichmäßige Höhe, identischen Erntezeitpunkt und reproduzierbares Aroma:
 
 - Halte Mutterpflanzen unter `18/6`-Licht bei moderatem DLI (`20–30 mol/m²/d`) und konstanter Vegi-Versorgung.
-- Frische Stecklinge besitzen noch keine Wurzeln und können starke Verdunstung nicht ausgleichen. Biete für `7–10 Tage` sanftes Licht (`12–18 mol/m²/d`, ca. `150–250 µmol/m²/s`) und hohe lokale Luftfeuchte (`68–75% rF` unter einer Haube, Blatt-VPD `0,4–0,8 kPa`) und lüfte die Haube schrittweise, sobald Wurzeln sichtbar werden.
+- Frische Stecklinge besitzen noch keine Wurzeln und können starke Verdunstung nicht ausgleichen. Biete für `7–10 Tage` sanftes Licht (`12–18 mol/m²/d`, ca. `150–250 µmol/m²/s`) und hohe lokale Luftfeuchte (`65–72% rF` unter einer Haube, max. `75%`, Blatt-VPD `0,4–0,8 kPa`) und lüfte die Haube schrittweise, sobald Wurzeln sichtbar werden.
 
 ## Stress & Zwitter-Prävention
 
-Unter starkem Überlebensstress kann genetisch weibliches Kraut **zwittrige** Pollensäcke oder gelbe Staubbeutel („Bananen“) mitten in Blüten ausbilden. Die wichtigsten vermeidbaren Auslöser:
+Unter starkem Überlebensstress kann genetisch weibliches Kraut **zwittrige** Pollensäcke oder gelbe Staubbeutel („Bananen“) mitten in Blüten ausbilden. Der wichtigste Faktor ist die **genetische Veranlagung**: Manche Linien neigen deutlich stärker dazu als andere, und einzelne „Bananen“ in einer überreifen Spätblüte sind bei manchen Sorten normal. Seriöse, stabile Genetik ist deshalb die beste Vorbeugung. Die wichtigsten vermeidbaren Auslöser:
 
 1. **Störlicht in der Dunkelphase** bei photoperiodischer Blüte (schon kurzes grelles Raumlicht oder leuchtende Geräte-LEDs verschieben das `Pr/Pfr`-Phytochrom-Gleichgewicht).
 2. **Dauerhafte Hitzespitzen** (`> 31 °C`) oder extreme Tag/Nacht-Sprünge (`> 12 °C`).
@@ -105,6 +105,7 @@ Unter starkem Überlebensstress kann genetisch weibliches Kraut **zwittrige** Po
 ## Wissenschaftliche Quellen
 
 - Falconer, D. S., & Mackay, T. F. C. (1996). *Introduction to Quantitative Genetics* (4. Aufl.). Longman. *(Quantitative Grundlagen von `Phänotyp = G + E + G×E` und Umweltwirkung bei identischem Genotyp.)*
+- Zhang, M., Anderson, S. L., Brym, Z. T., & Pearson, B. J. (2021). *Photoperiodic Flowering Response of Essential Oil, Grain, and Fiber Hemp (Ca…is sativa L.) Cultivars*. Frontiers in Plant Science, 12, 694153. *(Sortenabhängige kritische Tageslängen um `13¾–14 h`; `12/12` löst bei allen getesteten Sorten am schnellsten aus.)*
 - Thomas, B., & Vince-Prue, D. (1997). *Photoperiodism in Plants* (2. Aufl.). Academic Press. *(Phytochrom-`Pr/Pfr`-Nachtlängenmessung bei Kurztagpflanzen vs. tagneutraler Blütephysiologie.)*
 - Taiz, L., Zeiger, E., Møller, I. M., & Murphy, A. (2015). *Plant Physiology and Development* (6. Aufl.). Sinauer Associates. *(Hormonelle Steuerung des Blüteübergangs, Gibberellin-Stretch und Stressphysiologie.)*
 

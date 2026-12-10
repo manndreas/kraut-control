@@ -18,6 +18,7 @@ from homeassistant.const import (
     UnitOfTemperature,
 )
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.event import (
     EventStateChangedData,
     async_track_point_in_utc_time,
@@ -472,7 +473,29 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         await self.async_refresh()
 
     async def async_trigger_inspection_light(self, *, minutes: float = 10.0) -> None:
-        """Temporarily turn on gentle inspection lighting (e.g. for checking drying buds)."""
+        """Temporarily turn on gentle inspection lighting (e.g. for checking drying buds).
+
+        Refused during a guarded photoperiod flowering dark period.
+        """
+        targets = self._build_effective_targets()
+        if targets.dark_period_light_leak_guard:
+            cfg = self._build_controller_config()
+            photo_win = evaluate_photoperiod_window(
+                dt_util.as_local(dt_util.utcnow()).time(),
+                lights_on_time=cfg.lights_on_time,
+                hours_on=targets.hours_on,
+                lock_light_off=targets.lock_light_off,
+            )
+            if not photo_win.is_lights_on:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="dark_period_inspection_blocked",
+                    translation_placeholders={
+                        "growbox": str(
+                            self.entry.data.get(CONF_NAME, self.entry.title or DEFAULT_NAME)
+                        )
+                    },
+                )
         self.stored_state.inspection_light_until = dt_util.utcnow() + timedelta(
             minutes=max(1.0, minutes)
         )

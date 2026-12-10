@@ -39,7 +39,7 @@ small changes) or promote it into a detailed vertical-slice plan under
 ### 2. Dynamic Electricity Tariff Entity (`CONF_ELECTRICITY_PRICE_ENTITY`)
 
 - **Status:** `Idea` *(migrated from [MASTER_PLAN.md](./plans/MASTER_PLAN.md)
-  and [DOGFOOD_UX_REFINEMENT_PLAN.md](./plans/DOGFOOD_UX_REFINEMENT_PLAN.md))*
+  and [DOGFOOD_UX_REFINEMENT_PLAN.md](./plans/archive/DOGFOOD_UX_REFINEMENT_PLAN.md))*
 - **Effort:** `S`
 - **Summary:** Allow linking an optional `sensor.*` or `input_number.*` dynamic
   electricity tariff entity (such as Tibber, aWATTar, or EPEX Spot) in addition
@@ -65,35 +65,10 @@ small changes) or promote it into a detailed vertical-slice plan under
 
 ### 4. Science-Backed "Kraut Growing Field Guide" & In-Dashboard Knowledge Base
 
-- **Status:** `Implemented`
+- **Status:** `Implemented` (`v0.8.0`, reviewed in `v0.8.1`)
 - **Effort:** `M`
-- **Summary:** Added a concise, scientifically grounded bilingual (**English &
-  German**) growing handbook under [docs/guide/](../guide/README.md) and
-  surfaced actionable guidance directly inside the Home Assistant integration
-  (`frontend/field_guide.py`, `frontend/dashboard.py`,
-  `frontend/kraut-control-field-guide-card.js`).
-- **Decisions applied:**
-  - **Language & terminology:** Published in full **English**
-    ([docs/guide/en/](../guide/en/README.md)) and **German**
-    ([docs/guide/de/](../guide/de/README.md)) with 1-click language switching in
-    every chapter and live `EN | DE` switching in the dashboard card,
-    consistently using the term **kraut**.
-  - **Single source of truth:** All numeric phase targets and substrate VWC /
-    pulse-soak parameters in the dashboard tab and interactive card are
-    serialized directly from `PHASE_PROFILES` and `SUBSTRATE_PROFILES` so
-    guidance never drifts from the physics engine.
-  - **Staged capabilities delivered together:**
-    - **10-chapter bilingual handbook** (`docs/guide/en/` & `docs/guide/de/`):
-      Planning & Setup Basics, Genetics & Botany, Light & Photosynthesis,
-      Climate/VPD/Airflow, Substrates & Root Zone, Nutrients/pH/EC, Training &
-      Canopy, Diagnostics/Pests/IPM, Harvest/Drying/Curing, and Science vs.
-      Bro-Science.
-    - **Contextual cockpit phase & substrate tips** on every growbox view plus a
-      dedicated **Field Guide** / **Kraut-Guide** dashboard tab (toggleable via
-      `show_field_guide` under **Configure → Control, Leaf VPD & Quiet Hours**,
-      enabled by default).
-    - **Zero-dependency interactive Lovelace card**
-      (`custom:kraut-control-field-guide-card`) bundled with the existing
-      strategy module, providing interactive leaf-symptom & pest triage, live
-      PPFD↔DLI and Leaf-VPD/dew-point calculators, live-highlighted phase &
-      substrate matrices, and searchable chapter quick cards.
+- **Summary:** Shipped as a 10-chapter bilingual (**EN / DE**) handbook under
+  [docs/guide/](../guide/README.md) paired with profile-synced phase tips, a
+  dedicated dashboard tab (`frontend/field_guide.py`), and the interactive
+  `custom:kraut-control-field-guide-card` (leaf/pest triage and live PPFD/DLI &
+  Leaf-VPD calculators).

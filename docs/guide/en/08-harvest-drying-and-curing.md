@@ -4,7 +4,7 @@
 
 **Reading time:** ~5 min · **Related tech doc:** [Drying (`60/60`) & Curing Guide](../../DRYING_AND_CURING.md)
 
-After ten to fourteen weeks of dialing in light, VPD, and roots, harvest can feel like the finish line — yet post-harvest drying and curing determine roughly **half of your final aroma, smoothness, and shelf life**. Rushing a harvest in warm, dry air over four days can turn top-shelf flowers into harsh, hay-smelling buds overnight, while jarring slightly too wet invites mold within 48 hours. This chapter gives you a calm, step-by-step post-harvest workflow from checking trichome maturity and prepping tools to mastering slow `60/60` drying and verified jar curing.
+After ten to fourteen weeks of dialing in light, VPD, and roots, harvest can feel like the finish line — yet post-harvest drying and curing determine a **large share of your final aroma, smoothness, and shelf life**. Rushing a harvest in warm, dry air over four days can turn top-shelf flowers into harsh, hay-smelling buds overnight, while jarring slightly too wet invites mold within 48 hours. This chapter gives you a calm, step-by-step post-harvest workflow from checking trichome maturity and prepping tools to mastering slow `60/60` drying and verified jar curing.
 
 > [!TIP]
 > **At a Glance (TL;DR)**
@@ -20,6 +20,7 @@ After ten to fourteen weeks of dialing in light, VPD, and roots, harvest can fee
 - [Wet Trim vs. Dry Trim](#wet-trim-vs-dry-trim)
 - [The Physics of Slow Drying (60/60)](#the-physics-of-slow-drying-6060)
 - [Water Activity & Step-by-Step Curing Jars](#water-activity--step-by-step-curing-jars)
+- [Long-Term Storage](#long-term-storage)
 - [Common Post-Harvest Mistakes](#common-post-harvest-mistakes)
 - [How KrautControl Helps](#how-krautcontrol-helps)
 - [Scientific References](#scientific-references)
@@ -34,7 +35,7 @@ Get your drying space and tools ready **a few days before chopping** so flowers 
 
 ## Judging Harvest Readiness (Trichome Science)
 
-Breeder "flowering week" estimates are only rough averages — actual maturity depends on phenotype, DLI, and temperature. Inspect **swollen calyxes/bracts** across several mid- and upper-canopy buds (never judge by outer sugar leaves, which ripen 1–2 weeks earlier!) using a `30×–60×` loupe or macro lens:
+Breeder "flowering week" estimates are only rough averages — actual maturity depends on phenotype, DLI, and temperature. Inspect **swollen bracts** (often called "calyxes") across several mid- and upper-canopy buds (never judge by outer sugar leaves, which ripen 1–2 weeks earlier!) using a `30×–60×` loupe or macro lens:
 
 | Trichome Head Appearance | Biological Stage | Characteristics |
 | --- | --- | --- |
@@ -43,7 +44,9 @@ Breeder "flowering week" estimates are only rough averages — actual maturity d
 | **Cloudy + `10–30%` Amber** | Full maturity | Balanced peak ripeness preferred by most connoisseur growers |
 | **Heavy Amber (`> 40%`)** | Over-ripe / Oxidized | Gradual oxidative decline of active compounds and volatile top-note terpenes |
 
-Supporting clues: `70–90%` of white pistils have darkened and curled inward, calyxes look plump, and daily water consumption slows down noticeably. If top colas finish a week ahead of shaded lower branches, a **staggered harvest** (taking tops first and giving lowers 5–7 extra days) is completely valid.
+Trichome color is a proven practical indicator, but how closely it tracks the exact resin and terpene profile has only been loosely studied. Treat it as a guide and combine it with the other ripeness signs below and the cultivar's typical flowering time.
+
+Supporting clues: `70–90%` of white pistils have darkened and curled inward, bracts look plump, and daily water consumption slows down noticeably. If top colas finish a week ahead of shaded lower branches, a **staggered harvest** (taking tops first and giving lowers 5–7 extra days) is completely valid.
 
 > [!NOTE]
 > **Photoperiod vs. Autoflower harvest timelines:** Both follow the exact same trichome-based harvest check and `60/60` drying physics. On **autoflowers**, treat ultra-short "60 days from seed!" seed-pack claims skeptically — real indoor runs under LED typically need **`75–95 days` from sprout** before flower bracts reach cloudy + `10–30%` amber maturity.
@@ -75,12 +78,22 @@ Freshly chopped flowers are `~75–80%` water. Good drying is not mere dehydrati
 
 After final dry-trimming, place trimmed flowers loosely into airtight glass jars (**`70–75%` full**, leaving a quarter headspace for air exchange) or seal them inside breathable membrane curing bags (Grove/TerpLoc — only bag once flowers already sit stably at `58–62% RH`; unlike glass jars, breathable curing bags do not need daily burping). Over the next days, residual moisture trapped deep inside stems migrates evenly outward (**sweating**):
 
-- **Water activity (`aw`):** Quantifies unbound free water available to microbes (`aw = Equilibrium RH / 100`). Mold requires `aw > 0.65` (`> 65% RH`) to grow; curing biochemistry stalls permanently below `aw < 0.55` (`< 55% RH`).
+- **Water activity (`aw`):** Quantifies unbound free water available to microbes (`aw = Equilibrium RH / 100`). Mold requires `aw > 0.65` (`> 65% RH`) to grow; curing biochemistry largely stalls below `aw < 0.55` (`< 55% RH`).
 - **Golden Curing Zone:** **`58–62% RH`** (`aw 0.58–0.62`) stored in darkness at **`17–21 °C`**.
 - **Simple Curing Schedule:**
   1. **First 24 hours:** Drop a calibrated hygrometer inside each jar and check readings after 6–12 hours. If RH jumps above **`68–70%`**, flowers are still too wet — spread them out on paper/tray for `2–6 hours`, then re-jar.
   2. **Weeks 1–2:** Whenever jar RH climbs to **`>= 64%`**, open ("burp") for `10–15 minutes` in a cool, dry room to exchange humid air.
   3. **Weeks 3–4+:** Jar humidity settles steadily inside `58–62% RH`; burping drops to once a week or stops completely, and smoothness & aroma deepen over `4–8 weeks`.
+
+## Long-Term Storage
+
+Once the cure is finished (usually after `4–8 weeks`), the goal shifts from refining to preserving:
+
+- **Airtight glass, dark and cool:** Store jars in the dark at a stable `15–21 °C`; light, heat, and oxygen slowly degrade resin compounds and terpenes.
+- **Stable humidity:** Keep `58–62% RH` with two-way humidity packs; little headspace in the jar means less oxygen over the months.
+- **Avoid fridges and plastic bags:** Fridges cause temperature swings and condensation every time the jar is opened; plastic bags are not truly airtight and static charge pulls trichomes off.
+- **Freezer only vacuum-sealed:** If you freeze, vacuum-seal portions and let them warm to room temperature *before* opening — frozen trichomes are brittle and snap off easily.
+- **Label every jar** with cultivar, harvest date, and jar date to compare runs later.
 
 ## Common Post-Harvest Mistakes
 

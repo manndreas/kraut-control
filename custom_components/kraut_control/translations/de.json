@@ -1190,6 +1190,9 @@
     "no_camera_configured": {
       "message": "Für Growbox {growbox} ist in den Optionen keine Zelt-Kamera konfiguriert."
     },
+    "dark_period_inspection_blocked": {
+      "message": "Inspektionslicht in {growbox} abgelehnt: Die Dunkelphase der photoperiodischen Blüte muss ununterbrochen bleiben. Nutze stattdessen ein grünes Arbeitslicht."
+    },
     "dark_period_snapshot_blocked": {
       "message": "Kamera-Snapshot in {growbox} während der Dunkelphase blockiert. Setze allow_dark: true zum Überschreiben."
     },

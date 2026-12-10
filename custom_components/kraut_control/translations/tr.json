@@ -1190,6 +1190,9 @@
     "no_camera_configured": {
       "message": "{growbox} için Seçenekler altında yapılandırılmış bir kamera yok."
     },
+    "dark_period_inspection_blocked": {
+      "message": "{growbox} içinde inceleme ışığı reddedildi: fotoperiyodik çiçeklenmenin karanlık dönemi kesintisiz kalmalıdır. Bunun yerine yeşil bir çalışma ışığı kullanın."
+    },
     "dark_period_snapshot_blocked": {
       "message": "{growbox} içinde karanlık dönemde fotoğraf çekimi engellendi. Geçersiz kılmak için allow_dark: true kullanın."
     },

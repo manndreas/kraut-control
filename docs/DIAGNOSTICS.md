@@ -82,6 +82,20 @@ To prevent losing historical grow context across repeated cycles:
   information** to view loaded growboxes, active Autopilot count, shared
   Lung-Room arbiters, irrigation zones, and active safety lockouts at a glance.
 
+## Debug Logging
+
+To capture detailed controller decisions, open **Settings → Devices & services
+→ KrautControl → ⋮ → Enable debug logging**, reproduce the problem, and select
+**Disable debug logging** to download the log file. To keep debug logging
+active across restarts, add this to `configuration.yaml`:
+
+```yaml
+logger:
+  default: warning
+  logs:
+    custom_components.kraut_control: debug
+```
+
 ## Troubleshooting
 
 | Symptom | Cause & Resolution |

@@ -12,6 +12,7 @@ from custom_components.kraut_control.engine import (
     ControllerConfig,
     ControllerStatus,
     CuringContainerSnapshot,
+    GeneticsType,
     GrowthPhase,
     LightIntensityMode,
     LungRoomDemand,
@@ -1810,3 +1811,37 @@ def test_v080_ppfd_ceiling_occlusion_shared_power_standby_stability_and_arbiter_
     by_id = {c.actuator_id: c for c in arb_setpoints.commands}
     assert by_id["humidifier.room"].level_pct == pytest.approx(56.0)
     assert by_id["climate.room"].level_pct == pytest.approx(23.5)
+
+
+@pytest.mark.parametrize(
+    ("phase", "genetics", "operating_mode", "expect_on"),
+    [
+        (GrowthPhase.EARLY_FLOWER, GeneticsType.PHOTOPERIOD, OperatingMode.AUTOPILOT, False),
+        (GrowthPhase.LATE_FLOWER, GeneticsType.PHOTOPERIOD, OperatingMode.STANDBY, False),
+        (GrowthPhase.LATE_VEG, GeneticsType.PHOTOPERIOD, OperatingMode.AUTOPILOT, True),
+        (GrowthPhase.EARLY_FLOWER, GeneticsType.AUTOFLOWER, OperatingMode.AUTOPILOT, True),
+    ],
+)
+def test_inspection_light_never_interrupts_photoperiod_flower_dark_period(
+    phase: GrowthPhase,
+    genetics: GeneticsType,
+    operating_mode: OperatingMode,
+    expect_on: bool,
+) -> None:
+    """Inspection light stays off in guarded flowering dark periods but works elsewhere."""
+    now = datetime(2026, 6, 15, 23, 0, tzinfo=UTC)
+    tick = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(23, 0),
+            operating_mode=operating_mode,
+            targets=resolve_effective_targets(phase, genetics=genetics, autoflower_hours_on=18.0),
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 21.0, 50.0),
+            config=ControllerConfig(lights_on_time=time(1, 0)),
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),),
+            inspection_light_until=now + timedelta(minutes=10),
+        )
+    )
+    light_cmds = [c for c in tick.commands if c.role is ActuatorRole.GROW_LIGHT]
+    assert any(c.turn_on for c in light_cmds) is expect_on
+    assert (tick.status is ControllerStatus.INSPECTION_LIGHT) is expect_on

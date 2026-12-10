@@ -134,8 +134,12 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
     )
     tending_active = manual_maint_active or auto_tending_active
 
+    # Photoperiod flowering dark periods must never be interrupted by inspection light.
+    inspection_dark_blocked = targets.dark_period_light_leak_guard and not photo_win.is_lights_on
     manual_inspection_active = (
-        snapshot.inspection_light_until is not None and snapshot.inspection_light_until > now
+        snapshot.inspection_light_until is not None
+        and snapshot.inspection_light_until > now
+        and not inspection_dark_blocked
     )
     inspection_just_expired = (
         snapshot.inspection_light_until is not None and snapshot.inspection_light_until <= now

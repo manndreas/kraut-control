@@ -1190,6 +1190,9 @@
     "no_camera_configured": {
       "message": "Dla namiotu {growbox} nie skonfigurowano kamery w Opcjach."
     },
+    "dark_period_inspection_blocked": {
+      "message": "Odrzucono światło inspekcyjne w {growbox}: faza ciemna kwitnienia fotoperiodycznego musi pozostać nieprzerwana. Użyj zielonego światła roboczego."
+    },
     "dark_period_snapshot_blocked": {
       "message": "Zablokowano zdjęcie w {growbox} podczas fazy ciemnej. Przekaż allow_dark: true, aby wymusić."
     },

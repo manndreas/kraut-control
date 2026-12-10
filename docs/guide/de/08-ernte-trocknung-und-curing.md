@@ -4,12 +4,12 @@
 
 **Lesezeit:** ~5 Min. · **Passende Tech-Doku:** [Trocknung (`60/60`) & Curing](../../DRYING_AND_CURING.md)
 
-Nach zehn bis vierzehn Wochen präziser Arbeit an Licht, VPD und Wurzeln wirkt der Erntetag oft wie die Ziellinie — tatsächlich entscheiden aber Trocknung und Curing über rund **die Hälfte von Aroma, Milde und Haltbarkeit**. Wer eine Ernte in warmer, trockener Luft binnen vier Tagen „durchtrocknet“, verwandelt erstklassige Blüten über Nacht in kratziges Heu; wer zu feucht einglast, riskiert binnen 48 Stunden Schimmel. Dieses Kapitel gibt dir einen ruhigen Schritt-für-Schritt-Fahrplan — von der Ernte-Vorbereitung über sichere Trichom-Prüfung bis zur langsamen `60/60`-Trocknung und kontrollierten Glas-Reifung.
+Nach zehn bis vierzehn Wochen präziser Arbeit an Licht, VPD und Wurzeln wirkt der Erntetag oft wie die Ziellinie — tatsächlich entscheiden aber Trocknung und Curing über einen **großen Teil von Aroma, Milde und Haltbarkeit**. Wer eine Ernte in warmer, trockener Luft binnen vier Tagen „durchtrocknet“, verwandelt erstklassige Blüten über Nacht in kratziges Heu; wer zu feucht einglast, riskiert binnen 48 Stunden Schimmel. Dieses Kapitel gibt dir einen ruhigen Schritt-für-Schritt-Fahrplan — von der Ernte-Vorbereitung über sichere Trichom-Prüfung bis zur langsamen `60/60`-Trocknung und kontrollierten Glas-Reifung.
 
 > [!TIP]
 > **Kurzfassung (TL;DR)**
 >
-> - Bestimme die Erntereife an den **Drüsentrichomen der geschwollenen Blütenkelche** (nicht an Zuckerblättern!) mit `30×–60×`: **klar** (unreif) → **milchig-trüb** (Peak-Reife) → **bernstein** (vollreif/oxidiert).
+> - Bestimme die Erntereife an den **Drüsentrichomen der geschwollenen Brakteen** („Blütenkelche“, nicht an Zuckerblättern!) mit `30×–60×`: **klar** (unreif) → **milchig-trüb** (Peak-Reife) → **bernstein** (vollreif/oxidiert).
 > - Langsame Trocknung bei **`18–20 °C` und `55–60% rF` (`60/60`) in voller Dunkelheit** über `10–14 Tage` schützt flüchtige Monoterpene und lässt Enzyme scharfes Chlorophyll abbauen.
 > - Eine **Wasseraktivität (`aw`) von `0,58–0,62`** (**`58–62% rF`** im luftdichten Glas) stoppt Schimmel zuverlässig und rundet das Aroma über `2–4+ Wochen` sauber ab.
 
@@ -20,6 +20,7 @@ Nach zehn bis vierzehn Wochen präziser Arbeit an Licht, VPD und Wurzeln wirkt d
 - [Nass-Trimm vs. Trocken-Trimm](#nass-trimm-vs-trocken-trimm)
 - [Die Physik der langsamen Trocknung (60/60)](#die-physik-der-langsamen-trocknung-6060)
 - [Wasseraktivität & Schritt-für-Schritt-Curing im Glas](#wasseraktivität--schritt-für-schritt-curing-im-glas)
+- [Langzeitlagerung](#langzeitlagerung)
 - [Häufige Fehler nach der Ernte](#häufige-fehler-nach-der-ernte)
 - [So hilft KrautControl](#so-hilft-krautcontrol)
 - [Wissenschaftliche Quellen](#wissenschaftliche-quellen)
@@ -34,7 +35,7 @@ Bereite Trocknungsraum und Werkzeug **ein paar Tage vor dem Schnitt** vor, damit
 
 ## Erntereife bestimmen (Trichom-Wissenschaft)
 
-Züchter-Angaben zur „Blütewoche“ sind nur grobe Richtwerte — die echte Reife hängt von Phänotyp, DLI und Temperatur ab. Prüfe **geschwollene Blütenkelche (Brakteen)** an mehreren oberen und mittleren Blüten (niemals an äußeren Zuckerblättern, die 1–2 Wochen früher reifen!) mit `30×–60×`-Lupe oder Makro-Linse:
+Züchter-Angaben zur „Blütewoche“ sind nur grobe Richtwerte — die echte Reife hängt von Phänotyp, DLI und Temperatur ab. Prüfe **geschwollene Brakteen** (umgangssprachlich „Kelche“) an mehreren oberen und mittleren Blüten (niemals an äußeren Zuckerblättern, die 1–2 Wochen früher reifen!) mit `30×–60×`-Lupe oder Makro-Linse:
 
 | Aussehen der Trichom-Köpfe | Biologisches Stadium | Charakteristik |
 | --- | --- | --- |
@@ -43,7 +44,9 @@ Züchter-Angaben zur „Blütewoche“ sind nur grobe Richtwerte — die echte R
 | **Milchig + `10–30%` Bernstein** | Vollreife | Ausgewogene Spitzenreife — von den meisten Kennern bevorzugt |
 | **Stark bernsteinfarben (`> 40%`)** | Überreif / Oxidiert | Zunehmender oxidativer Abbau aktiver Pflanzenstoffe und flüchtiger Kopfnoten |
 
-Ergänzende Reifezeichen: `70–90%` der weißen Narben sind dunkel verfärbt und nach innen eingerollt, Kelche wirken prall und der tägliche Wasserbedarf sinkt deutlich. Sind obere Hauptcolas eine Woche weiter als tiefere Seitentriebe, ist eine **Teilernte** (erst oben ernten, unten 5–7 Tage nachreifen lassen) völlig legitim.
+Die Trichomfarbe ist ein bewährter Praxis-Indikator, wie eng sie mit dem genauen Harz- und Terpenprofil zusammenhängt, ist wissenschaftlich aber nur begrenzt untersucht. Nutze sie als Orientierung und kombiniere sie mit den übrigen Reifezeichen unten und der typischen Blütedauer der Sorte.
+
+Ergänzende Reifezeichen: `70–90%` der weißen Narben sind dunkel verfärbt und nach innen eingerollt, Brakteen wirken prall und der tägliche Wasserbedarf sinkt deutlich. Sind obere Hauptcolas eine Woche weiter als tiefere Seitentriebe, ist eine **Teilernte** (erst oben ernten, unten 5–7 Tage nachreifen lassen) völlig legitim.
 
 > [!NOTE]
 > **Erntezeitpunkt bei Photoperiodisch vs. Autoflower:** Für beide gelten exakt dieselbe Trichom-Prüfung und `60/60`-Trocknungsphysik. Lass dich bei **Autoflowers** nicht von optimistischen „60 Tage ab Samen!“-Packungsangaben drängen — unter LEDs brauchen sie real fast immer **`75–95 Tage` ab Keimung**, bis die Blütenkelche milchig + `10–30%` bernstein zeigen.
@@ -75,12 +78,22 @@ Frisch geschnittene Blüten bestehen zu `~75–80%` aus Wasser. Gute Trocknung i
 
 Nach dem Trocken-Trimm füllst du die Blüten locker in luftdichte Gläser (**`70–75%` voll**, damit ein Viertel Luftraum bleibt) oder verschließt sie in diffusionsaktiven Membran-Curing-Beuteln (Grove/TerpLoc — erst befüllen, wenn die Blüten bereits stabil bei `58–62% rF` liegen; Membranbeutel müssen danach im Gegensatz zu Gläsern nicht täglich gelüftet werden). In den folgenden Tagen wandert Restfeuchte aus den Stängeln gleichmäßig nach außen (**Ausschwitzen**):
 
-- **Wasseraktivität (`aw`):** Misst das frei verfügbare Wasser für Mikroben (`aw = Gleichgewichts-rF / 100`). Schimmel braucht `aw > 0,65` (`> 65% rF`); die enzymatische Reifung stoppt dauerhaft unter `aw < 0,55` (`< 55% rF`).
+- **Wasseraktivität (`aw`):** Misst das frei verfügbare Wasser für Mikroben (`aw = Gleichgewichts-rF / 100`). Schimmel braucht `aw > 0,65` (`> 65% rF`); die enzymatische Reifung kommt unter `aw < 0,55` (`< 55% rF`) weitgehend zum Erliegen.
 - **Goldene Curing-Zone:** **`58–62% rF`** (`aw 0,58–0,62`) dunkel gelagert bei **`17–21 °C`**.
 - **Einfacher Curing-Fahrplan:**
   1. **Erste 24 Stunden:** Kalibriertes Hygrometer ins Glas legen und nach 6–12 Stunden ablesen. Springt die rF über **`68–70%`**, sind die Blüten noch zu feucht — `2–6 Stunden` offen auf Papier nachtrocknen lassen, dann erneut einglasen.
   2. **Wochen 1–2:** Sobald ein Glas **`>= 64% rF`** erreicht, `10–15 Minuten` in einem kühlen, trockenen Raum lüften („Burpen“).
   3. **Wochen 3–4+:** Die Glas-rF bleibt stabil in `58–62%`; Lüften wird kaum noch nötig und Aroma sowie Milde vertiefen sich über `4–8 Wochen` weiter.
+
+## Langzeitlagerung
+
+Ist das Curing abgeschlossen (meist nach `4–8 Wochen`), geht es nicht mehr ums Verfeinern, sondern ums Bewahren:
+
+- **Luftdichtes Glas, dunkel und kühl:** Gläser dunkel bei stabilen `15–21 °C` lagern; Licht, Wärme und Sauerstoff bauen Harzbestandteile und Terpene langsam ab.
+- **Stabile Feuchte:** `58–62% rF` mit Zwei-Wege-Feuchtepacks halten; wenig Luftraum im Glas bedeutet über Monate weniger Sauerstoff.
+- **Kein Kühlschrank, keine Plastiktüten:** Im Kühlschrank entstehen Temperaturschwankungen und bei jedem Öffnen Kondenswasser; Plastiktüten sind nicht wirklich luftdicht, und statische Aufladung zieht Trichome ab.
+- **Gefrierfach nur vakuumiert:** Wer einfriert, vakuumiert Portionen und lässt sie *vor* dem Öffnen auf Raumtemperatur kommen — gefrorene Trichome sind spröde und brechen leicht ab.
+- **Jedes Glas beschriften** mit Sorte, Erntedatum und Einglasdatum, um Durchgänge später vergleichen zu können.
 
 ## Häufige Fehler nach der Ernte
 

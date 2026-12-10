@@ -10,7 +10,7 @@ Früher oder später verfärbt sich ein Blatt gelb, bekommt braune Punkte oder r
 > **Kurzfassung (TL;DR)**
 >
 > - **Diagnose-Regel #1:** Prüfe **zuerst Umwelt & Wurzelzone** (Blatt-VPD, Gieß-/Drain-pH, Drain-EC, Topfgewicht, LED-PPFD), bevor du irgendeine neue Flasche kaufst oder dosierst.
-> - **Alte untere vs. neue obere Blätter** trennt sofort **mobile** (`N, P, K, Mg`) von **immobilen** (`Ca, Fe, S, B`) oder Lichtstress-Problemen.
+> - **Alte untere vs. neue obere Blätter** trennt sofort **mobile** (`N, P, K, Mg`) von **immobilen** (`Ca, Fe, S, B, Mn, Zn`) oder Lichtstress-Problemen.
 > - **Integrierter Pflanzenschutz (IPM)** gewinnt durch Vorbeugung und Lebenszyklus-Verständnis — einmaliges Behandeln verpasst Eier/Puppen, und **auf offene Blüten gehören keinerlei Spritzmittel**.
 
 ## Auf dieser Seite
@@ -19,7 +19,7 @@ Früher oder später verfärbt sich ein Blatt gelb, bekommt braune Punkte oder r
 - [Schneller Blatt-Entscheidungsbaum](#schneller-blatt-entscheidungsbaum)
 - [Schnellreferenz — Mängel, Überschüsse & Umweltstress](#schnellreferenz--mängel-überschüsse--umweltstress)
 - [Typische Indoor-Schädlinge & biologische Bekämpfung](#typische-indoor-schädlinge--biologische-bekämpfung)
-- [Pilzkrankheiten & Schimmelprävention](#pilzkrankheiten--schimmelprävention)
+- [Krankheiten & Schimmelprävention](#krankheiten--schimmelprävention)
 - [Wöchentliche IPM-Routine](#wöchentliche-ipm-routine)
 - [So hilft KrautControl](#so-hilft-krautcontrol)
 - [Wissenschaftliche Quellen](#wissenschaftliche-quellen)
@@ -59,6 +59,7 @@ Denselben Ablauf findest du auch als **interaktiven 2-Klick-Helfer** im Home-Ass
    │   ├── Rostbraune Flecken + verdrehte junge Spitzen ▶ Kalzium-Mangel (Ca) (VPD & Coco-Puffer prüfen)
    │   ├── Leuchtend gelbe Triebe, scharf grüne Adern ──▶ Eisen-Lockout (Fe) (Wurzel-pH fast immer zu hoch)
    │   ├── Gleichmäßig blass-hellgrüne neue Spitzen ────▶ Schwefel-Mangel (S)
+   │   ├── Glänzend verdrehte, verkrüppelte Triebe ─────▶ Weichhautmilben? (mit 60×+ prüfen — siehe Schädlinge)
    │   └── Weiß/gelb gebleichte Spitzen NUR unter LED ──▶ Lichtstress / zu hoher DLI (LED dimmen/höher)
    └── GANZE PFLANZE / HALTUNG
        ├── Dunkel-glänzend grün + „Adlerkrallen“ abwärts ▶ Stickstoff-Überschuss (N sofort reduzieren)
@@ -89,19 +90,22 @@ Schädlingsbekämpfung scheitert meist daran, dass nur **erwachsene Tiere einmal
 | --- | --- | --- | --- |
 | **Trauermücken** (*Bradysia*) | Kleine schwarze Fliegen über nasser Erde; glasige Larven fressen Feinwurzeln | Dauerfeuchte Substratoberfläche (Erde / Living Soil) | Gelbtafeln (Adulte) + **`BTI` (*Bacillus thuringiensis israelensis*)** oder ***Steinernema feltiae*-Nematoden** zweimal im Abstand von `7–10 Tagen` gießen; oberste `2 cm` leicht abtrocknen lassen |
 | **Spinnmilben** (*Tetranychus urticae*) | Feine weiß-gelbe Saugpunkte oben; winzige bewegliche Milben & Gespinste unten | **Heiße, trockene Luft** (`> 27 °C`, niedrige rF) | Temperatur senken; Raubmilben gezielt wählen (***Neoseiulus californicus*** verträgt trockene Blüte `< 55% rF` zuverlässig; ***Phytoseiulus persimilis*** braucht `>= 55–60% rF` für guten Eischlupf); wöchentlich nachkontrollieren |
-| **Thripse** (*Frankliniella*) | Silbrig glänzende Fraßspuren mit winzigen schwarzen Kotpunkten; flinke längliche Larven | Warmes Indoor-Blätterdach | Blautafeln + ***Amblyseius cucumeris*** (`L1`-Larven) bzw. ***A. swirskii*** / ***Orius*** (größere Stadien) am Laub **plus** *Steinernema*-Nematoden ins Substrat gegen Puppen |
+| **Thripse** (*Frankliniella*) | Silbrig glänzende Fraßspuren mit winzigen schwarzen Kotpunkten; flinke längliche Larven | Warmes Indoor-Blätterdach | Blautafeln + ***Neoseiulus* (syn. *Amblyseius*) *cucumeris*** (`L1`-Larven) bzw. ***A. swirskii*** / ***Orius*** (größere Stadien) am Laub **plus** *Steinernema*-Nematoden ins Substrat gegen Puppen |
 | **Blattläuse** | Weiche birnenförmige Kolonien an zarten Trieben; klebriger „Honigtau“ | Weiches, stickstoffüberfüttertes Gewebe | Mechanisch abstreifen, Kaliseife (nur in der Vegi), Florfliegenlarven (*Chrysoperla carnea*) |
+| **Weichhaut- & Rostmilben** (*Polyphagotarsonemus latus*, *Aculops cannabicola*) | Weichhautmilben: glänzend verdrehter, verkrüppelter Neuaustrieb, der wie Herbizidschaden oder Ca-Mangel aussieht. Rostmilben: nach oben rollende, matte, bronzefarbene Blätter und Stängel, von unten nach oben fortschreitend. **Selbst mit `30×` kaum sichtbar** — `60×+`-Lupe oder USB-Mikroskop nutzen | Warmes Blätterdach; fast immer mit Stecklingen eingeschleppt | Strikte Stecklings-Quarantäne; stark befallene Pflanzen entfernen. In der Vegi: Raubmilben (z. B. *A. swirskii* oder *N. californicus* gegen Weichhautmilben) oder Netzschwefel — **niemals Schwefel in der Blüte**. Starker Befall lässt sich oft nur durch einen sauberen Neustart lösen |
+| **Weiße Fliege** | Winzige weiße Motten, die bei Berührung auffliegen; klebriger Honigtau auf Blättern | Warme, stehende Luft | Gelbtafeln + Schlupfwespen (*Encarsia formosa*) oder *A. swirskii*; Kaliseife nur in der Vegi |
 
 > [!WARNING]
 > **Eiserne Blüte-Regel — Niemals Neemöl, Schwefel oder chemische Spritzmittel auf gebildete Blüten sprühen.** Rückstände kleben dauerhaft im Harz fest und ruinieren Aroma und Sicherheit. In der Blüte ausschließlich auf **Nützlinge**, mechanische Entfernung und Klima setzen.
 
-## Pilzkrankheiten & Schimmelprävention
+## Krankheiten & Schimmelprävention
 
 | Erreger | Erkennungsmerkmal | Hauptursache | Sofortmaßnahme |
 | --- | --- | --- | --- |
-| **Echter Mehltau** | Weißer mehlartiger Belag auf Blattoberseiten, kurzzeitig abwischbar, kehrt schnell zurück | Hohe rF + große Tag/Nacht-Temperatursprünge + stehende Luft | Befallene Blätter vorsichtig entfernen & eintüten, indirekte Umluft & Abluft stärken, rF & Taupunktabstand strikt einhalten |
+| **Echter Mehltau** | Weißer mehlartiger Belag auf Blattoberseiten, kurzzeitig abwischbar, kehrt schnell zurück | Eingeschleppte Sporen (Stecklinge, Kleidung, Zuluft) + dichtes, schlecht belüftetes Blätterdach. Anders als *Botrytis* braucht Mehltau **kein freies Wasser** und breitet sich schon bei moderater rF aus; große Tag/Nacht-Sprünge fördern ihn zusätzlich | Befallene Blätter vorsichtig entfernen & eintüten, indirekte Umluft & Abluft stärken, rF & Taupunktabstand strikt einhalten |
 | ***Botrytis* (Grauschimmel / Budrot)** | Grau-braune matschige Fäulnis **innen** in dichten Blüten; einzelne Zuckerblätter werden plötzlich gelb/trocken und lassen sich widerstandslos herausziehen | Taupunkt-Kondensation im Inneren dichter Blüten (`rF > 55–60%` in der späten Blüte) | Umluft kurz ausschalten, **befallene Blüten im Beutel mit `70%`-Alkohol-desinfizierter Schere großzügig herausschneiden** (Sporen nicht abschütteln!), rF auf `42–48%` senken, alle dichten Tops täglich kontrollieren |
-| **Wurzelfäule (*Pythium*)** | Schleimige braune, faulig riechende Wurzeln; plötzliches Welken bei Licht trotz nassem Substrat | Warmer (`> 24 °C`), sauerstoffarmer Wurzelraum oder Lichtleck im Hydro-Tank | Wasser auf `18–20 °C` kühlen, Belüftung erhöhen, Hydro-Tank lichtdicht machen, nützliche Wurzelmikroben (*Bacillus amyloliquefaciens*) einsetzen |
+| **Wurzelfäule (*Pythium*, ein Eipilz/Oomyzet)** | Schleimige braune, faulig riechende Wurzeln; plötzliches Welken bei Licht trotz nassem Substrat | Warmer (`> 24 °C`), sauerstoffarmer Wurzelraum oder Lichtleck im Hydro-Tank | Wasser auf `18–20 °C` kühlen, Belüftung erhöhen, Hydro-Tank lichtdicht machen, nützliche Wurzelmikroben (*Bacillus amyloliquefaciens*) einsetzen |
+| **Hop Latent Viroid (HLVd, „Dudding“)** | Gestauchte, spröde Pflanzen mit kleineren, luftigen, harzärmeren Blüten; Stecklinge bewurzeln schlecht, Mutterpflanzen bauen mit der Zeit ab — oft wochenlang symptomlos | Übertragung über Pflanzensaft: verunreinigte Werkzeuge, infizierte Stecklinge und Mutterpflanzen (selten über Samen) | **Nicht heilbar.** Mutterpflanzen im Labor testen lassen (RT-PCR), positive Pflanzen entsorgen, Werkzeug mit Bleichlauge desinfizieren (Alkohol wirkt nicht) und mit getestetem Material oder Samen neu starten |
 
 ## Wöchentliche IPM-Routine
 
@@ -110,7 +114,7 @@ Zehn ruhige Minuten pro Woche sparen einen Monat Krisenmanagement:
 1. **Quarantäne für jeden fremden Steckling** (`10–14 Tage` räumlich getrennt) — eingeschleppte Klone sind die #1-Quelle für Milben, Thripse und Viroide.
 2. **Passive Zuluft filtern** (feines Staub-/Insektennetz) und nie direkt nach Gartenarbeit in denselben Klamotten ans Zelt gehen.
 3. **Zeltboden sauber halten:** Abgefallene Blätter und Erdreste sofort entfernen (totes Pflanzenmaterial nährt *Botrytis* und Trauermücken).
-4. **5-Minuten-Lupencheck am Wochenende:** Einmal pro Woche Blattunterseiten (unten und Mitte), Leimtafeln und Hauptstängel mit `30×`-Lupe prüfen — Scheren nach Gebrauch mit `70%` Isopropanol von Harz befreien und zwischen verschiedenen Mutterpflanzen/Klonen kurz in `1:10` Bleichlauge (`NaOCl`) oder `2–3%` Virkon S gegen Viroide desinfizieren.
+4. **5-Minuten-Lupencheck am Wochenende:** Einmal pro Woche Blattunterseiten (unten und Mitte), Leimtafeln und Hauptstängel mit `30×`-Lupe prüfen — Scheren nach Gebrauch mit `70%` Isopropanol von Harz befreien und zwischen verschiedenen Mutterpflanzen/Klonen kurz in auf `0,5–1,0%` Natriumhypochlorit verdünnter Bleichlauge (Verdünnung je nach Etikett-Gehalt: siehe [06 Training](./06-training-und-pflanzenfuehrung.md)) oder `2–3%` Virkon S gegen Viroide desinfizieren.
 
 ## So hilft KrautControl
 

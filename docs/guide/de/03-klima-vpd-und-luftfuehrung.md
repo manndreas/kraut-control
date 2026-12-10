@@ -83,7 +83,7 @@ Das höchste Schimmelrisiko im gesamten Grow entsteht **15–45 Minuten nach Lic
 **Vier bewährte Gewohnheiten gegen Nacht-Spikes:**
 
 - **Letzte `2–3 Stunden` vor Licht-Aus nicht mehr gießen**, damit die Transpiration vor der Dunkelheit abklingt.
-- **Tag/Nacht-Temperaturabfall moderat halten (`2–4 °C`)** — im Stretch sogar nur `~2 °C`, um übermäßiges Höhenwachstum zu bremsen.
+- **Tag/Nacht-Temperaturabfall moderat halten (`2–4 °C`)** — im Stretch sogar nur `~2 °C`, was übermäßiges Höhenwachstum vermutlich bremst (bei Zierpflanzen gut belegt, bei Kraut kaum untersucht).
 - **Im heißen Sommer das Licht nachts laufen lassen** (`20:00–08:00` bei `12/12`): kühle Nachtluft puffert die LED-Wärme, während warme Tagesluft die Dunkelphasen-rF niedrig hält!
 - **Den Lung Room konditionieren (`<= 62% rF`):** Den Umgebungsraum zu entfeuchten ist deutlich sanfter und heizt das enge Zelt nicht unnötig auf.
 

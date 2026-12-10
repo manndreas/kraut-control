@@ -4,12 +4,12 @@
 
 **Lesezeit:** ~6 Min. · **Passende Tech-Doku:** [Modulare Bewässerung](../../IRRIGATION.md)
 
-Betrittst du einen Growshop, schaut dich sofort eine bunte Wand aus 20 Flaschen an, die „explosives Harz“ und „riesige Blüten“ versprechen. In Wahrheit kann keine Pflanze unterscheiden, ob ein Nitrat- oder Kalium-Ion aus einer 60-Euro-Designerflasche oder einem günstigen Agrardünger stammt — entscheidend ist einzig, dass die **richtigen Elemente** im **ausgewogenen Verhältnis**, beim **passenden pH** und mit **sinnvollem EC** an den Wurzeln ankommen. Dieses Kapitel räumt mit Dünger-Marketing auf, hilft dir bei der Wahl des passenden Düngesystems, erklärt die richtige Mischreihenfolge und zeigt, wie pH und EC 90% aller Probleme verhindern.
+Betrittst du einen Growshop, schaut dich sofort eine bunte Wand aus 20 Flaschen an, die „explosives Harz“ und „riesige Blüten“ versprechen. In Wahrheit kann keine Pflanze unterscheiden, ob ein Nitrat- oder Kalium-Ion aus einer 60-Euro-Designerflasche oder einem günstigen Agrardünger stammt — entscheidend ist einzig, dass die **richtigen Elemente** im **ausgewogenen Verhältnis**, beim **passenden pH** und mit **sinnvollem EC** an den Wurzeln ankommen. Dieses Kapitel räumt mit Dünger-Marketing auf, hilft dir bei der Wahl des passenden Düngesystems, erklärt die richtige Mischreihenfolge und zeigt, wie pH und EC die meisten Probleme verhindern.
 
 > [!TIP]
 > **Kurzfassung (TL;DR)**
 >
-> - **Halte dein Düngesystem schlank:** Ein solider Basisdünger (1-Komponenten oder A+B), **Cal-Mag** (bei weichem/Osmosewasser oder Coco) und **pH-Minus** decken `95%+` des realen Bedarfs ab.
+> - **Halte dein Düngesystem schlank:** Ein solider Basisdünger (1-Komponenten oder A+B), **Cal-Mag** (bei weichem/Osmosewasser oder Coco) und **pH-Minus** decken den realen Bedarf praktisch vollständig ab.
 > - **Prüfe immer zuerst pH und Drain-EC, bevor du nachdüngst** — die meisten scheinbaren „Mängel“ sind in Wahrheit **pH-Lockout** oder **Salzstau**, kein leerer Boden.
 > - **Mobile Nährstoffe** (`N, P, K, Mg`) zeigen sich zuerst an **unteren, älteren Blättern**; **immobile Nährstoffe** (`Ca, Fe, S, B, Mn, Zn`) zuerst an **oberen, jungen Trieben**.
 
@@ -51,7 +51,7 @@ Bei mineralischen Düngern gilt eine goldene Regel: **niemals Konzentrate unverd
 3. **Cal-Mag** zugeben und gut umrühren.
 4. **Basis A** (Kalzium/Stickstoff) gründlich einrühren, erst dann **Basis B** (Phosphor/Magnesium/Sulfat) zugeben.
 5. **EC messen** — falls zu hoch, einfach mit klarem Wasser verdünnen.
-6. **pH ganz zum Schluss einstellen**, 5–10 Minuten ruhen lassen und kurz nachmessen.
+6. **pH ganz zum Schluss einstellen**, 5–10 Minuten ruhen lassen und kurz nachmessen. Konzentrierte pH-Minus-Säuren nur mit Handschuhen und Schutzbrille handhaben, immer Säure ins Wasser geben (nie umgekehrt) und niemals mit Bleichlauge in Kontakt bringen.
 
 > [!IMPORTANT]
 > **pH-Messgerät richtig pflegen:** Günstige unkalibrierte Pens driften still davon und sorgen für rätselhafte Mängel. Einmal im Monat mit `pH 4,01`- und `7,01`-Lösung kalibrieren, nach Gebrauch abspülen und **Glaselektroden immer feucht in KCl-Aufbewahrungslösung lagern** — niemals trocken und niemals in destilliertem/Osmosewasser!
@@ -112,7 +112,7 @@ Wurzeln ziehen Wasser per **Osmose** — Wasser strömt aus niedrigerer Salzkonz
 Ein Überschuss eines Minerals blockiert direkt die Aufnahme anderer Elemente an der Wurzelmembran (**Antagonismus**):
 
 - **Zu viel Kalium (`K`)** → blockiert **Magnesium (`Mg`)** und **Kalzium (`Ca`)** (der typische PK-Booster-Fehler!).
-- **Zu viel Phosphor (`P`)** → fällt **Zink (`Zn`)**, **Eisen (`Fe`)** und **Kalzium (`Ca`)** aus. Kontrollierte Versuche zeigen optimale Blütenbildung bereits bei `40–60 ppm` elementarem `P` — Mega-Dosen (`150+ ppm P`) erzeugen nur Salzstress ohne Mehrertrag.
+- **Zu viel Phosphor (`P`)** → fällt **Zink (`Zn`)**, **Eisen (`Fe`)** und **Kalzium (`Ca`)** aus. In einem kontrollierten Kraut-Versuch reichten bereits `25 ppm` (mg/L) elementarer `P` in der Dauerdüngung für maximalen Ertrag und Cannabinoidgehalt — `50` und `75 ppm` brachten keinen Mehrertrag, nur deutlich mehr `P` im Sickerwasser. Mega-Dosen (`150+ ppm P`) erhöhen daher nur die Salzlast.
 - **Zu viel Kalzium (`Ca`)** → konkurriert mit **Magnesium (`Mg`)** und **Kalium (`K`)** (grober Richtwert `Ca:Mg` rund `3:1` bis `4:1`).
 - **Zu viel Ammonium-Stickstoff (`NH₄⁺`)** → bremst `Ca/Mg/K` und säuert das Substrat rasch ab.
 
@@ -134,7 +134,7 @@ Prüfe die Wasserwerte deines Versorgers (oder miss den Basis-EC):
 - Marschner, P. (Hrsg.). (2012). *Marschner's Mineral Nutrition of Higher Plants* (3. Aufl.). Academic Press. *(Phloem-Mobilität vs. Immobilität von Makro- und Mikronährstoffen, pH-Verfügbarkeit und Xylem-gebundener Kalziumtransport.)*
 - Bugbee, B. (2004). *Nutrient Management in Recirculating Hydroponic Culture*. Acta Horticulturae, 648, 99–112. *(Massenbilanz-Düngung, EC-/pH-Stabilität und Vermeidung von Phosphor-Überschüssen.)*
 - Mulder, D. (1953). *Les éléments mineurs en culture fruitière*. Convegno Nazionale di Frutticoltura, Ferrara. *(Grundlagen der Nährstoff-Antagonismen und Synergien — „Mulder-Diagramm“.)*
-- Westmoreland, F. M., & Bugbee, B. (2022). *Sustainable Kraut Nutrition: Elevated root-zone phosphorus significantly increases leachate P and does not improve yield or quality*. Frontiers in Plant Science, 13, 1015652. *(Peer-Review-Nachweis des Blüten-Plateaus bei moderatem elementarem `P` um `25–60 ppm` ohne Mega-PK-Booster.)*
+- Westmoreland, F. M., & Bugbee, B. (2022). *Sustainable Ca…is Nutrition: Elevated root-zone phosphorus significantly increases leachate P and does not improve yield or quality*. Frontiers in Plant Science, 13, 1015652. *(`25 mg/L` P reichten für maximalen Ertrag und Qualität; `50–75 mg/L` erhöhten nur die P-Auswaschung.)*
 
 ---
 

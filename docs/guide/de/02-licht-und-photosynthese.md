@@ -11,7 +11,7 @@ Licht ist im wahrsten Sinne des Wortes die Nahrung deiner Pflanzen: Wasser und D
 >
 > - Pflanzen zählen **Photonen pro Tag (DLI)**, nicht Steckdosen-Watt oder Lumen — `DLI = PPFD × Lichtstunden × 0,0036`.
 > - Achte beim Kauf auf **echte Leistungsaufnahme** (`300–400 W/m²`), hohe System-Effizienz (`>= 2,5 µmol/J`), **Vollspektrum-Weiß + `660 nm`-Rot**, gleichmäßige Ausleuchtung und zuverlässiges **Dimmen**.
-> - Über ca. `900–1000 µmol/m²/s` PPFD bei normalem Raum-CO₂ (`~400–450 ppm`) flacht der Nutzen ab und das Risiko für Lichtbleiche und Magnesiummangel steigt.
+> - Einzelne Blätter sättigen bei normalem Raum-CO₂ um `900–1000 µmol/m²/s`, der Ertrag der ganzen Pflanze kann aber darüber hinaus weiter steigen. Für Home-Zelte ist `~850–1000 µmol/m²/s` (bei `12/12`) ein sinnvoller Sweet Spot: Darüber sinkt der Zugewinn pro Watt, während die Ansprüche an Kühlung, Nährstoffe und Genetik steigen.
 
 ## Auf dieser Seite
 
@@ -32,7 +32,7 @@ Ignoriere Produktnamen wie „1000W Equivalent“ — entscheidend sind die **ec
 - **Balken-LEDs (Bar-Style) vs. Quantum Boards:** Mehrteilige Balkenleuchten verteilen die Dioden bis nah an die Zeltwände, was deutlich gleichmäßigere Ecken-Werte und eine kühlere passive Wärmeabgabe bringt (besonders ab `80 × 80 cm`). Kompakte Quantum Boards funktionieren hervorragend in `60 × 60 cm`-Zelten und Anzuchtboxen.
 - **Effizienz (`µmol/J`):** Gute moderne Lampen erreichen **`2,5–2,9+ µmol/J`** als echte Systemeffizienz (nicht nur den nackten Chip-Datenblattwert). Mehr Effizienz bedeutet mehr verwertbare Photonen und weniger Abwärme im Zelt.
 - **Dimmbarkeit & Smart-Anbindung:** Wähle unbedingt eine stufenlos dimmbare LED (`10–100%`), damit Sämlinge nicht gebrutzelt werden. Modelle mit `0–10V`- oder PWM-Eingang (z. B. über ESPHome, Shelly oder Smart-Controller) schalten in KrautControl automatische Sonnenauf-/untergangsrampen, Phasen-Presets und thermisches Schutzdimmen frei.
-- **Externer Treiber (Bonus):** Lässt sich das Netzteil außerhalb des Zeltes montieren, sinkt die Wärmelast in warmen Sommerräumen um ca. `10–15%`.
+- **Externer Treiber (Bonus):** Lässt sich das Netzteil außerhalb des Zeltes montieren, sinkt die Wärmelast in warmen Sommerräumen um ca. `5–10%` (die Umwandlungsverluste des Treibers).
 
 ## PAR, PPFD & Daily Light Integral (DLI)
 
@@ -44,7 +44,7 @@ Ignoriere Produktnamen wie „1000W Equivalent“ — entscheidend sind die **ec
 DLI (mol/m²/d) = PPFD (µmol/m²/s) × Lichtstunden × 0,0036
 ```
 
-Warum der DLI wichtiger ist als PPFD allein: `700 µmol/m²/s` über `18 h` (Autoflower) liefern **`45,4 mol/m²/d`** — exakt dieselbe Tagesdosis wie `1050 µmol/m²/s` über `12 h` (Photoperiodisch)! Wer `1000 µmol/m²/s` über `18 h` fährt, landet bei `64,8 mol/m²/d` und überfordert Kraut ohne CO₂-Begasung massiv.
+Warum der DLI wichtiger ist als PPFD allein: `700 µmol/m²/s` über `18 h` (Autoflower) liefern **`45,4 mol/m²/d`** — exakt dieselbe Tagesdosis wie `1050 µmol/m²/s` über `12 h` (Photoperiodisch)! Wer `1000 µmol/m²/s` über `18 h` fährt, landet bei `64,8 mol/m²/d` — weit mehr, als die meisten Home-Setups mit Kühlung, Nährstoffen und Genetik abfangen können; gebleichte Spitzen sind die typische Folge.
 
 ## Spektrum & Photomorphogenese
 
@@ -56,7 +56,7 @@ Licht liefert zugleich **Energie** (für Zucker- und Biomasseaufbau) und **Steue
 | **Grün** | `500–600 nm` | Oft missverstanden — Grün wird *nicht* verschwendet, sondern durchdringt obere Blätter tief bis ins untere Blätterdach und erlaubt realistische Blattdiagnose mit bloßem Auge. |
 | **Rot** | `600–700 nm` | Höchste Quanteneffizienz pro Watt (`660 nm`-Peak); treibt schnellen Biomasse- und dichten Blütenaufbau. |
 | **Far-Red (Fernrot)** | `700–750 nm` | Löst Schattenflucht-Streckung aus und steigert die Photosynthese über den Emerson-Effekt (ePAR, `400–750 nm`); zu viel Far-Red vergrößert den Stretch. |
-| **UV-A / UV-B** | `280–400 nm` | Niedrig dosiertes Stresssignal für sekundäre Pflanzenstoffe; zu viel UV-B schädigt DNA und senkt Erträge — immer sparsam dosieren. |
+| **UV-A / UV-B** | `280–400 nm` | Bei vielen Kulturen ein Stresssignal für sekundäre Pflanzenstoffe — kontrollierte Kraut-Versuche fanden durch zusätzliches UV-B aber **keinen Cannabinoid-Gewinn**, sondern Ertrags- und Qualitätsverluste. Extra-UV lohnt den Kauf nicht. |
 
 ## Ziel-DLI, PPFD & Lampenabstand nach Phase
 
@@ -78,21 +78,21 @@ Alle Werte entsprechen exakt den eingebauten KrautControl-Phasenprofilen:
 Hängt eine LED zu dicht (`< 20–25 cm`), entsteht in der Mitte ein greller Hotspot, während die Ecken im Halbschatten stehen. Die Lampe im Hersteller-Optimum (`30–45 cm` bei Balkenleuchten) aufzuhängen und die Intensität sauber über den **Dimmer** zu regeln liefert ein spürbar gleichmäßigeres Blätterdach.
 
 > [!NOTE]
-> Das sanfte Absenken des DLI in der **Späten Blüte** (`40–50` → `35–45 mol/m²/d`) gemeinsam mit etwas kühleren Temperaturen (`22–24 °C`) schützt flüchtige Monoterpene und reduziert hitzebedingtes Foxtailing.
+> Das sanfte Absenken des DLI in der **Späten Blüte** (`40–50` → `35–45 mol/m²/d`) gemeinsam mit etwas kühleren Temperaturen (`22–24 °C`) verringert plausibel das Ausgasen flüchtiger Monoterpene und hitzebedingtes Foxtailing. Das folgt aus der Flüchtigkeit der Terpene und allgemeiner Pflanzenphysiologie; direkte Kraut-Studien dazu sind noch rar.
 
 ## Lichtstrategie für Photoperiodisch vs. Autoflower
 
 Da sich der **DLI** aus PPFD mal Lichtstunden ergibt, benötigen photoperiodisches Kraut und Autoflowers in der Blüte **deutlich unterschiedliche PPFD-Werte**:
 
 - **Photoperiodisch (`18/6` Vegi → `12/12` Blüte):** Sobald du die Lichtzeit von `18 h` auf `12 h` verkürzt, muss der PPFD kräftig ansteigen (`810–1157 µmol/m²/s`; ohne CO₂ ideal `~850–1000 µmol/m²/s`), damit in nur 12 Stunden trotzdem `35–50 mol/m²/d` DLI ankommen. Die 12-Stunden-Dunkelphase bleibt strikt tabu!
-- **Autoflower (durchgehend `18/6` oder `20/4`):** Weil die LED in der Blüte 50–67% länger pro Tag brennt, erreichen Autoflowers exakt denselben Spitzen-DLI (`40–50 mol/m²/d`) bei **viel sanfterem PPFD** (`617–772 µmol/m²/s` bei `18 h` bzw. `556–694 µmol/m²/s` bei `20 h`). Wer eine Autoflower `18–20 h` mit `1000 µmol/m²/s` beschießt (`65–72 mol/m²/d`), provoziert Lichtbleiche und Magnesium-Lockout.
+- **Autoflower (durchgehend `18/6` oder `20/4`):** Weil die LED in der Blüte 50–67% länger pro Tag brennt, erreichen Autoflowers exakt denselben Spitzen-DLI (`40–50 mol/m²/d`) bei **viel sanfterem PPFD** (`617–772 µmol/m²/s` bei `18 h` bzw. `556–694 µmol/m²/s` bei `20 h`). Wer eine Autoflower `18–20 h` mit `1000 µmol/m²/s` beschießt (`65–72 mol/m²/d`), bleicht häufig das obere Blätterdach aus.
 - **Warum `18/6` oder `20/4` bei Autoflowers besser ist als `24/0`:** Autoflowers *verkraften* zwar 24 Stunden Dauerlicht, doch `18/6` oder `20/4` spart `17–25%` Strom, gönnt LED und Treibern eine tägliche Abkühlpause und erlaubt normalen nächtlichen Stärke-Export bei nahezu identischem Ertrag pro DLI.
 
 ## Lichtsättigung, CO₂ & Liebigsches Minimumgesetz
 
 Photosynthese folgt dem **Liebigschen Minimumgesetz**: Das Wachstum wird immer vom knappsten Faktor begrenzt — Licht, CO₂, Wasser, Nährstoffe oder Temperatur.
 
-- **Umgebungs-CO₂ (`400–450 ppm`):** Die Netto-Photosynthese steigt bis ca. `800–950 µmol/m²/s` fast linear an und flacht dann ab. Über `1200 µmol/m²/s` ohne CO₂-Anreicherung führt zu Lichtstress (gebleichte Spitzen, eingerollte „Taco“-Blätter und akuter Magnesium-Hunger).
+- **Umgebungs-CO₂ (`400–450 ppm`):** Die Photosynthese *eines einzelnen Blattes* steigt bis ca. `800–950 µmol/m²/s` fast linear an und flacht dann ab. Der Ertrag der ganzen Pflanze muss dem nicht folgen: In einem kommerziellen Indoor-Versuch unter `12/12` stieg der Blütenertrag linear bis `~1800 µmol/m²/s` (Rodriguez-Morrison et al., 2021), weil zusätzliches Licht auch beschattete untere Blätter erreicht. Im Home-Zelt setzen meist Hitze, VPD, Nährstoffe oder die Sorte die praktische Grenze — gebleichte, nach oben eingerollte („Taco“-)Spitzenblätter sind das Signal zum Dimmen.
 - **CO₂-Anreicherung (`900–1200 ppm` im geschlossenen Raum):** Hebt die Sättigung auf `1100–1400 µmol/m²/s` — sofern Temperatur (`27–29 °C`), Bewässerung und EC mitwachsen. In einem dauerhaft abgesaugten Hobbyzelt zieht die Abluft zugeführtes CO₂ sofort wieder hinaus.
 
 ## Licht richtig messen
@@ -112,6 +112,8 @@ Photosynthese folgt dem **Liebigschen Minimumgesetz**: Das Wachstum wird immer v
 - McCree, K. J. (1972). *The action spectrum, absorptance and quantum yield of photosynthesis in crop plants*. Agricultural Meteorology, 9, 191–216. *(Grundlegende Definition der photosynthetischen Quantenausbeute im PAR-Bereich `400–700 nm`.)*
 - Zhen, S., & Bugbee, B. (2020). *Far-red photons have equivalent efficiency to traditional photosynthetic photons: Implications for redefining photosynthetically active radiation*. Plant, Cell & Environment, 43(5), 1259–1272. *(Erweitertes ePAR-Spektrum `400–750 nm` und synergistischer Fernrot-Effekt.)*
 - Terashima, I., Fujita, T., Inoue, T., Chow, W. S., & Oguchi, R. (2009). *Green Light Drives Leaf Photosynthesis More Efficiently than Red Light in Strong White Light: Revisiting the Enigmatic Question of Why Leaves are Green*. Plant and Cell Physiology, 50(4), 684–697. *(Tiefenwirkung von grünem Licht `500–600 nm` im Blätterdach.)*
+- Rodriguez-Morrison, V., Llewellyn, D., & Zheng, Y. (2021). *Ca…is Yield, Potency, and Leaf Photosynthesis Respond Differently to Increasing Light Levels in an Indoor Environment*. Frontiers in Plant Science, 12, 646020. *(Blatt-Photosynthese sättigt deutlich unter `1800 µmol/m²/s`, der Blütenertrag steigt bis dorthin linear.)*
+- Rodriguez-Morrison, V., Llewellyn, D., & Zheng, Y. (2021). *Ca…is Inflorescence Yield and Cannabinoid Concentration Are Not Increased With Exposure to Short-Wavelength Ultraviolet-B Radiation*. Frontiers in Plant Science, 12, 725078. *(Kein kommerziell relevanter Cannabinoid- oder Terpengewinn durch UV-B, stattdessen Ertrags- und Qualitätsverluste.)*
 - Faust, J. E., & Logan, J. (2018). *Daily Light Integral: A Research Review and High-Resolution Maps of the United States*. HortScience, 53(9), 1250–1257. *(DLI-Konzept und tägliche Photonendosis-Steuerung im Gartenbau.)*
 
 ---

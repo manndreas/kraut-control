@@ -1190,6 +1190,9 @@
     "no_camera_configured": {
       "message": "A tenda {growbox} não tem nenhuma câmara configurada nas Opções."
     },
+    "dark_period_inspection_blocked": {
+      "message": "Luz de inspeção recusada em {growbox}: o período escuro da floração fotoperiódica deve permanecer ininterrupto. Use uma luz de trabalho verde."
+    },
     "dark_period_snapshot_blocked": {
       "message": "Captura bloqueada em {growbox} durante o período escuro. Passe allow_dark: true para forçar."
     },

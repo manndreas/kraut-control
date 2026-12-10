@@ -246,7 +246,7 @@ const UI = {
       seedling: "Seedling / Clone (12–18)",
       veg: "Vegetative (20–40)",
       flower: "Peak Flower (40–50)",
-      high: "Very High — needs CO₂ (50+)",
+      high: "Very High — needs top climate / CO₂ (50+)",
     },
     vpd_bands: {
       low: "Low VPD (< 0.4) — Mold / Ca Risk",
@@ -320,7 +320,7 @@ const UI = {
       seedling: "Sämling / Steckling (12–18)",
       veg: "Wachstum / Vegi (20–40)",
       flower: "Hauptblüte (40–50)",
-      high: "Sehr hoch — braucht CO₂ (50+)",
+      high: "Sehr hoch — nur mit Top-Klima / CO₂ (50+)",
     },
     vpd_bands: {
       low: "VPD zu niedrig (< 0,4) — Schimmel/Ca-Risiko",
@@ -576,8 +576,8 @@ const TRIAGE_ZONES = [
           de: "Lichtstress (zu hoher DLI/PPFD) oder zu hoher VPD",
         },
         why: {
-          en: "Top shoots directly beneath the LED receive peak photons and radiant heat; without CO₂ enrichment, > 950–1000 µmol/m²/s causes oxidative bleaching.",
-          de: "Obere Spitzen direkt unter der LED erhalten maximale Photonen — ohne CO₂-Begasung droht über ~950–1000 µmol/m²/s Lichtbleiche.",
+          en: "Top shoots directly beneath the LED receive peak photons and heat. When light exceeds what heat, VPD, nutrition, or the cultivar can handle — often around 1000+ µmol/m²/s on 12/12, far less at 18–20 h — the tops bleach.",
+          de: "Obere Spitzen direkt unter der LED erhalten maximale Photonen und Wärme. Übersteigt das Licht, was Hitze, VPD, Nährstoffe oder Sorte verkraften — oft ab ~1000 µmol/m²/s bei 12/12, bei 18–20 h deutlich früher —, bleichen die Spitzen aus.",
         },
         check: {
           en: [
@@ -739,6 +739,40 @@ const TRIAGE_ZONES = [
         },
       },
       {
+        id: "hlvd",
+        tag: { en: "Viroid", de: "Viroid" },
+        label: {
+          en: "Stunted, brittle plant with small airy, less resinous buds",
+          de: "Gestauchte, spröde Pflanze mit kleinen, luftigen, harzarmen Blüten",
+        },
+        cause: {
+          en: "Hop Latent Viroid (HLVd, \"dudding\")",
+          de: "Hop Latent Viroid (HLVd, „Dudding“)",
+        },
+        why: {
+          en: "HLVd spreads through plant sap via tools, clones, and mother plants; alcohol does not inactivate it and infected plants cannot be cured.",
+          de: "HLVd verbreitet sich über Pflanzensaft durch Werkzeug, Stecklinge und Mutterpflanzen; Alkohol inaktiviert es nicht, befallene Pflanzen sind nicht heilbar.",
+        },
+        check: {
+          en: [
+            "Rule out root, pH, and climate problems first — HLVd symptoms are unspecific.",
+            "Have mother plants lab-tested (RT-PCR) if clones root poorly or vigor declines over generations.",
+          ],
+          de: [
+            "Zuerst Wurzel-, pH- und Klimaprobleme ausschließen — die Symptome sind unspezifisch.",
+            "Mutterpflanzen im Labor testen lassen (RT-PCR), wenn Stecklinge schlecht bewurzeln oder die Vitalität über Generationen nachlässt.",
+          ],
+        },
+        action: {
+          en: "Discard positive plants, sanitize tools in bleach diluted to 0.5–1% sodium hypochlorite, and restart from tested stock or seed.",
+          de: "Positive Pflanzen entsorgen, Werkzeug in auf 0,5–1% Natriumhypochlorit verdünnter Bleichlauge desinfizieren und mit getestetem Material oder Samen neu starten.",
+        },
+        chapter: {
+          en: "07-diagnostics-pests-and-ipm.md",
+          de: "07-diagnose-schaedlinge-und-ipm.md",
+        },
+      },
+      {
         id: "pm",
         tag: { en: "Fungal Pathogen", de: "Pilzkrankheit" },
         label: {
@@ -747,8 +781,8 @@ const TRIAGE_ZONES = [
         },
         cause: { en: "Powdery Mildew (PM)", de: "Echter Mehltau" },
         why: {
-          en: "Large day/night temperature swings, stagnant air pockets, and high humidity trigger spore outbreaks.",
-          de: "Große Tag/Nacht-Temperatursprünge, stehende Luft und hohe Feuchte begünstigen Mehltau-Ausbrüche.",
+          en: "Spores arrive with clones, clothing, or intake air and thrive in dense, stagnant canopies. Unlike Botrytis, PM needs no free water and spreads even at moderate humidity; wide day/night swings help it along.",
+          de: "Sporen kommen mit Stecklingen, Kleidung oder Zuluft und gedeihen in dichtem, schlecht belüftetem Laub. Anders als Botrytis braucht Mehltau kein freies Wasser und breitet sich schon bei moderater Feuchte aus; große Tag/Nacht-Sprünge fördern ihn zusätzlich.",
         },
         check: {
           en: [
@@ -843,8 +877,42 @@ const TRIAGE_ZONES = [
           de: ["Blautafeln aufhängen und Blattmittelrippen mit der Lupe absuchen."],
         },
         action: {
-          en: "Combine Amblyseius cucumeris (L1) / A. swirskii or Orius on foliage with Steinernema nematodes in substrate to break the lifecycle.",
-          de: "Amblyseius cucumeris (L1) / A. swirskii bzw. Orius am Laub mit Steinernema-Nematoden im Substrat kombinieren, um den Zyklus zu brechen.",
+          en: "Combine Neoseiulus (Amblyseius) cucumeris (L1) / A. swirskii or Orius on foliage with Steinernema nematodes in substrate to break the lifecycle.",
+          de: "Neoseiulus (Amblyseius) cucumeris (L1) / A. swirskii bzw. Orius am Laub mit Steinernema-Nematoden im Substrat kombinieren, um den Zyklus zu brechen.",
+        },
+        chapter: {
+          en: "07-diagnostics-pests-and-ipm.md",
+          de: "07-diagnose-schaedlinge-und-ipm.md",
+        },
+      },
+      {
+        id: "broad_mites",
+        tag: { en: "Hidden Pest", de: "Versteckter Schädling" },
+        label: {
+          en: "Glossy, twisted, stunted new growth or bronzed leaves curling up from below",
+          de: "Glänzend verdrehter, verkrüppelter Neuaustrieb oder von unten bronzefarbene, eingerollte Blätter",
+        },
+        cause: {
+          en: "Broad Mites / Russet Mites",
+          de: "Weichhautmilben / Rostmilben",
+        },
+        why: {
+          en: "These microscopic mites (Polyphagotarsonemus latus, Aculops cannabicola) are almost always introduced with clones; their damage mimics herbicide injury or calcium deficiency.",
+          de: "Diese mikroskopisch kleinen Milben (Polyphagotarsonemus latus, Aculops cannabicola) kommen fast immer mit Stecklingen; ihr Schadbild ähnelt Herbizidschäden oder Kalzium-Mangel.",
+        },
+        check: {
+          en: [
+            "Inspect new growth and stems at 60×+ or with a USB microscope — a 30× loupe is usually not enough.",
+            "Rule out pH/Ca issues first if no mites are visible.",
+          ],
+          de: [
+            "Neuaustrieb und Stängel mit 60×+ oder USB-Mikroskop prüfen — eine 30×-Lupe reicht meist nicht.",
+            "Ohne sichtbare Milben zuerst pH-/Ca-Probleme ausschließen.",
+          ],
+        },
+        action: {
+          en: "Quarantine and remove heavily infested plants. In veg only: predatory mites (A. swirskii / N. californicus) or wettable sulfur — never sulfur in flower.",
+          de: "Isolieren und stark befallene Pflanzen entfernen. Nur in der Vegi: Raubmilben (A. swirskii / N. californicus) oder Netzschwefel — niemals Schwefel in der Blüte.",
         },
         chapter: {
           en: "07-diagnostics-pests-and-ipm.md",
@@ -865,12 +933,12 @@ const CHAPTERS_QUICK = [
     keywords: "planning setup tent growbox size height clearance lung room led watt exhaust akf starter zelt zeltgröße höhe planung abluft",
     en_points: [
       "Aim for 180–200 cm tent height — filter, LED, safe lamp gap, and pot quickly eat 80–100 cm.",
-      "Size LEDs around 300–400 W/m² and oversize your EC exhaust fan so it runs quietly at 25–45%.",
+      "Size LEDs around 300–400 W/m² and oversize your EC exhaust fan so it runs quietly at 25–50%.",
       "Your Lung Room sets the intake climate floor; rectangular 120 × 60 cm tents keep every plant within easy reach.",
     ],
     de_points: [
       "Plane 180–200 cm Zelthöhe ein — AKF, LED, Lampenabstand und Topf beanspruchen schnell 80–100 cm.",
-      "LED rund 300–400 W/m² wählen und EC-Abluft größer dimensionieren, damit sie leise bei 25–45% läuft.",
+      "LED rund 300–400 W/m² wählen und EC-Abluft größer dimensionieren, damit sie leise bei 25–50% läuft.",
       "Der Lung Room bestimmt dein Klima-Fundament; 120 × 60 cm Zelte halten jede Pflanze bequem in Griffweite.",
     ],
   },
@@ -902,12 +970,12 @@ const CHAPTERS_QUICK = [
     en_points: [
       "DLI (mol/m²/d) = PPFD × Hours_On × 0.0036 — autoflowers need lower PPFD than 12/12 plants for the same DLI.",
       "Full-spectrum white + 660 nm red LEDs deliver deep green canopy penetration and natural leaf color.",
-      "Above ~950–1000 µmol/m²/s at ambient CO₂, extra photons bring diminishing returns and bleaching risk.",
+      "Leaves saturate around 900–1000 µmol/m²/s, whole-plant yield can rise further — ~850–1000 µmol/m²/s on 12/12 is a sensible home sweet spot.",
     ],
     de_points: [
       "DLI (mol/m²/d) = PPFD × Stunden × 0,0036 — Autoflower brauchen weniger PPFD für denselben DLI.",
       "Vollspektrum-Weiß-LEDs mit 660 nm Rot durchdringen das Blätterdach tief und zeigen echte Blattfarben.",
-      "Über ~950–1000 µmol/m²/s bei Raum-CO₂ droht ohne Begasung Lichtbleiche statt Mehrertrag.",
+      "Blätter sättigen um 900–1000 µmol/m²/s, der Pflanzenertrag kann weiter steigen — ~850–1000 µmol/m²/s bei 12/12 ist ein sinnvoller Home-Sweet-Spot.",
     ],
   },
   {
@@ -955,12 +1023,12 @@ const CHAPTERS_QUICK = [
     keywords: "nutrients npk calcium magnesium cal-mag calmag ph ec lockout osmosis mulder dünger nährstoffe",
     en_points: [
       "Check pH and runoff EC before adding fertilizer — most 'deficiencies' are lockout or salt buildup.",
-      "Mobile elements (N, P, K, Mg) show on lower old leaves; immobile (Ca, Fe, S, B) show on upper new shoots.",
+      "Mobile elements (N, P, K, Mg) show on lower old leaves; immobile (Ca, Fe, S, B, Mn, Zn) show on upper new shoots.",
       "Soft/RO water (< 0.2 mS/cm) and Coco require reliable Cal-Mag baseline buffering.",
     ],
     de_points: [
       "Vor dem Nachdüngen immer pH und Drain-EC prüfen — meist liegt ein Lockout oder Salzstau vor.",
-      "Mobile Nährstoffe (N, P, K, Mg) zeigen sich unten/alt; immobile (Ca, Fe, S, B) oben/jung.",
+      "Mobile Nährstoffe (N, P, K, Mg) zeigen sich unten/alt; immobile (Ca, Fe, S, B, Mn, Zn) oben/jung.",
       "Weiches/Osmosewasser (< 0,2 mS/cm) und Coco brauchen zuverlässige Cal-Mag-Grundversorgung.",
     ],
   },
@@ -970,16 +1038,16 @@ const CHAPTERS_QUICK = [
     de_file: "06-training-und-pflanzenfuehrung.md",
     en_title: "Training & Canopy",
     de_title: "Training & Pflanzenführung",
-    keywords: "training lst topping fim scrog lollipopping defoliation apical dominance canopy entlaubung",
+    keywords: "training lst topping fim mainlining manifolding scrog sog lollipopping defoliation apical dominance canopy support net entlaubung stützen",
     en_points: [
       "A level canopy maximizes LED photon distribution across every main cola.",
       "LST works cleanly on both Photoperiod and Autoflower kraut with virtually zero recovery delay.",
-      "Prune selectively for airflow (lollipop bottom 25–30% by day 21 flower) — avoid stripping healthy solar leaves bare.",
+      "Prune selectively for airflow (lollipop bottom 25–30% around flower day 18–21) — avoid stripping healthy solar leaves bare.",
     ],
     de_points: [
-      "Ein ebenes Blätterdach nutzt das LED-Abstandsgesetz optimal für viele gleich starke Hauptblüten.",
+      "Ein ebenes Blätterdach hält alle Hauptblüten im selben produktiven Lichtband unter der LED.",
       "LST funktioniert bei Photoperiodisch und Autoflower nahezu ohne Erholungspause.",
-      "Gezielt für Luftstrom auslichten (Lollipopping bis Blütetag 21) — gesunde Lichtblätter nicht kahlrasieren.",
+      "Gezielt für Luftstrom auslichten (Lollipopping um Blütetag 18–21) — gesunde Lichtblätter nicht kahlrasieren.",
     ],
   },
   {
@@ -988,7 +1056,7 @@ const CHAPTERS_QUICK = [
     de_file: "07-diagnose-schaedlinge-und-ipm.md",
     en_title: "Diagnostics, Pests & IPM",
     de_title: "Diagnose, Schädlinge & IPM",
-    keywords: "diagnostics pests ipm fungus gnats spider mites thrips powdery mildew botrytis bud rot root rot schädlinge schimmel trauermücken spinnmilben mehltau",
+    keywords: "diagnostics pests ipm fungus gnats spider mites broad mites russet mites thrips whiteflies powdery mildew botrytis bud rot root rot hlvd viroid schädlinge schimmel trauermücken spinnmilben weichhautmilben rostmilben mehltau",
     en_points: [
       "Quarantine incoming clones 10–14 days and scout leaf undersides weekly with a 30× loupe.",
       "Never spray oils or pesticides onto open flowers — use predators (BTI, nematodes, predatory mites) & climate control.",
@@ -1006,14 +1074,14 @@ const CHAPTERS_QUICK = [
     de_file: "08-ernte-trocknung-und-curing.md",
     en_title: "Harvest, Drying & Curing",
     de_title: "Ernte, Trocknung & Curing",
-    keywords: "harvest trichomes drying 60/60 curing water activity burp jars terpenes ernte trocknung trichome",
+    keywords: "harvest trichomes drying 60/60 curing water activity burp jars storage terpenes ernte trocknung trichome lagerung",
     en_points: [
       "Inspect glandular trichomes on flower bracts (not sugar leaves): cloudy + 10–30% amber is the classic sweet spot.",
       "Slow 60/60 drying (18–20 °C, 55–60% RH, 0/24 dark, gentle indirect air) over 10–14 days prevents hay smell.",
       "Cure sealed at 58–62% RH (aw 0.58–0.62) and burp jars whenever humidity reaches ≥ 64%.",
     ],
     de_points: [
-      "Trichome auf Blütenkelchen prüfen (nicht Zuckerblättern): milchig + 10–30% bernstein ist der Klassiker.",
+      "Trichome auf den Brakteen („Kelchen“) prüfen, nicht auf Zuckerblättern: milchig + 10–30% bernstein ist der Klassiker.",
       "Langsame 60/60-Trocknung (18–20 °C, 55–60% rF, 0/24 dunkel, sanfte indirekte Luft) über 10–14 Tage schützt Terpene.",
       "Curing bei 58–62% rF (aw 0,58–0,62); Gläser ab ≥ 64% rF regelmäßig kurz lüften.",
     ],
@@ -1024,15 +1092,15 @@ const CHAPTERS_QUICK = [
     de_file: "09-wissenschaft-vs-bro-science.md",
     en_title: "Science vs. Bro-Science",
     de_title: "Wissenschaft vs. Bro-Science",
-    keywords: "science bro-science myth flush darkness ice water pk booster wissenschaft mythos spülen dunkelheit",
+    keywords: "science bro-science myth flush darkness ice water pk booster uv-b indica sativa wissenschaft mythos spülen dunkelheit",
     en_points: [
       "48–72 h pre-harvest darkness shows no proven resin boost while sharply increasing late Botrytis mold risk.",
-      "Controlled blind trials show smoothness & white ash come from patient 60/60 drying & curing, not 14-day starvation flushes.",
+      "A blind flushing trial found no benefit from 14-day water flushes — smoothness comes from patient 60/60 drying & curing.",
       "Taper EC gently in the last 7–10 days and focus on DLI, Leaf VPD, root oxygen, and post-harvest physics.",
     ],
     de_points: [
       "48–72 h Dunkelheit vor Ernte bringt keinen belegten Harz-Vorteil, erhöht aber das Botrytis-Risiko deutlich.",
-      "Blindstudien zeigen: Milde & Aroma kommen durch saubere 60/60-Trocknung & Curing, nicht durch 14 Tage Aushungern.",
+      "Ein Blindversuch fand keinen Nutzen durch 14 Tage Spülen — Milde entsteht durch saubere 60/60-Trocknung & Curing.",
       "EC in den letzten 7–10 Tagen sanft absenken und auf DLI, Blatt-VPD, Wurzeln & Trocknung setzen.",
     ],
   },

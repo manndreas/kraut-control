@@ -38,7 +38,7 @@ statement and branch coverage, and `112` Syrupy snapshots.
 | ✅ | `appropriate-polling` | Evaluates a pure local state snapshot every `30 s` alongside event-driven binary-sensor listeners and exact UTC pulse timers, with `30 s` adapter write coalescing. [`coordinator.py`](../../custom_components/kraut_control/coordinator.py), [`adapters/base.py`](../../custom_components/kraut_control/adapters/base.py) |
 | ❌ | `brands` | Ships `256×256` RGBA [`icon.png`](../../custom_components/kraut_control/brand/icon.png) and [`logo.png`](../../custom_components/kraut_control/brand/logo.png) locally for HACS/Home Assistant `2026.3+`; central `home-assistant/brands` registration would only be needed for Core inclusion. |
 | ✅ | `common-modules` | Cleanly separated into [`engine/`](../../custom_components/kraut_control/engine), [`adapters/`](../../custom_components/kraut_control/adapters), [`frontend/`](../../custom_components/kraut_control/frontend), [`coordinator.py`](../../custom_components/kraut_control/coordinator.py), [`lung_room.py`](../../custom_components/kraut_control/lung_room.py), [`run_lifecycle.py`](../../custom_components/kraut_control/run_lifecycle.py), [`snapshots.py`](../../custom_components/kraut_control/snapshots.py), [`export.py`](../../custom_components/kraut_control/export.py), [`flow_helpers.py`](../../custom_components/kraut_control/flow_helpers.py), and [`store.py`](../../custom_components/kraut_control/store.py). |
-| ✅ | `config-flow-test-coverage` | Full coverage across 3-step `ConfigFlow`, `Reconfigure`, `OptionsFlow`, and all 4 `ConfigSubentryFlow`s (`99%+`). [`test_flows.py`](../../tests/components/kraut_control/test_flows.py) |
+| ✅ | `config-flow-test-coverage` | Full flow coverage across the 3-step `ConfigFlow`, `Reconfigure`, `OptionsFlow`, and all 4 `ConfigSubentryFlow`s, enforced by the `>= 98%` statement and branch coverage gate. [`test_flows.py`](../../tests/components/kraut_control/test_flows.py) |
 | ✅ | `config-flow` | UI-configured with `data_description` on 100% of fields (enforced by [`test_strings.py`](../../tests/components/kraut_control/test_strings.py)) and full translations across 10 locales (`ar`, `de`, `en`, `es`, `fr`, `it`, `pl`, `pt`, `tr`, `uk`). [`config_flow.py`](../../custom_components/kraut_control/config_flow.py), [`strings.json`](../../custom_components/kraut_control/strings.json) |
 | ✅ | `dependency-transparency` | Zero external PyPI runtime dependencies (`"requirements": []` in [`manifest.json`](../../custom_components/kraut_control/manifest.json)). |
 | ✅ | `docs-actions` | All 6 service actions and parameters are documented in [`CONTROLS.md`](../CONTROLS.md) and [`AUTOMATION_EXAMPLES.md`](../AUTOMATION_EXAMPLES.md). |
@@ -83,7 +83,7 @@ statement and branch coverage, and `112` Syrupy snapshots.
 | ➖ | `discovery` / `discovery-update-info` | Virtual controller over user-selected HA entities; offers 1-click Lung-Room discovery across sibling tents. [`subentry_flow.py`](../../custom_components/kraut_control/subentry_flow.py) |
 | ✅ | `docs-data-update` | Update cadence, instant listeners, pulse timers, and startup grace documented in [`DIAGNOSTICS.md`](../DIAGNOSTICS.md). |
 | ✅ | `docs-examples` | Executable YAML automations documented in [`AUTOMATION_EXAMPLES.md`](../AUTOMATION_EXAMPLES.md). |
-| ✅ | `docs-known-limitations` | Documented in [`README.md`](../../README.md) (e.g. `v1.0` read-only EC/pH telemetry without active acid/nutrient peristaltic dosing). |
+| ✅ | `docs-known-limitations` | Documented under **Safety & Responsibility** in [`README.md`](../../README.md) (e.g. hardware safety disclaimer and read-only EC/pH monitoring without active acid/nutrient dosing). |
 | ✅ | `docs-supported-devices` | Supported entity domains and composite hardware documented in [`README.md`](../../README.md) and [`SETUP.md`](../SETUP.md). |
 | ✅ | `docs-supported-functions` | Documented across [`CONTROLS.md`](../CONTROLS.md), [`PHASES_AND_VPD.md`](../PHASES_AND_VPD.md), [`IRRIGATION.md`](../IRRIGATION.md), and [`DRYING_AND_CURING.md`](../DRYING_AND_CURING.md). |
 | ✅ | `docs-troubleshooting` | Symptom/resolution table documented in [`DIAGNOSTICS.md`](../DIAGNOSTICS.md). |
@@ -96,7 +96,7 @@ statement and branch coverage, and `112` Syrupy snapshots.
 | ✅ | `exception-translations` | Service exceptions use `translation_domain=DOMAIN` + `exceptions` table. [`services.py`](../../custom_components/kraut_control/services.py) |
 | ✅ | `icon-translations` | Complete entity, state, and service icon mapping in [`icons.json`](../../custom_components/kraut_control/icons.json). |
 | ✅ | `reconfiguration-flow` | Full `reconfigure` steps implemented on both `ConfigFlow` and all 4 `ConfigSubentryFlow`s. |
-| ✅ | `repair-issues` | Interactive `RepairsFlow`s for renamed sensors, AC Infinity mode conflicts, empty tanks, and irrigation lockouts. [`repairs.py`](../../custom_components/kraut_control/repairs.py) |
+| ✅ | `repair-issues` | Interactive `RepairsFlow`s for renamed/missing entities, AC Infinity mode conflicts, and irrigation lockouts, plus an auto-clearing warning notice (`is_fixable=False`) for empty appliance tanks. [`repairs.py`](../../custom_components/kraut_control/repairs.py) |
 | ✅ | `stale-devices` | Subentry removal cleans up child devices automatically via Home Assistant's subentry registry binding. |
 
 ---
@@ -107,4 +107,4 @@ statement and branch coverage, and `112` Syrupy snapshots.
 | --- | --- | --- |
 | ✅ | `async-dependency` | 100% non-blocking `asyncio` integration layer + pure CPU-instant `engine/` with zero blocking I/O. |
 | ➖ | `inject-websession` | Integration makes zero outbound HTTP requests (`iot_class: "calculated"`). |
-| ✅ | `strict-typing` | Enforces both `mypy --strict` and `pyright` across `custom_components`, `tests`, and `tools` with `0` errors. [`pyproject.toml`](../../pyproject.toml) |
+| ✅ | `strict-typing` | Enforces `mypy --strict` across `custom_components/kraut_control` and `pyright` across `custom_components`, `tests`, and `tools` with `0` errors. [`pyproject.toml`](../../pyproject.toml) |

@@ -45,3 +45,16 @@ remain untouched in Home Assistant.
 2. If you manually added `/kraut_control_static/kraut-control-strategy.js` under
    **Settings → Dashboards → Resources**, remove that resource entry.
 3. Restart Home Assistant.
+
+## Optional Manual Cleanup
+
+The following user-owned files and automations are **intentionally preserved**
+when you remove the integration and can be deleted manually if you no longer
+need them:
+
+- **Exported grow reports, camera snapshots, and timelapse GIFs:** Stored under
+  `<config>/kraut_control_exports/`.
+- **Imported Blueprints & Automations:** Remove
+  `<config>/blueprints/automation/kraut_control/` (if you imported the Critical
+  Safety & Outage Alerts blueprint) and delete or update any automations that
+  reference `kraut_control.*` triggers, conditions, or actions.

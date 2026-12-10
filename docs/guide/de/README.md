@@ -21,16 +21,53 @@ Nicht sicher, wo du anfangen sollst? Wähle den Pfad, der gerade zu deinem Ziel 
 
 | # | Kapitel | Lesezeit | Schwerpunkte | KrautControl Tech-Doku |
 | --- | --- | --- | --- | --- |
-| **00** | [Planung & Setup-Basics](./00-planung-und-setup-basics.md) | ~6 Min. | Growbox-Größe, Höhenrechnung, Stellplatz/Lung Room, LED- & Abluft-Größe, Starter-Set | [Setup-Guide](../../SETUP.md) |
+| **00** | [Planung & Setup-Basics](./00-planung-und-setup-basics.md) | ~6 Min. | Growbox-Größe, Höhenrechnung, Stellplatz/Lung Room, LED- & Abluft-Größe, Starter-Set, Sicherheit & Gesetze | [Setup-Guide](../../SETUP.md) |
 | **01** | [Genetik & Botanik](./01-genetik-und-botanik.md) | ~5 Min. | Samen-/Sortenwahl, Genotyp vs. Phänotyp, Photoperiodisch vs. Autoflower, Keimung, Stress | [Setup-Guide](../../SETUP.md) |
 | **02** | [Licht & Photosynthese](./02-licht-und-photosynthese.md) | ~5 Min. | LED-Auswahl, PAR-Spektrum, PPFD vs. DLI, Lampenabstand, CO₂ & Lichtsättigung | [Phasen & VPD](../../PHASES_AND_VPD.md) |
 | **03** | [Klima, VPD & Luftführung](./03-klima-vpd-und-luftfuehrung.md) | ~6 Min. | Temp-/rF-Grundlagen, Blatt-VPD, Stomata, Nacht-Spikes, Lüfter- & Sensorposition | [Phasen & VPD](../../PHASES_AND_VPD.md) |
 | **04** | [Substrate & Wurzelzone](./04-substrate-und-wurzelzone.md) | ~6 Min. | Erde, Living Soil, Coco oder Hydro wählen; Topfgrößen, Gieß-Basics, Dryback & Crop Steering | [Bewässerung](../../IRRIGATION.md) |
 | **05** | [Nährstoffe, pH & EC](./05-naehrstoffe-ph-und-ec.md) | ~6 Min. | Mineralisch vs. organisch wählen, Mischreihenfolge, mobil vs. immobil, pH/EC & Lockout | [Bewässerung](../../IRRIGATION.md) |
-| **06** | [Training & Pflanzenführung](./06-training-und-pflanzenfuehrung.md) | ~5 Min. | Strategie-Wahl, Apikaldominanz, LST, Topping, SCROG, SOG & Entlaubung | [Steuerung](../../CONTROLS.md) |
-| **07** | [Diagnose, Schädlinge & IPM](./07-diagnose-schaedlinge-und-ipm.md) | ~6 Min. | Ruhige 4-Schritt-Diagnose, Entscheidungsbaum, Mängel, Schädlinge & Lebenszyklen, Schimmel, IPM | [Diagnose](../../DIAGNOSTICS.md) |
-| **08** | [Ernte, Trocknung & Curing](./08-ernte-trocknung-und-curing.md) | ~5 Min. | Ernte-Vorbereitung, Trichom-Reife, Nass- vs. Trocken-Trimm, `60/60`-Physik, Curing-Fahrplan | [Trocknung & Curing](../../DRYING_AND_CURING.md) |
-| **09** | [Wissenschaft vs. Bro-Science](./09-wissenschaft-vs-bro-science.md) | ~5 Min. | Faktencheck zu 48 h Dunkelheit, Spülen/Flushing, Eiswasser, PK-Boostern & echten Hebeln | [Phasen & VPD](../../PHASES_AND_VPD.md) |
+| **06** | [Training & Pflanzenführung](./06-training-und-pflanzenfuehrung.md) | ~5 Min. | Strategie-Wahl, Apikaldominanz, LST, Topping, Mainlining, SCROG, SOG, Entlaubung & Stützen | [Steuerung](../../CONTROLS.md) |
+| **07** | [Diagnose, Schädlinge & IPM](./07-diagnose-schaedlinge-und-ipm.md) | ~6 Min. | Ruhige 4-Schritt-Diagnose, Entscheidungsbaum, Mängel, Schädlinge inkl. Weichhaut-/Rostmilben, Schimmel, HLVd, IPM | [Diagnose](../../DIAGNOSTICS.md) |
+| **08** | [Ernte, Trocknung & Curing](./08-ernte-trocknung-und-curing.md) | ~5 Min. | Ernte-Vorbereitung, Trichom-Reife, Nass- vs. Trocken-Trimm, `60/60`-Physik, Curing-Fahrplan, Lagerung | [Trocknung & Curing](../../DRYING_AND_CURING.md) |
+| **09** | [Wissenschaft vs. Bro-Science](./09-wissenschaft-vs-bro-science.md) | ~5 Min. | Faktencheck zu 48 h Dunkelheit, Spülen/Flushing, Eiswasser, PK-Boostern, UV-B, Indica/Sativa & echten Hebeln | [Phasen & VPD](../../PHASES_AND_VPD.md) |
+
+## Grow-Zeitplan auf einen Blick
+
+Ein typischer photoperiodischer Durchgang ab Samen — Autoflowers durchlaufen dieselben Schritte ohne Lichtumstellung in `~10–13` Wochen:
+
+| Wann | Phase | Wichtigste Aufgaben | Kapitel |
+| --- | --- | --- | --- |
+| **Vor Tag 0** | Planung & Aufbau | Zelt aufbauen, `24–48 h` leer laufen lassen und Klima testen, Störlicht prüfen | [00](./00-planung-und-setup-basics.md) |
+| **Woche 1–2** | Keimung & Sämling | Sanftes Licht (`12–18` DLI), kleine Gießmengen, ggf. Anzuchthaube | [01](./01-genetik-und-botanik.md), [04](./04-substrate-und-wurzelzone.md) |
+| **Woche 3–6+** | Vegi | DLI steigern, LST/Topping starten, umtopfen, wöchentlich auf Schädlinge prüfen | [02](./02-licht-und-photosynthese.md), [05](./05-naehrstoffe-ph-und-ec.md), [06](./06-training-und-pflanzenfuehrung.md), [07](./07-diagnose-schaedlinge-und-ipm.md) |
+| **Blütewoche 1–3** | Stretch (`12/12`) | Störlicht abdichten, LED mitführen, Lollipopping ca. Tag `18–21`, Stütznetz einziehen | [03](./03-klima-vpd-und-luftfuehrung.md), [06](./06-training-und-pflanzenfuehrung.md) |
+| **Blütewoche 4–7** | Frühe / mittlere Blüte | Spitzen-DLI, Blüte-VPD, keine Blattspritzungen mehr, Nacht-rF-Spitzen im Blick | [02](./02-licht-und-photosynthese.md), [03](./03-klima-vpd-und-luftfuehrung.md), [07](./07-diagnose-schaedlinge-und-ipm.md) |
+| **Letzte 2–3 Wochen** | Späte Blüte | rF `42–48%`, DLI/EC sanft absenken, täglich *Botrytis*- und Trichom-Check | [05](./05-naehrstoffe-ph-und-ec.md), [08](./08-ernte-trocknung-und-curing.md) |
+| **Ernte + `10–14` Tage** | Trocknung | Langsame `60/60`-Trocknung in voller Dunkelheit | [08](./08-ernte-trocknung-und-curing.md) |
+| **Danach `2–8` Wochen** | Curing | Gläser bei `58–62% rF`, bei Bedarf lüften, danach langfristig lagern | [08](./08-ernte-trocknung-und-curing.md) |
+
+## Glossar
+
+- **AKF (Aktivkohlefilter):** Geruchsfilter an der Abluft; verliert oberhalb von `~68% rF` an Wirkung.
+- **`aw` (Wasseraktivität):** Für Mikroben verfügbares freies Wasser in getrockneten Blüten; `aw ≈ Glas-rF / 100`.
+- **Brakteen:** Kleine blattartige Hüllen um jede Einzelblüte (umgangssprachlich „Kelche“); Hauptsitz der Harztrichome.
+- **Burpen:** Curing-Gläser kurz öffnen, um Feuchtigkeit abzulassen.
+- **Chemotyp:** Messbares Profil einer Pflanze aus Harzbestandteilen und Terpenen.
+- **Crop Steering:** Wachstum über Bewässerungszeitpunkte und Dryback gezielt vegetativ oder generativ lenken.
+- **DLI (Daily Light Integral):** Gesamte tägliche Photonenmenge in `mol/m²/d`.
+- **Drain:** Wasser, das nach dem Gießen unten aus dem Topf läuft.
+- **Dryback:** Rückgang der Substratfeuchte (`VWC`) zwischen zwei Bewässerungen.
+- **EC (elektrische Leitfähigkeit):** Maß für gelöste Nährsalze in `mS/cm`.
+- **Blatt-VPD:** Dampfdruckdefizit zwischen Blattinnerem und umgebender Luft in `kPa`.
+- **Lollipopping:** Schwache, beschattete untere Triebe entfernen, um Energie und Luftstrom nach oben zu lenken.
+- **Lung Room:** Der Raum um das Zelt, aus dem die Zuluft kommt.
+- **Nodium (Blattknoten):** Stelle am Stängel, an der Blätter und Seitentriebe austreiben.
+- **PPFD:** Momentane photosynthetisch wirksame Photonenmenge am Blätterdach in `µmol/m²/s`.
+- **SCROG / SOG:** Screen of Green (Training unter einem Netz) / Sea of Green (viele kleine Pflanzen, früh in die Blüte).
+- **Stretch:** Schnelles Höhenwachstum in den ersten `2–3` Blütewochen.
+- **Trichome:** Winzige Harzdrüsen auf Blüten und Zuckerblättern.
+- **VWC:** Volumetrischer Wassergehalt des Substrats in `%`.
 
 ## Schnellreferenz — KrautControl-Zielwerte im Überblick
 

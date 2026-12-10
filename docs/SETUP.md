@@ -128,7 +128,10 @@ time:
     leaf temperature offsets, minimum LED dim percentage, autoflower hours,
     propagation dome toggle, manual override hold minutes, bedroom quiet hours
     (with separate exhaust and circulation caps), tent door debounce delay,
-    electricity price per `kWh`, and automatic sidebar dashboard registration.
+    electricity price per `kWh`, automatic sidebar dashboard registration,
+    **Show Kraut Field Guide & contextual phase tips in dashboard**,
+    **Automatically export grow report on run finish**, and **Automatic export
+    file format**.
   - **Optional Auxiliary Sensors & Camera:** IR leaf temperature probe, tent
     door/zipper contact, floor water-leak sensor, canopy PPFD/Lux sensor (with
     automatic `lx -> PPFD` conversion factor), CO2 sensor, grow-light / tent
@@ -140,3 +143,7 @@ time:
     tent-wide power strip sensor is shared across multiple slots, KrautControl
     deduplicates `kWh` automatically and suppresses single-appliance wattage
     fault checks on that shared sensor.
+  - **Manage Grow Run (Finish / Start New):** Guided dialogs to finish the
+    active run into Drying/Curing (with optional harvest notes and immediate
+    report export) or start a new grow run with an optional run/strain name,
+    starting phase, phase day, and operating mode.

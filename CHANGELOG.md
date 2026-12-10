@@ -2,7 +2,51 @@
 
 All notable changes to this project will be documented in this file.
 
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
 ## [Unreleased]
+
+## [0.8.1] - 2026-12-10
+
+### Changed
+
+- **Redesigned project README:** Rewrote the root `README.md` with a clear
+  product pitch, an at-a-glance feature overview, a "How It Works" section
+  (architecture diagram, 5-tier safety priority stack, operating modes, and
+  growth profiles), a prominent Field Guide section, a requirements →
+  installation → 60-second setup walkthrough with a 1-click HACS button,
+  hardware compatibility, safety notes, and a grouped documentation index.
+- **Field Guide accuracy review (EN & DE, dashboard card & phase tips):**
+  - Light: aligned saturation guidance with the cited indoor studies (leaf
+    photosynthesis saturates near `900–1000 µmol/m²/s`, whole-plant yield can
+    rise further), corrected UV-B claims, and split the canopy PPFD band for
+    photoperiod vs. autoflower schedules.
+  - Nutrients: corrected the phosphorus plateau to the published `25 mg/L`
+    finding and restored original study titles in all references.
+  - Training: added Mainlining/Manifolding, cola support, sugar-driven apical
+    dominance, label-strength bleach dilution for viroid-safe tool hygiene, and
+    replaced the non-standard term "Nodie" with "Nodium".
+  - Diagnostics: added broad/russet mites, whiteflies, and Hop Latent Viroid
+    (HLVd), reclassified *Pythium* as an oomycete, and corrected powdery
+    mildew drivers.
+  - Added safety & local-law guidance, long-term storage, UV-B and
+    Indica/Sativa myth checks, a grow timeline, and a glossary; replaced
+    unsupported percentage claims with qualitative wording and marked
+    evidence-light recommendations as plausible rather than proven.
+- **Documentation, Support & Security Policy refresh:** Expanded
+  `docs/PHASES_AND_VPD.md` (hard RH ceilings and minimum dew-point spreads per
+  phase), `docs/SETUP.md` (complete Configure menu), `docs/DIAGNOSTICS.md`
+  (debug logging), `docs/REMOVE_INTEGRATION.md` (preserved exports/blueprints),
+  `docs/IRRIGATION.md`, `SUPPORT.md`, and added `SECURITY.md`.
+
+### Fixed
+
+- **Inspection light no longer interrupts photoperiod flowering nights:** The
+  **Inspection light (10 min)** button is now refused with a translated error
+  during the dark period of `stretch`, `early_flower`, and `late_flower`
+  (photoperiod genetics), and the engine ignores any pending inspection request
+  in that window so the uninterrupted night is never broken.
 
 ## [0.8.0] - 2026-12-10
 
@@ -255,3 +299,11 @@ All notable changes to this project will be documented in this file.
   dashboard with YAML/JSON export, run lifecycle actions (`start_new_run`,
   `set_phase_day`, `finish_run`), energy and cost tracking, automation
   triggers/conditions, interactive Repair wizards, and 10 UI languages.
+
+[Unreleased]: https://github.com/manndreas/kraut-control/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/manndreas/kraut-control/compare/v0.8.0...v0.8.1
+[0.8.0]: https://github.com/manndreas/kraut-control/compare/v0.7.0...v0.8.0
+[0.7.0]: https://github.com/manndreas/kraut-control/compare/v0.6.1...v0.7.0
+[0.6.1]: https://github.com/manndreas/kraut-control/compare/v0.6.0...v0.6.1
+[0.6.0]: https://github.com/manndreas/kraut-control/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/manndreas/kraut-control/releases/tag/v0.5.0

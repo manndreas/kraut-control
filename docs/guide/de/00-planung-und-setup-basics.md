@@ -4,14 +4,14 @@
 
 **Lesezeit:** ~6 Min. · **Passende Tech-Doku:** [Setup-Guide](../../SETUP.md)
 
-Noch bevor der erste Samen keimt oder der erste Sensor ins Zelt wandert, verhindert eine halbe Stunde sauberer Planung rund 80% aller späteren Probleme. Die meisten Klimakämpfe, zu eng stehende Blätterdächer, brummende Lüfter und Geruchsprobleme beginnen nicht bei der Pflanze, sondern bei einer unpassenden Zeltgröße, einem ungünstigen Stellplatz oder zu knapp bemessener Technik. Dieses Einstiegskapitel zeigt dir die praktischen Grundlagen zu Growbox-Maßen, nutzbarer Höhe, Stellplatz (Lung Room), LED- und Abluft-Dimensionierung sowie einer ehrlichen Starter-Checkliste.
+Noch bevor der erste Samen keimt oder der erste Sensor ins Zelt wandert, verhindert eine halbe Stunde sauberer Planung einen Großteil der späteren Probleme. Die meisten Klimakämpfe, zu eng stehende Blätterdächer, brummende Lüfter und Geruchsprobleme beginnen nicht bei der Pflanze, sondern bei einer unpassenden Zeltgröße, einem ungünstigen Stellplatz oder zu knapp bemessener Technik. Dieses Einstiegskapitel zeigt dir die praktischen Grundlagen zu Growbox-Maßen, nutzbarer Höhe, Stellplatz (Lung Room), LED- und Abluft-Dimensionierung, einer ehrlichen Starter-Checkliste sowie den wichtigsten Sicherheitsregeln.
 
 > [!TIP]
 > **Kurzfassung (TL;DR)**
 >
 > - **Zelthöhe ist genauso wichtig wie Grundfläche:** Plane wenn möglich `180–200 cm` Höhe ein — Topf, LED, Aktivkohlefilter und sicherer Lampenabstand schlucken rasch `80–100 cm`.
 > - **Pflanzenzahl nach Fläche, nicht nach Töpfen planen:** Eine gut trainierte Pflanze füllt `60 × 60 cm` oder `80 × 80 cm` mühelos; zu dicht gepackte Töpfe fördern Schimmel und Schatten.
-> - **EC-Abluft größer kaufen und langsam laufen lassen (`25–45%`):** Ein gedimmter großer Lüfter bewegt dieselbe Luftmenge bei einem Bruchteil der Lautstärke und behält Reserve für heiße Sommertage.
+> - **EC-Abluft größer kaufen und langsam laufen lassen (`25–50%`):** Ein gedimmter großer Lüfter bewegt dieselbe Luftmenge bei einem Bruchteil der Lautstärke und behält Reserve für heiße Sommertage.
 > - **Dein Lung Room setzt das Klima-Fundament:** Ein Zelt kann nie kühler oder trockener werden als die angesaugte Umgebungsluft.
 
 ## Auf dieser Seite
@@ -22,6 +22,7 @@ Noch bevor der erste Samen keimt oder der erste Sensor ins Zelt wandert, verhind
 - [Den passenden Stellplatz wählen (Lung Room)](#den-passenden-stellplatz-wählen-lung-room)
 - [LED-Licht & Abluft richtig dimensionieren](#led-licht--abluft-richtig-dimensionieren)
 - [Starter-Checkliste ohne unnötigen Ballast](#starter-checkliste-ohne-unnötigen-ballast)
+- [Sicherheit & Verantwortung](#sicherheit--verantwortung)
 - [So hilft KrautControl](#so-hilft-krautcontrol)
 - [Wissenschaftliche Quellen](#wissenschaftliche-quellen)
 
@@ -85,7 +86,7 @@ Eine bewährte Basis ist der **`1–2×` Luftwechsel pro Minute** inklusive ca. 
 - **`60 × 60` bis `80 × 80 cm`:** `100 mm` oder `125 mm` EC-Rohrventilator (`~250–400 m³/h` Max), läuft flüsterleise bei `25–50%`.
 - **`100 × 100 cm` (`300–400 W`):** `150 mm` EC-Rohrventilator (`~500–650 m³/h` Max), läuft entspannt bei `25–50%`.
 - **`120 × 120 cm` (`450–600 W`):** `150–160 mm` EC-Rohrventilator (`~680–800 m³/h` Max), damit auch bei voller Sommer-Abwärme nach AKF-Druckverlust leise Reserve bleibt.
-- **AKF auf den realen Betriebsbereich abstimmen:** Aktivkohlefilter arbeiten am saubersten zwischen `25%` und `100%` ihres Nenn-Volumenstroms — zu stark überdimensionierte Filter können bei Minimaldrehzahl Kontaktzeit oder Druckverteilung verschlechtern.
+- **AKF auf den Lüfter abstimmen:** Der Nenn-Volumenstrom des Aktivkohlefilters sollte mindestens der *realen* Maximalleistung deines Lüfters entsprechen. Ein zu kleiner Filter würgt den Lüfter ab, wird laut und lässt Geruch durch. Ein moderat größerer Filter schadet dagegen nicht — langsamer durchströmte Kohle hat sogar *mehr* Kontaktzeit. Mehr als etwa das Doppelte des Lüfterbedarfs kostet aber nur Platz und Geld.
 - **EC-Motoren statt günstiger AC-Lüfter wählen:** EC-Lüfter brummen beim Dimmen nicht und verbrauchen deutlich weniger Strom im 24/7-Dauerbetrieb.
 
 ## Starter-Checkliste ohne unnötigen Ballast
@@ -98,9 +99,18 @@ Investiere dein Startbudget zuerst in die Bauteile, die direkt über Pflanzenges
 | **Unverzichtbar** | `1–2` sanfte oszillierende Clip-Ventilatoren | Verhindert stehende Feuchtetaschen und stärkt Stängel |
 | **Unverzichtbar** | `2` zuverlässige Temp-/rF-Sensoren (Blätterdach + Lung Room) | Präzise Klima- & VPD-Regelung (vorab nebeneinander vergleichen) |
 | **Unverzichtbar** | Töpfe + Untersetzer/Wanne + Gießkanne oder Drucksprüher | Sauberes Drain-Management und gesunde Wurzelbelüftung |
-| **Unverzichtbar** | Verlässliches `pH`-Messgerät (oder Tropfentest für Erde) + `EC`-Meter (für Coco/Mineral) | Beseitigt 80% aller Nährstoff-Spekulationen |
+| **Unverzichtbar** | Verlässliches `pH`-Messgerät (oder Tropfentest für Erde) + `EC`-Meter (für Coco/Mineral) | Ersetzt Nährstoff-Rätselraten durch echte Messwerte |
 | **Unverzichtbar** | `30×–60×`-Juwelierlupe + saubere Schere + `70%` Isopropanol | Schädlings-Check, sauberes Training und exakte Trichom-Kontrolle |
 | **Optionales Upgrade** | Luftbefeuchter / Raum-Entfeuchter, Mess-Steckdosen, Lecksensor, Tropfbewässerung, BLE-Glas-Hygrometer | Automatisierung, Hochwasserschutz und müheloses `60/60`-Curing |
+
+## Sicherheit & Verantwortung
+
+Eine Growbox ist ein Dauerverbraucher mit Wasser, Wärme und Chemikalien auf engem Raum — ein paar feste Regeln schützen dich, deine Wohnung und deine Mitmenschen:
+
+- **Elektrik:** Betreibe alles über einen Stromkreis mit **FI-/RCD-Schutzschalter**, stecke keine Mehrfachsteckdosen hintereinander und rechne die Dauerlast aller Geräte vorab zusammen. Steckdosenleisten und Netzteile gehören **über** die mögliche Wasserlinie — Kabel mit einer **Tropfschlaufe** nach unten führen, damit Wasser nicht am Kabel entlang in Stecker läuft.
+- **Brandschutz:** Nur Geräte mit seriöser Prüfkennzeichnung verwenden, Treiber und Stecker nicht unter Isolierung oder Stoff verstecken und einen **Rauchmelder** in der Nähe des Zeltes anbringen.
+- **Chemikalien:** pH-Minus (Phosphor- oder Salpetersäure) und Bleichlauge nur mit Handschuhen und Schutzbrille handhaben, kindersicher lagern und **niemals Bleichlauge mit Säuren mischen** — dabei entsteht giftiges Chlorgas.
+- **Gesetze & Mitmenschen:** Die Rechtslage zum privaten Anbau unterscheidet sich je nach Land und Region stark (z. B. Pflanzenzahl, Besitzmengen, Aufbewahrung). Informiere dich vor dem Start über die bei dir geltenden Regeln, halte sie ein und sorge dafür, dass Kinder, Haustiere und Unbefugte keinen Zugang zu Pflanzen, Ernte oder Chemikalien haben.
 
 ## So hilft KrautControl
 

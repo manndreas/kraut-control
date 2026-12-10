@@ -42,9 +42,10 @@ body:
     id: environment
     attributes:
       label: Versions
+      description: Both versions are shown under Settings → Devices & services → KrautControl.
       placeholder: |
-        Home Assistant: 2026.11.0
-        KrautControl: 0.7.0
+        Home Assistant: 2026.x.y
+        KrautControl: 0.x.y
     validations:
       required: false
 
@@ -52,6 +53,6 @@ body:
     id: diagnostics
     attributes:
       label: Diagnostics or relevant log excerpt (optional)
-      description: Attach the integration diagnostics after creating the issue, if useful.
+      description: Attach the integration diagnostics and, if possible, a debug log (see SUPPORT.md → Enabling Debug Logging).
     validations:
       required: false

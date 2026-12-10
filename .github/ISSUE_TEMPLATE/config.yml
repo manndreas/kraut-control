@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation & troubleshooting
+    url: https://github.com/manndreas/kraut-control/blob/main/docs/DIAGNOSTICS.md
+    about: Check Repairs, diagnostics, and the troubleshooting table first.
+  - name: Kraut Field Guide
+    url: https://github.com/manndreas/kraut-control/blob/main/docs/guide/README.md
+    about: Growing questions about light, climate, nutrients, pests, or harvest.
+  - name: Report a security vulnerability
+    url: https://github.com/manndreas/kraut-control/security/advisories/new
+    about: Please report security issues privately, never in a public issue.

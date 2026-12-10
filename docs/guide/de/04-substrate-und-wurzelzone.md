@@ -67,10 +67,13 @@ Steht ein Topf dauerhaft nass, diffundiert Sauerstoff `~10.000×` langsamer durc
 Die **Kationenaustauschkapazität (KAK / CEC)** beschreibt, wie gut ein Substrat positiv geladene Ionen (`Ca²⁺`, `Mg²⁺`, `K⁺`, `NH₄⁺`) speichert und an Wurzeln abgibt:
 
 - **Organische Erde & Humus** besitzen eine hohe KAK und puffern Nährstoffe sanft ab.
-- **Ungepuffertes Coco** bindet `Ca²⁺` und `Mg²⁺` stark und setzt dafür überschüssiges `K⁺` und `Na⁺` frei. Nutze immer **gewaschenes, Ca/Mg-gepuffertes Coco** (oder puffere Roh-Ziegel vorab zweimal mit Cal-Mag-Lösung) und gib bei jedem Gießen Cal-Mag zu.
+- **Ungepuffertes Coco** bindet `Ca²⁺` und `Mg²⁺` stark und setzt dafür überschüssiges `K⁺` und `Na⁺` frei. Nutze immer **gewaschenes, Ca/Mg-gepuffertes Coco** (oder puffere Roh-Ziegel vorab zweimal mit Cal-Mag-Lösung). Bei weichem/Osmosewasser oder einem nicht für Coco ausgelegten Dünger gehört Cal-Mag in jede Gabe; Coco-spezifische Basisdünger und mittelhartes Leitungswasser decken den Bedarf oft schon ab — Basis-EC und Etikett prüfen.
 - **Steinwolle & Blähton** besitzen praktisch null KAK — jedes Mineral muss exakt gelöst über pH und EC geliefert werden.
 
 ## Dryback & Crop-Steering-Grundlagen
+
+> [!NOTE]
+> **Fortgeschrittenes Thema:** Crop Steering lohnt sich vor allem mit Coco/Steinwolle, automatischer Tropfbewässerung und kalibrierten Feuchtesensoren. Beim ersten Erd-Grow kannst du diesen Abschnitt getrost überspringen — die Handgieß-Grundlagen oben reichen völlig.
 
 **Dryback** nennt man den prozentualen Rückgang der volumetrischen Substratfeuchte (`VWC`) zwischen Bewässerungszyklen. Besonders in Coco und Steinwolle lassen sich damit Pflanzenhormone gezielt lenken:
 

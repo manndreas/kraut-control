@@ -1190,6 +1190,9 @@
     "no_camera_configured": {
       "message": "Aucune caméra n'est configurée dans les options pour {growbox}."
     },
+    "dark_period_inspection_blocked": {
+      "message": "Lumière d'inspection refusée dans {growbox} : la période obscure de floraison photopériodique doit rester ininterrompue. Utilisez plutôt une lampe de travail verte."
+    },
     "dark_period_snapshot_blocked": {
       "message": "Capture caméra bloquée dans {growbox} pendant la période obscure. Passez allow_dark: true pour forcer."
     },

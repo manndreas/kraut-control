@@ -1,15 +1,16 @@
 # First-Run Dogfooding, Hardware Ergonomics & Dashboard UX Plan
 
-> **Status:** Implemented across `engine/`, `adapters/`, platforms, flows, `frontend/`, i18n, and test suite  
-> **Parent specification:** [MASTER_PLAN.md](./MASTER_PLAN.md)  
+> **Status:** Archived — completed in `v0.6.0` (with `v0.6.1` hardening) across `engine/`, `adapters/`, platforms, flows, `frontend/`, i18n, and test suite  
+> **Parent specification:** [MASTER_PLAN.md](../MASTER_PLAN.md)  
 > **Scope:** Startup override hardening, contact-sensor hysteresis, circulation &
 > grow-light control parity, de-branding, smart standby presets, Lung-Room
 > telemetry, optional tent camera, and Lovelace dashboard UX overhaul.
 
-This plan translates findings from initial local setup and live hardware
-dogfooding into concrete, vertical-slice engineering work while preserving all
-architectural invariants in [DEVELOPER.md](../DEVELOPER.md) and
-[MASTER_PLAN.md](./MASTER_PLAN.md) (ADRs 1–6).
+This historical plan translated findings from initial local setup and live
+hardware dogfooding into vertical-slice engineering work while preserving all
+architectural invariants in [AGENTS.md](../../../../AGENTS.md),
+[DEVELOPER.md](../../DEVELOPER.md), and
+[MASTER_PLAN.md](../MASTER_PLAN.md) (ADRs 1–6).
 
 ---
 
@@ -453,34 +454,15 @@ desynchronization across sibling `ConfigEntries`.)*
 
 Deferred items from dogfooding feedback (including dynamic electricity tariff
 tracking) have been migrated to the central backlog in
-[IDEAS.md](../IDEAS.md).
+[IDEAS.md](../../IDEAS.md).
 
 ---
 
-## 6. Recommended Execution Order & Verification Plan
+## 6. Completion & Verification Record
 
-Execute in self-contained commits so tests and snapshots stay green throughout:
-
-1. **Step 1 (Core Reliability):** Slice 1 (Startup & Manual-Override fix) +
-   Slice 2 (Contact-sensor open-delay hysteresis).
-   - *Tests:* `test_adapters.py`, `test_init.py`, `test_engine_controller.py`.
-2. **Step 2 (Actuator Control & De-Branding):** Slice 3 (Circulation & Grow-Light
-   controls + Lux/PPFD handling) + Slice 4 (`INSPECTION_LIGHT` status &
-   attributes) + Slice 5 (De-branding & smart Lung-Room standby flow).
-   - *Tests:* `test_engine_profiles.py`, `test_engine_controller.py`,
-     `test_flows.py`, `test_strings.py`.
-3. **Step 3 (Lung-Room Telemetry, Camera & Dashboard UX):** Slice 6 (Lung-Room
-   entity suite) + Slice 7 (Camera option, auto-registered sidebar dashboard,
-   and Lovelace `sections` redesign) + documentation updates (`SETUP.md`,
-   `CONTROLS.md`, `DASHBOARD.md`, `MASTER_PLAN.md`).
-   - *Tests:* `test_coordinator_and_entities.py`, `test_ecosystem.py`,
-     `test_snapshots.py` (`--snapshot-update` reviewed line-by-line).
-
-**Mandatory Quality Gates on Completion:**
-
-- `pytest -n auto --dist worksteal --cov --cov-report=term` (`>= 98%` coverage)
-- `ruff format --check custom_components tests tools`
-- `ruff check custom_components tests tools`
-- `mypy`
-- `npx --yes pyright@1.1.414 --pythonpath "$(command -v python)" custom_components tests tools`
-- `git ls-files -z -- '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.0`
+All seven slices were delivered in `v0.6.0` (with follow-up fixes in `v0.6.1`)
+and verified against the full test suite (`test_adapters.py`, `test_init.py`,
+`test_engine_profiles.py`, `test_engine_controller.py`, `test_flows.py`,
+`test_strings.py`, `test_coordinator_and_entities.py`, `test_ecosystem.py`,
+and `test_snapshots.py`) plus all quality gates documented in
+[AGENTS.md](../../../../AGENTS.md).

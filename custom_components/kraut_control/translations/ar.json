@@ -1190,6 +1190,9 @@
     "no_camera_configured": {
       "message": "لا توجد كاميرا خيمة مهيأة في الخيارات لـ {growbox}."
     },
+    "dark_period_inspection_blocked": {
+      "message": "تم رفض ضوء الفحص في {growbox}: يجب أن تبقى فترة الظلام في الإزهار الضوئي دون انقطاع. استخدم ضوء عمل أخضر بدلاً من ذلك."
+    },
     "dark_period_snapshot_blocked": {
       "message": "تم حظر التقاط الصورة في {growbox} أثناء فترة الظلام. مرّر allow_dark: true للتجاوز."
     },

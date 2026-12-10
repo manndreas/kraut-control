@@ -7,12 +7,12 @@ more **Irrigation Zone** subentries to a growbox (`1..N` zones per tent).
 
 | Preset | Veg VWC Band | Flower VWC Band | Pulse / Soak | Post-Lights-On Delay | Pre-Lights-Off Cutoff | `ΔVWC` Watchdog |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Standard Soil** | `38–62%` | `32–58%` | `20 s` / `5 min` | `30 min` | `120 min` | `>= 1.5%` within `3` pulses |
-| **Living Soil / Peat** | `48–60%` | `45–56%` | `15 s` / `8 min` | `30 min` | `150 min` | `>= 1.0%` within `3` pulses |
+| **Standard Soil / Peat Mix** | `38–62%` | `32–58%` | `20 s` / `5 min` | `30 min` | `120 min` | `>= 1.5%` within `3` pulses |
+| **Living Soil / Organic Bed** | `48–60%` | `45–56%` | `15 s` / `8 min` | `30 min` | `150 min` | `>= 1.0%` within `3` pulses |
 | **Coco / Rockwool** | `50–68%` | `35–62%` | `12 s` / `4 min` | `90 min` | `180 min` | `>= 2.0%` within `2` pulses |
 
-- **Living Soil** maintains a narrow moisture band so organic peat never turns
-  hydrophobic and beneficial soil biology stays active.
+- **Living Soil / Organic Bed** maintains a narrow moisture band so organic
+  soil never turns hydrophobic and beneficial soil biology stays active.
 - **Coco / Rockwool** enforces post-sunrise ramp delay and pre-sunset cutoff to
   steer root-zone dryback between vegetative and generative phases.
 
@@ -61,26 +61,18 @@ layers:
 ## Irrigation Zone Entities
 
 Each Irrigation Zone subentry creates a child device with capability-gated
-entities:
-
-| Platform | Entity | Category | Purpose |
-| --- | --- | --- | --- |
-| `sensor` | **Irrigation status** (`ENUM`) | Primary | Live zone state (`idle`, `pulsing`, `soaking`, `manual_pulse`, `dark_window_blocked`, `locked_*`, `standby`). |
-| `binary_sensor` | **Irrigation safety lockout** | Primary | Turns `on` whenever any of the 5 safety interlocks latches. |
-| `button` | **Water now (bounded pulse)** | Primary | Triggers a single watchdog- and daily-cap-bounded shot. |
-| `sensor` | **Soil moisture** (`%`) | Primary | Live VWC reading *(when a soil moisture sensor is linked)*. |
-| `sensor` | **Reservoir EC / pH / Water temp** | Primary | Read-only reservoir telemetry *(created only for linked probes)*. |
-| `button` | **Reset irrigation lockout** | `CONFIG` | Clears a latched safety lockout after physical inspection. |
-| `sensor` | **Daily irrigation runtime** (`s`) | `DIAGNOSTIC` | Reboot-persisted cumulative daily pump runtime. |
-| `binary_sensor` | **Reservoir EC/pH/temp drift** | `DIAGNOSTIC` | Alerts on out-of-range EC, pH, or water temperature *(when any probe is linked)*. |
+entities (status, lockout, bounded pulse, reset, daily runtime, and optional
+soil moisture / reservoir telemetry). For the full entity list, categories, and
+conditions, see
+[Controls & Entities → Irrigation Zone Entities](./CONTROLS.md#irrigation-zone-entities-irrigation_zone-subentry-device).
 
 ## Manual Watering, Reservoir Telemetry & Lockout Reset
 
 - **Water now (bounded pulse):** Executes a single pulse bounded by both the
   pulse watchdog and remaining daily budget, closing automatically on the exact
   second.
-- **Read-Only Reservoir Monitoring (`v1.0`):** Optional EC (`mS/cm`), pH, and
-  water temperature (`°C`) sensors expose live measurements plus a **Reservoir
+- **Read-Only Reservoir Monitoring:** Optional EC (`mS/cm`), pH, and water
+  temperature (`°C`) sensors expose live measurements plus a **Reservoir
   EC/pH/temp drift** binary alert (`0.4–3.2 mS/cm`, `pH 5.4–6.8`, `16–24 °C`).
 - **Clearing a Lockout:** Inspect the tent, probes, and reservoir first, then
   press **Reset irrigation lockout** on the zone device or complete the
