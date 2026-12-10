@@ -277,6 +277,17 @@ def _build_growbox_view(
         cockpit_heading["badges"] = day_badges
 
     control_cards: list[dict[str, Any]] = [cockpit_heading]
+    if (cam_eid := _camera_entity_id(entry)) is not None:
+        control_cards.append(
+            {
+                "type": "picture-entity",
+                "entity": cam_eid,
+                "camera_view": "auto",
+                "show_state": False,
+                "show_name": False,
+                "aspect_ratio": "16:9",
+            }
+        )
     control_cards.extend(
         _tile_if_present(
             entity_reg,
@@ -485,34 +496,7 @@ def _build_growbox_view(
         )
     sections.append({"type": "grid", "cards": canopy_cards})
 
-    # Section 3: Live Tent Camera (only when configured)
-    if (cam_eid := _camera_entity_id(entry)) is not None:
-        cam_cards: list[dict[str, Any]] = [
-            {
-                "type": "heading",
-                "heading": "Growbox Camera",
-                "heading_style": "title",
-                "icon": "mdi:camera-outline",
-            },
-            {
-                "type": "picture-entity",
-                "entity": cam_eid,
-                "camera_view": "auto",
-                "show_state": False,
-                "show_name": True,
-                "aspect_ratio": "16:9",
-            },
-            *_tile_if_present(
-                entity_reg,
-                entry.entry_id,
-                "inspection_light",
-                color="yellow",
-                columns="full",
-            ),
-        ]
-        sections.append({"type": "grid", "cards": cam_cards})
-
-    # Section 4: Lighting & Airflow Controls (with inline sliders & dropdowns)
+    # Section 3: Lighting & Airflow Controls (with inline sliders & dropdowns)
     slider_feature = [{"type": "numeric-input", "style": "slider"}]
     hw_cards: list[dict[str, Any]] = []
     hw_cards.extend(

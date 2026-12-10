@@ -898,18 +898,16 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
     coord1 = t1.runtime_data.coordinator
     assert coord1.data.snapshot.growbox.ppfd_umol == pytest.approx(600.0)
 
-    # Multi-tent dashboard includes picture-entity on overview AND Growbox Camera section + subtitles
+    # Multi-tent dashboard includes picture-entity on overview AND under Cockpit heading
     dash_cfg = build_dashboard_config(hass)
     assert any(
         c.get("type") == "picture-entity"
         for sec in dash_cfg["views"][0]["sections"]
         for c in sec["cards"]
     )
-    assert any(
-        c.get("heading") == "Growbox Camera"
-        for sec in dash_cfg["views"][1]["sections"]
-        for c in sec["cards"]
-    )
+    first_section_cards = dash_cfg["views"][1]["sections"][0]["cards"]
+    assert first_section_cards[0].get("type") == "heading"
+    assert first_section_cards[1].get("type") == "picture-entity"
 
     # Light intensity mode select: ppfd_target unlocked because CONF_PPFD_SENSOR is set!
     lm_eid = "select.cam_tent_light_intensity_mode"
