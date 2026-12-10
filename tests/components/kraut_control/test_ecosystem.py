@@ -1636,6 +1636,7 @@ async def test_device_fault_detection_and_critical_safety_alerts_blueprint(
     from homeassistant.helpers.condition import async_from_config as async_cond_from_config
     from homeassistant.helpers.trigger import async_validate_trigger_config
     from homeassistant.setup import async_setup_component
+    from homeassistant.util import dt as dt_util
     from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.const import (
@@ -1649,6 +1650,7 @@ async def test_device_fault_detection_and_critical_safety_alerts_blueprint(
     )
 
     monkeypatch.setattr(hass.config, "config_dir", str(tmp_path))
+    freezer.move_to(datetime(2026, 6, 15, 9, 0, tzinfo=dt_util.get_default_time_zone()))
 
     # 1) Validate blueprint YAML schema directly against Home Assistant's BLUEPRINT_SCHEMA
     bp_rel = "kraut_control/critical_safety_alerts.yaml"
