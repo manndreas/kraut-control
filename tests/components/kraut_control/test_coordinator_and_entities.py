@@ -26,7 +26,7 @@ from homeassistant.const import (
     SERVICE_TURN_OFF,
     SERVICE_TURN_ON,
 )
-from homeassistant.core import Event, HomeAssistant, ServiceCall, State
+from homeassistant.core import Event, HomeAssistant, ServiceCall, State, callback
 
 from custom_components.kraut_control.const import (
     CONF_BASE_PHASE,
@@ -96,6 +96,7 @@ def _track_service_calls(hass: HomeAssistant) -> list[dict[str, Any]]:
     """Record every service call via EVENT_CALL_SERVICE without shadowing entity platforms."""
     recorded: list[dict[str, Any]] = []
 
+    @callback
     def _on_call(event: Event[dict[str, Any]]) -> None:
         recorded.append(dict(event.data))
 
@@ -843,6 +844,7 @@ async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hol
     """Verify Advisor/Standby never shuts off external pumps, shared-pump dedup, & room vent hold."""
     from homeassistant.core import Context
 
+    freezer.move_to("2026-12-10T12:00:00+00:00")
     from custom_components.kraut_control.const import (
         CONF_DAILY_MAX_SECONDS,
         CONF_INTERVAL_HOURS,
@@ -987,7 +989,6 @@ async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hol
 
     # 3) Shared pump: when Zone A is pulsing and Zone B is idle, pump stays ON (not turned off!)
     z_a, z_b = coord.irrigation_zone_subentries
-    freezer.move_to("2026-12-10T18:00:00+00:00")
     hass.states.async_set("switch.ext_pump", "off")
     await hass.async_block_till_done()
     coord.override_tracker.clear_hold()

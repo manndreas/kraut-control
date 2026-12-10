@@ -9,6 +9,10 @@ addopts = "-p tests.components.kraut_control._windows_shims -p no:respx"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 pythonpath = ["."]
+filterwarnings = [
+    "ignore:Inheritance class HomeAssistantApplication from web\\.Application is discouraged:DeprecationWarning:homeassistant\\.components\\.http\\.server",
+    "ignore:'asyncio\\.iscoroutinefunction' is deprecated:DeprecationWarning:backoff\\..*",
+]
 
 [tool.ruff]
 target-version = "py314"
