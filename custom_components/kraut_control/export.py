@@ -17,8 +17,10 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
 from .const import (
+    CONF_CAMERA_TIMELAPSE_GIF,
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_GENETICS_TYPE,
+    DEFAULT_CAMERA_TIMELAPSE_GIF,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
     DEFAULT_NAME,
     EXPORT_DIR_NAME,
@@ -31,7 +33,8 @@ from .const import (
 from .engine.models import GrowthPhase
 from .identifiers import entity_unique_id
 from .models import KrautControlConfigEntry
-from .store import LastRunSummary, PhaseRecord, StoredGrowboxState
+from .snapshots import async_generate_run_timelapse
+from .store import LastRunSummary, PhaseRecord, RunSnapshotRecord, StoredGrowboxState
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -73,6 +76,7 @@ async def async_build_growbox_export(
     *,
     run_selection: str = RUN_SELECTION_LATEST,
     include_statistics: bool = True,
+    include_timelapse: bool | None = None,
     now_utc: datetime | None = None,
 ) -> dict[str, Any]:
     """Build a structured export payload for one growbox and selected run(s)."""
@@ -143,6 +147,25 @@ async def async_build_growbox_export(
     else:
         for run_dict in selected_runs:
             run_dict["statistics"] = {}
+
+    want_timelapse = (
+        include_timelapse
+        if include_timelapse is not None
+        else bool(entry.options.get(CONF_CAMERA_TIMELAPSE_GIF, DEFAULT_CAMERA_TIMELAPSE_GIF))
+    )
+    if want_timelapse:
+        for run_dict in selected_runs:
+            snaps = run_dict.get("snapshots") or []
+            if len(snaps) >= 2:
+                rel_paths = [str(s["file_path"]) for s in snaps if s.get("file_path")]
+                timelapse_rel = await async_generate_run_timelapse(
+                    hass,
+                    growbox_name=growbox_name,
+                    run_id=str(run_dict.get("run_id") or "run"),
+                    snapshot_rel_paths=rel_paths,
+                )
+                if timelapse_rel is not None:
+                    run_dict["timelapse_path"] = timelapse_rel
 
     return {
         "schema_version": EXPORT_SCHEMA_VERSION,
@@ -232,6 +255,34 @@ def format_export_markdown(growbox_exports: list[dict[str, Any]]) -> str:
                 lines.append(str(run["notes"]))
                 lines.append("")
 
+            if run.get("timelapse_path"):
+                lines.append("#### Timelapse")
+                lines.append("")
+                lines.append(f"![Timelapse — {run['run_id']}](./{run['timelapse_path']})")
+                lines.append("")
+
+            snaps = run.get("snapshots") or []
+            if snaps:
+                lines.append(f"#### Grow Photos ({len(snaps)})")
+                lines.append("")
+                for snap in snaps:
+                    caption_parts = [
+                        f"Day {snap.get('run_day', 1)}",
+                        f"{snap.get('phase', '')} (day {snap.get('phase_day', 1)})",
+                    ]
+                    metrics: list[str] = []
+                    if snap.get("canopy_temp_c") is not None:
+                        metrics.append(f"{snap['canopy_temp_c']} °C")
+                    if snap.get("canopy_rh_pct") is not None:
+                        metrics.append(f"{snap['canopy_rh_pct']}% RH")
+                    if snap.get("leaf_vpd_kpa") is not None:
+                        metrics.append(f"{snap['leaf_vpd_kpa']} kPa VPD")
+                    if metrics:
+                        caption_parts.append(" / ".join(metrics))
+                    caption = " · ".join(caption_parts)
+                    lines.append(f"![{caption}](./{snap['file_path']})")
+                    lines.append("")
+
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -264,6 +315,8 @@ def format_export_csv(growbox_exports: list[dict[str, Any]]) -> str:
         "leaf_vpd_mean",
         "leaf_vpd_max",
         "dli_mean",
+        "snapshot_count",
+        "timelapse_path",
         "notes",
     ]
     buf = io.StringIO()
@@ -315,6 +368,8 @@ def format_export_csv(growbox_exports: list[dict[str, Any]]) -> str:
                     "leaf_vpd_mean": _csv_opt(vpd.get("mean")),
                     "leaf_vpd_max": _csv_opt(vpd.get("max")),
                     "dli_mean": _csv_opt(dli.get("mean")),
+                    "snapshot_count": len(run.get("snapshots") or ()),
+                    "timelapse_path": run.get("timelapse_path") or "",
                     "notes": run.get("notes") or "",
                 }
             )
@@ -379,6 +434,20 @@ def _phase_record_to_export_dict(rec: PhaseRecord, *, now: datetime) -> dict[str
     }
 
 
+def _snapshot_record_to_export_dict(rec: RunSnapshotRecord) -> dict[str, Any]:
+    return {
+        "captured_at": rec.captured_at.isoformat(),
+        "file_path": rec.file_path,
+        "run_day": rec.run_day,
+        "phase": rec.phase,
+        "phase_day": rec.phase_day,
+        "slot_key": rec.slot_key,
+        "canopy_temp_c": rec.canopy_temp_c,
+        "canopy_rh_pct": rec.canopy_rh_pct,
+        "leaf_vpd_kpa": rec.leaf_vpd_kpa,
+    }
+
+
 def _archived_run_to_dict(run: LastRunSummary, *, currency: str) -> dict[str, Any]:
     return {
         "run_id": run.run_id,
@@ -403,6 +472,8 @@ def _archived_run_to_dict(run: LastRunSummary, *, currency: str) -> dict[str, An
         "phase_history": [
             _phase_record_to_export_dict(rec, now=run.finished_at) for rec in run.phase_history
         ],
+        "snapshots": [_snapshot_record_to_export_dict(rec) for rec in run.snapshots],
+        "timelapse_path": run.timelapse_path,
         "notes": run.notes,
         "export_path": run.export_path,
     }
@@ -455,6 +526,8 @@ def _build_current_run_dict(
         "currency": currency,
         "average_stability_score": round(counters.stability_score_ema, 2),
         "phase_history": [_phase_record_to_export_dict(rec, now=now) for rec in phases],
+        "snapshots": [_snapshot_record_to_export_dict(rec) for rec in state.current_run_snapshots],
+        "timelapse_path": None,
         "notes": None,
         "export_path": None,
     }

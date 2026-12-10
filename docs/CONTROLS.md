@@ -214,8 +214,23 @@ DLI, coupled Lung Room climate, and irrigation soil moisture)
 - **`include_statistics`** *(optional, default `true`)*: Query Home Assistant
   Long-Term Statistics for each run's time window (gracefully omitted if
   Recorder is unavailable).
+- **`include_timelapse`** *(optional, default `true`)*: Compile captured JPEG
+  snapshots into an animated timelapse GIF (`timelapse.gif`) when at least two
+  photos exist for a run and link it inside Markdown/JSON/CSV exports.
 - **`save_to_file`** *(optional, default `false`)*: Write the report to
   `config/kraut_control_exports/` and return the saved file path(s).
+
+### `kraut_control.capture_snapshot`
+
+Captures an immediate JPEG snapshot from the growbox's linked `tent_camera`
+into `config/kraut_control_exports/snapshots/<growbox>/<run_id>/` and records
+its run day, growth phase, and live climate telemetry on the active grow run
+(`SupportsResponse.OPTIONAL`).
+
+- **Target:** Growbox entity, device, area, floor, or label
+- **`allow_dark`** *(optional, default `false`)*: Override the photoperiod
+  lights-on guard and capture even during scheduled lights-off *(not
+  recommended during photoperiod flowering)*.
 
 ### `kraut_control.export_dashboard_config`
 

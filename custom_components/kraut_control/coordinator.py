@@ -11,6 +11,7 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import (
+    CONF_NAME,
     STATE_ON,
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
@@ -35,6 +36,7 @@ from .const import (
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_BASE_PHASE,
     CONF_BURP_ALERT_RH_PCT,
+    CONF_CAMERA_SNAPSHOTS_PER_DAY,
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CO2_SENSOR,
     CONF_CONTAINER_HUMIDITY_SENSOR,
@@ -85,6 +87,7 @@ from .const import (
     CONF_TARGET_VPD_HIGH_KPA,
     CONF_TARGET_VPD_LOW_KPA,
     CONF_TEMP_SENSORS,
+    CONF_TENT_CAMERA,
     CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
     CONF_TENT_DOOR_SENSOR,
     CONF_WATER_TEMP_SENSOR,
@@ -92,6 +95,7 @@ from .const import (
     CONF_WINDOW_SENSORS,
     CONF_ZONE_NAME,
     DEFAULT_AUTOFLOWER_HOURS_ON,
+    DEFAULT_CAMERA_SNAPSHOTS_PER_DAY,
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_CURING_JAR_BURP_RH_PCT,
     DEFAULT_DAILY_MAX_SECONDS,
@@ -108,6 +112,7 @@ from .const import (
     DEFAULT_MIN_CIRCULATION_PCT,
     DEFAULT_MIN_DIM_PERCENT,
     DEFAULT_MIN_ODOR_EXHAUST_PCT,
+    DEFAULT_NAME,
     DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
     DEFAULT_PULSE_SECONDS,
     DEFAULT_QUIET_HOURS_END,
@@ -131,6 +136,7 @@ from .const import (
     OPT_NIGHT_TEMP_OFFSET_C,
     OPT_SUNRISE_RAMP_MINUTES,
     OPT_VPD_OFFSET_KPA,
+    SNAPSHOT_FAILURE_COOLDOWN_SECONDS,
     SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
@@ -184,7 +190,14 @@ from .run_lifecycle import (
     async_maybe_auto_export,
     close_open_phase_record,
 )
-from .store import KrautControlStore, LastRunSummary, PhaseRecord, StoredGrowboxState
+from .snapshots import async_capture_run_snapshot, select_due_snapshot_slot
+from .store import (
+    KrautControlStore,
+    LastRunSummary,
+    PhaseRecord,
+    RunSnapshotRecord,
+    StoredGrowboxState,
+)
 
 __all__ = [
     "GrowboxCoordinatorData",
@@ -255,6 +268,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self._unsub_critical: CALLBACK_TYPE | None = None
         self._unsub_pulse_timer: CALLBACK_TYPE | None = None
         self._suppress_reload_count = 0
+        self._last_snapshot_failure_utc: datetime | None = None
 
         lung_sub = self.lung_room_subentry
         if lung_sub is not None:
@@ -584,6 +598,146 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         await self.async_refresh()
         return self.stored_state.last_run_summary
 
+    async def async_capture_snapshot(
+        self,
+        *,
+        allow_dark: bool = False,
+        slot_key: str = "manual",
+    ) -> RunSnapshotRecord | None:
+        """Capture an on-demand JPEG snapshot from the linked tent camera."""
+        camera_id = _opt_str(self.entry.options.get(CONF_TENT_CAMERA))
+        if camera_id is None:
+            return None
+
+        now_utc = dt_util.utcnow()
+        local_dt = dt_util.as_local(now_utc)
+        targets = self._build_effective_targets()
+        cfg = self._build_controller_config()
+        photo_win = evaluate_photoperiod_window(
+            local_dt.time(),
+            lights_on_time=cfg.lights_on_time,
+            hours_on=targets.hours_on,
+            lock_light_off=targets.lock_light_off,
+        )
+        if not allow_dark and not photo_win.is_lights_on:
+            msg = "dark_period_snapshot_blocked"
+            raise PermissionError(msg)
+
+        counters = self.stored_state.counters
+        run_day = (
+            max(1, int((now_utc - counters.run_started_at).total_seconds() // 86400) + 1)
+            if counters.run_started_at is not None
+            else 1
+        )
+        phase_day = (
+            max(1, int((now_utc - counters.phase_started_at).total_seconds() // 86400) + 1)
+            if counters.phase_started_at is not None
+            else 1
+        )
+        cur_data = self.data
+        temp_c = cur_data.snapshot.growbox.temperature_c if cur_data is not None else None
+        rh_pct = cur_data.snapshot.growbox.relative_humidity_pct if cur_data is not None else None
+        vpd_kpa = (
+            cur_data.result.growbox_metrics.leaf_vpd_kpa
+            if cur_data is not None and cur_data.result.growbox_metrics is not None
+            else None
+        )
+        record = await async_capture_run_snapshot(
+            self.hass,
+            camera_entity_id=camera_id,
+            growbox_name=str(self.entry.data.get(CONF_NAME, self.entry.title or DEFAULT_NAME)),
+            run_id=self.stored_state.current_run_id,
+            run_day=run_day,
+            phase=self.stored_state.active_phase.value,
+            phase_day=phase_day,
+            now_utc=now_utc,
+            slot_key=slot_key,
+            canopy_temp_c=temp_c,
+            canopy_rh_pct=rh_pct,
+            leaf_vpd_kpa=vpd_kpa,
+        )
+        if record is None:
+            return None
+        self.stored_state.append_run_snapshot(record)
+        await self.store.async_save(self.stored_state)
+        return record
+
+    async def _async_maybe_capture_scheduled_snapshot(
+        self,
+        *,
+        now_utc: datetime,
+        local_dt: datetime,
+        photo_win: PhotoperiodWindow,
+        targets: EffectivePhaseTargets,
+        cfg: ControllerConfig,
+        growbox_env: ZoneEnvironment,
+        result: TickResult,
+    ) -> None:
+        camera_id = _opt_str(self.entry.options.get(CONF_TENT_CAMERA))
+        if camera_id is None:
+            return
+        per_day = int(
+            self.entry.options.get(
+                CONF_CAMERA_SNAPSHOTS_PER_DAY,
+                DEFAULT_CAMERA_SNAPSHOTS_PER_DAY,
+            )
+        )
+        due_slot = select_due_snapshot_slot(
+            snapshots_per_day=per_day,
+            active_phase=self.stored_state.active_phase,
+            photoperiod=photo_win,
+            local_time=local_dt.time(),
+            local_date=local_dt.date().isoformat(),
+            sunrise_ramp_minutes=cfg.sunrise_ramp_minutes,
+            captured_slot_keys=(
+                rec.slot_key
+                for rec in self.stored_state.current_run_snapshots
+                if rec.slot_key is not None
+            ),
+            hours_on=targets.hours_on,
+        )
+        if due_slot is None:
+            return
+        if (
+            self._last_snapshot_failure_utc is not None
+            and (now_utc - self._last_snapshot_failure_utc).total_seconds()
+            < SNAPSHOT_FAILURE_COOLDOWN_SECONDS
+        ):
+            return
+
+        counters = self.stored_state.counters
+        run_day = (
+            max(1, int((now_utc - counters.run_started_at).total_seconds() // 86400) + 1)
+            if counters.run_started_at is not None
+            else 1
+        )
+        phase_day = (
+            max(1, int((now_utc - counters.phase_started_at).total_seconds() // 86400) + 1)
+            if counters.phase_started_at is not None
+            else 1
+        )
+        record = await async_capture_run_snapshot(
+            self.hass,
+            camera_entity_id=camera_id,
+            growbox_name=str(self.entry.data.get(CONF_NAME, self.entry.title or DEFAULT_NAME)),
+            run_id=self.stored_state.current_run_id,
+            run_day=run_day,
+            phase=self.stored_state.active_phase.value,
+            phase_day=phase_day,
+            now_utc=now_utc,
+            slot_key=due_slot,
+            canopy_temp_c=growbox_env.temperature_c,
+            canopy_rh_pct=growbox_env.relative_humidity_pct,
+            leaf_vpd_kpa=(
+                result.growbox_metrics.leaf_vpd_kpa if result.growbox_metrics is not None else None
+            ),
+        )
+        if record is None:
+            self._last_snapshot_failure_utc = now_utc
+            return
+        self._last_snapshot_failure_utc = None
+        self.stored_state.append_run_snapshot(record)
+
     async def _async_update_data(self) -> GrowboxCoordinatorData:
         """Gather live HA states, execute pure ``evaluate_tick``, and apply commands."""
         now_utc = dt_util.utcnow()
@@ -712,6 +866,16 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             and self.stored_state.inspection_light_until <= now_utc
         ):
             self.stored_state.inspection_light_until = None
+
+        await self._async_maybe_capture_scheduled_snapshot(
+            now_utc=now_utc,
+            local_dt=local_dt,
+            photo_win=photo_win,
+            targets=targets,
+            cfg=cfg,
+            growbox_env=growbox_env,
+            result=result,
+        )
 
         await self.store.async_save(self.stored_state)
 

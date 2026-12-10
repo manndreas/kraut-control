@@ -14,16 +14,19 @@ from homeassistant.core import HomeAssistant
 from .const import (
     CONF_AUTO_EXPORT_FORMAT,
     CONF_AUTO_EXPORT_ON_FINISH,
+    CONF_CAMERA_TIMELAPSE_GIF,
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_GENETICS_TYPE,
     DEFAULT_AUTO_EXPORT_FORMAT,
     DEFAULT_AUTO_EXPORT_ON_FINISH,
+    DEFAULT_CAMERA_TIMELAPSE_GIF,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
     DEFAULT_NAME,
 )
 from .engine import GrowthPhase, OperatingMode, PersistentCounters
 from .export import async_build_growbox_export, async_save_export_file
-from .store import LastRunSummary, PhaseRecord, StoredGrowboxState
+from .snapshots import async_generate_run_timelapse
+from .store import LastRunSummary, PhaseRecord, RunSnapshotRecord, StoredGrowboxState
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -100,6 +103,8 @@ def build_run_summary(
     currency: str | None = None,
     phase_history: tuple[PhaseRecord, ...] = (),
     notes: str | None = None,
+    snapshots: tuple[RunSnapshotRecord, ...] = (),
+    timelapse_path: str | None = None,
 ) -> LastRunSummary:
     """Build an immutable ``LastRunSummary`` snapshot for archiving."""
     total_days = (
@@ -139,6 +144,8 @@ def build_run_summary(
         currency=currency,
         phase_history=phase_history,
         notes=notes,
+        snapshots=snapshots,
+        timelapse_path=timelapse_path,
     )
 
 
@@ -181,6 +188,7 @@ def archive_active_cultivation_run(
         currency=hass.config.currency,
         phase_history=tuple(closed_phases),
         notes=clean_optional_text(notes),
+        snapshots=tuple(state.current_run_snapshots),
     )
     state.append_archived_run(summary)
     return summary
@@ -240,28 +248,48 @@ async def async_maybe_auto_export(
             DEFAULT_AUTO_EXPORT_FORMAT,
         )
     )
+    growbox_name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    want_timelapse = bool(
+        entry.options.get(CONF_CAMERA_TIMELAPSE_GIF, DEFAULT_CAMERA_TIMELAPSE_GIF)
+    )
+    active_summary = summary
+    if want_timelapse and len(summary.snapshots) >= 2:
+        try:
+            timelapse_rel = await async_generate_run_timelapse(
+                hass,
+                growbox_name=growbox_name,
+                run_id=summary.run_id,
+                snapshot_rel_paths=[s.file_path for s in summary.snapshots],
+            )
+            if timelapse_rel is not None:
+                active_summary = replace(summary, timelapse_path=timelapse_rel)
+                state.update_latest_archived_run(active_summary)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Timelapse GIF generation failed for %s: %s", summary.run_id, err)
+
     try:
         payload = await async_build_growbox_export(
             hass,
             entry,
             state,
-            run_selection=summary.run_id,
+            run_selection=active_summary.run_id,
             include_statistics=True,
+            include_timelapse=False,
             now_utc=now,
         )
         saved_path = await async_save_export_file(
             hass,
-            growbox_name=str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME)),
-            run_label=summary.run_name or summary.run_id,
+            growbox_name=growbox_name,
+            run_label=active_summary.run_name or active_summary.run_id,
             export_format=export_format,
             payload=payload,
             now_utc=now,
         )
     except Exception as err:  # noqa: BLE001
-        _LOGGER.warning("Automatic grow run export failed for %s: %s", summary.run_id, err)
+        _LOGGER.warning("Automatic grow run export failed for %s: %s", active_summary.run_id, err)
         return None
 
-    state.update_latest_archived_run(replace(summary, export_path=saved_path))
+    state.update_latest_archived_run(replace(active_summary, export_path=saved_path))
     return saved_path
 
 
@@ -317,6 +345,7 @@ def apply_start_new_run(
     state.flower_started_at = start_ts if initial_phase in FLOWER_PHASES else None
     state.completed_flower_days = 0
     state.current_run_phase_history = [PhaseRecord(phase=initial_phase.value, started_at=start_ts)]
+    state.current_run_snapshots = []
 
     if operating_mode is not None:
         state.operating_mode = operating_mode
@@ -429,6 +458,7 @@ def apply_finish_run(
     state.flower_started_at = None
     state.completed_flower_days = 0
     state.current_run_phase_history = [PhaseRecord(phase=next_phase.value, started_at=now)]
+    state.current_run_snapshots = []
     if next_phase is GrowthPhase.CURING:
         state.operating_mode = OperatingMode.STANDBY
     state.counters = PersistentCounters(

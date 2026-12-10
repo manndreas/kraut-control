@@ -70,6 +70,13 @@
         "current": "Şu an aktif olan döngü",
         "all": "Tüm arşivlenmiş döngüler ve aktif döngü"
       }
+    },
+    "camera_snapshots_per_day": {
+      "options": {
+        "0": "Devre dışı (yalnızca panel önizlemesi)",
+        "1": "Günde 1 fotoğraf (gün ortasında tam ışıkta)",
+        "2": "Günde 2 fotoğraf (sabah ve öğleden sonra)"
+      }
     }
   },
   "config": {
@@ -231,7 +238,9 @@
           "dehumidifier_power_sensor": "Nem alma cihazı güç sensörü",
           "outdoor_weather_entity": "Dış hava durumu veya referans sensörü",
           "lux_to_ppfd_factor": "Lux - PPFD dönüşüm katsayısı",
-          "tent_camera": "Kabin kamerası veya anlık görüntü"
+          "tent_camera": "Kabin kamerası veya anlık görüntü",
+          "camera_snapshots_per_day": "Günlük rapor fotoğrafları (JPEG)",
+          "camera_timelapse_gif": "Raporlar için hızlandırılmış GIF oluştur"
         },
         "data_description": {
           "ir_leaf_temp_sensor": "Doğrudan kızılötesi tepe yaprak sıcaklık sensörü (hava sıcaklığının ±5 °C aralığına otomatik sınırlandırılır).",
@@ -244,7 +253,9 @@
           "dehumidifier_power_sensor": "Nem alma cihazının deposunun dolduğunu veya boşa düştüğünü algılayan (< 2,5 W aktifken) ve enerji tüketimini takip eden isteğe bağlı akıllı priz watt sensörü.",
           "outdoor_weather_entity": "Dış ve iç mutlak nemi (g/m³) karşılaştırmak için kullanılan hava durumu veya dış sensör.",
           "lux_to_ppfd_factor": "Yalnızca Lux (lx) sensörlerinde kullanılır; ~0,0185 tam spektrum beyaz LED'lere uygundur.",
-          "tent_camera": "Panelde gösterilir. Fotoperiyodik çiçeklenmede kameranın IR gece görüş LED'lerini kapatın."
+          "tent_camera": "Panelde gösterilir. Fotoperiyodik çiçeklenmede kameranın IR gece görüş LED'lerini kapatın.",
+          "camera_snapshots_per_day": "Yalnızca ışıklar açıkken otomatik JPEG fotoğraf çeker (karanlık dönemde asla) ve config/kraut_control_exports/ altındaki raporlara ekler.",
+          "camera_timelapse_gif": "Dönem raporu dışa aktarılırken çekilen JPEG fotoğraflardan animasyonlu hızlandırılmış GIF oluşturur (en az 2 fotoğraf gerekir)."
         }
       },
       "manage_run": {
@@ -959,6 +970,20 @@
         "save_to_file": {
           "name": "Dışa aktarım dosyasını kaydet",
           "description": "Raporu config/kraut_control_exports/ altına yazar ve dosya yolunu döndürür."
+        },
+        "include_timelapse": {
+          "name": "Hızlandırılmış GIF oluştur",
+          "description": "En az iki fotoğraf mevcut olduğunda çekilen JPEG görüntülerden animasyonlu hızlandırılmış GIF oluşturur."
+        }
+      }
+    },
+    "capture_snapshot": {
+      "name": "Anlık yetiştirme fotoğrafı çek",
+      "description": "Aktif dönem raporu için kabine bağlı kameradan anında bir JPEG fotoğrafı çeker.",
+      "fields": {
+        "allow_dark": {
+          "name": "Karanlık dönemde çekime izin ver",
+          "description": "Işık açık korumasını geçersiz kılar ve ışıklar kapalıyken bile çeker (fotoperiyodik çiçeklenmede önerilmez)."
         }
       }
     }
@@ -1132,6 +1157,15 @@
     },
     "run_not_found": {
       "message": "Hedeflenen yetiştirme kabini için '{run_id}' kimliğine sahip bir döngü bulunamadı."
+    },
+    "no_camera_configured": {
+      "message": "'{growbox}' için Seçenekler altında yapılandırılmış bir kamera yok."
+    },
+    "dark_period_snapshot_blocked": {
+      "message": "'{growbox}' içinde karanlık dönemde fotoğraf çekimi engellendi. Geçersiz kılmak için allow_dark: true kullanın."
+    },
+    "snapshot_capture_failed": {
+      "message": "'{growbox}' kabinine bağlı kameradan JPEG fotoğraf çekilemedi."
     }
   },
   "system_health": {

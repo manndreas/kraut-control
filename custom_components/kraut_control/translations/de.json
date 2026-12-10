@@ -70,6 +70,13 @@
         "current": "Aktuell laufender Durchgang",
         "all": "Alle archivierten Durchgänge inkl. aktivem"
       }
+    },
+    "camera_snapshots_per_day": {
+      "options": {
+        "0": "Deaktiviert (nur Dashboard-Vorschau)",
+        "1": "1 Foto pro Tag (Mittags bei vollem Licht)",
+        "2": "2 Fotos pro Tag (Morgens & Nachmittags)"
+      }
     }
   },
   "config": {
@@ -231,7 +238,9 @@
           "humidifier_power_sensor": "Leistungssensor (Luftbefeuchter)",
           "dehumidifier_power_sensor": "Leistungssensor (Luftentfeuchter)",
           "outdoor_weather_entity": "Außenwetter- oder Außenreferenz-Sensor",
-          "tent_camera": "Zelt-Kamera oder Snapshot-Bild"
+          "tent_camera": "Zelt-Kamera oder Snapshot-Bild",
+          "camera_snapshots_per_day": "Tägliche Report-Snapshots (JPEG)",
+          "camera_timelapse_gif": "Zeitraffer-GIF für Grow-Reports erstellen"
         },
         "data_description": {
           "ir_leaf_temp_sensor": "Direkter Infrarot-Blattsensor (automatisch auf ±5 °C um Lufttemperatur begrenzt).",
@@ -244,7 +253,9 @@
           "humidifier_power_sensor": "Optionaler Zwischenstecker-Leistungssensor zur Erkennung eines leeren Befeuchter-Tanks (< 2,5 W im Betrieb) und zur kWh-Zählung.",
           "dehumidifier_power_sensor": "Optionaler Zwischenstecker-Leistungssensor zur Erkennung eines vollen oder pausierenden Entfeuchter-Tanks (< 2,5 W im Betrieb) und zur kWh-Zählung.",
           "outdoor_weather_entity": "Wetter- oder Außensensor zum Vergleich der absoluten Außenfeuchte (g/m³).",
-          "tent_camera": "Erscheint direkt im KrautControl-Dashboard. Wichtig: IR-Nachtsicht-LEDs der Kamera bei photoperiodischer Blüte deaktivieren (Störlichtschutz)!"
+          "tent_camera": "Erscheint direkt im KrautControl-Dashboard. Wichtig: IR-Nachtsicht-LEDs der Kamera bei photoperiodischer Blüte deaktivieren (Störlichtschutz)!",
+          "camera_snapshots_per_day": "Nimmt automatisch JPEG-Fotos ausschließlich während der Lichtphase auf (nie in der Dunkelphase) und bindet sie in Grow-Reports unter config/kraut_control_exports/ ein.",
+          "camera_timelapse_gif": "Erstellt beim Export eines Grow-Reports automatisch ein animiertes Zeitraffer-GIF aus den gesammelten JPEG-Snapshots (ab mindestens 2 Fotos)."
         }
       },
       "manage_run": {
@@ -959,6 +970,20 @@
         "save_to_file": {
           "name": "Als Datei speichern",
           "description": "Schreibt den exportierten Bericht unter config/kraut_control_exports/ und gibt den Dateipfad zurück."
+        },
+        "include_timelapse": {
+          "name": "Zeitraffer-GIF erstellen",
+          "description": "Erstellt ein animiertes Zeitraffer-GIF aus den erfassten JPEG-Snapshots, sofern mindestens zwei Fotos vorliegen."
+        }
+      }
+    },
+    "capture_snapshot": {
+      "name": "Grow-Snapshot aufnehmen",
+      "description": "Nimmt sofort einen JPEG-Snapshot der verknüpften Zelt-Kamera für den aktuellen Run-Report auf.",
+      "fields": {
+        "allow_dark": {
+          "name": "Aufnahme in der Dunkelphase erlauben",
+          "description": "Umgeht den Lichtphasen-Schutz und nimmt auch bei ausgeschaltetem Licht auf (bei photoperiodischer Blüte nicht empfohlen)."
         }
       }
     }
@@ -1132,6 +1157,15 @@
     },
     "run_not_found": {
       "message": "Für die gewählte Growbox wurde kein Grow-Durchgang mit der ID '{run_id}' gefunden."
+    },
+    "no_camera_configured": {
+      "message": "Für Growbox '{growbox}' ist in den Optionen keine Zelt-Kamera konfiguriert."
+    },
+    "dark_period_snapshot_blocked": {
+      "message": "Kamera-Snapshot in '{growbox}' während der Dunkelphase blockiert. Setze allow_dark: true zum Überschreiben."
+    },
+    "snapshot_capture_failed": {
+      "message": "JPEG-Snapshot von der Kamera für '{growbox}' konnte nicht aufgenommen werden."
     }
   },
   "system_health": {

@@ -212,7 +212,7 @@ conditions:
           for: "00:00:00"
 ```
 
-## Example 7 — Export a Markdown Grow Report on Demand (with Long-Term Statistics)
+## Example 7 — Export a Markdown Grow Report on Demand (with Statistics & Timelapse GIF)
 
 ```yaml
 action: kraut_control.export_run_data
@@ -222,5 +222,16 @@ data:
   run_selection: latest
   format: markdown
   include_statistics: true
+  include_timelapse: true
   save_to_file: true
+```
+
+## Example 8 — Capture an On-Demand Grow Snapshot After Tending
+
+```yaml
+action: kraut_control.capture_snapshot
+target:
+  device_id: YOUR_GROWBOX_DEVICE_ID
+data:
+  allow_dark: false
 ```

@@ -142,6 +142,17 @@ CONF_HUMIDIFIER_POWER_SENSOR: Final = "humidifier_power_sensor"
 CONF_DEHUMIDIFIER_POWER_SENSOR: Final = "dehumidifier_power_sensor"
 CONF_OUTDOOR_WEATHER_ENTITY: Final = "outdoor_weather_entity"
 CONF_TENT_CAMERA: Final = "tent_camera"
+CONF_CAMERA_SNAPSHOTS_PER_DAY: Final = "camera_snapshots_per_day"
+DEFAULT_CAMERA_SNAPSHOTS_PER_DAY: Final = 0
+CAMERA_SNAPSHOTS_PER_DAY_OPTIONS: Final = ("0", "1", "2")
+CONF_CAMERA_TIMELAPSE_GIF: Final = "camera_timelapse_gif"
+DEFAULT_CAMERA_TIMELAPSE_GIF: Final = True
+SNAPSHOTS_SUBDIR_NAME: Final = "snapshots"
+SNAPSHOT_JPEG_QUALITY: Final = 85
+SNAPSHOT_FAILURE_COOLDOWN_SECONDS: Final = 900.0
+TIMELAPSE_MAX_WIDTH: Final = 640
+TIMELAPSE_FRAME_DURATION_MS: Final = 450
+MAX_SNAPSHOTS_PER_RUN: Final = 500
 CONF_REGISTER_SIDEBAR_DASHBOARD: Final = "register_sidebar_dashboard"
 DEFAULT_REGISTER_SIDEBAR_DASHBOARD: Final = True
 
@@ -255,6 +266,7 @@ SERVICE_SET_PHASE_DAY: Final = "set_phase_day"
 SERVICE_FINISH_RUN: Final = "finish_run"
 SERVICE_EXPORT_DASHBOARD_CONFIG: Final = "export_dashboard_config"
 SERVICE_EXPORT_RUN_DATA: Final = "export_run_data"
+SERVICE_CAPTURE_SNAPSHOT: Final = "capture_snapshot"
 
 # Frontend & WebSocket constants
 WS_TYPE_DASHBOARD_CONFIG: Final = "kraut_control/dashboard_config"

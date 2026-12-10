@@ -70,6 +70,13 @@
         "current": "Ciclo attualmente attivo",
         "all": "Tutti i cicli archiviati più quello attivo"
       }
+    },
+    "camera_snapshots_per_day": {
+      "options": {
+        "0": "Disattivato (solo anteprima dashboard)",
+        "1": "1 foto al giorno (metà giornata a luce piena)",
+        "2": "2 foto al giorno (mattina e pomeriggio)"
+      }
     }
   },
   "config": {
@@ -231,7 +238,9 @@
           "dehumidifier_power_sensor": "Sensore potenza deumidificatore",
           "outdoor_weather_entity": "Meteo esterno o sensore di riferimento",
           "lux_to_ppfd_factor": "Fattore di conversione Lux-PPFD",
-          "tent_camera": "Telecamera della tenda o immagine"
+          "tent_camera": "Telecamera della tenda o immagine",
+          "camera_snapshots_per_day": "Scatti giornalieri per report (JPEG)",
+          "camera_timelapse_gif": "Genera GIF timelapse per i report"
         },
         "data_description": {
           "ir_leaf_temp_sensor": "Sensore a infrarossi diretto della temperatura fogliare della chioma (limitato automaticamente entro ±5 °C dalla temperatura dell'aria).",
@@ -244,7 +253,9 @@
           "dehumidifier_power_sensor": "Sensore watt opzionale su presa smart che rileva il serbatoio pieno o fermo del deumidificatore (< 2,5 W attivo) e registra il consumo energetico.",
           "outdoor_weather_entity": "Entità meteo o sensore esterno usato per confrontare l'umidità assoluta esterna e interna (g/m³).",
           "lux_to_ppfd_factor": "Usato solo per sensori in Lux (lx); ~0,0185 corrisponde a LED bianchi a spettro completo.",
-          "tent_camera": "Mostrata nella dashboard. Disattivare i LED IR notturni in fioritura fotoperiodica."
+          "tent_camera": "Mostrata nella dashboard. Disattivare i LED IR notturni in fioritura fotoperiodica.",
+          "camera_snapshots_per_day": "Acquisisce automaticamente foto JPEG solo a luci accese (mai al buio) e le collega nei report sotto config/kraut_control_exports/.",
+          "camera_timelapse_gif": "Unisce gli scatti JPEG in una GIF animata timelapse all'esportazione del report (richiede almeno 2 foto)."
         }
       },
       "manage_run": {
@@ -959,6 +970,20 @@
         "save_to_file": {
           "name": "Salva file di esportazione",
           "description": "Scrive il report in config/kraut_control_exports/ e restituisce il percorso salvato."
+        },
+        "include_timelapse": {
+          "name": "Genera GIF timelapse",
+          "description": "Crea una GIF animata timelapse dagli scatti JPEG acquisiti quando sono disponibili almeno due foto."
+        }
+      }
+    },
+    "capture_snapshot": {
+      "name": "Scatta foto del ciclo",
+      "description": "Acquisisce subito una foto JPEG dalla telecamera collegata alla tenda per il report del ciclo attivo.",
+      "fields": {
+        "allow_dark": {
+          "name": "Consenti scatto al buio",
+          "description": "Ignora il blocco luci accese e scatta anche a luci spente (sconsigliato in fioritura fotoperiodica)."
         }
       }
     }
@@ -1132,6 +1157,15 @@
     },
     "run_not_found": {
       "message": "Nessun ciclo di coltivazione con ID '{run_id}' trovato per la growbox selezionata."
+    },
+    "no_camera_configured": {
+      "message": "Nessuna telecamera configurata nelle opzioni per '{growbox}'."
+    },
+    "dark_period_snapshot_blocked": {
+      "message": "Scatto bloccato in '{growbox}' durante il periodo di buio. Usa allow_dark: true per forzare."
+    },
+    "snapshot_capture_failed": {
+      "message": "Impossibile acquisire uno scatto JPEG dalla telecamera collegata a '{growbox}'."
     }
   },
   "system_health": {

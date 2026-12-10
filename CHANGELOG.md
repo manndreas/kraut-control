@@ -2,6 +2,37 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- **Camera Report Snapshots (JPEG) & Timelapse GIF:** Linked tent cameras
+  (`camera.*` / `image.*`) can now automatically capture `1–2` daily JPEG
+  snapshots strictly during scheduled lights-on (never in dark periods), save
+  them under `config/kraut_control_exports/snapshots/<growbox>/<run_id>/`,
+  compile an animated timelapse `timelapse.gif`, and embed both the timelapse
+  and captioned daily grow photos in exported Markdown/JSON/CSV reports. Added
+  the on-demand `kraut_control.capture_snapshot` action (with dark-period guard)
+  and `include_timelapse` option on `kraut_control.export_run_data`.
+- **Grow Run Lifecycle UI, Multi-Run History & Data Export:** Added
+  confirmation-protected dashboard buttons (**Finish run (Drying)**,
+  **Finish drying (Curing)**, **Start new run**), guided **Options → Manage
+  Grow Run** dialogs, drying-safe multi-run archiving (up to 25 runs with phase
+  timelines, harvest notes, and drying stats), optional automatic post-harvest
+  report backups, and the `kraut_control.export_run_data` action (`JSON`,
+  `Markdown`, `CSV` enriched with Home Assistant Long-Term Statistics).
+
+### Changed
+
+- **Cleaner Default Entity List:** Disabled rarely touched expert tuning
+  numbers (`day_leaf_temp_offset`, `night_leaf_temp_offset`, and
+  `sunrise_ramp_duration`) by default in the entity registry (they remain
+  available in **Options** and can be re-enabled per entity at any time).
+- **Coordinator Modularization & Feature Backlog:** Split shared Lung-Room
+  arbitration (`lung_room.py`) and grow-run lifecycle archiving
+  (`run_lifecycle.py`) out of `coordinator.py`, and consolidated future feature
+  ideas in `docs/dev/IDEAS.md`.
+
 ## [0.7.0] - 2026-12-10
 
 ### Added

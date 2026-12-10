@@ -70,6 +70,13 @@
         "current": "Currently active run",
         "all": "All archived runs plus active run"
       }
+    },
+    "camera_snapshots_per_day": {
+      "options": {
+        "0": "Disabled (dashboard preview only)",
+        "1": "1 photo per day (mid-day under full light)",
+        "2": "2 photos per day (morning & afternoon)"
+      }
     }
   },
   "config": {
@@ -231,7 +238,9 @@
           "humidifier_power_sensor": "Humidifier power sensor",
           "dehumidifier_power_sensor": "Dehumidifier power sensor",
           "outdoor_weather_entity": "Outdoor weather or reference sensor",
-          "tent_camera": "Tent camera or snapshot image"
+          "tent_camera": "Tent camera or snapshot image",
+          "camera_snapshots_per_day": "Daily report snapshots (JPEG)",
+          "camera_timelapse_gif": "Generate timelapse GIF for grow reports"
         },
         "data_description": {
           "ir_leaf_temp_sensor": "Direct infrared canopy leaf temperature sensor (automatically clamped within ±5 °C of air temp).",
@@ -244,7 +253,9 @@
           "humidifier_power_sensor": "Optional smart-plug wattage sensor detecting an empty humidifier tank (< 2.5 W while active) and tracking run energy.",
           "dehumidifier_power_sensor": "Optional smart-plug wattage sensor detecting a full or idle dehumidifier tank (< 2.5 W while active) and tracking run energy.",
           "outdoor_weather_entity": "Weather or outdoor sensor used to compare outdoor vs. indoor absolute humidity (g/m³).",
-          "tent_camera": "Shown on the KrautControl dashboard. Disable camera IR night-vision LEDs during photoperiod flowering to prevent light stress."
+          "tent_camera": "Shown on the KrautControl dashboard. Disable camera IR night-vision LEDs during photoperiod flowering to prevent light stress.",
+          "camera_snapshots_per_day": "Automatically captures JPEG photos during lights-on only (never in the dark period) and links them in grow reports under config/kraut_control_exports/.",
+          "camera_timelapse_gif": "Compiles captured JPEG snapshots into an animated timelapse GIF whenever a run report is exported (requires at least 2 photos)."
         }
       },
       "manage_run": {
@@ -956,9 +967,23 @@
           "name": "Include Long-Term Statistics",
           "description": "Query Home Assistant Recorder Long-Term Statistics (daily min/mean/max) for the run's time window."
         },
+        "include_timelapse": {
+          "name": "Generate timelapse GIF",
+          "description": "Build an animated timelapse GIF from captured JPEG snapshots when at least two photos are available."
+        },
         "save_to_file": {
           "name": "Save export file",
           "description": "Write the exported report to config/kraut_control_exports/ and return the saved file path(s)."
+        }
+      }
+    },
+    "capture_snapshot": {
+      "name": "Capture grow snapshot",
+      "description": "Captures an immediate JPEG snapshot from the growbox's linked camera for the active run report.",
+      "fields": {
+        "allow_dark": {
+          "name": "Allow capture during dark period",
+          "description": "Override the lights-on guard and capture even during scheduled lights-off (not recommended during photoperiod flowering)."
         }
       }
     }
@@ -1132,6 +1157,15 @@
     },
     "run_not_found": {
       "message": "No grow run with ID '{run_id}' was found for the targeted growbox."
+    },
+    "no_camera_configured": {
+      "message": "Growbox '{growbox}' has no linked tent camera configured in Options."
+    },
+    "dark_period_snapshot_blocked": {
+      "message": "Blocked camera snapshot in '{growbox}' during lights-off. Pass allow_dark: true to override."
+    },
+    "snapshot_capture_failed": {
+      "message": "Failed to capture a JPEG snapshot from the camera linked to '{growbox}'."
     }
   },
   "system_health": {

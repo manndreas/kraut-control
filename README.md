@@ -35,11 +35,12 @@ cabinets, greenhouses, drying tents (`60/60`), and curing setups.
   Soak* crop steering (*Standard Soil*, *Living Soil*, *Coco/Rockwool*) backed
   by pulse watchdogs, reboot-persisted daily caps, closed-loop `ΔVWC` response
   verification, floor-leak cutoffs, and empty-reservoir detection.
-- **Built-in multi-tent Lovelace dashboard & run-report exports:** Ships with a
-  zero-dependency `sections` dashboard strategy (`custom:kraut-control`) with
-  confirmation-protected finish/restart controls, multi-run history with phase
-  timelines, and `JSON` / `Markdown` / `CSV` grow-run exports enriched with
-  Home Assistant Long-Term Statistics.
+- **Built-in multi-tent Lovelace dashboard, run reports & timelapse GIFs:**
+  Ships with a zero-dependency `sections` dashboard strategy
+  (`custom:kraut-control`) with confirmation-protected finish/restart controls,
+  multi-run history with phase timelines, lights-on daily camera JPEG snapshots
+  with automatic timelapse `.gif` generation, and `JSON` / `Markdown` / `CSV`
+  grow-run exports enriched with Home Assistant Long-Term Statistics.
 
 ## Screenshots
 
@@ -91,6 +92,7 @@ More views: [Setup Wizard (1/3)](./docs/images/setup-step1.png) ·
 ## Developer & Architecture Documentation
 
 - [Master Plan & Roadmap](./docs/dev/plans/MASTER_PLAN.md)
+- [Feature Ideas & Backlog](./docs/dev/IDEAS.md)
 - [Integration Quality Scale Assessment](./docs/dev/INTEGRATION_QUALITY_SCALE.md)
 - [Developer Guide](./docs/dev/DEVELOPER.md)
 - [Contributing](./CONTRIBUTING.md)

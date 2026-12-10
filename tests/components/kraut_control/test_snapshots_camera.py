@@ -1,0 +1,694 @@
+"""Tests for camera JPEG snapshots, lights-on scheduling, and timelapse GIF reports."""
+
+from __future__ import annotations
+
+import io
+import sys
+import types
+from datetime import UTC, datetime, time, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.const import ATTR_ENTITY_ID, CONF_NAME
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import ServiceValidationError
+from PIL import Image
+from pytest_homeassistant.common import MockConfigEntry
+
+from custom_components.kraut_control.const import (
+    CONF_CAMERA_SNAPSHOTS_PER_DAY,
+    CONF_CAMERA_TIMELAPSE_GIF,
+    CONF_GENETICS_TYPE,
+    CONF_GROW_LIGHT,
+    CONF_HUMIDITY_SENSORS,
+    CONF_INITIAL_PHASE,
+    CONF_LIGHTS_ON_TIME,
+    CONF_OPERATING_MODE,
+    CONF_PHASE_DAY,
+    CONF_TEMP_SENSORS,
+    CONF_TENT_CAMERA,
+    CONFIG_ENTRY_MINOR_VERSION,
+    CONFIG_ENTRY_VERSION,
+    DOMAIN,
+    EXPORT_DIR_NAME,
+    MAX_SNAPSHOTS_PER_RUN,
+    SERVICE_CAPTURE_SNAPSHOT,
+    SERVICE_EXPORT_RUN_DATA,
+    SERVICE_FINISH_RUN,
+)
+from custom_components.kraut_control.engine.models import GrowthPhase
+from custom_components.kraut_control.engine.photoperiod import PhotoperiodWindow
+from custom_components.kraut_control.snapshots import (
+    async_capture_run_snapshot,
+    async_fetch_camera_bytes,
+    build_timelapse_gif,
+    encode_snapshot_jpeg,
+    select_due_snapshot_slot,
+)
+from custom_components.kraut_control.store import (
+    LastRunSummary,
+    RunSnapshotRecord,
+    StoredGrowboxState,
+)
+
+
+def _make_image_bytes(
+    *,
+    mode: str = "RGB",
+    size: tuple[int, int] = (32, 24),
+    color: tuple[int, ...] | int = (40, 180, 60),
+    fmt: str = "PNG",
+) -> bytes:
+    img = Image.new(mode, size, color)
+    buf = io.BytesIO()
+    img.save(buf, format=fmt)
+    return buf.getvalue()
+
+
+def test_select_due_snapshot_slot_scheduling_and_dark_guards() -> None:
+    """Verify lights-on scheduling, ramp margins, 24h mode, and strict dark guards."""
+    win_on_mid = PhotoperiodWindow(
+        is_lights_on=True,
+        minutes_into_period=360.0,
+        minutes_until_transition=360.0,
+        in_pre_dark_purge=False,
+    )
+    win_dark = PhotoperiodWindow(
+        is_lights_on=False,
+        minutes_into_period=120.0,
+        minutes_until_transition=600.0,
+        in_pre_dark_purge=False,
+    )
+
+    # Disabled, curing, or dark period never trigger
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=0,
+            active_phase=GrowthPhase.EARLY_FLOWER,
+            photoperiod=win_on_mid,
+            local_time=time(12, 0),
+            local_date="2026-12-10",
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=(),
+            hours_on=12.0,
+        )
+        is None
+    )
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=1,
+            active_phase=GrowthPhase.CURING,
+            photoperiod=win_on_mid,
+            local_time=time(12, 0),
+            local_date="2026-12-10",
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=(),
+            hours_on=12.0,
+        )
+        is None
+    )
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=2,
+            active_phase=GrowthPhase.EARLY_FLOWER,
+            photoperiod=win_dark,
+            local_time=time(22, 0),
+            local_date="2026-12-10",
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=(),
+            hours_on=12.0,
+        )
+        is None
+    )
+
+    # 1/day triggers at solar noon and never repeats same day
+    win_early = PhotoperiodWindow(True, 60.0, 660.0, False)
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=1,
+            active_phase=GrowthPhase.EARLY_VEG,
+            photoperiod=win_early,
+            local_time=time(7, 0),
+            local_date="2026-12-10",
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=(),
+            hours_on=12.0,
+        )
+        is None
+    )
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=1,
+            active_phase=GrowthPhase.EARLY_VEG,
+            photoperiod=win_on_mid,
+            local_time=time(12, 0),
+            local_date="2026-12-10",
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=(),
+            hours_on=12.0,
+        )
+        == "2026-12-10:solar_noon"
+    )
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=1,
+            active_phase=GrowthPhase.EARLY_VEG,
+            photoperiod=win_on_mid,
+            local_time=time(12, 5),
+            local_date="2026-12-10",
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=("2026-12-10:solar_noon",),
+            hours_on=12.0,
+        )
+        is None
+    )
+
+    # Near lights-off margin & zero total duration return None
+    win_near_off = PhotoperiodWindow(True, 710.0, 10.0, True)
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=1,
+            active_phase=GrowthPhase.EARLY_VEG,
+            photoperiod=win_near_off,
+            local_time=time(17, 50),
+            local_date="2026-12-10",
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=(),
+            hours_on=12.0,
+        )
+        is None
+    )
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=1,
+            active_phase=GrowthPhase.EARLY_VEG,
+            photoperiod=PhotoperiodWindow(True, 0.0, 0.0, False),
+            local_time=time(12, 0),
+            local_date="2026-12-10",
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=(),
+            hours_on=12.0,
+        )
+        is None
+    )
+
+    # 2/day morning & afternoon slots (afternoon boot only captures afternoon)
+    win_morning = PhotoperiodWindow(True, 180.0, 540.0, False)
+    win_afternoon = PhotoperiodWindow(True, 560.0, 160.0, False)
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=2,
+            active_phase=GrowthPhase.LATE_VEG,
+            photoperiod=win_morning,
+            local_time=time(9, 0),
+            local_date="2026-12-10",
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=(),
+            hours_on=12.0,
+        )
+        == "2026-12-10:morning"
+    )
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=2,
+            active_phase=GrowthPhase.LATE_VEG,
+            photoperiod=win_afternoon,
+            local_time=time(15, 20),
+            local_date="2026-12-10",
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=(),
+            hours_on=12.0,
+        )
+        == "2026-12-10:afternoon"
+    )
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=2,
+            active_phase=GrowthPhase.LATE_VEG,
+            photoperiod=win_afternoon,
+            local_time=time(15, 25),
+            local_date="2026-12-10",
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=("2026-12-10:afternoon",),
+            hours_on=12.0,
+        )
+        is None
+    )
+
+    # 24/0 continuous light schedule
+    win_24h = PhotoperiodWindow(True, 1440.0, 1440.0, False)
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=1,
+            active_phase=GrowthPhase.SEEDLING,
+            photoperiod=win_24h,
+            local_time=time(12, 30),
+            local_date="2026-12-10",
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=(),
+            hours_on=24.0,
+        )
+        == "2026-12-10:solar_noon"
+    )
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=2,
+            active_phase=GrowthPhase.SEEDLING,
+            photoperiod=win_24h,
+            local_time=time(10, 0),
+            local_date="2026-12-10",
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=(),
+            hours_on=24.0,
+        )
+        == "2026-12-10:morning"
+    )
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=2,
+            active_phase=GrowthPhase.SEEDLING,
+            photoperiod=win_24h,
+            local_time=time(19, 0),
+            local_date="2026-12-10",
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=(),
+            hours_on=24.0,
+        )
+        == "2026-12-10:afternoon"
+    )
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=2,
+            active_phase=GrowthPhase.SEEDLING,
+            photoperiod=win_24h,
+            local_time=time(6, 0),
+            local_date="2026-12-10",
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=(),
+            hours_on=24.0,
+        )
+        is None
+    )
+
+
+def test_encode_snapshot_jpeg_and_timelapse_gif_generation(tmp_path: Path) -> None:
+    """Verify non-JPEG inputs normalize to RGB JPEG and timelapse GIF handles resizing."""
+    rgba_png = _make_image_bytes(mode="RGBA", size=(800, 600), color=(20, 200, 40, 128), fmt="PNG")
+    gray_png = _make_image_bytes(mode="L", size=(400, 300), color=180, fmt="PNG")
+    rgb_webp = _make_image_bytes(mode="RGB", size=(200, 150), color=(90, 140, 200), fmt="WEBP")
+
+    for raw in (rgba_png, gray_png, rgb_webp):
+        jpg = encode_snapshot_jpeg(raw)
+        with Image.open(io.BytesIO(jpg)) as decoded:
+            assert decoded.format == "JPEG"
+            assert decoded.mode == "RGB"
+
+    snap_dir = tmp_path / "snapshots" / "tent" / "run-001"
+    snap_dir.mkdir(parents=True)
+    p1 = snap_dir / "day001.jpg"
+    p2 = snap_dir / "day002.jpg"
+    bad = snap_dir / "corrupt.jpg"
+    p1.write_bytes(encode_snapshot_jpeg(rgba_png))
+    p2.write_bytes(encode_snapshot_jpeg(gray_png))
+    bad.write_bytes(b"not-a-valid-image")
+
+    # Fewer than 2 valid frames yields None
+    assert (
+        build_timelapse_gif(
+            tmp_path,
+            ["snapshots/tent/run-001/day001.jpg", "snapshots/tent/run-001/missing.jpg"],
+            "snapshots/tent/run-001/timelapse.gif",
+        )
+        is None
+    )
+
+    # 2 valid frames + 1 corrupt + 1 missing still produces valid animated GIF capped to max_width
+    out_rel = build_timelapse_gif(
+        tmp_path,
+        [
+            "snapshots/tent/run-001/day001.jpg",
+            "snapshots/tent/run-001/corrupt.jpg",
+            "snapshots/tent/run-001/missing.jpg",
+            "snapshots/tent/run-001/day002.jpg",
+        ],
+        "snapshots/tent/run-001/timelapse.gif",
+        max_width=320,
+    )
+    assert out_rel == "snapshots/tent/run-001/timelapse.gif"
+    gif_file = tmp_path / out_rel
+    assert gif_file.is_file()
+    with Image.open(gif_file) as gif_img:
+        assert gif_img.format == "GIF"
+        assert getattr(gif_img, "is_animated", False) is True
+        assert getattr(gif_img, "n_frames", 1) == 2
+        assert gif_img.size == (320, 240)
+
+    # Small first frame is not upscaled
+    small_p = snap_dir / "small.jpg"
+    small_p.write_bytes(encode_snapshot_jpeg(rgb_webp))
+    out_small = build_timelapse_gif(
+        tmp_path,
+        ["snapshots/tent/run-001/small.jpg", "snapshots/tent/run-001/day002.jpg"],
+        "snapshots/tent/run-001/timelapse_small.gif",
+        max_width=640,
+    )
+    assert out_small == "snapshots/tent/run-001/timelapse_small.gif"
+    with Image.open(tmp_path / out_small) as gif_small:
+        assert gif_small.size == (200, 150)
+
+
+async def test_fetch_camera_bytes_and_capture_errors(hass: HomeAssistant, tmp_path: Path) -> None:
+    """Verify image.*, camera.*, unsupported domains, and corrupt payload handling."""
+    hass.config.config_dir = str(tmp_path)
+    png_bytes = _make_image_bytes(mode="RGB", size=(40, 30), fmt="PNG")
+
+    with patch(
+        "homeassistant.components.image.async_get_image",
+        new=AsyncMock(return_value=SimpleNamespace(content=png_bytes)),
+    ):
+        assert await async_fetch_camera_bytes(hass, "image.tent_snap") == png_bytes
+
+    fake_cam_mod = types.ModuleType("homeassistant.components.camera")
+    fake_cam_mod.async_get_image = AsyncMock(  # type: ignore[attr-defined]
+        return_value=SimpleNamespace(content=png_bytes)
+    )
+    with patch.dict(sys.modules, {"homeassistant.components.camera": fake_cam_mod}):
+        assert await async_fetch_camera_bytes(hass, "camera.tent_cam") == png_bytes
+
+    with patch(
+        "homeassistant.components.image.async_get_image",
+        new=AsyncMock(side_effect=RuntimeError("camera offline")),
+    ):
+        assert await async_fetch_camera_bytes(hass, "image.tent_snap") is None
+
+    assert await async_fetch_camera_bytes(hass, "sensor.not_a_camera") is None
+
+    # Corrupt bytes fail encoding cleanly
+    with patch(
+        "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+        new=AsyncMock(return_value=b"corrupt-bytes"),
+    ):
+        assert (
+            await async_capture_run_snapshot(
+                hass,
+                camera_entity_id="camera.tent_cam",
+                growbox_name="Tent",
+                run_id="run-001",
+                run_day=1,
+                phase="early_veg",
+                phase_day=1,
+                now_utc=datetime(2026, 12, 10, 12, 0, tzinfo=UTC),
+            )
+            is None
+        )
+
+
+def test_store_snapshot_serialization_bounds_and_legacy_fallback() -> None:
+    """Verify Store serialization round-trip, MAX_SNAPSHOTS_PER_RUN cap, and malformed records."""
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    state = StoredGrowboxState()
+    for idx in range(MAX_SNAPSHOTS_PER_RUN + 5):
+        state.append_run_snapshot(
+            RunSnapshotRecord(
+                captured_at=now + timedelta(minutes=idx),
+                file_path=f"snapshots/tent/run-001/day{idx:03d}.jpg",
+                run_day=1,
+                phase="early_veg",
+                phase_day=1,
+                slot_key=f"2026-12-10:slot_{idx}",
+                canopy_temp_c=24.5,
+                canopy_rh_pct=55.0,
+                leaf_vpd_kpa=1.05,
+            )
+        )
+    assert len(state.current_run_snapshots) == MAX_SNAPSHOTS_PER_RUN
+
+    state.append_archived_run(
+        LastRunSummary(
+            finished_at=now,
+            total_days=60,
+            flower_days=40,
+            total_energy_kwh=120.0,
+            snapshots=(state.current_run_snapshots[-1],),
+            timelapse_path="snapshots/tent/run-001/timelapse.gif",
+        )
+    )
+
+    payload = state.to_dict()
+    payload["current_run_snapshots"].append("invalid")
+    payload["current_run_snapshots"].append({"file_path": "missing_timestamp.jpg"})
+    payload["run_history"][0]["snapshots"].extend(
+        [
+            {"bad": True},
+            *(payload["current_run_snapshots"][:MAX_SNAPSHOTS_PER_RUN]),
+        ]
+    )
+    payload["current_run_snapshots"].append(payload["current_run_snapshots"][0])
+
+    restored = StoredGrowboxState.from_dict(payload)
+    assert len(restored.current_run_snapshots) == MAX_SNAPSHOTS_PER_RUN
+    assert restored.last_run_summary is not None
+    assert restored.last_run_summary.timelapse_path == "snapshots/tent/run-001/timelapse.gif"
+    assert len(restored.run_history[0].snapshots) == MAX_SNAPSHOTS_PER_RUN
+
+
+async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    tmp_path: Path,
+) -> None:
+    """Exercise OptionsFlow, scheduled lights-on capture, manual service, timelapse GIF & export."""
+    hass.config.config_dir = str(tmp_path)
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-12-10T12:30:00+00:00")
+
+    hass.states.async_set("sensor.cam_t", "24.5")
+    hass.states.async_set("sensor.cam_h", "52.0")
+    hass.states.async_set("light.cam_led", "on", {"brightness": 255})
+    hass.states.async_set("camera.tent_cam", "idle")
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="Photo Tent",
+        unique_id="photo_tent",
+        data={
+            CONF_NAME: "Photo Tent",
+            CONF_TEMP_SENSORS: ["sensor.cam_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.cam_h"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_flower",
+            CONF_PHASE_DAY: 10,
+            CONF_GROW_LIGHT: "light.cam_led",
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_OPERATING_MODE: "advisor",
+        },
+        options={},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # 1) Calling capture_snapshot without camera configured raises translated ServiceValidationError
+    with pytest.raises(ServiceValidationError) as no_cam_err:
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_CAPTURE_SNAPSHOT,
+            {ATTR_ENTITY_ID: "sensor.photo_tent_controller_status"},
+            blocking=True,
+            return_response=True,
+        )
+    assert no_cam_err.value.translation_key == "no_camera_configured"
+    assert await entry.runtime_data.coordinator.async_capture_snapshot() is None
+
+    # 2) Configure camera + 1 daily snapshot + timelapse GIF via OptionsFlow
+    init_res = await hass.config_entries.options.async_init(entry.entry_id)
+    aux_form = await hass.config_entries.options.async_configure(
+        init_res["flow_id"],
+        {"next_step_id": "auxiliary_sensors"},
+    )
+    assert aux_form.get("type") is FlowResultType.FORM
+    png1 = _make_image_bytes(mode="RGB", size=(120, 90), color=(40, 170, 50), fmt="PNG")
+    png2 = _make_image_bytes(mode="RGB", size=(120, 90), color=(70, 210, 90), fmt="PNG")
+
+    with patch(
+        "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+        new=AsyncMock(return_value=png1),
+    ) as mock_fetch:
+        saved_opt = await hass.config_entries.options.async_configure(
+            aux_form["flow_id"],
+            {
+                CONF_TENT_CAMERA: "camera.tent_cam",
+                CONF_CAMERA_SNAPSHOTS_PER_DAY: "1",
+                CONF_CAMERA_TIMELAPSE_GIF: True,
+            },
+        )
+        await hass.async_block_till_done()
+        assert saved_opt.get("type") is FlowResultType.CREATE_ENTRY
+        assert entry.options[CONF_CAMERA_SNAPSHOTS_PER_DAY] == 1
+        assert entry.options[CONF_CAMERA_TIMELAPSE_GIF] is True
+
+        coord = entry.runtime_data.coordinator
+        assert len(coord.stored_state.current_run_snapshots) == 1
+        first_snap = coord.stored_state.current_run_snapshots[0]
+        assert first_snap.file_path.endswith(".jpg")
+        assert first_snap.slot_key == "2026-12-10:solar_noon"
+        assert (tmp_path / EXPORT_DIR_NAME / first_snap.file_path).is_file()
+
+        # Subsequent tick on same day does not recapture the same slot
+        await coord.async_refresh()
+        assert mock_fetch.await_count == 1
+
+    # 3) On-demand capture_snapshot adds a second JPEG frame
+    freezer.move_to("2026-12-10T13:00:00+00:00")
+    with patch(
+        "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+        new=AsyncMock(return_value=png2),
+    ):
+        cap_resp = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_CAPTURE_SNAPSHOT,
+            {ATTR_ENTITY_ID: "sensor.photo_tent_controller_status"},
+            blocking=True,
+            return_response=True,
+        )
+    assert isinstance(cap_resp, dict)
+    cap_snaps = cap_resp["snapshots"]
+    assert isinstance(cap_snaps, list)
+    assert len(cap_snaps) == 1
+    assert isinstance(cap_snaps[0], dict)
+    assert str(cap_snaps[0]["file_path"]).endswith(".jpg")
+    assert len(coord.stored_state.current_run_snapshots) == 2
+
+    # 4) Failed camera fetch during service raises snapshot_capture_failed
+    with (
+        patch(
+            "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+            new=AsyncMock(return_value=None),
+        ),
+        pytest.raises(ServiceValidationError) as fail_err,
+    ):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_CAPTURE_SNAPSHOT,
+            {ATTR_ENTITY_ID: "sensor.photo_tent_controller_status"},
+            blocking=True,
+            return_response=True,
+        )
+    assert fail_err.value.translation_key == "snapshot_capture_failed"
+
+    # 5) Dark period blocks capture_snapshot unless allow_dark=True, and blocks scheduled capture
+    freezer.move_to("2026-12-10T22:00:00+00:00")
+    with pytest.raises(ServiceValidationError) as dark_err:
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_CAPTURE_SNAPSHOT,
+            {ATTR_ENTITY_ID: "sensor.photo_tent_controller_status"},
+            blocking=True,
+            return_response=True,
+        )
+    assert dark_err.value.translation_key == "dark_period_snapshot_blocked"
+
+    with patch(
+        "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+        new=AsyncMock(return_value=png2),
+    ):
+        dark_ok = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_CAPTURE_SNAPSHOT,
+            {
+                ATTR_ENTITY_ID: "sensor.photo_tent_controller_status",
+                "allow_dark": True,
+            },
+            blocking=True,
+            return_response=True,
+        )
+    assert isinstance(dark_ok, dict)
+    dark_snaps = dark_ok["snapshots"]
+    assert isinstance(dark_snaps, list)
+    assert len(dark_snaps) == 1
+
+    # 6) Failure cooldown prevents hammering an offline camera on every 30s tick
+    freezer.move_to("2026-12-11T12:30:00+00:00")
+    with patch(
+        "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+        new=AsyncMock(return_value=None),
+    ) as offline_fetch:
+        await coord.async_refresh()
+        await coord.async_refresh()
+        assert offline_fetch.await_count == 1
+
+    # 7) Finish run with save_export=True archives snapshots & generates timelapse.gif in report
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_FINISH_RUN,
+        {
+            ATTR_ENTITY_ID: "sensor.photo_tent_controller_status",
+            "next_phase": "drying",
+            "save_export": True,
+        },
+        blocking=True,
+    )
+    archived = coord.stored_state.last_run_summary
+    assert archived is not None
+    assert len(archived.snapshots) == 3
+    assert archived.timelapse_path is not None
+    assert archived.timelapse_path.endswith("timelapse.gif")
+    assert (tmp_path / EXPORT_DIR_NAME / archived.timelapse_path).is_file()
+    assert archived.export_path is not None
+    report_md = await hass.async_add_executor_job(Path(archived.export_path).read_text, "utf-8")
+    assert "#### Timelapse" in report_md
+    assert f"./{archived.timelapse_path}" in report_md
+    assert "#### Grow Photos (3)" in report_md
+    assert f"./{first_snap.file_path}" in report_md
+    assert coord.stored_state.current_run_snapshots == []
+
+    # 8) export_run_data returns snapshots + timelapse in Markdown, JSON, and CSV
+    md_resp = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_EXPORT_RUN_DATA,
+        {
+            ATTR_ENTITY_ID: "sensor.photo_tent_controller_status",
+            "run_selection": "latest",
+            "format": "markdown",
+            "include_statistics": False,
+            "include_timelapse": True,
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(md_resp, dict)
+    assert "#### Timelapse" in str(md_resp["markdown"])
+
+    csv_resp = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_EXPORT_RUN_DATA,
+        {
+            ATTR_ENTITY_ID: "sensor.photo_tent_controller_status",
+            "run_selection": "latest",
+            "format": "csv",
+            "include_statistics": False,
+            "include_timelapse": False,
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(csv_resp, dict)
+    assert "snapshot_count,timelapse_path" in str(csv_resp["csv"])
+    assert ",3,snapshots/photo_tent/run_001/timelapse.gif," in str(csv_resp["csv"])
+
+    # 9) Timelapse generation exception during auto-export logs warning without failing finish_run
+    coord.stored_state.active_phase = GrowthPhase.EARLY_FLOWER
+    coord.stored_state.current_run_snapshots = list(archived.snapshots)
+    with patch(
+        "custom_components.kraut_control.run_lifecycle.async_generate_run_timelapse",
+        new=AsyncMock(side_effect=OSError("gif failed")),
+    ):
+        await coord.async_finish_run(next_phase=GrowthPhase.DRYING, save_export=True)
+    assert coord.stored_state.last_run_summary is not None
+    assert coord.stored_state.last_run_summary.export_path is not None

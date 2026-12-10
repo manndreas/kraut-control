@@ -133,5 +133,6 @@ time:
     automatic `lx -> PPFD` conversion factor), CO2 sensor, grow-light / tent
     power sensor (`W`), **humidifier power sensor** (`W`) and **dehumidifier
     power sensor** (`W`) for empty-tank `< 2.5 W` alerts and `kWh` tracking,
-    outdoor reference (`weather.*` or `sensor.*`), and optional tent `camera.*`
-    / `image.*` entity.
+    outdoor reference (`weather.*` or `sensor.*`), optional tent `camera.*` /
+    `image.*` entity, daily lights-on JPEG report snapshots (`0` / `1` / `2`
+    per day), and automatic timelapse GIF generation for grow reports.

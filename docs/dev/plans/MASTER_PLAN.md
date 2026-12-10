@@ -492,6 +492,7 @@ Enabled only when one or more `"irrigation_zone"` subentries exist:
 - [x] First-run dogfooding UX & control refinements ([DOGFOOD_UX_REFINEMENT_PLAN.md](./DOGFOOD_UX_REFINEMENT_PLAN.md)): convergence-aware override tracker, contact open-delay hysteresis, circulation & grow-light modes, smart Lung-Room standby & telemetry suite, tent camera, and auto-registered sidebar dashboard
 - [x] Device & sensor fault detection (`device_fault`), importable critical safety & outage alert blueprint, and optional appliance/pump power-sensor bindings (`v0.7.0`)
 - [x] Grow run lifecycle UX, multi-run history, and data export ([RUN_LIFECYCLE_AND_EXPORT_PLAN.md](./RUN_LIFECYCLE_AND_EXPORT_PLAN.md)): confirmation-protected dashboard run buttons, interactive `OptionsFlow` run management, drying-safe multi-run archive with phase timelines, optional auto-export backups, and `kraut_control.export_run_data` (`JSON`/`Markdown`/`CSV` + HA Long-Term Statistics)
+- [x] Lights-on camera JPEG report snapshots, on-demand `kraut_control.capture_snapshot`, and animated timelapse `.gif` generation embedded in exported grow reports (`snapshots.py`)
 - [x] Local brand assets (`custom_components/kraut_control/brand/icon.png` & `logo.png`) and `icons.json`
 - [x] Complete UI and entity translations (`en`, `de`, plus additional locales)
 - [x] User documentation suite (`SETUP.md`, `CONTROLS.md`, `PHASES_AND_VPD.md`, `IRRIGATION.md`, `DRYING_AND_CURING.md`, `DASHBOARD.md`, `AUTOMATION_EXAMPLES.md`, `DIAGNOSTICS.md`, `REMOVE_INTEGRATION.md`)

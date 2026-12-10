@@ -42,6 +42,11 @@
   unconfigured capabilities
 - Keep `docs/dev/plans/MASTER_PLAN.md` checkboxes up to date as milestones and
   work items are completed or refined
+- For every notable feature, user-facing change, or architectural refactor,
+  proactively update `CHANGELOG.md` (`## [Unreleased]`), `README.md`, and any
+  affected user or developer docs (`docs/*.md`, `docs/dev/IDEAS.md`,
+  `docs/dev/INTEGRATION_QUALITY_SCALE.md`, `docs/dev/DEVELOPER.md`) before
+  committing
 - Keep `engine/` strictly pure and clock-free (`TickSnapshot -> TickResult` with
   zero `homeassistant`, `datetime.now()`, `time.monotonic()`, or `asyncio`
   imports) so physics, multi-tent arbitration, and safety interlocks can be

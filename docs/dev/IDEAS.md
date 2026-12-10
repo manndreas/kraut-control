@@ -19,27 +19,22 @@ small changes) or promote it into a detailed vertical-slice plan under
 
 ### 1. Camera Snapshots & Timelapse GIF in Grow Reports
 
-- **Status:** `Idea`
+- **Status:** `Implemented`
 - **Effort:** `M`
-- **Summary:** When a growbox has a linked `tent_camera`, automatically capture
-  periodic snapshots (e.g. `1–2` images per day and optionally on phase
-  changes) and include them in exported grow run reports.
-- **Additional ideas for this feature:**
-  - Configurable image output format (e.g. `jpg`, `png`, `webp`, etc.).
-  - Automatic timelapse **GIF** generation included in the report to visualize
-    the full grow cycle from seedling to harvest.
-  - Optional self-contained HTML report or ZIP bundle alongside Markdown/JSON
-    exports.
-- **Guardrails & open questions:**
-  - Strictly capture only while `is_lights_on` (after sunrise ramp / mid-day)
-    so dark frames are avoided and camera IR night-vision LEDs never disturb
-    photoperiod flowering.
-  - Evaluate image format conversion and GIF creation against KrautControl's
-    zero-PyPI-dependency design (`"requirements": []` in `manifest.json`) vs.
-    pure-Python encoding or optional dependencies.
-  - Define storage location (`<config>/kraut_control_exports/` vs. HA
-    `/media/kraut_control/`) and retention/cleanup rules so multi-run archives
-    do not fill disk space.
+- **Summary:** When a growbox has a linked `tent_camera`, KrautControl can
+  automatically capture `1–2` JPEG snapshots per day (strictly during
+  `is_lights_on`, never in dark periods) plus on-demand captures via
+  `kraut_control.capture_snapshot`, save them under
+  `config/kraut_control_exports/snapshots/<growbox>/<run_id>/`, compile an
+  animated timelapse `.gif` (`timelapse.gif`), and embed both the timelapse and
+  captioned daily photos into exported grow reports (`snapshots.py`,
+  `export.py`, `run_lifecycle.py`, `coordinator.py`, `services.py`).
+- **Decisions applied:**
+  - Snapshot output format is fixed to `.jpg` (EXIF-normalized RGB JPEG via
+    Home Assistant Core's built-in Pillow dependency, preserving
+    `"requirements": []`).
+  - Timelapse output format is animated `.gif` (downscaled to max `640 px`
+    wide, requiring at least 2 photos).
 
 ### 2. Dynamic Electricity Tariff Entity (`CONF_ELECTRICITY_PRICE_ENTITY`)
 

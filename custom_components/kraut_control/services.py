@@ -34,6 +34,7 @@ from .const import (
     EXPORT_FORMAT_JSON,
     EXPORT_FORMAT_MARKDOWN,
     EXPORT_FORMATS,
+    SERVICE_CAPTURE_SNAPSHOT,
     SERVICE_EXPORT_DASHBOARD_CONFIG,
     SERVICE_EXPORT_RUN_DATA,
     SERVICE_FINISH_RUN,
@@ -62,7 +63,9 @@ ATTR_NOTES: Final = CONF_RUN_NOTES
 ATTR_SAVE_EXPORT: Final = CONF_SAVE_EXPORT
 ATTR_RUN_SELECTION: Final = "run_selection"
 ATTR_INCLUDE_STATISTICS: Final = "include_statistics"
+ATTR_INCLUDE_TIMELAPSE: Final = "include_timelapse"
 ATTR_SAVE_TO_FILE: Final = "save_to_file"
+ATTR_ALLOW_DARK: Final = "allow_dark"
 
 _START_NEW_RUN_FIELDS: VolDictType = {
     **cv.TARGET_SERVICE_FIELDS,
@@ -102,9 +105,16 @@ _EXPORT_RUN_DATA_FIELDS: VolDictType = {
     vol.Optional(ATTR_RUN_SELECTION, default=RUN_SELECTION_LATEST): cv.string,
     vol.Optional(ATTR_FORMAT, default=EXPORT_FORMAT_JSON): vol.In(list(EXPORT_FORMATS)),
     vol.Optional(ATTR_INCLUDE_STATISTICS, default=True): cv.boolean,
+    vol.Optional(ATTR_INCLUDE_TIMELAPSE, default=True): cv.boolean,
     vol.Optional(ATTR_SAVE_TO_FILE, default=False): cv.boolean,
 }
 EXPORT_RUN_DATA_SCHEMA: Final = vol.Schema(_EXPORT_RUN_DATA_FIELDS)
+
+_CAPTURE_SNAPSHOT_FIELDS: VolDictType = {
+    **cv.TARGET_SERVICE_FIELDS,
+    vol.Optional(ATTR_ALLOW_DARK, default=False): cv.boolean,
+}
+CAPTURE_SNAPSHOT_SCHEMA: Final = vol.Schema(_CAPTURE_SNAPSHOT_FIELDS)
 
 
 def _resolve_target_coordinators(
@@ -233,6 +243,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         run_selection = str(call.data.get(ATTR_RUN_SELECTION, RUN_SELECTION_LATEST))
         fmt = str(call.data.get(ATTR_FORMAT, EXPORT_FORMAT_JSON))
         include_stats = bool(call.data.get(ATTR_INCLUDE_STATISTICS, True))
+        include_timelapse = bool(call.data.get(ATTR_INCLUDE_TIMELAPSE, True))
         save_to_file = bool(call.data.get(ATTR_SAVE_TO_FILE, False))
 
         coords = _resolve_target_coordinators(hass, call)
@@ -247,6 +258,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
                     coord.stored_state,
                     run_selection=run_selection,
                     include_statistics=include_stats,
+                    include_timelapse=include_timelapse,
                 )
             except KeyError as err:
                 raise ServiceValidationError(
@@ -290,6 +302,45 @@ def async_setup_services(hass: HomeAssistant) -> None:
             response["saved_paths"] = saved_paths
         return response
 
+    async def _handle_capture_snapshot(call: ServiceCall) -> ServiceResponse:
+        allow_dark = bool(call.data.get(ATTR_ALLOW_DARK, False))
+        captured: list[dict[str, Any]] = []
+        for coord in _resolve_target_coordinators(hass, call):
+            gb_name = str(coord.entry.data.get(CONF_NAME, coord.entry.title or DEFAULT_NAME))
+            if not coord.entry.options.get("tent_camera"):
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="no_camera_configured",
+                    translation_placeholders={"growbox": gb_name},
+                )
+            try:
+                rec = await coord.async_capture_snapshot(allow_dark=allow_dark)
+            except PermissionError as err:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="dark_period_snapshot_blocked",
+                    translation_placeholders={"growbox": gb_name},
+                ) from err
+            if rec is None:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="snapshot_capture_failed",
+                    translation_placeholders={"growbox": gb_name},
+                )
+            captured.append(
+                {
+                    "growbox": gb_name,
+                    "run_id": coord.stored_state.current_run_id,
+                    "file_path": rec.file_path,
+                    "captured_at": rec.captured_at.isoformat(),
+                    "run_day": rec.run_day,
+                    "phase": rec.phase,
+                    "phase_day": rec.phase_day,
+                }
+            )
+        response: dict[str, Any] = {"snapshots": captured}
+        return response
+
     hass.services.async_register(
         DOMAIN,
         SERVICE_START_NEW_RUN,
@@ -321,4 +372,11 @@ def async_setup_services(hass: HomeAssistant) -> None:
         _handle_export_run_data,
         schema=EXPORT_RUN_DATA_SCHEMA,
         supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_CAPTURE_SNAPSHOT,
+        _handle_capture_snapshot,
+        schema=CAPTURE_SNAPSHOT_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
     )

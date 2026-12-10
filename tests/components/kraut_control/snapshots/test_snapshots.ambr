@@ -420,6 +420,8 @@
             'started_at': '2026-11-19T12:00:00+00:00',
           }),
         ]),
+        'current_run_snapshots': list([
+        ]),
         'custom_recipe_subentry_id': None,
         'daily_budget_date': '2026-12-09',
         'daily_irrigation_seconds': dict({

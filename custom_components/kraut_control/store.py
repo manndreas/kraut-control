@@ -14,11 +14,27 @@ from homeassistant.util import dt as dt_util
 from .const import (
     DOMAIN,
     MAX_RUN_HISTORY,
+    MAX_SNAPSHOTS_PER_RUN,
     STORAGE_MINOR_VERSION,
     STORAGE_VERSION,
 )
 from .engine.irrigation import IrrigationZonePersistentState, IrrigationZoneStatus
 from .engine.models import GrowthPhase, OperatingMode, PersistentCounters
+
+
+@dataclass(frozen=True, slots=True)
+class RunSnapshotRecord:
+    """Single camera JPEG snapshot captured during a grow run."""
+
+    captured_at: datetime
+    file_path: str
+    run_day: int
+    phase: str
+    phase_day: int
+    slot_key: str | None = None
+    canopy_temp_c: float | None = None
+    canopy_rh_pct: float | None = None
+    leaf_vpd_kpa: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +71,8 @@ class LastRunSummary:
     drying_finished_at: datetime | None = None
     notes: str | None = None
     export_path: str | None = None
+    snapshots: tuple[RunSnapshotRecord, ...] = ()
+    timelapse_path: str | None = None
 
 
 @dataclass(slots=True)
@@ -75,6 +93,7 @@ class StoredGrowboxState:
     run_counter: int = 1
     current_run_name: str | None = None
     current_run_phase_history: list[PhaseRecord] = field(default_factory=list)
+    current_run_snapshots: list[RunSnapshotRecord] = field(default_factory=list)
     run_history: list[LastRunSummary] = field(default_factory=list)
     last_run_summary: LastRunSummary | None = None
 
@@ -82,6 +101,12 @@ class StoredGrowboxState:
     def current_run_id(self) -> str:
         """Return the stable identifier for the active grow run (e.g. ``run-001``)."""
         return f"run-{max(1, self.run_counter):03d}"
+
+    def append_run_snapshot(self, record: RunSnapshotRecord) -> None:
+        """Append ``record`` to bounded ``current_run_snapshots``."""
+        self.current_run_snapshots.append(record)
+        if len(self.current_run_snapshots) > MAX_SNAPSHOTS_PER_RUN:
+            self.current_run_snapshots = self.current_run_snapshots[-MAX_SNAPSHOTS_PER_RUN:]
 
     def append_archived_run(self, summary: LastRunSummary) -> None:
         """Append ``summary`` to bounded ``run_history`` and sync ``last_run_summary``."""
@@ -141,6 +166,10 @@ class StoredGrowboxState:
             "current_run_name": self.current_run_name,
             "current_run_phase_history": [
                 _phase_record_to_dict(rec) for rec in self.current_run_phase_history
+            ],
+            "current_run_snapshots": [
+                _snapshot_record_to_dict(rec)
+                for rec in self.current_run_snapshots[-MAX_SNAPSHOTS_PER_RUN:]
             ],
             "run_history": [_run_summary_to_dict(item) for item in history_list[-MAX_RUN_HISTORY:]],
             "last_run_summary": (
@@ -214,6 +243,16 @@ class StoredGrowboxState:
                 if rec is not None:
                     phase_history.append(rec)
 
+        current_snapshots: list[RunSnapshotRecord] = []
+        raw_snapshots = raw.get("current_run_snapshots")
+        if isinstance(raw_snapshots, list):
+            for item in raw_snapshots:
+                snap = _snapshot_record_from_dict(item)
+                if snap is not None:
+                    current_snapshots.append(snap)
+            if len(current_snapshots) > MAX_SNAPSHOTS_PER_RUN:
+                current_snapshots = current_snapshots[-MAX_SNAPSHOTS_PER_RUN:]
+
         default_counter = max((r.run_number for r in run_history), default=0) + 1
         raw_counter = raw.get("run_counter")
         run_counter = (
@@ -253,6 +292,7 @@ class StoredGrowboxState:
             run_counter=run_counter,
             current_run_name=_optional_str(raw.get("current_run_name")),
             current_run_phase_history=phase_history,
+            current_run_snapshots=current_snapshots,
             run_history=run_history,
             last_run_summary=last_run,
         )
@@ -394,6 +434,41 @@ def _phase_record_from_dict(raw: Any) -> PhaseRecord | None:
     )
 
 
+def _snapshot_record_to_dict(rec: RunSnapshotRecord) -> dict[str, Any]:
+    return {
+        "captured_at": _dt_to_iso(rec.captured_at),
+        "file_path": rec.file_path,
+        "run_day": max(1, int(rec.run_day)),
+        "phase": rec.phase,
+        "phase_day": max(1, int(rec.phase_day)),
+        "slot_key": rec.slot_key,
+        "canopy_temp_c": round(rec.canopy_temp_c, 2) if rec.canopy_temp_c is not None else None,
+        "canopy_rh_pct": round(rec.canopy_rh_pct, 1) if rec.canopy_rh_pct is not None else None,
+        "leaf_vpd_kpa": round(rec.leaf_vpd_kpa, 2) if rec.leaf_vpd_kpa is not None else None,
+    }
+
+
+def _snapshot_record_from_dict(raw: Any) -> RunSnapshotRecord | None:
+    if not isinstance(raw, dict):
+        return None
+    captured_at = _iso_to_dt(raw.get("captured_at"))
+    file_path = _optional_str(raw.get("file_path"))
+    phase = _optional_str(raw.get("phase"))
+    if captured_at is None or file_path is None or phase is None:
+        return None
+    return RunSnapshotRecord(
+        captured_at=captured_at,
+        file_path=file_path,
+        run_day=max(1, _non_negative_int(raw.get("run_day"))),
+        phase=phase,
+        phase_day=max(1, _non_negative_int(raw.get("phase_day"))),
+        slot_key=_optional_str(raw.get("slot_key")),
+        canopy_temp_c=_optional_float(raw.get("canopy_temp_c")),
+        canopy_rh_pct=_optional_float(raw.get("canopy_rh_pct")),
+        leaf_vpd_kpa=_optional_float(raw.get("leaf_vpd_kpa")),
+    )
+
+
 def _run_summary_to_dict(summary: LastRunSummary) -> dict[str, Any]:
     return {
         "run_id": summary.run_id,
@@ -423,6 +498,10 @@ def _run_summary_to_dict(summary: LastRunSummary) -> dict[str, Any]:
         "drying_finished_at": _dt_to_iso(summary.drying_finished_at),
         "notes": summary.notes,
         "export_path": summary.export_path,
+        "snapshots": [
+            _snapshot_record_to_dict(rec) for rec in summary.snapshots[-MAX_SNAPSHOTS_PER_RUN:]
+        ],
+        "timelapse_path": summary.timelapse_path,
     }
 
 
@@ -442,6 +521,15 @@ def _run_summary_from_dict(raw: Any, *, fallback_number: int) -> LastRunSummary 
             rec = _phase_record_from_dict(item)
             if rec is not None:
                 phases.append(rec)
+    snapshots: list[RunSnapshotRecord] = []
+    raw_snaps = raw.get("snapshots")
+    if isinstance(raw_snaps, list):
+        for item in raw_snaps:
+            snap = _snapshot_record_from_dict(item)
+            if snap is not None:
+                snapshots.append(snap)
+        if len(snapshots) > MAX_SNAPSHOTS_PER_RUN:
+            snapshots = snapshots[-MAX_SNAPSHOTS_PER_RUN:]
     return LastRunSummary(
         finished_at=finished_at,
         total_days=_non_negative_int(raw.get("total_days")),
@@ -464,6 +552,8 @@ def _run_summary_from_dict(raw: Any, *, fallback_number: int) -> LastRunSummary 
         drying_finished_at=_iso_to_dt(raw.get("drying_finished_at")),
         notes=_optional_str(raw.get("notes")),
         export_path=_optional_str(raw.get("export_path")),
+        snapshots=tuple(snapshots),
+        timelapse_path=_optional_str(raw.get("timelapse_path")),
     )
 
 

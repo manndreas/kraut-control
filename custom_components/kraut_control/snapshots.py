@@ -1,0 +1,253 @@
+"""Camera JPEG snapshot capture, lights-on scheduling, and timelapse GIF generation."""
+
+from __future__ import annotations
+
+import io
+import logging
+from collections.abc import Iterable, Sequence
+from datetime import datetime, time
+from pathlib import Path
+
+from homeassistant.core import HomeAssistant
+from homeassistant.util import slugify
+from PIL import Image, ImageOps
+
+from .const import (
+    EXPORT_DIR_NAME,
+    SNAPSHOT_JPEG_QUALITY,
+    SNAPSHOTS_SUBDIR_NAME,
+    TIMELAPSE_FRAME_DURATION_MS,
+    TIMELAPSE_MAX_WIDTH,
+)
+from .engine.models import GrowthPhase
+from .engine.photoperiod import PhotoperiodWindow, time_to_minutes
+from .store import RunSnapshotRecord
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def select_due_snapshot_slot(
+    *,
+    snapshots_per_day: int,
+    active_phase: GrowthPhase,
+    photoperiod: PhotoperiodWindow,
+    local_time: time,
+    local_date: str,
+    sunrise_ramp_minutes: float,
+    captured_slot_keys: Iterable[str],
+    hours_on: float,
+) -> str | None:
+    """Return a due ``YYYY-MM-DD:<slot>`` key during lights-on, or ``None`` if none is due."""
+    if snapshots_per_day <= 0 or active_phase is GrowthPhase.CURING:
+        return None
+    if not photoperiod.is_lights_on:
+        return None
+
+    captured = set(captured_slot_keys)
+    if hours_on >= 24.0:
+        cur_m = time_to_minutes(local_time)
+        if snapshots_per_day == 1:
+            key = f"{local_date}:solar_noon"
+            return key if cur_m >= 720.0 and key not in captured else None
+        morning_key = f"{local_date}:morning"
+        afternoon_key = f"{local_date}:afternoon"
+        if 540.0 <= cur_m < 1080.0 and morning_key not in captured:
+            return morning_key
+        if cur_m >= 1080.0 and afternoon_key not in captured:
+            return afternoon_key
+        return None
+
+    total_on_m = photoperiod.minutes_into_period + photoperiod.minutes_until_transition
+    if total_on_m <= 0.0:
+        return None
+    elapsed_m = photoperiod.minutes_into_period
+    margin_end_m = min(15.0, total_on_m * 0.15)
+    if photoperiod.minutes_until_transition < margin_end_m:
+        return None
+
+    if snapshots_per_day == 1:
+        key = f"{local_date}:solar_noon"
+        return key if elapsed_m >= total_on_m * 0.5 and key not in captured else None
+
+    morning_start = max(min(max(0.0, sunrise_ramp_minutes), total_on_m * 0.25), total_on_m * 0.15)
+    afternoon_start = max(morning_start + 30.0, total_on_m * 0.72)
+    morning_key = f"{local_date}:morning"
+    afternoon_key = f"{local_date}:afternoon"
+    if morning_start <= elapsed_m < afternoon_start and morning_key not in captured:
+        return morning_key
+    if elapsed_m >= afternoon_start and afternoon_key not in captured:
+        return afternoon_key
+    return None
+
+
+def encode_snapshot_jpeg(raw_bytes: bytes, *, quality: int = SNAPSHOT_JPEG_QUALITY) -> bytes:
+    """Normalize arbitrary camera/image bytes into an EXIF-oriented RGB JPEG."""
+    with Image.open(io.BytesIO(raw_bytes)) as opened:
+        oriented = ImageOps.exif_transpose(opened)
+        rgb = _to_rgb_image(oriented)
+        out = io.BytesIO()
+        rgb.save(out, format="JPEG", quality=quality, optimize=True)
+        return out.getvalue()
+
+
+def _to_rgb_image(img: Image.Image) -> Image.Image:
+    if img.mode == "RGB":
+        return img
+    if "A" in img.getbands():
+        rgba = img.convert("RGBA")
+        background = Image.new("RGB", rgba.size, (0, 0, 0))
+        background.paste(rgba, mask=rgba.getchannel("A"))
+        return background
+    return img.convert("RGB")
+
+
+def _write_bytes_file(path: Path, payload: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(payload)
+
+
+def _encode_and_write_jpeg(raw_bytes: bytes, target_path: Path) -> None:
+    jpeg_bytes = encode_snapshot_jpeg(raw_bytes)
+    _write_bytes_file(target_path, jpeg_bytes)
+
+
+def build_timelapse_gif(
+    export_dir: Path,
+    snapshot_rel_paths: Sequence[str],
+    output_rel_path: str,
+    *,
+    max_width: int = TIMELAPSE_MAX_WIDTH,
+    frame_duration_ms: int = TIMELAPSE_FRAME_DURATION_MS,
+) -> str | None:
+    """Build an animated timelapse GIF from ``>= 2`` chronological JPEG snapshots."""
+    frames: list[Image.Image] = []
+    target_size: tuple[int, int] | None = None
+
+    for rel in snapshot_rel_paths:
+        src = (export_dir / rel).resolve()
+        if not src.is_file():
+            continue
+        try:
+            with Image.open(src) as opened:
+                rgb = _to_rgb_image(ImageOps.exif_transpose(opened))
+                if target_size is None:
+                    w, h = rgb.size
+                    if w > max_width:
+                        scale = max_width / float(w)
+                        target_size = (max_width, max(1, round(h * scale)))
+                    else:
+                        target_size = (w, h)
+                fitted = (
+                    rgb
+                    if rgb.size == target_size
+                    else ImageOps.fit(rgb, target_size, method=Image.Resampling.LANCZOS)
+                )
+                frames.append(fitted.convert("P", palette=Image.Palette.ADAPTIVE))
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Skipping unreadable snapshot %s for timelapse: %s", src, err)
+
+    if len(frames) < 2:
+        return None
+
+    target_path = (export_dir / output_rel_path).resolve()
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    frames[0].save(
+        target_path,
+        format="GIF",
+        save_all=True,
+        append_images=frames[1:],
+        duration=frame_duration_ms,
+        loop=0,
+        optimize=True,
+    )
+    return output_rel_path
+
+
+async def async_fetch_camera_bytes(hass: HomeAssistant, entity_id: str) -> bytes | None:
+    """Fetch raw image bytes from a Home Assistant ``camera.*`` or ``image.*`` entity."""
+    try:
+        if entity_id.startswith("image."):
+            from homeassistant.components import image as image_comp  # noqa: PLC0415
+
+            img = await image_comp.async_get_image(hass, entity_id)
+            return bytes(img.content) if img.content else None
+
+        if entity_id.startswith("camera."):
+            from homeassistant.components import camera as camera_comp  # noqa: PLC0415
+
+            cam_img = await camera_comp.async_get_image(hass, entity_id)
+            return bytes(cam_img.content) if cam_img.content else None
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Failed to fetch snapshot from %s: %s", entity_id, err)
+        return None
+    return None
+
+
+async def async_capture_run_snapshot(
+    hass: HomeAssistant,
+    *,
+    camera_entity_id: str,
+    growbox_name: str,
+    run_id: str,
+    run_day: int,
+    phase: str,
+    phase_day: int,
+    now_utc: datetime,
+    slot_key: str | None = None,
+    canopy_temp_c: float | None = None,
+    canopy_rh_pct: float | None = None,
+    leaf_vpd_kpa: float | None = None,
+) -> RunSnapshotRecord | None:
+    """Capture a JPEG snapshot from ``camera_entity_id`` and save it under exports."""
+    raw_bytes = await async_fetch_camera_bytes(hass, camera_entity_id)
+    if not raw_bytes:
+        return None
+
+    gb_slug = slugify(growbox_name) or "growbox"
+    run_slug = slugify(run_id) or "run"
+    stamp = now_utc.strftime("%Y%m%d_%H%M%S")
+    filename = f"day{max(1, run_day):03d}_{stamp}.jpg"
+    rel_path = f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}/{filename}"
+
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    target_path = (export_dir / rel_path).resolve()
+
+    try:
+        await hass.async_add_executor_job(_encode_and_write_jpeg, raw_bytes, target_path)
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Failed to encode/save JPEG snapshot from %s: %s", camera_entity_id, err)
+        return None
+
+    return RunSnapshotRecord(
+        captured_at=now_utc,
+        file_path=rel_path,
+        run_day=max(1, run_day),
+        phase=phase,
+        phase_day=max(1, phase_day),
+        slot_key=slot_key,
+        canopy_temp_c=canopy_temp_c,
+        canopy_rh_pct=canopy_rh_pct,
+        leaf_vpd_kpa=leaf_vpd_kpa,
+    )
+
+
+async def async_generate_run_timelapse(
+    hass: HomeAssistant,
+    *,
+    growbox_name: str,
+    run_id: str,
+    snapshot_rel_paths: Sequence[str],
+) -> str | None:
+    """Generate (or refresh) a run's timelapse GIF in the executor and return its relative path."""
+    if len(snapshot_rel_paths) < 2:
+        return None
+    gb_slug = slugify(growbox_name) or "growbox"
+    run_slug = slugify(run_id) or "run"
+    output_rel = f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}/timelapse.gif"
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    return await hass.async_add_executor_job(
+        build_timelapse_gif,
+        export_dir,
+        tuple(snapshot_rel_paths),
+        output_rel,
+    )

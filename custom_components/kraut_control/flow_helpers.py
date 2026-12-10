@@ -14,11 +14,14 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import selector
 
 from .const import (
+    CAMERA_SNAPSHOTS_PER_DAY_OPTIONS,
     CONF_AUTO_EXPORT_FORMAT,
     CONF_AUTO_EXPORT_ON_FINISH,
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_BASE_PHASE,
     CONF_BURP_ALERT_RH_PCT,
+    CONF_CAMERA_SNAPSHOTS_PER_DAY,
+    CONF_CAMERA_TIMELAPSE_GIF,
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CIRCULATION_FANS,
     CONF_CO2_SENSOR,
@@ -111,6 +114,8 @@ from .const import (
     DEFAULT_AUTO_EXPORT_FORMAT,
     DEFAULT_AUTO_EXPORT_ON_FINISH,
     DEFAULT_AUTOFLOWER_HOURS_ON,
+    DEFAULT_CAMERA_SNAPSHOTS_PER_DAY,
+    DEFAULT_CAMERA_TIMELAPSE_GIF,
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_CURING_CONTAINER_NAME,
     DEFAULT_CURING_JAR_BURP_RH_PCT,
@@ -648,6 +653,34 @@ def build_options_auxiliary_sensors_schema(defaults: Mapping[str, Any]) -> vol.S
             ]
         )
     )
+    fields[
+        vol.Required(
+            CONF_CAMERA_SNAPSHOTS_PER_DAY,
+            default=str(
+                defaults.get(
+                    CONF_CAMERA_SNAPSHOTS_PER_DAY,
+                    DEFAULT_CAMERA_SNAPSHOTS_PER_DAY,
+                )
+            ),
+        )
+    ] = selector.SelectSelector(
+        selector.SelectSelectorConfig(
+            options=list(CAMERA_SNAPSHOTS_PER_DAY_OPTIONS),
+            mode=selector.SelectSelectorMode.DROPDOWN,
+            translation_key="camera_snapshots_per_day",
+        )
+    )
+    fields[
+        vol.Required(
+            CONF_CAMERA_TIMELAPSE_GIF,
+            default=bool(
+                defaults.get(
+                    CONF_CAMERA_TIMELAPSE_GIF,
+                    DEFAULT_CAMERA_TIMELAPSE_GIF,
+                )
+            ),
+        )
+    ] = selector.BooleanSelector()
     return vol.Schema(fields)
 
 

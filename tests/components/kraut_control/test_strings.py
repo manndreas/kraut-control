@@ -124,6 +124,7 @@ def test_translations_match_strings_and_enum_options() -> None:
     assert set(selectors["substrate_type"]["options"]) == {e.value for e in SubstrateType}
     assert set(selectors["export_format"]["options"]) == {"json", "markdown", "csv"}
     assert set(selectors["run_selection"]["options"]) == {"latest", "current", "all"}
+    assert set(selectors["camera_snapshots_per_day"]["options"]) == {"0", "1", "2"}
 
     # Verify every Phase 3, Phase 4 & Lung-Room entity translation_key and ENUM state is translated
     ent = strings["entity"]

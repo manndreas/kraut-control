@@ -70,6 +70,13 @@
         "current": "Cycle actuellement actif",
         "all": "Tous les cycles archivés plus le cycle actif"
       }
+    },
+    "camera_snapshots_per_day": {
+      "options": {
+        "0": "Désactivé (aperçu tableau de bord uniquement)",
+        "1": "1 photo par jour (mi-journée sous pleine lumière)",
+        "2": "2 photos par jour (matin et après-midi)"
+      }
     }
   },
   "config": {
@@ -231,7 +238,9 @@
           "dehumidifier_power_sensor": "Capteur de puissance déshumidificateur",
           "outdoor_weather_entity": "Météo extérieure ou capteur de référence",
           "lux_to_ppfd_factor": "Facteur de conversion Lux vers PPFD",
-          "tent_camera": "Caméra de tente ou image instantanée"
+          "tent_camera": "Caméra de tente ou image instantanée",
+          "camera_snapshots_per_day": "Clichés quotidiens pour rapports (JPEG)",
+          "camera_timelapse_gif": "Générer un GIF accéléré pour les rapports"
         },
         "data_description": {
           "ir_leaf_temp_sensor": "Capteur infrarouge direct de température des feuilles de la canopée (automatiquement borné à ±5 °C de la température de l'air).",
@@ -244,7 +253,9 @@
           "dehumidifier_power_sensor": "Capteur de puissance optionnel sur prise connectée détectant un bac de déshumidificateur plein ou à l'arrêt (< 2,5 W en marche) et suivant la consommation d'énergie.",
           "outdoor_weather_entity": "Entité météo ou capteur extérieur utilisé pour comparer l'humidité absolue extérieure et intérieure (g/m³).",
           "lux_to_ppfd_factor": "Appliqué uniquement aux capteurs Lux (lx) ; ~0,0185 correspond aux LED blanches plein spectre.",
-          "tent_camera": "Affichée sur le tableau de bord. Désactivez la vision nocturne IR en floraison photopériodique."
+          "tent_camera": "Affichée sur le tableau de bord. Désactivez la vision nocturne IR en floraison photopériodique.",
+          "camera_snapshots_per_day": "Capture automatiquement des photos JPEG uniquement lumières allumées (jamais en période nocturne) et les intègre aux rapports sous config/kraut_control_exports/.",
+          "camera_timelapse_gif": "Assemble les photos JPEG capturées en un GIF accéléré lors de l'export d'un rapport de culture (minimum 2 photos)."
         }
       },
       "manage_run": {
@@ -959,6 +970,20 @@
         "save_to_file": {
           "name": "Enregistrer le fichier d'export",
           "description": "Écrit le rapport dans config/kraut_control_exports/ et renvoie le chemin du fichier."
+        },
+        "include_timelapse": {
+          "name": "Générer le GIF accéléré",
+          "description": "Crée un GIF animé à partir des clichés JPEG capturés lorsqu'au moins deux photos sont disponibles."
+        }
+      }
+    },
+    "capture_snapshot": {
+      "name": "Capturer un cliché de culture",
+      "description": "Capture immédiatement une photo JPEG depuis la caméra liée de la tente pour le rapport du cycle actif.",
+      "fields": {
+        "allow_dark": {
+          "name": "Autoriser la capture en période obscure",
+          "description": "Contourne la protection lumière allumée et capture même lumières éteintes (déconseillé en floraison photopériodique)."
         }
       }
     }
@@ -1132,6 +1157,15 @@
     },
     "run_not_found": {
       "message": "Aucun cycle de culture avec l'ID '{run_id}' n'a été trouvé pour la tente ciblée."
+    },
+    "no_camera_configured": {
+      "message": "Aucune caméra n'est configurée dans les options pour '{growbox}'."
+    },
+    "dark_period_snapshot_blocked": {
+      "message": "Capture caméra bloquée dans '{growbox}' pendant la période obscure. Passez allow_dark: true pour forcer."
+    },
+    "snapshot_capture_failed": {
+      "message": "Échec de la capture JPEG depuis la caméra liée à '{growbox}'."
     }
   },
   "system_health": {

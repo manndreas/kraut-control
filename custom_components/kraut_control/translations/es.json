@@ -70,6 +70,13 @@
         "current": "Ciclo actualmente activo",
         "all": "Todos los ciclos archivados más el activo"
       }
+    },
+    "camera_snapshots_per_day": {
+      "options": {
+        "0": "Desactivado (solo vista previa en el panel)",
+        "1": "1 foto al día (mediodía con luz plena)",
+        "2": "2 fotos al día (mañana y tarde)"
+      }
     }
   },
   "config": {
@@ -231,7 +238,9 @@
           "dehumidifier_power_sensor": "Sensor de potencia del deshumidificador",
           "outdoor_weather_entity": "Entidad meteorológica o sensor exterior",
           "lux_to_ppfd_factor": "Factor de conversión Lux a PPFD",
-          "tent_camera": "Cámara del armario o imagen instantánea"
+          "tent_camera": "Cámara del armario o imagen instantánea",
+          "camera_snapshots_per_day": "Instantáneas diarias para informes (JPEG)",
+          "camera_timelapse_gif": "Generar GIF en cámara rápida para informes"
         },
         "data_description": {
           "ir_leaf_temp_sensor": "Sensor infrarrojo directo de temperatura foliar del dosel (limitado automáticamente a ±5 °C respecto al aire).",
@@ -244,7 +253,9 @@
           "dehumidifier_power_sensor": "Sensor de vatios opcional en enchufe inteligente que detecta el depósito lleno o detenido del deshumidificador (< 2,5 W activo) y registra el consumo energético.",
           "outdoor_weather_entity": "Entidad meteorológica o sensor exterior usado para comparar la humedad absoluta exterior vs. interior (g/m³).",
           "lux_to_ppfd_factor": "Solo se aplica a sensores en Lux (lx); ~0,0185 corresponde a LEDs blancos de espectro completo.",
-          "tent_camera": "Se muestra en el panel. Desactive los LEDs infrarrojos nocturnos durante la floración fotoperiódica."
+          "tent_camera": "Se muestra en el panel. Desactive los LEDs infrarrojos nocturnos durante la floración fotoperiódica.",
+          "camera_snapshots_per_day": "Captura automáticamente fotos JPEG solo durante las horas de luz (nunca en oscuridad) y las enlaza en los informes bajo config/kraut_control_exports/.",
+          "camera_timelapse_gif": "Compila las fotos JPEG capturadas en un GIF animado al exportar un informe de cultivo (requiere al menos 2 fotos)."
         }
       },
       "manage_run": {
@@ -959,6 +970,20 @@
         "save_to_file": {
           "name": "Guardar archivo de exportación",
           "description": "Escribe el informe en config/kraut_control_exports/ y devuelve la ruta guardada."
+        },
+        "include_timelapse": {
+          "name": "Generar GIF en cámara rápida",
+          "description": "Crea un GIF animado a partir de las instantáneas JPEG capturadas cuando haya al menos dos fotos."
+        }
+      }
+    },
+    "capture_snapshot": {
+      "name": "Capturar instantánea del cultivo",
+      "description": "Captura de inmediato una foto JPEG desde la cámara vinculada del armario para el informe del ciclo activo.",
+      "fields": {
+        "allow_dark": {
+          "name": "Permitir captura en periodo oscuro",
+          "description": "Omite la protección de luces encendidas y captura incluso con luces apagadas (no recomendado en floración fotoperiódica)."
         }
       }
     }
@@ -1132,6 +1157,15 @@
     },
     "run_not_found": {
       "message": "No se encontró ningún ciclo de cultivo con el ID '{run_id}' para el armario seleccionado."
+    },
+    "no_camera_configured": {
+      "message": "El armario '{growbox}' no tiene ninguna cámara configurada en Opciones."
+    },
+    "dark_period_snapshot_blocked": {
+      "message": "Captura bloqueada en '{growbox}' durante el periodo oscuro. Pasa allow_dark: true para anular."
+    },
+    "snapshot_capture_failed": {
+      "message": "No se pudo capturar una instantánea JPEG de la cámara vinculada a '{growbox}'."
     }
   },
   "system_health": {

@@ -70,6 +70,13 @@
         "current": "Aktualnie aktywny cykl",
         "all": "Wszystkie zarchiwizowane cykle oraz aktywny"
       }
+    },
+    "camera_snapshots_per_day": {
+      "options": {
+        "0": "Wyłączone (tylko podgląd na panelu)",
+        "1": "1 zdjęcie dziennie (w południe przy pełnym świetle)",
+        "2": "2 zdjęcia dziennie (rano i po południu)"
+      }
     }
   },
   "config": {
@@ -231,7 +238,9 @@
           "dehumidifier_power_sensor": "Czujnik mocy osuszacza",
           "outdoor_weather_entity": "Pogoda zewnętrzna lub czujnik odniesienia",
           "lux_to_ppfd_factor": "Współczynnik konwersji Lux na PPFD",
-          "tent_camera": "Kamera w namiocie lub obraz"
+          "tent_camera": "Kamera w namiocie lub obraz",
+          "camera_snapshots_per_day": "Dzienne zdjęcia do raportów (JPEG)",
+          "camera_timelapse_gif": "Generuj GIF poklatkowy do raportów"
         },
         "data_description": {
           "ir_leaf_temp_sensor": "Bezpośredni czujnik podczerwieni temperatury liści korony (automatycznie ograniczany do ±5 °C względem powietrza).",
@@ -244,7 +253,9 @@
           "dehumidifier_power_sensor": "Opcjonalny czujnik mocy inteligentnego gniazdka wykrywający pełny lub bezczynny zbiornik osuszacza (< 2,5 W podczas pracy) i rejestrujący zużycie energii.",
           "outdoor_weather_entity": "Encja pogodowa lub czujnik zewnętrzny używany do porównania wilgotności bezwzględnej zewnętrznej i wewnętrznej (g/m³).",
           "lux_to_ppfd_factor": "Stosowany tylko dla czujników Lux (lx); ~0,0185 dla białych LED pełnego spektrum.",
-          "tent_camera": "Widoczna na panelu. Wyłącz diody IR noktowizji podczas kwitnienia fotoperiodycznego."
+          "tent_camera": "Widoczna na panelu. Wyłącz diody IR noktowizji podczas kwitnienia fotoperiodycznego.",
+          "camera_snapshots_per_day": "Automatycznie zapisuje zdjęcia JPEG wyłącznie przy włączonym świetle (nigdy w ciemni) i dołącza je do raportów w config/kraut_control_exports/.",
+          "camera_timelapse_gif": "Tworzy animowany GIF poklatkowy z zapisanych zdjęć JPEG przy eksporcie raportu uprawy (wymaga min. 2 zdjęć)."
         }
       },
       "manage_run": {
@@ -959,6 +970,20 @@
         "save_to_file": {
           "name": "Zapisz plik eksportu",
           "description": "Zapisuje raport w config/kraut_control_exports/ i zwraca ścieżkę pliku."
+        },
+        "include_timelapse": {
+          "name": "Generuj GIF poklatkowy",
+          "description": "Tworzy animowany GIF poklatkowy z zapisanych zdjęć JPEG, gdy dostępne są co najmniej dwa ujęcia."
+        }
+      }
+    },
+    "capture_snapshot": {
+      "name": "Zrób zdjęcie uprawy",
+      "description": "Natychmiast zapisuje zdjęcie JPEG z podłączonej kamery namiotu do raportu bieżącego cyklu.",
+      "fields": {
+        "allow_dark": {
+          "name": "Zezwól na zdjęcie w fazie ciemnej",
+          "description": "Omija blokadę włączonego światła i robi zdjęcie nawet przy zgaszonej lampie (niezalecane podczas kwitnienia fotoperiodycznego)."
         }
       }
     }
@@ -1132,6 +1157,15 @@
     },
     "run_not_found": {
       "message": "Nie znaleziono cyklu uprawy o ID '{run_id}' dla wybranego growboxa."
+    },
+    "no_camera_configured": {
+      "message": "Dla namiotu '{growbox}' nie skonfigurowano kamery w Opcjach."
+    },
+    "dark_period_snapshot_blocked": {
+      "message": "Zablokowano zdjęcie w '{growbox}' podczas fazy ciemnej. Przekaż allow_dark: true, aby wymusić."
+    },
+    "snapshot_capture_failed": {
+      "message": "Nie udało się zapisać zdjęcia JPEG z kamery przypisanej do '{growbox}'."
     }
   },
   "system_health": {

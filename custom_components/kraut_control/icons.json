@@ -266,6 +266,9 @@
     }
   },
   "services": {
+    "capture_snapshot": {
+      "service": "mdi:camera-outline"
+    },
     "export_dashboard_config": {
       "service": "mdi:view-dashboard-edit-outline"
     },
