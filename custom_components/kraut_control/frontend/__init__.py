@@ -7,6 +7,7 @@ from typing import Any
 
 import probatio as vol
 from homeassistant.components import websocket_api
+from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant, callback
 
@@ -48,6 +49,9 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
                 )
             ]
         )
+
+    if DATA_EXTRA_MODULE_URL in hass.data:
+        add_extra_js_url(hass, FRONTEND_STATIC_URL)
 
 
 @callback

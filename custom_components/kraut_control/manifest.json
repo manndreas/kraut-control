@@ -2,6 +2,7 @@
   "domain": "kraut_control",
   "name": "KrautControl",
   "after_dependencies": [
+    "frontend",
     "http",
     "websocket_api"
   ],

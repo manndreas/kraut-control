@@ -99,6 +99,17 @@ def _resolve_target_coordinators(
         if ent is not None and ent.config_entry_id in loaded:
             matched_entry_ids.add(ent.config_entry_id)
 
+    raw_areas = call.data.get("area_id")
+    area_ids = [raw_areas] if isinstance(raw_areas, str) else list(raw_areas or ())
+    for area_id in area_ids:
+        for dev in dr.async_entries_for_area(dev_reg, str(area_id)):
+            for entry_id in dev.config_entries:
+                if entry_id in loaded:
+                    matched_entry_ids.add(entry_id)
+        for ent in er.async_entries_for_area(ent_reg, str(area_id)):
+            if ent.config_entry_id in loaded:
+                matched_entry_ids.add(ent.config_entry_id)
+
     if not matched_entry_ids:
         raise ServiceValidationError(
             translation_domain=DOMAIN,

@@ -159,9 +159,11 @@ def build_tent_adapters(
     )
     for conf_key, role in role_keys:
         if (entity_id := _optional_str(data.get(conf_key))) is not None:
-            adapters[entity_id] = create_entity_adapter(
+            act_id = entity_id if entity_id not in adapters else f"{role.value}:{entity_id}"
+            adapters[act_id] = create_entity_adapter(
                 hass,
                 entity_id=entity_id,
+                actuator_id=act_id,
                 role=role,
                 override_tracker=override_tracker,
             )
@@ -171,10 +173,10 @@ def build_tent_adapters(
     for sub in subentries:
         if sub.subentry_type != SUBENTRY_TYPE_IRRIGATION_ZONE:
             continue
-        if (act_id := _optional_str(sub.data.get(CONF_IRRIGATION_ACTUATOR))) is not None:
-            adapters[act_id] = create_entity_adapter(
+        if (irr_act_id := _optional_str(sub.data.get(CONF_IRRIGATION_ACTUATOR))) is not None:
+            adapters[irr_act_id] = create_entity_adapter(
                 hass,
-                entity_id=act_id,
+                entity_id=irr_act_id,
                 role=ActuatorRole.IRRIGATION_VALVE,
                 override_tracker=override_tracker,
                 write_guard=pulse_guard,

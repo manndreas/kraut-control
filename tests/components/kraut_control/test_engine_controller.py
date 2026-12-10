@@ -390,3 +390,185 @@ def test_standalone_24h_climate_simulator_invariants() -> None:
     assert summary.final_dli_mol_m2_d > 25.0
     assert 16.0 <= summary.min_temp_c <= summary.max_temp_c <= 30.0
     assert sim_main(["--phase", "early_veg", "--hours", "2"]) == 0
+
+
+def test_overheating_cooling_override_bare_tent_status_and_overnight_dli_rollover() -> None:
+    """Verify hot-tent high-VPD cools instead of trapping heat, bare status, & DLI rollover."""
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    targets = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+
+    # 1) Hot & dry canopy (34 °C, 50% RH -> VPD > 2.2 kPa): must ramp exhaust & engage cooler!
+    hot_res = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 34.0, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 48.0),
+            actuators=_full_actuators(now),
+        )
+    )
+    hot_cmds = {c.role: c for c in hot_res.commands}
+    assert hot_cmds[ActuatorRole.EXHAUST_FAN].level_pct == 100.0
+    assert hot_cmds[ActuatorRole.EXHAUST_FAN].reason_key == "passive_exhaust_modulation"
+    assert hot_cmds[ActuatorRole.COOLER].turn_on is True
+    assert hot_res.status is ControllerStatus.COOLING_ACTIVE
+
+    # 2) Bare tent (exhaust + light only, no heater/cooler/humidifier): truthful status & drying eq
+    bare_acts = (
+        ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),
+        ActuatorStateSnapshot("fan.exhaust", ActuatorRole.EXHAUST_FAN, True, 25.0),
+    )
+    cold_bare = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 17.0, 45.0),
+            actuators=bare_acts,
+        )
+    )
+    assert cold_bare.status is not ControllerStatus.HEATING
+
+    dry_bare = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=resolve_effective_targets(GrowthPhase.DRYING),
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 21.5, 58.2),
+            actuators=bare_acts,
+            counters=PersistentCounters(
+                drying_equilibrium_hours=10.0,
+                last_tick_utc=now - timedelta(minutes=6),
+            ),
+        )
+    )
+    assert dry_bare.counters.drying_equilibrium_hours == pytest.approx(10.1)
+
+    # 3) Overnight photoperiod (lights_on_time=20:00): DLI survives midnight 00:00 and resets at 20:00!
+    cfg_overnight = ControllerConfig(lights_on_time=time(20, 0))
+    t_mid = datetime(2026, 12, 11, 0, 1, tzinfo=UTC)
+    across_midnight = evaluate_tick(
+        TickSnapshot(
+            now_utc=t_mid,
+            local_time=time(0, 1),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0, ppfd_umol=800.0),
+            actuators=bare_acts,
+            counters=PersistentCounters(
+                accumulated_dli_mol_m2_d=11.5,
+                last_tick_utc=t_mid - timedelta(seconds=120),
+            ),
+            config=cfg_overnight,
+        )
+    )
+    assert across_midnight.counters.accumulated_dli_mol_m2_d > 11.5
+
+    t_new_day = datetime(2026, 12, 11, 20, 0, 15, tzinfo=UTC)
+    new_photo_day = evaluate_tick(
+        TickSnapshot(
+            now_utc=t_new_day,
+            local_time=time(20, 0, 15),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0, ppfd_umol=800.0),
+            actuators=bare_acts,
+            counters=PersistentCounters(
+                accumulated_dli_mol_m2_d=42.0,
+                last_tick_utc=t_new_day - timedelta(seconds=30),
+            ),
+            config=cfg_overnight,
+        )
+    )
+    assert new_photo_day.counters.accumulated_dli_mol_m2_d < 1.0
+
+
+def test_shared_single_climate_entity_arbiter_cooling_heating_and_idle() -> None:
+    """Single shared climate.* entity (cooler_id == heater_id) emits one conflict-free command."""
+    shared_targets = SharedLungRoomTargets(
+        ventilation_id="select.meltem",
+        cooler_id="climate.room_split",
+        heater_id="climate.room_split",
+    )
+
+    # Heating demand emits single HEATER command with preset_mode="heat"
+    heat_arb = arbitrate_lung_room(
+        [
+            LungRoomDemand(
+                growbox_id="tent_1",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.EARLY_VEG,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                request_heat=True,
+            )
+        ],
+        shared_targets,
+    )
+    clim_cmds = [c for c in heat_arb.commands if c.actuator_id == "climate.room_split"]
+    assert len(clim_cmds) == 1
+    assert clim_cmds[0].turn_on is True
+    assert clim_cmds[0].role is ActuatorRole.HEATER
+    assert clim_cmds[0].preset_mode == "heat"
+
+    # Cooling demand emits single COOLER command with preset_mode="cool"
+    cool_arb = arbitrate_lung_room(
+        [
+            LungRoomDemand(
+                growbox_id="tent_1",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.LATE_FLOWER,
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                request_cool=True,
+                desired_ventilation_pct=75.0,
+            ),
+            LungRoomDemand(
+                growbox_id="tent_2",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.SEEDLING,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                request_humidify=True,
+                throttle_ventilation=True,
+            ),
+        ],
+        shared_targets,
+    )
+    cool_cmds = {c.actuator_id: c for c in cool_arb.commands}
+    assert cool_cmds["climate.room_split"].turn_on is True
+    assert cool_cmds["climate.room_split"].preset_mode == "cool"
+    # Higher-priority P1 cooling ventilation boost outranks P3 seedling throttle!
+    assert cool_cmds["select.meltem"].turn_on is True
+    assert cool_cmds["select.meltem"].level_pct == 75.0
+
+    # Idle and window_open both emit single deduplicated turn_on=False command
+    idle_arb = arbitrate_lung_room(
+        [
+            LungRoomDemand(
+                growbox_id="tent_1",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.EARLY_VEG,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+            )
+        ],
+        shared_targets,
+    )
+    assert len(idle_arb.commands) == 1
+    assert idle_arb.commands[0].turn_on is False
+
+    win_arb = arbitrate_lung_room(
+        [
+            LungRoomDemand(
+                growbox_id="tent_1",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.EARLY_VEG,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                window_open=True,
+            )
+        ],
+        shared_targets,
+    )
+    assert len(win_arb.commands) == 1
+    assert win_arb.commands[0].turn_on is False

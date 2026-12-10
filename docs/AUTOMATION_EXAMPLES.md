@@ -25,8 +25,8 @@ notifications and custom workflows.
 - `kraut_control.curing_burp_needed`
 
 All triggers and conditions support `target` selection (device, area, or entity)
-plus `behavior` (`any` / `all` / `first` / `each`) and `for` duration holds in
-both the visual Automation Editor and YAML.
+plus `options` (`behavior`: `any` / `all` / `first` / `each`, and `for` duration
+holds) in both the visual Automation Editor and YAML.
 
 ---
 
@@ -39,8 +39,9 @@ triggers:
   - trigger: kraut_control.curing_burp_needed
     target:
       device_id: YOUR_CURING_JAR_DEVICE_ID
-    behavior: each
-    for: "00:10:00"
+    options:
+      behavior: each
+      for: "00:10:00"
 conditions: []
 actions:
   - action: notify.mobile_app_phone
@@ -59,8 +60,9 @@ triggers:
   - trigger: kraut_control.irrigation_lockout
     target:
       device_id: YOUR_IRRIGATION_ZONE_DEVICE_ID
-    behavior: each
-    for: "00:00:00"
+    options:
+      behavior: each
+      for: "00:00:00"
 conditions: []
 actions:
   - action: notify.mobile_app_phone
@@ -79,8 +81,9 @@ triggers:
   - trigger: kraut_control.drying_equilibrium_ready
     target:
       device_id: YOUR_GROWBOX_DEVICE_ID
-    behavior: first
-    for: "00:05:00"
+    options:
+      behavior: first
+      for: "00:05:00"
 conditions: []
 actions:
   - action: notify.mobile_app_phone
@@ -103,13 +106,14 @@ conditions:
     conditions:
       - condition: kraut_control.condensation_risk
         target:
-          entity_id: binary_sensor.flower_tent_condensation_mold_risk
-        behavior: any
-        for: "00:00:00"
+          device_id: YOUR_GROWBOX_DEVICE_ID
+        options:
+          behavior: any
+          for: "00:00:00"
 actions:
   - action: kraut_control.finish_run
     target:
-      entity_id: sensor.flower_tent_controller_status
+      device_id: YOUR_GROWBOX_DEVICE_ID
     data:
       next_phase: drying
 mode: single

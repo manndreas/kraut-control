@@ -57,11 +57,13 @@ def build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
         }
 
     views: list[dict[str, Any]] = []
+    used_paths: set[str] = set()
     if len(loaded_entries) >= 2:
         views.append(_build_multi_tent_overview_view(entity_reg, loaded_entries))
+        used_paths.add("overview")
 
     for entry in loaded_entries:
-        views.append(_build_growbox_view(entity_reg, entry))
+        views.append(_build_growbox_view(entity_reg, entry, used_paths=used_paths))
 
     return {
         "title": "KrautControl",
@@ -140,6 +142,8 @@ def _build_multi_tent_overview_view(
 def _build_growbox_view(
     entity_reg: er.EntityRegistry,
     entry: KrautControlConfigEntry,
+    *,
+    used_paths: set[str],
 ) -> dict[str, Any]:
     runtime_data: KrautControlRuntimeData = entry.runtime_data
     coord = runtime_data.coordinator
@@ -296,10 +300,16 @@ def _build_growbox_view(
             )
         sections.append({"type": "grid", "cards": cure_cards})
 
+    base_path = slugify(name) or entry.entry_id.lower()
+    view_path = (
+        f"{base_path}-{entry.entry_id[:6].lower()}" if base_path in used_paths else base_path
+    )
+    used_paths.add(view_path)
+
     return {
         "type": "sections",
         "title": name,
-        "path": slugify(name) or entry.entry_id.lower(),
+        "path": view_path,
         "icon": "mdi:greenhouse",
         "max_columns": 3,
         "sections": sections,

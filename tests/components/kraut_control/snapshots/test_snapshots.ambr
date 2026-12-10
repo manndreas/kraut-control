@@ -155,10 +155,10 @@
           }),
           dict({
             'actuator_id': 'fan.snap_exhaust',
-            'level_pct': 25.0,
+            'level_pct': 82.8,
             'preset_mode': None,
             'priority': 3,
-            'reason_key': 'retain_heat_or_moisture',
+            'reason_key': 'passive_exhaust_modulation',
             'role': 'exhaust_fan',
             'turn_on': True,
           }),
@@ -395,6 +395,7 @@
         'active_phase': 'early_flower',
         'carbon_filter_wear_hours': 0.0,
         'climate_temp_offset_c': 0.0,
+        'completed_flower_days': 0,
         'custom_recipe_subentry_id': None,
         'daily_budget_date': '2026-12-09',
         'daily_irrigation_seconds': dict({
@@ -402,6 +403,7 @@
         }),
         'drying_equilibrium_hours': 0.0,
         'energy_kwh_current_run': 0.0,
+        'flower_started_at': '2026-11-19T12:00:00+00:00',
         'inspection_light_until': None,
         'irrigation_zones': dict({
           '01KRAUTSNAPSUBIRR000000000': dict({
@@ -1877,7 +1879,7 @@
         'suggested_display_precision': 2,
       }),
     }),
-    'original_device_class': None,
+    'original_device_class': <SensorDeviceClass.ABSOLUTE_HUMIDITY: 'absolute_humidity'>,
     'original_icon': None,
     'original_name': 'Room absolute humidity',
     'platform': 'kraut_control',
@@ -1892,6 +1894,7 @@
 # name: test_platform_entity_snapshots[sensor][sensor.basement_room_room_absolute_humidity-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
+      <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'absolute_humidity',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Basement Room Room absolute humidity',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: 'g/m³',
@@ -2186,7 +2189,7 @@
         'suggested_display_precision': 2,
       }),
     }),
-    'original_device_class': None,
+    'original_device_class': <SensorDeviceClass.ABSOLUTE_HUMIDITY: 'absolute_humidity'>,
     'original_icon': None,
     'original_name': 'Absolute humidity',
     'platform': 'kraut_control',
@@ -2201,6 +2204,7 @@
 # name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_absolute_humidity-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
+      <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'absolute_humidity',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Absolute humidity',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: 'g/m³',
@@ -2849,7 +2853,7 @@
         'suggested_display_precision': 1,
       }),
     }),
-    'original_device_class': <SensorDeviceClass.TEMPERATURE: 'temperature'>,
+    'original_device_class': <SensorDeviceClass.TEMPERATURE_DELTA: 'temperature_delta'>,
     'original_icon': None,
     'original_name': 'Leaf dew-point spread',
     'platform': 'kraut_control',
@@ -2864,7 +2868,7 @@
 # name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_leaf_dew_point_spread-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
-      <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'temperature',
+      <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'temperature_delta',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Leaf dew-point spread',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: <UnitOfTemperature.CELSIUS: '°C'>,

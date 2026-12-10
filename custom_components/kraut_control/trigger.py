@@ -19,6 +19,7 @@ class CondensationRiskTrigger(EntityTargetStateTriggerBase):
 
     _domain_specs = MOISTURE_DOMAIN_SPECS
     _to_states = {STATE_ON}
+    _primary_entities_only = False
 
     def entity_filter(self, entities: set[str]) -> set[str]:
         return filter_kraut_binary_entities(
@@ -33,6 +34,7 @@ class IrrigationLockoutTrigger(EntityTargetStateTriggerBase):
 
     _domain_specs = PROBLEM_DOMAIN_SPECS
     _to_states = {STATE_ON}
+    _primary_entities_only = False
 
     def entity_filter(self, entities: set[str]) -> set[str]:
         return filter_kraut_binary_entities(
@@ -47,6 +49,7 @@ class CuringBurpNeededTrigger(EntityTargetStateTriggerBase):
 
     _domain_specs = PROBLEM_DOMAIN_SPECS
     _to_states = {STATE_ON}
+    _primary_entities_only = False
 
     def entity_filter(self, entities: set[str]) -> set[str]:
         return filter_kraut_binary_entities(
@@ -61,6 +64,7 @@ class DryingEquilibriumTrigger(EntityTargetStateTriggerBase):
 
     _domain_specs = ANY_BINARY_SENSOR_SPECS
     _to_states = {STATE_ON}
+    _primary_entities_only = False
 
     def entity_filter(self, entities: set[str]) -> set[str]:
         return filter_kraut_binary_entities(

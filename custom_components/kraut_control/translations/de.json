@@ -51,6 +51,11 @@
         "interval": "Intervall / Zeitplan (ohne Bodensensor)",
         "moisture_autopilot": "Bodenfeuchte-Autopilot (Pulse & Soak)"
       }
+    },
+    "shared_lung_room": {
+      "options": {
+        "__new__": "Separaten neuen Lung Room anlegen"
+      }
     }
   },
   "config": {
@@ -912,7 +917,7 @@
   },
   "exceptions": {
     "no_target_growbox_found": {
-      "message": "Keine geladene KrautControl-Growbox passt zum angegebenen Gerät oder zur angegebenen Entität."
+      "message": "Keine geladene KrautControl-Growbox passt zum angegebenen Bereich, Gerät oder zur Entität."
     }
   },
   "system_health": {

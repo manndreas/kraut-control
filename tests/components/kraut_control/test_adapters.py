@@ -962,3 +962,299 @@ async def test_adapter_unavailable_fallbacks_presets_and_edge_branches(
         now_utc=now,
     )
     assert await rv_bin.async_restore_transient_snapshot() is True
+
+
+async def test_quantized_and_binary_adapter_convergence_and_climate_dry_safety(
+    hass: HomeAssistant,
+) -> None:
+    """Verify quantized/binary adapters coalesce without 30s write loops and DRY skips RH°C."""
+    calls = _register_recording_services(
+        hass,
+        {
+            "fan": ("turn_on", "turn_off", "set_percentage"),
+            "light": ("turn_on", "turn_off"),
+            "number": ("set_value",),
+            "select": ("select_option",),
+            "climate": ("set_hvac_mode", "set_temperature"),
+        },
+    )
+    now = datetime(2026, 12, 9, 21, 0, tzinfo=UTC)
+    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
+
+    # 1) Binary fan (no SET_SPEED): 45% command converges once ON instead of looping
+    hass.states.async_set("fan.bin_exh", "on", {"supported_features": 0})
+    bin_fan = FanActuatorAdapter(
+        hass,
+        actuator_id="fan.bin_exh",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="fan.bin_exh",
+        write_guard=no_guard,
+    )
+    assert (
+        await bin_fan.async_apply(
+            ActuatorCommand("fan.bin_exh", ActuatorRole.EXHAUST_FAN, True, level_pct=45.0),
+            now_utc=now,
+        )
+    ).coalesced is True
+
+    # 2) Non-dimmable onoff light + dimmable light clamped at min_dim_percent
+    hass.states.async_set("light.onoff_led", "on", {"supported_color_modes": ["onoff"]})
+    onoff_light = LightActuatorAdapter(
+        hass,
+        actuator_id="light.onoff_led",
+        role=ActuatorRole.GROW_LIGHT,
+        entity_id="light.onoff_led",
+        write_guard=no_guard,
+    )
+    assert (
+        await onoff_light.async_apply(
+            ActuatorCommand("light.onoff_led", ActuatorRole.GROW_LIGHT, True, level_pct=35.0),
+            now_utc=now,
+        )
+    ).coalesced is True
+
+    # Dimmable light at brightness=31 (~12.16%) with min_dim=12% converges on 4% sunrise command
+    hass.states.async_set(
+        "light.dim_led",
+        "on",
+        {"brightness": 31, "supported_color_modes": ["brightness"]},
+    )
+    dim_light = LightActuatorAdapter(
+        hass,
+        actuator_id="light.dim_led",
+        role=ActuatorRole.GROW_LIGHT,
+        entity_id="light.dim_led",
+        min_dim_percent=12.0,
+        write_guard=no_guard,
+    )
+    assert (
+        await dim_light.async_apply(
+            ActuatorCommand("light.dim_led", ActuatorRole.GROW_LIGHT, True, level_pct=4.0),
+            now_utc=now,
+        )
+    ).coalesced is True
+
+    # 3) Number adapter with coarse step=1.0 (0..10): 25% -> 2.0 converges on repeat
+    hass.states.async_set("number.ec_fan", "2.0", {"min": 0.0, "max": 10.0, "step": 1.0})
+    num_fan = NumberActuatorAdapter(
+        hass,
+        actuator_id="number.ec_fan",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="number.ec_fan",
+        write_guard=no_guard,
+    )
+    assert (
+        await num_fan.async_apply(
+            ActuatorCommand("number.ec_fan", ActuatorRole.EXHAUST_FAN, True, level_pct=24.0),
+            now_utc=now,
+        )
+    ).coalesced is True
+
+    # 4) Select adapter with custom non-Meltem options ["off", "eco", "boost"]: 75% -> "boost"
+    hass.states.async_set("select.custom_fan", "off", {"options": ["off", "eco", "boost"]})
+    custom_sel = SelectActuatorAdapter(
+        hass,
+        actuator_id="select.custom_fan",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="select.custom_fan",
+        write_guard=no_guard,
+    )
+    assert custom_sel.read_snapshot(now_utc=now).is_on is False
+    r_sel1 = await custom_sel.async_apply(
+        ActuatorCommand("select.custom_fan", ActuatorRole.EXHAUST_FAN, True, level_pct=75.0),
+        now_utc=now,
+    )
+    assert r_sel1.dispatched is True
+    assert calls[-1].data["option"] == "boost"
+    hass.states.async_set("select.custom_fan", "boost", {"options": ["off", "eco", "boost"]})
+    assert (
+        await custom_sel.async_apply(
+            ActuatorCommand("select.custom_fan", ActuatorRole.EXHAUST_FAN, True, level_pct=75.0),
+            now_utc=now,
+        )
+    ).coalesced is True
+    # Select with Meltem-style options attribute containing "inactive"
+    hass.states.async_set(
+        "select.custom_fan",
+        "low",
+        {"options": ["inactive", "low", "high"]},
+    )
+    assert (
+        await custom_sel.async_apply(
+            ActuatorCommand("select.custom_fan", ActuatorRole.EXHAUST_FAN, True, level_pct=30.0),
+            now_utc=now,
+        )
+    ).coalesced is True
+
+    # 5) AC Infinity UIS at 25% (step 2 = 20%) converges on repeat without EEPROM spam!
+    hass.states.async_set("number.uis_conv", "2", {"min": 0, "max": 10})
+    hass.states.async_set("select.uis_conv_mode", "On")
+    uis_conv = AcInfinityUisAdapter(
+        hass,
+        actuator_id="uis_conv",
+        role=ActuatorRole.EXHAUST_FAN,
+        speed_number_entity_id="number.uis_conv",
+        mode_select_entity_id="select.uis_conv_mode",
+        write_guard=no_guard,
+    )
+    assert (
+        await uis_conv.async_apply(
+            ActuatorCommand("uis_conv", ActuatorRole.EXHAUST_FAN, True, level_pct=25.0),
+            now_utc=now,
+        )
+    ).coalesced is True
+
+    # 6) RoomVentilationAdapter select & fan convergence
+    hass.states.async_set("select.meltem_conv", "high")
+    rv_conv = RoomVentilationAdapter(
+        hass,
+        actuator_id="rv_conv",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="select.meltem_conv",
+        write_guard=no_guard,
+    )
+    assert (
+        await rv_conv.async_apply(
+            ActuatorCommand("rv_conv", ActuatorRole.ROOM_VENTILATION, True, level_pct=75.0),
+            now_utc=now,
+        )
+    ).coalesced is True
+    assert (
+        await rv_conv.async_apply(
+            ActuatorCommand(
+                "rv_conv",
+                ActuatorRole.ROOM_VENTILATION,
+                True,
+                preset_mode="high",
+            ),
+            now_utc=now,
+        )
+    ).coalesced is True
+    hass.states.async_set(
+        "fan.rv_fan_conv",
+        "on",
+        {"percentage": 75, "supported_features": int(FanEntityFeature.SET_SPEED)},
+    )
+    rv_fan_conv = RoomVentilationAdapter(
+        hass,
+        actuator_id="rv_fan_conv",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="fan.rv_fan_conv",
+        write_guard=no_guard,
+    )
+    assert (
+        await rv_fan_conv.async_apply(
+            ActuatorCommand("rv_fan_conv", ActuatorRole.ROOM_VENTILATION, True, level_pct=75.0),
+            now_utc=now,
+        )
+    ).coalesced is True
+
+    # 7) ClimateActuatorAdapter: DEHUMIDIFIER never passes RH% to set_temperature,
+    # and COOLER command detects when shared mini-split is currently in HEAT mode!
+    before_len = len(calls)
+    hass.states.async_set("climate.split", HVACMode.HEAT, {"temperature": 23.0})
+    clim_split = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.split",
+        role=ActuatorRole.COOLER,
+        entity_id="climate.split",
+        write_guard=no_guard,
+    )
+    # Same temperature 23.0, but mode is HEAT instead of COOL -> must NOT coalesce!
+    r_switch_cool = await clim_split.async_apply(
+        ActuatorCommand("climate.split", ActuatorRole.COOLER, True, level_pct=23.0),
+        now_utc=now,
+    )
+    assert r_switch_cool.dispatched is True
+    assert calls[-2].data["hvac_mode"] == "cool"
+    assert calls[-1].data["temperature"] == 23.0
+
+    hass.states.async_set("climate.split", HVACMode.OFF)
+    calls_before_dry = len(calls)
+    await clim_split.async_apply(
+        ActuatorCommand("climate.split", ActuatorRole.DEHUMIDIFIER, True, level_pct=52.0),
+        now_utc=now,
+    )
+    dry_calls = calls[calls_before_dry:]
+    assert [c.service for c in dry_calls] == ["set_hvac_mode"]
+    assert dry_calls[0].data["hvac_mode"] == "dry"
+    assert len(calls) > before_len
+
+    # Shared CONF_HEATER == CONF_COOLER in build_tent_adapters creates two distinct logical IDs
+    shared_built = build_tent_adapters(
+        hass,
+        data={CONF_HEATER: "climate.split", CONF_COOLER: "climate.split"},
+        options={},
+        override_tracker=ManualOverrideTracker(hass),
+    )
+    assert set(shared_built) == {"climate.split", "cooler:climate.split"}
+
+    # Convergence edge branches: unavailable/bad-float states never falsely coalesce
+    hass.states.async_set("climate.split", "cool", {"temperature": 23.0})
+    assert (
+        await clim_split.async_apply(
+            ActuatorCommand("climate.split", ActuatorRole.COOLER, True, level_pct=23.1),
+            now_utc=now,
+        )
+    ).coalesced is True
+    hass.states.async_set("climate.split", "dry")
+    assert (
+        await clim_split.async_apply(
+            ActuatorCommand("climate.split", ActuatorRole.DEHUMIDIFIER, True, level_pct=52.0),
+            now_utc=now,
+        )
+    ).coalesced is True
+    hass.states.async_set("climate.split", HVACMode.OFF)
+    assert (
+        await clim_split.async_apply(
+            ActuatorCommand("climate.split", ActuatorRole.COOLER, False),
+            now_utc=now,
+        )
+    ).coalesced is True
+
+    hass.states.async_set("number.uis_conv", "0", {"min": 0, "max": 10})
+    hass.states.async_set("select.uis_conv_mode", "Off")
+    assert (
+        await uis_conv.async_apply(
+            ActuatorCommand("uis_conv", ActuatorRole.EXHAUST_FAN, False),
+            now_utc=now,
+        )
+    ).coalesced is True
+    hass.states.async_set("number.uis_conv", "bad")
+    assert (
+        uis_conv._is_already_converged(ActuatorCommand("uis_conv", ActuatorRole.EXHAUST_FAN, False))
+        is False
+    )
+    hass.states.async_set("number.uis_conv", "nan")
+    assert (
+        uis_conv._is_already_converged(ActuatorCommand("uis_conv", ActuatorRole.EXHAUST_FAN, False))
+        is False
+    )
+    hass.states.async_set("number.ec_fan", "bad")
+    assert (
+        num_fan._is_already_converged(
+            ActuatorCommand("number.ec_fan", ActuatorRole.EXHAUST_FAN, True, level_pct=20.0)
+        )
+        is False
+    )
+    hass.states.async_set("number.ec_fan", "nan")
+    assert (
+        num_fan._is_already_converged(
+            ActuatorCommand("number.ec_fan", ActuatorRole.EXHAUST_FAN, True, level_pct=20.0)
+        )
+        is False
+    )
+    hass.states.async_set("light.dim_no_attr", "on", {"supported_color_modes": ["brightness"]})
+    dim_no_attr = LightActuatorAdapter(
+        hass,
+        actuator_id="light.dim_no_attr",
+        role=ActuatorRole.GROW_LIGHT,
+        entity_id="light.dim_no_attr",
+        write_guard=no_guard,
+    )
+    assert (
+        await dim_no_attr.async_apply(
+            ActuatorCommand("light.dim_no_attr", ActuatorRole.GROW_LIGHT, True, level_pct=50.0),
+            now_utc=now,
+        )
+    ).dispatched is True

@@ -114,6 +114,39 @@ class AcInfinityUisAdapter(HardwareAdapter):
 
         return pct > 0.0, pct, speed_state.last_changed
 
+    def _is_already_converged(self, command: ActuatorCommand) -> bool:
+        for entity_id in self.watched_entity_ids:
+            st = self._hass.states.get(entity_id)
+            if st is None or st.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+                return False
+
+        speed_state = self._hass.states.get(self._speed_entity_id)
+        assert speed_state is not None
+        try:
+            raw_level = float(speed_state.state)
+        except ValueError:
+            return False
+        if not math.isfinite(raw_level):
+            return False
+
+        max_level = max(1.0, float(speed_state.attributes.get("max", 10.0)))
+        mode_state = (
+            self._hass.states.get(self._mode_entity_id)
+            if self._mode_entity_id is not None
+            else None
+        )
+
+        if not command.turn_on or (command.level_pct is not None and command.level_pct <= 0.0):
+            mode_ok = mode_state is None or (
+                mode_state.state.strip().lower() == self._off_mode_option.lower()
+            )
+            return mode_ok and round(raw_level) == 0
+
+        pct = 100.0 if command.level_pct is None else min(100.0, max(1.0, command.level_pct))
+        step_level = max(1, min(round(max_level), round((pct / 100.0) * max_level)))
+        mode_ok = mode_state is None or mode_state.state == self._on_mode_option
+        return mode_ok and round(raw_level) == step_level
+
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
         if self.has_controller_mode_conflict() and not self._auto_takeover_mode:
             return AdapterWriteResult(
@@ -334,21 +367,34 @@ class RoomVentilationAdapter(HardwareAdapter):
         pct = float(raw_pct) if isinstance(raw_pct, (int, float)) else (100.0 if is_on else 0.0)
         return is_on, pct, primary.last_changed
 
+    def _select_target_option(self, command: ActuatorCommand) -> str:
+        off_opt = self._preset_options[0] if self._preset_options else "inactive"
+        active = self._preset_options[1:]
+        if not command.turn_on or (command.level_pct is not None and command.level_pct <= 0.0):
+            return off_opt
+        if command.preset_mode is not None:
+            return command.preset_mode
+        if command.level_pct is not None and active:
+            scaled = min(1.0, max(0.01, command.level_pct / 100.0))
+            idx = min(len(active) - 1, math.ceil(scaled * len(active)) - 1)
+            return active[idx]
+        return active[0] if active else STATE_ON
+
+    def _is_already_converged(self, command: ActuatorCommand) -> bool:
+        for entity_id in self.watched_entity_ids:
+            st = self._hass.states.get(entity_id)
+            if st is None or st.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+                return False
+        primary = self._hass.states.get(self._primary_entity_id)
+        assert primary is not None
+        if self._primary_entity_id.startswith("select."):
+            return primary.state == self._select_target_option(command)
+        return super()._is_already_converged(command)
+
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
         ctx = self._new_context()
         if self._primary_entity_id.startswith("select."):
-            off_opt = self._preset_options[0] if self._preset_options else "inactive"
-            active = self._preset_options[1:]
-            if not command.turn_on or (command.level_pct is not None and command.level_pct <= 0.0):
-                option = off_opt
-            elif command.preset_mode is not None:
-                option = command.preset_mode
-            elif command.level_pct is not None and active:
-                scaled = min(1.0, max(0.01, command.level_pct / 100.0))
-                idx = min(len(active) - 1, math.ceil(scaled * len(active)) - 1)
-                option = active[idx]
-            else:
-                option = active[0] if active else STATE_ON
+            option = self._select_target_option(command)
 
             await self._hass.services.async_call(
                 "select",

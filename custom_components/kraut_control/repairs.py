@@ -88,6 +88,31 @@ def collect_referenced_sensor_entities(entry: ConfigEntry[Any]) -> set[str]:
     return refs
 
 
+def _belongs_to_entry(issue_id: str, entry_id: str) -> bool:
+    if issue_id == f"{ISSUE_EMPTY_TANK_PREFIX}{entry_id}":
+        return True
+    return any(
+        issue_id.startswith(f"{prefix}{entry_id}_")
+        for prefix in (
+            ISSUE_MISSING_ENTITY_PREFIX,
+            ISSUE_UIS_CONFLICT_PREFIX,
+            ISSUE_IRRIGATION_LOCKOUT_PREFIX,
+        )
+    )
+
+
+def delete_entry_repair_issues(hass: HomeAssistant, entry_id: str) -> None:
+    """Remove all Repair issues scoped to ``entry_id``."""
+    issue_reg = ir.async_get(hass)
+    stale_ids = [
+        issue_id
+        for (domain, issue_id) in list(issue_reg.issues)
+        if domain == DOMAIN and _belongs_to_entry(issue_id, entry_id)
+    ]
+    for issue_id in stale_ids:
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
+
+
 def sync_coordinator_repairs(
     coordinator: KrautControlCoordinator,
     data: GrowboxCoordinatorData,
@@ -99,11 +124,13 @@ def sync_coordinator_repairs(
     hass = coordinator.hass
     entry = coordinator.entry
     growbox_name = str(entry.data.get(CONF_NAME, entry.title))
+    active_issue_ids: set[str] = set()
 
     # 1) Missing / renamed source sensor entities
     for entity_id in sorted(collect_referenced_sensor_entities(entry)):
-        issue_id = f"{ISSUE_MISSING_ENTITY_PREFIX}{entry.entry_id}_{entity_id}"
         if hass.states.get(entity_id) is None:
+            issue_id = f"{ISSUE_MISSING_ENTITY_PREFIX}{entry.entry_id}_{entity_id}"
+            active_issue_ids.add(issue_id)
             ir.async_create_issue(
                 hass,
                 DOMAIN,
@@ -120,37 +147,34 @@ def sync_coordinator_repairs(
                     "missing_entity_id": entity_id,
                 },
             )
-        else:
-            ir.async_delete_issue(hass, DOMAIN, issue_id)
 
     # 2) AC Infinity UIS autonomous mode conflict
     for act_id, adapter in coordinator.adapters.items():
-        if isinstance(adapter, AcInfinityUisAdapter):
+        if isinstance(adapter, AcInfinityUisAdapter) and adapter.has_controller_mode_conflict():
             issue_id = f"{ISSUE_UIS_CONFLICT_PREFIX}{entry.entry_id}_{act_id}"
-            if adapter.has_controller_mode_conflict():
-                mode_entity = str(entry.data.get(CONF_EXHAUST_MODE_SELECT, ""))
-                ir.async_create_issue(
-                    hass,
-                    DOMAIN,
-                    issue_id,
-                    is_fixable=True,
-                    severity=ir.IssueSeverity.WARNING,
-                    translation_key="ac_infinity_mode_conflict",
-                    translation_placeholders={
-                        "growbox": growbox_name,
-                        "entity_id": mode_entity or act_id,
-                    },
-                    data={
-                        "entry_id": entry.entry_id,
-                        "mode_entity_id": mode_entity,
-                    },
-                )
-            else:
-                ir.async_delete_issue(hass, DOMAIN, issue_id)
+            active_issue_ids.add(issue_id)
+            mode_entity = str(entry.data.get(CONF_EXHAUST_MODE_SELECT, ""))
+            ir.async_create_issue(
+                hass,
+                DOMAIN,
+                issue_id,
+                is_fixable=True,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key="ac_infinity_mode_conflict",
+                translation_placeholders={
+                    "growbox": growbox_name,
+                    "entity_id": mode_entity or act_id,
+                },
+                data={
+                    "entry_id": entry.entry_id,
+                    "mode_entity_id": mode_entity,
+                },
+            )
 
     # 3) Empty humidifier / dehumidifier tank detection
-    tank_issue_id = f"{ISSUE_EMPTY_TANK_PREFIX}{entry.entry_id}"
     if data.result.status is ControllerStatus.FAULT_EMPTY_TANK:
+        tank_issue_id = f"{ISSUE_EMPTY_TANK_PREFIX}{entry.entry_id}"
+        active_issue_ids.add(tank_issue_id)
         ir.async_create_issue(
             hass,
             DOMAIN,
@@ -161,13 +185,12 @@ def sync_coordinator_repairs(
             translation_placeholders={"growbox": growbox_name},
             data={"entry_id": entry.entry_id},
         )
-    else:
-        ir.async_delete_issue(hass, DOMAIN, tank_issue_id)
 
     # 4) Latched Irrigation Zone safety lockouts
     for zone_id, rt in data.irrigation_zones.items():
-        lock_issue_id = f"{ISSUE_IRRIGATION_LOCKOUT_PREFIX}{entry.entry_id}_{zone_id}"
         if rt.result.state.locked_status is not None:
+            lock_issue_id = f"{ISSUE_IRRIGATION_LOCKOUT_PREFIX}{entry.entry_id}_{zone_id}"
+            active_issue_ids.add(lock_issue_id)
             ir.async_create_issue(
                 hass,
                 DOMAIN,
@@ -185,8 +208,16 @@ def sync_coordinator_repairs(
                     "zone_id": zone_id,
                 },
             )
-        else:
-            ir.async_delete_issue(hass, DOMAIN, lock_issue_id)
+
+    # 5) Auto-resolve cleared issues and sweep stale issues for rebound/deleted configs
+    issue_reg = ir.async_get(hass)
+    for domain, issue_id in list(issue_reg.issues):
+        if (
+            domain == DOMAIN
+            and _belongs_to_entry(issue_id, entry.entry_id)
+            and issue_id not in active_issue_ids
+        ):
+            ir.async_delete_issue(hass, DOMAIN, issue_id)
 
 
 def _replace_entity_in_mapping(
@@ -261,15 +292,29 @@ class AcInfinityConflictRepairFlow(RepairsFlow):
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
         """Confirm switching the UIS port mode select to 'On'."""
+        entry_id = str(self._data.get("entry_id", ""))
         mode_entity_id = str(self._data.get("mode_entity_id", ""))
         if user_input is not None:
+            entry = self.hass.config_entries.async_get_entry(entry_id) if entry_id else None
+            runtime_data = getattr(entry, "runtime_data", None) if entry is not None else None
             if mode_entity_id and self.hass.services.has_service("select", "select_option"):
+                ctx = (
+                    runtime_data.override_tracker.create_command_context(
+                        (mode_entity_id,),
+                        expected_state="On",
+                    )
+                    if runtime_data is not None
+                    else None
+                )
                 await self.hass.services.async_call(
                     "select",
                     "select_option",
                     {ATTR_ENTITY_ID: mode_entity_id, "option": "On"},
                     blocking=True,
+                    context=ctx,
                 )
+            if runtime_data is not None:
+                await runtime_data.coordinator.async_refresh()
             return self.async_create_entry(data={})
 
         return self.async_show_form(

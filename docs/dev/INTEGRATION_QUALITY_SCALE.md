@@ -90,7 +90,7 @@ statement and branch coverage, and `92` Syrupy snapshots.
 | ✅ | `docs-use-cases` | Single-tent, bedroom quiet-hours, perpetual multi-tent, crop-steering, and 60/60 drying use cases documented in [`README.md`](../../README.md). |
 | ✅ | `dynamic-devices` | Modular subentries (`lung_room`, `irrigation_zone`, `phase_recipe`, `curing_container`) add/remove child devices dynamically. |
 | ✅ | `entity-category` | Strictly separates primary controls, `EntityCategory.CONFIG`, and `EntityCategory.DIAGNOSTIC`. |
-| ✅ | `entity-device-class` | Uses `ENUM`, `TIMESTAMP`, `PRESSURE`, `TEMPERATURE`, `HUMIDITY`, `MOISTURE`, `PH`, `ENERGY`, `MONETARY`, `DURATION`, and `TEMPERATURE_DELTA`. |
+| ✅ | `entity-device-class` | Uses `ENUM`, `TIMESTAMP`, `PRESSURE`, `TEMPERATURE`, `TEMPERATURE_DELTA`, `HUMIDITY`, `ABSOLUTE_HUMIDITY`, `MOISTURE`, `PH`, `ENERGY`, `MONETARY`, `DURATION`. |
 | ✅ | `entity-disabled-by-default` | Expert psychrometric diagnostics (`absolute_humidity`, `dew_point_spread`, `carbon_filter_wear_hours`) are disabled by default. [`sensor.py`](../../custom_components/kraut_control/sensor.py) |
 | ✅ | `entity-translations` | Full `en` and `de` translations for all entities, ENUM states, selectors, flows, repairs, services, triggers, and conditions. [`strings.json`](../../custom_components/kraut_control/strings.json), [`de.json`](../../custom_components/kraut_control/translations/de.json) |
 | ✅ | `exception-translations` | Service exceptions use `translation_domain=DOMAIN` + `exceptions` table. [`services.py`](../../custom_components/kraut_control/services.py) |

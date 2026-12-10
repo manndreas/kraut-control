@@ -36,6 +36,7 @@ from .photoperiod import (
     evaluate_photoperiod_window,
     integrate_dli_step,
     is_time_in_window,
+    time_to_minutes,
 )
 from .psychrometrics import (
     carbon_filter_wear_multiplier,
@@ -58,8 +59,14 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
     targets = snapshot.targets
     now = snapshot.now_utc
 
-    dt_seconds = _compute_dt_seconds(now, snapshot.counters.last_tick_utc)
+    raw_dt_seconds = _compute_raw_dt_seconds(now, snapshot.counters.last_tick_utc)
+    dt_seconds = min(600.0, raw_dt_seconds)
     next_wakeup = now + timedelta(seconds=DEFAULT_TICK_INTERVAL_SECONDS)
+
+    elapsed_since_lights_on_s = (
+        (time_to_minutes(snapshot.local_time) - time_to_minutes(cfg.lights_on_time)) % 1440.0
+    ) * 60.0
+    crossed_lights_on = raw_dt_seconds > 0.0 and elapsed_since_lights_on_s < raw_dt_seconds
 
     photo_win = evaluate_photoperiod_window(
         snapshot.local_time,
@@ -177,6 +184,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         updated_counters = _update_counters(
             snapshot,
             dt_seconds=dt_seconds,
+            crossed_lights_on=crossed_lights_on,
             is_lights_on=False,
             light_level_pct=0.0,
             grow_metrics=grow_metrics,
@@ -228,6 +236,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
     updated_counters = _update_counters(
         snapshot,
         dt_seconds=dt_seconds,
+        crossed_lights_on=crossed_lights_on,
         is_lights_on=light_decision.turn_on,
         light_level_pct=light_decision.level_pct,
         grow_metrics=grow_metrics,
@@ -518,7 +527,9 @@ def _compute_climate_and_fan_plan(
         desired_exhaust = min(effective_fan_cap, max(min_exhaust, 70.0))
         exhaust_prio = PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
         exhaust_reason = "pre_dark_purge"
-    elif need_humidifying or need_heating:
+    elif (need_heating and not mold_risk) or (
+        need_humidifying and not need_cooling and not need_drying
+    ):
         desired_exhaust = min_exhaust
         exhaust_prio = PriorityTier.P3_AGRONOMIC_TARGET
         exhaust_reason = "retain_heat_or_moisture"
@@ -686,6 +697,16 @@ def _compute_climate_and_fan_plan(
         safety_events=safety_events,
     )
 
+    has_cooler = bool(_by_role(snapshot.actuators, ActuatorRole.COOLER))
+    has_heater = bool(_by_role(snapshot.actuators, ActuatorRole.HEATER))
+    has_dehum = bool(_by_role(snapshot.actuators, ActuatorRole.DEHUMIDIFIER))
+    has_hum = bool(_by_role(snapshot.actuators, ActuatorRole.HUMIDIFIER))
+
+    actual_cooler_on = any(c.role is ActuatorRole.COOLER and c.turn_on for c in commands)
+    actual_heater_on = any(c.role is ActuatorRole.HEATER and c.turn_on for c in commands)
+    actual_dehum_on = any(c.role is ActuatorRole.DEHUMIDIFIER and c.turn_on for c in commands)
+    actual_hum_on = any(c.role is ActuatorRole.HUMIDIFIER and c.turn_on for c in commands)
+
     status, reason, prio = _resolve_headline_status(
         snapshot=snapshot,
         light_thermal_shutoff=light_decision.thermal_shutoff_active,
@@ -693,15 +714,15 @@ def _compute_climate_and_fan_plan(
         empty_tank_detected=empty_tank_detected,
         lung_window_open=bool(snapshot.lung_room and snapshot.lung_room.contact_open),
         in_pre_dark_purge=photo_win.in_pre_dark_purge,
-        want_cooler=want_cooler,
+        want_cooler=has_cooler and (want_cooler or actual_cooler_on),
         need_cooling=need_cooling,
         can_vent_cool=can_vent_cool,
-        want_heater=want_heater,
-        want_dehum=want_dehum,
+        want_heater=has_heater and (want_heater or actual_heater_on),
+        want_dehum=has_dehum and (want_dehum or actual_dehum_on),
         mold_risk=mold_risk,
-        want_hum=want_hum,
+        want_hum=has_hum and (want_hum or actual_hum_on),
     )
-    active_moisture = want_hum or want_dehum
+    active_moisture = actual_hum_on or actual_dehum_on
     return (
         tuple(commands),
         status,
@@ -1041,6 +1062,7 @@ def _update_counters(
     snapshot: TickSnapshot,
     *,
     dt_seconds: float,
+    crossed_lights_on: bool,
     is_lights_on: bool,
     light_level_pct: float,
     grow_metrics: PsychrometricMetrics | None,
@@ -1052,9 +1074,16 @@ def _update_counters(
     prev = snapshot.counters
     dt_hours = dt_seconds / _SECONDS_PER_HOUR
 
-    # Reset daily DLI at lights-on transition when entering early minutes of photoperiod
+    # Reset daily DLI at lights-on transition when crossing into a new photoperiod day
+    base_dli = (
+        0.0
+        if (
+            crossed_lights_on or snapshot.targets.lock_light_off or snapshot.targets.hours_on <= 0.0
+        )
+        else prev.accumulated_dli_mol_m2_d
+    )
     dli = integrate_dli_step(
-        prev.accumulated_dli_mol_m2_d,
+        base_dli,
         dt_seconds=dt_seconds,
         is_lights_on=is_lights_on,
         measured_ppfd_umol=snapshot.growbox.ppfd_umol,
@@ -1109,11 +1138,10 @@ def _update_counters(
     )
 
 
-def _compute_dt_seconds(now_utc: datetime, last_tick_utc: datetime | None) -> float:
+def _compute_raw_dt_seconds(now_utc: datetime, last_tick_utc: datetime | None) -> float:
     if last_tick_utc is None:
         return 0.0
-    raw = (now_utc - last_tick_utc).total_seconds()
-    return min(600.0, max(0.0, raw))
+    return max(0.0, (now_utc - last_tick_utc).total_seconds())
 
 
 def _by_role(

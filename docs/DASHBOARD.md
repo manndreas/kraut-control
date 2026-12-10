@@ -19,18 +19,22 @@ All dashboard generation runs in Python via WebSocket
 
 ## Option A — Live Auto-Updating Strategy Dashboard
 
-1. In Home Assistant, go to **Settings → Dashboards → Resources** (enable
-   *Advanced Mode* in your user profile if **Resources** is hidden) and add:
-   - **URL:** `/kraut_control_static/kraut-control-strategy.js`
-   - **Resource type:** *JavaScript Module*
-2. Create a new dashboard in **Settings → Dashboards → Add Dashboard**, open its
+KrautControl automatically registers `/kraut_control_static/kraut-control-strategy.js`
+with the Home Assistant frontend at startup.
+
+1. Create a new dashboard in **Settings → Dashboards → Add Dashboard**, open its
    **Raw configuration editor** (three-dots menu), and paste:
 
-```yaml
-strategy:
-  type: custom:kraut-control
-  title: KrautControl
-```
+   ```yaml
+   strategy:
+     type: custom:kraut-control
+     title: KrautControl
+   ```
+
+2. *(Fallback for custom YAML-mode Lovelace setups only)*: If your Home
+   Assistant frontend manages Lovelace resources manually, add
+   `/kraut_control_static/kraut-control-strategy.js` as a *JavaScript Module*
+   under **Settings → Dashboards → Resources**.
 
 Every time you add a growbox, irrigation zone, lung room, or curing jar, the
 dashboard updates itself automatically.

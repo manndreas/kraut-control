@@ -31,6 +31,7 @@ from .engine.models import GrowthPhase, OperatingMode, PersistentCounters
 from .frontend import async_setup_frontend
 from .migration import async_migrate_entry
 from .models import KrautControlConfigEntry, KrautControlRuntimeData
+from .repairs import delete_entry_repair_issues
 from .services import async_setup_services
 from .store import KrautControlStore
 
@@ -94,10 +95,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
             last_tick_utc=prev.last_tick_utc,
             stability_score_ema=prev.stability_score_ema,
         )
+        if (
+            state.active_phase
+            in (GrowthPhase.STRETCH, GrowthPhase.EARLY_FLOWER, GrowthPhase.LATE_FLOWER)
+            and state.flower_started_at is None
+        ):
+            state.flower_started_at = state.counters.phase_started_at
         await store.async_save(state)
 
     startup_grace = StartupGraceTracker(hass)
     startup_grace.async_start()
+    entry.async_on_unload(startup_grace.async_stop)
 
     hold_minutes = float(entry.options.get(CONF_MANUAL_HOLD_MINUTES, DEFAULT_MANUAL_HOLD_MINUTES))
     override_tracker = ManualOverrideTracker(hass, hold_minutes=hold_minutes)
@@ -121,8 +129,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
         domain_arbiter=domain_arbiter,
     )
     override_tracker.async_start()
+    entry.async_on_unload(override_tracker.async_stop)
     await coordinator.async_config_entry_first_refresh()
     coordinator.async_start_listeners()
+    entry.async_on_unload(coordinator.async_stop_listeners)
 
     entry.runtime_data = KrautControlRuntimeData(
         store=store,
@@ -150,7 +160,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: KrautControlConfigEntry
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry[Any]) -> None:
-    """Remove persisted growbox storage when a ConfigEntry is deleted."""
+    """Remove persisted growbox storage and repair issues when a ConfigEntry is deleted."""
+    delete_entry_repair_issues(hass, entry.entry_id)
     await KrautControlStore(hass, entry.entry_id).async_remove()
 
 

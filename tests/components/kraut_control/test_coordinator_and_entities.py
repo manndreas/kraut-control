@@ -537,3 +537,130 @@ async def test_multi_tent_shared_lung_room_custom_recipe_and_curing_jar_entities
     # Unloading both tents unregisters and cleans up the shared room runtime
     assert await hass.config_entries.async_unload(tent_a.entry_id)
     assert await hass.config_entries.async_unload(tent_b.entry_id)
+
+
+async def test_autoflower_recipe_hours_multi_phase_flower_days_and_shared_climate(
+    hass: HomeAssistant,
+    freezer: Any,
+) -> None:
+    """Verify Autoflower custom recipe hours, multi-stage flower_days, & shared climate."""
+    from datetime import timedelta
+
+    calls = _track_service_calls(hass)
+    if not hass.services.has_service(CLIMATE_DOMAIN, SERVICE_SET_HVAC_MODE):
+        hass.services.async_register(CLIMATE_DOMAIN, SERVICE_SET_HVAC_MODE, lambda _c: None)
+    if not hass.services.has_service(CLIMATE_DOMAIN, SERVICE_SET_TEMPERATURE):
+        hass.services.async_register(CLIMATE_DOMAIN, SERVICE_SET_TEMPERATURE, lambda _c: None)
+
+    hass.states.async_set("sensor.auto_t", "17.5")
+    hass.states.async_set("sensor.auto_h", "50.0")
+    hass.states.async_set("climate.shared_split", HVACMode.OFF)
+    hass.states.async_set("sensor.out_temp", "28.5", {"device_class": "temperature"})
+    freezer.tick(timedelta(minutes=4))
+
+    s1 = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    fid = str(s1["flow_id"])
+    await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_NAME: "Auto MiniSplit Tent",
+            CONF_TEMP_SENSORS: ["sensor.auto_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.auto_h"],
+            CONF_GENETICS_TYPE: "autoflower",
+            CONF_INITIAL_PHASE: "stretch",
+            CONF_PHASE_DAY: 14,
+        },
+    )
+    await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_LIGHTS_ON_TIME: "00:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+        },
+    )
+    done = await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_HEATER: "climate.shared_split",
+            CONF_COOLER: "climate.shared_split",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+    )
+    entry = done.get("result")
+    assert entry is not None
+
+    # Link outdoor temperature sensor.* via OptionsFlow
+    opt_menu = await hass.config_entries.options.async_init(entry.entry_id)
+    opt_aux = await hass.config_entries.options.async_configure(
+        str(opt_menu["flow_id"]),
+        {"next_step_id": "auxiliary_sensors"},
+    )
+    await hass.config_entries.options.async_configure(
+        str(opt_aux["flow_id"]),
+        {CONF_OUTDOOR_WEATHER_ENTITY: "sensor.out_temp"},
+    )
+    await hass.async_block_till_done()
+
+    # Cold 17.5°C tent with shared heater==cooler sets HVACMode.HEAT without turning itself OFF!
+    split_hvac_calls = [
+        c["service_data"]["hvac_mode"]
+        for c in calls
+        if c.get("domain") == "climate"
+        and c.get("service") == "set_hvac_mode"
+        and c.get("service_data", {}).get("entity_id") == "climate.shared_split"
+    ]
+    assert split_hvac_calls[-1] == "heat"
+
+    coord = entry.runtime_data.coordinator
+    assert coord.data.snapshot.outdoor is not None
+    assert coord.data.snapshot.outdoor.temperature_c == pytest.approx(28.5)
+
+    hass.states.async_set("sensor.out_temp", "55.0", {"device_class": "humidity"})
+    await coord.async_refresh()
+    assert coord.data.snapshot.outdoor is not None
+    assert coord.data.snapshot.outdoor.relative_humidity_pct == pytest.approx(55.0)
+    hass.states.async_set("sensor.out_temp", "bad_val")
+    await coord.async_refresh()
+    assert coord.data.snapshot.outdoor is None
+
+    # Custom recipe with photoperiod_hours_on=20.0 overrides default autoflower_hours_on (18.0)!
+    rec = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_TYPE_PHASE_RECIPE),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(rec["flow_id"]),
+        {
+            CONF_RECIPE_NAME: "Auto 20h Boost",
+            CONF_BASE_PHASE: "early_flower",
+            CONF_PHOTOPERIOD_HOURS_ON: 20.0,
+            CONF_DAY_TEMP_LOW_C: 24.0,
+            CONF_DAY_TEMP_HIGH_C: 26.0,
+            CONF_NIGHT_TEMP_LOW_C: 20.0,
+            CONF_NIGHT_TEMP_HIGH_C: 22.0,
+            CONF_TARGET_RH_LOW_PCT: 48.0,
+            CONF_TARGET_RH_HIGH_PCT: 54.0,
+            CONF_TARGET_VPD_LOW_KPA: 1.1,
+            CONF_TARGET_VPD_HIGH_KPA: 1.4,
+        },
+    )
+    await hass.async_block_till_done()
+    coord = entry.runtime_data.coordinator
+    rec_id = next(iter(coord.custom_recipe_subentries))
+    await coord.async_select_phase_option(f"recipe:{rec_id}")
+    assert coord.data.snapshot.targets.hours_on == 20.0
+
+    # Adjust phase_day while in flower with completed_flower_days == 0 and > 0
+    await coord.async_set_phase_day(25)
+    assert coord.stored_state.flower_started_at is not None
+
+    # Transition Stretch/Flower -> Drying -> early_flower -> set_phase_day -> Drying -> finish_run!
+    await coord.async_select_phase_option("drying")
+    assert coord.stored_state.completed_flower_days >= 25
+    await coord.async_select_phase_option("early_flower")
+    await coord.async_set_phase_day(5)
+    await coord.async_select_phase_option("drying")
+    await coord.async_finish_run()
+    assert coord.stored_state.last_run_summary is not None
+    assert coord.stored_state.last_run_summary.flower_days >= 25

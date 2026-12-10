@@ -13,7 +13,7 @@ from homeassistant.config_entries import (
     SubentryFlowResult,
 )
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import selector
+from homeassistant.helpers import selector, translation
 
 from .const import (
     CONF_CONTAINER_NAME,
@@ -95,6 +95,16 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
                     unique_id=config_entry_unique_id(room_name),
                 )
 
+        translations = await translation.async_get_translations(
+            self.hass,
+            self.hass.config.language,
+            "selector",
+            {DOMAIN},
+        )
+        new_room_label = translations.get(
+            f"component.{DOMAIN}.selector.shared_lung_room.options.{SHARED_LUNG_ROOM_NEW}",
+            "Configure a separate new Lung Room",
+        )
         options = [
             selector.SelectOptionDict(value=token, label=label)
             for token, (label, _) in shareable.items()
@@ -102,7 +112,7 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
         options.append(
             selector.SelectOptionDict(
                 value=SHARED_LUNG_ROOM_NEW,
-                label="Configure a separate new Lung Room",
+                label=new_room_label,
             )
         )
         return self.async_show_form(

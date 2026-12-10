@@ -395,6 +395,184 @@ def test_crop_steering_saturation_interval_advisor_standby_and_drift() -> None:
     assert man_mid.status is IrrigationZoneStatus.MANUAL_PULSE
 
 
+def test_exact_boundary_pulse_completion_and_mid_cycle_dripper_detachment() -> None:
+    """Verify exact watchdog/cap pulse completion and incremental dVWC dripper detachment."""
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+
+    # 1) pulse_seconds == max_pulse_watchdog_seconds == daily_max_seconds == 20s:
+    # Completing the single 20s pulse at t=20s succeeds cleanly without false lockout!
+    exact_cfg = IrrigationZoneConfig(
+        zone_id="z_exact",
+        name="Single Daily Shot",
+        actuator_id="switch.pump",
+        substrate=SubstrateType.STANDARD_SOIL,
+        mode=IrrigationMode.INTERVAL,
+        interval_hours=24.0,
+        pulse_seconds=20.0,
+        max_pulse_watchdog_seconds=20.0,
+        daily_max_seconds=20.0,
+    )
+    started = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        photoperiod=_midday_window(),
+        config=exact_cfg,
+        telemetry=IrrigationZoneTelemetry(),
+    )
+    assert started.status is IrrigationZoneStatus.PULSING
+
+    completed = evaluate_irrigation_zone(
+        now_utc=now + timedelta(seconds=20),
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        photoperiod=_midday_window(),
+        config=exact_cfg,
+        telemetry=IrrigationZoneTelemetry(actuator_is_on=True),
+        state=started.state,
+        dt_seconds=20.0,
+    )
+    assert completed.status is IrrigationZoneStatus.IDLE
+    assert completed.state.locked_status is None
+    assert completed.state.last_completed_watering_at == now + timedelta(seconds=20)
+
+    # Subsequent idle tick at daily_s == 20.0 stays IDLE cleanly; manual extra pulse hits cap!
+    idle_next = evaluate_irrigation_zone(
+        now_utc=now + timedelta(minutes=1),
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        photoperiod=_midday_window(),
+        config=exact_cfg,
+        telemetry=IrrigationZoneTelemetry(),
+        state=completed.state,
+    )
+    assert idle_next.status is IrrigationZoneStatus.IDLE
+
+    over_cap = evaluate_irrigation_zone(
+        now_utc=now + timedelta(minutes=2),
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        photoperiod=_midday_window(),
+        config=IrrigationZoneConfig(
+            zone_id="z_exact",
+            name="Single Daily Shot",
+            actuator_id="switch.pump",
+            substrate=SubstrateType.COCO_ROCKWOOL,
+            mode=IrrigationMode.MOISTURE_AUTOPILOT,
+            pulse_seconds=10.0,
+            daily_max_seconds=20.0,
+        ),
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=30.0),
+        state=IrrigationZonePersistentState(daily_runtime_seconds=20.0),
+    )
+    assert over_cap.status is IrrigationZoneStatus.LOCKED_DAILY_CAP
+
+    # 2) Mid-cycle dripper detachment + transient None BLE dropout preservation!
+    coco_cfg = IrrigationZoneConfig(
+        zone_id="z_coco",
+        name="Coco Pot",
+        actuator_id="valve.coco",
+        substrate=SubstrateType.COCO_ROCKWOOL,
+        mode=IrrigationMode.MOISTURE_AUTOPILOT,
+        pulse_seconds=12.0,
+        daily_max_seconds=300.0,
+    )
+    # Pulse 1 raises VWC from 34% -> 38% (+4% >= 2%): advances anchor to 38%!
+    p1 = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=coco_cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=34.0),
+    )
+    now += timedelta(seconds=12)
+    s1 = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=coco_cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=34.0),
+        state=p1.state,
+        dt_seconds=12.0,
+    )
+    # After Soak 1, VWC is 38.0% -> advances baseline to 38.0% and immediately starts Pulse 2!
+    now += timedelta(minutes=5)
+    p2 = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=coco_cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=38.0),
+        state=s1.state,
+    )
+    assert p2.status is IrrigationZoneStatus.PULSING
+    assert p2.state.cycle_baseline_vwc_pct == 38.0
+    assert p2.state.pulses_in_current_cycle == 0
+
+    # Dripper detaches now! Pulse 2 finishes, then BLE probe drops None for 1 tick at soak end
+    now += timedelta(seconds=12)
+    s2 = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=coco_cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=38.0),
+        state=p2.state,
+        dt_seconds=12.0,
+    )
+    now += timedelta(minutes=5)
+    ble_dropout = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=coco_cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=None),
+        state=s2.state,
+    )
+    assert ble_dropout.status is IrrigationZoneStatus.IDLE
+    assert ble_dropout.state.cycle_baseline_vwc_pct == 38.0
+    assert ble_dropout.state.pulses_in_current_cycle == 1
+
+    # Probe reconnects still flat at 38.2%: Pulse 3 runs and locks out on NO_MOISTURE_RESPONSE!
+    now += timedelta(seconds=30)
+    p3 = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=coco_cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=38.2),
+        state=ble_dropout.state,
+    )
+    now += timedelta(seconds=12)
+    s3 = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=coco_cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=38.2),
+        state=p3.state,
+        dt_seconds=12.0,
+    )
+    now += timedelta(minutes=5)
+    locked = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        photoperiod=_midday_window(),
+        config=coco_cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=38.2),
+        state=s3.state,
+    )
+    assert locked.status is IrrigationZoneStatus.LOCKED_NO_MOISTURE_RESPONSE
+
+
 async def test_irrigation_subentry_entities_water_now_and_lockout_reset_in_ha(
     hass: HomeAssistant,
 ) -> None:

@@ -238,9 +238,11 @@ def resolve_effective_targets(
         rh_high = min(rh_high, akf_max_rh_pct)
         rh_low = min(rh_low, rh_high)
 
+    clamped_low = min(MAX_VALID_RH_PCT, max(MIN_VALID_RH_PCT, round(rh_low, 2)))
+    clamped_high = min(MAX_VALID_RH_PCT, max(clamped_low, round(rh_high, 2)))
     target_rh = RangeBand(
-        low=max(MIN_VALID_RH_PCT, round(rh_low, 2)),
-        high=min(MAX_VALID_RH_PCT, round(rh_high, 2)),
+        low=clamped_low,
+        high=clamped_high,
     )
 
     day_temp = profile.day_temp_c.shifted(day_temp_offset_c)

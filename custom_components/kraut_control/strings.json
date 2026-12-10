@@ -51,6 +51,11 @@
         "interval": "Schedule / Interval (no soil probe needed)",
         "moisture_autopilot": "Soil-Moisture Autopilot (Pulse & Soak)"
       }
+    },
+    "shared_lung_room": {
+      "options": {
+        "__new__": "Configure a separate new Lung Room"
+      }
     }
   },
   "config": {
@@ -912,7 +917,7 @@
   },
   "exceptions": {
     "no_target_growbox_found": {
-      "message": "No loaded KrautControl growbox matched the specified target device or entity."
+      "message": "No loaded KrautControl growbox matched the specified target area, device, or entity."
     }
   },
   "system_health": {

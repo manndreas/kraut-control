@@ -102,13 +102,16 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
     assert reloaded.last_run_summary.flower_days == 63
     assert reloaded.last_run_summary.average_stability_score == pytest.approx(94.2)
 
-    # Malformed fields fall back without raising
+    # Malformed fields (including bools and NaN/Inf) fall back without raising
     corrupted = StoredGrowboxState.from_dict(
         {
             "active_phase": "bogus",
             "operating_mode": 999,
             "run_started_at": "",
-            "accumulated_dli_mol_m2_d": "bad",
+            "accumulated_dli_mol_m2_d": True,
+            "pi_integral_error": float("nan"),
+            "stability_score_ema": False,
+            "completed_flower_days": True,
             "daily_irrigation_seconds": {"ok": 12, "bad": "str"},
             "daily_budget_date": "",
             "last_run_summary": {"finished_at": None},
@@ -117,6 +120,9 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
     assert corrupted.active_phase is GrowthPhase.EARLY_VEG
     assert corrupted.operating_mode is OperatingMode.AUTOPILOT
     assert corrupted.counters.accumulated_dli_mol_m2_d == 0.0
+    assert corrupted.counters.pi_integral_error == 0.0
+    assert corrupted.counters.stability_score_ema == 100.0
+    assert corrupted.completed_flower_days == 0
     assert corrupted.counters.daily_irrigation_seconds == (("ok", 12.0),)
     assert corrupted.last_run_summary is None
 

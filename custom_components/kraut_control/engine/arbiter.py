@@ -98,13 +98,15 @@ def arbitrate_lung_room(
 
     if window_open:
         # Pause active room conditioning while windows are open to avoid wasting energy
+        seen_ids: set[str] = set()
         for act_id, role in (
             (targets.dehumidifier_id, ActuatorRole.DEHUMIDIFIER),
             (targets.humidifier_id, ActuatorRole.HUMIDIFIER),
             (targets.cooler_id, ActuatorRole.COOLER),
             (targets.heater_id, ActuatorRole.HEATER),
         ):
-            if act_id is not None:
+            if act_id is not None and act_id not in seen_ids:
+                seen_ids.add(act_id)
                 commands.append(
                     ActuatorCommand(
                         actuator_id=act_id,
@@ -189,48 +191,99 @@ def arbitrate_lung_room(
                 reason_key="arbiter_room_humidify" if run_hum else "idle",
             )
         )
-    if targets.cooler_id is not None:
-        commands.append(
-            ActuatorCommand(
-                actuator_id=targets.cooler_id,
-                role=ActuatorRole.COOLER,
-                turn_on=run_cool,
-                priority=cool_demands[0].priority if run_cool else PriorityTier.P3_AGRONOMIC_TARGET,
-                reason_key="arbiter_room_cool" if run_cool else "idle",
+    if targets.cooler_id is not None and targets.cooler_id == targets.heater_id:
+        if run_cool:
+            commands.append(
+                ActuatorCommand(
+                    actuator_id=targets.cooler_id,
+                    role=ActuatorRole.COOLER,
+                    turn_on=True,
+                    preset_mode="cool",
+                    priority=cool_demands[0].priority,
+                    reason_key="arbiter_room_cool",
+                )
             )
-        )
-    if targets.heater_id is not None:
-        commands.append(
-            ActuatorCommand(
-                actuator_id=targets.heater_id,
-                role=ActuatorRole.HEATER,
-                turn_on=run_heat,
-                priority=heat_demands[0].priority if run_heat else PriorityTier.P3_AGRONOMIC_TARGET,
-                reason_key="arbiter_room_heat" if run_heat else "idle",
+        elif run_heat:
+            commands.append(
+                ActuatorCommand(
+                    actuator_id=targets.cooler_id,
+                    role=ActuatorRole.HEATER,
+                    turn_on=True,
+                    preset_mode="heat",
+                    priority=heat_demands[0].priority,
+                    reason_key="arbiter_room_heat",
+                )
             )
-        )
+        else:
+            commands.append(
+                ActuatorCommand(
+                    actuator_id=targets.cooler_id,
+                    role=ActuatorRole.COOLER,
+                    turn_on=False,
+                    priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                    reason_key="idle",
+                )
+            )
+    else:
+        if targets.cooler_id is not None:
+            commands.append(
+                ActuatorCommand(
+                    actuator_id=targets.cooler_id,
+                    role=ActuatorRole.COOLER,
+                    turn_on=run_cool,
+                    priority=(
+                        cool_demands[0].priority if run_cool else PriorityTier.P3_AGRONOMIC_TARGET
+                    ),
+                    reason_key="arbiter_room_cool" if run_cool else "idle",
+                )
+            )
+        if targets.heater_id is not None:
+            commands.append(
+                ActuatorCommand(
+                    actuator_id=targets.heater_id,
+                    role=ActuatorRole.HEATER,
+                    turn_on=run_heat,
+                    priority=(
+                        heat_demands[0].priority if run_heat else PriorityTier.P3_AGRONOMIC_TARGET
+                    ),
+                    reason_key="arbiter_room_heat" if run_heat else "idle",
+                )
+            )
 
-    # Room ventilation: boost for dehumidification/cooling beats throttling for humidification
+    # Room ventilation: boost for dehumidification/cooling vs throttling for humidification
     throttled = False
     if targets.ventilation_id is not None:
-        boost_candidates = [
-            d.desired_ventilation_pct
+        boost_demands = [
+            d
             for d in ranked
             if d.desired_ventilation_pct is not None and d.desired_ventilation_pct > 0.0
         ]
-        if boost_candidates and not run_hum:
-            vent_pct = max(boost_candidates)
+        throttle_demands = [d for d in hum_demands if d.throttle_ventilation]
+        boost_outranks_throttle = bool(boost_demands) and (
+            not (run_hum and throttle_demands)
+            or (int(boost_demands[0].priority), _PHASE_SENSITIVITY_RANK[boost_demands[0].phase])
+            <= (
+                int(throttle_demands[0].priority),
+                _PHASE_SENSITIVITY_RANK[throttle_demands[0].phase],
+            )
+        )
+        if boost_outranks_throttle:
+            vent_pct = max(
+                d.desired_ventilation_pct
+                for d in boost_demands
+                if d.desired_ventilation_pct is not None
+            )
             commands.append(
                 ActuatorCommand(
                     actuator_id=targets.ventilation_id,
                     role=ActuatorRole.ROOM_VENTILATION,
                     turn_on=True,
                     level_pct=vent_pct,
-                    priority=leader.priority,
+                    priority=boost_demands[0].priority,
                     reason_key="arbiter_room_ventilation_boost",
                 )
             )
-        elif run_hum and any(d.throttle_ventilation for d in hum_demands):
+        elif run_hum and throttle_demands:
             throttled = True
             commands.append(
                 ActuatorCommand(

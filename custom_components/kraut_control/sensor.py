@@ -32,6 +32,7 @@ from .const import (
     CONF_EC_SENSOR,
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_EXHAUST_FAN,
+    CONF_EXHAUST_POWER_SENSOR,
     CONF_GROW_LIGHT,
     CONF_PH_SENSOR,
     CONF_POWER_SENSOR,
@@ -89,7 +90,8 @@ def _has_akf(coord: KrautControlCoordinator) -> bool:
 
 def _has_power_telemetry(coord: KrautControlCoordinator) -> bool:
     return bool(
-        coord.entry.options.get(CONF_POWER_SENSOR) or coord.entry.data.get("exhaust_power_sensor")
+        coord.entry.options.get(CONF_POWER_SENSOR)
+        or coord.entry.data.get(CONF_EXHAUST_POWER_SENSOR)
     )
 
 
@@ -183,6 +185,7 @@ GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
     KrautControlSensorDescription(
         key="absolute_humidity",
         translation_key="absolute_humidity",
+        device_class=SensorDeviceClass.ABSOLUTE_HUMIDITY,
         native_unit_of_measurement="g/m³",
         state_class=SensorStateClass.MEASUREMENT,
         entity_category=EntityCategory.DIAGNOSTIC,
@@ -197,7 +200,7 @@ GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
     KrautControlSensorDescription(
         key="dew_point_spread",
         translation_key="dew_point_spread",
-        device_class=SensorDeviceClass.TEMPERATURE,
+        device_class=SensorDeviceClass.TEMPERATURE_DELTA,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         state_class=SensorStateClass.MEASUREMENT,
         entity_category=EntityCategory.DIAGNOSTIC,
@@ -257,6 +260,7 @@ GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
 LUNG_ROOM_ABSOLUTE_HUMIDITY_DESCRIPTION = KrautControlSensorDescription(
     key="lung_room_absolute_humidity",
     translation_key="lung_room_absolute_humidity",
+    device_class=SensorDeviceClass.ABSOLUTE_HUMIDITY,
     native_unit_of_measurement="g/m³",
     state_class=SensorStateClass.MEASUREMENT,
     entity_category=EntityCategory.DIAGNOSTIC,
@@ -413,7 +417,7 @@ class KrautControlLifetimeEnergySensor(KrautControlEntity, RestoreSensor):
         current_run = self.coordinator.data.result.counters.energy_kwh_current_run
         delta = current_run - self._last_seen_run_kwh
         if delta > 0.0:
-            self._restored_total_kwh = round(self._restored_total_kwh + delta, 4)
+            self._restored_total_kwh += delta
         self._last_seen_run_kwh = current_run
         return round(self._restored_total_kwh, 4)
 

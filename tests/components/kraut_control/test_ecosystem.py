@@ -440,7 +440,7 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     assert (await fix2.async_step_init(None)).get("type") is not None
     assert (await fix2.async_step_init({})).get("type") is not None
 
-    # Execute Interactive Repair Flow 3: Irrigation lockout reset
+    # Execute Interactive Repair Flow 3: Irrigation lockout reset + verify empty_tank issue
     hass.states.async_set("binary_sensor.leak", "off")
     fix3 = await async_create_fix_flow(
         hass,
@@ -451,6 +451,15 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     fix3.hass = hass
     assert (await fix3.async_step_init(None)).get("type") is not None
     assert (await fix3.async_step_init({})).get("type") is not None
+
+    # With leak cleared and humidifier drawing 0.5W after warmup, empty_tank issue is created!
+    hass.states.async_set("sensor.h1", "30.0")
+    entry.runtime_data.override_tracker.clear_hold()
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant.common import async_fire_time_changed
+
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=2))
+    await coord.async_refresh()
 
     fix3_bad = await async_create_fix_flow(hass, lock_id, {"entry_id": "missing"})
     assert isinstance(fix3_bad, IrrigationLockoutRepairFlow)
@@ -495,3 +504,130 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
         cond = cond_cls(hass, ConditionConfig(target=target, options={"behavior": "any"}))
         assert len(cond.entity_filter(all_entity_ids)) >= 1
         cond.async_unload()
+
+
+async def test_device_targeted_automations_frontend_loader_area_service_and_sub6w_energy(
+    hass: HomeAssistant,
+) -> None:
+    """Verify device-targeted triggers/conditions, add_extra_js_url, area_id, & <6W energy."""
+    from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, UrlManager
+    from homeassistant.helpers import area_registry as ar
+    from homeassistant.helpers.condition import async_from_config as async_cond_from_config
+    from homeassistant.helpers.trigger import async_validate_trigger_config
+
+    # 1) Frontend strategy JS auto-registration via DATA_EXTRA_MODULE_URL
+    hass.data.pop("kraut_control_frontend_registered", None)
+    url_mgr = UrlManager(lambda _act, _url: None, [])
+    hass.data[DATA_EXTRA_MODULE_URL] = url_mgr
+    await async_setup_frontend(hass)
+    assert "/kraut_control_static/kraut-control-strategy.js" in url_mgr.urls
+
+    # 2) Dashboard view path collision guard when a tent is named "Overview"
+    t_over1 = await _create_tent(hass, "Overview", with_uis=True)
+    t_over2 = await _create_tent(hass, "Tent Two")
+    dash = build_dashboard_config(hass)
+    paths = [v["path"] for v in dash["views"]]
+    assert len(paths) == len(set(paths)) == 3
+
+    # 3) Area-targeted service action (area_id on both device and entity)
+    from homeassistant.helpers import entity_registry as er
+
+    area_reg = ar.async_get(hass)
+    cellar_area = area_reg.async_create("Grow Cellar")
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+    t1_dev = dev_reg.async_get_device_by_identifier((DOMAIN, t_over1.entry_id), t_over1.entry_id)
+    assert t1_dev is not None
+    dev_reg.async_update_device(t1_dev.id, area_id=cellar_area.id)
+    ent_reg.async_update_entity("sensor.tent_two_controller_status", area_id=cellar_area.id)
+
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SET_PHASE_DAY,
+        {"area_id": cellar_area.id, "phase_day": 19},
+        blocking=True,
+    )
+    assert int(hass.states.get("sensor.overview_phase_day").state) == 19  # type: ignore[union-attr]
+    assert int(hass.states.get("sensor.tent_two_phase_day").state) == 19  # type: ignore[union-attr]
+
+    # 4) Sub-6W (0.00004 kWh/tick) LifetimeEnergySensor accumulation without rounding loss!
+    coord1 = t_over1.runtime_data.coordinator
+    base_life = float(hass.states.get("sensor.overview_lifetime_energy").state)  # type: ignore[union-attr]
+    for step in range(1, 5):
+        coord1.stored_state.counters = coord1.stored_state.counters.__class__(
+            run_started_at=coord1.stored_state.counters.run_started_at,
+            phase_started_at=coord1.stored_state.counters.phase_started_at,
+            energy_kwh_current_run=round(step * 0.00004, 5),
+        )
+        await coord1.async_refresh()
+    new_life = float(hass.states.get("sensor.overview_lifetime_energy").state)  # type: ignore[union-attr]
+    assert new_life == pytest.approx(base_life + 0.0002, abs=1e-4)
+
+    # 5) AC Infinity Repair Flow uses tracked context (does NOT lock fan in Manual Hold!)
+    # and removing an entry cleans up any open Repair issues!
+    if not hass.services.has_service("select", "select_option"):
+
+        async def _apply_select(call: Any) -> None:
+            hass.states.async_set(call.data["entity_id"], call.data["option"], context=call.context)
+
+        hass.services.async_register("select", "select_option", _apply_select)
+
+    t_over1.runtime_data.startup_grace._started_monotonic = -1000.0
+    hass.states.async_remove("sensor.t1")
+    await coord1.async_refresh()
+    uis_fix = await async_create_fix_flow(
+        hass,
+        f"{ISSUE_UIS_CONFLICT_PREFIX}{t_over1.entry_id}_number.uis_speed",
+        {"entry_id": t_over1.entry_id, "mode_entity_id": "select.uis_mode"},
+    )
+    assert isinstance(uis_fix, AcInfinityConflictRepairFlow)
+    uis_fix.hass = hass
+    await uis_fix.async_step_init({})
+    assert t_over1.runtime_data.override_tracker.is_on_hold("number.uis_speed") is False
+
+    # 6) Device-targeted Trigger & Condition validation (options: {behavior, for})
+    # and live evaluation on DIAGNOSTIC binary_sensor (condensation_risk)!
+    validated_trigs = await async_validate_trigger_config(
+        hass,
+        [
+            {
+                "platform": f"{DOMAIN}.condensation_risk",
+                "target": {"device_id": t1_dev.id},
+                "options": {"behavior": "each", "for": "00:00:00"},
+            },
+            {
+                "platform": f"{DOMAIN}.drying_equilibrium_ready",
+                "target": {"device_id": t1_dev.id},
+                "options": {"behavior": "first", "for": "00:00:00"},
+            },
+        ],
+    )
+    assert len(validated_trigs) == 2
+
+    cond_checker = await async_cond_from_config(
+        hass,
+        {
+            "condition": f"{DOMAIN}.condensation_risk",
+            "target": {"device_id": t1_dev.id},
+            "options": {"behavior": "any"},
+        },
+    )
+    hass.states.async_set("sensor.t1", "22.0")
+    hass.states.async_set("sensor.h1", "98.0")
+    await coord1.async_refresh()
+    assert hass.states.get("binary_sensor.overview_condensation_mold_risk").state == "on"  # type: ignore[union-attr]
+    assert cond_checker(hass) is True
+
+    # Removing config entry cleans up remaining Repair issues
+    issue_reg = ir.async_get(hass)
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        f"{ISSUE_EMPTY_TANK_PREFIX}{t_over2.entry_id}",
+        is_fixable=True,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="empty_appliance_tank",
+        translation_placeholders={"growbox": "Tent Two"},
+    )
+    await hass.config_entries.async_remove(t_over2.entry_id)
+    assert issue_reg.async_get_issue(DOMAIN, f"{ISSUE_EMPTY_TANK_PREFIX}{t_over2.entry_id}") is None

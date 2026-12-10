@@ -185,8 +185,12 @@ async def test_config_flow_validation_and_full_reconfigure(hass: HomeAssistant) 
     )
     assert finished.get("type") is FlowResultType.ABORT
     assert finished.get("reason") == "reconfigure_successful"
+    await hass.async_block_till_done()
     assert entry.title == "Tent Alpha Renamed"
     assert CONF_GROW_LIGHT not in entry.data
+    # Persisted runtime state reflects reconfigured mode, phase, and phase_day!
+    assert entry.runtime_data.state.operating_mode.value == "advisor"  # type: ignore[attr-defined]
+    assert entry.runtime_data.state.active_phase.value == "late_flower"  # type: ignore[attr-defined]
 
 
 async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssistant) -> None:

@@ -137,13 +137,19 @@ def test_seedling_carbon_filter_moisture_protection_cap() -> None:
     assert akf_protected.effective_max_rh_pct == 68.0
     assert akf_protected.target_rh_pct == RangeBand(65.0, 68.0)
 
-    # Low custom AKF limit pulls both low and high bounds down cleanly
+    # Low custom AKF limit (including sub-1% edge bound) clamps cleanly without ValueError
     strict_akf = resolve_effective_targets(
         GrowthPhase.SEEDLING,
         carbon_filter_installed=True,
         akf_max_rh_pct=62.0,
     )
     assert strict_akf.target_rh_pct == RangeBand(62.0, 62.0)
+    zero_akf = resolve_effective_targets(
+        GrowthPhase.SEEDLING,
+        carbon_filter_installed=True,
+        akf_max_rh_pct=0.2,
+    )
+    assert zero_akf.target_rh_pct == RangeBand(1.0, 1.0)
 
     with_dome = resolve_effective_targets(
         GrowthPhase.SEEDLING,

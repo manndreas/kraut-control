@@ -225,9 +225,14 @@ def evaluate_irrigation_zone(
     # ------------------------------------------------------------------
     # Layer 3: Max-Pulse Runtime Watchdog (catches stuck relays / missed ticks)
     # ------------------------------------------------------------------
+    effective_watchdog_s = (
+        config.max_pulse_watchdog_seconds
+        if config.max_pulse_watchdog_seconds > config.pulse_seconds
+        else config.max_pulse_watchdog_seconds + 5.0
+    )
     if state.locked_status is IrrigationZoneStatus.LOCKED_PULSE_WATCHDOG or (
         state.pulse_started_at is not None
-        and (now_utc - state.pulse_started_at).total_seconds() >= config.max_pulse_watchdog_seconds
+        and (now_utc - state.pulse_started_at).total_seconds() >= effective_watchdog_s
     ):
         events.append(
             SafetyEvent(
@@ -251,9 +256,21 @@ def evaluate_irrigation_zone(
     # ------------------------------------------------------------------
     # Layer 4: Persistent Daily Runtime Cap
     # ------------------------------------------------------------------
+    target_pulse_dur = min(config.pulse_seconds, config.max_pulse_watchdog_seconds)
+    pulse_completing_now = (
+        state.pulse_started_at is not None
+        and (now_utc - state.pulse_started_at).total_seconds() >= target_pulse_dur
+    )
     if (
         state.locked_status is IrrigationZoneStatus.LOCKED_DAILY_CAP
-        or daily_s >= config.daily_max_seconds
+        or daily_s > config.daily_max_seconds + 0.5
+        or (
+            daily_s >= config.daily_max_seconds
+            and (
+                (state.pulse_started_at is not None and not pulse_completing_now)
+                or state.manual_pulse_requested
+            )
+        )
     ):
         events.append(
             SafetyEvent(
@@ -444,6 +461,9 @@ def evaluate_irrigation_zone(
     # ------------------------------------------------------------------
     # Soak Window & Closed-Loop ΔVWC Evaluation
     # ------------------------------------------------------------------
+    active_baseline = state.cycle_baseline_vwc_pct
+    active_pulses = state.pulses_in_current_cycle
+
     if state.soak_until is not None:
         if now_utc < state.soak_until:
             return IrrigationZoneResult(
@@ -469,32 +489,31 @@ def evaluate_irrigation_zone(
                 next_transition_utc=state.soak_until,
             )
 
-        # Soak finished: verify closed-loop ΔVWC response after max_unresponsive_pulses!
-        if (
-            telemetry.soil_moisture_vwc_pct is not None
-            and state.cycle_baseline_vwc_pct is not None
-            and state.pulses_in_current_cycle >= sub_profile.max_unresponsive_pulses
-            and (telemetry.soil_moisture_vwc_pct - state.cycle_baseline_vwc_pct)
-            < sub_profile.min_delta_vwc_pct
-        ):
-            events.append(
-                SafetyEvent(
-                    code=f"irrigation_no_vwc_response:{config.zone_id}",
-                    priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
-                    message_key="irrigation_no_soil_moisture_response",
+        # Soak finished: verify incremental ΔVWC response across unresponsive pulses!
+        if telemetry.soil_moisture_vwc_pct is not None and active_baseline is not None:
+            delta_vwc = telemetry.soil_moisture_vwc_pct - active_baseline
+            if delta_vwc >= sub_profile.min_delta_vwc_pct:
+                active_baseline = telemetry.soil_moisture_vwc_pct
+                active_pulses = 0
+            elif active_pulses >= sub_profile.max_unresponsive_pulses:
+                events.append(
+                    SafetyEvent(
+                        code=f"irrigation_no_vwc_response:{config.zone_id}",
+                        priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                        message_key="irrigation_no_soil_moisture_response",
+                    )
                 )
-            )
-            return _locked_result(
-                config=config,
-                status=IrrigationZoneStatus.LOCKED_NO_MOISTURE_RESPONSE,
-                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
-                reason_key="no_moisture_response_lockout",
-                daily_s=daily_s,
-                last_watered=state.last_completed_watering_at,
-                vwc_band=vwc_band,
-                events=events,
-                nutrient_drift=nutrient_drift,
-            )
+                return _locked_result(
+                    config=config,
+                    status=IrrigationZoneStatus.LOCKED_NO_MOISTURE_RESPONSE,
+                    priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                    reason_key="no_moisture_response_lockout",
+                    daily_s=daily_s,
+                    last_watered=state.last_completed_watering_at,
+                    vwc_band=vwc_band,
+                    events=events,
+                    nutrient_drift=nutrient_drift,
+                )
 
         # Target VWC reached -> complete Pulse & Soak session cleanly
         if (
@@ -531,7 +550,7 @@ def evaluate_irrigation_zone(
 
     should_start_pulse = False
     reason = "idle"
-    in_active_soak_cycle = state.pulses_in_current_cycle > 0
+    in_active_soak_cycle = active_pulses > 0 or active_baseline is not None
 
     if config.mode is IrrigationMode.INTERVAL:
         if state.last_completed_watering_at is None:
@@ -571,6 +590,26 @@ def evaluate_irrigation_zone(
                 )
 
     if should_start_pulse:
+        if remaining_budget <= 0.0:
+            events.append(
+                SafetyEvent(
+                    code=f"irrigation_daily_cap:{config.zone_id}",
+                    priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                    message_key="irrigation_daily_runtime_cap_reached",
+                )
+            )
+            return _locked_result(
+                config=config,
+                status=IrrigationZoneStatus.LOCKED_DAILY_CAP,
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                reason_key="daily_runtime_cap_cutoff",
+                daily_s=daily_s,
+                last_watered=state.last_completed_watering_at,
+                vwc_band=vwc_band,
+                events=events,
+                nutrient_drift=nutrient_drift,
+            )
+
         if operating_mode is OperatingMode.ADVISOR:
             return IrrigationZoneResult(
                 zone_id=config.zone_id,
@@ -593,8 +632,8 @@ def evaluate_irrigation_zone(
             )
 
         baseline = (
-            state.cycle_baseline_vwc_pct
-            if in_active_soak_cycle and state.cycle_baseline_vwc_pct is not None
+            active_baseline
+            if in_active_soak_cycle and active_baseline is not None
             else telemetry.soil_moisture_vwc_pct
         )
         end_at = now_utc + timedelta(seconds=bounded_pulse_s)
@@ -613,7 +652,7 @@ def evaluate_irrigation_zone(
                 pulse_started_at=now_utc,
                 last_completed_watering_at=state.last_completed_watering_at,
                 cycle_baseline_vwc_pct=baseline,
-                pulses_in_current_cycle=state.pulses_in_current_cycle,
+                pulses_in_current_cycle=active_pulses,
             ),
             target_vwc_band=vwc_band,
             safety_events=tuple(events),
@@ -621,6 +660,8 @@ def evaluate_irrigation_zone(
             next_transition_utc=end_at,
         )
 
+    preserved_baseline = active_baseline if telemetry.soil_moisture_vwc_pct is None else None
+    preserved_pulses = active_pulses if telemetry.soil_moisture_vwc_pct is None else 0
     return IrrigationZoneResult(
         zone_id=config.zone_id,
         status=IrrigationZoneStatus.IDLE,
@@ -634,6 +675,8 @@ def evaluate_irrigation_zone(
         state=IrrigationZonePersistentState(
             daily_runtime_seconds=daily_s,
             last_completed_watering_at=state.last_completed_watering_at,
+            cycle_baseline_vwc_pct=preserved_baseline,
+            pulses_in_current_cycle=preserved_pulses,
         ),
         target_vwc_band=vwc_band,
         safety_events=tuple(events),

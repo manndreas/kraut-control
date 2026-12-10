@@ -167,6 +167,13 @@ from .store import KrautControlStore, LastRunSummary, StoredGrowboxState
 
 _LOGGER = logging.getLogger(__name__)
 _CUSTOM_PHASE_PREFIX = "recipe:"
+_FLOWER_PHASES = frozenset(
+    {
+        GrowthPhase.STRETCH,
+        GrowthPhase.EARLY_FLOWER,
+        GrowthPhase.LATE_FLOWER,
+    }
+)
 
 
 @dataclass(slots=True)
@@ -175,6 +182,7 @@ class _SharedRoomRuntime:
 
     room_key: str
     targets: SharedLungRoomTargets
+    override_tracker: ManualOverrideTracker
     adapters: dict[str, HardwareAdapter]
     ventilation_adapter: RoomVentilationAdapter | None
     standby_policy: StandbyReleasePolicy
@@ -212,10 +220,16 @@ class LungRoomDomainCoordinator:
         subentry: ConfigSubentry,
         override_tracker: ManualOverrideTracker,
     ) -> str:
-        """Register or attach to a shared Lung Room runtime from ``subentry``."""
+        """Register or refresh a shared Lung Room runtime from ``subentry``."""
         room_key = config_entry_unique_id(str(subentry.data.get("room_name", subentry.title)))
-        if room_key in self._rooms:
-            return room_key
+        existing = self._rooms.get(room_key)
+        room_tracker = (
+            existing.override_tracker
+            if existing is not None
+            else ManualOverrideTracker(self._hass, hold_minutes=override_tracker.hold_minutes)
+        )
+        room_tracker.async_stop()
+        room_tracker.set_hold_minutes(override_tracker.hold_minutes)
 
         data = subentry.data
         vent_id = _opt_str(data.get(CONF_ROOM_VENTILATION_ENTITY))
@@ -234,8 +248,14 @@ class LungRoomDomainCoordinator:
                 role=ActuatorRole.ROOM_VENTILATION,
                 primary_entity_id=vent_id,
                 extract_fan_entity_id=extract_id,
-                override_tracker=override_tracker,
+                override_tracker=room_tracker,
             )
+            if (
+                existing is not None
+                and existing.ventilation_adapter is not None
+                and existing.ventilation_adapter._transient_snapshot is not None
+            ):
+                vent_adapter._transient_snapshot = existing.ventilation_adapter._transient_snapshot
             adapters[vent_id] = vent_adapter
 
         for entity_id, role in (
@@ -248,7 +268,7 @@ class LungRoomDomainCoordinator:
                     self._hass,
                     entity_id=entity_id,
                     role=role,
-                    override_tracker=override_tracker,
+                    override_tracker=room_tracker,
                 )
         for cov_id in covers:
             if cov_id not in adapters:
@@ -256,8 +276,10 @@ class LungRoomDomainCoordinator:
                     self._hass,
                     entity_id=cov_id,
                     role=ActuatorRole.SHADING_COVER,
-                    override_tracker=override_tracker,
+                    override_tracker=room_tracker,
                 )
+
+        room_tracker.async_start()
 
         policy_raw = str(
             data.get(CONF_STANDBY_RELEASE_POLICY, StandbyReleasePolicy.RELEASE_ONLY.value)
@@ -278,13 +300,16 @@ class LungRoomDomainCoordinator:
         self._rooms[room_key] = _SharedRoomRuntime(
             room_key=room_key,
             targets=targets,
+            override_tracker=room_tracker,
             adapters=adapters,
             ventilation_adapter=vent_adapter,
             standby_policy=policy,
             standby_preset=str(
                 data.get(CONF_STANDBY_BASELINE_PRESET, DEFAULT_STANDBY_BASELINE_PRESET)
             ),
-            demands={},
+            demands=existing.demands if existing is not None else {},
+            was_standby=existing.was_standby if existing is not None else False,
+            last_result=existing.last_result if existing is not None else None,
         )
         del entry_id
         return room_key
@@ -322,12 +347,13 @@ class LungRoomDomainCoordinator:
 
         room.was_standby = False
         if room.ventilation_adapter is not None:
-            if result.transient_ventilation_throttled:
+            vent_overridden = any(
+                c.actuator_id == room.targets.ventilation_id for c in result.commands
+            )
+            if vent_overridden:
                 if not room.ventilation_adapter.has_transient_snapshot:
                     room.ventilation_adapter.capture_transient_snapshot()
-            elif room.ventilation_adapter.has_transient_snapshot and not any(
-                c.actuator_id == room.targets.ventilation_id for c in result.commands
-            ):
+            elif room.ventilation_adapter.has_transient_snapshot:
                 await room.ventilation_adapter.async_restore_transient_snapshot()
 
         for cmd in result.commands:
@@ -349,6 +375,7 @@ class LungRoomDomainCoordinator:
         await self.async_update_demand(room_key, entry_id, None, now_utc=now_utc)
         room = self._rooms[room_key]
         if not room.demands:
+            room.override_tracker.async_stop()
             self._rooms.pop(room_key, None)
 
 
@@ -405,7 +432,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self._room_key: str | None = None
         self._unsub_critical: CALLBACK_TYPE | None = None
         self._unsub_pulse_timer: CALLBACK_TYPE | None = None
-        self._suppress_next_reload = False
+        self._suppress_reload_count = 0
 
         lung_sub = self.lung_room_subentry
         if lung_sub is not None:
@@ -517,6 +544,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
     async def async_select_phase_option(self, option: str) -> None:
         """Activate a built-in ``GrowthPhase`` or custom recipe and reset temporary offsets."""
         now = dt_util.utcnow()
+        was_flowering = self.stored_state.active_phase in _FLOWER_PHASES
         if option.startswith(_CUSTOM_PHASE_PREFIX):
             sub_id = option.removeprefix(_CUSTOM_PHASE_PREFIX)
             sub = self.custom_recipe_subentries.get(sub_id)
@@ -525,11 +553,24 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 raise ValueError(msg)
             self.stored_state.custom_recipe_subentry_id = sub_id
             base_raw = str(sub.data.get(CONF_BASE_PHASE, GrowthPhase.EARLY_FLOWER.value))
-            self.stored_state.active_phase = GrowthPhase(base_raw)
+            next_phase = GrowthPhase(base_raw)
         else:
             self.stored_state.custom_recipe_subentry_id = None
-            self.stored_state.active_phase = GrowthPhase(option)
+            next_phase = GrowthPhase(option)
 
+        now_flowering = next_phase in _FLOWER_PHASES
+        if was_flowering and not now_flowering:
+            anchor = (
+                self.stored_state.flower_started_at or self.stored_state.counters.phase_started_at
+            )
+            if anchor is not None:
+                elapsed_days = max(1, int((now - anchor).total_seconds() // 86400) + 1)
+                self.stored_state.completed_flower_days += elapsed_days
+            self.stored_state.flower_started_at = None
+        elif now_flowering and self.stored_state.flower_started_at is None:
+            self.stored_state.flower_started_at = now
+
+        self.stored_state.active_phase = next_phase
         self.stored_state.climate_temp_offset_c = 0.0
         prev = self.stored_state.counters
         self.stored_state.counters = PersistentCounters(
@@ -583,19 +624,19 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         await self.async_refresh()
 
     def consume_reload_suppression(self) -> bool:
-        """Return True once when an option update came from an in-place CONFIG entity."""
-        if self._suppress_next_reload:
-            self._suppress_next_reload = False
+        """Return True once per in-place CONFIG entity option update."""
+        if self._suppress_reload_count > 0:
+            self._suppress_reload_count -= 1
             return True
         return False
 
     async def async_update_option_value(self, key: str, value: Any) -> None:
         """Persist a ``CONFIG`` number/switch adjustment into ``entry.options`` without reload."""
-        self._suppress_next_reload = True
+        self._suppress_reload_count += 1
         new_opts = {**self.entry.options, key: value}
         changed = self.hass.config_entries.async_update_entry(self.entry, options=new_opts)
         if not changed:
-            self._suppress_next_reload = False
+            self._suppress_reload_count = max(0, self._suppress_reload_count - 1)
         await self.async_refresh()
 
     async def async_water_zone_now(self, subentry_id: str) -> None:
@@ -644,10 +685,14 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 now=now,
                 counters=prev,
                 active_phase=self.stored_state.active_phase,
+                flower_started_at=self.stored_state.flower_started_at,
+                completed_flower_days=self.stored_state.completed_flower_days,
             )
         self.stored_state.active_phase = initial_phase
         self.stored_state.custom_recipe_subentry_id = None
         self.stored_state.climate_temp_offset_c = 0.0
+        self.stored_state.flower_started_at = now if initial_phase in _FLOWER_PHASES else None
+        self.stored_state.completed_flower_days = 0
         self.stored_state.counters = PersistentCounters(
             run_started_at=now,
             phase_started_at=now,
@@ -675,6 +720,17 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             if prev.run_started_at is not None
             else new_phase_start
         )
+        if self.stored_state.active_phase in _FLOWER_PHASES:
+            if (
+                self.stored_state.flower_started_at is None
+                or self.stored_state.completed_flower_days == 0
+            ):
+                self.stored_state.flower_started_at = new_phase_start
+            else:
+                self.stored_state.flower_started_at = min(
+                    self.stored_state.flower_started_at,
+                    new_phase_start,
+                )
         self.stored_state.counters = PersistentCounters(
             run_started_at=run_start,
             phase_started_at=new_phase_start,
@@ -703,10 +759,14 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             now=now,
             counters=prev,
             active_phase=self.stored_state.active_phase,
+            flower_started_at=self.stored_state.flower_started_at,
+            completed_flower_days=self.stored_state.completed_flower_days,
         )
         self.stored_state.active_phase = next_phase
         self.stored_state.custom_recipe_subentry_id = None
         self.stored_state.climate_temp_offset_c = 0.0
+        self.stored_state.flower_started_at = None
+        self.stored_state.completed_flower_days = 0
         if next_phase is GrowthPhase.CURING:
             self.stored_state.operating_mode = OperatingMode.STANDBY
         self.stored_state.counters = PersistentCounters(
@@ -731,14 +791,14 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         local_dt = dt_util.as_local(now_utc)
         today_iso = local_dt.date().isoformat()
 
-        # Midnight rollover for daily DLI & daily irrigation caps
+        # Midnight rollover for daily irrigation runtime caps (DLI resets at lights_on_time)
         if self.stored_state.daily_budget_date != today_iso:
             prev = self.stored_state.counters
             self.stored_state.daily_budget_date = today_iso
             self.stored_state.counters = PersistentCounters(
                 run_started_at=prev.run_started_at,
                 phase_started_at=prev.phase_started_at,
-                accumulated_dli_mol_m2_d=0.0,
+                accumulated_dli_mol_m2_d=prev.accumulated_dli_mol_m2_d,
                 daily_irrigation_seconds=(),
                 carbon_filter_wear_hours=prev.carbon_filter_wear_hours,
                 energy_kwh_current_run=prev.energy_kwh_current_run,
@@ -847,10 +907,20 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
         await self.store.async_save(self.stored_state)
 
+        active_entities: set[str] = set()
+        for cmd in result.commands:
+            if cmd.turn_on and (adapter := self.adapters.get(cmd.actuator_id)) is not None:
+                active_entities.update(adapter.watched_entity_ids)
+
         for cmd in result.commands:
             adapter = self.adapters.get(cmd.actuator_id)
-            if adapter is not None:
-                await adapter.async_apply(cmd, now_utc=now_utc)
+            if adapter is None:
+                continue
+            if not cmd.turn_on and any(
+                eid in active_entities for eid in adapter.watched_entity_ids
+            ):
+                continue
+            await adapter.async_apply(cmd, now_utc=now_utc)
 
         for rt in irrigation_runtimes.values():
             adapter = self.adapters.get(rt.result.command.actuator_id)
@@ -1025,9 +1095,12 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         )
 
         phase_or_profile: GrowthPhase | PhaseProfile = self.stored_state.active_phase
+        hours_override: float | None = None
         recipe_id = self.stored_state.custom_recipe_subentry_id
         if recipe_id is not None and (sub := self.custom_recipe_subentries.get(recipe_id)):
             phase_or_profile = _profile_from_recipe_subentry(sub)
+            if CONF_PHOTOPERIOD_HOURS_ON in sub.data:
+                hours_override = float(sub.data[CONF_PHOTOPERIOD_HOURS_ON])
 
         day_off = (
             float(opts.get(OPT_DAY_TEMP_OFFSET_C, 0.0)) + self.stored_state.climate_temp_offset_c
@@ -1043,6 +1116,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             autoflower_hours_on=float(
                 opts.get(CONF_AUTOFLOWER_HOURS_ON, DEFAULT_AUTOFLOWER_HOURS_ON)
             ),
+            hours_on_override=hours_override,
             carbon_filter_installed=bool(
                 data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)
             ),
@@ -1123,6 +1197,13 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             t_val = float(raw_t) if isinstance(raw_t, (int, float)) else None
             h_val = float(raw_h) if isinstance(raw_h, (int, float)) else None
             return ZoneEnvironment(ZoneKind.OUTDOOR, t_val, h_val)
+        if entity_id.startswith("sensor."):
+            val = self._read_numeric(entity_id)
+            if val is None:
+                return None
+            if state.attributes.get("device_class") == "humidity":
+                return ZoneEnvironment(ZoneKind.OUTDOOR, None, val)
+            return ZoneEnvironment(ZoneKind.OUTDOOR, val, None)
         return None
 
     def _read_curing_containers(self) -> tuple[CuringContainerSnapshot, ...]:
@@ -1236,18 +1317,20 @@ def _build_run_summary(
     now: datetime,
     counters: PersistentCounters,
     active_phase: GrowthPhase,
+    flower_started_at: datetime | None = None,
+    completed_flower_days: int = 0,
 ) -> LastRunSummary:
     total_days = (
         max(1, int((now - counters.run_started_at).total_seconds() // 86400) + 1)
         if counters.run_started_at is not None
         else 1
     )
-    flower_days = (
-        max(1, int((now - counters.phase_started_at).total_seconds() // 86400) + 1)
-        if counters.phase_started_at is not None
-        and active_phase in (GrowthPhase.STRETCH, GrowthPhase.EARLY_FLOWER, GrowthPhase.LATE_FLOWER)
-        else 0
-    )
+    active_flower_days = 0
+    if active_phase in _FLOWER_PHASES:
+        anchor = flower_started_at or counters.phase_started_at
+        if anchor is not None:
+            active_flower_days = max(1, int((now - anchor).total_seconds() // 86400) + 1)
+    flower_days = max(0, completed_flower_days) + active_flower_days
     return LastRunSummary(
         finished_at=now,
         total_days=total_days,

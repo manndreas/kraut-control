@@ -18,6 +18,7 @@ class CondensationRiskCondition(EntityStateConditionBase):
 
     _domain_specs = MOISTURE_DOMAIN_SPECS
     _states = {STATE_ON}
+    _primary_entities_only = False
 
     def entity_filter(self, entities: set[str]) -> set[str]:
         return filter_kraut_binary_entities(
@@ -32,6 +33,7 @@ class IrrigationLockoutCondition(EntityStateConditionBase):
 
     _domain_specs = PROBLEM_DOMAIN_SPECS
     _states = {STATE_ON}
+    _primary_entities_only = False
 
     def entity_filter(self, entities: set[str]) -> set[str]:
         return filter_kraut_binary_entities(
@@ -46,6 +48,7 @@ class CuringBurpNeededCondition(EntityStateConditionBase):
 
     _domain_specs = PROBLEM_DOMAIN_SPECS
     _states = {STATE_ON}
+    _primary_entities_only = False
 
     def entity_filter(self, entities: set[str]) -> set[str]:
         return filter_kraut_binary_entities(

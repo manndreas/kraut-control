@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -42,6 +43,8 @@ class StoredGrowboxState:
     maintenance_pause_until: datetime | None = None
     inspection_light_until: datetime | None = None
     climate_temp_offset_c: float = 0.0
+    flower_started_at: datetime | None = None
+    completed_flower_days: int = 0
     irrigation_zones: dict[str, IrrigationZonePersistentState] = field(default_factory=dict)
     last_run_summary: LastRunSummary | None = None
 
@@ -53,6 +56,8 @@ class StoredGrowboxState:
             "operating_mode": self.operating_mode.value,
             "run_started_at": _dt_to_iso(self.counters.run_started_at),
             "phase_started_at": _dt_to_iso(self.counters.phase_started_at),
+            "flower_started_at": _dt_to_iso(self.flower_started_at),
+            "completed_flower_days": max(0, int(self.completed_flower_days)),
             "accumulated_dli_mol_m2_d": round(self.counters.accumulated_dli_mol_m2_d, 4),
             "daily_irrigation_seconds": {
                 zone_id: round(seconds, 3)
@@ -161,6 +166,10 @@ class StoredGrowboxState:
             maintenance_pause_until=_iso_to_dt(raw.get("maintenance_pause_until")),
             inspection_light_until=_iso_to_dt(raw.get("inspection_light_until")),
             climate_temp_offset_c=_signed_float(raw.get("climate_temp_offset_c")),
+            flower_started_at=_iso_to_dt(raw.get("flower_started_at")),
+            completed_flower_days=max(
+                0, int(_non_negative_float(raw.get("completed_flower_days")))
+            ),
             irrigation_zones=zones_map,
             last_run_summary=last_run,
         )
@@ -216,19 +225,19 @@ def _iso_to_dt(value: Any) -> datetime | None:
 
 
 def _non_negative_float(value: Any) -> float:
-    if isinstance(value, (int, float)):
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
         return max(0.0, float(value))
     return 0.0
 
 
 def _signed_float(value: Any) -> float:
-    if isinstance(value, (int, float)):
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
         return float(value)
     return 0.0
 
 
 def _bounded_float(value: Any, default: float, low: float, high: float) -> float:
-    if isinstance(value, (int, float)):
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
         return min(high, max(low, float(value)))
     return default
 
