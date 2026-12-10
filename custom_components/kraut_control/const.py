@@ -157,6 +157,8 @@ TIMELAPSE_FRAME_DURATION_MS: Final = 450
 MAX_SNAPSHOTS_PER_RUN: Final = 500
 CONF_REGISTER_SIDEBAR_DASHBOARD: Final = "register_sidebar_dashboard"
 DEFAULT_REGISTER_SIDEBAR_DASHBOARD: Final = True
+CONF_SHOW_FIELD_GUIDE: Final = "show_field_guide"
+DEFAULT_SHOW_FIELD_GUIDE: Final = True
 
 # Subentry: Lung Room
 CONF_SHARED_LUNG_ROOM_SOURCE: Final = "shared_lung_room_source"
@@ -273,4 +275,6 @@ SERVICE_CAPTURE_SNAPSHOT: Final = "capture_snapshot"
 # Frontend & WebSocket constants
 WS_TYPE_DASHBOARD_CONFIG: Final = "kraut_control/dashboard_config"
 FRONTEND_STATIC_URL: Final = "/kraut_control_static/kraut-control-strategy.js"
+FRONTEND_FIELD_GUIDE_STATIC_URL: Final = "/kraut_control_static/kraut-control-field-guide-card.js"
 DASHBOARD_URL_PATH: Final = "kraut-control"
+FIELD_GUIDE_VIEW_PATH: Final = "field-guide"

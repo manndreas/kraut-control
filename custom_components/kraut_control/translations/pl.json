@@ -201,6 +201,7 @@
           "quiet_max_circulation_pct": "Maksymalna prędkość mieszania w ciszy nocnej",
           "tent_door_open_delay_seconds": "Opóźnienie otwarcia drzwi namiotu",
           "register_sidebar_dashboard": "Pokaż panel KrautControl na pasku bocznym",
+          "show_field_guide": "Pokaż przewodnik uprawy i wskazówki fazowe na panelu",
           "auto_export_on_finish": "Automatycznie eksportuj raport po zakończeniu cyklu",
           "auto_export_format": "Format automatycznego eksportu"
         },
@@ -220,6 +221,7 @@
           "quiet_max_circulation_pct": "Limit wentylatorów mieszających w godzinach ciszy, o ile nie ma ryzyka pleśni.",
           "tent_door_open_delay_seconds": "Czas otwarcia drzwi w sekundach przed wstrzymaniem urządzeń.",
           "register_sidebar_dashboard": "Automatycznie dodaje panel KrautControl do bocznego menu Home Assistant (wyłącz we wszystkich namiotach, aby go ukryć).",
+          "show_field_guide": "Dodaje kontekstowe wskazówki fazy i podłoża w kokpicie tego namiotu oraz włącza interaktywną zakładkę przewodnika w wbudowanym panelu.",
           "auto_export_on_finish": "Zapisuje raport uprawy (wraz ze statystykami długoterminowymi Home Assistant) w config/kraut_control_exports/ po zakończeniu cyklu.",
           "auto_export_format": "Format pliku używany do automatycznych kopii raportu uprawy."
         }

@@ -1,0 +1,117 @@
+# 04 — Substrate & Wurzelzone
+
+[🏠 Handbuch-Start](./README.md) · [🌐 English](../en/04-substrates-and-root-zone.md) · [← 03 Klima & VPD](./03-klima-vpd-und-luftfuehrung.md) · [05 Nährstoffe, pH & EC →](./05-naehrstoffe-ph-und-ec.md)
+
+**Lesezeit:** ~6 Min. · **Passende Tech-Doku:** [Modulare Bewässerung](../../IRRIGATION.md)
+
+Alles, was oberhalb des Topfrands wächst, spiegelt exakt wider, wie es den Wurzeln darunter geht. Ein kräftiges, weißes, sauerstoffreiches Wurzelwerk verzeiht kleine Klimaschwankungen mühelos — während erstickte, eiskalte oder versalzene Wurzeln eine Kettenreaktion an Blattsymptomen auslösen, die kein Blattspray der Welt behebt. Weil die Substratwahl deinen gesamten Alltag bestimmt (von zweimal wöchentlich Gießen in Erde bis zu vollautomatischen Pulsen in Coco), gehört sie zu den wichtigsten Grundentscheidungen am Anfang.
+
+> [!TIP]
+> **Kurzfassung (TL;DR)**
+>
+> - **Substrat nach deinem Alltag wählen:** **Standard-Erde** oder **Living Soil** ist verzeihend und pflegeleicht; **Coco** liefert Hydro-Tempo für alle, die gerne präzise messen oder automatisieren.
+> - **Wurzeln atmen Sauerstoff:** „Überwässerung“ bedeutet fast immer zu *häufiges* Gießen, nicht zu viel Wasser bei einem einzelnen Gießgang.
+> - Halte Wurzel- und Tanktemperaturen bei **`18–22 °C`** (`16–24 °C` Grenzbereich) für viel gelösten Sauerstoff und Schutz vor Wurzelfäule.
+
+## Auf dieser Seite
+
+- [Das richtige Substrat auswählen](#das-richtige-substrat-auswählen)
+- [Topfarten, Topfgrößen & Umtopfen](#topfarten-topfgrößen--umtopfen)
+- [Warum Wurzelsauerstoff & Gießrhythmus entscheidend sind](#warum-wurzelsauerstoff--gießrhythmus-entscheidend-sind)
+- [KAK/CEC, Pufferung & Wasserhaltung](#kakcec-pufferung--wasserhaltung)
+- [Dryback & Crop-Steering-Grundlagen](#dryback--crop-steering-grundlagen)
+- [Wurzeltemperatur](#wurzeltemperatur)
+- [So hilft KrautControl](#so-hilft-krautcontrol)
+- [Wissenschaftliche Quellen](#wissenschaftliche-quellen)
+
+## Das richtige Substrat auswählen
+
+Es gibt nicht „das eine beste“ Substrat — sondern nur das Medium, das am besten zu deiner Gieß-Frequenz und deiner Lust auf Messen & Automatisieren passt:
+
+| Substrat | Gieß-Rhythmus | Ziel-pH | Fehlertoleranz | Ideal für |
+| --- | --- | --- | --- | --- |
+| **Standard-Erde (Torf-/Light-Mix)** | Alle `2–4 Tage` (Nass-zu-Trocken, `32–62% VWC`) | `6,0–6,8` | **Hoch** — puffert pH & leichte Düngfehler | **Einsteiger** und entspanntes Handgießen. Bei schwerer Erde `20–30%` Perlit untermischen. |
+| **Living Soil (Organische Super-Erde)** | Gleichmäßige Feuchte (`45–60% VWC`), **kein Drain** | `6,2–6,8` *(Mikroben puffern mit)* | **Sehr hoch** in großen Töpfen (`>= 20–40 L`) | Wasser-only-Komfort und reiches Terpenprofil. Oberfläche nie austrocknen lassen; träge bei akuten Mängeln. |
+| **Coco (`70/30` Coco / Perlit)** | Täglich oder mehrere Pulse (`35–68% VWC`), `10–20%` Drain | `5,6–6,2` | **Mittel** — substratgebundene Drain-to-Waste-Hydro | Schnelles Wachstum, viel Sauerstoff und **automatische Tropfbewässerung**. Braucht gepuffertes Ca/Mg & pH-/EC-Meter. |
+| **Steinwolle / Blähton (Substrat-Hydro)** | Mehrfach tägliche Pulse oder Ebbe/Flut | `5,5–6,0` | **Niedrig** — null Bodenpuffer, exakte Steuerung | Erfahrene Grower für präzises P1/P2/P3-Crop-Steering. |
+| **DWC / RDWC (Echte Wasserkultur)** | **Substratlos** — Wurzeln dauerhaft im belüfteten Tank (kein Dryback) | `5,5–6,0` | **Niedrig** — 24/7-Luftpumpe & Wassertemp (`18–20 °C`) kritisch | Maximales Tempo ohne Substratentsorgung; braucht lichtdichten Tank, starken Ausströmerstein & Ausfallsicherheit. |
+
+> [!TIP]
+> **Einfache Faustregel:** Wenn du alle paar Tage von Hand gießen und in Ruhe ein Gefühl für Pflanzen entwickeln willst, starte mit **guter, luftiger Erde** (oder **Living Soil** ab `20–30 L` Stofftopf). Wenn du Daten, Präzision und automatische Tropfbewässerung liebst — und pH/EC messen möchtest — ist **`70/30` gepuffertes Coco/Perlit** kaum zu schlagen. Reine **Wasserkultur (DWC/RDWC)** kommt ganz ohne Topfsubstrat aus (nur ein kleiner Netztopf mit Blähton) und ersetzt Gießzyklen durch permanente Tankbelüftung.
+
+## Topfarten, Topfgrößen & Umtopfen
+
+- **Topfmaterial:**
+  - **Stofftöpfe & Air-Pruning-Töpfe** lassen Luft durch die Seitenwände und verhindern Ringwurzeln zugunsten eines dichten Feinwurzelnetzes. Sie trocknen rund `20–30%` schneller als Plastik (schützt vor Überwässerung, hebt aber die Zelt-rF leicht an).
+  - **Plastiktöpfe** halten Feuchte länger und lassen sich nach dem Run sehr leicht reinigen und desinfizieren — Töpfe nur nie dauerhaft im stehenden Drain lassen.
+- **Wie groß sollte der Endtopf sein?**
+  - **Erde (mineralisch oder organisch flüssig):** `11–19 L` passen für die meisten photoperiodischen Runs; bei **Autoflowers** reichen meist `9–15 L`, weil die kurze `3–4-Wochen`-Vegi das Wurzelvolumen begrenzt.
+  - **Living Soil:** Großzügig planen — **`20–40+ L`** (oder ein gemeinsames Beet) geben dem Bodenleben genug Puffer bis zur Ernte (sowohl für Photoperiodisch als auch Autoflower).
+  - **Coco mit Tropfbewässerung:** Überraschend kompakte Töpfe (`6–11 L` photoperiodisch, `6–9 L` Autoflower) tragen riesige Pflanzen, weil Wasser und Nährstoffe mehrfach täglich frisch nachgeliefert werden.
+- **Umtopf-Strategie:** Bei **photoperiodischem** Kraut lohnt schrittweises Umtopfen (`0,5 L` → `3–5 L` → Endtopf), damit Sämlinge nicht in kaltem, ungenutztem Dauernass stehen und den Ballen zügig durchwurzeln. **Autoflowers** kommen wegen ihrer kurzen festen Vegi-Uhr am besten direkt in den Endtopf — gieße in den ersten zwei Wochen einfach nur einen kleinen feuchten Ring um den jungen Stängel statt den ganzen riesigen Topf zu fluten.
+
+## Warum Wurzelsauerstoff & Gießrhythmus entscheidend sind
+
+Wurzelzellen betreiben rund um die Uhr aerobe Zellatmung, um aktiv Nährstoffe aufzunehmen. Ein gesundes Substrat vereint Feststoffe, **wassergefüllte Poren** und **luftgefüllte Poren** (`15–30%` Luftanteil nach dem Abtropfen).
+
+Steht ein Topf dauerhaft nass, diffundiert Sauerstoff `~10.000×` langsamer durch Wasser als durch Luft. Wurzeln ersticken, Blätter hängen schwer herab (was Einsteiger oft für Durst halten!), die Nährstoffaufnahme stoppt und *Pythium*-Wurzelfäule übernimmt.
+
+### Grundlagen beim Handgießen (Erde)
+
+- Gieße **langsam und flächig** (etwa `20–30%` des Topfvolumens, sobald der Topf gut durchwurzelt ist), damit keine trockenen Nester entstehen, an denen Wasser ungenutzt vorbei läuft.
+- **Hebe den Topf an** — direkt nach dem Gießen und 2–3 Tage später. Das Gewicht zwischen „satt/schwer“ und „leicht/bereit“ ist der zuverlässigste manuelle Feuchtesensor überhaupt.
+- Stehenden Drain im Untersetzer nach 15–30 Minuten ausleeren (Ausnahme: Docht-/SIP-Systeme zur gezielten Bewässerung von unten).
+
+## KAK/CEC, Pufferung & Wasserhaltung
+
+Die **Kationenaustauschkapazität (KAK / CEC)** beschreibt, wie gut ein Substrat positiv geladene Ionen (`Ca²⁺`, `Mg²⁺`, `K⁺`, `NH₄⁺`) speichert und an Wurzeln abgibt:
+
+- **Organische Erde & Humus** besitzen eine hohe KAK und puffern Nährstoffe sanft ab.
+- **Ungepuffertes Coco** bindet `Ca²⁺` und `Mg²⁺` stark und setzt dafür überschüssiges `K⁺` und `Na⁺` frei. Nutze immer **gewaschenes, Ca/Mg-gepuffertes Coco** (oder puffere Roh-Ziegel vorab zweimal mit Cal-Mag-Lösung) und gib bei jedem Gießen Cal-Mag zu.
+- **Steinwolle & Blähton** besitzen praktisch null KAK — jedes Mineral muss exakt gelöst über pH und EC geliefert werden.
+
+## Dryback & Crop-Steering-Grundlagen
+
+**Dryback** nennt man den prozentualen Rückgang der volumetrischen Substratfeuchte (`VWC`) zwischen Bewässerungszyklen. Besonders in Coco und Steinwolle lassen sich damit Pflanzenhormone gezielt lenken:
+
+```text
+Licht AN ──[Delay 30–90m]──▶ P1 Aufbau (kleine Pulse) ──▶ P2 Erhaltung ──[Cutoff 2–3h vor Dunkelheit]──▶ P3 Nacht-Dryback
+```
+
+- **Vegetatives Steering (höherer VWC, sanfte `10–15%`-Drybacks, moderater EC):** Signalisiert Wasserüberfluss — fördert kräftiges Blatt-, Wurzel- und Zweigwachstum.
+- **Generatives Steering (tiefere `20–30%`-Drybacks, höherer Substrat-EC in Stretch & Blüte):** Kontrollierter osmotischer Reiz dämpft überschießenden Stretch und lenkt Energie in kompakte Blüten und Harz.
+- **Regel für Living Soil:** Niemals starkes Dryback bei Living Soil — austrocknender organischer Boden tötet nützliche Pilze/Bakterien und wird wasserabweisend (hydrophob).
+
+### Eingebaute KrautControl-Substratprofile
+
+| Profil (Auswahl in KrautControl) | Vegi-VWC-Band | Blüte-VWC-Band | Puls / Soak | Verzögerung nach Licht-An | Stopp vor Licht-Aus |
+| --- | --- | --- | --- | --- | --- |
+| **Standard-Erde / Torfsubstrat** | `38–62%` | `32–58%` | `20 s` / `5 Min.` | `30 Min.` | `120 Min.` |
+| **Living Soil / Bio-Beet** | `48–60%` | `45–56%` | `15 s` / `8 Min.` | `30 Min.` | `150 Min.` |
+| **Kokos / Steinwolle (Crop Steering)** | `50–68%` | `35–62%` | `12 s` / `4 Min.` | `90 Min.` | `180 Min.` |
+
+> [!IMPORTANT]
+> **Bodenfeuchtesensoren & Feldkapazität vorab prüfen:** Günstige kapazitive DIY-Sensoren (ESPHome/Zigbee) liefern oft relative Prozentwerte statt kalibrierter TDR/FDR-`VWC`. Zudem hält ein Steinwollblock gesättigt `75–85% VWC`, während luftiges `70/30` Coco/Perlit im Stofftopf nach dem Abtropfen oft schon bei **`50–60% VWC`** seine maximale Feldkapazität erreicht. Lies deinen Sensor einmal `30 Minuten` nach vollem Angießen ab und kalibriere ihn so, dass die Obergrenze erreichbar bleibt — sonst pulst das Ventil vergeblich in den Drain und löst den `ΔVWC`-Schutz (`locked_no_moisture_response`) aus. *(In substratloser DWC/RDWC-Wasserkultur entfällt Pulsbewässerung komplett; nutze dort KrautControls Tank-Sensoren für `EC`, `pH` und `Wassertemperatur`.)*
+
+## Wurzeltemperatur
+
+Halte Töpfe und Nährlösungstanks im Optimum von **`18–22 °C`**:
+
+- **Unter `16 °C`:** Phosphor- und Magnesiumaufnahme brechen stark ein, das Wachstum stockt und Blattstiele verfärben sich violett. Auf kaltem Kellerbeton unbedingt eine Dämmplatte unter das Zelt legen.
+- **Über `24 °C`:** Der gelöste Sauerstoff sinkt rapide und Wurzelfäule (*Pythium*) vermehrt sich explosionsartig — besonders kritisch in DWC- und Hydro-Tanks.
+
+## So hilft KrautControl
+
+- **Pulse-&-Soak-Autopilot:** Gibt kurze Pulse mit Einwirkpausen strikt im Tagesfenster (niemals in der Dunkelphase) — verhindert Kanalbildung und Überschwemmung.
+- **5-fach-Hochwasser- & Hardware-Sicherheit:** Kombiniert Boden-Lecksensor (`P0`), Leertank-/Trockenlauf-Erkennung, Puls-Watchdog, neustartfeste Tageslimits und geschlossene `ΔVWC`-Prüfung (erkennt abgerutschte Tropfer oder herausgezogene Sonden automatisch).
+- **Tank-Drift-Warnungen:** Überwacht optionale EC- (`0,4–3,2 mS/cm`), pH- (`5,4–6,8`) und Wassertemperatur-Sensoren (`16–24 °C`) mit automatischen Drift-Alarmen.
+
+## Wissenschaftliche Quellen
+
+- Raviv, M., Lieth, J. H., & Bar-Tal, A. (Hrsg.). (2019). *Soilless Culture: Theory and Practice* (2. Aufl.). Academic Press. *(Luftkapazität, Wasserleitung, KAK/CEC in Coco/Torf/Steinwolle und Puls-Bewässerung.)*
+- Marschner, P. (Hrsg.). (2012). *Marschner's Mineral Nutrition of Higher Plants* (3. Aufl.). Academic Press. *(Wurzelatmung, Sauerstoffmangel, Rhizosphären-Pufferung und Wurzeltemperatur-Physiologie.)*
+- Sutton, J. C., Sopher, C. R., Owen-Going, T. N., Liu, W., Grodzinski, B., Hall, J. C., & Benchimol, R. L. (2006). *Etiology and epidemiology of Pythium root rot in hydroponic crops: current knowledge and perspectives*. Summa Phytopathologica, 32(4), 307–321. *(Gelöster Sauerstoff, warme Tanks `> 24 °C` und *Pythium*-Risiko.)*
+
+---
+
+[← 03 — Klima, VPD & Luftführung](./03-klima-vpd-und-luftfuehrung.md) · [🏠 Handbuch-Start](./README.md) · [🌐 English](../en/04-substrates-and-root-zone.md) · [Weiter: 05 — Nährstoffe, pH & EC →](./05-naehrstoffe-ph-und-ec.md)

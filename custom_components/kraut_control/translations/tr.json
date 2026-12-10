@@ -201,6 +201,7 @@
           "quiet_max_circulation_pct": "Sessiz saatlerde maksimum sirkülasyon hızı",
           "tent_door_open_delay_seconds": "Kabin kapısı açılma gecikmesi",
           "register_sidebar_dashboard": "KrautControl panelini yan menüde göster",
+          "show_field_guide": "Panelde yetiştirme rehberi ve evre ipuçlarını göster",
           "auto_export_on_finish": "Döngü bittiğinde raporu otomatik dışa aktar",
           "auto_export_format": "Otomatik dışa aktarım dosya biçimi"
         },
@@ -220,6 +221,7 @@
           "quiet_max_circulation_pct": "Küf riski olmadıkça sessiz saatlerde sirkülasyon fanı üst sınırı.",
           "tent_door_open_delay_seconds": "Cihazlar duraklatılmadan önce kapının açık kalması gereken saniye.",
           "register_sidebar_dashboard": "Canlı KrautControl panelini Home Assistant sol menüsüne otomatik ekler (gizlemek için tüm kabinlerde kapatın).",
+          "show_field_guide": "Bu kabin görünümüne evre ve substrat ipuçları ekler ve yerleşik panelde etkileşimli rehber sekmesini gösterir.",
           "auto_export_on_finish": "Bir döngü bittiğinde Home Assistant uzun vadeli istatistiklerini içeren raporu config/kraut_control_exports/ altına kaydeder.",
           "auto_export_format": "Otomatik döngü yedek dışa aktarımları için kullanılan dosya biçimi."
         }

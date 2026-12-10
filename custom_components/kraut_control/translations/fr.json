@@ -201,6 +201,7 @@
           "quiet_max_circulation_pct": "Vitesse maximale de brassage pendant les heures calmes",
           "tent_door_open_delay_seconds": "Délai d'ouverture de la porte de tente",
           "register_sidebar_dashboard": "Afficher le tableau de bord KrautControl dans la barre latérale",
+          "show_field_guide": "Afficher le guide de culture et les conseils de phase dans le tableau de bord",
           "auto_export_on_finish": "Exporter automatiquement le rapport en fin de cycle",
           "auto_export_format": "Format d'exportation automatique"
         },
@@ -220,6 +221,7 @@
           "quiet_max_circulation_pct": "Plafond du brassage pendant les heures calmes sauf risque de moisissure.",
           "tent_door_open_delay_seconds": "Secondes d'ouverture avant la mise en pause automatique des appareils.",
           "register_sidebar_dashboard": "Enregistre automatiquement le tableau de bord KrautControl dans le menu latéral Home Assistant (désactivez sur toutes les tentes pour le masquer).",
+          "show_field_guide": "Ajoute des conseils contextuels de phase et de substrat dans cette tente et inclut l'onglet interactif du guide dans le tableau de bord intégré.",
           "auto_export_on_finish": "Enregistre un rapport de culture (avec statistiques long terme Home Assistant) dans config/kraut_control_exports/ à la fin de chaque cycle.",
           "auto_export_format": "Format de fichier utilisé pour les sauvegardes automatiques de fin de cycle."
         }

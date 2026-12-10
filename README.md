@@ -35,12 +35,15 @@ cabinets, greenhouses, drying tents (`60/60`), and curing setups.
   Soak* crop steering (*Standard Soil*, *Living Soil*, *Coco/Rockwool*) backed
   by pulse watchdogs, reboot-persisted daily caps, closed-loop `ΔVWC` response
   verification, floor-leak cutoffs, and empty-reservoir detection.
-- **Built-in multi-tent Lovelace dashboard, run reports & timelapse GIFs:**
-  Ships with a zero-dependency `sections` dashboard strategy
-  (`custom:kraut-control`) with confirmation-protected finish/restart controls,
-  multi-run history with phase timelines, lights-on daily camera JPEG snapshots
-  with automatic timelapse `.gif` generation, and `JSON` / `Markdown` / `CSV`
-  grow-run exports enriched with Home Assistant Long-Term Statistics.
+- **Built-in multi-tent Lovelace dashboard, run reports, timelapse GIFs &
+  Field Guide:** Ships with a zero-dependency `sections` dashboard strategy
+  (`custom:kraut-control`) featuring confirmation-protected finish/restart
+  controls, multi-run history with phase timelines, lights-on daily camera JPEG
+  snapshots with automatic timelapse `.gif` generation, `JSON` / `Markdown` /
+  `CSV` grow-run exports enriched with Home Assistant Long-Term Statistics, and
+  a bilingual (**EN / DE**) science-backed **Kraut Field Guide** with contextual
+  phase tips, interactive leaf-symptom triage, and live PPFD/DLI & Leaf-VPD
+  calculators.
 
 ## Screenshots
 
@@ -78,6 +81,8 @@ More views: [Setup Wizard (1/3)](./docs/images/setup-step1.png) ·
 
 ## User Documentation
 
+- [Kraut Growing Field Guide (English)](./docs/guide/en/README.md) ·
+  [Praxis-Handbuch (Deutsch)](./docs/guide/de/README.md)
 - [Setup, Multi-Tent & Subentry Guide](./docs/SETUP.md)
 - [Controls, Entities & Service Actions](./docs/CONTROLS.md)
 - [Growth Phases, Leaf VPD & Coupled Physics](./docs/PHASES_AND_VPD.md)

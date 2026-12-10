@@ -201,6 +201,7 @@
           "tent_door_open_delay_seconds": "Entprellzeit für Zelttür-Kontakt",
           "electricity_price_per_kwh": "Strompreis pro kWh",
           "register_sidebar_dashboard": "KrautControl-Dashboard in der Seitenleiste anzeigen",
+          "show_field_guide": "Kraut-Guide & phasenabhängige Tipps im Dashboard anzeigen",
           "auto_export_on_finish": "Grow-Bericht bei Abschluss automatisch exportieren",
           "auto_export_format": "Dateiformat für automatischen Export"
         },
@@ -220,6 +221,7 @@
           "tent_door_open_delay_seconds": "Sekunden, die die Zelttür offen stehen muss, bevor der Pflegemodus Aktoren umschaltet.",
           "electricity_price_per_kwh": "Arbeitspreis pro kWh in deiner Home-Assistant-Währung zur Kostenberechnung pro Grow.",
           "register_sidebar_dashboard": "Blendet das automatisch aktualisierte KrautControl-Dashboard direkt links in Home Assistant ein (bei mehreren Zelten in allen deaktivieren, um es auszublenden).",
+          "show_field_guide": "Zeigt phasen- und substratbezogene Tipps im Growbox-Cockpit und blendet den interaktiven Tab Kraut-Guide im integrierten Dashboard ein.",
           "auto_export_on_finish": "Speichert bei jedem Abschluss eines Grows automatisch einen Bericht (inkl. Home-Assistant-Langzeitstatistiken) unter config/kraut_control_exports/.",
           "auto_export_format": "Dateiformat für automatische Grow-Durchgang-Backups."
         }

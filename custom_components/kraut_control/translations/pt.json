@@ -201,6 +201,7 @@
           "quiet_max_circulation_pct": "Velocidade máxima de circulação no horário silencioso",
           "tent_door_open_delay_seconds": "Atraso de abertura da porta da tenda",
           "register_sidebar_dashboard": "Mostrar painel KrautControl na barra lateral",
+          "show_field_guide": "Mostrar guia de cultivo e dicas por fase no painel",
           "auto_export_on_finish": "Exportar relatório automaticamente ao concluir o ciclo",
           "auto_export_format": "Formato do ficheiro de exportação automática"
         },
@@ -220,6 +221,7 @@
           "quiet_max_circulation_pct": "Limite superior da circulação nas horas de silêncio salvo risco de bolor.",
           "tent_door_open_delay_seconds": "Segundos que a porta deve ficar aberta antes de pausar equipamentos.",
           "register_sidebar_dashboard": "Regista automaticamente o painel KrautControl na barra lateral do Home Assistant (desative em todas as estufas para ocultar).",
+          "show_field_guide": "Adiciona dicas contextuais de fase e substrato neste painel da estufa e inclui o separador interativo do guia no painel integrado.",
           "auto_export_on_finish": "Guarda um relatório do cultivo (incluindo estatísticas de longo prazo do Home Assistant) em config/kraut_control_exports/ ao terminar cada ciclo.",
           "auto_export_format": "Formato de ficheiro usado nas cópias automáticas de fim de ciclo."
         }

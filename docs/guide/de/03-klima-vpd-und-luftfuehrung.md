@@ -1,0 +1,121 @@
+# 03 — Klima, VPD & Luftführung
+
+[🏠 Handbuch-Start](./README.md) · [🌐 English](../en/03-climate-vpd-and-airflow.md) · [← 02 Licht](./02-licht-und-photosynthese.md) · [04 Substrate →](./04-substrate-und-wurzelzone.md)
+
+**Lesezeit:** ~6 Min. · **Passende Tech-Doku:** [Phasen & VPD](../../PHASES_AND_VPD.md)
+
+Temperatur und Luftfeuchtigkeit werden oft wie zwei getrennte Zahlen an der Wand betrachtet — doch für deine Pflanzen bilden sie ein einziges, physikalisch gekoppeltes System. Warme Luft speichert drastisch mehr Wasserdampf als kalte Luft; deshalb fühlen sich `55% rF` bei `25 °C` für ein Blatt völlig anders an als `55% rF` bei `18 °C`. Wer **Blatt-VPD**, **Taupunkt** und die richtige Positionierung von Lüftern und Sensoren versteht, verhindert Schimmel, stabilisiert die Nährstoffaufnahme und hält das Zelt leise, ohne dass Geräte gegeneinander arbeiten.
+
+> [!TIP]
+> **Kurzfassung (TL;DR)**
+>
+> - Der **Blatt-VPD (`kPa`)** misst den echten Verdunstungssog an den Spaltöffnungen — viel präziser als Temperatur oder Luftfeuchte isoliert betrachtet.
+> - Transpirierende Blätter sind unter LEDs bei Licht an meist **`1,0–2,0 °C` kühler als die Zeltluft** und gleichen sich nachts auf ca. `0 °C` Differenz an.
+> - Der **Taupunktabstand** (`T_Blatt − T_Taupunkt`) ist dein wichtigster Schimmel-Frühindikator: halte ihn in der Blüte `>= 3,0 °C` und in der späten Blüte `>= 3,5 °C`.
+> - **Sensorposition zählt:** Hänge den Haupt-Blätterdachsensor auf Höhe der obersten Spitzen, leicht beschattet vor direkter LED-Strahlung.
+
+## Auf dieser Seite
+
+- [Wie Temperatur, rF & absolute Feuchte zusammenhängen](#wie-temperatur-rf--absolute-feuchte-zusammenhängen)
+- [Was ist Blatt-VPD und warum ist er entscheidend](#was-ist-blatt-vpd-und-warum-ist-er-entscheidend)
+- [Blatttemperatur vs. Lufttemperatur](#blatttemperatur-vs-lufttemperatur)
+- [Klima- & VPD-Zielwerte nach Phase](#klima---vpd-zielwerte-nach-phase)
+- [Taupunkt, Nacht-Spikes & Schimmelprävention](#taupunkt-nacht-spikes--schimmelprävention)
+- [Klima-Besonderheiten: Photoperiodisch vs. Autoflower](#klima-besonderheiten-photoperiodisch-vs-autoflower)
+- [Luftwechsel, Lüfter- & Sensorpositionierung](#luftwechsel-lüfter---sensorpositionierung)
+- [So hilft KrautControl](#so-hilft-krautcontrol)
+- [Wissenschaftliche Quellen](#wissenschaftliche-quellen)
+
+## Wie Temperatur, rF & absolute Feuchte zusammenhängen
+
+Stell dir Luft wie einen Schwamm vor, der bei Wärme größer wird:
+
+- **Absolute Feuchte (`g/m³`):** Die reale Wassermenge in Gramm pro Kubikmeter Luft.
+- **Relative Luftfeuchte (`% rF`):** Wie *voll* der Luft-Schwamm bei seiner aktuellen Temperatur gerade ist.
+
+Kühlt die Luft bei Licht-Aus ab, füllt exakt dieselbe Wassermenge (`g/m³`) plötzlich einen viel größeren Anteil des kleiner gewordenen kalten Schwamms — die `% rF` schießt hoch, obwohl kein Tropfen neues Wasser ins Zelt gelangt ist! Umgekehrt senkt sanftes Anwärmen kalter Zuluft die `% rF` ganz ohne Entfeuchter.
+
+## Was ist Blatt-VPD und warum ist er entscheidend
+
+Das **Dampfdruckdefizit (VPD — Vapor Pressure Deficit)** beschreibt den Druckunterschied zwischen der wassergesättigten Luft im Blattinneren (`100% rF` bei Blatttemperatur) und der Feuchte der umgebenden Zeltluft. Es wirkt als **Sog-Motor** für Wasser und gelöste Mineralien von den Wurzeln ins Blätterdach:
+
+- **Zu niedriger VPD (`< 0,4 kPa` Vegi / `< 0,8 kPa` Blüte):** Luft ist fast gesättigt. Die Transpiration stockt, der Kalziumtransport bricht ein (Rostflecken/verkrüppelte neue Spitzen) und feuchte Oberflächen begünstigen Mehltau und *Botrytis* (Budrot).
+- **Optimaler VPD (`0,8–1,2 kPa` Vegi, `1,2–1,6 kPa` Blüte):** Stomata bleiben weit offen für hohe CO₂-Aufnahme, während Wasser und Nährstoffe gleichmäßig durch die Pflanze strömen.
+- **Zu hoher VPD (`> 1,6–1,8 kPa`):** Die Verdunstung überholt die Wasseraufnahme der Wurzeln. Stomata schließen zum Selbstschutz — CO₂-Aufnahme stoppt, Blattränder rollen nach oben („Tacoing“) und Salze konzentrieren sich im Topf.
+
+## Blatttemperatur vs. Lufttemperatur
+
+Alte NDL-/HPS-Lampen warfen starke Infrarot-Strahlungswärme ab, sodass Blätter oft *wärmer* als die Luft waren. Moderne LEDs senden kaum Strahlungswärme — durch Verdunstungskälte liegen transpirierende Blätter bei Licht an typischerweise **`~1,5 °C` unter der Lufttemperatur**.
+
+Diese `1,5 °C` verschieben den VPD um **`~0,25–0,35 kPa`**! Bei `25,0 °C` Luft und `55% rF` (Alduchov-Eskridge):
+
+- **Luft-VPD** = `1,42 kPa`
+- **Blatt-VPD** (bei `23,5 °C` Blatttemperatur) = **`1,15 kPa`** — mitten im Zielbereich für Späte Vegi / Stretch.
+
+Geht das Licht aus, schließen sich die Stomata, die Verdunstungskühlung stoppt und die Blatttemperatur gleicht sich wieder der Luft an (`~0,0 °C` Offset).
+
+## Klima- & VPD-Zielwerte nach Phase
+
+| Phase | Tag-Lufttemp | Nacht-Lufttemp | Ziel-rF | Ziel-Blatt-VPD (Tag) | Min. Taupunktabstand |
+| --- | --- | --- | --- | --- | --- |
+| **Sämling / Steckling** | `24,0–25,0 °C` | `21,5–22,5 °C` | `65–68%`* | `0,40–0,80 kPa` | `2,5 °C` |
+| **Frühe Vegi** | `24,5–25,5 °C` | `21,0–22,0 °C` | `60–65%` | `0,80–1,00 kPa` | `2,5 °C` |
+| **Späte Vegi** | `24,5–25,5 °C` | `20,5–21,5 °C` | `55–60%` | `0,90–1,20 kPa` | `2,5 °C` |
+| **Stretch** | `24,0–25,0 °C` | `22,0–23,0 °C` | `52–58%` | `1,00–1,30 kPa` | `3,0 °C` |
+| **Frühe / Mittlere Blüte** | `24,0–25,0 °C` | `20,0–21,0 °C` | `48–52%` | `1,20–1,40 kPa` | `3,0 °C` |
+| **Späte Blüte** | `22,0–24,0 °C` | `18,0–20,0 °C` | `42–48%` | `1,30–1,60 kPa` | `3,5 °C` |
+
+*\*Bis `65–72%` unter einer Anzuchthaube oder ohne Aktivkohlefilter.*
+
+**Tag-VPD vs. Nacht-Klima:** Das **Blatt-VPD-Zielband** steuert primär die aktive Transpiration bei eingeschaltetem Licht. Nachts sind die Stomata geschlossen — statt das Zelt nachts künstlich aufzuheizen oder auf `< 30% rF` herunterzutrocknen, um bei `18–20 °C` noch `1,4 kPa` zu erzwingen, haben in der Dunkelphase **rF-Obergrenze und Taupunktabstand** Vorrang gegen Kondensation.
+
+> [!IMPORTANT]
+> **Aktivkohlefilter-Grenze (AKF):** Aktivkohle verliert oberhalb von **`68–70% rF`** rapide an Filterwirkung, weil Wasserdampf die Mikroporen belegt. Halte die Abluft mit montiertem AKF dauerhaft unter `68% rF` — nutze für feuchte Stecklinge lieber eine kleine Anzuchthaube statt das ganze Zelt zu vernebeln.
+
+## Taupunkt, Nacht-Spikes & Schimmelprävention
+
+Das höchste Schimmelrisiko im gesamten Grow entsteht **15–45 Minuten nach Licht-Aus**:
+
+1. Die LED geht aus und die Temperatur fällt rasch um `3–6 °C`.
+2. Die relative Luftfeuchte springt sofort um `15–25%` nach oben.
+3. Kühlt das Innere dichter Blüten bis zum **Taupunkt** ab, kondensiert mikroskopisches Wasser — perfekte Bedingungen für *Botrytis cinerea*.
+
+**Vier bewährte Gewohnheiten gegen Nacht-Spikes:**
+
+- **Letzte `2–3 Stunden` vor Licht-Aus nicht mehr gießen**, damit die Transpiration vor der Dunkelheit abklingt.
+- **Tag/Nacht-Temperaturabfall moderat halten (`2–4 °C`)** — im Stretch sogar nur `~2 °C`, um übermäßiges Höhenwachstum zu bremsen.
+- **Im heißen Sommer das Licht nachts laufen lassen** (`20:00–08:00` bei `12/12`): kühle Nachtluft puffert die LED-Wärme, während warme Tagesluft die Dunkelphasen-rF niedrig hält!
+- **Den Lung Room konditionieren (`<= 62% rF`):** Den Umgebungsraum zu entfeuchten ist deutlich sanfter und heizt das enge Zelt nicht unnötig auf.
+
+## Klima-Besonderheiten: Photoperiodisch vs. Autoflower
+
+Für beide Genetiken gelten in der Blüte **dieselben Blatt-VPD- und Schimmelgrenzen**, doch der unterschiedliche Tag/Nacht-Rhythmus verändert die Klimabelastung spürbar:
+
+- **Autoflower-Blüte (`18/6` oder `20/4`):** Längere Lichtphasen bedeuten **mehr tägliche Abwärme und mehr verdunstetes Wasser**, das Abluft und Lung Room abführen müssen; dafür kühlt das Zelt in den kurzen `4–6 h` Dunkelheit weniger tief aus (und kurzes Öffnen löst keinen Störlicht-Stress aus).
+- **Photoperiodische Blüte (`12/12`):** Zwölf volle Stunden Dunkelheit lassen Wände, Töpfe und dichte Blüten komplett auf Raumtemperatur auskühlen — deshalb sind **Pre-Darkness-Purge**, **Taupunktabstand (`>= 3,0–3,5 °C`)** und nächtliche Lung-Room-Entfeuchtung hier besonders entscheidend.
+
+## Luftwechsel, Lüfter- & Sensorpositionierung
+
+Selbst starke Technik erzeugt bei falscher Platzierung problematische Mikroklimata:
+
+- **Zuluft unten, Abluft oben:** Warme, feuchte Luft steigt nach oben. Nutze passive Zuluftöffnungen unten (mit Lichtfalle/Schlauchbogen und feinem Staubnetz) und sauge oben an der Decke durch den AKF ab.
+- **Leichter Unterdruck:** Zeltwände sollten sich minimal nach innen ziehen, damit 100% der Luft über den Aktivkohlefilter statt durch Reißverschlüsse entweicht.
+- **Zweistufige Umluft:** Platziere einen sanft schwenkenden Ventilator leicht *über* bzw. quer durch das obere Blätterdach und bei dichten Blütezelten einen zweiten schwachen Lüfter *unterhalb* des ausgelichteten Blätterdachs. Blätter sollen nur leicht rascheln — niemals im Dauerstrahl auf einen einzelnen Trieb blasen (Windbrand/Krallen).
+- **Saubere Sensorposition:** Lege Sensoren nie auf nasse Erde oder direkt in den Abluftstrom. Hänge deinen Haupt-Blätterdachsensor auf **Höhe der obersten Blüten**, idealerweise mit einer kleinen weißen Kappe vor direkter LED-Strahlung geschützt (sonst zeigt er leicht `1–2 °C` zu warm an).
+
+## So hilft KrautControl
+
+- **Dynamischer Tag/Nacht-Blatt-VPD:** Führt den Blatt-Offset weich über 15 Minuten zwischen `-1,5 °C` (Tag) und `0,0 °C` (Nacht) — oder bindet ein echtes IR-Blattthermometer mit `±5 °C`-Sicherheitsbegrenzung ein.
+- **Gekoppelte 3-Zonen-Psychrometrie:** Vergleicht die absolute Feuchte (`g/m³`) zwischen **Zelt ↔ Lung Room ↔ Außenluft** und stoppt PI-Windup, sobald die Zuluft physikalisch nicht weiter kühlen oder trocknen kann.
+- **Pre-Darkness-Purge & Schimmelwächter:** Spült Feuchte kurz vor Licht-Aus ab, schützt den AKF bei `68% rF` und warnt per `condensation_risk` und `lung_room_mold_risk` rechtzeitig vor Taupunkt-Kondensation.
+
+## Wissenschaftliche Quellen
+
+- Alduchov, O. A., & Eskridge, R. E. (1996). *Improved Magnus Form Approximation of Saturation Vapor Pressure*. Journal of Applied Meteorology, 35(4), 601–609. *(Exakte Magnus-Koeffizienten der Psychrometrie-Engine in KrautControl.)*
+- Grossiord, C., Buckley, T. N., Cernusak, L. A., Novick, K. A., Poulter, B., Siegwolf, R. T. W., Sperry, J. S., & McDowell, N. G. (2020). *Plant responses to rising vapor pressure deficit*. New Phytologist, 226(6), 1550–1566. *(Stomata-Regulation, Transpirationsstrom und Trockenstress über VPD-Bereiche.)*
+- Nelson, J. A., & Bugbee, B. (2015). *Analysis of Environmental Effects on Leaf Temperature under Sunlight, High Pressure Sodium and Light Emitting Diodes*. PLOS ONE, 10(10), e0138930. *(Warum Blätter unter LEDs typischerweise kühler als die Umgebungsluft bleiben.)*
+- Rudisill, E. N., Hacskaylo, J. J., & LeVan, M. D. (1992). *Coadsorption of hydrocarbons and water on BPL activated carbon*. Industrial & Engineering Chemistry Research, 31(4), 1122–1130. *(Feuchte-Sättigungsgrenze von Aktivkohlefiltern oberhalb ca. `68% rF`.)*
+
+---
+
+[← 02 — Licht & Photosynthese](./02-licht-und-photosynthese.md) · [🏠 Handbuch-Start](./README.md) · [🌐 English](../en/03-climate-vpd-and-airflow.md) · [Weiter: 04 — Substrate & Wurzelzone →](./04-substrate-und-wurzelzone.md)

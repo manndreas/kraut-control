@@ -8,6 +8,29 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- **Bilingual Kraut Growing Field Guide (English & German) & In-Dashboard
+  Knowledge Base:**
+  - Added a 10-chapter (`00–09`) science-backed growing handbook in both
+    **English** (`docs/guide/en/`) and **German** (`docs/guide/de/`) with
+    chapter introductions, quick reading paths, TL;DR summaries, tables,
+    chapter-to-chapter navigation, and 1-click language switching covering
+    growbox planning & setup basics, genetics & botany, light/PPFD/DLI, Leaf VPD
+    & airflow, substrate choice & crop steering, fertilizer selection/pH/EC,
+    canopy training, calm diagnostics/pests/IPM, harvest/`60/60` drying &
+    curing, and science vs. bro-science.
+  - Added `frontend/field_guide.py` derived directly from
+    `resolve_effective_targets` / `PHASE_PROFILES` and `SUBSTRATE_PROFILES`
+    (honoring AKF `68% RH` caps, propagation domes, autoflower hours, offsets,
+    and custom phase recipes), surfacing contextual phase & substrate tips
+    inside every growbox cockpit plus a dedicated **Field Guide** /
+    **Kraut-Guide** dashboard tab (toggleable via **Show Kraut Field Guide &
+    contextual phase tips in dashboard** under **Configure → Control, Leaf VPD &
+    Quiet Hours**).
+  - Bundled the zero-dependency interactive Lovelace card
+    `custom:kraut-control-field-guide-card` (interactive leaf-symptom & pest
+    triage, live PPFD↔DLI and Leaf-VPD/dew-point calculators with 1-click live
+    tent sensor prefill, multi-tent active phase/substrate badges, searchable
+    10-chapter cards, and live `EN | DE` switching).
 - **Camera Report Snapshots (JPEG) & Timelapse GIF:** Linked tent cameras
   (`camera.*` / `image.*`) can now automatically capture `1–2` daily JPEG
   snapshots strictly during scheduled lights-on (never in dark periods), save

@@ -93,6 +93,7 @@ from .const import (
     CONF_RUN_NOTES,
     CONF_SAVE_EXPORT,
     CONF_SHADING_COVERS,
+    CONF_SHOW_FIELD_GUIDE,
     CONF_SOIL_MOISTURE_SENSOR,
     CONF_STANDBY_BASELINE_FAN_PCT,
     CONF_STANDBY_BASELINE_PRESET,
@@ -140,6 +141,7 @@ from .const import (
     DEFAULT_QUIET_MAX_CIRCULATION_PCT,
     DEFAULT_QUIET_MAX_FAN_PCT,
     DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
+    DEFAULT_SHOW_FIELD_GUIDE,
     DEFAULT_STANDBY_BASELINE_FAN_PCT,
     DEFAULT_STANDBY_BASELINE_PRESET,
     DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS,
@@ -489,6 +491,15 @@ def build_options_tuning_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                     defaults.get(
                         CONF_REGISTER_SIDEBAR_DASHBOARD,
                         DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
+                    )
+                ),
+            ): selector.BooleanSelector(),
+            vol.Required(
+                CONF_SHOW_FIELD_GUIDE,
+                default=bool(
+                    defaults.get(
+                        CONF_SHOW_FIELD_GUIDE,
+                        DEFAULT_SHOW_FIELD_GUIDE,
                     )
                 ),
             ): selector.BooleanSelector(),

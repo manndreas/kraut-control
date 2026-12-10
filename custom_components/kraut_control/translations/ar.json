@@ -201,6 +201,7 @@
           "quiet_max_circulation_pct": "أقصى سرعة لمراوح التدوير أثناء ساعات الهدوء",
           "tent_door_open_delay_seconds": "مهلة فتح باب الخيمة",
           "register_sidebar_dashboard": "إظهار لوحة KrautControl في الشريط الجانبي",
+          "show_field_guide": "إظهار دليل الزراعة ونصائح المرحلة في لوحة التحكم",
           "auto_export_on_finish": "تصدير تقرير الزراعة تلقائياً عند إنهاء الدورة",
           "auto_export_format": "تنسيق ملف التصدير التلقائي"
         },
@@ -220,6 +221,7 @@
           "quiet_max_circulation_pct": "الحد الأعلى لمراوح التدوير أثناء ساعات الهدوء ما لم يوجد خطر عفن.",
           "tent_door_open_delay_seconds": "عدد الثواني التي يجب أن يبقى فيها الباب مفتوحاً قبل إيقاف الأجهزة مؤقتاً.",
           "register_sidebar_dashboard": "يسجل لوحة تحكم KrautControl تلقائياً في القائمة الجانبية لـ Home Assistant (عطّله في جميع الخيام لإخفائه).",
+          "show_field_guide": "يضيف نصائح سياقية للمرحلة والتربة في واجهة هذه الخيمة ويُظهر تبويب الدليل التفاعلي داخل لوحة التحكم المدمجة.",
           "auto_export_on_finish": "يحفظ تقريراً للزراعة (متضمناً إحصائيات Home Assistant طويلة الأمد) داخل config/kraut_control_exports/ عند إنهاء كل دورة.",
           "auto_export_format": "تنسيق الملف المستخدم لنسخ تقارير الدورة الاحتياطية التلقائية."
         }

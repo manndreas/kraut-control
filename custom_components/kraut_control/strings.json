@@ -201,6 +201,7 @@
           "tent_door_open_delay_seconds": "Tent door open debounce delay",
           "electricity_price_per_kwh": "Electricity price per kWh",
           "register_sidebar_dashboard": "Show KrautControl dashboard in Home Assistant sidebar",
+          "show_field_guide": "Show Kraut Field Guide & contextual phase tips in dashboard",
           "auto_export_on_finish": "Automatically export grow report on run finish",
           "auto_export_format": "Automatic export file format"
         },
@@ -220,6 +221,7 @@
           "tent_door_open_delay_seconds": "Seconds the tent door must stay open before auto-tending pauses appliances.",
           "electricity_price_per_kwh": "Unit price per kWh in your Home Assistant currency for grow-run cost tracking.",
           "register_sidebar_dashboard": "Automatically registers the live KrautControl sections dashboard in the left sidebar (disable on all growboxes to hide).",
+          "show_field_guide": "Adds contextual phase and substrate tips to this growbox cockpit and includes the interactive Field Guide tab in the built-in dashboard.",
           "auto_export_on_finish": "Saves a grow report (including Home Assistant Long-Term Statistics) under config/kraut_control_exports/ whenever a run finishes.",
           "auto_export_format": "File format used for automatic grow-run backup exports."
         }

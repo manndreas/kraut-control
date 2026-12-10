@@ -185,14 +185,15 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
     tent1 = await _create_tent(hass, "Bloom Tent")
     tent2 = await _create_tent(hass, "Veg Tent")
 
-    # WebSocket handler returns Multi-Tent Overview + 2 per-tent views (= 3 views!)
+    # WebSocket handler returns Multi-Tent Overview + 2 per-tent views + Field Guide (= 4 views!)
     ws_handlers = hass.data["websocket_api"]
     ws_handler, _ = ws_handlers[WS_TYPE_DASHBOARD_CONFIG]
     mock_conn = MagicMock()
     ws_handler(hass, mock_conn, {"id": 42, "type": WS_TYPE_DASHBOARD_CONFIG})
     ws_payload = mock_conn.send_result.call_args[0][1]
-    assert len(ws_payload["views"]) == 3
+    assert len(ws_payload["views"]) == 4
     assert ws_payload["views"][0]["path"] == "overview"
+    assert ws_payload["views"][-1]["path"] == "field-guide"
 
     # Export service in YAML and JSON modes
     yaml_resp = await hass.services.async_call(
@@ -362,10 +363,11 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     )
     await hass.async_block_till_done()
 
-    # Single-tent dashboard covers Lung Room + Irrigation + Drying/Curing sections!
+    # Single-tent dashboard covers Lung Room + Irrigation + Drying/Curing + Field Guide tip sections!
     single_dash = build_dashboard_config(hass)
-    assert len(single_dash["views"]) == 1
-    assert len(single_dash["views"][0]["sections"]) == 7
+    assert len(single_dash["views"]) == 2
+    assert len(single_dash["views"][0]["sections"]) == 8
+    assert single_dash["views"][1]["path"] == "field-guide"
 
     # Redacted diagnostics hides outdoor_weather_entity!
     diag = await async_get_config_entry_diagnostics(hass, entry)
@@ -538,7 +540,7 @@ async def test_device_targeted_automations_frontend_loader_area_service_and_sub6
     t_over2 = await _create_tent(hass, "Tent Two")
     dash = build_dashboard_config(hass)
     paths = [v["path"] for v in dash["views"]]
-    assert len(paths) == len(set(paths)) == 3
+    assert len(paths) == len(set(paths)) == 4
 
     # 3) Area-targeted service action (area_id on both device and entity)
     from homeassistant.helpers import entity_registry as er
@@ -865,7 +867,7 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
     assert isinstance(kc_dash, KrautControlLovelaceDashboard)
     assert kc_dash.mode == "yaml"
     info = await kc_dash.async_get_info()
-    assert info["views"] == 3
+    assert info["views"] == 4
     loaded_cfg = await kc_dash.async_load(False)
     assert loaded_cfg["title"] == "KrautControl"
     frag = await kc_dash.async_json(False)
@@ -995,7 +997,7 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
     for item in list(er.async_entries_for_config_entry(ent_reg, t2.entry_id)):
         ent_reg.async_remove(item.entity_id)
     sparse_dash = build_dashboard_config(hass)
-    assert len(sparse_dash["views"]) == 3
+    assert len(sparse_dash["views"]) == 4
 
     # Disabling register_sidebar_dashboard on both tents removes the sidebar dashboard cleanly
     for entry in (t1, t2):

@@ -201,6 +201,7 @@
           "quiet_max_circulation_pct": "Velocidad máxima de recirculación en horas de silencio",
           "tent_door_open_delay_seconds": "Retardo de apertura de puerta del armario",
           "register_sidebar_dashboard": "Mostrar panel KrautControl en la barra lateral",
+          "show_field_guide": "Mostrar guía de cultivo y consejos por fase en el panel",
           "auto_export_on_finish": "Exportar informe automáticamente al finalizar el ciclo",
           "auto_export_format": "Formato de exportación automática"
         },
@@ -220,6 +221,7 @@
           "quiet_max_circulation_pct": "Límite superior de recirculación durante las horas de silencio salvo riesgo de moho.",
           "tent_door_open_delay_seconds": "Segundos que la puerta debe permanecer abierta antes de pausar equipos.",
           "register_sidebar_dashboard": "Registra automáticamente el panel en vivo de KrautControl en la barra lateral de Home Assistant (desactívelo en todas las carpas para ocultarlo).",
+          "show_field_guide": "Añade consejos contextuales de fase y sustrato en esta carpa e incluye la pestaña interactiva de la guía en el panel integrado.",
           "auto_export_on_finish": "Guarda un informe del cultivo (con estadísticas a largo plazo de Home Assistant) en config/kraut_control_exports/ al finalizar cada ciclo.",
           "auto_export_format": "Formato de archivo utilizado para las copias de seguridad automáticas del ciclo."
         }

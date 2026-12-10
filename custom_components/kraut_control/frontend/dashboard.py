@@ -12,16 +12,33 @@ from homeassistant.util import slugify
 from homeassistant.util.yaml import dump as yaml_dump
 
 from ..const import (
+    CONF_AUTOFLOWER_HOURS_ON,
+    CONF_CARBON_FILTER_INSTALLED,
+    CONF_GENETICS_TYPE,
+    CONF_PROPAGATION_DOME_USED,
+    CONF_RECIPE_NAME,
+    CONF_SHOW_FIELD_GUIDE,
+    CONF_SUBSTRATE_TYPE,
     CONF_TENT_CAMERA,
     DASHBOARD_URL_PATH,
+    DEFAULT_AUTOFLOWER_HOURS_ON,
+    DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_NAME,
+    DEFAULT_SHOW_FIELD_GUIDE,
     DOMAIN,
+    FIELD_GUIDE_VIEW_PATH,
     SERVICE_FINISH_RUN,
     SERVICE_START_NEW_RUN,
 )
-from ..engine.models import ControllerStatus, OperatingMode
+from ..engine.models import ControllerStatus, GeneticsType, OperatingMode, SubstrateType
 from ..identifiers import entity_unique_id
 from ..models import KrautControlConfigEntry, KrautControlRuntimeData
+from .field_guide import (
+    build_field_guide_view,
+    build_phase_tip_markdown,
+    cockpit_guide_heading,
+    normalize_guide_language,
+)
 
 _DASHBOARD_LABELS: Final[dict[str, dict[str, str]]] = {
     "en": {
@@ -86,9 +103,60 @@ _DASHBOARD_LABELS: Final[dict[str, dict[str, str]]] = {
 }
 
 
-def _labels_for_hass(hass: HomeAssistant) -> dict[str, str]:
-    lang = str(getattr(hass.config, "language", "en") or "en").split("-", maxsplit=1)[0].lower()
-    return _DASHBOARD_LABELS.get(lang, _DASHBOARD_LABELS["en"])
+def _language_for_hass(hass: HomeAssistant) -> str:
+    return normalize_guide_language(getattr(hass.config, "language", "en"))
+
+
+_VALID_GENETICS: Final[dict[str, GeneticsType]] = {g.value: g for g in GeneticsType}
+_VALID_SUBSTRATES: Final[dict[str, SubstrateType]] = {s.value: s for s in SubstrateType}
+
+
+def _entry_genetics(entry: KrautControlConfigEntry) -> GeneticsType:
+    raw = entry.data.get(CONF_GENETICS_TYPE)
+    if isinstance(raw, str):
+        return _VALID_GENETICS.get(raw, GeneticsType.PHOTOPERIOD)
+    return GeneticsType.PHOTOPERIOD
+
+
+def _entry_substrates(entry: KrautControlConfigEntry) -> list[SubstrateType]:
+    substrates: list[SubstrateType] = []
+    for irr_sub in entry.runtime_data.coordinator.irrigation_zone_subentries:
+        raw = irr_sub.data.get(CONF_SUBSTRATE_TYPE)
+        if isinstance(raw, str) and (sub := _VALID_SUBSTRATES.get(raw)) is not None:
+            substrates.append(sub)
+    return substrates
+
+
+def _show_field_guide_for_entry(entry: KrautControlConfigEntry) -> bool:
+    return bool(entry.options.get(CONF_SHOW_FIELD_GUIDE, DEFAULT_SHOW_FIELD_GUIDE))
+
+
+def _entry_custom_recipe_name(entry: KrautControlConfigEntry) -> str | None:
+    coord = entry.runtime_data.coordinator
+    recipe_id = coord.stored_state.custom_recipe_subentry_id
+    if recipe_id is not None and (sub := coord.custom_recipe_subentries.get(recipe_id)):
+        return str(sub.data.get(CONF_RECIPE_NAME, sub.title))
+    return None
+
+
+def _entry_live_telemetry(entry: KrautControlConfigEntry) -> dict[str, float] | None:
+    coord = entry.runtime_data.coordinator
+    if coord.data is None:
+        return None
+    snap = coord.data.snapshot
+    gb = snap.growbox
+    live: dict[str, float] = {}
+    if gb.temperature_c is not None:
+        live["air_temp_c"] = round(gb.temperature_c, 1)
+    if gb.relative_humidity_pct is not None:
+        live["rh_pct"] = round(gb.relative_humidity_pct)
+    if gb.temperature_c is not None and gb.leaf_temperature_c is not None:
+        live["leaf_offset_c"] = round(gb.leaf_temperature_c - gb.temperature_c, 1)
+    if gb.ppfd_umol is not None and gb.ppfd_umol > 0.0:
+        live["ppfd"] = round(gb.ppfd_umol)
+    if snap.targets.hours_on > 0.0:
+        live["hours_on"] = round(snap.targets.hours_on, 1)
+    return live or None
 
 
 def status_tile_color(status: ControllerStatus | None) -> str:
@@ -124,7 +192,8 @@ def build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
       inline dropdowns/sliders, conditional alert ``visibility``, ``gauge``,
       decoupled ``sensor`` sparklines, ``thermostat``, and optional ``picture-entity``).
     """
-    labels = _labels_for_hass(hass)
+    language = _language_for_hass(hass)
+    labels = _DASHBOARD_LABELS[language]
     entity_reg = er.async_get(hass)
     loaded_entries: list[KrautControlConfigEntry] = [
         entry
@@ -157,9 +226,12 @@ def build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
             ],
         }
 
+    show_guide_tab = any(_show_field_guide_for_entry(entry) for entry in loaded_entries)
     used_paths: set[str] = set()
     if len(loaded_entries) >= 2:
         used_paths.add("overview")
+    if show_guide_tab:
+        used_paths.add(FIELD_GUIDE_VIEW_PATH)
 
     entry_paths: dict[str, str] = {}
     for entry in loaded_entries:
@@ -195,6 +267,44 @@ def build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
                 entry,
                 view_path=entry_paths[entry.entry_id],
                 labels=labels,
+                language=language,
+            )
+        )
+
+    if show_guide_tab:
+        guide_entries = [e for e in loaded_entries if _show_field_guide_for_entry(e)]
+        first_entry = guide_entries[0]
+        first_subs = _entry_substrates(first_entry)
+        active_entries: list[dict[str, Any]] | None = None
+        if len(guide_entries) >= 2:
+            active_entries = [
+                {
+                    "name": str(e.data.get(CONF_NAME, e.title or DEFAULT_NAME)),
+                    "phase": e.runtime_data.coordinator.stored_state.active_phase.value,
+                    "substrates": [s.value for s in _entry_substrates(e)],
+                }
+                for e in guide_entries
+            ]
+        views.append(
+            build_field_guide_view(
+                language=language,
+                active_phase=first_entry.runtime_data.coordinator.stored_state.active_phase,
+                active_substrate=first_subs[0] if first_subs else None,
+                active_genetics=_entry_genetics(first_entry),
+                autoflower_hours_on=float(
+                    first_entry.options.get(CONF_AUTOFLOWER_HOURS_ON, DEFAULT_AUTOFLOWER_HOURS_ON)
+                ),
+                carbon_filter_installed=bool(
+                    first_entry.data.get(
+                        CONF_CARBON_FILTER_INSTALLED,
+                        DEFAULT_CARBON_FILTER_INSTALLED,
+                    )
+                ),
+                propagation_dome_used=bool(
+                    first_entry.options.get(CONF_PROPAGATION_DOME_USED, False)
+                ),
+                active_entries=active_entries,
+                live_telemetry=_entry_live_telemetry(first_entry),
             )
         )
 
@@ -379,6 +489,7 @@ def _build_growbox_view(
     *,
     view_path: str,
     labels: dict[str, str],
+    language: str,
 ) -> dict[str, Any]:
     runtime_data: KrautControlRuntimeData = entry.runtime_data
     coord = runtime_data.coordinator
@@ -961,6 +1072,52 @@ def _build_growbox_view(
                         "icon": "mdi:chart-box-outline",
                     },
                     *telemetry_cards,
+                ],
+            }
+        )
+
+    if _show_field_guide_for_entry(entry):
+        eff_targets = coord.data.snapshot.targets if coord.data is not None else None
+        sections.append(
+            {
+                "type": "grid",
+                "cards": [
+                    {
+                        "type": "heading",
+                        "heading": cockpit_guide_heading(language),
+                        "heading_style": "title",
+                        "icon": "mdi:book-open-page-variant-outline",
+                        "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": FIELD_GUIDE_VIEW_PATH,
+                        },
+                    },
+                    {
+                        "type": "markdown",
+                        "content": build_phase_tip_markdown(
+                            coord.stored_state.active_phase,
+                            genetics=_entry_genetics(entry),
+                            substrates=_entry_substrates(entry),
+                            language=language,
+                            effective_targets=eff_targets,
+                            custom_recipe_name=_entry_custom_recipe_name(entry),
+                            autoflower_hours_on=float(
+                                entry.options.get(
+                                    CONF_AUTOFLOWER_HOURS_ON,
+                                    DEFAULT_AUTOFLOWER_HOURS_ON,
+                                )
+                            ),
+                            carbon_filter_installed=bool(
+                                entry.data.get(
+                                    CONF_CARBON_FILTER_INSTALLED,
+                                    DEFAULT_CARBON_FILTER_INSTALLED,
+                                )
+                            ),
+                            propagation_dome_used=bool(
+                                entry.options.get(CONF_PROPAGATION_DOME_USED, False)
+                            ),
+                        ),
+                    },
                 ],
             }
         )

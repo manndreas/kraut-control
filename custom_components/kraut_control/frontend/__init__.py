@@ -20,6 +20,7 @@ from ..const import (
     DASHBOARD_URL_PATH,
     DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
     DOMAIN,
+    FRONTEND_FIELD_GUIDE_STATIC_URL,
     FRONTEND_STATIC_URL,
     WS_TYPE_DASHBOARD_CONFIG,
 )
@@ -34,7 +35,9 @@ __all__ = [
     "status_tile_color",
 ]
 
-_JS_FILE = Path(__file__).resolve().parent / "kraut-control-strategy.js"
+_FRONTEND_DIR = Path(__file__).resolve().parent
+_JS_FILE = _FRONTEND_DIR / "kraut-control-strategy.js"
+_FIELD_GUIDE_JS_FILE = _FRONTEND_DIR / "kraut-control-field-guide-card.js"
 _REGISTERED_KEY = "kraut_control_frontend_registered"
 
 
@@ -93,7 +96,12 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
                     FRONTEND_STATIC_URL,
                     str(_JS_FILE),
                     cache_headers=False,
-                )
+                ),
+                StaticPathConfig(
+                    FRONTEND_FIELD_GUIDE_STATIC_URL,
+                    str(_FIELD_GUIDE_JS_FILE),
+                    cache_headers=False,
+                ),
             ]
         )
 

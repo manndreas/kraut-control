@@ -16,9 +16,17 @@ All dashboard generation runs in Python via WebSocket
   Assistant `heading` (with inline badges), interactive `tile` (dropdowns and
   sliders), conditional alert `visibility`, `gauge` (with phase-calibrated
   Leaf-VPD color segments), decoupled 24-hour `sensor` line sparklines,
-  `thermostat`, and optional `picture-entity` camera cards. Unconfigured
-  capabilities (such as Lung Room, Irrigation, Camera, or Curing Jars) are
-  omitted automatically.
+  `thermostat`, optional `picture-entity` camera cards, and a contextual
+  **Field Guide · Phase Tip** card tailored to the active phase and substrate.
+  Unconfigured capabilities (such as Lung Room, Irrigation, Camera, or Curing
+  Jars) are omitted automatically.
+- **Built-In Bilingual Field Guide Tab (`field-guide`):** Automatically
+  appended when enabled (default: on), combining the zero-dependency
+  interactive `custom:kraut-control-field-guide-card` (leaf-symptom & pest
+  triage, live PPFD↔DLI & Leaf-VPD/dew-point calculators, live-highlighted
+  phase/substrate matrices, searchable 10-chapter summary, and live `EN | DE`
+  toggle) with native Markdown reference tables and links to the full
+  [English](./guide/en/README.md) and [German](./guide/de/README.md) handbook.
 
 ## Zero-Setup Sidebar Dashboard (Default)
 
@@ -46,6 +54,12 @@ your first growbox is set up — no YAML copy-pasting required.
   dashboard in Home Assistant sidebar** off under **Configure → Control, Leaf
   VPD & Quiet Hours** (with multiple growboxes, disable it on all growboxes to
   hide the shared sidebar entry).
+- To hide the contextual **Field Guide · Phase Tip** card and the **Field
+  Guide** tab for a minimalist cockpit, toggle **Show Kraut Field Guide &
+  contextual phase tips in dashboard** off in the same Tuning options form. You
+  can also place the standalone **KrautControl Field Guide** card
+  (`custom:kraut-control-field-guide-card`) on any custom dashboard via the
+  Lovelace Card Picker.
 
 ## Option A — Custom Strategy Dashboard
 
