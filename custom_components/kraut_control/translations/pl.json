@@ -1183,16 +1183,16 @@
       "message": "Żaden załadowany growbox KrautControl nie pasował do podanego obszaru, urządzenia lub encji."
     },
     "run_not_found": {
-      "message": "Nie znaleziono cyklu uprawy o ID '{run_id}' dla wybranego growboxa."
+      "message": "Nie znaleziono cyklu uprawy o ID {run_id} dla wybranego growboxa."
     },
     "no_camera_configured": {
-      "message": "Dla namiotu '{growbox}' nie skonfigurowano kamery w Opcjach."
+      "message": "Dla namiotu {growbox} nie skonfigurowano kamery w Opcjach."
     },
     "dark_period_snapshot_blocked": {
-      "message": "Zablokowano zdjęcie w '{growbox}' podczas fazy ciemnej. Przekaż allow_dark: true, aby wymusić."
+      "message": "Zablokowano zdjęcie w {growbox} podczas fazy ciemnej. Przekaż allow_dark: true, aby wymusić."
     },
     "snapshot_capture_failed": {
-      "message": "Nie udało się zapisać zdjęcia JPEG z kamery przypisanej do '{growbox}'."
+      "message": "Nie udało się zapisać zdjęcia JPEG z kamery przypisanej do {growbox}."
     }
   },
   "system_health": {

@@ -1183,16 +1183,16 @@
       "message": "Aucune chambre de culture KrautControl chargée ne correspond à la zone, à l'appareil ou à l'entité spécifiés."
     },
     "run_not_found": {
-      "message": "Aucun cycle de culture avec l'ID '{run_id}' n'a été trouvé pour la tente ciblée."
+      "message": "Aucun cycle de culture avec l'ID {run_id} n'a été trouvé pour la tente ciblée."
     },
     "no_camera_configured": {
-      "message": "Aucune caméra n'est configurée dans les options pour '{growbox}'."
+      "message": "Aucune caméra n'est configurée dans les options pour {growbox}."
     },
     "dark_period_snapshot_blocked": {
-      "message": "Capture caméra bloquée dans '{growbox}' pendant la période obscure. Passez allow_dark: true pour forcer."
+      "message": "Capture caméra bloquée dans {growbox} pendant la période obscure. Passez allow_dark: true pour forcer."
     },
     "snapshot_capture_failed": {
-      "message": "Échec de la capture JPEG depuis la caméra liée à '{growbox}'."
+      "message": "Échec de la capture JPEG depuis la caméra liée à {growbox}."
     }
   },
   "system_health": {

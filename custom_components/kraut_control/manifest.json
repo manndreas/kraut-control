@@ -5,6 +5,7 @@
     "frontend",
     "http",
     "lovelace",
+    "recorder",
     "websocket_api"
   ],
   "categories": [

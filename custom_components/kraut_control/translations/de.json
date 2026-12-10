@@ -1183,16 +1183,16 @@
       "message": "Keine geladene KrautControl-Growbox passt zum angegebenen Bereich, Gerät oder zur Entität."
     },
     "run_not_found": {
-      "message": "Für die gewählte Growbox wurde kein Grow-Durchgang mit der ID '{run_id}' gefunden."
+      "message": "Für die gewählte Growbox wurde kein Grow-Durchgang mit der ID {run_id} gefunden."
     },
     "no_camera_configured": {
-      "message": "Für Growbox '{growbox}' ist in den Optionen keine Zelt-Kamera konfiguriert."
+      "message": "Für Growbox {growbox} ist in den Optionen keine Zelt-Kamera konfiguriert."
     },
     "dark_period_snapshot_blocked": {
-      "message": "Kamera-Snapshot in '{growbox}' während der Dunkelphase blockiert. Setze allow_dark: true zum Überschreiben."
+      "message": "Kamera-Snapshot in {growbox} während der Dunkelphase blockiert. Setze allow_dark: true zum Überschreiben."
     },
     "snapshot_capture_failed": {
-      "message": "JPEG-Snapshot von der Kamera für '{growbox}' konnte nicht aufgenommen werden."
+      "message": "JPEG-Snapshot von der Kamera für {growbox} konnte nicht aufgenommen werden."
     }
   },
   "system_health": {

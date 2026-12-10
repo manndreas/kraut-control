@@ -1183,16 +1183,16 @@
       "message": "Belirtilen alan, cihaz veya varlıkla eşleşen yüklü bir KrautControl yetiştirme kabini bulunamadı."
     },
     "run_not_found": {
-      "message": "Hedeflenen yetiştirme kabini için '{run_id}' kimliğine sahip bir döngü bulunamadı."
+      "message": "Hedeflenen yetiştirme kabini için {run_id} kimliğine sahip bir döngü bulunamadı."
     },
     "no_camera_configured": {
-      "message": "'{growbox}' için Seçenekler altında yapılandırılmış bir kamera yok."
+      "message": "{growbox} için Seçenekler altında yapılandırılmış bir kamera yok."
     },
     "dark_period_snapshot_blocked": {
-      "message": "'{growbox}' içinde karanlık dönemde fotoğraf çekimi engellendi. Geçersiz kılmak için allow_dark: true kullanın."
+      "message": "{growbox} içinde karanlık dönemde fotoğraf çekimi engellendi. Geçersiz kılmak için allow_dark: true kullanın."
     },
     "snapshot_capture_failed": {
-      "message": "'{growbox}' kabinine bağlı kameradan JPEG fotoğraf çekilemedi."
+      "message": "{growbox} kabinine bağlı kameradan JPEG fotoğraf çekilemedi."
     }
   },
   "system_health": {

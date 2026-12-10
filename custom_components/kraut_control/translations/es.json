@@ -1183,16 +1183,16 @@
       "message": "Ningún armario KrautControl cargado coincidió con el área, dispositivo o entidad especificados."
     },
     "run_not_found": {
-      "message": "No se encontró ningún ciclo de cultivo con el ID '{run_id}' para el armario seleccionado."
+      "message": "No se encontró ningún ciclo de cultivo con el ID {run_id} para el armario seleccionado."
     },
     "no_camera_configured": {
-      "message": "El armario '{growbox}' no tiene ninguna cámara configurada en Opciones."
+      "message": "El armario {growbox} no tiene ninguna cámara configurada en Opciones."
     },
     "dark_period_snapshot_blocked": {
-      "message": "Captura bloqueada en '{growbox}' durante el periodo oscuro. Pasa allow_dark: true para anular."
+      "message": "Captura bloqueada en {growbox} durante el periodo oscuro. Pasa allow_dark: true para anular."
     },
     "snapshot_capture_failed": {
-      "message": "No se pudo capturar una instantánea JPEG de la cámara vinculada a '{growbox}'."
+      "message": "No se pudo capturar una instantánea JPEG de la cámara vinculada a {growbox}."
     }
   },
   "system_health": {

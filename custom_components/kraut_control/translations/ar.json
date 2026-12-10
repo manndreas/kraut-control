@@ -1183,16 +1183,16 @@
       "message": "لم يطابق أي صندوق زراعة KrautControl محمّل المنطقة أو الجهاز أو الكيان المحدد."
     },
     "run_not_found": {
-      "message": "لم يتم العثور على دورة زراعة بالمعرف '{run_id}' لصندوق الزراعة المحدد."
+      "message": "لم يتم العثور على دورة زراعة بالمعرف {run_id} لصندوق الزراعة المحدد."
     },
     "no_camera_configured": {
-      "message": "لا توجد كاميرا خيمة مهيأة في الخيارات لـ '{growbox}'."
+      "message": "لا توجد كاميرا خيمة مهيأة في الخيارات لـ {growbox}."
     },
     "dark_period_snapshot_blocked": {
-      "message": "تم حظر التقاط الصورة في '{growbox}' أثناء فترة الظلام. مرّر allow_dark: true للتجاوز."
+      "message": "تم حظر التقاط الصورة في {growbox} أثناء فترة الظلام. مرّر allow_dark: true للتجاوز."
     },
     "snapshot_capture_failed": {
-      "message": "تعذر التقاط صورة JPEG من الكاميرا المرتبطة بـ '{growbox}'."
+      "message": "تعذر التقاط صورة JPEG من الكاميرا المرتبطة بـ {growbox}."
     }
   },
   "system_health": {

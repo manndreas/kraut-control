@@ -1183,16 +1183,16 @@
       "message": "Nenhuma growbox KrautControl carregada correspondeu à área, dispositivo ou entidade especificados."
     },
     "run_not_found": {
-      "message": "Nenhum ciclo de cultivo com o ID '{run_id}' foi encontrado para a tenda selecionada."
+      "message": "Nenhum ciclo de cultivo com o ID {run_id} foi encontrado para a tenda selecionada."
     },
     "no_camera_configured": {
-      "message": "A tenda '{growbox}' não tem nenhuma câmara configurada nas Opções."
+      "message": "A tenda {growbox} não tem nenhuma câmara configurada nas Opções."
     },
     "dark_period_snapshot_blocked": {
-      "message": "Captura bloqueada em '{growbox}' durante o período escuro. Passe allow_dark: true para forçar."
+      "message": "Captura bloqueada em {growbox} durante o período escuro. Passe allow_dark: true para forçar."
     },
     "snapshot_capture_failed": {
-      "message": "Falha ao capturar uma foto JPEG da câmara ligada a '{growbox}'."
+      "message": "Falha ao capturar uma foto JPEG da câmara ligada a {growbox}."
     }
   },
   "system_health": {

@@ -1183,16 +1183,16 @@
       "message": "Nessuna growbox KrautControl caricata corrisponde all'area, al dispositivo o all'entità specificati."
     },
     "run_not_found": {
-      "message": "Nessun ciclo di coltivazione con ID '{run_id}' trovato per la growbox selezionata."
+      "message": "Nessun ciclo di coltivazione con ID {run_id} trovato per la growbox selezionata."
     },
     "no_camera_configured": {
-      "message": "Nessuna telecamera configurata nelle opzioni per '{growbox}'."
+      "message": "Nessuna telecamera configurata nelle opzioni per {growbox}."
     },
     "dark_period_snapshot_blocked": {
-      "message": "Scatto bloccato in '{growbox}' durante il periodo di buio. Usa allow_dark: true per forzare."
+      "message": "Scatto bloccato in {growbox} durante il periodo di buio. Usa allow_dark: true per forzare."
     },
     "snapshot_capture_failed": {
-      "message": "Impossibile acquisire uno scatto JPEG dalla telecamera collegata a '{growbox}'."
+      "message": "Impossibile acquisire uno scatto JPEG dalla telecamera collegata a {growbox}."
     }
   },
   "system_health": {

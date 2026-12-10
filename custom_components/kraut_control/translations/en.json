@@ -1183,16 +1183,16 @@
       "message": "No loaded KrautControl growbox matched the specified target area, device, or entity."
     },
     "run_not_found": {
-      "message": "No grow run with ID '{run_id}' was found for the targeted growbox."
+      "message": "No grow run with ID {run_id} was found for the targeted growbox."
     },
     "no_camera_configured": {
-      "message": "Growbox '{growbox}' has no linked tent camera configured in Options."
+      "message": "Growbox {growbox} has no linked tent camera configured in Options."
     },
     "dark_period_snapshot_blocked": {
-      "message": "Blocked camera snapshot in '{growbox}' during lights-off. Pass allow_dark: true to override."
+      "message": "Blocked camera snapshot in {growbox} during lights-off. Pass allow_dark: true to override."
     },
     "snapshot_capture_failed": {
-      "message": "Failed to capture a JPEG snapshot from the camera linked to '{growbox}'."
+      "message": "Failed to capture a JPEG snapshot from the camera linked to {growbox}."
     }
   },
   "system_health": {
