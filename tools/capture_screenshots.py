@@ -640,14 +640,32 @@ def _capture_all(tokens: dict[str, Any]) -> None:
         _settle_ui(page, 1500)
         page.screenshot(path=str(OUTPUT_DIR / "integration-overview.png"))
 
-        # Device pages: resolve exact device IDs via HA WebSocket API
+        # Device pages: resolve exact device IDs via HA WebSocket API and assign Area
         device_map: dict[str, str] = page.evaluate(
             """async () => {
                 const ha = document.querySelector('home-assistant');
+                const areas = await ha.hass.callWS({ type: 'config/area_registry/list' });
+                let growArea = areas.find(a => a.name === 'Grow Room');
+                if (!growArea) {
+                    growArea = await ha.hass.callWS({
+                        type: 'config/area_registry/create',
+                        name: 'Grow Room',
+                        icon: 'mdi:sprout',
+                    });
+                }
                 const devices = await ha.hass.callWS({ type: 'config/device_registry/list' });
                 const out = {};
                 for (const d of devices) {
-                    if (d.name && d.id) out[d.name] = d.id;
+                    if (d.name && d.id) {
+                        out[d.name] = d.id;
+                        if (['Flower Tent 1', 'Grow Room', 'Coco Drip Zone', 'Drying Tent 60/60'].includes(d.name)) {
+                            await ha.hass.callWS({
+                                type: 'config/device_registry/update',
+                                device_id: d.id,
+                                area_id: growArea.area_id,
+                            });
+                        }
+                    }
                 }
                 return out;
             }"""
