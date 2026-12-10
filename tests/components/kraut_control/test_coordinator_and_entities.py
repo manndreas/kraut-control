@@ -27,6 +27,7 @@ from homeassistant.const import (
     SERVICE_TURN_ON,
 )
 from homeassistant.core import Event, HomeAssistant, ServiceCall, State, callback
+from homeassistant.helpers import entity_registry as er
 
 from custom_components.kraut_control.const import (
     CONF_BASE_PHASE,
@@ -276,6 +277,20 @@ async def test_all_seven_entity_platforms_and_live_controls(hass: HomeAssistant)
     )
 
     # 4) CONFIG Number & Switch entities update in-place without tearing down runtime_data
+    ent_reg = er.async_get(hass)
+    for disabled_key in (
+        "day_leaf_temp_offset",
+        "night_leaf_temp_offset",
+        "sunrise_ramp_duration",
+    ):
+        reg_entry = next(
+            e
+            for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
+            if e.unique_id == f"{entry.entry_id}_{disabled_key}"
+        )
+        assert reg_entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+        assert hass.states.get(reg_entry.entity_id) is None
+
     await hass.services.async_call(
         "number",
         "set_value",

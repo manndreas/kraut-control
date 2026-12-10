@@ -1,4 +1,4 @@
-"""DataUpdateCoordinator and Domain Lung-Room Arbiter for KrautControl."""
+"""DataUpdateCoordinator for KrautControl."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import (
-    CONF_NAME,
     STATE_ON,
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
@@ -30,13 +29,9 @@ from homeassistant.util.unit_conversion import TemperatureConverter
 from .adapters import (
     HardwareAdapter,
     ManualOverrideTracker,
-    RoomVentilationAdapter,
     StartupGraceTracker,
-    create_entity_adapter,
 )
 from .const import (
-    CONF_AUTO_EXPORT_FORMAT,
-    CONF_AUTO_EXPORT_ON_FINISH,
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_BASE_PHASE,
     CONF_BURP_ALERT_RH_PCT,
@@ -50,7 +45,6 @@ from .const import (
     CONF_DAY_TEMP_HIGH_C,
     CONF_DAY_TEMP_LOW_C,
     CONF_EC_SENSOR,
-    CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_FUSION_STRATEGY,
     CONF_GENETICS_TYPE,
     CONF_HUMIDITY_SENSORS,
@@ -81,18 +75,9 @@ from .const import (
     CONF_QUIET_MAX_FAN_PCT,
     CONF_RECIPE_NAME,
     CONF_RESERVOIR_EMPTY_SENSOR,
-    CONF_ROOM_CLIMATE,
-    CONF_ROOM_DEHUMIDIFIER,
-    CONF_ROOM_EXTRACT_FAN,
-    CONF_ROOM_HUMIDIFIER,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_TEMP_SENSORS,
-    CONF_ROOM_VENTILATION_ENTITY,
-    CONF_SHADING_COVERS,
     CONF_SOIL_MOISTURE_SENSOR,
-    CONF_STANDBY_BASELINE_FAN_PCT,
-    CONF_STANDBY_BASELINE_PRESET,
-    CONF_STANDBY_RELEASE_POLICY,
     CONF_SUBSTRATE_TYPE,
     CONF_TARGET_LIGHT_INTENSITY_PCT,
     CONF_TARGET_RH_HIGH_PCT,
@@ -106,14 +91,11 @@ from .const import (
     CONF_WINDOW_OPEN_DELAY_SECONDS,
     CONF_WINDOW_SENSORS,
     CONF_ZONE_NAME,
-    DEFAULT_AUTO_EXPORT_FORMAT,
-    DEFAULT_AUTO_EXPORT_ON_FINISH,
     DEFAULT_AUTOFLOWER_HOURS_ON,
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_CURING_JAR_BURP_RH_PCT,
     DEFAULT_DAILY_MAX_SECONDS,
     DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
-    DEFAULT_ELECTRICITY_PRICE_PER_KWH,
     DEFAULT_INTERVAL_HOURS,
     DEFAULT_LIGHTS_ON_TIME,
     DEFAULT_LUNG_ROOM_MAX_RH_PCT,
@@ -126,14 +108,12 @@ from .const import (
     DEFAULT_MIN_CIRCULATION_PCT,
     DEFAULT_MIN_DIM_PERCENT,
     DEFAULT_MIN_ODOR_EXHAUST_PCT,
-    DEFAULT_NAME,
     DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
     DEFAULT_PULSE_SECONDS,
     DEFAULT_QUIET_HOURS_END,
     DEFAULT_QUIET_HOURS_START,
     DEFAULT_QUIET_MAX_CIRCULATION_PCT,
     DEFAULT_QUIET_MAX_FAN_PCT,
-    DEFAULT_STANDBY_BASELINE_PRESET,
     DEFAULT_SUNRISE_RAMP_MINUTES,
     DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS,
     DEFAULT_TICK_INTERVAL_SECONDS,
@@ -158,7 +138,6 @@ from .const import (
 )
 from .engine import (
     ActuatorCommand,
-    ActuatorRole,
     ControllerConfig,
     ControllerStatus,
     CuringContainerSnapshot,
@@ -175,7 +154,6 @@ from .engine import (
     IrrigationZoneTelemetry,
     LightIntensityMode,
     LungRoomArbitrationResult,
-    LungRoomDemand,
     OperatingMode,
     PersistentCounters,
     PhaseProfile,
@@ -184,14 +162,11 @@ from .engine import (
     RangeBand,
     SensorPlacement,
     SensorSample,
-    SharedLungRoomTargets,
-    StandbyReleasePolicy,
     SubstrateType,
     TickResult,
     TickSnapshot,
     ZoneEnvironment,
     ZoneKind,
-    arbitrate_lung_room,
     evaluate_irrigation_zone,
     evaluate_photoperiod_window,
     evaluate_tick,
@@ -199,330 +174,28 @@ from .engine import (
     get_phase_profile,
     resolve_effective_targets,
 )
-from .export import async_build_growbox_export, async_save_export_file
-from .identifiers import config_entry_unique_id
+from .lung_room import LungRoomDomainCoordinator
 from .repairs import collect_referenced_sensor_entities, sync_coordinator_repairs
+from .run_lifecycle import (
+    FLOWER_PHASES,
+    apply_finish_run,
+    apply_set_phase_day,
+    apply_start_new_run,
+    async_maybe_auto_export,
+    close_open_phase_record,
+)
 from .store import KrautControlStore, LastRunSummary, PhaseRecord, StoredGrowboxState
+
+__all__ = [
+    "GrowboxCoordinatorData",
+    "IrrigationZoneRuntime",
+    "KrautControlCoordinator",
+    "LungRoomDomainCoordinator",
+    "custom_recipe_label",
+]
 
 _LOGGER = logging.getLogger(__name__)
 _CUSTOM_PHASE_PREFIX = "recipe:"
-_FLOWER_PHASES = frozenset(
-    {
-        GrowthPhase.STRETCH,
-        GrowthPhase.EARLY_FLOWER,
-        GrowthPhase.LATE_FLOWER,
-    }
-)
-_POST_HARVEST_PHASES = frozenset(
-    {
-        GrowthPhase.DRYING,
-        GrowthPhase.CURING,
-    }
-)
-
-
-@dataclass(slots=True)
-class _SharedRoomRuntime:
-    """Shared adapters and active per-growbox demands for one Lung Room."""
-
-    room_key: str
-    targets: SharedLungRoomTargets
-    override_tracker: ManualOverrideTracker
-    adapters: dict[str, HardwareAdapter]
-    ventilation_adapter: RoomVentilationAdapter | None
-    standby_policy: StandbyReleasePolicy
-    standby_preset: str
-    standby_fan_pct: float | None
-    demands: dict[str, LungRoomDemand]
-    registered_entries: set[str] = field(default_factory=set)
-    was_standby: bool = True
-    last_result: LungRoomArbitrationResult | None = None
-
-
-class LungRoomDomainCoordinator:
-    """Domain-singleton coordinating shared Lung-Room hardware across ``1..N`` growboxes."""
-
-    def __init__(self, hass: HomeAssistant) -> None:
-        self._hass = hass
-        self._rooms: dict[str, _SharedRoomRuntime] = {}
-
-    @property
-    def shared_room_count(self) -> int:
-        """Return the number of active Lung-Room arbitration groups."""
-        return len(self._rooms)
-
-    @classmethod
-    def async_get(cls, hass: HomeAssistant) -> LungRoomDomainCoordinator:
-        """Return or initialize the domain-level Lung-Room coordinator."""
-        existing = hass.data.get(DOMAIN)
-        if isinstance(existing, cls):
-            return existing
-        instance = cls(hass)
-        hass.data[DOMAIN] = instance
-        return instance
-
-    def register_growbox_room(
-        self,
-        entry_id: str,
-        subentry: ConfigSubentry,
-        override_tracker: ManualOverrideTracker,
-    ) -> str:
-        """Register or refresh a shared Lung Room runtime from ``subentry``."""
-        room_key = config_entry_unique_id(str(subentry.data.get("room_name", subentry.title)))
-        existing = self._rooms.get(room_key)
-        if existing is not None:
-            room_tracker = existing.override_tracker
-        else:
-            room_grace = StartupGraceTracker(self._hass)
-            room_grace.async_start()
-            room_tracker = ManualOverrideTracker(
-                self._hass,
-                hold_minutes=override_tracker.hold_minutes,
-                settle_seconds=override_tracker.settle_seconds,
-                startup_grace=room_grace,
-            )
-        room_tracker.async_stop()
-        room_tracker.reset_registrations()
-        room_tracker.set_hold_minutes(override_tracker.hold_minutes)
-
-        data = subentry.data
-        vent_id = _opt_str(data.get(CONF_ROOM_VENTILATION_ENTITY))
-        extract_id = _opt_str(data.get(CONF_ROOM_EXTRACT_FAN))
-        dehum_id = _opt_str(data.get(CONF_ROOM_DEHUMIDIFIER))
-        hum_id = _opt_str(data.get(CONF_ROOM_HUMIDIFIER))
-        raw_clim_id = _opt_str(data.get(CONF_ROOM_CLIMATE))
-        # Only multi-mode climate.* entities can safely handle both cooling and heating
-        clim_id = raw_clim_id if (raw_clim_id and raw_clim_id.startswith("climate.")) else None
-        if raw_clim_id is not None and clim_id is None:
-            _LOGGER.warning(
-                "Ignoring non-climate room_climate entity '%s' in lung room '%s' to prevent "
-                "turning a single-mode switch on for opposite thermal demands",
-                raw_clim_id,
-                room_key,
-            )
-        covers = tuple(c for c in data.get(CONF_SHADING_COVERS, ()) if isinstance(c, str) and c)
-
-        existing_adapters = existing.adapters if existing is not None else {}
-        adapters: dict[str, HardwareAdapter] = {}
-        vent_adapter: RoomVentilationAdapter | None = None
-        if vent_id is not None:
-            prev_vent = existing.ventilation_adapter if existing is not None else None
-            if (
-                prev_vent is not None
-                and prev_vent.primary_entity_id == vent_id
-                and prev_vent.extract_entity_id == extract_id
-            ):
-                vent_adapter = prev_vent
-                room_tracker.register_actuator(
-                    vent_adapter.actuator_id,
-                    vent_adapter.watched_entity_ids,
-                    convergence_check=vent_adapter.is_converged_with_last_command,
-                )
-            else:
-                vent_adapter = RoomVentilationAdapter(
-                    self._hass,
-                    actuator_id=vent_id,
-                    role=ActuatorRole.ROOM_VENTILATION,
-                    primary_entity_id=vent_id,
-                    extract_fan_entity_id=extract_id,
-                    override_tracker=room_tracker,
-                )
-                if prev_vent is not None and prev_vent._transient_snapshot is not None:
-                    vent_adapter._transient_snapshot = prev_vent._transient_snapshot
-            adapters[vent_id] = vent_adapter
-
-        for entity_id, role in (
-            (dehum_id, ActuatorRole.DEHUMIDIFIER),
-            (hum_id, ActuatorRole.HUMIDIFIER),
-            (clim_id, ActuatorRole.COOLER),
-        ):
-            if entity_id is not None and entity_id not in adapters:
-                reused = existing_adapters.get(entity_id)
-                if reused is not None and reused.role is role:
-                    room_tracker.register_actuator(
-                        reused.actuator_id,
-                        reused.watched_entity_ids,
-                        convergence_check=reused.is_converged_with_last_command,
-                    )
-                    adapters[entity_id] = reused
-                else:
-                    adapters[entity_id] = create_entity_adapter(
-                        self._hass,
-                        entity_id=entity_id,
-                        role=role,
-                        override_tracker=room_tracker,
-                    )
-        for cov_id in covers:
-            if cov_id not in adapters:
-                reused_cov = existing_adapters.get(cov_id)
-                if reused_cov is not None and reused_cov.role is ActuatorRole.SHADING_COVER:
-                    room_tracker.register_actuator(
-                        reused_cov.actuator_id,
-                        reused_cov.watched_entity_ids,
-                        convergence_check=reused_cov.is_converged_with_last_command,
-                    )
-                    adapters[cov_id] = reused_cov
-                else:
-                    adapters[cov_id] = create_entity_adapter(
-                        self._hass,
-                        entity_id=cov_id,
-                        role=ActuatorRole.SHADING_COVER,
-                        override_tracker=room_tracker,
-                    )
-
-        room_tracker.async_start()
-
-        policy_raw = str(
-            data.get(CONF_STANDBY_RELEASE_POLICY, StandbyReleasePolicy.RELEASE_ONLY.value)
-        )
-        try:
-            policy = StandbyReleasePolicy(policy_raw)
-        except ValueError:
-            policy = StandbyReleasePolicy.RELEASE_ONLY
-
-        targets = SharedLungRoomTargets(
-            ventilation_id=vent_id,
-            dehumidifier_id=dehum_id,
-            humidifier_id=hum_id,
-            cooler_id=clim_id,
-            heater_id=clim_id,
-            shading_cover_ids=covers,
-        )
-        raw_fan_pct = data.get(CONF_STANDBY_BASELINE_FAN_PCT)
-        standby_fan_pct = (
-            float(raw_fan_pct)
-            if isinstance(raw_fan_pct, (int, float))
-            and not isinstance(raw_fan_pct, bool)
-            and math.isfinite(raw_fan_pct)
-            else None
-        )
-        raw_preset = data.get(CONF_STANDBY_BASELINE_PRESET)
-        standby_preset = (
-            str(raw_preset).strip()
-            if isinstance(raw_preset, str) and raw_preset.strip()
-            else ("" if standby_fan_pct is not None else DEFAULT_STANDBY_BASELINE_PRESET)
-        )
-        registered = set(existing.registered_entries) if existing is not None else set()
-        registered.add(entry_id)
-        self._rooms[room_key] = _SharedRoomRuntime(
-            room_key=room_key,
-            targets=targets,
-            override_tracker=room_tracker,
-            adapters=adapters,
-            ventilation_adapter=vent_adapter,
-            standby_policy=policy,
-            standby_preset=standby_preset,
-            standby_fan_pct=standby_fan_pct,
-            demands=existing.demands if existing is not None else {},
-            registered_entries=registered,
-            was_standby=existing.was_standby if existing is not None else True,
-            last_result=existing.last_result if existing is not None else None,
-        )
-        return room_key
-
-    def clear_room_holds(self, room_key: str | None) -> None:
-        """Clear manual override holds on shared Lung-Room actuators."""
-        if room_key is not None and (room := self._rooms.get(room_key)) is not None:
-            room.override_tracker.clear_hold()
-
-    def active_room_holds(
-        self,
-        room_key: str | None,
-        *,
-        now_utc: datetime,
-    ) -> dict[str, datetime]:
-        """Return active manual override holds on shared Lung-Room actuators."""
-        if room_key is not None and (room := self._rooms.get(room_key)) is not None:
-            return room.override_tracker.active_holds(now_utc=now_utc)
-        return {}
-
-    def unavailable_room_entities(self, room_key: str | None) -> tuple[str, ...]:
-        """Return watched entity IDs on shared Lung-Room actuators that are unavailable."""
-        if room_key is None or (room := self._rooms.get(room_key)) is None:
-            return ()
-        offline: list[str] = []
-        for adapter in room.adapters.values():
-            for eid in adapter.watched_entity_ids:
-                st = self._hass.states.get(eid)
-                if st is None or st.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-                    offline.append(eid)
-        return tuple(offline)
-
-    async def async_update_demand(
-        self,
-        room_key: str,
-        entry_id: str,
-        demand: LungRoomDemand | None,
-        *,
-        now_utc: datetime,
-    ) -> LungRoomArbitrationResult | None:
-        """Record ``entry_id``'s latest Lung-Room demand and apply arbitrated commands."""
-        room = self._rooms.get(room_key)
-        if room is None:
-            return None
-
-        if demand is None:
-            room.demands.pop(entry_id, None)
-        else:
-            room.demands[entry_id] = demand
-
-        result = arbitrate_lung_room(tuple(room.demands.values()), room.targets)
-        room.last_result = result
-
-        if result.all_standby:
-            if not room.was_standby:
-                room.was_standby = True
-                if room.ventilation_adapter is not None:
-                    await room.ventilation_adapter.async_apply_standby(
-                        room.standby_policy,
-                        baseline_preset=room.standby_preset,
-                        baseline_fan_pct=room.standby_fan_pct,
-                    )
-            return result
-
-        room.was_standby = False
-        if room.ventilation_adapter is not None and room.targets.ventilation_id is not None:
-            vent_id = room.targets.ventilation_id
-            vent_cmd = next((c for c in result.commands if c.actuator_id == vent_id), None)
-            vent_held = room.override_tracker.is_on_hold(vent_id, now_utc=now_utc)
-            if vent_cmd is not None:
-                is_vent_emergency = vent_cmd.priority.outranks_or_equals(
-                    PriorityTier.P1_CROP_AND_MOLD_GUARD
-                )
-                if not room.ventilation_adapter.has_transient_snapshot and (
-                    is_vent_emergency or not vent_held
-                ):
-                    room.ventilation_adapter.capture_transient_snapshot()
-            elif room.ventilation_adapter.has_transient_snapshot:
-                if vent_held:
-                    room.ventilation_adapter.clear_transient_snapshot()
-                else:
-                    await room.ventilation_adapter.async_restore_transient_snapshot()
-
-        for cmd in result.commands:
-            adapter = room.adapters.get(cmd.actuator_id)
-            if adapter is not None:
-                await adapter.async_apply(cmd, now_utc=now_utc)
-        return result
-
-    async def async_unregister_growbox(
-        self,
-        room_key: str | None,
-        entry_id: str,
-        *,
-        now_utc: datetime,
-    ) -> None:
-        """Remove ``entry_id`` from a shared Lung Room and release hardware if last user."""
-        if room_key is None or room_key not in self._rooms:
-            return
-        room = self._rooms[room_key]
-        room.registered_entries.discard(entry_id)
-        await self.async_update_demand(room_key, entry_id, None, now_utc=now_utc)
-        if not room.demands and not room.registered_entries:
-            room.override_tracker.async_stop()
-            if room.override_tracker.startup_grace is not None:
-                room.override_tracker.startup_grace.async_stop()
-            self._rooms.pop(room_key, None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -693,7 +366,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
     async def async_select_phase_option(self, option: str) -> None:
         """Activate a built-in ``GrowthPhase`` or custom recipe and reset temporary offsets."""
         now = dt_util.utcnow()
-        was_flowering = self.stored_state.active_phase in _FLOWER_PHASES
+        was_flowering = self.stored_state.active_phase in FLOWER_PHASES
         recipe_name: str | None = None
         if option.startswith(_CUSTOM_PHASE_PREFIX):
             sub_id = option.removeprefix(_CUSTOM_PHASE_PREFIX)
@@ -709,7 +382,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             self.stored_state.custom_recipe_subentry_id = None
             next_phase = GrowthPhase(option)
 
-        now_flowering = next_phase in _FLOWER_PHASES
+        now_flowering = next_phase in FLOWER_PHASES
         if was_flowering and not now_flowering:
             anchor = (
                 self.stored_state.flower_started_at or self.stored_state.counters.phase_started_at
@@ -722,7 +395,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             self.stored_state.flower_started_at = now
 
         prev = self.stored_state.counters
-        closed_history = _close_open_phase_record(
+        closed_history = close_open_phase_record(
             self.stored_state.current_run_phase_history,
             now=now,
             fallback_phase=self.stored_state.active_phase.value,
@@ -843,121 +516,6 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         await self.store.async_save(self.stored_state)
         await self.async_refresh()
 
-    def _archive_active_cultivation_run(
-        self,
-        *,
-        now: datetime,
-        notes: str | None = None,
-    ) -> LastRunSummary:
-        prev = self.stored_state.counters
-        closed_phases = _close_open_phase_record(
-            self.stored_state.current_run_phase_history,
-            now=now,
-            fallback_phase=self.stored_state.active_phase.value,
-            fallback_started_at=prev.phase_started_at,
-        )
-        price = max(
-            0.0,
-            float(
-                self.entry.options.get(
-                    CONF_ELECTRICITY_PRICE_PER_KWH,
-                    DEFAULT_ELECTRICITY_PRICE_PER_KWH,
-                )
-            ),
-        )
-        summary = _build_run_summary(
-            now=now,
-            counters=prev,
-            active_phase=self.stored_state.active_phase,
-            flower_started_at=self.stored_state.flower_started_at,
-            completed_flower_days=self.stored_state.completed_flower_days,
-            run_id=self.stored_state.current_run_id,
-            run_number=max(1, self.stored_state.run_counter),
-            run_name=self.stored_state.current_run_name,
-            genetics_type=str(self.entry.data.get(CONF_GENETICS_TYPE, "photoperiod")),
-            electricity_price_per_kwh=price,
-            currency=self.hass.config.currency,
-            phase_history=tuple(closed_phases),
-            notes=_clean_optional_text(notes),
-        )
-        self.stored_state.append_archived_run(summary)
-        return summary
-
-    def _enrich_latest_run_with_drying(
-        self,
-        *,
-        now: datetime,
-        notes: str | None = None,
-    ) -> LastRunSummary | None:
-        latest = self.stored_state.last_run_summary or (
-            self.stored_state.run_history[-1] if self.stored_state.run_history else None
-        )
-        if latest is None:
-            return None
-        counters = self.stored_state.counters
-        anchor = counters.phase_started_at or counters.run_started_at or now
-        drying_days = max(1, int((now - anchor).total_seconds() // 86400) + 1)
-        drying_kwh = round(counters.energy_kwh_current_run, 4)
-        merged_notes = _merge_notes(latest.notes, _clean_optional_text(notes))
-        updated = replace(
-            latest,
-            drying_days=drying_days,
-            drying_energy_kwh=drying_kwh,
-            drying_finished_at=now,
-            notes=merged_notes,
-        )
-        self.stored_state.update_latest_archived_run(updated)
-        return updated
-
-    async def _async_maybe_auto_export(
-        self,
-        summary: LastRunSummary,
-        *,
-        save_export: bool | None,
-        now: datetime,
-    ) -> str | None:
-        should_export = (
-            save_export
-            if save_export is not None
-            else bool(
-                self.entry.options.get(
-                    CONF_AUTO_EXPORT_ON_FINISH,
-                    DEFAULT_AUTO_EXPORT_ON_FINISH,
-                )
-            )
-        )
-        if not should_export:
-            return None
-        export_format = str(
-            self.entry.options.get(
-                CONF_AUTO_EXPORT_FORMAT,
-                DEFAULT_AUTO_EXPORT_FORMAT,
-            )
-        )
-        try:
-            payload = await async_build_growbox_export(
-                self.hass,
-                self.entry,
-                self.stored_state,
-                run_selection=summary.run_id,
-                include_statistics=True,
-                now_utc=now,
-            )
-            saved_path = await async_save_export_file(
-                self.hass,
-                growbox_name=str(self.entry.data.get(CONF_NAME, self.entry.title or DEFAULT_NAME)),
-                run_label=summary.run_name or summary.run_id,
-                export_format=export_format,
-                payload=payload,
-                now_utc=now,
-            )
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.warning("Automatic grow run export failed for %s: %s", summary.run_id, err)
-            return None
-
-        self.stored_state.update_latest_archived_run(replace(summary, export_path=saved_path))
-        return saved_path
-
     async def async_start_new_run(
         self,
         *,
@@ -968,121 +526,31 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
     ) -> None:
         """Archive any active run (without clobbering post-harvest archives) and start a fresh run."""
         now = dt_util.utcnow()
-        prev = self.stored_state.counters
-        was_post_harvest = self.stored_state.active_phase in _POST_HARVEST_PHASES
-        archived_summary: LastRunSummary | None = None
-        should_increment_counter = False
-
-        if self.stored_state.active_phase is GrowthPhase.DRYING and (
-            self.stored_state.last_run_summary is not None or self.stored_state.run_history
-        ):
-            self._enrich_latest_run_with_drying(now=now)
-            should_increment_counter = True
-        elif self.stored_state.active_phase is GrowthPhase.CURING and (
-            self.stored_state.last_run_summary is not None or self.stored_state.run_history
-        ):
-            should_increment_counter = True
-        elif (
-            not was_post_harvest
-            and prev.run_started_at is not None
-            and (prev.energy_kwh_current_run > 0.0 or prev.last_tick_utc is not None)
-        ):
-            archived_summary = self._archive_active_cultivation_run(now=now)
-            should_increment_counter = True
-
-        if should_increment_counter:
-            highest_archived = max((r.run_number for r in self.stored_state.run_history), default=0)
-            self.stored_state.run_counter = max(
-                self.stored_state.run_counter + 1,
-                highest_archived + 1,
-            )
-
-        clamped_day = max(1, min(365, int(phase_day)))
-        start_ts = now - timedelta(days=clamped_day - 1)
-        self.stored_state.active_phase = initial_phase
-        self.stored_state.custom_recipe_subentry_id = None
-        self.stored_state.current_run_name = _clean_optional_text(run_name)
-        self.stored_state.climate_temp_offset_c = 0.0
-        self.stored_state.maintenance_pause_until = None
-        self.stored_state.inspection_light_until = None
-        self.stored_state.flower_started_at = start_ts if initial_phase in _FLOWER_PHASES else None
-        self.stored_state.completed_flower_days = 0
-        self.stored_state.current_run_phase_history = [
-            PhaseRecord(phase=initial_phase.value, started_at=start_ts)
-        ]
-
-        if operating_mode is not None:
-            self.stored_state.operating_mode = operating_mode
-        elif self.stored_state.operating_mode is OperatingMode.STANDBY:
-            self.stored_state.operating_mode = OperatingMode.AUTOPILOT
-
-        self.stored_state.counters = PersistentCounters(
-            run_started_at=start_ts,
-            phase_started_at=start_ts,
-            accumulated_dli_mol_m2_d=0.0,
-            daily_irrigation_seconds=prev.daily_irrigation_seconds,
-            carbon_filter_wear_hours=prev.carbon_filter_wear_hours,
-            energy_kwh_current_run=0.0,
-            pi_integral_error=0.0,
-            drying_equilibrium_hours=0.0,
-            last_door_open_utc=None,
-            last_tick_utc=now,
-            stability_score_ema=100.0,
+        archived_summary = apply_start_new_run(
+            self.hass,
+            self.entry,
+            self.stored_state,
+            now=now,
+            initial_phase=initial_phase,
+            run_name=run_name,
+            phase_day=phase_day,
+            operating_mode=operating_mode,
         )
         if archived_summary is not None:
-            await self._async_maybe_auto_export(archived_summary, save_export=None, now=now)
+            await async_maybe_auto_export(
+                self.hass,
+                self.entry,
+                self.stored_state,
+                archived_summary,
+                save_export=None,
+                now=now,
+            )
         await self.store.async_save(self.stored_state)
         await self.async_refresh()
 
     async def async_set_phase_day(self, phase_day: int) -> None:
         """Adjust the current phase day (1..365) for mid-grow onboarding or corrections."""
-        clamped_day = max(1, min(365, int(phase_day)))
-        now = dt_util.utcnow()
-        new_phase_start = now - timedelta(days=clamped_day - 1)
-        prev = self.stored_state.counters
-        run_start = (
-            min(prev.run_started_at, new_phase_start)
-            if prev.run_started_at is not None
-            else new_phase_start
-        )
-        if self.stored_state.active_phase in _FLOWER_PHASES:
-            if (
-                self.stored_state.flower_started_at is None
-                or prev.phase_started_at is None
-                or self.stored_state.flower_started_at == prev.phase_started_at
-            ):
-                self.stored_state.flower_started_at = new_phase_start
-            else:
-                delta = new_phase_start - prev.phase_started_at
-                self.stored_state.flower_started_at = min(
-                    new_phase_start,
-                    self.stored_state.flower_started_at + delta,
-                )
-        if self.stored_state.current_run_phase_history:
-            last_rec = self.stored_state.current_run_phase_history[-1]
-            if last_rec.ended_at is None and last_rec.phase == self.stored_state.active_phase.value:
-                self.stored_state.current_run_phase_history[-1] = replace(
-                    last_rec,
-                    started_at=new_phase_start,
-                )
-        else:
-            self.stored_state.current_run_phase_history = [
-                PhaseRecord(phase=self.stored_state.active_phase.value, started_at=new_phase_start)
-            ]
-        self.stored_state.counters = PersistentCounters(
-            run_started_at=run_start,
-            phase_started_at=new_phase_start,
-            accumulated_dli_mol_m2_d=prev.accumulated_dli_mol_m2_d,
-            daily_irrigation_seconds=prev.daily_irrigation_seconds,
-            carbon_filter_wear_hours=prev.carbon_filter_wear_hours,
-            energy_kwh_current_run=prev.energy_kwh_current_run,
-            pi_integral_error=prev.pi_integral_error,
-            drying_equilibrium_hours=prev.drying_equilibrium_hours,
-            last_door_open_utc=prev.last_door_open_utc,
-            last_tick_utc=prev.last_tick_utc,
-            stability_score_ema=prev.stability_score_ema,
-            ppfd_target_dim_pct=prev.ppfd_target_dim_pct,
-        )
+        apply_set_phase_day(self.stored_state, now=dt_util.utcnow(), phase_day=phase_day)
         await self.store.async_save(self.stored_state)
         await self.async_refresh()
 
@@ -1095,50 +563,23 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
     ) -> LastRunSummary | None:
         """Finish the active cultivation run, archive telemetry, and enter Drying or Curing."""
         now = dt_util.utcnow()
-        prev = self.stored_state.counters
-        summary: LastRunSummary | None = None
-
-        if self.stored_state.active_phase is GrowthPhase.DRYING and (
-            self.stored_state.last_run_summary is not None or self.stored_state.run_history
-        ):
-            summary = self._enrich_latest_run_with_drying(now=now, notes=notes)
-        elif self.stored_state.active_phase is GrowthPhase.CURING and (
-            self.stored_state.last_run_summary is not None or self.stored_state.run_history
-        ):
-            latest = self.stored_state.last_run_summary or self.stored_state.run_history[-1]
-            cleaned = _clean_optional_text(notes)
-            if cleaned is not None:
-                latest = replace(latest, notes=_merge_notes(latest.notes, cleaned))
-                self.stored_state.update_latest_archived_run(latest)
-            summary = latest
-        else:
-            summary = self._archive_active_cultivation_run(now=now, notes=notes)
-
-        self.stored_state.active_phase = next_phase
-        self.stored_state.custom_recipe_subentry_id = None
-        self.stored_state.climate_temp_offset_c = 0.0
-        self.stored_state.flower_started_at = None
-        self.stored_state.completed_flower_days = 0
-        self.stored_state.current_run_phase_history = [
-            PhaseRecord(phase=next_phase.value, started_at=now)
-        ]
-        if next_phase is GrowthPhase.CURING:
-            self.stored_state.operating_mode = OperatingMode.STANDBY
-        self.stored_state.counters = PersistentCounters(
-            run_started_at=now,
-            phase_started_at=now,
-            accumulated_dli_mol_m2_d=0.0,
-            daily_irrigation_seconds=prev.daily_irrigation_seconds,
-            carbon_filter_wear_hours=prev.carbon_filter_wear_hours,
-            energy_kwh_current_run=0.0,
-            pi_integral_error=0.0,
-            drying_equilibrium_hours=0.0,
-            last_door_open_utc=prev.last_door_open_utc,
-            last_tick_utc=now,
-            stability_score_ema=100.0,
+        summary = apply_finish_run(
+            self.hass,
+            self.entry,
+            self.stored_state,
+            now=now,
+            next_phase=next_phase,
+            notes=notes,
         )
         if summary is not None:
-            await self._async_maybe_auto_export(summary, save_export=save_export, now=now)
+            await async_maybe_auto_export(
+                self.hass,
+                self.entry,
+                self.stored_state,
+                summary,
+                save_export=save_export,
+                now=now,
+            )
         await self.store.async_save(self.stored_state)
         await self.async_refresh()
         return self.stored_state.last_run_summary
@@ -1933,102 +1374,6 @@ def _parse_time(raw: Any, *, default_str: str) -> time:
     candidate = raw if isinstance(raw, str) and raw else default_str
     parsed = dt_util.parse_time(candidate)
     return parsed if parsed is not None else time(6, 0)
-
-
-def _clean_optional_text(raw: str | None) -> str | None:
-    if not isinstance(raw, str):
-        return None
-    cleaned = raw.strip()
-    return cleaned if cleaned else None
-
-
-def _merge_notes(existing: str | None, extra: str | None) -> str | None:
-    if existing and extra:
-        return f"{existing}\n{extra}"
-    return extra or existing
-
-
-def _close_open_phase_record(
-    history: list[PhaseRecord],
-    *,
-    now: datetime,
-    fallback_phase: str,
-    fallback_started_at: datetime | None,
-) -> list[PhaseRecord]:
-    updated = list(history)
-    if not updated:
-        if fallback_started_at is not None:
-            duration = max(1, int((now - fallback_started_at).total_seconds() // 86400) + 1)
-            updated.append(
-                PhaseRecord(
-                    phase=fallback_phase,
-                    started_at=fallback_started_at,
-                    ended_at=now,
-                    duration_days=duration,
-                )
-            )
-        return updated
-    last = updated[-1]
-    if last.ended_at is None:
-        duration = max(1, int((now - last.started_at).total_seconds() // 86400) + 1)
-        updated[-1] = replace(last, ended_at=now, duration_days=duration)
-    return updated
-
-
-def _build_run_summary(
-    *,
-    now: datetime,
-    counters: PersistentCounters,
-    active_phase: GrowthPhase,
-    flower_started_at: datetime | None = None,
-    completed_flower_days: int = 0,
-    run_id: str = "run-001",
-    run_number: int = 1,
-    run_name: str | None = None,
-    genetics_type: str | None = None,
-    electricity_price_per_kwh: float | None = None,
-    currency: str | None = None,
-    phase_history: tuple[PhaseRecord, ...] = (),
-    notes: str | None = None,
-) -> LastRunSummary:
-    total_days = (
-        max(1, int((now - counters.run_started_at).total_seconds() // 86400) + 1)
-        if counters.run_started_at is not None
-        else 1
-    )
-    active_flower_days = 0
-    if active_phase in _FLOWER_PHASES:
-        anchor = flower_started_at or counters.phase_started_at
-        if anchor is not None:
-            active_flower_days = max(1, int((now - anchor).total_seconds() // 86400) + 1)
-    flower_days = max(0, completed_flower_days) + active_flower_days
-    kwh = round(counters.energy_kwh_current_run, 4)
-    estimated_cost = (
-        round(kwh * max(0.0, electricity_price_per_kwh), 2)
-        if electricity_price_per_kwh is not None
-        else None
-    )
-    return LastRunSummary(
-        finished_at=now,
-        total_days=total_days,
-        flower_days=flower_days,
-        total_energy_kwh=kwh,
-        average_stability_score=round(counters.stability_score_ema, 2),
-        run_id=run_id,
-        run_number=max(1, run_number),
-        run_name=run_name,
-        genetics_type=genetics_type,
-        started_at=counters.run_started_at,
-        electricity_price_per_kwh=(
-            round(max(0.0, electricity_price_per_kwh), 4)
-            if electricity_price_per_kwh is not None
-            else None
-        ),
-        estimated_cost=estimated_cost,
-        currency=currency,
-        phase_history=phase_history,
-        notes=notes,
-    )
 
 
 def _command_rank(cmd: ActuatorCommand) -> tuple[int, int, int]:

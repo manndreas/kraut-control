@@ -500,4 +500,5 @@ Enabled only when one or more `"irrigation_zone"` subentries exist:
 
 ### Post-`v1.0` Backlog
 
-- [ ] Dynamic electricity tariff entity (`CONF_ELECTRICITY_PRICE_ENTITY`) with incremental per-tick cost integration (`delta_kwh * live_price`) persisted in `StoredGrowboxState` and `LastRunSummary`
+Deferred post-`v1.0` ideas and future feature wishes are tracked centrally in
+[IDEAS.md](../IDEAS.md).

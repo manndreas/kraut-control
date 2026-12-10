@@ -451,15 +451,9 @@ desynchronization across sibling `ConfigEntries`.)*
 
 ## 5. Deferred Post-`v1.0` Feature Backlog
 
-Recorded explicitly from dogfooding feedback (not implemented in this iteration):
-
-- [ ] **Dynamic Electricity Price Entity (`CONF_ELECTRICITY_PRICE_ENTITY`):**
-  Allow linking an optional `sensor.*` / `input_number.*` tariff entity (e.g.
-  Tibber, Awattar, EPEX Spot) in addition to the static `electricity_price_per_kwh`
-  fallback. Requires **incremental per-tick cost integration**
-  (`run_cost += delta_kwh * max(0.0, current_price)`) persisted in
-  `StoredGrowboxState` and `LastRunSummary` so hourly spot-price changes never
-  retroactively alter historical kWh costs of the ongoing grow run.
+Deferred items from dogfooding feedback (including dynamic electricity tariff
+tracking) have been migrated to the central backlog in
+[IDEAS.md](../IDEAS.md).
 
 ---
 

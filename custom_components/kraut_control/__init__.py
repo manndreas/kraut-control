@@ -27,9 +27,10 @@ from .const import (
     DEFAULT_SETUP_OVERRIDE_SETTLE_SECONDS,
     DOMAIN,
 )
-from .coordinator import KrautControlCoordinator, LungRoomDomainCoordinator
+from .coordinator import KrautControlCoordinator
 from .engine.models import GrowthPhase, OperatingMode, PersistentCounters
 from .frontend import async_setup_frontend, async_sync_sidebar_dashboard
+from .lung_room import LungRoomDomainCoordinator
 from .migration import async_migrate_entry
 from .models import KrautControlConfigEntry, KrautControlRuntimeData
 from .repairs import delete_entry_repair_issues

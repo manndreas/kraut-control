@@ -11,7 +11,9 @@ multi-tent architecture, irrigation safety design, and milestone checklist live
 in:
 
 - [Master Plan & Roadmap](./plans/MASTER_PLAN.md)
+- [Feature Ideas & Backlog](./IDEAS.md)
 - [Dogfooding & UX Refinement Plan](./plans/DOGFOOD_UX_REFINEMENT_PLAN.md)
+- [Run Lifecycle & Export Plan](./plans/RUN_LIFECYCLE_AND_EXPORT_PLAN.md)
 - [Integration Quality Scale Assessment](./INTEGRATION_QUALITY_SCALE.md)
 - [Contributing & Validation Commands](../../CONTRIBUTING.md)
 

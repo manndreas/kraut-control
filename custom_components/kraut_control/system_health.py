@@ -8,8 +8,8 @@ from homeassistant.components import system_health
 from homeassistant.core import HomeAssistant, callback
 
 from .const import DOMAIN
-from .coordinator import LungRoomDomainCoordinator
 from .engine import OperatingMode
+from .lung_room import LungRoomDomainCoordinator
 from .models import KrautControlRuntimeData
 
 

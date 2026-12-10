@@ -12,6 +12,8 @@
 
 - `docs/dev/plans/MASTER_PLAN.md`: authoritative product specification, UX rules,
   architecture layers, feature catalog, and milestone checklist (`[ ]` / `[x]`)
+- `docs/dev/IDEAS.md`: lightweight backlog for future feature wishes and
+  deferred post-`v1.0` ideas
 - `docs/dev/DEVELOPER.md`: core architectural invariants and design rules
 - `custom_components/kraut_control/manifest.json`: Home Assistant metadata and
   integration version

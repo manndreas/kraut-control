@@ -1377,7 +1377,7 @@ async def test_drying_safe_run_lifecycle_and_export_run_data_service(
 
     # Auto-export filesystem error is logged and does not break finish_run, and curing->curing appends notes
     with patch(
-        "custom_components.kraut_control.coordinator.async_save_export_file",
+        "custom_components.kraut_control.run_lifecycle.async_save_export_file",
         side_effect=OSError("disk full"),
     ):
         await coord.async_finish_run(

@@ -157,6 +157,7 @@ NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         native_step=0.1,
         mode=NumberMode.BOX,
         entity_category=EntityCategory.CONFIG,
+        entity_registry_enabled_default=False,
     ),
     KrautControlNumberDescription(
         key="night_leaf_temp_offset",
@@ -170,6 +171,7 @@ NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         native_step=0.1,
         mode=NumberMode.BOX,
         entity_category=EntityCategory.CONFIG,
+        entity_registry_enabled_default=False,
     ),
     KrautControlNumberDescription(
         key="min_exhaust_speed",
@@ -247,6 +249,7 @@ NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         native_step=5.0,
         mode=NumberMode.BOX,
         entity_category=EntityCategory.CONFIG,
+        entity_registry_enabled_default=False,
         capability_fn=has_dimmable_grow_light,
     ),
 )
