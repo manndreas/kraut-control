@@ -12,15 +12,18 @@ from ..const import (
     CONF_CIRCULATION_FANS,
     CONF_COOLER,
     CONF_DEHUMIDIFIER,
+    CONF_DEHUMIDIFIER_POWER_SENSOR,
     CONF_EXHAUST_FAN,
     CONF_EXHAUST_MODE_SELECT,
     CONF_EXHAUST_POWER_SENSOR,
     CONF_GROW_LIGHT,
     CONF_HEATER,
     CONF_HUMIDIFIER,
+    CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_IRRIGATION_ACTUATOR,
     CONF_MIN_DIM_PERCENT,
     CONF_POWER_SENSOR,
+    CONF_PUMP_POWER_SENSOR,
     DEFAULT_MIN_DIM_PERCENT,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
 )
@@ -153,13 +156,21 @@ def build_tent_adapters(
                 override_tracker=override_tracker,
             )
 
-    role_keys: tuple[tuple[str, ActuatorRole], ...] = (
-        (CONF_HUMIDIFIER, ActuatorRole.HUMIDIFIER),
-        (CONF_DEHUMIDIFIER, ActuatorRole.DEHUMIDIFIER),
-        (CONF_HEATER, ActuatorRole.HEATER),
-        (CONF_COOLER, ActuatorRole.COOLER),
+    role_keys: tuple[tuple[str, ActuatorRole, str | None], ...] = (
+        (
+            CONF_HUMIDIFIER,
+            ActuatorRole.HUMIDIFIER,
+            _optional_str(options.get(CONF_HUMIDIFIER_POWER_SENSOR)),
+        ),
+        (
+            CONF_DEHUMIDIFIER,
+            ActuatorRole.DEHUMIDIFIER,
+            _optional_str(options.get(CONF_DEHUMIDIFIER_POWER_SENSOR)),
+        ),
+        (CONF_HEATER, ActuatorRole.HEATER, None),
+        (CONF_COOLER, ActuatorRole.COOLER, None),
     )
-    for conf_key, role in role_keys:
+    for conf_key, role, appliance_power in role_keys:
         if (entity_id := _optional_str(data.get(conf_key))) is not None:
             act_id = entity_id if entity_id not in adapters else f"{role.value}:{entity_id}"
             adapters[act_id] = create_entity_adapter(
@@ -168,6 +179,7 @@ def build_tent_adapters(
                 actuator_id=act_id,
                 role=role,
                 override_tracker=override_tracker,
+                power_sensor_entity_id=appliance_power,
             )
 
     # Irrigation actuators execute crisp short pulses -> 0s rate-limit guard
@@ -176,11 +188,15 @@ def build_tent_adapters(
         if sub.subentry_type != SUBENTRY_TYPE_IRRIGATION_ZONE:
             continue
         if (irr_act_id := _optional_str(sub.data.get(CONF_IRRIGATION_ACTUATOR))) is not None:
+            pump_power = _optional_str(sub.data.get(CONF_PUMP_POWER_SENSOR))
+            if irr_act_id in adapters and pump_power is None:
+                continue
             adapters[irr_act_id] = create_entity_adapter(
                 hass,
                 entity_id=irr_act_id,
                 role=ActuatorRole.IRRIGATION_VALVE,
                 override_tracker=override_tracker,
+                power_sensor_entity_id=pump_power,
                 write_guard=pulse_guard,
             )
 

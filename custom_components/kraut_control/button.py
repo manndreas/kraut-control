@@ -113,7 +113,7 @@ class KrautControlWaterNowButton(KrautControlEntity, ButtonEntity):
 
 
 class KrautControlResetIrrigationLockoutButton(KrautControlEntity, ButtonEntity):
-    """Diagnostic button resetting a latched irrigation zone safety lockout."""
+    """Configuration button resetting a latched irrigation zone safety lockout."""
 
     _attr_translation_key = "reset_irrigation_lockout"
     _attr_entity_category = EntityCategory.CONFIG

@@ -208,6 +208,8 @@
           "ppfd_sensor": "Sensor de luz PPFD / Lux do dossel",
           "co2_sensor": "Sensor de CO2 da tenda",
           "power_sensor": "Sensor de potência da luz / tenda",
+          "humidifier_power_sensor": "Sensor de potência do humidificador",
+          "dehumidifier_power_sensor": "Sensor de potência do desumidificador",
           "outdoor_weather_entity": "Meteorologia exterior ou sensor de referência",
           "lux_to_ppfd_factor": "Fator de conversão Lux para PPFD",
           "tent_camera": "Câmara da tenda ou imagem"
@@ -219,6 +221,8 @@
           "ppfd_sensor": "Mede o fluxo de fotões fotossintéticos em direto para integração precisa do DLI diário.",
           "co2_sensor": "Monitoriza a concentração de CO2 no dossel em ppm.",
           "power_sensor": "Verifica a plausibilidade da potência da luz e regista o consumo de energia do cultivo.",
+          "humidifier_power_sensor": "Sensor de watts opcional em tomada inteligente que deteta o depósito vazio do humidificador (< 2,5 W ativo) e regista o consumo de energia.",
+          "dehumidifier_power_sensor": "Sensor de watts opcional em tomada inteligente que deteta o depósito cheio ou parado do desumidificador (< 2,5 W ativo) e regista o consumo de energia.",
           "outdoor_weather_entity": "Entidade meteorológica ou sensor exterior usado para comparar a humidade absoluta exterior vs. interior (g/m³).",
           "lux_to_ppfd_factor": "Aplicado apenas a sensores em Lux (lx); ~0,0185 corresponde a LEDs brancos de espetro completo.",
           "tent_camera": "Mostrada no painel. Desative os LEDs infravermelhos noturnos durante a floração fotoperiódica."
@@ -355,6 +359,7 @@
             "max_pulse_watchdog_seconds": "Watchdog de duração máxima de pulso",
             "daily_max_seconds": "Limite máximo de funcionamento diário",
             "reservoir_empty_sensor": "Sensor flutuador de reservatório vazio",
+            "pump_power_sensor": "Sensor de potência da bomba",
             "ec_sensor": "Sensor de EC do reservatório / substrato",
             "ph_sensor": "Sensor de pH do reservatório",
             "water_temp_sensor": "Sensor de temperatura da água do reservatório"
@@ -370,6 +375,7 @@
             "max_pulse_watchdog_seconds": "Corte de segurança rígido por pulso (deve ser >= duração do pulso).",
             "daily_max_seconds": "Tempo máximo diário da bomba persistido após reinício para evitar inundações.",
             "reservoir_empty_sensor": "Interruptor flutuador opcional que bloqueia o funcionamento a seco da bomba.",
+            "pump_power_sensor": "Sensor de watts opcional em tomada inteligente que bloqueia o funcionamento a seco da bomba (< 3 W após 5 s) e regista o consumo de energia.",
             "ec_sensor": "Sensor de EC só de leitura opcional para monitorização de nutrientes.",
             "ph_sensor": "Sensor de pH só de leitura opcional para alertas de desvio do reservatório.",
             "water_temp_sensor": "Sensor de temperatura da água só de leitura opcional para proteger o oxigénio dissolvido nas raízes."
@@ -389,6 +395,7 @@
             "max_pulse_watchdog_seconds": "Watchdog de duração máxima de pulso",
             "daily_max_seconds": "Limite máximo de funcionamento diário",
             "reservoir_empty_sensor": "Sensor flutuador de reservatório vazio",
+            "pump_power_sensor": "Sensor de potência da bomba",
             "ec_sensor": "Sensor de EC do reservatório / substrato",
             "ph_sensor": "Sensor de pH do reservatório",
             "water_temp_sensor": "Sensor de temperatura da água do reservatório"
@@ -404,6 +411,7 @@
             "max_pulse_watchdog_seconds": "Corte de segurança rígido por pulso (deve ser >= duração do pulso).",
             "daily_max_seconds": "Tempo máximo diário da bomba persistido após reinício para evitar inundações.",
             "reservoir_empty_sensor": "Interruptor flutuador opcional que bloqueia o funcionamento a seco da bomba.",
+            "pump_power_sensor": "Sensor de watts opcional em tomada inteligente que bloqueia o funcionamento a seco da bomba (< 3 W após 5 s) e regista o consumo de energia.",
             "ec_sensor": "Sensor de EC só de leitura opcional para monitorização de nutrientes.",
             "ph_sensor": "Sensor de pH só de leitura opcional para alertas de desvio do reservatório.",
             "water_temp_sensor": "Sensor de temperatura da água só de leitura opcional para proteger o oxigénio dissolvido nas raízes."

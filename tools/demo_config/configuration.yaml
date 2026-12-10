@@ -9,6 +9,8 @@ http:
 
 default_config:
 
+automation: !include automations.yaml
+
 input_number:
   tent_1_temp_sim:
     name: Tent 1 Temp Sim

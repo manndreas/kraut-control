@@ -208,6 +208,8 @@
           "ppfd_sensor": "Capteur de lumière PPFD / Lux de la canopée",
           "co2_sensor": "Capteur de CO2 de la tente",
           "power_sensor": "Capteur de puissance lampe / tente",
+          "humidifier_power_sensor": "Capteur de puissance humidificateur",
+          "dehumidifier_power_sensor": "Capteur de puissance déshumidificateur",
           "outdoor_weather_entity": "Météo extérieure ou capteur de référence",
           "lux_to_ppfd_factor": "Facteur de conversion Lux vers PPFD",
           "tent_camera": "Caméra de tente ou image instantanée"
@@ -219,6 +221,8 @@
           "ppfd_sensor": "Mesure le flux de photons photosynthétiques en direct pour une intégration précise du DLI quotidien.",
           "co2_sensor": "Suit la concentration de CO2 de la canopée en ppm.",
           "power_sensor": "Vérifie la plausibilité de la puissance de la lampe et suit la consommation d'énergie de la culture.",
+          "humidifier_power_sensor": "Capteur de puissance optionnel sur prise connectée détectant un réservoir d'humidificateur vide (< 2,5 W en marche) et suivant la consommation d'énergie.",
+          "dehumidifier_power_sensor": "Capteur de puissance optionnel sur prise connectée détectant un bac de déshumidificateur plein ou à l'arrêt (< 2,5 W en marche) et suivant la consommation d'énergie.",
           "outdoor_weather_entity": "Entité météo ou capteur extérieur utilisé pour comparer l'humidité absolue extérieure et intérieure (g/m³).",
           "lux_to_ppfd_factor": "Appliqué uniquement aux capteurs Lux (lx) ; ~0,0185 correspond aux LED blanches plein spectre.",
           "tent_camera": "Affichée sur le tableau de bord. Désactivez la vision nocturne IR en floraison photopériodique."
@@ -355,6 +359,7 @@
             "max_pulse_watchdog_seconds": "Chien de garde de durée maximale d'impulsion",
             "daily_max_seconds": "Plafond de fonctionnement quotidien maximal",
             "reservoir_empty_sensor": "Capteur flotteur de réservoir vide",
+            "pump_power_sensor": "Capteur de puissance de la pompe",
             "ec_sensor": "Capteur d'EC du réservoir / substrat",
             "ph_sensor": "Capteur de pH du réservoir",
             "water_temp_sensor": "Capteur de température d'eau du réservoir"
@@ -370,6 +375,7 @@
             "max_pulse_watchdog_seconds": "Coupure de sécurité stricte par impulsion (doit être >= durée de l'impulsion).",
             "daily_max_seconds": "Durée maximale quotidienne de pompe persistée après redémarrage pour éviter les inondations.",
             "reservoir_empty_sensor": "Interrupteur à flotteur optionnel bloquant le fonctionnement à sec de la pompe.",
+            "pump_power_sensor": "Capteur de puissance optionnel sur prise connectée bloquant le fonctionnement à sec de la pompe (< 3 W après 5 s) et suivant la consommation d'énergie.",
             "ec_sensor": "Capteur d'EC en lecture seule optionnel pour le suivi des nutriments.",
             "ph_sensor": "Capteur de pH en lecture seule optionnel pour les alertes de dérive du réservoir.",
             "water_temp_sensor": "Capteur de température d'eau en lecture seule optionnel protégeant l'oxygène dissous racinaire."
@@ -389,6 +395,7 @@
             "max_pulse_watchdog_seconds": "Chien de garde de durée maximale d'impulsion",
             "daily_max_seconds": "Plafond de fonctionnement quotidien maximal",
             "reservoir_empty_sensor": "Capteur flotteur de réservoir vide",
+            "pump_power_sensor": "Capteur de puissance de la pompe",
             "ec_sensor": "Capteur d'EC du réservoir / substrat",
             "ph_sensor": "Capteur de pH du réservoir",
             "water_temp_sensor": "Capteur de température d'eau du réservoir"
@@ -404,6 +411,7 @@
             "max_pulse_watchdog_seconds": "Coupure de sécurité stricte par impulsion (doit être >= durée de l'impulsion).",
             "daily_max_seconds": "Durée maximale quotidienne de pompe persistée après redémarrage pour éviter les inondations.",
             "reservoir_empty_sensor": "Interrupteur à flotteur optionnel bloquant le fonctionnement à sec de la pompe.",
+            "pump_power_sensor": "Capteur de puissance optionnel sur prise connectée bloquant le fonctionnement à sec de la pompe (< 3 W après 5 s) et suivant la consommation d'énergie.",
             "ec_sensor": "Capteur d'EC en lecture seule optionnel pour le suivi des nutriments.",
             "ph_sensor": "Capteur de pH en lecture seule optionnel pour les alertes de dérive du réservoir.",
             "water_temp_sensor": "Capteur de température d'eau en lecture seule optionnel protégeant l'oxygène dissous racinaire."

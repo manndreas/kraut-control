@@ -1,6 +1,6 @@
 # Home Assistant Integration Quality Scale
 
-Repository review date: **December 9, 2026**.
+Repository review date: **December 10, 2026**.
 
 This document records an internal assessment of **KrautControl** (`kraut_control`)
 against the official Home Assistant
@@ -18,7 +18,7 @@ local brand images under [`custom_components/kraut_control/brand/`](../../custom
 Excluding the Core-only central `home-assistant/brands` pull request (`brands`),
 **every applicable Bronze, Silver, Gold, and Platinum rule is met** — backed by
 a pure clock-free `engine/`, strict `mypy` + `pyright` typing, `>= 98%`
-statement and branch coverage, and `92` Syrupy snapshots.
+statement and branch coverage, and `112` Syrupy snapshots.
 
 ## Status Legend
 
@@ -39,14 +39,14 @@ statement and branch coverage, and `92` Syrupy snapshots.
 | ❌ | `brands` | Ships `256×256` RGBA [`icon.png`](../../custom_components/kraut_control/brand/icon.png) and [`logo.png`](../../custom_components/kraut_control/brand/logo.png) locally for HACS/Home Assistant `2026.3+`; central `home-assistant/brands` registration would only be needed for Core inclusion. |
 | ✅ | `common-modules` | Cleanly separated into [`engine/`](../../custom_components/kraut_control/engine), [`adapters/`](../../custom_components/kraut_control/adapters), [`frontend/`](../../custom_components/kraut_control/frontend), [`coordinator.py`](../../custom_components/kraut_control/coordinator.py), [`flow_helpers.py`](../../custom_components/kraut_control/flow_helpers.py), and [`store.py`](../../custom_components/kraut_control/store.py). |
 | ✅ | `config-flow-test-coverage` | Full coverage across 3-step `ConfigFlow`, `Reconfigure`, `OptionsFlow`, and all 4 `ConfigSubentryFlow`s (`99%+`). [`test_flows.py`](../../tests/components/kraut_control/test_flows.py) |
-| ✅ | `config-flow` | UI-configured with `data_description` on 100% of fields (enforced by [`test_strings.py`](../../tests/components/kraut_control/test_strings.py)) and full `en` / `de` translations. [`config_flow.py`](../../custom_components/kraut_control/config_flow.py), [`strings.json`](../../custom_components/kraut_control/strings.json) |
+| ✅ | `config-flow` | UI-configured with `data_description` on 100% of fields (enforced by [`test_strings.py`](../../tests/components/kraut_control/test_strings.py)) and full translations across 10 locales (`ar`, `de`, `en`, `es`, `fr`, `it`, `pl`, `pt`, `tr`, `uk`). [`config_flow.py`](../../custom_components/kraut_control/config_flow.py), [`strings.json`](../../custom_components/kraut_control/strings.json) |
 | ✅ | `dependency-transparency` | Zero external PyPI runtime dependencies (`"requirements": []` in [`manifest.json`](../../custom_components/kraut_control/manifest.json)). |
 | ✅ | `docs-actions` | All 4 service actions and parameters are documented in [`CONTROLS.md`](../CONTROLS.md) and [`AUTOMATION_EXAMPLES.md`](../AUTOMATION_EXAMPLES.md). |
-| ✅ | `docs-conditions` | All 3 custom conditions are documented with YAML examples in [`AUTOMATION_EXAMPLES.md`](../AUTOMATION_EXAMPLES.md). |
+| ✅ | `docs-conditions` | All 4 custom conditions are documented with YAML examples in [`AUTOMATION_EXAMPLES.md`](../AUTOMATION_EXAMPLES.md). |
 | ✅ | `docs-high-level-description` | Clear architecture and capability summary in [`README.md`](../../README.md). |
 | ✅ | `docs-installation-instructions` | HACS and manual installation documented in [`README.md`](../../README.md) and [`SETUP.md`](../SETUP.md). |
 | ✅ | `docs-removal-instructions` | Subentry, config-entry, HACS, and manual removal documented in [`REMOVE_INTEGRATION.md`](../REMOVE_INTEGRATION.md). |
-| ✅ | `docs-triggers` | All 4 custom triggers are documented with YAML examples in [`AUTOMATION_EXAMPLES.md`](../AUTOMATION_EXAMPLES.md). |
+| ✅ | `docs-triggers` | All 5 custom triggers are documented with YAML examples in [`AUTOMATION_EXAMPLES.md`](../AUTOMATION_EXAMPLES.md). |
 | ✅ | `entity-event-setup` | State listeners are cleaned up deterministically on unload via `async_stop()` / `async_shutdown_entry()`. [`__init__.py`](../../custom_components/kraut_control/__init__.py) |
 | ✅ | `entity-unique-id` | Every entity receives an immutable `entry_id` / `subentry_id`-anchored `unique_id`. [`identifiers.py`](../../custom_components/kraut_control/identifiers.py), [`entity.py`](../../custom_components/kraut_control/entity.py) |
 | ✅ | `has-entity-name` | `KrautControlEntity` enforces `_attr_has_entity_name = True` across all platforms. [`entity.py`](../../custom_components/kraut_control/entity.py) |
@@ -92,7 +92,7 @@ statement and branch coverage, and `92` Syrupy snapshots.
 | ✅ | `entity-category` | Strictly separates primary controls, `EntityCategory.CONFIG`, and `EntityCategory.DIAGNOSTIC`. |
 | ✅ | `entity-device-class` | Uses `ENUM`, `TIMESTAMP`, `PRESSURE`, `TEMPERATURE`, `TEMPERATURE_DELTA`, `HUMIDITY`, `ABSOLUTE_HUMIDITY`, `MOISTURE`, `PH`, `ENERGY`, `MONETARY`, `DURATION`. |
 | ✅ | `entity-disabled-by-default` | Expert psychrometric diagnostics (`absolute_humidity`, `dew_point_spread`, `carbon_filter_wear_hours`) are disabled by default. [`sensor.py`](../../custom_components/kraut_control/sensor.py) |
-| ✅ | `entity-translations` | Full `en` and `de` translations for all entities, ENUM states, selectors, flows, repairs, services, triggers, and conditions. [`strings.json`](../../custom_components/kraut_control/strings.json), [`de.json`](../../custom_components/kraut_control/translations/de.json) |
+| ✅ | `entity-translations` | Full translations across 10 locales (`ar`, `de`, `en`, `es`, `fr`, `it`, `pl`, `pt`, `tr`, `uk`) for all entities, ENUM states, selectors, flows, repairs, services, triggers, and conditions. [`strings.json`](../../custom_components/kraut_control/strings.json), [`translations/`](../../custom_components/kraut_control/translations) |
 | ✅ | `exception-translations` | Service exceptions use `translation_domain=DOMAIN` + `exceptions` table. [`services.py`](../../custom_components/kraut_control/services.py) |
 | ✅ | `icon-translations` | Complete entity, state, and service icon mapping in [`icons.json`](../../custom_components/kraut_control/icons.json). |
 | ✅ | `reconfiguration-flow` | Full `reconfigure` steps implemented on both `ConfigFlow` and all 4 `ConfigSubentryFlow`s. |

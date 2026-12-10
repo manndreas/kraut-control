@@ -90,6 +90,11 @@ class HardwareAdapter(ABC):
         return self._role
 
     @property
+    def power_sensor_entity_id(self) -> str | None:
+        """Return the optional power-sensor entity bound to this adapter."""
+        return self._power_sensor_entity_id
+
+    @property
     @abstractmethod
     def watched_entity_ids(self) -> tuple[str, ...]:
         """Return all controllable Home Assistant entity IDs owned by this adapter."""

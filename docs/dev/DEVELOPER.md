@@ -11,6 +11,9 @@ multi-tent architecture, irrigation safety design, and milestone checklist live
 in:
 
 - [Master Plan & Roadmap](./plans/MASTER_PLAN.md)
+- [Dogfooding & UX Refinement Plan](./plans/DOGFOOD_UX_REFINEMENT_PLAN.md)
+- [Integration Quality Scale Assessment](./INTEGRATION_QUALITY_SCALE.md)
+- [Contributing & Validation Commands](../../CONTRIBUTING.md)
 
 ## Design Rules
 
@@ -74,7 +77,8 @@ What the workflow does:
 4. Captures compact PNGs (`1200×760`, dialog `1000×720`) into
    [docs/images/](../images) via Playwright (`dashboard-overview.png`,
    `dashboard-tent-light.png`, `dashboard-tent-dark.png`,
-   `integration-overview.png`, `device-growbox.png`, and `setup-step1.png`).
+   `integration-overview.png`, `device-growbox.png`,
+   `device-irrigation-zone.png`, and `setup-step1.png`).
 
 All Home Assistant runtime files generated inside `tools/demo_config/` (such
 as `.storage/`, `home-assistant_v2.db`, and logs) are git-ignored.

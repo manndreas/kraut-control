@@ -51,6 +51,8 @@ class KrautControlOptionsFlow(OptionsFlow):
                 "ppfd_sensor",
                 "co2_sensor",
                 "power_sensor",
+                "humidifier_power_sensor",
+                "dehumidifier_power_sensor",
                 "outdoor_weather_entity",
                 "tent_camera",
             ):

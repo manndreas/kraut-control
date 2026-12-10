@@ -19,14 +19,18 @@ source .venv/bin/activate
 pip install -r requirements-test.txt
 ```
 
-Run tests, formatting, lint, and type checks with:
+Run tests, formatting, lint, type checks, and Markdown lint with:
 
 ```bash
 pytest -n auto --dist worksteal --cov --cov-report=term
 ruff format --check custom_components tests tools
 ruff check custom_components tests tools
 mypy
+npx --yes pyright@1.1.414 --pythonpath "$(command -v python)" custom_components tests tools
+git ls-files -z -- '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.0
 ```
+
+CI additionally runs **Hassfest** and **HACS validation** on pull requests.
 
 Keep `custom_components/kraut_control/manifest.json`, `pyproject.toml`, and
 `CHANGELOG.md` in sync when updating release versions.

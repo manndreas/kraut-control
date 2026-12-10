@@ -18,9 +18,10 @@ run's total days, flowering days, `kWh`, and electricity cost).
    low-intensity window that shuts off automatically.
 2. **Anti-Case-Hardening Circulation Lock:**
    During Veg and Flower, KrautControl boosts canopy fans on humidity spikes. In
-   **Drying**, circulation humidity boost is **strictly disabled** and held at a
-   gentle indirect minimum (`25%`) so outer bracts never dry crispy while inner
-   stems remain wet.
+   **Drying**, circulation humidity boost is **strictly disabled** and capped at
+   a gentle indirect ceiling (`25%`, further bounded by **Maximum circulation
+   speed** and **Quiet hours** unless `P1` mold protection requires higher
+   airflow) so outer bracts never dry crispy while inner stems remain wet.
 3. **Odor Negative-Pressure Floor:**
    Exhaust modulation stays active above your minimum negative-pressure speed so
    harvest aromas never escape the carbon filter.
@@ -45,7 +46,9 @@ SwitchBot probes) into your curing jars or Grove Bags and add a **Curing Jar /
 Bag** subentry per container:
 
 - Creates a dedicated child device with live **Jar humidity** (`%`) and **Burp
-  jar needed** (`binary_sensor`).
+  jar needed** (`binary_sensor`). An optional jar temperature probe
+  (`container_temp_sensor`) can also be linked for diagnostics and
+  missing-sensor health checks.
 - Whenever container humidity reaches or exceeds your **Burp alert threshold**
   (default `64.0% RH`), **Burp jar needed** turns `on` and fires the
   `kraut_control.curing_burp_needed` automation trigger so you can vent moisture

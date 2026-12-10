@@ -86,6 +86,7 @@ def _prepare_demo_dir() -> None:
     for pattern in ("home-assistant_v2.db*", "home-assistant.log*"):
         for f in DEMO_CONFIG_DIR.glob(pattern):
             f.unlink(missing_ok=True)
+    (DEMO_CONFIG_DIR / "automations.yaml").write_text("[]\n", encoding="utf-8")
 
     cc_dir = DEMO_CONFIG_DIR / "custom_components"
     cc_dir.mkdir(exist_ok=True)
@@ -379,6 +380,7 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
             "substrate_type": "coco_rockwool",
             "irrigation_mode": "moisture_autopilot",
             "soil_moisture_sensor": "sensor.tent_1_soil_moisture",
+            "pulse_seconds": 6,
         },
         token=token,
     )
@@ -423,6 +425,153 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
     )
     entry2_id = res2["result"]["entry_id"]
     return entry1_id, entry2_id
+
+
+def _post_template(token: str, template: str) -> str:
+    url = f"{BASE_URL}/api/template"
+    data = json.dumps({"template": template}).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=data,
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {token}",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        return resp.read().decode("utf-8").strip()
+
+
+def _create_demo_automations(token: str) -> None:
+    """Create sample KrautControl automations so device 'Related' panels are populated."""
+    growbox_device_id = _post_template(token, "{{ device_id('sensor.flower_tent_1_leaf_vpd') }}")
+    irrigation_device_id = _post_template(
+        token, "{{ device_id('sensor.coco_drip_zone_irrigation_status') }}"
+    )
+
+    automations = [
+        (
+            "kraut_demo_mold_alert",
+            {
+                "alias": "Grow: Alert on condensation / mold risk",
+                "description": "Notify if canopy dew-point spread enters the mold danger zone.",
+                "triggers": [
+                    {
+                        "trigger": "kraut_control.condensation_risk",
+                        "target": {"device_id": growbox_device_id},
+                        "options": {"behavior": "each", "for": "00:05:00"},
+                    }
+                ],
+                "conditions": [],
+                "actions": [
+                    {
+                        "action": "persistent_notification.create",
+                        "data": {
+                            "title": "KrautControl · Mold Risk",
+                            "message": "Check airflow and dehumidification in Flower Tent 1.",
+                        },
+                    }
+                ],
+                "mode": "single",
+            },
+        ),
+        (
+            "kraut_demo_device_fault",
+            {
+                "alias": "Grow: Alert on device or sensor fault",
+                "description": "Notify when a sensor, actuator, or tank reports an outage.",
+                "triggers": [
+                    {
+                        "trigger": "kraut_control.device_fault",
+                        "target": {"device_id": growbox_device_id},
+                        "options": {"behavior": "each", "for": "00:02:00"},
+                    }
+                ],
+                "conditions": [],
+                "actions": [
+                    {
+                        "action": "persistent_notification.create",
+                        "data": {
+                            "title": "KrautControl · Device or Sensor Fault",
+                            "message": "Check KrautControl diagnostics for affected entities.",
+                        },
+                    }
+                ],
+                "mode": "single",
+            },
+        ),
+        (
+            "kraut_demo_irrigation_lockout",
+            {
+                "alias": "Grow: Critical alert on irrigation lockout",
+                "description": "Immediately notify on leak, empty reservoir, or ΔVWC watchdog.",
+                "triggers": [
+                    {
+                        "trigger": "kraut_control.irrigation_lockout",
+                        "target": {"device_id": irrigation_device_id},
+                        "options": {"behavior": "each", "for": "00:00:00"},
+                    }
+                ],
+                "conditions": [],
+                "actions": [
+                    {
+                        "action": "persistent_notification.create",
+                        "data": {
+                            "title": "KrautControl · Irrigation Locked Out",
+                            "message": "Inspect drippers, soil probe, and reservoir level.",
+                        },
+                    }
+                ],
+                "mode": "single",
+            },
+        ),
+        (
+            "kraut_demo_irrigation_pulse_done",
+            {
+                "alias": "Grow: Log completed Coco Drip Zone watering",
+                "description": "Record a notification when a watering pulse completes.",
+                "triggers": [
+                    {
+                        "trigger": "state",
+                        "entity_id": "sensor.coco_drip_zone_irrigation_status",
+                        "from": "manual_pulse",
+                        "to": "idle",
+                    }
+                ],
+                "conditions": [
+                    {
+                        "condition": "not",
+                        "conditions": [
+                            {
+                                "condition": "kraut_control.irrigation_lockout",
+                                "target": {"device_id": irrigation_device_id},
+                                "options": {"behavior": "any", "for": "00:00:00"},
+                            }
+                        ],
+                    }
+                ],
+                "actions": [
+                    {
+                        "action": "persistent_notification.create",
+                        "data": {
+                            "title": "KrautControl · Watering Complete",
+                            "message": "Coco Drip Zone finished its bounded watering pulse.",
+                        },
+                    }
+                ],
+                "mode": "single",
+            },
+        ),
+    ]
+
+    for auto_id, payload in automations:
+        _http_json(
+            "POST",
+            f"/api/config/automation/config/{auto_id}",
+            payload,
+            token=token,
+        )
 
 
 def _inject_auth(page: Page, tokens: dict[str, Any], *, dark: bool = False) -> None:
@@ -491,15 +640,28 @@ def _capture_all(tokens: dict[str, Any]) -> None:
         _settle_ui(page, 1500)
         page.screenshot(path=str(OUTPUT_DIR / "integration-overview.png"))
 
-        # Device page: navigate directly to Flower Tent 1 device href
-        device_links = page.locator("a[href^='/config/devices/device/']")
-        device_link = device_links.nth(1) if device_links.count() > 1 else device_links.first
-        device_href = device_link.get_attribute("href")
-        if device_href:
-            page.goto(f"{BASE_URL}{device_href}")
-            page.locator("ha-config-device-page").first.wait_for(timeout=20000)
-            _settle_ui(page, 1500)
-            page.screenshot(path=str(OUTPUT_DIR / "device-growbox.png"))
+        # Device pages: resolve exact device IDs via HA WebSocket API
+        device_map: dict[str, str] = page.evaluate(
+            """async () => {
+                const ha = document.querySelector('home-assistant');
+                const devices = await ha.hass.callWS({ type: 'config/device_registry/list' });
+                const out = {};
+                for (const d of devices) {
+                    if (d.name && d.id) out[d.name] = d.id;
+                }
+                return out;
+            }"""
+        )
+        for dev_name, filename in (
+            ("Flower Tent 1", "device-growbox.png"),
+            ("Coco Drip Zone", "device-irrigation-zone.png"),
+        ):
+            dev_id = device_map.get(dev_name)
+            if dev_id:
+                page.goto(f"{BASE_URL}/config/devices/device/{dev_id}")
+                page.locator("ha-config-device-page").first.wait_for(timeout=20000)
+                _settle_ui(page, 1500)
+                page.screenshot(path=str(OUTPUT_DIR / filename))
 
         # Setup Wizard Step 1 (cropped cleanly to dialog)
         page.set_viewport_size(VIEWPORT_DIALOG)
@@ -574,6 +736,17 @@ def main() -> int:
         camera_entity_id = _create_demo_camera(token)
         print("Configuring KrautControl demo entries & subentries...")
         _create_growbox_entries(token, camera_entity_id=camera_entity_id)
+        _wait_for_populated_states(
+            token,
+            [
+                "sensor.flower_tent_1_leaf_vpd",
+                "sensor.coco_drip_zone_irrigation_status",
+                "sensor.drying_tent_60_60_canopy_temperature",
+                "sensor.drying_tent_60_60_leaf_vpd",
+            ],
+        )
+        print("Creating demo KrautControl automations...")
+        _create_demo_automations(token)
         # Press tending buttons once and resume autopilot so button tiles show
         # real timestamps instead of HA's default unpressed "Unknown" state.
         for btn in (
@@ -587,6 +760,31 @@ def main() -> int:
                 {"entity_id": btn},
                 token=token,
             )
+        # Run one short bounded irrigation pulse and simulate substrate moisture rise
+        # so the Irrigation Zone device shows realistic Activity & daily runtime.
+        _http_json(
+            "POST",
+            "/api/services/button/press",
+            {"entity_id": "button.coco_drip_zone_water_now_bounded_pulse"},
+            token=token,
+        )
+        time.sleep(2.5)
+        _http_json(
+            "POST",
+            "/api/services/input_number/set_value",
+            {"entity_id": "input_number.tent_1_soil_vwc_sim", "value": 46.5},
+            token=token,
+        )
+        irr_deadline = time.monotonic() + 15.0
+        while time.monotonic() < irr_deadline:
+            st = _http_json(
+                "GET",
+                "/api/states/sensor.coco_drip_zone_irrigation_status",
+                token=token,
+            )
+            if st.get("state") == "idle":
+                break
+            time.sleep(0.5)
         _wait_for_populated_states(
             token,
             [

@@ -369,7 +369,7 @@ subentry device (preserving `lung_room_absolute_humidity`'s `unique_id`):
 | `sensor` | `lung_room_vpd` | `DIAGNOSTIC` · `PRESSURE` (`kPa`) | Ambient Lung-Room Air VPD. |
 | `sensor` | `lung_room_dew_point` | `DIAGNOSTIC` · `TEMPERATURE` (`°C`) | Room dew point for wall/window condensation tracking. |
 | `sensor` | `lung_room_absolute_humidity` | `DIAGNOSTIC` · `ABSOLUTE_HUMIDITY` (`g/m³`) | Existing absolute moisture load (unchanged `unique_id`). |
-| `sensor` | `lung_room_moisture_delta` | `DIAGNOSTIC` · `ABSOLUTE_HUMIDITY` (`g/m³`) | `AH_growbox - AH_lung_room`: positive means passive exhaust dries the tent; negative means intake air adds moisture. |
+| `sensor` | `lung_room_moisture_delta` | `DIAGNOSTIC` · `g/m³` | `AH_growbox - AH_lung_room`: positive means passive exhaust dries the tent; negative means intake air adds moisture (no `ABSOLUTE_HUMIDITY` device class because signed negative deltas are valid). |
 
 *(Architectural note: All Lung-Room subentry entities remain read-only telemetry
 and diagnostics so multi-tent shared Lung Rooms never suffer config-write

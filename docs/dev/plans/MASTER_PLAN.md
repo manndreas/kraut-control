@@ -1,6 +1,6 @@
 # KrautControl — Architecture, UX, and Feature Master Plan
 
-> **Status:** Feature-complete release candidate (`v0.5.0`), ready for live hardware burn-in  
+> **Status:** Feature-complete release candidate (`v0.7.0`), ready for live hardware burn-in  
 > **Repository / package slug:** `kraut-control`  
 > **Home Assistant domain:** `kraut_control`  
 > **Target distribution:** HACS & Home Assistant Marketplace
@@ -138,10 +138,10 @@ Optional subsystems are added or reconfigured at any time via
     `translation_key` states (`optimal`, `cooling_passive`, `cooling_active`,
     `heating`, `humidifying`, `dehumidifying`, `pre_dark_purge`,
     `paused_door_open`, `paused_window_open`, `paused_maintenance`,
-    `manual_override`, `advisor_observing`, `fault_empty_tank`,
-    `emergency_thermal_cutoff`, `emergency_leak_lockout`). This yields clean
-    24h history bars, full `en`/`de` localization, and zero Recorder spam from
-    fluctuating decimals.
+    `inspection_light`, `manual_override`, `advisor_observing`, `standby`,
+    `fault_empty_tank`, `emergency_thermal_cutoff`, `emergency_leak_lockout`).
+    This yields clean 24h history bars, full 10-language localization, and zero
+    Recorder spam from fluctuating decimals.
   - Structured context attributes (`reason_key`, `limiting_factor`,
     `active_priority`, `advisor_recommendation`) explain *why* without churning
     the state string every second.
@@ -257,7 +257,7 @@ hardware-protective write discipline:
   night in Week 8 of flower where running a dehumidifier adds heat), decisions
   strictly follow this hierarchy:
   1. **`P0` — Life, Property & Flood Safety:** Water-leak lockout, irrigation
-     max-runtime watchdog, critical thermal light shutoff (`>= 42–45 °C`).
+     max-runtime watchdog, critical thermal light shutoff (`>= 43 °C`).
   2. **`P1` — Crop-Loss & Mold Prevention:** Photoperiod dark-period light-leak
      guard, Lung-Room mold ceiling (`RH_room_max` & dew-point margin),
      Late-Flower & Drying *Botrytis* RH/dew-point ceiling (mold prevention
@@ -408,10 +408,12 @@ Enabled only when one or more `"irrigation_zone"` subentries exist:
 - **Thin-JS / Fat-Python Built-In Lovelace Strategy (`custom:kraut-control`):**
   - Python generates the complete Home Assistant `sections` dashboard structure
     dynamically via WebSocket (`kraut_control/dashboard_config`), wrapped by a
-    tiny zero-build ES module in `frontend/`.
+    tiny zero-build ES module in `frontend/`, and automatically registers a
+    live sidebar dashboard (`kraut-control`) by default.
   - Automatically renders a **Multi-Tent Overview** tab (when `>= 2` growboxes
     are configured) plus **one tailored tab per Growbox** using native HA cards
-    (`tile`, `heading`, `gauge`, `history-graph`), alongside a one-click
+    (`tile`, `heading`, `gauge`, decoupled 24h `sensor` sparklines,
+    `thermostat`, and optional `picture-entity` camera), alongside a one-click
     YAML/JSON export action for custom tweaking.
 - **First-Class Home Assistant Ecosystem Integration:**
   Device triggers (`triggers.yaml`), conditions (`conditions.yaml`), service
@@ -427,7 +429,7 @@ Enabled only when one or more `"irrigation_zone"` subentries exist:
 | **ADR-1** | **Multi-Tent & Lung-Room Topology** | Model each growbox as an independent `ConfigEntry` (`1..N` growboxes, `single_config_entry = False`) with 1-level `ConfigSubentries` (`lung_room`, `irrigation_zone`, `phase_recipe`, `curing_container`). Coordinate shared room actuators across multiple tents via a domain-level `LungRoomArbiter` (`engine/arbiter.py`) using the 5-tier Priority Stack. |
 | **ADR-2** | **Lung-Room State Restore** | Use a **two-tier strategy** instead of stale multi-month snapshots: (1) Short transient overrides during active control (e.g. brief room fan throttling while humidifying) snapshot and restore prior state; (2) Entering `standby` or unloading (once no other active growbox shares the room) applies a user-selectable `on_standby_behavior`: `release_only` (default — stop sending commands so house automation resumes) or `apply_baseline_preset` (e.g. Meltem `low`). |
 | **ADR-3** | **`v1.0` Irrigation vs. Nutrient Dosing Scope** | Scope `v1.0` strictly to water delivery (Interval + Soil-Moisture *Pulse & Soak* + Substrate Presets + 5-layer flood/`ΔVWC` watchdogs) plus **read-only** EC/pH/water-temp monitoring and drift alerts. Defer active peristaltic acid/nutrient dosing pumps (requiring calibration flows and mixing delays) to a post-`v1.0` `"nutrient_reservoir"` subentry. |
-| **ADR-4** | **Entity Identity, `ClimateEntity` & Recorder Hygiene** | Enforce `has_entity_name = True`, English `snake_case` `translation_key`s, full `en`/`de` translations, and immutable `entry.entry_id` / `subentry.subentry_id`-based `unique_id`s (never tied to display names). Use `SensorDeviceClass.ENUM` + `SensorDeviceClass.TIMESTAMP` for status and countdowns. Primary control uses dedicated `select`/`number`/`button` entities; an optional `ClimateEntity` exposes active phase temperature bounds and treats manual setpoint changes as temporary phase offsets until the next phase change or reset. |
+| **ADR-4** | **Entity Identity, `ClimateEntity` & Recorder Hygiene** | Enforce `has_entity_name = True`, English `snake_case` `translation_key`s, full 10-locale translations, and immutable `entry.entry_id` / `subentry.subentry_id`-based `unique_id`s (never tied to display names). Use `SensorDeviceClass.ENUM` + `SensorDeviceClass.TIMESTAMP` for status and countdowns. Primary control uses dedicated `select`/`number`/`button` entities; an optional `ClimateEntity` exposes active phase temperature bounds and treats manual setpoint changes as temporary phase offsets until the next phase change or reset. |
 | **ADR-5** | **Runtime Persistence & Pure Engine Boundary** | Keep `engine/` 100% pure and clock-free (`TickSnapshot -> TickResult`). Persist operational state (run/phase timestamps, daily irrigation budgets, soak state, DLI, AKF wear hours, last-run archive) atomically via a versioned `homeassistant.helpers.storage.Store` alongside `RestoreSensor` for long-term energy statistics. |
 | **ADR-6** | **Thin-JS / Fat-Python Dashboard Strategy** | Build and snapshot-test 100% of the Lovelace `sections` configuration in Python, served via WebSocket to a minimal static ES-module wrapper in `frontend/` and reused identically by the YAML/JSON export service. |
 
@@ -488,6 +490,7 @@ Enabled only when one or more `"irrigation_zone"` subentries exist:
 
 - [ ] Multi-week live burn-in validation (single-tent & multi-tent shared lung-room scenarios with external controllers, Meltem, smart plugs, and BLE sensors)
 - [x] First-run dogfooding UX & control refinements ([DOGFOOD_UX_REFINEMENT_PLAN.md](./DOGFOOD_UX_REFINEMENT_PLAN.md)): convergence-aware override tracker, contact open-delay hysteresis, circulation & grow-light modes, smart Lung-Room standby & telemetry suite, tent camera, and auto-registered sidebar dashboard
+- [x] Device & sensor fault detection (`device_fault`), importable critical safety & outage alert blueprint, and optional appliance/pump power-sensor bindings (`v0.7.0`)
 - [x] Local brand assets (`custom_components/kraut_control/brand/icon.png` & `logo.png`) and `icons.json`
 - [x] Complete UI and entity translations (`en`, `de`, plus additional locales)
 - [x] User documentation suite (`SETUP.md`, `CONTROLS.md`, `PHASES_AND_VPD.md`, `IRRIGATION.md`, `DRYING_AND_CURING.md`, `DASHBOARD.md`, `AUTOMATION_EXAMPLES.md`, `DIAGNOSTICS.md`, `REMOVE_INTEGRATION.md`)

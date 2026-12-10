@@ -208,6 +208,8 @@
           "ppfd_sensor": "Sensor de luz PPFD / Lux del dosel",
           "co2_sensor": "Sensor de CO2 del armario",
           "power_sensor": "Sensor de potencia de luz / armario",
+          "humidifier_power_sensor": "Sensor de potencia del humidificador",
+          "dehumidifier_power_sensor": "Sensor de potencia del deshumidificador",
           "outdoor_weather_entity": "Entidad meteorológica o sensor exterior",
           "lux_to_ppfd_factor": "Factor de conversión Lux a PPFD",
           "tent_camera": "Cámara del armario o imagen instantánea"
@@ -219,6 +221,8 @@
           "ppfd_sensor": "Mide el flujo fotónico fotosintético en vivo para una integración precisa del DLI diario.",
           "co2_sensor": "Registra la concentración de CO2 en el dosel en ppm.",
           "power_sensor": "Verifica la plausibilidad de potencia de la luz y registra el consumo energético del cultivo.",
+          "humidifier_power_sensor": "Sensor de vatios opcional en enchufe inteligente que detecta el depósito vacío del humidificador (< 2,5 W activo) y registra el consumo energético.",
+          "dehumidifier_power_sensor": "Sensor de vatios opcional en enchufe inteligente que detecta el depósito lleno o detenido del deshumidificador (< 2,5 W activo) y registra el consumo energético.",
           "outdoor_weather_entity": "Entidad meteorológica o sensor exterior usado para comparar la humedad absoluta exterior vs. interior (g/m³).",
           "lux_to_ppfd_factor": "Solo se aplica a sensores en Lux (lx); ~0,0185 corresponde a LEDs blancos de espectro completo.",
           "tent_camera": "Se muestra en el panel. Desactive los LEDs infrarrojos nocturnos durante la floración fotoperiódica."
@@ -355,6 +359,7 @@
             "max_pulse_watchdog_seconds": "Watchdog de duración máxima de pulso",
             "daily_max_seconds": "Límite máximo de funcionamiento diario",
             "reservoir_empty_sensor": "Sensor flotador de depósito vacío",
+            "pump_power_sensor": "Sensor de potencia de la bomba",
             "ec_sensor": "Sensor de EC del depósito / sustrato",
             "ph_sensor": "Sensor de pH del depósito",
             "water_temp_sensor": "Sensor de temperatura del agua del depósito"
@@ -370,6 +375,7 @@
             "max_pulse_watchdog_seconds": "Corte de seguridad estricto por pulso (debe ser >= duración del pulso).",
             "daily_max_seconds": "Tiempo máximo diario de bomba persistente tras reinicio para evitar inundaciones.",
             "reservoir_empty_sensor": "Interruptor flotador opcional que bloquea el funcionamiento en seco de la bomba.",
+            "pump_power_sensor": "Sensor de vatios opcional en enchufe inteligente que bloquea el funcionamiento en seco de la bomba (< 3 W tras 5 s) y registra el consumo energético.",
             "ec_sensor": "Sensor de EC de solo lectura opcional para monitorizar nutrientes.",
             "ph_sensor": "Sensor de pH de solo lectura opcional para alertas de deriva del depósito.",
             "water_temp_sensor": "Sensor de temperatura del agua de solo lectura opcional para proteger el oxígeno disuelto en raíces."
@@ -389,6 +395,7 @@
             "max_pulse_watchdog_seconds": "Watchdog de duración máxima de pulso",
             "daily_max_seconds": "Límite máximo de funcionamiento diario",
             "reservoir_empty_sensor": "Sensor flotador de depósito vacío",
+            "pump_power_sensor": "Sensor de potencia de la bomba",
             "ec_sensor": "Sensor de EC del depósito / sustrato",
             "ph_sensor": "Sensor de pH del depósito",
             "water_temp_sensor": "Sensor de temperatura del agua del depósito"
@@ -404,6 +411,7 @@
             "max_pulse_watchdog_seconds": "Corte de seguridad estricto por pulso (debe ser >= duración del pulso).",
             "daily_max_seconds": "Tiempo máximo diario de bomba persistente tras reinicio para evitar inundaciones.",
             "reservoir_empty_sensor": "Interruptor flotador opcional que bloquea el funcionamiento en seco de la bomba.",
+            "pump_power_sensor": "Sensor de vatios opcional en enchufe inteligente que bloquea el funcionamiento en seco de la bomba (< 3 W tras 5 s) y registra el consumo energético.",
             "ec_sensor": "Sensor de EC de solo lectura opcional para monitorizar nutrientes.",
             "ph_sensor": "Sensor de pH de solo lectura opcional para alertas de deriva del depósito.",
             "water_temp_sensor": "Sensor de temperatura del agua de solo lectura opcional para proteger el oxígeno disuelto en raíces."

@@ -51,14 +51,21 @@ such as `notify.mobile_app_*` using the `{{ alert_title }}` and
 
 ### Conditions (`conditions.yaml`)
 
-- `kraut_control.condensation_risk`
-- `kraut_control.device_fault`
-- `kraut_control.irrigation_lockout`
-- `kraut_control.curing_burp_needed`
+- `kraut_control.condensation_risk` — True while a growbox or coupled lung room
+  reports condensation/mold risk.
+- `kraut_control.device_fault` — True while a growbox has an active sensor,
+  actuator, empty-tank, or grow-light power fault.
+- `kraut_control.irrigation_lockout` — True while an irrigation zone is latched
+  in any safety lockout.
+- `kraut_control.curing_burp_needed` — True while a curing jar or Grove Bag
+  exceeds its burp RH threshold.
 
-All triggers and conditions support `target` selection (device, area, or entity)
-plus `options` (`behavior`: `any` / `all` / `first` / `each`, and `for` duration
-holds) in both the visual Automation Editor and YAML.
+In the visual Automation Editor, all triggers and conditions target KrautControl
+devices (`target.device_id`; YAML also accepts `entity_id` / `area_id`) and
+support `options.for` duration holds plus mode-specific `options.behavior`:
+
+- **Triggers (`triggers.yaml`):** `behavior: each` (default) or `first`.
+- **Conditions (`conditions.yaml`):** `behavior: any` (default) or `all`.
 
 ---
 
@@ -172,4 +179,33 @@ actions:
         Fault detected ({{ state_attr(trigger.entity_id, 'fault_reasons') | join(', ') }}).
         Affected: {{ state_attr(trigger.entity_id, 'affected_entities') | join(', ') }}.
 mode: single
+```
+
+## Example 6 — Guard Custom Automations With KrautControl Conditions
+
+All four conditions (`condensation_risk`, `device_fault`, `irrigation_lockout`,
+`curing_burp_needed`) share the same YAML shape (`behavior: any` or `all`):
+
+```yaml
+conditions:
+  - condition: not
+    conditions:
+      - condition: kraut_control.device_fault
+        target:
+          device_id: YOUR_GROWBOX_DEVICE_ID
+        options:
+          behavior: any
+          for: "00:00:00"
+      - condition: kraut_control.irrigation_lockout
+        target:
+          device_id: YOUR_IRRIGATION_ZONE_DEVICE_ID
+        options:
+          behavior: any
+          for: "00:00:00"
+      - condition: kraut_control.curing_burp_needed
+        target:
+          device_id: YOUR_CURING_JAR_DEVICE_ID
+        options:
+          behavior: any
+          for: "00:00:00"
 ```

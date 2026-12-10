@@ -46,7 +46,8 @@ cabinets, greenhouses, drying tents (`60/60`), and curing setups.
 | ![KrautControl Integration Overview](./docs/images/integration-overview.png) | ![KrautControl Multi-Tent Overview](./docs/images/dashboard-overview.png) |
 
 More views: [Setup Wizard (1/3)](./docs/images/setup-step1.png) ·
-[Irrigation Zone Device](./docs/images/device-growbox.png) ·
+[Growbox Device](./docs/images/device-growbox.png) ·
+[Irrigation Zone Device](./docs/images/device-irrigation-zone.png) ·
 [Growbox Cockpit (Light)](./docs/images/dashboard-tent-light.png)
 
 ## Supported Hardware & Known Limitations (`v1.0` Scope)
@@ -67,7 +68,8 @@ More views: [Setup Wizard (1/3)](./docs/images/setup-step1.png) ·
 ## Quick Installation
 
 1. Add `https://github.com/manndreas/kraut-control` as a custom **Integration**
-   repository in **HACS**, download **KrautControl**, and restart Home Assistant.
+   repository in **HACS**, download **KrautControl**, and restart Home Assistant
+   (for manual installation, see [Setup Guide](./docs/SETUP.md)).
 2. Go to **Settings → Devices & services → Add integration → KrautControl** and
    complete the 3-step setup wizard.
 
@@ -82,6 +84,7 @@ More views: [Setup Wizard (1/3)](./docs/images/setup-step1.png) ·
 - [Critical Safety Alert Blueprint & Automation Examples](./docs/AUTOMATION_EXAMPLES.md)
 - [Data Updates, Repairs, Diagnostics & Troubleshooting](./docs/DIAGNOSTICS.md)
 - [Removing the Integration](./docs/REMOVE_INTEGRATION.md)
+- [Support & Issue Reporting](./SUPPORT.md)
 
 ## Developer & Architecture Documentation
 

@@ -16,9 +16,36 @@ isolated temperature and humidity rules that fight each other.
 | **Drying (`60/60`)** | `0/24` (Hard Lock) | 18.0–20.0 °C | 18.0–20.0 °C | 55–60% | `0.75–1.05 kPa` | — |
 | **Curing / Standby** | `0/24` (Off) | 17.0–21.0 °C | 17.0–21.0 °C | 58–62% | — | — |
 
-*\*When **Activated Carbon Filter (AKF) installed** is enabled (and no
-propagation dome is set), Seedling RH is automatically capped at `68%` so water
-vapor cannot saturate the carbon bed prematurely.*
+*\*Without an AKF or when **Propagation dome used** is enabled in Options,
+Seedling RH targets `65–72%` (`75%` hard maximum). When **Activated Carbon
+Filter (AKF) installed** is enabled without a dome, Seedling RH is automatically
+capped at `68%` so water vapor cannot saturate the carbon bed prematurely.*
+
+## Grow-Light Intensity Modes & Automatic Lux-to-PPFD Conversion
+
+When a dimmable or stepped grow light (`light.*`, `number.*`, or `select.*`) is
+configured, KrautControl exposes **Light intensity mode** and **Maximum
+grow-light intensity** (`10–100%`) as `EntityCategory.CONFIG` controls:
+
+- **`manual_percent` (Fixed maximum — default):** Drives lights to the
+  configured **Maximum grow-light intensity** outside sunrise/sunset ramps and
+  thermal dimming.
+- **`phase_preset` (Phase-based presets):** Automatically scales fixture output
+  to the active phase's horticultural preset (capped by **Maximum grow-light
+  intensity**): *Seedling* `35%`, *Early Veg* `55%`, *Late Veg* `75%`,
+  *Stretch* `85%`, *Early / Mid Flower* `100%`, *Late Flower* `95%`,
+  *Drying / Curing* `0%` (or a custom phase recipe's `target_light_intensity_pct`).
+- **`ppfd_target` (Opt-in sensor-guided PPFD control):** Unlocked when a
+  canopy PPFD/Lux sensor is linked. Adjusts fixture output gradually (`<= 2%`
+  per `30 s` tick) toward the active phase's target PPFD midpoint, strictly
+  clamped to `[min_dim_percent, max_light_intensity]` and frozen during
+  sunrise/sunset ramps, tending pauses, or open-door periods so shadows never
+  cause light bleaching.
+- **Automatic `lx → PPFD` conversion:** If the linked light sensor reports in
+  `lx` (`device_class: illuminance`), KrautControl automatically converts
+  illuminance to `µmol/m²/s` using the configurable **Lux-to-PPFD conversion
+  factor** (default `0.0185` for full-spectrum white LEDs) for both DLI
+  integration and `ppfd_target` control.
 
 ## Photoperiod vs. Autoflower Decoupling
 

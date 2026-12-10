@@ -209,6 +209,8 @@
           "lux_to_ppfd_factor": "Umrechnungsfaktor Lux zu PPFD",
           "co2_sensor": "Zelt-CO2-Sensor",
           "power_sensor": "Leistungssensor (Grow-Lampe / Zelt)",
+          "humidifier_power_sensor": "Leistungssensor (Luftbefeuchter)",
+          "dehumidifier_power_sensor": "Leistungssensor (Luftentfeuchter)",
           "outdoor_weather_entity": "Außenwetter- oder Außenreferenz-Sensor",
           "tent_camera": "Zelt-Kamera oder Snapshot-Bild"
         },
@@ -220,6 +222,8 @@
           "lux_to_ppfd_factor": "Wird nur bei Lux-Sensoren (lx) angewendet; ~0,0185 entspricht weißen Vollspektrum-LEDs.",
           "co2_sensor": "Erfasst die CO2-Konzentration im Zelt in ppm.",
           "power_sensor": "Prüft die Leistungsaufnahme der Lampe auf Plausibilität und zählt kWh pro Run.",
+          "humidifier_power_sensor": "Optionaler Zwischenstecker-Leistungssensor zur Erkennung eines leeren Befeuchter-Tanks (< 2,5 W im Betrieb) und zur kWh-Zählung.",
+          "dehumidifier_power_sensor": "Optionaler Zwischenstecker-Leistungssensor zur Erkennung eines vollen oder pausierenden Entfeuchter-Tanks (< 2,5 W im Betrieb) und zur kWh-Zählung.",
           "outdoor_weather_entity": "Wetter- oder Außensensor zum Vergleich der absoluten Außenfeuchte (g/m³).",
           "tent_camera": "Erscheint direkt im KrautControl-Dashboard. Wichtig: IR-Nachtsicht-LEDs der Kamera bei photoperiodischer Blüte deaktivieren (Störlichtschutz)!"
         }
@@ -355,6 +359,7 @@
             "max_pulse_watchdog_seconds": "Maximaler Impuls-Watchdog",
             "daily_max_seconds": "Tägliches Maximal-Zeitlimit",
             "reservoir_empty_sensor": "Füllstandssensor / Schwimmerschalter",
+            "pump_power_sensor": "Leistungssensor (Pumpe)",
             "ec_sensor": "Tank- / Substrat-EC-Sensor",
             "ph_sensor": "Tank-pH-Sensor",
             "water_temp_sensor": "Tank-Wassertemperatursensor"
@@ -370,6 +375,7 @@
             "max_pulse_watchdog_seconds": "Harte Sicherheitsabschaltung pro Impuls (muss >= Impulsdauer sein).",
             "daily_max_seconds": "Neustartsicheres Tageslimit der Pumpenlaufzeit gegen Überflutung.",
             "reservoir_empty_sensor": "Optionaler Schwimmerschalter zum Trockenlaufschutz der Pumpe.",
+            "pump_power_sensor": "Optionaler Zwischenstecker-Leistungssensor zum Trockenlaufschutz der Pumpe (< 3 W nach 5 s) und zur kWh-Zählung.",
             "ec_sensor": "Optionaler EC-Sensor zur Überwachung der Nährlösung.",
             "ph_sensor": "Optionaler pH-Sensor für Drift-Warnungen im Tank.",
             "water_temp_sensor": "Optionaler Wassertemperatursensor zum Schutz des Sauerstoffgehalts an den Wurzeln."
@@ -389,6 +395,7 @@
             "max_pulse_watchdog_seconds": "Maximaler Impuls-Watchdog",
             "daily_max_seconds": "Tägliches Maximal-Zeitlimit",
             "reservoir_empty_sensor": "Füllstandssensor / Schwimmerschalter",
+            "pump_power_sensor": "Leistungssensor (Pumpe)",
             "ec_sensor": "Tank- / Substrat-EC-Sensor",
             "ph_sensor": "Tank-pH-Sensor",
             "water_temp_sensor": "Tank-Wassertemperatursensor"
@@ -404,6 +411,7 @@
             "max_pulse_watchdog_seconds": "Harte Sicherheitsabschaltung pro Impuls (muss >= Impulsdauer sein).",
             "daily_max_seconds": "Neustartsicheres Tageslimit der Pumpenlaufzeit gegen Überflutung.",
             "reservoir_empty_sensor": "Optionaler Schwimmerschalter zum Trockenlaufschutz der Pumpe.",
+            "pump_power_sensor": "Optionaler Zwischenstecker-Leistungssensor zum Trockenlaufschutz der Pumpe (< 3 W nach 5 s) und zur kWh-Zählung.",
             "ec_sensor": "Optionaler EC-Sensor zur Überwachung der Nährlösung.",
             "ph_sensor": "Optionaler pH-Sensor für Drift-Warnungen im Tank.",
             "water_temp_sensor": "Optionaler Wassertemperatursensor zum Schutz des Sauerstoffgehalts an den Wurzeln."

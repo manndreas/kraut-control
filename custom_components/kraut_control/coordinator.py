@@ -42,11 +42,8 @@ from .const import (
     CONF_DAY_TEMP_HIGH_C,
     CONF_DAY_TEMP_LOW_C,
     CONF_EC_SENSOR,
-    CONF_EXHAUST_FAN,
-    CONF_EXHAUST_POWER_SENSOR,
     CONF_FUSION_STRATEGY,
     CONF_GENETICS_TYPE,
-    CONF_GROW_LIGHT,
     CONF_HUMIDITY_SENSORS,
     CONF_INTERVAL_HOURS,
     CONF_IR_LEAF_TEMP_SENSOR,
@@ -1587,15 +1584,10 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         return _convert_to_celsius(val, unit)
 
     def _read_standalone_power_watts(self) -> float:
-        """Read CONF_POWER_SENSOR when no grow_light or exhaust adapter owns it."""
+        """Read CONF_POWER_SENSOR when no configured actuator adapter owns it."""
         power_eid = _opt_str(self.entry.options.get(CONF_POWER_SENSOR))
-        exhaust_owns_power = _opt_str(
-            self.entry.data.get(CONF_EXHAUST_FAN)
-        ) is not None and power_eid == _opt_str(self.entry.data.get(CONF_EXHAUST_POWER_SENSOR))
-        if (
-            power_eid is None
-            or _opt_str(self.entry.data.get(CONF_GROW_LIGHT)) is not None
-            or exhaust_owns_power
+        if power_eid is None or any(
+            adapter.power_sensor_entity_id == power_eid for adapter in self.adapters.values()
         ):
             return 0.0
         val = self._read_numeric(power_eid)

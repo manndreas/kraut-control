@@ -29,14 +29,17 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import (
     CONF_CARBON_FILTER_INSTALLED,
+    CONF_DEHUMIDIFIER_POWER_SENSOR,
     CONF_EC_SENSOR,
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_EXHAUST_FAN,
     CONF_EXHAUST_POWER_SENSOR,
     CONF_GROW_LIGHT,
+    CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_PH_SENSOR,
     CONF_POWER_SENSOR,
     CONF_PPFD_SENSOR,
+    CONF_PUMP_POWER_SENSOR,
     CONF_SOIL_MOISTURE_SENSOR,
     CONF_WATER_TEMP_SENSOR,
     DEFAULT_CARBON_FILTER_INSTALLED,
@@ -99,7 +102,10 @@ def _has_akf(coord: KrautControlCoordinator) -> bool:
 def _has_power_telemetry(coord: KrautControlCoordinator) -> bool:
     return bool(
         coord.entry.options.get(CONF_POWER_SENSOR)
+        or coord.entry.options.get(CONF_HUMIDIFIER_POWER_SENSOR)
+        or coord.entry.options.get(CONF_DEHUMIDIFIER_POWER_SENSOR)
         or coord.entry.data.get(CONF_EXHAUST_POWER_SENSOR)
+        or any(sub.data.get(CONF_PUMP_POWER_SENSOR) for sub in coord.irrigation_zone_subentries)
     )
 
 

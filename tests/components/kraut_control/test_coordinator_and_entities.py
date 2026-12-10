@@ -1016,3 +1016,125 @@ async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hol
         and c.get("service_data", {}).get("entity_id") == "switch.ext_pump"
     ]
     assert pump_calls_after == ["turn_on"]
+
+
+async def test_appliance_and_pump_power_sensors_end_to_end(
+    hass: HomeAssistant,
+) -> None:
+    """Verify humidifier/dehumidifier tank-empty and pump dry-run wattage end-to-end."""
+    from datetime import timedelta
+
+    from homeassistant.helpers import issue_registry as ir
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.const import (
+        CONF_DEHUMIDIFIER_POWER_SENSOR,
+        CONF_HUMIDIFIER_POWER_SENSOR,
+        CONF_IRRIGATION_ACTUATOR,
+        CONF_IRRIGATION_MODE,
+        CONF_PUMP_POWER_SENSOR,
+        CONF_SUBSTRATE_TYPE,
+        CONF_TEMP_SENSORS,
+        CONF_ZONE_NAME,
+        DOMAIN,
+        IRRIGATION_MODE_INTERVAL,
+        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    )
+    from custom_components.kraut_control.engine import (
+        IrrigationZonePersistentState,
+        IrrigationZoneStatus,
+    )
+    from custom_components.kraut_control.repairs import collect_referenced_sensor_entities
+
+    hass.states.async_set("sensor.pwr_t", "24.5", {"unit_of_measurement": "°C"})
+    hass.states.async_set("sensor.pwr_rh", "40.0", {"unit_of_measurement": "%"})
+    hass.states.async_set("switch.pwr_hum", "on")
+    hass.states.async_set("sensor.pwr_hum_w", "0.8", {"unit_of_measurement": "W"})
+    hass.states.async_set("switch.pwr_dehum", "off")
+    hass.states.async_set("switch.pwr_pump", "on")
+    hass.states.async_set("sensor.pwr_pump_w", "1.2", {"unit_of_measurement": "W"})
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Power Tent",
+        unique_id="power_tent",
+        data={
+            CONF_NAME: "Power Tent",
+            CONF_TEMP_SENSORS: ["sensor.pwr_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.pwr_rh"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 1,
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_HUMIDIFIER: "switch.pwr_hum",
+            CONF_DEHUMIDIFIER: "switch.pwr_dehum",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        options={
+            CONF_HUMIDIFIER_POWER_SENSOR: "sensor.pwr_hum_w",
+            CONF_DEHUMIDIFIER_POWER_SENSOR: "sensor.pwr_dehum_missing_w",
+        },
+        subentries_data=[
+            {
+                "data": {
+                    CONF_ZONE_NAME: "Pump Zone",
+                    CONF_IRRIGATION_ACTUATOR: "switch.pwr_pump",
+                    CONF_SUBSTRATE_TYPE: "standard_soil",
+                    CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+                    CONF_PUMP_POWER_SENSOR: "sensor.pwr_pump_w",
+                },
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Pump Zone",
+                "unique_id": "pump_zone",
+            }
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # All three power sensors are tracked for missing-entity repairs & device_fault
+    refs = collect_referenced_sensor_entities(entry)
+    assert "sensor.pwr_hum_w" in refs
+    assert "sensor.pwr_dehum_missing_w" in refs
+    assert "sensor.pwr_pump_w" in refs
+
+    # Power telemetry entities are created even without light/exhaust power sensors
+    assert hass.states.get("sensor.power_tent_grow_run_energy") is not None
+    assert hass.states.get("sensor.power_tent_lifetime_energy") is not None
+
+    coord = entry.runtime_data.coordinator
+    coord.startup_grace._started_monotonic = -1000.0  # noqa: SLF001
+
+    # Simulate humidifier running > 60s at 0.8 W and pump pulsing > 5s at 1.2 W
+    hum_state = hass.states.get("switch.pwr_hum")
+    assert hum_state is not None
+    hum_state.last_changed = dt_util.utcnow() - timedelta(minutes=3)
+
+    zone_sub = next(iter(entry.subentries.values()))
+    coord.stored_state.irrigation_zones[zone_sub.subentry_id] = IrrigationZonePersistentState(
+        pulse_started_at=dt_util.utcnow() - timedelta(seconds=10),
+        pulse_target_seconds=20.0,
+    )
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+
+    assert coord.data.result.status.value == "fault_empty_tank"
+    assert coord.data.irrigation_zones[zone_sub.subentry_id].result.status is (
+        IrrigationZoneStatus.LOCKED_EMPTY_RESERVOIR
+    )
+    fault_state = hass.states.get("binary_sensor.power_tent_device_or_sensor_fault")
+    assert fault_state is not None
+    assert fault_state.state == "on"
+    assert "empty_tank" in fault_state.attributes["fault_reasons"]
+    assert "sensor.pwr_dehum_missing_w" in fault_state.attributes["affected_entities"]
+
+    issue_reg = ir.async_get(hass)
+    assert issue_reg.async_get_issue(DOMAIN, f"empty_tank_{entry.entry_id}") is not None
+    assert (
+        issue_reg.async_get_issue(
+            DOMAIN, f"missing_entity_{entry.entry_id}_sensor.pwr_dehum_missing_w"
+        )
+        is not None
+    )

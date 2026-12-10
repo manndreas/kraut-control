@@ -209,6 +209,8 @@
           "lux_to_ppfd_factor": "Lux-to-PPFD conversion factor",
           "co2_sensor": "Tent CO2 sensor",
           "power_sensor": "Grow light / tent power sensor",
+          "humidifier_power_sensor": "Humidifier power sensor",
+          "dehumidifier_power_sensor": "Dehumidifier power sensor",
           "outdoor_weather_entity": "Outdoor weather or reference sensor",
           "tent_camera": "Tent camera or snapshot image"
         },
@@ -220,6 +222,8 @@
           "lux_to_ppfd_factor": "Applied only when the selected light sensor reports Lux (lx); ~0.0185 matches white full-spectrum LEDs.",
           "co2_sensor": "Tracks canopy CO2 concentration in ppm.",
           "power_sensor": "Verifies grow light wattage plausibility and tracks run energy consumption.",
+          "humidifier_power_sensor": "Optional smart-plug wattage sensor detecting an empty humidifier tank (< 2.5 W while active) and tracking run energy.",
+          "dehumidifier_power_sensor": "Optional smart-plug wattage sensor detecting a full or idle dehumidifier tank (< 2.5 W while active) and tracking run energy.",
           "outdoor_weather_entity": "Weather or outdoor sensor used to compare outdoor vs. indoor absolute humidity (g/m³).",
           "tent_camera": "Shown on the KrautControl dashboard. Disable camera IR night-vision LEDs during photoperiod flowering to prevent light stress."
         }
@@ -355,6 +359,7 @@
             "max_pulse_watchdog_seconds": "Max-pulse runtime watchdog",
             "daily_max_seconds": "Daily maximum runtime cap",
             "reservoir_empty_sensor": "Reservoir empty float sensor",
+            "pump_power_sensor": "Pump power sensor",
             "ec_sensor": "Reservoir / substrate EC sensor",
             "ph_sensor": "Reservoir pH sensor",
             "water_temp_sensor": "Reservoir water temperature sensor"
@@ -370,6 +375,7 @@
             "max_pulse_watchdog_seconds": "Hard safety cutoff per pulse (must be >= pulse duration).",
             "daily_max_seconds": "Reboot-persisted maximum pump runtime per day preventing floods.",
             "reservoir_empty_sensor": "Optional float switch locking out dry-run pump operation.",
+            "pump_power_sensor": "Optional smart-plug wattage sensor locking out dry-run pump operation (< 3 W after 5 s) and tracking run energy.",
             "ec_sensor": "Optional read-only EC sensor for nutrient monitoring.",
             "ph_sensor": "Optional read-only pH sensor for reservoir drift alerts.",
             "water_temp_sensor": "Optional read-only water temperature sensor protecting root-zone dissolved oxygen."
@@ -389,6 +395,7 @@
             "max_pulse_watchdog_seconds": "Max-pulse runtime watchdog",
             "daily_max_seconds": "Daily maximum runtime cap",
             "reservoir_empty_sensor": "Reservoir empty float sensor",
+            "pump_power_sensor": "Pump power sensor",
             "ec_sensor": "Reservoir / substrate EC sensor",
             "ph_sensor": "Reservoir pH sensor",
             "water_temp_sensor": "Reservoir water temperature sensor"
@@ -404,6 +411,7 @@
             "max_pulse_watchdog_seconds": "Hard safety cutoff per pulse (must be >= pulse duration).",
             "daily_max_seconds": "Reboot-persisted maximum pump runtime per day preventing floods.",
             "reservoir_empty_sensor": "Optional float switch locking out dry-run pump operation.",
+            "pump_power_sensor": "Optional smart-plug wattage sensor locking out dry-run pump operation (< 3 W after 5 s) and tracking run energy.",
             "ec_sensor": "Optional read-only EC sensor for nutrient monitoring.",
             "ph_sensor": "Optional read-only pH sensor for reservoir drift alerts.",
             "water_temp_sensor": "Optional read-only water temperature sensor protecting root-zone dissolved oxygen."

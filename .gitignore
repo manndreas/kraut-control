@@ -31,6 +31,7 @@ tools/demo_config/.storage/
 tools/demo_config/.HA_VERSION
 tools/demo_config/.ha_run.lock
 tools/demo_config/.cloud/
+tools/demo_config/automations.yaml
 tools/demo_config/blueprints/
 tools/demo_config/custom_components/
 tools/demo_config/deps/

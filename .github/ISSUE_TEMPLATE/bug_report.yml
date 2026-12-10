@@ -44,7 +44,7 @@ body:
       label: Versions
       placeholder: |
         Home Assistant: 2026.11.0
-        KrautControl: 0.1.0
+        KrautControl: 0.7.0
     validations:
       required: false
 

@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.7.0] - Unreleased
+## [0.7.0] - 2026-12-10
 
 ### Added
 
@@ -20,12 +20,21 @@ All notable changes to this project will be documented in this file.
   it flags degraded or offline sensors, unavailable actuators, empty appliance
   tanks, and grow-light power faults, and highlights active faults directly in
   the cockpit dashboard.
+- **Appliance & Irrigation Pump Power Sensors:** Added optional smart-plug
+  power sensor bindings for tent humidifiers and dehumidifiers (**Options →
+  Optional Auxiliary Sensors & Camera**) and irrigation pumps (**Irrigation
+  Zone** subentry), enabling live empty-tank (`< 2.5 W`) and pump dry-run
+  (`< 3 W` after `5 s`) detection as well as run energy tracking.
 
 ### Changed
 
 - **Lung-Room Mold Trigger & Condition Support:** The existing
   `kraut_control.condensation_risk` trigger and condition now also match the
   coupled lung room's mold-risk sensor when a lung-room device is targeted.
+- **Complete Documentation & Screenshot Refresh:** Updated all user and
+  developer guides (including light-intensity modes, subentry entities, trigger
+  vs. condition options, and Quality Scale metrics) and separated the Growbox
+  and Irrigation Zone device screenshots.
 
 ## [0.6.1] - 2026-12-10
 

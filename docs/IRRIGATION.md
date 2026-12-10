@@ -16,15 +16,25 @@ more **Irrigation Zone** subentries to a growbox (`1..N` zones per tent).
 - **Coco / Rockwool** enforces post-sunrise ramp delay and pre-sunset cutoff to
   steer root-zone dryback between vegetative and generative phases.
 
-## Operating Modes
+## Operating Modes, Defaults & Phase Guards
 
 1. **Schedule / Interval Mode (no soil probe required):**
-   Waters every `N` hours for `pulse_seconds`, strictly guarded by the daytime
-   crop-steering window so plants are never watered in the dark.
+   Waters every `interval_hours` (default `24 h`, range `1–168 h`) for
+   `pulse_seconds` (default `20 s`, range `1–600 s`), strictly guarded by the
+   daytime crop-steering window so plants are never watered in the dark.
 2. **Soil-Moisture Autopilot (*Pulse & Soak*):**
    Waits until substrate moisture drops to the phase's lower dryback target,
    then applies short pulses separated by soak pauses until the upper target VWC
    is reached — preventing channeling and runoff overflow.
+
+Default safety caps per zone are `max_pulse_watchdog_seconds: 60 s` (`5–900 s`)
+and `daily_max_seconds: 180 s` (`5–3600 s`), both configurable per subentry.
+
+- **Post-harvest lockout:** Automatic watering is paused (`standby`) during
+  **Drying (`60/60`)** and **Curing**.
+- **Advisor & Standby modes:** Automatic schedules and *Pulse & Soak* cycles do
+  not actuate valves in **Advisor** or **Standby** modes — only explicit manual
+  **Water now** pulses and `P0` emergency leak shutoffs are dispatched.
 
 ## Five-Layer Flood & Hardware Safety Interlocks
 
@@ -34,8 +44,9 @@ layers:
 1. **`P0` Floor Leak-Sensor Cutoff (`locked_leak`):** Any linked `moisture` leak
    sensor immediately closes all valves/pumps and latches a lockout.
 2. **Empty-Reservoir & Dry-Run Lockout (`locked_empty_reservoir`):** Triggered
-   by a reservoir float switch *or* abnormally low pump smart-plug wattage
-   (`< 3 W` after `5 s`).
+   by a reservoir float switch (`reservoir_empty_sensor`) *or* abnormally low
+   wattage on an optionally linked **Pump power sensor** (`pump_power_sensor`:
+   `< 3 W` after `5 s` of pulsing).
 3. **Max-Pulse Runtime Watchdog (`locked_pulse_watchdog`):** Hard per-pulse
    cutoff protecting against stuck relays or missed state updates.
 4. **Reboot-Persisted Daily Runtime Cap (`locked_daily_cap`):** Stored atomically
@@ -46,6 +57,22 @@ layers:
    `min_delta_vwc_pct`, KrautControl locks out the zone *before* the daily cap
    can be pumped onto the floor — catching dislodged drippers, kinked lines, or
    probes that slipped out of the pot.
+
+## Irrigation Zone Entities
+
+Each Irrigation Zone subentry creates a child device with capability-gated
+entities:
+
+| Platform | Entity | Category | Purpose |
+| --- | --- | --- | --- |
+| `sensor` | **Irrigation status** (`ENUM`) | Primary | Live zone state (`idle`, `pulsing`, `soaking`, `manual_pulse`, `dark_window_blocked`, `locked_*`, `standby`). |
+| `binary_sensor` | **Irrigation safety lockout** | Primary | Turns `on` whenever any of the 5 safety interlocks latches. |
+| `button` | **Water now (bounded pulse)** | Primary | Triggers a single watchdog- and daily-cap-bounded shot. |
+| `sensor` | **Soil moisture** (`%`) | Primary | Live VWC reading *(when a soil moisture sensor is linked)*. |
+| `sensor` | **Reservoir EC / pH / Water temp** | Primary | Read-only reservoir telemetry *(created only for linked probes)*. |
+| `button` | **Reset irrigation lockout** | `CONFIG` | Clears a latched safety lockout after physical inspection. |
+| `sensor` | **Daily irrigation runtime** (`s`) | `DIAGNOSTIC` | Reboot-persisted cumulative daily pump runtime. |
+| `binary_sensor` | **Reservoir EC/pH/temp drift** | `DIAGNOSTIC` | Alerts on out-of-range EC, pH, or water temperature *(when any probe is linked)*. |
 
 ## Manual Watering, Reservoir Telemetry & Lockout Reset
 

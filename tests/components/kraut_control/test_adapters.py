@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from types import MappingProxyType
 from typing import Any
 
 import pytest
@@ -11,6 +12,7 @@ from homeassistant.components.cover import CoverEntityFeature
 from homeassistant.components.fan import FanEntityFeature
 from homeassistant.components.humidifier import HumidifierEntityFeature
 from homeassistant.components.valve import ValveEntityFeature
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import Context, CoreState, HomeAssistant, ServiceCall
 from homeassistant.util import dt as dt_util
@@ -38,13 +40,18 @@ from custom_components.kraut_control.const import (
     CONF_CIRCULATION_FANS,
     CONF_COOLER,
     CONF_DEHUMIDIFIER,
+    CONF_DEHUMIDIFIER_POWER_SENSOR,
     CONF_EXHAUST_FAN,
     CONF_EXHAUST_MODE_SELECT,
     CONF_EXHAUST_POWER_SENSOR,
     CONF_GROW_LIGHT,
     CONF_HEATER,
     CONF_HUMIDIFIER,
+    CONF_HUMIDIFIER_POWER_SENSOR,
+    CONF_IRRIGATION_ACTUATOR,
     CONF_POWER_SENSOR,
+    CONF_PUMP_POWER_SENSOR,
+    SUBENTRY_TYPE_IRRIGATION_ZONE,
 )
 from custom_components.kraut_control.engine.models import (
     ActuatorCommand,
@@ -660,6 +667,25 @@ def test_adapter_factory_all_domains_and_tent_builder(hass: HomeAssistant) -> No
         create_entity_adapter(hass, entity_id="media_player.tv", role=ActuatorRole.HEATER)
 
     tracker = ManualOverrideTracker(hass)
+    irr_sub_with_power = ConfigSubentry(
+        subentry_id="sub_irr_1",
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+        title="Zone 1",
+        unique_id="zone_1",
+        data=MappingProxyType(
+            {
+                CONF_IRRIGATION_ACTUATOR: "switch.shared_pump",
+                CONF_PUMP_POWER_SENSOR: "sensor.pump_w",
+            }
+        ),
+    )
+    irr_sub_shared_no_power = ConfigSubentry(
+        subentry_id="sub_irr_2",
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+        title="Zone 2",
+        unique_id="zone_2",
+        data=MappingProxyType({CONF_IRRIGATION_ACTUATOR: "switch.shared_pump"}),
+    )
     built: dict[str, Any] = build_tent_adapters(
         hass,
         data={
@@ -673,11 +699,19 @@ def test_adapter_factory_all_domains_and_tent_builder(hass: HomeAssistant) -> No
             CONF_HEATER: "climate.heater",
             CONF_COOLER: "climate.ac",
         },
-        options={CONF_POWER_SENSOR: "sensor.light_w"},
+        options={
+            CONF_POWER_SENSOR: "sensor.light_w",
+            CONF_HUMIDIFIER_POWER_SENSOR: "sensor.hum_w",
+            CONF_DEHUMIDIFIER_POWER_SENSOR: "sensor.dehum_w",
+        },
         override_tracker=tracker,
+        subentries=(irr_sub_with_power, irr_sub_shared_no_power),
     )
     assert isinstance(built["number.uis_speed"], AcInfinityUisAdapter)
-    assert len(built) == 8
+    assert built["humidifier.tent"].power_sensor_entity_id == "sensor.hum_w"
+    assert built["switch.dehum"].power_sensor_entity_id == "sensor.dehum_w"
+    assert built["switch.shared_pump"].power_sensor_entity_id == "sensor.pump_w"
+    assert len(built) == 9
 
     # Standard non-UIS exhaust fan path in build_tent_adapters + empty override tracker start
     empty_tracker = ManualOverrideTracker(hass)

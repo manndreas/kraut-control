@@ -43,7 +43,9 @@ KrautControl automatically creates and clears interactive Repair issues:
   internal `Auto` / `VPD` / `Schedule` loop instead of manual HA control and
   offers a 1-click switch to `On`.
 - **Empty Appliance Tank:** Alerts when an active humidifier or dehumidifier
-  smart plug draws `< 2.5 W` after warm-up.
+  with a linked **Humidifier power sensor** or **Dehumidifier power sensor**
+  (**Configure → Optional Auxiliary Sensors & Camera**) draws `< 2.5 W` after a
+  `60 s` warm-up.
 - **Irrigation Safety Lockout:** Guides you through physical inspection before
   clearing a latched flood/dry-run/`ΔVWC` lockout.
 

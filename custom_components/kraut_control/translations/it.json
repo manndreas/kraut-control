@@ -208,6 +208,8 @@
           "ppfd_sensor": "Sensore luce PPFD / Lux della chioma",
           "co2_sensor": "Sensore CO2 della tenda",
           "power_sensor": "Sensore potenza lampada / tenda",
+          "humidifier_power_sensor": "Sensore potenza umidificatore",
+          "dehumidifier_power_sensor": "Sensore potenza deumidificatore",
           "outdoor_weather_entity": "Meteo esterno o sensore di riferimento",
           "lux_to_ppfd_factor": "Fattore di conversione Lux-PPFD",
           "tent_camera": "Telecamera della tenda o immagine"
@@ -219,6 +221,8 @@
           "ppfd_sensor": "Misura il flusso fotonico fotosintetico in tempo reale per un'integrazione accurata del DLI giornaliero.",
           "co2_sensor": "Monitora la concentrazione di CO2 nella chioma in ppm.",
           "power_sensor": "Verifica la plausibilità dei watt della lampada e registra il consumo energetico del ciclo.",
+          "humidifier_power_sensor": "Sensore watt opzionale su presa smart che rileva il serbatoio vuoto dell'umidificatore (< 2,5 W attivo) e registra il consumo energetico.",
+          "dehumidifier_power_sensor": "Sensore watt opzionale su presa smart che rileva il serbatoio pieno o fermo del deumidificatore (< 2,5 W attivo) e registra il consumo energetico.",
           "outdoor_weather_entity": "Entità meteo o sensore esterno usato per confrontare l'umidità assoluta esterna e interna (g/m³).",
           "lux_to_ppfd_factor": "Usato solo per sensori in Lux (lx); ~0,0185 corrisponde a LED bianchi a spettro completo.",
           "tent_camera": "Mostrata nella dashboard. Disattivare i LED IR notturni in fioritura fotoperiodica."
@@ -355,6 +359,7 @@
             "max_pulse_watchdog_seconds": "Watchdog durata massima impulso",
             "daily_max_seconds": "Limite massimo funzionamento giornaliero",
             "reservoir_empty_sensor": "Sensore galleggiante serbatoio vuoto",
+            "pump_power_sensor": "Sensore potenza pompa",
             "ec_sensor": "Sensore EC serbatoio / substrato",
             "ph_sensor": "Sensore pH serbatoio",
             "water_temp_sensor": "Sensore temperatura acqua serbatoio"
@@ -370,6 +375,7 @@
             "max_pulse_watchdog_seconds": "Blocco di sicurezza rigoroso per impulso (deve essere >= durata impulso).",
             "daily_max_seconds": "Tempo massimo giornaliero della pompa persistito al riavvio per prevenire allagamenti.",
             "reservoir_empty_sensor": "Interruttore a galleggiante opzionale che blocca il funzionamento a secco della pompa.",
+            "pump_power_sensor": "Sensore watt opzionale su presa smart che blocca il funzionamento a secco della pompa (< 3 W dopo 5 s) e registra il consumo energetico.",
             "ec_sensor": "Sensore EC di sola lettura opzionale per il monitoraggio dei nutrienti.",
             "ph_sensor": "Sensore pH di sola lettura opzionale per avvisi di deriva del serbatoio.",
             "water_temp_sensor": "Sensore temperatura acqua di sola lettura opzionale a protezione dell'ossigeno disciolto radicale."
@@ -389,6 +395,7 @@
             "max_pulse_watchdog_seconds": "Watchdog durata massima impulso",
             "daily_max_seconds": "Limite massimo funzionamento giornaliero",
             "reservoir_empty_sensor": "Sensore galleggiante serbatoio vuoto",
+            "pump_power_sensor": "Sensore potenza pompa",
             "ec_sensor": "Sensore EC serbatoio / substrato",
             "ph_sensor": "Sensore pH serbatoio",
             "water_temp_sensor": "Sensore temperatura acqua serbatoio"
@@ -404,6 +411,7 @@
             "max_pulse_watchdog_seconds": "Blocco di sicurezza rigoroso per impulso (deve essere >= durata impulso).",
             "daily_max_seconds": "Tempo massimo giornaliero della pompa persistito al riavvio per prevenire allagamenti.",
             "reservoir_empty_sensor": "Interruttore a galleggiante opzionale che blocca il funzionamento a secco della pompa.",
+            "pump_power_sensor": "Sensore watt opzionale su presa smart che blocca il funzionamento a secco della pompa (< 3 W dopo 5 s) e registra il consumo energetico.",
             "ec_sensor": "Sensore EC di sola lettura opzionale per il monitoraggio dei nutrienti.",
             "ph_sensor": "Sensore pH di sola lettura opzionale per avvisi di deriva del serbatoio.",
             "water_temp_sensor": "Sensore temperatura acqua di sola lettura opzionale a protezione dell'ossigeno disciolto radicale."

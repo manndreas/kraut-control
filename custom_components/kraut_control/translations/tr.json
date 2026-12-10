@@ -208,6 +208,8 @@
           "ppfd_sensor": "Tepe PPFD / Lux ışık sensörü",
           "co2_sensor": "Kabin CO2 sensörü",
           "power_sensor": "Yetiştirme ışığı / kabin güç sensörü",
+          "humidifier_power_sensor": "Nemlendirici güç sensörü",
+          "dehumidifier_power_sensor": "Nem alma cihazı güç sensörü",
           "outdoor_weather_entity": "Dış hava durumu veya referans sensörü",
           "lux_to_ppfd_factor": "Lux - PPFD dönüşüm katsayısı",
           "tent_camera": "Kabin kamerası veya anlık görüntü"
@@ -219,6 +221,8 @@
           "ppfd_sensor": "Doğru günlük DLI entegrasyonu için canlı fotosentetik foton akısını ölçer.",
           "co2_sensor": "Tepe CO2 konsantrasyonunu ppm cinsinden izler.",
           "power_sensor": "Yetiştirme ışığı watt değerinin tutarlılığını doğrular ve enerji tüketimini takip eder.",
+          "humidifier_power_sensor": "Nemlendirici deposunun boşaldığını algılayan (< 2,5 W aktifken) ve enerji tüketimini takip eden isteğe bağlı akıllı priz watt sensörü.",
+          "dehumidifier_power_sensor": "Nem alma cihazının deposunun dolduğunu veya boşa düştüğünü algılayan (< 2,5 W aktifken) ve enerji tüketimini takip eden isteğe bağlı akıllı priz watt sensörü.",
           "outdoor_weather_entity": "Dış ve iç mutlak nemi (g/m³) karşılaştırmak için kullanılan hava durumu veya dış sensör.",
           "lux_to_ppfd_factor": "Yalnızca Lux (lx) sensörlerinde kullanılır; ~0,0185 tam spektrum beyaz LED'lere uygundur.",
           "tent_camera": "Panelde gösterilir. Fotoperiyodik çiçeklenmede kameranın IR gece görüş LED'lerini kapatın."
@@ -355,6 +359,7 @@
             "max_pulse_watchdog_seconds": "Maksimum darbe çalışma süresi koruması",
             "daily_max_seconds": "Günlük maksimum çalışma süresi sınırı",
             "reservoir_empty_sensor": "Boş depo şamandıra sensörü",
+            "pump_power_sensor": "Pompa güç sensörü",
             "ec_sensor": "Depo / substrat EC sensörü",
             "ph_sensor": "Depo pH sensörü",
             "water_temp_sensor": "Depo su sıcaklık sensörü"
@@ -370,6 +375,7 @@
             "max_pulse_watchdog_seconds": "Darbe başına sert güvenlik kesintisi (darbe süresinden >= olmalıdır).",
             "daily_max_seconds": "Taşmaları önleyen, yeniden başlatmada korunan günlük maksimum pompa çalışma süresi.",
             "reservoir_empty_sensor": "Pompanın susuz çalışmasını kilitleyen isteğe bağlı şamandıra anahtarı.",
+            "pump_power_sensor": "Pompanın susuz çalışmasını kilitleyen (< 3 W, 5 sn sonra) ve enerji tüketimini takip eden isteğe bağlı akıllı priz watt sensörü.",
             "ec_sensor": "Besin izleme için isteğe bağlı salt okunur EC sensörü.",
             "ph_sensor": "Depo sapma uyarıları için isteğe bağlı salt okunur pH sensörü.",
             "water_temp_sensor": "Kök bölgesi çözünmüş oksijenini koruyan isteğe bağlı salt okunur su sıcaklık sensörü."
@@ -389,6 +395,7 @@
             "max_pulse_watchdog_seconds": "Maksimum darbe çalışma süresi koruması",
             "daily_max_seconds": "Günlük maksimum çalışma süresi sınırı",
             "reservoir_empty_sensor": "Boş depo şamandıra sensörü",
+            "pump_power_sensor": "Pompa güç sensörü",
             "ec_sensor": "Depo / substrat EC sensörü",
             "ph_sensor": "Depo pH sensörü",
             "water_temp_sensor": "Depo su sıcaklık sensörü"
@@ -404,6 +411,7 @@
             "max_pulse_watchdog_seconds": "Darbe başına sert güvenlik kesintisi (darbe süresinden >= olmalıdır).",
             "daily_max_seconds": "Taşmaları önleyen, yeniden başlatmada korunan günlük maksimum pompa çalışma süresi.",
             "reservoir_empty_sensor": "Pompanın susuz çalışmasını kilitleyen isteğe bağlı şamandıra anahtarı.",
+            "pump_power_sensor": "Pompanın susuz çalışmasını kilitleyen (< 3 W, 5 sn sonra) ve enerji tüketimini takip eden isteğe bağlı akıllı priz watt sensörü.",
             "ec_sensor": "Besin izleme için isteğe bağlı salt okunur EC sensörü.",
             "ph_sensor": "Depo sapma uyarıları için isteğe bağlı salt okunur pH sensörü.",
             "water_temp_sensor": "Kök bölgesi çözünmüş oksijenini koruyan isteğe bağlı salt okunur su sıcaklık sensörü."

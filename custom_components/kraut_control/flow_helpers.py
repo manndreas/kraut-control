@@ -29,6 +29,7 @@ from .const import (
     CONF_DAY_TEMP_HIGH_C,
     CONF_DAY_TEMP_LOW_C,
     CONF_DEHUMIDIFIER,
+    CONF_DEHUMIDIFIER_POWER_SENSOR,
     CONF_EC_SENSOR,
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_EXHAUST_FAN,
@@ -39,6 +40,7 @@ from .const import (
     CONF_GROW_LIGHT,
     CONF_HEATER,
     CONF_HUMIDIFIER,
+    CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_HUMIDITY_SENSORS,
     CONF_INITIAL_PHASE,
     CONF_INTERVAL_HOURS,
@@ -64,6 +66,7 @@ from .const import (
     CONF_PPFD_SENSOR,
     CONF_PROPAGATION_DOME_USED,
     CONF_PULSE_SECONDS,
+    CONF_PUMP_POWER_SENSOR,
     CONF_QUIET_HOURS_ENABLED,
     CONF_QUIET_HOURS_END,
     CONF_QUIET_HOURS_START,
@@ -527,6 +530,18 @@ def build_options_auxiliary_sensors_schema(defaults: Mapping[str, Any]) -> vol.S
                     domain="sensor",
                     device_class=SensorDeviceClass.POWER,
                 ),
+                _opt_entity(
+                    CONF_HUMIDIFIER_POWER_SENSOR,
+                    defaults,
+                    domain="sensor",
+                    device_class=SensorDeviceClass.POWER,
+                ),
+                _opt_entity(
+                    CONF_DEHUMIDIFIER_POWER_SENSOR,
+                    defaults,
+                    domain="sensor",
+                    device_class=SensorDeviceClass.POWER,
+                ),
                 _opt_entity(CONF_OUTDOOR_WEATHER_ENTITY, defaults, domain=["weather", "sensor"]),
                 _opt_entity(CONF_TENT_CAMERA, defaults, domain=["camera", "image"]),
             ]
@@ -819,6 +834,12 @@ def build_irrigation_zone_schema(defaults: Mapping[str, Any]) -> vol.Schema:
         dict(
             [
                 _opt_entity(CONF_RESERVOIR_EMPTY_SENSOR, defaults, domain="binary_sensor"),
+                _opt_entity(
+                    CONF_PUMP_POWER_SENSOR,
+                    defaults,
+                    domain="sensor",
+                    device_class=SensorDeviceClass.POWER,
+                ),
                 _opt_entity(CONF_EC_SENSOR, defaults, domain="sensor"),
                 _opt_entity(CONF_PH_SENSOR, defaults, domain="sensor"),
                 _opt_entity(

@@ -61,7 +61,9 @@ All hardware fields are optional:
   lights on during an active dark period.
 - **Exhaust fan:** `fan.*`, `switch.*`, `select.*`, or continuous `number.*`
   speed entities (optionally paired with an external **Controller mode select**
-  and **Exhaust power sensor**).
+  and **Exhaust power sensor** — if the exhaust fan and grow light share the
+  same tent-wide power sensor, KrautControl automatically deduplicates it so
+  run energy is never double-counted).
 - **Activated carbon filter (AKF) installed:** Enabled by default; caps
   seedling humidity at `68% RH` to prevent waterlogging activated carbon.
 - **Canopy circulation fan(s):** One or more clip/canopy `fan.*`, `switch.*`,
@@ -91,23 +93,30 @@ time:
 
 1. **Add Lung Room (`0..1` per growbox):**
    Links room sensors, window/door contacts (with configurable open-delay
-   debounce), room ventilation (`fan.*`, `number.*`, or Meltem quick-mode
-   `select.*`), room dehumidifier/humidifier, room AC/heating, and window
-   shading covers. When *Apply baseline ventilation state* is chosen for
+   debounce, default `30 s`), room ventilation (`fan.*`, `number.*`, or Meltem
+   quick-mode `select.*`), optional secondary **room extract fan** (`fan.*` for
+   dual-fan HRV units), room dehumidifier/humidifier, room AC/heating, window
+   shading covers, and a configurable **lung-room mold ceiling** (`45–75% RH`,
+   default `62%`). When *Apply baseline ventilation state* is chosen for
    Standby, a context-aware follow-up step lets you pick either a real device
    preset or a `0–100%` standby fan speed.
    - **1-Click Room Sharing:** If another growbox already configured a Lung
      Room, KrautControl offers to share it in one click and automatically
      arbitrates shared room hardware across all tents in that room.
 2. **Add Irrigation Zone (`0..N` per growbox):**
-   Configures a shared tent pump or per-pot solenoid valves with substrate
-   presets and 5-layer flood watchdogs. See [Irrigation Guide](./IRRIGATION.md).
+   Configures a shared tent pump or per-pot solenoid valves (`switch.*` /
+   `valve.*`) with substrate presets, schedule/pulse/watchdog/daily-cap bounds,
+   optional soil moisture probe, reservoir float sensor, **pump power sensor**
+   (for `< 3 W` dry-run lockout), and read-only EC/pH/water-temperature probes.
+   See [Irrigation Guide](./IRRIGATION.md).
 3. **Add Custom Phase Recipe (`0..N` per growbox):**
-   Adds custom temperature, RH, Leaf-VPD, and photoperiod profiles to the
-   growbox's phase selector.
+   Adds custom temperature, RH, Leaf-VPD, photoperiod, and nominal
+   **target grow-light intensity (`%`)** profiles to the growbox's phase
+   selector.
 4. **Add Curing Jar / Bag (`0..N` per growbox):**
-   Monitors wireless/BLE hygrometers inside curing jars or Grove Bags for burp
-   alerts. See [Drying & Curing Guide](./DRYING_AND_CURING.md).
+   Monitors wireless/BLE hygrometers (plus an optional jar temperature probe)
+   inside curing jars or Grove Bags with a configurable burp threshold (default
+   `64% RH`). See [Drying & Curing Guide](./DRYING_AND_CURING.md).
 
 ## Reconfiguring & Tuning Options
 
@@ -121,6 +130,8 @@ time:
     electricity price per `kWh`, and automatic sidebar dashboard registration.
   - **Optional Auxiliary Sensors & Camera:** IR leaf temperature probe, tent
     door/zipper contact, floor water-leak sensor, canopy PPFD/Lux sensor (with
-    automatic `lx -> PPFD` conversion factor), CO2 sensor, light power sensor
-    (`W`), outdoor `weather.*` reference, and optional tent `camera.*` /
-    `image.*` entity.
+    automatic `lx -> PPFD` conversion factor), CO2 sensor, grow-light / tent
+    power sensor (`W`), **humidifier power sensor** (`W`) and **dehumidifier
+    power sensor** (`W`) for empty-tank `< 2.5 W` alerts and `kWh` tracking,
+    outdoor reference (`weather.*` or `sensor.*`), and optional tent `camera.*`
+    / `image.*` entity.
