@@ -12,11 +12,22 @@ from homeassistant.core import HomeAssistant
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
+    CAMERA_CARD_WEBRTC,
+    CAMERA_VIEW_LIVE,
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_BASE_PHASE,
+    CONF_BURP_ALERT_RH_PCT,
+    CONF_CAMERA_CARD_TYPE,
+    CONF_CAMERA_STREAM_URL,
+    CONF_CAMERA_VIEW,
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CIRCULATION_FANS,
+    CONF_CONTAINER_HUMIDITY_SENSOR,
+    CONF_CONTAINER_NAME,
     CONF_DAILY_MAX_SECONDS,
+    CONF_DAY_LEAF_TEMP_OFFSET_C,
+    CONF_DAY_TEMP_HIGH_C,
+    CONF_DAY_TEMP_LOW_C,
     CONF_GENETICS_TYPE,
     CONF_HUMIDITY_SENSORS,
     CONF_INITIAL_PHASE,
@@ -25,21 +36,34 @@ from custom_components.kraut_control.const import (
     CONF_IRRIGATION_MODE,
     CONF_LIGHTS_ON_TIME,
     CONF_MAX_PULSE_WATCHDOG_SECONDS,
+    CONF_NIGHT_LEAF_TEMP_OFFSET_C,
+    CONF_NIGHT_TEMP_HIGH_C,
+    CONF_NIGHT_TEMP_LOW_C,
     CONF_OPERATING_MODE,
     CONF_PHASE_DAY,
+    CONF_PHOTOPERIOD_HOURS_ON,
     CONF_PPFD_SENSOR,
     CONF_PROPAGATION_DOME_USED,
     CONF_PULSE_SECONDS,
     CONF_RECIPE_NAME,
     CONF_SHOW_FIELD_GUIDE,
     CONF_SUBSTRATE_TYPE,
+    CONF_TARGET_RH_HIGH_PCT,
+    CONF_TARGET_RH_LOW_PCT,
+    CONF_TARGET_VPD_HIGH_KPA,
+    CONF_TARGET_VPD_LOW_KPA,
     CONF_TEMP_SENSORS,
+    CONF_TENT_CAMERA,
     CONF_ZONE_NAME,
     CONFIG_ENTRY_MINOR_VERSION,
     CONFIG_ENTRY_VERSION,
     DOMAIN,
     FIELD_GUIDE_VIEW_PATH,
     IRRIGATION_MODE_INTERVAL,
+    OPT_DAY_TEMP_OFFSET_C,
+    OPT_NIGHT_TEMP_OFFSET_C,
+    OPT_VPD_OFFSET_KPA,
+    SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_PHASE_RECIPE,
 )
@@ -52,6 +76,7 @@ from custom_components.kraut_control.engine.profiles import (
     PHASE_PROFILES,
     SUBSTRATE_PROFILES,
     ppfd_from_dli,
+    resolve_effective_targets,
 )
 from custom_components.kraut_control.frontend import build_dashboard_config
 from custom_components.kraut_control.frontend.field_guide import (
@@ -61,6 +86,7 @@ from custom_components.kraut_control.frontend.field_guide import (
     build_phase_tip_markdown,
     chapter_url,
     cockpit_guide_heading,
+    compute_tent_guide_deviations,
     normalize_guide_language,
     serialize_phase_reference,
     serialize_substrate_reference,
@@ -94,7 +120,7 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
         assert chapter_url(chapter.key, "de").endswith(f"/de/{chapter.de_file}")
 
     md_files = sorted(_GUIDE_DIR.rglob("*.md"))
-    assert len(md_files) == 23
+    assert len(md_files) == 25
     disallowed_term = "ca" + "nna" + "bi" + "s"
     for md_file in md_files:
         text = md_file.read_text(encoding="utf-8")
@@ -132,6 +158,18 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
         ch02_text = ch02.read_text(encoding="utf-8")
         assert expected_12h in ch02_text
         assert expected_18h in ch02_text
+
+    # Verify Chapter 10 (EN & DE) stays in sync with real psychrometric & photometric constants
+    ch10_en = (_GUIDE_DIR / "en" / "10-physics-formulas-and-control-theory.md").read_text(
+        encoding="utf-8"
+    )
+    ch10_de = (_GUIDE_DIR / "de" / "10-physik-formeln-und-regelungstechnik.md").read_text(
+        encoding="utf-8"
+    )
+    ch10_de_plain = ch10_de.replace("{,}", ",")
+    for token in ("0.61094", "17.625", "243.04", "2166.74", "0.0185"):
+        assert token in ch10_en
+        assert token.replace(".", ",") in ch10_de_plain
 
 
 def test_field_guide_metadata_and_markdown_bilingual_coverage() -> None:
@@ -458,5 +496,212 @@ def test_field_guide_card_fallback_data_matches_python_profiles() -> None:
     # Verify inline 60/60 checklist + explanation and subtle support links exist in the JS card
     assert "60 °F" in card_js
     assert "drying_checklist_title" in card_js
+    assert "deviations_title" in card_js
+    assert "10-physics-formulas-and-control-theory.md" in card_js
     assert "https://github.com/sponsors/manndreas" in card_js
     assert "https://ko-fi.com/manndreas" in card_js
+
+
+def test_tent_guide_deviations_and_cockpit_comparison() -> None:
+    """Verify deviations stay empty on defaults and surface all configured overrides cleanly."""
+    default_targets = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+    assert (
+        compute_tent_guide_deviations(
+            GrowthPhase.EARLY_FLOWER,
+            genetics=GeneticsType.PHOTOPERIOD,
+            effective_targets=default_targets,
+            irrigation_pulses=[("Zone 1", SubstrateType.STANDARD_SOIL, 20.0)],
+            curing_burp_thresholds=[("Jar 1", 64.0)],
+        )
+        == []
+    )
+
+    custom_targets = resolve_effective_targets(
+        GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.AUTOFLOWER,
+        autoflower_hours_on=20.0,
+        day_temp_offset_c=1.5,
+        night_temp_offset_c=-1.0,
+        vpd_offset_kpa=0.15,
+    )
+    devs = compute_tent_guide_deviations(
+        GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.AUTOFLOWER,
+        effective_targets=custom_targets,
+        day_leaf_offset_c=-2.0,
+        night_leaf_offset_c=-0.5,
+        irrigation_pulses=[("Pot A", SubstrateType.COCO_ROCKWOOL, 25.0)],
+        curing_burp_thresholds=[("Jar A", 62.0)],
+    )
+    labels = {d["en_label"] for d in devs}
+    assert labels == {
+        "Photoperiod",
+        "Day temp",
+        "Night temp",
+        "Leaf VPD",
+        "Leaf temp offset",
+        "Irrigation pulse (Pot A)",
+        "Curing burp (Jar A)",
+    }
+
+    tip_en = build_phase_tip_markdown(
+        GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.AUTOFLOWER,
+        substrates=[],
+        language="en",
+        effective_targets=custom_targets,
+    )
+    tip_de = build_phase_tip_markdown(
+        GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.AUTOFLOWER,
+        substrates=[],
+        language="de",
+        effective_targets=custom_targets,
+    )
+    assert "Customized vs. recommendation" in tip_en
+    assert "Abweichend von der Empfehlung" in tip_de
+
+
+async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssistant) -> None:
+    """Verify WebRTC/live camera dashboard cards and single/multi-tent guide deviations."""
+    hass.states.async_set("sensor.cam_t", "24.5")
+    hass.states.async_set("sensor.cam_h", "52.0")
+    hass.states.async_set("sensor.jar_rh", "60.0")
+    hass.states.async_set("valve.cam_pump", "closed", {"supported_features": 0})
+    hass.states.async_set("camera.tent_live", "idle")
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="WebRTC Tent",
+        unique_id="webrtc_tent",
+        data={
+            CONF_NAME: "WebRTC Tent",
+            CONF_TEMP_SENSORS: ["sensor.cam_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.cam_h"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_flower",
+            CONF_PHASE_DAY: 12,
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        options={
+            CONF_SHOW_FIELD_GUIDE: True,
+            CONF_TENT_CAMERA: "camera.tent_live",
+            CONF_CAMERA_VIEW: CAMERA_VIEW_LIVE,
+            OPT_DAY_TEMP_OFFSET_C: 1.5,
+            OPT_NIGHT_TEMP_OFFSET_C: -0.5,
+            OPT_VPD_OFFSET_KPA: 0.1,
+            CONF_DAY_LEAF_TEMP_OFFSET_C: -2.0,
+            CONF_NIGHT_LEAF_TEMP_OFFSET_C: 0.0,
+        },
+        subentries_data=[
+            {
+                "subentry_id": "custom_flw",
+                "subentry_type": SUBENTRY_TYPE_PHASE_RECIPE,
+                "title": "Cool Bloom",
+                "unique_id": "cool_bloom",
+                "data": MappingProxyType(
+                    {
+                        CONF_RECIPE_NAME: "Cool Bloom",
+                        CONF_BASE_PHASE: "early_flower",
+                        CONF_PHOTOPERIOD_HOURS_ON: 11.0,
+                        CONF_DAY_TEMP_LOW_C: 23.0,
+                        CONF_DAY_TEMP_HIGH_C: 24.0,
+                        CONF_NIGHT_TEMP_LOW_C: 19.0,
+                        CONF_NIGHT_TEMP_HIGH_C: 20.0,
+                        CONF_TARGET_RH_LOW_PCT: 44.0,
+                        CONF_TARGET_RH_HIGH_PCT: 49.0,
+                        CONF_TARGET_VPD_LOW_KPA: 1.3,
+                        CONF_TARGET_VPD_HIGH_KPA: 1.5,
+                    }
+                ),
+            },
+            {
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Dripper 1",
+                "unique_id": "dripper_1",
+                "data": MappingProxyType(
+                    {
+                        CONF_ZONE_NAME: "Dripper 1",
+                        CONF_IRRIGATION_ACTUATOR: "valve.cam_pump",
+                        CONF_SUBSTRATE_TYPE: "standard_soil",
+                        CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+                        CONF_INTERVAL_HOURS: 24,
+                        CONF_PULSE_SECONDS: 35,
+                        CONF_MAX_PULSE_WATCHDOG_SECONDS: 60,
+                        CONF_DAILY_MAX_SECONDS: 180,
+                    }
+                ),
+            },
+            {
+                "subentry_type": SUBENTRY_TYPE_CURING_CONTAINER,
+                "title": "Jar Alpha",
+                "unique_id": "jar_alpha",
+                "data": MappingProxyType(
+                    {
+                        CONF_CONTAINER_NAME: "Jar Alpha",
+                        CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar_rh",
+                        CONF_BURP_ALERT_RH_PCT: 62.0,
+                    }
+                ),
+            },
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    await entry.runtime_data.coordinator.async_select_phase_option("recipe:custom_flw")
+    await hass.async_block_till_done()
+
+    # 1) Native picture-entity uses camera_view=live in tent detail view + surfaces deviations
+    dash = build_dashboard_config(hass)
+    cam_card = dash["views"][0]["sections"][0]["cards"][1]
+    assert cam_card["type"] == "picture-entity"
+    assert cam_card["camera_view"] == CAMERA_VIEW_LIVE
+
+    guide_card = dash["views"][-1]["sections"][0]["cards"][1]
+    assert len(guide_card["active_entries"]) == 1
+    dev_labels = {d["en_label"] for d in guide_card["active_entries"][0]["deviations"]}
+    assert {
+        "Photoperiod",
+        "Target RH",
+        "Leaf temp offset",
+        "Irrigation pulse (Dripper 1)",
+        "Curing burp (Jar Alpha)",
+    } <= dev_labels
+
+    # 2) Switch to custom:webrtc-camera with entity (no URL)
+    hass.config_entries.async_update_entry(
+        entry,
+        options={**entry.options, CONF_CAMERA_CARD_TYPE: CAMERA_CARD_WEBRTC},
+    )
+    await hass.async_block_till_done()
+    dash_webrtc_ent = build_dashboard_config(hass)
+    cam_ent = dash_webrtc_ent["views"][0]["sections"][0]["cards"][1]
+    assert cam_ent == {"type": "custom:webrtc-camera", "entity": "camera.tent_live"}
+
+    # 3) Switch to custom:webrtc-camera with explicit RTSP/go2rtc URL
+    hass.config_entries.async_update_entry(
+        entry,
+        options={**entry.options, CONF_CAMERA_STREAM_URL: "rtsp://go2rtc:8554/tent1"},
+    )
+    await hass.async_block_till_done()
+    dash_webrtc_url = build_dashboard_config(hass)
+    cam_url = dash_webrtc_url["views"][0]["sections"][0]["cards"][1]
+    assert cam_url == {"type": "custom:webrtc-camera", "url": "rtsp://go2rtc:8554/tent1"}
+
+    # 4) custom:webrtc-camera with neither entity nor URL omits the camera card cleanly
+    opts_none = dict(entry.options)
+    opts_none.pop(CONF_TENT_CAMERA, None)
+    opts_none.pop(CONF_CAMERA_STREAM_URL, None)
+    hass.config_entries.async_update_entry(entry, options=opts_none)
+    await hass.async_block_till_done()
+    dash_no_cam = build_dashboard_config(hass)
+    assert all(
+        c.get("type") not in ("picture-entity", "custom:webrtc-camera")
+        for c in dash_no_cam["views"][0]["sections"][0]["cards"]
+    )

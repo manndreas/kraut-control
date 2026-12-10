@@ -16,6 +16,7 @@ Nicht sicher, wo du anfangen sollst? Wähle den Pfad, der gerade zu deinem Ziel 
 - **An den Blättern stimmt etwas nicht:** Direkt zu [07 Diagnose, Schädlinge & IPM](./07-diagnose-schaedlinge-und-ipm.md) und [05 Nährstoffe, pH & EC](./05-naehrstoffe-ph-und-ec.md)
 - **Kurz vor der Ernte:** Lies [08 Ernte, Trocknung & Curing](./08-ernte-trocknung-und-curing.md) und [09 Wissenschaft vs. Bro-Science](./09-wissenschaft-vs-bro-science.md)
 - **Ertrag & Qualität verfeinern:** Fokus auf [02 Licht & DLI](./02-licht-und-photosynthese.md), [04 Crop Steering](./04-substrate-und-wurzelzone.md) und [06 Pflanzenführung](./06-training-und-pflanzenfuehrung.md)
+- **Neugierig auf die Mathematik dahinter:** Direkt zu [10 Physik, Formeln & Regelungstechnik](./10-physik-formeln-und-regelungstechnik.md)
 
 ## Kapitelübersicht
 
@@ -31,6 +32,7 @@ Nicht sicher, wo du anfangen sollst? Wähle den Pfad, der gerade zu deinem Ziel 
 | **07** | [Diagnose, Schädlinge & IPM](./07-diagnose-schaedlinge-und-ipm.md) | ~6 Min. | Ruhige 4-Schritt-Diagnose, Entscheidungsbaum, Mängel, Schädlinge inkl. Weichhaut-/Rostmilben, Schimmel, HLVd, IPM | [Diagnose](../../DIAGNOSTICS.md) |
 | **08** | [Ernte, Trocknung & Curing](./08-ernte-trocknung-und-curing.md) | ~5 Min. | Ernte-Vorbereitung, Trichom-Reife, Nass- vs. Trocken-Trimm, `60/60`-Physik, Curing-Fahrplan, Lagerung | [Trocknung & Curing](../../DRYING_AND_CURING.md) |
 | **09** | [Wissenschaft vs. Bro-Science](./09-wissenschaft-vs-bro-science.md) | ~5 Min. | Faktencheck zu 48 h Dunkelheit, Spülen/Flushing, Eiswasser, PK-Boostern, UV-B, Indica/Sativa & echten Hebeln | [Phasen & VPD](../../PHASES_AND_VPD.md) |
+| **10** | [Physik, Formeln & Regelungstechnik](./10-physik-formeln-und-regelungstechnik.md) | ~7 Min. | Exakte Engine-Formeln: Magnus-Dampfdruck, Blatt-VPD, ideales Gasgesetz (`g/m³`), AKF-Verschleiß, DLI/PPFD, Sensorfusion & PI-Anti-Windup | [Phasen & VPD](../../PHASES_AND_VPD.md) |
 
 ## Grow-Zeitplan auf einen Blick
 

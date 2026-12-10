@@ -9,11 +9,16 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
 from custom_components.kraut_control.const import (
+    CAMERA_CARD_WEBRTC,
+    CAMERA_VIEW_LIVE,
     CONF_AUTO_EXPORT_FORMAT,
     CONF_AUTO_EXPORT_ON_FINISH,
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_BASE_PHASE,
     CONF_BURP_ALERT_RH_PCT,
+    CONF_CAMERA_CARD_TYPE,
+    CONF_CAMERA_STREAM_URL,
+    CONF_CAMERA_VIEW,
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CIRCULATION_FANS,
     CONF_CONTAINER_HUMIDITY_SENSOR,
@@ -23,6 +28,9 @@ from custom_components.kraut_control.const import (
     CONF_DAY_TEMP_HIGH_C,
     CONF_DAY_TEMP_LOW_C,
     CONF_ELECTRICITY_PRICE_PER_KWH,
+    CONF_EXHAUST_FAN,
+    CONF_EXHAUST_MODE_SELECT,
+    CONF_EXHAUST_POWER_SENSOR,
     CONF_FUSION_STRATEGY,
     CONF_GENETICS_TYPE,
     CONF_GROW_LIGHT,
@@ -76,6 +84,7 @@ from custom_components.kraut_control.const import (
     EXPORT_FORMAT_MARKDOWN,
     IRRIGATION_MODE_INTERVAL,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+    SECTION_ADVANCED_EXHAUST,
     SHARED_LUNG_ROOM_NEW,
     SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
@@ -339,7 +348,7 @@ async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssis
     await hass.async_block_till_done()
     assert entry.options[CONF_FUSION_STRATEGY] == "canopy_priority"
 
-    # Auxiliary sensors: set then clear
+    # Auxiliary sensors: set (incl. WebRTC camera options) then clear
     menu2 = await hass.config_entries.options.async_init(entry.entry_id)
     aux_form = await hass.config_entries.options.async_configure(
         str(menu2["flow_id"]),
@@ -351,11 +360,17 @@ async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssis
             CONF_IR_LEAF_TEMP_SENSOR: "sensor.ir_leaf",
             CONF_LEAK_SENSOR: "binary_sensor.leak",
             CONF_TENT_CAMERA: "camera.tent_cam",
+            CONF_CAMERA_VIEW: CAMERA_VIEW_LIVE,
+            CONF_CAMERA_CARD_TYPE: CAMERA_CARD_WEBRTC,
+            CONF_CAMERA_STREAM_URL: "  rtsp://go2rtc:8554/tent  ",
         },
     )
     await hass.async_block_till_done()
     assert entry.options[CONF_LEAK_SENSOR] == "binary_sensor.leak"
     assert entry.options[CONF_TENT_CAMERA] == "camera.tent_cam"
+    assert entry.options[CONF_CAMERA_VIEW] == CAMERA_VIEW_LIVE
+    assert entry.options[CONF_CAMERA_CARD_TYPE] == CAMERA_CARD_WEBRTC
+    assert entry.options[CONF_CAMERA_STREAM_URL] == "rtsp://go2rtc:8554/tent"
 
     menu3 = await hass.config_entries.options.async_init(entry.entry_id)
     aux_form2 = await hass.config_entries.options.async_configure(
@@ -366,6 +381,47 @@ async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssis
     await hass.async_block_till_done()
     assert CONF_LEAK_SENSOR not in entry.options
     assert CONF_TENT_CAMERA not in entry.options
+    assert CONF_CAMERA_STREAM_URL not in entry.options
+
+    # Step 2 collapsed advanced_exhaust section flattens into entry.data cleanly
+    init_adv = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    adv_s2 = await hass.config_entries.flow.async_configure(
+        str(init_adv["flow_id"]),
+        {
+            CONF_NAME: "Advanced Exhaust Tent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 1,
+        },
+    )
+    assert adv_s2.get("step_id") == "actuators"
+    adv_s3 = await hass.config_entries.flow.async_configure(
+        str(adv_s2["flow_id"]),
+        {
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_EXHAUST_FAN: "number.uis_speed",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+            SECTION_ADVANCED_EXHAUST: {
+                CONF_EXHAUST_MODE_SELECT: "select.uis_mode",
+                CONF_EXHAUST_POWER_SENSOR: "sensor.uis_power",
+            },
+        },
+    )
+    assert adv_s3.get("step_id") == "climate"
+    adv_done = await hass.config_entries.flow.async_configure(
+        str(adv_s3["flow_id"]),
+        {CONF_OPERATING_MODE: "advisor"},
+    )
+    assert adv_done.get("type") is FlowResultType.CREATE_ENTRY
+    adv_data = adv_done.get("data", {})
+    assert SECTION_ADVANCED_EXHAUST not in adv_data
+    assert adv_data[CONF_EXHAUST_MODE_SELECT] == "select.uis_mode"
+    assert adv_data[CONF_EXHAUST_POWER_SENSOR] == "sensor.uis_power"
 
 
 async def test_options_flow_manage_run_and_auto_export_options(

@@ -21,7 +21,7 @@
           'sensor.snap_tent_t',
         ]),
       }),
-      'minor_version': 2,
+      'minor_version': 3,
       'options': dict({
         'outdoor_weather_entity': '**REDACTED**',
         'power_sensor': 'sensor.snap_power',

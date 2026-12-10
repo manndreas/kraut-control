@@ -77,6 +77,18 @@
         "1": "1 foto por dia (meio-dia com luz total)",
         "2": "2 fotos por dia (manhã e tarde)"
       }
+    },
+    "camera_view": {
+      "options": {
+        "auto": "Automático (capturas periódicas — menor largura de banda)",
+        "live": "Em direto (usa WebRTC / go2rtc nativo do Home Assistant)"
+      }
+    },
+    "camera_card_type": {
+      "options": {
+        "picture_entity": "Cartão de câmara padrão do Home Assistant (picture-entity)",
+        "webrtc_camera": "Cartão AlexxIT WebRTC (custom:webrtc-camera, requer HACS)"
+      }
     }
   },
   "config": {
@@ -96,7 +108,7 @@
           "name": "Nome de exibição para esta growbox, tenda de secagem ou armário de propagação.",
           "temp_sensors": "Um ou mais sensores de temperatura dentro da growbox.",
           "humidity_sensors": "Um ou mais sensores de humidade relativa dentro da growbox.",
-          "genetics_type": "As autoflorescentes mantêm o horário de luz vegetativo durante as fases de floração.",
+          "genetics_type": "Fotoperiódica muda para 12/12 na floração; Autoflorescente mantém o ciclo de luz vegetativo durante a floração.",
           "initial_phase": "Receita ativa do ciclo de vida com alvos de VPD, temperatura e humidade.",
           "phase_day": "Defina superior a 1 ao integrar uma growbox que já está a meio do cultivo."
         }
@@ -116,7 +128,7 @@
           "name": "Nome de exibição para esta growbox, tenda de secagem ou armário de propagação.",
           "temp_sensors": "Um ou mais sensores de temperatura dentro da growbox.",
           "humidity_sensors": "Um ou mais sensores de humidade relativa dentro da growbox.",
-          "genetics_type": "As autoflorescentes mantêm o horário de luz vegetativo durante as fases de floração.",
+          "genetics_type": "Fotoperiódica muda para 12/12 na floração; Autoflorescente mantém o ciclo de luz vegetativo durante a floração.",
           "initial_phase": "Receita ativa do ciclo de vida com alvos de VPD, temperatura e humidade.",
           "phase_day": "Defina superior a 1 ao integrar uma growbox que já está a meio do cultivo."
         }
@@ -128,8 +140,6 @@
           "grow_light": "Luz de cultivo ou regulador",
           "lights_on_time": "Hora diária de ligar as luzes",
           "exhaust_fan": "Exaustor ou entidade de velocidade",
-          "exhaust_mode_select": "Seletor de modo do controlador (opcional)",
-          "exhaust_power_sensor": "Sensor de potência do exaustor (opcional)",
           "carbon_filter_installed": "Filtro de carvão ativado (AKF) instalado",
           "circulation_fans": "Ventoinha(s) de circulação do dossel"
         },
@@ -137,10 +147,22 @@
           "grow_light": "Luz comutável ou regulável, tomada inteligente ou canal numérico 0-10V.",
           "lights_on_time": "Hora local de início do dia da planta para fotoperíodo e valores de referência dia/noite.",
           "exhaust_fan": "Exaustor principal ou entidade numérica de velocidade 0-10.",
-          "exhaust_mode_select": "Entidade seletora opcional para detetar conflitos com modos automáticos internos (Auto/VPD/Schedule).",
-          "exhaust_power_sensor": "Sensor de potência em watts opcional para verificar o funcionamento da ventoinha.",
           "carbon_filter_installed": "Limita a humidade de plântulas a 68% HR para evitar saturar o carvão ativado.",
           "circulation_fans": "Uma ou mais ventoinhas de clipe/dossel dentro da tenda."
+        },
+        "sections": {
+          "advanced_exhaust": {
+            "name": "Avançado: controlador externo e monitorização de potência da exaustão",
+            "description": "Campos opcionais para controladores externos UIS ou um sensor de potência dedicado ao exaustor.",
+            "data": {
+              "exhaust_mode_select": "Seletor de modo do controlador (opcional)",
+              "exhaust_power_sensor": "Sensor de potência do exaustor (opcional)"
+            },
+            "data_description": {
+              "exhaust_mode_select": "Entidade seletora opcional para detetar conflitos com modos automáticos internos (Auto/VPD/Schedule).",
+              "exhaust_power_sensor": "Sensor de potência em watts opcional para verificar o funcionamento da ventoinha."
+            }
+          }
         }
       },
       "climate": {
@@ -158,7 +180,7 @@
           "dehumidifier": "Entidade de desumidificador ou tomada inteligente opcional.",
           "heater": "Entidade climática de aquecedor ou tomada inteligente opcional.",
           "cooler": "Entidade de ar condicionado ou refrigeração ativa opcional.",
-          "operating_mode": "O Piloto automático controla o hardware ativamente; o Consultor calcula recomendações sem comutar dispositivos."
+          "operating_mode": "Piloto automático controla ativamente o equipamento; Consultor (recomendado nas primeiras 24 h ou a meio do ciclo) calcula recomendações sem acionar dispositivos."
         }
       }
     },
@@ -241,6 +263,9 @@
           "outdoor_weather_entity": "Meteorologia exterior ou sensor de referência",
           "lux_to_ppfd_factor": "Fator de conversão Lux para PPFD",
           "tent_camera": "Câmara da tenda ou imagem",
+          "camera_view": "Modo de visualização da câmara no painel",
+          "camera_card_type": "Tipo de cartão de câmara no painel",
+          "camera_stream_url": "URL de stream WebRTC ou nome do stream go2rtc (opcional)",
           "camera_snapshots_per_day": "Instantâneos diários para relatórios (JPEG)",
           "camera_timelapse_gif": "Gerar GIF timelapse para relatórios"
         },
@@ -256,6 +281,9 @@
           "outdoor_weather_entity": "Entidade meteorológica ou sensor exterior usado para comparar a humidade absoluta exterior vs. interior (g/m³).",
           "lux_to_ppfd_factor": "Aplicado apenas a sensores em Lux (lx); ~0,0185 corresponde a LEDs brancos de espetro completo.",
           "tent_camera": "Mostrada no painel. Desative os LEDs infravermelhos noturnos durante a floração fotoperiódica.",
+          "camera_view": "Automático mostra imagens periódicas; Em direto inicia o stream WebRTC/go2rtc nativo do Home Assistant na vista da tenda.",
+          "camera_card_type": "Usa o cartão picture-entity integrado (predefinição) ou custom:webrtc-camera do AlexxIT se instalado via HACS.",
+          "camera_stream_url": "URL RTSP opcional ou nome de stream go2rtc ao usar o cartão AlexxIT WebRTC (deixe vazio para usar a entidade de câmara associada).",
           "camera_snapshots_per_day": "Captura automaticamente fotos JPEG apenas com luzes ligadas (nunca no escuro) e liga-as nos relatórios em config/kraut_control_exports/.",
           "camera_timelapse_gif": "Compila as fotos JPEG capturadas num GIF animado timelapse ao exportar um relatório de cultivo (mínimo 2 fotos)."
         }
@@ -320,7 +348,7 @@
         },
         "details": {
           "title": "Configurar Lung Room",
-          "description": "Associe sensores da divisão, janelas e equipamentos de climatização para que tenda e divisão nunca lutem entre si.",
+          "description": "A Lung Room é a divisão à volta da tenda. Associe sensores, janelas e climatização da divisão para que tenda e sala nunca trabalhem uma contra a outra.",
           "data": {
             "room_name": "Nome da divisão",
             "room_temp_sensors": "Sensor(es) de temperatura da divisão",

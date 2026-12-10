@@ -12,18 +12,35 @@ from homeassistant.util import slugify
 from homeassistant.util.yaml import dump as yaml_dump
 
 from ..const import (
+    CAMERA_CARD_WEBRTC,
+    CAMERA_VIEW_AUTO,
     CONF_AUTOFLOWER_HOURS_ON,
+    CONF_BURP_ALERT_RH_PCT,
+    CONF_CAMERA_CARD_TYPE,
+    CONF_CAMERA_STREAM_URL,
+    CONF_CAMERA_VIEW,
     CONF_CARBON_FILTER_INSTALLED,
+    CONF_CONTAINER_NAME,
+    CONF_DAY_LEAF_TEMP_OFFSET_C,
     CONF_GENETICS_TYPE,
+    CONF_NIGHT_LEAF_TEMP_OFFSET_C,
     CONF_PROPAGATION_DOME_USED,
+    CONF_PULSE_SECONDS,
     CONF_RECIPE_NAME,
     CONF_SHOW_FIELD_GUIDE,
     CONF_SUBSTRATE_TYPE,
     CONF_TENT_CAMERA,
+    CONF_ZONE_NAME,
     DASHBOARD_URL_PATH,
     DEFAULT_AUTOFLOWER_HOURS_ON,
+    DEFAULT_CAMERA_CARD_TYPE,
+    DEFAULT_CAMERA_VIEW,
     DEFAULT_CARBON_FILTER_INSTALLED,
+    DEFAULT_CURING_JAR_BURP_RH_PCT,
+    DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
     DEFAULT_NAME,
+    DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
+    DEFAULT_PULSE_SECONDS,
     DEFAULT_SHOW_FIELD_GUIDE,
     DOMAIN,
     FIELD_GUIDE_VIEW_PATH,
@@ -31,12 +48,14 @@ from ..const import (
     SERVICE_START_NEW_RUN,
 )
 from ..engine.models import ControllerStatus, GeneticsType, OperatingMode, SubstrateType
+from ..engine.profiles import resolve_effective_targets
 from ..identifiers import entity_unique_id
 from ..models import KrautControlConfigEntry, KrautControlRuntimeData
 from .field_guide import (
     build_field_guide_view,
     build_phase_tip_markdown,
     cockpit_guide_heading,
+    compute_tent_guide_deviations,
     normalize_guide_language,
 )
 
@@ -137,6 +156,60 @@ def _entry_custom_recipe_name(entry: KrautControlConfigEntry) -> str | None:
     if recipe_id is not None and (sub := coord.custom_recipe_subentries.get(recipe_id)):
         return str(sub.data.get(CONF_RECIPE_NAME, sub.title))
     return None
+
+
+def _entry_guide_deviations(entry: KrautControlConfigEntry) -> list[dict[str, str]]:
+    coord = entry.runtime_data.coordinator
+    phase = coord.stored_state.active_phase
+    genetics = _entry_genetics(entry)
+    akf_installed = bool(
+        entry.data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)
+    )
+    dome_used = bool(entry.options.get(CONF_PROPAGATION_DOME_USED, False))
+    eff_targets = (
+        coord.data.snapshot.targets
+        if coord.data is not None
+        else resolve_effective_targets(
+            phase,
+            genetics=genetics,
+            autoflower_hours_on=float(
+                entry.options.get(CONF_AUTOFLOWER_HOURS_ON, DEFAULT_AUTOFLOWER_HOURS_ON)
+            ),
+            carbon_filter_installed=akf_installed,
+            propagation_dome_used=dome_used,
+        )
+    )
+    irrigation_pulses: list[tuple[str, SubstrateType, float]] = []
+    for sub in coord.irrigation_zone_subentries:
+        raw_sub = sub.data.get(CONF_SUBSTRATE_TYPE)
+        if isinstance(raw_sub, str) and (sub_enum := _VALID_SUBSTRATES.get(raw_sub)) is not None:
+            zone_name = str(sub.data.get(CONF_ZONE_NAME, sub.title))
+            pulse_s = float(sub.data.get(CONF_PULSE_SECONDS, DEFAULT_PULSE_SECONDS))
+            irrigation_pulses.append((zone_name, sub_enum, pulse_s))
+
+    curing_burps: list[tuple[str, float]] = [
+        (
+            str(sub.data.get(CONF_CONTAINER_NAME, sub.title)),
+            float(sub.data.get(CONF_BURP_ALERT_RH_PCT, DEFAULT_CURING_JAR_BURP_RH_PCT)),
+        )
+        for sub in coord.curing_container_subentries
+    ]
+    return compute_tent_guide_deviations(
+        phase,
+        genetics=genetics,
+        effective_targets=eff_targets,
+        custom_recipe_name=_entry_custom_recipe_name(entry),
+        carbon_filter_installed=akf_installed,
+        propagation_dome_used=dome_used,
+        day_leaf_offset_c=float(
+            entry.options.get(CONF_DAY_LEAF_TEMP_OFFSET_C, DEFAULT_DAY_LEAF_TEMP_OFFSET_C)
+        ),
+        night_leaf_offset_c=float(
+            entry.options.get(CONF_NIGHT_LEAF_TEMP_OFFSET_C, DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C)
+        ),
+        irrigation_pulses=irrigation_pulses,
+        curing_burp_thresholds=curing_burps,
+    )
 
 
 def _entry_live_telemetry(entry: KrautControlConfigEntry) -> dict[str, float] | None:
@@ -275,16 +348,23 @@ def build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
         guide_entries = [e for e in loaded_entries if _show_field_guide_for_entry(e)]
         first_entry = guide_entries[0]
         first_subs = _entry_substrates(first_entry)
-        active_entries: list[dict[str, Any]] | None = None
-        if len(guide_entries) >= 2:
-            active_entries = [
-                {
-                    "name": str(e.data.get(CONF_NAME, e.title or DEFAULT_NAME)),
-                    "phase": e.runtime_data.coordinator.stored_state.active_phase.value,
-                    "substrates": [s.value for s in _entry_substrates(e)],
-                }
-                for e in guide_entries
-            ]
+        built_entries: list[dict[str, Any]] = []
+        any_deviations = False
+        for e in guide_entries:
+            devs = _entry_guide_deviations(e)
+            if devs:
+                any_deviations = True
+            item: dict[str, Any] = {
+                "name": str(e.data.get(CONF_NAME, e.title or DEFAULT_NAME)),
+                "phase": e.runtime_data.coordinator.stored_state.active_phase.value,
+                "substrates": [s.value for s in _entry_substrates(e)],
+            }
+            if devs:
+                item["deviations"] = devs
+            built_entries.append(item)
+        active_entries: list[dict[str, Any]] | None = (
+            built_entries if (len(guide_entries) >= 2 or any_deviations) else None
+        )
         views.append(
             build_field_guide_view(
                 language=language,
@@ -385,6 +465,41 @@ def _camera_entity_id(entry: KrautControlConfigEntry) -> str | None:
     return None
 
 
+def _build_camera_card(
+    entry: KrautControlConfigEntry,
+    *,
+    is_overview: bool,
+) -> dict[str, Any] | None:
+    """Build either a native ``picture-entity`` or ``custom:webrtc-camera`` card."""
+    cam_id = _camera_entity_id(entry)
+    card_type = str(entry.options.get(CONF_CAMERA_CARD_TYPE, DEFAULT_CAMERA_CARD_TYPE))
+    raw_stream = entry.options.get(CONF_CAMERA_STREAM_URL)
+    stream_url = raw_stream.strip() if isinstance(raw_stream, str) and raw_stream.strip() else None
+
+    if card_type == CAMERA_CARD_WEBRTC:
+        if stream_url is not None:
+            return {"type": "custom:webrtc-camera", "url": stream_url}
+        if cam_id is not None:
+            return {"type": "custom:webrtc-camera", "entity": cam_id}
+        return None
+
+    if cam_id is None:
+        return None
+    cam_view = (
+        CAMERA_VIEW_AUTO
+        if is_overview
+        else str(entry.options.get(CONF_CAMERA_VIEW, DEFAULT_CAMERA_VIEW))
+    )
+    return {
+        "type": "picture-entity",
+        "entity": cam_id,
+        "camera_view": cam_view,
+        "show_state": False,
+        "show_name": False,
+        "aspect_ratio": "16:9",
+    }
+
+
 def _entry_status_color_and_content(
     entry: KrautControlConfigEntry,
 ) -> tuple[str, list[str] | None]:
@@ -430,17 +545,8 @@ def _build_multi_tent_overview_view(
             heading_card["badges"] = badges
 
         cards: list[dict[str, Any]] = [heading_card]
-        if (cam_id := _camera_entity_id(entry)) is not None:
-            cards.append(
-                {
-                    "type": "picture-entity",
-                    "entity": cam_id,
-                    "camera_view": "auto",
-                    "show_state": False,
-                    "show_name": False,
-                    "aspect_ratio": "16:9",
-                }
-            )
+        if (cam_card := _build_camera_card(entry, is_overview=True)) is not None:
+            cards.append(cam_card)
         cards.extend(
             _tile_if_present(
                 entity_reg,
@@ -508,17 +614,8 @@ def _build_growbox_view(
         cockpit_heading["badges"] = day_badges
 
     control_cards: list[dict[str, Any]] = [cockpit_heading]
-    if (cam_eid := _camera_entity_id(entry)) is not None:
-        control_cards.append(
-            {
-                "type": "picture-entity",
-                "entity": cam_eid,
-                "camera_view": "auto",
-                "show_state": False,
-                "show_name": False,
-                "aspect_ratio": "16:9",
-            }
-        )
+    if (cam_card := _build_camera_card(entry, is_overview=False)) is not None:
+        control_cards.append(cam_card)
     control_cards.extend(
         _tile_if_present(
             entity_reg,

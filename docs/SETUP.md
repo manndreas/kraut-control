@@ -67,10 +67,12 @@ All hardware fields are optional:
   this when onboarding a live flowering tent so KrautControl never switches
   lights on during an active dark period.
 - **Exhaust fan:** `fan.*`, `switch.*`, `select.*`, or continuous `number.*`
-  speed entities (optionally paired with an external **Controller mode select**
-  and **Exhaust power sensor** — if the exhaust fan and grow light share the
-  same tent-wide power sensor, KrautControl automatically deduplicates it so
-  run energy is never double-counted).
+  speed entities. External **Controller mode select** and **Exhaust power
+  sensor** fields sit tucked inside the collapsible **Advanced exhaust
+  monitoring & external controller** section so simple setups stay uncluttered
+  (if the exhaust fan and grow light share the same tent-wide power sensor,
+  KrautControl automatically deduplicates it so run energy is never
+  double-counted).
 - **Activated carbon filter (AKF) installed:** Enabled by default; caps
   seedling humidity at `68% RH` to prevent waterlogging activated carbon.
 - **Canopy circulation fan(s):** One or more clip/canopy `fan.*`, `switch.*`,
@@ -156,11 +158,24 @@ time:
     power sensor (`W`), **humidifier power sensor** (`W`) and **dehumidifier
     power sensor** (`W`) for empty-tank `< 2.5 W` alerts and `kWh` tracking,
     outdoor reference (`weather.*` or `sensor.*`), optional tent `camera.*` /
-    `image.*` entity, daily lights-on JPEG report snapshots (`0` / `1` / `2`
-    per day), and automatic timelapse GIF generation for grow reports. If a
-    tent-wide power strip sensor is shared across multiple slots, KrautControl
-    deduplicates `kWh` automatically and suppresses single-appliance wattage
-    fault checks on that shared sensor.
+    `image.*` entity, **Dashboard camera view mode** (`auto` snapshots vs.
+    `live` native HA WebRTC/go2rtc), **Dashboard camera card type**
+    (`picture-entity` or AlexxIT's `custom:webrtc-camera` with an optional
+    **WebRTC stream URL / go2rtc stream name**), daily lights-on JPEG report
+    snapshots (`0` / `1` / `2` per day), and automatic timelapse GIF generation
+    for grow reports. If a tent-wide power strip sensor is shared across
+    multiple slots, KrautControl deduplicates `kWh` automatically and
+    suppresses single-appliance wattage fault checks on that shared sensor.
+
+    > **Tip for `go2rtc` / WebRTC setups:** To use both low-latency WebRTC live
+    > video *and* daily KrautControl report snapshots, either switch **Dashboard
+    > camera view mode** to `live` (using Home Assistant Core's built-in WebRTC)
+    > or choose **AlexxIT WebRTC card** (`custom:webrtc-camera`). If your camera
+    > is only exposed via `go2rtc`, add a Home Assistant **Generic Camera**
+    > entity with Still Image URL
+    > `http://<go2rtc-host>:1984/api/frame.jpeg?src=<stream_name>` and Stream
+    > Source URL `rtsp://<go2rtc-host>:8554/<stream_name>` and link it as **Tent
+    > camera** so snapshots and timelapse GIFs work reliably.
   - **Manage Grow Run (Finish / Start New):** Guided dialogs to finish the
     active run into Drying/Curing (with optional harvest notes and immediate
     report export) or start a new grow run with an optional run/strain name,

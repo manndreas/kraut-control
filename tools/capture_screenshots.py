@@ -300,9 +300,11 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
             "grow_light": "light.tent_1_grow_light",
             "lights_on_time": "06:00:00",
             "exhaust_fan": "fan.tent_1_exhaust_fan",
-            "exhaust_power_sensor": "sensor.tent_1_power",
             "carbon_filter_installed": True,
             "circulation_fans": ["fan.tent_1_circulation_fan"],
+            "advanced_exhaust": {
+                "exhaust_power_sensor": "sensor.tent_1_power",
+            },
         },
         token=token,
     )

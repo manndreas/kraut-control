@@ -16,6 +16,7 @@ Not sure where to start? Pick the path that matches your goal right now:
 - **Something looks wrong with a leaf:** Jump straight to [07 Diagnostics, Pests & IPM](./07-diagnostics-pests-and-ipm.md) and [05 Nutrients, pH & EC](./05-nutrients-ph-and-ec.md)
 - **Approaching harvest:** Read [08 Harvest, Drying & Curing](./08-harvest-drying-and-curing.md) and [09 Science vs. Bro-Science](./09-science-vs-bro-science.md)
 - **Dialing in yield & quality:** Focus on [02 Light & DLI](./02-light-and-photosynthesis.md), [04 Crop Steering](./04-substrates-and-root-zone.md), and [06 Canopy Training](./06-training-and-canopy.md)
+- **Curious about the math under the hood:** Jump straight to [10 Physics, Formulas & Control Theory](./10-physics-formulas-and-control-theory.md)
 
 ## Chapters
 
@@ -31,6 +32,7 @@ Not sure where to start? Pick the path that matches your goal right now:
 | **07** | [Diagnostics, Pests & IPM](./07-diagnostics-pests-and-ipm.md) | ~6 min | Calm triage workflow, leaf decision tree, deficiencies, pests incl. broad/russet mites, mold, HLVd, weekly IPM | [Diagnostics](../../DIAGNOSTICS.md) |
 | **08** | [Harvest, Drying & Curing](./08-harvest-drying-and-curing.md) | ~5 min | Harvest prep, trichome ripeness, wet vs. dry trim, `60/60` physics, water activity (`aw`), curing jars, long-term storage | [Drying & Curing](../../DRYING_AND_CURING.md) |
 | **09** | [Science vs. Bro-Science](./09-science-vs-bro-science.md) | ~5 min | Critical evidence review of 48 h darkness, flushing, ice water, PK boosters, UV-B, Indica/Sativa labels & high-leverage habits | [Phases & VPD](../../PHASES_AND_VPD.md) |
+| **10** | [Physics, Formulas & Control Theory](./10-physics-formulas-and-control-theory.md) | ~7 min | Exact engine equations: Magnus vapor pressure, Leaf VPD, ideal-gas `g/m³`, AKF wear, DLI/PPFD, sensor fusion & PI anti-windup | [Phases & VPD](../../PHASES_AND_VPD.md) |
 
 ## Grow Timeline at a Glance
 

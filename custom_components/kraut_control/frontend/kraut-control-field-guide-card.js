@@ -264,6 +264,8 @@ const UI = {
     targets_genetics_auto: "Autoflower ({sched})",
     targets_akf_note:
       "*Up to 65–72% (75% max) with a propagation dome or without an activated carbon filter.",
+    deviations_title: "Active tent overrides vs. built-in recommendations",
+    deviations_rec: "rec.",
     active_badge: "Active",
     col_phase: "Phase",
     col_light: "Light",
@@ -349,6 +351,8 @@ const UI = {
     targets_genetics_auto: "Autoflower ({sched})",
     targets_akf_note:
       "*Bis 65–72% (75% Max) mit Anzuchthaube oder ohne Aktivkohlefilter.",
+    deviations_title: "Abweichende Konfigurationen deiner Zelte",
+    deviations_rec: "Empf.",
     active_badge: "Aktiv",
     col_phase: "Phase",
     col_light: "Licht",
@@ -1126,6 +1130,24 @@ const CHAPTERS_QUICK = [
       "EC in den letzten 7–10 Tagen sanft absenken und auf DLI, Blatt-VPD, Wurzeln & Trocknung setzen.",
     ],
   },
+  {
+    num: "10",
+    en_file: "10-physics-formulas-and-control-theory.md",
+    de_file: "10-physik-formeln-und-regelungstechnik.md",
+    en_title: "Physics, Formulas & Control Theory",
+    de_title: "Physik, Formeln & Regelungstechnik",
+    keywords: "physics math formulas magnus alduchov eskridge vpd dew point absolute humidity ideal gas pi controller anti windup fusion median akf wear deterministic offline physik formeln mathe regelungstechnik taupunkt",
+    en_points: [
+      "100% local, offline, deterministic psychrometrics (Alduchov-Eskridge 1996 Magnus, Leaf VPD, ideal-gas g/m³) — zero black-box AI in the control loop.",
+      "Exhaust PI control freezes integral windup once tent temp or g/m³ reaches the physical Lung-Room intake floor.",
+      "Median outlier filtering (≥ 3 probes), quadratic AKF wear above 60% RH, and linear thermal dimming (31–43 °C) are documented with worked examples.",
+    ],
+    de_points: [
+      "100% lokale, offline-fähige, deterministische Psychrometrie (Alduchov-Eskridge 1996 Magnus, Blatt-VPD, ideales Gasgesetz g/m³) — null Black-Box-KI in der Regelung.",
+      "Der PI-Abluftregler friert das Integral (Anti-Windup) ein, sobald Zelt-Temp oder g/m³ das physische Lung-Room-Limit erreichen.",
+      "Median-Ausreißerfilter (≥ 3 Sensoren), quadratischer AKF-Verschleiß ab 60% rF und lineares Thermal Dimming (31–43 °C) mit Rechenbeispielen.",
+    ],
+  },
 ];
 
 function esc(val) {
@@ -1476,6 +1498,41 @@ class KrautControlFieldGuideCard extends HTMLElement {
     const activeEntries = Array.isArray(this._config.active_entries)
       ? this._config.active_entries
       : null;
+    const isMultiTent = Boolean(activeEntries && activeEntries.length >= 2);
+    const deviatingEntries = activeEntries
+      ? activeEntries.filter(
+          (e) => Array.isArray(e.deviations) && e.deviations.length > 0,
+        )
+      : [];
+    const deviationsHtml =
+      deviatingEntries.length > 0
+        ? `
+          <div class="deviations-box">
+            <div class="panel-title" style="margin-bottom: 6px;">${esc(t.deviations_title)}</div>
+            ${deviatingEntries
+              .map((entry) => {
+                const devItems = entry.deviations
+                  .map((d) => {
+                    const lbl = lang === "de" ? d.de_label : d.en_label;
+                    const cfg =
+                      lang === "de" ? d.de_configured : d.en_configured;
+                    const rec =
+                      lang === "de" ? d.de_recommended : d.en_recommended;
+                    const src = lang === "de" ? d.de_source : d.en_source;
+                    return `<li><strong>${esc(lbl)}:</strong> <code>${esc(cfg)}</code> <span class="hint">(${esc(t.deviations_rec)} ${esc(rec)} · ${esc(src)})</span></li>`;
+                  })
+                  .join("");
+                return `
+                  <div class="deviation-group">
+                    <div class="deviation-tent">${esc(entry.name)}</div>
+                    <ul class="clean-list">${devItems}</ul>
+                  </div>
+                `;
+              })
+              .join("")}
+          </div>
+        `
+        : "";
     const isAuto = this._genetics === "autoflower";
     const autoHrs = Number(this._config.autoflower_hours_on) || 18;
     const autoOff = Math.max(0, Math.round((24 - autoHrs) * 10) / 10);
@@ -1492,7 +1549,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
           ? matchedTents.length > 0
           : p.phase === activePhase;
         const badgeText =
-          matchedTents.length > 0
+          isMultiTent && matchedTents.length > 0
             ? `${t.active_badge} · ${matchedTents.join(", ")}`
             : t.active_badge;
         const name = lang === "de" ? p.de_name : p.en_name;
@@ -1544,7 +1601,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
           ? matchedTents.length > 0
           : s.substrate === activeSub;
         const badgeText =
-          matchedTents.length > 0
+          isMultiTent && matchedTents.length > 0
             ? `${t.active_badge} · ${matchedTents.join(", ")}`
             : t.active_badge;
         const name = lang === "de" ? s.de_name : s.en_name;
@@ -1571,6 +1628,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
 
     return `
       <div class="section-block">
+        ${deviationsHtml}
         <div class="targets-bar">
           <div class="panel-title">${esc(t.targets_phases)}</div>
           <div class="preset-row">
@@ -2001,6 +2059,23 @@ class KrautControlFieldGuideCard extends HTMLElement {
           border-radius: 10px;
           border: 1px solid var(--divider-color, rgba(127,127,127,0.22));
           background: color-mix(in srgb, var(--primary-color, #03a9f4) 4%, transparent);
+        }
+        .deviations-box {
+          margin-bottom: 14px;
+          padding: 12px 14px;
+          border-radius: 10px;
+          border: 1px solid color-mix(in srgb, var(--warning-color, #ff9800) 45%, transparent);
+          background: color-mix(in srgb, var(--warning-color, #ff9800) 8%, transparent);
+        }
+        .deviation-group + .deviation-group {
+          margin-top: 8px;
+          padding-top: 8px;
+          border-top: 1px solid var(--divider-color, rgba(127,127,127,0.2));
+        }
+        .deviation-tent {
+          font-size: 0.86rem;
+          font-weight: 700;
+          margin-bottom: 4px;
         }
         .card-footer {
           margin-top: 14px;

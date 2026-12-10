@@ -79,4 +79,4 @@ Wer messbar dichtere Blüten, klareres Aroma und verlässliche Ernten möchte, i
 
 ---
 
-[← 08 — Ernte, Trocknung & Curing](./08-ernte-trocknung-und-curing.md) · [🏠 Handbuch-Start](./README.md) · [🌐 English](../en/09-science-vs-bro-science.md)
+[← 08 — Ernte, Trocknung & Curing](./08-ernte-trocknung-und-curing.md) · [🏠 Handbuch-Start](./README.md) · [10 — Physik, Formeln & Regelungstechnik →](./10-physik-formeln-und-regelungstechnik.md)

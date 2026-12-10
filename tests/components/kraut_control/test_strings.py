@@ -77,6 +77,12 @@ def test_every_flow_field_has_a_data_description() -> None:
             fields = set(step.get("data", {}))
             descriptions = set(step.get("data_description", {}))
             assert descriptions == fields, f"Mismatch in {group_name}.{step_id}"
+            for sec_id, sec in step.get("sections", {}).items():
+                sec_fields = set(sec.get("data", {}))
+                sec_descs = set(sec.get("data_description", {}))
+                assert sec_descs == sec_fields, (
+                    f"Mismatch in {group_name}.{step_id}.sections.{sec_id}"
+                )
 
 
 def _flatten_leaves(payload: object, prefix: str = "") -> dict[str, str]:
@@ -125,6 +131,8 @@ def test_translations_match_strings_and_enum_options() -> None:
     assert set(selectors["export_format"]["options"]) == {"json", "markdown", "csv"}
     assert set(selectors["run_selection"]["options"]) == {"latest", "current", "all"}
     assert set(selectors["camera_snapshots_per_day"]["options"]) == {"0", "1", "2"}
+    assert set(selectors["camera_view"]["options"]) == {"auto", "live"}
+    assert set(selectors["camera_card_type"]["options"]) == {"picture_entity", "webrtc_camera"}
 
     # Verify every Phase 3, Phase 4 & Lung-Room entity translation_key and ENUM state is translated
     ent = strings["entity"]

@@ -19,6 +19,7 @@
 | **07** | [Diagnostics, Pests & IPM](./en/07-diagnostics-pests-and-ipm.md) | [Diagnose, Schädlinge & IPM](./de/07-diagnose-schaedlinge-und-ipm.md) | Calm triage workflow, leaf decision tree, pests incl. broad/russet mites, mold, HLVd & weekly IPM |
 | **08** | [Harvest, Drying & Curing](./en/08-harvest-drying-and-curing.md) | [Ernte, Trocknung & Curing](./de/08-ernte-trocknung-und-curing.md) | Harvest prep, trichome ripeness, wet vs. dry trim, `60/60` physics, curing jars & storage |
 | **09** | [Science vs. Bro-Science](./en/09-science-vs-bro-science.md) | [Wissenschaft vs. Bro-Science](./de/09-wissenschaft-vs-bro-science.md) | Evidence-based myth busting (darkness, flushing, ice water, PK boosters, UV-B, Indica/Sativa, etc.) |
+| **10** | [Physics, Formulas & Control Theory](./en/10-physics-formulas-and-control-theory.md) | [Physik, Formeln & Regelungstechnik](./de/10-physik-formeln-und-regelungstechnik.md) | Alduchov-Eskridge Magnus, Leaf VPD, ideal-gas `g/m³`, DLI/PPFD, sensor fusion, PI anti-windup & `P0`–`P4` |
 
 ---
 

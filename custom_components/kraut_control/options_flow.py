@@ -79,12 +79,16 @@ class KrautControlOptionsFlow(OptionsFlow):
                     cleaned[key] = user_input[key]
                 else:
                     cleaned.pop(key, None)
-            if "lux_to_ppfd_factor" in user_input:
-                cleaned["lux_to_ppfd_factor"] = float(user_input["lux_to_ppfd_factor"])
-            if "camera_snapshots_per_day" in user_input:
-                cleaned["camera_snapshots_per_day"] = int(user_input["camera_snapshots_per_day"])
-            if "camera_timelapse_gif" in user_input:
-                cleaned["camera_timelapse_gif"] = bool(user_input["camera_timelapse_gif"])
+            cleaned["lux_to_ppfd_factor"] = float(user_input["lux_to_ppfd_factor"])
+            cleaned["camera_view"] = str(user_input["camera_view"])
+            cleaned["camera_card_type"] = str(user_input["camera_card_type"])
+            raw_stream = user_input.get("camera_stream_url")
+            if isinstance(raw_stream, str) and raw_stream.strip():
+                cleaned["camera_stream_url"] = raw_stream.strip()
+            else:
+                cleaned.pop("camera_stream_url", None)
+            cleaned["camera_snapshots_per_day"] = int(user_input["camera_snapshots_per_day"])
+            cleaned["camera_timelapse_gif"] = bool(user_input["camera_timelapse_gif"])
             return self.async_create_entry(title="", data=cleaned)
 
         return self.async_show_form(

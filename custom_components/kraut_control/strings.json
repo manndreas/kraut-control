@@ -77,6 +77,18 @@
         "1": "1 photo per day (mid-day under full light)",
         "2": "2 photos per day (morning & afternoon)"
       }
+    },
+    "camera_view": {
+      "options": {
+        "auto": "Auto (periodic snapshots — low bandwidth)",
+        "live": "Live stream (uses Home Assistant WebRTC / go2rtc)"
+      }
+    },
+    "camera_card_type": {
+      "options": {
+        "picture_entity": "Standard Home Assistant camera card (picture-entity)",
+        "webrtc_camera": "AlexxIT WebRTC card (custom:webrtc-camera, requires HACS card)"
+      }
     }
   },
   "config": {
@@ -96,7 +108,7 @@
           "name": "Display name for this growbox, drying tent, or propagation cabinet.",
           "temp_sensors": "One or more temperature sensors inside the growbox.",
           "humidity_sensors": "One or more relative humidity sensors inside the growbox.",
-          "genetics_type": "Autoflower keeps your vegetative light schedule during flowering phases.",
+          "genetics_type": "Photoperiod switches to 12/12 light for bloom; Autoflower (self-flowering) keeps your vegetative light schedule across flowering phases.",
           "initial_phase": "Active lifecycle recipe providing VPD, temperature, and humidity targets.",
           "phase_day": "Set higher than 1 when onboarding a growbox that is already mid-run."
         }
@@ -116,7 +128,7 @@
           "name": "Display name for this growbox, drying tent, or propagation cabinet.",
           "temp_sensors": "One or more temperature sensors inside the growbox.",
           "humidity_sensors": "One or more relative humidity sensors inside the growbox.",
-          "genetics_type": "Autoflower keeps your vegetative light schedule during flowering phases.",
+          "genetics_type": "Photoperiod switches to 12/12 light for bloom; Autoflower (self-flowering) keeps your vegetative light schedule across flowering phases.",
           "initial_phase": "Active lifecycle recipe providing VPD, temperature, and humidity targets.",
           "phase_day": "Set higher than 1 when onboarding a growbox that is already mid-run."
         }
@@ -128,8 +140,6 @@
           "grow_light": "Grow light or dimmer",
           "lights_on_time": "Daily lights-on time",
           "exhaust_fan": "Exhaust fan or speed entity",
-          "exhaust_mode_select": "Controller mode select (optional)",
-          "exhaust_power_sensor": "Exhaust power sensor (optional)",
           "carbon_filter_installed": "Activated carbon filter (AKF) installed",
           "circulation_fans": "Canopy circulation fan(s)"
         },
@@ -137,10 +147,22 @@
           "grow_light": "Switchable or dimmable light, smart plug, 0-10V number, or stepped select entity.",
           "lights_on_time": "Wall-clock start of the plant day for photoperiod and day/night setpoints.",
           "exhaust_fan": "Main extraction fan, continuous speed number, or multi-speed select entity.",
-          "exhaust_mode_select": "Optional external controller mode select entity used to detect autonomous Auto/VPD/Schedule conflicts.",
-          "exhaust_power_sensor": "Optional wattage sensor verifying fan operation.",
           "carbon_filter_installed": "Caps seedling humidity at 68% RH to prevent waterlogging activated carbon.",
           "circulation_fans": "One or more clip/canopy fans, smart plugs, speed numbers, or multi-speed selects."
+        },
+        "sections": {
+          "advanced_exhaust": {
+            "name": "Advanced exhaust monitoring & external controller",
+            "description": "Optional fields for external UIS/smart controllers or dedicated exhaust wattage monitoring.",
+            "data": {
+              "exhaust_mode_select": "Controller mode select (optional)",
+              "exhaust_power_sensor": "Exhaust power sensor (optional)"
+            },
+            "data_description": {
+              "exhaust_mode_select": "Optional external controller mode select entity used to detect autonomous Auto/VPD/Schedule conflicts.",
+              "exhaust_power_sensor": "Optional wattage sensor verifying fan operation."
+            }
+          }
         }
       },
       "climate": {
@@ -158,7 +180,7 @@
           "dehumidifier": "Optional dehumidifier entity or smart plug.",
           "heater": "Optional heater climate entity or smart plug.",
           "cooler": "Optional air conditioner or active cooling entity.",
-          "operating_mode": "Autopilot actively controls hardware; Advisor computes recommendations without switching devices."
+          "operating_mode": "Autopilot actively controls hardware; Advisor (recommended for your first 24 h or mid-grow) computes recommendations without switching devices."
         }
       }
     },
@@ -241,6 +263,9 @@
           "dehumidifier_power_sensor": "Dehumidifier power sensor",
           "outdoor_weather_entity": "Outdoor weather or reference sensor",
           "tent_camera": "Tent camera or snapshot image",
+          "camera_view": "Dashboard camera view mode",
+          "camera_card_type": "Dashboard camera card type",
+          "camera_stream_url": "WebRTC stream URL or go2rtc stream name (optional)",
           "camera_snapshots_per_day": "Daily report snapshots (JPEG)",
           "camera_timelapse_gif": "Generate timelapse GIF for grow reports"
         },
@@ -256,6 +281,9 @@
           "dehumidifier_power_sensor": "Optional smart-plug wattage sensor detecting a full or idle dehumidifier tank (< 2.5 W while active) and tracking run energy.",
           "outdoor_weather_entity": "Weather or outdoor sensor used to compare outdoor vs. indoor absolute humidity (g/m³).",
           "tent_camera": "Shown on the KrautControl dashboard. Disable camera IR night-vision LEDs during photoperiod flowering to prevent light stress.",
+          "camera_view": "Auto shows periodic snapshots; Live starts Home Assistant's native WebRTC/go2rtc stream in the tent view.",
+          "camera_card_type": "Use the built-in picture-entity card (default) or AlexxIT's custom:webrtc-camera card if installed via HACS.",
+          "camera_stream_url": "Optional RTSP URL or go2rtc stream name used when AlexxIT WebRTC card is selected (leave empty to use the linked camera entity).",
           "camera_snapshots_per_day": "Automatically captures JPEG photos during lights-on only (never in the dark period) and links them in grow reports under config/kraut_control_exports/.",
           "camera_timelapse_gif": "Compiles captured JPEG snapshots into an animated timelapse GIF whenever a run report is exported (requires at least 2 photos)."
         }
@@ -320,7 +348,7 @@
         },
         "details": {
           "title": "Configure Lung Room",
-          "description": "Link room sensors, windows, and room conditioning hardware so tent and room never fight each other.",
+          "description": "The Lung Room is the room surrounding your growbox. Link room sensors, windows, and room conditioning hardware so tent and room never fight each other.",
           "data": {
             "room_name": "Room name",
             "room_temp_sensors": "Room temperature sensor(s)",

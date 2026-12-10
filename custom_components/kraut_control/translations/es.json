@@ -77,6 +77,18 @@
         "1": "1 foto al día (mediodía con luz plena)",
         "2": "2 fotos al día (mañana y tarde)"
       }
+    },
+    "camera_view": {
+      "options": {
+        "auto": "Automático (instantáneas periódicas — bajo ancho de banda)",
+        "live": "En directo (usa WebRTC / go2rtc nativo de Home Assistant)"
+      }
+    },
+    "camera_card_type": {
+      "options": {
+        "picture_entity": "Tarjeta de cámara estándar de Home Assistant (picture-entity)",
+        "webrtc_camera": "Tarjeta AlexxIT WebRTC (custom:webrtc-camera, requiere HACS)"
+      }
     }
   },
   "config": {
@@ -96,7 +108,7 @@
           "name": "Nombre visible para este armario de cultivo, tienda de secado o cámara de propagación.",
           "temp_sensors": "Uno o más sensores de temperatura dentro del armario.",
           "humidity_sensors": "Uno o más sensores de humedad relativa dentro del armario.",
-          "genetics_type": "Las autoflorecientes mantienen el horario de luz vegetativo durante las fases de floración.",
+          "genetics_type": "Fotoperiódica cambia a 12/12 en floración; Autofloreciente mantiene el ciclo de luz vegetativo durante la floración.",
           "initial_phase": "Receta activa del ciclo de vida que proporciona objetivos de VPD, temperatura y humedad.",
           "phase_day": "Configura un valor mayor que 1 al incorporar un armario que ya está en medio de un cultivo."
         }
@@ -116,7 +128,7 @@
           "name": "Nombre visible para este armario de cultivo, tienda de secado o cámara de propagación.",
           "temp_sensors": "Uno o más sensores de temperatura dentro del armario.",
           "humidity_sensors": "Uno o más sensores de humedad relativa dentro del armario.",
-          "genetics_type": "Las autoflorecientes mantienen el horario de luz vegetativo durante las fases de floración.",
+          "genetics_type": "Fotoperiódica cambia a 12/12 en floración; Autofloreciente mantiene el ciclo de luz vegetativo durante la floración.",
           "initial_phase": "Receta activa del ciclo de vida que proporciona objetivos de VPD, temperatura y humedad.",
           "phase_day": "Configura un valor mayor que 1 al incorporar un armario que ya está en medio de un cultivo."
         }
@@ -128,8 +140,6 @@
           "grow_light": "Luz de cultivo o regulador",
           "lights_on_time": "Hora diaria de encendido de luces",
           "exhaust_fan": "Extractor o entidad de velocidad",
-          "exhaust_mode_select": "Selector de modo del controlador (opcional)",
-          "exhaust_power_sensor": "Sensor de potencia del extractor (opcional)",
           "carbon_filter_installed": "Filtro de carbón activo (AKF) instalado",
           "circulation_fans": "Ventilador(es) de circulación del dosel"
         },
@@ -137,10 +147,22 @@
           "grow_light": "Luz conmutable o regulable, enchufe inteligente o canal numérico 0-10V.",
           "lights_on_time": "Hora local de inicio del día de la planta para fotoperiodo y consignas día/noche.",
           "exhaust_fan": "Extractor principal o entidad numérica de velocidad 0-10.",
-          "exhaust_mode_select": "Entidad selectora de modo opcional para detectar conflictos con modos automáticos internos (Auto/VPD/Schedule).",
-          "exhaust_power_sensor": "Sensor de vatios opcional para verificar el funcionamiento del ventilador.",
           "carbon_filter_installed": "Limita la humedad en plántulas al 68 % HR para evitar saturar el carbón activo.",
           "circulation_fans": "Uno o más ventiladores de pinza/dosel dentro del armario."
+        },
+        "sections": {
+          "advanced_exhaust": {
+            "name": "Avanzado: controlador externo y consumo de extracción",
+            "description": "Campos opcionales para controladores externos UIS o un sensor de potencia dedicado al extractor.",
+            "data": {
+              "exhaust_mode_select": "Selector de modo del controlador (opcional)",
+              "exhaust_power_sensor": "Sensor de potencia del extractor (opcional)"
+            },
+            "data_description": {
+              "exhaust_mode_select": "Entidad selectora de modo opcional para detectar conflictos con modos automáticos internos (Auto/VPD/Schedule).",
+              "exhaust_power_sensor": "Sensor de vatios opcional para verificar el funcionamiento del ventilador."
+            }
+          }
         }
       },
       "climate": {
@@ -158,7 +180,7 @@
           "dehumidifier": "Entidad de deshumidificador o enchufe inteligente opcional.",
           "heater": "Entidad climática de calefactor o enchufe inteligente opcional.",
           "cooler": "Entidad de aire acondicionado o refrigeración activa opcional.",
-          "operating_mode": "El piloto automático controla el hardware activamente; el Asesor calcula recomendaciones sin conmutar dispositivos."
+          "operating_mode": "Piloto automático controla el hardware activamente; Asesor (recomendado las primeras 24 h o en cultivos en curso) calcula recomendaciones sin accionar dispositivos."
         }
       }
     },
@@ -241,6 +263,9 @@
           "outdoor_weather_entity": "Entidad meteorológica o sensor exterior",
           "lux_to_ppfd_factor": "Factor de conversión Lux a PPFD",
           "tent_camera": "Cámara del armario o imagen instantánea",
+          "camera_view": "Modo de vista de cámara en el panel",
+          "camera_card_type": "Tipo de tarjeta de cámara en el panel",
+          "camera_stream_url": "URL de stream WebRTC o nombre de stream go2rtc (opcional)",
           "camera_snapshots_per_day": "Instantáneas diarias para informes (JPEG)",
           "camera_timelapse_gif": "Generar GIF en cámara rápida para informes"
         },
@@ -256,6 +281,9 @@
           "outdoor_weather_entity": "Entidad meteorológica o sensor exterior usado para comparar la humedad absoluta exterior vs. interior (g/m³).",
           "lux_to_ppfd_factor": "Solo se aplica a sensores en Lux (lx); ~0,0185 corresponde a LEDs blancos de espectro completo.",
           "tent_camera": "Se muestra en el panel. Desactive los LEDs infrarrojos nocturnos durante la floración fotoperiódica.",
+          "camera_view": "Automático muestra capturas periódicas; En directo inicia el flujo WebRTC/go2rtc nativo de Home Assistant en la vista del armario.",
+          "camera_card_type": "Usa la tarjeta picture-entity integrada (predeterminada) o custom:webrtc-camera de AlexxIT si está instalada vía HACS.",
+          "camera_stream_url": "URL RTSP opcional o nombre de stream go2rtc al usar la tarjeta AlexxIT WebRTC (dejar vacío para usar la entidad de cámara vinculada).",
           "camera_snapshots_per_day": "Captura automáticamente fotos JPEG solo durante las horas de luz (nunca en oscuridad) y las enlaza en los informes bajo config/kraut_control_exports/.",
           "camera_timelapse_gif": "Compila las fotos JPEG capturadas en un GIF animado al exportar un informe de cultivo (requiere al menos 2 fotos)."
         }
@@ -320,7 +348,7 @@
         },
         "details": {
           "title": "Configurar Lung Room",
-          "description": "Vincula sensores de la sala, ventanas y equipos de climatización para que el armario y la sala nunca compitan entre sí.",
+          "description": "El Lung Room es la habitación que rodea tu armario. Vincula sensores, ventanas y climatización de la sala para que armario y habitación no compitan entre sí.",
           "data": {
             "room_name": "Nombre de la sala",
             "room_temp_sensors": "Sensor(es) de temperatura de la sala",

@@ -11,17 +11,23 @@ from homeassistant.components.fan import FanEntityFeature
 from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.const import CONF_NAME, UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
 from .const import (
+    CAMERA_CARD_TYPE_OPTIONS,
     CAMERA_SNAPSHOTS_PER_DAY_OPTIONS,
+    CAMERA_VIEW_OPTIONS,
     CONF_AUTO_EXPORT_FORMAT,
     CONF_AUTO_EXPORT_ON_FINISH,
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_BASE_PHASE,
     CONF_BURP_ALERT_RH_PCT,
+    CONF_CAMERA_CARD_TYPE,
     CONF_CAMERA_SNAPSHOTS_PER_DAY,
+    CONF_CAMERA_STREAM_URL,
     CONF_CAMERA_TIMELAPSE_GIF,
+    CONF_CAMERA_VIEW,
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CIRCULATION_FANS,
     CONF_CO2_SENSOR,
@@ -115,8 +121,10 @@ from .const import (
     DEFAULT_AUTO_EXPORT_FORMAT,
     DEFAULT_AUTO_EXPORT_ON_FINISH,
     DEFAULT_AUTOFLOWER_HOURS_ON,
+    DEFAULT_CAMERA_CARD_TYPE,
     DEFAULT_CAMERA_SNAPSHOTS_PER_DAY,
     DEFAULT_CAMERA_TIMELAPSE_GIF,
+    DEFAULT_CAMERA_VIEW,
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_CURING_CONTAINER_NAME,
     DEFAULT_CURING_JAR_BURP_RH_PCT,
@@ -149,6 +157,7 @@ from .const import (
     EXPORT_FORMATS,
     IRRIGATION_MODE_INTERVAL,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+    SECTION_ADVANCED_EXHAUST,
 )
 from .engine.models import (
     FusionStrategy,
@@ -268,13 +277,6 @@ def build_step_actuators_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                     defaults,
                     domain=["fan", "switch", "number", "select"],
                 ),
-                _opt_entity(CONF_EXHAUST_MODE_SELECT, defaults, domain="select"),
-                _opt_entity(
-                    CONF_EXHAUST_POWER_SENSOR,
-                    defaults,
-                    domain="sensor",
-                    device_class=SensorDeviceClass.POWER,
-                ),
             ]
         )
     )
@@ -296,6 +298,26 @@ def build_step_actuators_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             domain=["fan", "switch", "number", "select"],
             multiple=True,
         )
+    )
+    raw_adv = defaults.get(SECTION_ADVANCED_EXHAUST)
+    adv_defaults: Mapping[str, Any] = raw_adv if isinstance(raw_adv, Mapping) else defaults
+    has_advanced = bool(
+        adv_defaults.get(CONF_EXHAUST_MODE_SELECT) or adv_defaults.get(CONF_EXHAUST_POWER_SENSOR)
+    )
+    advanced_fields: dict[Any, Any] = dict(
+        [
+            _opt_entity(CONF_EXHAUST_MODE_SELECT, adv_defaults, domain="select"),
+            _opt_entity(
+                CONF_EXHAUST_POWER_SENSOR,
+                adv_defaults,
+                domain="sensor",
+                device_class=SensorDeviceClass.POWER,
+            ),
+        ]
+    )
+    fields[vol.Optional(SECTION_ADVANCED_EXHAUST)] = section(
+        vol.Schema(advanced_fields),
+        {"collapsed": not has_advanced},
     )
     return vol.Schema(fields)
 
@@ -664,6 +686,37 @@ def build_options_auxiliary_sensors_schema(defaults: Mapping[str, Any]) -> vol.S
             ]
         )
     )
+    fields[
+        vol.Required(
+            CONF_CAMERA_VIEW,
+            default=str(defaults.get(CONF_CAMERA_VIEW, DEFAULT_CAMERA_VIEW)),
+        )
+    ] = selector.SelectSelector(
+        selector.SelectSelectorConfig(
+            options=list(CAMERA_VIEW_OPTIONS),
+            mode=selector.SelectSelectorMode.DROPDOWN,
+            translation_key="camera_view",
+        )
+    )
+    fields[
+        vol.Required(
+            CONF_CAMERA_CARD_TYPE,
+            default=str(defaults.get(CONF_CAMERA_CARD_TYPE, DEFAULT_CAMERA_CARD_TYPE)),
+        )
+    ] = selector.SelectSelector(
+        selector.SelectSelectorConfig(
+            options=list(CAMERA_CARD_TYPE_OPTIONS),
+            mode=selector.SelectSelectorMode.DROPDOWN,
+            translation_key="camera_card_type",
+        )
+    )
+    current_stream_url = defaults.get(CONF_CAMERA_STREAM_URL)
+    stream_marker = (
+        vol.Optional(CONF_CAMERA_STREAM_URL, description={"suggested_value": current_stream_url})
+        if current_stream_url
+        else vol.Optional(CONF_CAMERA_STREAM_URL)
+    )
+    fields[stream_marker] = selector.TextSelector()
     fields[
         vol.Required(
             CONF_CAMERA_SNAPSHOTS_PER_DAY,

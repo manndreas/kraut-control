@@ -77,6 +77,18 @@
         "1": "1 zdjęcie dziennie (w południe przy pełnym świetle)",
         "2": "2 zdjęcia dziennie (rano i po południu)"
       }
+    },
+    "camera_view": {
+      "options": {
+        "auto": "Automatyczny (okresowe klatki — niskie zużycie pasma)",
+        "live": "Na żywo (korzysta z wbudowanego WebRTC / go2rtc w Home Assistant)"
+      }
+    },
+    "camera_card_type": {
+      "options": {
+        "picture_entity": "Standardowa karta kamery Home Assistant (picture-entity)",
+        "webrtc_camera": "Karta AlexxIT WebRTC (custom:webrtc-camera, wymaga HACS)"
+      }
     }
   },
   "config": {
@@ -96,7 +108,7 @@
           "name": "Wyświetlana nazwa tego growboxa, namiotu do suszenia lub szafy do ukorzeniania.",
           "temp_sensors": "Jeden lub więcej czujników temperatury wewnątrz growboxa.",
           "humidity_sensors": "Jeden lub więcej czujników wilgotności względnej wewnątrz growboxa.",
-          "genetics_type": "Rośliny automatycznie kwitnące zachowują wegetacyjny harmonogram światła podczas faz kwitnienia.",
+          "genetics_type": "Fotoperiodyczna przechodzi na 12/12 podczas kwitnienia; Automatyczna (Autoflower) zachowuje wegetatywny cykl światła również w kwitnieniu.",
           "initial_phase": "Aktywna receptura cyklu życia dostarczająca cele VPD, temperatury i wilgotności.",
           "phase_day": "Ustaw wartość większą niż 1 podczas dodawania growboxa będącego już w trakcie uprawy."
         }
@@ -116,7 +128,7 @@
           "name": "Wyświetlana nazwa tego growboxa, namiotu do suszenia lub szafy do ukorzeniania.",
           "temp_sensors": "Jeden lub więcej czujników temperatury wewnątrz growboxa.",
           "humidity_sensors": "Jeden lub więcej czujników wilgotności względnej wewnątrz growboxa.",
-          "genetics_type": "Rośliny automatycznie kwitnące zachowują wegetacyjny harmonogram światła podczas faz kwitnienia.",
+          "genetics_type": "Fotoperiodyczna przechodzi na 12/12 podczas kwitnienia; Automatyczna (Autoflower) zachowuje wegetatywny cykl światła również w kwitnieniu.",
           "initial_phase": "Aktywna receptura cyklu życia dostarczająca cele VPD, temperatury i wilgotności.",
           "phase_day": "Ustaw wartość większą niż 1 podczas dodawania growboxa będącego już w trakcie uprawy."
         }
@@ -128,8 +140,6 @@
           "grow_light": "Lampa uprawowa lub ściemniacz",
           "lights_on_time": "Codzienna godzina włączenia światła",
           "exhaust_fan": "Wentylator wyciągowy lub encja prędkości",
-          "exhaust_mode_select": "Wybór trybu kontrolera (opcjonalnie)",
-          "exhaust_power_sensor": "Czujnik mocy wyciągu (opcjonalnie)",
           "carbon_filter_installed": "Zainstalowany filtr z węglem aktywnym (AKF)",
           "circulation_fans": "Wentylator(y) mieszające korony"
         },
@@ -137,10 +147,22 @@
           "grow_light": "Przełączalna lub ściemnialna lampa, inteligentne gniazdko albo kanał liczbowy 0-10V.",
           "lights_on_time": "Lokalny początek dnia rośliny dla fotoperiodu i nastaw dzień/noc.",
           "exhaust_fan": "Główny wentylator wyciągowy lub encja liczbowa prędkości 0-10.",
-          "exhaust_mode_select": "Opcjonalna encja trybu zewnętrznego kontrolera do wykrywania konfliktów (Auto/VPD/Schedule).",
-          "exhaust_power_sensor": "Opcjonalny czujnik mocy w watach weryfikujący pracę wentylatora.",
           "carbon_filter_installed": "Ogranicza wilgotność siewek do 68% RH, aby zapobiec zawilgoceniu węgla aktywnego.",
           "circulation_fans": "Jeden lub więcej wentylatorów klipsowych/mieszających wewnątrz namiotu."
+        },
+        "sections": {
+          "advanced_exhaust": {
+            "name": "Zaawansowane: zewnętrzny kontroler i pomiar mocy wyciągu",
+            "description": "Opcjonalne pola dla zewnętrznych kontrolerów UIS lub dedykowanego czujnika mocy wentylatora wyciągowego.",
+            "data": {
+              "exhaust_mode_select": "Wybór trybu kontrolera (opcjonalnie)",
+              "exhaust_power_sensor": "Czujnik mocy wyciągu (opcjonalnie)"
+            },
+            "data_description": {
+              "exhaust_mode_select": "Opcjonalna encja trybu zewnętrznego kontrolera do wykrywania konfliktów (Auto/VPD/Schedule).",
+              "exhaust_power_sensor": "Opcjonalny czujnik mocy w watach weryfikujący pracę wentylatora."
+            }
+          }
         }
       },
       "climate": {
@@ -158,7 +180,7 @@
           "dehumidifier": "Opcjonalna encja osuszacza lub inteligentne gniazdko.",
           "heater": "Opcjonalna encja grzewcza climate lub inteligentne gniazdko.",
           "cooler": "Opcjonalna encja klimatyzacji lub aktywnego chłodzenia.",
-          "operating_mode": "Autopilot aktywnie steruje sprzętem; Doradca wylicza zalecenia bez przełączania urządzeń."
+          "operating_mode": "Autopilot aktywnie steruje sprzętem; Doradca (zalecany na pierwsze 24 h lub w trakcie uprawy) wylicza zalecenia bez przełączania urządzeń."
         }
       }
     },
@@ -241,6 +263,9 @@
           "outdoor_weather_entity": "Pogoda zewnętrzna lub czujnik odniesienia",
           "lux_to_ppfd_factor": "Współczynnik konwersji Lux na PPFD",
           "tent_camera": "Kamera w namiocie lub obraz",
+          "camera_view": "Tryb podglądu kamery na panelu",
+          "camera_card_type": "Typ karty kamery na panelu",
+          "camera_stream_url": "URL strumienia WebRTC lub nazwa strumienia go2rtc (opcjonalnie)",
           "camera_snapshots_per_day": "Dzienne zdjęcia do raportów (JPEG)",
           "camera_timelapse_gif": "Generuj GIF poklatkowy do raportów"
         },
@@ -256,6 +281,9 @@
           "outdoor_weather_entity": "Encja pogodowa lub czujnik zewnętrzny używany do porównania wilgotności bezwzględnej zewnętrznej i wewnętrznej (g/m³).",
           "lux_to_ppfd_factor": "Stosowany tylko dla czujników Lux (lx); ~0,0185 dla białych LED pełnego spektrum.",
           "tent_camera": "Widoczna na panelu. Wyłącz diody IR noktowizji podczas kwitnienia fotoperiodycznego.",
+          "camera_view": "Automatyczny pokazuje okresowe zrzuty; Na żywo uruchamia natywny strumień WebRTC/go2rtc Home Assistant w widoku namiotu.",
+          "camera_card_type": "Używa wbudowanej karty picture-entity (domyślnie) lub custom:webrtc-camera AlexxIT, jeśli jest zainstalowana przez HACS.",
+          "camera_stream_url": "Opcjonalny adres RTSP lub nazwa strumienia go2rtc dla karty AlexxIT WebRTC (pozostaw puste, aby użyć powiązanej encji kamery).",
           "camera_snapshots_per_day": "Automatycznie zapisuje zdjęcia JPEG wyłącznie przy włączonym świetle (nigdy w ciemni) i dołącza je do raportów w config/kraut_control_exports/.",
           "camera_timelapse_gif": "Tworzy animowany GIF poklatkowy z zapisanych zdjęć JPEG przy eksporcie raportu uprawy (wymaga min. 2 zdjęć)."
         }
@@ -320,7 +348,7 @@
         },
         "details": {
           "title": "Konfiguruj Lung Room",
-          "description": "Powiąż czujniki pomieszczenia, okna i urządzenia klimatyzujące, aby namiot i pokój nigdy ze sobą nie walczyły.",
+          "description": "Lung Room to pomieszczenie otaczające namiot. Powiąż czujniki, okna i urządzenia klimatyzacji pokoju, aby namiot i pokój nie działały przeciwko sobie.",
           "data": {
             "room_name": "Nazwa pomieszczenia",
             "room_temp_sensors": "Czujnik(i) temperatury pomieszczenia",

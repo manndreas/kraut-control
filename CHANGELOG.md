@@ -13,6 +13,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   growbox cockpit **Field Guide · Phase Tip** card (EN & DE) now includes a
   concise *"When to advance"* / *"Wann weiter"* cue so newer growers know when
   to switch to the next stage.
+- **Active tent overrides surfaced in the Field Guide:** When a tent's
+  configured targets deviate from built-in recommendations (via temperature or
+  VPD offsets, custom phase recipes, non-default autoflower hours, leaf-temp
+  offsets, custom irrigation pulse duration, or custom curing burp threshold),
+  both the cockpit phase tip and the **Field Guide → Targets** tab now display
+  a concise *configured vs. recommended* comparison (staying hidden when all
+  values match defaults).
+- **Chapter 10 — Physics, Formulas & Control Theory (EN & DE):** Added a new
+  bilingual reference chapter (`docs/guide/{en,de}/10-*.md`) documenting every
+  equation and constant in KrautControl's offline engine (Alduchov-Eskridge
+  Magnus, Leaf VPD, ideal-gas `g/m³`, AKF humidity wear, DLI/PPFD, Lux
+  conversion, linear thermal dimming, multi-sensor fusion, and PI anti-windup)
+  with worked examples and direct source links.
+- **WebRTC & `go2rtc` dashboard camera support:** Added **Dashboard camera view
+  mode** (`auto` vs. `live` for native Home Assistant WebRTC) and optional
+  **AlexxIT WebRTC card** (`custom:webrtc-camera` with entity or custom
+  RTSP/`go2rtc` stream URL) under **Configure → Optional Auxiliary Sensors &
+  Camera**, plus `go2rtc` Generic Camera setup guidance in `docs/SETUP.md` and
+  `docs/DIAGNOSTICS.md`.
 - **Beginner onboarding & local-first positioning in docs:** Added *"New to
   Home Assistant?"*, *"First 3 Steps After Setup"*, and missing-`device_class`
   troubleshooting notes to `README.md`, `docs/SETUP.md`, and
@@ -22,6 +41,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   links to `README.md` and the Field Guide card footer.
 
 ### Changed
+
+- **Cleaner Step 2 setup wizard:** Tucked external **Controller mode select**
+  and **Exhaust power sensor** into a collapsible **Advanced exhaust monitoring
+  & external controller** section in Step 2 of the setup wizard (auto-expanded
+  during Reconfigure when populated) and clarified first-24h **Advisor** mode,
+  **Autoflower**, and **Lung Room** copy across all 10 translations.
 
 - **Streamlined Field Guide dashboard tab:** Removed the duplicate static
   Markdown phase, substrate, and handbook sections below

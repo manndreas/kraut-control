@@ -77,6 +77,18 @@
         "1": "1 Foto pro Tag (Mittags bei vollem Licht)",
         "2": "2 Fotos pro Tag (Morgens & Nachmittags)"
       }
+    },
+    "camera_view": {
+      "options": {
+        "auto": "Automatisch (periodische Standbilder — geringe Bandbreite)",
+        "live": "Live-Stream (nutzt Home Assistant WebRTC / go2rtc)"
+      }
+    },
+    "camera_card_type": {
+      "options": {
+        "picture_entity": "Standard-Kamera-Karte von Home Assistant (picture-entity)",
+        "webrtc_camera": "AlexxIT WebRTC-Karte (custom:webrtc-camera, erfordert HACS-Karte)"
+      }
     }
   },
   "config": {
@@ -96,7 +108,7 @@
           "name": "Anzeigename für dieses Growzelt, Trockenzelt oder Anzuchtabteil.",
           "temp_sensors": "Ein oder mehrere Temperatursensoren im Zelt.",
           "humidity_sensors": "Ein oder mehrere Sensoren für die relative Luftfeuchte im Zelt.",
-          "genetics_type": "Autoflower behält den Wachstums-Lichtzyklus auch in den Blütephasen bei.",
+          "genetics_type": "Photoperiodisch blüht bei 12/12-Licht; Autoflower (Selbstblüher) behält den Wachstums-Lichtzyklus auch in den Blütephasen bei.",
           "initial_phase": "Aktives Phasenprofil für VPD-, Temperatur- und Luftfeuchte-Sollwerte.",
           "phase_day": "Auf > 1 setzen, wenn ein bereits laufender Grow übernommen wird."
         }
@@ -116,7 +128,7 @@
           "name": "Anzeigename für dieses Growzelt, Trockenzelt oder Anzuchtabteil.",
           "temp_sensors": "Ein oder mehrere Temperatursensoren im Zelt.",
           "humidity_sensors": "Ein oder mehrere Sensoren für die relative Luftfeuchte im Zelt.",
-          "genetics_type": "Autoflower behält den Wachstums-Lichtzyklus auch in den Blütephasen bei.",
+          "genetics_type": "Photoperiodisch blüht bei 12/12-Licht; Autoflower (Selbstblüher) behält den Wachstums-Lichtzyklus auch in den Blütephasen bei.",
           "initial_phase": "Aktives Phasenprofil für VPD-, Temperatur- und Luftfeuchte-Sollwerte.",
           "phase_day": "Auf > 1 setzen, wenn ein bereits laufender Grow übernommen wird."
         }
@@ -128,8 +140,6 @@
           "grow_light": "Grow-Lampe oder Dimmer",
           "lights_on_time": "Täglicher Start der Lichtphase",
           "exhaust_fan": "Abluftventilator oder Drehzahl-Entität",
-          "exhaust_mode_select": "Controller-Modus-Auswahl (optional)",
-          "exhaust_power_sensor": "Leistungssensor Abluft (optional)",
           "carbon_filter_installed": "Aktivkohlefilter (AKF) verbaut",
           "circulation_fans": "Umluftventilator(en)"
         },
@@ -137,10 +147,22 @@
           "grow_light": "Schalt- oder dimmbare Lampe, Schaltsteckdose, 0-10V-Kanal oder Stufen-Auswahl.",
           "lights_on_time": "Uhrzeit des Sonnenaufgangs im Zelt für Photoperiode und Tag/Nacht-Sollwerte.",
           "exhaust_fan": "Haupt-Abluftlüfter, stufenlose Drehzahl-Entität oder mehrstufige Auswahl.",
-          "exhaust_mode_select": "Optionale Modus-Entität eines externen Controllers zur Erkennung interner Automatik-Konflikte (Auto/VPD/Schedule).",
-          "exhaust_power_sensor": "Optionaler Watt-Sensor zur Funktionsüberwachung der Abluft.",
           "carbon_filter_installed": "Begrenzt die Sämlings-Luftfeuchte auf max. 68 % RLF zum Schutz der Aktivkohle.",
           "circulation_fans": "Ein oder mehrere Clip-/Umluftventilatoren, Schaltsteckdosen oder Stufen-Entitäten im Zelt."
+        },
+        "sections": {
+          "advanced_exhaust": {
+            "name": "Erweitert: Externer Abluft-Controller & Watt-Überwachung",
+            "description": "Optionale Felder für externe UIS-/Smart-Controller oder einen eigenen Leistungssensor für die Abluft.",
+            "data": {
+              "exhaust_mode_select": "Controller-Modus-Auswahl (optional)",
+              "exhaust_power_sensor": "Leistungssensor Abluft (optional)"
+            },
+            "data_description": {
+              "exhaust_mode_select": "Optionale Modus-Entität eines externen Controllers zur Erkennung interner Automatik-Konflikte (Auto/VPD/Schedule).",
+              "exhaust_power_sensor": "Optionaler Watt-Sensor zur Funktionsüberwachung der Abluft."
+            }
+          }
         }
       },
       "climate": {
@@ -158,7 +180,7 @@
           "dehumidifier": "Optionaler Luftentfeuchter oder Schaltsteckdose.",
           "heater": "Optionale Heizungs-Entität oder Heizmatte.",
           "cooler": "Optionales Klimagerät oder aktive Kühlung.",
-          "operating_mode": "Autopilot regelt aktiv; Advisor berechnet alle Empfehlungen ohne Geräte zu schalten."
+          "operating_mode": "Autopilot steuert Geräte aktiv; Advisor (empfohlen für die ersten 24 h oder mitten im Grow) berechnet Empfehlungen ohne Geräte zu schalten."
         }
       }
     },
@@ -241,6 +263,9 @@
           "dehumidifier_power_sensor": "Leistungssensor (Luftentfeuchter)",
           "outdoor_weather_entity": "Außenwetter- oder Außenreferenz-Sensor",
           "tent_camera": "Zelt-Kamera oder Snapshot-Bild",
+          "camera_view": "Dashboard-Kameraansicht",
+          "camera_card_type": "Dashboard-Kamerakarten-Typ",
+          "camera_stream_url": "WebRTC-Stream-URL oder go2rtc-Streamname (optional)",
           "camera_snapshots_per_day": "Tägliche Report-Snapshots (JPEG)",
           "camera_timelapse_gif": "Zeitraffer-GIF für Grow-Reports erstellen"
         },
@@ -256,6 +281,9 @@
           "dehumidifier_power_sensor": "Optionaler Zwischenstecker-Leistungssensor zur Erkennung eines vollen oder pausierenden Entfeuchter-Tanks (< 2,5 W im Betrieb) und zur kWh-Zählung.",
           "outdoor_weather_entity": "Wetter- oder Außensensor zum Vergleich der absoluten Außenfeuchte (g/m³).",
           "tent_camera": "Erscheint direkt im KrautControl-Dashboard. Wichtig: IR-Nachtsicht-LEDs der Kamera bei photoperiodischer Blüte deaktivieren (Störlichtschutz)!",
+          "camera_view": "Automatisch zeigt periodische Standbilder; Live startet Home Assistants nativen WebRTC/go2rtc-Stream in der Zeltansicht.",
+          "camera_card_type": "Nutzt standardmäßig die eingebaute picture-entity-Karte oder optional AlexxITs custom:webrtc-camera (falls über HACS installiert).",
+          "camera_stream_url": "Optionale RTSP-URL oder go2rtc-Streamname für die AlexxIT-WebRTC-Karte (leer lassen, um die verknüpfte Kamera-Entität zu nutzen).",
           "camera_snapshots_per_day": "Nimmt automatisch JPEG-Fotos ausschließlich während der Lichtphase auf (nie in der Dunkelphase) und bindet sie in Grow-Reports unter config/kraut_control_exports/ ein.",
           "camera_timelapse_gif": "Erstellt beim Export eines Grow-Reports automatisch ein animiertes Zeitraffer-GIF aus den gesammelten JPEG-Snapshots (ab mindestens 2 Fotos)."
         }
@@ -320,7 +348,7 @@
         },
         "details": {
           "title": "Lung Room konfigurieren",
-          "description": "Raumsensoren, Fenster-/Türkontakte und Raumlüftung/-klima verknüpfen, damit Zelt und Raum physikalisch zusammenarbeiten.",
+          "description": "Der Lung Room ist der Raum rund um deine Growbox. Verknüpfe Raumsensoren, Fenster und Raumklimageräte, damit Zelt und Raum nie gegeneinander arbeiten.",
           "data": {
             "room_name": "Raumname",
             "room_temp_sensors": "Raum-Temperatursensor(en)",

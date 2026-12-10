@@ -77,6 +77,18 @@
         "1": "Günde 1 fotoğraf (gün ortasında tam ışıkta)",
         "2": "Günde 2 fotoğraf (sabah ve öğleden sonra)"
       }
+    },
+    "camera_view": {
+      "options": {
+        "auto": "Otomatik (periyodik anlık görüntüler — düşük bant genişliği)",
+        "live": "Canlı akış (Home Assistant yerleşik WebRTC / go2rtc kullanır)"
+      }
+    },
+    "camera_card_type": {
+      "options": {
+        "picture_entity": "Standart Home Assistant kamera kartı (picture-entity)",
+        "webrtc_camera": "AlexxIT WebRTC kartı (custom:webrtc-camera, HACS kartı gerekir)"
+      }
     }
   },
   "config": {
@@ -96,7 +108,7 @@
           "name": "Bu yetiştirme kabini, kurutma çadırı veya köklendirme dolabı için görünen ad.",
           "temp_sensors": "Yetiştirme kabini içindeki bir veya daha fazla sıcaklık sensörü.",
           "humidity_sensors": "Yetiştirme kabini içindeki bir veya daha fazla bağıl nem sensörü.",
-          "genetics_type": "Otomatik çiçeklenen türler, çiçeklenme aşamalarında da vejetatif ışık programınızı korur.",
+          "genetics_type": "Fotoperiyodik çiçeklenmede 12/12 ışığa geçer; Otomatik çiçeklenen (Autoflower) çiçeklenme aşamalarında da vejetatif ışık döngüsünü korur.",
           "initial_phase": "VPD, sıcaklık ve nem hedeflerini sağlayan aktif yaşam döngüsü tarifi.",
           "phase_day": "Halihazırda devam eden bir yetiştirme kabinini eklerken 1'den büyük bir değer girin."
         }
@@ -116,7 +128,7 @@
           "name": "Bu yetiştirme kabini, kurutma çadırı veya köklendirme dolabı için görünen ad.",
           "temp_sensors": "Yetiştirme kabini içindeki bir veya daha fazla sıcaklık sensörü.",
           "humidity_sensors": "Yetiştirme kabini içindeki bir veya daha fazla bağıl nem sensörü.",
-          "genetics_type": "Otomatik çiçeklenen türler, çiçeklenme aşamalarında da vejetatif ışık programınızı korur.",
+          "genetics_type": "Fotoperiyodik çiçeklenmede 12/12 ışığa geçer; Otomatik çiçeklenen (Autoflower) çiçeklenme aşamalarında da vejetatif ışık döngüsünü korur.",
           "initial_phase": "VPD, sıcaklık ve nem hedeflerini sağlayan aktif yaşam döngüsü tarifi.",
           "phase_day": "Halihazırda devam eden bir yetiştirme kabinini eklerken 1'den büyük bir değer girin."
         }
@@ -128,8 +140,6 @@
           "grow_light": "Yetiştirme ışığı veya dimmer",
           "lights_on_time": "Günlük ışık açılış saati",
           "exhaust_fan": "Egzoz fanı veya hız varlığı",
-          "exhaust_mode_select": "Kontrolcü mod seçici (isteğe bağlı)",
-          "exhaust_power_sensor": "Egzoz güç sensörü (isteğe bağlı)",
           "carbon_filter_installed": "Aktif karbon filtre (AKF) takılı",
           "circulation_fans": "Tepe sirkülasyon fan(lar)ı"
         },
@@ -137,10 +147,22 @@
           "grow_light": "Anahtarlanabilir veya kısılabilir ışık, akıllı priz ya da 0-10V sayısal kanal.",
           "lights_on_time": "Fotoperiyot ve gündüz/gece hedefleri için bitki gününün yerel başlangıç saati.",
           "exhaust_fan": "Ana tahliye fanı veya 0-10 hız sayısal varlığı.",
-          "exhaust_mode_select": "Otonom kontrolcü çakışmalarını (Auto/VPD/Schedule) algılamak için isteğe bağlı mod varlığı.",
-          "exhaust_power_sensor": "Fan çalışmasını doğrulayan isteğe bağlı watt sensörü.",
           "carbon_filter_installed": "Aktif karbonun nemle doymasını önlemek için fide nemini %68 RH ile sınırlar.",
           "circulation_fans": "Kabin içindeki bir veya daha fazla klipsli/tepe fanı."
+        },
+        "sections": {
+          "advanced_exhaust": {
+            "name": "Gelişmiş: harici egzoz kontrolcüsü ve güç izleme",
+            "description": "Harici UIS/akıllı kontrolcüler veya egzoz fanına özel watt sensörü için isteğe bağlı alanlar.",
+            "data": {
+              "exhaust_mode_select": "Kontrolcü mod seçici (isteğe bağlı)",
+              "exhaust_power_sensor": "Egzoz güç sensörü (isteğe bağlı)"
+            },
+            "data_description": {
+              "exhaust_mode_select": "Otonom kontrolcü çakışmalarını (Auto/VPD/Schedule) algılamak için isteğe bağlı mod varlığı.",
+              "exhaust_power_sensor": "Fan çalışmasını doğrulayan isteğe bağlı watt sensörü."
+            }
+          }
         }
       },
       "climate": {
@@ -158,7 +180,7 @@
           "dehumidifier": "İsteğe bağlı nem alıcı varlığı veya akıllı priz.",
           "heater": "İsteğe bağlı ısıtıcı climate varlığı veya akıllı priz.",
           "cooler": "İsteğe bağlı klima veya aktif soğutma varlığı.",
-          "operating_mode": "Otopilot donanımı aktif olarak yönetir; Danışman cihazları açıp kapatmadan öneriler hesaplar."
+          "operating_mode": "Otopilot cihazları aktif olarak kontrol eder; Danışman (ilk 24 saat veya devam eden yetiştirmede önerilir) cihazları açıp kapatmadan öneriler hesaplar."
         }
       }
     },
@@ -241,6 +263,9 @@
           "outdoor_weather_entity": "Dış hava durumu veya referans sensörü",
           "lux_to_ppfd_factor": "Lux - PPFD dönüşüm katsayısı",
           "tent_camera": "Kabin kamerası veya anlık görüntü",
+          "camera_view": "Pano kamera görünüm modu",
+          "camera_card_type": "Pano kamera kartı türü",
+          "camera_stream_url": "WebRTC akış URL'si veya go2rtc akış adı (isteğe bağlı)",
           "camera_snapshots_per_day": "Günlük rapor fotoğrafları (JPEG)",
           "camera_timelapse_gif": "Raporlar için hızlandırılmış GIF oluştur"
         },
@@ -256,6 +281,9 @@
           "outdoor_weather_entity": "Dış ve iç mutlak nemi (g/m³) karşılaştırmak için kullanılan hava durumu veya dış sensör.",
           "lux_to_ppfd_factor": "Yalnızca Lux (lx) sensörlerinde kullanılır; ~0,0185 tam spektrum beyaz LED'lere uygundur.",
           "tent_camera": "Panelde gösterilir. Fotoperiyodik çiçeklenmede kameranın IR gece görüş LED'lerini kapatın.",
+          "camera_view": "Otomatik periyodik kareler gösterir; Canlı, kabin görünümünde Home Assistant'ın yerleşik WebRTC/go2rtc akışını başlatır.",
+          "camera_card_type": "Varsayılan yerleşik picture-entity kartını veya HACS üzerinden kuruluysa AlexxIT custom:webrtc-camera kartını kullanır.",
+          "camera_stream_url": "AlexxIT WebRTC kartı seçildiğinde isteğe bağlı RTSP URL'si veya go2rtc akış adı (bağlı kamera varlığını kullanmak için boş bırakın).",
           "camera_snapshots_per_day": "Yalnızca ışıklar açıkken otomatik JPEG fotoğraf çeker (karanlık dönemde asla) ve config/kraut_control_exports/ altındaki raporlara ekler.",
           "camera_timelapse_gif": "Dönem raporu dışa aktarılırken çekilen JPEG fotoğraflardan animasyonlu hızlandırılmış GIF oluşturur (en az 2 fotoğraf gerekir)."
         }
@@ -320,7 +348,7 @@
         },
         "details": {
           "title": "Lung Room Yapılandır",
-          "description": "Kabin ve odanın birbiriyle asla çatışmaması için oda sensörlerini, pencereleri ve oda iklimlendirme donanımını bağlayın.",
+          "description": "Akciğer Odası (Lung Room) kabininizin bulunduğu odadır. Kabin ve odanın birbiriyle çakışmaması için oda sensörlerini, pencereleri ve iklim cihazlarını bağlayın.",
           "data": {
             "room_name": "Oda adı",
             "room_temp_sensors": "Oda sıcaklık sensör(ler)i",

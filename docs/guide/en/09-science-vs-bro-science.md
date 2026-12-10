@@ -79,4 +79,4 @@ If you want visibly denser flowers, cleaner flavor, and repeatable harvests, inv
 
 ---
 
-[← 08 — Harvest, Drying & Curing](./08-harvest-drying-and-curing.md) · [🏠 Guide Home](./README.md) · [🌐 Deutsch](../de/09-wissenschaft-vs-bro-science.md)
+[← 08 — Harvest, Drying & Curing](./08-harvest-drying-and-curing.md) · [🏠 Guide Home](./README.md) · [10 — Physics, Formulas & Control Theory →](./10-physics-formulas-and-control-theory.md)

@@ -25,6 +25,7 @@ from .const import (
     CONFIG_ENTRY_VERSION,
     DEFAULT_PHASE_DAY,
     DOMAIN,
+    SECTION_ADVANCED_EXHAUST,
     SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
@@ -177,7 +178,11 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
                 "exhaust_power_sensor",
             ):
                 self._draft.pop(opt_key, None)
-            self._draft.update({k: v for k, v in user_input.items() if v not in ("", None)})
+            flat_input = {k: v for k, v in user_input.items() if k != SECTION_ADVANCED_EXHAUST}
+            raw_adv = user_input.get(SECTION_ADVANCED_EXHAUST)
+            if isinstance(raw_adv, dict):
+                flat_input.update(raw_adv)
+            self._draft.update({k: v for k, v in flat_input.items() if v not in ("", None)})
             return await self.async_step_climate()
 
         return self.async_show_form(

@@ -35,10 +35,10 @@ Bezug: [QA.md #1](./QA.md#1-tatsächlich-konfigurierte-werte-im-field-guide-anze
 
 ### Doings (#1)
 
-- [ ] In [`frontend/dashboard.py`](./custom_components/kraut_control/frontend/dashboard.py) `active_entries` für **alle** geladenen Zelte (auch bei 1 Zelt) erzeugen und pro Zelt nur echte Abweichungen vom jeweiligen Basis-`PhaseProfile` / `SubstrateProfile` serialisieren (Photoperiode, Tag-/Nacht-Temp, Ziel-rF inkl. AKF/Haube, Blatt-VPD, Blatt-Temp-Offset, `pulse_seconds`, `burp_alert_rh_pct` — jeweils inkl. Ursache wie *Offset*, *Custom Recipe*, *AKF-Limit*). Damit entfällt auch die aktuelle Einschränkung, dass AKF/Dome/Autoflower im Guide-Tab nur von `first_entry` kommen.
-- [ ] In [`frontend/field_guide.py`](./custom_components/kraut_control/frontend/field_guide.py) (`build_phase_tip_markdown`) `effective_targets` mit dem unmodifizierten `PHASE_PROFILES[phase]` vergleichen und bei Abweichung in der Kopfzeile kompakt markieren (z. B. aktiv konfiguriert vs. Standard-Empfehlung).
-- [ ] In [`frontend/kraut-control-field-guide-card.js`](./custom_components/kraut_control/frontend/kraut-control-field-guide-card.js) im Tab *Zielwerte* nur dann einen kompakten Abschnitt „Abweichende Konfigurationen deiner Zelte“ (oder dezente Sub-Zeile) rendern, wenn mindestens eine Abweichung vorliegt.
-- [ ] Unit-Tests in [`test_field_guide.py`](./tests/components/kraut_control/test_field_guide.py) für Standard-Setup (keine Abweichungsbox), Offset-/Custom-Recipe-Setup und Multi-Tent ergänzen sowie Dashboard-Snapshots prüfen/aktualisieren.
+- [x] In [`frontend/dashboard.py`](./custom_components/kraut_control/frontend/dashboard.py) `active_entries` für **alle** geladenen Zelte (auch bei 1 Zelt) erzeugen und pro Zelt nur echte Abweichungen vom jeweiligen Basis-`PhaseProfile` / `SubstrateProfile` serialisieren (Photoperiode, Tag-/Nacht-Temp, Ziel-rF inkl. AKF/Haube, Blatt-VPD, Blatt-Temp-Offset, `pulse_seconds`, `burp_alert_rh_pct` — jeweils inkl. Ursache wie *Offset*, *Custom Recipe*, *AKF-Limit*). Damit entfällt auch die aktuelle Einschränkung, dass AKF/Dome/Autoflower im Guide-Tab nur von `first_entry` kommen.
+- [x] In [`frontend/field_guide.py`](./custom_components/kraut_control/frontend/field_guide.py) (`build_phase_tip_markdown`) `effective_targets` mit dem unmodifizierten `PHASE_PROFILES[phase]` vergleichen und bei Abweichung in der Kopfzeile kompakt markieren (z. B. aktiv konfiguriert vs. Standard-Empfehlung).
+- [x] In [`frontend/kraut-control-field-guide-card.js`](./custom_components/kraut_control/frontend/kraut-control-field-guide-card.js) im Tab *Zielwerte* nur dann einen kompakten Abschnitt „Abweichende Konfigurationen deiner Zelte“ (oder dezente Sub-Zeile) rendern, wenn mindestens eine Abweichung vorliegt.
+- [x] Unit-Tests in [`test_field_guide.py`](./tests/components/kraut_control/test_field_guide.py) für Standard-Setup (keine Abweichungsbox), Offset-/Custom-Recipe-Setup und Multi-Tent ergänzen sowie Dashboard-Snapshots prüfen/aktualisieren.
 
 ---
 
@@ -81,10 +81,10 @@ Bezug: [QA.md #4](./QA.md#4-die-kameraintegration-funktioniert-nicht-mit-meinem-
 
 ### Doings (#4)
 
-- [ ] In [`const.py`](./custom_components/kraut_control/const.py), [`flow_helpers.py`](./custom_components/kraut_control/flow_helpers.py) und [`options_flow.py`](./custom_components/kraut_control/options_flow.py) eine Kamera-Option `camera_view` (`auto` / `live`, Standard `auto`) ergänzen und in [`frontend/dashboard.py`](./custom_components/kraut_control/frontend/dashboard.py) in der Zelt-Detailansicht anwenden (damit HA Core's natives WebRTC sofort greift).
-- [ ] Optionalen Karten-Typ `camera_card_type` (`picture_entity` Standard vs. `webrtc_camera`) + optionales Feld `camera_stream_url` (RTSP-URL oder `go2rtc`-Streamname) ergänzen; bei Wahl von `webrtc_camera` in [`frontend/dashboard.py`](./custom_components/kraut_control/frontend/dashboard.py) eine `custom:webrtc-camera`-Karte rendern (mit Hinweis in den Übersetzungen, dass `AlexxIT/WebRTC` installiert sein muss).
-- [ ] In [`docs/SETUP.md`](./docs/SETUP.md) und [`docs/DIAGNOSTICS.md`](./docs/DIAGNOSTICS.md) das `go2rtc`-Rezept (*Generic Camera* mit `/api/frame.jpeg?src=<stream>` als Still-Image-URL für Snapshots/Timelapse + RTSP-Stream-URL) dokumentieren.
-- [ ] Alle 10 Sprachdateien ([`strings.json`](./custom_components/kraut_control/strings.json), [`translations/*.json`](./custom_components/kraut_control/translations)), `CONFIG_ENTRY_MINOR_VERSION` / [`migration.py`](./custom_components/kraut_control/migration.py) (falls nötig) sowie Flow- und Dashboard-Tests aktualisieren.
+- [x] In [`const.py`](./custom_components/kraut_control/const.py), [`flow_helpers.py`](./custom_components/kraut_control/flow_helpers.py) und [`options_flow.py`](./custom_components/kraut_control/options_flow.py) eine Kamera-Option `camera_view` (`auto` / `live`, Standard `auto`) ergänzen und in [`frontend/dashboard.py`](./custom_components/kraut_control/frontend/dashboard.py) in der Zelt-Detailansicht anwenden (damit HA Core's natives WebRTC sofort greift).
+- [x] Optionalen Karten-Typ `camera_card_type` (`picture_entity` Standard vs. `webrtc_camera`) + optionales Feld `camera_stream_url` (RTSP-URL oder `go2rtc`-Streamname) ergänzen; bei Wahl von `webrtc_camera` in [`frontend/dashboard.py`](./custom_components/kraut_control/frontend/dashboard.py) eine `custom:webrtc-camera`-Karte rendern (mit Hinweis in den Übersetzungen, dass `AlexxIT/WebRTC` installiert sein muss).
+- [x] In [`docs/SETUP.md`](./docs/SETUP.md) und [`docs/DIAGNOSTICS.md`](./docs/DIAGNOSTICS.md) das `go2rtc`-Rezept (*Generic Camera* mit `/api/frame.jpeg?src=<stream>` als Still-Image-URL für Snapshots/Timelapse + RTSP-Stream-URL) dokumentieren.
+- [x] Alle 10 Sprachdateien ([`strings.json`](./custom_components/kraut_control/strings.json), [`translations/*.json`](./custom_components/kraut_control/translations)), `CONFIG_ENTRY_MINOR_VERSION` / [`migration.py`](./custom_components/kraut_control/migration.py) (falls nötig) sowie Flow- und Dashboard-Tests aktualisieren.
 
 ---
 
@@ -116,12 +116,12 @@ Bezug: [QA.md #6](./QA.md#6-ein-nerd-kapitel-im-grow-guide-mit-den-mathematische
 
 ### Doings (#6)
 
-- [ ] Zweisprachiges Kapitel 10 anlegen: `docs/guide/en/10-physics-formulas-and-control-theory.md` und `docs/guide/de/10-physik-formeln-und-regelungstechnik.md` — inkl. GitHub-LaTeX-Gleichungen, kurzen 1-Zeilen-Rechenbeispielen und direkten Links auf [`engine/psychrometrics.py`](./custom_components/kraut_control/engine/psychrometrics.py), [`engine/photoperiod.py`](./custom_components/kraut_control/engine/photoperiod.py), [`engine/fusion.py`](./custom_components/kraut_control/engine/fusion.py), [`engine/controller.py`](./custom_components/kraut_control/engine/controller.py) und [`engine/arbiter.py`](./custom_components/kraut_control/engine/arbiter.py):
+- [x] Zweisprachiges Kapitel 10 anlegen: `docs/guide/en/10-physics-formulas-and-control-theory.md` und `docs/guide/de/10-physik-formeln-und-regelungstechnik.md` — inkl. GitHub-LaTeX-Gleichungen, kurzen 1-Zeilen-Rechenbeispielen und direkten Links auf [`engine/psychrometrics.py`](./custom_components/kraut_control/engine/psychrometrics.py), [`engine/photoperiod.py`](./custom_components/kraut_control/engine/photoperiod.py), [`engine/fusion.py`](./custom_components/kraut_control/engine/fusion.py), [`engine/controller.py`](./custom_components/kraut_control/engine/controller.py) und [`engine/arbiter.py`](./custom_components/kraut_control/engine/arbiter.py):
   - Alduchov-Eskridge-Magnus ($e_s$, $e_a$), Air- vs. Leaf-VPD, Stomata-Rampe, Taupunkt & Spread, absolute Luftfeuchte ($\text{g/m}^3$), Konstante-AH-Nachtspike-Prognose, quadratischer AKF-Verschleiß
   - PPFD ↔ DLI, Lux → PPFD (`0,0185`), lineares Thermal Dimming (`31–43 °C`)
   - Median-Ausreißerfilter, gewichtete Sensorfusion, PI-Anti-Windup und `P0`–`P4`-Hierarchie
-- [ ] Kapitel 10 in [`docs/guide/en/README.md`](./docs/guide/en/README.md), [`docs/guide/de/README.md`](./docs/guide/de/README.md), `CHAPTERS` ([`frontend/field_guide.py`](./custom_components/kraut_control/frontend/field_guide.py)) und `CHAPTERS_QUICK` ([`frontend/kraut-control-field-guide-card.js`](./custom_components/kraut_control/frontend/kraut-control-field-guide-card.js)) eintragen.
-- [ ] [`test_field_guide.py`](./tests/components/kraut_control/test_field_guide.py) aktualisieren (Dateizahl `23 -> 25` + Sync-Check ausgewählter Formel-Konstanten gegen `engine/`), `markdownlint-cli2` ausführen und Snapshots prüfen.
+- [x] Kapitel 10 in [`docs/guide/en/README.md`](./docs/guide/en/README.md), [`docs/guide/de/README.md`](./docs/guide/de/README.md), `CHAPTERS` ([`frontend/field_guide.py`](./custom_components/kraut_control/frontend/field_guide.py)) und `CHAPTERS_QUICK` ([`frontend/kraut-control-field-guide-card.js`](./custom_components/kraut_control/frontend/kraut-control-field-guide-card.js)) eintragen.
+- [x] [`test_field_guide.py`](./tests/components/kraut_control/test_field_guide.py) aktualisieren (Dateizahl `23 -> 25` + Sync-Check ausgewählter Formel-Konstanten gegen `engine/`), `markdownlint-cli2` ausführen und Snapshots prüfen.
 
 ---
 
@@ -150,8 +150,8 @@ Bezug: [QA.md #8](./QA.md#8-kann-jemand-mit-wenig-bis-keiner-ahnung-von-ha-und-g
 ### Doings (#8)
 
 - [x] In [`README.md`](./README.md) und [`docs/SETUP.md`](./docs/SETUP.md) einen kompakten Abschnitt *„Neu bei Home Assistant?“* (Voraussetzung: Sensoren/Steckdosen zuerst in HA anlegen + HACS-Kurzpfad), eine *„Tag-1-Checkliste nach dem Setup“* sowie einen kurzen Hinweis zu fehlenden Sensoren im Dropdown (`device_class: temperature` / `humidity`) ergänzen.
-- [ ] In [`flow_helpers.py`](./custom_components/kraut_control/flow_helpers.py) (`build_step_actuators_schema`) die beiden Profi-Felder `exhaust_mode_select` und `exhaust_power_sensor` in eine eingeklappte `Erweitert`-Sektion verschieben (oder nur noch in Options/Reconfigure anzeigen), damit Schritt 2 für Anfänger deutlich ruhiger wird.
-- [ ] In [`strings.json`](./custom_components/kraut_control/strings.json) und allen [`translations/*.json`](./custom_components/kraut_control/translations) in Schritt 3 klar hervorheben, dass *Advisor / Shadow Mode* für die ersten 24 h (besonders bei laufendem Grow) empfohlen wird, und zentrale Begriffe (*Lung Room*, *Autoflower*) am ersten Kontaktpunkt kurz in Alltagssprache einordnen.
+- [x] In [`flow_helpers.py`](./custom_components/kraut_control/flow_helpers.py) (`build_step_actuators_schema`) die beiden Profi-Felder `exhaust_mode_select` und `exhaust_power_sensor` in eine eingeklappte `Erweitert`-Sektion verschieben (oder nur noch in Options/Reconfigure anzeigen), damit Schritt 2 für Anfänger deutlich ruhiger wird.
+- [x] In [`strings.json`](./custom_components/kraut_control/strings.json) und allen [`translations/*.json`](./custom_components/kraut_control/translations) in Schritt 3 klar hervorheben, dass *Advisor / Shadow Mode* für die ersten 24 h (besonders bei laufendem Grow) empfohlen wird, und zentrale Begriffe (*Lung Room*, *Autoflower*) am ersten Kontaktpunkt kurz in Alltagssprache einordnen.
 - [x] Im Cockpit-Phasen-Tipp ([`frontend/field_guide.py`](./custom_components/kraut_control/frontend/field_guide.py), `_PHASE_GUIDANCE`) pro Phase eine knappe 1-Zeilen-Orientierung ergänzen (*„Wann weiter zur nächsten Phase?“*).
 - [ ] Mittelfristig (externer Prozess): KrautControl für das offizielle **HACS Default Repository** einreichen, damit der „Custom Repository“-Schritt für HA-Neulinge komplett entfällt.
 
@@ -181,7 +181,7 @@ Bezug: [QA.md #10](./QA.md#10-no-ai-used-during-operation-als-qualitätsmerkmal-
 ### Doings (#10)
 
 - [x] In [`README.md`](./README.md) in der „At a Glance“-Tabelle eine eigene Zeile ergänzen (z. B. **„100 % local, offline & deterministic — zero cloud, zero AI in the control loop“**) und klarstellen, dass alle Regel- und Sicherheitsentscheidungen rein physikalisch und offline laufen.
-- [ ] Im neuen Formel-Kapitel 10 (#6) und in [`docs/PHASES_AND_VPD.md`](./docs/PHASES_AND_VPD.md) das Prinzip „deterministische Psychrometrie statt Black-Box-KI“ kurz als Architektur-Leitbild festhalten. *(Hinweis: [`docs/PHASES_AND_VPD.md`](./docs/PHASES_AND_VPD.md) bereits erledigt; Formel-Kapitel 10 folgt in Welle 2.)*
+- [x] Im neuen Formel-Kapitel 10 (#6) und in [`docs/PHASES_AND_VPD.md`](./docs/PHASES_AND_VPD.md) das Prinzip „deterministische Psychrometrie statt Black-Box-KI“ kurz als Architektur-Leitbild festhalten.
 
 ---
 

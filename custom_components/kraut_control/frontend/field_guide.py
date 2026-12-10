@@ -14,6 +14,9 @@ from typing import Any, Final
 from ..const import (
     DEFAULT_AUTOFLOWER_HOURS_ON,
     DEFAULT_CARBON_FILTER_INSTALLED,
+    DEFAULT_CURING_JAR_BURP_RH_PCT,
+    DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
+    DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
     FIELD_GUIDE_VIEW_PATH,
 )
 from ..engine.models import EffectivePhaseTargets, GeneticsType, GrowthPhase, SubstrateType
@@ -119,6 +122,14 @@ CHAPTERS: Final[tuple[ChapterMeta, ...]] = (
         de_title="Wissenschaft vs. Bro-Science",
         en_file="09-science-vs-bro-science.md",
         de_file="09-wissenschaft-vs-bro-science.md",
+    ),
+    ChapterMeta(
+        key="physics",
+        number="10",
+        en_title="Physics, Formulas & Control Theory",
+        de_title="Physik, Formeln & Regelungstechnik",
+        en_file="10-physics-formulas-and-control-theory.md",
+        de_file="10-physik-formeln-und-regelungstechnik.md",
     ),
 )
 
@@ -395,6 +406,8 @@ _GUIDE_TEXT: Final[dict[str, dict[str, str]]] = {
         "targets_label": "Targets",
         "substrate_label": "Substrate",
         "read_full": "Read full chapter",
+        "deviates_label": "Customized vs. recommendation",
+        "rec_short": "rec.",
     },
     "de": {
         "view_title": "Kraut-Guide",
@@ -403,6 +416,8 @@ _GUIDE_TEXT: Final[dict[str, dict[str, str]]] = {
         "targets_label": "Zielwerte",
         "substrate_label": "Substrat",
         "read_full": "Vollständiges Kapitel lesen",
+        "deviates_label": "Abweichend von der Empfehlung",
+        "rec_short": "Empf.",
     },
 }
 
@@ -533,6 +548,223 @@ def serialize_substrate_reference() -> list[dict[str, Any]]:
     return rows
 
 
+def _fmt_schedule(hours_on: float, lang: str) -> str:
+    hours_off = max(0.0, round(24.0 - hours_on, 1))
+    return f"{_fmt_num(hours_on, lang)}/{_fmt_num(hours_off, lang)}"
+
+
+def _dev_item(
+    *,
+    en_label: str,
+    de_label: str,
+    en_recommended: str,
+    de_recommended: str,
+    en_configured: str,
+    de_configured: str,
+    en_source: str,
+    de_source: str,
+) -> dict[str, str]:
+    return {
+        "en_label": en_label,
+        "de_label": de_label,
+        "en_recommended": en_recommended,
+        "de_recommended": de_recommended,
+        "en_configured": en_configured,
+        "de_configured": de_configured,
+        "en_source": en_source,
+        "de_source": de_source,
+    }
+
+
+def compute_tent_guide_deviations(
+    phase: GrowthPhase,
+    *,
+    genetics: GeneticsType,
+    effective_targets: EffectivePhaseTargets,
+    custom_recipe_name: str | None = None,
+    carbon_filter_installed: bool = DEFAULT_CARBON_FILTER_INSTALLED,
+    propagation_dome_used: bool = False,
+    day_leaf_offset_c: float = DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
+    night_leaf_offset_c: float = DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
+    irrigation_pulses: Sequence[tuple[str, SubstrateType, float]] = (),
+    curing_burp_thresholds: Sequence[tuple[str, float]] = (),
+) -> list[dict[str, str]]:
+    """Return bilingual deviation records whenever a tent differs from built-in recommendations."""
+    baseline = resolve_effective_targets(
+        phase,
+        genetics=genetics,
+        autoflower_hours_on=DEFAULT_AUTOFLOWER_HOURS_ON,
+        carbon_filter_installed=carbon_filter_installed,
+        propagation_dome_used=propagation_dome_used,
+    )
+    en_src = f"Recipe: {custom_recipe_name}" if custom_recipe_name else "Offset"
+    de_src = f"Rezept: {custom_recipe_name}" if custom_recipe_name else "Offset"
+    items: list[dict[str, str]] = []
+
+    if round(effective_targets.hours_on, 1) != round(baseline.hours_on, 1):
+        photo_en_src = f"Recipe: {custom_recipe_name}" if custom_recipe_name else "Autoflower"
+        photo_de_src = f"Rezept: {custom_recipe_name}" if custom_recipe_name else "Autoflower"
+        items.append(
+            _dev_item(
+                en_label="Photoperiod",
+                de_label="Photoperiode",
+                en_recommended=_fmt_schedule(baseline.hours_on, "en"),
+                de_recommended=_fmt_schedule(baseline.hours_on, "de"),
+                en_configured=_fmt_schedule(effective_targets.hours_on, "en"),
+                de_configured=_fmt_schedule(effective_targets.hours_on, "de"),
+                en_source=photo_en_src,
+                de_source=photo_de_src,
+            )
+        )
+
+    if (
+        round(effective_targets.day_temp_c.low, 2),
+        round(effective_targets.day_temp_c.high, 2),
+    ) != (
+        round(baseline.day_temp_c.low, 2),
+        round(baseline.day_temp_c.high, 2),
+    ):
+        items.append(
+            _dev_item(
+                en_label="Day temp",
+                de_label="Tag-Temp",
+                en_recommended=f"{_fmt_band(baseline.day_temp_c.low, baseline.day_temp_c.high, 'en')} °C",
+                de_recommended=f"{_fmt_band(baseline.day_temp_c.low, baseline.day_temp_c.high, 'de')} °C",
+                en_configured=f"{_fmt_band(effective_targets.day_temp_c.low, effective_targets.day_temp_c.high, 'en')} °C",
+                de_configured=f"{_fmt_band(effective_targets.day_temp_c.low, effective_targets.day_temp_c.high, 'de')} °C",
+                en_source=en_src,
+                de_source=de_src,
+            )
+        )
+
+    if (
+        round(effective_targets.night_temp_c.low, 2),
+        round(effective_targets.night_temp_c.high, 2),
+    ) != (
+        round(baseline.night_temp_c.low, 2),
+        round(baseline.night_temp_c.high, 2),
+    ):
+        items.append(
+            _dev_item(
+                en_label="Night temp",
+                de_label="Nacht-Temp",
+                en_recommended=f"{_fmt_band(baseline.night_temp_c.low, baseline.night_temp_c.high, 'en')} °C",
+                de_recommended=f"{_fmt_band(baseline.night_temp_c.low, baseline.night_temp_c.high, 'de')} °C",
+                en_configured=f"{_fmt_band(effective_targets.night_temp_c.low, effective_targets.night_temp_c.high, 'en')} °C",
+                de_configured=f"{_fmt_band(effective_targets.night_temp_c.low, effective_targets.night_temp_c.high, 'de')} °C",
+                en_source=en_src,
+                de_source=de_src,
+            )
+        )
+
+    if (
+        round(effective_targets.target_rh_pct.low, 2),
+        round(effective_targets.target_rh_pct.high, 2),
+    ) != (
+        round(baseline.target_rh_pct.low, 2),
+        round(baseline.target_rh_pct.high, 2),
+    ):
+        items.append(
+            _dev_item(
+                en_label="Target RH",
+                de_label="Ziel-rF",
+                en_recommended=f"{_fmt_band(baseline.target_rh_pct.low, baseline.target_rh_pct.high, 'en')}%",
+                de_recommended=f"{_fmt_band(baseline.target_rh_pct.low, baseline.target_rh_pct.high, 'de')}%",
+                en_configured=f"{_fmt_band(effective_targets.target_rh_pct.low, effective_targets.target_rh_pct.high, 'en')}%",
+                de_configured=f"{_fmt_band(effective_targets.target_rh_pct.low, effective_targets.target_rh_pct.high, 'de')}%",
+                en_source=en_src,
+                de_source=de_src,
+            )
+        )
+
+    if (
+        effective_targets.target_leaf_vpd_kpa is not None
+        and baseline.target_leaf_vpd_kpa is not None
+        and (
+            round(effective_targets.target_leaf_vpd_kpa.low, 2),
+            round(effective_targets.target_leaf_vpd_kpa.high, 2),
+        )
+        != (
+            round(baseline.target_leaf_vpd_kpa.low, 2),
+            round(baseline.target_leaf_vpd_kpa.high, 2),
+        )
+    ):
+        items.append(
+            _dev_item(
+                en_label="Leaf VPD",
+                de_label="Blatt-VPD",
+                en_recommended=f"{_fmt_band(baseline.target_leaf_vpd_kpa.low, baseline.target_leaf_vpd_kpa.high, 'en', decimals=2)} kPa",
+                de_recommended=f"{_fmt_band(baseline.target_leaf_vpd_kpa.low, baseline.target_leaf_vpd_kpa.high, 'de', decimals=2)} kPa",
+                en_configured=f"{_fmt_band(effective_targets.target_leaf_vpd_kpa.low, effective_targets.target_leaf_vpd_kpa.high, 'en', decimals=2)} kPa",
+                de_configured=f"{_fmt_band(effective_targets.target_leaf_vpd_kpa.low, effective_targets.target_leaf_vpd_kpa.high, 'de', decimals=2)} kPa",
+                en_source=en_src,
+                de_source=de_src,
+            )
+        )
+
+    if (
+        round(day_leaf_offset_c, 2) != DEFAULT_DAY_LEAF_TEMP_OFFSET_C
+        or round(night_leaf_offset_c, 2) != DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C
+    ):
+        items.append(
+            _dev_item(
+                en_label="Leaf temp offset",
+                de_label="Blatttemp.-Offset",
+                en_recommended=(
+                    f"{_fmt_num(DEFAULT_DAY_LEAF_TEMP_OFFSET_C, 'en')}° / "
+                    f"{_fmt_num(DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C, 'en')} °C"
+                ),
+                de_recommended=(
+                    f"{_fmt_num(DEFAULT_DAY_LEAF_TEMP_OFFSET_C, 'de')}° / "
+                    f"{_fmt_num(DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C, 'de')} °C"
+                ),
+                en_configured=(
+                    f"{_fmt_num(day_leaf_offset_c, 'en')}° / "
+                    f"{_fmt_num(night_leaf_offset_c, 'en')} °C"
+                ),
+                de_configured=(
+                    f"{_fmt_num(day_leaf_offset_c, 'de')}° / "
+                    f"{_fmt_num(night_leaf_offset_c, 'de')} °C"
+                ),
+                en_source="Options",
+                de_source="Optionen",
+            )
+        )
+
+    for zone_name, sub_type, pulse_s in irrigation_pulses:
+        std_pulse = float(SUBSTRATE_PROFILES[sub_type].pulse_seconds)
+        if round(pulse_s, 1) != std_pulse:
+            items.append(
+                _dev_item(
+                    en_label=f"Irrigation pulse ({zone_name})",
+                    de_label=f"Bewässerungs-Puls ({zone_name})",
+                    en_recommended=f"{_fmt_num(std_pulse, 'en')} s",
+                    de_recommended=f"{_fmt_num(std_pulse, 'de')} s",
+                    en_configured=f"{_fmt_num(pulse_s, 'en')} s",
+                    de_configured=f"{_fmt_num(pulse_s, 'de')} s",
+                    en_source="Zone setting",
+                    de_source="Zonen-Einstellung",
+                )
+            )
+
+    for jar_name, burp_rh in curing_burp_thresholds:
+        if round(burp_rh, 1) != DEFAULT_CURING_JAR_BURP_RH_PCT:
+            items.append(
+                _dev_item(
+                    en_label=f"Curing burp ({jar_name})",
+                    de_label=f"Curing-Burp ({jar_name})",
+                    en_recommended=f"{_fmt_num(DEFAULT_CURING_JAR_BURP_RH_PCT, 'en')}%",
+                    de_recommended=f"{_fmt_num(DEFAULT_CURING_JAR_BURP_RH_PCT, 'de')}%",
+                    en_configured=f"{_fmt_num(burp_rh, 'en')}%",
+                    de_configured=f"{_fmt_num(burp_rh, 'de')}%",
+                    en_source="Jar setting",
+                    de_source="Glas-Einstellung",
+                )
+            )
+
+    return items
+
+
 def build_phase_tip_markdown(
     phase: GrowthPhase,
     *,
@@ -581,6 +813,15 @@ def build_phase_tip_markdown(
         ppfd_hi = round(targets.target_ppfd_umol.high)
         target_parts.append(f"DLI {dli_band} ({ppfd_lo}–{ppfd_hi} µmol/m²/s)")
 
+    deviations = compute_tent_guide_deviations(
+        phase,
+        genetics=genetics,
+        effective_targets=targets,
+        custom_recipe_name=custom_recipe_name,
+        carbon_filter_installed=carbon_filter_installed,
+        propagation_dome_used=propagation_dome_used,
+    )
+
     guidance = _PHASE_GUIDANCE[phase]
     tips: tuple[str, ...] = guidance[lang]
     ch_key: str = guidance["chapter"]
@@ -589,9 +830,15 @@ def build_phase_tip_markdown(
 
     lines: list[str] = [
         f"**{phase_title}** · {txt['targets_label']}: `{' · '.join(target_parts)}`",
-        "",
-        *(f"- {tip}" for tip in tips),
     ]
+    if deviations:
+        dev_summary = " · ".join(
+            f"{d[f'{lang}_label']} `{d[f'{lang}_configured']}` "
+            f"({txt['rec_short']} `{d[f'{lang}_recommended']}`, {d[f'{lang}_source']})"
+            for d in deviations
+        )
+        lines.append(f"*{txt['deviates_label']}:* {dev_summary}")
+    lines.extend(["", *(f"- {tip}" for tip in tips)])
 
     seen_subs: list[SubstrateType] = []
     for sub in substrates:

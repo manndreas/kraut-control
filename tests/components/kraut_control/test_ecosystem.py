@@ -63,6 +63,7 @@ from custom_components.kraut_control.const import (
     CONF_ZONE_NAME,
     DOMAIN,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+    SECTION_ADVANCED_EXHAUST,
     SERVICE_EXPORT_DASHBOARD_CONFIG,
     SERVICE_EXPORT_RUN_DATA,
     SERVICE_FINISH_RUN,
@@ -137,7 +138,7 @@ async def _create_tent(
     }
     if with_uis:
         act_input[CONF_EXHAUST_FAN] = "number.uis_speed"
-        act_input[CONF_EXHAUST_MODE_SELECT] = "select.uis_mode"
+        act_input[SECTION_ADVANCED_EXHAUST] = {CONF_EXHAUST_MODE_SELECT: "select.uis_mode"}
     await hass.config_entries.flow.async_configure(fid, act_input)
 
     done = await hass.config_entries.flow.async_configure(

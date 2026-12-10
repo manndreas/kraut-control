@@ -24,9 +24,10 @@ All dashboard generation runs in Python via WebSocket
   appended when enabled (default: on), hosting the zero-dependency interactive
   `custom:kraut-control-field-guide-card` (leaf-symptom & pest triage, live
   PPFD↔DLI & Leaf-VPD/dew-point calculators, live-highlighted phase/substrate
-  matrices with a quick `60/60` drying & curing checklist, searchable
-  10-chapter summary linking to the full [English](./guide/en/README.md) and
-  [German](./guide/de/README.md) handbook, and live `EN | DE` toggle).
+  matrices with active tent override callouts and a quick `60/60` drying &
+  curing checklist, searchable 11-chapter summary linking to the full
+  [English](./guide/en/README.md) and [German](./guide/de/README.md) handbook,
+  and live `EN | DE` toggle).
 
 ## Zero-Setup Sidebar Dashboard (Default)
 
