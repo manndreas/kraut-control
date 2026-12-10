@@ -144,8 +144,16 @@ class HardwareAdapter(ABC):
             )
 
         now_mono = self._monotonic()
+        is_mode_or_priority_shift = self._last_applied_command is not None and (
+            self._last_applied_command.preset_mode != command.preset_mode
+            or (
+                command.priority.outranks_or_equals(PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD)
+                and command.priority != self._last_applied_command.priority
+            )
+        )
         if (
             not is_emergency
+            and not is_mode_or_priority_shift
             and self._last_write_monotonic is not None
             and self._last_applied_command is not None
             and self._last_applied_command.turn_on == command.turn_on
@@ -171,7 +179,7 @@ class HardwareAdapter(ABC):
                 self._override_tracker.clear_hold(self._actuator_id)
         return result
 
-    def _new_context(self, *, expected_state: str | None = None) -> Context:
+    def _new_context(self, *, expected_state: str | tuple[str, ...] | None = None) -> Context:
         """Create a tracked Home Assistant service call context."""
         if self._override_tracker is not None:
             return self._override_tracker.create_command_context(

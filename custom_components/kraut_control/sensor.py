@@ -415,9 +415,10 @@ class KrautControlLifetimeEnergySensor(KrautControlEntity, RestoreSensor):
     def native_value(self) -> float:
         """Return monotonically increasing lifetime energy in ``kWh``."""
         current_run = self.coordinator.data.result.counters.energy_kwh_current_run
-        delta = current_run - self._last_seen_run_kwh
-        if delta > 0.0:
-            self._restored_total_kwh += delta
+        if current_run >= self._last_seen_run_kwh:
+            self._restored_total_kwh += current_run - self._last_seen_run_kwh
+        elif current_run > 0.0:
+            self._restored_total_kwh += current_run
         self._last_seen_run_kwh = current_run
         return round(self._restored_total_kwh, 4)
 

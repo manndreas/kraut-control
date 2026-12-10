@@ -773,3 +773,34 @@ def test_bounded_final_pulse_completes_without_overshoot_or_false_daily_cap_lock
     assert done.state.locked_status is None
     assert done.state.daily_runtime_seconds == pytest.approx(50.0)
     assert done.command.turn_on is False
+
+
+def test_soak_reaching_target_vwc_does_not_false_lock_no_moisture_response() -> None:
+    """Reaching target VWC high bound completes cleanly even if final top-off delta < min_delta."""
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    coco_cfg = IrrigationZoneConfig(
+        zone_id="z_topoff",
+        name="Coco Topoff",
+        actuator_id="valve.coco",
+        substrate=SubstrateType.COCO_ROCKWOOL,
+        mode=IrrigationMode.MOISTURE_AUTOPILOT,
+        pulse_seconds=12.0,
+    )
+    # Coco flower target high = 62.0%, min_delta_vwc = 2.0%, max_unresponsive = 2.
+    # Baseline was already 61.0%; final pulse brings VWC to 62.4% (+1.4% < 2.0%): must finish IDLE!
+    res = evaluate_irrigation_zone(
+        now_utc=now,
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.LATE_FLOWER,
+        photoperiod=_midday_window(),
+        config=coco_cfg,
+        telemetry=IrrigationZoneTelemetry(soil_moisture_vwc_pct=62.4),
+        state=IrrigationZonePersistentState(
+            soak_until=now - timedelta(seconds=1),
+            cycle_baseline_vwc_pct=61.0,
+            pulses_in_current_cycle=2,
+        ),
+    )
+    assert res.status is IrrigationZoneStatus.IDLE
+    assert res.state.locked_status is None
+    assert res.command.reason_key == "target_vwc_reached"

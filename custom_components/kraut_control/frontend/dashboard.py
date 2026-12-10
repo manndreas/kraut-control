@@ -173,7 +173,9 @@ def _build_growbox_view(
     ]
     vpd_eid = _lookup_entity_id(entity_reg, entry.entry_id, "leaf_vpd")
     if vpd_eid is not None:
-        vpd_band = coord.data.snapshot.targets.target_leaf_vpd_kpa
+        vpd_band = (
+            coord.data.snapshot.targets.target_leaf_vpd_kpa if coord.data is not None else None
+        )
         low = vpd_band.low if vpd_band is not None else 0.6
         high = vpd_band.high if vpd_band is not None else 1.4
         low_seg = max(0.25, round(low, 2))

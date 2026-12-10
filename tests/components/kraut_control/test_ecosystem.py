@@ -761,7 +761,7 @@ async def test_floor_label_targets_ulid_path_dedup_repairs_and_none_data_guards(
     issue_reg = ir.async_get(hass)
     assert issue_reg.async_get_issue(DOMAIN, f"{ISSUE_EMPTY_TANK_PREFIX}{t1.entry_id}") is not None
 
-    # 4) Diagnostics & System Health survive coordinator.data is None cleanly
+    # 4) Diagnostics, System Health, & Dashboard survive coordinator.data is None cleanly
     orig_data = t2.runtime_data.coordinator.data
     t2.runtime_data.coordinator.data = None  # type: ignore[assignment]
     try:
@@ -769,5 +769,39 @@ async def test_floor_label_targets_ulid_path_dedup_repairs_and_none_data_guards(
         assert "runtime" not in diag
         health = await system_health_info(hass)
         assert health["loaded_growboxes"] >= 1
+        none_dash = build_dashboard_config(hass)
+        assert len(none_dash["views"]) >= 1
     finally:
         t2.runtime_data.coordinator.data = orig_data
+
+    # 5) Run reset sets last_tick_utc=now (no pre-reset energy billed to new run) &
+    # LifetimeEnergySensor preserves positive energy accrued across a downward reset
+    coord2 = t2.runtime_data.coordinator
+    hass.states.async_set("sensor.power_w", "600.0")
+    coord2.stored_state.counters = coord2.stored_state.counters.__class__(
+        run_started_at=datetime.now(tz=UTC) - timedelta(days=3),
+        phase_started_at=datetime.now(tz=UTC) - timedelta(days=3),
+        energy_kwh_current_run=10.0,
+        last_tick_utc=datetime.now(tz=UTC) - timedelta(minutes=10),
+    )
+    await coord2.async_refresh()
+    life_before_reset = float(hass.states.get("sensor.label_tent_lifetime_energy").state)  # type: ignore[union-attr]
+    await coord2.async_start_new_run()
+    # Immediately after start_new_run, new run energy must start at 0.0 (not +0.1 kWh from prior 10m!)
+    assert coord2.data.result.counters.energy_kwh_current_run == pytest.approx(0.0)
+    # Simulate downward reset where 0.25 kWh already accrued before sensor read
+    life_ent = hass.data["entity_components"]["sensor"].get_entity(
+        "sensor.label_tent_lifetime_energy"
+    )
+    assert life_ent is not None
+    life_ent._last_seen_run_kwh = 10.0  # type: ignore[attr-defined]
+    coord2.stored_state.counters = coord2.stored_state.counters.__class__(
+        run_started_at=coord2.stored_state.counters.run_started_at,
+        phase_started_at=coord2.stored_state.counters.phase_started_at,
+        energy_kwh_current_run=0.25,
+        last_tick_utc=datetime.now(tz=UTC),
+    )
+    await coord2.async_refresh()
+    assert float(hass.states.get("sensor.label_tent_lifetime_energy").state) == pytest.approx(  # type: ignore[union-attr]
+        life_before_reset + 0.25, abs=1e-3
+    )

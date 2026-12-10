@@ -500,6 +500,30 @@ def evaluate_irrigation_zone(
                 next_transition_utc=state.soak_until,
             )
 
+        # Target VWC reached -> complete Pulse & Soak session cleanly before ΔVWC fault check
+        if (
+            telemetry.soil_moisture_vwc_pct is not None
+            and telemetry.soil_moisture_vwc_pct >= vwc_band.high
+        ):
+            return IrrigationZoneResult(
+                zone_id=config.zone_id,
+                status=IrrigationZoneStatus.IDLE,
+                command=ActuatorCommand(
+                    actuator_id=config.actuator_id,
+                    role=ActuatorRole.IRRIGATION_VALVE,
+                    turn_on=False,
+                    priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                    reason_key="target_vwc_reached",
+                ),
+                state=IrrigationZonePersistentState(
+                    daily_runtime_seconds=daily_s,
+                    last_completed_watering_at=state.last_completed_watering_at,
+                ),
+                target_vwc_band=vwc_band,
+                safety_events=tuple(events),
+                nutrient_drift_detected=nutrient_drift,
+            )
+
         # Soak finished: verify incremental ΔVWC response across unresponsive pulses!
         if telemetry.soil_moisture_vwc_pct is not None and active_baseline is not None:
             delta_vwc = telemetry.soil_moisture_vwc_pct - active_baseline
@@ -525,30 +549,6 @@ def evaluate_irrigation_zone(
                     events=events,
                     nutrient_drift=nutrient_drift,
                 )
-
-        # Target VWC reached -> complete Pulse & Soak session cleanly
-        if (
-            telemetry.soil_moisture_vwc_pct is not None
-            and telemetry.soil_moisture_vwc_pct >= vwc_band.high
-        ):
-            return IrrigationZoneResult(
-                zone_id=config.zone_id,
-                status=IrrigationZoneStatus.IDLE,
-                command=ActuatorCommand(
-                    actuator_id=config.actuator_id,
-                    role=ActuatorRole.IRRIGATION_VALVE,
-                    turn_on=False,
-                    priority=PriorityTier.P3_AGRONOMIC_TARGET,
-                    reason_key="target_vwc_reached",
-                ),
-                state=IrrigationZonePersistentState(
-                    daily_runtime_seconds=daily_s,
-                    last_completed_watering_at=state.last_completed_watering_at,
-                ),
-                target_vwc_band=vwc_band,
-                safety_events=tuple(events),
-                nutrient_drift_detected=nutrient_drift,
-            )
 
     # ------------------------------------------------------------------
     # Crop-Steering Daytime Guard (P1 post-lights-on & pre-lights-off cutoff)

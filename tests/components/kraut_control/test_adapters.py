@@ -1662,3 +1662,248 @@ async def test_shared_climate_role_state_fahrenheit_units_convergence_and_compos
     assert await rv_custom.async_restore_transient_snapshot() is False
     assert rv_custom.has_transient_snapshot is True
     assert await rv_custom.async_apply_standby(StandbyReleasePolicy.APPLY_BASELINE_PRESET) is False
+
+
+async def test_stepped_fans_climate_bounds_hvac_modes_standby_options_and_transitional_echoes(
+    hass: HomeAssistant,
+) -> None:
+    """Verify stepped fan deadband, climate bounds/modes, standby preset guard, & valve echoes."""
+    calls = _register_recording_services(
+        hass,
+        {
+            "fan": ("turn_on", "turn_off", "set_percentage", "set_preset_mode"),
+            "light": ("turn_on", "turn_off"),
+            "climate": ("set_hvac_mode", "set_temperature"),
+            "select": ("select_option",),
+            "valve": ("open_valve", "close_valve", "set_valve_position"),
+            "cover": ("open_cover", "close_cover", "set_cover_position"),
+        },
+    )
+    clock = [100.0]
+    now = datetime(2026, 12, 9, 21, 0, tzinfo=UTC)
+    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
+
+    # 1) 10-speed fan (percentage_step=10.0) quantized to 30% converges on 25% target without spam!
+    hass.states.async_set(
+        "fan.stepped",
+        "on",
+        {
+            "percentage": 30,
+            "percentage_step": 10.0,
+            "supported_features": int(FanEntityFeature.SET_SPEED),
+        },
+    )
+    stepped_fan = FanActuatorAdapter(
+        hass,
+        actuator_id="fan.stepped",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="fan.stepped",
+        write_guard=no_guard,
+    )
+    assert (
+        await stepped_fan.async_apply(
+            ActuatorCommand("fan.stepped", ActuatorRole.EXHAUST_FAN, True, level_pct=25.0),
+            now_utc=now,
+        )
+    ).coalesced is True
+
+    # RoomVentilationAdapter stepped fan also converges on quantized percentage_step
+    hass.states.async_set(
+        "fan.room_stepped",
+        "on",
+        {
+            "percentage": 66,
+            "percentage_step": 33.33,
+            "supported_features": int(FanEntityFeature.SET_SPEED),
+        },
+    )
+    rv_stepped = RoomVentilationAdapter(
+        hass,
+        actuator_id="rv_stepped",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="fan.room_stepped",
+        write_guard=no_guard,
+    )
+    assert (
+        await rv_stepped.async_apply(
+            ActuatorCommand("rv_stepped", ActuatorRole.ROOM_VENTILATION, True, level_pct=75.0),
+            now_utc=now,
+        )
+    ).coalesced is True
+
+    # 2) Light with supported_color_modes=None does not raise TypeError
+    hass.states.async_set("light.null_modes", "on", {"supported_color_modes": None})
+    null_light = LightActuatorAdapter(
+        hass,
+        actuator_id="light.null_modes",
+        role=ActuatorRole.GROW_LIGHT,
+        entity_id="light.null_modes",
+        write_guard=no_guard,
+    )
+    assert (
+        await null_light.async_apply(
+            ActuatorCommand("light.null_modes", ActuatorRole.GROW_LIGHT, True, level_pct=50.0),
+            now_utc=now,
+        )
+    ).coalesced is True
+
+    # 3) ClimateActuatorAdapter: clamps temp to [min_temp, max_temp], handles missing temp, &
+    # gracefully skips unsupported hvac_modes (e.g. cool on heat-only TRV or off unsupported)!
+    hass.states.async_set(
+        "climate.trv",
+        HVACMode.HEAT,
+        {"hvac_modes": [HVACMode.HEAT, HVACMode.OFF], "min_temp": 16.0, "max_temp": 26.0},
+    )
+    trv = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.trv",
+        role=ActuatorRole.HEATER,
+        entity_id="climate.trv",
+        write_guard=no_guard,
+    )
+    # Missing temperature attribute when TARGET_TEMPERATURE is supported is NOT converged -> dispatches clamped!
+    r_clamp = await trv.async_apply(
+        ActuatorCommand("climate.trv", ActuatorRole.HEATER, True, level_pct=12.0),
+        now_utc=now,
+    )
+    assert r_clamp.dispatched is True
+    assert calls[-1].data["temperature"] == pytest.approx(16.0)
+    # Now at clamped 16.0 -> repeat 12.0 converges without spamming!
+    hass.states.async_set(
+        "climate.trv",
+        HVACMode.HEAT,
+        {
+            "hvac_modes": [HVACMode.HEAT, HVACMode.OFF],
+            "min_temp": 16.0,
+            "max_temp": 26.0,
+            "temperature": 16.0,
+        },
+    )
+    assert (
+        await trv.async_apply(
+            ActuatorCommand("climate.trv", ActuatorRole.HEATER, True, level_pct=12.0),
+            now_utc=now,
+        )
+    ).coalesced is True
+    # Unsupported COOL request on heat-only TRV returns unsupported_hvac_mode cleanly (no crash!)
+    r_unsup = await trv.async_apply(
+        ActuatorCommand(
+            "climate.trv", ActuatorRole.COOLER, True, level_pct=20.0, preset_mode="cool"
+        ),
+        now_utc=now,
+    )
+    assert r_unsup.dispatched is False
+    assert r_unsup.reason == "unsupported_hvac_mode"
+    # Unsupported OFF mode & inverted bounds fallback cleanly
+    hass.states.async_set(
+        "climate.trv",
+        HVACMode.HEAT,
+        {"hvac_modes": [HVACMode.HEAT], "min_temp": 30.0, "max_temp": 10.0},
+    )
+    assert trv._clamped_ha_temp(hass.states.get("climate.trv"), 22.0) == pytest.approx(22.0)
+    assert trv._clamped_ha_temp(None, 22.0) == pytest.approx(22.0)
+    r_unsup_off = await trv.async_apply(
+        ActuatorCommand("climate.trv", ActuatorRole.HEATER, False),
+        now_utc=now,
+    )
+    assert r_unsup_off.dispatched is False
+    assert r_unsup_off.reason == "unsupported_hvac_mode"
+
+    # 4) Rate-limiter allows preset_mode flips (heat -> cool) and P2 tending overrides immediately
+    hass.states.async_set("climate.split_rl", HVACMode.OFF)
+    split_rl = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.split_rl",
+        role=ActuatorRole.HEATER,
+        entity_id="climate.split_rl",
+        write_guard=WriteGuardConfig(min_command_interval_s=30.0),
+        monotonic_fn=lambda: clock[0],
+    )
+    assert (
+        await split_rl.async_apply(
+            ActuatorCommand(
+                "climate.split_rl", ActuatorRole.HEATER, True, level_pct=24.0, preset_mode="heat"
+            ),
+            now_utc=now,
+        )
+    ).dispatched is True
+    clock[0] = 105.0
+    hass.states.async_set("climate.split_rl", HVACMode.HEAT, {"temperature": 24.0})
+    assert (
+        await split_rl.async_apply(
+            ActuatorCommand(
+                "climate.split_rl", ActuatorRole.COOLER, True, level_pct=22.0, preset_mode="cool"
+            ),
+            now_utc=now,
+        )
+    ).dispatched is True
+
+    # 5) RoomVentilationAdapter standby matches option case-insensitively and skips invalid presets
+    hass.states.async_set("select.cased_hrv", "High", {"options": ["Off", "Low", "High"]})
+    rv_cased = RoomVentilationAdapter(
+        hass,
+        actuator_id="rv_cased",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="select.cased_hrv",
+        write_guard=no_guard,
+    )
+    assert (
+        await rv_cased.async_apply_standby(
+            StandbyReleasePolicy.APPLY_BASELINE_PRESET, baseline_preset="low"
+        )
+        is True
+    )
+    assert calls[-1].data["option"] == "Low"
+    assert (
+        await rv_cased.async_apply_standby(
+            StandbyReleasePolicy.APPLY_BASELINE_PRESET, baseline_preset="nonexistent"
+        )
+        is False
+    )
+    hass.states.async_set(
+        "fan.no_low_preset",
+        "on",
+        {
+            "preset_modes": ["auto", "sleep"],
+            "supported_features": int(FanEntityFeature.PRESET_MODE),
+        },
+    )
+    rv_fallback = RoomVentilationAdapter(
+        hass,
+        actuator_id="rv_fallback",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="fan.no_low_preset",
+        write_guard=no_guard,
+    )
+    assert (
+        await rv_fallback.async_apply_standby(
+            StandbyReleasePolicy.APPLY_BASELINE_PRESET, baseline_preset="low"
+        )
+        is True
+    )
+    assert calls[-1].service == "turn_on"
+    rv_fallback.clear_transient_snapshot()
+
+    # 6) Transitional valve/cover echoes ("opening"/"closing") do NOT trigger false Manual Hold!
+    tracker = ManualOverrideTracker(
+        hass, hold_minutes=30.0, echo_suppression_seconds=3.0, monotonic_fn=lambda: clock[0]
+    )
+    hass.states.async_set("valve.motor", "closed", {"supported_features": 0})
+    valve_m = ValveActuatorAdapter(
+        hass,
+        actuator_id="valve.motor",
+        role=ActuatorRole.IRRIGATION_VALVE,
+        entity_id="valve.motor",
+        override_tracker=tracker,
+        write_guard=no_guard,
+    )
+    tracker.async_start()
+    await valve_m.async_apply(
+        ActuatorCommand("valve.motor", ActuatorRole.IRRIGATION_VALVE, True),
+        now_utc=now,
+    )
+    clock[0] = 106.0
+    hass.states.async_set("valve.motor", "opening", {"supported_features": 0})
+    await hass.async_block_till_done()
+    assert tracker.is_on_hold("valve.motor") is False
+    tracker.async_stop()

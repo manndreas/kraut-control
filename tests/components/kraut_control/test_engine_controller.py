@@ -764,3 +764,241 @@ def test_split_authority_saturation_pre_dark_purge_co2_tending_and_arbiter_dedup
     )
     assert arb_adv_win.window_open_paused is True
     assert all(not c.turn_on for c in arb_adv_win.commands)
+
+
+def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety() -> None:
+    """Verify cycle-guard mutual exclusion, P0/P1 emergency overrides, light guards, & drying blip."""
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    targets = resolve_effective_targets(GrowthPhase.LATE_FLOWER)
+    recent = now - timedelta(seconds=30)
+
+    # 1) P0 Thermal Shutoff (44 °C): cooler gets P0 (bypasses min_off_cycle_guard), heater &
+    # dehumidifier get P0 OFF (bypassing min_on_cycle_guard), and no false grow_light_stuck_on!
+    p0_acts = (
+        ActuatorStateSnapshot(
+            "light.led", ActuatorRole.GROW_LIGHT, True, 100.0, 280.0, last_changed_at=recent
+        ),
+        ActuatorStateSnapshot("heater.tent", ActuatorRole.HEATER, True, last_changed_at=recent),
+        ActuatorStateSnapshot("cooler.tent", ActuatorRole.COOLER, False, last_changed_at=recent),
+        ActuatorStateSnapshot(
+            "dehum.tent", ActuatorRole.DEHUMIDIFIER, True, last_changed_at=recent
+        ),
+    )
+    p0_res = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 44.0, 62.0),
+            actuators=p0_acts,
+        )
+    )
+    p0_cmds = {c.role: c for c in p0_res.commands}
+    assert p0_cmds[ActuatorRole.COOLER].turn_on is True
+    assert p0_cmds[ActuatorRole.COOLER].priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    assert p0_cmds[ActuatorRole.HEATER].turn_on is False
+    assert p0_cmds[ActuatorRole.DEHUMIDIFIER].turn_on is False
+    assert not any(ev.code == "grow_light_stuck_on" for ev in p0_res.safety_events)
+
+    # 2) P1 Mold Guard forces humidifier OFF (bypasses min_on) while turning dehumidifier ON!
+    mold_acts = (
+        ActuatorStateSnapshot("hum.tent", ActuatorRole.HUMIDIFIER, True, last_changed_at=recent),
+        ActuatorStateSnapshot(
+            "dehum.tent", ActuatorRole.DEHUMIDIFIER, False, last_changed_at=recent
+        ),
+    )
+    mold_res = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 22.0, 60.0),
+            actuators=mold_acts,
+        )
+    )
+    mold_cmds = {c.role: c for c in mold_res.commands}
+    assert mold_cmds[ActuatorRole.HUMIDIFIER].turn_on is False
+    assert mold_cmds[ActuatorRole.HUMIDIFIER].priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert mold_cmds[ActuatorRole.DEHUMIDIFIER].turn_on is True
+
+    # 3) Normal P3 mutual exclusion under min_on_cycle_guard: opposite appliance must wait!
+    # Humidifier held ON -> dehumidifier must wait; Dehumidifier held ON -> humidifier must wait
+    p3_hum_held = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=resolve_effective_targets(GrowthPhase.EARLY_VEG),
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 66.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 24.5, 66.0),
+            actuators=mold_acts,
+        )
+    )
+    p3_hum_cmds = {c.role: c for c in p3_hum_held.commands}
+    assert p3_hum_cmds[ActuatorRole.HUMIDIFIER].turn_on is True
+    assert p3_hum_cmds[ActuatorRole.DEHUMIDIFIER].turn_on is False
+    assert p3_hum_cmds[ActuatorRole.DEHUMIDIFIER].reason_key == "mutual_exclusion_guard"
+
+    dehum_held_acts = (
+        ActuatorStateSnapshot(
+            "hum.tent", ActuatorRole.HUMIDIFIER, False, last_changed_at=now - timedelta(minutes=10)
+        ),
+        ActuatorStateSnapshot(
+            "dehum.tent", ActuatorRole.DEHUMIDIFIER, True, last_changed_at=recent
+        ),
+    )
+    p3_dehum_held = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=resolve_effective_targets(GrowthPhase.EARLY_VEG),
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.0, 35.0),
+            actuators=dehum_held_acts,
+        )
+    )
+    p3_dehum_cmds = {c.role: c for c in p3_dehum_held.commands}
+    assert p3_dehum_cmds[ActuatorRole.DEHUMIDIFIER].turn_on is True
+    assert p3_dehum_cmds[ActuatorRole.HUMIDIFIER].turn_on is False
+    assert p3_dehum_cmds[ActuatorRole.HUMIDIFIER].reason_key == "mutual_exclusion_guard"
+
+    # Heater held ON -> P3 cooler waits; Cooler held ON -> P3 heater waits
+    heat_held_acts = (
+        ActuatorStateSnapshot("heater.tent", ActuatorRole.HEATER, True, last_changed_at=recent),
+        ActuatorStateSnapshot(
+            "cooler.tent", ActuatorRole.COOLER, False, last_changed_at=now - timedelta(minutes=10)
+        ),
+    )
+    p3_heat_held = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.0, 45.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 27.0, 45.0),
+            actuators=heat_held_acts,
+        )
+    )
+    p3_hc = {c.role: c for c in p3_heat_held.commands}
+    assert p3_hc[ActuatorRole.HEATER].turn_on is True
+    assert p3_hc[ActuatorRole.COOLER].turn_on is False
+    assert p3_hc[ActuatorRole.COOLER].reason_key == "mutual_exclusion_guard"
+
+    cool_held_acts = (
+        ActuatorStateSnapshot(
+            "heater.tent", ActuatorRole.HEATER, False, last_changed_at=now - timedelta(minutes=10)
+        ),
+        ActuatorStateSnapshot("cooler.tent", ActuatorRole.COOLER, True, last_changed_at=recent),
+    )
+    p3_cool_held = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.0, 45.0),
+            actuators=cool_held_acts,
+        )
+    )
+    p3_ch = {c.role: c for c in p3_cool_held.commands}
+    assert p3_ch[ActuatorRole.COOLER].turn_on is True
+    assert p3_ch[ActuatorRole.HEATER].turn_on is False
+    assert p3_ch[ActuatorRole.HEATER].reason_key == "mutual_exclusion_guard"
+
+    # 4) Standby suppresses false light wattage/door alerts, yet still enforces P0 leak lockout!
+    stby_acts = (
+        ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0, power_w=0.0),
+        ActuatorStateSnapshot("valve.z1", ActuatorRole.IRRIGATION_VALVE, True, 100.0),
+    )
+    stby_clean = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.STANDBY,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 22.0, 50.0, contact_open=True),
+            actuators=stby_acts,
+        )
+    )
+    assert stby_clean.status is ControllerStatus.STANDBY
+    assert stby_clean.safety_events == ()
+
+    stby_leak = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.STANDBY,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 22.0, 50.0, leak_detected=True),
+            actuators=stby_acts,
+        )
+    )
+    assert stby_leak.status is ControllerStatus.EMERGENCY_LEAK_LOCKOUT
+    assert stby_leak.active_priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    assert len(stby_leak.commands) == 1
+    assert stby_leak.commands[0].turn_on is False
+
+    # 5) Transition-boundary light tick & manual hold on light do not raise false wattage alarms,
+    # and CO2 injection pauses when tent door is open
+    boundary_res = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(6, 0, 10),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 45.0, co2_ppm=450.0, contact_open=True),
+            actuators=(
+                ActuatorStateSnapshot(
+                    "light.led", ActuatorRole.GROW_LIGHT, False, 0.0, power_w=0.0
+                ),
+                ActuatorStateSnapshot("switch.co2", ActuatorRole.CO2_VALVE, False),
+            ),
+        )
+    )
+    assert not any(ev.code == "grow_light_no_power" for ev in boundary_res.safety_events)
+    co2_open = next(c for c in boundary_res.commands if c.role is ActuatorRole.CO2_VALVE)
+    assert co2_open.turn_on is False
+
+    # 6) Drying equilibrium survives a transient sensor blip without resetting to 0h,
+    # and Advisor mode tracks observed OFF light without integrating fake DLI
+    dry_blip = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=resolve_effective_targets(GrowthPhase.DRYING),
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, None, None),
+            counters=PersistentCounters(
+                drying_equilibrium_hours=18.5,
+                last_tick_utc=now - timedelta(seconds=30),
+            ),
+        )
+    )
+    assert dry_blip.counters.drying_equilibrium_hours == pytest.approx(18.5)
+
+    adv_off_light = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.ADVISOR,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 46.0),
+            actuators=(
+                ActuatorStateSnapshot(
+                    "light.led",
+                    ActuatorRole.GROW_LIGHT,
+                    False,
+                    0.0,
+                    manual_hold_until=now + timedelta(minutes=10),
+                ),
+            ),
+            counters=PersistentCounters(
+                accumulated_dli_mol_m2_d=5.0,
+                last_tick_utc=now - timedelta(minutes=10),
+            ),
+        )
+    )
+    assert adv_off_light.counters.accumulated_dli_mol_m2_d == pytest.approx(5.0)

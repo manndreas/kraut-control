@@ -43,7 +43,7 @@ _CONTROL_ATTRIBUTES = (
 class _PendingEcho:
     """Short window suppressing expected hardware echo updates lacking HA context."""
 
-    expected_state: str | None
+    expected_states: frozenset[str] | None
     expires_monotonic: float
 
 
@@ -156,7 +156,7 @@ class ManualOverrideTracker:
         self,
         entity_ids: Iterable[str] = (),
         *,
-        expected_state: str | None = None,
+        expected_state: str | Iterable[str] | None = None,
     ) -> Context:
         """Create and register a ``Context`` for an outgoing KrautControl service call."""
         ctx = Context()
@@ -168,7 +168,14 @@ class ManualOverrideTracker:
 
         if self._echo_suppression_s > 0.0:
             expires = self._monotonic() + self._echo_suppression_s
-            echo = _PendingEcho(expected_state=expected_state, expires_monotonic=expires)
+            expected_states: frozenset[str] | None
+            if expected_state is None:
+                expected_states = None
+            elif isinstance(expected_state, str):
+                expected_states = frozenset({expected_state})
+            else:
+                expected_states = frozenset(expected_state)
+            echo = _PendingEcho(expected_states=expected_states, expires_monotonic=expires)
             for entity_id in entity_ids:
                 self._pending_echo_by_entity[entity_id] = echo
         return ctx
@@ -224,7 +231,7 @@ class ManualOverrideTracker:
         if ctx.user_id is None:
             pending = self._pending_echo_by_entity.get(entity_id)
             if pending is not None and self._monotonic() <= pending.expires_monotonic:
-                if pending.expected_state is None or new_state.state == pending.expected_state:
+                if pending.expected_states is None or new_state.state in pending.expected_states:
                     return
 
         until = dt_util.utcnow() + timedelta(minutes=self._hold_minutes)

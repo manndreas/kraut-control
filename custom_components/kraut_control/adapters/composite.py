@@ -257,6 +257,10 @@ class RoomVentilationAdapter(HardwareAdapter):
         """Return True if a short-term pre-override snapshot is currently stored."""
         return self._transient_snapshot is not None
 
+    def clear_transient_snapshot(self) -> None:
+        """Discard any stored transient snapshot (e.g. after a manual user takeover)."""
+        self._transient_snapshot = None
+
     def capture_transient_snapshot(self) -> RoomVentilationSnapshot | None:
         """Capture current room ventilation state before applying a temporary override."""
         primary = self._hass.states.get(self._primary_entity_id)
@@ -268,14 +272,16 @@ class RoomVentilationAdapter(HardwareAdapter):
             if self._extract_entity_id is not None
             else None
         )
-        raw_p_pct = primary.attributes.get("percentage")
-        raw_e_pct = extract.attributes.get("percentage") if extract is not None else None
+        raw_p_pct = _finite_num(primary.attributes.get("percentage"))
+        raw_e_pct = (
+            _finite_num(extract.attributes.get("percentage")) if extract is not None else None
+        )
         raw_preset = primary.attributes.get("preset_mode")
 
         snap = RoomVentilationSnapshot(
             primary_entity_id=self._primary_entity_id,
             primary_state=primary.state,
-            primary_percentage=float(raw_p_pct) if isinstance(raw_p_pct, (int, float)) else None,
+            primary_percentage=raw_p_pct,
             primary_preset=str(raw_preset) if isinstance(raw_preset, str) else None,
             extract_entity_id=self._extract_entity_id,
             extract_state=(
@@ -283,7 +289,7 @@ class RoomVentilationAdapter(HardwareAdapter):
                 if extract is not None and extract.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE)
                 else None
             ),
-            extract_percentage=float(raw_e_pct) if isinstance(raw_e_pct, (int, float)) else None,
+            extract_percentage=raw_e_pct,
         )
         self._transient_snapshot = snap
         return snap
@@ -342,10 +348,14 @@ class RoomVentilationAdapter(HardwareAdapter):
         ctx = self._new_context()
         try:
             if self._primary_entity_id.startswith("select."):
+                primary = self._hass.states.get(self._primary_entity_id)
+                resolved = _match_option(primary, "options", baseline_preset)
+                if resolved is None:
+                    return False
                 await self._hass.services.async_call(
                     "select",
                     "select_option",
-                    {ATTR_ENTITY_ID: self._primary_entity_id, "option": baseline_preset},
+                    {ATTR_ENTITY_ID: self._primary_entity_id, "option": resolved},
                     blocking=True,
                     context=ctx,
                 )
@@ -356,11 +366,16 @@ class RoomVentilationAdapter(HardwareAdapter):
                 features = (
                     int(fan_state.attributes.get("supported_features", 0)) if fan_state else 0
                 )
-                if features & FanEntityFeature.PRESET_MODE:
+                resolved_preset = (
+                    _match_option(fan_state, "preset_modes", baseline_preset)
+                    if (features & FanEntityFeature.PRESET_MODE)
+                    else None
+                )
+                if resolved_preset is not None:
                     await self._hass.services.async_call(
                         "fan",
                         "set_preset_mode",
-                        {ATTR_ENTITY_ID: fan_id, "preset_mode": baseline_preset},
+                        {ATTR_ENTITY_ID: fan_id, "preset_mode": resolved_preset},
                         blocking=True,
                         context=ctx,
                     )
@@ -406,8 +421,8 @@ class RoomVentilationAdapter(HardwareAdapter):
             return True, 100.0, primary.last_changed
 
         is_on = primary.state == STATE_ON
-        raw_pct = primary.attributes.get("percentage")
-        pct = float(raw_pct) if isinstance(raw_pct, (int, float)) else (100.0 if is_on else 0.0)
+        raw_pct = _finite_num(primary.attributes.get("percentage"))
+        pct = raw_pct if raw_pct is not None else (100.0 if is_on else 0.0)
         return is_on, pct, primary.last_changed
 
     def _select_target_option(self, primary: State | None, command: ActuatorCommand) -> str:
@@ -431,12 +446,13 @@ class RoomVentilationAdapter(HardwareAdapter):
         if command.preset_mode is not None and (features & FanEntityFeature.PRESET_MODE):
             return str(fan_state.attributes.get("preset_mode")) == command.preset_mode
         if command.level_pct is not None and (features & FanEntityFeature.SET_SPEED):
-            raw_pct = fan_state.attributes.get("percentage")
+            raw_pct = _finite_num(fan_state.attributes.get("percentage"))
             target_pct = round(min(100.0, max(1.0, command.level_pct)))
-            return (
-                isinstance(raw_pct, (int, float))
-                and abs(float(raw_pct) - target_pct) <= self._write_guard.level_deadband_pct
-            )
+            step = _finite_num(fan_state.attributes.get("percentage_step"))
+            deadband = self._write_guard.level_deadband_pct
+            if step is not None and step > 0.0:
+                deadband = max(deadband, step / 2.0)
+            return raw_pct is not None and abs(raw_pct - target_pct) <= deadband
         return True
 
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
@@ -562,10 +578,28 @@ class RoomVentilationAdapter(HardwareAdapter):
             )
 
 
+def _finite_num(raw: Any) -> float | None:
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool) and math.isfinite(raw):
+        return float(raw)
+    return None
+
+
+def _match_option(state: State | None, attr_key: str, desired: str) -> str | None:
+    """Resolve ``desired`` case-insensitively against a state's option list when present."""
+    if state is None:
+        return desired
+    raw_opts = state.attributes.get(attr_key)
+    if not isinstance(raw_opts, (list, tuple)) or not raw_opts:
+        return desired
+    wanted = desired.strip().lower()
+    for opt in raw_opts:
+        if str(opt).strip().lower() == wanted:
+            return str(opt)
+    return None
+
+
 def _attr_float(state: State | None, key: str, default: float) -> float:
     if state is None:
         return default
-    raw = state.attributes.get(key)
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool) and math.isfinite(raw):
-        return float(raw)
-    return default
+    val = _finite_num(state.attributes.get(key))
+    return val if val is not None else default

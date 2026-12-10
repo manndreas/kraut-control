@@ -42,6 +42,7 @@ from .const import (
     CONF_DAY_TEMP_HIGH_C,
     CONF_DAY_TEMP_LOW_C,
     CONF_EC_SENSOR,
+    CONF_EXHAUST_FAN,
     CONF_EXHAUST_POWER_SENSOR,
     CONF_FUSION_STRATEGY,
     CONF_GENETICS_TYPE,
@@ -129,6 +130,7 @@ from .const import (
     SUBENTRY_TYPE_PHASE_RECIPE,
 )
 from .engine import (
+    ActuatorCommand,
     ActuatorRole,
     ControllerConfig,
     CuringContainerSnapshot,
@@ -140,6 +142,7 @@ from .engine import (
     IrrigationZoneConfig,
     IrrigationZonePersistentState,
     IrrigationZoneResult,
+    IrrigationZoneStatus,
     IrrigationZoneTelemetry,
     LungRoomArbitrationResult,
     LungRoomDemand,
@@ -147,6 +150,7 @@ from .engine import (
     PersistentCounters,
     PhaseProfile,
     PhotoperiodWindow,
+    PriorityTier,
     RangeBand,
     SensorPlacement,
     SensorSample,
@@ -193,7 +197,7 @@ class _SharedRoomRuntime:
     standby_preset: str
     demands: dict[str, LungRoomDemand]
     registered_entries: set[str] = field(default_factory=set)
-    was_standby: bool = False
+    was_standby: bool = True
     last_result: LungRoomArbitrationResult | None = None
 
 
@@ -326,7 +330,7 @@ class LungRoomDomainCoordinator:
             ),
             demands=existing.demands if existing is not None else {},
             registered_entries=registered,
-            was_standby=existing.was_standby if existing is not None else False,
+            was_standby=existing.was_standby if existing is not None else True,
             last_result=existing.last_result if existing is not None else None,
         )
         return room_key
@@ -368,15 +372,23 @@ class LungRoomDomainCoordinator:
             return result
 
         room.was_standby = False
-        if room.ventilation_adapter is not None:
-            vent_overridden = any(
-                c.actuator_id == room.targets.ventilation_id for c in result.commands
-            )
-            if vent_overridden:
-                if not room.ventilation_adapter.has_transient_snapshot:
+        if room.ventilation_adapter is not None and room.targets.ventilation_id is not None:
+            vent_id = room.targets.ventilation_id
+            vent_cmd = next((c for c in result.commands if c.actuator_id == vent_id), None)
+            vent_held = room.override_tracker.is_on_hold(vent_id, now_utc=now_utc)
+            if vent_cmd is not None:
+                is_vent_emergency = vent_cmd.priority.outranks_or_equals(
+                    PriorityTier.P1_CROP_AND_MOLD_GUARD
+                )
+                if not room.ventilation_adapter.has_transient_snapshot and (
+                    is_vent_emergency or not vent_held
+                ):
                     room.ventilation_adapter.capture_transient_snapshot()
             elif room.ventilation_adapter.has_transient_snapshot:
-                await room.ventilation_adapter.async_restore_transient_snapshot()
+                if vent_held:
+                    room.ventilation_adapter.clear_transient_snapshot()
+                else:
+                    await room.ventilation_adapter.async_restore_transient_snapshot()
 
         for cmd in result.commands:
             adapter = room.adapters.get(cmd.actuator_id)
@@ -733,7 +745,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             pi_integral_error=0.0,
             drying_equilibrium_hours=0.0,
             last_door_open_utc=None,
-            last_tick_utc=prev.last_tick_utc,
+            last_tick_utc=now,
             stability_score_ema=100.0,
         )
         await self.store.async_save(self.stored_state)
@@ -811,7 +823,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             pi_integral_error=0.0,
             drying_equilibrium_hours=0.0,
             last_door_open_utc=prev.last_door_open_utc,
-            last_tick_utc=prev.last_tick_utc,
+            last_tick_utc=now,
             stability_score_ema=100.0,
         )
         await self.store.async_save(self.stored_state)
@@ -901,6 +913,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         )
 
         result = evaluate_tick(snapshot, growbox_id=self.entry.entry_id)
+        prev_zone_states = dict(self.stored_state.irrigation_zones)
         irrigation_runtimes, next_irr_wakeup = self._evaluate_all_irrigation_zones(
             now_utc=now_utc,
             dt_seconds=dt_seconds,
@@ -945,25 +958,47 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
         await self.store.async_save(self.stored_state)
 
-        active_entities: set[str] = set()
+        # Deduplicate commands sharing an entity (P0/P1 safety outranks; else on beats off)
+        winning_by_entity: dict[str, ActuatorCommand] = {}
         for cmd in result.commands:
-            if cmd.turn_on and (adapter := self.adapters.get(cmd.actuator_id)) is not None:
-                active_entities.update(adapter.watched_entity_ids)
+            adapter = self.adapters.get(cmd.actuator_id)
+            if adapter is None:
+                continue
+            for eid in adapter.watched_entity_ids:
+                prev_cmd = winning_by_entity.get(eid)
+                if prev_cmd is None or _command_rank(cmd) < _command_rank(prev_cmd):
+                    winning_by_entity[eid] = cmd
 
         for cmd in result.commands:
             adapter = self.adapters.get(cmd.actuator_id)
             if adapter is None:
                 continue
-            if not cmd.turn_on and any(
-                eid in active_entities for eid in adapter.watched_entity_ids
-            ):
+            if any(winning_by_entity.get(eid) is not cmd for eid in adapter.watched_entity_ids):
                 continue
             await adapter.async_apply(cmd, now_utc=now_utc)
 
-        for rt in irrigation_runtimes.values():
-            adapter = self.adapters.get(rt.result.command.actuator_id)
+        # Dispatch irrigation commands; in Advisor/Standby only act on manual pulses or P0 safety
+        is_autopilot = self.stored_state.operating_mode is OperatingMode.AUTOPILOT
+        irr_winning: dict[str, ActuatorCommand] = {}
+        for z_id, rt in irrigation_runtimes.items():
+            cmd = rt.result.command
+            prev_z = prev_zone_states.get(z_id)
+            should_dispatch = (
+                is_autopilot
+                or rt.result.status is IrrigationZoneStatus.MANUAL_PULSE
+                or bool(prev_z is not None and prev_z.pulse_is_manual)
+                or cmd.priority.outranks_or_equals(PriorityTier.P0_LIFE_AND_FLOOD_SAFETY)
+            )
+            if not should_dispatch:
+                continue
+            prev_irr = irr_winning.get(cmd.actuator_id)
+            if prev_irr is None or _command_rank(cmd) < _command_rank(prev_irr):
+                irr_winning[cmd.actuator_id] = cmd
+
+        for cmd in irr_winning.values():
+            adapter = self.adapters.get(cmd.actuator_id)
             if adapter is not None:
-                await adapter.async_apply(rt.result.command, now_utc=now_utc)
+                await adapter.async_apply(cmd, now_utc=now_utc)
 
         self._schedule_pulse_wakeup(next_irr_wakeup)
 
@@ -1315,12 +1350,15 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         return _convert_to_celsius(val, unit)
 
     def _read_standalone_power_watts(self) -> float:
-        """Read CONF_POWER_SENSOR when no grow_light adapter owns it."""
+        """Read CONF_POWER_SENSOR when no grow_light or exhaust adapter owns it."""
         power_eid = _opt_str(self.entry.options.get(CONF_POWER_SENSOR))
+        exhaust_owns_power = _opt_str(
+            self.entry.data.get(CONF_EXHAUST_FAN)
+        ) is not None and power_eid == _opt_str(self.entry.data.get(CONF_EXHAUST_POWER_SENSOR))
         if (
             power_eid is None
             or _opt_str(self.entry.data.get(CONF_GROW_LIGHT)) is not None
-            or power_eid == _opt_str(self.entry.data.get(CONF_EXHAUST_POWER_SENSOR))
+            or exhaust_owns_power
         ):
             return 0.0
         val = self._read_numeric(power_eid)
@@ -1449,6 +1487,12 @@ def _build_run_summary(
         total_energy_kwh=round(counters.energy_kwh_current_run, 4),
         average_stability_score=round(counters.stability_score_ema, 2),
     )
+
+
+def _command_rank(cmd: ActuatorCommand) -> tuple[int, int, int]:
+    """Return comparison key where lower wins on a shared entity (P0/P1 safety, then ON > OFF)."""
+    is_emerg = cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+    return (int(cmd.priority) if is_emerg else 10, 0 if cmd.turn_on else 1, int(cmd.priority))
 
 
 def _safe_enum[EnumT](cls: type[EnumT], raw: Any, fallback: EnumT) -> EnumT:

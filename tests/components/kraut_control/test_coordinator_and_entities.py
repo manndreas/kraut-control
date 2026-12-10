@@ -834,3 +834,178 @@ async def test_fahrenheit_sensors_standalone_power_resume_room_holds_and_flower_
         "legacy_entry",
         now_utc=dt_util.utcnow(),
     )
+
+
+async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hold(
+    hass: HomeAssistant,
+    freezer: Any,
+) -> None:
+    """Verify Advisor/Standby never shuts off external pumps, shared-pump dedup, & room vent hold."""
+    from homeassistant.core import Context
+
+    from custom_components.kraut_control.const import (
+        CONF_DAILY_MAX_SECONDS,
+        CONF_INTERVAL_HOURS,
+        CONF_IRRIGATION_ACTUATOR,
+        CONF_IRRIGATION_MODE,
+        CONF_MAX_PULSE_WATCHDOG_SECONDS,
+        CONF_PULSE_SECONDS,
+        CONF_SUBSTRATE_TYPE,
+        CONF_ZONE_NAME,
+        IRRIGATION_MODE_INTERVAL,
+        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    )
+    from custom_components.kraut_control.engine import OperatingMode
+
+    calls = _track_service_calls(hass)
+    if not hass.services.has_service("switch", "turn_on"):
+        hass.services.async_register("switch", "turn_on", lambda _c: None)
+    if not hass.services.has_service("switch", "turn_off"):
+        hass.services.async_register("switch", "turn_off", lambda _c: None)
+    if not hass.services.has_service("select", "select_option"):
+        hass.services.async_register("select", "select_option", lambda _c: None)
+
+    hass.states.async_set("sensor.adv_t", "24.5")
+    hass.states.async_set("sensor.adv_h", "50.0")
+    hass.states.async_set("switch.ext_pump", "on")
+    hass.states.async_set("sensor.adv_rt", "21.0")
+    hass.states.async_set("sensor.adv_rh", "35.0")
+    hass.states.async_set(
+        "select.adv_hrv", "medium", {"options": ["inactive", "low", "medium", "high"]}
+    )
+
+    s1 = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    fid = str(s1["flow_id"])
+    await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_NAME: "Shadow Irrigation Tent",
+            CONF_TEMP_SENSORS: ["sensor.adv_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.adv_h"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 1,
+        },
+    )
+    await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_LIGHTS_ON_TIME: "00:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+        },
+    )
+    done = await hass.config_entries.flow.async_configure(
+        fid,
+        {CONF_OPERATING_MODE: "advisor"},
+    )
+    entry = done.get("result")
+    assert entry is not None
+
+    # Add two Irrigation Zones sharing switch.ext_pump + a Lung Room with ventilation
+    for zname in ("Zone A", "Zone B"):
+        iz = await hass.config_entries.subentries.async_init(
+            (entry.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
+            context={"source": config_entries.SOURCE_USER},
+        )
+        await hass.config_entries.subentries.async_configure(
+            str(iz["flow_id"]),
+            {
+                CONF_ZONE_NAME: zname,
+                CONF_IRRIGATION_ACTUATOR: "switch.ext_pump",
+                CONF_SUBSTRATE_TYPE: "standard_soil",
+                CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+                CONF_INTERVAL_HOURS: 24,
+                CONF_PULSE_SECONDS: 20,
+                CONF_MAX_PULSE_WATCHDOG_SECONDS: 60,
+                CONF_DAILY_MAX_SECONDS: 180,
+            },
+        )
+        await hass.async_block_till_done()
+
+    lr = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(lr["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Shadow Room",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.adv_rt"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.adv_rh"],
+            CONF_ROOM_VENTILATION_ENTITY: "select.adv_hrv",
+            CONF_MAX_ROOM_RH_PCT: 62.0,
+            CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
+            CONF_STANDBY_BASELINE_PRESET: "low",
+        },
+    )
+    await hass.async_block_till_done()
+
+    # 1) In Advisor mode, KrautControl must NOT turn off switch.ext_pump or force standby HRV!
+    pump_off_calls = [
+        c
+        for c in calls
+        if c.get("domain") == "switch"
+        and c.get("service") == "turn_off"
+        and c.get("service_data", {}).get("entity_id") == "switch.ext_pump"
+    ]
+    assert pump_off_calls == []
+    hrv_calls = [
+        c
+        for c in calls
+        if c.get("domain") == "select"
+        and c.get("service_data", {}).get("entity_id") == "select.adv_hrv"
+    ]
+    assert hrv_calls == []
+
+    # 2) Switch to Autopilot: trigger room ventilation throttle, then user manually changes HRV!
+    coord = entry.runtime_data.coordinator
+    hass.states.async_set("sensor.adv_h", "35.0")
+    await coord.async_set_operating_mode(OperatingMode.AUTOPILOT)
+    room_rt = coord._domain_arbiter._rooms[coord._room_key]  # type: ignore[index]
+    assert room_rt.ventilation_adapter is not None
+    assert room_rt.ventilation_adapter.has_transient_snapshot is True
+
+    # Human manually overrides select.adv_hrv -> hold activates; when humidify demand clears,
+    # stale snapshot must be discarded rather than overwriting the user's manual choice!
+    hass.states.async_set(
+        "select.adv_hrv",
+        "high",
+        {"options": ["inactive", "low", "medium", "high"]},
+        context=Context(user_id="grower"),
+    )
+    await hass.async_block_till_done()
+    calls_before = len(calls)
+    hass.states.async_set("sensor.adv_h", "62.0")
+    await coord.async_refresh()
+    assert room_rt.ventilation_adapter.has_transient_snapshot is False
+    assert not any(
+        c.get("domain") == "select"
+        and c.get("service_data", {}).get("entity_id") == "select.adv_hrv"
+        for c in calls[calls_before:]
+    )
+
+    # 3) Shared pump: when Zone A is pulsing and Zone B is idle, pump stays ON (not turned off!)
+    z_a, z_b = coord.irrigation_zone_subentries
+    freezer.move_to("2026-12-10T18:00:00+00:00")
+    hass.states.async_set("switch.ext_pump", "off")
+    await hass.async_block_till_done()
+    coord.override_tracker.clear_hold()
+    calls_before_pump = len(calls)
+    # Mark Zone B recently watered so only Zone A pulses
+    from homeassistant.util import dt as dt_util
+
+    from custom_components.kraut_control.engine import IrrigationZonePersistentState
+
+    coord.stored_state.irrigation_zones[z_b.subentry_id] = IrrigationZonePersistentState(
+        last_completed_watering_at=dt_util.utcnow()
+    )
+    coord.stored_state.irrigation_zones[z_a.subentry_id] = IrrigationZonePersistentState()
+    await coord.async_refresh()
+    pump_calls_after = [
+        c.get("service")
+        for c in calls[calls_before_pump:]
+        if c.get("domain") == "switch"
+        and c.get("service_data", {}).get("entity_id") == "switch.ext_pump"
+    ]
+    assert pump_calls_after == ["turn_on"]
