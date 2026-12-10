@@ -8,6 +8,8 @@
 Assistant custom integration for indoor growboxes, propagation stations, mother
 cabinets, greenhouses, drying tents (`60/60`), and curing setups.
 
+![KrautControl Growbox Dashboard (Dark Mode)](./docs/images/dashboard-tent-dark.png)
+
 ## Why KrautControl?
 
 - **Autopilot by default — with risk-free Advisor (Shadow) Mode:** Set up a tent
@@ -36,6 +38,16 @@ cabinets, greenhouses, drying tents (`60/60`), and curing setups.
 - **Built-in multi-tent Lovelace dashboard:** Ships with a zero-dependency
   `sections` dashboard strategy (`custom:kraut-control`) and a 1-click
   YAML/JSON export action.
+
+## Screenshots
+
+| Multi-Tent & Subentry Architecture | Multi-Tent Overview Dashboard |
+| --- | --- |
+| ![KrautControl Integration Overview](./docs/images/integration-overview.png) | ![KrautControl Multi-Tent Overview](./docs/images/dashboard-overview.png) |
+
+More views: [Setup Wizard (1/3)](./docs/images/setup-step1.png) ·
+[Irrigation Zone Device](./docs/images/device-growbox.png) ·
+[Growbox Cockpit (Light)](./docs/images/dashboard-tent-light.png)
 
 ## Supported Hardware & Known Limitations (`v1.0` Scope)
 

@@ -1,0 +1,615 @@
+"""Generate compact, high-quality README screenshots of KrautControl using local HA + Playwright."""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+from playwright.sync_api import (  # pyright: ignore[reportMissingImports]
+    Page,
+    sync_playwright,
+)
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DEMO_CONFIG_DIR = REPO_ROOT / "tools" / "demo_config"
+OUTPUT_DIR = REPO_ROOT / "docs" / "images"
+BASE_URL = "http://127.0.0.1:18123"
+CLIENT_ID = f"{BASE_URL}/"
+
+VIEWPORT_MAIN = {"width": 1200, "height": 760}
+VIEWPORT_DIALOG = {"width": 1000, "height": 720}
+
+
+def _http_json(
+    method: str,
+    path: str,
+    payload: dict[str, Any] | None = None,
+    *,
+    token: str | None = None,
+) -> Any:
+    url = f"{BASE_URL}{path}"
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            body = resp.read().decode("utf-8")
+            return json.loads(body) if body else {}
+    except urllib.error.HTTPError as err:
+        detail = err.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"HTTP {err.code} on {method} {path}: {detail}") from err
+
+
+def _post_form(path: str, form: dict[str, str]) -> Any:
+    url = f"{BASE_URL}{path}"
+    data = urllib.parse.urlencode(form).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=data,
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _prepare_demo_dir() -> None:
+    """Reset runtime state so every screenshot run is deterministic."""
+    for name in (
+        ".storage",
+        ".HA_VERSION",
+        ".ha_run.lock",
+        "blueprints",
+        "deps",
+        "tts",
+        "www",
+        ".cloud",
+    ):
+        target = DEMO_CONFIG_DIR / name
+        if target.exists():
+            shutil.rmtree(target, ignore_errors=True)
+            if target.exists():
+                target.unlink()
+    for pattern in ("home-assistant_v2.db*", "home-assistant.log*"):
+        for f in DEMO_CONFIG_DIR.glob(pattern):
+            f.unlink(missing_ok=True)
+
+    cc_dir = DEMO_CONFIG_DIR / "custom_components"
+    cc_dir.mkdir(exist_ok=True)
+    link_path = cc_dir / "kraut_control"
+    if link_path.is_symlink() or link_path.exists():
+        if link_path.is_symlink():
+            link_path.unlink()
+        else:
+            shutil.rmtree(link_path)
+    link_path.symlink_to(REPO_ROOT / "custom_components" / "kraut_control")
+
+
+def _wait_for_ha(timeout_s: float = 90.0) -> None:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        try:
+            _http_json("GET", "/api/onboarding")
+            return
+        except Exception:
+            time.sleep(0.5)
+    raise TimeoutError("Home Assistant did not become ready in time")
+
+
+def _complete_onboarding() -> dict[str, Any]:
+    user_resp = _http_json(
+        "POST",
+        "/api/onboarding/users",
+        {
+            "client_id": CLIENT_ID,
+            "name": "KrautControl Demo",
+            "username": "demo",
+            "password": "demo-password-123",
+            "language": "en",
+        },
+    )
+    tokens = _post_form(
+        "/auth/token",
+        {
+            "grant_type": "authorization_code",
+            "code": user_resp["auth_code"],
+            "client_id": CLIENT_ID,
+        },
+    )
+    access_token = tokens["access_token"]
+    _http_json("POST", "/api/onboarding/core_config", {}, token=access_token)
+    _http_json("POST", "/api/onboarding/analytics", {}, token=access_token)
+    _http_json(
+        "POST",
+        "/api/onboarding/integration",
+        {"client_id": CLIENT_ID, "redirect_uri": CLIENT_ID},
+        token=access_token,
+    )
+    return tokens
+
+
+def _wait_for_entities(token: str, entity_ids: list[str], timeout_s: float = 30.0) -> None:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        states = _http_json("GET", "/api/states", token=token)
+        present = {s["entity_id"] for s in states}
+        if all(eid in present for eid in entity_ids):
+            return
+        time.sleep(0.5)
+    raise TimeoutError(f"Missing expected demo entities: {entity_ids}")
+
+
+def _wait_for_populated_states(token: str, entity_ids: list[str], timeout_s: float = 30.0) -> None:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        states = {s["entity_id"]: s["state"] for s in _http_json("GET", "/api/states", token=token)}
+        if all(states.get(eid) not in (None, "unknown", "unavailable") for eid in entity_ids):
+            return
+        time.sleep(0.5)
+
+
+def _seed_recorder_history() -> None:
+    """Insert 24h of realistic 30-min telemetry into Recorder SQLite for crisp sparklines."""
+    db_path = DEMO_CONFIG_DIR / "home-assistant_v2.db"
+    if not db_path.exists():
+        return
+
+    now_ts = time.time()
+    steps = 48
+    step_s = 1800  # 30 minutes -> 24h window
+
+    def _temp_curve(i: int) -> float:
+        # Realistic day/night cycle ending at 25.4 °C
+        frac = i / steps
+        diurnal = math.sin((frac - 0.25) * 2.0 * math.pi)
+        ripple = 0.2 * math.sin(frac * 10.0 * math.pi)
+        val = 23.4 + 2.0 * diurnal + ripple
+        return round(25.4 if i == steps - 1 else val, 2)
+
+    def _rh_curve(i: int) -> float:
+        # Inverse to temperature, ending at 54.0 %
+        frac = i / steps
+        diurnal = -math.sin((frac - 0.25) * 2.0 * math.pi)
+        ripple = 0.6 * math.cos(frac * 8.0 * math.pi)
+        val = 56.2 + 2.4 * diurnal + ripple
+        return round(54.0 if i == steps - 1 else val, 1)
+
+    def _vpd_curve(i: int) -> float:
+        # Leaf VPD ~0.95 kPa at night -> ~1.25 kPa during lights-on
+        frac = i / steps
+        diurnal = math.sin((frac - 0.25) * 2.0 * math.pi)
+        ripple = 0.025 * math.sin(frac * 12.0 * math.pi)
+        val = 1.10 + 0.15 * diurnal + ripple
+        return round(1.25 if i == steps - 1 else val, 2)
+
+    def _dry_temp_curve(i: int) -> float:
+        frac = i / steps
+        val = 16.2 + 0.25 * math.sin(frac * 6.0 * math.pi)
+        return round(16.2 if i == steps - 1 else val, 2)
+
+    def _dry_rh_curve(i: int) -> float:
+        frac = i / steps
+        val = 59.6 + 0.6 * math.cos(frac * 6.0 * math.pi)
+        return round(59.5 if i == steps - 1 else val, 1)
+
+    def _dry_vpd_curve(i: int) -> float:
+        frac = i / steps
+        val = 0.74 + 0.02 * math.sin(frac * 6.0 * math.pi)
+        return round(0.74 if i == steps - 1 else val, 2)
+
+    curves: dict[str, Any] = {
+        "sensor.flower_tent_1_canopy_temperature": _temp_curve,
+        "sensor.flower_tent_1_canopy_humidity": _rh_curve,
+        "sensor.flower_tent_1_leaf_vpd": _vpd_curve,
+        "sensor.drying_tent_60_60_canopy_temperature": _dry_temp_curve,
+        "sensor.drying_tent_60_60_canopy_humidity": _dry_rh_curve,
+        "sensor.drying_tent_60_60_leaf_vpd": _dry_vpd_curve,
+    }
+
+    conn = sqlite3.connect(str(db_path), timeout=15)
+    try:
+        for entity_id, fn in curves.items():
+            row = conn.execute(
+                "SELECT metadata_id FROM states_meta WHERE entity_id = ?",
+                (entity_id,),
+            ).fetchone()
+            if row is None:
+                continue
+            metadata_id = row[0]
+            attr_row = conn.execute(
+                "SELECT attributes_id FROM states WHERE metadata_id = ? "
+                "ORDER BY state_id DESC LIMIT 1",
+                (metadata_id,),
+            ).fetchone()
+            attributes_id = attr_row[0] if attr_row else None
+
+            rows_to_insert = []
+            for i in range(steps):
+                ts = now_ts - (steps - i) * step_s - 60.0
+                rows_to_insert.append((str(fn(i)), ts, ts, ts, attributes_id, 0, metadata_id))
+            conn.executemany(
+                "INSERT INTO states "
+                "(state, last_changed_ts, last_reported_ts, last_updated_ts, "
+                "attributes_id, origin_idx, metadata_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                rows_to_insert,
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _create_demo_camera(token: str) -> str:
+    """Create a local_file camera entity backed by the hops demo image."""
+    flow = _http_json(
+        "POST",
+        "/api/config/config_entries/flow",
+        {"handler": "local_file"},
+        token=token,
+    )
+    _http_json(
+        "POST",
+        f"/api/config/config_entries/flow/{flow['flow_id']}",
+        {"file_path": str(DEMO_CONFIG_DIR / "hops_tent.jpg")},
+        token=token,
+    )
+    _wait_for_entities(token, ["camera.hops_tent"])
+    return "camera.hops_tent"
+
+
+def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, str]:
+    """Create 2 Growbox entries + Lung Room + Irrigation subentries via REST flow API."""
+    # Tent 1: Flower Tent 1 (late_flower, day 35, full actuators + sensors)
+    flow1 = _http_json(
+        "POST",
+        "/api/config/config_entries/flow",
+        {"handler": "kraut_control"},
+        token=token,
+    )
+    flow1 = _http_json(
+        "POST",
+        f"/api/config/config_entries/flow/{flow1['flow_id']}",
+        {
+            "name": "Flower Tent 1",
+            "temp_sensors": ["sensor.tent_1_temperature"],
+            "humidity_sensors": ["sensor.tent_1_humidity"],
+            "genetics_type": "photoperiod",
+            "initial_phase": "late_flower",
+            "phase_day": 35,
+        },
+        token=token,
+    )
+    flow1 = _http_json(
+        "POST",
+        f"/api/config/config_entries/flow/{flow1['flow_id']}",
+        {
+            "grow_light": "light.tent_1_grow_light",
+            "lights_on_time": "06:00:00",
+            "exhaust_fan": "fan.tent_1_exhaust_fan",
+            "exhaust_power_sensor": "sensor.tent_1_power",
+            "carbon_filter_installed": True,
+            "circulation_fans": ["fan.tent_1_circulation_fan"],
+        },
+        token=token,
+    )
+    res1 = _http_json(
+        "POST",
+        f"/api/config/config_entries/flow/{flow1['flow_id']}",
+        {
+            "humidifier": "switch.tent_1_humidifier",
+            "dehumidifier": "switch.tent_1_dehumidifier",
+            "operating_mode": "autopilot",
+        },
+        token=token,
+    )
+    entry1_id = res1["result"]["entry_id"]
+
+    # Enrich Tent 1 via OptionsFlow -> auxiliary_sensors (leaf temp, PPFD, power, door, leak)
+    opt1 = _http_json(
+        "POST",
+        "/api/config/config_entries/options/flow",
+        {"handler": entry1_id},
+        token=token,
+    )
+    opt1 = _http_json(
+        "POST",
+        f"/api/config/config_entries/options/flow/{opt1['flow_id']}",
+        {"next_step_id": "auxiliary_sensors"},
+        token=token,
+    )
+    _http_json(
+        "POST",
+        f"/api/config/config_entries/options/flow/{opt1['flow_id']}",
+        {
+            "ir_leaf_temp_sensor": "sensor.tent_1_leaf_temperature",
+            "ppfd_sensor": "sensor.tent_1_ppfd",
+            "power_sensor": "sensor.tent_1_power",
+            "tent_door_sensor": "binary_sensor.tent_1_door",
+            "leak_sensor": "binary_sensor.tent_1_leak",
+            "tent_camera": camera_entity_id,
+        },
+        token=token,
+    )
+
+    # Subentry 1: Lung Room
+    sub_lr = _http_json(
+        "POST",
+        "/api/config/config_entries/subentries/flow",
+        {"handler": [entry1_id, "lung_room"]},
+        token=token,
+    )
+    _http_json(
+        "POST",
+        f"/api/config/config_entries/subentries/flow/{sub_lr['flow_id']}",
+        {
+            "room_name": "Grow Room",
+            "room_temp_sensors": ["sensor.lung_room_temperature"],
+            "room_humidity_sensors": ["sensor.lung_room_humidity"],
+            "room_dehumidifier": "switch.lung_room_dehumidifier",
+        },
+        token=token,
+    )
+
+    # Subentry 2: Irrigation Zone
+    sub_irr = _http_json(
+        "POST",
+        "/api/config/config_entries/subentries/flow",
+        {"handler": [entry1_id, "irrigation_zone"]},
+        token=token,
+    )
+    _http_json(
+        "POST",
+        f"/api/config/config_entries/subentries/flow/{sub_irr['flow_id']}",
+        {
+            "zone_name": "Coco Drip Zone",
+            "irrigation_actuator": "switch.tent_1_irrigation_pump",
+            "substrate_type": "coco_rockwool",
+            "irrigation_mode": "moisture_autopilot",
+            "soil_moisture_sensor": "sensor.tent_1_soil_moisture",
+        },
+        token=token,
+    )
+
+    # Tent 2: Drying Tent 60/60 (drying phase, day 4) -> enables Multi-Tent Overview
+    flow2 = _http_json(
+        "POST",
+        "/api/config/config_entries/flow",
+        {"handler": "kraut_control"},
+        token=token,
+    )
+    flow2 = _http_json(
+        "POST",
+        f"/api/config/config_entries/flow/{flow2['flow_id']}",
+        {
+            "name": "Drying Tent 60/60",
+            "temp_sensors": ["sensor.tent_2_temperature"],
+            "humidity_sensors": ["sensor.tent_2_humidity"],
+            "genetics_type": "photoperiod",
+            "initial_phase": "drying",
+            "phase_day": 4,
+        },
+        token=token,
+    )
+    flow2 = _http_json(
+        "POST",
+        f"/api/config/config_entries/flow/{flow2['flow_id']}",
+        {
+            "lights_on_time": "06:00:00",
+            "exhaust_fan": "fan.tent_2_exhaust_fan",
+            "carbon_filter_installed": True,
+        },
+        token=token,
+    )
+    res2 = _http_json(
+        "POST",
+        f"/api/config/config_entries/flow/{flow2['flow_id']}",
+        {
+            "operating_mode": "autopilot",
+        },
+        token=token,
+    )
+    entry2_id = res2["result"]["entry_id"]
+    return entry1_id, entry2_id
+
+
+def _inject_auth(page: Page, tokens: dict[str, Any], *, dark: bool = False) -> None:
+    hass_tokens = json.dumps(
+        {
+            "hassUrl": BASE_URL,
+            "clientId": CLIENT_ID,
+            "expires": int(time.time() * 1000) + 1800_000,
+            "access_token": tokens["access_token"],
+            "refresh_token": tokens["refresh_token"],
+            "token_type": "Bearer",
+        }
+    )
+    selected_theme = json.dumps({"dark": dark})
+    page.add_init_script(
+        f"""
+        localStorage.setItem('hassTokens', {json.dumps(hass_tokens)});
+        localStorage.setItem('selectedTheme', {json.dumps(selected_theme)});
+        localStorage.setItem('dockedSidebar', '"always_hidden"');
+        """
+    )
+
+
+def _dismiss_http_confirm_if_present(page: Page) -> None:
+    confirm_btn = page.get_by_role("button", name="Confirm")
+    try:
+        confirm_btn.wait_for(timeout=3000)
+        confirm_btn.click()
+        page.wait_for_timeout(500)
+    except Exception:
+        pass
+
+
+def _settle_ui(page: Page, extra_ms: int = 1200) -> None:
+    page.wait_for_load_state("networkidle")
+    page.wait_for_timeout(extra_ms)
+
+
+def _capture_all(tokens: dict[str, Any]) -> None:
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+
+        # 1. Light mode context for Dashboard Overview, Integration, Devices & Setup
+        ctx = browser.new_context(viewport=VIEWPORT_MAIN, device_scale_factor=1)
+        page = ctx.new_page()
+        _inject_auth(page, tokens, dark=False)
+
+        # Dashboard: Multi-Tent Overview
+        page.goto(f"{BASE_URL}/kraut-control/0")
+        page.locator("hui-view, hui-sections-view").first.wait_for(timeout=20000)
+        _dismiss_http_confirm_if_present(page)
+        _settle_ui(page, 1800)
+        page.screenshot(path=str(OUTPUT_DIR / "dashboard-overview.png"))
+
+        # Dashboard: Flower Tent 1 Detail (Light)
+        page.goto(f"{BASE_URL}/kraut-control/1")
+        page.locator("hui-view, hui-sections-view").first.wait_for(timeout=20000)
+        _settle_ui(page, 1800)
+        page.screenshot(path=str(OUTPUT_DIR / "dashboard-tent-light.png"))
+
+        # Integration overview page (shows entries + subentries)
+        page.goto(f"{BASE_URL}/config/integrations/integration/kraut_control")
+        page.locator("ha-config-integration-page").first.wait_for(timeout=20000)
+        _settle_ui(page, 1500)
+        page.screenshot(path=str(OUTPUT_DIR / "integration-overview.png"))
+
+        # Device page: navigate directly to Flower Tent 1 device href
+        device_links = page.locator("a[href^='/config/devices/device/']")
+        device_link = device_links.nth(1) if device_links.count() > 1 else device_links.first
+        device_href = device_link.get_attribute("href")
+        if device_href:
+            page.goto(f"{BASE_URL}{device_href}")
+            page.locator("ha-config-device-page").first.wait_for(timeout=20000)
+            _settle_ui(page, 1500)
+            page.screenshot(path=str(OUTPUT_DIR / "device-growbox.png"))
+
+        # Setup Wizard Step 1 (cropped cleanly to dialog)
+        page.set_viewport_size(VIEWPORT_DIALOG)
+        page.goto(f"{BASE_URL}/config/integrations/integration/kraut_control")
+        page.locator("ha-config-integration-page").first.wait_for(timeout=20000)
+        _settle_ui(page, 1000)
+        add_btn = page.get_by_role("button", name="Add device").or_(
+            page.get_by_role("button", name="Add entry")
+        )
+        add_btn.first.click()
+        page.get_by_text("Temperature sensors").first.wait_for(timeout=15000)
+        _settle_ui(page, 1000)
+        page.screenshot(path=str(OUTPUT_DIR / "setup-step1.png"))
+
+        ctx.close()
+
+        # 2. Dark mode context for Dashboard Tent Detail
+        ctx_dark = browser.new_context(
+            viewport=VIEWPORT_MAIN,
+            device_scale_factor=1,
+            color_scheme="dark",
+        )
+        page_dark = ctx_dark.new_page()
+        _inject_auth(page_dark, tokens, dark=True)
+        page_dark.goto(f"{BASE_URL}/kraut-control/1")
+        page_dark.locator("hui-view, hui-sections-view").first.wait_for(timeout=20000)
+        _settle_ui(page_dark, 1800)
+        page_dark.screenshot(path=str(OUTPUT_DIR / "dashboard-tent-dark.png"))
+        ctx_dark.close()
+
+        browser.close()
+
+
+def main() -> int:
+    hass_bin = Path(sys.executable).parent / "hass"
+    if not hass_bin.exists():
+        print(f"ERROR: hass binary not found at {hass_bin}", file=sys.stderr)
+        return 1
+
+    _prepare_demo_dir()
+    env = os.environ.copy()
+    env["PYTHONUNBUFFERED"] = "1"
+
+    proc = subprocess.Popen(
+        [str(hass_bin), "-c", str(DEMO_CONFIG_DIR)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        env=env,
+    )
+    try:
+        print("Starting local Home Assistant demo instance...")
+        _wait_for_ha(timeout_s=90.0)
+        print("Completing onboarding...")
+        tokens = _complete_onboarding()
+        token = tokens["access_token"]
+        print("Waiting for mock entities...")
+        _wait_for_entities(
+            token,
+            [
+                "sensor.tent_1_temperature",
+                "sensor.tent_1_humidity",
+                "light.tent_1_grow_light",
+                "fan.tent_1_exhaust_fan",
+                "switch.tent_1_humidifier",
+                "switch.tent_1_dehumidifier",
+                "switch.tent_1_irrigation_pump",
+                "sensor.lung_room_temperature",
+            ],
+        )
+        print("Creating demo hops camera...")
+        camera_entity_id = _create_demo_camera(token)
+        print("Configuring KrautControl demo entries & subentries...")
+        _create_growbox_entries(token, camera_entity_id=camera_entity_id)
+        # Press tending buttons once and resume autopilot so button tiles show
+        # real timestamps instead of HA's default unpressed "Unknown" state.
+        for btn in (
+            "button.flower_tent_1_maintenance_pause_30_min",
+            "button.flower_tent_1_inspection_light_10_min",
+            "button.flower_tent_1_resume_autopilot",
+        ):
+            _http_json(
+                "POST",
+                "/api/services/button/press",
+                {"entity_id": btn},
+                token=token,
+            )
+        _wait_for_populated_states(
+            token,
+            [
+                "sensor.flower_tent_1_leaf_vpd",
+                "sensor.drying_tent_60_60_canopy_temperature",
+                "sensor.drying_tent_60_60_leaf_vpd",
+            ],
+        )
+        time.sleep(2.0)
+        print("Seeding 24h Recorder history for sparkline graphs...")
+        _seed_recorder_history()
+        print("Capturing screenshots with Playwright...")
+        _capture_all(tokens)
+        print(f"Done! Screenshots saved to {OUTPUT_DIR}")
+        return 0
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

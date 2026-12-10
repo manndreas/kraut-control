@@ -1,0 +1,291 @@
+homeassistant:
+  name: KrautControl Demo
+  unit_system: metric
+  time_zone: Europe/Berlin
+  currency: EUR
+
+http:
+  server_port: 18123
+
+default_config:
+
+input_number:
+  tent_1_temp_sim:
+    name: Tent 1 Temp Sim
+    min: 15
+    max: 35
+    step: 0.1
+    initial: 25.4
+  tent_1_rh_sim:
+    name: Tent 1 RH Sim
+    min: 20
+    max: 90
+    step: 0.5
+    initial: 54.0
+  tent_1_leaf_temp_sim:
+    name: Tent 1 Leaf Temp Sim
+    min: 15
+    max: 35
+    step: 0.1
+    initial: 24.1
+  tent_1_ppfd_sim:
+    name: Tent 1 PPFD Sim
+    min: 0
+    max: 1500
+    step: 10
+    initial: 780
+  tent_1_power_sim:
+    name: Tent 1 Power Sim
+    min: 0
+    max: 1500
+    step: 1
+    initial: 342
+  tent_1_soil_vwc_sim:
+    name: Tent 1 Soil VWC Sim
+    min: 0
+    max: 100
+    step: 0.5
+    initial: 41.5
+  tent_2_temp_sim:
+    name: Tent 2 Temp Sim
+    min: 10
+    max: 35
+    step: 0.1
+    initial: 16.2
+  tent_2_rh_sim:
+    name: Tent 2 RH Sim
+    min: 20
+    max: 90
+    step: 0.5
+    initial: 59.5
+  lung_room_temp_sim:
+    name: Lung Room Temp Sim
+    min: 10
+    max: 35
+    step: 0.1
+    initial: 20.8
+  lung_room_rh_sim:
+    name: Lung Room RH Sim
+    min: 20
+    max: 90
+    step: 0.5
+    initial: 46.5
+
+input_boolean:
+  tent_1_light_on:
+    name: Tent 1 Light On
+    initial: true
+  tent_1_exhaust_on:
+    name: Tent 1 Exhaust On
+    initial: true
+  tent_1_circ_on:
+    name: Tent 1 Circulation On
+    initial: true
+  tent_1_humidifier_on:
+    name: Tent 1 Humidifier On
+    initial: false
+  tent_1_dehumidifier_on:
+    name: Tent 1 Dehumidifier On
+    initial: false
+  tent_1_irrigation_on:
+    name: Tent 1 Irrigation On
+    initial: false
+  tent_1_door_open:
+    name: Tent 1 Door Open
+    initial: false
+  tent_1_leak:
+    name: Tent 1 Leak Detected
+    initial: false
+  tent_2_exhaust_on:
+    name: Tent 2 Exhaust On
+    initial: true
+  lung_room_dehumidifier_on:
+    name: Lung Room Dehumidifier On
+    initial: false
+
+template:
+  - sensor:
+      - name: "Tent 1 Temperature"
+        unique_id: demo_tent_1_temperature
+        device_class: temperature
+        unit_of_measurement: "°C"
+        state_class: measurement
+        state: "{{ states('input_number.tent_1_temp_sim') | float(25.4) }}"
+      - name: "Tent 1 Humidity"
+        unique_id: demo_tent_1_humidity
+        device_class: humidity
+        unit_of_measurement: "%"
+        state_class: measurement
+        state: "{{ states('input_number.tent_1_rh_sim') | float(54.0) }}"
+      - name: "Tent 1 Leaf Temperature"
+        unique_id: demo_tent_1_leaf_temperature
+        device_class: temperature
+        unit_of_measurement: "°C"
+        state_class: measurement
+        state: "{{ states('input_number.tent_1_leaf_temp_sim') | float(24.1) }}"
+      - name: "Tent 1 PPFD"
+        unique_id: demo_tent_1_ppfd
+        device_class: irradiance
+        unit_of_measurement: "µmol/m²/s"
+        state_class: measurement
+        state: "{{ states('input_number.tent_1_ppfd_sim') | float(780) }}"
+      - name: "Tent 1 Power"
+        unique_id: demo_tent_1_power
+        device_class: power
+        unit_of_measurement: "W"
+        state_class: measurement
+        state: "{{ states('input_number.tent_1_power_sim') | float(342) }}"
+      - name: "Tent 1 Soil Moisture"
+        unique_id: demo_tent_1_soil_moisture
+        device_class: moisture
+        unit_of_measurement: "%"
+        state_class: measurement
+        state: "{{ states('input_number.tent_1_soil_vwc_sim') | float(41.5) }}"
+      - name: "Tent 2 Temperature"
+        unique_id: demo_tent_2_temperature
+        device_class: temperature
+        unit_of_measurement: "°C"
+        state_class: measurement
+        state: "{{ states('input_number.tent_2_temp_sim') | float(16.2) }}"
+      - name: "Tent 2 Humidity"
+        unique_id: demo_tent_2_humidity
+        device_class: humidity
+        unit_of_measurement: "%"
+        state_class: measurement
+        state: "{{ states('input_number.tent_2_rh_sim') | float(59.5) }}"
+      - name: "Lung Room Temperature"
+        unique_id: demo_lung_room_temperature
+        device_class: temperature
+        unit_of_measurement: "°C"
+        state_class: measurement
+        state: "{{ states('input_number.lung_room_temp_sim') | float(20.8) }}"
+      - name: "Lung Room Humidity"
+        unique_id: demo_lung_room_humidity
+        device_class: humidity
+        unit_of_measurement: "%"
+        state_class: measurement
+        state: "{{ states('input_number.lung_room_rh_sim') | float(46.5) }}"
+
+  - binary_sensor:
+      - name: "Tent 1 Door"
+        unique_id: demo_tent_1_door
+        device_class: door
+        state: "{{ is_state('input_boolean.tent_1_door_open', 'on') }}"
+      - name: "Tent 1 Leak"
+        unique_id: demo_tent_1_leak
+        device_class: moisture
+        state: "{{ is_state('input_boolean.tent_1_leak', 'on') }}"
+
+  - light:
+      - name: "Tent 1 Grow Light"
+        unique_id: demo_tent_1_grow_light
+        state: "{{ is_state('input_boolean.tent_1_light_on', 'on') }}"
+        level: "{{ 204 if is_state('input_boolean.tent_1_light_on', 'on') else 0 }}"
+        turn_on:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.tent_1_light_on
+        turn_off:
+          action: input_boolean.turn_off
+          target:
+            entity_id: input_boolean.tent_1_light_on
+        set_level:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.tent_1_light_on
+
+  - fan:
+      - name: "Tent 1 Exhaust Fan"
+        unique_id: demo_tent_1_exhaust_fan
+        state: "{{ is_state('input_boolean.tent_1_exhaust_on', 'on') }}"
+        percentage: "{{ 45 if is_state('input_boolean.tent_1_exhaust_on', 'on') else 0 }}"
+        turn_on:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.tent_1_exhaust_on
+        turn_off:
+          action: input_boolean.turn_off
+          target:
+            entity_id: input_boolean.tent_1_exhaust_on
+        set_percentage:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.tent_1_exhaust_on
+      - name: "Tent 1 Circulation Fan"
+        unique_id: demo_tent_1_circulation_fan
+        state: "{{ is_state('input_boolean.tent_1_circ_on', 'on') }}"
+        percentage: "{{ 55 if is_state('input_boolean.tent_1_circ_on', 'on') else 0 }}"
+        turn_on:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.tent_1_circ_on
+        turn_off:
+          action: input_boolean.turn_off
+          target:
+            entity_id: input_boolean.tent_1_circ_on
+        set_percentage:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.tent_1_circ_on
+      - name: "Tent 2 Exhaust Fan"
+        unique_id: demo_tent_2_exhaust_fan
+        state: "{{ is_state('input_boolean.tent_2_exhaust_on', 'on') }}"
+        percentage: "{{ 35 if is_state('input_boolean.tent_2_exhaust_on', 'on') else 0 }}"
+        turn_on:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.tent_2_exhaust_on
+        turn_off:
+          action: input_boolean.turn_off
+          target:
+            entity_id: input_boolean.tent_2_exhaust_on
+        set_percentage:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.tent_2_exhaust_on
+
+  - switch:
+      - name: "Tent 1 Humidifier"
+        unique_id: demo_tent_1_humidifier
+        state: "{{ is_state('input_boolean.tent_1_humidifier_on', 'on') }}"
+        turn_on:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.tent_1_humidifier_on
+        turn_off:
+          action: input_boolean.turn_off
+          target:
+            entity_id: input_boolean.tent_1_humidifier_on
+      - name: "Tent 1 Dehumidifier"
+        unique_id: demo_tent_1_dehumidifier
+        state: "{{ is_state('input_boolean.tent_1_dehumidifier_on', 'on') }}"
+        turn_on:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.tent_1_dehumidifier_on
+        turn_off:
+          action: input_boolean.turn_off
+          target:
+            entity_id: input_boolean.tent_1_dehumidifier_on
+      - name: "Tent 1 Irrigation Pump"
+        unique_id: demo_tent_1_irrigation_pump
+        state: "{{ is_state('input_boolean.tent_1_irrigation_on', 'on') }}"
+        turn_on:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.tent_1_irrigation_on
+        turn_off:
+          action: input_boolean.turn_off
+          target:
+            entity_id: input_boolean.tent_1_irrigation_on
+      - name: "Lung Room Dehumidifier"
+        unique_id: demo_lung_room_dehumidifier
+        state: "{{ is_state('input_boolean.lung_room_dehumidifier_on', 'on') }}"
+        turn_on:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.lung_room_dehumidifier_on
+        turn_off:
+          action: input_boolean.turn_off
+          target:
+            entity_id: input_boolean.lung_room_dehumidifier_on

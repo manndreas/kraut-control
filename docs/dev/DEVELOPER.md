@@ -35,3 +35,46 @@ in:
    lung-room/late-flower mold ceilings always override comfort or VPD targets.
 5. **Quality gates:** Maintain `ruff format`, `ruff check`, `mypy --strict`,
    `pyright`, `markdownlint-cli2`, and `>= 98%` statement and branch coverage.
+
+## Automated Demo & README Screenshots
+
+Because `requirements-test.txt` intentionally omits `home-assistant-frontend`
+and browser automation dependencies, README screenshots are generated from a
+real local Home Assistant instance in an isolated `.venv-screenshots`
+environment without Docker.
+
+### One-Time Setup
+
+```bash
+python3 -m venv .venv-screenshots
+.venv-screenshots/bin/pip install "homeassistant==2026.11.0" home-assistant-frontend playwright
+.venv-screenshots/bin/playwright install chromium
+```
+
+### Regenerating Screenshots
+
+Run the script from the repository root:
+
+```bash
+.venv-screenshots/bin/python -m tools.capture_screenshots
+```
+
+What the workflow does:
+
+1. Resets runtime state inside [tools/demo_config/](../../tools/demo_config)
+   and symlinks `custom_components/kraut_control` so the live repository code
+   is loaded.
+2. Starts Home Assistant locally on port `18123` using the template/input
+   mock entities in
+   [tools/demo_config/configuration.yaml](../../tools/demo_config/configuration.yaml).
+3. Completes onboarding and creates two demo growboxes (*Flower Tent 1* and
+   *Drying Tent 60/60*), a *Lung Room* subentry, and an *Irrigation Zone*
+   subentry via the Home Assistant REST flow APIs, then nudges sample values for
+   Recorder sparklines.
+4. Captures compact PNGs (`1200×760`, dialog `1000×720`) into
+   [docs/images/](../images) via Playwright (`dashboard-overview.png`,
+   `dashboard-tent-light.png`, `dashboard-tent-dark.png`,
+   `integration-overview.png`, `device-growbox.png`, and `setup-step1.png`).
+
+All Home Assistant runtime files generated inside `tools/demo_config/` (such
+as `.storage/`, `home-assistant_v2.db`, and logs) are git-ignored.
