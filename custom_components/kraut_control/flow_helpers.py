@@ -7,8 +7,10 @@ from typing import Any
 
 import probatio as vol
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass
+from homeassistant.components.fan import FanEntityFeature
 from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.const import CONF_NAME, UnitOfTemperature, UnitOfTime
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers import selector
 
 from .const import (
@@ -45,6 +47,7 @@ from .const import (
     CONF_IRRIGATION_MODE,
     CONF_LEAK_SENSOR,
     CONF_LIGHTS_ON_TIME,
+    CONF_LUX_TO_PPFD_FACTOR,
     CONF_MANUAL_HOLD_MINUTES,
     CONF_MAX_PULSE_WATCHDOG_SECONDS,
     CONF_MAX_ROOM_RH_PCT,
@@ -64,8 +67,10 @@ from .const import (
     CONF_QUIET_HOURS_ENABLED,
     CONF_QUIET_HOURS_END,
     CONF_QUIET_HOURS_START,
+    CONF_QUIET_MAX_CIRCULATION_PCT,
     CONF_QUIET_MAX_FAN_PCT,
     CONF_RECIPE_NAME,
+    CONF_REGISTER_SIDEBAR_DASHBOARD,
     CONF_RESERVOIR_EMPTY_SENSOR,
     CONF_ROOM_CLIMATE,
     CONF_ROOM_DEHUMIDIFIER,
@@ -77,16 +82,21 @@ from .const import (
     CONF_ROOM_VENTILATION_ENTITY,
     CONF_SHADING_COVERS,
     CONF_SOIL_MOISTURE_SENSOR,
+    CONF_STANDBY_BASELINE_FAN_PCT,
     CONF_STANDBY_BASELINE_PRESET,
     CONF_STANDBY_RELEASE_POLICY,
     CONF_SUBSTRATE_TYPE,
+    CONF_TARGET_LIGHT_INTENSITY_PCT,
     CONF_TARGET_RH_HIGH_PCT,
     CONF_TARGET_RH_LOW_PCT,
     CONF_TARGET_VPD_HIGH_KPA,
     CONF_TARGET_VPD_LOW_KPA,
     CONF_TEMP_SENSORS,
+    CONF_TENT_CAMERA,
+    CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
     CONF_TENT_DOOR_SENSOR,
     CONF_WATER_TEMP_SENSOR,
+    CONF_WINDOW_OPEN_DELAY_SECONDS,
     CONF_WINDOW_SENSORS,
     CONF_ZONE_NAME,
     DEFAULT_AUTOFLOWER_HOURS_ON,
@@ -101,6 +111,7 @@ from .const import (
     DEFAULT_LIGHTS_ON_TIME,
     DEFAULT_LUNG_ROOM_MAX_RH_PCT,
     DEFAULT_LUNG_ROOM_NAME,
+    DEFAULT_LUX_TO_PPFD_FACTOR,
     DEFAULT_MANUAL_HOLD_MINUTES,
     DEFAULT_MAX_PULSE_WATCHDOG_SECONDS,
     DEFAULT_MIN_DIM_PERCENT,
@@ -110,8 +121,13 @@ from .const import (
     DEFAULT_PULSE_SECONDS,
     DEFAULT_QUIET_HOURS_END,
     DEFAULT_QUIET_HOURS_START,
+    DEFAULT_QUIET_MAX_CIRCULATION_PCT,
     DEFAULT_QUIET_MAX_FAN_PCT,
+    DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
+    DEFAULT_STANDBY_BASELINE_FAN_PCT,
     DEFAULT_STANDBY_BASELINE_PRESET,
+    DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS,
+    DEFAULT_WINDOW_OPEN_DELAY_SECONDS,
     IRRIGATION_MODE_INTERVAL,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
 )
@@ -212,7 +228,11 @@ def build_step_actuators_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     """Step 2 of 3: Core tent actuators and mid-run photoperiod anchor."""
     fields: dict[Any, Any] = dict(
         [
-            _opt_entity(CONF_GROW_LIGHT, defaults, domain=["light", "switch", "number"]),
+            _opt_entity(
+                CONF_GROW_LIGHT,
+                defaults,
+                domain=["light", "switch", "number", "select"],
+            ),
         ]
     )
     fields[
@@ -253,7 +273,10 @@ def build_step_actuators_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             default=list(defaults.get(CONF_CIRCULATION_FANS, [])),
         )
     ] = selector.EntitySelector(
-        selector.EntitySelectorConfig(domain=["fan", "switch"], multiple=True)
+        selector.EntitySelectorConfig(
+            domain=["fan", "switch", "number", "select"],
+            multiple=True,
+        )
     )
     return vol.Schema(fields)
 
@@ -394,6 +417,40 @@ def build_options_tuning_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                 )
             ),
             vol.Required(
+                CONF_QUIET_MAX_CIRCULATION_PCT,
+                default=float(
+                    defaults.get(
+                        CONF_QUIET_MAX_CIRCULATION_PCT,
+                        DEFAULT_QUIET_MAX_CIRCULATION_PCT,
+                    )
+                ),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=10.0,
+                    max=100.0,
+                    step=5.0,
+                    unit_of_measurement="%",
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Required(
+                CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
+                default=int(
+                    defaults.get(
+                        CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
+                        DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS,
+                    )
+                ),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0,
+                    max=300,
+                    step=5,
+                    unit_of_measurement=UnitOfTime.SECONDS,
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Required(
                 CONF_ELECTRICITY_PRICE_PER_KWH,
                 default=float(
                     defaults.get(
@@ -409,29 +466,55 @@ def build_options_tuning_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                     mode=selector.NumberSelectorMode.BOX,
                 )
             ),
+            vol.Required(
+                CONF_REGISTER_SIDEBAR_DASHBOARD,
+                default=bool(
+                    defaults.get(
+                        CONF_REGISTER_SIDEBAR_DASHBOARD,
+                        DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
+                    )
+                ),
+            ): selector.BooleanSelector(),
         }
     )
 
 
 def build_options_auxiliary_sensors_schema(defaults: Mapping[str, Any]) -> vol.Schema:
-    """Options form 2: Optional IR leaf, door, leak, PPFD, CO2, power, and outdoor sensors."""
-    return vol.Schema(
+    """Options form 2: Optional IR leaf, door, leak, PPFD, CO2, power, camera, and outdoor."""
+    fields: dict[Any, Any] = dict(
+        [
+            _opt_entity(
+                CONF_IR_LEAF_TEMP_SENSOR,
+                defaults,
+                domain="sensor",
+                device_class=SensorDeviceClass.TEMPERATURE,
+            ),
+            _opt_entity(CONF_TENT_DOOR_SENSOR, defaults, domain="binary_sensor"),
+            _opt_entity(
+                CONF_LEAK_SENSOR,
+                defaults,
+                domain="binary_sensor",
+                device_class=BinarySensorDeviceClass.MOISTURE,
+            ),
+            _opt_entity(CONF_PPFD_SENSOR, defaults, domain="sensor"),
+        ]
+    )
+    fields[
+        vol.Required(
+            CONF_LUX_TO_PPFD_FACTOR,
+            default=float(defaults.get(CONF_LUX_TO_PPFD_FACTOR, DEFAULT_LUX_TO_PPFD_FACTOR)),
+        )
+    ] = selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=0.005,
+            max=0.05,
+            step="any",
+            mode=selector.NumberSelectorMode.BOX,
+        )
+    )
+    fields.update(
         dict(
             [
-                _opt_entity(
-                    CONF_IR_LEAF_TEMP_SENSOR,
-                    defaults,
-                    domain="sensor",
-                    device_class=SensorDeviceClass.TEMPERATURE,
-                ),
-                _opt_entity(CONF_TENT_DOOR_SENSOR, defaults, domain="binary_sensor"),
-                _opt_entity(
-                    CONF_LEAK_SENSOR,
-                    defaults,
-                    domain="binary_sensor",
-                    device_class=BinarySensorDeviceClass.MOISTURE,
-                ),
-                _opt_entity(CONF_PPFD_SENSOR, defaults, domain="sensor"),
                 _opt_entity(
                     CONF_CO2_SENSOR,
                     defaults,
@@ -445,9 +528,11 @@ def build_options_auxiliary_sensors_schema(defaults: Mapping[str, Any]) -> vol.S
                     device_class=SensorDeviceClass.POWER,
                 ),
                 _opt_entity(CONF_OUTDOOR_WEATHER_ENTITY, defaults, domain=["weather", "sensor"]),
+                _opt_entity(CONF_TENT_CAMERA, defaults, domain=["camera", "image"]),
             ]
         )
     )
+    return vol.Schema(fields)
 
 
 def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
@@ -483,6 +568,20 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
         ): selector.EntitySelector(
             selector.EntitySelectorConfig(domain="binary_sensor", multiple=True)
         ),
+        vol.Required(
+            CONF_WINDOW_OPEN_DELAY_SECONDS,
+            default=int(
+                defaults.get(CONF_WINDOW_OPEN_DELAY_SECONDS, DEFAULT_WINDOW_OPEN_DELAY_SECONDS)
+            ),
+        ): selector.NumberSelector(
+            selector.NumberSelectorConfig(
+                min=0,
+                max=300,
+                step=5,
+                unit_of_measurement=UnitOfTime.SECONDS,
+                mode=selector.NumberSelectorMode.BOX,
+            )
+        ),
     }
     fields.update(
         dict(
@@ -490,7 +589,7 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                 _opt_entity(
                     CONF_ROOM_VENTILATION_ENTITY,
                     defaults,
-                    domain=["select", "fan"],
+                    domain=["select", "fan", "number"],
                 ),
                 _opt_entity(CONF_ROOM_EXTRACT_FAN, defaults, domain="fan"),
                 _opt_entity(
@@ -542,13 +641,83 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             mode=selector.SelectSelectorMode.DROPDOWN,
         )
     )
-    fields[
-        vol.Required(
-            CONF_STANDBY_BASELINE_PRESET,
-            default=defaults.get(CONF_STANDBY_BASELINE_PRESET, DEFAULT_STANDBY_BASELINE_PRESET),
-        )
-    ] = selector.TextSelector()
     return vol.Schema(fields)
+
+
+def build_lung_room_standby_schema(
+    hass: HomeAssistant,
+    defaults: Mapping[str, Any],
+) -> vol.Schema:
+    """Context-aware schema asking for standby preset or percentage based on entity capabilities."""
+    vent_id = defaults.get(CONF_ROOM_VENTILATION_ENTITY)
+    state = hass.states.get(vent_id) if isinstance(vent_id, str) and vent_id.strip() else None
+
+    if isinstance(vent_id, str) and vent_id.startswith("select."):
+        raw_opts = state.attributes.get("options") if state is not None else None
+        opts = (
+            [str(o) for o in raw_opts]
+            if isinstance(raw_opts, (list, tuple)) and raw_opts
+            else ["low", "medium", "high", "away", "auto", "eco"]
+        )
+        cur = str(defaults.get(CONF_STANDBY_BASELINE_PRESET, DEFAULT_STANDBY_BASELINE_PRESET))
+        default_opt = cur if cur in opts else ("low" if "low" in opts else opts[0])
+        return vol.Schema(
+            {
+                vol.Required(CONF_STANDBY_BASELINE_PRESET, default=default_opt): (
+                    selector.SelectSelector(
+                        selector.SelectSelectorConfig(
+                            options=opts,
+                            custom_value=True,
+                            mode=selector.SelectSelectorMode.DROPDOWN,
+                        )
+                    )
+                )
+            }
+        )
+
+    if isinstance(vent_id, str) and vent_id.startswith("fan.") and state is not None:
+        features = int(state.attributes.get("supported_features", 0))
+        raw_presets = state.attributes.get("preset_modes")
+        if (
+            (features & FanEntityFeature.PRESET_MODE)
+            and isinstance(raw_presets, (list, tuple))
+            and raw_presets
+        ):
+            opts = [str(p) for p in raw_presets]
+            cur = str(defaults.get(CONF_STANDBY_BASELINE_PRESET, DEFAULT_STANDBY_BASELINE_PRESET))
+            default_opt = cur if cur in opts else ("low" if "low" in opts else opts[0])
+            return vol.Schema(
+                {
+                    vol.Required(CONF_STANDBY_BASELINE_PRESET, default=default_opt): (
+                        selector.SelectSelector(
+                            selector.SelectSelectorConfig(
+                                options=opts,
+                                custom_value=True,
+                                mode=selector.SelectSelectorMode.DROPDOWN,
+                            )
+                        )
+                    )
+                }
+            )
+
+    default_pct = float(
+        defaults.get(CONF_STANDBY_BASELINE_FAN_PCT, DEFAULT_STANDBY_BASELINE_FAN_PCT)
+    )
+    return vol.Schema(
+        {
+            vol.Required(CONF_STANDBY_BASELINE_FAN_PCT, default=default_pct): (
+                selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=0.0,
+                        max=100.0,
+                        step=5.0,
+                        unit_of_measurement="%",
+                        mode=selector.NumberSelectorMode.SLIDER,
+                    )
+                )
+            )
+        }
+    )
 
 
 def build_irrigation_zone_schema(defaults: Mapping[str, Any]) -> vol.Schema:
@@ -787,6 +956,18 @@ def build_phase_recipe_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                     max=2.5,
                     step=0.05,
                     unit_of_measurement="kPa",
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Required(
+                CONF_TARGET_LIGHT_INTENSITY_PCT,
+                default=float(defaults.get(CONF_TARGET_LIGHT_INTENSITY_PCT, 100.0)),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0.0,
+                    max=100.0,
+                    step=5.0,
+                    unit_of_measurement="%",
                     mode=selector.NumberSelectorMode.BOX,
                 )
             ),

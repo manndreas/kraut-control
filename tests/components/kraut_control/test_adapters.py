@@ -1907,3 +1907,242 @@ async def test_stepped_fans_climate_bounds_hvac_modes_standby_options_and_transi
     await hass.async_block_till_done()
     assert tracker.is_on_hold("valve.motor") is False
     tracker.async_stop()
+
+
+async def test_override_startup_settle_convergence_and_room_vent_number_and_meltem_throttle(
+    hass: HomeAssistant,
+) -> None:
+    """Verify startup/convergence override guards, number KWL adapter, and Meltem throttle."""
+    calls = _register_recording_services(
+        hass,
+        {
+            "fan": ("turn_on", "turn_off", "set_percentage", "set_preset_mode"),
+            "number": ("set_value",),
+            "select": ("select_option",),
+        },
+    )
+    clock = [100.0]
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
+
+    grace = StartupGraceTracker(hass, grace_seconds=30.0, monotonic_fn=lambda: clock[0])
+    grace.async_start()
+    tracker = ManualOverrideTracker(
+        hass,
+        hold_minutes=30.0,
+        echo_suppression_seconds=15.0,
+        settle_seconds=15.0,
+        startup_grace=grace,
+        monotonic_fn=lambda: clock[0],
+    )
+    assert tracker.settle_seconds == 15.0
+    assert tracker.startup_grace is grace
+
+    hass.states.async_set(
+        "fan.conv_test",
+        "on",
+        {"percentage": 30, "supported_features": int(FanEntityFeature.SET_SPEED)},
+    )
+    fan_ad = FanActuatorAdapter(
+        hass,
+        actuator_id="fan.conv_test",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="fan.conv_test",
+        override_tracker=tracker,
+        write_guard=no_guard,
+        monotonic_fn=lambda: clock[0],
+    )
+    assert fan_ad.is_converged_with_last_command() is False
+    tracker.async_start()
+
+    # 1) While HA is not_running, inside startup_grace, or inside settle_seconds,
+    # uncontextualized (user_id=None) background updates do NOT trigger Manual Hold
+    hass.set_state(CoreState.not_running)
+    hass.states.async_set(
+        "fan.conv_test",
+        "on",
+        {"percentage": 40, "supported_features": int(FanEntityFeature.SET_SPEED)},
+    )
+    await hass.async_block_till_done()
+    assert tracker.is_on_hold("fan.conv_test") is False
+
+    hass.set_state(CoreState.running)
+    clock[0] = 110.0  # Inside startup_grace (100..130)
+    hass.states.async_set(
+        "fan.conv_test",
+        "on",
+        {"percentage": 45, "supported_features": int(FanEntityFeature.SET_SPEED)},
+    )
+    await hass.async_block_till_done()
+    assert tracker.is_on_hold("fan.conv_test") is False
+
+    # Restart tracker at t=200 (after startup_grace=130) to exercise settle_seconds (200..215)
+    clock[0] = 200.0
+    tracker.async_start()
+    clock[0] = 205.0
+    hass.states.async_set(
+        "fan.conv_test",
+        "on",
+        {"percentage": 50, "supported_features": int(FanEntityFeature.SET_SPEED)},
+    )
+    await hass.async_block_till_done()
+    assert tracker.is_on_hold("fan.conv_test") is False
+
+    # Explicit human UI click (user_id set) ALWAYS triggers hold even inside settle window!
+    hass.states.async_set(
+        "fan.conv_test",
+        "on",
+        {"percentage": 20, "supported_features": int(FanEntityFeature.SET_SPEED)},
+        context=Context(user_id="grower"),
+    )
+    await hass.async_block_till_done()
+    assert tracker.is_on_hold("fan.conv_test") is True
+    tracker.clear_hold()
+
+    # 2) Convergence guard: KrautControl dispatches 65%; a slow poll 40s later (past 15s echo)
+    # reporting 65% with user_id=None is recognized as convergence, NOT an override!
+    clock[0] = 250.0
+    await fan_ad.async_apply(
+        ActuatorCommand("fan.conv_test", ActuatorRole.EXHAUST_FAN, True, level_pct=65.0),
+        now_utc=now,
+    )
+    clock[0] = 290.0
+    hass.states.async_set(
+        "fan.conv_test",
+        "on",
+        {"percentage": 65, "supported_features": int(FanEntityFeature.SET_SPEED)},
+    )
+    await hass.async_block_till_done()
+    assert fan_ad.is_converged_with_last_command() is True
+    assert tracker.is_on_hold("fan.conv_test") is False
+
+    # Physical button moving fan away from 65% -> 15% DOES trigger Manual Hold!
+    hass.states.async_set(
+        "fan.conv_test",
+        "on",
+        {"percentage": 15, "supported_features": int(FanEntityFeature.SET_SPEED)},
+    )
+    await hass.async_block_till_done()
+    assert tracker.is_on_hold("fan.conv_test") is True
+    tracker.async_stop()
+
+    # 3) Meltem quick-mode select: arbiter_throttle_for_humidification selects "low" (active[0]),
+    # not "inactive" (which on Meltem means Individual rather than 0 m³/h)!
+    hass.states.async_set(
+        "select.meltem_qm",
+        "medium",
+        {"options": ["inactive", "low", "medium", "high", "intensive"]},
+    )
+    meltem_qm = RoomVentilationAdapter(
+        hass,
+        actuator_id="meltem_qm",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="select.meltem_qm",
+        write_guard=no_guard,
+    )
+    await meltem_qm.async_apply(
+        ActuatorCommand(
+            "meltem_qm",
+            ActuatorRole.ROOM_VENTILATION,
+            False,
+            level_pct=0.0,
+            reason_key="arbiter_throttle_for_humidification",
+        ),
+        now_utc=now,
+    )
+    assert calls[-1].data["option"] == "low"
+
+    # 4) RoomVentilationAdapter with number.* KWL + paired extract fan + standby fan %
+    hass.states.async_set("number.kwl_level", "2", {"min": 0, "max": 4, "step": 1})
+    hass.states.async_set(
+        "fan.kwl_extract",
+        "on",
+        {"percentage": 50, "supported_features": int(FanEntityFeature.SET_SPEED)},
+    )
+    kwl_num = RoomVentilationAdapter(
+        hass,
+        actuator_id="kwl_num",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="number.kwl_level",
+        extract_fan_entity_id="fan.kwl_extract",
+        write_guard=no_guard,
+    )
+    assert kwl_num.read_snapshot(now_utc=now).level_pct == pytest.approx(50.0)
+    kwl_num.capture_transient_snapshot()
+    await kwl_num.async_apply(
+        ActuatorCommand("kwl_num", ActuatorRole.ROOM_VENTILATION, True, level_pct=75.0),
+        now_utc=now,
+    )
+    assert calls[-2].data["value"] == 3
+    hass.states.async_set("number.kwl_level", "3", {"min": 0, "max": 4, "step": 1})
+    hass.states.async_set(
+        "fan.kwl_extract",
+        "on",
+        {"percentage": 75, "supported_features": int(FanEntityFeature.SET_SPEED)},
+    )
+    assert (
+        await kwl_num.async_apply(
+            ActuatorCommand("kwl_num", ActuatorRole.ROOM_VENTILATION, True, level_pct=75.0),
+            now_utc=now,
+        )
+    ).coalesced is True
+    assert await kwl_num.async_restore_transient_snapshot() is True
+    assert calls[-2].data["value"] == 2.0
+
+    # Bad / NaN number states & bad snapshot guard
+    hass.states.async_set("number.kwl_level", "bad")
+    assert kwl_num.read_snapshot(now_utc=now).is_on is False
+    assert (
+        kwl_num._is_already_converged(
+            ActuatorCommand("kwl_num", ActuatorRole.ROOM_VENTILATION, False)
+        )
+        is False
+    )
+    kwl_num.capture_transient_snapshot()
+    assert await kwl_num.async_restore_transient_snapshot() is False
+    hass.states.async_set("number.kwl_level", "nan")
+    assert kwl_num.read_snapshot(now_utc=now).is_on is False
+    assert (
+        kwl_num._is_already_converged(
+            ActuatorCommand("kwl_num", ActuatorRole.ROOM_VENTILATION, False)
+        )
+        is False
+    )
+    kwl_num.capture_transient_snapshot()
+    assert await kwl_num.async_restore_transient_snapshot() is False
+
+    # Standby percentage on number.* and percentage fan.* (both >0% and 0% off)
+    hass.states.async_set("number.kwl_level", "3", {"min": 0, "max": 4, "step": 1})
+    assert (
+        await kwl_num.async_apply_standby(
+            StandbyReleasePolicy.APPLY_BASELINE_PRESET,
+            baseline_fan_pct=25.0,
+        )
+        is True
+    )
+    assert (
+        await kwl_num.async_apply_standby(
+            StandbyReleasePolicy.APPLY_BASELINE_PRESET,
+            baseline_fan_pct=0.0,
+        )
+        is True
+    )
+    assert calls[-1].service == "turn_off"
+
+    # Number KWL without paired extract fan + command turn_off + default baseline_fan_pct
+    hass.states.async_set("number.kwl_solo", "2", {"min": 0, "max": 4, "step": 1})
+    kwl_solo = RoomVentilationAdapter(
+        hass,
+        actuator_id="kwl_solo",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="number.kwl_solo",
+        write_guard=no_guard,
+    )
+    kwl_solo.capture_transient_snapshot()
+    await kwl_solo.async_apply(
+        ActuatorCommand("kwl_solo", ActuatorRole.ROOM_VENTILATION, False),
+        now_utc=now,
+    )
+    assert calls[-1].data["value"] == 0
+    assert await kwl_solo.async_restore_transient_snapshot() is True
+    assert await kwl_solo.async_apply_standby(StandbyReleasePolicy.APPLY_BASELINE_PRESET) is True

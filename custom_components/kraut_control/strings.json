@@ -36,7 +36,7 @@
     "standby_release_policy": {
       "options": {
         "release_only": "Release control (house automation resumes)",
-        "apply_baseline_preset": "Apply baseline room preset"
+        "apply_baseline_preset": "Apply baseline ventilation state"
       }
     },
     "substrate_type": {
@@ -106,20 +106,20 @@
         "data": {
           "grow_light": "Grow light or dimmer",
           "lights_on_time": "Daily lights-on time",
-          "exhaust_fan": "Exhaust fan or UIS speed entity",
-          "exhaust_mode_select": "Controller mode select (optional, AC Infinity UIS)",
+          "exhaust_fan": "Exhaust fan or speed entity",
+          "exhaust_mode_select": "Controller mode select (optional)",
           "exhaust_power_sensor": "Exhaust power sensor (optional)",
           "carbon_filter_installed": "Activated carbon filter (AKF) installed",
           "circulation_fans": "Canopy circulation fan(s)"
         },
         "data_description": {
-          "grow_light": "Switchable or dimmable light, smart plug, or 0-10V number channel.",
+          "grow_light": "Switchable or dimmable light, smart plug, 0-10V number, or stepped select entity.",
           "lights_on_time": "Wall-clock start of the plant day for photoperiod and day/night setpoints.",
-          "exhaust_fan": "Main extraction fan or 0-10 speed number entity.",
-          "exhaust_mode_select": "Optional AC Infinity UIS mode select entity used to detect autonomous controller conflicts.",
+          "exhaust_fan": "Main extraction fan, continuous speed number, or multi-speed select entity.",
+          "exhaust_mode_select": "Optional external controller mode select entity used to detect autonomous Auto/VPD/Schedule conflicts.",
           "exhaust_power_sensor": "Optional wattage sensor verifying fan operation.",
           "carbon_filter_installed": "Caps seedling humidity at 68% RH to prevent waterlogging activated carbon.",
-          "circulation_fans": "One or more clip/canopy fans inside the tent."
+          "circulation_fans": "One or more clip/canopy fans, smart plugs, speed numbers, or multi-speed selects."
         }
       },
       "climate": {
@@ -174,8 +174,11 @@
           "quiet_hours_enabled": "Enable bedroom quiet hours",
           "quiet_hours_start": "Quiet hours start",
           "quiet_hours_end": "Quiet hours end",
-          "quiet_max_fan_pct": "Maximum fan speed during quiet hours",
-          "electricity_price_per_kwh": "Electricity price per kWh"
+          "quiet_max_fan_pct": "Maximum exhaust speed during quiet hours",
+          "quiet_max_circulation_pct": "Maximum circulation speed during quiet hours",
+          "tent_door_open_delay_seconds": "Tent door open debounce delay",
+          "electricity_price_per_kwh": "Electricity price per kWh",
+          "register_sidebar_dashboard": "Show KrautControl dashboard in Home Assistant sidebar"
         },
         "data_description": {
           "fusion_strategy": "How multiple temperature/humidity probes in the tent are weighted.",
@@ -185,33 +188,40 @@
           "autoflower_hours_on": "Daily light hours maintained across all veg and flower phases for autoflowers.",
           "propagation_dome_used": "Allows higher seedling humidity presets without saturating the tent carbon filter.",
           "manual_hold_minutes": "Minutes an actuator pauses automatic control after you adjust it manually.",
-          "quiet_hours_enabled": "Caps non-emergency exhaust speed during sleep or work hours.",
+          "quiet_hours_enabled": "Caps non-emergency exhaust and circulation speed during sleep or work hours.",
           "quiet_hours_start": "Local start time of the quiet-hours fan cap.",
           "quiet_hours_end": "Local end time of the quiet-hours fan cap.",
-          "quiet_max_fan_pct": "Upper fan speed ceiling during quiet hours unless safety limits are exceeded.",
-          "electricity_price_per_kwh": "Unit price per kWh in your Home Assistant currency for grow-run cost tracking."
+          "quiet_max_fan_pct": "Upper exhaust fan ceiling during quiet hours unless safety limits are exceeded.",
+          "quiet_max_circulation_pct": "Upper circulation fan ceiling during quiet hours unless mold risk overrides it.",
+          "tent_door_open_delay_seconds": "Seconds the tent door must stay open before auto-tending pauses appliances.",
+          "electricity_price_per_kwh": "Unit price per kWh in your Home Assistant currency for grow-run cost tracking.",
+          "register_sidebar_dashboard": "Automatically registers the live KrautControl sections dashboard in the left sidebar."
         }
       },
       "auxiliary_sensors": {
-        "title": "Optional Auxiliary Sensors",
-        "description": "Link optional canopy IR, door contact, floor leak, PPFD, CO2, power, or outdoor reference entities.",
+        "title": "Optional Auxiliary Sensors & Camera",
+        "description": "Link optional canopy IR, door contact, floor leak, PPFD/Lux, CO2, power, camera, or outdoor reference entities.",
         "data": {
           "ir_leaf_temp_sensor": "IR leaf temperature sensor",
           "tent_door_sensor": "Tent door / zipper contact sensor",
           "leak_sensor": "Floor water-leak sensor",
           "ppfd_sensor": "Canopy PPFD / Lux light sensor",
+          "lux_to_ppfd_factor": "Lux-to-PPFD conversion factor",
           "co2_sensor": "Tent CO2 sensor",
           "power_sensor": "Grow light / tent power sensor",
-          "outdoor_weather_entity": "Outdoor weather or reference sensor"
+          "outdoor_weather_entity": "Outdoor weather or reference sensor",
+          "tent_camera": "Tent camera or snapshot image"
         },
         "data_description": {
           "ir_leaf_temp_sensor": "Direct infrared canopy leaf temperature sensor (automatically clamped within ±5 °C of air temp).",
           "tent_door_sensor": "Triggers flowering dark-period light-leak alerts and optional hands-free tending mode.",
           "leak_sensor": "Immediately locks out all irrigation valves and pumps when moisture is detected.",
-          "ppfd_sensor": "Measures live photosynthetic photon flux for accurate daily DLI integration.",
+          "ppfd_sensor": "Measures live photosynthetic photon flux (or Lux converted automatically) for DLI and optional PPFD control.",
+          "lux_to_ppfd_factor": "Applied only when the selected light sensor reports Lux (lx); ~0.0185 matches white full-spectrum LEDs.",
           "co2_sensor": "Tracks canopy CO2 concentration in ppm.",
           "power_sensor": "Verifies grow light wattage plausibility and tracks run energy consumption.",
-          "outdoor_weather_entity": "Weather or outdoor sensor used to compare outdoor vs. indoor absolute humidity (g/m³)."
+          "outdoor_weather_entity": "Weather or outdoor sensor used to compare outdoor vs. indoor absolute humidity (g/m³).",
+          "tent_camera": "Shown on the KrautControl dashboard. Disable camera IR night-vision LEDs during photoperiod flowering to prevent light stress."
         }
       }
     }
@@ -242,30 +252,30 @@
             "room_temp_sensors": "Room temperature sensor(s)",
             "room_humidity_sensors": "Room humidity sensor(s)",
             "window_sensors": "Room window / door contact sensor(s)",
-            "room_ventilation_entity": "Room ventilation (Meltem select or supply fan)",
+            "window_open_delay_seconds": "Door / window open debounce delay",
+            "room_ventilation_entity": "Room ventilation (fan, speed number, or Meltem quick-mode select)",
             "room_extract_fan": "Secondary room extract fan (optional)",
             "room_dehumidifier": "Room dehumidifier",
             "room_humidifier": "Room humidifier",
             "room_climate": "Room heater / AC",
             "shading_covers": "Window shading cover(s)",
             "max_room_rh_pct": "Lung-room mold ceiling (max RH)",
-            "standby_release_policy": "Standby release behavior",
-            "standby_baseline_preset": "Baseline ventilation preset"
+            "standby_release_policy": "Standby release behavior"
           },
           "data_description": {
             "room_name": "Name of the room housing the growbox (e.g. Basement or Office).",
             "room_temp_sensors": "One or more ambient temperature sensors in the lung room.",
             "room_humidity_sensors": "One or more ambient humidity sensors in the lung room.",
-            "window_sensors": "Pauses active room heating, cooling, and humidification while windows are open.",
-            "room_ventilation_entity": "Preset select entity (e.g. Meltem) or primary room ventilation fan.",
+            "window_sensors": "Pauses active room heating, cooling, and humidification while windows or doors stay open.",
+            "window_open_delay_seconds": "Seconds a room door or window must stay open before pausing room conditioning (prevents switching when walking through).",
+            "room_ventilation_entity": "Primary room ventilation fan, speed number, or Meltem quick-mode select entity.",
             "room_extract_fan": "Optional paired extract fan for dual-fan HRV setups.",
             "room_dehumidifier": "Standalone smart-plug or native dehumidifier conditioning the lung room.",
             "room_humidifier": "Room humidifier conditioning intake air.",
             "room_climate": "Room radiator TRV, heater, or split AC.",
             "shading_covers": "Window shutters closed automatically against summer solar heat gain.",
             "max_room_rh_pct": "Hard room humidity limit protecting walls and furniture from condensation.",
-            "standby_release_policy": "What happens to shared room hardware once all growboxes in this room enter Standby.",
-            "standby_baseline_preset": "Preset name applied when 'Apply baseline room preset' is selected (e.g. low)."
+            "standby_release_policy": "What happens to shared room hardware once all growboxes in this room enter Standby."
           }
         },
         "reconfigure": {
@@ -276,30 +286,42 @@
             "room_temp_sensors": "Room temperature sensor(s)",
             "room_humidity_sensors": "Room humidity sensor(s)",
             "window_sensors": "Room window / door contact sensor(s)",
-            "room_ventilation_entity": "Room ventilation (Meltem select or supply fan)",
+            "window_open_delay_seconds": "Door / window open debounce delay",
+            "room_ventilation_entity": "Room ventilation (fan, speed number, or Meltem quick-mode select)",
             "room_extract_fan": "Secondary room extract fan (optional)",
             "room_dehumidifier": "Room dehumidifier",
             "room_humidifier": "Room humidifier",
             "room_climate": "Room heater / AC",
             "shading_covers": "Window shading cover(s)",
             "max_room_rh_pct": "Lung-room mold ceiling (max RH)",
-            "standby_release_policy": "Standby release behavior",
-            "standby_baseline_preset": "Baseline ventilation preset"
+            "standby_release_policy": "Standby release behavior"
           },
           "data_description": {
             "room_name": "Name of the room housing the growbox (e.g. Basement or Office).",
             "room_temp_sensors": "One or more ambient temperature sensors in the lung room.",
             "room_humidity_sensors": "One or more ambient humidity sensors in the lung room.",
-            "window_sensors": "Pauses active room heating, cooling, and humidification while windows are open.",
-            "room_ventilation_entity": "Preset select entity (e.g. Meltem) or primary room ventilation fan.",
+            "window_sensors": "Pauses active room heating, cooling, and humidification while windows or doors stay open.",
+            "window_open_delay_seconds": "Seconds a room door or window must stay open before pausing room conditioning (prevents switching when walking through).",
+            "room_ventilation_entity": "Primary room ventilation fan, speed number, or Meltem quick-mode select entity.",
             "room_extract_fan": "Optional paired extract fan for dual-fan HRV setups.",
             "room_dehumidifier": "Standalone smart-plug or native dehumidifier conditioning the lung room.",
             "room_humidifier": "Room humidifier conditioning intake air.",
             "room_climate": "Room radiator TRV, heater, or split AC.",
             "shading_covers": "Window shutters closed automatically against summer solar heat gain.",
             "max_room_rh_pct": "Hard room humidity limit protecting walls and furniture from condensation.",
-            "standby_release_policy": "What happens to shared room hardware once all growboxes in this room enter Standby.",
-            "standby_baseline_preset": "Preset name applied when 'Apply baseline room preset' is selected (e.g. low)."
+            "standby_release_policy": "What happens to shared room hardware once all growboxes in this room enter Standby."
+          }
+        },
+        "standby_baseline": {
+          "title": "Standby Baseline Ventilation",
+          "description": "Select the preset mode or fan speed percentage applied once all growboxes sharing this Lung Room enter Standby.",
+          "data": {
+            "standby_baseline_preset": "Standby ventilation preset",
+            "standby_baseline_fan_pct": "Standby ventilation speed"
+          },
+          "data_description": {
+            "standby_baseline_preset": "Preset mode selected on your room ventilation entity when entering Standby (for example Meltem 'low').",
+            "standby_baseline_fan_pct": "Target fan speed percentage (0–100%) applied when your room ventilation fan uses percentage control rather than presets."
           }
         }
       },
@@ -419,7 +441,8 @@
             "target_rh_low_pct": "Target RH minimum",
             "target_rh_high_pct": "Target RH maximum",
             "target_vpd_low_kpa": "Target Leaf VPD minimum",
-            "target_vpd_high_kpa": "Target Leaf VPD maximum"
+            "target_vpd_high_kpa": "Target Leaf VPD maximum",
+            "target_light_intensity_pct": "Target grow-light intensity"
           },
           "data_description": {
             "recipe_name": "Unique name shown in the growbox phase selector.",
@@ -432,7 +455,8 @@
             "target_rh_low_pct": "Lower bound of the relative humidity corridor.",
             "target_rh_high_pct": "Upper bound of the relative humidity corridor.",
             "target_vpd_low_kpa": "Lower bound of the Leaf VPD target band.",
-            "target_vpd_high_kpa": "Upper bound of the Leaf VPD target band."
+            "target_vpd_high_kpa": "Upper bound of the Leaf VPD target band.",
+            "target_light_intensity_pct": "Nominal dimmer percentage used when Light Intensity Mode is set to Phase Preset."
           }
         },
         "reconfigure": {
@@ -449,7 +473,8 @@
             "target_rh_low_pct": "Target RH minimum",
             "target_rh_high_pct": "Target RH maximum",
             "target_vpd_low_kpa": "Target Leaf VPD minimum",
-            "target_vpd_high_kpa": "Target Leaf VPD maximum"
+            "target_vpd_high_kpa": "Target Leaf VPD maximum",
+            "target_light_intensity_pct": "Target grow-light intensity"
           },
           "data_description": {
             "recipe_name": "Unique name shown in the growbox phase selector.",
@@ -462,7 +487,8 @@
             "target_rh_low_pct": "Lower bound of the relative humidity corridor.",
             "target_rh_high_pct": "Upper bound of the relative humidity corridor.",
             "target_vpd_low_kpa": "Lower bound of the Leaf VPD target band.",
-            "target_vpd_high_kpa": "Upper bound of the Leaf VPD target band."
+            "target_vpd_high_kpa": "Upper bound of the Leaf VPD target band.",
+            "target_light_intensity_pct": "Nominal dimmer percentage used when Light Intensity Mode is set to Phase Preset."
           }
         }
       },
@@ -544,6 +570,14 @@
           "drying": "Drying (60/60)",
           "curing": "Curing / Standby"
         }
+      },
+      "light_intensity_mode": {
+        "name": "Light intensity mode",
+        "state": {
+          "manual_percent": "Fixed max level (%)",
+          "phase_preset": "Phase auto-scaling",
+          "ppfd_target": "PPFD sensor target (bounded)"
+        }
       }
     },
     "sensor": {
@@ -560,6 +594,7 @@
           "paused_door_open": "Paused (door open)",
           "paused_window_open": "Paused (room window open)",
           "paused_maintenance": "Maintenance pause",
+          "inspection_light": "Inspection light active",
           "manual_override": "Manual override hold",
           "advisor_observing": "Advisor observing",
           "standby": "Standby",
@@ -616,8 +651,38 @@
       "run_electricity_cost": {
         "name": "Grow run electricity cost"
       },
+      "lung_room_status": {
+        "name": "Room status",
+        "state": {
+          "idle": "Idle (passive)",
+          "dehumidifying": "Dehumidifying intake air",
+          "humidifying": "Humidifying intake air",
+          "cooling": "Cooling intake air",
+          "heating": "Heating intake air",
+          "ventilation_boost": "Room ventilation boost",
+          "ventilation_throttled": "Room ventilation throttled",
+          "mold_guard": "Mold ceiling guard active",
+          "paused_window_open": "Paused (window / door open)",
+          "standby": "Standby"
+        }
+      },
+      "lung_room_temperature": {
+        "name": "Room temperature"
+      },
+      "lung_room_humidity": {
+        "name": "Room humidity"
+      },
+      "lung_room_vpd": {
+        "name": "Room VPD"
+      },
+      "lung_room_dew_point": {
+        "name": "Room dew point"
+      },
       "lung_room_absolute_humidity": {
         "name": "Room absolute humidity"
+      },
+      "lung_room_moisture_delta": {
+        "name": "Tent-to-room moisture delta"
       },
       "curing_jar_humidity": {
         "name": "Jar humidity"
@@ -664,6 +729,9 @@
       "drying_equilibrium_ready": {
         "name": "Drying equilibrium reached"
       },
+      "lung_room_mold_risk": {
+        "name": "Room mold / condensation risk"
+      },
       "curing_burp_needed": {
         "name": "Burp jar needed"
       },
@@ -695,6 +763,15 @@
       },
       "max_exhaust_speed": {
         "name": "Maximum exhaust speed"
+      },
+      "min_circulation_speed": {
+        "name": "Minimum circulation speed"
+      },
+      "max_circulation_speed": {
+        "name": "Maximum circulation speed"
+      },
+      "max_light_intensity": {
+        "name": "Maximum grow-light intensity"
       },
       "sunrise_ramp_duration": {
         "name": "Sunrise / sunset ramp"
@@ -886,11 +963,11 @@
       }
     },
     "ac_infinity_mode_conflict": {
-      "title": "{growbox}: AC Infinity controller mode conflict on {entity_id}",
+      "title": "{growbox}: External controller mode conflict on {entity_id}",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "Switch AC Infinity port to manual HA control",
+            "title": "Switch controller port to manual HA control",
             "description": "`{entity_id}` is currently running an autonomous internal controller mode (Auto/VPD/Schedule). Submit to switch it to manual `On` mode so KrautControl can regulate speed cleanly."
           }
         }

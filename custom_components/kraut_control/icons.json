@@ -13,6 +13,9 @@
       "irrigation_lockout": {
         "default": "mdi:water-off"
       },
+      "lung_room_mold_risk": {
+        "default": "mdi:water-alert"
+      },
       "reservoir_nutrient_drift": {
         "default": "mdi:flask-outline"
       },
@@ -49,8 +52,17 @@
       "day_temp_offset": {
         "default": "mdi:white-balance-sunny"
       },
+      "max_circulation_speed": {
+        "default": "mdi:fan-chevron-up"
+      },
       "max_exhaust_speed": {
         "default": "mdi:fan-plus"
+      },
+      "max_light_intensity": {
+        "default": "mdi:brightness-percent"
+      },
+      "min_circulation_speed": {
+        "default": "mdi:fan-chevron-down"
       },
       "min_exhaust_speed": {
         "default": "mdi:fan-minus"
@@ -80,6 +92,14 @@
           "late_veg": "mdi:leaf",
           "seedling": "mdi:seed-outline",
           "stretch": "mdi:arrow-expand-up"
+        }
+      },
+      "light_intensity_mode": {
+        "default": "mdi:brightness-auto",
+        "state": {
+          "manual_percent": "mdi:tune-variant",
+          "phase_preset": "mdi:sprout",
+          "ppfd_target": "mdi:sun-wireless-outline"
         }
       },
       "operating_mode": {
@@ -144,6 +164,36 @@
       "lung_room_absolute_humidity": {
         "default": "mdi:home-thermometer-outline"
       },
+      "lung_room_dew_point": {
+        "default": "mdi:thermometer-water"
+      },
+      "lung_room_humidity": {
+        "default": "mdi:water-percent"
+      },
+      "lung_room_moisture_delta": {
+        "default": "mdi:swap-horizontal"
+      },
+      "lung_room_status": {
+        "default": "mdi:home-thermometer-outline",
+        "state": {
+          "cooling": "mdi:snowflake",
+          "dehumidifying": "mdi:water-minus",
+          "heating": "mdi:fire",
+          "humidifying": "mdi:air-humidifier",
+          "idle": "mdi:check-circle-outline",
+          "mold_guard": "mdi:shield-alert-outline",
+          "paused_window_open": "mdi:window-open-variant",
+          "standby": "mdi:power-standby",
+          "ventilation_boost": "mdi:fan-plus",
+          "ventilation_throttled": "mdi:fan-minus"
+        }
+      },
+      "lung_room_temperature": {
+        "default": "mdi:home-thermometer"
+      },
+      "lung_room_vpd": {
+        "default": "mdi:gauge"
+      },
       "maintenance_pause_ends_at": {
         "default": "mdi:timer-pause-outline"
       },
@@ -189,6 +239,7 @@
           "fault_empty_tank": "mdi:water-alert-outline",
           "heating": "mdi:fire",
           "humidifying": "mdi:air-humidifier",
+          "inspection_light": "mdi:flashlight",
           "manual_override": "mdi:hand-back-right-outline",
           "optimal": "mdi:check-circle-outline",
           "paused_door_open": "mdi:door-open",

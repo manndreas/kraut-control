@@ -36,7 +36,7 @@
     "standby_release_policy": {
       "options": {
         "release_only": "تحرير التحكم (تستأنف أتمتة المنزل)",
-        "apply_baseline_preset": "تطبيق الإعداد المسبق الأساسي للغرفة"
+        "apply_baseline_preset": "تطبيق حالة التهوية الأساسية"
       }
     },
     "substrate_type": {
@@ -106,8 +106,8 @@
         "data": {
           "grow_light": "مصباح الزراعة أو المخفت",
           "lights_on_time": "وقت تشغيل الإضاءة اليومي",
-          "exhaust_fan": "مروحة الشفط أو كيان سرعة UIS",
-          "exhaust_mode_select": "محدد وضع المتحكم (اختياري، AC Infinity UIS)",
+          "exhaust_fan": "مروحة الشفط أو كيان السرعة",
+          "exhaust_mode_select": "محدد وضع المتحكم (اختياري)",
           "exhaust_power_sensor": "مستشعر طاقة الشفاط (اختياري)",
           "carbon_filter_installed": "مرشح كربون نشط (AKF) مركّب",
           "circulation_fans": "مروحة/مراوح تدوير هواء المظلة"
@@ -116,7 +116,7 @@
           "grow_light": "مصباح قابل للتبديل أو التعتيم أو قابس ذكي أو قناة رقمية 0-10V.",
           "lights_on_time": "بداية يوم النبات بالتوقيت المحلي للفترة الضوئية ونقاط ضبط النهار/الليل.",
           "exhaust_fan": "مروحة السحب الرئيسية أو كيان سرعة رقمي 0-10.",
-          "exhaust_mode_select": "كيان محدد وضع AC Infinity UIS اختياري لاكتشاف تعارضات المتحكم المستقل.",
+          "exhaust_mode_select": "كيان محدد وضع اختياري لاكتشاف تعارضات الوضع التلقائي الداخلي (Auto/VPD/Schedule).",
           "exhaust_power_sensor": "مستشعر واط اختياري للتحقق من تشغيل المروحة.",
           "carbon_filter_installed": "يحدد رطوبة البادرات عند 68% RH لمنع تشبع الكربون النشط بالماء.",
           "circulation_fans": "مروحة مشبك/مظلة واحدة أو أكثر داخل الخيمة."
@@ -157,7 +157,7 @@
         "description": "اختر ضبط معلمات التحكم والراحة أو ربط مستشعرات مساعدة اختيارية.",
         "menu_options": {
           "tuning": "التحكم وLeaf VPD وساعات الهدوء",
-          "auxiliary_sensors": "مستشعرات مساعدة اختيارية"
+          "auxiliary_sensors": "المستشعرات الإضافية والكاميرا"
         }
       },
       "tuning": {
@@ -175,7 +175,10 @@
           "quiet_hours_start": "بداية ساعات الهدوء",
           "quiet_hours_end": "نهاية ساعات الهدوء",
           "quiet_max_fan_pct": "أقصى سرعة للمروحة أثناء ساعات الهدوء",
-          "electricity_price_per_kwh": "سعر الكهرباء لكل كيلوواط ساعة"
+          "electricity_price_per_kwh": "سعر الكهرباء لكل كيلوواط ساعة",
+          "quiet_max_circulation_pct": "أقصى سرعة لمراوح التدوير أثناء ساعات الهدوء",
+          "tent_door_open_delay_seconds": "مهلة فتح باب الخيمة",
+          "register_sidebar_dashboard": "إظهار لوحة KrautControl في الشريط الجانبي"
         },
         "data_description": {
           "fusion_strategy": "كيفية ترجيح مسابير الحرارة/الرطوبة المتعددة داخل الخيمة.",
@@ -189,11 +192,14 @@
           "quiet_hours_start": "وقت البدء المحلي لسقف المروحة في ساعات الهدوء.",
           "quiet_hours_end": "وقت الانتهاء المحلي لسقف المروحة في ساعات الهدوء.",
           "quiet_max_fan_pct": "السقف الأعلى لسرعة المروحة أثناء ساعات الهدوء ما لم يتم تجاوز حدود الأمان.",
-          "electricity_price_per_kwh": "سعر الوحدة لكل كيلوواط ساعة بعملة Home Assistant لتتبع تكلفة دورة الزراعة."
+          "electricity_price_per_kwh": "سعر الوحدة لكل كيلوواط ساعة بعملة Home Assistant لتتبع تكلفة دورة الزراعة.",
+          "quiet_max_circulation_pct": "الحد الأعلى لمراوح التدوير أثناء ساعات الهدوء ما لم يوجد خطر عفن.",
+          "tent_door_open_delay_seconds": "عدد الثواني التي يجب أن يبقى فيها الباب مفتوحاً قبل إيقاف الأجهزة مؤقتاً.",
+          "register_sidebar_dashboard": "يسجل لوحة تحكم KrautControl تلقائياً في القائمة الجانبية لـ Home Assistant."
         }
       },
       "auxiliary_sensors": {
-        "title": "مستشعرات مساعدة اختيارية",
+        "title": "المستشعرات الإضافية والكاميرا",
         "description": "اربط كيانات اختيارية لمستشعر IR للمظلة أو تلامس الباب أو تسرب الأرضية أو PPFD أو CO2 أو الطاقة أو المرجع الخارجي.",
         "data": {
           "ir_leaf_temp_sensor": "مستشعر IR لحرارة الورقة",
@@ -202,7 +208,9 @@
           "ppfd_sensor": "مستشعر إضاءة PPFD / Lux للمظلة",
           "co2_sensor": "مستشعر CO2 للخيمة",
           "power_sensor": "مستشعر طاقة المصباح / الخيمة",
-          "outdoor_weather_entity": "الطقس الخارجي أو مستشعر مرجعي"
+          "outdoor_weather_entity": "الطقس الخارجي أو مستشعر مرجعي",
+          "lux_to_ppfd_factor": "معامل تحويل Lux إلى PPFD",
+          "tent_camera": "كاميرا الخيمة أو صورة فورية"
         },
         "data_description": {
           "ir_leaf_temp_sensor": "مستشعر أشعة تحت حمراء مباشر لحرارة أوراق المظلة (مقيد تلقائياً ضمن ±5 °C من حرارة الهواء).",
@@ -211,7 +219,9 @@
           "ppfd_sensor": "يقيس تدفق الفوتونات الضوئية الحية لتكامل DLI اليومي بدقة.",
           "co2_sensor": "يتتبع تركيز CO2 في المظلة بوحدة ppm.",
           "power_sensor": "يتحقق من معقولية واط مصباح الزراعة ويتتبع استهلاك الطاقة للدورة.",
-          "outdoor_weather_entity": "كيان طقس أو مستشعر خارجي يُستخدم لمقارنة الرطوبة المطلقة الخارجية بالداخلية (g/m³)."
+          "outdoor_weather_entity": "كيان طقس أو مستشعر خارجي يُستخدم لمقارنة الرطوبة المطلقة الخارجية بالداخلية (g/m³).",
+          "lux_to_ppfd_factor": "يُطبق فقط على مستشعرات الإضاءة بوحدة Lux؛ القيمة ~0.0185 تناسب مصابيح LED البيضاء كاملة الطيف.",
+          "tent_camera": "تظهر في لوحة التحكم. أوقف مصابيح الرؤية الليلية بالأشعة تحت الحمراء أثناء التزهير الضوئي."
         }
       }
     }
@@ -250,7 +260,7 @@
             "shading_covers": "ستارة/ستائر تظليل النوافذ",
             "max_room_rh_pct": "سقف العفن في Lung Room (أقصى RH)",
             "standby_release_policy": "سلوك التحرير في وضع الاستعداد",
-            "standby_baseline_preset": "الإعداد المسبق الأساسي للتهوية"
+            "window_open_delay_seconds": "مهلة فتح النافذة / الباب"
           },
           "data_description": {
             "room_name": "اسم الغرفة التي تضم صندوق الزراعة (مثل القبو أو المكتب).",
@@ -265,7 +275,7 @@
             "shading_covers": "ستائر نوافذ تُغلق تلقائياً ضد اكتساب حرارة الشمس الصيفية.",
             "max_room_rh_pct": "حد رطوبة صارم للغرفة يحمي الجدران والأثاث من التكثف.",
             "standby_release_policy": "ما يحدث لأجهزة الغرفة المشتركة بمجرد دخول جميع صناديق الزراعة في هذه الغرفة وضع الاستعداد.",
-            "standby_baseline_preset": "اسم الإعداد المسبق المطبق عند اختيار 'تطبيق الإعداد المسبق الأساسي للغرفة' (مثل low)."
+            "window_open_delay_seconds": "عدد الثواني قبل إيقاف تكييف الغرفة مؤقتاً عند فتح الباب أو النافذة."
           }
         },
         "reconfigure": {
@@ -284,7 +294,7 @@
             "shading_covers": "ستارة/ستائر تظليل النوافذ",
             "max_room_rh_pct": "سقف العفن في Lung Room (أقصى RH)",
             "standby_release_policy": "سلوك التحرير في وضع الاستعداد",
-            "standby_baseline_preset": "الإعداد المسبق الأساسي للتهوية"
+            "window_open_delay_seconds": "مهلة فتح النافذة / الباب"
           },
           "data_description": {
             "room_name": "اسم الغرفة التي تضم صندوق الزراعة (مثل القبو أو المكتب).",
@@ -299,7 +309,19 @@
             "shading_covers": "ستائر نوافذ تُغلق تلقائياً ضد اكتساب حرارة الشمس الصيفية.",
             "max_room_rh_pct": "حد رطوبة صارم للغرفة يحمي الجدران والأثاث من التكثف.",
             "standby_release_policy": "ما يحدث لأجهزة الغرفة المشتركة بمجرد دخول جميع صناديق الزراعة في هذه الغرفة وضع الاستعداد.",
-            "standby_baseline_preset": "اسم الإعداد المسبق المطبق عند اختيار 'تطبيق الإعداد المسبق الأساسي للغرفة' (مثل low)."
+            "window_open_delay_seconds": "عدد الثواني قبل إيقاف تكييف الغرفة مؤقتاً عند فتح الباب أو النافذة."
+          }
+        },
+        "standby_baseline": {
+          "title": "التهوية الأساسية في وضع الاستعداد",
+          "description": "اختر الإعداد المسبق أو نسبة سرعة المروحة عند دخول جميع الخيام في وضع الاستعداد.",
+          "data": {
+            "standby_baseline_preset": "الإعداد المسبق للتهوية في الاستعداد",
+            "standby_baseline_fan_pct": "سرعة التهوية في الاستعداد"
+          },
+          "data_description": {
+            "standby_baseline_preset": "الإعداد المسبق المطبق عند الاستعداد (مثل Meltem 'low').",
+            "standby_baseline_fan_pct": "نسبة سرعة المروحة (0–100%) للمراوح التي تعمل بالنسبة المئوية."
           }
         }
       },
@@ -419,7 +441,8 @@
             "target_rh_low_pct": "أدنى RH مستهدفة",
             "target_rh_high_pct": "أقصى RH مستهدفة",
             "target_vpd_low_kpa": "أدنى Leaf VPD مستهدف",
-            "target_vpd_high_kpa": "أقصى Leaf VPD مستهدف"
+            "target_vpd_high_kpa": "أقصى Leaf VPD مستهدف",
+            "target_light_intensity_pct": "شدة الإضاءة المستهدفة"
           },
           "data_description": {
             "recipe_name": "اسم فريد يظهر في محدد مرحلة صندوق الزراعة.",
@@ -432,7 +455,8 @@
             "target_rh_low_pct": "الحد الأدنى لنطاق الرطوبة النسبية.",
             "target_rh_high_pct": "الحد الأعلى لنطاق الرطوبة النسبية.",
             "target_vpd_low_kpa": "الحد الأدنى لنطاق Leaf VPD المستهدف.",
-            "target_vpd_high_kpa": "الحد الأعلى لنطاق Leaf VPD المستهدف."
+            "target_vpd_high_kpa": "الحد الأعلى لنطاق Leaf VPD المستهدف.",
+            "target_light_intensity_pct": "نسبة التعتيم الاسمية المستخدمة في وضع التدرج التلقائي حسب المرحلة."
           }
         },
         "reconfigure": {
@@ -449,7 +473,8 @@
             "target_rh_low_pct": "أدنى RH مستهدفة",
             "target_rh_high_pct": "أقصى RH مستهدفة",
             "target_vpd_low_kpa": "أدنى Leaf VPD مستهدف",
-            "target_vpd_high_kpa": "أقصى Leaf VPD مستهدف"
+            "target_vpd_high_kpa": "أقصى Leaf VPD مستهدف",
+            "target_light_intensity_pct": "شدة الإضاءة المستهدفة"
           },
           "data_description": {
             "recipe_name": "اسم فريد يظهر في محدد مرحلة صندوق الزراعة.",
@@ -462,7 +487,8 @@
             "target_rh_low_pct": "الحد الأدنى لنطاق الرطوبة النسبية.",
             "target_rh_high_pct": "الحد الأعلى لنطاق الرطوبة النسبية.",
             "target_vpd_low_kpa": "الحد الأدنى لنطاق Leaf VPD المستهدف.",
-            "target_vpd_high_kpa": "الحد الأعلى لنطاق Leaf VPD المستهدف."
+            "target_vpd_high_kpa": "الحد الأعلى لنطاق Leaf VPD المستهدف.",
+            "target_light_intensity_pct": "نسبة التعتيم الاسمية المستخدمة في وضع التدرج التلقائي حسب المرحلة."
           }
         }
       },
@@ -544,6 +570,14 @@
           "drying": "تجفيف (60/60)",
           "curing": "تعتيق / استعداد"
         }
+      },
+      "light_intensity_mode": {
+        "name": "وضع شدة الإضاءة",
+        "state": {
+          "manual_percent": "حد أقصى ثابت (%)",
+          "phase_preset": "تدرج تلقائي حسب المرحلة",
+          "ppfd_target": "تحكم بمستشعر PPFD (محدود)"
+        }
       }
     },
     "sensor": {
@@ -565,7 +599,8 @@
           "standby": "استعداد",
           "fault_empty_tank": "افحص خزان مياه الجهاز",
           "emergency_thermal_cutoff": "قطع حراري طارئ للإضاءة",
-          "emergency_leak_lockout": "قفل طارئ بسبب تسرب المياه"
+          "emergency_leak_lockout": "قفل طارئ بسبب تسرب المياه",
+          "inspection_light": "إضاءة الفحص نشطة"
         }
       },
       "leaf_vpd": {
@@ -652,6 +687,36 @@
       },
       "reservoir_water_temperature": {
         "name": "حرارة ماء الخزان"
+      },
+      "lung_room_status": {
+        "name": "حالة الغرفة",
+        "state": {
+          "idle": "خامل (سلبي)",
+          "dehumidifying": "تجفيف هواء السحب",
+          "humidifying": "ترطيب هواء السحب",
+          "cooling": "تبريد هواء السحب",
+          "heating": "تدفئة هواء السحب",
+          "ventilation_boost": "تعزيز تهوية الغرفة",
+          "ventilation_throttled": "تخفيض تهوية الغرفة",
+          "mold_guard": "حماية العفن نشطة",
+          "paused_window_open": "متوقف مؤقتاً (نافذة / باب مفتوح)",
+          "standby": "استعداد"
+        }
+      },
+      "lung_room_temperature": {
+        "name": "درجة حرارة الغرفة"
+      },
+      "lung_room_humidity": {
+        "name": "رطوبة الغرفة"
+      },
+      "lung_room_vpd": {
+        "name": "VPD الغرفة"
+      },
+      "lung_room_dew_point": {
+        "name": "نقطة الندى في الغرفة"
+      },
+      "lung_room_moisture_delta": {
+        "name": "فرق الرطوبة بين الخيمة والغرفة"
       }
     },
     "binary_sensor": {
@@ -672,6 +737,9 @@
       },
       "reservoir_nutrient_drift": {
         "name": "انحراف EC/pH/حرارة الخزان"
+      },
+      "lung_room_mold_risk": {
+        "name": "خطر عفن / تكثف في الغرفة"
       }
     },
     "number": {
@@ -698,6 +766,15 @@
       },
       "sunrise_ramp_duration": {
         "name": "منحدر الشروق / الغروب"
+      },
+      "min_circulation_speed": {
+        "name": "الحد الأدنى لسرعة التدوير"
+      },
+      "max_circulation_speed": {
+        "name": "الحد الأقصى لسرعة التدوير"
+      },
+      "max_light_intensity": {
+        "name": "أقصى شدة إضاءة"
       }
     },
     "switch": {
@@ -886,11 +963,11 @@
       }
     },
     "ac_infinity_mode_conflict": {
-      "title": "{growbox}: تعارض وضع متحكم AC Infinity على {entity_id}",
+      "title": "{growbox}: تعارض وضع متحكم خارجي على {entity_id}",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "تبديل منفذ AC Infinity إلى تحكم HA اليدوي",
+            "title": "تبديل منفذ المتحكم إلى تحكم HA اليدوي",
             "description": "يعمل `{entity_id}` حالياً بوضع متحكم داخلي مستقل (Auto/VPD/Schedule). أرسل للتبديل إلى الوضع اليدوي `On` حتى يتمكن KrautControl من تنظيم السرعة بسلاسة."
           }
         }

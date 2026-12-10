@@ -51,17 +51,18 @@ Go to **Settings → Devices & services → Add integration → KrautControl**.
 
 All hardware fields are optional:
 
-- **Grow light or dimmer:** `light.*`, `switch.*`, or `number.*` (`0–10 V` / PWM).
+- **Grow light or dimmer:** `light.*`, `switch.*`, `number.*` (`0–10 V` / PWM),
+  or stepped `select.*` dimmers.
 - **Daily lights-on time:** Wall-clock start of the plant day. Always confirm
   this when onboarding a live flowering tent so KrautControl never switches
   lights on during an active dark period.
-- **Exhaust fan:** `fan.*`, `switch.*`, `select.*`, or an AC Infinity UIS
-  `0–10` speed `number.*` (optionally paired with **Controller mode select** and
-  **Exhaust power sensor**).
+- **Exhaust fan:** `fan.*`, `switch.*`, `select.*`, or continuous `number.*`
+  speed entities (optionally paired with an external **Controller mode select**
+  and **Exhaust power sensor**).
 - **Activated carbon filter (AKF) installed:** Enabled by default; caps
   seedling humidity at `68% RH` to prevent waterlogging activated carbon.
-- **Canopy circulation fan(s):** One or more clip/canopy `fan.*` or `switch.*`
-  entities.
+- **Canopy circulation fan(s):** One or more clip/canopy `fan.*`, `switch.*`,
+  `number.*`, or `select.*` entities.
 
 ### Step 3 — Climate Helpers & Initial Operating Mode
 
@@ -86,8 +87,12 @@ Under each growbox entry, you can attach optional modular building blocks at any
 time:
 
 1. **Add Lung Room (`0..1` per growbox):**
-   Links room sensors, window contacts, room ventilation (e.g. Meltem), room
-   dehumidifier/humidifier, room AC/heating, and window shading covers.
+   Links room sensors, window/door contacts (with configurable open-delay
+   debounce), room ventilation (`fan.*`, `number.*`, or Meltem quick-mode
+   `select.*`), room dehumidifier/humidifier, room AC/heating, and window
+   shading covers. When *Apply baseline ventilation state* is chosen for
+   Standby, a context-aware follow-up step lets you pick either a real device
+   preset or a `0–100%` standby fan speed.
    - **1-Click Room Sharing:** If another growbox already configured a Lung
      Room, KrautControl offers to share it in one click and automatically
      arbitrates shared room hardware across all tents in that room.
@@ -108,8 +113,11 @@ time:
 - Select **Configure** (gear icon) on a growbox for:
   - **Control, Leaf VPD & Quiet Hours:** Multi-sensor fusion strategy, day/night
     leaf temperature offsets, minimum LED dim percentage, autoflower hours,
-    propagation dome toggle, manual override hold minutes, bedroom quiet hours,
-    and electricity price per `kWh`.
-  - **Optional Auxiliary Sensors:** IR leaf temperature probe, tent door/zipper
-    contact, floor water-leak sensor, canopy PPFD/Lux sensor, CO2 sensor, light
-    power sensor (`W`), and outdoor `weather.*` reference.
+    propagation dome toggle, manual override hold minutes, bedroom quiet hours
+    (with separate exhaust and circulation caps), tent door debounce delay,
+    electricity price per `kWh`, and automatic sidebar dashboard registration.
+  - **Optional Auxiliary Sensors & Camera:** IR leaf temperature probe, tent
+    door/zipper contact, floor water-leak sensor, canopy PPFD/Lux sensor (with
+    automatic `lx -> PPFD` conversion factor), CO2 sensor, light power sensor
+    (`W`), outdoor `weather.*` reference, and optional tent `camera.*` /
+    `image.*` entity.

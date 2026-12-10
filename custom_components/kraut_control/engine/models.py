@@ -12,7 +12,9 @@ from ..const import (
     DEFAULT_DRYING_CIRCULATION_PCT,
     DEFAULT_INSPECTION_LIGHT_DIM_PCT,
     DEFAULT_LUNG_ROOM_MAX_RH_PCT,
+    DEFAULT_MAX_CIRCULATION_PCT,
     DEFAULT_MAX_EXHAUST_PCT,
+    DEFAULT_MAX_LIGHT_INTENSITY_PCT,
     DEFAULT_MIN_CIRCULATION_PCT,
     DEFAULT_MIN_CYCLE_OFF_SECONDS,
     DEFAULT_MIN_CYCLE_ON_SECONDS,
@@ -20,11 +22,14 @@ from ..const import (
     DEFAULT_MIN_ODOR_EXHAUST_PCT,
     DEFAULT_NOMINAL_PPFD_UMOL,
     DEFAULT_PRE_DARK_PURGE_MINUTES,
+    DEFAULT_QUIET_MAX_CIRCULATION_PCT,
     DEFAULT_QUIET_MAX_FAN_PCT,
     DEFAULT_SUNRISE_RAMP_MINUTES,
     DEFAULT_SUNSET_RAMP_MINUTES,
+    DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS,
     DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C,
     DEFAULT_THERMAL_DIM_START_TEMP_C,
+    DEFAULT_WINDOW_OPEN_DELAY_SECONDS,
 )
 
 
@@ -116,12 +121,36 @@ class ControllerStatus(StrEnum):
     PAUSED_DOOR_OPEN = "paused_door_open"
     PAUSED_WINDOW_OPEN = "paused_window_open"
     PAUSED_MAINTENANCE = "paused_maintenance"
+    INSPECTION_LIGHT = "inspection_light"
     MANUAL_OVERRIDE = "manual_override"
     ADVISOR_OBSERVING = "advisor_observing"
     STANDBY = "standby"
     FAULT_EMPTY_TANK = "fault_empty_tank"
     EMERGENCY_THERMAL_CUTOFF = "emergency_thermal_cutoff"
     EMERGENCY_LEAK_LOCKOUT = "emergency_leak_lockout"
+
+
+class LightIntensityMode(StrEnum):
+    """Grow-light intensity control strategy."""
+
+    MANUAL_PERCENT = "manual_percent"
+    PHASE_PRESET = "phase_preset"
+    PPFD_TARGET = "ppfd_target"
+
+
+class LungRoomStatus(StrEnum):
+    """Discrete, Recorder-friendly ENUM states for a Coupled Lung Room."""
+
+    IDLE = "idle"
+    DEHUMIDIFYING = "dehumidifying"
+    HUMIDIFYING = "humidifying"
+    COOLING = "cooling"
+    HEATING = "heating"
+    VENTILATION_BOOST = "ventilation_boost"
+    VENTILATION_THROTTLED = "ventilation_throttled"
+    MOLD_GUARD = "mold_guard"
+    PAUSED_WINDOW_OPEN = "paused_window_open"
+    STANDBY = "standby"
 
 
 class ActuatorRole(StrEnum):
@@ -251,6 +280,7 @@ class ZoneEnvironment:
     co2_ppm: float | None = None
     ppfd_umol: float | None = None
     contact_open: bool = False
+    contact_open_since_utc: datetime | None = None
     leak_detected: bool = False
 
 
@@ -305,6 +335,7 @@ class PhaseProfile:
     dark_period_light_leak_guard: bool = False
     allow_circulation_humidity_boost: bool = True
     enforce_odor_negative_pressure: bool = True
+    default_light_intensity_pct: float = 100.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -328,6 +359,7 @@ class EffectivePhaseTargets:
     dark_period_light_leak_guard: bool
     allow_circulation_humidity_boost: bool
     enforce_odor_negative_pressure: bool
+    default_light_intensity_pct: float = 100.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -390,21 +422,27 @@ class ControllerConfig:
     sunset_ramp_minutes: float = DEFAULT_SUNSET_RAMP_MINUTES
     pre_dark_purge_minutes: float = DEFAULT_PRE_DARK_PURGE_MINUTES
     min_dim_percent: float = DEFAULT_MIN_DIM_PERCENT
+    max_light_intensity_pct: float = DEFAULT_MAX_LIGHT_INTENSITY_PCT
+    light_intensity_mode: LightIntensityMode = LightIntensityMode.MANUAL_PERCENT
     nominal_ppfd_umol: float = DEFAULT_NOMINAL_PPFD_UMOL
     thermal_dim_start_c: float = DEFAULT_THERMAL_DIM_START_TEMP_C
     thermal_critical_shutoff_c: float = DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C
     min_exhaust_pct: float = DEFAULT_MIN_ODOR_EXHAUST_PCT
     max_exhaust_pct: float = DEFAULT_MAX_EXHAUST_PCT
     min_circulation_pct: float = DEFAULT_MIN_CIRCULATION_PCT
+    max_circulation_pct: float = DEFAULT_MAX_CIRCULATION_PCT
     drying_circulation_pct: float = DEFAULT_DRYING_CIRCULATION_PCT
     quiet_hours_enabled: bool = False
     quiet_hours_start: time = time(22, 0)
     quiet_hours_end: time = time(7, 0)
     quiet_max_fan_pct: float = DEFAULT_QUIET_MAX_FAN_PCT
+    quiet_max_circulation_pct: float = DEFAULT_QUIET_MAX_CIRCULATION_PCT
     min_cycle_on_seconds: float = DEFAULT_MIN_CYCLE_ON_SECONDS
     min_cycle_off_seconds: float = DEFAULT_MIN_CYCLE_OFF_SECONDS
     lung_room_max_rh_pct: float = DEFAULT_LUNG_ROOM_MAX_RH_PCT
+    window_open_delay_seconds: float = DEFAULT_WINDOW_OPEN_DELAY_SECONDS
     auto_tending_enabled: bool = False
+    tent_door_open_delay_seconds: float = DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS
     auto_tending_linger_seconds: float = DEFAULT_AUTO_TENDING_LINGER_SECONDS
     inspection_dim_enabled: bool = True
     inspection_light_dim_pct: float = DEFAULT_INSPECTION_LIGHT_DIM_PCT
@@ -437,6 +475,7 @@ class LungRoomDemand:
     throttle_ventilation: bool = False
     desired_ventilation_pct: float | None = None
     close_shading: bool = False
+    room_mold_breach: bool = False
     max_room_rh_pct: float = DEFAULT_LUNG_ROOM_MAX_RH_PCT
     reason_key: str = "optimal"
 

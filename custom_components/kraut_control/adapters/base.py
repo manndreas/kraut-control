@@ -73,7 +73,11 @@ class HardwareAdapter(ABC):
         self._last_applied_command: ActuatorCommand | None = None
 
         if self._override_tracker is not None:
-            self._override_tracker.register_actuator(self._actuator_id, self.watched_entity_ids)
+            self._override_tracker.register_actuator(
+                self._actuator_id,
+                self.watched_entity_ids,
+                convergence_check=self.is_converged_with_last_command,
+            )
 
     @property
     def actuator_id(self) -> str:
@@ -187,6 +191,12 @@ class HardwareAdapter(ABC):
                 expected_state=expected_state,
             )
         return Context()
+
+    def is_converged_with_last_command(self) -> bool:
+        """Return True if live hardware state matches the last command KrautControl dispatched."""
+        if self._last_applied_command is None:
+            return False
+        return self._is_already_converged(self._last_applied_command)
 
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
         """Return True if live Home Assistant state already matches binary ``command``."""

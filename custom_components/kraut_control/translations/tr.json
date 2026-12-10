@@ -36,7 +36,7 @@
     "standby_release_policy": {
       "options": {
         "release_only": "Kontrolü serbest bırak (ev otomasyonu devam eder)",
-        "apply_baseline_preset": "Temel oda ön ayarını uygula"
+        "apply_baseline_preset": "Temel havalandırma durumunu uygula"
       }
     },
     "substrate_type": {
@@ -106,8 +106,8 @@
         "data": {
           "grow_light": "Yetiştirme ışığı veya dimmer",
           "lights_on_time": "Günlük ışık açılış saati",
-          "exhaust_fan": "Egzoz fanı veya UIS hız varlığı",
-          "exhaust_mode_select": "Kontrolcü mod seçici (isteğe bağlı, AC Infinity UIS)",
+          "exhaust_fan": "Egzoz fanı veya hız varlığı",
+          "exhaust_mode_select": "Kontrolcü mod seçici (isteğe bağlı)",
           "exhaust_power_sensor": "Egzoz güç sensörü (isteğe bağlı)",
           "carbon_filter_installed": "Aktif karbon filtre (AKF) takılı",
           "circulation_fans": "Tepe sirkülasyon fan(lar)ı"
@@ -116,7 +116,7 @@
           "grow_light": "Anahtarlanabilir veya kısılabilir ışık, akıllı priz ya da 0-10V sayısal kanal.",
           "lights_on_time": "Fotoperiyot ve gündüz/gece hedefleri için bitki gününün yerel başlangıç saati.",
           "exhaust_fan": "Ana tahliye fanı veya 0-10 hız sayısal varlığı.",
-          "exhaust_mode_select": "Otonom kontrolcü çakışmalarını algılamak için isteğe bağlı AC Infinity UIS mod seçici varlığı.",
+          "exhaust_mode_select": "Otonom kontrolcü çakışmalarını (Auto/VPD/Schedule) algılamak için isteğe bağlı mod varlığı.",
           "exhaust_power_sensor": "Fan çalışmasını doğrulayan isteğe bağlı watt sensörü.",
           "carbon_filter_installed": "Aktif karbonun nemle doymasını önlemek için fide nemini %68 RH ile sınırlar.",
           "circulation_fans": "Kabin içindeki bir veya daha fazla klipsli/tepe fanı."
@@ -157,7 +157,7 @@
         "description": "Kontrol ve konfor parametrelerini ayarlamayı veya isteğe bağlı yardımcı sensörleri bağlamayı seçin.",
         "menu_options": {
           "tuning": "Kontrol, Yaprak VPD ve Sessiz Saatler",
-          "auxiliary_sensors": "İsteğe Bağlı Yardımcı Sensörler"
+          "auxiliary_sensors": "Yardımcı sensörler ve kamera"
         }
       },
       "tuning": {
@@ -175,7 +175,10 @@
           "quiet_hours_start": "Sessiz saatler başlangıcı",
           "quiet_hours_end": "Sessiz saatler bitişi",
           "quiet_max_fan_pct": "Sessiz saatlerde maksimum fan hızı",
-          "electricity_price_per_kwh": "kWh başına elektrik fiyatı"
+          "electricity_price_per_kwh": "kWh başına elektrik fiyatı",
+          "quiet_max_circulation_pct": "Sessiz saatlerde maksimum sirkülasyon hızı",
+          "tent_door_open_delay_seconds": "Kabin kapısı açılma gecikmesi",
+          "register_sidebar_dashboard": "KrautControl panelini yan menüde göster"
         },
         "data_description": {
           "fusion_strategy": "Kabin içindeki birden fazla sıcaklık/nem probunun nasıl ağırlıklandırılacağı.",
@@ -189,11 +192,14 @@
           "quiet_hours_start": "Sessiz saatler fan sınırının yerel başlangıç saati.",
           "quiet_hours_end": "Sessiz saatler fan sınırının yerel bitiş saati.",
           "quiet_max_fan_pct": "Güvenlik limitleri aşılmadıkça sessiz saatlerdeki üst fan hızı sınırı.",
-          "electricity_price_per_kwh": "Yetiştirme maliyeti takibi için Home Assistant para biriminizde kWh başına birim fiyat."
+          "electricity_price_per_kwh": "Yetiştirme maliyeti takibi için Home Assistant para biriminizde kWh başına birim fiyat.",
+          "quiet_max_circulation_pct": "Küf riski olmadıkça sessiz saatlerde sirkülasyon fanı üst sınırı.",
+          "tent_door_open_delay_seconds": "Cihazlar duraklatılmadan önce kapının açık kalması gereken saniye.",
+          "register_sidebar_dashboard": "Canlı KrautControl panelini Home Assistant sol menüsüne otomatik ekler."
         }
       },
       "auxiliary_sensors": {
-        "title": "İsteğe Bağlı Yardımcı Sensörler",
+        "title": "Yardımcı sensörler ve kamera",
         "description": "İsteğe bağlı tepe IR, kapı kontağı, zemin su kaçağı, PPFD, CO2, güç veya dış ortam referans varlıklarını bağlayın.",
         "data": {
           "ir_leaf_temp_sensor": "IR yaprak sıcaklık sensörü",
@@ -202,7 +208,9 @@
           "ppfd_sensor": "Tepe PPFD / Lux ışık sensörü",
           "co2_sensor": "Kabin CO2 sensörü",
           "power_sensor": "Yetiştirme ışığı / kabin güç sensörü",
-          "outdoor_weather_entity": "Dış hava durumu veya referans sensörü"
+          "outdoor_weather_entity": "Dış hava durumu veya referans sensörü",
+          "lux_to_ppfd_factor": "Lux - PPFD dönüşüm katsayısı",
+          "tent_camera": "Kabin kamerası veya anlık görüntü"
         },
         "data_description": {
           "ir_leaf_temp_sensor": "Doğrudan kızılötesi tepe yaprak sıcaklık sensörü (hava sıcaklığının ±5 °C aralığına otomatik sınırlandırılır).",
@@ -211,7 +219,9 @@
           "ppfd_sensor": "Doğru günlük DLI entegrasyonu için canlı fotosentetik foton akısını ölçer.",
           "co2_sensor": "Tepe CO2 konsantrasyonunu ppm cinsinden izler.",
           "power_sensor": "Yetiştirme ışığı watt değerinin tutarlılığını doğrular ve enerji tüketimini takip eder.",
-          "outdoor_weather_entity": "Dış ve iç mutlak nemi (g/m³) karşılaştırmak için kullanılan hava durumu veya dış sensör."
+          "outdoor_weather_entity": "Dış ve iç mutlak nemi (g/m³) karşılaştırmak için kullanılan hava durumu veya dış sensör.",
+          "lux_to_ppfd_factor": "Yalnızca Lux (lx) sensörlerinde kullanılır; ~0,0185 tam spektrum beyaz LED'lere uygundur.",
+          "tent_camera": "Panelde gösterilir. Fotoperiyodik çiçeklenmede kameranın IR gece görüş LED'lerini kapatın."
         }
       }
     }
@@ -250,7 +260,7 @@
             "shading_covers": "Pencere gölgeleme panjur(lar)ı",
             "max_room_rh_pct": "Lung-room küf sınırı (maks. RH)",
             "standby_release_policy": "Bekleme moduna geçiş davranışı",
-            "standby_baseline_preset": "Temel havalandırma ön ayarı"
+            "window_open_delay_seconds": "Pencere / kapı açılma gecikmesi"
           },
           "data_description": {
             "room_name": "Yetiştirme kabininin bulunduğu odanın adı (ör. Bodrum veya Ofis).",
@@ -265,7 +275,7 @@
             "shading_covers": "Yaz güneş ısısı kazancına karşı otomatik kapatılan pencere panjurları.",
             "max_room_rh_pct": "Duvarları ve mobilyaları yoğuşmadan koruyan sert oda nem sınırı.",
             "standby_release_policy": "Bu odadaki tüm kabinler Bekleme moduna geçtiğinde ortak oda donanımına ne olacağı.",
-            "standby_baseline_preset": "'Temel oda ön ayarını uygula' seçildiğinde uygulanan ön ayar adı (ör. low)."
+            "window_open_delay_seconds": "Oda iklimlendirmesi duraklatılmadan önce kapı/pencerenin açık kalma süresi (saniye)."
           }
         },
         "reconfigure": {
@@ -284,7 +294,7 @@
             "shading_covers": "Pencere gölgeleme panjur(lar)ı",
             "max_room_rh_pct": "Lung-room küf sınırı (maks. RH)",
             "standby_release_policy": "Bekleme moduna geçiş davranışı",
-            "standby_baseline_preset": "Temel havalandırma ön ayarı"
+            "window_open_delay_seconds": "Pencere / kapı açılma gecikmesi"
           },
           "data_description": {
             "room_name": "Yetiştirme kabininin bulunduğu odanın adı (ör. Bodrum veya Ofis).",
@@ -299,7 +309,19 @@
             "shading_covers": "Yaz güneş ısısı kazancına karşı otomatik kapatılan pencere panjurları.",
             "max_room_rh_pct": "Duvarları ve mobilyaları yoğuşmadan koruyan sert oda nem sınırı.",
             "standby_release_policy": "Bu odadaki tüm kabinler Bekleme moduna geçtiğinde ortak oda donanımına ne olacağı.",
-            "standby_baseline_preset": "'Temel oda ön ayarını uygula' seçildiğinde uygulanan ön ayar adı (ör. low)."
+            "window_open_delay_seconds": "Oda iklimlendirmesi duraklatılmadan önce kapı/pencerenin açık kalma süresi (saniye)."
+          }
+        },
+        "standby_baseline": {
+          "title": "Bekleme modu temel havalandırması",
+          "description": "Tüm kabinler bekleme moduna geçtiğinde uygulanacak ön ayarı veya fan yüzdesini seçin.",
+          "data": {
+            "standby_baseline_preset": "Bekleme modu havalandırma ön ayarı",
+            "standby_baseline_fan_pct": "Bekleme modu havalandırma hızı"
+          },
+          "data_description": {
+            "standby_baseline_preset": "Bekleme modunda seçilecek ön ayar (ör. Meltem 'low').",
+            "standby_baseline_fan_pct": "Yüzde kontrollü oda fanları için hedef hız yüzdesi (%0–100)."
           }
         }
       },
@@ -419,7 +441,8 @@
             "target_rh_low_pct": "Minimum hedef RH",
             "target_rh_high_pct": "Maksimum hedef RH",
             "target_vpd_low_kpa": "Minimum hedef Leaf VPD",
-            "target_vpd_high_kpa": "Maksimum hedef Leaf VPD"
+            "target_vpd_high_kpa": "Maksimum hedef Leaf VPD",
+            "target_light_intensity_pct": "Hedef ışık yoğunluğu"
           },
           "data_description": {
             "recipe_name": "Yetiştirme kabini aşama seçicide gösterilen benzersiz ad.",
@@ -432,7 +455,8 @@
             "target_rh_low_pct": "Bağıl nem koridorunun alt sınırı.",
             "target_rh_high_pct": "Bağıl nem koridorunun üst sınırı.",
             "target_vpd_low_kpa": "Leaf VPD hedef bandının alt sınırı.",
-            "target_vpd_high_kpa": "Leaf VPD hedef bandının üst sınırı."
+            "target_vpd_high_kpa": "Leaf VPD hedef bandının üst sınırı.",
+            "target_light_intensity_pct": "Faz otomatiği modunda kullanılan nominal dimmer yüzdesi."
           }
         },
         "reconfigure": {
@@ -449,7 +473,8 @@
             "target_rh_low_pct": "Minimum hedef RH",
             "target_rh_high_pct": "Maksimum hedef RH",
             "target_vpd_low_kpa": "Minimum hedef Leaf VPD",
-            "target_vpd_high_kpa": "Maksimum hedef Leaf VPD"
+            "target_vpd_high_kpa": "Maksimum hedef Leaf VPD",
+            "target_light_intensity_pct": "Hedef ışık yoğunluğu"
           },
           "data_description": {
             "recipe_name": "Yetiştirme kabini aşama seçicide gösterilen benzersiz ad.",
@@ -462,7 +487,8 @@
             "target_rh_low_pct": "Bağıl nem koridorunun alt sınırı.",
             "target_rh_high_pct": "Bağıl nem koridorunun üst sınırı.",
             "target_vpd_low_kpa": "Leaf VPD hedef bandının alt sınırı.",
-            "target_vpd_high_kpa": "Leaf VPD hedef bandının üst sınırı."
+            "target_vpd_high_kpa": "Leaf VPD hedef bandının üst sınırı.",
+            "target_light_intensity_pct": "Faz otomatiği modunda kullanılan nominal dimmer yüzdesi."
           }
         }
       },
@@ -544,6 +570,14 @@
           "drying": "Kurutma (60/60)",
           "curing": "Kürleme / Bekleme"
         }
+      },
+      "light_intensity_mode": {
+        "name": "Işık yoğunluğu modu",
+        "state": {
+          "manual_percent": "Sabit maksimum seviye (%)",
+          "phase_preset": "Faza göre otomatik ölçekleme",
+          "ppfd_target": "PPFD sensör hedefi (sınırlı)"
+        }
       }
     },
     "sensor": {
@@ -565,7 +599,8 @@
           "standby": "Bekleme",
           "fault_empty_tank": "Cihaz su tankını kontrol edin",
           "emergency_thermal_cutoff": "Acil termal ışık kesintisi",
-          "emergency_leak_lockout": "Acil su kaçağı kilitlemesi"
+          "emergency_leak_lockout": "Acil su kaçağı kilitlemesi",
+          "inspection_light": "İnceleme ışığı etkin"
         }
       },
       "leaf_vpd": {
@@ -652,6 +687,36 @@
       },
       "reservoir_water_temperature": {
         "name": "Depo su sıcaklığı"
+      },
+      "lung_room_status": {
+        "name": "Oda durumu",
+        "state": {
+          "idle": "Boşta (pasif)",
+          "dehumidifying": "Giriş havası nemi alınıyor",
+          "humidifying": "Giriş havası nemlendiriliyor",
+          "cooling": "Giriş havası soğutuluyor",
+          "heating": "Giriş havası ısıtılıyor",
+          "ventilation_boost": "Oda havalandırması artırıldı",
+          "ventilation_throttled": "Oda havalandırması kısıldı",
+          "mold_guard": "Küf koruması etkin",
+          "paused_window_open": "Duraklatıldı (pencere / kapı açık)",
+          "standby": "Beklemede"
+        }
+      },
+      "lung_room_temperature": {
+        "name": "Oda sıcaklığı"
+      },
+      "lung_room_humidity": {
+        "name": "Oda nemi"
+      },
+      "lung_room_vpd": {
+        "name": "Oda VPD"
+      },
+      "lung_room_dew_point": {
+        "name": "Oda çiy noktası"
+      },
+      "lung_room_moisture_delta": {
+        "name": "Kabin-oda nem farkı"
       }
     },
     "binary_sensor": {
@@ -672,6 +737,9 @@
       },
       "reservoir_nutrient_drift": {
         "name": "Depo EC/pH/sıcaklık sapması"
+      },
+      "lung_room_mold_risk": {
+        "name": "Oda küf / yoğuşma riski"
       }
     },
     "number": {
@@ -698,6 +766,15 @@
       },
       "sunrise_ramp_duration": {
         "name": "Gün doğumu / gün batımı rampası"
+      },
+      "min_circulation_speed": {
+        "name": "Minimum sirkülasyon hızı"
+      },
+      "max_circulation_speed": {
+        "name": "Maksimum sirkülasyon hızı"
+      },
+      "max_light_intensity": {
+        "name": "Maksimum ışık yoğunluğu"
       }
     },
     "switch": {
@@ -886,11 +963,11 @@
       }
     },
     "ac_infinity_mode_conflict": {
-      "title": "{growbox}: {entity_id} üzerinde AC Infinity kontrolcü mod çakışması",
+      "title": "{growbox}: {entity_id} üzerinde harici kontrolcü mod çakışması",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "AC Infinity portunu manuel HA kontrolüne geçir",
+            "title": "Kontrolcü portunu manuel HA kontrolüne geçir",
             "description": "`{entity_id}` şu anda otonom bir dahili kontrolcü modunda (Auto/VPD/Schedule) çalışıyor. KrautControl'ün hızı sorunsuz düzenleyebilmesi için manuel `On` moduna geçirmek üzere gönderin."
           }
         }

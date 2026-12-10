@@ -3,25 +3,70 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 import probatio as vol
-from homeassistant.components import websocket_api
+from homeassistant.components import frontend, websocket_api
 from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
+from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_YAML
+from homeassistant.components.lovelace.dashboard import LovelaceConfig
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.json import cached_json_fragment, json_fragment
 
-from ..const import FRONTEND_STATIC_URL, WS_TYPE_DASHBOARD_CONFIG
+from ..const import (
+    CONF_REGISTER_SIDEBAR_DASHBOARD,
+    DASHBOARD_URL_PATH,
+    DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
+    DOMAIN,
+    FRONTEND_STATIC_URL,
+    WS_TYPE_DASHBOARD_CONFIG,
+)
 from .dashboard import build_dashboard_config, export_dashboard_yaml
 
 __all__ = [
+    "KrautControlLovelaceDashboard",
     "async_setup_frontend",
+    "async_sync_sidebar_dashboard",
     "build_dashboard_config",
     "export_dashboard_yaml",
 ]
 
 _JS_FILE = Path(__file__).resolve().parent / "kraut-control-strategy.js"
 _REGISTERED_KEY = "kraut_control_frontend_registered"
+
+
+class KrautControlLovelaceDashboard(LovelaceConfig):
+    """Auto-updating Python-backed Lovelace dashboard registered in the HA sidebar."""
+
+    @property
+    @override
+    def mode(self) -> str:
+        """Return Lovelace configuration mode."""
+        return MODE_YAML
+
+    @override
+    async def async_get_info(self) -> dict[str, Any]:
+        """Return dashboard metadata summary."""
+        config = build_dashboard_config(self.hass)
+        return {"mode": self.mode, "views": len(config.get("views", []))}
+
+    @override
+    async def async_load(self, force: bool) -> dict[str, Any]:
+        """Generate the latest multi-tent Lovelace configuration."""
+        del force
+        return build_dashboard_config(self.hass)
+
+    @override
+    async def async_json(self, force: bool) -> json_fragment:
+        """Return JSON-serialized Lovelace configuration fragment."""
+        del force
+        return cached_json_fragment(build_dashboard_config(self.hass))
+
+    @callback
+    def notify_updated(self) -> None:
+        """Broadcast Lovelace update event so open browser tabs refresh immediately."""
+        self._config_updated()
 
 
 async def async_setup_frontend(hass: HomeAssistant) -> None:
@@ -52,6 +97,67 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
 
     if DATA_EXTRA_MODULE_URL in hass.data:
         add_extra_js_url(hass, FRONTEND_STATIC_URL)
+
+
+async def async_sync_sidebar_dashboard(
+    hass: HomeAssistant,
+    *,
+    unloading_entry_id: str | None = None,
+) -> None:
+    """Register, refresh, or remove the built-in KrautControl sidebar dashboard."""
+    if LOVELACE_DATA not in hass.data:
+        return
+
+    lovelace_data = hass.data[LOVELACE_DATA]
+    loaded_entries = [
+        entry
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        if entry.entry_id != unloading_entry_id and getattr(entry, "runtime_data", None) is not None
+    ]
+    want_sidebar = any(
+        bool(
+            entry.options.get(
+                CONF_REGISTER_SIDEBAR_DASHBOARD,
+                DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
+            )
+        )
+        for entry in loaded_entries
+    )
+
+    existing = lovelace_data.dashboards.get(DASHBOARD_URL_PATH)
+    if want_sidebar:
+        if existing is not None and not isinstance(existing, KrautControlLovelaceDashboard):
+            return
+        if isinstance(existing, KrautControlLovelaceDashboard):
+            existing.notify_updated()
+        else:
+            lovelace_data.dashboards[DASHBOARD_URL_PATH] = KrautControlLovelaceDashboard(
+                hass,
+                DASHBOARD_URL_PATH,
+                {
+                    "title": "KrautControl",
+                    "icon": "mdi:sprout",
+                    "show_in_sidebar": True,
+                    "require_admin": False,
+                },
+            )
+        frontend.async_register_built_in_panel(
+            hass,
+            "lovelace",
+            sidebar_title="KrautControl",
+            sidebar_icon="mdi:sprout",
+            frontend_url_path=DASHBOARD_URL_PATH,
+            config={"mode": MODE_YAML},
+            require_admin=False,
+            show_in_sidebar=True,
+            update=frontend.async_panel_exists(hass, DASHBOARD_URL_PATH),
+        )
+        return
+
+    if isinstance(existing, KrautControlLovelaceDashboard):
+        lovelace_data.dashboards.pop(DASHBOARD_URL_PATH, None)
+        if frontend.async_panel_exists(hass, DASHBOARD_URL_PATH):
+            frontend.async_remove_panel(hass, DASHBOARD_URL_PATH)
 
 
 @callback

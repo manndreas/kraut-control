@@ -20,7 +20,10 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant, State
 from homeassistant.exceptions import ServiceNotFound
 
-from ..const import DEFAULT_STANDBY_BASELINE_PRESET
+from ..const import (
+    DEFAULT_STANDBY_BASELINE_FAN_PCT,
+    DEFAULT_STANDBY_BASELINE_PRESET,
+)
 from ..engine.models import ActuatorCommand, StandbyReleasePolicy
 from .base import AdapterWriteResult, HardwareAdapter
 
@@ -310,6 +313,28 @@ class RoomVentilationAdapter(HardwareAdapter):
                     blocking=True,
                     context=ctx,
                 )
+            elif snap.primary_entity_id.startswith("number."):
+                try:
+                    restored_val = float(snap.primary_state)
+                except ValueError:
+                    return False
+                if not math.isfinite(restored_val):
+                    return False
+                await self._hass.services.async_call(
+                    "number",
+                    "set_value",
+                    {ATTR_ENTITY_ID: snap.primary_entity_id, "value": restored_val},
+                    blocking=True,
+                    context=ctx,
+                )
+                if snap.extract_entity_id is not None and snap.extract_state is not None:
+                    await self._async_restore_single_fan(
+                        snap.extract_entity_id,
+                        snap.extract_state,
+                        snap.extract_percentage,
+                        None,
+                        ctx=ctx,
+                    )
             else:
                 await self._async_restore_single_fan(
                     snap.primary_entity_id,
@@ -337,6 +362,7 @@ class RoomVentilationAdapter(HardwareAdapter):
         policy: StandbyReleasePolicy,
         *,
         baseline_preset: str = DEFAULT_STANDBY_BASELINE_PRESET,
+        baseline_fan_pct: float | None = None,
     ) -> bool:
         """Execute ADR-2 standby behavior when no active growbox claims the lung room."""
         if policy is StandbyReleasePolicy.RELEASE_ONLY:
@@ -361,35 +387,92 @@ class RoomVentilationAdapter(HardwareAdapter):
                 )
                 return True
 
+            if self._primary_entity_id.startswith("number."):
+                primary = self._hass.states.get(self._primary_entity_id)
+                pct = (
+                    DEFAULT_STANDBY_BASELINE_FAN_PCT
+                    if baseline_fan_pct is None
+                    else min(100.0, max(0.0, baseline_fan_pct))
+                )
+                target_val = _compute_number_value(primary, pct)
+                await self._hass.services.async_call(
+                    "number",
+                    "set_value",
+                    {ATTR_ENTITY_ID: self._primary_entity_id, "value": target_val},
+                    blocking=True,
+                    context=ctx,
+                )
+                if self._extract_entity_id is not None:
+                    await self._async_apply_standby_fan(
+                        self._extract_entity_id,
+                        baseline_preset=baseline_preset,
+                        baseline_fan_pct=baseline_fan_pct,
+                        ctx=ctx,
+                    )
+                return True
+
             for fan_id in self.watched_entity_ids:
-                fan_state = self._hass.states.get(fan_id)
-                features = (
-                    int(fan_state.attributes.get("supported_features", 0)) if fan_state else 0
+                await self._async_apply_standby_fan(
+                    fan_id,
+                    baseline_preset=baseline_preset,
+                    baseline_fan_pct=baseline_fan_pct,
+                    ctx=ctx,
                 )
-                resolved_preset = (
-                    _match_option(fan_state, "preset_modes", baseline_preset)
-                    if (features & FanEntityFeature.PRESET_MODE)
-                    else None
-                )
-                if resolved_preset is not None:
-                    await self._hass.services.async_call(
-                        "fan",
-                        "set_preset_mode",
-                        {ATTR_ENTITY_ID: fan_id, "preset_mode": resolved_preset},
-                        blocking=True,
-                        context=ctx,
-                    )
-                else:
-                    await self._hass.services.async_call(
-                        "fan",
-                        SERVICE_TURN_ON,
-                        {ATTR_ENTITY_ID: fan_id},
-                        blocking=True,
-                        context=ctx,
-                    )
         except ServiceNotFound:
             return False
         return True
+
+    async def _async_apply_standby_fan(
+        self,
+        fan_id: str,
+        *,
+        baseline_preset: str,
+        baseline_fan_pct: float | None,
+        ctx: Any,
+    ) -> None:
+        fan_state = self._hass.states.get(fan_id)
+        features = int(fan_state.attributes.get("supported_features", 0)) if fan_state else 0
+        resolved_preset = (
+            _match_option(fan_state, "preset_modes", baseline_preset)
+            if (features & FanEntityFeature.PRESET_MODE) and baseline_preset
+            else None
+        )
+        if resolved_preset is not None:
+            await self._hass.services.async_call(
+                "fan",
+                "set_preset_mode",
+                {ATTR_ENTITY_ID: fan_id, "preset_mode": resolved_preset},
+                blocking=True,
+                context=ctx,
+            )
+        elif baseline_fan_pct is not None and (features & FanEntityFeature.SET_SPEED):
+            if baseline_fan_pct <= 0.0:
+                await self._hass.services.async_call(
+                    "fan",
+                    SERVICE_TURN_OFF,
+                    {ATTR_ENTITY_ID: fan_id},
+                    blocking=True,
+                    context=ctx,
+                )
+            else:
+                await self._hass.services.async_call(
+                    "fan",
+                    "set_percentage",
+                    {
+                        ATTR_ENTITY_ID: fan_id,
+                        "percentage": round(min(100.0, max(1.0, baseline_fan_pct))),
+                    },
+                    blocking=True,
+                    context=ctx,
+                )
+        else:
+            await self._hass.services.async_call(
+                "fan",
+                SERVICE_TURN_ON,
+                {ATTR_ENTITY_ID: fan_id},
+                blocking=True,
+                context=ctx,
+            )
 
     def _resolve_select_options(self, primary: State | None) -> tuple[str, tuple[str, ...]]:
         default_off = self._preset_options[0] if self._preset_options else "inactive"
@@ -420,6 +503,17 @@ class RoomVentilationAdapter(HardwareAdapter):
                 return True, round((idx / len(active)) * 100.0, 1), primary.last_changed
             return True, 100.0, primary.last_changed
 
+        if self._primary_entity_id.startswith("number."):
+            try:
+                raw_val = float(primary.state)
+            except ValueError:
+                return False, None, None
+            if not math.isfinite(raw_val):
+                return False, None, None
+            min_v, max_v, _ = _number_bounds(primary)
+            pct = min(100.0, max(0.0, round(((raw_val - min_v) / (max_v - min_v)) * 100.0, 1)))
+            return pct > 0.0, pct, primary.last_changed
+
         is_on = primary.state == STATE_ON
         raw_pct = _finite_num(primary.attributes.get("percentage"))
         pct = raw_pct if raw_pct is not None else (100.0 if is_on else 0.0)
@@ -428,6 +522,12 @@ class RoomVentilationAdapter(HardwareAdapter):
     def _select_target_option(self, primary: State | None, command: ActuatorCommand) -> str:
         off_opt, active = self._resolve_select_options(primary)
         if not command.turn_on or (command.level_pct is not None and command.level_pct <= 0.0):
+            if (
+                command.reason_key == "arbiter_throttle_for_humidification"
+                and off_opt.strip().lower() == "inactive"
+                and active
+            ):
+                return active[0]
             return off_opt
         if command.preset_mode is not None:
             return command.preset_mode
@@ -465,13 +565,32 @@ class RoomVentilationAdapter(HardwareAdapter):
         primary = states[0]
         if self._primary_entity_id.startswith("select."):
             return primary.state == self._select_target_option(primary, command)
+        if self._primary_entity_id.startswith("number."):
+            try:
+                raw_val = float(primary.state)
+            except ValueError:
+                return False
+            if not math.isfinite(raw_val):
+                return False
+            _, _, step = _number_bounds(primary)
+            eff_pct = (
+                0.0
+                if (
+                    not command.turn_on
+                    or (command.level_pct is not None and command.level_pct <= 0.0)
+                )
+                else (100.0 if command.level_pct is None else command.level_pct)
+            )
+            target_val = _compute_number_value(primary, eff_pct)
+            num_ok = abs(raw_val - target_val) <= max(step * 0.5, 1e-6)
+            return num_ok and all(self._is_fan_converged(st, command) for st in states[1:])
         return all(self._is_fan_converged(st, command) for st in states)
 
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
-        ctx = self._new_context()
         if self._primary_entity_id.startswith("select."):
             primary = self._hass.states.get(self._primary_entity_id)
             option = self._select_target_option(primary, command)
+            ctx = self._new_context(expected_state=option)
 
             await self._hass.services.async_call(
                 "select",
@@ -482,6 +601,39 @@ class RoomVentilationAdapter(HardwareAdapter):
             )
             return AdapterWriteResult(dispatched=True)
 
+        if self._primary_entity_id.startswith("number."):
+            primary = self._hass.states.get(self._primary_entity_id)
+            eff_pct = (
+                0.0
+                if (
+                    not command.turn_on
+                    or (command.level_pct is not None and command.level_pct <= 0.0)
+                )
+                else (100.0 if command.level_pct is None else command.level_pct)
+            )
+            target_val = _compute_number_value(primary, eff_pct)
+            ctx = self._new_context()
+            await self._hass.services.async_call(
+                "number",
+                "set_value",
+                {ATTR_ENTITY_ID: self._primary_entity_id, "value": target_val},
+                blocking=True,
+                context=ctx,
+            )
+            if self._extract_entity_id is not None:
+                await self._async_drive_fan(self._extract_entity_id, command, ctx=ctx)
+            return AdapterWriteResult(dispatched=True)
+
+        ctx = self._new_context(
+            expected_state=(
+                STATE_OFF
+                if (
+                    not command.turn_on
+                    or (command.level_pct is not None and command.level_pct <= 0.0)
+                )
+                else STATE_ON
+            )
+        )
         for fan_id in self.watched_entity_ids:
             await self._async_drive_fan(fan_id, command, ctx=ctx)
         return AdapterWriteResult(dispatched=True)
@@ -603,3 +755,22 @@ def _attr_float(state: State | None, key: str, default: float) -> float:
         return default
     val = _finite_num(state.attributes.get(key))
     return val if val is not None else default
+
+
+def _number_bounds(state: State | None) -> tuple[float, float, float]:
+    if state is None:
+        return 0.0, 100.0, 1.0
+    min_v = _attr_float(state, "min", 0.0)
+    max_v = _attr_float(state, "max", 100.0)
+    step = _attr_float(state, "step", 1.0)
+    return min_v, max(min_v + 1e-6, max_v), max(1e-6, step)
+
+
+def _compute_number_value(state: State | None, pct: float) -> float:
+    min_v, max_v, step = _number_bounds(state)
+    clamped_pct = min(100.0, max(0.0, pct))
+    if clamped_pct <= 0.0:
+        return min_v
+    raw_target = min_v + (clamped_pct / 100.0) * (max_v - min_v)
+    steps = round((raw_target - min_v) / step)
+    return min(max_v, max(min_v, round(min_v + steps * step, 4)))

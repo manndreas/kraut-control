@@ -4,13 +4,16 @@
 from __future__ import annotations
 
 from homeassistant.components.select import SelectEntity
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .const import CONF_PPFD_SENSOR, OPT_LIGHT_INTENSITY_MODE
 from .coordinator import KrautControlCoordinator
-from .engine import OperatingMode
+from .engine import LightIntensityMode, OperatingMode
 from .entity import KrautControlEntity
 from .models import KrautControlConfigEntry
+from .number import has_dimmable_grow_light
 
 PARALLEL_UPDATES = 0
 
@@ -23,12 +26,13 @@ async def async_setup_entry(
     """Set up KrautControl select entities."""
     del hass
     coordinator = entry.runtime_data.coordinator
-    async_add_entities(
-        [
-            KrautControlOperatingModeSelect(coordinator),
-            KrautControlGrowthPhaseSelect(coordinator),
-        ]
-    )
+    entities: list[SelectEntity] = [
+        KrautControlOperatingModeSelect(coordinator),
+        KrautControlGrowthPhaseSelect(coordinator),
+    ]
+    if has_dimmable_grow_light(coordinator):
+        entities.append(KrautControlLightIntensityModeSelect(coordinator))
+    async_add_entities(entities)
 
 
 class KrautControlOperatingModeSelect(KrautControlEntity, SelectEntity):
@@ -71,3 +75,44 @@ class KrautControlGrowthPhaseSelect(KrautControlEntity, SelectEntity):
     async def async_select_option(self, option: str) -> None:
         """Activate the selected lifecycle phase or custom recipe."""
         await self.coordinator.async_select_phase_option(option)
+
+
+class KrautControlLightIntensityModeSelect(KrautControlEntity, SelectEntity):
+    """CONFIG selector choosing between fixed max %, phase-scaled %, and opt-in PPFD target."""
+
+    _attr_translation_key = "light_intensity_mode"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: KrautControlCoordinator) -> None:
+        super().__init__(coordinator, "light_intensity_mode")
+
+    @property
+    def options(self) -> list[str]:
+        """Return available light intensity modes (unlocks PPFD mode when sensor exists)."""
+        available = [
+            LightIntensityMode.MANUAL_PERCENT.value,
+            LightIntensityMode.PHASE_PRESET.value,
+        ]
+        if self.coordinator.entry.options.get(CONF_PPFD_SENSOR):
+            available.append(LightIntensityMode.PPFD_TARGET.value)
+        return available
+
+    @property
+    def current_option(self) -> str:
+        """Return the active light intensity control strategy."""
+        raw = str(
+            self.coordinator.entry.options.get(
+                OPT_LIGHT_INTENSITY_MODE,
+                LightIntensityMode.MANUAL_PERCENT.value,
+            )
+        )
+        if raw in self.options:
+            return raw
+        return LightIntensityMode.MANUAL_PERCENT.value
+
+    async def async_select_option(self, option: str) -> None:
+        """Persist the selected light intensity strategy without reloading the entry."""
+        if option not in self.options:
+            msg = f"Unsupported light_intensity_mode '{option}'"
+            raise ValueError(msg)
+        await self.coordinator.async_update_option_value(OPT_LIGHT_INTENSITY_MODE, option)

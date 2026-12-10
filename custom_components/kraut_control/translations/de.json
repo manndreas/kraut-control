@@ -36,7 +36,7 @@
     "standby_release_policy": {
       "options": {
         "release_only": "Steuerung freigeben (Hausautomation übernimmt)",
-        "apply_baseline_preset": "Basis-Lüftungsstufe setzen"
+        "apply_baseline_preset": "Basis-Lüftungszustand im Standby setzen"
       }
     },
     "substrate_type": {
@@ -106,20 +106,20 @@
         "data": {
           "grow_light": "Grow-Lampe oder Dimmer",
           "lights_on_time": "Täglicher Start der Lichtphase",
-          "exhaust_fan": "Abluftventilator oder UIS-Stufe",
-          "exhaust_mode_select": "Controller-Modus-Auswahl (optional, AC Infinity UIS)",
+          "exhaust_fan": "Abluftventilator oder Drehzahl-Entität",
+          "exhaust_mode_select": "Controller-Modus-Auswahl (optional)",
           "exhaust_power_sensor": "Leistungssensor Abluft (optional)",
           "carbon_filter_installed": "Aktivkohlefilter (AKF) verbaut",
           "circulation_fans": "Umluftventilator(en)"
         },
         "data_description": {
-          "grow_light": "Schalt- oder dimmbare Lampe, Schaltsteckdose oder 0-10V-Kanal.",
+          "grow_light": "Schalt- oder dimmbare Lampe, Schaltsteckdose, 0-10V-Kanal oder Stufen-Auswahl.",
           "lights_on_time": "Uhrzeit des Sonnenaufgangs im Zelt für Photoperiode und Tag/Nacht-Sollwerte.",
-          "exhaust_fan": "Haupt-Abluftlüfter oder 0-10 Stufen-Entität.",
-          "exhaust_mode_select": "Optionale AC-Infinity-Modus-Entität zur Erkennung interner Automatik-Konflikte.",
+          "exhaust_fan": "Haupt-Abluftlüfter, stufenlose Drehzahl-Entität oder mehrstufige Auswahl.",
+          "exhaust_mode_select": "Optionale Modus-Entität eines externen Controllers zur Erkennung interner Automatik-Konflikte (Auto/VPD/Schedule).",
           "exhaust_power_sensor": "Optionaler Watt-Sensor zur Funktionsüberwachung der Abluft.",
           "carbon_filter_installed": "Begrenzt die Sämlings-Luftfeuchte auf max. 68 % RLF zum Schutz der Aktivkohle.",
-          "circulation_fans": "Ein oder mehrere Clip-/Umluftventilatoren im Zelt."
+          "circulation_fans": "Ein oder mehrere Clip-/Umluftventilatoren, Schaltsteckdosen oder Stufen-Entitäten im Zelt."
         }
       },
       "climate": {
@@ -157,7 +157,7 @@
         "description": "Wähle zwischen Feineinstellungen für Regelung & Komfort oder optionalen Zusatzsensoren.",
         "menu_options": {
           "tuning": "Regelung, Blatt-VPD & Nachtruhe",
-          "auxiliary_sensors": "Optionale Zusatzsensoren"
+          "auxiliary_sensors": "Optionale Zusatzsensoren & Kamera"
         }
       },
       "tuning": {
@@ -174,8 +174,11 @@
           "quiet_hours_enabled": "Schlafzimmer-Nachtruhe aktivieren",
           "quiet_hours_start": "Beginn der Nachtruhe",
           "quiet_hours_end": "Ende der Nachtruhe",
-          "quiet_max_fan_pct": "Maximale Lüfterstufe während der Nachtruhe",
-          "electricity_price_per_kwh": "Strompreis pro kWh"
+          "quiet_max_fan_pct": "Maximale Abluftstufe während der Nachtruhe",
+          "quiet_max_circulation_pct": "Maximale Umluftstufe während der Nachtruhe",
+          "tent_door_open_delay_seconds": "Entprellzeit für Zelttür-Kontakt",
+          "electricity_price_per_kwh": "Strompreis pro kWh",
+          "register_sidebar_dashboard": "KrautControl-Dashboard in der Seitenleiste anzeigen"
         },
         "data_description": {
           "fusion_strategy": "Gewichtung mehrerer Temperatur- und Feuchtesonden im Zelt.",
@@ -185,33 +188,40 @@
           "autoflower_hours_on": "Lichtstunden pro Tag über alle Wachstums- und Blütephasen bei Autoflowers.",
           "propagation_dome_used": "Erlaubt höhere Sämlings-Sollwerte ohne Sättigung des Zelt-Aktivkohlefilters.",
           "manual_hold_minutes": "Minuten, für die ein manuell verstellter Aktor pausiert, bevor der Autopilot übernimmt.",
-          "quiet_hours_enabled": "Begrenzt die Abluftdrehzahl in Ruhezeiten, solange keine Sicherheitsgrenze greift.",
+          "quiet_hours_enabled": "Begrenzt Abluft- und Umluftdrehzahl in Ruhezeiten, solange keine Sicherheitsgrenze greift.",
           "quiet_hours_start": "Lokale Startzeit der Lüfterbegrenzung.",
           "quiet_hours_end": "Lokale Endzeit der Lüfterbegrenzung.",
-          "quiet_max_fan_pct": "Maximale Lüfterleistung während der Nachtruhe ohne Sicherheitsalarm.",
-          "electricity_price_per_kwh": "Arbeitspreis pro kWh in deiner Home-Assistant-Währung zur Kostenberechnung pro Grow."
+          "quiet_max_fan_pct": "Maximale Abluftleistung während der Nachtruhe ohne Sicherheitsalarm.",
+          "quiet_max_circulation_pct": "Maximale Umluftleistung während der Nachtruhe (wird bei Schimmelrisiko überstimmt).",
+          "tent_door_open_delay_seconds": "Sekunden, die die Zelttür offen stehen muss, bevor der Pflegemodus Aktoren umschaltet.",
+          "electricity_price_per_kwh": "Arbeitspreis pro kWh in deiner Home-Assistant-Währung zur Kostenberechnung pro Grow.",
+          "register_sidebar_dashboard": "Blendet das automatisch aktualisierte KrautControl-Dashboard direkt links in Home Assistant ein."
         }
       },
       "auxiliary_sensors": {
-        "title": "Optionale Zusatzsensoren",
-        "description": "Optionale IR-Blatt-, Türkontakt-, Wasserleck-, PPFD-, CO2-, Leistungs- oder Außenwetter-Sensoren verknüpfen.",
+        "title": "Optionale Zusatzsensoren & Kamera",
+        "description": "Optionale IR-Blatt-, Türkontakt-, Wasserleck-, PPFD-/Lux-, CO2-, Leistungs-, Kamera- oder Außenwetter-Entitäten verknüpfen.",
         "data": {
           "ir_leaf_temp_sensor": "IR-Blatttemperatursensor",
           "tent_door_sensor": "Zelttür- / Reißverschluss-Kontaktsensor",
           "leak_sensor": "Wasserleck-Sensor am Boden",
           "ppfd_sensor": "PPFD- / Lux-Lichtsensor am Blätterdach",
+          "lux_to_ppfd_factor": "Umrechnungsfaktor Lux zu PPFD",
           "co2_sensor": "Zelt-CO2-Sensor",
           "power_sensor": "Leistungssensor (Grow-Lampe / Zelt)",
-          "outdoor_weather_entity": "Außenwetter- oder Außenreferenz-Sensor"
+          "outdoor_weather_entity": "Außenwetter- oder Außenreferenz-Sensor",
+          "tent_camera": "Zelt-Kamera oder Snapshot-Bild"
         },
         "data_description": {
           "ir_leaf_temp_sensor": "Direkter Infrarot-Blattsensor (automatisch auf ±5 °C um Lufttemperatur begrenzt).",
           "tent_door_sensor": "Meldet Störlicht in der Blüte-Dunkelphase und aktiviert optional den Pflegemodus.",
           "leak_sensor": "Sperrt bei Feuchteerkennung sofort alle Bewässerungspumpen und Ventile.",
-          "ppfd_sensor": "Misst die reale Lichtintensität zur präzisen täglichen DLI-Berechnung.",
+          "ppfd_sensor": "Misst die Lichtintensität (PPFD oder automatisch umgerechnete Lux) für DLI und optionale PPFD-Regelung.",
+          "lux_to_ppfd_factor": "Wird nur bei Lux-Sensoren (lx) angewendet; ~0,0185 entspricht weißen Vollspektrum-LEDs.",
           "co2_sensor": "Erfasst die CO2-Konzentration im Zelt in ppm.",
           "power_sensor": "Prüft die Leistungsaufnahme der Lampe auf Plausibilität und zählt kWh pro Run.",
-          "outdoor_weather_entity": "Wetter- oder Außensensor zum Vergleich der absoluten Außenfeuchte (g/m³)."
+          "outdoor_weather_entity": "Wetter- oder Außensensor zum Vergleich der absoluten Außenfeuchte (g/m³).",
+          "tent_camera": "Erscheint direkt im KrautControl-Dashboard. Wichtig: IR-Nachtsicht-LEDs der Kamera bei photoperiodischer Blüte deaktivieren (Störlichtschutz)!"
         }
       }
     }
@@ -236,36 +246,36 @@
         },
         "details": {
           "title": "Lung Room konfigurieren",
-          "description": "Raumsensoren, Fensterkontakte und Raumlüftung/-klima verknüpfen, damit Zelt und Raum physikalisch zusammenarbeiten.",
+          "description": "Raumsensoren, Fenster-/Türkontakte und Raumlüftung/-klima verknüpfen, damit Zelt und Raum physikalisch zusammenarbeiten.",
           "data": {
             "room_name": "Raumname",
             "room_temp_sensors": "Raum-Temperatursensor(en)",
             "room_humidity_sensors": "Raum-Luftfeuchtesensor(en)",
             "window_sensors": "Fenster- / Türkontaktsensor(en)",
-            "room_ventilation_entity": "Raumlüftung (Meltem-Auswahl oder Zuluftventilator)",
+            "window_open_delay_seconds": "Entprellzeit für Fenster- / Türkontakt",
+            "room_ventilation_entity": "Raumlüftung (Lüfter, Drehzahl-Entität oder Meltem-Schnellmodus)",
             "room_extract_fan": "Zweiter Abluftventilator im Raum (optional)",
             "room_dehumidifier": "Raum-Luftentfeuchter",
             "room_humidifier": "Raum-Luftbefeuchter",
             "room_climate": "Raumheizung / Klimaanlage",
             "shading_covers": "Fenster-Beschattung / Rollläden",
             "max_room_rh_pct": "Raum-Schimmelschutzgrenze (max. RLF)",
-            "standby_release_policy": "Verhalten im Standby",
-            "standby_baseline_preset": "Basis-Lüftungsstufe im Standby"
+            "standby_release_policy": "Verhalten im Standby"
           },
           "data_description": {
             "room_name": "Name des Aufstellraums (z. B. Keller oder Arbeitszimmer).",
             "room_temp_sensors": "Ein oder mehrere Temperatursensoren im Aufstellraum.",
             "room_humidity_sensors": "Ein oder mehrere Luftfeuchtesensoren im Aufstellraum.",
-            "window_sensors": "Pausiert Raumheizung, Klimaanlage und Befeuchtung bei geöffnetem Fenster.",
-            "room_ventilation_entity": "Preset-Auswahl (z. B. Meltem) oder primärer Raumlüfter.",
+            "window_sensors": "Pausiert Raumheizung, Klimaanlage und Befeuchtung bei dauerhaft geöffnetem Fenster oder geöffneter Tür.",
+            "window_open_delay_seconds": "Sekunden, die ein Fenster oder eine Zimmertür offen bleiben muss, bevor Raumgeräte pausieren (verhindert Schalten beim kurzen Durchgehen).",
+            "room_ventilation_entity": "Primärer Raumlüfter, Drehzahl-Entität oder Meltem-Schnellmodus-Auswahl.",
             "room_extract_fan": "Optionaler zweiter Lüfter für getrennte Zu-/Abluftgeräte.",
             "room_dehumidifier": "Schaltsteckdose oder Entfeuchter-Entität im Aufstellraum.",
             "room_humidifier": "Luftbefeuchter zur Konditionierung der Ansaugluft.",
             "room_climate": "Heizkörperthermostat, Raumheizung oder Split-Klimagerät.",
             "shading_covers": "Rollläden zum automatischen Hitzeschutz bei starker Sommersonne.",
             "max_room_rh_pct": "Strikte Feuchteobergrenze zum Schutz von Wänden und Bausubstanz vor Schimmel.",
-            "standby_release_policy": "Aktion für geteilte Raumgeräte, sobald alle Zelte im Raum im Standby sind.",
-            "standby_baseline_preset": "Preset-Name bei Auswahl von 'Basis-Lüftungsstufe setzen' (z. B. low)."
+            "standby_release_policy": "Aktion für geteilte Raumgeräte, sobald alle Zelte im Raum im Standby sind."
           }
         },
         "reconfigure": {
@@ -276,30 +286,42 @@
             "room_temp_sensors": "Raum-Temperatursensor(en)",
             "room_humidity_sensors": "Raum-Luftfeuchtesensor(en)",
             "window_sensors": "Fenster- / Türkontaktsensor(en)",
-            "room_ventilation_entity": "Raumlüftung (Meltem-Auswahl oder Zuluftventilator)",
+            "window_open_delay_seconds": "Entprellzeit für Fenster- / Türkontakt",
+            "room_ventilation_entity": "Raumlüftung (Lüfter, Drehzahl-Entität oder Meltem-Schnellmodus)",
             "room_extract_fan": "Zweiter Abluftventilator im Raum (optional)",
             "room_dehumidifier": "Raum-Luftentfeuchter",
             "room_humidifier": "Raum-Luftbefeuchter",
             "room_climate": "Raumheizung / Klimaanlage",
             "shading_covers": "Fenster-Beschattung / Rollläden",
             "max_room_rh_pct": "Raum-Schimmelschutzgrenze (max. RLF)",
-            "standby_release_policy": "Verhalten im Standby",
-            "standby_baseline_preset": "Basis-Lüftungsstufe im Standby"
+            "standby_release_policy": "Verhalten im Standby"
           },
           "data_description": {
             "room_name": "Name des Aufstellraums (z. B. Keller oder Arbeitszimmer).",
             "room_temp_sensors": "Ein oder mehrere Temperatursensoren im Aufstellraum.",
             "room_humidity_sensors": "Ein oder mehrere Luftfeuchtesensoren im Aufstellraum.",
-            "window_sensors": "Pausiert Raumheizung, Klimaanlage und Befeuchtung bei geöffnetem Fenster.",
-            "room_ventilation_entity": "Preset-Auswahl (z. B. Meltem) oder primärer Raumlüfter.",
+            "window_sensors": "Pausiert Raumheizung, Klimaanlage und Befeuchtung bei dauerhaft geöffnetem Fenster oder geöffneter Tür.",
+            "window_open_delay_seconds": "Sekunden, die ein Fenster oder eine Zimmertür offen bleiben muss, bevor Raumgeräte pausieren (verhindert Schalten beim kurzen Durchgehen).",
+            "room_ventilation_entity": "Primärer Raumlüfter, Drehzahl-Entität oder Meltem-Schnellmodus-Auswahl.",
             "room_extract_fan": "Optionaler zweiter Lüfter für getrennte Zu-/Abluftgeräte.",
             "room_dehumidifier": "Schaltsteckdose oder Entfeuchter-Entität im Aufstellraum.",
             "room_humidifier": "Luftbefeuchter zur Konditionierung der Ansaugluft.",
             "room_climate": "Heizkörperthermostat, Raumheizung oder Split-Klimagerät.",
             "shading_covers": "Rollläden zum automatischen Hitzeschutz bei starker Sommersonne.",
             "max_room_rh_pct": "Strikte Feuchteobergrenze zum Schutz von Wänden und Bausubstanz vor Schimmel.",
-            "standby_release_policy": "Aktion für geteilte Raumgeräte, sobald alle Zelte im Raum im Standby sind.",
-            "standby_baseline_preset": "Preset-Name bei Auswahl von 'Basis-Lüftungsstufe setzen' (z. B. low)."
+            "standby_release_policy": "Aktion für geteilte Raumgeräte, sobald alle Zelte im Raum im Standby sind."
+          }
+        },
+        "standby_baseline": {
+          "title": "Basis-Lüftung im Standby",
+          "description": "Wähle den Schnellmodus/Preset oder die Lüfterleistung in %, die gesetzt wird, sobald alle Growboxen in diesem Raum im Standby sind.",
+          "data": {
+            "standby_baseline_preset": "Basis-Preset im Standby",
+            "standby_baseline_fan_pct": "Basis-Lüfterleistung im Standby"
+          },
+          "data_description": {
+            "standby_baseline_preset": "Preset oder Schnellmodus deiner Raumlüftung für den Standby-Betrieb (z. B. Meltem 'low').",
+            "standby_baseline_fan_pct": "Lüfterleistung in % (0–100 %) für prozentgesteuerte Raumlüfter ohne Preset-Modi."
           }
         }
       },
@@ -419,7 +441,8 @@
             "target_rh_low_pct": "Ziel-Luftfeuchte Minimum",
             "target_rh_high_pct": "Ziel-Luftfeuchte Maximum",
             "target_vpd_low_kpa": "Ziel-Blatt-VPD Minimum",
-            "target_vpd_high_kpa": "Ziel-Blatt-VPD Maximum"
+            "target_vpd_high_kpa": "Ziel-Blatt-VPD Maximum",
+            "target_light_intensity_pct": "Ziel-Lichtintensität"
           },
           "data_description": {
             "recipe_name": "Eindeutiger Name in der Phasenauswahl der Growbox.",
@@ -432,7 +455,8 @@
             "target_rh_low_pct": "Untergrenze des relativen Luftfeuchtekorridors.",
             "target_rh_high_pct": "Obergrenze des relativen Luftfeuchtekorridors.",
             "target_vpd_low_kpa": "Untergrenze des Blatt-VPD-Zielbands.",
-            "target_vpd_high_kpa": "Obergrenze des Blatt-VPD-Zielbands."
+            "target_vpd_high_kpa": "Obergrenze des Blatt-VPD-Zielbands.",
+            "target_light_intensity_pct": "Standard-Dimmstufe in % für dieses Rezept im Modus 'Phasen-Automatik'."
           }
         },
         "reconfigure": {
@@ -449,7 +473,8 @@
             "target_rh_low_pct": "Ziel-Luftfeuchte Minimum",
             "target_rh_high_pct": "Ziel-Luftfeuchte Maximum",
             "target_vpd_low_kpa": "Ziel-Blatt-VPD Minimum",
-            "target_vpd_high_kpa": "Ziel-Blatt-VPD Maximum"
+            "target_vpd_high_kpa": "Ziel-Blatt-VPD Maximum",
+            "target_light_intensity_pct": "Ziel-Lichtintensität"
           },
           "data_description": {
             "recipe_name": "Eindeutiger Name in der Phasenauswahl der Growbox.",
@@ -462,7 +487,8 @@
             "target_rh_low_pct": "Untergrenze des relativen Luftfeuchtekorridors.",
             "target_rh_high_pct": "Obergrenze des relativen Luftfeuchtekorridors.",
             "target_vpd_low_kpa": "Untergrenze des Blatt-VPD-Zielbands.",
-            "target_vpd_high_kpa": "Obergrenze des Blatt-VPD-Zielbands."
+            "target_vpd_high_kpa": "Obergrenze des Blatt-VPD-Zielbands.",
+            "target_light_intensity_pct": "Standard-Dimmstufe in % für dieses Rezept im Modus 'Phasen-Automatik'."
           }
         }
       },
@@ -544,6 +570,14 @@
           "drying": "Trocknung (60/60)",
           "curing": "Curing / Standby"
         }
+      },
+      "light_intensity_mode": {
+        "name": "Lichtregelungs-Modus",
+        "state": {
+          "manual_percent": "Feste Maximalstufe (%)",
+          "phase_preset": "Phasen-Automatik",
+          "ppfd_target": "PPFD-Sensorregelung (begrenzt)"
+        }
       }
     },
     "sensor": {
@@ -560,6 +594,7 @@
           "paused_door_open": "Pausiert (Zelttür offen)",
           "paused_window_open": "Pausiert (Raumfenster offen)",
           "paused_maintenance": "Wartungspause",
+          "inspection_light": "Inspektionslicht aktiv",
           "manual_override": "Manuelle Übersteuerung",
           "advisor_observing": "Advisor beobachtet",
           "standby": "Standby",
@@ -616,8 +651,38 @@
       "run_electricity_cost": {
         "name": "Stromkosten (Run)"
       },
+      "lung_room_status": {
+        "name": "Raum-Status",
+        "state": {
+          "idle": "Bereit (Passiv)",
+          "dehumidifying": "Entfeuchtet Ansaugluft",
+          "humidifying": "Befeuchtet Ansaugluft",
+          "cooling": "Kühlt Ansaugluft",
+          "heating": "Heizt Ansaugluft",
+          "ventilation_boost": "Raumlüftung erhöht",
+          "ventilation_throttled": "Raumlüftung gedrosselt",
+          "mold_guard": "Schimmelschutz aktiv",
+          "paused_window_open": "Pausiert (Fenster / Tür offen)",
+          "standby": "Standby"
+        }
+      },
+      "lung_room_temperature": {
+        "name": "Raum-Temperatur"
+      },
+      "lung_room_humidity": {
+        "name": "Raum-Luftfeuchte"
+      },
+      "lung_room_vpd": {
+        "name": "Raum-VPD"
+      },
+      "lung_room_dew_point": {
+        "name": "Raum-Taupunkt"
+      },
       "lung_room_absolute_humidity": {
         "name": "Raum Absolute Luftfeuchte"
+      },
+      "lung_room_moisture_delta": {
+        "name": "Feuchtedifferenz Zelt-Raum"
       },
       "curing_jar_humidity": {
         "name": "Glas-Luftfeuchte"
@@ -664,6 +729,9 @@
       "drying_equilibrium_ready": {
         "name": "Trocknungs-Gleichgewicht erreicht"
       },
+      "lung_room_mold_risk": {
+        "name": "Raum-Schimmel- / Kondensationsrisiko"
+      },
       "curing_burp_needed": {
         "name": "Glas lüften (Burp nötig)"
       },
@@ -695,6 +763,15 @@
       },
       "max_exhaust_speed": {
         "name": "Maximale Abluftstufe"
+      },
+      "min_circulation_speed": {
+        "name": "Minimale Umluftstufe"
+      },
+      "max_circulation_speed": {
+        "name": "Maximale Umluftstufe"
+      },
+      "max_light_intensity": {
+        "name": "Maximale Lichtintensität"
       },
       "sunrise_ramp_duration": {
         "name": "Sonnenauf-/untergangs-Rampe"
@@ -886,11 +963,11 @@
       }
     },
     "ac_infinity_mode_conflict": {
-      "title": "{growbox}: AC-Infinity-Moduskonflikt auf {entity_id}",
+      "title": "{growbox}: Externer Controller-Moduskonflikt auf {entity_id}",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "AC-Infinity-Port auf manuelle HA-Steuerung stellen",
+            "title": "Controller-Port auf manuelle HA-Steuerung stellen",
             "description": "`{entity_id}` läuft aktuell in einem internen Automatikmodus (Auto/VPD/Schedule). Bestätigen, um auf `On` umzuschalten, damit KrautControl konfliktfrei regeln kann."
           }
         }

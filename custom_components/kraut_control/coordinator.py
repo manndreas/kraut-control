@@ -54,6 +54,7 @@ from .const import (
     CONF_IRRIGATION_MODE,
     CONF_LEAK_SENSOR,
     CONF_LIGHTS_ON_TIME,
+    CONF_LUX_TO_PPFD_FACTOR,
     CONF_MAX_PULSE_WATCHDOG_SECONDS,
     CONF_MAX_ROOM_RH_PCT,
     CONF_MIN_DIM_PERCENT,
@@ -70,6 +71,7 @@ from .const import (
     CONF_QUIET_HOURS_ENABLED,
     CONF_QUIET_HOURS_END,
     CONF_QUIET_HOURS_START,
+    CONF_QUIET_MAX_CIRCULATION_PCT,
     CONF_QUIET_MAX_FAN_PCT,
     CONF_RECIPE_NAME,
     CONF_RESERVOIR_EMPTY_SENSOR,
@@ -82,16 +84,20 @@ from .const import (
     CONF_ROOM_VENTILATION_ENTITY,
     CONF_SHADING_COVERS,
     CONF_SOIL_MOISTURE_SENSOR,
+    CONF_STANDBY_BASELINE_FAN_PCT,
     CONF_STANDBY_BASELINE_PRESET,
     CONF_STANDBY_RELEASE_POLICY,
     CONF_SUBSTRATE_TYPE,
+    CONF_TARGET_LIGHT_INTENSITY_PCT,
     CONF_TARGET_RH_HIGH_PCT,
     CONF_TARGET_RH_LOW_PCT,
     CONF_TARGET_VPD_HIGH_KPA,
     CONF_TARGET_VPD_LOW_KPA,
     CONF_TEMP_SENSORS,
+    CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
     CONF_TENT_DOOR_SENSOR,
     CONF_WATER_TEMP_SENSOR,
+    CONF_WINDOW_OPEN_DELAY_SECONDS,
     CONF_WINDOW_SENSORS,
     CONF_ZONE_NAME,
     DEFAULT_AUTOFLOWER_HOURS_ON,
@@ -102,24 +108,35 @@ from .const import (
     DEFAULT_INTERVAL_HOURS,
     DEFAULT_LIGHTS_ON_TIME,
     DEFAULT_LUNG_ROOM_MAX_RH_PCT,
+    DEFAULT_LUX_TO_PPFD_FACTOR,
     DEFAULT_MAINTENANCE_PAUSE_MINUTES,
+    DEFAULT_MAX_CIRCULATION_PCT,
     DEFAULT_MAX_EXHAUST_PCT,
+    DEFAULT_MAX_LIGHT_INTENSITY_PCT,
     DEFAULT_MAX_PULSE_WATCHDOG_SECONDS,
+    DEFAULT_MIN_CIRCULATION_PCT,
     DEFAULT_MIN_DIM_PERCENT,
     DEFAULT_MIN_ODOR_EXHAUST_PCT,
     DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
     DEFAULT_PULSE_SECONDS,
     DEFAULT_QUIET_HOURS_END,
     DEFAULT_QUIET_HOURS_START,
+    DEFAULT_QUIET_MAX_CIRCULATION_PCT,
     DEFAULT_QUIET_MAX_FAN_PCT,
     DEFAULT_STANDBY_BASELINE_PRESET,
     DEFAULT_SUNRISE_RAMP_MINUTES,
+    DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS,
     DEFAULT_TICK_INTERVAL_SECONDS,
+    DEFAULT_WINDOW_OPEN_DELAY_SECONDS,
     DOMAIN,
     OPT_AUTO_TENDING_ENABLED,
     OPT_DAY_TEMP_OFFSET_C,
     OPT_INSPECTION_DIM_ENABLED,
+    OPT_LIGHT_INTENSITY_MODE,
+    OPT_MAX_CIRCULATION_PCT,
     OPT_MAX_EXHAUST_PCT,
+    OPT_MAX_LIGHT_INTENSITY_PCT,
+    OPT_MIN_CIRCULATION_PCT,
     OPT_MIN_EXHAUST_PCT,
     OPT_NIGHT_TEMP_OFFSET_C,
     OPT_SUNRISE_RAMP_MINUTES,
@@ -144,6 +161,7 @@ from .engine import (
     IrrigationZoneResult,
     IrrigationZoneStatus,
     IrrigationZoneTelemetry,
+    LightIntensityMode,
     LungRoomArbitrationResult,
     LungRoomDemand,
     OperatingMode,
@@ -195,6 +213,7 @@ class _SharedRoomRuntime:
     ventilation_adapter: RoomVentilationAdapter | None
     standby_policy: StandbyReleasePolicy
     standby_preset: str
+    standby_fan_pct: float | None
     demands: dict[str, LungRoomDemand]
     registered_entries: set[str] = field(default_factory=set)
     was_standby: bool = True
@@ -235,7 +254,12 @@ class LungRoomDomainCoordinator:
         room_tracker = (
             existing.override_tracker
             if existing is not None
-            else ManualOverrideTracker(self._hass, hold_minutes=override_tracker.hold_minutes)
+            else ManualOverrideTracker(
+                self._hass,
+                hold_minutes=override_tracker.hold_minutes,
+                settle_seconds=override_tracker.settle_seconds,
+                startup_grace=override_tracker.startup_grace,
+            )
         )
         room_tracker.async_stop()
         room_tracker.reset_registrations()
@@ -316,6 +340,14 @@ class LungRoomDomainCoordinator:
             heater_id=clim_id,
             shading_cover_ids=covers,
         )
+        raw_fan_pct = data.get(CONF_STANDBY_BASELINE_FAN_PCT)
+        standby_fan_pct = (
+            float(raw_fan_pct)
+            if isinstance(raw_fan_pct, (int, float))
+            and not isinstance(raw_fan_pct, bool)
+            and math.isfinite(raw_fan_pct)
+            else None
+        )
         registered = set(existing.registered_entries) if existing is not None else set()
         registered.add(entry_id)
         self._rooms[room_key] = _SharedRoomRuntime(
@@ -328,6 +360,7 @@ class LungRoomDomainCoordinator:
             standby_preset=str(
                 data.get(CONF_STANDBY_BASELINE_PRESET, DEFAULT_STANDBY_BASELINE_PRESET)
             ),
+            standby_fan_pct=standby_fan_pct,
             demands=existing.demands if existing is not None else {},
             registered_entries=registered,
             was_standby=existing.was_standby if existing is not None else True,
@@ -368,6 +401,7 @@ class LungRoomDomainCoordinator:
                     await room.ventilation_adapter.async_apply_standby(
                         room.standby_policy,
                         baseline_preset=room.standby_preset,
+                        baseline_fan_pct=room.standby_fan_pct,
                     )
             return result
 
@@ -1000,7 +1034,14 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             if adapter is not None:
                 await adapter.async_apply(cmd, now_utc=now_utc)
 
-        self._schedule_pulse_wakeup(next_irr_wakeup)
+        default_next = now_utc + timedelta(seconds=DEFAULT_TICK_INTERVAL_SECONDS)
+        contact_wakeup = result.next_wakeup_utc if result.next_wakeup_utc < default_next else None
+        combined_wakeup = (
+            min(next_irr_wakeup, contact_wakeup)
+            if (next_irr_wakeup is not None and contact_wakeup is not None)
+            else (next_irr_wakeup or contact_wakeup)
+        )
+        self._schedule_pulse_wakeup(combined_wakeup)
 
         room_arb: LungRoomArbitrationResult | None = None
         if self._room_key is not None:
@@ -1129,6 +1170,16 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             if lung_sub is not None
             else DEFAULT_LUNG_ROOM_MAX_RH_PCT
         )
+        win_delay = (
+            float(
+                lung_sub.data.get(
+                    CONF_WINDOW_OPEN_DELAY_SECONDS,
+                    DEFAULT_WINDOW_OPEN_DELAY_SECONDS,
+                )
+            )
+            if lung_sub is not None
+            else DEFAULT_WINDOW_OPEN_DELAY_SECONDS
+        )
         return ControllerConfig(
             lights_on_time=_parse_time(
                 data.get(CONF_LIGHTS_ON_TIME),
@@ -1141,8 +1192,22 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 opts.get(OPT_SUNRISE_RAMP_MINUTES, DEFAULT_SUNRISE_RAMP_MINUTES)
             ),
             min_dim_percent=float(opts.get(CONF_MIN_DIM_PERCENT, DEFAULT_MIN_DIM_PERCENT)),
+            max_light_intensity_pct=float(
+                opts.get(OPT_MAX_LIGHT_INTENSITY_PCT, DEFAULT_MAX_LIGHT_INTENSITY_PCT)
+            ),
+            light_intensity_mode=_safe_enum(
+                LightIntensityMode,
+                opts.get(OPT_LIGHT_INTENSITY_MODE),
+                LightIntensityMode.MANUAL_PERCENT,
+            ),
             min_exhaust_pct=float(opts.get(OPT_MIN_EXHAUST_PCT, DEFAULT_MIN_ODOR_EXHAUST_PCT)),
             max_exhaust_pct=float(opts.get(OPT_MAX_EXHAUST_PCT, DEFAULT_MAX_EXHAUST_PCT)),
+            min_circulation_pct=float(
+                opts.get(OPT_MIN_CIRCULATION_PCT, DEFAULT_MIN_CIRCULATION_PCT)
+            ),
+            max_circulation_pct=float(
+                opts.get(OPT_MAX_CIRCULATION_PCT, DEFAULT_MAX_CIRCULATION_PCT)
+            ),
             quiet_hours_enabled=bool(opts.get(CONF_QUIET_HOURS_ENABLED, False)),
             quiet_hours_start=_parse_time(
                 opts.get(CONF_QUIET_HOURS_START),
@@ -1153,8 +1218,18 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 default_str=DEFAULT_QUIET_HOURS_END,
             ),
             quiet_max_fan_pct=float(opts.get(CONF_QUIET_MAX_FAN_PCT, DEFAULT_QUIET_MAX_FAN_PCT)),
+            quiet_max_circulation_pct=float(
+                opts.get(CONF_QUIET_MAX_CIRCULATION_PCT, DEFAULT_QUIET_MAX_CIRCULATION_PCT)
+            ),
             lung_room_max_rh_pct=max_room_rh,
+            window_open_delay_seconds=win_delay,
             auto_tending_enabled=bool(opts.get(OPT_AUTO_TENDING_ENABLED, False)),
+            tent_door_open_delay_seconds=float(
+                opts.get(
+                    CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
+                    DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS,
+                )
+            ),
             inspection_dim_enabled=bool(opts.get(OPT_INSPECTION_DIM_ENABLED, True)),
         )
 
@@ -1218,6 +1293,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         ir_id = _opt_str(opts.get(CONF_IR_LEAF_TEMP_SENSOR))
         ir_samples = self._read_sensor_list((ir_id,) if ir_id else (), is_temperature=True)
 
+        door_open, door_since = self._read_binary_with_since(
+            _opt_str(opts.get(CONF_TENT_DOOR_SENSOR))
+        )
         return fuse_zone_environment(
             ZoneKind.GROWBOX,
             temperature_samples=temp_samples,
@@ -1233,8 +1311,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             ),
             minutes_since_light_transition=minutes_into_period,
             co2_ppm=self._read_numeric(_opt_str(opts.get(CONF_CO2_SENSOR))),
-            ppfd_umol=self._read_numeric(_opt_str(opts.get(CONF_PPFD_SENSOR))),
-            contact_open=self._read_binary(_opt_str(opts.get(CONF_TENT_DOOR_SENSOR))),
+            ppfd_umol=self._read_ppfd_or_lux(_opt_str(opts.get(CONF_PPFD_SENSOR))),
+            contact_open=door_open,
+            contact_open_since_utc=door_since,
             leak_detected=self._read_binary(_opt_str(opts.get(CONF_LEAK_SENSOR))),
         )
 
@@ -1247,16 +1326,23 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             is_temperature=True,
         )
         rh_samples = self._read_sensor_list(sub.data.get(CONF_ROOM_HUMIDITY_SENSORS, ()))
-        win_open = any(
-            self._read_binary(wid)
-            for wid in sub.data.get(CONF_WINDOW_SENSORS, ())
-            if isinstance(wid, str)
-        )
+        open_sinces: list[datetime] = []
+        win_open = False
+        for wid in sub.data.get(CONF_WINDOW_SENSORS, ()):
+            if not isinstance(wid, str):
+                continue
+            is_open, since = self._read_binary_with_since(wid)
+            if is_open:
+                win_open = True
+                if since is not None:
+                    open_sinces.append(since)
+        win_since = min(open_sinces) if open_sinces else None
         env, _, _ = fuse_zone_environment(
             ZoneKind.LUNG_ROOM,
             temperature_samples=temp_samples,
             humidity_samples=rh_samples,
             contact_open=win_open,
+            contact_open_since_utc=win_since,
         )
         return env
 
@@ -1384,11 +1470,34 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             return None
         return val if math.isfinite(val) else None
 
+    def _read_ppfd_or_lux(self, entity_id: str | None) -> float | None:
+        val = self._read_numeric(entity_id)
+        if val is None or entity_id is None:
+            return None
+        state = self.hass.states.get(entity_id)
+        if state is not None:
+            dev_class = str(state.attributes.get("device_class", "")).strip().lower()
+            unit = str(state.attributes.get("unit_of_measurement", "")).strip().lower()
+            if dev_class == "illuminance" or unit in ("lx", "lux"):
+                factor = float(
+                    self.entry.options.get(CONF_LUX_TO_PPFD_FACTOR, DEFAULT_LUX_TO_PPFD_FACTOR)
+                )
+                return round(max(0.0, val) * max(0.0001, factor), 2)
+        return val
+
     def _read_binary(self, entity_id: str | None) -> bool:
         if entity_id is None:
             return False
         state = self.hass.states.get(entity_id)
         return state is not None and state.state == STATE_ON
+
+    def _read_binary_with_since(self, entity_id: str | None) -> tuple[bool, datetime | None]:
+        if entity_id is None:
+            return False, None
+        state = self.hass.states.get(entity_id)
+        if state is None or state.state != STATE_ON:
+            return False, None
+        return True, state.last_changed
 
 
 def _profile_from_recipe_subentry(subentry: ConfigSubentry) -> PhaseProfile:
@@ -1423,6 +1532,9 @@ def _profile_from_recipe_subentry(subentry: ConfigSubentry) -> PhaseProfile:
         dark_period_light_leak_guard=base.dark_period_light_leak_guard,
         allow_circulation_humidity_boost=base.allow_circulation_humidity_boost,
         enforce_odor_negative_pressure=base.enforce_odor_negative_pressure,
+        default_light_intensity_pct=float(
+            d.get(CONF_TARGET_LIGHT_INTENSITY_PCT, base.default_light_intensity_pct)
+        ),
     )
 
 

@@ -31,6 +31,7 @@ from .const import (
     CONF_ROOM_TEMP_SENSORS,
     CONF_SOIL_MOISTURE_SENSOR,
     CONF_TEMP_SENSORS,
+    CONF_TENT_CAMERA,
     CONF_TENT_DOOR_SENSOR,
     CONF_WATER_TEMP_SENSOR,
     CONF_WINDOW_SENSORS,
@@ -67,6 +68,7 @@ def collect_referenced_sensor_entities(entry: ConfigEntry[Any]) -> set[str]:
         CONF_PPFD_SENSOR,
         CONF_CO2_SENSOR,
         CONF_POWER_SENSOR,
+        CONF_TENT_CAMERA,
     ):
         val = entry.options.get(opt_key)
         if isinstance(val, str) and val:

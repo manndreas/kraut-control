@@ -69,6 +69,12 @@ async def async_setup_entry(
         [KrautControlBinarySensor(coordinator, desc) for desc in GROWBOX_BINARY_SENSOR_DESCRIPTIONS]
     )
 
+    if (lung_sub := coordinator.lung_room_subentry) is not None:
+        async_add_entities(
+            [KrautControlLungRoomMoldRiskBinarySensor(coordinator, lung_sub)],
+            config_subentry_id=lung_sub.subentry_id,
+        )
+
     for jar_sub in coordinator.curing_container_subentries:
         async_add_entities(
             [KrautControlCuringBurpBinarySensor(coordinator, jar_sub)],
@@ -169,3 +175,29 @@ class KrautControlIrrigationNutrientDriftBinarySensor(KrautControlEntity, Binary
         """Return True when reservoir EC, pH, or water temperature drifted out of bounds."""
         rt = self.coordinator.data.irrigation_zones.get(self._subentry_id)
         return bool(rt is not None and rt.result.nutrient_drift_detected)
+
+
+class KrautControlLungRoomMoldRiskBinarySensor(KrautControlEntity, BinarySensorEntity):
+    """Alert indicating the Coupled Lung Room exceeded its mold ceiling or dew-point margin."""
+
+    _attr_translation_key = "lung_room_mold_risk"
+    _attr_device_class = BinarySensorDeviceClass.MOISTURE
+
+    def __init__(self, coordinator: KrautControlCoordinator, subentry: ConfigSubentry) -> None:
+        super().__init__(
+            coordinator,
+            "lung_room_mold_risk",
+            subentry=subentry,
+            subentry_model="Coupled Lung Room",
+        )
+
+    @property
+    def is_on(self) -> bool:
+        """Return True when room RH breaches max_room_rh_pct or condensation risk is active."""
+        d = self.coordinator.data
+        m = d.result.lung_room_metrics
+        if m is None:
+            return False
+        return m.condensation_risk or (
+            m.relative_humidity_pct > d.snapshot.config.lung_room_max_rh_pct
+        )

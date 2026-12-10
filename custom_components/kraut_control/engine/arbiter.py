@@ -12,6 +12,7 @@ from .models import (
     ActuatorRole,
     GrowthPhase,
     LungRoomDemand,
+    LungRoomStatus,
     OperatingMode,
     PriorityTier,
 )
@@ -52,6 +53,7 @@ class LungRoomArbitrationResult:
     window_open_paused: bool
     transient_ventilation_throttled: bool
     commands: tuple[ActuatorCommand, ...]
+    status: LungRoomStatus = LungRoomStatus.STANDBY
 
 
 def arbitrate_lung_room(
@@ -87,6 +89,7 @@ def arbitrate_lung_room(
             window_open_paused=window_open,
             transient_ventilation_throttled=False,
             commands=(),
+            status=(LungRoomStatus.PAUSED_WINDOW_OPEN if window_open else LungRoomStatus.STANDBY),
         )
 
     ranked = sorted(
@@ -125,6 +128,7 @@ def arbitrate_lung_room(
             window_open_paused=True,
             transient_ventilation_throttled=False,
             commands=tuple(commands),
+            status=LungRoomStatus.PAUSED_WINDOW_OPEN,
         )
 
     # Moisture arbitration: any dehumidification demand from a higher/equal priority wins
@@ -253,6 +257,7 @@ def arbitrate_lung_room(
 
     # Room ventilation: boost for dehumidification/cooling vs throttling for humidification
     throttled = False
+    boost_outranks_throttle = False
     if targets.ventilation_id is not None:
         boost_demands = [
             d
@@ -310,6 +315,25 @@ def arbitrate_lung_room(
             )
         )
 
+    room_mold_breach = any(d.room_mold_breach for d in active)
+    vent_boost_active = bool(targets.ventilation_id is not None and boost_outranks_throttle)
+    if room_mold_breach:
+        room_status = LungRoomStatus.MOLD_GUARD
+    elif run_dehum and targets.dehumidifier_id is not None:
+        room_status = LungRoomStatus.DEHUMIDIFYING
+    elif run_hum and targets.humidifier_id is not None:
+        room_status = LungRoomStatus.HUMIDIFYING
+    elif run_cool and targets.cooler_id is not None:
+        room_status = LungRoomStatus.COOLING
+    elif run_heat and targets.heater_id is not None:
+        room_status = LungRoomStatus.HEATING
+    elif throttled:
+        room_status = LungRoomStatus.VENTILATION_THROTTLED
+    elif vent_boost_active:
+        room_status = LungRoomStatus.VENTILATION_BOOST
+    else:
+        room_status = LungRoomStatus.IDLE
+
     return LungRoomArbitrationResult(
         all_standby=False,
         winning_growbox_id=leader.growbox_id,
@@ -318,6 +342,7 @@ def arbitrate_lung_room(
         window_open_paused=False,
         transient_ventilation_throttled=throttled,
         commands=_deduplicate_commands(commands),
+        status=room_status,
     )
 
 

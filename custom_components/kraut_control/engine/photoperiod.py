@@ -9,6 +9,8 @@ from typing import Final
 from ..const import (
     DEFAULT_GHOST_POWER_MAX_WATTS,
     DEFAULT_LAMP_FAULT_MIN_WATTS,
+    DEFAULT_LIGHT_SLEW_PCT_PER_TICK,
+    DEFAULT_MAX_LIGHT_INTENSITY_PCT,
     DEFAULT_MIN_DIM_PERCENT,
     DEFAULT_PRE_DARK_PURGE_MINUTES,
     DEFAULT_SUNRISE_RAMP_MINUTES,
@@ -16,10 +18,11 @@ from ..const import (
     DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C,
     DEFAULT_THERMAL_DIM_START_TEMP_C,
 )
-from .models import PriorityTier, SafetyEvent
+from .models import LightIntensityMode, PriorityTier, RangeBand, SafetyEvent
 
 _MINUTES_PER_DAY: Final = 1440.0
 _UMOL_PER_MOL: Final = 1_000_000.0
+_PPFD_SAFETY_HEADROOM_PCT: Final = 25.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,7 +126,13 @@ def compute_light_schedule_decision(
     lock_light_off: bool = False,
     canopy_temp_c: float | None = None,
     min_dim_percent: float = DEFAULT_MIN_DIM_PERCENT,
-    max_dim_percent: float = 100.0,
+    max_dim_percent: float = DEFAULT_MAX_LIGHT_INTENSITY_PCT,
+    intensity_mode: LightIntensityMode = LightIntensityMode.MANUAL_PERCENT,
+    phase_default_pct: float = 100.0,
+    measured_ppfd_umol: float | None = None,
+    target_ppfd_band: RangeBand | None = None,
+    current_light_pct: float | None = None,
+    freeze_ppfd_loop: bool = False,
     sunrise_ramp_minutes: float = DEFAULT_SUNRISE_RAMP_MINUTES,
     sunset_ramp_minutes: float = DEFAULT_SUNSET_RAMP_MINUTES,
     thermal_dim_start_c: float = DEFAULT_THERMAL_DIM_START_TEMP_C,
@@ -141,10 +150,10 @@ def compute_light_schedule_decision(
         )
 
     floor = min(100.0, max(1.0, min_dim_percent))
-    ceiling = min(100.0, max(floor, max_dim_percent))
+    hard_ceiling = min(100.0, max(floor, max_dim_percent))
 
     if inspection_dim_pct is not None and inspection_dim_pct > 0.0:
-        level = min(ceiling, max(floor, inspection_dim_pct))
+        level = min(hard_ceiling, max(floor, inspection_dim_pct))
         return LightScheduleDecision(
             turn_on=True,
             level_pct=round(level, 1),
@@ -164,8 +173,48 @@ def compute_light_schedule_decision(
             reason_key="drying_light_locked" if lock_light_off else "dark_period",
         )
 
-    level = ceiling
+    phase_target = max(floor, min(hard_ceiling, phase_default_pct))
+    in_ramp = hours_on < 24.0 and (
+        (sunrise_ramp_minutes > 0.0 and window.minutes_into_period < sunrise_ramp_minutes)
+        or (sunset_ramp_minutes > 0.0 and window.minutes_until_transition < sunset_ramp_minutes)
+    )
+
     reason = "photoperiod_day"
+    if intensity_mode is LightIntensityMode.PHASE_PRESET:
+        ceiling = phase_target
+        reason = "phase_light_preset"
+    elif intensity_mode is LightIntensityMode.PPFD_TARGET:
+        safe_ppfd_ceiling = max(
+            floor,
+            min(hard_ceiling, phase_default_pct + _PPFD_SAFETY_HEADROOM_PCT),
+        )
+        base = max(
+            floor,
+            min(
+                safe_ppfd_ceiling,
+                current_light_pct
+                if (current_light_pct is not None and current_light_pct > 0.0)
+                else phase_target,
+            ),
+        )
+        if freeze_ppfd_loop or in_ramp or measured_ppfd_umol is None or target_ppfd_band is None:
+            ceiling = base
+        else:
+            err_ppfd = target_ppfd_band.signed_error(measured_ppfd_umol)
+            if err_ppfd == 0.0:
+                ceiling = base
+            else:
+                step_mag = min(
+                    DEFAULT_LIGHT_SLEW_PCT_PER_TICK,
+                    max(0.5, (abs(err_ppfd) / max(20.0, target_ppfd_band.midpoint)) * 10.0),
+                )
+                delta = step_mag if err_ppfd < 0.0 else -step_mag
+                ceiling = max(floor, min(safe_ppfd_ceiling, base + delta))
+        reason = "ppfd_closed_loop"
+    else:
+        ceiling = hard_ceiling
+
+    level = ceiling
     if hours_on < 24.0:
         if sunrise_ramp_minutes > 0.0 and window.minutes_into_period < sunrise_ramp_minutes:
             ratio = max(0.0, window.minutes_into_period) / sunrise_ramp_minutes

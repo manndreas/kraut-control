@@ -1002,3 +1002,419 @@ def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety()
         )
     )
     assert adv_off_light.counters.accumulated_dli_mol_m2_d == pytest.approx(5.0)
+
+
+def test_contact_debounce_light_modes_circulation_bounds_inspection_and_lung_statuses() -> None:
+    """Verify door/window open-delay, light modes (phase & PPFD), circ caps, & LungRoomStatus."""
+    from custom_components.kraut_control.engine import LightIntensityMode, LungRoomStatus
+
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    flower_targets = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+    seedling_targets = resolve_effective_targets(GrowthPhase.SEEDLING)
+
+    # 1) Room window/door opened 5s ago (< 30s delay): NOT paused yet, schedules exact wakeup!
+    win_opened_at = now - timedelta(seconds=5)
+    brief_win = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower_targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.0, 52.0),
+            lung_room=ZoneEnvironment(
+                ZoneKind.LUNG_ROOM,
+                26.5,
+                40.0,
+                contact_open=True,
+                contact_open_since_utc=win_opened_at,
+            ),
+            actuators=_full_actuators(now),
+        )
+    )
+    assert brief_win.lung_room_demand is not None
+    assert brief_win.lung_room_demand.window_open is False
+    assert brief_win.next_wakeup_utc == win_opened_at + timedelta(seconds=30)
+
+    # After 35s (>= 30s delay), window_open engages cleanly
+    sustained_win = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower_targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
+            lung_room=ZoneEnvironment(
+                ZoneKind.LUNG_ROOM,
+                21.0,
+                45.0,
+                contact_open=True,
+                contact_open_since_utc=now - timedelta(seconds=35),
+            ),
+            actuators=_full_actuators(now),
+        )
+    )
+    assert sustained_win.status is ControllerStatus.PAUSED_WINDOW_OPEN
+    assert sustained_win.lung_room_demand is not None
+    assert sustained_win.lung_room_demand.window_open is True
+
+    # Tent door opened 4s ago (< 10s delay): daytime auto-tending waits (no 2-min latch!),
+    # while dark-period flowering light-leak alert still fires IMMEDIATELY (0s)!
+    door_4s = now - timedelta(seconds=4)
+    brief_door_day = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower_targets,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                24.5,
+                50.0,
+                contact_open=True,
+                contact_open_since_utc=door_4s,
+            ),
+            config=ControllerConfig(auto_tending_enabled=True, tent_door_open_delay_seconds=10.0),
+            actuators=_full_actuators(now),
+        )
+    )
+    assert brief_door_day.status is ControllerStatus.OPTIMAL
+    assert brief_door_day.counters.last_door_open_utc is None
+    assert brief_door_day.next_wakeup_utc == door_4s + timedelta(seconds=10)
+
+    dark_leak_instant = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(2, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower_targets,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                20.5,
+                50.0,
+                contact_open=True,
+                contact_open_since_utc=now - timedelta(seconds=1),
+            ),
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),),
+        )
+    )
+    assert any(
+        ev.code == "flowering_dark_period_door_open" for ev in dark_leak_instant.safety_events
+    )
+
+    # 2) Grow-light modes: PHASE_PRESET (35% in Seedling) & PPFD_TARGET (slew + shadow clamp!)
+    light_seedling = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=seedling_targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 66.0),
+            config=ControllerConfig(light_intensity_mode=LightIntensityMode.PHASE_PRESET),
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 35.0),),
+        )
+    )
+    l_cmd = next(c for c in light_seedling.commands if c.role is ActuatorRole.GROW_LIGHT)
+    assert l_cmd.level_pct == pytest.approx(35.0)
+    assert l_cmd.reason_key == "phase_light_preset"
+
+    # PPFD_TARGET: inside band -> holds 40%; low PPFD -> slews up <= 2%; high -> slews down <= 2%;
+    # shaded sensor (10 µmol) in Seedling (35% default) clamps at 35 + 25 = 60%, never 100%!
+    win_mid = evaluate_photoperiod_window(time(12, 0), lights_on_time=time(6, 0), hours_on=18.0)
+    band = seedling_targets.target_ppfd_umol
+    assert band is not None
+    dec_hold = compute_light_schedule_decision(
+        win_mid,
+        hours_on=18.0,
+        intensity_mode=LightIntensityMode.PPFD_TARGET,
+        phase_default_pct=35.0,
+        measured_ppfd_umol=band.midpoint,
+        target_ppfd_band=band,
+        current_light_pct=40.0,
+    )
+    assert dec_hold.level_pct == pytest.approx(40.0)
+
+    dec_up = compute_light_schedule_decision(
+        win_mid,
+        hours_on=18.0,
+        intensity_mode=LightIntensityMode.PPFD_TARGET,
+        phase_default_pct=35.0,
+        measured_ppfd_umol=band.low - 80.0,
+        target_ppfd_band=band,
+        current_light_pct=40.0,
+    )
+    assert 40.0 < dec_up.level_pct <= 42.0
+
+    dec_down = compute_light_schedule_decision(
+        win_mid,
+        hours_on=18.0,
+        intensity_mode=LightIntensityMode.PPFD_TARGET,
+        phase_default_pct=35.0,
+        measured_ppfd_umol=band.high + 100.0,
+        target_ppfd_band=band,
+        current_light_pct=40.0,
+    )
+    assert 38.0 <= dec_down.level_pct < 40.0
+
+    dec_shadow_cap = compute_light_schedule_decision(
+        win_mid,
+        hours_on=18.0,
+        intensity_mode=LightIntensityMode.PPFD_TARGET,
+        phase_default_pct=35.0,
+        measured_ppfd_umol=10.0,
+        target_ppfd_band=band,
+        current_light_pct=60.0,
+    )
+    assert dec_shadow_cap.level_pct == pytest.approx(60.0)
+
+    dec_frozen = compute_light_schedule_decision(
+        win_mid,
+        hours_on=18.0,
+        intensity_mode=LightIntensityMode.PPFD_TARGET,
+        phase_default_pct=35.0,
+        measured_ppfd_umol=10.0,
+        target_ppfd_band=band,
+        current_light_pct=None,
+        freeze_ppfd_loop=True,
+    )
+    assert dec_frozen.level_pct == pytest.approx(35.0)
+
+    # 3) Circulation quiet-hours cap (Late Veg: target 55-60%, hard_max 65%, RH=63.5% -> boost
+    # capped to 35% in quiet hours!) vs P1 mold override + Inspection Light headline status!
+    quiet_circ = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(23, 30),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=resolve_effective_targets(GrowthPhase.LATE_VEG),
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 63.5),
+            config=ControllerConfig(
+                lights_on_time=time(18, 0),
+                min_circulation_pct=25.0,
+                max_circulation_pct=80.0,
+                quiet_hours_enabled=True,
+                quiet_max_circulation_pct=35.0,
+            ),
+            actuators=(
+                ActuatorStateSnapshot("fan.clip", ActuatorRole.CIRCULATION_FAN, True, 30.0),
+            ),
+        )
+    )
+    c_quiet = next(c for c in quiet_circ.commands if c.role is ActuatorRole.CIRCULATION_FAN)
+    assert c_quiet.level_pct == pytest.approx(35.0)
+
+    mold_circ = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(23, 30),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower_targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 75.0),
+            config=ControllerConfig(
+                lights_on_time=time(18, 0),
+                min_circulation_pct=0.0,
+                max_circulation_pct=85.0,
+                quiet_hours_enabled=True,
+                quiet_max_circulation_pct=30.0,
+            ),
+            actuators=(
+                ActuatorStateSnapshot("fan.clip", ActuatorRole.CIRCULATION_FAN, True, 30.0),
+            ),
+        )
+    )
+    c_mold = next(c for c in mold_circ.commands if c.role is ActuatorRole.CIRCULATION_FAN)
+    assert c_mold.level_pct == pytest.approx(85.0)
+
+    insp_tick = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=resolve_effective_targets(GrowthPhase.DRYING),
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 58.0),
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),),
+            inspection_light_until=now + timedelta(minutes=8),
+        )
+    )
+    assert insp_tick.status is ControllerStatus.INSPECTION_LIGHT
+
+    # 4) Exercise all LungRoomStatus enum branches in arbitrate_lung_room
+    full_room = SharedLungRoomTargets(
+        ventilation_id="fan.rv",
+        dehumidifier_id="hum.dehum",
+        humidifier_id="hum.hum",
+        cooler_id="clim.ac",
+        heater_id="clim.heat",
+    )
+    assert arbitrate_lung_room([], full_room).status is LungRoomStatus.STANDBY
+    assert (
+        arbitrate_lung_room(
+            [
+                LungRoomDemand(
+                    "t1",
+                    OperatingMode.STANDBY,
+                    GrowthPhase.CURING,
+                    PriorityTier.P4_COMFORT_AND_EFFICIENCY,
+                    window_open=True,
+                )
+            ],
+            full_room,
+        ).status
+        is LungRoomStatus.PAUSED_WINDOW_OPEN
+    )
+    assert (
+        arbitrate_lung_room(
+            [
+                LungRoomDemand(
+                    "t1",
+                    OperatingMode.AUTOPILOT,
+                    GrowthPhase.LATE_FLOWER,
+                    PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                    room_mold_breach=True,
+                    request_dehumidify=True,
+                )
+            ],
+            full_room,
+        ).status
+        is LungRoomStatus.MOLD_GUARD
+    )
+    assert (
+        arbitrate_lung_room(
+            [
+                LungRoomDemand(
+                    "t1",
+                    OperatingMode.AUTOPILOT,
+                    GrowthPhase.EARLY_VEG,
+                    PriorityTier.P3_AGRONOMIC_TARGET,
+                    request_humidify=True,
+                    throttle_ventilation=True,
+                )
+            ],
+            SharedLungRoomTargets(ventilation_id="fan.rv"),
+        ).status
+        is LungRoomStatus.VENTILATION_THROTTLED
+    )
+    assert (
+        arbitrate_lung_room(
+            [
+                LungRoomDemand(
+                    "t1",
+                    OperatingMode.AUTOPILOT,
+                    GrowthPhase.EARLY_FLOWER,
+                    PriorityTier.P3_AGRONOMIC_TARGET,
+                    desired_ventilation_pct=75.0,
+                )
+            ],
+            SharedLungRoomTargets(ventilation_id="fan.rv"),
+        ).status
+        is LungRoomStatus.VENTILATION_BOOST
+    )
+    assert (
+        arbitrate_lung_room(
+            [
+                LungRoomDemand(
+                    "t1",
+                    OperatingMode.AUTOPILOT,
+                    GrowthPhase.EARLY_VEG,
+                    PriorityTier.P3_AGRONOMIC_TARGET,
+                    request_heat=True,
+                )
+            ],
+            full_room,
+        ).status
+        is LungRoomStatus.HEATING
+    )
+    assert (
+        arbitrate_lung_room(
+            [
+                LungRoomDemand(
+                    "t1",
+                    OperatingMode.AUTOPILOT,
+                    GrowthPhase.EARLY_VEG,
+                    PriorityTier.P3_AGRONOMIC_TARGET,
+                    request_humidify=True,
+                )
+            ],
+            full_room,
+        ).status
+        is LungRoomStatus.HUMIDIFYING
+    )
+    assert (
+        arbitrate_lung_room(
+            [
+                LungRoomDemand(
+                    "t1",
+                    OperatingMode.AUTOPILOT,
+                    GrowthPhase.EARLY_FLOWER,
+                    PriorityTier.P3_AGRONOMIC_TARGET,
+                    request_dehumidify=True,
+                )
+            ],
+            full_room,
+        ).status
+        is LungRoomStatus.DEHUMIDIFYING
+    )
+    assert (
+        arbitrate_lung_room(
+            [
+                LungRoomDemand(
+                    "t1",
+                    OperatingMode.AUTOPILOT,
+                    GrowthPhase.EARLY_FLOWER,
+                    PriorityTier.P3_AGRONOMIC_TARGET,
+                    request_cool=True,
+                )
+            ],
+            full_room,
+        ).status
+        is LungRoomStatus.COOLING
+    )
+    assert (
+        arbitrate_lung_room(
+            [
+                LungRoomDemand(
+                    "t1",
+                    OperatingMode.AUTOPILOT,
+                    GrowthPhase.EARLY_VEG,
+                    PriorityTier.P3_AGRONOMIC_TARGET,
+                )
+            ],
+            full_room,
+        ).status
+        is LungRoomStatus.IDLE
+    )
+    # Tending active with circulation fan at 0% min_circulation_pct turns circulation off cleanly
+    tend_zero_circ = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower_targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
+            config=ControllerConfig(min_circulation_pct=0.0),
+            actuators=(
+                ActuatorStateSnapshot("fan.clip", ActuatorRole.CIRCULATION_FAN, True, 30.0),
+            ),
+            maintenance_pause_until=now + timedelta(minutes=15),
+        )
+    )
+    assert (
+        next(c for c in tend_zero_circ.commands if c.role is ActuatorRole.CIRCULATION_FAN).turn_on
+        is False
+    )
+    # Drying with mold_risk enforces 20% anti-stagnation floor even if drying_circulation_pct=10%
+    dry_mold_circ = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=resolve_effective_targets(GrowthPhase.DRYING),
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 75.0),
+            config=ControllerConfig(drying_circulation_pct=10.0),
+            actuators=(
+                ActuatorStateSnapshot("fan.clip", ActuatorRole.CIRCULATION_FAN, True, 10.0),
+            ),
+        )
+    )
+    assert next(
+        c for c in dry_mold_circ.commands if c.role is ActuatorRole.CIRCULATION_FAN
+    ).level_pct == pytest.approx(20.0)

@@ -17,10 +17,26 @@ All dashboard generation runs in Python via WebSocket
   segments), and 24-hour `history-graph` cards. Unconfigured capabilities (such
   as Lung Room, Irrigation, or Curing Jars) are omitted automatically.
 
-## Option A — Live Auto-Updating Strategy Dashboard
+## Zero-Setup Sidebar Dashboard (Default)
 
-KrautControl automatically registers `/kraut_control_static/kraut-control-strategy.js`
-with the Home Assistant frontend at startup.
+By default, KrautControl automatically registers a live **KrautControl**
+(`mdi:sprout`) dashboard directly in your Home Assistant left sidebar as soon as
+your first growbox is set up — no YAML copy-pasting required.
+
+- Every time you add a growbox, Lung Room, irrigation zone, camera, or curing
+  jar, the dashboard updates itself automatically.
+- Active override/pause countdowns, **Resume autopilot**, **Condensation risk**,
+  **Irrigation lockout reset**, and **Curing burp** banners use native Lovelace
+  conditional `visibility` so your screen stays clean during normal operation.
+- If you prefer to hide the automatic sidebar entry, toggle **Show KrautControl
+  dashboard in Home Assistant sidebar** off under **Configure → Control, Leaf
+  VPD & Quiet Hours**.
+
+## Option A — Custom Strategy Dashboard
+
+KrautControl also registers `/kraut_control_static/kraut-control-strategy.js`
+with the Home Assistant frontend at startup, so you can embed the live strategy
+in any custom dashboard:
 
 1. Create a new dashboard in **Settings → Dashboards → Add Dashboard**, open its
    **Raw configuration editor** (three-dots menu), and paste:

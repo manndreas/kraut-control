@@ -486,9 +486,14 @@ Enabled only when one or more `"irrigation_zone"` subentries exist:
 
 ### Phase 6 — Live Burn-In, Documentation & HACS / Marketplace Release (`v1.0.0`)
 
-- [ ] Multi-week live burn-in validation (single-tent & multi-tent shared lung-room scenarios with AC Infinity, Meltem, smart plugs, and BLE sensors)
+- [ ] Multi-week live burn-in validation (single-tent & multi-tent shared lung-room scenarios with external controllers, Meltem, smart plugs, and BLE sensors)
+- [x] First-run dogfooding UX & control refinements ([DOGFOOD_UX_REFINEMENT_PLAN.md](./DOGFOOD_UX_REFINEMENT_PLAN.md)): convergence-aware override tracker, contact open-delay hysteresis, circulation & grow-light modes, smart Lung-Room standby & telemetry suite, tent camera, and auto-registered sidebar dashboard
 - [x] Local brand assets (`custom_components/kraut_control/brand/icon.png` & `logo.png`) and `icons.json`
 - [x] Complete UI and entity translations (`en`, `de`, plus additional locales)
 - [x] User documentation suite (`SETUP.md`, `CONTROLS.md`, `PHASES_AND_VPD.md`, `IRRIGATION.md`, `DRYING_AND_CURING.md`, `DASHBOARD.md`, `AUTOMATION_EXAMPLES.md`, `DIAGNOSTICS.md`, `REMOVE_INTEGRATION.md`)
 - [x] Internal Home Assistant Integration Quality Scale review (`docs/dev/INTEGRATION_QUALITY_SCALE.md`)
 - [ ] Tag `v1.0.0`, build release archive, and publish to HACS / Home Assistant Marketplace
+
+### Post-`v1.0` Backlog
+
+- [ ] Dynamic electricity tariff entity (`CONF_ELECTRICITY_PRICE_ENTITY`) with incremental per-tick cost integration (`delta_kwh * live_price`) persisted in `StoredGrowboxState` and `LastRunSummary`

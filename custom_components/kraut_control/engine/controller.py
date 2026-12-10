@@ -10,7 +10,7 @@ from ..const import (
     DEFAULT_DRYING_EQUILIBRIUM_MAX_RH_PCT,
     DEFAULT_DRYING_EQUILIBRIUM_MIN_RH_PCT,
     DEFAULT_EMPTY_TANK_MIN_WATTS,
-    DEFAULT_HUMIDITY_BOOST_CIRCULATION_PCT,
+    DEFAULT_FLOWER_MIN_SAFE_CIRCULATION_PCT,
     DEFAULT_TICK_INTERVAL_SECONDS,
 )
 from .models import (
@@ -28,6 +28,7 @@ from .models import (
     SafetyEvent,
     TickResult,
     TickSnapshot,
+    ZoneEnvironment,
     ZoneKind,
 )
 from .photoperiod import (
@@ -96,9 +97,23 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
     safety_events: list[SafetyEvent] = []
     burp_ids = _evaluate_curing_containers(snapshot.curing_containers, safety_events)
 
-    # Track door auto-tending timestamp
+    debounced_lung_window_open, lung_win_wakeup = _debounced_contact_open(
+        snapshot.lung_room,
+        now_utc=now,
+        delay_seconds=cfg.window_open_delay_seconds,
+    )
+    debounced_tent_door_open, tent_door_wakeup = _debounced_contact_open(
+        snapshot.growbox,
+        now_utc=now,
+        delay_seconds=cfg.tent_door_open_delay_seconds if cfg.auto_tending_enabled else 0.0,
+    )
+    for pending_wakeup in (lung_win_wakeup, tent_door_wakeup):
+        if pending_wakeup is not None and pending_wakeup < next_wakeup:
+            next_wakeup = pending_wakeup
+
+    # Track door auto-tending timestamp only once open-delay debounce is satisfied
     last_door_open = snapshot.counters.last_door_open_utc
-    if snapshot.growbox.contact_open:
+    if debounced_tent_door_open:
         last_door_open = now
 
     manual_maint_active = (
@@ -108,7 +123,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         cfg.auto_tending_enabled
         and photo_win.is_lights_on
         and (
-            snapshot.growbox.contact_open
+            debounced_tent_door_open
             or (
                 last_door_open is not None
                 and (now - last_door_open).total_seconds() <= cfg.auto_tending_linger_seconds
@@ -117,11 +132,14 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
     )
     tending_active = manual_maint_active or auto_tending_active
 
-    inspection_active = (
+    manual_inspection_active = (
         snapshot.inspection_light_until is not None and snapshot.inspection_light_until > now
-    ) or (tending_active and photo_win.is_lights_on and cfg.inspection_dim_enabled)
+    )
+    inspection_active = manual_inspection_active or (
+        tending_active and photo_win.is_lights_on and cfg.inspection_dim_enabled
+    )
 
-    # P0 Emergency Flood / Leak Check
+    # P0 Emergency Flood / Leak Check (0s instant, never debounced)
     leak_detected = snapshot.growbox.leak_detected or (
         snapshot.lung_room is not None and snapshot.lung_room.leak_detected
     )
@@ -134,6 +152,13 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             )
         )
 
+    light_actuators = _by_role(snapshot.actuators, ActuatorRole.GROW_LIGHT)
+    current_light_pct = (
+        max((a.level_pct or 100.0) for a in light_actuators if a.is_on)
+        if any(a.is_on for a in light_actuators)
+        else None
+    )
+
     # Photoperiod & P0/P1 thermal light decision
     light_decision = compute_light_schedule_decision(
         photo_win,
@@ -141,6 +166,13 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         lock_light_off=targets.lock_light_off,
         canopy_temp_c=snapshot.growbox.temperature_c,
         min_dim_percent=cfg.min_dim_percent,
+        max_dim_percent=cfg.max_light_intensity_pct,
+        intensity_mode=cfg.light_intensity_mode,
+        phase_default_pct=targets.default_light_intensity_pct,
+        measured_ppfd_umol=snapshot.growbox.ppfd_umol,
+        target_ppfd_band=targets.target_ppfd_umol,
+        current_light_pct=current_light_pct,
+        freeze_ppfd_loop=tending_active or snapshot.growbox.contact_open,
         sunrise_ramp_minutes=cfg.sunrise_ramp_minutes,
         sunset_ramp_minutes=cfg.sunset_ramp_minutes,
         thermal_dim_start_c=cfg.thermal_dim_start_c,
@@ -164,7 +196,6 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             )
         )
 
-    light_actuators = _by_role(snapshot.actuators, ActuatorRole.GROW_LIGHT)
     if snapshot.operating_mode is not OperatingMode.STANDBY:
         observed_light_w: float | None = None
         if light_actuators:
@@ -243,7 +274,10 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             growbox_metrics=grow_metrics,
             lung_room_metrics=lung_metrics,
             lung_room_demand=_standby_lung_demand(
-                growbox_id, targets.phase, cfg.lung_room_max_rh_pct
+                growbox_id,
+                targets.phase,
+                cfg.lung_room_max_rh_pct,
+                window_open=debounced_lung_window_open,
             ),
             is_lights_on=False,
             curing_burp_container_ids=burp_ids,
@@ -267,6 +301,8 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         lung_metrics=lung_metrics,
         tending_active=tending_active,
         manual_maint_active=manual_maint_active,
+        manual_inspection_active=manual_inspection_active,
+        lung_window_open=debounced_lung_window_open,
         leak_detected=leak_detected,
         empty_tank_detected=empty_tank_detected,
         safety_events=safety_events,
@@ -354,6 +390,8 @@ def _compute_climate_and_fan_plan(
     lung_metrics: PsychrometricMetrics | None,
     tending_active: bool,
     manual_maint_active: bool,
+    manual_inspection_active: bool,
+    lung_window_open: bool,
     leak_detected: bool,
     empty_tank_detected: bool,
     safety_events: list[SafetyEvent],
@@ -428,12 +466,13 @@ def _compute_climate_and_fan_plan(
                 )
             )
         for circ in _by_role(snapshot.actuators, ActuatorRole.CIRCULATION_FAN):
+            tending_circ = round(min(100.0, max(0.0, cfg.min_circulation_pct)), 1)
             commands.append(
                 ActuatorCommand(
                     actuator_id=circ.actuator_id,
                     role=ActuatorRole.CIRCULATION_FAN,
-                    turn_on=True,
-                    level_pct=cfg.min_circulation_pct,
+                    turn_on=tending_circ > 0.0,
+                    level_pct=tending_circ,
                     priority=PriorityTier.P3_AGRONOMIC_TARGET,
                     reason_key="tending_gentle_breeze",
                 )
@@ -477,7 +516,12 @@ def _compute_climate_and_fan_plan(
             "maintenance_pause" if manual_maint_active else "door_open_auto_tending",
             PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
             snapshot.counters.pi_integral_error,
-            _standby_lung_demand(growbox_id, targets.phase, cfg.lung_room_max_rh_pct),
+            _standby_lung_demand(
+                growbox_id,
+                targets.phase,
+                cfg.lung_room_max_rh_pct,
+                window_open=lung_window_open,
+            ),
             False,
         )
 
@@ -635,14 +679,39 @@ def _compute_climate_and_fan_plan(
         )
 
     # Canopy circulation breeze choreography (strict anti-case-hardening lock during Drying!)
+    raw_min_circ = min(100.0, max(0.0, cfg.min_circulation_pct))
+    raw_max_circ = min(100.0, max(raw_min_circ, cfg.max_circulation_pct))
+    anti_stagnation_needed = mold_risk or (
+        (targets.dark_period_light_leak_guard or not targets.allow_circulation_humidity_boost)
+        and rh_tent is not None
+        and rh_tent >= targets.target_rh_pct.high
+    )
+    effective_min_circ = (
+        max(raw_min_circ, DEFAULT_FLOWER_MIN_SAFE_CIRCULATION_PCT)
+        if anti_stagnation_needed
+        else raw_min_circ
+    )
+    comfort_max_circ = (
+        max(effective_min_circ, min(raw_max_circ, cfg.quiet_max_circulation_pct))
+        if (in_quiet and not mold_risk)
+        else max(effective_min_circ, raw_max_circ)
+    )
+
     if targets.phase is GrowthPhase.DRYING or not targets.allow_circulation_humidity_boost:
-        circ_pct = cfg.drying_circulation_pct
+        drying_cap = min(raw_max_circ, cfg.drying_circulation_pct)
+        circ_pct = round(
+            max(DEFAULT_FLOWER_MIN_SAFE_CIRCULATION_PCT, drying_cap) if mold_risk else drying_cap,
+            1,
+        )
         circ_reason = "drying_gentle_anti_case_hardening"
-    elif mold_risk or (rh_tent is not None and rh_tent > targets.target_rh_pct.high + 3.0):
-        circ_pct = DEFAULT_HUMIDITY_BOOST_CIRCULATION_PCT
+    elif mold_risk:
+        circ_pct = round(max(effective_min_circ, raw_max_circ), 1)
+        circ_reason = "humidity_spike_canopy_boost"
+    elif rh_tent is not None and rh_tent > targets.target_rh_pct.high + 3.0:
+        circ_pct = round(comfort_max_circ, 1)
         circ_reason = "humidity_spike_canopy_boost"
     else:
-        circ_pct = cfg.min_circulation_pct
+        circ_pct = round(min(comfort_max_circ, effective_min_circ), 1)
         circ_reason = "canopy_baseline_breeze"
 
     for circ in _by_role(snapshot.actuators, ActuatorRole.CIRCULATION_FAN):
@@ -855,6 +924,7 @@ def _compute_climate_and_fan_plan(
         snapshot,
         growbox_id=growbox_id,
         lung_metrics=lung_metrics,
+        window_open=lung_window_open,
         need_cooling=need_cooling,
         need_heating=need_heating,
         need_drying=need_drying,
@@ -882,7 +952,8 @@ def _compute_climate_and_fan_plan(
         light_thermal_shutoff=light_decision.thermal_shutoff_active,
         leak_detected=leak_detected,
         empty_tank_detected=empty_tank_detected,
-        lung_window_open=bool(snapshot.lung_room and snapshot.lung_room.contact_open),
+        manual_inspection_active=manual_inspection_active,
+        lung_window_open=lung_window_open,
         in_pre_dark_purge=photo_win.in_pre_dark_purge,
         want_cooler=has_cooler and (want_cooler or actual_cooler_on),
         need_cooling=need_cooling and has_exhaust,
@@ -909,6 +980,7 @@ def _build_lung_room_demand(
     *,
     growbox_id: str,
     lung_metrics: PsychrometricMetrics | None,
+    window_open: bool,
     need_cooling: bool,
     need_heating: bool,
     need_drying: bool,
@@ -924,7 +996,6 @@ def _build_lung_room_demand(
 
     cfg = snapshot.config
     targets = snapshot.targets
-    window_open = snapshot.lung_room.contact_open
 
     room_mold_breach = lung_metrics is not None and (
         lung_metrics.relative_humidity_pct > cfg.lung_room_max_rh_pct
@@ -1020,6 +1091,7 @@ def _build_lung_room_demand(
         throttle_ventilation=throttle_vent,
         desired_ventilation_pct=desired_vent_pct,
         close_shading=close_shading,
+        room_mold_breach=room_mold_breach,
         max_room_rh_pct=cfg.lung_room_max_rh_pct,
         reason_key="window_open_pause" if window_open else "coupled_room_assist",
     )
@@ -1029,15 +1101,35 @@ def _standby_lung_demand(
     growbox_id: str,
     phase: GrowthPhase,
     max_room_rh_pct: float,
+    *,
+    window_open: bool = False,
 ) -> LungRoomDemand:
     return LungRoomDemand(
         growbox_id=growbox_id,
         operating_mode=OperatingMode.STANDBY,
         phase=phase,
         priority=PriorityTier.P4_COMFORT_AND_EFFICIENCY,
+        window_open=window_open,
         max_room_rh_pct=max_room_rh_pct,
         reason_key="standby",
     )
+
+
+def _debounced_contact_open(
+    zone: ZoneEnvironment | None,
+    *,
+    now_utc: datetime,
+    delay_seconds: float,
+) -> tuple[bool, datetime | None]:
+    """Return ``(is_sustained_open, wakeup_deadline_utc)`` for a door/window contact."""
+    if zone is None or not zone.contact_open:
+        return False, None
+    if delay_seconds <= 0.0 or zone.contact_open_since_utc is None:
+        return True, None
+    deadline = zone.contact_open_since_utc + timedelta(seconds=delay_seconds)
+    if now_utc >= deadline:
+        return True, None
+    return False, deadline
 
 
 def _guarded_binary_command(
@@ -1130,6 +1222,7 @@ def _resolve_headline_status(
     light_thermal_shutoff: bool,
     leak_detected: bool,
     empty_tank_detected: bool,
+    manual_inspection_active: bool,
     lung_window_open: bool,
     in_pre_dark_purge: bool,
     want_cooler: bool,
@@ -1208,6 +1301,12 @@ def _resolve_headline_status(
             ControllerStatus.PAUSED_WINDOW_OPEN,
             "lung_room_window_open",
             PriorityTier.P3_AGRONOMIC_TARGET,
+        )
+    if manual_inspection_active:
+        return (
+            ControllerStatus.INSPECTION_LIGHT,
+            "inspection_light_active",
+            PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
         )
     return (
         ControllerStatus.OPTIMAL,

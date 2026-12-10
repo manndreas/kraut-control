@@ -24,11 +24,12 @@ from .const import (
     CONF_PHASE_DAY,
     DEFAULT_MANUAL_HOLD_MINUTES,
     DEFAULT_PHASE_DAY,
+    DEFAULT_SETUP_OVERRIDE_SETTLE_SECONDS,
     DOMAIN,
 )
 from .coordinator import KrautControlCoordinator, LungRoomDomainCoordinator
 from .engine.models import GrowthPhase, OperatingMode, PersistentCounters
-from .frontend import async_setup_frontend
+from .frontend import async_setup_frontend, async_sync_sidebar_dashboard
 from .migration import async_migrate_entry
 from .models import KrautControlConfigEntry, KrautControlRuntimeData
 from .repairs import delete_entry_repair_issues
@@ -108,7 +109,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
     entry.async_on_unload(startup_grace.async_stop)
 
     hold_minutes = float(entry.options.get(CONF_MANUAL_HOLD_MINUTES, DEFAULT_MANUAL_HOLD_MINUTES))
-    override_tracker = ManualOverrideTracker(hass, hold_minutes=hold_minutes)
+    override_tracker = ManualOverrideTracker(
+        hass,
+        hold_minutes=hold_minutes,
+        settle_seconds=DEFAULT_SETUP_OVERRIDE_SETTLE_SECONDS,
+        startup_grace=startup_grace,
+    )
     adapters = build_tent_adapters(
         hass,
         data=entry.data,
@@ -128,9 +134,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
         adapters=adapters,
         domain_arbiter=domain_arbiter,
     )
+    await coordinator.async_config_entry_first_refresh()
     override_tracker.async_start()
     entry.async_on_unload(override_tracker.async_stop)
-    await coordinator.async_config_entry_first_refresh()
     coordinator.async_start_listeners()
     entry.async_on_unload(coordinator.async_stop_listeners)
 
@@ -143,6 +149,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
         coordinator=coordinator,
     )
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await async_sync_sidebar_dashboard(hass)
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
     return True
 
@@ -156,6 +163,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: KrautControlConfigEntry
             await runtime_data.coordinator.async_shutdown_entry()
             runtime_data.override_tracker.async_stop()
             runtime_data.startup_grace.async_stop()
+        await async_sync_sidebar_dashboard(hass, unloading_entry_id=entry.entry_id)
     return unload_ok
 
 

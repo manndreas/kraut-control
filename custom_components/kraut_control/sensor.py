@@ -47,7 +47,13 @@ from .coordinator import (
     IrrigationZoneRuntime,
     KrautControlCoordinator,
 )
-from .engine import ControllerStatus, IrrigationZoneStatus
+from .engine import (
+    ControllerStatus,
+    IrrigationZoneStatus,
+    LungRoomStatus,
+    ZoneKind,
+    evaluate_ventilation_feasibility,
+)
 from .entity import KrautControlEntity
 from .models import KrautControlConfigEntry
 
@@ -95,6 +101,71 @@ def _has_power_telemetry(coord: KrautControlCoordinator) -> bool:
     )
 
 
+def _status_extra_attributes(data: GrowboxCoordinatorData) -> Mapping[str, Any]:
+    now = data.snapshot.now_utc
+    maint_until = data.snapshot.maintenance_pause_until
+    maint_active = maint_until is not None and maint_until > now
+    insp_until = data.snapshot.inspection_light_until
+    insp_active = insp_until is not None and insp_until > now
+    held_actuators = [
+        a.actuator_id
+        for a in data.snapshot.actuators
+        if a.manual_hold_until is not None and a.manual_hold_until > now
+    ]
+    return {
+        "reason_key": data.result.reason_key,
+        "active_priority": data.result.active_priority.name,
+        "operating_mode": data.snapshot.operating_mode.value,
+        "advisor_recommendation": data.result.advisor_recommendation,
+        "maintenance_pause_active": maint_active,
+        "inspection_light_active": insp_active,
+        "inspection_light_ends_at": (
+            insp_until.isoformat() if (insp_active and insp_until is not None) else None
+        ),
+        "manual_override_active": bool(held_actuators),
+        "manual_override_actuators": held_actuators,
+    }
+
+
+def _lung_room_status_attributes(data: GrowboxCoordinatorData) -> Mapping[str, Any]:
+    arb = data.room_arbitration
+    grow_m = data.result.growbox_metrics
+    lung_m = data.result.lung_room_metrics
+    feas = (
+        evaluate_ventilation_feasibility(
+            source_zone=ZoneKind.LUNG_ROOM,
+            source_temp_c=lung_m.air_temp_c,
+            source_rh_pct=lung_m.relative_humidity_pct,
+            target_zone=ZoneKind.GROWBOX,
+            target_temp_c=grow_m.air_temp_c,
+            target_rh_pct=grow_m.relative_humidity_pct,
+        )
+        if grow_m is not None and lung_m is not None
+        else None
+    )
+    return {
+        "winning_growbox_id": arb.winning_growbox_id if arb is not None else None,
+        "active_priority": arb.winning_priority.name if arb is not None else None,
+        "effective_max_room_rh_pct": (
+            arb.effective_max_room_rh_pct
+            if arb is not None
+            else data.snapshot.config.lung_room_max_rh_pct
+        ),
+        "window_open_paused": bool(arb and arb.window_open_paused),
+        "ventilation_throttled": bool(arb and arb.transient_ventilation_throttled),
+        "cooling_feasible": feas.can_cool_target if feas is not None else None,
+        "drying_feasible": feas.can_dehumidify_target if feas is not None else None,
+    }
+
+
+def _lung_room_moisture_delta(data: GrowboxCoordinatorData) -> float | None:
+    grow_m = data.result.growbox_metrics
+    lung_m = data.result.lung_room_metrics
+    if grow_m is None or lung_m is None:
+        return None
+    return round(grow_m.absolute_humidity_g_m3 - lung_m.absolute_humidity_g_m3, 2)
+
+
 GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
     # Primary headline ENUM status (zero decimal churn in Recorder!)
     KrautControlSensorDescription(
@@ -103,11 +174,7 @@ GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
         device_class=SensorDeviceClass.ENUM,
         options=[s.value for s in ControllerStatus],
         value_fn=lambda d: d.result.status.value,
-        extra_attrs_fn=lambda d: {
-            "reason_key": d.result.reason_key,
-            "active_priority": d.result.active_priority.name,
-            "advisor_recommendation": d.result.advisor_recommendation,
-        },
+        extra_attrs_fn=_status_extra_attributes,
     ),
     # Primary live Leaf VPD
     KrautControlSensorDescription(
@@ -272,6 +339,81 @@ LUNG_ROOM_ABSOLUTE_HUMIDITY_DESCRIPTION = KrautControlSensorDescription(
     ),
 )
 
+LUNG_ROOM_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
+    KrautControlSensorDescription(
+        key="lung_room_status",
+        translation_key="lung_room_status",
+        device_class=SensorDeviceClass.ENUM,
+        options=[s.value for s in LungRoomStatus],
+        value_fn=lambda d: (
+            d.room_arbitration.status.value
+            if d.room_arbitration is not None
+            else LungRoomStatus.STANDBY.value
+        ),
+        extra_attrs_fn=_lung_room_status_attributes,
+    ),
+    KrautControlSensorDescription(
+        key="lung_room_temperature",
+        translation_key="lung_room_temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        value_fn=lambda d: (
+            d.snapshot.lung_room.temperature_c if d.snapshot.lung_room is not None else None
+        ),
+    ),
+    KrautControlSensorDescription(
+        key="lung_room_humidity",
+        translation_key="lung_room_humidity",
+        device_class=SensorDeviceClass.HUMIDITY,
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        value_fn=lambda d: (
+            d.snapshot.lung_room.relative_humidity_pct if d.snapshot.lung_room is not None else None
+        ),
+    ),
+    KrautControlSensorDescription(
+        key="lung_room_vpd",
+        translation_key="lung_room_vpd",
+        device_class=SensorDeviceClass.PRESSURE,
+        native_unit_of_measurement=UnitOfPressure.KPA,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        suggested_display_precision=2,
+        value_fn=lambda d: (
+            d.result.lung_room_metrics.air_vpd_kpa
+            if d.result.lung_room_metrics is not None
+            else None
+        ),
+    ),
+    KrautControlSensorDescription(
+        key="lung_room_dew_point",
+        translation_key="lung_room_dew_point",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        suggested_display_precision=1,
+        value_fn=lambda d: (
+            d.result.lung_room_metrics.dew_point_c
+            if d.result.lung_room_metrics is not None
+            else None
+        ),
+    ),
+    LUNG_ROOM_ABSOLUTE_HUMIDITY_DESCRIPTION,
+    KrautControlSensorDescription(
+        key="lung_room_moisture_delta",
+        translation_key="lung_room_moisture_delta",
+        native_unit_of_measurement="g/m³",
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        suggested_display_precision=2,
+        value_fn=_lung_room_moisture_delta,
+    ),
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -301,10 +443,11 @@ async def async_setup_entry(
             [
                 KrautControlSensor(
                     coordinator,
-                    LUNG_ROOM_ABSOLUTE_HUMIDITY_DESCRIPTION,
+                    desc,
                     subentry=lung_sub,
                     subentry_model="Coupled Lung Room",
                 )
+                for desc in LUNG_ROOM_SENSOR_DESCRIPTIONS
             ],
             config_subentry_id=lung_sub.subentry_id,
         )

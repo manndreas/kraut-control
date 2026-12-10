@@ -10,7 +10,7 @@ only created for hardware and modules you actually configure.
 | `select` | **Operating mode** | Switch between `autopilot`, `advisor` (shadow dry-run), and `standby`. |
 | `select` | **Growth phase** | Select any built-in lifecycle phase or custom phase recipe (`recipe:<id>`). |
 | `climate` | **Climate** | Shows active phase temperature corridor and current canopy temp/RH; adjusting setpoints applies a temporary offset until the next phase change. |
-| `sensor` | **Controller status** (`ENUM`) | Localized discrete controller state (`optimal`, `cooling_passive`, `dehumidifying`, `paused_maintenance`, etc.) with `reason_key` and `advisor_recommendation` attributes. |
+| `sensor` | **Controller status** (`ENUM`) | Localized discrete controller state (`optimal`, `cooling_passive`, `dehumidifying`, `paused_maintenance`, `inspection_light`, `manual_override`, etc.) with `reason_key`, `operating_mode`, `inspection_light_ends_at`, `manual_override_actuators`, and `advisor_recommendation` attributes. |
 | `sensor` | **Leaf VPD** (`kPa`) | Live canopy leaf-to-air vapor-pressure deficit. |
 | `sensor` | **Canopy temperature / humidity** | Fused, outlier-filtered tent environment. |
 | `button` | **Maintenance pause (30 min)** | Gently holds odor-safe minimum exhaust, pauses active misting/CO2, and dims grow lights to `15%` inspection level while you tend plants. |
@@ -25,10 +25,27 @@ Changes take effect immediately in place without reloading the integration:
 - **Leaf VPD target offset** (`-0.5..+0.5 kPa`)
 - **Day / Night leaf temperature offset** (`°C`)
 - **Minimum / Maximum exhaust speed** (`%`, when an exhaust fan is configured)
-- **Sunrise / sunset ramp** (`min`, when a grow light is configured)
+- **Minimum / Maximum circulation speed** (`%`, when circulation fans are configured)
+- **Maximum grow-light intensity** (`%`, when a dimmable grow light is configured)
+- **Light intensity mode** (`select`: `manual_percent`, `phase_preset`, or
+  bounded `ppfd_target` when a PPFD/Lux sensor is linked)
+- **Sunrise / sunset ramp** (`min`, when a dimmable grow light is configured)
 - **Quiet hours** (`switch`, when an exhaust fan is configured)
 - **Door-triggered auto-tending** (`switch`, when a tent door contact sensor is configured)
 - **Tending inspection dim** (`switch`, when a grow light is configured)
+
+## Coupled Lung Room Entities (`lung_room` Subentry Device)
+
+When a Lung Room is configured, its subentry device exposes:
+
+- **Room status** (`ENUM`: `idle`, `dehumidifying`, `humidifying`, `cooling`,
+  `heating`, `ventilation_boost`, `ventilation_throttled`, `mold_guard`,
+  `paused_window_open`, `standby`) with multi-tent arbiter attributes
+  (`winning_growbox_id`, `cooling_feasible`, `drying_feasible`)
+- **Room temperature** (`°C`) & **Room humidity** (`%`)
+- **Room mold / condensation risk** (`binary_sensor`)
+- **Room VPD** (`kPa`), **Room dew point** (`°C`), **Room absolute humidity**
+  (`g/m³`), and **Tent-to-room moisture delta** (`g/m³`)
 
 ## Diagnostic Entities (`EntityCategory.DIAGNOSTIC`)
 

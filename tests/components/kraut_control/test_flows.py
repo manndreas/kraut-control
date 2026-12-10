@@ -55,6 +55,7 @@ from custom_components.kraut_control.const import (
     CONF_ROOM_VENTILATION_ENTITY,
     CONF_SHARED_LUNG_ROOM_SOURCE,
     CONF_SOIL_MOISTURE_SENSOR,
+    CONF_STANDBY_BASELINE_FAN_PCT,
     CONF_STANDBY_BASELINE_PRESET,
     CONF_STANDBY_RELEASE_POLICY,
     CONF_SUBSTRATE_TYPE,
@@ -63,6 +64,7 @@ from custom_components.kraut_control.const import (
     CONF_TARGET_VPD_HIGH_KPA,
     CONF_TARGET_VPD_LOW_KPA,
     CONF_TEMP_SENSORS,
+    CONF_TENT_CAMERA,
     CONF_ZONE_NAME,
     DOMAIN,
     IRRIGATION_MODE_INTERVAL,
@@ -276,10 +278,12 @@ async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssis
         {
             CONF_IR_LEAF_TEMP_SENSOR: "sensor.ir_leaf",
             CONF_LEAK_SENSOR: "binary_sensor.leak",
+            CONF_TENT_CAMERA: "camera.tent_cam",
         },
     )
     await hass.async_block_till_done()
     assert entry.options[CONF_LEAK_SENSOR] == "binary_sensor.leak"
+    assert entry.options[CONF_TENT_CAMERA] == "camera.tent_cam"
 
     menu3 = await hass.config_entries.options.async_init(entry.entry_id)
     aux_form2 = await hass.config_entries.options.async_configure(
@@ -289,12 +293,18 @@ async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssis
     await hass.config_entries.options.async_configure(str(aux_form2["flow_id"]), {})
     await hass.async_block_till_done()
     assert CONF_LEAK_SENSOR not in entry.options
+    assert CONF_TENT_CAMERA not in entry.options
 
 
 async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
     hass: HomeAssistant,
 ) -> None:
     """Verify Lung Room creation, 1-per-tent limit, 1-click multi-tent sharing, and reconfigure."""
+    hass.states.async_set(
+        "select.meltem_basement",
+        "medium",
+        {"options": ["inactive", "low", "medium", "high", "intensive"]},
+    )
     tent_a = await _create_growbox_entry(hass, "Veg Tent")
     tent_b = await _create_growbox_entry(hass, "Flower Tent")
     tent_c = await _create_growbox_entry(hass, "Drying Tent")
@@ -314,7 +324,6 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
             CONF_ROOM_HUMIDITY_SENSORS: [],
             CONF_MAX_ROOM_RH_PCT: 62.0,
             CONF_STANDBY_RELEASE_POLICY: "release_only",
-            CONF_STANDBY_BASELINE_PRESET: "low",
         },
     )
     assert bad.get("errors") == {
@@ -323,7 +332,7 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
         CONF_ROOM_HUMIDITY_SENSORS: "sensors_required",
     }
 
-    created = await hass.config_entries.subentries.async_configure(
+    sb_step = await hass.config_entries.subentries.async_configure(
         str(sub_init["flow_id"]),
         {
             CONF_ROOM_NAME: "Basement Lung Room",
@@ -332,8 +341,12 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
             CONF_ROOM_VENTILATION_ENTITY: "select.meltem_basement",
             CONF_MAX_ROOM_RH_PCT: 60.0,
             CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
-            CONF_STANDBY_BASELINE_PRESET: "low",
         },
+    )
+    assert sb_step.get("step_id") == "standby_baseline"
+    created = await hass.config_entries.subentries.async_configure(
+        str(sub_init["flow_id"]),
+        {CONF_STANDBY_BASELINE_PRESET: "low"},
     )
     assert created.get("type") is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
@@ -362,7 +375,8 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
     sub_b = next(iter(tent_b.subentries.values()))
     assert sub_b.data[CONF_ROOM_VENTILATION_ENTITY] == "select.meltem_basement"
 
-    # Tent C: chooses SHARED_LUNG_ROOM_NEW to configure a separate Attic room
+    # Tent C: chooses SHARED_LUNG_ROOM_NEW and configures a percentage fan with standby %
+    hass.states.async_set("fan.attic_fan", "on", {"percentage": 40, "supported_features": 1})
     new_init = await hass.config_entries.subentries.async_init(
         (tent_c.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
         context={"source": config_entries.SOURCE_USER},
@@ -372,8 +386,62 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
         {CONF_SHARED_LUNG_ROOM_SOURCE: SHARED_LUNG_ROOM_NEW},
     )
     assert step_details.get("step_id") == "details"
+    step_sb_pct = await hass.config_entries.subentries.async_configure(
+        str(new_init["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Attic Room",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
+            CONF_ROOM_VENTILATION_ENTITY: "fan.attic_fan",
+            CONF_MAX_ROOM_RH_PCT: 62.0,
+            CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
+        },
+    )
+    assert step_sb_pct.get("step_id") == "standby_baseline"
+    attic_created = await hass.config_entries.subentries.async_configure(
+        str(new_init["flow_id"]),
+        {CONF_STANDBY_BASELINE_FAN_PCT: 30.0},
+    )
+    assert attic_created.get("type") is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    sub_c = next(iter(tent_c.subentries.values()))
+    assert sub_c.data[CONF_STANDBY_BASELINE_FAN_PCT] == 30.0
 
-    # Reconfigure Lung Room on Tent A (with validation check + update)
+    # Reconfigure Lung Room on Tent C with a preset-capable fan (tests preset_modes + reconfigure)
+    hass.states.async_set(
+        "fan.attic_preset_fan",
+        "on",
+        {"supported_features": 8, "preset_modes": ["eco", "low", "boost"]},
+    )
+    reconf_c = await hass.config_entries.subentries.async_init(
+        (tent_c.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={
+            "source": config_entries.SOURCE_RECONFIGURE,
+            "subentry_id": sub_c.subentry_id,
+        },
+    )
+    rec_c_sb = await hass.config_entries.subentries.async_configure(
+        str(reconf_c["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Attic Room",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
+            CONF_ROOM_VENTILATION_ENTITY: "fan.attic_preset_fan",
+            CONF_MAX_ROOM_RH_PCT: 62.0,
+            CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
+        },
+    )
+    assert rec_c_sb.get("step_id") == "standby_baseline"
+    rec_c_done = await hass.config_entries.subentries.async_configure(
+        str(reconf_c["flow_id"]),
+        {CONF_STANDBY_BASELINE_PRESET: "eco"},
+    )
+    assert rec_c_done.get("reason") == "reconfigure_successful"
+    await hass.async_block_till_done()
+    assert sub_c.data[CONF_STANDBY_BASELINE_PRESET] == "eco"
+    assert CONF_STANDBY_BASELINE_FAN_PCT not in sub_c.data
+
+    # Reconfigure Lung Room on Tent A (with validation check + direct release_only completion)
     reconf = await hass.config_entries.subentries.async_init(
         (tent_a.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
         context={
@@ -389,7 +457,6 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
             CONF_ROOM_HUMIDITY_SENSORS: [],
             CONF_MAX_ROOM_RH_PCT: 60.0,
             CONF_STANDBY_RELEASE_POLICY: "release_only",
-            CONF_STANDBY_BASELINE_PRESET: "low",
         },
     )
     assert bad_rec.get("errors") is not None
@@ -403,7 +470,6 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
             CONF_ROOM_VENTILATION_ENTITY: "select.meltem_basement",
             CONF_MAX_ROOM_RH_PCT: 58.0,
             CONF_STANDBY_RELEASE_POLICY: "release_only",
-            CONF_STANDBY_BASELINE_PRESET: "low",
         },
     )
     assert ok_rec.get("type") is FlowResultType.ABORT

@@ -41,7 +41,7 @@ class KrautControlOptionsFlow(OptionsFlow):
         self,
         user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
-        """Configure optional IR leaf, door, leak, PPFD, CO2, power, and weather sensors."""
+        """Configure optional IR leaf, door, leak, PPFD, CO2, power, camera, and weather."""
         if user_input is not None:
             cleaned = dict(self.config_entry.options)
             for key in (
@@ -52,11 +52,14 @@ class KrautControlOptionsFlow(OptionsFlow):
                 "co2_sensor",
                 "power_sensor",
                 "outdoor_weather_entity",
+                "tent_camera",
             ):
                 if key in user_input and user_input[key]:
                     cleaned[key] = user_input[key]
                 else:
                     cleaned.pop(key, None)
+            if "lux_to_ppfd_factor" in user_input:
+                cleaned["lux_to_ppfd_factor"] = float(user_input["lux_to_ppfd_factor"])
             return self.async_create_entry(title="", data=cleaned)
 
         return self.async_show_form(

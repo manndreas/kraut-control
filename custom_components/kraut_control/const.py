@@ -59,11 +59,19 @@ DEFAULT_NOMINAL_PPFD_UMOL: Final = 750.0
 DEFAULT_MIN_ODOR_EXHAUST_PCT: Final = 25.0
 DEFAULT_MAX_EXHAUST_PCT: Final = 100.0
 DEFAULT_MIN_CIRCULATION_PCT: Final = 30.0
+DEFAULT_MAX_CIRCULATION_PCT: Final = 75.0
 DEFAULT_DRYING_CIRCULATION_PCT: Final = 25.0
 DEFAULT_HUMIDITY_BOOST_CIRCULATION_PCT: Final = 75.0
+DEFAULT_FLOWER_MIN_SAFE_CIRCULATION_PCT: Final = 20.0
+DEFAULT_QUIET_MAX_CIRCULATION_PCT: Final = 35.0
+DEFAULT_MAX_LIGHT_INTENSITY_PCT: Final = 100.0
+DEFAULT_LIGHT_SLEW_PCT_PER_TICK: Final = 2.0
+DEFAULT_LUX_TO_PPFD_FACTOR: Final = 0.0185
 DEFAULT_MIN_CYCLE_ON_SECONDS: Final = 180.0
 DEFAULT_MIN_CYCLE_OFF_SECONDS: Final = 180.0
 DEFAULT_AUTO_TENDING_LINGER_SECONDS: Final = 120.0
+DEFAULT_WINDOW_OPEN_DELAY_SECONDS: Final = 30.0
+DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS: Final = 10.0
 DEFAULT_DRYING_EQUILIBRIUM_HOURS: Final = 24.0
 DEFAULT_TICK_INTERVAL_SECONDS: Final = 30.0
 DEFAULT_EMPTY_TANK_MIN_WATTS: Final = 2.5
@@ -80,7 +88,8 @@ DEFAULT_QUIET_HOURS_END: Final = "07:00:00"
 DEFAULT_QUIET_MAX_FAN_PCT: Final = 45.0
 DEFAULT_COMMAND_MIN_INTERVAL_SECONDS: Final = 30.0
 DEFAULT_LEVEL_DEADBAND_PCT: Final = 1.0
-DEFAULT_ECHO_SUPPRESSION_SECONDS: Final = 3.0
+DEFAULT_ECHO_SUPPRESSION_SECONDS: Final = 15.0
+DEFAULT_SETUP_OVERRIDE_SETTLE_SECONDS: Final = 15.0
 
 # ConfigEntry schema version & persistent storage version
 CONFIG_ENTRY_VERSION: Final = 1
@@ -120,12 +129,18 @@ CONF_QUIET_HOURS_ENABLED: Final = "quiet_hours_enabled"
 CONF_QUIET_HOURS_START: Final = "quiet_hours_start"
 CONF_QUIET_HOURS_END: Final = "quiet_hours_end"
 CONF_QUIET_MAX_FAN_PCT: Final = "quiet_max_fan_pct"
+CONF_QUIET_MAX_CIRCULATION_PCT: Final = "quiet_max_circulation_pct"
 CONF_TENT_DOOR_SENSOR: Final = "tent_door_sensor"
+CONF_TENT_DOOR_OPEN_DELAY_SECONDS: Final = "tent_door_open_delay_seconds"
 CONF_LEAK_SENSOR: Final = "leak_sensor"
 CONF_PPFD_SENSOR: Final = "ppfd_sensor"
+CONF_LUX_TO_PPFD_FACTOR: Final = "lux_to_ppfd_factor"
 CONF_CO2_SENSOR: Final = "co2_sensor"
 CONF_POWER_SENSOR: Final = "power_sensor"
 CONF_OUTDOOR_WEATHER_ENTITY: Final = "outdoor_weather_entity"
+CONF_TENT_CAMERA: Final = "tent_camera"
+CONF_REGISTER_SIDEBAR_DASHBOARD: Final = "register_sidebar_dashboard"
+DEFAULT_REGISTER_SIDEBAR_DASHBOARD: Final = True
 
 # Subentry: Lung Room
 CONF_SHARED_LUNG_ROOM_SOURCE: Final = "shared_lung_room_source"
@@ -134,6 +149,7 @@ CONF_ROOM_NAME: Final = "room_name"
 CONF_ROOM_TEMP_SENSORS: Final = "room_temp_sensors"
 CONF_ROOM_HUMIDITY_SENSORS: Final = "room_humidity_sensors"
 CONF_WINDOW_SENSORS: Final = "window_sensors"
+CONF_WINDOW_OPEN_DELAY_SECONDS: Final = "window_open_delay_seconds"
 CONF_ROOM_VENTILATION_ENTITY: Final = "room_ventilation_entity"
 CONF_ROOM_EXTRACT_FAN: Final = "room_extract_fan"
 CONF_ROOM_DEHUMIDIFIER: Final = "room_dehumidifier"
@@ -143,8 +159,10 @@ CONF_SHADING_COVERS: Final = "shading_covers"
 CONF_MAX_ROOM_RH_PCT: Final = "max_room_rh_pct"
 CONF_STANDBY_RELEASE_POLICY: Final = "standby_release_policy"
 CONF_STANDBY_BASELINE_PRESET: Final = "standby_baseline_preset"
+CONF_STANDBY_BASELINE_FAN_PCT: Final = "standby_baseline_fan_pct"
 DEFAULT_LUNG_ROOM_NAME: Final = "Lung Room"
 DEFAULT_STANDBY_BASELINE_PRESET: Final = "low"
+DEFAULT_STANDBY_BASELINE_FAN_PCT: Final = 25.0
 
 # Subentry: Irrigation Zone
 CONF_ZONE_NAME: Final = "zone_name"
@@ -187,6 +205,7 @@ CONF_TARGET_RH_LOW_PCT: Final = "target_rh_low_pct"
 CONF_TARGET_RH_HIGH_PCT: Final = "target_rh_high_pct"
 CONF_TARGET_VPD_LOW_KPA: Final = "target_vpd_low_kpa"
 CONF_TARGET_VPD_HIGH_KPA: Final = "target_vpd_high_kpa"
+CONF_TARGET_LIGHT_INTENSITY_PCT: Final = "target_light_intensity_pct"
 
 # Subentry: Curing Container
 CONF_CONTAINER_NAME: Final = "container_name"
@@ -195,12 +214,16 @@ CONF_CONTAINER_TEMP_SENSOR: Final = "container_temp_sensor"
 CONF_BURP_ALERT_RH_PCT: Final = "burp_alert_rh_pct"
 DEFAULT_CURING_CONTAINER_NAME: Final = "Jar 1"
 
-# Runtime tuning & offset keys (exposed via number / switch entities)
+# Runtime tuning & offset keys (exposed via number / switch / select entities)
 OPT_DAY_TEMP_OFFSET_C: Final = "day_temp_offset_c"
 OPT_NIGHT_TEMP_OFFSET_C: Final = "night_temp_offset_c"
 OPT_VPD_OFFSET_KPA: Final = "vpd_offset_kpa"
 OPT_MIN_EXHAUST_PCT: Final = "min_exhaust_pct"
 OPT_MAX_EXHAUST_PCT: Final = "max_exhaust_pct"
+OPT_MIN_CIRCULATION_PCT: Final = "min_circulation_pct"
+OPT_MAX_CIRCULATION_PCT: Final = "max_circulation_pct"
+OPT_MAX_LIGHT_INTENSITY_PCT: Final = "max_light_intensity_pct"
+OPT_LIGHT_INTENSITY_MODE: Final = "light_intensity_mode"
 OPT_SUNRISE_RAMP_MINUTES: Final = "sunrise_ramp_minutes"
 OPT_AUTO_TENDING_ENABLED: Final = "auto_tending_enabled"
 OPT_INSPECTION_DIM_ENABLED: Final = "inspection_dim_enabled"
@@ -216,3 +239,4 @@ SERVICE_EXPORT_DASHBOARD_CONFIG: Final = "export_dashboard_config"
 # Frontend & WebSocket constants
 WS_TYPE_DASHBOARD_CONFIG: Final = "kraut_control/dashboard_config"
 FRONTEND_STATIC_URL: Final = "/kraut_control_static/kraut-control-strategy.js"
+DASHBOARD_URL_PATH: Final = "kraut-control"

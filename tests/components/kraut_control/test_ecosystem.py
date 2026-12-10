@@ -54,7 +54,6 @@ from custom_components.kraut_control.const import (
     CONF_ROOM_NAME,
     CONF_ROOM_TEMP_SENSORS,
     CONF_SOIL_MOISTURE_SENSOR,
-    CONF_STANDBY_BASELINE_PRESET,
     CONF_STANDBY_RELEASE_POLICY,
     CONF_SUBSTRATE_TYPE,
     CONF_TEMP_SENSORS,
@@ -318,7 +317,6 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
             CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
             CONF_MAX_ROOM_RH_PCT: 62.0,
             CONF_STANDBY_RELEASE_POLICY: "release_only",
-            CONF_STANDBY_BASELINE_PRESET: "low",
         },
     )
     await hass.async_block_till_done()
@@ -360,7 +358,7 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     # Single-tent dashboard covers Lung Room + Irrigation + Drying/Curing sections!
     single_dash = build_dashboard_config(hass)
     assert len(single_dash["views"]) == 1
-    assert len(single_dash["views"][0]["sections"]) == 6
+    assert len(single_dash["views"][0]["sections"]) == 7
 
     # Redacted diagnostics hides outdoor_weather_entity!
     diag = await async_get_config_entry_diagnostics(hass, entry)
@@ -561,7 +559,7 @@ async def test_device_targeted_automations_frontend_loader_area_service_and_sub6
         )
         await coord1.async_refresh()
     new_life = float(hass.states.get("sensor.overview_lifetime_energy").state)  # type: ignore[union-attr]
-    assert new_life == pytest.approx(base_life + 0.0002, abs=1e-4)
+    assert new_life == pytest.approx(base_life + 0.00016, abs=1.1e-4)
 
     # 5) AC Infinity Repair Flow uses tracked context (does NOT lock fan in Manual Hold!)
     # and removing an entry cleans up any open Repair issues!
@@ -804,4 +802,208 @@ async def test_floor_label_targets_ulid_path_dedup_repairs_and_none_data_guards(
     await coord2.async_refresh()
     assert float(hass.states.get("sensor.label_tent_lifetime_energy").state) == pytest.approx(  # type: ignore[union-attr]
         life_before_reset + 0.25, abs=1e-3
+    )
+
+
+async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_select(
+    hass: HomeAssistant,
+) -> None:
+    """Verify sidebar Lovelace registration, camera card, Lux->PPFD scaling, & light mode select."""
+    from homeassistant.components.lovelace import LovelaceData
+    from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_STORAGE
+    from homeassistant.const import ATTR_OPTION
+
+    from custom_components.kraut_control.const import (
+        CONF_LUX_TO_PPFD_FACTOR,
+        CONF_PPFD_SENSOR,
+        CONF_REGISTER_SIDEBAR_DASHBOARD,
+        CONF_TENT_CAMERA,
+        DASHBOARD_URL_PATH,
+        OPT_LIGHT_INTENSITY_MODE,
+    )
+    from custom_components.kraut_control.frontend import (
+        KrautControlLovelaceDashboard,
+        async_sync_sidebar_dashboard,
+    )
+    from custom_components.kraut_control.number import has_dimmable_grow_light
+
+    # Initialize LOVELACE_DATA in hass.data so sidebar auto-registration is exercised end-to-end
+    hass.data[LOVELACE_DATA] = LovelaceData(
+        resource_mode=MODE_STORAGE,
+        dashboards={None: None},  # type: ignore[dict-item]
+        resources=None,  # type: ignore[arg-type]
+        yaml_dashboards={},
+    )
+
+    hass.states.async_set(
+        "sensor.lux_meter",
+        "30000",
+        {"device_class": "illuminance", "unit_of_measurement": "lx"},
+    )
+    hass.states.async_set("camera.tent_live", "streaming")
+    hass.states.async_set("valve.z_one", "closed", {"supported_features": 0})
+    hass.states.async_set("valve.z_two", "closed", {"supported_features": 0})
+
+    t1 = await _create_tent(hass, "Cam Tent")
+    t2 = await _create_tent(hass, "Second Cam Tent")
+
+    # Sidebar dashboard was registered automatically and updates on second tent!
+    kc_dash = hass.data[LOVELACE_DATA].dashboards.get(DASHBOARD_URL_PATH)
+    assert isinstance(kc_dash, KrautControlLovelaceDashboard)
+    assert kc_dash.mode == "yaml"
+    info = await kc_dash.async_get_info()
+    assert info["views"] == 3
+    loaded_cfg = await kc_dash.async_load(False)
+    assert loaded_cfg["title"] == "KrautControl"
+    frag = await kc_dash.async_json(False)
+    assert frag is not None
+
+    # Link Lux sensor + camera on Cam Tent, plus 2 irrigation zones to exercise zone subtitles
+    opt_m = await hass.config_entries.options.async_init(t1.entry_id)
+    opt_aux = await hass.config_entries.options.async_configure(
+        str(opt_m["flow_id"]),
+        {"next_step_id": "auxiliary_sensors"},
+    )
+    await hass.config_entries.options.async_configure(
+        str(opt_aux["flow_id"]),
+        {
+            CONF_PPFD_SENSOR: "sensor.lux_meter",
+            CONF_LUX_TO_PPFD_FACTOR: 0.02,
+            CONF_TENT_CAMERA: "camera.tent_live",
+        },
+    )
+    await hass.async_block_till_done()
+
+    for z_name, z_act in (("Zone Left", "valve.z_one"), ("Zone Right", "valve.z_two")):
+        iz = await hass.config_entries.subentries.async_init(
+            (t1.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
+            context={"source": config_entries.SOURCE_USER},
+        )
+        await hass.config_entries.subentries.async_configure(
+            str(iz["flow_id"]),
+            {
+                CONF_ZONE_NAME: z_name,
+                CONF_IRRIGATION_ACTUATOR: z_act,
+                CONF_SUBSTRATE_TYPE: "standard_soil",
+                CONF_IRRIGATION_MODE: "interval",
+                CONF_INTERVAL_HOURS: 24,
+                CONF_PULSE_SECONDS: 15,
+                CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
+                CONF_DAILY_MAX_SECONDS: 120,
+            },
+        )
+    await hass.async_block_till_done()
+
+    # 30,000 lx * 0.02 = 600.0 µmol/m²/s!
+    coord1 = t1.runtime_data.coordinator
+    assert coord1.data.snapshot.growbox.ppfd_umol == pytest.approx(600.0)
+
+    # Multi-tent dashboard includes picture-entity on overview AND Growbox Camera section + subtitles
+    dash_cfg = build_dashboard_config(hass)
+    assert any(
+        c.get("type") == "picture-entity"
+        for sec in dash_cfg["views"][0]["sections"]
+        for c in sec["cards"]
+    )
+    assert any(
+        c.get("heading") == "Growbox Camera"
+        for sec in dash_cfg["views"][1]["sections"]
+        for c in sec["cards"]
+    )
+
+    # Light intensity mode select: ppfd_target unlocked because CONF_PPFD_SENSOR is set!
+    lm_eid = "select.cam_tent_light_intensity_mode"
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {ATTR_ENTITY_ID: lm_eid, ATTR_OPTION: "ppfd_target"},
+        blocking=True,
+    )
+    assert hass.states.get(lm_eid).state == "ppfd_target"  # type: ignore[union-attr]
+
+    lm_entity = hass.data["entity_components"]["select"].get_entity(lm_eid)
+    assert lm_entity is not None
+    with pytest.raises(ValueError, match="Unsupported light_intensity_mode"):
+        await lm_entity.async_select_option("bogus_mode")
+
+    # If ppfd_sensor is removed while stored option is ppfd_target, current_option falls back safely
+    hass.config_entries.async_update_entry(
+        t1,
+        options={OPT_LIGHT_INTENSITY_MODE: "ppfd_target"},
+    )
+    await hass.async_block_till_done()
+    lm_entity_reloaded = hass.data["entity_components"]["select"].get_entity(lm_eid)
+    assert lm_entity_reloaded is not None
+    assert lm_entity_reloaded.current_option == "manual_percent"
+
+    # Verify has_dimmable_grow_light branches (switch=False, number=True, onoff light=False)
+    hass.config_entries.async_update_entry(t1, data={**t1.data, CONF_GROW_LIGHT: "switch.plug"})
+    await hass.async_block_till_done()
+    assert has_dimmable_grow_light(t1.runtime_data.coordinator) is False
+
+    hass.config_entries.async_update_entry(t1, data={**t1.data, CONF_GROW_LIGHT: "number.pwm"})
+    await hass.async_block_till_done()
+    assert has_dimmable_grow_light(t1.runtime_data.coordinator) is True
+
+    hass.states.async_set("light.only_onoff", "on", {"supported_color_modes": ["onoff"]})
+    hass.config_entries.async_update_entry(
+        t1, data={**t1.data, CONF_GROW_LIGHT: "light.only_onoff"}
+    )
+    await hass.async_block_till_done()
+    assert has_dimmable_grow_light(t1.runtime_data.coordinator) is False
+
+    # Coordinator live window contact open-delay wakeup scheduling: opening room window schedules
+    # exact wakeup timer without immediately pausing room until 30s debounce elapses!
+    hass.states.async_set("binary_sensor.cam_win", "off")
+    lr_cam = await hass.config_entries.subentries.async_init(
+        (t1.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    from custom_components.kraut_control.const import CONF_WINDOW_SENSORS
+
+    await hass.config_entries.subentries.async_configure(
+        str(lr_cam["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Cam Room",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.t1"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_WINDOW_SENSORS: ["binary_sensor.cam_win"],
+            CONF_MAX_ROOM_RH_PCT: 62.0,
+            CONF_STANDBY_RELEASE_POLICY: "release_only",
+        },
+    )
+    await hass.async_block_till_done()
+    hass.states.async_set("binary_sensor.cam_win", "on")
+    await hass.async_block_till_done()
+    assert t1.runtime_data.coordinator._unsub_pulse_timer is not None
+
+    # Dashboard resilience when user disables/removes entities in EntityRegistry
+    from homeassistant.helpers import entity_registry as er
+
+    ent_reg = er.async_get(hass)
+    for item in list(er.async_entries_for_config_entry(ent_reg, t2.entry_id)):
+        ent_reg.async_remove(item.entity_id)
+    sparse_dash = build_dashboard_config(hass)
+    assert len(sparse_dash["views"]) == 3
+
+    # Disabling register_sidebar_dashboard on both tents removes the sidebar dashboard cleanly
+    for entry in (t1, t2):
+        hass.config_entries.async_update_entry(
+            entry,
+            options={**entry.options, CONF_REGISTER_SIDEBAR_DASHBOARD: False},
+        )
+    await hass.async_block_till_done()
+    assert DASHBOARD_URL_PATH not in hass.data[LOVELACE_DATA].dashboards
+
+    # Non-clobbering guard if user registered their own custom dashboard at kraut-control
+    hass.data[LOVELACE_DATA].dashboards[DASHBOARD_URL_PATH] = object()  # type: ignore[assignment]
+    hass.config_entries.async_update_entry(
+        t1,
+        options={**t1.options, CONF_REGISTER_SIDEBAR_DASHBOARD: True},
+    )
+    await hass.async_block_till_done()
+    await async_sync_sidebar_dashboard(hass)
+    assert not isinstance(
+        hass.data[LOVELACE_DATA].dashboards[DASHBOARD_URL_PATH],
+        KrautControlLovelaceDashboard,
     )

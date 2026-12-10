@@ -69,6 +69,7 @@ from custom_components.kraut_control.const import (
     CONF_ROOM_VENTILATION_ENTITY,
     CONF_SHADING_COVERS,
     CONF_SHARED_LUNG_ROOM_SOURCE,
+    CONF_STANDBY_BASELINE_FAN_PCT,
     CONF_STANDBY_BASELINE_PRESET,
     CONF_STANDBY_RELEASE_POLICY,
     CONF_TARGET_RH_HIGH_PCT,
@@ -431,8 +432,11 @@ async def test_multi_tent_shared_lung_room_custom_recipe_and_curing_jar_entities
             CONF_SHADING_COVERS: ["cover.room_shade"],
             CONF_MAX_ROOM_RH_PCT: 60.0,
             CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
-            CONF_STANDBY_BASELINE_PRESET: "low",
         },
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(lr_init.get("flow_id")),
+        {CONF_STANDBY_BASELINE_FAN_PCT: 25.0},
     )
     await hass.async_block_till_done()
 
@@ -759,7 +763,6 @@ async def test_fahrenheit_sensors_standalone_power_resume_room_holds_and_flower_
             CONF_ROOM_DEHUMIDIFIER: "humidifier.room_dehum_f",
             CONF_MAX_ROOM_RH_PCT: 60.0,
             CONF_STANDBY_RELEASE_POLICY: "release_only",
-            CONF_STANDBY_BASELINE_PRESET: "low",
         },
     )
     await hass.async_block_till_done()
@@ -938,8 +941,11 @@ async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hol
             CONF_ROOM_VENTILATION_ENTITY: "select.adv_hrv",
             CONF_MAX_ROOM_RH_PCT: 62.0,
             CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
-            CONF_STANDBY_BASELINE_PRESET: "low",
         },
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(lr["flow_id"]),
+        {CONF_STANDBY_BASELINE_PRESET: "low"},
     )
     await hass.async_block_till_done()
 

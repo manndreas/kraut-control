@@ -41,6 +41,7 @@ PHASE_PROFILES: Final[Mapping[GrowthPhase, PhaseProfile]] = MappingProxyType(
             target_leaf_vpd_kpa=RangeBand(0.4, 0.8),
             target_dli_mol_m2_d=RangeBand(12.0, 18.0),
             min_dew_point_spread_c=DEFAULT_MIN_DEW_POINT_SPREAD_C,
+            default_light_intensity_pct=35.0,
         ),
         GrowthPhase.EARLY_VEG: PhaseProfile(
             phase=GrowthPhase.EARLY_VEG,
@@ -52,6 +53,7 @@ PHASE_PROFILES: Final[Mapping[GrowthPhase, PhaseProfile]] = MappingProxyType(
             target_leaf_vpd_kpa=RangeBand(0.8, 1.0),
             target_dli_mol_m2_d=RangeBand(20.0, 30.0),
             min_dew_point_spread_c=DEFAULT_MIN_DEW_POINT_SPREAD_C,
+            default_light_intensity_pct=55.0,
         ),
         GrowthPhase.LATE_VEG: PhaseProfile(
             phase=GrowthPhase.LATE_VEG,
@@ -63,6 +65,7 @@ PHASE_PROFILES: Final[Mapping[GrowthPhase, PhaseProfile]] = MappingProxyType(
             target_leaf_vpd_kpa=RangeBand(0.9, 1.2),
             target_dli_mol_m2_d=RangeBand(30.0, 40.0),
             min_dew_point_spread_c=DEFAULT_MIN_DEW_POINT_SPREAD_C,
+            default_light_intensity_pct=75.0,
         ),
         GrowthPhase.STRETCH: PhaseProfile(
             phase=GrowthPhase.STRETCH,
@@ -75,6 +78,7 @@ PHASE_PROFILES: Final[Mapping[GrowthPhase, PhaseProfile]] = MappingProxyType(
             target_dli_mol_m2_d=RangeBand(35.0, 45.0),
             min_dew_point_spread_c=FLOWER_MIN_DEW_POINT_SPREAD_C,
             dark_period_light_leak_guard=True,
+            default_light_intensity_pct=85.0,
         ),
         GrowthPhase.EARLY_FLOWER: PhaseProfile(
             phase=GrowthPhase.EARLY_FLOWER,
@@ -87,6 +91,7 @@ PHASE_PROFILES: Final[Mapping[GrowthPhase, PhaseProfile]] = MappingProxyType(
             target_dli_mol_m2_d=RangeBand(40.0, 50.0),
             min_dew_point_spread_c=FLOWER_MIN_DEW_POINT_SPREAD_C,
             dark_period_light_leak_guard=True,
+            default_light_intensity_pct=100.0,
         ),
         GrowthPhase.LATE_FLOWER: PhaseProfile(
             phase=GrowthPhase.LATE_FLOWER,
@@ -99,6 +104,7 @@ PHASE_PROFILES: Final[Mapping[GrowthPhase, PhaseProfile]] = MappingProxyType(
             target_dli_mol_m2_d=RangeBand(35.0, 45.0),
             min_dew_point_spread_c=LATE_FLOWER_MIN_DEW_POINT_SPREAD_C,
             dark_period_light_leak_guard=True,
+            default_light_intensity_pct=95.0,
         ),
         GrowthPhase.DRYING: PhaseProfile(
             phase=GrowthPhase.DRYING,
@@ -113,6 +119,7 @@ PHASE_PROFILES: Final[Mapping[GrowthPhase, PhaseProfile]] = MappingProxyType(
             lock_light_off=True,
             allow_circulation_humidity_boost=False,
             enforce_odor_negative_pressure=True,
+            default_light_intensity_pct=0.0,
         ),
         GrowthPhase.CURING: PhaseProfile(
             phase=GrowthPhase.CURING,
@@ -127,6 +134,7 @@ PHASE_PROFILES: Final[Mapping[GrowthPhase, PhaseProfile]] = MappingProxyType(
             lock_light_off=True,
             allow_circulation_humidity_boost=False,
             enforce_odor_negative_pressure=False,
+            default_light_intensity_pct=0.0,
         ),
     }
 )
@@ -279,4 +287,5 @@ def resolve_effective_targets(
         dark_period_light_leak_guard=leak_guard,
         allow_circulation_humidity_boost=profile.allow_circulation_humidity_boost,
         enforce_odor_negative_pressure=profile.enforce_odor_negative_pressure,
+        default_light_intensity_pct=profile.default_light_intensity_pct,
     )

@@ -23,17 +23,24 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import (
+    CONF_CIRCULATION_FANS,
     CONF_DAY_LEAF_TEMP_OFFSET_C,
     CONF_EXHAUST_FAN,
     CONF_GROW_LIGHT,
     CONF_NIGHT_LEAF_TEMP_OFFSET_C,
     DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
+    DEFAULT_MAX_CIRCULATION_PCT,
     DEFAULT_MAX_EXHAUST_PCT,
+    DEFAULT_MAX_LIGHT_INTENSITY_PCT,
+    DEFAULT_MIN_CIRCULATION_PCT,
     DEFAULT_MIN_ODOR_EXHAUST_PCT,
     DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
     DEFAULT_SUNRISE_RAMP_MINUTES,
     OPT_DAY_TEMP_OFFSET_C,
+    OPT_MAX_CIRCULATION_PCT,
     OPT_MAX_EXHAUST_PCT,
+    OPT_MAX_LIGHT_INTENSITY_PCT,
+    OPT_MIN_CIRCULATION_PCT,
     OPT_MIN_EXHAUST_PCT,
     OPT_NIGHT_TEMP_OFFSET_C,
     OPT_SUNRISE_RAMP_MINUTES,
@@ -44,6 +51,27 @@ from .entity import KrautControlEntity
 from .models import KrautControlConfigEntry
 
 PARALLEL_UPDATES = 0
+
+
+def has_dimmable_grow_light(coordinator: KrautControlCoordinator) -> bool:
+    """Return True when a dimmable or stepped grow-light actuator is configured."""
+    raw = coordinator.entry.data.get(CONF_GROW_LIGHT)
+    if not isinstance(raw, str) or not raw.strip():
+        return False
+    entity_id = raw.strip()
+    if entity_id.startswith("switch."):
+        return False
+    if entity_id.startswith(("number.", "select.")):
+        return True
+    if entity_id.startswith("light."):
+        state = coordinator.hass.states.get(entity_id)
+        if state is None:
+            return True
+        raw_modes = state.attributes.get("supported_color_modes")
+        if isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes:
+            return any(mode not in ("onoff", "unknown") for mode in raw_modes)
+        return True
+    return False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -147,6 +175,45 @@ NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         capability_fn=lambda c: bool(c.entry.data.get(CONF_EXHAUST_FAN)),
     ),
     KrautControlNumberDescription(
+        key="min_circulation_speed",
+        translation_key="min_circulation_speed",
+        option_key=OPT_MIN_CIRCULATION_PCT,
+        default_value=DEFAULT_MIN_CIRCULATION_PCT,
+        native_unit_of_measurement=PERCENTAGE,
+        native_min_value=0.0,
+        native_max_value=100.0,
+        native_step=5.0,
+        mode=NumberMode.SLIDER,
+        entity_category=EntityCategory.CONFIG,
+        capability_fn=lambda c: bool(c.entry.data.get(CONF_CIRCULATION_FANS)),
+    ),
+    KrautControlNumberDescription(
+        key="max_circulation_speed",
+        translation_key="max_circulation_speed",
+        option_key=OPT_MAX_CIRCULATION_PCT,
+        default_value=DEFAULT_MAX_CIRCULATION_PCT,
+        native_unit_of_measurement=PERCENTAGE,
+        native_min_value=10.0,
+        native_max_value=100.0,
+        native_step=5.0,
+        mode=NumberMode.SLIDER,
+        entity_category=EntityCategory.CONFIG,
+        capability_fn=lambda c: bool(c.entry.data.get(CONF_CIRCULATION_FANS)),
+    ),
+    KrautControlNumberDescription(
+        key="max_light_intensity",
+        translation_key="max_light_intensity",
+        option_key=OPT_MAX_LIGHT_INTENSITY_PCT,
+        default_value=DEFAULT_MAX_LIGHT_INTENSITY_PCT,
+        native_unit_of_measurement=PERCENTAGE,
+        native_min_value=10.0,
+        native_max_value=100.0,
+        native_step=5.0,
+        mode=NumberMode.SLIDER,
+        entity_category=EntityCategory.CONFIG,
+        capability_fn=has_dimmable_grow_light,
+    ),
+    KrautControlNumberDescription(
         key="sunrise_ramp_duration",
         translation_key="sunrise_ramp_duration",
         option_key=OPT_SUNRISE_RAMP_MINUTES,
@@ -157,7 +224,7 @@ NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         native_step=5.0,
         mode=NumberMode.BOX,
         entity_category=EntityCategory.CONFIG,
-        capability_fn=lambda c: bool(c.entry.data.get(CONF_GROW_LIGHT)),
+        capability_fn=has_dimmable_grow_light,
     ),
 )
 

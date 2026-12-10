@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from statistics import median
 from types import MappingProxyType
 from typing import Final
@@ -127,6 +128,7 @@ def fuse_zone_environment(
     co2_ppm: float | None = None,
     ppfd_umol: float | None = None,
     contact_open: bool = False,
+    contact_open_since_utc: datetime | None = None,
     leak_detected: bool = False,
 ) -> tuple[ZoneEnvironment, FusedChannelResult, FusedChannelResult]:
     """Fuse raw temperature, humidity, and optional IR leaf probes into a ``ZoneEnvironment``."""
@@ -182,6 +184,7 @@ def fuse_zone_environment(
         co2_ppm=co2_ppm,
         ppfd_umol=ppfd_umol,
         contact_open=contact_open,
+        contact_open_since_utc=contact_open_since_utc if contact_open else None,
         leak_detected=leak_detected,
     )
     return env, temp_result, rh_result

@@ -20,6 +20,8 @@ from custom_components.kraut_control.engine.models import (
     FusionStrategy,
     GeneticsType,
     GrowthPhase,
+    LightIntensityMode,
+    LungRoomStatus,
     OperatingMode,
     StandbyReleasePolicy,
     SubstrateType,
@@ -28,7 +30,7 @@ from custom_components.kraut_control.number import NUMBER_DESCRIPTIONS
 from custom_components.kraut_control.sensor import (
     GROWBOX_SENSOR_DESCRIPTIONS,
     IRRIGATION_SENSOR_DESCRIPTIONS,
-    LUNG_ROOM_ABSOLUTE_HUMIDITY_DESCRIPTION,
+    LUNG_ROOM_SENSOR_DESCRIPTIONS,
 )
 from custom_components.kraut_control.switch import SWITCH_DESCRIPTIONS
 from custom_components.kraut_control.trigger import TRIGGERS
@@ -96,22 +98,27 @@ def test_translations_match_strings_and_enum_options() -> None:
     }
     assert set(selectors["substrate_type"]["options"]) == {e.value for e in SubstrateType}
 
-    # Verify every Phase 3 & Phase 4 entity translation_key and ENUM state is translated
+    # Verify every Phase 3, Phase 4 & Lung-Room entity translation_key and ENUM state is translated
     ent = strings["entity"]
+    assert set(ent["select"]["light_intensity_mode"]["state"]) == {
+        m.value for m in LightIntensityMode
+    }
     assert set(ent["sensor"]["status"]["state"]) == {s.value for s in ControllerStatus}
+    assert set(ent["sensor"]["lung_room_status"]["state"]) == {s.value for s in LungRoomStatus}
     assert set(ent["sensor"]["irrigation_status"]["state"]) == {
         s.value for s in IrrigationZoneStatus
     }
     assert set(ent["sensor"]) == {
         *(d.key for d in GROWBOX_SENSOR_DESCRIPTIONS),
         *(d.key for d in IRRIGATION_SENSOR_DESCRIPTIONS),
-        LUNG_ROOM_ABSOLUTE_HUMIDITY_DESCRIPTION.key,
+        *(d.key for d in LUNG_ROOM_SENSOR_DESCRIPTIONS),
         "curing_jar_humidity",
         "lifetime_energy",
         "run_electricity_cost",
     }
     assert set(ent["binary_sensor"]) == {
         *(d.key for d in GROWBOX_BINARY_SENSOR_DESCRIPTIONS),
+        "lung_room_mold_risk",
         "curing_burp_needed",
         "irrigation_lockout",
         "reservoir_nutrient_drift",

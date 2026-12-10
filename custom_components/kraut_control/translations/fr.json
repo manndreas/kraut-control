@@ -36,7 +36,7 @@
     "standby_release_policy": {
       "options": {
         "release_only": "Libérer le contrôle (l'automatisation de la maison reprend)",
-        "apply_baseline_preset": "Appliquer le préréglage de base de la pièce"
+        "apply_baseline_preset": "Appliquer l'état de ventilation de base"
       }
     },
     "substrate_type": {
@@ -106,8 +106,8 @@
         "data": {
           "grow_light": "Lampe de culture ou variateur",
           "lights_on_time": "Heure quotidienne d'allumage des lampes",
-          "exhaust_fan": "Extracteur ou entité de vitesse UIS",
-          "exhaust_mode_select": "Sélecteur de mode du contrôleur (optionnel, AC Infinity UIS)",
+          "exhaust_fan": "Extracteur ou entité de vitesse",
+          "exhaust_mode_select": "Sélecteur de mode du contrôleur (optionnel)",
           "exhaust_power_sensor": "Capteur de puissance de l'extracteur (optionnel)",
           "carbon_filter_installed": "Filtre à charbon actif (AKF) installé",
           "circulation_fans": "Ventilateur(s) de brassage de la canopée"
@@ -116,7 +116,7 @@
           "grow_light": "Lampe commutable ou dimmable, prise connectée ou canal numérique 0-10V.",
           "lights_on_time": "Heure locale de début de journée des plantes pour la photopériode et les consignes jour/nuit.",
           "exhaust_fan": "Extracteur principal ou entité numérique de vitesse 0-10.",
-          "exhaust_mode_select": "Entité de sélection de mode AC Infinity UIS optionnelle pour détecter les conflits du contrôleur autonome.",
+          "exhaust_mode_select": "Entité de sélection de mode externe optionnelle pour détecter les conflits automatiques internes (Auto/VPD/Schedule).",
           "exhaust_power_sensor": "Capteur de puissance en watts optionnel vérifiant le fonctionnement du ventilateur.",
           "carbon_filter_installed": "Plafonne l'humidité des semis à 68 % HR pour éviter de saturer le charbon actif.",
           "circulation_fans": "Un ou plusieurs ventilateurs à pince/canopée dans la tente."
@@ -157,7 +157,7 @@
         "description": "Choisissez d'ajuster les paramètres de contrôle et de confort ou d'associer des capteurs auxiliaires optionnels.",
         "menu_options": {
           "tuning": "Contrôle, VPD foliaire et heures calmes",
-          "auxiliary_sensors": "Capteurs auxiliaires optionnels"
+          "auxiliary_sensors": "Capteurs auxiliaires et caméra"
         }
       },
       "tuning": {
@@ -175,7 +175,10 @@
           "quiet_hours_start": "Début des heures calmes",
           "quiet_hours_end": "Fin des heures calmes",
           "quiet_max_fan_pct": "Vitesse maximale du ventilateur pendant les heures calmes",
-          "electricity_price_per_kwh": "Prix de l'électricité par kWh"
+          "electricity_price_per_kwh": "Prix de l'électricité par kWh",
+          "quiet_max_circulation_pct": "Vitesse maximale de brassage pendant les heures calmes",
+          "tent_door_open_delay_seconds": "Délai d'ouverture de la porte de tente",
+          "register_sidebar_dashboard": "Afficher le tableau de bord KrautControl dans la barre latérale"
         },
         "data_description": {
           "fusion_strategy": "Manière dont plusieurs sondes de température/humidité dans la tente sont pondérées.",
@@ -189,11 +192,14 @@
           "quiet_hours_start": "Heure locale de début du plafond de ventilation pendant les heures calmes.",
           "quiet_hours_end": "Heure locale de fin du plafond de ventilation pendant les heures calmes.",
           "quiet_max_fan_pct": "Plafond de vitesse du ventilateur pendant les heures calmes sauf dépassement des limites de sécurité.",
-          "electricity_price_per_kwh": "Prix unitaire par kWh dans votre devise Home Assistant pour le suivi du coût de la culture."
+          "electricity_price_per_kwh": "Prix unitaire par kWh dans votre devise Home Assistant pour le suivi du coût de la culture.",
+          "quiet_max_circulation_pct": "Plafond du brassage pendant les heures calmes sauf risque de moisissure.",
+          "tent_door_open_delay_seconds": "Secondes d'ouverture avant la mise en pause automatique des appareils.",
+          "register_sidebar_dashboard": "Enregistre automatiquement le tableau de bord KrautControl dans le menu latéral Home Assistant."
         }
       },
       "auxiliary_sensors": {
-        "title": "Capteurs auxiliaires optionnels",
+        "title": "Capteurs auxiliaires et caméra",
         "description": "Associez des entités optionnelles IR de canopée, contact de porte, fuite au sol, PPFD, CO2, puissance ou référence extérieure.",
         "data": {
           "ir_leaf_temp_sensor": "Capteur IR de température foliaire",
@@ -202,7 +208,9 @@
           "ppfd_sensor": "Capteur de lumière PPFD / Lux de la canopée",
           "co2_sensor": "Capteur de CO2 de la tente",
           "power_sensor": "Capteur de puissance lampe / tente",
-          "outdoor_weather_entity": "Météo extérieure ou capteur de référence"
+          "outdoor_weather_entity": "Météo extérieure ou capteur de référence",
+          "lux_to_ppfd_factor": "Facteur de conversion Lux vers PPFD",
+          "tent_camera": "Caméra de tente ou image instantanée"
         },
         "data_description": {
           "ir_leaf_temp_sensor": "Capteur infrarouge direct de température des feuilles de la canopée (automatiquement borné à ±5 °C de la température de l'air).",
@@ -211,7 +219,9 @@
           "ppfd_sensor": "Mesure le flux de photons photosynthétiques en direct pour une intégration précise du DLI quotidien.",
           "co2_sensor": "Suit la concentration de CO2 de la canopée en ppm.",
           "power_sensor": "Vérifie la plausibilité de la puissance de la lampe et suit la consommation d'énergie de la culture.",
-          "outdoor_weather_entity": "Entité météo ou capteur extérieur utilisé pour comparer l'humidité absolue extérieure et intérieure (g/m³)."
+          "outdoor_weather_entity": "Entité météo ou capteur extérieur utilisé pour comparer l'humidité absolue extérieure et intérieure (g/m³).",
+          "lux_to_ppfd_factor": "Appliqué uniquement aux capteurs Lux (lx) ; ~0,0185 correspond aux LED blanches plein spectre.",
+          "tent_camera": "Affichée sur le tableau de bord. Désactivez la vision nocturne IR en floraison photopériodique."
         }
       }
     }
@@ -250,7 +260,7 @@
             "shading_covers": "Volet(s) / ombrage des fenêtres",
             "max_room_rh_pct": "Plafond anti-moisissure de la Lung Room (HR max)",
             "standby_release_policy": "Comportement à la mise en veille",
-            "standby_baseline_preset": "Préréglage de ventilation de base"
+            "window_open_delay_seconds": "Délai d'ouverture fenêtre / porte"
           },
           "data_description": {
             "room_name": "Nom de la pièce abritant la chambre de culture (ex. Sous-sol ou Bureau).",
@@ -265,7 +275,7 @@
             "shading_covers": "Volets fermés automatiquement contre les apports solaires estivaux.",
             "max_room_rh_pct": "Limite stricte d'humidité de la pièce protégeant les murs et les meubles contre la condensation.",
             "standby_release_policy": "Ce qu'il advient du matériel partagé lorsque toutes les chambres de cette pièce passent en veille.",
-            "standby_baseline_preset": "Nom du préréglage appliqué lorsque 'Appliquer le préréglage de base de la pièce' est sélectionné (ex. low)."
+            "window_open_delay_seconds": "Secondes d'ouverture continue avant la mise en pause du conditionnement de la pièce."
           }
         },
         "reconfigure": {
@@ -284,7 +294,7 @@
             "shading_covers": "Volet(s) / ombrage des fenêtres",
             "max_room_rh_pct": "Plafond anti-moisissure de la Lung Room (HR max)",
             "standby_release_policy": "Comportement à la mise en veille",
-            "standby_baseline_preset": "Préréglage de ventilation de base"
+            "window_open_delay_seconds": "Délai d'ouverture fenêtre / porte"
           },
           "data_description": {
             "room_name": "Nom de la pièce abritant la chambre de culture (ex. Sous-sol ou Bureau).",
@@ -299,7 +309,19 @@
             "shading_covers": "Volets fermés automatiquement contre les apports solaires estivaux.",
             "max_room_rh_pct": "Limite stricte d'humidité de la pièce protégeant les murs et les meubles contre la condensation.",
             "standby_release_policy": "Ce qu'il advient du matériel partagé lorsque toutes les chambres de cette pièce passent en veille.",
-            "standby_baseline_preset": "Nom du préréglage appliqué lorsque 'Appliquer le préréglage de base de la pièce' est sélectionné (ex. low)."
+            "window_open_delay_seconds": "Secondes d'ouverture continue avant la mise en pause du conditionnement de la pièce."
+          }
+        },
+        "standby_baseline": {
+          "title": "Ventilation de base en veille",
+          "description": "Choisissez le préréglage ou le pourcentage appliqué lorsque toutes les tentes sont en veille.",
+          "data": {
+            "standby_baseline_preset": "Préréglage de ventilation en veille",
+            "standby_baseline_fan_pct": "Vitesse de ventilation en veille"
+          },
+          "data_description": {
+            "standby_baseline_preset": "Préréglage sélectionné en veille (par ex. Meltem 'low').",
+            "standby_baseline_fan_pct": "Pourcentage cible (0–100 %) pour un ventilateur commandé en pourcentage."
           }
         }
       },
@@ -419,7 +441,8 @@
             "target_rh_low_pct": "HR cible minimale",
             "target_rh_high_pct": "HR cible maximale",
             "target_vpd_low_kpa": "Leaf VPD cible minimal",
-            "target_vpd_high_kpa": "Leaf VPD cible maximal"
+            "target_vpd_high_kpa": "Leaf VPD cible maximal",
+            "target_light_intensity_pct": "Intensité lumineuse cible"
           },
           "data_description": {
             "recipe_name": "Nom unique affiché dans le sélecteur de phase de la chambre de culture.",
@@ -432,7 +455,8 @@
             "target_rh_low_pct": "Borne inférieure du corridor d'humidité relative.",
             "target_rh_high_pct": "Borne supérieure du corridor d'humidité relative.",
             "target_vpd_low_kpa": "Borne inférieure de la plage cible de Leaf VPD.",
-            "target_vpd_high_kpa": "Borne supérieure de la plage cible de Leaf VPD."
+            "target_vpd_high_kpa": "Borne supérieure de la plage cible de Leaf VPD.",
+            "target_light_intensity_pct": "Pourcentage nominal utilisé en mode automatique par phase."
           }
         },
         "reconfigure": {
@@ -449,7 +473,8 @@
             "target_rh_low_pct": "HR cible minimale",
             "target_rh_high_pct": "HR cible maximale",
             "target_vpd_low_kpa": "Leaf VPD cible minimal",
-            "target_vpd_high_kpa": "Leaf VPD cible maximal"
+            "target_vpd_high_kpa": "Leaf VPD cible maximal",
+            "target_light_intensity_pct": "Intensité lumineuse cible"
           },
           "data_description": {
             "recipe_name": "Nom unique affiché dans le sélecteur de phase de la chambre de culture.",
@@ -462,7 +487,8 @@
             "target_rh_low_pct": "Borne inférieure du corridor d'humidité relative.",
             "target_rh_high_pct": "Borne supérieure du corridor d'humidité relative.",
             "target_vpd_low_kpa": "Borne inférieure de la plage cible de Leaf VPD.",
-            "target_vpd_high_kpa": "Borne supérieure de la plage cible de Leaf VPD."
+            "target_vpd_high_kpa": "Borne supérieure de la plage cible de Leaf VPD.",
+            "target_light_intensity_pct": "Pourcentage nominal utilisé en mode automatique par phase."
           }
         }
       },
@@ -544,6 +570,14 @@
           "drying": "Séchage (60/60)",
           "curing": "Affinage / Veille"
         }
+      },
+      "light_intensity_mode": {
+        "name": "Mode d'intensité lumineuse",
+        "state": {
+          "manual_percent": "Niveau max fixe (%)",
+          "phase_preset": "Adaptation auto par phase",
+          "ppfd_target": "Cible capteur PPFD (bornée)"
+        }
       }
     },
     "sensor": {
@@ -565,7 +599,8 @@
           "standby": "Veille",
           "fault_empty_tank": "Vérifier le réservoir d'eau de l'appareil",
           "emergency_thermal_cutoff": "Coupure thermique d'urgence de la lampe",
-          "emergency_leak_lockout": "Verrouillage d'urgence pour fuite d'eau"
+          "emergency_leak_lockout": "Verrouillage d'urgence pour fuite d'eau",
+          "inspection_light": "Lumière d'inspection active"
         }
       },
       "leaf_vpd": {
@@ -652,6 +687,36 @@
       },
       "reservoir_water_temperature": {
         "name": "Température de l'eau du réservoir"
+      },
+      "lung_room_status": {
+        "name": "État de la pièce",
+        "state": {
+          "idle": "Repos (passif)",
+          "dehumidifying": "Déshumidification de l'air entrant",
+          "humidifying": "Humidification de l'air entrant",
+          "cooling": "Refroidissement de l'air entrant",
+          "heating": "Chauffage de l'air entrant",
+          "ventilation_boost": "Ventilation augmentée",
+          "ventilation_throttled": "Ventilation réduite",
+          "mold_guard": "Protection anti-moisissure active",
+          "paused_window_open": "En pause (fenêtre / porte ouverte)",
+          "standby": "Veille"
+        }
+      },
+      "lung_room_temperature": {
+        "name": "Température de la pièce"
+      },
+      "lung_room_humidity": {
+        "name": "Humidité de la pièce"
+      },
+      "lung_room_vpd": {
+        "name": "VPD de la pièce"
+      },
+      "lung_room_dew_point": {
+        "name": "Point de rosée de la pièce"
+      },
+      "lung_room_moisture_delta": {
+        "name": "Écart d'humidité tente-pièce"
       }
     },
     "binary_sensor": {
@@ -672,6 +737,9 @@
       },
       "reservoir_nutrient_drift": {
         "name": "Dérive EC/pH/temp. du réservoir"
+      },
+      "lung_room_mold_risk": {
+        "name": "Risque de moisissure / condensation (pièce)"
       }
     },
     "number": {
@@ -698,6 +766,15 @@
       },
       "sunrise_ramp_duration": {
         "name": "Rampe de lever / coucher du soleil"
+      },
+      "min_circulation_speed": {
+        "name": "Vitesse minimale de brassage"
+      },
+      "max_circulation_speed": {
+        "name": "Vitesse maximale de brassage"
+      },
+      "max_light_intensity": {
+        "name": "Intensité lumineuse maximale"
       }
     },
     "switch": {
@@ -886,11 +963,11 @@
       }
     },
     "ac_infinity_mode_conflict": {
-      "title": "{growbox} : Conflit de mode du contrôleur AC Infinity sur {entity_id}",
+      "title": "{growbox} : Conflit de mode du contrôleur externe sur {entity_id}",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "Basculer le port AC Infinity en contrôle manuel HA",
+            "title": "Basculer le port du contrôleur en contrôle manuel HA",
             "description": "`{entity_id}` exécute actuellement un mode interne autonome (Auto/VPD/Schedule). Validez pour le basculer en mode manuel `On` afin que KrautControl puisse réguler la vitesse proprement."
           }
         }

@@ -36,7 +36,7 @@
     "standby_release_policy": {
       "options": {
         "release_only": "Zwolnij sterowanie (automatyka domu przejmuje kontrolę)",
-        "apply_baseline_preset": "Zastosuj bazowy preset pomieszczenia"
+        "apply_baseline_preset": "Zastosuj bazowy stan wentylacji"
       }
     },
     "substrate_type": {
@@ -106,8 +106,8 @@
         "data": {
           "grow_light": "Lampa uprawowa lub ściemniacz",
           "lights_on_time": "Codzienna godzina włączenia światła",
-          "exhaust_fan": "Wentylator wyciągowy lub encja prędkości UIS",
-          "exhaust_mode_select": "Wybór trybu kontrolera (opcjonalnie, AC Infinity UIS)",
+          "exhaust_fan": "Wentylator wyciągowy lub encja prędkości",
+          "exhaust_mode_select": "Wybór trybu kontrolera (opcjonalnie)",
           "exhaust_power_sensor": "Czujnik mocy wyciągu (opcjonalnie)",
           "carbon_filter_installed": "Zainstalowany filtr z węglem aktywnym (AKF)",
           "circulation_fans": "Wentylator(y) mieszające korony"
@@ -116,7 +116,7 @@
           "grow_light": "Przełączalna lub ściemnialna lampa, inteligentne gniazdko albo kanał liczbowy 0-10V.",
           "lights_on_time": "Lokalny początek dnia rośliny dla fotoperiodu i nastaw dzień/noc.",
           "exhaust_fan": "Główny wentylator wyciągowy lub encja liczbowa prędkości 0-10.",
-          "exhaust_mode_select": "Opcjonalna encja wyboru trybu AC Infinity UIS do wykrywania konfliktów autonomicznego kontrolera.",
+          "exhaust_mode_select": "Opcjonalna encja trybu zewnętrznego kontrolera do wykrywania konfliktów (Auto/VPD/Schedule).",
           "exhaust_power_sensor": "Opcjonalny czujnik mocy w watach weryfikujący pracę wentylatora.",
           "carbon_filter_installed": "Ogranicza wilgotność siewek do 68% RH, aby zapobiec zawilgoceniu węgla aktywnego.",
           "circulation_fans": "Jeden lub więcej wentylatorów klipsowych/mieszających wewnątrz namiotu."
@@ -157,7 +157,7 @@
         "description": "Wybierz dostrojenie parametrów sterowania i komfortu lub powiązanie opcjonalnych czujników pomocniczych.",
         "menu_options": {
           "tuning": "Sterowanie, Leaf VPD i godziny ciszy",
-          "auxiliary_sensors": "Opcjonalne czujniki pomocnicze"
+          "auxiliary_sensors": "Czujniki dodatkowe i kamera"
         }
       },
       "tuning": {
@@ -175,7 +175,10 @@
           "quiet_hours_start": "Początek godzin ciszy",
           "quiet_hours_end": "Koniec godzin ciszy",
           "quiet_max_fan_pct": "Maksymalna prędkość wentylatora w godzinach ciszy",
-          "electricity_price_per_kwh": "Cena prądu za kWh"
+          "electricity_price_per_kwh": "Cena prądu za kWh",
+          "quiet_max_circulation_pct": "Maksymalna prędkość mieszania w ciszy nocnej",
+          "tent_door_open_delay_seconds": "Opóźnienie otwarcia drzwi namiotu",
+          "register_sidebar_dashboard": "Pokaż panel KrautControl na pasku bocznym"
         },
         "data_description": {
           "fusion_strategy": "Sposób ważenia wielu sond temperatury/wilgotności w namiocie.",
@@ -189,11 +192,14 @@
           "quiet_hours_start": "Lokalny czas rozpoczęcia limitu wentylatora w godzinach ciszy.",
           "quiet_hours_end": "Lokalny czas zakończenia limitu wentylatora w godzinach ciszy.",
           "quiet_max_fan_pct": "Górny limit prędkości wentylatora w godzinach ciszy, o ile nie przekroczono limitów bezpieczeństwa.",
-          "electricity_price_per_kwh": "Cena jednostkowa za kWh w walucie Home Assistant do obliczania kosztów uprawy."
+          "electricity_price_per_kwh": "Cena jednostkowa za kWh w walucie Home Assistant do obliczania kosztów uprawy.",
+          "quiet_max_circulation_pct": "Limit wentylatorów mieszających w godzinach ciszy, o ile nie ma ryzyka pleśni.",
+          "tent_door_open_delay_seconds": "Czas otwarcia drzwi w sekundach przed wstrzymaniem urządzeń.",
+          "register_sidebar_dashboard": "Automatycznie dodaje panel KrautControl do bocznego menu Home Assistant."
         }
       },
       "auxiliary_sensors": {
-        "title": "Opcjonalne czujniki pomocnicze",
+        "title": "Czujniki dodatkowe i kamera",
         "description": "Powiąż opcjonalne encje IR korony, kontaktronu drzwi, zalania podłogi, PPFD, CO2, mocy lub odniesienia zewnętrznego.",
         "data": {
           "ir_leaf_temp_sensor": "Czujnik IR temperatury liści",
@@ -202,7 +208,9 @@
           "ppfd_sensor": "Czujnik światła PPFD / Lux korony",
           "co2_sensor": "Czujnik CO2 namiotu",
           "power_sensor": "Czujnik mocy lampy / namiotu",
-          "outdoor_weather_entity": "Pogoda zewnętrzna lub czujnik odniesienia"
+          "outdoor_weather_entity": "Pogoda zewnętrzna lub czujnik odniesienia",
+          "lux_to_ppfd_factor": "Współczynnik konwersji Lux na PPFD",
+          "tent_camera": "Kamera w namiocie lub obraz"
         },
         "data_description": {
           "ir_leaf_temp_sensor": "Bezpośredni czujnik podczerwieni temperatury liści korony (automatycznie ograniczany do ±5 °C względem powietrza).",
@@ -211,7 +219,9 @@
           "ppfd_sensor": "Mierzy na żywo strumień fotonów fotosyntetycznych do dokładnego całkowania dziennego DLI.",
           "co2_sensor": "Śledzi stężenie CO2 w koronie w ppm.",
           "power_sensor": "Weryfikuje poprawność mocy lampy i rejestruje zużycie energii uprawy.",
-          "outdoor_weather_entity": "Encja pogodowa lub czujnik zewnętrzny używany do porównania wilgotności bezwzględnej zewnętrznej i wewnętrznej (g/m³)."
+          "outdoor_weather_entity": "Encja pogodowa lub czujnik zewnętrzny używany do porównania wilgotności bezwzględnej zewnętrznej i wewnętrznej (g/m³).",
+          "lux_to_ppfd_factor": "Stosowany tylko dla czujników Lux (lx); ~0,0185 dla białych LED pełnego spektrum.",
+          "tent_camera": "Widoczna na panelu. Wyłącz diody IR noktowizji podczas kwitnienia fotoperiodycznego."
         }
       }
     }
@@ -250,7 +260,7 @@
             "shading_covers": "Roleta(y) / osłony okienne",
             "max_room_rh_pct": "Limit przeciwpleśniowy Lung Room (maks. RH)",
             "standby_release_policy": "Zachowanie po przejściu w Czuwanie",
-            "standby_baseline_preset": "Bazowy preset wentylacji"
+            "window_open_delay_seconds": "Opóźnienie otwarcia okna / drzwi"
           },
           "data_description": {
             "room_name": "Nazwa pomieszczenia mieszczącego growbox (np. Piwnica lub Biuro).",
@@ -265,7 +275,7 @@
             "shading_covers": "Rolety zamykane automatycznie przed letnim nagrzewaniem słonecznym.",
             "max_room_rh_pct": "Twardy limit wilgotności pomieszczenia chroniący ściany i meble przed kondensacją.",
             "standby_release_policy": "Co dzieje się ze wspólnym sprzętem, gdy wszystkie growboxy w tym pokoju przejdą w Czuwanie.",
-            "standby_baseline_preset": "Nazwa presetu stosowana po wybraniu 'Zastosuj bazowy preset pomieszczenia' (np. low)."
+            "window_open_delay_seconds": "Czas otwarcia okna lub drzwi w sekundach przed wstrzymaniem klimatyzacji pokoju."
           }
         },
         "reconfigure": {
@@ -284,7 +294,7 @@
             "shading_covers": "Roleta(y) / osłony okienne",
             "max_room_rh_pct": "Limit przeciwpleśniowy Lung Room (maks. RH)",
             "standby_release_policy": "Zachowanie po przejściu w Czuwanie",
-            "standby_baseline_preset": "Bazowy preset wentylacji"
+            "window_open_delay_seconds": "Opóźnienie otwarcia okna / drzwi"
           },
           "data_description": {
             "room_name": "Nazwa pomieszczenia mieszczącego growbox (np. Piwnica lub Biuro).",
@@ -299,7 +309,19 @@
             "shading_covers": "Rolety zamykane automatycznie przed letnim nagrzewaniem słonecznym.",
             "max_room_rh_pct": "Twardy limit wilgotności pomieszczenia chroniący ściany i meble przed kondensacją.",
             "standby_release_policy": "Co dzieje się ze wspólnym sprzętem, gdy wszystkie growboxy w tym pokoju przejdą w Czuwanie.",
-            "standby_baseline_preset": "Nazwa presetu stosowana po wybraniu 'Zastosuj bazowy preset pomieszczenia' (np. low)."
+            "window_open_delay_seconds": "Czas otwarcia okna lub drzwi w sekundach przed wstrzymaniem klimatyzacji pokoju."
+          }
+        },
+        "standby_baseline": {
+          "title": "Bazowa wentylacja w trybie czuwania",
+          "description": "Wybierz preset lub procent prędkości po przejściu wszystkich namiotów w tryb czuwania.",
+          "data": {
+            "standby_baseline_preset": "Preset wentylacji w czuwaniu",
+            "standby_baseline_fan_pct": "Prędkość wentylacji w czuwaniu"
+          },
+          "data_description": {
+            "standby_baseline_preset": "Preset wybierany w trybie czuwania (np. Meltem 'low').",
+            "standby_baseline_fan_pct": "Docelowy procent (0–100%) dla wentylatorów sterowanych procentowo."
           }
         }
       },
@@ -419,7 +441,8 @@
             "target_rh_low_pct": "Minimalne docelowe RH",
             "target_rh_high_pct": "Maksymalne docelowe RH",
             "target_vpd_low_kpa": "Minimalne docelowe Leaf VPD",
-            "target_vpd_high_kpa": "Maksymalne docelowe Leaf VPD"
+            "target_vpd_high_kpa": "Maksymalne docelowe Leaf VPD",
+            "target_light_intensity_pct": "Docelowa moc światła"
           },
           "data_description": {
             "recipe_name": "Unikalna nazwa wyświetlana w selektorze fazy growboxa.",
@@ -432,7 +455,8 @@
             "target_rh_low_pct": "Dolna granica korytarza wilgotności względnej.",
             "target_rh_high_pct": "Górna granica korytarza wilgotności względnej.",
             "target_vpd_low_kpa": "Dolna granica docelowego pasma Leaf VPD.",
-            "target_vpd_high_kpa": "Górna granica docelowego pasma Leaf VPD."
+            "target_vpd_high_kpa": "Górna granica docelowego pasma Leaf VPD.",
+            "target_light_intensity_pct": "Domyślny procent ściemniania dla tej fazy w trybie automatycznym."
           }
         },
         "reconfigure": {
@@ -449,7 +473,8 @@
             "target_rh_low_pct": "Minimalne docelowe RH",
             "target_rh_high_pct": "Maksymalne docelowe RH",
             "target_vpd_low_kpa": "Minimalne docelowe Leaf VPD",
-            "target_vpd_high_kpa": "Maksymalne docelowe Leaf VPD"
+            "target_vpd_high_kpa": "Maksymalne docelowe Leaf VPD",
+            "target_light_intensity_pct": "Docelowa moc światła"
           },
           "data_description": {
             "recipe_name": "Unikalna nazwa wyświetlana w selektorze fazy growboxa.",
@@ -462,7 +487,8 @@
             "target_rh_low_pct": "Dolna granica korytarza wilgotności względnej.",
             "target_rh_high_pct": "Górna granica korytarza wilgotności względnej.",
             "target_vpd_low_kpa": "Dolna granica docelowego pasma Leaf VPD.",
-            "target_vpd_high_kpa": "Górna granica docelowego pasma Leaf VPD."
+            "target_vpd_high_kpa": "Górna granica docelowego pasma Leaf VPD.",
+            "target_light_intensity_pct": "Domyślny procent ściemniania dla tej fazy w trybie automatycznym."
           }
         }
       },
@@ -544,6 +570,14 @@
           "drying": "Suszenie (60/60)",
           "curing": "Curing / Czuwanie"
         }
+      },
+      "light_intensity_mode": {
+        "name": "Tryb mocy oświetlenia",
+        "state": {
+          "manual_percent": "Stały limit maksymalny (%)",
+          "phase_preset": "Automatyka według fazy",
+          "ppfd_target": "Regulacja z czujnika PPFD (ograniczona)"
+        }
       }
     },
     "sensor": {
@@ -565,7 +599,8 @@
           "standby": "Czuwanie",
           "fault_empty_tank": "Sprawdź zbiornik wody urządzenia",
           "emergency_thermal_cutoff": "Awaryjne odcięcie termiczne lampy",
-          "emergency_leak_lockout": "Awaryjna blokada z powodu wycieku wody"
+          "emergency_leak_lockout": "Awaryjna blokada z powodu wycieku wody",
+          "inspection_light": "Światło inspekcyjne aktywne"
         }
       },
       "leaf_vpd": {
@@ -652,6 +687,36 @@
       },
       "reservoir_water_temperature": {
         "name": "Temperatura wody w zbiorniku"
+      },
+      "lung_room_status": {
+        "name": "Status pomieszczenia",
+        "state": {
+          "idle": "Bezczynny (pasywny)",
+          "dehumidifying": "Osuszanie powietrza wlotowego",
+          "humidifying": "Nawilżanie powietrza wlotowego",
+          "cooling": "Chłodzenie powietrza wlotowego",
+          "heating": "Ogrzewanie powietrza wlotowego",
+          "ventilation_boost": "Zwiększona wentylacja pokoju",
+          "ventilation_throttled": "Zredukowana wentylacja pokoju",
+          "mold_guard": "Ochrona przed pleśnią aktywna",
+          "paused_window_open": "Wstrzymano (okno / drzwi otwarte)",
+          "standby": "Czuwanie"
+        }
+      },
+      "lung_room_temperature": {
+        "name": "Temperatura pomieszczenia"
+      },
+      "lung_room_humidity": {
+        "name": "Wilgotność pomieszczenia"
+      },
+      "lung_room_vpd": {
+        "name": "VPD pomieszczenia"
+      },
+      "lung_room_dew_point": {
+        "name": "Punkt rosy pomieszczenia"
+      },
+      "lung_room_moisture_delta": {
+        "name": "Różnica wilgotności namiot-pokój"
       }
     },
     "binary_sensor": {
@@ -672,6 +737,9 @@
       },
       "reservoir_nutrient_drift": {
         "name": "Dryf EC/pH/temp. zbiornika"
+      },
+      "lung_room_mold_risk": {
+        "name": "Ryzyko pleśni / kondensacji w pokoju"
       }
     },
     "number": {
@@ -698,6 +766,15 @@
       },
       "sunrise_ramp_duration": {
         "name": "Rampa wschodu / zachodu słońca"
+      },
+      "min_circulation_speed": {
+        "name": "Minimalna prędkość mieszania"
+      },
+      "max_circulation_speed": {
+        "name": "Maksymalna prędkość mieszania"
+      },
+      "max_light_intensity": {
+        "name": "Maksymalna moc lampy"
       }
     },
     "switch": {
@@ -886,11 +963,11 @@
       }
     },
     "ac_infinity_mode_conflict": {
-      "title": "{growbox}: Konflikt trybu kontrolera AC Infinity na {entity_id}",
+      "title": "{growbox}: Konflikt trybu zewnętrznego kontrolera na {entity_id}",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "Przełącz port AC Infinity na ręczne sterowanie HA",
+            "title": "Przełącz port kontrolera na ręczne sterowanie HA",
             "description": "`{entity_id}` działa obecnie w autonomicznym trybie wewnętrznym (Auto/VPD/Schedule). Zatwierdź, aby przełączyć go w ręczny tryb `On`, dzięki czemu KrautControl będzie płynnie regulować prędkość."
           }
         }
