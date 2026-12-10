@@ -206,6 +206,12 @@ def arbitrate_lung_room(
         )
     cool_target_temp = cool_demands[0].target_room_temp_c if (run_cool and cool_demands) else None
     heat_target_temp = heat_demands[0].target_room_temp_c if (run_heat and heat_demands) else None
+    effective_min_temp = max(d.min_room_temp_c for d in active)
+    effective_max_temp = min(d.max_room_temp_c for d in active)
+    if cool_target_temp is not None:
+        cool_target_temp = round(max(effective_min_temp, cool_target_temp), 1)
+    if heat_target_temp is not None:
+        heat_target_temp = round(min(effective_max_temp, heat_target_temp), 1)
     if targets.cooler_id is not None and targets.cooler_id == targets.heater_id:
         if run_cool:
             commands.append(

@@ -151,6 +151,16 @@
           "circulation_fans": "Uno o più ventilatori a clip/chioma all'interno della tenda."
         },
         "sections": {
+          "advanced_light": {
+            "name": "Avanzate: Interruttore di rete separato per la lampada",
+            "description": "Presa smart o relè opzionale abbinato a un dimmer 0-10V / PWM per uno spegnimento completo a 0 W nella fase di buio.",
+            "data": {
+              "grow_light_power_switch": "Interruttore alimentazione lampada (opzionale)"
+            },
+            "data_description": {
+              "grow_light_power_switch": "Presa smart o relè alimentato prima della regolazione e spento al buio per evitare bagliori residui o consumi in standby."
+            }
+          },
           "advanced_exhaust": {
             "name": "Avanzate: controller esterno e monitoraggio potenza estrazione",
             "description": "Campi opzionali per controller esterni UIS o un sensore di potenza dedicato all'estrattore.",
@@ -361,6 +371,8 @@
             "room_climate": "Riscaldamento / climatizzatore della stanza",
             "shading_covers": "Tapparella/e / oscuramento finestre",
             "max_room_rh_pct": "Limite antimuffa Lung Room (UR max)",
+            "min_room_temp_c": "Temperatura minima di comfort della stanza",
+            "max_room_temp_c": "Temperatura massima di comfort della stanza",
             "standby_release_policy": "Comportamento al rilascio in Standby",
             "window_open_delay_seconds": "Ritardo apertura finestra / porta"
           },
@@ -376,6 +388,8 @@
             "room_climate": "Valvola termostatica radiatore (TRV), riscaldatore o climatizzatore split.",
             "shading_covers": "Tapparelle chiuse automaticamente contro il calore solare estivo.",
             "max_room_rh_pct": "Limite rigido di umidità della stanza che protegge pareti e mobili dalla condensa.",
+            "min_room_temp_c": "Soglia minima di comfort (es. 20 °C in camera): KrautControl non raffredderà né aspirerà aria esterna più fredda sotto questo limite salvo protezione antimuffa P1.",
+            "max_room_temp_c": "Soglia massima di comfort (es. 22 °C in camera): KrautControl non riscalderà attivamente la stanza oltre questo limite.",
             "standby_release_policy": "Cosa succede all'hardware condiviso quando tutte le growbox in questa stanza entrano in Standby.",
             "window_open_delay_seconds": "Secondi di apertura continua prima di sospendere la climatizzazione della stanza."
           }
@@ -395,6 +409,8 @@
             "room_climate": "Riscaldamento / climatizzatore della stanza",
             "shading_covers": "Tapparella/e / oscuramento finestre",
             "max_room_rh_pct": "Limite antimuffa Lung Room (UR max)",
+            "min_room_temp_c": "Temperatura minima di comfort della stanza",
+            "max_room_temp_c": "Temperatura massima di comfort della stanza",
             "standby_release_policy": "Comportamento al rilascio in Standby",
             "window_open_delay_seconds": "Ritardo apertura finestra / porta"
           },
@@ -410,6 +426,8 @@
             "room_climate": "Valvola termostatica radiatore (TRV), riscaldatore o climatizzatore split.",
             "shading_covers": "Tapparelle chiuse automaticamente contro il calore solare estivo.",
             "max_room_rh_pct": "Limite rigido di umidità della stanza che protegge pareti e mobili dalla condensa.",
+            "min_room_temp_c": "Soglia minima di comfort (es. 20 °C in camera): KrautControl non raffredderà né aspirerà aria esterna più fredda sotto questo limite salvo protezione antimuffa P1.",
+            "max_room_temp_c": "Soglia massima di comfort (es. 22 °C in camera): KrautControl non riscalderà attivamente la stanza oltre questo limite.",
             "standby_release_policy": "Cosa succede all'hardware condiviso quando tutte le growbox in questa stanza entrano in Standby.",
             "window_open_delay_seconds": "Secondi di apertura continua prima di sospendere la climatizzazione della stanza."
           }
@@ -429,7 +447,8 @@
       },
       "error": {
         "invalid_name": "Inserisci un nome stanza non vuoto.",
-        "sensors_required": "Seleziona almeno un sensore."
+        "sensors_required": "Seleziona almeno un sensore.",
+        "invalid_range": "La temperatura minima della stanza deve essere inferiore alla massima."
       },
       "abort": {
         "already_configured": "Una Lung Room è già configurata per questa growbox.",

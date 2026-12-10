@@ -2429,3 +2429,109 @@ async def test_v061_select_safety_and_override_convergence_hardening(
         write_guard=no_guard,
     )
     assert no_off_ac.read_snapshot(now_utc=now).is_on is False
+
+
+async def test_switched_dimmer_adapter_and_factory_wiring(hass: HomeAssistant) -> None:
+    """Verify SwitchedDimmerAdapter coordinates relay + 0-10V dimmer for 0 W dark periods."""
+    from custom_components.kraut_control.adapters import SwitchedDimmerAdapter
+    from custom_components.kraut_control.const import CONF_GROW_LIGHT_POWER_SWITCH
+
+    calls = _register_recording_services(
+        hass,
+        {
+            "switch": ("turn_on", "turn_off"),
+            "number": ("set_value",),
+        },
+    )
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    tracker = ManualOverrideTracker(hass)
+
+    built = build_tent_adapters(
+        hass,
+        data={
+            CONF_GROW_LIGHT: "number.led_0_10v",
+            CONF_GROW_LIGHT_POWER_SWITCH: "switch.led_plug",
+        },
+        options={},
+        override_tracker=tracker,
+    )
+    ad = built["number.led_0_10v"]
+    assert isinstance(ad, SwitchedDimmerAdapter)
+    assert ad.watched_entity_ids == ("switch.led_plug", "number.led_0_10v")
+
+    # Unavailable power switch reports offline and is not converged
+    assert ad.read_snapshot(now_utc=now).is_on is False
+    assert (
+        ad._is_already_converged(
+            ActuatorCommand("number.led_0_10v", ActuatorRole.GROW_LIGHT, False)
+        )
+        is False
+    )
+
+    # Switch OFF -> reports off/0%, converged on OFF, NOT converged on ON
+    hass.states.async_set("switch.led_plug", "off")
+    hass.states.async_set("number.led_0_10v", "0", {"min": 0, "max": 100, "step": 1})
+    snap_off = ad.read_snapshot(now_utc=now)
+    assert snap_off.is_on is False
+    assert snap_off.level_pct == pytest.approx(0.0)
+    assert (
+        await ad.async_apply(
+            ActuatorCommand("number.led_0_10v", ActuatorRole.GROW_LIGHT, False),
+            now_utc=now,
+        )
+    ).coalesced is True
+
+    # Turning ON energizes switch first, then sets dimmer level
+    ad._write_guard = WriteGuardConfig(min_command_interval_s=0.0)
+    res_on = await ad.async_apply(
+        ActuatorCommand("number.led_0_10v", ActuatorRole.GROW_LIGHT, True, level_pct=75.0),
+        now_utc=now,
+    )
+    assert res_on.dispatched is True
+    assert [(c.domain, c.service) for c in calls[-2:]] == [
+        ("switch", "turn_on"),
+        ("number", "set_value"),
+    ]
+    assert calls[-1].data["value"] == 75.0
+
+    # Once both switch and dimmer match target, read_snapshot reflects 75% and repeats coalesce
+    hass.states.async_set("switch.led_plug", "on")
+    hass.states.async_set("number.led_0_10v", "75", {"min": 0, "max": 100, "step": 1})
+    snap_on = ad.read_snapshot(now_utc=now)
+    assert snap_on.is_on is True
+    assert snap_on.level_pct == pytest.approx(75.0)
+    assert (
+        await ad.async_apply(
+            ActuatorCommand("number.led_0_10v", ActuatorRole.GROW_LIGHT, True, level_pct=75.0),
+            now_utc=now,
+        )
+    ).coalesced is True
+
+    # Dimming while switch is already ON skips redundant switch.turn_on
+    calls.clear()
+    await ad.async_apply(
+        ActuatorCommand("number.led_0_10v", ActuatorRole.GROW_LIGHT, True, level_pct=50.0),
+        now_utc=now,
+    )
+    assert [(c.domain, c.service) for c in calls] == [("number", "set_value")]
+
+    # Turning OFF lowers dimmer first, then cuts upstream power switch to 0 W
+    calls.clear()
+    hass.states.async_set("number.led_0_10v", "50", {"min": 0, "max": 100, "step": 1})
+    await ad.async_apply(
+        ActuatorCommand("number.led_0_10v", ActuatorRole.GROW_LIGHT, False),
+        now_utc=now,
+    )
+    assert [(c.domain, c.service) for c in calls] == [
+        ("number", "set_value"),
+        ("switch", "turn_off"),
+    ]
+
+    # Turning OFF when dimmer is already 0 only cuts the power switch
+    calls.clear()
+    hass.states.async_set("number.led_0_10v", "0", {"min": 0, "max": 100, "step": 1})
+    await ad.async_apply(
+        ActuatorCommand("number.led_0_10v", ActuatorRole.GROW_LIGHT, False),
+        now_utc=now,
+    )
+    assert [(c.domain, c.service) for c in calls] == [("switch", "turn_off")]

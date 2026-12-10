@@ -26,6 +26,7 @@ from .const import (
     CONF_EXHAUST_MODE_SELECT,
     CONF_EXHAUST_POWER_SENSOR,
     CONF_GROW_LIGHT,
+    CONF_GROW_LIGHT_POWER_SWITCH,
     CONF_HEATER,
     CONF_HUMIDIFIER,
     CONF_HUMIDIFIER_POWER_SENSOR,
@@ -122,6 +123,7 @@ def collect_referenced_actuator_entities(entry: ConfigEntry[Any]) -> set[str]:
     refs: set[str] = set()
     for single_key in (
         CONF_GROW_LIGHT,
+        CONF_GROW_LIGHT_POWER_SWITCH,
         CONF_EXHAUST_FAN,
         CONF_EXHAUST_MODE_SELECT,
         CONF_HUMIDIFIER,

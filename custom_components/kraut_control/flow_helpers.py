@@ -49,6 +49,7 @@ from .const import (
     CONF_FUSION_STRATEGY,
     CONF_GENETICS_TYPE,
     CONF_GROW_LIGHT,
+    CONF_GROW_LIGHT_POWER_SWITCH,
     CONF_HEATER,
     CONF_HUMIDIFIER,
     CONF_HUMIDIFIER_POWER_SENSOR,
@@ -64,7 +65,9 @@ from .const import (
     CONF_MANUAL_HOLD_MINUTES,
     CONF_MAX_PULSE_WATCHDOG_SECONDS,
     CONF_MAX_ROOM_RH_PCT,
+    CONF_MAX_ROOM_TEMP_C,
     CONF_MIN_DIM_PERCENT,
+    CONF_MIN_ROOM_TEMP_C,
     CONF_NEXT_PHASE,
     CONF_NIGHT_LEAF_TEMP_OFFSET_C,
     CONF_NIGHT_TEMP_HIGH_C,
@@ -135,6 +138,8 @@ from .const import (
     DEFAULT_IRRIGATION_ZONE_NAME,
     DEFAULT_LIGHTS_ON_TIME,
     DEFAULT_LUNG_ROOM_MAX_RH_PCT,
+    DEFAULT_LUNG_ROOM_MAX_TEMP_C,
+    DEFAULT_LUNG_ROOM_MIN_TEMP_C,
     DEFAULT_LUNG_ROOM_NAME,
     DEFAULT_LUX_TO_PPFD_FACTOR,
     DEFAULT_MANUAL_HOLD_MINUTES,
@@ -158,6 +163,7 @@ from .const import (
     IRRIGATION_MODE_INTERVAL,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
     SECTION_ADVANCED_EXHAUST,
+    SECTION_ADVANCED_LIGHT,
 )
 from .engine.models import (
     FusionStrategy,
@@ -262,6 +268,25 @@ def build_step_actuators_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                 domain=["light", "switch", "number", "select"],
             ),
         ]
+    )
+    raw_adv_light = defaults.get(SECTION_ADVANCED_LIGHT)
+    adv_light_defaults: Mapping[str, Any] = (
+        raw_adv_light if isinstance(raw_adv_light, Mapping) else defaults
+    )
+    has_adv_light = bool(adv_light_defaults.get(CONF_GROW_LIGHT_POWER_SWITCH))
+    fields[vol.Optional(SECTION_ADVANCED_LIGHT)] = section(
+        vol.Schema(
+            dict(
+                [
+                    _opt_entity(
+                        CONF_GROW_LIGHT_POWER_SWITCH,
+                        adv_light_defaults,
+                        domain="switch",
+                    ),
+                ]
+            )
+        ),
+        {"collapsed": not has_adv_light},
     )
     fields[
         vol.Required(
@@ -836,6 +861,34 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             max=75.0,
             step=1.0,
             unit_of_measurement="%",
+            mode=selector.NumberSelectorMode.BOX,
+        )
+    )
+    fields[
+        vol.Required(
+            CONF_MIN_ROOM_TEMP_C,
+            default=float(defaults.get(CONF_MIN_ROOM_TEMP_C, DEFAULT_LUNG_ROOM_MIN_TEMP_C)),
+        )
+    ] = selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=12.0,
+            max=26.0,
+            step=0.5,
+            unit_of_measurement=UnitOfTemperature.CELSIUS,
+            mode=selector.NumberSelectorMode.BOX,
+        )
+    )
+    fields[
+        vol.Required(
+            CONF_MAX_ROOM_TEMP_C,
+            default=float(defaults.get(CONF_MAX_ROOM_TEMP_C, DEFAULT_LUNG_ROOM_MAX_TEMP_C)),
+        )
+    ] = selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=16.0,
+            max=32.0,
+            step=0.5,
+            unit_of_measurement=UnitOfTemperature.CELSIUS,
             mode=selector.NumberSelectorMode.BOX,
         )
     )

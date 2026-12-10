@@ -62,7 +62,9 @@ from .const import (
     CONF_LUX_TO_PPFD_FACTOR,
     CONF_MAX_PULSE_WATCHDOG_SECONDS,
     CONF_MAX_ROOM_RH_PCT,
+    CONF_MAX_ROOM_TEMP_C,
     CONF_MIN_DIM_PERCENT,
+    CONF_MIN_ROOM_TEMP_C,
     CONF_NIGHT_LEAF_TEMP_OFFSET_C,
     CONF_NIGHT_TEMP_HIGH_C,
     CONF_NIGHT_TEMP_LOW_C,
@@ -106,6 +108,8 @@ from .const import (
     DEFAULT_INTERVAL_HOURS,
     DEFAULT_LIGHTS_ON_TIME,
     DEFAULT_LUNG_ROOM_MAX_RH_PCT,
+    DEFAULT_LUNG_ROOM_MAX_TEMP_C,
+    DEFAULT_LUNG_ROOM_MIN_TEMP_C,
     DEFAULT_LUX_TO_PPFD_FACTOR,
     DEFAULT_MAINTENANCE_PAUSE_MINUTES,
     DEFAULT_MAX_CIRCULATION_PCT,
@@ -1212,6 +1216,16 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             if lung_sub is not None
             else DEFAULT_LUNG_ROOM_MAX_RH_PCT
         )
+        min_room_temp = (
+            float(lung_sub.data.get(CONF_MIN_ROOM_TEMP_C, DEFAULT_LUNG_ROOM_MIN_TEMP_C))
+            if lung_sub is not None
+            else DEFAULT_LUNG_ROOM_MIN_TEMP_C
+        )
+        max_room_temp = (
+            float(lung_sub.data.get(CONF_MAX_ROOM_TEMP_C, DEFAULT_LUNG_ROOM_MAX_TEMP_C))
+            if lung_sub is not None
+            else DEFAULT_LUNG_ROOM_MAX_TEMP_C
+        )
         win_delay = (
             float(
                 lung_sub.data.get(
@@ -1267,6 +1281,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 opts.get(CONF_QUIET_MAX_CIRCULATION_PCT, DEFAULT_QUIET_MAX_CIRCULATION_PCT)
             ),
             lung_room_max_rh_pct=max_room_rh,
+            lung_room_min_temp_c=min_room_temp,
+            lung_room_max_temp_c=max_room_temp,
             window_open_delay_seconds=win_delay,
             auto_tending_enabled=bool(opts.get(OPT_AUTO_TENDING_ENABLED, False)),
             tent_door_open_delay_seconds=float(

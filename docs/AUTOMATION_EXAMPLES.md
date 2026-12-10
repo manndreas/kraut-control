@@ -36,6 +36,28 @@ sidebar notifications (`persistent_notification.create`), and/or custom actions
 such as `notify.mobile_app_*` using the `{{ alert_title }}` and
 `{{ alert_message }}` variables.
 
+## Optional Blueprint — Read-Only AI Grow Check (via Home Assistant `ai_task`)
+
+KrautControl's control loop is **100% local, offline, and deterministic** (zero
+AI in control). If you *optionally* want an on-demand or scheduled advisory
+review of your run telemetry and a lights-on tent photo using whatever AI
+provider you configured in Home Assistant (including **local Ollama** vision
+models for 100% offline privacy, or OpenAI / Claude / Gemini), import the
+[Optional AI Grow Check Blueprint](../blueprints/automation/kraut_control/ai_grow_check.yaml):
+
+[![Import AI Grow Check Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmanndreas%2Fkraut-control%2Fmain%2Fblueprints%2Fautomation%2Fkraut_control%2Fai_grow_check.yaml)
+
+Key guardrails built into the blueprint:
+
+- **Strictly opt-in & read-only:** Never modifies any growbox controls,
+  setpoints, or `P0`–`P4` safety limits.
+- **Dark-period safe:** Only attaches a camera frame when the configured grow
+  light is on; during dark periods it sends telemetry only and never turns on
+  any lights.
+- **On-demand by default:** Scheduled execution is disabled by default so you
+  keep full control over privacy and token usage (trigger manually from a
+  dashboard button or enable the optional midday schedule).
+
 ## Available KrautControl Triggers & Conditions
 
 ### Triggers (`triggers.yaml`)

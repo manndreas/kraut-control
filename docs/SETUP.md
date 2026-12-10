@@ -62,7 +62,10 @@ All hardware fields are optional:
   or stepped `select.*` dimmers (automatically detects standard `off`/`0%`/
   `inactive` options and ascending numeric/percentage levels, and refuses to
   guess an unrecognized off option on grow lights to prevent flowering dark-
-  period light leaks).
+  period light leaks). If your `0–10 V` / PWM driver draws standby power or
+  glows faintly at `0 V`, expand **Advanced: Separate grow-light power switch**
+  to pair an upstream smart plug (`switch.*`) for clean `0 W` dark-period
+  cutoffs. See [Hardware Recipes](./HARDWARE_RECIPES.md).
 - **Daily lights-on time:** Wall-clock start of the plant day. Always confirm
   this when onboarding a live flowering tent so KrautControl never switches
   lights on during an active dark period.
@@ -116,8 +119,12 @@ time:
    debounce, default `30 s`), room ventilation (`fan.*`, `number.*`, or Meltem
    quick-mode `select.*`), optional secondary **room extract fan** (`fan.*` for
    dual-fan HRV units), room dehumidifier/humidifier, room AC/heating, window
-   shading covers, and a configurable **lung-room mold ceiling** (`45–75% RH`,
-   default `62%`). When *Apply baseline ventilation state* is chosen for
+   shading covers, a configurable **lung-room mold ceiling** (`45–75% RH`,
+   default `62%`), and optional **room comfort temperature guardrails**
+   (**Minimum room comfort temperature**, default `16.0 °C`; **Maximum room
+   comfort temperature**, default `26.0 °C` — ideal for bedrooms where you want
+   e.g. `20–22 °C` without KrautControl chilling or overheating the room). When
+   *Apply baseline ventilation state* is chosen for
    Standby, a context-aware follow-up step lets you pick either a real device
    preset or a `0–100%` standby fan speed.
    - **1-Click Room Sharing:** If another growbox already configured a Lung

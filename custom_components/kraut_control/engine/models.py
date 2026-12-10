@@ -13,6 +13,8 @@ from ..const import (
     DEFAULT_DRYING_CIRCULATION_PCT,
     DEFAULT_INSPECTION_LIGHT_DIM_PCT,
     DEFAULT_LUNG_ROOM_MAX_RH_PCT,
+    DEFAULT_LUNG_ROOM_MAX_TEMP_C,
+    DEFAULT_LUNG_ROOM_MIN_TEMP_C,
     DEFAULT_MAX_CIRCULATION_PCT,
     DEFAULT_MAX_EXHAUST_PCT,
     DEFAULT_MAX_LIGHT_INTENSITY_PCT,
@@ -444,6 +446,8 @@ class ControllerConfig:
     min_cycle_on_seconds: float = DEFAULT_MIN_CYCLE_ON_SECONDS
     min_cycle_off_seconds: float = DEFAULT_MIN_CYCLE_OFF_SECONDS
     lung_room_max_rh_pct: float = DEFAULT_LUNG_ROOM_MAX_RH_PCT
+    lung_room_min_temp_c: float = DEFAULT_LUNG_ROOM_MIN_TEMP_C
+    lung_room_max_temp_c: float = DEFAULT_LUNG_ROOM_MAX_TEMP_C
     window_open_delay_seconds: float = DEFAULT_WINDOW_OPEN_DELAY_SECONDS
     auto_tending_enabled: bool = False
     tent_door_open_delay_seconds: float = DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS
@@ -481,6 +485,8 @@ class LungRoomDemand:
     close_shading: bool = False
     room_mold_breach: bool = False
     max_room_rh_pct: float = DEFAULT_LUNG_ROOM_MAX_RH_PCT
+    min_room_temp_c: float = DEFAULT_LUNG_ROOM_MIN_TEMP_C
+    max_room_temp_c: float = DEFAULT_LUNG_ROOM_MAX_TEMP_C
     target_room_temp_c: float | None = None
     target_room_rh_pct: float | None = None
     reason_key: str = "optimal"

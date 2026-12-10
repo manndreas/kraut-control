@@ -98,8 +98,9 @@ deterministically:
    humidity cap, LED `min_dim_percent` dead-zone floor.
 4. **`P3` — Agronomic Optimization:** Leaf VPD band → Day/Night temperature →
    DLI curve → substrate dryback.
-5. **`P4` — Comfort & Energy Cascade:** Bedroom quiet hours, passive air
-   exchange before active appliances.
+5. **`P4` — Comfort & Energy Cascade:** Bedroom quiet hours, Lung-Room
+   comfort temperature guardrails (`min_room_temp_c` / `max_room_temp_c`),
+   and passive air exchange before active appliances.
 
 ### Asymptotic Authority Check (PI Anti-Windup)
 

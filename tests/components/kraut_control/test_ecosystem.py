@@ -2144,3 +2144,19 @@ async def test_v080_dropdown_drying_archive_thermostat_sync_slider_coupling_and_
     # Removing the sole growbox removes the sidebar dashboard cleanly
     assert await hass.config_entries.async_remove(tent.entry_id)
     assert DASHBOARD_URL_PATH not in hass.data[LOVELACE_DATA].dashboards
+
+
+async def test_ai_grow_check_blueprint_schema_validation(
+    hass: HomeAssistant,
+    tmp_path: Any,
+) -> None:
+    """Validate optional ai_grow_check.yaml against Home Assistant's real BLUEPRINT_SCHEMA."""
+    from homeassistant.components.blueprint.schemas import BLUEPRINT_SCHEMA
+
+    bp_raw = await hass.async_add_executor_job(
+        _install_blueprint_for_test,
+        str(tmp_path),
+        "kraut_control/ai_grow_check.yaml",
+    )
+    validated = BLUEPRINT_SCHEMA(bp_raw)
+    assert validated["blueprint"]["domain"] == "automation"

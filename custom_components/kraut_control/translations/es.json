@@ -151,6 +151,16 @@
           "circulation_fans": "Uno o más ventiladores de pinza/dosel dentro del armario."
         },
         "sections": {
+          "advanced_light": {
+            "name": "Avanzado: Interruptor de corriente independiente para la lámpara",
+            "description": "Enchufe inteligente o relé opcional junto a un dimmer 0-10V / PWM para corte limpio a 0 W en oscuridad.",
+            "data": {
+              "grow_light_power_switch": "Interruptor de alimentación de la lámpara (opcional)"
+            },
+            "data_description": {
+              "grow_light_power_switch": "Enchufe inteligente o relé que se activa antes de regular la luz y se desconecta en fase oscura para evitar brillo residual o consumo en espera."
+            }
+          },
           "advanced_exhaust": {
             "name": "Avanzado: controlador externo y consumo de extracción",
             "description": "Campos opcionales para controladores externos UIS o un sensor de potencia dedicado al extractor.",
@@ -361,6 +371,8 @@
             "room_climate": "Calefacción / aire acondicionado de la sala",
             "shading_covers": "Persiana(s) / sombreado de ventanas",
             "max_room_rh_pct": "Límite de moho en Lung Room (HR máx.)",
+            "min_room_temp_c": "Temperatura mínima de confort de la sala",
+            "max_room_temp_c": "Temperatura máxima de confort de la sala",
             "standby_release_policy": "Comportamiento al pasar a Standby",
             "window_open_delay_seconds": "Retardo de apertura de ventana / puerta"
           },
@@ -376,6 +388,8 @@
             "room_climate": "Válvula termostática de radiador (TRV), calefactor o split de aire acondicionado.",
             "shading_covers": "Persianas cerradas automáticamente contra la ganancia térmica solar en verano.",
             "max_room_rh_pct": "Límite estricto de humedad en la sala que protege paredes y muebles de la condensación.",
+            "min_room_temp_c": "Límite inferior de confort (p. ej. 20 °C en dormitorio): KrautControl no enfriará ni aspirará aire exterior más frío por debajo salvo protección antimoho P1.",
+            "max_room_temp_c": "Límite superior de confort (p. ej. 22 °C en dormitorio): KrautControl no calentará activamente la sala por encima de este valor.",
             "standby_release_policy": "Qué ocurre con el hardware compartido cuando todos los armarios de esta sala entran en Standby.",
             "window_open_delay_seconds": "Segundos que una puerta o ventana debe seguir abierta antes de pausar la climatización."
           }
@@ -395,6 +409,8 @@
             "room_climate": "Calefacción / aire acondicionado de la sala",
             "shading_covers": "Persiana(s) / sombreado de ventanas",
             "max_room_rh_pct": "Límite de moho en Lung Room (HR máx.)",
+            "min_room_temp_c": "Temperatura mínima de confort de la sala",
+            "max_room_temp_c": "Temperatura máxima de confort de la sala",
             "standby_release_policy": "Comportamiento al pasar a Standby",
             "window_open_delay_seconds": "Retardo de apertura de ventana / puerta"
           },
@@ -410,6 +426,8 @@
             "room_climate": "Válvula termostática de radiador (TRV), calefactor o split de aire acondicionado.",
             "shading_covers": "Persianas cerradas automáticamente contra la ganancia térmica solar en verano.",
             "max_room_rh_pct": "Límite estricto de humedad en la sala que protege paredes y muebles de la condensación.",
+            "min_room_temp_c": "Límite inferior de confort (p. ej. 20 °C en dormitorio): KrautControl no enfriará ni aspirará aire exterior más frío por debajo salvo protección antimoho P1.",
+            "max_room_temp_c": "Límite superior de confort (p. ej. 22 °C en dormitorio): KrautControl no calentará activamente la sala por encima de este valor.",
             "standby_release_policy": "Qué ocurre con el hardware compartido cuando todos los armarios de esta sala entran en Standby.",
             "window_open_delay_seconds": "Segundos que una puerta o ventana debe seguir abierta antes de pausar la climatización."
           }
@@ -429,7 +447,8 @@
       },
       "error": {
         "invalid_name": "Introduce un nombre de sala no vacío.",
-        "sensors_required": "Selecciona al menos un sensor."
+        "sensors_required": "Selecciona al menos un sensor.",
+        "invalid_range": "La temperatura mínima de la sala debe ser menor que la máxima."
       },
       "abort": {
         "already_configured": "Ya hay un Lung Room configurado para este armario.",

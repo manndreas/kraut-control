@@ -1174,9 +1174,19 @@ def _build_lung_room_demand(
             )
         )
     )
+    room_at_or_below_min_temp = (
+        lung_metrics is not None and lung_metrics.air_temp_c <= cfg.lung_room_min_temp_c
+    )
+    room_at_or_above_max_temp = (
+        lung_metrics is not None and lung_metrics.air_temp_c >= cfg.lung_room_max_temp_c
+    )
+    cold_outdoor_blocked = (
+        room_at_or_below_min_temp and outdoor_feas is not None and outdoor_feas.can_cool_target
+    )
+
     req_hum = need_humidifying and not room_mold_breach and not req_dehum
-    req_cool = need_cooling and cooling_saturated
-    req_heat = need_heating and not req_cool
+    req_cool = need_cooling and cooling_saturated and not room_at_or_below_min_temp
+    req_heat = need_heating and not req_cool and not room_at_or_above_max_temp
 
     # Prevent exhausting expensive humidifier moisture outdoors when outdoor air is drier
     throttle_vent = req_hum and (outdoor_feas is None or outdoor_feas.can_dehumidify_target)
@@ -1186,9 +1196,19 @@ def _build_lung_room_demand(
         desired_vent_pct = 100.0
     elif throttle_vent:
         desired_vent_pct = 0.0
-    elif req_dehum and outdoor_feas is not None and outdoor_feas.can_dehumidify_target:
+    elif (
+        req_dehum
+        and not cold_outdoor_blocked
+        and outdoor_feas is not None
+        and outdoor_feas.can_dehumidify_target
+    ):
         desired_vent_pct = 75.0
-    elif req_cool and outdoor_feas is not None and outdoor_feas.can_cool_target:
+    elif (
+        req_cool
+        and not cold_outdoor_blocked
+        and outdoor_feas is not None
+        and outdoor_feas.can_cool_target
+    ):
         desired_vent_pct = 75.0
 
     close_shading = (
@@ -1211,9 +1231,9 @@ def _build_lung_room_demand(
     temp_band = targets.day_temp_c if is_lights_on else targets.night_temp_c
     target_room_temp_c: float | None = None
     if req_cool:
-        target_room_temp_c = round(max(16.0, temp_band.low - 1.5), 1)
+        target_room_temp_c = round(max(cfg.lung_room_min_temp_c, temp_band.low - 1.5), 1)
     elif req_heat:
-        target_room_temp_c = round(min(26.0, temp_band.midpoint), 1)
+        target_room_temp_c = round(min(cfg.lung_room_max_temp_c, temp_band.midpoint), 1)
 
     target_room_rh_pct = (
         round(min(cfg.lung_room_max_rh_pct - 3.0, targets.target_rh_pct.midpoint), 1)
@@ -1236,6 +1256,8 @@ def _build_lung_room_demand(
         close_shading=close_shading,
         room_mold_breach=room_mold_breach,
         max_room_rh_pct=cfg.lung_room_max_rh_pct,
+        min_room_temp_c=cfg.lung_room_min_temp_c,
+        max_room_temp_c=cfg.lung_room_max_temp_c,
         target_room_temp_c=target_room_temp_c,
         target_room_rh_pct=target_room_rh_pct,
         reason_key="window_open_pause" if window_open else "coupled_room_assist",

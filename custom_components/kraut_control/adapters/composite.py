@@ -1,4 +1,4 @@
-"""Composite hardware adapters (AC Infinity UIS and Room Ventilation / Meltem)."""
+"""Composite hardware adapters (AC Infinity UIS, Room Ventilation, and Switched Dimmer)."""
 
 from __future__ import annotations
 
@@ -863,3 +863,80 @@ def _compute_number_value(state: State | None, pct: float) -> float:
     raw_target = min_v + (clamped_pct / 100.0) * (max_v - min_v)
     steps = round((raw_target - min_v) / step)
     return min(max_v, max(min_v, round(min_v + steps * step, 4)))
+
+
+class SwitchedDimmerAdapter(HardwareAdapter):
+    """Composite adapter pairing a mains power ``switch.*`` with a dimmable ``light``/``number``/``select``.
+
+    Solves the common 0-10V / PWM LED driver quirk where dimming to 0% leaves
+    standby draw or faint LED glow during flowering dark periods: turning off
+    powers down the relay completely, while turning on energizes the relay first
+    and then applies the dimmer level.
+    """
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        *,
+        power_switch_entity_id: str,
+        dimmer_adapter: HardwareAdapter,
+        **kwargs: Any,
+    ) -> None:
+        self._power_switch_entity_id = power_switch_entity_id
+        self._dimmer_adapter = dimmer_adapter
+        super().__init__(hass, **kwargs)
+        self._dimmer_adapter._override_tracker = self._override_tracker
+
+    @property
+    def watched_entity_ids(self) -> tuple[str, ...]:
+        return (self._power_switch_entity_id, *self._dimmer_adapter.watched_entity_ids)
+
+    def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
+        sw_state = self._hass.states.get(self._power_switch_entity_id)
+        if sw_state is None or sw_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            return False, None, None
+        if sw_state.state != STATE_ON:
+            return False, 0.0, sw_state.last_changed
+        dim_on, dim_pct, dim_changed = self._dimmer_adapter._read_hardware_state()
+        return dim_on, dim_pct, dim_changed or sw_state.last_changed
+
+    def _is_already_converged(self, command: ActuatorCommand) -> bool:
+        sw_state = self._hass.states.get(self._power_switch_entity_id)
+        if sw_state is None or sw_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            return False
+        want_off = not command.turn_on or (
+            command.level_pct is not None and command.level_pct <= 0.0
+        )
+        if want_off:
+            return sw_state.state != STATE_ON
+        if sw_state.state != STATE_ON:
+            return False
+        return self._dimmer_adapter._is_already_converged(command)
+
+    async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
+        want_off = not command.turn_on or (
+            command.level_pct is not None and command.level_pct <= 0.0
+        )
+        if want_off:
+            dim_on, dim_pct, _ = self._dimmer_adapter._read_hardware_state()
+            if dim_on or (dim_pct is not None and dim_pct > 0.0):
+                await self._dimmer_adapter._async_dispatch_command(command)
+            await self._hass.services.async_call(
+                "switch",
+                SERVICE_TURN_OFF,
+                {ATTR_ENTITY_ID: self._power_switch_entity_id},
+                blocking=True,
+                context=self._new_context(expected_state=STATE_OFF),
+            )
+            return AdapterWriteResult(dispatched=True)
+
+        sw_state = self._hass.states.get(self._power_switch_entity_id)
+        if sw_state is None or sw_state.state != STATE_ON:
+            await self._hass.services.async_call(
+                "switch",
+                SERVICE_TURN_ON,
+                {ATTR_ENTITY_ID: self._power_switch_entity_id},
+                blocking=True,
+                context=self._new_context(expected_state=STATE_ON),
+            )
+        return await self._dimmer_adapter._async_dispatch_command(command)

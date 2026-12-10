@@ -151,6 +151,16 @@
           "circulation_fans": "One or more clip/canopy fans, smart plugs, speed numbers, or multi-speed selects."
         },
         "sections": {
+          "advanced_light": {
+            "name": "Advanced: Separate grow-light power switch",
+            "description": "Optional upstream smart plug or relay paired with a 0-10V / PWM dimmer for clean 0 W dark-period cutoffs.",
+            "data": {
+              "grow_light_power_switch": "Upstream grow-light power switch (optional)"
+            },
+            "data_description": {
+              "grow_light_power_switch": "Smart plug or relay energized before dimming on and switched off during dark periods so LED drivers never glow or draw standby power."
+            }
+          },
           "advanced_exhaust": {
             "name": "Advanced exhaust monitoring & external controller",
             "description": "Optional fields for external UIS/smart controllers or dedicated exhaust wattage monitoring.",
@@ -362,6 +372,8 @@
             "room_climate": "Room heater / AC",
             "shading_covers": "Window shading cover(s)",
             "max_room_rh_pct": "Lung-room mold ceiling (max RH)",
+            "min_room_temp_c": "Minimum room comfort temperature",
+            "max_room_temp_c": "Maximum room comfort temperature",
             "standby_release_policy": "Standby release behavior"
           },
           "data_description": {
@@ -377,6 +389,8 @@
             "room_climate": "Room radiator TRV, heater, or split AC.",
             "shading_covers": "Window shutters closed automatically against summer solar heat gain.",
             "max_room_rh_pct": "Hard room humidity limit protecting walls and furniture from condensation.",
+            "min_room_temp_c": "Comfort floor (e.g. 20 °C for a bedroom): KrautControl will not cool or pull colder outdoor air below this limit unless P1 mold safety requires it.",
+            "max_room_temp_c": "Comfort ceiling (e.g. 22 °C for a bedroom): KrautControl will not actively heat the room above this limit.",
             "standby_release_policy": "What happens to shared room hardware once all growboxes in this room enter Standby."
           }
         },
@@ -396,6 +410,8 @@
             "room_climate": "Room heater / AC",
             "shading_covers": "Window shading cover(s)",
             "max_room_rh_pct": "Lung-room mold ceiling (max RH)",
+            "min_room_temp_c": "Minimum room comfort temperature",
+            "max_room_temp_c": "Maximum room comfort temperature",
             "standby_release_policy": "Standby release behavior"
           },
           "data_description": {
@@ -411,6 +427,8 @@
             "room_climate": "Room radiator TRV, heater, or split AC.",
             "shading_covers": "Window shutters closed automatically against summer solar heat gain.",
             "max_room_rh_pct": "Hard room humidity limit protecting walls and furniture from condensation.",
+            "min_room_temp_c": "Comfort floor (e.g. 20 °C for a bedroom): KrautControl will not cool or pull colder outdoor air below this limit unless P1 mold safety requires it.",
+            "max_room_temp_c": "Comfort ceiling (e.g. 22 °C for a bedroom): KrautControl will not actively heat the room above this limit.",
             "standby_release_policy": "What happens to shared room hardware once all growboxes in this room enter Standby."
           }
         },
@@ -429,7 +447,8 @@
       },
       "error": {
         "invalid_name": "Enter a non-empty room name.",
-        "sensors_required": "Select at least one sensor."
+        "sensors_required": "Select at least one sensor.",
+        "invalid_range": "Minimum room temperature must be lower than maximum room temperature."
       },
       "abort": {
         "already_configured": "A Lung Room is already configured for this growbox.",

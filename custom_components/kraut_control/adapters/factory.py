@@ -17,6 +17,7 @@ from ..const import (
     CONF_EXHAUST_MODE_SELECT,
     CONF_EXHAUST_POWER_SENSOR,
     CONF_GROW_LIGHT,
+    CONF_GROW_LIGHT_POWER_SWITCH,
     CONF_HEATER,
     CONF_HUMIDIFIER,
     CONF_HUMIDIFIER_POWER_SENSOR,
@@ -29,7 +30,7 @@ from ..const import (
 )
 from ..engine.models import ActuatorRole
 from .base import DEFAULT_WRITE_GUARD, HardwareAdapter, WriteGuardConfig
-from .composite import AcInfinityUisAdapter
+from .composite import AcInfinityUisAdapter, SwitchedDimmerAdapter
 from .entities import (
     ClimateActuatorAdapter,
     CoverActuatorAdapter,
@@ -131,15 +132,40 @@ def build_tent_adapters(
     shared_power_ids = {pid for pid, count in power_counts.items() if count >= 2}
 
     if (light_id := _optional_str(data.get(CONF_GROW_LIGHT))) is not None:
-        adapters[light_id] = create_entity_adapter(
-            hass,
-            entity_id=light_id,
-            role=ActuatorRole.GROW_LIGHT,
-            override_tracker=override_tracker,
-            power_sensor_entity_id=light_power,
-            power_sensor_shared=bool(light_power in shared_power_ids),
-            min_dim_percent=min_dim,
-        )
+        light_power_switch = _optional_str(data.get(CONF_GROW_LIGHT_POWER_SWITCH))
+        if (
+            light_power_switch is not None
+            and light_power_switch != light_id
+            and not light_id.startswith("switch.")
+        ):
+            inner_dimmer = create_entity_adapter(
+                hass,
+                entity_id=light_id,
+                role=ActuatorRole.GROW_LIGHT,
+                actuator_id=light_id,
+                override_tracker=None,
+                min_dim_percent=min_dim,
+            )
+            adapters[light_id] = SwitchedDimmerAdapter(
+                hass,
+                actuator_id=light_id,
+                role=ActuatorRole.GROW_LIGHT,
+                power_switch_entity_id=light_power_switch,
+                dimmer_adapter=inner_dimmer,
+                override_tracker=override_tracker,
+                power_sensor_entity_id=light_power,
+                power_sensor_shared=bool(light_power in shared_power_ids),
+            )
+        else:
+            adapters[light_id] = create_entity_adapter(
+                hass,
+                entity_id=light_id,
+                role=ActuatorRole.GROW_LIGHT,
+                override_tracker=override_tracker,
+                power_sensor_entity_id=light_power,
+                power_sensor_shared=bool(light_power in shared_power_ids),
+                min_dim_percent=min_dim,
+            )
 
     if (exhaust_id := _optional_str(data.get(CONF_EXHAUST_FAN))) is not None:
         exhaust_mode = _optional_str(data.get(CONF_EXHAUST_MODE_SELECT))

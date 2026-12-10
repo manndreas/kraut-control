@@ -1,0 +1,113 @@
+# Hardware Recipes & Tested Brand Setups
+
+KrautControl is **100% brand-agnostic**: instead of maintaining fragile
+vendor-specific cloud drivers, it maps standard Home Assistant entity domains
+(`light`, `fan`, `switch`, `number`, `select`, `humidifier`, `climate`, `valve`,
+`cover`) plus three reusable multi-entity composite adapters.
+
+Use the recipes below to connect popular grow hardware cleanly.
+
+## 1. Dimmable Grow LEDs (SANlight, MeanWell, Mars Hydro, Spider Farmer, Lumatek)
+
+### Option A — Single Dimmable Entity (`0–10 V` / PWM / Native Integration)
+
+- **Setup (Step 2):** Select the dimmer `light.*` or `number.*` (`0–10 V`
+  Shelly Plus 0–10 V Dimmer, ESPHome DAC/PWM output, or Zigbee/Matter dimmer)
+  as **Grow light or dimmer**.
+- **Driver cutoff protection:** Under **Configure → Control, Leaf VPD & Quiet
+  Hours**, set **Minimum LED dim percentage** (default `10%`) to match your
+  driver's flicker/cutoff floor.
+
+### Option B — Dimmer + Mains Relay / Smart Plug (`SwitchedDimmerAdapter`)
+
+Many MeanWell, SANlight, Mars Hydro, and Spider Farmer drivers draw standby
+power or glow faintly when a `0–10 V` dimmer outputs `0 V`, risking light-leak
+stress during flowering dark periods.
+
+- **Setup (Step 2):**
+  1. Select your dimmer (`light.*`, `number.*`, or stepped `select.*`) as
+     **Grow light or dimmer**.
+  2. Expand **Advanced: Separate grow-light power switch** and select the
+     upstream smart plug / relay (`switch.*`).
+- **Behavior:** KrautControl energizes the smart plug *before* ramping the
+  dimmer on, and cuts the smart plug completely to `0 W` during every dark
+  period.
+- **Bonus:** Link the smart plug's wattage sensor under **Configure → Optional
+  Auxiliary Sensors & Camera → Grow-light / tent power sensor** to enable
+  automatic lamp-failure, stuck-relay, and run-energy (`kWh`) tracking.
+
+## 2. AC Infinity UIS Controllers (Controller 69 Pro / AI+)
+
+- **Setup (Step 2):**
+  1. Select the port's `0–10` level entity (`number.*`) as **Exhaust fan or
+     speed entity**.
+  2. Expand **Advanced exhaust monitoring & external controller** and select
+     the port's mode `select.*` entity (`On` / `Off` / `Auto` / `VPD` /
+     `Schedule`) as **Controller mode select**.
+- **Conflict guard:** KrautControl automatically activates its composite
+  `AcInfinityUisAdapter`. If the UIS port is still running an autonomous
+  `Auto` / `VPD` / `Schedule` loop, KrautControl flags a mode conflict and
+  provides a 1-click Repair wizard to switch the port cleanly to `On`.
+
+## 3. EC Inline Exhaust Fans (Prima Klima, Systemair, Ruck, S&P, Vevor)
+
+- **ESPHome / Shelly `0–10 V` or PWM:** Expose the fan as a `fan.*` (preferred,
+  with `percentage`) or `number.*` (`0–100%` or `0–10 V`) and select it as
+  **Exhaust fan** in Step 2.
+- **On/Off AC fan on a smart plug:** Works via `switch.*`, though continuous EC
+  speed modulation gives much smoother Leaf-VPD stability and lower noise.
+- **Bedroom setups:** Enable **Quiet hours** under **Configure → Control, Leaf
+  VPD & Quiet Hours** to cap exhaust and circulation noise overnight while
+  preserving `P0`/`P1` thermal and mold overrides.
+
+## 4. Humidifiers & Dehumidifiers (Trotec, Comfee, Midea, Meaco, Govee, Levoit, SwitchBot)
+
+- **Native `humidifier.*` or `climate.*` entities:** Select directly in Step 3
+  (**Tent humidifier** / **Tent dehumidifier**) or in a **Lung Room** subentry.
+- **Simple appliance on a smart plug:** Set the appliance's physical dial to
+  continuous/low target and plug it into a `switch.*` smart plug — KrautControl
+  handles hysteresis, compressor `180 s` min on/off cycle guards, and
+  dehumidifier heat-trap protection automatically.
+- **Empty / full tank detection:** Link the smart plug's wattage sensor under
+  **Configure → Optional Auxiliary Sensors & Camera** (**Humidifier power
+  sensor** / **Dehumidifier power sensor**). If an active unit draws `< 2.5 W`
+  after warm-up, KrautControl raises an auto-clearing **Empty appliance tank**
+  notice.
+
+## 5. Room Ventilation / HRV (Meltem, Zehnder, Vallox, Brink)
+
+- **Lung Room subentry:** Select your room ventilation `select.*` (e.g. Meltem
+  quick-mode presets), `fan.*`, or `number.*` entity as **Room ventilation**.
+  For dual-fan units with an independent extract channel, also link **Secondary
+  room extract fan**.
+- **Bedroom comfort guardrails:** Set **Minimum room temperature** (e.g.
+  `20 °C`) and **Maximum room temperature** (e.g. `22 °C`) in the Lung Room
+  subentry so KrautControl never chills or overheats your bedroom during `P3`
+  cooling, heating, or ventilation boosts.
+- **Standby behavior:** Choose **Release control** (default — stops sending
+  commands when all tents enter Standby) or **Apply baseline ventilation
+  state** (e.g. Meltem `low` or `25%`).
+
+## 6. WebRTC & `go2rtc` Tent Cameras
+
+- **Native HA WebRTC:** Select your `camera.*` entity under **Configure →
+  Optional Auxiliary Sensors & Camera** and switch **Dashboard camera view
+  mode** to **Live stream**.
+- **AlexxIT `custom:webrtc-camera`:** Select **AlexxIT WebRTC card** as
+  **Dashboard camera card type** and optionally provide an RTSP URL or `go2rtc`
+  stream name.
+- **Daily snapshots + timelapse on `go2rtc`:** Add a Home Assistant **Generic
+  Camera** with Still Image URL
+  `http://<go2rtc-host>:1984/api/frame.jpeg?src=<stream_name>` and Stream Source
+  URL `rtsp://<go2rtc-host>:8554/<stream_name>` and select it as **Tent
+  camera**.
+
+## 7. Climate Sensors & Curing Jar Hygrometers
+
+- **Tent & Lung Room:** Any Zigbee, Thread, Matter, ESPHome, or BLE sensor with
+  `device_class: temperature` / `humidity` (e.g. Aqara, Sonoff, SwitchBot,
+  Govee, Ruuvi, SHT4x via ESPHome). Link 2–3 sensors for automatic fusion and
+  median outlier rejection (`>= 3` probes).
+- **Curing Jars / Grove Bags:** Compact BLE hygrometers (Govee H5074/H5075,
+  Xiaomi LYWSD03MMC via BTHome, SwitchBot Meter) attached as **Curing Jar /
+  Bag** subentries.

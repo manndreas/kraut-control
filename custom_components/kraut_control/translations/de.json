@@ -151,6 +151,16 @@
           "circulation_fans": "Ein oder mehrere Clip-/Umluftventilatoren, Schaltsteckdosen oder Stufen-Entitäten im Zelt."
         },
         "sections": {
+          "advanced_light": {
+            "name": "Erweitert: Separater Netzschalter für die Grow-Lampe",
+            "description": "Optionaler vorgeschalteter Smart-Plug oder Relais in Kombination mit einem 0-10V-/PWM-Dimmer für saubere 0-W-Abschaltung in der Dunkelphase.",
+            "data": {
+              "grow_light_power_switch": "Vorgeschalteter Lampen-Netzschalter (optional)"
+            },
+            "data_description": {
+              "grow_light_power_switch": "Smart-Plug oder Relais, das vor dem Hochdimmen eingeschaltet und in der Dunkelphase komplett getrennt wird (kein Standby oder Nachglimmen)."
+            }
+          },
           "advanced_exhaust": {
             "name": "Erweitert: Externer Abluft-Controller & Watt-Überwachung",
             "description": "Optionale Felder für externe UIS-/Smart-Controller oder einen eigenen Leistungssensor für die Abluft.",
@@ -362,6 +372,8 @@
             "room_climate": "Raumheizung / Klimaanlage",
             "shading_covers": "Fenster-Beschattung / Rollläden",
             "max_room_rh_pct": "Raum-Schimmelschutzgrenze (max. RLF)",
+            "min_room_temp_c": "Minimale Raum-Komforttemperatur",
+            "max_room_temp_c": "Maximale Raum-Komforttemperatur",
             "standby_release_policy": "Verhalten im Standby"
           },
           "data_description": {
@@ -377,6 +389,8 @@
             "room_climate": "Heizkörperthermostat, Raumheizung oder Split-Klimagerät.",
             "shading_covers": "Rollläden zum automatischen Hitzeschutz bei starker Sommersonne.",
             "max_room_rh_pct": "Strikte Feuchteobergrenze zum Schutz von Wänden und Bausubstanz vor Schimmel.",
+            "min_room_temp_c": "Komfort-Untergrenze (z. B. 20 °C im Schlafzimmer): KrautControl kühlt nicht darunter und zieht keine kältere Außenluft für P3-Kühlung/Entfeuchtung an.",
+            "max_room_temp_c": "Komfort-Obergrenze (z. B. 22 °C im Schlafzimmer): KrautControl heizt den Raum nicht aktiv über diese Grenze auf.",
             "standby_release_policy": "Aktion für geteilte Raumgeräte, sobald alle Zelte im Raum im Standby sind."
           }
         },
@@ -396,6 +410,8 @@
             "room_climate": "Raumheizung / Klimaanlage",
             "shading_covers": "Fenster-Beschattung / Rollläden",
             "max_room_rh_pct": "Raum-Schimmelschutzgrenze (max. RLF)",
+            "min_room_temp_c": "Minimale Raum-Komforttemperatur",
+            "max_room_temp_c": "Maximale Raum-Komforttemperatur",
             "standby_release_policy": "Verhalten im Standby"
           },
           "data_description": {
@@ -411,6 +427,8 @@
             "room_climate": "Heizkörperthermostat, Raumheizung oder Split-Klimagerät.",
             "shading_covers": "Rollläden zum automatischen Hitzeschutz bei starker Sommersonne.",
             "max_room_rh_pct": "Strikte Feuchteobergrenze zum Schutz von Wänden und Bausubstanz vor Schimmel.",
+            "min_room_temp_c": "Komfort-Untergrenze (z. B. 20 °C im Schlafzimmer): KrautControl kühlt nicht darunter und zieht keine kältere Außenluft für P3-Kühlung/Entfeuchtung an.",
+            "max_room_temp_c": "Komfort-Obergrenze (z. B. 22 °C im Schlafzimmer): KrautControl heizt den Raum nicht aktiv über diese Grenze auf.",
             "standby_release_policy": "Aktion für geteilte Raumgeräte, sobald alle Zelte im Raum im Standby sind."
           }
         },
@@ -429,7 +447,8 @@
       },
       "error": {
         "invalid_name": "Bitte einen gültigen Raumnamen eingeben.",
-        "sensors_required": "Bitte mindestens einen Sensor auswählen."
+        "sensors_required": "Bitte mindestens einen Sensor auswählen.",
+        "invalid_range": "Die minimale Raumtemperatur muss unter der maximalen Raumtemperatur liegen."
       },
       "abort": {
         "already_configured": "Für diese Growbox ist bereits ein Lung Room eingerichtet.",

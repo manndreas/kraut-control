@@ -151,6 +151,16 @@
           "circulation_fans": "Kabin içindeki bir veya daha fazla klipsli/tepe fanı."
         },
         "sections": {
+          "advanced_light": {
+            "name": "Gelişmiş: Ayrı yetiştirme lambası güç anahtarı",
+            "description": "Karanlık dönemde temiz 0 W kesinti için 0-10V / PWM dimmer ile eşleştirilen isteğe bağlı akıllı priz veya röle.",
+            "data": {
+              "grow_light_power_switch": "Yetiştirme lambası ana güç anahtarı (isteğe bağlı)"
+            },
+            "data_description": {
+              "grow_light_power_switch": "Dimmer açılmadan önce enerji verilen ve karanlık dönemde tamamen kapatılan akıllı priz veya röle (hafif parıltı veya bekleme tüketimini önler)."
+            }
+          },
           "advanced_exhaust": {
             "name": "Gelişmiş: harici egzoz kontrolcüsü ve güç izleme",
             "description": "Harici UIS/akıllı kontrolcüler veya egzoz fanına özel watt sensörü için isteğe bağlı alanlar.",
@@ -361,6 +371,8 @@
             "room_climate": "Oda ısıtıcısı / kliması",
             "shading_covers": "Pencere gölgeleme panjur(lar)ı",
             "max_room_rh_pct": "Lung-room küf sınırı (maks. RH)",
+            "min_room_temp_c": "Minimum oda konfor sıcaklığı",
+            "max_room_temp_c": "Maksimum oda konfor sıcaklığı",
             "standby_release_policy": "Bekleme moduna geçiş davranışı",
             "window_open_delay_seconds": "Pencere / kapı açılma gecikmesi"
           },
@@ -376,6 +388,8 @@
             "room_climate": "Oda radyatör vanası (TRV), ısıtıcı veya split klima.",
             "shading_covers": "Yaz güneş ısısı kazancına karşı otomatik kapatılan pencere panjurları.",
             "max_room_rh_pct": "Duvarları ve mobilyaları yoğuşmadan koruyan sert oda nem sınırı.",
+            "min_room_temp_c": "Konfor alt sınırı (örn. yatak odası için 20 °C): P1 küf koruması gerekmedikçe KrautControl bu sınırın altına soğutmaz veya daha soğuk dış hava çekmez.",
+            "max_room_temp_c": "Konfor üst sınırı (örn. yatak odası için 22 °C): KrautControl odayı bu sınırın üzerinde aktif olarak ısıtmaz.",
             "standby_release_policy": "Bu odadaki tüm kabinler Bekleme moduna geçtiğinde ortak oda donanımına ne olacağı.",
             "window_open_delay_seconds": "Oda iklimlendirmesi duraklatılmadan önce kapı/pencerenin açık kalma süresi (saniye)."
           }
@@ -395,6 +409,8 @@
             "room_climate": "Oda ısıtıcısı / kliması",
             "shading_covers": "Pencere gölgeleme panjur(lar)ı",
             "max_room_rh_pct": "Lung-room küf sınırı (maks. RH)",
+            "min_room_temp_c": "Minimum oda konfor sıcaklığı",
+            "max_room_temp_c": "Maksimum oda konfor sıcaklığı",
             "standby_release_policy": "Bekleme moduna geçiş davranışı",
             "window_open_delay_seconds": "Pencere / kapı açılma gecikmesi"
           },
@@ -410,6 +426,8 @@
             "room_climate": "Oda radyatör vanası (TRV), ısıtıcı veya split klima.",
             "shading_covers": "Yaz güneş ısısı kazancına karşı otomatik kapatılan pencere panjurları.",
             "max_room_rh_pct": "Duvarları ve mobilyaları yoğuşmadan koruyan sert oda nem sınırı.",
+            "min_room_temp_c": "Konfor alt sınırı (örn. yatak odası için 20 °C): P1 küf koruması gerekmedikçe KrautControl bu sınırın altına soğutmaz veya daha soğuk dış hava çekmez.",
+            "max_room_temp_c": "Konfor üst sınırı (örn. yatak odası için 22 °C): KrautControl odayı bu sınırın üzerinde aktif olarak ısıtmaz.",
             "standby_release_policy": "Bu odadaki tüm kabinler Bekleme moduna geçtiğinde ortak oda donanımına ne olacağı.",
             "window_open_delay_seconds": "Oda iklimlendirmesi duraklatılmadan önce kapı/pencerenin açık kalma süresi (saniye)."
           }
@@ -429,7 +447,8 @@
       },
       "error": {
         "invalid_name": "Boş olmayan bir oda adı girin.",
-        "sensors_required": "En az bir sensör seçin."
+        "sensors_required": "En az bir sensör seçin.",
+        "invalid_range": "Minimum oda sıcaklığı maksimum oda sıcaklığından düşük olmalıdır."
       },
       "abort": {
         "already_configured": "Bu yetiştirme kabini için zaten bir Lung Room yapılandırılmış.",

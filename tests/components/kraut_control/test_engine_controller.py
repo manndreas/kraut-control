@@ -1845,3 +1845,117 @@ def test_inspection_light_never_interrupts_photoperiod_flower_dark_period(
     light_cmds = [c for c in tick.commands if c.role is ActuatorRole.GROW_LIGHT]
     assert any(c.turn_on for c in light_cmds) is expect_on
     assert (tick.status is ControllerStatus.INSPECTION_LIGHT) is expect_on
+
+
+def test_lung_room_comfort_temperature_guardrails_and_arbiter_clamping() -> None:
+    """Verify min/max Lung-Room comfort temperature bounds, P1 mold precedence, & arbitration."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # day 24-25 °C
+    bedroom_cfg = ControllerConfig(lung_room_min_temp_c=20.0, lung_room_max_temp_c=22.0)
+
+    # 1) Bedroom already at 19.5 °C (<= 20.0 °C floor) with cold outdoor air (10 °C):
+    # tent wants cooling/dehum (P3), yet bedroom must NOT be chilled further!
+    res_floor = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 26.5, 58.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 19.5, 55.0),
+            outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 10.0, 50.0),
+            config=bedroom_cfg,
+        )
+    )
+    assert res_floor.lung_room_demand is not None
+    assert res_floor.lung_room_demand.request_cool is False
+    assert res_floor.lung_room_demand.desired_ventilation_pct is None
+
+    # 2) Bedroom at 21.5 °C (> 20.0 °C floor), cooling saturated: target clamped >= 20.0 °C
+    res_cool_clamp = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=resolve_effective_targets(GrowthPhase.DRYING),  # 18-20 °C -> low-1.5 = 16.5
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 22.0, 56.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 21.5, 52.0),
+            config=bedroom_cfg,
+        )
+    )
+    assert res_cool_clamp.lung_room_demand is not None
+    assert res_cool_clamp.lung_room_demand.request_cool is True
+    assert res_cool_clamp.lung_room_demand.target_room_temp_c == pytest.approx(20.0)
+
+    # 3) P1 room_mold_breach (72% RH) STILL overrides P4 comfort floor to protect walls!
+    res_mold = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.0, 55.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 19.5, 72.0),
+            outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 10.0, 50.0),
+            config=bedroom_cfg,
+        )
+    )
+    assert res_mold.lung_room_demand is not None
+    assert res_mold.lung_room_demand.room_mold_breach is True
+    assert res_mold.lung_room_demand.desired_ventilation_pct == pytest.approx(100.0)
+
+    # 4) Bedroom at 22.5 °C (>= 22.0 °C ceiling) suppresses active room heating; at 20.5 °C clamps <= 22.0
+    res_heat_blocked = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 22.0, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.5, 48.0),
+            config=bedroom_cfg,
+        )
+    )
+    assert res_heat_blocked.lung_room_demand is not None
+    assert res_heat_blocked.lung_room_demand.request_heat is False
+
+    res_heat_clamp = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 21.0, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.5, 48.0),
+            config=bedroom_cfg,
+        )
+    )
+    assert res_heat_clamp.lung_room_demand is not None
+    assert res_heat_clamp.lung_room_demand.request_heat is True
+    assert res_heat_clamp.lung_room_demand.target_room_temp_c == pytest.approx(22.0)
+
+    # 5) Multi-tent arbiter enforces the strictest shared comfort band
+    arb_cool = arbitrate_lung_room(
+        [
+            LungRoomDemand(
+                growbox_id="t1",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.DRYING,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                request_cool=True,
+                target_room_temp_c=17.0,
+                min_room_temp_c=16.0,
+                max_room_temp_c=26.0,
+            ),
+            LungRoomDemand(
+                growbox_id="t2",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.EARLY_VEG,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                min_room_temp_c=20.0,
+                max_room_temp_c=22.0,
+            ),
+        ],
+        SharedLungRoomTargets(cooler_id="climate.room", heater_id="climate.room"),
+    )
+    assert arb_cool.commands[0].level_pct == pytest.approx(20.0)

@@ -151,6 +151,16 @@
           "circulation_fans": "Jeden lub więcej wentylatorów klipsowych/mieszających wewnątrz namiotu."
         },
         "sections": {
+          "advanced_light": {
+            "name": "Zaawansowane: Osobny wyłącznik zasilania lampy",
+            "description": "Opcjonalne gniazdko smart lub przekaźnik połączony ze ściemniaczem 0-10V / PWM do pełnego odcięcia 0 W w nocy.",
+            "data": {
+              "grow_light_power_switch": "Wyłącznik zasilania lampy (opcjonalnie)"
+            },
+            "data_description": {
+              "grow_light_power_switch": "Gniazdko smart lub przekaźnik włączany przed ściemnianiem i całkowicie wyłączany w ciemności, aby zasilacz LED nie pobierał mocy w czuwaniu ani nie żarzył się."
+            }
+          },
           "advanced_exhaust": {
             "name": "Zaawansowane: zewnętrzny kontroler i pomiar mocy wyciągu",
             "description": "Opcjonalne pola dla zewnętrznych kontrolerów UIS lub dedykowanego czujnika mocy wentylatora wyciągowego.",
@@ -361,6 +371,8 @@
             "room_climate": "Ogrzewanie / klimatyzacja pomieszczenia",
             "shading_covers": "Roleta(y) / osłony okienne",
             "max_room_rh_pct": "Limit przeciwpleśniowy Lung Room (maks. RH)",
+            "min_room_temp_c": "Minimalna temperatura komfortu w pokoju",
+            "max_room_temp_c": "Maksymalna temperatura komfortu w pokoju",
             "standby_release_policy": "Zachowanie po przejściu w Czuwanie",
             "window_open_delay_seconds": "Opóźnienie otwarcia okna / drzwi"
           },
@@ -376,6 +388,8 @@
             "room_climate": "Głowica termostatyczna grzejnika (TRV), grzejnik lub klimatyzator split.",
             "shading_covers": "Rolety zamykane automatycznie przed letnim nagrzewaniem słonecznym.",
             "max_room_rh_pct": "Twardy limit wilgotności pomieszczenia chroniący ściany i meble przed kondensacją.",
+            "min_room_temp_c": "Dolny limit komfortu (np. 20 °C w sypialni): KrautControl nie będzie chłodzić ani nawiewać zimniejszego powietrza z zewnątrz poniżej tego progu poza ochroną P1 przed pleśnią.",
+            "max_room_temp_c": "Górny limit komfortu (np. 22 °C w sypialni): KrautControl nie będzie aktywnie ogrzewać pokoju powyżej tego progu.",
             "standby_release_policy": "Co dzieje się ze wspólnym sprzętem, gdy wszystkie growboxy w tym pokoju przejdą w Czuwanie.",
             "window_open_delay_seconds": "Czas otwarcia okna lub drzwi w sekundach przed wstrzymaniem klimatyzacji pokoju."
           }
@@ -395,6 +409,8 @@
             "room_climate": "Ogrzewanie / klimatyzacja pomieszczenia",
             "shading_covers": "Roleta(y) / osłony okienne",
             "max_room_rh_pct": "Limit przeciwpleśniowy Lung Room (maks. RH)",
+            "min_room_temp_c": "Minimalna temperatura komfortu w pokoju",
+            "max_room_temp_c": "Maksymalna temperatura komfortu w pokoju",
             "standby_release_policy": "Zachowanie po przejściu w Czuwanie",
             "window_open_delay_seconds": "Opóźnienie otwarcia okna / drzwi"
           },
@@ -410,6 +426,8 @@
             "room_climate": "Głowica termostatyczna grzejnika (TRV), grzejnik lub klimatyzator split.",
             "shading_covers": "Rolety zamykane automatycznie przed letnim nagrzewaniem słonecznym.",
             "max_room_rh_pct": "Twardy limit wilgotności pomieszczenia chroniący ściany i meble przed kondensacją.",
+            "min_room_temp_c": "Dolny limit komfortu (np. 20 °C w sypialni): KrautControl nie będzie chłodzić ani nawiewać zimniejszego powietrza z zewnątrz poniżej tego progu poza ochroną P1 przed pleśnią.",
+            "max_room_temp_c": "Górny limit komfortu (np. 22 °C w sypialni): KrautControl nie będzie aktywnie ogrzewać pokoju powyżej tego progu.",
             "standby_release_policy": "Co dzieje się ze wspólnym sprzętem, gdy wszystkie growboxy w tym pokoju przejdą w Czuwanie.",
             "window_open_delay_seconds": "Czas otwarcia okna lub drzwi w sekundach przed wstrzymaniem klimatyzacji pokoju."
           }
@@ -429,7 +447,8 @@
       },
       "error": {
         "invalid_name": "Wprowadź niepustą nazwę pomieszczenia.",
-        "sensors_required": "Wybierz co najmniej jeden czujnik."
+        "sensors_required": "Wybierz co najmniej jeden czujnik.",
+        "invalid_range": "Minimalna temperatura pokoju musi być niższa niż maksymalna."
       },
       "abort": {
         "already_configured": "Lung Room jest już skonfigurowany dla tego growboxa.",

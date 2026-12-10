@@ -34,6 +34,7 @@ from custom_components.kraut_control.const import (
     CONF_FUSION_STRATEGY,
     CONF_GENETICS_TYPE,
     CONF_GROW_LIGHT,
+    CONF_GROW_LIGHT_POWER_SWITCH,
     CONF_HUMIDITY_SENSORS,
     CONF_INITIAL_PHASE,
     CONF_INTERVAL_HOURS,
@@ -45,7 +46,9 @@ from custom_components.kraut_control.const import (
     CONF_MANUAL_HOLD_MINUTES,
     CONF_MAX_PULSE_WATCHDOG_SECONDS,
     CONF_MAX_ROOM_RH_PCT,
+    CONF_MAX_ROOM_TEMP_C,
     CONF_MIN_DIM_PERCENT,
+    CONF_MIN_ROOM_TEMP_C,
     CONF_NEXT_PHASE,
     CONF_NIGHT_LEAF_TEMP_OFFSET_C,
     CONF_NIGHT_TEMP_HIGH_C,
@@ -85,6 +88,7 @@ from custom_components.kraut_control.const import (
     IRRIGATION_MODE_INTERVAL,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
     SECTION_ADVANCED_EXHAUST,
+    SECTION_ADVANCED_LIGHT,
     SHARED_LUNG_ROOM_NEW,
     SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
@@ -402,10 +406,14 @@ async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssis
     adv_s3 = await hass.config_entries.flow.async_configure(
         str(adv_s2["flow_id"]),
         {
+            CONF_GROW_LIGHT: "number.led_dimmer",
             CONF_LIGHTS_ON_TIME: "06:00:00",
             CONF_EXHAUST_FAN: "number.uis_speed",
             CONF_CARBON_FILTER_INSTALLED: True,
             CONF_CIRCULATION_FANS: [],
+            SECTION_ADVANCED_LIGHT: {
+                CONF_GROW_LIGHT_POWER_SWITCH: "switch.led_relay",
+            },
             SECTION_ADVANCED_EXHAUST: {
                 CONF_EXHAUST_MODE_SELECT: "select.uis_mode",
                 CONF_EXHAUST_POWER_SENSOR: "sensor.uis_power",
@@ -419,7 +427,9 @@ async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssis
     )
     assert adv_done.get("type") is FlowResultType.CREATE_ENTRY
     adv_data = adv_done.get("data", {})
+    assert SECTION_ADVANCED_LIGHT not in adv_data
     assert SECTION_ADVANCED_EXHAUST not in adv_data
+    assert adv_data[CONF_GROW_LIGHT_POWER_SWITCH] == "switch.led_relay"
     assert adv_data[CONF_EXHAUST_MODE_SELECT] == "select.uis_mode"
     assert adv_data[CONF_EXHAUST_POWER_SENSOR] == "sensor.uis_power"
 
@@ -599,6 +609,8 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
             CONF_ROOM_TEMP_SENSORS: [],
             CONF_ROOM_HUMIDITY_SENSORS: [],
             CONF_MAX_ROOM_RH_PCT: 62.0,
+            CONF_MIN_ROOM_TEMP_C: 24.0,
+            CONF_MAX_ROOM_TEMP_C: 20.0,
             CONF_STANDBY_RELEASE_POLICY: "release_only",
         },
     )
@@ -606,6 +618,7 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
         CONF_ROOM_NAME: "invalid_name",
         CONF_ROOM_TEMP_SENSORS: "sensors_required",
         CONF_ROOM_HUMIDITY_SENSORS: "sensors_required",
+        CONF_MAX_ROOM_TEMP_C: "invalid_range",
     }
 
     sb_step = await hass.config_entries.subentries.async_configure(
@@ -616,6 +629,8 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
             CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
             CONF_ROOM_VENTILATION_ENTITY: "select.meltem_basement",
             CONF_MAX_ROOM_RH_PCT: 60.0,
+            CONF_MIN_ROOM_TEMP_C: 18.0,
+            CONF_MAX_ROOM_TEMP_C: 24.0,
             CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
         },
     )
@@ -732,10 +747,14 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
             CONF_ROOM_TEMP_SENSORS: [],
             CONF_ROOM_HUMIDITY_SENSORS: [],
             CONF_MAX_ROOM_RH_PCT: 60.0,
+            CONF_MIN_ROOM_TEMP_C: 24.0,
+            CONF_MAX_ROOM_TEMP_C: 20.0,
             CONF_STANDBY_RELEASE_POLICY: "release_only",
         },
     )
-    assert bad_rec.get("errors") is not None
+    bad_rec_errors = bad_rec.get("errors")
+    assert bad_rec_errors is not None
+    assert bad_rec_errors[CONF_MAX_ROOM_TEMP_C] == "invalid_range"
 
     ok_rec = await hass.config_entries.subentries.async_configure(
         str(reconf["flow_id"]),
@@ -745,15 +764,19 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
             CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
             CONF_ROOM_VENTILATION_ENTITY: "select.meltem_basement",
             CONF_MAX_ROOM_RH_PCT: 58.0,
+            CONF_MIN_ROOM_TEMP_C: 20.0,
+            CONF_MAX_ROOM_TEMP_C: 22.0,
             CONF_STANDBY_RELEASE_POLICY: "release_only",
         },
     )
     assert ok_rec.get("type") is FlowResultType.ABORT
     assert ok_rec.get("reason") == "reconfigure_successful"
     await hass.async_block_till_done()
-    # Shared Lung Room sibling Tent B automatically synced to max_room_rh_pct = 58.0!
+    # Shared Lung Room sibling Tent B automatically synced to max_room_rh_pct + comfort temp bounds!
     synced_sub_b = next(iter(tent_b.subentries.values()))
     assert synced_sub_b.data[CONF_MAX_ROOM_RH_PCT] == 58.0
+    assert synced_sub_b.data[CONF_MIN_ROOM_TEMP_C] == 20.0
+    assert synced_sub_b.data[CONF_MAX_ROOM_TEMP_C] == 22.0
 
 
 async def test_irrigation_recipe_and_curing_subentries(hass: HomeAssistant) -> None:

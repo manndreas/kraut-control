@@ -151,6 +151,16 @@
           "circulation_fans": "Uma ou mais ventoinhas de clipe/dossel dentro da tenda."
         },
         "sections": {
+          "advanced_light": {
+            "name": "Avançado: Interruptor de alimentação separado para a lâmpada",
+            "description": "Tomada inteligente ou relé opcional combinado com dimmer 0-10V / PWM para corte limpo a 0 W no escuro.",
+            "data": {
+              "grow_light_power_switch": "Interruptor de alimentação da lâmpada (opcional)"
+            },
+            "data_description": {
+              "grow_light_power_switch": "Tomada inteligente ou relé ligado antes da regulação e desligado no período escuro para evitar brilho residual ou consumo em espera."
+            }
+          },
           "advanced_exhaust": {
             "name": "Avançado: controlador externo e monitorização de potência da exaustão",
             "description": "Campos opcionais para controladores externos UIS ou um sensor de potência dedicado ao exaustor.",
@@ -361,6 +371,8 @@
             "room_climate": "Aquecedor / ar condicionado da divisão",
             "shading_covers": "Estore(s) / sombreamento de janelas",
             "max_room_rh_pct": "Teto antimofo do Lung Room (HR máx.)",
+            "min_room_temp_c": "Temperatura mínima de conforto da divisão",
+            "max_room_temp_c": "Temperatura máxima de conforto da divisão",
             "standby_release_policy": "Comportamento ao entrar em Standby",
             "window_open_delay_seconds": "Atraso de abertura de janela / porta"
           },
@@ -376,6 +388,8 @@
             "room_climate": "Válvula termostática de radiador (TRV), aquecedor ou ar condicionado split.",
             "shading_covers": "Estores fechados automaticamente contra o ganho térmico solar de verão.",
             "max_room_rh_pct": "Limite rígido de humidade da divisão que protege paredes e móveis contra condensação.",
+            "min_room_temp_c": "Limite mínimo de conforto (ex. 20 °C num quarto): o KrautControl não arrefece nem puxa ar exterior mais frio abaixo deste valor salvo proteção P1 contra bolor.",
+            "max_room_temp_c": "Limite máximo de conforto (ex. 22 °C num quarto): o KrautControl não aquece ativamente a divisão acima deste limite.",
             "standby_release_policy": "O que acontece ao hardware partilhado quando todas as growboxes desta divisão entram em Standby.",
             "window_open_delay_seconds": "Segundos de abertura contínua antes de pausar a climatização da divisão."
           }
@@ -395,6 +409,8 @@
             "room_climate": "Aquecedor / ar condicionado da divisão",
             "shading_covers": "Estore(s) / sombreamento de janelas",
             "max_room_rh_pct": "Teto antimofo do Lung Room (HR máx.)",
+            "min_room_temp_c": "Temperatura mínima de conforto da divisão",
+            "max_room_temp_c": "Temperatura máxima de conforto da divisão",
             "standby_release_policy": "Comportamento ao entrar em Standby",
             "window_open_delay_seconds": "Atraso de abertura de janela / porta"
           },
@@ -410,6 +426,8 @@
             "room_climate": "Válvula termostática de radiador (TRV), aquecedor ou ar condicionado split.",
             "shading_covers": "Estores fechados automaticamente contra o ganho térmico solar de verão.",
             "max_room_rh_pct": "Limite rígido de humidade da divisão que protege paredes e móveis contra condensação.",
+            "min_room_temp_c": "Limite mínimo de conforto (ex. 20 °C num quarto): o KrautControl não arrefece nem puxa ar exterior mais frio abaixo deste valor salvo proteção P1 contra bolor.",
+            "max_room_temp_c": "Limite máximo de conforto (ex. 22 °C num quarto): o KrautControl não aquece ativamente a divisão acima deste limite.",
             "standby_release_policy": "O que acontece ao hardware partilhado quando todas as growboxes desta divisão entram em Standby.",
             "window_open_delay_seconds": "Segundos de abertura contínua antes de pausar a climatização da divisão."
           }
@@ -429,7 +447,8 @@
       },
       "error": {
         "invalid_name": "Introduza um nome de divisão não vazio.",
-        "sensors_required": "Selecione pelo menos um sensor."
+        "sensors_required": "Selecione pelo menos um sensor.",
+        "invalid_range": "A temperatura mínima da divisão tem de ser inferior à máxima."
       },
       "abort": {
         "already_configured": "Já existe um Lung Room configurado para esta growbox.",

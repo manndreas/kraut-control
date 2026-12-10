@@ -1,0 +1,232 @@
+blueprint:
+  name: "KrautControl: Optional AI Grow Check (Read-Only via HA AI Task)"
+  description: >-
+    Strictly opt-in, read-only growbox review using Home Assistant's native
+    ai_task.generate_data action (works with local Ollama vision models for 100%
+    offline privacy as well as OpenAI, Claude, or Gemini). Combines live run
+    telemetry from kraut_control.export_run_data with an optional lights-on
+    camera image and delivers a concise advisory report — never modifying any
+    growbox controls or safety limits.
+  domain: automation
+  source_url: https://github.com/manndreas/kraut-control/blob/main/blueprints/automation/kraut_control/ai_grow_check.yaml
+  author: KrautControl
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    growbox_entity:
+      name: KrautControl growbox entity
+      description: >-
+        Select any entity belonging to the growbox you want to review (for
+        example its Growth phase select entity).
+      selector:
+        entity:
+          filter:
+            integration: kraut_control
+    ai_task_entity:
+      name: Home Assistant AI Task entity
+      description: >-
+        Select your configured ai_task.* entity (for example a local Ollama
+        model for full offline privacy, or OpenAI / Anthropic / Google Gemini).
+      selector:
+        entity:
+          filter:
+            domain: ai_task
+    camera_entity:
+      name: Tent camera entity (optional)
+      description: >-
+        Optional camera.* entity attached only while the grow light is on
+        (never during dark periods). Requires an AI Task entity that supports
+        image attachments.
+      default: ""
+      selector:
+        entity:
+          filter:
+            domain: camera
+    grow_light_entity:
+      name: Grow light entity for dark-period guard (optional)
+      description: >-
+        Optional grow light entity checked before attaching a camera image so no
+        dark-period frames are captured or sent.
+      default: ""
+      selector:
+        entity:
+          filter:
+            - domain: light
+            - domain: switch
+            - domain: number
+            - domain: select
+    enable_scheduled_check:
+      name: Enable scheduled check
+      description: >-
+        Run automatically at the configured time below. Disable if you prefer
+        triggering this automation purely on demand (for example via a dashboard
+        button).
+      default: false
+      selector:
+        boolean: {}
+    schedule_time:
+      name: Scheduled check time (during lights-on)
+      description: >-
+        Local time of day for the optional scheduled check (pick a midday hour
+        when your tent lights are on).
+      default: "12:00:00"
+      selector:
+        time: {}
+    custom_focus:
+      name: Optional analysis focus
+      description: >-
+        Optional extra question or focus area (e.g. "Check for early leaf tip
+        burn or night humidity spikes").
+      default: ""
+      selector:
+        text:
+          multiline: true
+    create_persistent_notification:
+      name: Create Home Assistant sidebar notification
+      description: >-
+        Posts the read-only advisory report as a persistent notification in Home
+        Assistant.
+      default: true
+      selector:
+        boolean: {}
+    notify_entities:
+      name: Notify entities (notify.*)
+      description: >-
+        Optional notify.* entities targeted via notify.send_message.
+      default: []
+      selector:
+        entity:
+          filter:
+            domain: notify
+          multiple: true
+    additional_actions:
+      name: Additional actions (Mobile App, Telegram, etc.)
+      description: >-
+        Optional custom actions. You can reference {{ ai_title }} and
+        {{ ai_report }} in templates.
+      default: []
+      selector:
+        action: {}
+
+mode: single
+
+triggers:
+  - trigger: time
+    at: !input schedule_time
+
+conditions:
+  - condition: template
+    value_template: "{{ enable_scheduled_check }}"
+
+variables:
+  growbox_entity: !input growbox_entity
+  ai_task_entity: !input ai_task_entity
+  camera_entity: !input camera_entity
+  grow_light_entity: !input grow_light_entity
+  enable_scheduled_check: !input enable_scheduled_check
+  custom_focus: !input custom_focus
+  create_persistent_notification: !input create_persistent_notification
+  notify_entities: !input notify_entities
+  growbox_name: >-
+    {{ device_attr(growbox_entity, 'name_by_user')
+       or device_attr(growbox_entity, 'name')
+       or state_attr(growbox_entity, 'friendly_name')
+       or 'Growbox' }}
+  light_is_on_for_camera: >-
+    {% if not camera_entity %}
+      false
+    {% elif not grow_light_entity %}
+      true
+    {% else %}
+      {% set st = states(grow_light_entity) | lower %}
+      {{ st not in ['off', '0', '0.0', 'inactive', 'unavailable', 'unknown'] }}
+    {% endif %}
+  ai_title: "KrautControl · {{ growbox_name }} — Advisory AI Grow Check"
+
+actions:
+  - action: kraut_control.export_run_data
+    target:
+      entity_id: "{{ growbox_entity }}"
+    data:
+      run_selection: current
+      format: markdown
+      include_statistics: true
+      include_timelapse: false
+      save_to_file: false
+    response_variable: run_export
+
+  - if:
+      - condition: template
+        value_template: "{{ light_is_on_for_camera }}"
+    then:
+      - action: ai_task.generate_data
+        data:
+          entity_id: "{{ ai_task_entity }}"
+          task_name: "KrautControl Advisory Grow Check"
+          instructions: >-
+            You are a conservative, science-based indoor horticulture advisor
+            reviewing a Home Assistant KrautControl growbox report and an
+            optional canopy photo. Stay strictly advisory (read-only). Note that
+            wide-angle LED tent photos can distort leaf color and cannot detect
+            microscopic pests or trichomes — clearly state uncertainty and
+            recommend verifying pH, runoff EC, and leaf undersides with a 30x
+            loupe before changing nutrition. Keep the answer concise (max 8
+            bullet points) covering: (1) climate/VPD/DLI trends, (2) visible
+            canopy observations if a photo is attached, and (3) practical next
+            checks.
+            {% if custom_focus | trim %}
+            Extra user focus: {{ custom_focus | trim }}
+            {% endif %}
+
+            Current KrautControl Run Report:
+            {{ run_export.content | default('No report content available.') }}
+          attachments:
+            - media_content_id: "media-source://camera/{{ camera_entity }}"
+              media_content_type: image/jpeg
+        response_variable: ai_response
+    else:
+      - action: ai_task.generate_data
+        data:
+          entity_id: "{{ ai_task_entity }}"
+          task_name: "KrautControl Advisory Grow Check"
+          instructions: >-
+            You are a conservative, science-based indoor horticulture advisor
+            reviewing a Home Assistant KrautControl growbox report (no camera
+            photo attached). Stay strictly advisory (read-only). Keep the answer
+            concise (max 8 bullet points) covering: (1) climate/VPD/DLI trends,
+            (2) potential risks such as night humidity spikes or stability
+            dips, and (3) practical next checks.
+            {% if custom_focus | trim %}
+            Extra user focus: {{ custom_focus | trim }}
+            {% endif %}
+
+            Current KrautControl Run Report:
+            {{ run_export.content | default('No report content available.') }}
+        response_variable: ai_response
+
+  - variables:
+      ai_report: "{{ ai_response.data | default('No AI response returned.') }}"
+
+  - if:
+      - condition: template
+        value_template: "{{ create_persistent_notification }}"
+    then:
+      - action: persistent_notification.create
+        data:
+          title: "{{ ai_title }}"
+          message: "{{ ai_report }}"
+          notification_id: "kraut_control_ai_check_{{ device_id(growbox_entity) or growbox_entity }}"
+
+  - if:
+      - condition: template
+        value_template: "{{ notify_entities | length > 0 }}"
+    then:
+      - action: notify.send_message
+        target:
+          entity_id: "{{ notify_entities }}"
+        data:
+          title: "{{ ai_title }}"
+          message: "{{ ai_report }}"
+
+  - choose: []
+    default: !input additional_actions

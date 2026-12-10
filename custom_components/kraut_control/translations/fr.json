@@ -151,6 +151,16 @@
           "circulation_fans": "Un ou plusieurs ventilateurs à pince/canopée dans la tente."
         },
         "sections": {
+          "advanced_light": {
+            "name": "Avancé : Interrupteur secteur séparé pour la lampe",
+            "description": "Prise connectée ou relais optionnel couplé à un variateur 0-10V / PWM pour une coupure franche à 0 W la nuit.",
+            "data": {
+              "grow_light_power_switch": "Interrupteur secteur de la lampe de culture (optionnel)"
+            },
+            "data_description": {
+              "grow_light_power_switch": "Prise connectée ou relais alimenté avant la variation et coupé durant la période nocturne afin d'éviter toute lueur résiduelle ou veille."
+            }
+          },
           "advanced_exhaust": {
             "name": "Avancé : contrôleur externe et suivi électrique de l'extraction",
             "description": "Champs optionnels pour les contrôleurs externes UIS ou un capteur de puissance dédié à l'extracteur.",
@@ -361,6 +371,8 @@
             "room_climate": "Chauffage / climatisation de la pièce",
             "shading_covers": "Volet(s) / ombrage des fenêtres",
             "max_room_rh_pct": "Plafond anti-moisissure de la Lung Room (HR max)",
+            "min_room_temp_c": "Température minimale de confort de la pièce",
+            "max_room_temp_c": "Température maximale de confort de la pièce",
             "standby_release_policy": "Comportement à la mise en veille",
             "window_open_delay_seconds": "Délai d'ouverture fenêtre / porte"
           },
@@ -376,6 +388,8 @@
             "room_climate": "Tête thermostatique de radiateur (TRV), chauffage ou climatiseur split.",
             "shading_covers": "Volets fermés automatiquement contre les apports solaires estivaux.",
             "max_room_rh_pct": "Limite stricte d'humidité de la pièce protégeant les murs et les meubles contre la condensation.",
+            "min_room_temp_c": "Plancher de confort (ex. 20 °C en chambre) : KrautControl ne refroidira pas et n'aspirera pas d'air extérieur plus froid en dessous sauf garde anti-moisissure P1.",
+            "max_room_temp_c": "Plafond de confort (ex. 22 °C en chambre) : KrautControl ne chauffera pas activement la pièce au-dessus de cette limite.",
             "standby_release_policy": "Ce qu'il advient du matériel partagé lorsque toutes les chambres de cette pièce passent en veille.",
             "window_open_delay_seconds": "Secondes d'ouverture continue avant la mise en pause du conditionnement de la pièce."
           }
@@ -395,6 +409,8 @@
             "room_climate": "Chauffage / climatisation de la pièce",
             "shading_covers": "Volet(s) / ombrage des fenêtres",
             "max_room_rh_pct": "Plafond anti-moisissure de la Lung Room (HR max)",
+            "min_room_temp_c": "Température minimale de confort de la pièce",
+            "max_room_temp_c": "Température maximale de confort de la pièce",
             "standby_release_policy": "Comportement à la mise en veille",
             "window_open_delay_seconds": "Délai d'ouverture fenêtre / porte"
           },
@@ -410,6 +426,8 @@
             "room_climate": "Tête thermostatique de radiateur (TRV), chauffage ou climatiseur split.",
             "shading_covers": "Volets fermés automatiquement contre les apports solaires estivaux.",
             "max_room_rh_pct": "Limite stricte d'humidité de la pièce protégeant les murs et les meubles contre la condensation.",
+            "min_room_temp_c": "Plancher de confort (ex. 20 °C en chambre) : KrautControl ne refroidira pas et n'aspirera pas d'air extérieur plus froid en dessous sauf garde anti-moisissure P1.",
+            "max_room_temp_c": "Plafond de confort (ex. 22 °C en chambre) : KrautControl ne chauffera pas activement la pièce au-dessus de cette limite.",
             "standby_release_policy": "Ce qu'il advient du matériel partagé lorsque toutes les chambres de cette pièce passent en veille.",
             "window_open_delay_seconds": "Secondes d'ouverture continue avant la mise en pause du conditionnement de la pièce."
           }
@@ -429,7 +447,8 @@
       },
       "error": {
         "invalid_name": "Saisissez un nom de pièce non vide.",
-        "sensors_required": "Sélectionnez au moins un capteur."
+        "sensors_required": "Sélectionnez au moins un capteur.",
+        "invalid_range": "La température minimale de la pièce doit être inférieure à la maximale."
       },
       "abort": {
         "already_configured": "Une Lung Room est déjà configurée pour cette chambre de culture.",
