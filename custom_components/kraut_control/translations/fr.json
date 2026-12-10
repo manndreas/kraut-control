@@ -56,6 +56,20 @@
       "options": {
         "new_room": "Configurer une nouvelle Lung Room distincte"
       }
+    },
+    "export_format": {
+      "options": {
+        "json": "JSON (Télémétrie structurée complète)",
+        "markdown": "Markdown (Rapport de culture lisible)",
+        "csv": "CSV (Résumé tabulaire)"
+      }
+    },
+    "run_selection": {
+      "options": {
+        "latest": "Dernier cycle terminé (ou cycle actif)",
+        "current": "Cycle actuellement actif",
+        "all": "Tous les cycles archivés plus le cycle actif"
+      }
     }
   },
   "config": {
@@ -154,15 +168,16 @@
     "step": {
       "init": {
         "title": "Configurer les options de la chambre",
-        "description": "Choisissez d'ajuster les paramètres de contrôle et de confort ou d'associer des capteurs auxiliaires optionnels.",
+        "description": "Choisissez d'ajuster les paramètres de régulation, de lier des capteurs auxiliaires ou de terminer / démarrer un cycle de culture.",
         "menu_options": {
           "tuning": "Contrôle, VPD foliaire et heures calmes",
-          "auxiliary_sensors": "Capteurs auxiliaires et caméra"
+          "auxiliary_sensors": "Capteurs auxiliaires et caméra",
+          "manage_run": "Gérer le cycle de culture (Terminer / Nouveau)"
         }
       },
       "tuning": {
         "title": "Contrôle, VPD foliaire et heures calmes",
-        "description": "Affinez la fusion multi-capteurs, les décalages stomatiques jour/nuit des feuilles, la protection de zone morte LED, la durée de forçage manuel et les heures calmes.",
+        "description": "Affinez la fusion des capteurs, les décalages foliaires jour/nuit, la gradation LED minimale, les heures calmes et l'exportation automatique.",
         "data": {
           "fusion_strategy": "Stratégie de fusion multi-capteurs",
           "day_leaf_temp_offset_c": "Décalage diurne de température foliaire",
@@ -178,7 +193,9 @@
           "electricity_price_per_kwh": "Prix de l'électricité par kWh",
           "quiet_max_circulation_pct": "Vitesse maximale de brassage pendant les heures calmes",
           "tent_door_open_delay_seconds": "Délai d'ouverture de la porte de tente",
-          "register_sidebar_dashboard": "Afficher le tableau de bord KrautControl dans la barre latérale"
+          "register_sidebar_dashboard": "Afficher le tableau de bord KrautControl dans la barre latérale",
+          "auto_export_on_finish": "Exporter automatiquement le rapport en fin de cycle",
+          "auto_export_format": "Format d'exportation automatique"
         },
         "data_description": {
           "fusion_strategy": "Manière dont plusieurs sondes de température/humidité dans la tente sont pondérées.",
@@ -195,7 +212,9 @@
           "electricity_price_per_kwh": "Prix unitaire par kWh dans votre devise Home Assistant pour le suivi du coût de la culture.",
           "quiet_max_circulation_pct": "Plafond du brassage pendant les heures calmes sauf risque de moisissure.",
           "tent_door_open_delay_seconds": "Secondes d'ouverture avant la mise en pause automatique des appareils.",
-          "register_sidebar_dashboard": "Enregistre automatiquement le tableau de bord KrautControl dans le menu latéral Home Assistant (désactivez sur toutes les tentes pour le masquer)."
+          "register_sidebar_dashboard": "Enregistre automatiquement le tableau de bord KrautControl dans le menu latéral Home Assistant (désactivez sur toutes les tentes pour le masquer).",
+          "auto_export_on_finish": "Enregistre un rapport de culture (avec statistiques long terme Home Assistant) dans config/kraut_control_exports/ à la fin de chaque cycle.",
+          "auto_export_format": "Format de fichier utilisé pour les sauvegardes automatiques de fin de cycle."
         }
       },
       "auxiliary_sensors": {
@@ -226,6 +245,44 @@
           "outdoor_weather_entity": "Entité météo ou capteur extérieur utilisé pour comparer l'humidité absolue extérieure et intérieure (g/m³).",
           "lux_to_ppfd_factor": "Appliqué uniquement aux capteurs Lux (lx) ; ~0,0185 correspond aux LED blanches plein spectre.",
           "tent_camera": "Affichée sur le tableau de bord. Désactivez la vision nocturne IR en floraison photopériodique."
+        }
+      },
+      "manage_run": {
+        "title": "Gérer le cycle de culture",
+        "description": "Terminez le cycle en cours vers le Séchage ou l'Affinage, ou archivez-le pour démarrer un nouveau cycle.",
+        "menu_options": {
+          "start_new_run": "Démarrer un nouveau cycle",
+          "finish_run": "Terminer le cycle actif (Séchage / Affinage)"
+        }
+      },
+      "start_new_run": {
+        "title": "Démarrer un nouveau cycle de culture",
+        "description": "Réinitialise les compteurs du cycle tout en conservant l'énergie totale, l'usure du filtre et l'historique archivé.",
+        "data": {
+          "run_name": "Nom du cycle / variété (optionnel)",
+          "initial_phase": "Phase de départ",
+          "phase_day": "Jour initial de la phase",
+          "operating_mode": "Mode de fonctionnement"
+        },
+        "data_description": {
+          "run_name": "Nom ou variété optionnel enregistré dans l'historique et les rapports exportés.",
+          "initial_phase": "Phase du cycle de vie à activer pour la nouvelle culture.",
+          "phase_day": "Jour initial dans la phase choisie (1 pour un démarrage neuf ou plus pour des boutures).",
+          "operating_mode": "Mode activé pour le nouveau cycle (repasse en Pilote automatique depuis Veille)."
+        }
+      },
+      "finish_run": {
+        "title": "Terminer le cycle de culture",
+        "description": "Archive la durée totale, les jours de floraison, la chronologie des phases, l'énergie, le coût et la stabilité, puis passe en Séchage ou Affinage.",
+        "data": {
+          "next_phase": "Phase post-récolte",
+          "notes": "Notes de récolte / cycle (optionnel)",
+          "save_export": "Enregistrer le rapport dans config/kraut_control_exports/"
+        },
+        "data_description": {
+          "next_phase": "Choisissez Séchage 60/60 pour sécher dans la tente ou Affinage / Veille pour arrêter le contrôle actif.",
+          "notes": "Notes optionnelles ajoutées à l'archive du cycle et aux exports.",
+          "save_export": "Enregistre immédiatement un rapport de sauvegarde (avec statistiques long terme) sur disque."
         }
       }
     }
@@ -825,11 +882,23 @@
   "services": {
     "start_new_run": {
       "name": "Démarrer un nouveau cycle de culture",
-      "description": "Archive le résumé du cycle actuel et réinitialise les compteurs de jour et d'énergie au Jour 1.",
+      "description": "Archive un cycle de culture actif (en préservant les mesures de séchage) et réinitialise les compteurs pour un nouveau cycle.",
       "fields": {
         "initial_phase": {
           "name": "Phase de croissance initiale",
           "description": "Phase à activer pour le Jour 1 du nouveau cycle."
+        },
+        "run_name": {
+          "name": "Nom du cycle / variété",
+          "description": "Étiquette optionnelle enregistrée dans l'historique et les exports."
+        },
+        "phase_day": {
+          "name": "Jour initial de la phase",
+          "description": "Numéro du jour de départ dans la phase choisie (1–365)."
+        },
+        "operating_mode": {
+          "name": "Mode de fonctionnement",
+          "description": "Remplacement optionnel du mode. Sinon Veille repasse en Pilote automatique et Conseiller est conservé."
         }
       }
     },
@@ -845,11 +914,19 @@
     },
     "finish_run": {
       "name": "Terminer le cycle de culture",
-      "description": "Archive le nombre total de jours, les jours de floraison, l'énergie et le score de stabilité du cycle puis passe en Séchage ou Affinage.",
+      "description": "Archive la durée totale, les jours de floraison, la chronologie des phases, l'énergie et la stabilité, puis passe en Séchage ou Affinage.",
       "fields": {
         "next_phase": {
           "name": "Phase post-récolte",
           "description": "Passer en Séchage 60/60 ou Affinage / Veille."
+        },
+        "notes": {
+          "name": "Notes de récolte / cycle",
+          "description": "Notes optionnelles enregistrées dans le résumé archivé et les exports."
+        },
+        "save_export": {
+          "name": "Enregistrer le fichier de rapport",
+          "description": "Enregistre optionnellement un rapport dans config/kraut_control_exports/."
         }
       }
     },
@@ -860,6 +937,28 @@
         "format": {
           "name": "Format de sortie",
           "description": "Renvoyer le texte YAML plus la structure ou uniquement la structure JSON."
+        }
+      }
+    },
+    "export_run_data": {
+      "name": "Exporter les données du cycle de culture",
+      "description": "Exporte les métadonnées des cycles archivés ou actifs, la chronologie des phases, l'énergie et les statistiques long terme Home Assistant en JSON, Markdown ou CSV.",
+      "fields": {
+        "run_selection": {
+          "name": "Sélection du cycle",
+          "description": "Choisissez le dernier cycle terminé, le cycle actif, tous les cycles ou un ID précis (ex. run-001)."
+        },
+        "format": {
+          "name": "Format d'exportation",
+          "description": "Format renvoyé par l'action et utilisé pour l'enregistrement sur disque."
+        },
+        "include_statistics": {
+          "name": "Inclure les statistiques long terme",
+          "description": "Interroge les statistiques long terme Home Assistant (min/moy/max quotidiens) pour la période du cycle."
+        },
+        "save_to_file": {
+          "name": "Enregistrer le fichier d'export",
+          "description": "Écrit le rapport dans config/kraut_control_exports/ et renvoie le chemin du fichier."
         }
       }
     }
@@ -1030,6 +1129,9 @@
   "exceptions": {
     "no_target_growbox_found": {
       "message": "Aucune chambre de culture KrautControl chargée ne correspond à la zone, à l'appareil ou à l'entité spécifiés."
+    },
+    "run_not_found": {
+      "message": "Aucun cycle de culture avec l'ID '{run_id}' n'a été trouvé pour la tente ciblée."
     }
   },
   "system_health": {

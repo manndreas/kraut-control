@@ -5,9 +5,22 @@ KrautControl includes dedicated physics guards for both stages.
 
 ## Starting Post-Harvest Drying
 
-Either select **Drying (60/60)** on the growbox **Growth phase** entity, or call
-the `kraut_control.finish_run` action (which also archives your cultivation
-run's total days, flowering days, `kWh`, and electricity cost).
+You can enter post-harvest drying in three ways:
+
+1. **Dashboard button (recommended):** Press **Finish run (Drying)** in the
+   growbox's **Run Telemetry & Energy** section and confirm the prompt.
+2. **Guided Options form:** Open **Configure → Manage Grow Run → Finish active
+   run**, optionally attach harvest notes and save a backup report.
+3. **Automation / action:** Call `kraut_control.finish_run` (or switch the
+   **Growth phase** selector to **Drying (60/60)** if you do not want to
+   archive a run summary).
+
+Using **Finish run** archives your cultivation run's total days, flowering
+days, phase timeline, `kWh`, estimated cost, and stability score into
+`run_history`. When drying completes and you later click **Finish drying
+(Curing)** or **Start new run**, KrautControl enriches that same archived run
+with your `drying_days` and `drying_energy_kwh` instead of overwriting the
+cultivation metrics.
 
 ### Automatic `60/60` Drying Protections
 

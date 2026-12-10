@@ -18,6 +18,27 @@ start_new_run:
             - drying
             - curing
           translation_key: growth_phase
+    run_name:
+      required: false
+      selector:
+        text:
+    phase_day:
+      required: false
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 365
+          step: 1
+    operating_mode:
+      required: false
+      selector:
+        select:
+          options:
+            - autopilot
+            - advisor
+            - standby
+          translation_key: operating_mode
 
 set_phase_day:
   target:
@@ -47,6 +68,15 @@ finish_run:
             - drying
             - curing
           translation_key: growth_phase
+    notes:
+      required: false
+      selector:
+        text:
+          multiline: true
+    save_export:
+      required: false
+      selector:
+        boolean:
 
 export_dashboard_config:
   fields:
@@ -58,3 +88,40 @@ export_dashboard_config:
           options:
             - yaml
             - json
+
+export_run_data:
+  target:
+    entity:
+      - integration: kraut_control
+  fields:
+    run_selection:
+      required: false
+      default: latest
+      selector:
+        select:
+          custom_value: true
+          options:
+            - latest
+            - current
+            - all
+          translation_key: run_selection
+    format:
+      required: false
+      default: json
+      selector:
+        select:
+          options:
+            - json
+            - markdown
+            - csv
+          translation_key: export_format
+    include_statistics:
+      required: false
+      default: true
+      selector:
+        boolean:
+    save_to_file:
+      required: false
+      default: false
+      selector:
+        boolean:

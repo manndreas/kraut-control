@@ -34,14 +34,14 @@ statement and branch coverage, and `112` Syrupy snapshots.
 
 | Status | Rule | Evidence |
 | --- | --- | --- |
-| ✅ | `action-setup` | Domain actions (`start_new_run`, `set_phase_day`, `finish_run`, `export_dashboard_config`) are registered in `async_setup`. [`__init__.py`](../../custom_components/kraut_control/__init__.py), [`services.py`](../../custom_components/kraut_control/services.py) |
+| ✅ | `action-setup` | Domain actions (`start_new_run`, `set_phase_day`, `finish_run`, `export_dashboard_config`, `export_run_data`) are registered in `async_setup`. [`__init__.py`](../../custom_components/kraut_control/__init__.py), [`services.py`](../../custom_components/kraut_control/services.py) |
 | ✅ | `appropriate-polling` | Evaluates a pure local state snapshot every `30 s` alongside event-driven binary-sensor listeners and exact UTC pulse timers, with `30 s` adapter write coalescing. [`coordinator.py`](../../custom_components/kraut_control/coordinator.py), [`adapters/base.py`](../../custom_components/kraut_control/adapters/base.py) |
 | ❌ | `brands` | Ships `256×256` RGBA [`icon.png`](../../custom_components/kraut_control/brand/icon.png) and [`logo.png`](../../custom_components/kraut_control/brand/logo.png) locally for HACS/Home Assistant `2026.3+`; central `home-assistant/brands` registration would only be needed for Core inclusion. |
 | ✅ | `common-modules` | Cleanly separated into [`engine/`](../../custom_components/kraut_control/engine), [`adapters/`](../../custom_components/kraut_control/adapters), [`frontend/`](../../custom_components/kraut_control/frontend), [`coordinator.py`](../../custom_components/kraut_control/coordinator.py), [`flow_helpers.py`](../../custom_components/kraut_control/flow_helpers.py), and [`store.py`](../../custom_components/kraut_control/store.py). |
 | ✅ | `config-flow-test-coverage` | Full coverage across 3-step `ConfigFlow`, `Reconfigure`, `OptionsFlow`, and all 4 `ConfigSubentryFlow`s (`99%+`). [`test_flows.py`](../../tests/components/kraut_control/test_flows.py) |
 | ✅ | `config-flow` | UI-configured with `data_description` on 100% of fields (enforced by [`test_strings.py`](../../tests/components/kraut_control/test_strings.py)) and full translations across 10 locales (`ar`, `de`, `en`, `es`, `fr`, `it`, `pl`, `pt`, `tr`, `uk`). [`config_flow.py`](../../custom_components/kraut_control/config_flow.py), [`strings.json`](../../custom_components/kraut_control/strings.json) |
 | ✅ | `dependency-transparency` | Zero external PyPI runtime dependencies (`"requirements": []` in [`manifest.json`](../../custom_components/kraut_control/manifest.json)). |
-| ✅ | `docs-actions` | All 4 service actions and parameters are documented in [`CONTROLS.md`](../CONTROLS.md) and [`AUTOMATION_EXAMPLES.md`](../AUTOMATION_EXAMPLES.md). |
+| ✅ | `docs-actions` | All 5 service actions and parameters are documented in [`CONTROLS.md`](../CONTROLS.md) and [`AUTOMATION_EXAMPLES.md`](../AUTOMATION_EXAMPLES.md). |
 | ✅ | `docs-conditions` | All 4 custom conditions are documented with YAML examples in [`AUTOMATION_EXAMPLES.md`](../AUTOMATION_EXAMPLES.md). |
 | ✅ | `docs-high-level-description` | Clear architecture and capability summary in [`README.md`](../../README.md). |
 | ✅ | `docs-installation-instructions` | HACS and manual installation documented in [`README.md`](../../README.md) and [`SETUP.md`](../SETUP.md). |

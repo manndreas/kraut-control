@@ -56,6 +56,20 @@
       "options": {
         "new_room": "Configura una nuova Lung Room separata"
       }
+    },
+    "export_format": {
+      "options": {
+        "json": "JSON (Telemetria strutturata completa)",
+        "markdown": "Markdown (Report di coltivazione leggibile)",
+        "csv": "CSV (Riepilogo tabellare)"
+      }
+    },
+    "run_selection": {
+      "options": {
+        "latest": "Ultimo ciclo completato (o ciclo attivo)",
+        "current": "Ciclo attualmente attivo",
+        "all": "Tutti i cicli archiviati più quello attivo"
+      }
     }
   },
   "config": {
@@ -154,15 +168,16 @@
     "step": {
       "init": {
         "title": "Configura opzioni Growbox",
-        "description": "Scegli se regolare i parametri di controllo e comfort o collegare sensori ausiliari opzionali.",
+        "description": "Scegli se regolare i parametri di controllo, collegare sensori ausiliari o terminare / avviare un ciclo di coltivazione.",
         "menu_options": {
           "tuning": "Controllo, VPD fogliare e ore di silenzio",
-          "auxiliary_sensors": "Sensori ausiliari e telecamera"
+          "auxiliary_sensors": "Sensori ausiliari e telecamera",
+          "manage_run": "Gestisci ciclo di coltivazione (Termina / Avvia nuovo)"
         }
       },
       "tuning": {
         "title": "Controllo, VPD fogliare e ore di silenzio",
-        "description": "Regola la fusione multi-sensore, gli offset stomatici giorno/notte delle foglie, la protezione zona morta LED, la durata della forzatura manuale e le ore di silenzio.",
+        "description": "Regola fusione sensori, offset fogliari giorno/notte, dimming LED minimo, ore silenziose ed esportazione automatica del report.",
         "data": {
           "fusion_strategy": "Strategia di fusione multi-sensore",
           "day_leaf_temp_offset_c": "Offset diurno temperatura fogliare",
@@ -178,7 +193,9 @@
           "electricity_price_per_kwh": "Prezzo dell'elettricità per kWh",
           "quiet_max_circulation_pct": "Velocità massima ventilazione interna nelle ore silenziose",
           "tent_door_open_delay_seconds": "Ritardo apertura porta tenda",
-          "register_sidebar_dashboard": "Mostra dashboard KrautControl nella barra laterale"
+          "register_sidebar_dashboard": "Mostra dashboard KrautControl nella barra laterale",
+          "auto_export_on_finish": "Esporta automaticamente il report a fine ciclo",
+          "auto_export_format": "Formato file per esportazione automatica"
         },
         "data_description": {
           "fusion_strategy": "Come vengono ponderate più sonde di temperatura/umidità nella tenda.",
@@ -195,7 +212,9 @@
           "electricity_price_per_kwh": "Prezzo unitario per kWh nella tua valuta Home Assistant per il calcolo dei costi del ciclo.",
           "quiet_max_circulation_pct": "Limite superiore della ventilazione interna nelle ore silenziose salvo rischio muffa.",
           "tent_door_open_delay_seconds": "Secondi di apertura prima di mettere in pausa gli apparecchi.",
-          "register_sidebar_dashboard": "Registra automaticamente la dashboard KrautControl nella barra laterale di Home Assistant (disattiva su tutte le growbox per nasconderla)."
+          "register_sidebar_dashboard": "Registra automaticamente la dashboard KrautControl nella barra laterale di Home Assistant (disattiva su tutte le growbox per nasconderla).",
+          "auto_export_on_finish": "Salva un report di coltivazione (incluse le statistiche a lungo termine di Home Assistant) in config/kraut_control_exports/ al termine di ogni ciclo.",
+          "auto_export_format": "Formato file utilizzato per i backup automatici di fine ciclo."
         }
       },
       "auxiliary_sensors": {
@@ -226,6 +245,44 @@
           "outdoor_weather_entity": "Entità meteo o sensore esterno usato per confrontare l'umidità assoluta esterna e interna (g/m³).",
           "lux_to_ppfd_factor": "Usato solo per sensori in Lux (lx); ~0,0185 corrisponde a LED bianchi a spettro completo.",
           "tent_camera": "Mostrata nella dashboard. Disattivare i LED IR notturni in fioritura fotoperiodica."
+        }
+      },
+      "manage_run": {
+        "title": "Gestisci ciclo di coltivazione",
+        "description": "Concludi il ciclo attuale passando a Essiccazione o Concia, oppure archivalo e avvia un nuovo ciclo.",
+        "menu_options": {
+          "start_new_run": "Avvia nuovo ciclo",
+          "finish_run": "Termina ciclo attivo (Essiccazione / Concia)"
+        }
+      },
+      "start_new_run": {
+        "title": "Avvia nuovo ciclo di coltivazione",
+        "description": "Azzera giorni ed energia del ciclo preservando energia totale, usura del filtro e cronologia archiviata.",
+        "data": {
+          "run_name": "Nome ciclo / varietà (opzionale)",
+          "initial_phase": "Fase iniziale",
+          "phase_day": "Giorno iniziale della fase",
+          "operating_mode": "Modalità operativa"
+        },
+        "data_description": {
+          "run_name": "Etichetta o varietà opzionale salvata nella cronologia e nei report esportati.",
+          "initial_phase": "Fase del ciclo vitale da attivare per il nuovo ciclo.",
+          "phase_day": "Giorno iniziale della fase scelta (1 per nuovo avvio o superiore per talee).",
+          "operating_mode": "Modalità operativa per il nuovo ciclo (riattiva Autopilota se in Standby)."
+        }
+      },
+      "finish_run": {
+        "title": "Termina ciclo di coltivazione",
+        "description": "Archivia giorni totali, giorni di fioritura, cronologia delle fasi, energia, costo e stabilità, quindi passa a Essiccazione o Concia.",
+        "data": {
+          "next_phase": "Fase post-raccolto",
+          "notes": "Note di raccolto / ciclo (opzionale)",
+          "save_export": "Salva report in config/kraut_control_exports/"
+        },
+        "data_description": {
+          "next_phase": "Scegli Essiccazione 60/60 per essiccare nel box o Concia / Standby per arrestare il controllo attivo.",
+          "notes": "Note opzionali salvate nell'archivio del ciclo e nei report esportati.",
+          "save_export": "Scrive subito un report di backup (con statistiche a lungo termine) su disco."
         }
       }
     }
@@ -825,11 +882,23 @@
   "services": {
     "start_new_run": {
       "name": "Avvia nuovo ciclo di coltivazione",
-      "description": "Archivia il riepilogo del ciclo attuale e reimposta i contatori di giorni ed energia al Giorno 1.",
+      "description": "Archivia la coltivazione attiva (preservando i dati di essiccazione) e azzera i contatori per un nuovo ciclo.",
       "fields": {
         "initial_phase": {
           "name": "Fase di crescita iniziale",
           "description": "Fase da attivare per il Giorno 1 del nuovo ciclo."
+        },
+        "run_name": {
+          "name": "Nome ciclo / varietà",
+          "description": "Etichetta opzionale salvata nella cronologia e negli export."
+        },
+        "phase_day": {
+          "name": "Giorno iniziale della fase",
+          "description": "Giorno iniziale nella fase selezionata (1–365)."
+        },
+        "operating_mode": {
+          "name": "Modalità operativa",
+          "description": "Scelta opzionale della modalità. Se omessa, Standby torna ad Autopilota mentre Consulente rimane invariato."
         }
       }
     },
@@ -845,11 +914,19 @@
     },
     "finish_run": {
       "name": "Termina ciclo di coltivazione",
-      "description": "Archivia i giorni totali, i giorni di fioritura, l'energia e il punteggio di stabilità del ciclo e passa a Essiccazione o Concia.",
+      "description": "Archivia giorni totali, giorni di fioritura, cronologia delle fasi, energia e stabilità, passando a Essiccazione o Concia.",
       "fields": {
         "next_phase": {
           "name": "Fase post-raccolto",
           "description": "Passa a Essiccazione 60/60 o Concia / Standby."
+        },
+        "notes": {
+          "name": "Note di raccolto / ciclo",
+          "description": "Note opzionali salvate nel riepilogo archiviato e negli export."
+        },
+        "save_export": {
+          "name": "Salva file di report",
+          "description": "Salva opzionalmente un report in config/kraut_control_exports/."
         }
       }
     },
@@ -860,6 +937,28 @@
         "format": {
           "name": "Formato di output",
           "description": "Restituisci testo YAML più struttura o solo struttura JSON."
+        }
+      }
+    },
+    "export_run_data": {
+      "name": "Esporta dati del ciclo di coltivazione",
+      "description": "Esporta metadati dei cicli archiviati o attivi, cronologia delle fasi, energia e statistiche a lungo termine di Home Assistant in JSON, Markdown o CSV.",
+      "fields": {
+        "run_selection": {
+          "name": "Selezione ciclo",
+          "description": "Scegli l'ultimo ciclo completato, il ciclo attivo, tutti i cicli o un ID specifico (es. run-001)."
+        },
+        "format": {
+          "name": "Formato di esportazione",
+          "description": "Formato restituito dall'azione e usato se salvato su disco."
+        },
+        "include_statistics": {
+          "name": "Includi statistiche a lungo termine",
+          "description": "Interroga le statistiche a lungo termine di Home Assistant (min/media/max giornalieri) per la finestra temporale del ciclo."
+        },
+        "save_to_file": {
+          "name": "Salva file di esportazione",
+          "description": "Scrive il report in config/kraut_control_exports/ e restituisce il percorso salvato."
         }
       }
     }
@@ -1030,6 +1129,9 @@
   "exceptions": {
     "no_target_growbox_found": {
       "message": "Nessuna growbox KrautControl caricata corrisponde all'area, al dispositivo o all'entità specificati."
+    },
+    "run_not_found": {
+      "message": "Nessun ciclo di coltivazione con ID '{run_id}' trovato per la growbox selezionata."
     }
   },
   "system_health": {

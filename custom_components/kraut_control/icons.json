@@ -269,6 +269,9 @@
     "export_dashboard_config": {
       "service": "mdi:view-dashboard-edit-outline"
     },
+    "export_run_data": {
+      "service": "mdi:file-export-outline"
+    },
     "finish_run": {
       "service": "mdi:flag-checkered"
     },

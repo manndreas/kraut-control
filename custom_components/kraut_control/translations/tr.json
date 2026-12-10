@@ -56,6 +56,20 @@
       "options": {
         "new_room": "Ayrı bir yeni Lung Room yapılandır"
       }
+    },
+    "export_format": {
+      "options": {
+        "json": "JSON (Tam yapılandırılmış telemetri)",
+        "markdown": "Markdown (Okunabilir yetiştirme raporu)",
+        "csv": "CSV (Tablo özeti)"
+      }
+    },
+    "run_selection": {
+      "options": {
+        "latest": "En son tamamlanan döngü (veya aktif döngü)",
+        "current": "Şu an aktif olan döngü",
+        "all": "Tüm arşivlenmiş döngüler ve aktif döngü"
+      }
     }
   },
   "config": {
@@ -154,15 +168,16 @@
     "step": {
       "init": {
         "title": "Yetiştirme Kabini Seçeneklerini Yapılandır",
-        "description": "Kontrol ve konfor parametrelerini ayarlamayı veya isteğe bağlı yardımcı sensörleri bağlamayı seçin.",
+        "description": "Kontrol parametrelerini ayarlamayı, isteğe bağlı sensörleri bağlamayı veya yetiştirme döngüsünü bitirip yenisini başlatmayı seçin.",
         "menu_options": {
           "tuning": "Kontrol, Yaprak VPD ve Sessiz Saatler",
-          "auxiliary_sensors": "Yardımcı sensörler ve kamera"
+          "auxiliary_sensors": "Yardımcı sensörler ve kamera",
+          "manage_run": "Yetiştirme döngüsünü yönet (Bitir / Yeni başlat)"
         }
       },
       "tuning": {
         "title": "Kontrol, Yaprak VPD ve Sessiz Saatler",
-        "description": "Çoklu sensör füzyonunu, stoma gündüz/gece yaprak sıcaklık farklarını, LED ölü bölge korumasını, manuel müdahale süresini ve sessiz saatleri ince ayarlayın.",
+        "description": "Sensör füzyonu, gündüz/gece yaprak ofsetleri, minimum LED kısma seviyesi, sessiz saatler ve otomatik rapor dışa aktarımını ayarlayın.",
         "data": {
           "fusion_strategy": "Çoklu sensör füzyon stratejisi",
           "day_leaf_temp_offset_c": "Gündüz yaprak sıcaklık farkı",
@@ -178,7 +193,9 @@
           "electricity_price_per_kwh": "kWh başına elektrik fiyatı",
           "quiet_max_circulation_pct": "Sessiz saatlerde maksimum sirkülasyon hızı",
           "tent_door_open_delay_seconds": "Kabin kapısı açılma gecikmesi",
-          "register_sidebar_dashboard": "KrautControl panelini yan menüde göster"
+          "register_sidebar_dashboard": "KrautControl panelini yan menüde göster",
+          "auto_export_on_finish": "Döngü bittiğinde raporu otomatik dışa aktar",
+          "auto_export_format": "Otomatik dışa aktarım dosya biçimi"
         },
         "data_description": {
           "fusion_strategy": "Kabin içindeki birden fazla sıcaklık/nem probunun nasıl ağırlıklandırılacağı.",
@@ -195,7 +212,9 @@
           "electricity_price_per_kwh": "Yetiştirme maliyeti takibi için Home Assistant para biriminizde kWh başına birim fiyat.",
           "quiet_max_circulation_pct": "Küf riski olmadıkça sessiz saatlerde sirkülasyon fanı üst sınırı.",
           "tent_door_open_delay_seconds": "Cihazlar duraklatılmadan önce kapının açık kalması gereken saniye.",
-          "register_sidebar_dashboard": "Canlı KrautControl panelini Home Assistant sol menüsüne otomatik ekler (gizlemek için tüm kabinlerde kapatın)."
+          "register_sidebar_dashboard": "Canlı KrautControl panelini Home Assistant sol menüsüne otomatik ekler (gizlemek için tüm kabinlerde kapatın).",
+          "auto_export_on_finish": "Bir döngü bittiğinde Home Assistant uzun vadeli istatistiklerini içeren raporu config/kraut_control_exports/ altına kaydeder.",
+          "auto_export_format": "Otomatik döngü yedek dışa aktarımları için kullanılan dosya biçimi."
         }
       },
       "auxiliary_sensors": {
@@ -226,6 +245,44 @@
           "outdoor_weather_entity": "Dış ve iç mutlak nemi (g/m³) karşılaştırmak için kullanılan hava durumu veya dış sensör.",
           "lux_to_ppfd_factor": "Yalnızca Lux (lx) sensörlerinde kullanılır; ~0,0185 tam spektrum beyaz LED'lere uygundur.",
           "tent_camera": "Panelde gösterilir. Fotoperiyodik çiçeklenmede kameranın IR gece görüş LED'lerini kapatın."
+        }
+      },
+      "manage_run": {
+        "title": "Yetiştirme döngüsünü yönet",
+        "description": "Mevcut döngüyü Kurutma veya Kürleme aşamasına geçirin ya da arşivleyip yeni bir döngü başlatın.",
+        "menu_options": {
+          "start_new_run": "Yeni yetiştirme döngüsü başlat",
+          "finish_run": "Aktif döngüyü bitir (Kurutma / Kürleme)"
+        }
+      },
+      "start_new_run": {
+        "title": "Yeni yetiştirme döngüsü başlat",
+        "description": "Toplam enerji, karbon filtre aşınması ve döngü geçmişini koruyarak gün ve döngü enerjisi sayaçlarını sıfırlar.",
+        "data": {
+          "run_name": "Döngü / tür adı (isteğe bağlı)",
+          "initial_phase": "Başlangıç aşaması",
+          "phase_day": "Başlangıç aşama günü",
+          "operating_mode": "Çalışma modu"
+        },
+        "data_description": {
+          "run_name": "Döngü geçmişinde ve dışa aktarılan raporlarda saklanan isteğe bağlı ad.",
+          "initial_phase": "Yeni döngü için etkinleştirilecek yaşam döngüsü aşaması.",
+          "phase_day": "Seçilen aşamadaki başlangıç günü (yeni başlangıç için 1 veya klonlar için daha yüksek).",
+          "operating_mode": "Yeni döngü için etkinleştirilen mod (Bekleme modundan çıkarken varsayılan olarak Otopilot)."
+        }
+      },
+      "finish_run": {
+        "title": "Yetiştirme döngüsünü bitir",
+        "description": "Toplam gün, çiçeklenme günü, aşama zaman çizelgesi, enerji, maliyet ve kararlılık puanını arşivleyip Kurutma veya Kürleme aşamasına geçer.",
+        "data": {
+          "next_phase": "Hasat sonrası aşama",
+          "notes": "Hasat / döngü notları (isteğe bağlı)",
+          "save_export": "Raporu config/kraut_control_exports/ içine kaydet"
+        },
+        "data_description": {
+          "next_phase": "Çadır içinde kurutmak için 60/60 Kurutma veya aktif kontrolü kapatmak için Kürleme / Bekleme seçin.",
+          "notes": "Döngü arşivine ve dışa aktarımlara eklenen isteğe bağlı notlar.",
+          "save_export": "Uzun vadeli istatistikleri içeren yedek raporu hemen diske yazar."
         }
       }
     }
@@ -825,11 +882,23 @@
   "services": {
     "start_new_run": {
       "name": "Yeni yetiştirme döngüsü başlat",
-      "description": "Mevcut yetiştirme döngüsü özetini arşivler ve döngü/aşama günü ile enerji sayaçlarını 1. Güne sıfırlar.",
+      "description": "Aktif yetiştirme döngüsünü arşivler (kurutma verilerini korur) ve yeni bir döngü için sayaçları sıfırlar.",
       "fields": {
         "initial_phase": {
           "name": "Başlangıç büyüme aşaması",
           "description": "Yeni döngünün 1. Günü için etkinleştirilecek aşama."
+        },
+        "run_name": {
+          "name": "Döngü / tür adı",
+          "description": "Geçmişte ve dışa aktarımlarda saklanan isteğe bağlı etiket."
+        },
+        "phase_day": {
+          "name": "Başlangıç aşama günü",
+          "description": "Seçilen aşamadaki başlangıç gün numarası (1–365)."
+        },
+        "operating_mode": {
+          "name": "Çalışma modu",
+          "description": "İsteğe bağlı mod seçimi. Belirtilmezse Bekleme otomatik olarak Otopilot'a döner, Danışman korunur."
         }
       }
     },
@@ -845,11 +914,19 @@
     },
     "finish_run": {
       "name": "Yetiştirme döngüsünü bitir",
-      "description": "Döngünün toplam gününü, çiçeklenme gününü, enerjisini ve kararlılık puanını arşivler ve Kurutma veya Kürleme aşamasına geçer.",
+      "description": "Toplam gün, çiçeklenme günü, aşama geçmişi, enerji ve kararlılık puanını arşivleyerek Kurutma veya Kürleme aşamasına geçer.",
       "fields": {
         "next_phase": {
           "name": "Hasat sonrası aşama",
           "description": "60/60 Kurutma veya Kürleme / Bekleme aşamasına geç."
+        },
+        "notes": {
+          "name": "Döngü / hasat notları",
+          "description": "Arşivlenen özet ve dışa aktarılan raporlara kaydedilen isteğe bağlı notlar."
+        },
+        "save_export": {
+          "name": "Rapor dosyasını kaydet",
+          "description": "İsteğe bağlı olarak config/kraut_control_exports/ altına rapor kaydeder."
         }
       }
     },
@@ -860,6 +937,28 @@
         "format": {
           "name": "Çıktı biçimi",
           "description": "YAML metni ve yapı döndür veya yalnızca JSON yapısı döndür."
+        }
+      }
+    },
+    "export_run_data": {
+      "name": "Yetiştirme döngüsü verilerini dışa aktar",
+      "description": "Arşivlenmiş veya aktif döngü meta verilerini, aşama geçmişini, enerji toplamlarını ve Home Assistant uzun vadeli istatistiklerini JSON, Markdown veya CSV olarak dışa aktarır.",
+      "fields": {
+        "run_selection": {
+          "name": "Döngü seçimi",
+          "description": "Son tamamlanan döngüyü, aktif döngüyü, tüm döngüleri veya belirli bir döngü kimliğini (örn. run-001) seçin."
+        },
+        "format": {
+          "name": "Dışa aktarım biçimi",
+          "description": "Eylem tarafından döndürülen ve diske kaydederken kullanılan biçim."
+        },
+        "include_statistics": {
+          "name": "Uzun vadeli istatistikleri dahil et",
+          "description": "Döngü zaman aralığı için Home Assistant Recorder uzun vadeli istatistiklerini (günlük min/ort/maks) sorgular."
+        },
+        "save_to_file": {
+          "name": "Dışa aktarım dosyasını kaydet",
+          "description": "Raporu config/kraut_control_exports/ altına yazar ve dosya yolunu döndürür."
         }
       }
     }
@@ -1030,6 +1129,9 @@
   "exceptions": {
     "no_target_growbox_found": {
       "message": "Belirtilen alan, cihaz veya varlıkla eşleşen yüklü bir KrautControl yetiştirme kabini bulunamadı."
+    },
+    "run_not_found": {
+      "message": "Hedeflenen yetiştirme kabini için '{run_id}' kimliğine sahip bir döngü bulunamadı."
     }
   },
   "system_health": {

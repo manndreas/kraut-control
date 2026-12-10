@@ -410,6 +410,16 @@
         'carbon_filter_wear_hours': 0.0,
         'climate_temp_offset_c': 0.0,
         'completed_flower_days': 0,
+        'current_run_name': None,
+        'current_run_phase_history': list([
+          dict({
+            'custom_recipe_name': None,
+            'duration_days': None,
+            'ended_at': None,
+            'phase': 'early_flower',
+            'started_at': '2026-11-19T12:00:00+00:00',
+          }),
+        ]),
         'custom_recipe_subentry_id': None,
         'daily_budget_date': '2026-12-09',
         'daily_irrigation_seconds': dict({
@@ -441,6 +451,9 @@
         'phase_started_at': '2026-11-19T12:00:00+00:00',
         'pi_integral_error': 0.875,
         'ppfd_target_dim_pct': None,
+        'run_counter': 1,
+        'run_history': list([
+        ]),
         'run_started_at': '2026-11-19T12:00:00+00:00',
         'stability_score_ema': 98.39,
       }),
@@ -1018,6 +1031,92 @@
               dict({
                 'entity': 'sensor.snapshot_growbox_grow_run_electricity_cost',
                 'type': 'tile',
+              }),
+              dict({
+                'grid_options': dict({
+                  'columns': 6,
+                  'rows': 'auto',
+                }),
+                'icon': 'mdi:flag-checkered',
+                'name': 'Finish run (Drying)',
+                'show_state': False,
+                'tap_action': dict({
+                  'action': 'perform-action',
+                  'confirmation': dict({
+                    'text': 'Finish active grow run in Snapshot Growbox, archive its summary, and switch to 60/60 Drying?',
+                  }),
+                  'data': dict({
+                    'next_phase': 'drying',
+                  }),
+                  'perform_action': 'kraut_control.finish_run',
+                  'target': dict({
+                    'entity_id': 'select.snapshot_growbox_growth_phase',
+                  }),
+                }),
+                'type': 'button',
+                'visibility': list([
+                  dict({
+                    'condition': 'state',
+                    'entity': 'select.snapshot_growbox_growth_phase',
+                    'state_not': list([
+                      'drying',
+                      'curing',
+                    ]),
+                  }),
+                ]),
+              }),
+              dict({
+                'grid_options': dict({
+                  'columns': 6,
+                  'rows': 'auto',
+                }),
+                'icon': 'mdi:bottle-tonic-outline',
+                'name': 'Finish drying (Curing)',
+                'show_state': False,
+                'tap_action': dict({
+                  'action': 'perform-action',
+                  'confirmation': dict({
+                    'text': 'Record drying duration for Snapshot Growbox, move to Curing, and switch the growbox to Standby?',
+                  }),
+                  'data': dict({
+                    'next_phase': 'curing',
+                  }),
+                  'perform_action': 'kraut_control.finish_run',
+                  'target': dict({
+                    'entity_id': 'select.snapshot_growbox_growth_phase',
+                  }),
+                }),
+                'type': 'button',
+                'visibility': list([
+                  dict({
+                    'condition': 'state',
+                    'entity': 'select.snapshot_growbox_growth_phase',
+                    'state': 'drying',
+                  }),
+                ]),
+              }),
+              dict({
+                'grid_options': dict({
+                  'columns': 6,
+                  'rows': 'auto',
+                }),
+                'icon': 'mdi:sprout-outline',
+                'name': 'Start new run',
+                'show_state': False,
+                'tap_action': dict({
+                  'action': 'perform-action',
+                  'confirmation': dict({
+                    'text': 'Start a fresh grow run in Snapshot Growbox at Seedling Day 1? Active cultivation telemetry is archived automatically and drying metrics are preserved.',
+                  }),
+                  'data': dict({
+                    'initial_phase': 'seedling',
+                  }),
+                  'perform_action': 'kraut_control.start_new_run',
+                  'target': dict({
+                    'entity_id': 'select.snapshot_growbox_growth_phase',
+                  }),
+                }),
+                'type': 'button',
               }),
             ]),
             'type': 'grid',
@@ -3674,7 +3773,13 @@
 # name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_grow_run_day-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
+      'archived_runs_count': 0,
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Grow run day',
+      'phase_history_count': 1,
+      'run_id': 'run-001',
+      'run_name': None,
+      'run_number': 1,
+      'run_started_at': '2026-11-19T12:00:00+00:00',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
     }),
     'context': <ANY>,

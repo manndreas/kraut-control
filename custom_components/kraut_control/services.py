@@ -6,6 +6,7 @@ from typing import Any, Final
 
 import probatio as vol
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import CONF_NAME
 from homeassistant.core import (
     HomeAssistant,
     ServiceCall,
@@ -21,27 +22,56 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.typing import VolDictType
 
 from .const import (
+    CONF_NEXT_PHASE,
+    CONF_OPERATING_MODE,
+    CONF_PHASE_DAY,
+    CONF_RUN_NAME,
+    CONF_RUN_NOTES,
+    CONF_SAVE_EXPORT,
+    DEFAULT_NAME,
     DOMAIN,
+    EXPORT_FORMAT_CSV,
+    EXPORT_FORMAT_JSON,
+    EXPORT_FORMAT_MARKDOWN,
+    EXPORT_FORMATS,
     SERVICE_EXPORT_DASHBOARD_CONFIG,
+    SERVICE_EXPORT_RUN_DATA,
     SERVICE_FINISH_RUN,
     SERVICE_SET_PHASE_DAY,
     SERVICE_START_NEW_RUN,
 )
 from .coordinator import KrautControlCoordinator
-from .engine import GrowthPhase
+from .engine import GrowthPhase, OperatingMode
+from .export import (
+    RUN_SELECTION_LATEST,
+    async_build_growbox_export,
+    async_save_export_file,
+    format_export_csv,
+    format_export_markdown,
+)
 from .frontend import build_dashboard_config, export_dashboard_yaml
 from .models import KrautControlConfigEntry
 
 ATTR_INITIAL_PHASE: Final = "initial_phase"
-ATTR_PHASE_DAY: Final = "phase_day"
-ATTR_NEXT_PHASE: Final = "next_phase"
+ATTR_PHASE_DAY: Final = CONF_PHASE_DAY
+ATTR_NEXT_PHASE: Final = CONF_NEXT_PHASE
 ATTR_FORMAT: Final = "format"
+ATTR_RUN_NAME: Final = CONF_RUN_NAME
+ATTR_OPERATING_MODE: Final = CONF_OPERATING_MODE
+ATTR_NOTES: Final = CONF_RUN_NOTES
+ATTR_SAVE_EXPORT: Final = CONF_SAVE_EXPORT
+ATTR_RUN_SELECTION: Final = "run_selection"
+ATTR_INCLUDE_STATISTICS: Final = "include_statistics"
+ATTR_SAVE_TO_FILE: Final = "save_to_file"
 
 _START_NEW_RUN_FIELDS: VolDictType = {
     **cv.TARGET_SERVICE_FIELDS,
     vol.Optional(ATTR_INITIAL_PHASE, default=GrowthPhase.SEEDLING.value): vol.In(
         [p.value for p in GrowthPhase]
     ),
+    vol.Optional(ATTR_RUN_NAME): cv.string,
+    vol.Optional(ATTR_PHASE_DAY, default=1): vol.All(vol.Coerce(int), vol.Range(min=1, max=365)),
+    vol.Optional(ATTR_OPERATING_MODE): vol.In([m.value for m in OperatingMode]),
 }
 START_NEW_RUN_SCHEMA: Final = vol.Schema(_START_NEW_RUN_FIELDS)
 
@@ -56,6 +86,8 @@ _FINISH_RUN_FIELDS: VolDictType = {
     vol.Optional(ATTR_NEXT_PHASE, default=GrowthPhase.DRYING.value): vol.In(
         [GrowthPhase.DRYING.value, GrowthPhase.CURING.value]
     ),
+    vol.Optional(ATTR_NOTES): cv.string,
+    vol.Optional(ATTR_SAVE_EXPORT): cv.boolean,
 }
 FINISH_RUN_SCHEMA: Final = vol.Schema(_FINISH_RUN_FIELDS)
 
@@ -64,6 +96,15 @@ EXPORT_DASHBOARD_SCHEMA: Final = vol.Schema(
         vol.Optional(ATTR_FORMAT, default="yaml"): vol.In(["yaml", "json"]),
     }
 )
+
+_EXPORT_RUN_DATA_FIELDS: VolDictType = {
+    **cv.TARGET_SERVICE_FIELDS,
+    vol.Optional(ATTR_RUN_SELECTION, default=RUN_SELECTION_LATEST): cv.string,
+    vol.Optional(ATTR_FORMAT, default=EXPORT_FORMAT_JSON): vol.In(list(EXPORT_FORMATS)),
+    vol.Optional(ATTR_INCLUDE_STATISTICS, default=True): cv.boolean,
+    vol.Optional(ATTR_SAVE_TO_FILE, default=False): cv.boolean,
+}
+EXPORT_RUN_DATA_SCHEMA: Final = vol.Schema(_EXPORT_RUN_DATA_FIELDS)
 
 
 def _resolve_target_coordinators(
@@ -145,8 +186,18 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
     async def _handle_start_new_run(call: ServiceCall) -> None:
         phase = GrowthPhase(str(call.data[ATTR_INITIAL_PHASE]))
+        run_name_raw = call.data.get(ATTR_RUN_NAME)
+        run_name = str(run_name_raw) if run_name_raw is not None else None
+        phase_day = int(call.data.get(ATTR_PHASE_DAY, 1))
+        raw_mode = call.data.get(ATTR_OPERATING_MODE)
+        op_mode = OperatingMode(str(raw_mode)) if raw_mode is not None else None
         for coord in _resolve_target_coordinators(hass, call):
-            await coord.async_start_new_run(initial_phase=phase)
+            await coord.async_start_new_run(
+                initial_phase=phase,
+                run_name=run_name,
+                phase_day=phase_day,
+                operating_mode=op_mode,
+            )
 
     async def _handle_set_phase_day(call: ServiceCall) -> None:
         day = int(call.data[ATTR_PHASE_DAY])
@@ -155,8 +206,17 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
     async def _handle_finish_run(call: ServiceCall) -> None:
         next_phase = GrowthPhase(str(call.data[ATTR_NEXT_PHASE]))
+        raw_notes = call.data.get(ATTR_NOTES)
+        notes = str(raw_notes) if raw_notes is not None else None
+        save_export: bool | None = (
+            bool(call.data[ATTR_SAVE_EXPORT]) if ATTR_SAVE_EXPORT in call.data else None
+        )
         for coord in _resolve_target_coordinators(hass, call):
-            await coord.async_finish_run(next_phase=next_phase)
+            await coord.async_finish_run(
+                next_phase=next_phase,
+                notes=notes,
+                save_export=save_export,
+            )
 
     async def _handle_export_dashboard(call: ServiceCall) -> ServiceResponse:
         fmt = str(call.data.get(ATTR_FORMAT, "yaml"))
@@ -168,6 +228,67 @@ def async_setup_services(hass: HomeAssistant) -> None:
             "yaml": export_dashboard_yaml(hass),
             "dashboard": config,
         }
+
+    async def _handle_export_run_data(call: ServiceCall) -> ServiceResponse:
+        run_selection = str(call.data.get(ATTR_RUN_SELECTION, RUN_SELECTION_LATEST))
+        fmt = str(call.data.get(ATTR_FORMAT, EXPORT_FORMAT_JSON))
+        include_stats = bool(call.data.get(ATTR_INCLUDE_STATISTICS, True))
+        save_to_file = bool(call.data.get(ATTR_SAVE_TO_FILE, False))
+
+        coords = _resolve_target_coordinators(hass, call)
+        growbox_exports: list[dict[str, Any]] = []
+        saved_paths: list[str] = []
+
+        for coord in coords:
+            try:
+                gb_payload = await async_build_growbox_export(
+                    hass,
+                    coord.entry,
+                    coord.stored_state,
+                    run_selection=run_selection,
+                    include_statistics=include_stats,
+                )
+            except KeyError as err:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="run_not_found",
+                    translation_placeholders={"run_id": run_selection},
+                ) from err
+            growbox_exports.append(gb_payload)
+
+            if save_to_file:
+                gb_name = str(coord.entry.data.get(CONF_NAME, coord.entry.title or DEFAULT_NAME))
+                runs = gb_payload.get("runs") or []
+                label = (
+                    str(runs[0].get("run_name") or runs[0].get("run_id") or run_selection)
+                    if len(runs) == 1
+                    else run_selection
+                )
+                saved = await async_save_export_file(
+                    hass,
+                    growbox_name=gb_name,
+                    run_label=label,
+                    export_format=fmt,
+                    payload=gb_payload,
+                )
+                saved_paths.append(saved)
+
+        response: dict[str, Any] = {
+            "format": fmt,
+            "run_selection": run_selection,
+            "growboxes": growbox_exports,
+        }
+        if fmt == EXPORT_FORMAT_MARKDOWN:
+            md = format_export_markdown(growbox_exports)
+            response["markdown"] = md
+            response["content"] = md
+        elif fmt == EXPORT_FORMAT_CSV:
+            csv_text = format_export_csv(growbox_exports)
+            response["csv"] = csv_text
+            response["content"] = csv_text
+        if save_to_file:
+            response["saved_paths"] = saved_paths
+        return response
 
     hass.services.async_register(
         DOMAIN,
@@ -192,5 +313,12 @@ def async_setup_services(hass: HomeAssistant) -> None:
         SERVICE_EXPORT_DASHBOARD_CONFIG,
         _handle_export_dashboard,
         schema=EXPORT_DASHBOARD_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_EXPORT_RUN_DATA,
+        _handle_export_run_data,
+        schema=EXPORT_RUN_DATA_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )

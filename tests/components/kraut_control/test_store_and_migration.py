@@ -17,6 +17,7 @@ from custom_components.kraut_control.const import (
     CONFIG_ENTRY_MINOR_VERSION,
     CONFIG_ENTRY_VERSION,
     DOMAIN,
+    MAX_RUN_HISTORY,
 )
 from custom_components.kraut_control.engine.models import (
     GrowthPhase,
@@ -33,6 +34,7 @@ from custom_components.kraut_control.migration import async_migrate_entry
 from custom_components.kraut_control.store import (
     KrautControlStore,
     LastRunSummary,
+    PhaseRecord,
     StoredGrowboxState,
 )
 
@@ -192,3 +194,130 @@ async def test_config_entry_migration_v1_1_to_v1_2_and_future_guard(
     future_entry = MockConfigEntry(domain=DOMAIN, version=99, minor_version=1, data={})
     future_entry.add_to_hass(hass)
     assert await async_migrate_entry(hass, future_entry) is False
+
+
+async def test_store_multi_run_history_phase_records_and_legacy_migration(
+    hass: HomeAssistant,
+) -> None:
+    """Verify bounded multi-run history, phase timelines, drying fields, and v1.1 upgrade."""
+    store = KrautControlStore(hass, "entry_history")
+    t_start = datetime(2026, 8, 1, 6, 0, tzinfo=UTC)
+    t_mid = datetime(2026, 9, 1, 6, 0, tzinfo=UTC)
+    t_end = datetime(2026, 11, 1, 6, 0, tzinfo=UTC)
+
+    state = StoredGrowboxState(
+        active_phase=GrowthPhase.EARLY_VEG,
+        run_counter=3,
+        current_run_name="Northern Lights #3",
+        current_run_phase_history=[
+            PhaseRecord(phase="seedling", started_at=t_start, ended_at=t_mid, duration_days=31),
+            PhaseRecord(phase="early_veg", started_at=t_mid, custom_recipe_name="Custom Veg"),
+        ],
+    )
+    for idx in range(1, MAX_RUN_HISTORY + 5):
+        state.append_archived_run(
+            LastRunSummary(
+                finished_at=t_end,
+                total_days=80 + idx,
+                flower_days=60,
+                total_energy_kwh=180.0 + idx,
+                average_stability_score=95.5,
+                run_id=f"run-{idx:03d}",
+                run_number=idx,
+                run_name=f"Batch {idx}",
+                genetics_type="photoperiod",
+                started_at=t_start,
+                electricity_price_per_kwh=0.32,
+                estimated_cost=58.0,
+                currency="EUR",
+                phase_history=(
+                    PhaseRecord(
+                        phase="early_flower",
+                        started_at=t_start,
+                        ended_at=t_end,
+                        duration_days=60,
+                    ),
+                ),
+                drying_days=10,
+                drying_energy_kwh=7.5,
+                drying_finished_at=t_end,
+                notes="Sticky resin",
+                export_path="/config/kraut_control_exports/tent_run-001.md",
+            )
+        )
+
+    assert len(state.run_history) == MAX_RUN_HISTORY
+    assert state.run_history[0].run_number == 5
+    assert state.last_run_summary is not None
+    assert state.last_run_summary.run_number == MAX_RUN_HISTORY + 4
+
+    await store.async_save(state)
+    reloaded = await store.async_load()
+    assert reloaded.run_counter == 3
+    assert reloaded.current_run_name == "Northern Lights #3"
+    assert len(reloaded.current_run_phase_history) == 2
+    assert reloaded.current_run_phase_history[1].custom_recipe_name == "Custom Veg"
+    assert len(reloaded.run_history) == MAX_RUN_HISTORY
+    latest = reloaded.run_history[-1]
+    assert latest.drying_days == 10
+    assert latest.drying_energy_kwh == pytest.approx(7.5)
+    assert latest.notes == "Sticky resin"
+    assert latest.export_path == "/config/kraut_control_exports/tent_run-001.md"
+
+    # Legacy v1.1 store with only last_run_summary seeds run_history and increments run_counter
+    legacy = StoredGrowboxState.from_dict(
+        {
+            "active_phase": "drying",
+            "operating_mode": "autopilot",
+            "last_run_summary": {
+                "finished_at": "2026-11-01T06:00:00+00:00",
+                "total_days": 92,
+                "flower_days": 63,
+                "total_energy_kwh": 215.2,
+                "average_stability_score": 93.4,
+            },
+        }
+    )
+    assert len(legacy.run_history) == 1
+    assert legacy.run_history[0].run_id == "run-001"
+    assert legacy.run_history[0].flower_days == 63
+    assert legacy.run_counter == 2
+
+    # Deserializing > MAX_RUN_HISTORY trims oldest, ignores malformed entries, and syncs last_run
+    over_raw = {
+        "run_history": [
+            "bad-entry",
+            {"finished_at": "invalid"},
+            *(
+                {
+                    "finished_at": "2026-11-01T06:00:00+00:00",
+                    "total_days": 50 + i,
+                    "flower_days": 30,
+                    "total_energy_kwh": 90.0,
+                    "run_number": i,
+                    "phase_history": [
+                        "bad",
+                        {"phase": "", "started_at": "2026-10-01T06:00:00+00:00"},
+                        {"phase": "early_flower", "started_at": "2026-10-01T06:00:00+00:00"},
+                    ],
+                }
+                for i in range(1, MAX_RUN_HISTORY + 3)
+            ),
+        ],
+        "current_run_phase_history": [
+            "bad",
+            {"phase": "early_veg", "started_at": "2026-11-02T06:00:00+00:00"},
+        ],
+    }
+    trimmed = StoredGrowboxState.from_dict(over_raw)
+    assert len(trimmed.run_history) == MAX_RUN_HISTORY
+    assert trimmed.last_run_summary is not None
+    assert trimmed.last_run_summary.run_number == MAX_RUN_HISTORY + 2
+    assert len(trimmed.current_run_phase_history) == 1
+
+    # update_latest_archived_run on empty history appends cleanly
+    empty_state = StoredGrowboxState()
+    empty_state.update_latest_archived_run(trimmed.last_run_summary)
+    assert len(empty_state.run_history) == 1
+
+    await store.async_remove()

@@ -49,6 +49,27 @@ KrautControl automatically creates and clears interactive Repair issues:
 - **Irrigation Safety Lockout:** Guides you through physical inspection before
   clearing a latched flood/dry-run/`ΔVWC` lockout.
 
+## Grow Run Archive & Data Exports
+
+Home Assistant's Recorder purges granular state history (such as phase changes,
+controller statuses, and attributes) after `10` days by default, while keeping
+hourly **Long-Term Statistics** for numeric sensors without run boundaries.
+
+To prevent losing historical grow context across repeated cycles:
+
+- **Built-in Multi-Run Archive:** Each growbox persists up to `25` completed
+  runs (`run_history`) in its versioned `Store`, including optional strain/run
+  names, phase transition timelines, total/flower/drying days, energy/cost
+  totals, stability scores, and harvest notes.
+- **On-Demand Reports (`kraut_control.export_run_data`):** Combines archived or
+  active run metadata with Home Assistant Long-Term Statistics (daily
+  min/mean/max climate, VPD, DLI, Lung Room, and soil moisture telemetry) and
+  returns **JSON**, **Markdown**, or **CSV** — optionally writing files under
+  `<config>/kraut_control_exports/`.
+- **Automatic Post-Harvest Backups:** Enable **Automatically export grow report
+  on run finish** under **Configure → Control, Leaf VPD & Quiet Hours** to save
+  a `Markdown`, `JSON`, or `CSV` backup automatically whenever a run completes.
+
 ## Downloading Redacted Diagnostics & System Health
 
 - **Diagnostics:** Open **Settings → Devices & services → KrautControl**, open

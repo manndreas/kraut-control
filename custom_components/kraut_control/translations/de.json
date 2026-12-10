@@ -56,6 +56,20 @@
       "options": {
         "new_room": "Separaten neuen Lung Room anlegen"
       }
+    },
+    "export_format": {
+      "options": {
+        "json": "JSON (Vollständige strukturierte Telemetrie)",
+        "markdown": "Markdown (Lesbarer Grow-Bericht)",
+        "csv": "CSV (Tabellenübersicht)"
+      }
+    },
+    "run_selection": {
+      "options": {
+        "latest": "Zuletzt abgeschlossener Durchgang (oder aktiver)",
+        "current": "Aktuell laufender Durchgang",
+        "all": "Alle archivierten Durchgänge inkl. aktivem"
+      }
     }
   },
   "config": {
@@ -154,15 +168,16 @@
     "step": {
       "init": {
         "title": "Growbox-Optionen",
-        "description": "Wähle zwischen Feineinstellungen für Regelung & Komfort oder optionalen Zusatzsensoren.",
+        "description": "Wähle, ob du Regelparameter anpassen, optionale Sensoren verknüpfen oder einen Grow-Durchgang abschließen bzw. neu starten möchtest.",
         "menu_options": {
           "tuning": "Regelung, Blatt-VPD & Nachtruhe",
-          "auxiliary_sensors": "Optionale Zusatzsensoren & Kamera"
+          "auxiliary_sensors": "Optionale Zusatzsensoren & Kamera",
+          "manage_run": "Grow-Durchgang verwalten (Abschließen / Neu starten)"
         }
       },
       "tuning": {
         "title": "Regelung, Blatt-VPD & Nachtruhe",
-        "description": "Feinabstimmung für Sensor-Fusion, Tag-/Nacht-Blattoffset, LED-Totbereich, manuelle Übersteuerung und Schlafzimmer-Nachtruhe.",
+        "description": "Feinabstimmung für Sensor-Fusion, Tag-/Nacht-Blattoffsets, LED-Mindestdimmwert, manuelle Sperrzeit, Nachtruhe und automatischen Grow-Bericht-Export.",
         "data": {
           "fusion_strategy": "Multi-Sensor-Fusionsstrategie",
           "day_leaf_temp_offset_c": "Blatttemperatur-Offset am Tag",
@@ -178,7 +193,9 @@
           "quiet_max_circulation_pct": "Maximale Umluftstufe während der Nachtruhe",
           "tent_door_open_delay_seconds": "Entprellzeit für Zelttür-Kontakt",
           "electricity_price_per_kwh": "Strompreis pro kWh",
-          "register_sidebar_dashboard": "KrautControl-Dashboard in der Seitenleiste anzeigen"
+          "register_sidebar_dashboard": "KrautControl-Dashboard in der Seitenleiste anzeigen",
+          "auto_export_on_finish": "Grow-Bericht bei Abschluss automatisch exportieren",
+          "auto_export_format": "Dateiformat für automatischen Export"
         },
         "data_description": {
           "fusion_strategy": "Gewichtung mehrerer Temperatur- und Feuchtesonden im Zelt.",
@@ -195,7 +212,9 @@
           "quiet_max_circulation_pct": "Maximale Umluftleistung während der Nachtruhe (wird bei Schimmelrisiko überstimmt).",
           "tent_door_open_delay_seconds": "Sekunden, die die Zelttür offen stehen muss, bevor der Pflegemodus Aktoren umschaltet.",
           "electricity_price_per_kwh": "Arbeitspreis pro kWh in deiner Home-Assistant-Währung zur Kostenberechnung pro Grow.",
-          "register_sidebar_dashboard": "Blendet das automatisch aktualisierte KrautControl-Dashboard direkt links in Home Assistant ein (bei mehreren Zelten in allen deaktivieren, um es auszublenden)."
+          "register_sidebar_dashboard": "Blendet das automatisch aktualisierte KrautControl-Dashboard direkt links in Home Assistant ein (bei mehreren Zelten in allen deaktivieren, um es auszublenden).",
+          "auto_export_on_finish": "Speichert bei jedem Abschluss eines Grows automatisch einen Bericht (inkl. Home-Assistant-Langzeitstatistiken) unter config/kraut_control_exports/.",
+          "auto_export_format": "Dateiformat für automatische Grow-Durchgang-Backups."
         }
       },
       "auxiliary_sensors": {
@@ -226,6 +245,44 @@
           "dehumidifier_power_sensor": "Optionaler Zwischenstecker-Leistungssensor zur Erkennung eines vollen oder pausierenden Entfeuchter-Tanks (< 2,5 W im Betrieb) und zur kWh-Zählung.",
           "outdoor_weather_entity": "Wetter- oder Außensensor zum Vergleich der absoluten Außenfeuchte (g/m³).",
           "tent_camera": "Erscheint direkt im KrautControl-Dashboard. Wichtig: IR-Nachtsicht-LEDs der Kamera bei photoperiodischer Blüte deaktivieren (Störlichtschutz)!"
+        }
+      },
+      "manage_run": {
+        "title": "Grow-Durchgang verwalten",
+        "description": "Schließe den aktuellen Grow in die Trocknung oder Curing ab oder archiviere ihn und starte einen neuen Durchgang.",
+        "menu_options": {
+          "start_new_run": "Neuen Grow-Durchgang starten",
+          "finish_run": "Aktiven Grow abschließen (Trocknen / Curing)"
+        }
+      },
+      "start_new_run": {
+        "title": "Neuen Grow-Durchgang starten",
+        "description": "Setzt Grow-Tag, Phasentag und Durchgangsenergie zurück, während Gesamtenergie, AKF-Verschleiß und die Durchgangshistorie erhalten bleiben.",
+        "data": {
+          "run_name": "Durchgangs- / Sortenname (optional)",
+          "initial_phase": "Startphase",
+          "phase_day": "Start-Phasentag",
+          "operating_mode": "Betriebsmodus"
+        },
+        "data_description": {
+          "run_name": "Optionale Bezeichnung oder Sorte für die Durchgangshistorie und exportierte Berichte.",
+          "initial_phase": "Lebenszyklus-Phase für den neuen Durchgang (typischerweise Keimling / Steckling).",
+          "phase_day": "Anfänglicher Tag in der gewählten Phase (1 für Neustart oder höher für bewurzelte Stecklinge).",
+          "operating_mode": "Betriebsmodus für den neuen Durchgang (wechselt aus Standby standardmäßig auf Autopilot)."
+        }
+      },
+      "finish_run": {
+        "title": "Grow-Durchgang abschließen",
+        "description": "Archiviert Gesamttage, Blütetage, Phasenverlauf, Energie, Kosten und Stabilitätswert und wechselt in Trocknung oder Curing.",
+        "data": {
+          "next_phase": "Nachernte-Phase",
+          "notes": "Ernte- / Durchgangsnotizen (optional)",
+          "save_export": "Grow-Bericht in config/kraut_control_exports/ speichern"
+        },
+        "data_description": {
+          "next_phase": "Wähle 60/60 Trocknung zum Trocknen im Zelt oder Curing / Standby zum Abschalten der aktiven Regelung.",
+          "notes": "Optionale Erntenotizen (Ertrag, Phäno, Trocknungsbeobachtungen) für Archiv und Export.",
+          "save_export": "Speichert sofort einen Backup-Bericht (inkl. Home-Assistant-Langzeitstatistiken) auf der Festplatte."
         }
       }
     }
@@ -825,11 +882,23 @@
   "services": {
     "start_new_run": {
       "name": "Neuen Grow-Run starten",
-      "description": "Archiviert die Zusammenfassung des aktuellen Runs und setzt Tag- sowie Energiezähler auf Tag 1 zurück.",
+      "description": "Archiviert einen aktiven Anbau-Durchgang (ohne Trocknungsdaten zu überschreiben) und setzt Grow-/Phasentag sowie Durchgangsenergie zurück.",
       "fields": {
         "initial_phase": {
           "name": "Start-Wachstumsphase",
           "description": "Phase für Tag 1 des neuen Durchgangs."
+        },
+        "run_name": {
+          "name": "Durchgangs- / Sortenname",
+          "description": "Optionale Sorten- oder Chargenbezeichnung für Historie und Export."
+        },
+        "phase_day": {
+          "name": "Start-Phasentag",
+          "description": "Anfängliche Tagesnummer in der gewählten Phase (1–365)."
+        },
+        "operating_mode": {
+          "name": "Betriebsmodus",
+          "description": "Optionale Moduswahl. Ohne Angabe wechselt Standby automatisch auf Autopilot; Advisor bleibt erhalten."
         }
       }
     },
@@ -845,11 +914,19 @@
     },
     "finish_run": {
       "name": "Grow-Run abschließen",
-      "description": "Archiviert Gesamttage, Blütetage, Energie und Stabilitätswert und wechselt in Trocknung oder Curing.",
+      "description": "Archiviert Gesamttage, Blütetage, Phasenverlauf, Energie und Stabilitätswert und wechselt zu Trocknen oder Curing.",
       "fields": {
         "next_phase": {
           "name": "Ernte-Folgephase",
           "description": "Wechsel in 60/60-Trocknung oder Curing / Standby."
+        },
+        "notes": {
+          "name": "Durchgangs- / Erntenotizen",
+          "description": "Optionale Notizen für das Durchgangsarchiv und exportierte Berichte."
+        },
+        "save_export": {
+          "name": "Berichtsdatei speichern",
+          "description": "Speichert optional einen Grow-Bericht unter config/kraut_control_exports/ (Standard: Auto-Export-Option der Growbox)."
         }
       }
     },
@@ -860,6 +937,28 @@
         "format": {
           "name": "Ausgabeformat",
           "description": "YAML-Text samt Struktur oder reine JSON-Struktur."
+        }
+      }
+    },
+    "export_run_data": {
+      "name": "Grow-Durchgangsdaten exportieren",
+      "description": "Exportiert archivierte und/oder aktive Grow-Metadaten, Phasenverläufe, Energiewerte und Home-Assistant-Langzeitstatistiken als JSON, Markdown oder CSV.",
+      "fields": {
+        "run_selection": {
+          "name": "Durchgangsauswahl",
+          "description": "Wähle letzten abgeschlossenen Durchgang, aktuellen Durchgang, alle Durchgänge oder eine konkrete Run-ID (z. B. run-001)."
+        },
+        "format": {
+          "name": "Exportformat",
+          "description": "Ausgabeformat für Antwort und optionales Speichern als Datei."
+        },
+        "include_statistics": {
+          "name": "Langzeitstatistiken einbeziehen",
+          "description": "Fragt Home-Assistant-Recorder-Langzeitstatistiken (tägliche Min/Ø/Max-Werte) für den Zeitraum des Durchgangs ab."
+        },
+        "save_to_file": {
+          "name": "Als Datei speichern",
+          "description": "Schreibt den exportierten Bericht unter config/kraut_control_exports/ und gibt den Dateipfad zurück."
         }
       }
     }
@@ -1030,6 +1129,9 @@
   "exceptions": {
     "no_target_growbox_found": {
       "message": "Keine geladene KrautControl-Growbox passt zum angegebenen Bereich, Gerät oder zur Entität."
+    },
+    "run_not_found": {
+      "message": "Für die gewählte Growbox wurde kein Grow-Durchgang mit der ID '{run_id}' gefunden."
     }
   },
   "system_health": {

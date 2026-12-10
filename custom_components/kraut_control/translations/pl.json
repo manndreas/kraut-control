@@ -56,6 +56,20 @@
       "options": {
         "new_room": "Skonfiguruj nowy oddzielny Lung Room"
       }
+    },
+    "export_format": {
+      "options": {
+        "json": "JSON (Pełna strukturalna telemetria)",
+        "markdown": "Markdown (Czytelny raport uprawy)",
+        "csv": "CSV (Podsumowanie tabelaryczne)"
+      }
+    },
+    "run_selection": {
+      "options": {
+        "latest": "Ostatnio zakończony cykl (lub aktywny)",
+        "current": "Aktualnie aktywny cykl",
+        "all": "Wszystkie zarchiwizowane cykle oraz aktywny"
+      }
     }
   },
   "config": {
@@ -154,15 +168,16 @@
     "step": {
       "init": {
         "title": "Konfiguruj opcje Growboxa",
-        "description": "Wybierz dostrojenie parametrów sterowania i komfortu lub powiązanie opcjonalnych czujników pomocniczych.",
+        "description": "Wybierz, czy chcesz dostroić parametry sterowania, podłączyć czujniki dodatkowe, czy zakończyć / rozpocząć cykl uprawy.",
         "menu_options": {
           "tuning": "Sterowanie, Leaf VPD i godziny ciszy",
-          "auxiliary_sensors": "Czujniki dodatkowe i kamera"
+          "auxiliary_sensors": "Czujniki dodatkowe i kamera",
+          "manage_run": "Zarządzaj cyklem uprawy (Zakończ / Rozpocznij nowy)"
         }
       },
       "tuning": {
         "title": "Sterowanie, Leaf VPD i godziny ciszy",
-        "description": "Dostrój fuzję wieloczujnikową, dzienne/nocne offsety temperatury liści, ochronę strefy martwej LED, czas ręcznego nadpisania i godziny ciszy nocnej.",
+        "description": "Dostrój fuzję czujników, przesunięcia temperatury liści dzień/noc, minimum ściemniania LED, godziny ciszy i automatyczny eksport raportów.",
         "data": {
           "fusion_strategy": "Strategia fuzji wieloczujnikowej",
           "day_leaf_temp_offset_c": "Dzienny offset temperatury liści",
@@ -178,7 +193,9 @@
           "electricity_price_per_kwh": "Cena prądu za kWh",
           "quiet_max_circulation_pct": "Maksymalna prędkość mieszania w ciszy nocnej",
           "tent_door_open_delay_seconds": "Opóźnienie otwarcia drzwi namiotu",
-          "register_sidebar_dashboard": "Pokaż panel KrautControl na pasku bocznym"
+          "register_sidebar_dashboard": "Pokaż panel KrautControl na pasku bocznym",
+          "auto_export_on_finish": "Automatycznie eksportuj raport po zakończeniu cyklu",
+          "auto_export_format": "Format automatycznego eksportu"
         },
         "data_description": {
           "fusion_strategy": "Sposób ważenia wielu sond temperatury/wilgotności w namiocie.",
@@ -195,7 +212,9 @@
           "electricity_price_per_kwh": "Cena jednostkowa za kWh w walucie Home Assistant do obliczania kosztów uprawy.",
           "quiet_max_circulation_pct": "Limit wentylatorów mieszających w godzinach ciszy, o ile nie ma ryzyka pleśni.",
           "tent_door_open_delay_seconds": "Czas otwarcia drzwi w sekundach przed wstrzymaniem urządzeń.",
-          "register_sidebar_dashboard": "Automatycznie dodaje panel KrautControl do bocznego menu Home Assistant (wyłącz we wszystkich namiotach, aby go ukryć)."
+          "register_sidebar_dashboard": "Automatycznie dodaje panel KrautControl do bocznego menu Home Assistant (wyłącz we wszystkich namiotach, aby go ukryć).",
+          "auto_export_on_finish": "Zapisuje raport uprawy (wraz ze statystykami długoterminowymi Home Assistant) w config/kraut_control_exports/ po zakończeniu cyklu.",
+          "auto_export_format": "Format pliku używany do automatycznych kopii raportu uprawy."
         }
       },
       "auxiliary_sensors": {
@@ -226,6 +245,44 @@
           "outdoor_weather_entity": "Encja pogodowa lub czujnik zewnętrzny używany do porównania wilgotności bezwzględnej zewnętrznej i wewnętrznej (g/m³).",
           "lux_to_ppfd_factor": "Stosowany tylko dla czujników Lux (lx); ~0,0185 dla białych LED pełnego spektrum.",
           "tent_camera": "Widoczna na panelu. Wyłącz diody IR noktowizji podczas kwitnienia fotoperiodycznego."
+        }
+      },
+      "manage_run": {
+        "title": "Zarządzaj cyklem uprawy",
+        "description": "Zakończ bieżący cykl przechodząc do Suszenia lub Curingu albo zarchiwizuj go i rozpocznij nowy cykl.",
+        "menu_options": {
+          "start_new_run": "Rozpocznij nowy cykl uprawy",
+          "finish_run": "Zakończ aktywny cykl (Suszenie / Curing)"
+        }
+      },
+      "start_new_run": {
+        "title": "Rozpocznij nowy cykl uprawy",
+        "description": "Zeruje liczniki dnia i energii cyklu, zachowując energię całkowitą, zużycie filtra i historię zakończonych cykli.",
+        "data": {
+          "run_name": "Nazwa cyklu / odmiany (opcjonalnie)",
+          "initial_phase": "Faza początkowa",
+          "phase_day": "Początkowy dzień fazy",
+          "operating_mode": "Tryb pracy"
+        },
+        "data_description": {
+          "run_name": "Opcjonalna nazwa lub odmiana zapisywana w historii cykli i raportach.",
+          "initial_phase": "Faza cyklu życia do uruchomienia dla nowej uprawy.",
+          "phase_day": "Początkowy dzień wybranej fazy (1 dla nowego startu lub wyżej dla klonów).",
+          "operating_mode": "Tryb pracy dla nowego cyklu (domyślnie przełącza Czuwanie na Autopilot)."
+        }
+      },
+      "finish_run": {
+        "title": "Zakończ cykl uprawy",
+        "description": "Archiwizuje łączną liczbę dni, dni kwitnienia, oś czasu faz, energię, koszt i stabilność, po czym przechodzi do Suszenia lub Curingu.",
+        "data": {
+          "next_phase": "Faza po zbiorach",
+          "notes": "Notatki ze zbiorów / cyklu (opcjonalnie)",
+          "save_export": "Zapisz raport w config/kraut_control_exports/"
+        },
+        "data_description": {
+          "next_phase": "Wybierz Suszenie 60/60 dla suszenia w namiocie lub Curing / Czuwanie, aby wyłączyć aktywną regulację.",
+          "notes": "Opcjonalne notatki zapisywane w archiwum cyklu i eksportowanych raportach.",
+          "save_export": "Natychmiast zapisuje raport kopii zapasowej (ze statystykami długoterminowymi) na dysku."
         }
       }
     }
@@ -825,11 +882,23 @@
   "services": {
     "start_new_run": {
       "name": "Rozpocznij nowy cykl uprawy",
-      "description": "Archiwizuje podsumowanie bieżącego cyklu i resetuje liczniki dni oraz energii do Dnia 1.",
+      "description": "Archiwizuje aktywną uprawę (zachowując dane suszenia) i resetuje liczniki dla nowego cyklu.",
       "fields": {
         "initial_phase": {
           "name": "Początkowa faza wzrostu",
           "description": "Faza do aktywacji na Dzień 1 nowego cyklu."
+        },
+        "run_name": {
+          "name": "Nazwa cyklu / odmiany",
+          "description": "Opcjonalna etykieta zapisywana w historii i eksportach."
+        },
+        "phase_day": {
+          "name": "Początkowy dzień fazy",
+          "description": "Początkowy numer dnia w wybranej fazie (1–365)."
+        },
+        "operating_mode": {
+          "name": "Tryb pracy",
+          "description": "Opcjonalne nadpisanie trybu. Brak wyboru automatycznie wznawia Autopilot z trybu Czuwanie."
         }
       }
     },
@@ -845,11 +914,19 @@
     },
     "finish_run": {
       "name": "Zakończ cykl uprawy",
-      "description": "Archiwizuje łączną liczbę dni, dni kwitnienia, energię i wskaźnik stabilności cyklu oraz przechodzi do Suszenia lub Curingu.",
+      "description": "Archiwizuje łączną liczbę dni, dni kwitnienia, oś czasu faz, energię i stabilność, a następnie przechodzi do Suszenia lub Curingu.",
       "fields": {
         "next_phase": {
           "name": "Faza po zbiorach",
           "description": "Przejdź do Suszenia 60/60 lub Curingu / Czuwania."
+        },
+        "notes": {
+          "name": "Notatki ze zbiorów / cyklu",
+          "description": "Opcjonalne notatki zapisywane w archiwum cyklu i eksportach."
+        },
+        "save_export": {
+          "name": "Zapisz plik raportu",
+          "description": "Opcjonalnie zapisuje raport uprawy w config/kraut_control_exports/."
         }
       }
     },
@@ -860,6 +937,28 @@
         "format": {
           "name": "Format wyjściowy",
           "description": "Zwróć tekst YAML ze strukturą lub samą strukturę JSON."
+        }
+      }
+    },
+    "export_run_data": {
+      "name": "Eksportuj dane cyklu uprawy",
+      "description": "Eksportuje metadane zarchiwizowanych lub aktywnych cykli, oś czasu faz, energię i statystyki długoterminowe Home Assistant jako JSON, Markdown lub CSV.",
+      "fields": {
+        "run_selection": {
+          "name": "Wybór cyklu",
+          "description": "Wybierz ostatni zakończony cykl, aktywny cykl, wszystkie cykle lub podaj konkretne ID (np. run-001)."
+        },
+        "format": {
+          "name": "Format eksportu",
+          "description": "Format zwracany przez akcję i używany przy zapisie na dysk."
+        },
+        "include_statistics": {
+          "name": "Dołącz statystyki długoterminowe",
+          "description": "Pobiera długoterminowe statystyki Home Assistant (dzienne min/śr./maks.) dla okresu cyklu."
+        },
+        "save_to_file": {
+          "name": "Zapisz plik eksportu",
+          "description": "Zapisuje raport w config/kraut_control_exports/ i zwraca ścieżkę pliku."
         }
       }
     }
@@ -1030,6 +1129,9 @@
   "exceptions": {
     "no_target_growbox_found": {
       "message": "Żaden załadowany growbox KrautControl nie pasował do podanego obszaru, urządzenia lub encji."
+    },
+    "run_not_found": {
+      "message": "Nie znaleziono cyklu uprawy o ID '{run_id}' dla wybranego growboxa."
     }
   },
   "system_health": {

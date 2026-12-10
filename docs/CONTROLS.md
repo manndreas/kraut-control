@@ -88,7 +88,7 @@ Curing Guide](./DRYING_AND_CURING.md)):
 | Platform | Entity | Condition Created | Source & Calculation |
 | --- | --- | --- | --- |
 | `sensor` | **Phase day** | Always | Whole days elapsed since `phase_started_at` (starts at `1`, persisted in `Store`; adjustable via `set_phase_day`). |
-| `sensor` | **Grow run day** | Always | Whole days elapsed since `run_started_at` (starts at `1`, reset by `start_new_run`). |
+| `sensor` | **Grow run day** | Always | Whole days elapsed since `run_started_at` (starts at `1`, reset by `start_new_run`). Attributes expose active run metadata (`run_id`, `run_number`, `run_name`, `archived_runs_count`) and the most recently archived run (`last_run_*`, including `last_run_drying_days` and `last_run_export_path`). |
 | `sensor` | **Dew point** (`°C`) | Always | Magnus-formula dew point calculated from fused **Canopy temperature** and **Canopy humidity**. |
 | `sensor` | **Leaf dew-point spread** (`°C`) | Always *(disabled by default)* | `T_leaf - T_dew_point`. Values near or below `2.5–3.5 °C` (phase-dependent) indicate condensation/mold risk on leaves. |
 | `sensor` | **Absolute humidity** (`g/m³`) | Always *(disabled by default)* | Water vapor mass per cubic meter of tent air, derived from fused canopy temperature and RH for cross-zone drying/cooling comparisons. |
@@ -97,7 +97,7 @@ Curing Guide](./DRYING_AND_CURING.md)):
 | `sensor` | **Carbon filter weighted wear** (`h`) | Exhaust fan + AKF enabled *(disabled by default)* | Operating hours weighted by humidity stress above `60% RH` (persisted in `Store`). |
 | `sensor` | **Grow run energy** (`kWh`) | Any power sensor linked | Cumulative `kWh` integrated across bound power sensors (light, exhaust, humidifier, dehumidifier, irrigation pump; deduplicated if shared) for the current grow run. |
 | `sensor` | **Lifetime energy** (`kWh`) | Any power sensor linked | Monotonic `RestoreSensor` (`TOTAL_INCREASING`) compatible with the Home Assistant Energy Dashboard; never resets on `start_new_run`. |
-| `sensor` | **Grow run electricity cost** | Any power sensor linked | `Grow run energy × electricity_price_per_kwh` in your Home Assistant currency. Attributes (`last_run_*`) also archive the previous run's days, kWh, cost, and stability score after `finish_run` or `start_new_run`. |
+| `sensor` | **Grow run electricity cost** | Any power sensor linked | `Grow run energy × electricity_price_per_kwh` in your Home Assistant currency. Attributes (`last_run_*`, `archived_runs_count`) also surface the latest archived run's ID, name, days, drying days, kWh, cost, and stability score after `finish_run` or `start_new_run`. |
 | `sensor` | **Maintenance pause ends** (`TIMESTAMP`) | Always | UTC timestamp when an active 30-minute Maintenance Pause expires (`unknown` when inactive); rendered as a live browser countdown without Recorder spam. |
 | `sensor` | **Manual hold ends** (`TIMESTAMP`) | Always | Latest UTC expiry timestamp across any tent or shared Lung-Room actuators currently in **Manual Hold** (`unknown` when inactive). |
 | `binary_sensor` | **Condensation / mold risk** | Always | Turns `on` when `Leaf dew-point spread` drops below the phase safety margin or RH exceeds the phase hard mold ceiling. |
@@ -124,21 +124,56 @@ context and places **only that actuator** into a timed **Manual Hold** (default
   mold ceiling) always override a manual hold.
 - Press **Resume autopilot** at any time to hand control back immediately.
 
+## Grow Run Lifecycle & Multi-Run History
+
+Every growbox maintains a bounded archive (`run_history`, up to `25` completed
+runs) in its versioned Home Assistant `Store`, including optional run/strain
+names, phase transition timelines, energy/cost totals, stability scores,
+drying durations, and harvest notes — preserving full grow context long after
+Home Assistant Recorder's default 10-day purge window.
+
+You can finish a harvest or start your next run directly from the UI without
+opening Developer Tools:
+
+- **Dashboard Confirmation Buttons:** In the **Run Telemetry & Energy** section
+  of each growbox tab, phase-aware buttons (**Finish run (Drying)**,
+  **Finish drying (Curing)**, and **Start new run**) open a native Home
+  Assistant confirmation dialog before executing.
+- **Guided Options Dialog:** Open **Settings → Devices & services →
+  KrautControl → Configure → Manage Grow Run** to enter an optional strain/run
+  name, starting phase, phase day (e.g., for rooted clones), operating mode,
+  harvest notes, or immediate report export.
+- **Drying-Safe Archiving:** Finishing a cultivation run into `drying`, then
+  later moving to `curing` or calling `start_new_run`, **never** overwrites your
+  cultivation archive with `flower_days = 0`. Instead, KrautControl enriches the
+  archived run with `drying_days` and `drying_energy_kwh`.
+- **Automatic Standby Recovery:** Calling `start_new_run` while a growbox is in
+  `standby` (for example after `curing`) automatically resumes `autopilot`
+  unless you pass an explicit `operating_mode` (while preserving `advisor`).
+
 ---
 
 ## Service Actions
 
 All actions are registered at domain setup (`kraut_control.*`). Run-lifecycle
-actions accept any growbox target (`entity_id`, `device_id`, `area_id`,
-`floor_id`, or `label_id`):
+and export actions accept any growbox target (`entity_id`, `device_id`,
+`area_id`, `floor_id`, or `label_id`):
 
 ### `kraut_control.start_new_run`
 
-Archives any active grow run into `last_run_summary` and resets run day, phase
-day, and per-run energy to Day 1.
+Archives any active cultivation run into `run_history` (or attaches drying
+metrics if currently in `drying`) and resets run day, phase day, and per-run
+energy counters for a fresh grow.
 
 - **Target:** Growbox entity, device, area, floor, or label
 - **`initial_phase`** *(optional, default `seedling`)*: Starting lifecycle phase.
+- **`run_name`** *(optional)*: Cultivar or batch label stored in run history and
+  exported reports.
+- **`phase_day`** *(optional, default `1`, range `1..365`)*: Starting day inside
+  `initial_phase` (useful for rooted clones or mid-grow transfers).
+- **`operating_mode`** *(optional)*: Explicit mode override (`autopilot`,
+  `advisor`, `standby`). When omitted, `standby` automatically resumes
+  `autopilot` while `advisor` is preserved.
 
 ### `kraut_control.set_phase_day`
 
@@ -150,11 +185,37 @@ onboarding an already running tent.
 
 ### `kraut_control.finish_run`
 
-Archives total run days, flowering days, `kWh`, cost, and stability score, then
-transitions the tent into post-harvest `drying` or `curing`.
+Archives total run days, flowering days, phase timeline, `kWh`, estimated cost,
+stability score, and optional harvest notes, then transitions the tent into
+post-harvest `drying` or `curing` (`standby`). When invoked from `drying`, it
+enriches the archived run with drying duration and drying energy rather than
+overwriting the cultivation summary.
 
 - **Target:** Growbox entity, device, area, floor, or label
 - **`next_phase`** *(optional, default `drying`)*: `drying` or `curing`.
+- **`notes`** *(optional)*: Harvest or drying notes archived with the run.
+- **`save_export`** *(optional boolean)*: Save a grow report immediately under
+  `config/kraut_control_exports/` (defaults to the growbox's
+  **Automatically export grow report on run finish** option).
+
+### `kraut_control.export_run_data`
+
+Exports archived and/or active grow run metadata, phase timelines, energy/cost
+totals, drying summaries, and Home Assistant Recorder **Long-Term Statistics**
+(daily min/mean/max for canopy temperature, RH, Leaf VPD, dew point, stability,
+DLI, coupled Lung Room climate, and irrigation soil moisture)
+(`SupportsResponse.ONLY`).
+
+- **Target:** Growbox entity, device, area, floor, or label
+- **`run_selection`** *(optional, default `latest`)*: `latest` (most recently
+  finished run, or active run if none archived yet), `current`, `all`, or a
+  specific `run_id` such as `run-001`.
+- **`format`** *(optional, default `json`)*: `json`, `markdown`, or `csv`.
+- **`include_statistics`** *(optional, default `true`)*: Query Home Assistant
+  Long-Term Statistics for each run's time window (gracefully omitted if
+  Recorder is unavailable).
+- **`save_to_file`** *(optional, default `false`)*: Write the report to
+  `config/kraut_control_exports/` and return the saved file path(s).
 
 ### `kraut_control.export_dashboard_config`
 

@@ -10,7 +10,13 @@ from datetime import datetime, time, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
-from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfTemperature
+from homeassistant.const import (
+    CONF_NAME,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+    UnitOfTemperature,
+)
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
 from homeassistant.helpers.event import (
     EventStateChangedData,
@@ -29,6 +35,8 @@ from .adapters import (
     create_entity_adapter,
 )
 from .const import (
+    CONF_AUTO_EXPORT_FORMAT,
+    CONF_AUTO_EXPORT_ON_FINISH,
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_BASE_PHASE,
     CONF_BURP_ALERT_RH_PCT,
@@ -42,6 +50,7 @@ from .const import (
     CONF_DAY_TEMP_HIGH_C,
     CONF_DAY_TEMP_LOW_C,
     CONF_EC_SENSOR,
+    CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_FUSION_STRATEGY,
     CONF_GENETICS_TYPE,
     CONF_HUMIDITY_SENSORS,
@@ -97,11 +106,14 @@ from .const import (
     CONF_WINDOW_OPEN_DELAY_SECONDS,
     CONF_WINDOW_SENSORS,
     CONF_ZONE_NAME,
+    DEFAULT_AUTO_EXPORT_FORMAT,
+    DEFAULT_AUTO_EXPORT_ON_FINISH,
     DEFAULT_AUTOFLOWER_HOURS_ON,
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_CURING_JAR_BURP_RH_PCT,
     DEFAULT_DAILY_MAX_SECONDS,
     DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
+    DEFAULT_ELECTRICITY_PRICE_PER_KWH,
     DEFAULT_INTERVAL_HOURS,
     DEFAULT_LIGHTS_ON_TIME,
     DEFAULT_LUNG_ROOM_MAX_RH_PCT,
@@ -114,6 +126,7 @@ from .const import (
     DEFAULT_MIN_CIRCULATION_PCT,
     DEFAULT_MIN_DIM_PERCENT,
     DEFAULT_MIN_ODOR_EXHAUST_PCT,
+    DEFAULT_NAME,
     DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
     DEFAULT_PULSE_SECONDS,
     DEFAULT_QUIET_HOURS_END,
@@ -186,9 +199,10 @@ from .engine import (
     get_phase_profile,
     resolve_effective_targets,
 )
+from .export import async_build_growbox_export, async_save_export_file
 from .identifiers import config_entry_unique_id
 from .repairs import collect_referenced_sensor_entities, sync_coordinator_repairs
-from .store import KrautControlStore, LastRunSummary, StoredGrowboxState
+from .store import KrautControlStore, LastRunSummary, PhaseRecord, StoredGrowboxState
 
 _LOGGER = logging.getLogger(__name__)
 _CUSTOM_PHASE_PREFIX = "recipe:"
@@ -197,6 +211,12 @@ _FLOWER_PHASES = frozenset(
         GrowthPhase.STRETCH,
         GrowthPhase.EARLY_FLOWER,
         GrowthPhase.LATE_FLOWER,
+    }
+)
+_POST_HARVEST_PHASES = frozenset(
+    {
+        GrowthPhase.DRYING,
+        GrowthPhase.CURING,
     }
 )
 
@@ -674,6 +694,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         """Activate a built-in ``GrowthPhase`` or custom recipe and reset temporary offsets."""
         now = dt_util.utcnow()
         was_flowering = self.stored_state.active_phase in _FLOWER_PHASES
+        recipe_name: str | None = None
         if option.startswith(_CUSTOM_PHASE_PREFIX):
             sub_id = option.removeprefix(_CUSTOM_PHASE_PREFIX)
             sub = self.custom_recipe_subentries.get(sub_id)
@@ -681,6 +702,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 msg = f"Unknown custom phase recipe '{option}'"
                 raise ValueError(msg)
             self.stored_state.custom_recipe_subentry_id = sub_id
+            recipe_name = str(sub.data.get(CONF_RECIPE_NAME, sub.title))
             base_raw = str(sub.data.get(CONF_BASE_PHASE, GrowthPhase.EARLY_FLOWER.value))
             next_phase = GrowthPhase(base_raw)
         else:
@@ -699,9 +721,24 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         elif now_flowering and self.stored_state.flower_started_at is None:
             self.stored_state.flower_started_at = now
 
+        prev = self.stored_state.counters
+        closed_history = _close_open_phase_record(
+            self.stored_state.current_run_phase_history,
+            now=now,
+            fallback_phase=self.stored_state.active_phase.value,
+            fallback_started_at=prev.phase_started_at,
+        )
+        closed_history.append(
+            PhaseRecord(
+                phase=next_phase.value,
+                started_at=now,
+                custom_recipe_name=recipe_name,
+            )
+        )
+        self.stored_state.current_run_phase_history = closed_history
+
         self.stored_state.active_phase = next_phase
         self.stored_state.climate_temp_offset_c = 0.0
-        prev = self.stored_state.counters
         self.stored_state.counters = PersistentCounters(
             run_started_at=prev.run_started_at or now,
             phase_started_at=now,
@@ -806,32 +843,182 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         await self.store.async_save(self.stored_state)
         await self.async_refresh()
 
+    def _archive_active_cultivation_run(
+        self,
+        *,
+        now: datetime,
+        notes: str | None = None,
+    ) -> LastRunSummary:
+        prev = self.stored_state.counters
+        closed_phases = _close_open_phase_record(
+            self.stored_state.current_run_phase_history,
+            now=now,
+            fallback_phase=self.stored_state.active_phase.value,
+            fallback_started_at=prev.phase_started_at,
+        )
+        price = max(
+            0.0,
+            float(
+                self.entry.options.get(
+                    CONF_ELECTRICITY_PRICE_PER_KWH,
+                    DEFAULT_ELECTRICITY_PRICE_PER_KWH,
+                )
+            ),
+        )
+        summary = _build_run_summary(
+            now=now,
+            counters=prev,
+            active_phase=self.stored_state.active_phase,
+            flower_started_at=self.stored_state.flower_started_at,
+            completed_flower_days=self.stored_state.completed_flower_days,
+            run_id=self.stored_state.current_run_id,
+            run_number=max(1, self.stored_state.run_counter),
+            run_name=self.stored_state.current_run_name,
+            genetics_type=str(self.entry.data.get(CONF_GENETICS_TYPE, "photoperiod")),
+            electricity_price_per_kwh=price,
+            currency=self.hass.config.currency,
+            phase_history=tuple(closed_phases),
+            notes=_clean_optional_text(notes),
+        )
+        self.stored_state.append_archived_run(summary)
+        return summary
+
+    def _enrich_latest_run_with_drying(
+        self,
+        *,
+        now: datetime,
+        notes: str | None = None,
+    ) -> LastRunSummary | None:
+        latest = self.stored_state.last_run_summary or (
+            self.stored_state.run_history[-1] if self.stored_state.run_history else None
+        )
+        if latest is None:
+            return None
+        counters = self.stored_state.counters
+        anchor = counters.phase_started_at or counters.run_started_at or now
+        drying_days = max(1, int((now - anchor).total_seconds() // 86400) + 1)
+        drying_kwh = round(counters.energy_kwh_current_run, 4)
+        merged_notes = _merge_notes(latest.notes, _clean_optional_text(notes))
+        updated = replace(
+            latest,
+            drying_days=drying_days,
+            drying_energy_kwh=drying_kwh,
+            drying_finished_at=now,
+            notes=merged_notes,
+        )
+        self.stored_state.update_latest_archived_run(updated)
+        return updated
+
+    async def _async_maybe_auto_export(
+        self,
+        summary: LastRunSummary,
+        *,
+        save_export: bool | None,
+        now: datetime,
+    ) -> str | None:
+        should_export = (
+            save_export
+            if save_export is not None
+            else bool(
+                self.entry.options.get(
+                    CONF_AUTO_EXPORT_ON_FINISH,
+                    DEFAULT_AUTO_EXPORT_ON_FINISH,
+                )
+            )
+        )
+        if not should_export:
+            return None
+        export_format = str(
+            self.entry.options.get(
+                CONF_AUTO_EXPORT_FORMAT,
+                DEFAULT_AUTO_EXPORT_FORMAT,
+            )
+        )
+        try:
+            payload = await async_build_growbox_export(
+                self.hass,
+                self.entry,
+                self.stored_state,
+                run_selection=summary.run_id,
+                include_statistics=True,
+                now_utc=now,
+            )
+            saved_path = await async_save_export_file(
+                self.hass,
+                growbox_name=str(self.entry.data.get(CONF_NAME, self.entry.title or DEFAULT_NAME)),
+                run_label=summary.run_name or summary.run_id,
+                export_format=export_format,
+                payload=payload,
+                now_utc=now,
+            )
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Automatic grow run export failed for %s: %s", summary.run_id, err)
+            return None
+
+        self.stored_state.update_latest_archived_run(replace(summary, export_path=saved_path))
+        return saved_path
+
     async def async_start_new_run(
         self,
         *,
         initial_phase: GrowthPhase = GrowthPhase.SEEDLING,
+        run_name: str | None = None,
+        phase_day: int = 1,
+        operating_mode: OperatingMode | None = None,
     ) -> None:
-        """Archive any active run and start a fresh grow run at Day 1."""
+        """Archive any active run (without clobbering post-harvest archives) and start a fresh run."""
         now = dt_util.utcnow()
         prev = self.stored_state.counters
-        if prev.run_started_at is not None and (
-            prev.energy_kwh_current_run > 0.0 or prev.last_tick_utc is not None
+        was_post_harvest = self.stored_state.active_phase in _POST_HARVEST_PHASES
+        archived_summary: LastRunSummary | None = None
+        should_increment_counter = False
+
+        if self.stored_state.active_phase is GrowthPhase.DRYING and (
+            self.stored_state.last_run_summary is not None or self.stored_state.run_history
         ):
-            self.stored_state.last_run_summary = _build_run_summary(
-                now=now,
-                counters=prev,
-                active_phase=self.stored_state.active_phase,
-                flower_started_at=self.stored_state.flower_started_at,
-                completed_flower_days=self.stored_state.completed_flower_days,
+            self._enrich_latest_run_with_drying(now=now)
+            should_increment_counter = True
+        elif self.stored_state.active_phase is GrowthPhase.CURING and (
+            self.stored_state.last_run_summary is not None or self.stored_state.run_history
+        ):
+            should_increment_counter = True
+        elif (
+            not was_post_harvest
+            and prev.run_started_at is not None
+            and (prev.energy_kwh_current_run > 0.0 or prev.last_tick_utc is not None)
+        ):
+            archived_summary = self._archive_active_cultivation_run(now=now)
+            should_increment_counter = True
+
+        if should_increment_counter:
+            highest_archived = max((r.run_number for r in self.stored_state.run_history), default=0)
+            self.stored_state.run_counter = max(
+                self.stored_state.run_counter + 1,
+                highest_archived + 1,
             )
+
+        clamped_day = max(1, min(365, int(phase_day)))
+        start_ts = now - timedelta(days=clamped_day - 1)
         self.stored_state.active_phase = initial_phase
         self.stored_state.custom_recipe_subentry_id = None
+        self.stored_state.current_run_name = _clean_optional_text(run_name)
         self.stored_state.climate_temp_offset_c = 0.0
-        self.stored_state.flower_started_at = now if initial_phase in _FLOWER_PHASES else None
+        self.stored_state.maintenance_pause_until = None
+        self.stored_state.inspection_light_until = None
+        self.stored_state.flower_started_at = start_ts if initial_phase in _FLOWER_PHASES else None
         self.stored_state.completed_flower_days = 0
+        self.stored_state.current_run_phase_history = [
+            PhaseRecord(phase=initial_phase.value, started_at=start_ts)
+        ]
+
+        if operating_mode is not None:
+            self.stored_state.operating_mode = operating_mode
+        elif self.stored_state.operating_mode is OperatingMode.STANDBY:
+            self.stored_state.operating_mode = OperatingMode.AUTOPILOT
+
         self.stored_state.counters = PersistentCounters(
-            run_started_at=now,
-            phase_started_at=now,
+            run_started_at=start_ts,
+            phase_started_at=start_ts,
             accumulated_dli_mol_m2_d=0.0,
             daily_irrigation_seconds=prev.daily_irrigation_seconds,
             carbon_filter_wear_hours=prev.carbon_filter_wear_hours,
@@ -842,6 +1029,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             last_tick_utc=now,
             stability_score_ema=100.0,
         )
+        if archived_summary is not None:
+            await self._async_maybe_auto_export(archived_summary, save_export=None, now=now)
         await self.store.async_save(self.stored_state)
         await self.async_refresh()
 
@@ -869,6 +1058,17 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                     new_phase_start,
                     self.stored_state.flower_started_at + delta,
                 )
+        if self.stored_state.current_run_phase_history:
+            last_rec = self.stored_state.current_run_phase_history[-1]
+            if last_rec.ended_at is None and last_rec.phase == self.stored_state.active_phase.value:
+                self.stored_state.current_run_phase_history[-1] = replace(
+                    last_rec,
+                    started_at=new_phase_start,
+                )
+        else:
+            self.stored_state.current_run_phase_history = [
+                PhaseRecord(phase=self.stored_state.active_phase.value, started_at=new_phase_start)
+            ]
         self.stored_state.counters = PersistentCounters(
             run_started_at=run_start,
             phase_started_at=new_phase_start,
@@ -890,22 +1090,38 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self,
         *,
         next_phase: GrowthPhase = GrowthPhase.DRYING,
-    ) -> None:
+        notes: str | None = None,
+        save_export: bool | None = None,
+    ) -> LastRunSummary | None:
         """Finish the active cultivation run, archive telemetry, and enter Drying or Curing."""
         now = dt_util.utcnow()
         prev = self.stored_state.counters
-        self.stored_state.last_run_summary = _build_run_summary(
-            now=now,
-            counters=prev,
-            active_phase=self.stored_state.active_phase,
-            flower_started_at=self.stored_state.flower_started_at,
-            completed_flower_days=self.stored_state.completed_flower_days,
-        )
+        summary: LastRunSummary | None = None
+
+        if self.stored_state.active_phase is GrowthPhase.DRYING and (
+            self.stored_state.last_run_summary is not None or self.stored_state.run_history
+        ):
+            summary = self._enrich_latest_run_with_drying(now=now, notes=notes)
+        elif self.stored_state.active_phase is GrowthPhase.CURING and (
+            self.stored_state.last_run_summary is not None or self.stored_state.run_history
+        ):
+            latest = self.stored_state.last_run_summary or self.stored_state.run_history[-1]
+            cleaned = _clean_optional_text(notes)
+            if cleaned is not None:
+                latest = replace(latest, notes=_merge_notes(latest.notes, cleaned))
+                self.stored_state.update_latest_archived_run(latest)
+            summary = latest
+        else:
+            summary = self._archive_active_cultivation_run(now=now, notes=notes)
+
         self.stored_state.active_phase = next_phase
         self.stored_state.custom_recipe_subentry_id = None
         self.stored_state.climate_temp_offset_c = 0.0
         self.stored_state.flower_started_at = None
         self.stored_state.completed_flower_days = 0
+        self.stored_state.current_run_phase_history = [
+            PhaseRecord(phase=next_phase.value, started_at=now)
+        ]
         if next_phase is GrowthPhase.CURING:
             self.stored_state.operating_mode = OperatingMode.STANDBY
         self.stored_state.counters = PersistentCounters(
@@ -921,8 +1137,11 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             last_tick_utc=now,
             stability_score_ema=100.0,
         )
+        if summary is not None:
+            await self._async_maybe_auto_export(summary, save_export=save_export, now=now)
         await self.store.async_save(self.stored_state)
         await self.async_refresh()
+        return self.stored_state.last_run_summary
 
     async def _async_update_data(self) -> GrowboxCoordinatorData:
         """Gather live HA states, execute pure ``evaluate_tick``, and apply commands."""
@@ -1716,6 +1935,46 @@ def _parse_time(raw: Any, *, default_str: str) -> time:
     return parsed if parsed is not None else time(6, 0)
 
 
+def _clean_optional_text(raw: str | None) -> str | None:
+    if not isinstance(raw, str):
+        return None
+    cleaned = raw.strip()
+    return cleaned if cleaned else None
+
+
+def _merge_notes(existing: str | None, extra: str | None) -> str | None:
+    if existing and extra:
+        return f"{existing}\n{extra}"
+    return extra or existing
+
+
+def _close_open_phase_record(
+    history: list[PhaseRecord],
+    *,
+    now: datetime,
+    fallback_phase: str,
+    fallback_started_at: datetime | None,
+) -> list[PhaseRecord]:
+    updated = list(history)
+    if not updated:
+        if fallback_started_at is not None:
+            duration = max(1, int((now - fallback_started_at).total_seconds() // 86400) + 1)
+            updated.append(
+                PhaseRecord(
+                    phase=fallback_phase,
+                    started_at=fallback_started_at,
+                    ended_at=now,
+                    duration_days=duration,
+                )
+            )
+        return updated
+    last = updated[-1]
+    if last.ended_at is None:
+        duration = max(1, int((now - last.started_at).total_seconds() // 86400) + 1)
+        updated[-1] = replace(last, ended_at=now, duration_days=duration)
+    return updated
+
+
 def _build_run_summary(
     *,
     now: datetime,
@@ -1723,6 +1982,14 @@ def _build_run_summary(
     active_phase: GrowthPhase,
     flower_started_at: datetime | None = None,
     completed_flower_days: int = 0,
+    run_id: str = "run-001",
+    run_number: int = 1,
+    run_name: str | None = None,
+    genetics_type: str | None = None,
+    electricity_price_per_kwh: float | None = None,
+    currency: str | None = None,
+    phase_history: tuple[PhaseRecord, ...] = (),
+    notes: str | None = None,
 ) -> LastRunSummary:
     total_days = (
         max(1, int((now - counters.run_started_at).total_seconds() // 86400) + 1)
@@ -1735,12 +2002,32 @@ def _build_run_summary(
         if anchor is not None:
             active_flower_days = max(1, int((now - anchor).total_seconds() // 86400) + 1)
     flower_days = max(0, completed_flower_days) + active_flower_days
+    kwh = round(counters.energy_kwh_current_run, 4)
+    estimated_cost = (
+        round(kwh * max(0.0, electricity_price_per_kwh), 2)
+        if electricity_price_per_kwh is not None
+        else None
+    )
     return LastRunSummary(
         finished_at=now,
         total_days=total_days,
         flower_days=flower_days,
-        total_energy_kwh=round(counters.energy_kwh_current_run, 4),
+        total_energy_kwh=kwh,
         average_stability_score=round(counters.stability_score_ema, 2),
+        run_id=run_id,
+        run_number=max(1, run_number),
+        run_name=run_name,
+        genetics_type=genetics_type,
+        started_at=counters.run_started_at,
+        electricity_price_per_kwh=(
+            round(max(0.0, electricity_price_per_kwh), 4)
+            if electricity_price_per_kwh is not None
+            else None
+        ),
+        estimated_cost=estimated_cost,
+        currency=currency,
+        phase_history=phase_history,
+        notes=notes,
     )
 
 

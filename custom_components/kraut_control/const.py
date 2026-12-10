@@ -95,7 +95,8 @@ DEFAULT_SETUP_OVERRIDE_SETTLE_SECONDS: Final = 15.0
 CONFIG_ENTRY_VERSION: Final = 1
 CONFIG_ENTRY_MINOR_VERSION: Final = 2
 STORAGE_VERSION: Final = 1
-STORAGE_MINOR_VERSION: Final = 1
+STORAGE_MINOR_VERSION: Final = 2
+MAX_RUN_HISTORY: Final = 25
 
 # Main ConfigEntry data keys (3-step setup)
 CONF_TEMP_SENSORS: Final = "temp_sensors"
@@ -232,12 +233,28 @@ OPT_AUTO_TENDING_ENABLED: Final = "auto_tending_enabled"
 OPT_INSPECTION_DIM_ENABLED: Final = "inspection_dim_enabled"
 CONF_ELECTRICITY_PRICE_PER_KWH: Final = "electricity_price_per_kwh"
 DEFAULT_ELECTRICITY_PRICE_PER_KWH: Final = 0.32
+CONF_AUTO_EXPORT_ON_FINISH: Final = "auto_export_on_finish"
+DEFAULT_AUTO_EXPORT_ON_FINISH: Final = False
+CONF_AUTO_EXPORT_FORMAT: Final = "auto_export_format"
+EXPORT_FORMAT_JSON: Final = "json"
+EXPORT_FORMAT_MARKDOWN: Final = "markdown"
+EXPORT_FORMAT_CSV: Final = "csv"
+EXPORT_FORMATS: Final = (EXPORT_FORMAT_JSON, EXPORT_FORMAT_MARKDOWN, EXPORT_FORMAT_CSV)
+DEFAULT_AUTO_EXPORT_FORMAT: Final = EXPORT_FORMAT_MARKDOWN
+EXPORT_DIR_NAME: Final = "kraut_control_exports"
+
+# Run lifecycle form & action keys
+CONF_RUN_NAME: Final = "run_name"
+CONF_RUN_NOTES: Final = "notes"
+CONF_SAVE_EXPORT: Final = "save_export"
+CONF_NEXT_PHASE: Final = "next_phase"
 
 # Service action names & fields
 SERVICE_START_NEW_RUN: Final = "start_new_run"
 SERVICE_SET_PHASE_DAY: Final = "set_phase_day"
 SERVICE_FINISH_RUN: Final = "finish_run"
 SERVICE_EXPORT_DASHBOARD_CONFIG: Final = "export_dashboard_config"
+SERVICE_EXPORT_RUN_DATA: Final = "export_run_data"
 
 # Frontend & WebSocket constants
 WS_TYPE_DASHBOARD_CONFIG: Final = "kraut_control/dashboard_config"

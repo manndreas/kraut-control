@@ -56,6 +56,20 @@
       "options": {
         "new_room": "Configure a separate new Lung Room"
       }
+    },
+    "export_format": {
+      "options": {
+        "json": "JSON (Full structured telemetry)",
+        "markdown": "Markdown (Readable grow report)",
+        "csv": "CSV (Spreadsheet summary)"
+      }
+    },
+    "run_selection": {
+      "options": {
+        "latest": "Most recently finished run (or active run)",
+        "current": "Currently active run",
+        "all": "All archived runs plus active run"
+      }
     }
   },
   "config": {
@@ -154,15 +168,16 @@
     "step": {
       "init": {
         "title": "Configure Growbox Options",
-        "description": "Choose whether to tune control & comfort parameters or link optional auxiliary sensors.",
+        "description": "Choose whether to tune control parameters, link optional sensors, or finish / start a grow run.",
         "menu_options": {
           "tuning": "Control, Leaf VPD & Quiet Hours",
-          "auxiliary_sensors": "Optional Auxiliary Sensors"
+          "auxiliary_sensors": "Optional Auxiliary Sensors",
+          "manage_run": "Manage Grow Run (Finish / Start New)"
         }
       },
       "tuning": {
         "title": "Control, Leaf VPD & Quiet Hours",
-        "description": "Fine-tune multi-sensor fusion, stomatal day/night leaf offsets, LED dead-zone protection, manual override duration, and bedroom quiet hours.",
+        "description": "Fine-tune multi-sensor fusion, stomatal day/night leaf offsets, LED dead-zone protection, manual override duration, quiet hours, and automatic grow-run backup exports.",
         "data": {
           "fusion_strategy": "Multi-sensor fusion strategy",
           "day_leaf_temp_offset_c": "Daytime leaf temperature offset",
@@ -178,7 +193,9 @@
           "quiet_max_circulation_pct": "Maximum circulation speed during quiet hours",
           "tent_door_open_delay_seconds": "Tent door open debounce delay",
           "electricity_price_per_kwh": "Electricity price per kWh",
-          "register_sidebar_dashboard": "Show KrautControl dashboard in Home Assistant sidebar"
+          "register_sidebar_dashboard": "Show KrautControl dashboard in Home Assistant sidebar",
+          "auto_export_on_finish": "Automatically export grow report on run finish",
+          "auto_export_format": "Automatic export file format"
         },
         "data_description": {
           "fusion_strategy": "How multiple temperature/humidity probes in the tent are weighted.",
@@ -195,7 +212,9 @@
           "quiet_max_circulation_pct": "Upper circulation fan ceiling during quiet hours unless mold risk overrides it.",
           "tent_door_open_delay_seconds": "Seconds the tent door must stay open before auto-tending pauses appliances.",
           "electricity_price_per_kwh": "Unit price per kWh in your Home Assistant currency for grow-run cost tracking.",
-          "register_sidebar_dashboard": "Automatically registers the live KrautControl sections dashboard in the left sidebar (disable on all growboxes to hide)."
+          "register_sidebar_dashboard": "Automatically registers the live KrautControl sections dashboard in the left sidebar (disable on all growboxes to hide).",
+          "auto_export_on_finish": "Saves a grow report (including Home Assistant Long-Term Statistics) under config/kraut_control_exports/ whenever a run finishes.",
+          "auto_export_format": "File format used for automatic grow-run backup exports."
         }
       },
       "auxiliary_sensors": {
@@ -226,6 +245,44 @@
           "dehumidifier_power_sensor": "Optional smart-plug wattage sensor detecting a full or idle dehumidifier tank (< 2.5 W while active) and tracking run energy.",
           "outdoor_weather_entity": "Weather or outdoor sensor used to compare outdoor vs. indoor absolute humidity (g/m³).",
           "tent_camera": "Shown on the KrautControl dashboard. Disable camera IR night-vision LEDs during photoperiod flowering to prevent light stress."
+        }
+      },
+      "manage_run": {
+        "title": "Manage Grow Run",
+        "description": "Finish the current run into post-harvest Drying or Curing, or archive it and start a fresh grow run.",
+        "menu_options": {
+          "start_new_run": "Start new grow run",
+          "finish_run": "Finish active run (Drying / Curing)"
+        }
+      },
+      "start_new_run": {
+        "title": "Start New Grow Run",
+        "description": "Resets run day, phase day, and run energy counters while preserving lifetime energy, carbon-filter wear, and your archived run history.",
+        "data": {
+          "run_name": "Run / strain name (optional)",
+          "initial_phase": "Starting growth phase",
+          "phase_day": "Starting phase day",
+          "operating_mode": "Operating mode"
+        },
+        "data_description": {
+          "run_name": "Optional label or cultivar name stored in your run history and exported reports.",
+          "initial_phase": "Lifecycle phase to activate for the new run (typically Seedling / Clone).",
+          "phase_day": "Initial day counter for the chosen phase (1 for a brand-new run, or higher for rooted clones).",
+          "operating_mode": "Operating mode activated for the new run (defaults to Autopilot when resuming from Standby)."
+        }
+      },
+      "finish_run": {
+        "title": "Finish Grow Run",
+        "description": "Archives total days, flower days, phase timeline, energy, cost, and stability score, then transitions into Drying or Curing.",
+        "data": {
+          "next_phase": "Post-harvest phase",
+          "notes": "Harvest / run notes (optional)",
+          "save_export": "Save grow report file to config/kraut_control_exports/"
+        },
+        "data_description": {
+          "next_phase": "Choose 60/60 Drying to dry inside the tent, or Curing / Standby to shut down active climate control.",
+          "notes": "Optional harvest notes (yield, pheno notes, drying observations) included in the run archive and exports.",
+          "save_export": "Writes a backup report (including Home Assistant Long-Term Statistics) to disk immediately."
         }
       }
     }
@@ -825,11 +882,23 @@
   "services": {
     "start_new_run": {
       "name": "Start new grow run",
-      "description": "Archives the current grow run summary and resets run/phase day and energy counters to Day 1.",
+      "description": "Archives any active cultivation run (preserving drying metrics) and resets run/phase day and energy counters for a fresh grow.",
       "fields": {
         "initial_phase": {
           "name": "Initial growth phase",
-          "description": "Phase to activate for Day 1 of the new run."
+          "description": "Phase to activate for the new run."
+        },
+        "run_name": {
+          "name": "Run / strain name",
+          "description": "Optional cultivar or batch label stored in run history and exports."
+        },
+        "phase_day": {
+          "name": "Starting phase day",
+          "description": "Initial day number in the chosen phase (1–365)."
+        },
+        "operating_mode": {
+          "name": "Operating mode",
+          "description": "Optional mode override. When omitted, Standby automatically resumes Autopilot while Advisor is preserved."
         }
       }
     },
@@ -845,11 +914,19 @@
     },
     "finish_run": {
       "name": "Finish grow run",
-      "description": "Archives total days, flower days, energy, and stability score of the run and transitions to Drying or Curing.",
+      "description": "Archives total days, flower days, phase timeline, energy, and stability score, then transitions to Drying or Curing.",
       "fields": {
         "next_phase": {
           "name": "Post-harvest phase",
           "description": "Transition into 60/60 Drying or Curing / Standby."
+        },
+        "notes": {
+          "name": "Run / harvest notes",
+          "description": "Optional notes saved into the archived run summary and exported reports."
+        },
+        "save_export": {
+          "name": "Save report file",
+          "description": "Optionally save a grow report to config/kraut_control_exports/ (defaults to the growbox's auto-export setting)."
         }
       }
     },
@@ -860,6 +937,28 @@
         "format": {
           "name": "Output format",
           "description": "Return YAML text plus structure or JSON structure only."
+        }
+      }
+    },
+    "export_run_data": {
+      "name": "Export grow run data",
+      "description": "Exports archived and/or active grow run metadata, phase timelines, energy totals, and Home Assistant Long-Term Statistics as JSON, Markdown, or CSV.",
+      "fields": {
+        "run_selection": {
+          "name": "Run selection",
+          "description": "Choose latest archived run, current active run, all runs, or enter a specific run ID (e.g. run-001)."
+        },
+        "format": {
+          "name": "Export format",
+          "description": "Output format returned by the action and used if saving to disk."
+        },
+        "include_statistics": {
+          "name": "Include Long-Term Statistics",
+          "description": "Query Home Assistant Recorder Long-Term Statistics (daily min/mean/max) for the run's time window."
+        },
+        "save_to_file": {
+          "name": "Save export file",
+          "description": "Write the exported report to config/kraut_control_exports/ and return the saved file path(s)."
         }
       }
     }
@@ -1030,6 +1129,9 @@
   "exceptions": {
     "no_target_growbox_found": {
       "message": "No loaded KrautControl growbox matched the specified target area, device, or entity."
+    },
+    "run_not_found": {
+      "message": "No grow run with ID '{run_id}' was found for the targeted growbox."
     }
   },
   "system_health": {

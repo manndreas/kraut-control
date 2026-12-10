@@ -1,33 +1,52 @@
-"""OptionsFlow for KrautControl growbox fine-tuning and auxiliary sensors."""
+"""OptionsFlow for KrautControl growbox fine-tuning, auxiliary sensors, and run lifecycle."""
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigFlowResult, OptionsFlow
+from homeassistant.util import dt as dt_util
 
+from .const import (
+    CONF_AUTO_EXPORT_ON_FINISH,
+    CONF_INITIAL_PHASE,
+    CONF_NEXT_PHASE,
+    CONF_OPERATING_MODE,
+    CONF_PHASE_DAY,
+    CONF_RUN_NAME,
+    CONF_RUN_NOTES,
+    CONF_SAVE_EXPORT,
+    DEFAULT_AUTO_EXPORT_ON_FINISH,
+    DEFAULT_PHASE_DAY,
+)
+from .engine.models import GrowthPhase, OperatingMode, PersistentCounters
 from .flow_helpers import (
     build_options_auxiliary_sensors_schema,
+    build_options_finish_run_schema,
+    build_options_start_new_run_schema,
     build_options_tuning_schema,
 )
+from .models import KrautControlRuntimeData
+from .store import KrautControlStore, PhaseRecord
 
 
 class KrautControlOptionsFlow(OptionsFlow):
-    """Progressive-disclosure OptionsFlow split into tuning and auxiliary sensors."""
+    """Progressive-disclosure OptionsFlow split into tuning, sensors, and run lifecycle."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Present a clean 2-item menu rather than an overwhelming wall of settings."""
+        """Present a clean 3-item menu rather than an overwhelming wall of settings."""
         del user_input
         return self.async_show_menu(
             step_id="init",
-            menu_options=["tuning", "auxiliary_sensors"],
+            menu_options=["tuning", "auxiliary_sensors", "manage_run"],
         )
 
     async def async_step_tuning(
         self,
         user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
-        """Configure sensor fusion, leaf offsets, dimmer floor, and quiet hours."""
+        """Configure sensor fusion, leaf offsets, dimmer floor, quiet hours, and auto-export."""
         if user_input is not None:
             merged = {**self.config_entry.options, **user_input}
             return self.async_create_entry(title="", data=merged)
@@ -67,4 +86,111 @@ class KrautControlOptionsFlow(OptionsFlow):
         return self.async_show_form(
             step_id="auxiliary_sensors",
             data_schema=build_options_auxiliary_sensors_schema(self.config_entry.options),
+        )
+
+    async def async_step_manage_run(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Choose between finishing the active grow run or starting a new run."""
+        del user_input
+        return self.async_show_menu(
+            step_id="manage_run",
+            menu_options=["start_new_run", "finish_run"],
+        )
+
+    async def async_step_start_new_run(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Archive the active run and start a fresh grow run with optional name & phase day."""
+        runtime: KrautControlRuntimeData | None = getattr(self.config_entry, "runtime_data", None)
+        if user_input is not None:
+            phase = GrowthPhase(str(user_input[CONF_INITIAL_PHASE]))
+            run_name_raw = user_input.get(CONF_RUN_NAME)
+            run_name = str(run_name_raw).strip() if isinstance(run_name_raw, str) else None
+            phase_day = int(user_input.get(CONF_PHASE_DAY, DEFAULT_PHASE_DAY))
+            mode = OperatingMode(str(user_input[CONF_OPERATING_MODE]))
+
+            if runtime is not None:
+                await runtime.coordinator.async_start_new_run(
+                    initial_phase=phase,
+                    run_name=run_name or None,
+                    phase_day=phase_day,
+                    operating_mode=mode,
+                )
+            else:
+                store = KrautControlStore(self.hass, self.config_entry.entry_id)
+                state = await store.async_load()
+                now = dt_util.utcnow()
+                start_ts = now - timedelta(days=max(1, min(365, phase_day)) - 1)
+                state.active_phase = phase
+                state.operating_mode = mode
+                state.current_run_name = run_name or None
+                state.current_run_phase_history = [
+                    PhaseRecord(phase=phase.value, started_at=start_ts)
+                ]
+                state.counters = PersistentCounters(
+                    run_started_at=start_ts,
+                    phase_started_at=start_ts,
+                    carbon_filter_wear_hours=state.counters.carbon_filter_wear_hours,
+                    last_tick_utc=now,
+                )
+                await store.async_save(state)
+
+            return self.async_create_entry(title="", data=dict(self.config_entry.options))
+
+        default_mode = OperatingMode.AUTOPILOT.value
+        if (
+            runtime is not None
+            and runtime.coordinator.stored_state.operating_mode is OperatingMode.ADVISOR
+        ):
+            default_mode = OperatingMode.ADVISOR.value
+
+        return self.async_show_form(
+            step_id="start_new_run",
+            data_schema=build_options_start_new_run_schema(default_mode=default_mode),
+        )
+
+    async def async_step_finish_run(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Archive the active grow run and transition into Drying or Curing / Standby."""
+        runtime: KrautControlRuntimeData | None = getattr(self.config_entry, "runtime_data", None)
+        if user_input is not None:
+            next_phase = GrowthPhase(str(user_input[CONF_NEXT_PHASE]))
+            raw_notes = user_input.get(CONF_RUN_NOTES)
+            notes = str(raw_notes).strip() if isinstance(raw_notes, str) else None
+            save_export = bool(user_input.get(CONF_SAVE_EXPORT, False))
+
+            if runtime is not None:
+                await runtime.coordinator.async_finish_run(
+                    next_phase=next_phase,
+                    notes=notes or None,
+                    save_export=save_export,
+                )
+            else:
+                store = KrautControlStore(self.hass, self.config_entry.entry_id)
+                state = await store.async_load()
+                now = dt_util.utcnow()
+                state.active_phase = next_phase
+                if next_phase is GrowthPhase.CURING:
+                    state.operating_mode = OperatingMode.STANDBY
+                state.current_run_phase_history = [
+                    PhaseRecord(phase=next_phase.value, started_at=now)
+                ]
+                await store.async_save(state)
+
+            return self.async_create_entry(title="", data=dict(self.config_entry.options))
+
+        default_export = bool(
+            self.config_entry.options.get(
+                CONF_AUTO_EXPORT_ON_FINISH,
+                DEFAULT_AUTO_EXPORT_ON_FINISH,
+            )
+        )
+        return self.async_show_form(
+            step_id="finish_run",
+            data_schema=build_options_finish_run_schema(default_save_export=default_export),
         )

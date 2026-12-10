@@ -13,6 +13,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     DOMAIN,
+    MAX_RUN_HISTORY,
     STORAGE_MINOR_VERSION,
     STORAGE_VERSION,
 )
@@ -21,14 +22,39 @@ from .engine.models import GrowthPhase, OperatingMode, PersistentCounters
 
 
 @dataclass(frozen=True, slots=True)
+class PhaseRecord:
+    """Single lifecycle phase segment recorded during a grow run."""
+
+    phase: str
+    started_at: datetime
+    ended_at: datetime | None = None
+    duration_days: int | None = None
+    custom_recipe_name: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class LastRunSummary:
-    """Archived summary of the most recently completed grow run."""
+    """Archived summary of a completed grow run (also stored in ``run_history``)."""
 
     finished_at: datetime
     total_days: int
     flower_days: int
     total_energy_kwh: float
     average_stability_score: float | None = None
+    run_id: str = "run-001"
+    run_number: int = 1
+    run_name: str | None = None
+    genetics_type: str | None = None
+    started_at: datetime | None = None
+    electricity_price_per_kwh: float | None = None
+    estimated_cost: float | None = None
+    currency: str | None = None
+    phase_history: tuple[PhaseRecord, ...] = ()
+    drying_days: int | None = None
+    drying_energy_kwh: float | None = None
+    drying_finished_at: datetime | None = None
+    notes: str | None = None
+    export_path: str | None = None
 
 
 @dataclass(slots=True)
@@ -46,10 +72,38 @@ class StoredGrowboxState:
     flower_started_at: datetime | None = None
     completed_flower_days: int = 0
     irrigation_zones: dict[str, IrrigationZonePersistentState] = field(default_factory=dict)
+    run_counter: int = 1
+    current_run_name: str | None = None
+    current_run_phase_history: list[PhaseRecord] = field(default_factory=list)
+    run_history: list[LastRunSummary] = field(default_factory=list)
     last_run_summary: LastRunSummary | None = None
+
+    @property
+    def current_run_id(self) -> str:
+        """Return the stable identifier for the active grow run (e.g. ``run-001``)."""
+        return f"run-{max(1, self.run_counter):03d}"
+
+    def append_archived_run(self, summary: LastRunSummary) -> None:
+        """Append ``summary`` to bounded ``run_history`` and sync ``last_run_summary``."""
+        self.run_history.append(summary)
+        if len(self.run_history) > MAX_RUN_HISTORY:
+            self.run_history = self.run_history[-MAX_RUN_HISTORY:]
+        self.last_run_summary = summary
+
+    def update_latest_archived_run(self, summary: LastRunSummary) -> None:
+        """Replace the most recently archived run in ``run_history`` and ``last_run_summary``."""
+        if self.run_history:
+            self.run_history[-1] = summary
+        else:
+            self.run_history.append(summary)
+        self.last_run_summary = summary
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize runtime state into a JSON-compatible dictionary."""
+        latest_summary = self.last_run_summary or (
+            self.run_history[-1] if self.run_history else None
+        )
+        history_list = self.run_history or ([latest_summary] if latest_summary is not None else [])
         return {
             "active_phase": self.active_phase.value,
             "custom_recipe_subentry_id": self.custom_recipe_subentry_id,
@@ -83,16 +137,14 @@ class StoredGrowboxState:
                 zone_id: _zone_state_to_dict(z_state)
                 for zone_id, z_state in sorted(self.irrigation_zones.items())
             },
+            "run_counter": max(1, int(self.run_counter)),
+            "current_run_name": self.current_run_name,
+            "current_run_phase_history": [
+                _phase_record_to_dict(rec) for rec in self.current_run_phase_history
+            ],
+            "run_history": [_run_summary_to_dict(item) for item in history_list[-MAX_RUN_HISTORY:]],
             "last_run_summary": (
-                {
-                    "finished_at": _dt_to_iso(self.last_run_summary.finished_at),
-                    "total_days": self.last_run_summary.total_days,
-                    "flower_days": self.last_run_summary.flower_days,
-                    "total_energy_kwh": round(self.last_run_summary.total_energy_kwh, 4),
-                    "average_stability_score": self.last_run_summary.average_stability_score,
-                }
-                if self.last_run_summary is not None
-                else None
+                _run_summary_to_dict(latest_summary) if latest_summary is not None else None
             ),
         }
 
@@ -138,20 +190,39 @@ class StoredGrowboxState:
             ppfd_target_dim_pct=ppfd_dim,
         )
 
-        last_run: LastRunSummary | None = None
-        raw_summary = raw.get("last_run_summary")
-        if isinstance(raw_summary, dict):
-            finished_at = _iso_to_dt(raw_summary.get("finished_at"))
-            if finished_at is not None:
-                last_run = LastRunSummary(
-                    finished_at=finished_at,
-                    total_days=_non_negative_int(raw_summary.get("total_days")),
-                    flower_days=_non_negative_int(raw_summary.get("flower_days")),
-                    total_energy_kwh=_non_negative_float(raw_summary.get("total_energy_kwh")),
-                    average_stability_score=_optional_float(
-                        raw_summary.get("average_stability_score")
-                    ),
-                )
+        run_history: list[LastRunSummary] = []
+        raw_history = raw.get("run_history")
+        if isinstance(raw_history, list):
+            for idx, item in enumerate(raw_history, start=1):
+                parsed = _run_summary_from_dict(item, fallback_number=idx)
+                if parsed is not None:
+                    run_history.append(parsed)
+            if len(run_history) > MAX_RUN_HISTORY:
+                run_history = run_history[-MAX_RUN_HISTORY:]
+
+        last_run = _run_summary_from_dict(raw.get("last_run_summary"), fallback_number=1)
+        if not run_history and last_run is not None:
+            run_history = [last_run]
+        elif run_history and last_run is None:
+            last_run = run_history[-1]
+
+        phase_history: list[PhaseRecord] = []
+        raw_phases = raw.get("current_run_phase_history")
+        if isinstance(raw_phases, list):
+            for item in raw_phases:
+                rec = _phase_record_from_dict(item)
+                if rec is not None:
+                    phase_history.append(rec)
+
+        default_counter = max((r.run_number for r in run_history), default=0) + 1
+        raw_counter = raw.get("run_counter")
+        run_counter = (
+            max(1, int(raw_counter))
+            if isinstance(raw_counter, (int, float))
+            and not isinstance(raw_counter, bool)
+            and math.isfinite(raw_counter)
+            else max(1, default_counter if run_history else 1)
+        )
 
         raw_date = raw.get("daily_budget_date")
         budget_date = raw_date if isinstance(raw_date, str) and raw_date else None
@@ -179,6 +250,10 @@ class StoredGrowboxState:
                 0, int(_non_negative_float(raw.get("completed_flower_days")))
             ),
             irrigation_zones=zones_map,
+            run_counter=run_counter,
+            current_run_name=_optional_str(raw.get("current_run_name")),
+            current_run_phase_history=phase_history,
+            run_history=run_history,
             last_run_summary=last_run,
         )
 
@@ -272,6 +347,124 @@ def _parse_enum[EnumT](enum_cls: type[EnumT], raw_value: Any, fallback: EnumT) -
         except ValueError:
             return fallback
     return fallback
+
+
+def _optional_str(value: Any) -> str | None:
+    if isinstance(value, str):
+        cleaned = value.strip()
+        return cleaned if cleaned else None
+    return None
+
+
+def _optional_non_negative_int(value: Any) -> int | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+        return max(0, int(value))
+    return None
+
+
+def _optional_non_negative_float(value: Any) -> float | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+        return max(0.0, float(value))
+    return None
+
+
+def _phase_record_to_dict(rec: PhaseRecord) -> dict[str, Any]:
+    return {
+        "phase": rec.phase,
+        "started_at": _dt_to_iso(rec.started_at),
+        "ended_at": _dt_to_iso(rec.ended_at),
+        "duration_days": rec.duration_days,
+        "custom_recipe_name": rec.custom_recipe_name,
+    }
+
+
+def _phase_record_from_dict(raw: Any) -> PhaseRecord | None:
+    if not isinstance(raw, dict):
+        return None
+    phase = _optional_str(raw.get("phase"))
+    started_at = _iso_to_dt(raw.get("started_at"))
+    if phase is None or started_at is None:
+        return None
+    return PhaseRecord(
+        phase=phase,
+        started_at=started_at,
+        ended_at=_iso_to_dt(raw.get("ended_at")),
+        duration_days=_optional_non_negative_int(raw.get("duration_days")),
+        custom_recipe_name=_optional_str(raw.get("custom_recipe_name")),
+    )
+
+
+def _run_summary_to_dict(summary: LastRunSummary) -> dict[str, Any]:
+    return {
+        "run_id": summary.run_id,
+        "run_number": max(1, int(summary.run_number)),
+        "run_name": summary.run_name,
+        "genetics_type": summary.genetics_type,
+        "started_at": _dt_to_iso(summary.started_at),
+        "finished_at": _dt_to_iso(summary.finished_at),
+        "total_days": max(0, int(summary.total_days)),
+        "flower_days": max(0, int(summary.flower_days)),
+        "total_energy_kwh": round(summary.total_energy_kwh, 4),
+        "electricity_price_per_kwh": (
+            round(summary.electricity_price_per_kwh, 4)
+            if summary.electricity_price_per_kwh is not None
+            else None
+        ),
+        "estimated_cost": (
+            round(summary.estimated_cost, 2) if summary.estimated_cost is not None else None
+        ),
+        "currency": summary.currency,
+        "average_stability_score": summary.average_stability_score,
+        "phase_history": [_phase_record_to_dict(rec) for rec in summary.phase_history],
+        "drying_days": summary.drying_days,
+        "drying_energy_kwh": (
+            round(summary.drying_energy_kwh, 4) if summary.drying_energy_kwh is not None else None
+        ),
+        "drying_finished_at": _dt_to_iso(summary.drying_finished_at),
+        "notes": summary.notes,
+        "export_path": summary.export_path,
+    }
+
+
+def _run_summary_from_dict(raw: Any, *, fallback_number: int) -> LastRunSummary | None:
+    if not isinstance(raw, dict):
+        return None
+    finished_at = _iso_to_dt(raw.get("finished_at"))
+    if finished_at is None:
+        return None
+    raw_num = _optional_non_negative_int(raw.get("run_number"))
+    run_number = max(1, raw_num) if raw_num is not None and raw_num > 0 else max(1, fallback_number)
+    run_id = _optional_str(raw.get("run_id")) or f"run-{run_number:03d}"
+    phases: list[PhaseRecord] = []
+    raw_phases = raw.get("phase_history")
+    if isinstance(raw_phases, list):
+        for item in raw_phases:
+            rec = _phase_record_from_dict(item)
+            if rec is not None:
+                phases.append(rec)
+    return LastRunSummary(
+        finished_at=finished_at,
+        total_days=_non_negative_int(raw.get("total_days")),
+        flower_days=_non_negative_int(raw.get("flower_days")),
+        total_energy_kwh=_non_negative_float(raw.get("total_energy_kwh")),
+        average_stability_score=_optional_float(raw.get("average_stability_score")),
+        run_id=run_id,
+        run_number=run_number,
+        run_name=_optional_str(raw.get("run_name")),
+        genetics_type=_optional_str(raw.get("genetics_type")),
+        started_at=_iso_to_dt(raw.get("started_at")),
+        electricity_price_per_kwh=_optional_non_negative_float(
+            raw.get("electricity_price_per_kwh")
+        ),
+        estimated_cost=_optional_non_negative_float(raw.get("estimated_cost")),
+        currency=_optional_str(raw.get("currency")),
+        phase_history=tuple(phases),
+        drying_days=_optional_non_negative_int(raw.get("drying_days")),
+        drying_energy_kwh=_optional_non_negative_float(raw.get("drying_energy_kwh")),
+        drying_finished_at=_iso_to_dt(raw.get("drying_finished_at")),
+        notes=_optional_str(raw.get("notes")),
+        export_path=_optional_str(raw.get("export_path")),
+    )
 
 
 def _zone_state_to_dict(state: IrrigationZonePersistentState) -> dict[str, Any]:

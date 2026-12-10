@@ -11,7 +11,14 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import slugify
 from homeassistant.util.yaml import dump as yaml_dump
 
-from ..const import CONF_TENT_CAMERA, DASHBOARD_URL_PATH, DEFAULT_NAME, DOMAIN
+from ..const import (
+    CONF_TENT_CAMERA,
+    DASHBOARD_URL_PATH,
+    DEFAULT_NAME,
+    DOMAIN,
+    SERVICE_FINISH_RUN,
+    SERVICE_START_NEW_RUN,
+)
 from ..identifiers import entity_unique_id
 from ..models import KrautControlConfigEntry, KrautControlRuntimeData
 
@@ -741,7 +748,7 @@ def _build_growbox_view(
                 )
         sections.append({"type": "grid", "cards": cure_cards})
 
-    # Section 8: Secondary Run Progress, DLI & Energy Telemetry
+    # Section 8: Secondary Run Progress, DLI, Energy Telemetry & Confirmation-Protected Lifecycle
     telemetry_cards: list[dict[str, Any]] = []
     for tkey in (
         "phase_day",
@@ -754,6 +761,83 @@ def _build_growbox_view(
         "run_electricity_cost",
     ):
         telemetry_cards.extend(_tile_if_present(entity_reg, entry.entry_id, tkey))
+    if (phase_eid := _lookup_entity_id(entity_reg, entry.entry_id, "growth_phase")) is not None:
+        telemetry_cards.extend(
+            [
+                {
+                    "type": "button",
+                    "name": "Finish run (Drying)",
+                    "icon": "mdi:flag-checkered",
+                    "show_state": False,
+                    "grid_options": {"columns": 6, "rows": "auto"},
+                    "visibility": [
+                        {
+                            "condition": "state",
+                            "entity": phase_eid,
+                            "state_not": ["drying", "curing"],
+                        }
+                    ],
+                    "tap_action": {
+                        "action": "perform-action",
+                        "perform_action": f"{DOMAIN}.{SERVICE_FINISH_RUN}",
+                        "target": {"entity_id": phase_eid},
+                        "data": {"next_phase": "drying"},
+                        "confirmation": {
+                            "text": (
+                                f"Finish active grow run in {name}, archive its summary, "
+                                "and switch to 60/60 Drying?"
+                            )
+                        },
+                    },
+                },
+                {
+                    "type": "button",
+                    "name": "Finish drying (Curing)",
+                    "icon": "mdi:bottle-tonic-outline",
+                    "show_state": False,
+                    "grid_options": {"columns": 6, "rows": "auto"},
+                    "visibility": [
+                        {
+                            "condition": "state",
+                            "entity": phase_eid,
+                            "state": "drying",
+                        }
+                    ],
+                    "tap_action": {
+                        "action": "perform-action",
+                        "perform_action": f"{DOMAIN}.{SERVICE_FINISH_RUN}",
+                        "target": {"entity_id": phase_eid},
+                        "data": {"next_phase": "curing"},
+                        "confirmation": {
+                            "text": (
+                                f"Record drying duration for {name}, move to Curing, "
+                                "and switch the growbox to Standby?"
+                            )
+                        },
+                    },
+                },
+                {
+                    "type": "button",
+                    "name": "Start new run",
+                    "icon": "mdi:sprout-outline",
+                    "show_state": False,
+                    "grid_options": {"columns": 6, "rows": "auto"},
+                    "tap_action": {
+                        "action": "perform-action",
+                        "perform_action": f"{DOMAIN}.{SERVICE_START_NEW_RUN}",
+                        "target": {"entity_id": phase_eid},
+                        "data": {"initial_phase": "seedling"},
+                        "confirmation": {
+                            "text": (
+                                f"Start a fresh grow run in {name} at Seedling Day 1? "
+                                "Active cultivation telemetry is archived automatically and "
+                                "drying metrics are preserved."
+                            )
+                        },
+                    },
+                },
+            ]
+        )
     if telemetry_cards:
         sections.append(
             {

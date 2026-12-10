@@ -14,6 +14,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import selector
 
 from .const import (
+    CONF_AUTO_EXPORT_FORMAT,
+    CONF_AUTO_EXPORT_ON_FINISH,
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_BASE_PHASE,
     CONF_BURP_ALERT_RH_PCT,
@@ -54,6 +56,7 @@ from .const import (
     CONF_MAX_PULSE_WATCHDOG_SECONDS,
     CONF_MAX_ROOM_RH_PCT,
     CONF_MIN_DIM_PERCENT,
+    CONF_NEXT_PHASE,
     CONF_NIGHT_LEAF_TEMP_OFFSET_C,
     CONF_NIGHT_TEMP_HIGH_C,
     CONF_NIGHT_TEMP_LOW_C,
@@ -83,6 +86,9 @@ from .const import (
     CONF_ROOM_NAME,
     CONF_ROOM_TEMP_SENSORS,
     CONF_ROOM_VENTILATION_ENTITY,
+    CONF_RUN_NAME,
+    CONF_RUN_NOTES,
+    CONF_SAVE_EXPORT,
     CONF_SHADING_COVERS,
     CONF_SOIL_MOISTURE_SENSOR,
     CONF_STANDBY_BASELINE_FAN_PCT,
@@ -102,6 +108,8 @@ from .const import (
     CONF_WINDOW_OPEN_DELAY_SECONDS,
     CONF_WINDOW_SENSORS,
     CONF_ZONE_NAME,
+    DEFAULT_AUTO_EXPORT_FORMAT,
+    DEFAULT_AUTO_EXPORT_ON_FINISH,
     DEFAULT_AUTOFLOWER_HOURS_ON,
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_CURING_CONTAINER_NAME,
@@ -131,6 +139,7 @@ from .const import (
     DEFAULT_STANDBY_BASELINE_PRESET,
     DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS,
     DEFAULT_WINDOW_OPEN_DELAY_SECONDS,
+    EXPORT_FORMATS,
     IRRIGATION_MODE_INTERVAL,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
 )
@@ -477,6 +486,98 @@ def build_options_tuning_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                         DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
                     )
                 ),
+            ): selector.BooleanSelector(),
+            vol.Required(
+                CONF_AUTO_EXPORT_ON_FINISH,
+                default=bool(
+                    defaults.get(
+                        CONF_AUTO_EXPORT_ON_FINISH,
+                        DEFAULT_AUTO_EXPORT_ON_FINISH,
+                    )
+                ),
+            ): selector.BooleanSelector(),
+            vol.Required(
+                CONF_AUTO_EXPORT_FORMAT,
+                default=str(
+                    defaults.get(
+                        CONF_AUTO_EXPORT_FORMAT,
+                        DEFAULT_AUTO_EXPORT_FORMAT,
+                    )
+                ),
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=list(EXPORT_FORMATS),
+                    translation_key="export_format",
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+        }
+    )
+
+
+def build_options_start_new_run_schema(
+    *,
+    default_mode: str = OperatingMode.AUTOPILOT.value,
+) -> vol.Schema:
+    """Interactive OptionsFlow form to archive the current run and start a fresh grow."""
+    return vol.Schema(
+        {
+            vol.Optional(CONF_RUN_NAME): selector.TextSelector(),
+            vol.Required(
+                CONF_INITIAL_PHASE,
+                default=GrowthPhase.SEEDLING.value,
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[p.value for p in GrowthPhase],
+                    translation_key="growth_phase",
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            vol.Required(
+                CONF_PHASE_DAY,
+                default=DEFAULT_PHASE_DAY,
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=1,
+                    max=365,
+                    step=1,
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Required(
+                CONF_OPERATING_MODE,
+                default=default_mode,
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[m.value for m in OperatingMode],
+                    translation_key="operating_mode",
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+        }
+    )
+
+
+def build_options_finish_run_schema(*, default_save_export: bool = False) -> vol.Schema:
+    """Interactive OptionsFlow form to finish a run and transition to Drying or Curing."""
+    return vol.Schema(
+        {
+            vol.Required(
+                CONF_NEXT_PHASE,
+                default=GrowthPhase.DRYING.value,
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[GrowthPhase.DRYING.value, GrowthPhase.CURING.value],
+                    translation_key="growth_phase",
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            vol.Optional(CONF_RUN_NOTES): selector.TextSelector(
+                selector.TextSelectorConfig(multiline=True)
+            ),
+            vol.Required(
+                CONF_SAVE_EXPORT,
+                default=default_save_export,
             ): selector.BooleanSelector(),
         }
     )

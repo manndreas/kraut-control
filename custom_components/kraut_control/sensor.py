@@ -70,6 +70,7 @@ class KrautControlSensorDescription(SensorEntityDescription):
     value_fn: Callable[[GrowboxCoordinatorData], float | int | str | datetime | None]
     capability_fn: Callable[[KrautControlCoordinator], bool] = lambda _c: True
     extra_attrs_fn: Callable[[GrowboxCoordinatorData], Mapping[str, Any]] | None = None
+    coord_attrs_fn: Callable[[KrautControlCoordinator], Mapping[str, Any] | None] | None = None
 
 
 def _manual_hold_max_until(data: GrowboxCoordinatorData) -> datetime | None:
@@ -169,6 +170,40 @@ def _lung_room_status_attributes(data: GrowboxCoordinatorData) -> Mapping[str, A
     }
 
 
+def _run_day_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
+    state = coord.stored_state
+    attrs: dict[str, Any] = {
+        "run_id": state.current_run_id,
+        "run_number": max(1, state.run_counter),
+        "run_name": state.current_run_name,
+        "run_started_at": (
+            state.counters.run_started_at.isoformat()
+            if state.counters.run_started_at is not None
+            else None
+        ),
+        "phase_history_count": len(state.current_run_phase_history),
+        "archived_runs_count": len(state.run_history)
+        if state.run_history
+        else (1 if state.last_run_summary is not None else 0),
+    }
+    summary = state.last_run_summary or (state.run_history[-1] if state.run_history else None)
+    if summary is not None:
+        attrs.update(
+            {
+                "last_run_id": summary.run_id,
+                "last_run_name": summary.run_name,
+                "last_run_finished_at": summary.finished_at.isoformat(),
+                "last_run_total_days": summary.total_days,
+                "last_run_flower_days": summary.flower_days,
+                "last_run_drying_days": summary.drying_days,
+                "last_run_energy_kwh": summary.total_energy_kwh,
+                "last_run_stability_score": summary.average_stability_score,
+                "last_run_export_path": summary.export_path,
+            }
+        )
+    return attrs
+
+
 def _lung_room_moisture_delta(data: GrowboxCoordinatorData) -> float | None:
     grow_m = data.result.growbox_metrics
     lung_m = data.result.lung_room_metrics
@@ -247,6 +282,7 @@ GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda d: _days_since(d.result.counters.run_started_at, d.snapshot.now_utc),
+        coord_attrs_fn=_run_day_extra_attributes,
     ),
     KrautControlSensorDescription(
         key="dew_point",
@@ -534,6 +570,8 @@ class KrautControlSensor(KrautControlEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> Mapping[str, Any] | None:
         """Return optional structured status attributes."""
+        if self.entity_description.coord_attrs_fn is not None:
+            return self.entity_description.coord_attrs_fn(self.coordinator)
         if self.entity_description.extra_attrs_fn is None:
             return None
         return self.entity_description.extra_attrs_fn(self.coordinator.data)
@@ -609,7 +647,8 @@ class KrautControlRunCostSensor(KrautControlEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> Mapping[str, Any] | None:
         """Expose archived previous-run summary when available."""
-        summary = self.coordinator.stored_state.last_run_summary
+        state = self.coordinator.stored_state
+        summary = state.last_run_summary or (state.run_history[-1] if state.run_history else None)
         if summary is None:
             return None
         price = float(
@@ -619,12 +658,16 @@ class KrautControlRunCostSensor(KrautControlEntity, SensorEntity):
             )
         )
         return {
+            "last_run_id": summary.run_id,
+            "last_run_name": summary.run_name,
             "last_run_finished_at": summary.finished_at.isoformat(),
             "last_run_total_days": summary.total_days,
             "last_run_flower_days": summary.flower_days,
+            "last_run_drying_days": summary.drying_days,
             "last_run_energy_kwh": summary.total_energy_kwh,
             "last_run_cost": round(summary.total_energy_kwh * max(0.0, price), 2),
             "last_run_stability_score": summary.average_stability_score,
+            "archived_runs_count": len(state.run_history) if state.run_history else 1,
         }
 
 

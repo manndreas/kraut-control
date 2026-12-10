@@ -32,6 +32,10 @@ your first growbox is set up — no YAML copy-pasting required.
   fault**, **Condensation risk**, **Irrigation lockout reset**, and **Curing
   burp** banners use native Lovelace conditional `visibility` so your screen
   stays clean during normal operation.
+- The **Run Telemetry & Energy** section includes confirmation-protected
+  **Finish run (Drying)**, **Finish drying (Curing)**, and **Start new run**
+  buttons with phase-aware visibility so you can complete a harvest or start
+  the next cycle directly from the dashboard without accidental resets.
 - If you prefer to hide the automatic sidebar entry, toggle **Show KrautControl
   dashboard in Home Assistant sidebar** off under **Configure → Control, Leaf
   VPD & Quiet Hours** (with multiple growboxes, disable it on all growboxes to

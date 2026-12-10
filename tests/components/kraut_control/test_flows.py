@@ -9,6 +9,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
 from custom_components.kraut_control.const import (
+    CONF_AUTO_EXPORT_FORMAT,
+    CONF_AUTO_EXPORT_ON_FINISH,
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_BASE_PHASE,
     CONF_BURP_ALERT_RH_PCT,
@@ -36,6 +38,7 @@ from custom_components.kraut_control.const import (
     CONF_MAX_PULSE_WATCHDOG_SECONDS,
     CONF_MAX_ROOM_RH_PCT,
     CONF_MIN_DIM_PERCENT,
+    CONF_NEXT_PHASE,
     CONF_NIGHT_LEAF_TEMP_OFFSET_C,
     CONF_NIGHT_TEMP_HIGH_C,
     CONF_NIGHT_TEMP_LOW_C,
@@ -53,6 +56,9 @@ from custom_components.kraut_control.const import (
     CONF_ROOM_NAME,
     CONF_ROOM_TEMP_SENSORS,
     CONF_ROOM_VENTILATION_ENTITY,
+    CONF_RUN_NAME,
+    CONF_RUN_NOTES,
+    CONF_SAVE_EXPORT,
     CONF_SHARED_LUNG_ROOM_SOURCE,
     CONF_SOIL_MOISTURE_SENSOR,
     CONF_STANDBY_BASELINE_FAN_PCT,
@@ -67,6 +73,7 @@ from custom_components.kraut_control.const import (
     CONF_TENT_CAMERA,
     CONF_ZONE_NAME,
     DOMAIN,
+    EXPORT_FORMAT_MARKDOWN,
     IRRIGATION_MODE_INTERVAL,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
     SHARED_LUNG_ROOM_NEW,
@@ -294,6 +301,154 @@ async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssis
     await hass.async_block_till_done()
     assert CONF_LEAK_SENSOR not in entry.options
     assert CONF_TENT_CAMERA not in entry.options
+
+
+async def test_options_flow_manage_run_and_auto_export_options(
+    hass: HomeAssistant,
+    tmp_path: object,
+) -> None:
+    """Verify interactive OptionsFlow manage_run forms (finish & start new) and auto-export."""
+    hass.config.config_dir = str(tmp_path)
+    hass.states.async_set("sensor.t1", "24.0")
+    hass.states.async_set("sensor.h1", "55.0")
+    entry = await _create_growbox_entry(hass, "Lifecycle Tent")
+    await hass.async_block_till_done()
+
+    # Enable auto_export_on_finish via tuning
+    menu = await hass.config_entries.options.async_init(entry.entry_id)
+    tuning = await hass.config_entries.options.async_configure(
+        str(menu["flow_id"]),
+        {"next_step_id": "tuning"},
+    )
+    await hass.config_entries.options.async_configure(
+        str(tuning["flow_id"]),
+        {
+            CONF_AUTO_EXPORT_ON_FINISH: True,
+            CONF_AUTO_EXPORT_FORMAT: EXPORT_FORMAT_MARKDOWN,
+        },
+    )
+    await hass.async_block_till_done()
+    assert entry.options[CONF_AUTO_EXPORT_ON_FINISH] is True
+    assert entry.options[CONF_AUTO_EXPORT_FORMAT] == EXPORT_FORMAT_MARKDOWN
+
+    # Finish active run via manage_run -> finish_run (creates Markdown backup file!)
+    menu_fin = await hass.config_entries.options.async_init(entry.entry_id)
+    manage_fin = await hass.config_entries.options.async_configure(
+        str(menu_fin["flow_id"]),
+        {"next_step_id": "manage_run"},
+    )
+    assert manage_fin.get("type") is FlowResultType.MENU
+    fin_form = await hass.config_entries.options.async_configure(
+        str(manage_fin["flow_id"]),
+        {"next_step_id": "finish_run"},
+    )
+    assert fin_form.get("step_id") == "finish_run"
+    fin_done = await hass.config_entries.options.async_configure(
+        str(fin_form["flow_id"]),
+        {
+            CONF_NEXT_PHASE: "drying",
+            CONF_RUN_NOTES: "Harvested at milky trichomes",
+            CONF_SAVE_EXPORT: True,
+        },
+    )
+    assert fin_done.get("type") is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator  # type: ignore[attr-defined]
+    assert coord.stored_state.active_phase.value == "drying"
+    assert coord.stored_state.last_run_summary is not None
+    assert coord.stored_state.last_run_summary.notes == "Harvested at milky trichomes"
+    assert coord.stored_state.last_run_summary.export_path is not None
+
+    # Start new run via manage_run -> start_new_run (preserves drying metrics & names new run)
+    menu_new = await hass.config_entries.options.async_init(entry.entry_id)
+    manage_new = await hass.config_entries.options.async_configure(
+        str(menu_new["flow_id"]),
+        {"next_step_id": "manage_run"},
+    )
+    new_form = await hass.config_entries.options.async_configure(
+        str(manage_new["flow_id"]),
+        {"next_step_id": "start_new_run"},
+    )
+    assert new_form.get("step_id") == "start_new_run"
+    new_done = await hass.config_entries.options.async_configure(
+        str(new_form["flow_id"]),
+        {
+            CONF_RUN_NAME: "Amnesia Haze #2",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 4,
+            CONF_OPERATING_MODE: "autopilot",
+        },
+    )
+    assert new_done.get("type") is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+
+    assert coord.stored_state.active_phase.value == "early_veg"
+    assert coord.stored_state.current_run_name == "Amnesia Haze #2"
+    assert coord.stored_state.run_counter == 2
+    assert coord.stored_state.last_run_summary.drying_days == 1
+
+    # When in Advisor mode, start_new_run form defaults to Advisor
+    await coord.async_set_operating_mode(coord.stored_state.operating_mode.__class__("advisor"))
+    menu_adv = await hass.config_entries.options.async_init(entry.entry_id)
+    manage_adv = await hass.config_entries.options.async_configure(
+        str(menu_adv["flow_id"]),
+        {"next_step_id": "manage_run"},
+    )
+    adv_form = await hass.config_entries.options.async_configure(
+        str(manage_adv["flow_id"]),
+        {"next_step_id": "start_new_run"},
+    )
+    assert adv_form.get("step_id") == "start_new_run"
+    await hass.config_entries.options.async_configure(
+        str(adv_form["flow_id"]),
+        {
+            CONF_INITIAL_PHASE: "seedling",
+            CONF_PHASE_DAY: 1,
+            CONF_OPERATING_MODE: "advisor",
+        },
+    )
+    await hass.async_block_till_done()
+    assert coord.stored_state.operating_mode.value == "advisor"
+
+    # Unloaded fallback path also completes cleanly
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    entry.runtime_data = None
+    menu_unloaded = await hass.config_entries.options.async_init(entry.entry_id)
+    m_unloaded = await hass.config_entries.options.async_configure(
+        str(menu_unloaded["flow_id"]),
+        {"next_step_id": "manage_run"},
+    )
+    f_unloaded = await hass.config_entries.options.async_configure(
+        str(m_unloaded["flow_id"]),
+        {"next_step_id": "finish_run"},
+    )
+    done_unloaded = await hass.config_entries.options.async_configure(
+        str(f_unloaded["flow_id"]),
+        {CONF_NEXT_PHASE: "curing", CONF_SAVE_EXPORT: False},
+    )
+    assert done_unloaded.get("type") is FlowResultType.CREATE_ENTRY
+
+    menu_unloaded2 = await hass.config_entries.options.async_init(entry.entry_id)
+    m_unloaded2 = await hass.config_entries.options.async_configure(
+        str(menu_unloaded2["flow_id"]),
+        {"next_step_id": "manage_run"},
+    )
+    s_unloaded = await hass.config_entries.options.async_configure(
+        str(m_unloaded2["flow_id"]),
+        {"next_step_id": "start_new_run"},
+    )
+    done_unloaded2 = await hass.config_entries.options.async_configure(
+        str(s_unloaded["flow_id"]),
+        {
+            CONF_RUN_NAME: "Offline Start",
+            CONF_INITIAL_PHASE: "seedling",
+            CONF_PHASE_DAY: 1,
+            CONF_OPERATING_MODE: "advisor",
+        },
+    )
+    assert done_unloaded2.get("type") is FlowResultType.CREATE_ENTRY
 
 
 async def test_lung_room_subentry_one_click_sharing_and_reconfigure(

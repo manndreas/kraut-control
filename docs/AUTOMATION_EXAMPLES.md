@@ -155,6 +155,8 @@ actions:
       device_id: YOUR_GROWBOX_DEVICE_ID
     data:
       next_phase: drying
+      notes: "Harvested via NFC tag"
+      save_export: true
 mode: single
 ```
 
@@ -208,4 +210,17 @@ conditions:
         options:
           behavior: any
           for: "00:00:00"
+```
+
+## Example 7 — Export a Markdown Grow Report on Demand (with Long-Term Statistics)
+
+```yaml
+action: kraut_control.export_run_data
+target:
+  device_id: YOUR_GROWBOX_DEVICE_ID
+data:
+  run_selection: latest
+  format: markdown
+  include_statistics: true
+  save_to_file: true
 ```

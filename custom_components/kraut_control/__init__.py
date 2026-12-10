@@ -34,7 +34,7 @@ from .migration import async_migrate_entry
 from .models import KrautControlConfigEntry, KrautControlRuntimeData
 from .repairs import delete_entry_repair_issues
 from .services import async_setup_services
-from .store import KrautControlStore
+from .store import KrautControlStore, PhaseRecord
 
 __all__ = [
     "CONFIG_SCHEMA",
@@ -103,6 +103,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
             and state.flower_started_at is None
         ):
             state.flower_started_at = state.counters.phase_started_at
+        if not state.current_run_phase_history and state.counters.phase_started_at is not None:
+            state.current_run_phase_history = [
+                PhaseRecord(
+                    phase=state.active_phase.value,
+                    started_at=state.counters.phase_started_at,
+                )
+            ]
+        await store.async_save(state)
+    elif not state.current_run_phase_history and state.counters.phase_started_at is not None:
+        state.current_run_phase_history = [
+            PhaseRecord(
+                phase=state.active_phase.value,
+                started_at=state.counters.phase_started_at,
+            )
+        ]
         await store.async_save(state)
 
     startup_grace = StartupGraceTracker(hass)
