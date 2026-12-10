@@ -1,16 +1,47 @@
-# Automation Examples, Triggers, and Conditions
+# Automation Examples, Blueprints, Triggers, and Conditions
 
 KrautControl runs climate, VPD, photoperiod, lung-room arbitration, and
-irrigation autonomously out of the box. In addition, it provides purpose-built
-**Device Triggers**, **Conditions**, and **Service Actions** for mobile push
-notifications and custom workflows.
+irrigation autonomously out of the box. In addition, it provides a ready-to-use
+**Automation Blueprint** as well as purpose-built **Device Triggers**,
+**Conditions**, and **Service Actions** for mobile push notifications and
+custom workflows.
+
+## Recommended Blueprint — Critical Safety & Outage Alerts
+
+Instead of configuring multiple automations manually, import the built-in
+[Critical Safety & Outage Alerts Blueprint](../blueprints/automation/kraut_control/critical_safety_alerts.yaml):
+
+[![Import Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmanndreas%2Fkraut-control%2Fmain%2Fblueprints%2Fautomation%2Fkraut_control%2Fcritical_safety_alerts.yaml)
+
+Or copy `blueprints/automation/kraut_control/critical_safety_alerts.yaml` into
+`<config>/blueprints/automation/kraut_control/` and create an automation from
+**Settings → Automations & scenes → Blueprints**.
+
+What it monitors out of the box (with configurable confirmation delays):
+
+- **Device or sensor fault (`kraut_control.device_fault`):** Alerts when
+  sensors degrade/go offline, bound actuators become unavailable, a
+  humidifier/dehumidifier tank runs dry, or a grow-light power fault occurs.
+- **Condensation or mold risk (`kraut_control.condensation_risk`):** Alerts
+  when canopy dew-point spread or a selected coupled lung room enters the mold
+  danger zone.
+- **Irrigation safety lockout (`kraut_control.irrigation_lockout`):**
+  Immediately alerts on water leaks, empty reservoirs, or watchdog lockouts.
+
+You can target `notify.*` entities (`notify.send_message`), Home Assistant
+sidebar notifications (`persistent_notification.create`), and/or custom actions
+such as `notify.mobile_app_*` using the `{{ alert_title }}` and
+`{{ alert_message }}` variables.
 
 ## Available KrautControl Triggers & Conditions
 
 ### Triggers (`triggers.yaml`)
 
-- `kraut_control.condensation_risk` — Canopy dew-point spread enters the mold
-  danger zone.
+- `kraut_control.condensation_risk` — Canopy dew-point spread (or a targeted
+  coupled lung room) enters the mold danger zone.
+- `kraut_control.device_fault` — A configured sensor, bound actuator, or
+  appliance reports an outage, empty tank, or grow-light power fault (after the
+  `90 s` startup grace period).
 - `kraut_control.irrigation_lockout` — An irrigation zone latches any of the 5
   flood/hardware safety watchdogs.
 - `kraut_control.curing_burp_needed` — A curing jar or Grove Bag exceeds its
@@ -21,6 +52,7 @@ notifications and custom workflows.
 ### Conditions (`conditions.yaml`)
 
 - `kraut_control.condensation_risk`
+- `kraut_control.device_fault`
 - `kraut_control.irrigation_lockout`
 - `kraut_control.curing_burp_needed`
 
@@ -116,5 +148,28 @@ actions:
       device_id: YOUR_GROWBOX_DEVICE_ID
     data:
       next_phase: drying
+mode: single
+```
+
+## Example 5 — Critical Alert on Sensor or Device Outage
+
+```yaml
+alias: "Grow: Alert on device or sensor fault"
+description: Notify if a tent sensor, fan, light, or tank fails for 2 minutes.
+triggers:
+  - trigger: kraut_control.device_fault
+    target:
+      device_id: YOUR_GROWBOX_DEVICE_ID
+    options:
+      behavior: each
+      for: "00:02:00"
+conditions: []
+actions:
+  - action: notify.mobile_app_phone
+    data:
+      title: "KrautControl · Device or Sensor Fault"
+      message: >-
+        Fault detected ({{ state_attr(trigger.entity_id, 'fault_reasons') | join(', ') }}).
+        Affected: {{ state_attr(trigger.entity_id, 'affected_entities') | join(', ') }}.
 mode: single
 ```

@@ -15,7 +15,7 @@ from .automation import (
 
 
 class CondensationRiskTrigger(EntityTargetStateTriggerBase):
-    """Trigger when a growbox reports canopy condensation or mold risk."""
+    """Trigger when a growbox or lung room reports condensation or mold risk."""
 
     _domain_specs = MOISTURE_DOMAIN_SPECS
     _to_states = {STATE_ON}
@@ -25,7 +25,22 @@ class CondensationRiskTrigger(EntityTargetStateTriggerBase):
         return filter_kraut_binary_entities(
             self._hass,
             super().entity_filter(entities),
-            unique_id_suffix="_condensation_risk",
+            unique_id_suffix=("_condensation_risk", "_lung_room_mold_risk"),
+        )
+
+
+class DeviceFaultTrigger(EntityTargetStateTriggerBase):
+    """Trigger when a growbox reports a sensor, actuator, or appliance fault."""
+
+    _domain_specs = PROBLEM_DOMAIN_SPECS
+    _to_states = {STATE_ON}
+    _primary_entities_only = False
+
+    def entity_filter(self, entities: set[str]) -> set[str]:
+        return filter_kraut_binary_entities(
+            self._hass,
+            super().entity_filter(entities),
+            unique_id_suffix="_device_fault",
         )
 
 
@@ -76,6 +91,7 @@ class DryingEquilibriumTrigger(EntityTargetStateTriggerBase):
 
 TRIGGERS: dict[str, type[Trigger]] = {
     "condensation_risk": CondensationRiskTrigger,
+    "device_fault": DeviceFaultTrigger,
     "irrigation_lockout": IrrigationLockoutTrigger,
     "curing_burp_needed": CuringBurpNeededTrigger,
     "drying_equilibrium_ready": DryingEquilibriumTrigger,

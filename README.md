@@ -79,7 +79,7 @@ More views: [Setup Wizard (1/3)](./docs/images/setup-step1.png) ·
 - [Modular Irrigation & 5-Layer Safety Watchdogs](./docs/IRRIGATION.md)
 - [Connoisseur Drying (`60/60`) & Curing Jars](./docs/DRYING_AND_CURING.md)
 - [Built-In Multi-Tent Lovelace Dashboard](./docs/DASHBOARD.md)
-- [Automation Examples, Triggers & Conditions](./docs/AUTOMATION_EXAMPLES.md)
+- [Critical Safety Alert Blueprint & Automation Examples](./docs/AUTOMATION_EXAMPLES.md)
 - [Data Updates, Repairs, Diagnostics & Troubleshooting](./docs/DIAGNOSTICS.md)
 - [Removing the Integration](./docs/REMOVE_INTEGRATION.md)
 

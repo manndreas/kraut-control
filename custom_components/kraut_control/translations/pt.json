@@ -740,6 +740,9 @@
       },
       "lung_room_mold_risk": {
         "name": "Risco de bolor / condensação na divisão"
+      },
+      "device_fault": {
+        "name": "Falha de dispositivo ou sensor"
       }
     },
     "number": {
@@ -901,6 +904,18 @@
           "name": "Durante pelo menos"
         }
       }
+    },
+    "device_fault": {
+      "name": "Falha de dispositivo ou sensor detetada",
+      "description": "Aciona quando um sensor, atuador ou equipamento configurado reporta uma falha ou interrupção de hardware.",
+      "fields": {
+        "behavior": {
+          "name": "Acionar quando"
+        },
+        "for": {
+          "name": "Durante pelo menos"
+        }
+      }
     }
   },
   "conditions": {
@@ -931,6 +946,18 @@
     "curing_burp_needed": {
       "name": "Arejamento do frasco de cura necessário",
       "description": "Verifica se um recipiente de cura excede atualmente o seu limiar de humidade para arejamento.",
+      "fields": {
+        "behavior": {
+          "name": "A condição passa se"
+        },
+        "for": {
+          "name": "Durante pelo menos"
+        }
+      }
+    },
+    "device_fault": {
+      "name": "Falha de dispositivo ou sensor ativa",
+      "description": "Verifica se uma estufa selecionada está atualmente a reportar uma falha de sensor, atuador ou hardware.",
       "fields": {
         "behavior": {
           "name": "A condição passa se"

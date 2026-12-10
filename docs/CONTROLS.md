@@ -60,8 +60,10 @@ When a Lung Room is configured, its subentry device exposes:
   power telemetry is configured)
 - **Maintenance pause ends** & **Manual hold ends** (`TIMESTAMP` countdowns
   rendered live in the browser without Recorder database churn)
-- **Condensation / mold risk**, **Sensor fusion degraded**, and **Drying
-  equilibrium reached** (`binary_sensor`)
+- **Condensation / mold risk**, **Sensor fusion degraded**, **Device or sensor
+  fault** (with `fault_reasons` and `affected_entities` attributes covering
+  degraded/offline sensors, unavailable actuators, empty tanks, and grow-light
+  power faults), and **Drying equilibrium reached** (`binary_sensor`)
 
 ## Respectful Manual Override Tracking (`event.context`)
 

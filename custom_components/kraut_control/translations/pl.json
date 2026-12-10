@@ -740,6 +740,9 @@
       },
       "lung_room_mold_risk": {
         "name": "Ryzyko pleśni / kondensacji w pokoju"
+      },
+      "device_fault": {
+        "name": "Awaria urządzenia lub czujnika"
       }
     },
     "number": {
@@ -901,6 +904,18 @@
           "name": "Przez co najmniej"
         }
       }
+    },
+    "device_fault": {
+      "name": "Wykryto awarię urządzenia lub czujnika",
+      "description": "Wyzwala się, gdy skonfigurowany czujnik, element wykonawczy lub urządzenie zgłosi przerwę w działaniu albo usterkę sprzętową.",
+      "fields": {
+        "behavior": {
+          "name": "Wyzwól, gdy"
+        },
+        "for": {
+          "name": "Przez co najmniej"
+        }
+      }
     }
   },
   "conditions": {
@@ -931,6 +946,18 @@
     "curing_burp_needed": {
       "name": "Wymagane wietrzenie słoika do curingu",
       "description": "Sprawdza, czy pojemnik do curingu przekracza obecnie próg wilgotności wietrzenia.",
+      "fields": {
+        "behavior": {
+          "name": "Warunek spełniony, jeśli"
+        },
+        "for": {
+          "name": "Przez co najmniej"
+        }
+      }
+    },
+    "device_fault": {
+      "name": "Aktywna awaria urządzenia lub czujnika",
+      "description": "Sprawdza, czy wybrany growbox zgłasza obecnie awarię czujnika, elementu wykonawczego lub sprzętu.",
       "fields": {
         "behavior": {
           "name": "Warunek spełniony, jeśli"

@@ -726,6 +726,9 @@
       "sensor_degraded": {
         "name": "Sensor fusion degraded"
       },
+      "device_fault": {
+        "name": "Device or sensor fault"
+      },
       "drying_equilibrium_ready": {
         "name": "Drying equilibrium reached"
       },
@@ -856,7 +859,19 @@
   "triggers": {
     "condensation_risk": {
       "name": "Condensation or mold risk detected",
-      "description": "Triggers when canopy leaf dew-point spread enters the condensation danger zone.",
+      "description": "Triggers when canopy leaf dew-point spread or lung room humidity enters the condensation danger zone.",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "device_fault": {
+      "name": "Device or sensor fault detected",
+      "description": "Triggers when a configured sensor, actuator, or appliance reports an outage or hardware fault.",
       "fields": {
         "behavior": {
           "name": "Trigger when"
@@ -906,7 +921,19 @@
   "conditions": {
     "condensation_risk": {
       "name": "Condensation or mold risk active",
-      "description": "Checks whether a selected growbox currently reports condensation or mold risk.",
+      "description": "Checks whether a selected growbox or lung room currently reports condensation or mold risk.",
+      "fields": {
+        "behavior": {
+          "name": "Condition passes if"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "device_fault": {
+      "name": "Device or sensor fault active",
+      "description": "Checks whether a selected growbox currently reports a sensor, actuator, or hardware fault.",
       "fields": {
         "behavior": {
           "name": "Condition passes if"

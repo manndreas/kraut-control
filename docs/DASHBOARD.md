@@ -28,9 +28,10 @@ your first growbox is set up — no YAML copy-pasting required.
 
 - Every time you add a growbox, Lung Room, irrigation zone, camera, or curing
   jar, the dashboard updates itself automatically.
-- Active override/pause countdowns, **Resume autopilot**, **Condensation risk**,
-  **Irrigation lockout reset**, and **Curing burp** banners use native Lovelace
-  conditional `visibility` so your screen stays clean during normal operation.
+- Active override/pause countdowns, **Resume autopilot**, **Device or sensor
+  fault**, **Condensation risk**, **Irrigation lockout reset**, and **Curing
+  burp** banners use native Lovelace conditional `visibility` so your screen
+  stays clean during normal operation.
 - If you prefer to hide the automatic sidebar entry, toggle **Show KrautControl
   dashboard in Home Assistant sidebar** off under **Configure → Control, Leaf
   VPD & Quiet Hours** (with multiple growboxes, disable it on all growboxes to

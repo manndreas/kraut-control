@@ -2,6 +2,31 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.7.0] - Unreleased
+
+### Added
+
+- **Critical Safety & Outage Alert Blueprint:** Added an importable Home
+  Assistant automation blueprint
+  (`blueprints/automation/kraut_control/critical_safety_alerts.yaml`) that
+  monitors selected growboxes, coupled lung rooms, and irrigation zones for
+  device or sensor outages, condensation/mold risk, and irrigation lockouts —
+  with configurable confirmation delays and delivery via `notify.*` entities,
+  persistent sidebar notifications, or custom mobile-app actions.
+- **Device & Sensor Fault Detection (`device_fault`):** Added a new diagnostic
+  `Device or sensor fault` binary sensor (with `fault_reasons` and
+  `affected_entities` attributes) plus matching `kraut_control.device_fault`
+  automation trigger and condition. After the 90-second startup grace window,
+  it flags degraded or offline sensors, unavailable actuators, empty appliance
+  tanks, and grow-light power faults, and highlights active faults directly in
+  the cockpit dashboard.
+
+### Changed
+
+- **Lung-Room Mold Trigger & Condition Support:** The existing
+  `kraut_control.condensation_risk` trigger and condition now also match the
+  coupled lung room's mold-risk sensor when a lung-room device is targeted.
+
 ## [0.6.1] - 2026-12-10
 
 ### Fixed

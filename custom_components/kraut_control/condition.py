@@ -14,7 +14,7 @@ from .automation import (
 
 
 class CondensationRiskCondition(EntityStateConditionBase):
-    """Check whether a growbox currently reports canopy condensation / mold risk."""
+    """Check whether a growbox or lung room currently reports condensation / mold risk."""
 
     _domain_specs = MOISTURE_DOMAIN_SPECS
     _states = {STATE_ON}
@@ -24,7 +24,22 @@ class CondensationRiskCondition(EntityStateConditionBase):
         return filter_kraut_binary_entities(
             self._hass,
             super().entity_filter(entities),
-            unique_id_suffix="_condensation_risk",
+            unique_id_suffix=("_condensation_risk", "_lung_room_mold_risk"),
+        )
+
+
+class DeviceFaultCondition(EntityStateConditionBase):
+    """Check whether a growbox currently reports a sensor, actuator, or hardware fault."""
+
+    _domain_specs = PROBLEM_DOMAIN_SPECS
+    _states = {STATE_ON}
+    _primary_entities_only = False
+
+    def entity_filter(self, entities: set[str]) -> set[str]:
+        return filter_kraut_binary_entities(
+            self._hass,
+            super().entity_filter(entities),
+            unique_id_suffix="_device_fault",
         )
 
 
@@ -60,6 +75,7 @@ class CuringBurpNeededCondition(EntityStateConditionBase):
 
 CONDITIONS: dict[str, type[Condition]] = {
     "condensation_risk": CondensationRiskCondition,
+    "device_fault": DeviceFaultCondition,
     "irrigation_lockout": IrrigationLockoutCondition,
     "curing_burp_needed": CuringBurpNeededCondition,
 }

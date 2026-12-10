@@ -740,6 +740,9 @@
       },
       "lung_room_mold_risk": {
         "name": "Risque de moisissure / condensation (pièce)"
+      },
+      "device_fault": {
+        "name": "Panne d'appareil ou de capteur"
       }
     },
     "number": {
@@ -901,6 +904,18 @@
           "name": "Pendant au moins"
         }
       }
+    },
+    "device_fault": {
+      "name": "Panne d'appareil ou de capteur détectée",
+      "description": "Se déclenche lorsqu'un capteur, actionneur ou équipement configuré signale une coupure ou une panne matérielle.",
+      "fields": {
+        "behavior": {
+          "name": "Déclencher quand"
+        },
+        "for": {
+          "name": "Pendant au moins"
+        }
+      }
     }
   },
   "conditions": {
@@ -931,6 +946,18 @@
     "curing_burp_needed": {
       "name": "Aération du bocal d'affinage nécessaire",
       "description": "Vérifie si un contenant d'affinage dépasse actuellement son seuil d'humidité d'aération.",
+      "fields": {
+        "behavior": {
+          "name": "La condition est remplie si"
+        },
+        "for": {
+          "name": "Pendant au moins"
+        }
+      }
+    },
+    "device_fault": {
+      "name": "Panne d'appareil ou de capteur active",
+      "description": "Vérifie si une tente de culture sélectionnée signale actuellement une panne de capteur, d'actionneur ou matérielle.",
       "fields": {
         "behavior": {
           "name": "La condition est remplie si"

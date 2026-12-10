@@ -1,0 +1,193 @@
+blueprint:
+  name: "KrautControl: Critical Safety & Outage Alerts"
+  description: >-
+    Monitor one or more KrautControl devices (Growbox, Coupled Lung Room, or
+    Irrigation Zone) and send alerts on sensor/device outages, condensation or
+    mold risk, and irrigation safety lockouts. Supports Home Assistant notify.*
+    entities, persistent sidebar notifications, and custom actions such as
+    notify.mobile_app_*.
+  domain: automation
+  source_url: https://github.com/manndreas/kraut-control/blob/main/blueprints/automation/kraut_control/critical_safety_alerts.yaml
+  author: KrautControl
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    monitored_devices:
+      name: KrautControl devices to monitor
+      description: >-
+        Select one or more KrautControl devices (Growbox, Coupled Lung Room, or
+        Irrigation Zone).
+      selector:
+        device:
+          integration: kraut_control
+          multiple: true
+    notify_entities:
+      name: Notify entities (notify.*)
+      description: >-
+        Optional notify.* entities targeted via notify.send_message. Leave empty
+        if you prefer custom notification actions or sidebar notifications
+        below.
+      default: []
+      selector:
+        entity:
+          filter:
+            domain: notify
+          multiple: true
+    additional_actions:
+      name: Additional notification actions (Mobile App, Telegram, TTS, etc.)
+      description: >-
+        Optional custom actions (for example notify.mobile_app_phone). You can
+        use {{ alert_title }}, {{ alert_message }}, {{ alert_kind }}, and
+        {{ device_name }} in action fields.
+      default: []
+      selector:
+        action: {}
+    create_persistent_notification:
+      name: Create Home Assistant sidebar notification
+      description: >-
+        Creates a persistent notification in the Home Assistant UI whenever an
+        alert triggers.
+      default: true
+      selector:
+        boolean: {}
+    include_device_fault:
+      name: Alert on device or sensor fault
+      description: >-
+        Notify when primary or auxiliary sensors degrade/go offline, bound
+        actuators become unavailable, a humidifier/dehumidifier tank runs empty,
+        or a grow-light power fault is detected.
+      default: true
+      selector:
+        boolean: {}
+    fault_for:
+      name: Device fault confirmation delay
+      description: >-
+        Require the fault condition to persist for this duration before alerting
+        to filter brief wireless reconnects.
+      default:
+        hours: 0
+        minutes: 2
+        seconds: 0
+      selector:
+        duration: {}
+    include_mold_risk:
+      name: Alert on condensation or mold risk
+      description: >-
+        Notify when growbox canopy dew-point spread or coupled lung room
+        humidity enters the mold danger zone.
+      default: true
+      selector:
+        boolean: {}
+    mold_for:
+      name: Mold risk confirmation delay
+      description: >-
+        Require the mold-risk condition to persist for this duration before
+        alerting.
+      default:
+        hours: 0
+        minutes: 5
+        seconds: 0
+      selector:
+        duration: {}
+    include_irrigation_lockout:
+      name: Alert on irrigation safety lockout
+      description: >-
+        Immediately notify when an irrigation zone latches a leak, empty
+        reservoir, daily runtime cap, pulse watchdog, or missing moisture
+        response lockout.
+      default: true
+      selector:
+        boolean: {}
+
+mode: queued
+max: 10
+
+triggers:
+  - id: device_fault
+    trigger: kraut_control.device_fault
+    target:
+      device_id: !input monitored_devices
+    options:
+      behavior: each
+      for: !input fault_for
+  - id: mold_risk
+    trigger: kraut_control.condensation_risk
+    target:
+      device_id: !input monitored_devices
+    options:
+      behavior: each
+      for: !input mold_for
+  - id: irrigation_lockout
+    trigger: kraut_control.irrigation_lockout
+    target:
+      device_id: !input monitored_devices
+    options:
+      behavior: each
+      for: "00:00:00"
+
+variables:
+  include_device_fault: !input include_device_fault
+  include_mold_risk: !input include_mold_risk
+  include_irrigation_lockout: !input include_irrigation_lockout
+  notify_entities: !input notify_entities
+  create_persistent_notification: !input create_persistent_notification
+  trigger_entity: "{{ trigger.entity_id | default('') }}"
+  device_name: >-
+    {{ device_attr(trigger_entity, 'name_by_user')
+       or device_attr(trigger_entity, 'name')
+       or state_attr(trigger_entity, 'friendly_name')
+       or 'KrautControl' }}
+  fault_reasons: "{{ state_attr(trigger_entity, 'fault_reasons') or [] }}"
+  affected_entities: "{{ state_attr(trigger_entity, 'affected_entities') or [] }}"
+  alert_kind: "{{ trigger.id }}"
+  alert_title: >-
+    {% if trigger.id == 'device_fault' %}
+      KrautControl · {{ device_name }}: Device or sensor fault
+    {% elif trigger.id == 'mold_risk' %}
+      KrautControl · {{ device_name }}: Condensation / mold risk
+    {% else %}
+      KrautControl · {{ device_name }}: Irrigation safety lockout
+    {% endif %}
+  alert_message: >-
+    {% if trigger.id == 'device_fault' %}
+      Device or sensor outage detected on {{ device_name }}.
+      {%- if fault_reasons | length > 0 %} Reasons: {{ fault_reasons | join(', ') }}.{% endif -%}
+      {%- if affected_entities | length > 0 %} Affected: {{ affected_entities | join(', ') }}.{% endif -%}
+    {% elif trigger.id == 'mold_risk' %}
+      High humidity or low dew-point spread detected on {{ device_name }}. Check airflow, exhaust, and dehumidification.
+    {% else %}
+      Irrigation safety watchdog locked out watering on {{ device_name }}. Inspect reservoir, leak sensor, and soil probe, then clear the Repair issue.
+    {% endif %}
+
+conditions:
+  - condition: template
+    value_template: >-
+      {{
+        (trigger.id == 'device_fault' and include_device_fault)
+        or (trigger.id == 'mold_risk' and include_mold_risk)
+        or (trigger.id == 'irrigation_lockout' and include_irrigation_lockout)
+      }}
+
+actions:
+  - if:
+      - condition: template
+        value_template: "{{ create_persistent_notification }}"
+    then:
+      - action: persistent_notification.create
+        data:
+          title: "{{ alert_title }}"
+          message: "{{ alert_message }}"
+          notification_id: >-
+            kraut_control_alert_{{ trigger.id }}_{{ device_id(trigger_entity) or trigger_entity }}
+  - if:
+      - condition: template
+        value_template: "{{ notify_entities | length > 0 }}"
+    then:
+      - action: notify.send_message
+        target:
+          entity_id: "{{ notify_entities }}"
+        data:
+          title: "{{ alert_title }}"
+          message: "{{ alert_message }}"
+  - choose: []
+    default: !input additional_actions

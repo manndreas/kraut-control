@@ -484,6 +484,22 @@
                 'type': 'tile',
               }),
               dict({
+                'color': 'red',
+                'entity': 'binary_sensor.snapshot_growbox_device_or_sensor_fault',
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
+                'type': 'tile',
+                'visibility': list([
+                  dict({
+                    'condition': 'state',
+                    'entity': 'binary_sensor.snapshot_growbox_device_or_sensor_fault',
+                    'state': 'on',
+                  }),
+                ]),
+              }),
+              dict({
                 'color': 'amber',
                 'entity': 'sensor.snapshot_growbox_maintenance_pause_ends',
                 'grid_options': dict({
@@ -1211,6 +1227,61 @@
     }),
     'context': <ANY>,
     'entity_id': 'binary_sensor.snapshot_growbox_condensation_mold_risk',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'off',
+  })
+# ---
+# name: test_platform_entity_snapshots[binary_sensor][binary_sensor.snapshot_growbox_device_or_sensor_fault-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kraut_control', '01KRAUTSNAPSHOTENTRY000000')]>,
+    'disabled_by': None,
+    'domain': 'binary_sensor',
+    'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
+    'entity_id': 'binary_sensor.snapshot_growbox_device_or_sensor_fault',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Device or sensor fault',
+    'options': dict({
+    }),
+    'original_device_class': <BinarySensorDeviceClass.PROBLEM: 'problem'>,
+    'original_icon': None,
+    'original_name': 'Device or sensor fault',
+    'platform': 'kraut_control',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'device_fault',
+    'unique_id': '01KRAUTSNAPSHOTENTRY000000_device_fault',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_platform_entity_snapshots[binary_sensor][binary_sensor.snapshot_growbox_device_or_sensor_fault-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      'affected_entities': list([
+      ]),
+      <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'problem',
+      'fault_reasons': list([
+      ]),
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Device or sensor fault',
+    }),
+    'context': <ANY>,
+    'entity_id': 'binary_sensor.snapshot_growbox_device_or_sensor_fault',
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,

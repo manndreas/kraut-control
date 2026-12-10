@@ -31,7 +31,7 @@ def filter_kraut_binary_entities(
     hass: HomeAssistant,
     entity_ids: set[str],
     *,
-    unique_id_suffix: str,
+    unique_id_suffix: str | tuple[str, ...],
 ) -> set[str]:
     """Keep only KrautControl binary sensors matching ``unique_id_suffix``."""
     registry = er.async_get(hass)

@@ -297,6 +297,17 @@ def _build_growbox_view(
             columns="full",
         )
     )
+    if (fault_eid := _lookup_entity_id(entity_reg, entry.entry_id, "device_fault")) is not None:
+        control_cards.extend(
+            _tile_if_present(
+                entity_reg,
+                entry.entry_id,
+                "device_fault",
+                color="red",
+                columns="full",
+                visibility=[{"condition": "state", "entity": fault_eid, "state": "on"}],
+            )
+        )
 
     # Conditional alert timers & Resume Autopilot (hidden during clean normal operation)
     if (

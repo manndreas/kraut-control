@@ -726,6 +726,9 @@
       "sensor_degraded": {
         "name": "Sensor-Fusion eingeschränkt"
       },
+      "device_fault": {
+        "name": "Geräte- oder Sensorausfall"
+      },
       "drying_equilibrium_ready": {
         "name": "Trocknungs-Gleichgewicht erreicht"
       },
@@ -856,7 +859,19 @@
   "triggers": {
     "condensation_risk": {
       "name": "Kondensations- oder Schimmelrisiko erkannt",
-      "description": "Löst aus, wenn der Blatt-Taupunktabstand im Zelt in den kritischen Bereich fällt.",
+      "description": "Löst aus, wenn der Blatt-Taupunktabstand im Zelt oder die Lungenraum-Feuchte in den kritischen Bereich fällt.",
+      "fields": {
+        "behavior": {
+          "name": "Auslösen wenn"
+        },
+        "for": {
+          "name": "Mindestens für"
+        }
+      }
+    },
+    "device_fault": {
+      "name": "Geräte- oder Sensorausfall erkannt",
+      "description": "Löst aus, wenn ein konfigurierter Sensor, Aktor oder ein Gerät einen Ausfall oder Hardware-Fehler meldet.",
       "fields": {
         "behavior": {
           "name": "Auslösen wenn"
@@ -906,7 +921,19 @@
   "conditions": {
     "condensation_risk": {
       "name": "Kondensations- oder Schimmelrisiko aktiv",
-      "description": "Prüft, ob eine gewählte Growbox aktuell Kondensations- oder Schimmelgefahr meldet.",
+      "description": "Prüft, ob eine gewählte Growbox oder ein Lungenraum aktuell Kondensations- oder Schimmelgefahr meldet.",
+      "fields": {
+        "behavior": {
+          "name": "Bedingung erfüllt wenn"
+        },
+        "for": {
+          "name": "Mindestens für"
+        }
+      }
+    },
+    "device_fault": {
+      "name": "Geräte- oder Sensorausfall aktiv",
+      "description": "Prüft, ob eine gewählte Growbox aktuell einen Sensor-, Aktor- oder Hardware-Fehler meldet.",
       "fields": {
         "behavior": {
           "name": "Bedingung erfüllt wenn"

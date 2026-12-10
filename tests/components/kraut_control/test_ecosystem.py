@@ -21,6 +21,7 @@ from homeassistant.helpers.trigger import TriggerConfig
 from custom_components.kraut_control.condition import (
     CondensationRiskCondition,
     CuringBurpNeededCondition,
+    DeviceFaultCondition,
     IrrigationLockoutCondition,
     async_get_conditions,
 )
@@ -89,6 +90,7 @@ from custom_components.kraut_control.system_health import async_register, system
 from custom_components.kraut_control.trigger import (
     CondensationRiskTrigger,
     CuringBurpNeededTrigger,
+    DeviceFaultTrigger,
     DryingEquilibriumTrigger,
     IrrigationLockoutTrigger,
     async_get_triggers,
@@ -473,12 +475,14 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     conditions = await async_get_conditions(hass)
     assert set(triggers) == {
         "condensation_risk",
+        "device_fault",
         "irrigation_lockout",
         "curing_burp_needed",
         "drying_equilibrium_ready",
     }
     assert set(conditions) == {
         "condensation_risk",
+        "device_fault",
         "irrigation_lockout",
         "curing_burp_needed",
     }
@@ -487,6 +491,7 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     target = {"entity_id": sorted(all_entity_ids)}
     for key, trig_cls in (
         ("condensation_risk", CondensationRiskTrigger),
+        ("device_fault", DeviceFaultTrigger),
         ("irrigation_lockout", IrrigationLockoutTrigger),
         ("curing_burp_needed", CuringBurpNeededTrigger),
         ("drying_equilibrium_ready", DryingEquilibriumTrigger),
@@ -496,6 +501,7 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
 
     for cond_cls in (
         CondensationRiskCondition,
+        DeviceFaultCondition,
         IrrigationLockoutCondition,
         CuringBurpNeededCondition,
     ):
@@ -1208,3 +1214,307 @@ async def test_v061_standby_fan_pct_room_holds_panel_guard_and_capability_gating
     assert "shared_v061_room" in arbiter._rooms
     assert await hass.config_entries.async_unload(t2.entry_id)
     assert "shared_v061_room" not in arbiter._rooms
+
+
+def _install_blueprint_for_test(config_dir: str, bp_rel: str) -> dict[str, Any]:
+    """Load, validate, and copy a repository blueprint into the HA test config directory."""
+    from pathlib import Path
+
+    from homeassistant.util.yaml import load_yaml_dict
+
+    repo_root = Path(__file__).resolve().parents[3]
+    bp_path = repo_root / "blueprints" / "automation" / bp_rel
+    assert bp_path.is_file()
+    bp_raw = load_yaml_dict(str(bp_path))
+    target_bp = Path(config_dir) / "blueprints" / "automation" / bp_rel
+    target_bp.parent.mkdir(parents=True, exist_ok=True)
+    target_bp.write_text(bp_path.read_text(encoding="utf-8"), encoding="utf-8")
+    return bp_raw
+
+
+async def test_device_fault_detection_and_critical_safety_alerts_blueprint(
+    hass: HomeAssistant,
+    freezer: Any,
+    tmp_path: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify device_fault branches, lung-room mold targeting, and end-to-end blueprint alerts."""
+    from homeassistant.components.blueprint.schemas import BLUEPRINT_SCHEMA
+    from homeassistant.components.fan import FanEntityFeature
+    from homeassistant.const import STATE_UNAVAILABLE
+    from homeassistant.helpers.condition import async_from_config as async_cond_from_config
+    from homeassistant.helpers.trigger import async_validate_trigger_config
+    from homeassistant.setup import async_setup_component
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.const import (
+        CONF_ROOM_DEHUMIDIFIER,
+        CONF_ROOM_HUMIDITY_SENSORS,
+        CONF_ROOM_NAME,
+        CONF_ROOM_TEMP_SENSORS,
+        CONF_STANDBY_RELEASE_POLICY,
+        CONF_TENT_DOOR_SENSOR,
+        SUBENTRY_TYPE_LUNG_ROOM,
+    )
+
+    monkeypatch.setattr(hass.config, "config_dir", str(tmp_path))
+
+    # 1) Validate blueprint YAML schema directly against Home Assistant's BLUEPRINT_SCHEMA
+    bp_rel = "kraut_control/critical_safety_alerts.yaml"
+    bp_raw = await hass.async_add_executor_job(
+        _install_blueprint_for_test,
+        hass.config.config_dir,
+        bp_rel,
+    )
+    BLUEPRINT_SCHEMA(bp_raw)
+
+    persistent_calls: list[dict[str, Any]] = []
+    notify_calls: list[dict[str, Any]] = []
+
+    async def _on_persistent(call: Any) -> None:
+        persistent_calls.append(dict(call.data))
+
+    async def _on_notify(call: Any) -> None:
+        notify_calls.append(dict(call.data))
+
+    async def _noop(_call: Any) -> None:
+        return None
+
+    hass.services.async_register("persistent_notification", "create", _on_persistent)
+    hass.services.async_register("notify", "send_message", _on_notify)
+    for dom, srvs in (
+        ("light", ("turn_on", "turn_off")),
+        ("fan", ("turn_on", "turn_off", "set_percentage")),
+        ("humidifier", ("turn_on", "turn_off")),
+        ("switch", ("turn_on", "turn_off")),
+    ):
+        for srv in srvs:
+            if not hass.services.has_service(dom, srv):
+                hass.services.async_register(dom, srv, _noop)
+
+    hass.states.async_set("sensor.bp_t", "24.0")
+    hass.states.async_set("sensor.bp_h", "55.0")
+    hass.states.async_set("sensor.bp_rt", "21.0")
+    hass.states.async_set("sensor.bp_rh", "50.0")
+    hass.states.async_set("sensor.bp_power", "220.0")
+    hass.states.async_set("binary_sensor.bp_door", "off")
+    hass.states.async_set("light.bp_led", "on")
+    hass.states.async_set(
+        "fan.bp_exhaust",
+        "on",
+        {"percentage": 40, "supported_features": int(FanEntityFeature.SET_SPEED)},
+    )
+    hass.states.async_set("humidifier.bp_hum", "off")
+    hass.states.async_set("switch.bp_room_dehum", "off")
+    hass.states.async_set("notify.grower_phone", "2026-12-10T10:00:00+00:00")
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Blueprint Tent",
+        data={
+            CONF_NAME: "Blueprint Tent",
+            CONF_TEMP_SENSORS: ["sensor.bp_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.bp_h"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_flower",
+            CONF_PHASE_DAY: 10,
+            CONF_GROW_LIGHT: "light.bp_led",
+            CONF_LIGHTS_ON_TIME: "00:00:00",
+            CONF_EXHAUST_FAN: "fan.bp_exhaust",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+            CONF_HUMIDIFIER: "humidifier.bp_hum",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        options={
+            CONF_POWER_SENSOR: "sensor.bp_power",
+            CONF_TENT_DOOR_SENSOR: "binary_sensor.bp_door",
+        },
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Blueprint Room",
+                "unique_id": "blueprint_room",
+                "data": {
+                    CONF_ROOM_NAME: "Blueprint Room",
+                    CONF_ROOM_TEMP_SENSORS: ["sensor.bp_rt"],
+                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.bp_rh"],
+                    CONF_ROOM_DEHUMIDIFIER: "switch.bp_room_dehum",
+                    CONF_MAX_ROOM_RH_PCT: 62.0,
+                    CONF_STANDBY_RELEASE_POLICY: "release_only",
+                },
+            }
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    fault_eid = "binary_sensor.blueprint_tent_device_or_sensor_fault"
+
+    # During startup grace window, even unavailable sensors do NOT trip device_fault!
+    hass.states.async_set("sensor.bp_t", STATE_UNAVAILABLE)
+    await coord.async_refresh()
+    assert hass.states.get(fault_eid).state == "off"  # type: ignore[union-attr]
+    hass.states.async_set("sensor.bp_t", "24.0")
+    await coord.async_refresh()
+
+    # Expire startup grace window
+    entry.runtime_data.startup_grace._started_monotonic = -1000.0
+    await coord.async_refresh()
+    assert hass.states.get(fault_eid).state == "off"  # type: ignore[union-attr]
+
+    # Resolve devices for Blueprint Tent and Blueprint Room
+    dev_reg = dr.async_get(hass)
+    tent_dev = dev_reg.async_get_device_by_identifier((DOMAIN, entry.entry_id), entry.entry_id)
+    assert tent_dev is not None
+    lung_sub = coord.lung_room_subentry
+    assert lung_sub is not None
+    room_dev = dev_reg.async_get_device_by_identifier(
+        (DOMAIN, f"{entry.entry_id}_{lung_sub.subentry_id}"),
+        entry.entry_id,
+    )
+    assert room_dev is not None
+
+    # Validate condensation_risk trigger & condition also target Lung-Room devices
+    lung_trigs = await async_validate_trigger_config(
+        hass,
+        [
+            {
+                "platform": f"{DOMAIN}.condensation_risk",
+                "target": {"device_id": room_dev.id},
+                "options": {"behavior": "each", "for": "00:00:00"},
+            },
+            {
+                "platform": f"{DOMAIN}.device_fault",
+                "target": {"device_id": tent_dev.id},
+                "options": {"behavior": "each", "for": "00:00:00"},
+            },
+        ],
+    )
+    assert len(lung_trigs) == 2
+
+    fault_cond = await async_cond_from_config(
+        hass,
+        {
+            "condition": f"{DOMAIN}.device_fault",
+            "target": {"device_id": tent_dev.id},
+            "options": {"behavior": "any"},
+        },
+    )
+    room_mold_cond = await async_cond_from_config(
+        hass,
+        {
+            "condition": f"{DOMAIN}.condensation_risk",
+            "target": {"device_id": room_dev.id},
+            "options": {"behavior": "any"},
+        },
+    )
+    assert fault_cond(hass) is False
+    assert room_mold_cond(hass) is False
+
+    # Set up real Home Assistant automation using our blueprint!
+    assert await async_setup_component(
+        hass,
+        "automation",
+        {
+            "automation": [
+                {
+                    "alias": "KrautControl Critical Alerts Test",
+                    "use_blueprint": {
+                        "path": bp_rel,
+                        "input": {
+                            "monitored_devices": [tent_dev.id, room_dev.id],
+                            "notify_entities": ["notify.grower_phone"],
+                            "create_persistent_notification": True,
+                            "include_device_fault": True,
+                            "fault_for": "00:00:00",
+                            "include_mold_risk": True,
+                            "mold_for": "00:00:00",
+                            "include_irrigation_lockout": True,
+                        },
+                    },
+                }
+            ]
+        },
+    )
+    await hass.async_block_till_done()
+
+    # A) Actuator outage fires device_fault trigger & sends blueprint notification!
+    hass.states.async_set("fan.bp_exhaust", STATE_UNAVAILABLE)
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    fault_st = hass.states.get(fault_eid)
+    assert fault_st is not None and fault_st.state == "on"
+    assert fault_cond(hass) is True
+    assert "actuator_unavailable" in fault_st.attributes["fault_reasons"]
+    assert "fan.bp_exhaust" in fault_st.attributes["affected_entities"]
+    assert any("Device or sensor fault" in c["title"] for c in persistent_calls)
+    assert any(
+        "fan.bp_exhaust" in c["message"] and c["entity_id"] == ["notify.grower_phone"]
+        for c in notify_calls
+    )
+
+    # Restore exhaust fan -> device_fault clears
+    hass.states.async_set(
+        "fan.bp_exhaust",
+        "on",
+        {"percentage": 40, "supported_features": int(FanEntityFeature.SET_SPEED)},
+    )
+    await coord.async_refresh()
+    assert hass.states.get(fault_eid).state == "off"  # type: ignore[union-attr]
+
+    # B) Lung Room mold risk fires condensation_risk trigger & sends blueprint notification!
+    persistent_calls.clear()
+    notify_calls.clear()
+    hass.states.async_set("sensor.bp_rh", "78.0")
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert room_mold_cond(hass) is True
+    assert any("Condensation / mold risk" in c["title"] for c in persistent_calls)
+    assert any("mold" in c["title"].lower() for c in notify_calls)
+    hass.states.async_set("sensor.bp_rh", "50.0")
+    await coord.async_refresh()
+
+    # C) Cover remaining device_fault branches: sensor_degraded, lung room sensor/actuator,
+    # auxiliary sensor_unavailable, empty_tank, grow_light_no_power, grow_light_stuck_on
+    hass.states.async_set("sensor.bp_t", STATE_UNAVAILABLE)
+    hass.states.async_set("sensor.bp_rt", STATE_UNAVAILABLE)
+    hass.states.async_set("switch.bp_room_dehum", STATE_UNAVAILABLE)
+    hass.states.async_set("binary_sensor.bp_door", STATE_UNAVAILABLE)
+    await coord.async_refresh()
+    st_multi = hass.states.get(fault_eid)
+    assert st_multi is not None and st_multi.state == "on"
+    assert set(st_multi.attributes["fault_reasons"]) >= {
+        "sensor_degraded",
+        "lung_room_sensor_unavailable",
+        "lung_room_actuator_unavailable",
+        "sensor_unavailable",
+    }
+
+    # Restore sensors and test empty_tank + grow_light_no_power
+    hass.states.async_set("sensor.bp_t", "24.0")
+    hass.states.async_set("sensor.bp_rt", "21.0")
+    hass.states.async_set("switch.bp_room_dehum", "off")
+    hass.states.async_set("binary_sensor.bp_door", "off")
+    hass.states.async_set("sensor.bp_h", "25.0")
+    hass.states.async_set("humidifier.bp_hum", "on")
+    hass.states.async_set("sensor.bp_power", "0.0")
+    entry.runtime_data.adapters["humidifier.bp_hum"]._power_sensor_entity_id = "sensor.bp_power"
+    entry.runtime_data.adapters["light.bp_led"]._power_sensor_entity_id = "sensor.bp_power"
+    freezer.tick(timedelta(minutes=2))
+    await coord.async_refresh()
+    st_hw = hass.states.get(fault_eid)
+    assert st_hw is not None and st_hw.state == "on"
+    assert "empty_tank" in st_hw.attributes["fault_reasons"]
+    assert "grow_light_no_power" in st_hw.attributes["fault_reasons"]
+
+    # Test grow_light_stuck_on during drying dark period
+    await coord.async_select_phase_option("drying")
+    hass.states.async_set("sensor.bp_power", "150.0")
+    hass.states.async_set("humidifier.bp_hum", "off")
+    await coord.async_refresh()
+    st_stuck = hass.states.get(fault_eid)
+    assert st_stuck is not None and st_stuck.state == "on"
+    assert "grow_light_stuck_on" in st_stuck.attributes["fault_reasons"]

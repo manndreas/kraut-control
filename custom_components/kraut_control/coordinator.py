@@ -150,8 +150,10 @@ from .engine import (
     ActuatorCommand,
     ActuatorRole,
     ControllerConfig,
+    ControllerStatus,
     CuringContainerSnapshot,
     EffectivePhaseTargets,
+    FusedChannelResult,
     FusionStrategy,
     GeneticsType,
     GrowthPhase,
@@ -188,7 +190,7 @@ from .engine import (
     resolve_effective_targets,
 )
 from .identifiers import config_entry_unique_id
-from .repairs import sync_coordinator_repairs
+from .repairs import collect_referenced_sensor_entities, sync_coordinator_repairs
 from .store import KrautControlStore, LastRunSummary, StoredGrowboxState
 
 _LOGGER = logging.getLogger(__name__)
@@ -417,6 +419,18 @@ class LungRoomDomainCoordinator:
             return room.override_tracker.active_holds(now_utc=now_utc)
         return {}
 
+    def unavailable_room_entities(self, room_key: str | None) -> tuple[str, ...]:
+        """Return watched entity IDs on shared Lung-Room actuators that are unavailable."""
+        if room_key is None or (room := self._rooms.get(room_key)) is None:
+            return ()
+        offline: list[str] = []
+        for adapter in room.adapters.values():
+            for eid in adapter.watched_entity_ids:
+                st = self._hass.states.get(eid)
+                if st is None or st.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+                    offline.append(eid)
+        return tuple(offline)
+
     async def async_update_demand(
         self,
         room_key: str,
@@ -514,6 +528,8 @@ class GrowboxCoordinatorData:
     sensor_degraded: bool
     in_startup_grace: bool
     room_manual_holds: Mapping[str, datetime] = field(default_factory=dict)
+    device_fault_reasons: tuple[str, ...] = ()
+    device_fault_entities: tuple[str, ...] = ()
 
 
 class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
@@ -1102,20 +1118,101 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 now_utc=now_utc,
             )
 
+        in_grace = self.startup_grace.in_grace_period()
+        fault_reasons, fault_entities = self._collect_device_faults(
+            temp_res=temp_res,
+            rh_res=rh_res,
+            result=result,
+            in_startup_grace=in_grace,
+        )
         coord_data = GrowboxCoordinatorData(
             snapshot=snapshot,
             result=result,
             room_arbitration=room_arb,
             irrigation_zones=irrigation_runtimes,
             sensor_degraded=temp_res.degraded or rh_res.degraded,
-            in_startup_grace=self.startup_grace.in_grace_period(),
+            in_startup_grace=in_grace,
             room_manual_holds=self._domain_arbiter.active_room_holds(
                 self._room_key,
                 now_utc=now_utc,
             ),
+            device_fault_reasons=fault_reasons,
+            device_fault_entities=fault_entities,
         )
         sync_coordinator_repairs(self, coord_data)
         return coord_data
+
+    def _collect_device_faults(
+        self,
+        *,
+        temp_res: FusedChannelResult,
+        rh_res: FusedChannelResult,
+        result: TickResult,
+        in_startup_grace: bool,
+    ) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        """Collect active device/sensor outage reasons and affected entity IDs."""
+        if in_startup_grace:
+            return (), ()
+
+        reasons: list[str] = []
+        affected: list[str] = []
+
+        def _add_reason(reason: str) -> None:
+            if reason not in reasons:
+                reasons.append(reason)
+
+        def _add_entity(entity_id: str) -> None:
+            if entity_id not in affected:
+                affected.append(entity_id)
+
+        if temp_res.degraded or rh_res.degraded:
+            _add_reason("sensor_degraded")
+            for eid in (
+                *temp_res.unavailable_sensor_ids,
+                *temp_res.rejected_outlier_ids,
+                *rh_res.unavailable_sensor_ids,
+                *rh_res.rejected_outlier_ids,
+            ):
+                _add_entity(eid)
+
+        for adapter in self.adapters.values():
+            for eid in adapter.watched_entity_ids:
+                st = self.hass.states.get(eid)
+                if st is None or st.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+                    _add_reason("actuator_unavailable")
+                    _add_entity(eid)
+
+        if (lung_sub := self.lung_room_subentry) is not None:
+            for list_key in (CONF_ROOM_TEMP_SENSORS, CONF_ROOM_HUMIDITY_SENSORS):
+                for eid in lung_sub.data.get(list_key, ()):
+                    if isinstance(eid, str) and eid:
+                        st = self.hass.states.get(eid)
+                        if st is None or st.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+                            _add_reason("lung_room_sensor_unavailable")
+                            _add_entity(eid)
+
+        for eid in self._domain_arbiter.unavailable_room_entities(self._room_key):
+            _add_reason("lung_room_actuator_unavailable")
+            _add_entity(eid)
+
+        for eid in sorted(collect_referenced_sensor_entities(self.entry)):
+            if eid in affected:
+                continue
+            st = self.hass.states.get(eid)
+            if st is None or st.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+                _add_reason("sensor_unavailable")
+                _add_entity(eid)
+
+        if result.status is ControllerStatus.FAULT_EMPTY_TANK or any(
+            ev.code.endswith("_tank_empty_or_idle") for ev in result.safety_events
+        ):
+            _add_reason("empty_tank")
+        if any(ev.code == "grow_light_no_power" for ev in result.safety_events):
+            _add_reason("grow_light_no_power")
+        if any(ev.code == "grow_light_stuck_on" for ev in result.safety_events):
+            _add_reason("grow_light_stuck_on")
+
+        return tuple(reasons), tuple(affected)
 
     def _schedule_pulse_wakeup(self, next_utc: datetime | None) -> None:
         """Schedule an exact point-in-time refresh so short watering pulses end on the second."""

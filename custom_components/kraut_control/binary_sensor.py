@@ -3,8 +3,9 @@
 # pyright: reportIncompatibleVariableOverride=false
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
@@ -29,6 +30,7 @@ class KrautControlBinarySensorDescription(BinarySensorEntityDescription):
     """Declarative binary sensor description."""
 
     is_on_fn: Callable[[GrowboxCoordinatorData], bool]
+    extra_attrs_fn: Callable[[GrowboxCoordinatorData], Mapping[str, Any]] | None = None
 
 
 GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, ...] = (
@@ -47,6 +49,17 @@ GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, .
         device_class=BinarySensorDeviceClass.PROBLEM,
         entity_category=EntityCategory.DIAGNOSTIC,
         is_on_fn=lambda d: d.sensor_degraded and not d.in_startup_grace,
+    ),
+    KrautControlBinarySensorDescription(
+        key="device_fault",
+        translation_key="device_fault",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        is_on_fn=lambda d: not d.in_startup_grace and bool(d.device_fault_reasons),
+        extra_attrs_fn=lambda d: {
+            "fault_reasons": list(d.device_fault_reasons),
+            "affected_entities": list(d.device_fault_entities),
+        },
     ),
     KrautControlBinarySensorDescription(
         key="drying_equilibrium_ready",
@@ -109,6 +122,13 @@ class KrautControlBinarySensor(KrautControlEntity, BinarySensorEntity):
     def is_on(self) -> bool:
         """Return True when the diagnostic condition is active."""
         return self.entity_description.is_on_fn(self.coordinator.data)
+
+    @property
+    def extra_state_attributes(self) -> Mapping[str, Any] | None:
+        """Return optional diagnostic attributes."""
+        if self.entity_description.extra_attrs_fn is None:
+            return None
+        return self.entity_description.extra_attrs_fn(self.coordinator.data)
 
 
 class KrautControlCuringBurpBinarySensor(KrautControlEntity, BinarySensorEntity):

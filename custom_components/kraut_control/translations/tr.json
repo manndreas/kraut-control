@@ -740,6 +740,9 @@
       },
       "lung_room_mold_risk": {
         "name": "Oda küf / yoğuşma riski"
+      },
+      "device_fault": {
+        "name": "Cihaz veya sensör arızası"
       }
     },
     "number": {
@@ -901,6 +904,18 @@
           "name": "En az süre"
         }
       }
+    },
+    "device_fault": {
+      "name": "Cihaz veya sensör arızası algılandı",
+      "description": "Yapılandırılmış bir sensör, aktüatör veya cihaz kesinti ya da donanım arızası bildirdiğinde tetiklenir.",
+      "fields": {
+        "behavior": {
+          "name": "Tetikleme koşulu"
+        },
+        "for": {
+          "name": "En az süre"
+        }
+      }
     }
   },
   "conditions": {
@@ -931,6 +946,18 @@
     "curing_burp_needed": {
       "name": "Kürleme kavanozu havalandırması gerekli",
       "description": "Bir kürleme kabının şu anda havalandırma nem eşiğini aşıp aşmadığını kontrol eder.",
+      "fields": {
+        "behavior": {
+          "name": "Koşul sağlanır eğer"
+        },
+        "for": {
+          "name": "En az süre"
+        }
+      }
+    },
+    "device_fault": {
+      "name": "Cihaz veya sensör arızası etkin",
+      "description": "Seçili yetiştirme kabininin şu anda bir sensör, aktüatör veya donanım arızası bildirip bildirmediğini kontrol eder.",
       "fields": {
         "behavior": {
           "name": "Koşul sağlanır eğer"

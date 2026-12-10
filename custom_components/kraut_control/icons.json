@@ -7,6 +7,9 @@
       "curing_burp_needed": {
         "default": "mdi:bottle-tonic-outline"
       },
+      "device_fault": {
+        "default": "mdi:alert-circle-outline"
+      },
       "drying_equilibrium_ready": {
         "default": "mdi:check-decagram"
       },

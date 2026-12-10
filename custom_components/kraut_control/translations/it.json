@@ -740,6 +740,9 @@
       },
       "lung_room_mold_risk": {
         "name": "Rischio muffa / condensa stanza"
+      },
+      "device_fault": {
+        "name": "Guasto dispositivo o sensore"
       }
     },
     "number": {
@@ -901,6 +904,18 @@
           "name": "Per almeno"
         }
       }
+    },
+    "device_fault": {
+      "name": "Guasto dispositivo o sensore rilevato",
+      "description": "Si attiva quando un sensore, attuatore o dispositivo configurato segnala un'interruzione o un guasto hardware.",
+      "fields": {
+        "behavior": {
+          "name": "Attiva quando"
+        },
+        "for": {
+          "name": "Per almeno"
+        }
+      }
     }
   },
   "conditions": {
@@ -931,6 +946,18 @@
     "curing_burp_needed": {
       "name": "Ricambio d'aria barattolo di concia necessario",
       "description": "Verifica se un contenitore di concia supera attualmente la soglia di umidità per il ricambio d'aria.",
+      "fields": {
+        "behavior": {
+          "name": "La condizione è soddisfatta se"
+        },
+        "for": {
+          "name": "Per almeno"
+        }
+      }
+    },
+    "device_fault": {
+      "name": "Guasto dispositivo o sensore attivo",
+      "description": "Verifica se una growbox selezionata segnala attualmente un guasto a sensori, attuatori o hardware.",
       "fields": {
         "behavior": {
           "name": "La condizione è soddisfatta se"

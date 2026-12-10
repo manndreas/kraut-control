@@ -740,6 +740,9 @@
       },
       "lung_room_mold_risk": {
         "name": "Riesgo de moho / condensación en sala"
+      },
+      "device_fault": {
+        "name": "Fallo de dispositivo o sensor"
       }
     },
     "number": {
@@ -901,6 +904,18 @@
           "name": "Durante al menos"
         }
       }
+    },
+    "device_fault": {
+      "name": "Fallo de dispositivo o sensor detectado",
+      "description": "Se activa cuando un sensor, actuador o equipo configurado reporta una desconexión o fallo de hardware.",
+      "fields": {
+        "behavior": {
+          "name": "Activar cuando"
+        },
+        "for": {
+          "name": "Durante al menos"
+        }
+      }
     }
   },
   "conditions": {
@@ -931,6 +946,18 @@
     "curing_burp_needed": {
       "name": "Ventilación del frasco de curado necesaria",
       "description": "Comprueba si un recipiente de curado supera actualmente su umbral de humedad para ventilar.",
+      "fields": {
+        "behavior": {
+          "name": "La condición se cumple si"
+        },
+        "for": {
+          "name": "Durante al menos"
+        }
+      }
+    },
+    "device_fault": {
+      "name": "Fallo de dispositivo o sensor activo",
+      "description": "Comprueba si un armario de cultivo seleccionado reporta actualmente un fallo de sensor, actuador o hardware.",
       "fields": {
         "behavior": {
           "name": "La condición se cumple si"
