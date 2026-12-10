@@ -54,7 +54,7 @@
     },
     "shared_lung_room": {
       "options": {
-        "__new__": "Separaten neuen Lung Room anlegen"
+        "new_room": "Separaten neuen Lung Room anlegen"
       }
     }
   },

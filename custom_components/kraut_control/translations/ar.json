@@ -1,0 +1,933 @@
+{
+  "title": "KrautControl",
+  "selector": {
+    "genetics_type": {
+      "options": {
+        "photoperiod": "حساسة للضوء (إزهار 12/12)",
+        "autoflower": "تلقائية الإزهار (فترة إضاءة نباتية ثابتة)"
+      }
+    },
+    "growth_phase": {
+      "options": {
+        "seedling": "بادرة / عقلة",
+        "early_veg": "نمو خضري مبكر",
+        "late_veg": "نمو خضري متأخر",
+        "stretch": "تمدد / انتقال",
+        "early_flower": "إزهار مبكر / متوسط",
+        "late_flower": "إزهار متأخر / نضج",
+        "drying": "تجفيف (60/60)",
+        "curing": "تعتيق / استعداد"
+      }
+    },
+    "operating_mode": {
+      "options": {
+        "autopilot": "طيار آلي (تحكم نشط)",
+        "advisor": "مستشار / وضع الظل (مراقبة فقط)",
+        "standby": "استعداد (مراقبة فقط)"
+      }
+    },
+    "fusion_strategy": {
+      "options": {
+        "average": "المتوسط عبر المستشعرات",
+        "canopy_priority": "أولوية المظلة (وزن 3x للمظلة)",
+        "worst_case": "أسوأ حالة / حماية الذروة"
+      }
+    },
+    "standby_release_policy": {
+      "options": {
+        "release_only": "تحرير التحكم (تستأنف أتمتة المنزل)",
+        "apply_baseline_preset": "تطبيق الإعداد المسبق الأساسي للغرفة"
+      }
+    },
+    "substrate_type": {
+      "options": {
+        "standard_soil": "تربة قياسية / خليط خث",
+        "living_soil": "تربة حية / حوض عضوي",
+        "coco_rockwool": "ألياف جوز الهند / صوف صخري (Crop Steering)"
+      }
+    },
+    "irrigation_mode": {
+      "options": {
+        "interval": "جدول / فاصل زمني (بدون مسبار تربة)",
+        "moisture_autopilot": "طيار آلي لرطوبة التربة (نبض ونقع)"
+      }
+    },
+    "shared_lung_room": {
+      "options": {
+        "new_room": "إعداد Lung Room جديدة منفصلة"
+      }
+    }
+  },
+  "config": {
+    "step": {
+      "user": {
+        "title": "إعداد صندوق الزراعة (1/3 — الأساسيات)",
+        "description": "اختر مستشعرات درجة الحرارة والرطوبة الأساسية للخيمة، ووراثة النبات، ومرحلة دورة الحياة الحالية.",
+        "data": {
+          "name": "اسم صندوق الزراعة",
+          "temp_sensors": "مستشعر(ات) حرارة الخيمة",
+          "humidity_sensors": "مستشعر(ات) رطوبة الخيمة",
+          "genetics_type": "وراثة النبات",
+          "initial_phase": "مرحلة النمو الحالية",
+          "phase_day": "اليوم الحالي في المرحلة"
+        },
+        "data_description": {
+          "name": "الاسم المعروض لصندوق الزراعة أو خيمة التجفيف أو خزانة الإكثار.",
+          "temp_sensors": "مستشعر حرارة واحد أو أكثر داخل صندوق الزراعة.",
+          "humidity_sensors": "مستشعر رطوبة نسبية واحد أو أكثر داخل صندوق الزراعة.",
+          "genetics_type": "تحافظ النباتات تلقائية الإزهار على جدول الإضاءة الخضري أثناء مراحل الإزهار.",
+          "initial_phase": "وصفة دورة حياة نشطة توفر أهداف VPD ودرجة الحرارة والرطوبة.",
+          "phase_day": "اضبط قيمة أعلى من 1 عند إضافة صندوق زراعة في منتصف الدورة بالفعل."
+        }
+      },
+      "reconfigure": {
+        "title": "إعادة ضبط صندوق الزراعة (1/3 — الأساسيات)",
+        "description": "حدّث اسم صندوق الزراعة أو مستشعرات الخيمة الأساسية أو وضع الوراثة أو المرحلة.",
+        "data": {
+          "name": "اسم صندوق الزراعة",
+          "temp_sensors": "مستشعر(ات) حرارة الخيمة",
+          "humidity_sensors": "مستشعر(ات) رطوبة الخيمة",
+          "genetics_type": "وراثة النبات",
+          "initial_phase": "مرحلة النمو الحالية",
+          "phase_day": "اليوم الحالي في المرحلة"
+        },
+        "data_description": {
+          "name": "الاسم المعروض لصندوق الزراعة أو خيمة التجفيف أو خزانة الإكثار.",
+          "temp_sensors": "مستشعر حرارة واحد أو أكثر داخل صندوق الزراعة.",
+          "humidity_sensors": "مستشعر رطوبة نسبية واحد أو أكثر داخل صندوق الزراعة.",
+          "genetics_type": "تحافظ النباتات تلقائية الإزهار على جدول الإضاءة الخضري أثناء مراحل الإزهار.",
+          "initial_phase": "وصفة دورة حياة نشطة توفر أهداف VPD ودرجة الحرارة والرطوبة.",
+          "phase_day": "اضبط قيمة أعلى من 1 عند إضافة صندوق زراعة في منتصف الدورة بالفعل."
+        }
+      },
+      "actuators": {
+        "title": "المشغلات الأساسية للخيمة (2/3)",
+        "description": "جميع المشغلات اختيارية. أكد وقت تشغيل الإضاءة حتى لا يقطع KrautControl فترة ظلام إزهار نشطة أبداً.",
+        "data": {
+          "grow_light": "مصباح الزراعة أو المخفت",
+          "lights_on_time": "وقت تشغيل الإضاءة اليومي",
+          "exhaust_fan": "مروحة الشفط أو كيان سرعة UIS",
+          "exhaust_mode_select": "محدد وضع المتحكم (اختياري، AC Infinity UIS)",
+          "exhaust_power_sensor": "مستشعر طاقة الشفاط (اختياري)",
+          "carbon_filter_installed": "مرشح كربون نشط (AKF) مركّب",
+          "circulation_fans": "مروحة/مراوح تدوير هواء المظلة"
+        },
+        "data_description": {
+          "grow_light": "مصباح قابل للتبديل أو التعتيم أو قابس ذكي أو قناة رقمية 0-10V.",
+          "lights_on_time": "بداية يوم النبات بالتوقيت المحلي للفترة الضوئية ونقاط ضبط النهار/الليل.",
+          "exhaust_fan": "مروحة السحب الرئيسية أو كيان سرعة رقمي 0-10.",
+          "exhaust_mode_select": "كيان محدد وضع AC Infinity UIS اختياري لاكتشاف تعارضات المتحكم المستقل.",
+          "exhaust_power_sensor": "مستشعر واط اختياري للتحقق من تشغيل المروحة.",
+          "carbon_filter_installed": "يحدد رطوبة البادرات عند 68% RH لمنع تشبع الكربون النشط بالماء.",
+          "circulation_fans": "مروحة مشبك/مظلة واحدة أو أكثر داخل الخيمة."
+        }
+      },
+      "climate": {
+        "title": "مساعدات المناخ والوضع (3/3)",
+        "description": "اربط اختيارياً أجهزة المناخ النشطة واختر البدء بوضع الطيار الآلي أو وضع المستشار (الظل) الخالي من المخاطر.",
+        "data": {
+          "humidifier": "مرطب الخيمة",
+          "dehumidifier": "مزيل رطوبة الخيمة",
+          "heater": "سخان / حصيرة تدفئة الخيمة",
+          "cooler": "مبرد / مكيف الخيمة",
+          "operating_mode": "وضع التشغيل الأولي"
+        },
+        "data_description": {
+          "humidifier": "كيان مرطب أو قابس ذكي اختياري داخل الخيمة.",
+          "dehumidifier": "كيان مزيل رطوبة أو قابس ذكي اختياري.",
+          "heater": "كيان سخان مناخي أو قابس ذكي اختياري.",
+          "cooler": "كيان مكيف هواء أو تبريد نشط اختياري.",
+          "operating_mode": "يتحكم الطيار الآلي في الأجهزة بنشاط؛ بينما يحسب المستشار التوصيات دون تبديل الأجهزة."
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "أدخل اسماً غير فارغ.",
+      "sensors_required": "اختر مستشعراً واحداً على الأقل."
+    },
+    "abort": {
+      "already_configured": "تم إعداد صندوق زراعة بهذا الاسم بالفعل.",
+      "reconfigure_successful": "تم تحديث إعدادات صندوق الزراعة."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "ضبط خيارات صندوق الزراعة",
+        "description": "اختر ضبط معلمات التحكم والراحة أو ربط مستشعرات مساعدة اختيارية.",
+        "menu_options": {
+          "tuning": "التحكم وLeaf VPD وساعات الهدوء",
+          "auxiliary_sensors": "مستشعرات مساعدة اختيارية"
+        }
+      },
+      "tuning": {
+        "title": "التحكم وLeaf VPD وساعات الهدوء",
+        "description": "اضبط دمج المستشعرات المتعددة، وإزاحات حرارة الورقة نهاراً وليلاً، وحماية المنطقة الميتة لمصابيح LED، ومدة التجاوز اليدوي، وساعات الهدوء.",
+        "data": {
+          "fusion_strategy": "استراتيجية دمج المستشعرات المتعددة",
+          "day_leaf_temp_offset_c": "إزاحة حرارة الورقة نهاراً",
+          "night_leaf_temp_offset_c": "إزاحة حرارة الورقة ليلاً",
+          "min_dim_percent": "أدنى مستوى تعتيم LED",
+          "autoflower_hours_on": "ساعات الإضاءة اليومية للتلقائي الإزهار",
+          "propagation_dome_used": "استخدام قبة إكثار للبادرات/العقل",
+          "manual_hold_minutes": "مدة تعليق التجاوز اليدوي",
+          "quiet_hours_enabled": "تفعيل ساعات الهدوء الليلية",
+          "quiet_hours_start": "بداية ساعات الهدوء",
+          "quiet_hours_end": "نهاية ساعات الهدوء",
+          "quiet_max_fan_pct": "أقصى سرعة للمروحة أثناء ساعات الهدوء",
+          "electricity_price_per_kwh": "سعر الكهرباء لكل كيلوواط ساعة"
+        },
+        "data_description": {
+          "fusion_strategy": "كيفية ترجيح مسابير الحرارة/الرطوبة المتعددة داخل الخيمة.",
+          "day_leaf_temp_offset_c": "تبريد الورقة بالنتح تحت إضاءة LED عند عدم وجود مستشعر IR للورقة (عادةً -1.5 °C).",
+          "night_leaf_temp_offset_c": "إزاحة الورقة أثناء إطفاء الإضاءة عندما تكون الثغور مغلقة (عادةً 0.0 °C).",
+          "min_dim_percent": "أدنى أمر تعتيم غير صفري فوق منطقة القطع/الوميض لمحرك LED.",
+          "autoflower_hours_on": "ساعات الإضاءة اليومية المحافظ عليها عبر جميع مراحل النمو والإزهار للنباتات تلقائية الإزهار.",
+          "propagation_dome_used": "يسمح بضبط رطوبة أعلى للبادرات دون تشبع مرشح الكربون في الخيمة.",
+          "manual_hold_minutes": "الدقائق التي يوقف فيها المشغل التحكم التلقائي مؤقتاً بعد تعديلك له يدوياً.",
+          "quiet_hours_enabled": "يحدد سرعة الشفط غير الطارئة أثناء ساعات النوم أو العمل.",
+          "quiet_hours_start": "وقت البدء المحلي لسقف المروحة في ساعات الهدوء.",
+          "quiet_hours_end": "وقت الانتهاء المحلي لسقف المروحة في ساعات الهدوء.",
+          "quiet_max_fan_pct": "السقف الأعلى لسرعة المروحة أثناء ساعات الهدوء ما لم يتم تجاوز حدود الأمان.",
+          "electricity_price_per_kwh": "سعر الوحدة لكل كيلوواط ساعة بعملة Home Assistant لتتبع تكلفة دورة الزراعة."
+        }
+      },
+      "auxiliary_sensors": {
+        "title": "مستشعرات مساعدة اختيارية",
+        "description": "اربط كيانات اختيارية لمستشعر IR للمظلة أو تلامس الباب أو تسرب الأرضية أو PPFD أو CO2 أو الطاقة أو المرجع الخارجي.",
+        "data": {
+          "ir_leaf_temp_sensor": "مستشعر IR لحرارة الورقة",
+          "tent_door_sensor": "مستشعر باب / سحّاب الخيمة",
+          "leak_sensor": "مستشعر تسرب مياه الأرضية",
+          "ppfd_sensor": "مستشعر إضاءة PPFD / Lux للمظلة",
+          "co2_sensor": "مستشعر CO2 للخيمة",
+          "power_sensor": "مستشعر طاقة المصباح / الخيمة",
+          "outdoor_weather_entity": "الطقس الخارجي أو مستشعر مرجعي"
+        },
+        "data_description": {
+          "ir_leaf_temp_sensor": "مستشعر أشعة تحت حمراء مباشر لحرارة أوراق المظلة (مقيد تلقائياً ضمن ±5 °C من حرارة الهواء).",
+          "tent_door_sensor": "يطلق تنبيهات تسرب الضوء في فترة ظلام الإزهار ووضع العناية التلقائي الاختياري.",
+          "leak_sensor": "يقفل فوراً جميع صمامات ومضخات الري عند اكتشاف رطوبة.",
+          "ppfd_sensor": "يقيس تدفق الفوتونات الضوئية الحية لتكامل DLI اليومي بدقة.",
+          "co2_sensor": "يتتبع تركيز CO2 في المظلة بوحدة ppm.",
+          "power_sensor": "يتحقق من معقولية واط مصباح الزراعة ويتتبع استهلاك الطاقة للدورة.",
+          "outdoor_weather_entity": "كيان طقس أو مستشعر خارجي يُستخدم لمقارنة الرطوبة المطلقة الخارجية بالداخلية (g/m³)."
+        }
+      }
+    }
+  },
+  "config_subentries": {
+    "lung_room": {
+      "entry_type": "Lung Room",
+      "initiate_flow": {
+        "user": "إضافة Lung Room",
+        "reconfigure": "ضبط Lung Room"
+      },
+      "step": {
+        "user": {
+          "title": "مشاركة أو إنشاء Lung Room",
+          "description": "قام صندوق زراعة آخر بإعداد Lung Room بالفعل. شاركها بنقرة واحدة ليدير KrautControl عتاد الغرفة المشترك بين الخيام، أو أعدّ غرفة منفصلة.",
+          "data": {
+            "shared_lung_room_source": "إعداد Lung Room"
+          },
+          "data_description": {
+            "shared_lung_room_source": "اختر Lung Room موجودة ومشتركة مع خيمة أخرى في نفس الغرفة، أو أنشئ واحدة جديدة."
+          }
+        },
+        "details": {
+          "title": "ضبط Lung Room",
+          "description": "اربط مستشعرات الغرفة والنوافذ وأجهزة تكييف الغرفة حتى لا تتعارض الخيمة والغرفة أبداً.",
+          "data": {
+            "room_name": "اسم الغرفة",
+            "room_temp_sensors": "مستشعر(ات) حرارة الغرفة",
+            "room_humidity_sensors": "مستشعر(ات) رطوبة الغرفة",
+            "window_sensors": "مستشعر(ات) نافذة / باب الغرفة",
+            "room_ventilation_entity": "تهوية الغرفة (محدد Meltem أو مروحة التغذية)",
+            "room_extract_fan": "مروحة سحب ثانوية للغرفة (اختياري)",
+            "room_dehumidifier": "مزيل رطوبة الغرفة",
+            "room_humidifier": "مرطب الغرفة",
+            "room_climate": "سخان / مكيف الغرفة",
+            "shading_covers": "ستارة/ستائر تظليل النوافذ",
+            "max_room_rh_pct": "سقف العفن في Lung Room (أقصى RH)",
+            "standby_release_policy": "سلوك التحرير في وضع الاستعداد",
+            "standby_baseline_preset": "الإعداد المسبق الأساسي للتهوية"
+          },
+          "data_description": {
+            "room_name": "اسم الغرفة التي تضم صندوق الزراعة (مثل القبو أو المكتب).",
+            "room_temp_sensors": "مستشعر حرارة محيطة واحد أو أكثر في Lung Room.",
+            "room_humidity_sensors": "مستشعر رطوبة محيطة واحد أو أكثر في Lung Room.",
+            "window_sensors": "يوقف التدفئة والتبريد والترطيب النشط للغرفة مؤقتاً أثناء فتح النوافذ.",
+            "room_ventilation_entity": "كيان محدد إعداد مسبق (مثل Meltem) أو مروحة تهوية الغرفة الرئيسية.",
+            "room_extract_fan": "مروحة سحب مقترنة اختيارية لأنظمة HRV ثنائية المراوح.",
+            "room_dehumidifier": "مزيل رطوبة مستقل أو عبر قابس ذكي يكيّف Lung Room.",
+            "room_humidifier": "مرطب غرفة يكيّف هواء السحب.",
+            "room_climate": "صمام حراري للرادياتير (TRV) أو سخان أو مكيف سبليت.",
+            "shading_covers": "ستائر نوافذ تُغلق تلقائياً ضد اكتساب حرارة الشمس الصيفية.",
+            "max_room_rh_pct": "حد رطوبة صارم للغرفة يحمي الجدران والأثاث من التكثف.",
+            "standby_release_policy": "ما يحدث لأجهزة الغرفة المشتركة بمجرد دخول جميع صناديق الزراعة في هذه الغرفة وضع الاستعداد.",
+            "standby_baseline_preset": "اسم الإعداد المسبق المطبق عند اختيار 'تطبيق الإعداد المسبق الأساسي للغرفة' (مثل low)."
+          }
+        },
+        "reconfigure": {
+          "title": "إعادة ضبط Lung Room",
+          "description": "حدّث المستشعرات أو أجهزة تكييف الغرفة أو سقف العفن أو سلوك وضع الاستعداد.",
+          "data": {
+            "room_name": "اسم الغرفة",
+            "room_temp_sensors": "مستشعر(ات) حرارة الغرفة",
+            "room_humidity_sensors": "مستشعر(ات) رطوبة الغرفة",
+            "window_sensors": "مستشعر(ات) نافذة / باب الغرفة",
+            "room_ventilation_entity": "تهوية الغرفة (محدد Meltem أو مروحة التغذية)",
+            "room_extract_fan": "مروحة سحب ثانوية للغرفة (اختياري)",
+            "room_dehumidifier": "مزيل رطوبة الغرفة",
+            "room_humidifier": "مرطب الغرفة",
+            "room_climate": "سخان / مكيف الغرفة",
+            "shading_covers": "ستارة/ستائر تظليل النوافذ",
+            "max_room_rh_pct": "سقف العفن في Lung Room (أقصى RH)",
+            "standby_release_policy": "سلوك التحرير في وضع الاستعداد",
+            "standby_baseline_preset": "الإعداد المسبق الأساسي للتهوية"
+          },
+          "data_description": {
+            "room_name": "اسم الغرفة التي تضم صندوق الزراعة (مثل القبو أو المكتب).",
+            "room_temp_sensors": "مستشعر حرارة محيطة واحد أو أكثر في Lung Room.",
+            "room_humidity_sensors": "مستشعر رطوبة محيطة واحد أو أكثر في Lung Room.",
+            "window_sensors": "يوقف التدفئة والتبريد والترطيب النشط للغرفة مؤقتاً أثناء فتح النوافذ.",
+            "room_ventilation_entity": "كيان محدد إعداد مسبق (مثل Meltem) أو مروحة تهوية الغرفة الرئيسية.",
+            "room_extract_fan": "مروحة سحب مقترنة اختيارية لأنظمة HRV ثنائية المراوح.",
+            "room_dehumidifier": "مزيل رطوبة مستقل أو عبر قابس ذكي يكيّف Lung Room.",
+            "room_humidifier": "مرطب غرفة يكيّف هواء السحب.",
+            "room_climate": "صمام حراري للرادياتير (TRV) أو سخان أو مكيف سبليت.",
+            "shading_covers": "ستائر نوافذ تُغلق تلقائياً ضد اكتساب حرارة الشمس الصيفية.",
+            "max_room_rh_pct": "حد رطوبة صارم للغرفة يحمي الجدران والأثاث من التكثف.",
+            "standby_release_policy": "ما يحدث لأجهزة الغرفة المشتركة بمجرد دخول جميع صناديق الزراعة في هذه الغرفة وضع الاستعداد.",
+            "standby_baseline_preset": "اسم الإعداد المسبق المطبق عند اختيار 'تطبيق الإعداد المسبق الأساسي للغرفة' (مثل low)."
+          }
+        }
+      },
+      "error": {
+        "invalid_name": "أدخل اسم غرفة غير فارغ.",
+        "sensors_required": "اختر مستشعراً واحداً على الأقل."
+      },
+      "abort": {
+        "already_configured": "تم إعداد Lung Room بالفعل لصندوق الزراعة هذا.",
+        "reconfigure_successful": "تم تحديث Lung Room."
+      }
+    },
+    "irrigation_zone": {
+      "entry_type": "منطقة ري",
+      "initiate_flow": {
+        "user": "إضافة منطقة ري",
+        "reconfigure": "ضبط منطقة الري"
+      },
+      "step": {
+        "user": {
+          "title": "إضافة منطقة ري",
+          "description": "أعدّ مضخة خيمة مشتركة أو صمام ري لكل نبتة مع حمايات إلزامية ضد الفيضان.",
+          "data": {
+            "zone_name": "اسم المنطقة",
+            "irrigation_actuator": "مفتاح المضخة أو صمام الملف اللولبي",
+            "substrate_type": "إعداد الركيزة المسبق",
+            "irrigation_mode": "وضع الري",
+            "soil_moisture_sensor": "مستشعر رطوبة التربة (VWC %)",
+            "interval_hours": "الفاصل الزمني المجدول",
+            "pulse_seconds": "مدة النبضة الواحدة",
+            "max_pulse_watchdog_seconds": "مراقب أقصى مدة للنبضة",
+            "daily_max_seconds": "الحد الأقصى اليومي للتشغيل",
+            "reservoir_empty_sensor": "مستشعر عوامة فراغ الخزان",
+            "ec_sensor": "مستشعر EC للخزان / الركيزة",
+            "ph_sensor": "مستشعر pH للخزان",
+            "water_temp_sensor": "مستشعر حرارة ماء الخزان"
+          },
+          "data_description": {
+            "zone_name": "الاسم المعروض لمنطقة الري هذه (مثل الحوض الرئيسي أو الأصيص 1).",
+            "irrigation_actuator": "كيان مفتاح أو صمام يتحكم في تدفق المياه.",
+            "substrate_type": "يحدد حدود الجفاف (dryback) وأزمنة النقع للتربة أو التربة الحية أو جوز الهند/الصوف الصخري.",
+            "irrigation_mode": "الفاصل الزمني يسقي وفق جدول نهاري؛ الطيار الآلي للرطوبة يستخدم دورات النبض والنقع.",
+            "soil_moisture_sensor": "مطلوب للطيار الآلي للرطوبة والتحقق المغلق من استجابة ΔVWC.",
+            "interval_hours": "الساعات بين عمليات السقي النهارية في وضع الجدول / الفاصل الزمني.",
+            "pulse_seconds": "مدة دفعة السقي الواحدة قبل مرحلة النقع.",
+            "max_pulse_watchdog_seconds": "قطع أمان صارم لكل نبضة (يجب أن يكون >= مدة النبضة).",
+            "daily_max_seconds": "أقصى وقت تشغيل يومي للمضخة محفوظ عبر إعادة التشغيل لمنع الفيضانات.",
+            "reservoir_empty_sensor": "مفتاح عوامة اختياري يقفل تشغيل المضخة وهي جافة.",
+            "ec_sensor": "مستشعر EC للقراءة فقط اختياري لمراقبة المغذيات.",
+            "ph_sensor": "مستشعر pH للقراءة فقط اختياري لتنبيهات انحراف الخزان.",
+            "water_temp_sensor": "مستشعر حرارة ماء للقراءة فقط اختياري لحماية الأكسجين المذاب في منطقة الجذور."
+          }
+        },
+        "reconfigure": {
+          "title": "إعادة ضبط منطقة الري",
+          "description": "حدّث إعداد الركيزة المسبق أو وضع السقي أو المسابير أو حدود الأمان ضد الفيضان.",
+          "data": {
+            "zone_name": "اسم المنطقة",
+            "irrigation_actuator": "مفتاح المضخة أو صمام الملف اللولبي",
+            "substrate_type": "إعداد الركيزة المسبق",
+            "irrigation_mode": "وضع الري",
+            "soil_moisture_sensor": "مستشعر رطوبة التربة (VWC %)",
+            "interval_hours": "الفاصل الزمني المجدول",
+            "pulse_seconds": "مدة النبضة الواحدة",
+            "max_pulse_watchdog_seconds": "مراقب أقصى مدة للنبضة",
+            "daily_max_seconds": "الحد الأقصى اليومي للتشغيل",
+            "reservoir_empty_sensor": "مستشعر عوامة فراغ الخزان",
+            "ec_sensor": "مستشعر EC للخزان / الركيزة",
+            "ph_sensor": "مستشعر pH للخزان",
+            "water_temp_sensor": "مستشعر حرارة ماء الخزان"
+          },
+          "data_description": {
+            "zone_name": "الاسم المعروض لمنطقة الري هذه (مثل الحوض الرئيسي أو الأصيص 1).",
+            "irrigation_actuator": "كيان مفتاح أو صمام يتحكم في تدفق المياه.",
+            "substrate_type": "يحدد حدود الجفاف (dryback) وأزمنة النقع للتربة أو التربة الحية أو جوز الهند/الصوف الصخري.",
+            "irrigation_mode": "الفاصل الزمني يسقي وفق جدول نهاري؛ الطيار الآلي للرطوبة يستخدم دورات النبض والنقع.",
+            "soil_moisture_sensor": "مطلوب للطيار الآلي للرطوبة والتحقق المغلق من استجابة ΔVWC.",
+            "interval_hours": "الساعات بين عمليات السقي النهارية في وضع الجدول / الفاصل الزمني.",
+            "pulse_seconds": "مدة دفعة السقي الواحدة قبل مرحلة النقع.",
+            "max_pulse_watchdog_seconds": "قطع أمان صارم لكل نبضة (يجب أن يكون >= مدة النبضة).",
+            "daily_max_seconds": "أقصى وقت تشغيل يومي للمضخة محفوظ عبر إعادة التشغيل لمنع الفيضانات.",
+            "reservoir_empty_sensor": "مفتاح عوامة اختياري يقفل تشغيل المضخة وهي جافة.",
+            "ec_sensor": "مستشعر EC للقراءة فقط اختياري لمراقبة المغذيات.",
+            "ph_sensor": "مستشعر pH للقراءة فقط اختياري لتنبيهات انحراف الخزان.",
+            "water_temp_sensor": "مستشعر حرارة ماء للقراءة فقط اختياري لحماية الأكسجين المذاب في منطقة الجذور."
+          }
+        }
+      },
+      "error": {
+        "invalid_name": "أدخل اسم منطقة غير فارغ.",
+        "moisture_sensor_required": "اختر مستشعر رطوبة التربة لوضع الطيار الآلي لرطوبة التربة.",
+        "watchdog_below_pulse": "يجب أن يكون قطع المراقب أكبر من أو يساوي مدة النبضة.",
+        "daily_cap_below_pulse": "يجب أن يكون الحد الأقصى اليومي للتشغيل أكبر من أو يساوي مدة النبضة."
+      },
+      "abort": {
+        "reconfigure_successful": "تم تحديث منطقة الري."
+      }
+    },
+    "phase_recipe": {
+      "entry_type": "وصفة مرحلة مخصصة",
+      "initiate_flow": {
+        "user": "إضافة وصفة مرحلة مخصصة",
+        "reconfigure": "تعديل وصفة المرحلة"
+      },
+      "step": {
+        "user": {
+          "title": "إضافة وصفة مرحلة مخصصة",
+          "description": "حدد نطاقاً مخصصاً لدرجة الحرارة والرطوبة وLeaf-VPD والفترة الضوئية.",
+          "data": {
+            "recipe_name": "اسم الوصفة",
+            "base_phase": "سلوك المرحلة الأساسية",
+            "photoperiod_hours_on": "ساعات تشغيل الفترة الضوئية",
+            "day_temp_low_c": "أدنى حرارة نهارية",
+            "day_temp_high_c": "أقصى حرارة نهارية",
+            "night_temp_low_c": "أدنى حرارة ليلية",
+            "night_temp_high_c": "أقصى حرارة ليلية",
+            "target_rh_low_pct": "أدنى RH مستهدفة",
+            "target_rh_high_pct": "أقصى RH مستهدفة",
+            "target_vpd_low_kpa": "أدنى Leaf VPD مستهدف",
+            "target_vpd_high_kpa": "أقصى Leaf VPD مستهدف"
+          },
+          "data_description": {
+            "recipe_name": "اسم فريد يظهر في محدد مرحلة صندوق الزراعة.",
+            "base_phase": "يرث حمايات الأمان (مثل أولوية العفن أو قفل إضاءة التجفيف) من هذه المرحلة.",
+            "photoperiod_hours_on": "ساعات الإضاءة اليومية للوراثة الحساسة للضوء (0 للتجفيف في الظلام).",
+            "day_temp_low_c": "الحد الأدنى لنطاق الحرارة أثناء تشغيل الإضاءة.",
+            "day_temp_high_c": "الحد الأعلى لنطاق الحرارة أثناء تشغيل الإضاءة.",
+            "night_temp_low_c": "الحد الأدنى لنطاق الحرارة أثناء إطفاء الإضاءة.",
+            "night_temp_high_c": "الحد الأعلى لنطاق الحرارة أثناء إطفاء الإضاءة.",
+            "target_rh_low_pct": "الحد الأدنى لنطاق الرطوبة النسبية.",
+            "target_rh_high_pct": "الحد الأعلى لنطاق الرطوبة النسبية.",
+            "target_vpd_low_kpa": "الحد الأدنى لنطاق Leaf VPD المستهدف.",
+            "target_vpd_high_kpa": "الحد الأعلى لنطاق Leaf VPD المستهدف."
+          }
+        },
+        "reconfigure": {
+          "title": "تعديل وصفة المرحلة المخصصة",
+          "description": "اضبط الأهداف المخصصة لدرجة الحرارة أو الرطوبة أو Leaf-VPD أو الفترة الضوئية.",
+          "data": {
+            "recipe_name": "اسم الوصفة",
+            "base_phase": "سلوك المرحلة الأساسية",
+            "photoperiod_hours_on": "ساعات تشغيل الفترة الضوئية",
+            "day_temp_low_c": "أدنى حرارة نهارية",
+            "day_temp_high_c": "أقصى حرارة نهارية",
+            "night_temp_low_c": "أدنى حرارة ليلية",
+            "night_temp_high_c": "أقصى حرارة ليلية",
+            "target_rh_low_pct": "أدنى RH مستهدفة",
+            "target_rh_high_pct": "أقصى RH مستهدفة",
+            "target_vpd_low_kpa": "أدنى Leaf VPD مستهدف",
+            "target_vpd_high_kpa": "أقصى Leaf VPD مستهدف"
+          },
+          "data_description": {
+            "recipe_name": "اسم فريد يظهر في محدد مرحلة صندوق الزراعة.",
+            "base_phase": "يرث حمايات الأمان (مثل أولوية العفن أو قفل إضاءة التجفيف) من هذه المرحلة.",
+            "photoperiod_hours_on": "ساعات الإضاءة اليومية للوراثة الحساسة للضوء (0 للتجفيف في الظلام).",
+            "day_temp_low_c": "الحد الأدنى لنطاق الحرارة أثناء تشغيل الإضاءة.",
+            "day_temp_high_c": "الحد الأعلى لنطاق الحرارة أثناء تشغيل الإضاءة.",
+            "night_temp_low_c": "الحد الأدنى لنطاق الحرارة أثناء إطفاء الإضاءة.",
+            "night_temp_high_c": "الحد الأعلى لنطاق الحرارة أثناء إطفاء الإضاءة.",
+            "target_rh_low_pct": "الحد الأدنى لنطاق الرطوبة النسبية.",
+            "target_rh_high_pct": "الحد الأعلى لنطاق الرطوبة النسبية.",
+            "target_vpd_low_kpa": "الحد الأدنى لنطاق Leaf VPD المستهدف.",
+            "target_vpd_high_kpa": "الحد الأعلى لنطاق Leaf VPD المستهدف."
+          }
+        }
+      },
+      "error": {
+        "invalid_name": "أدخل اسم وصفة غير فارغ.",
+        "min_above_max": "يجب أن يكون الهدف الأقصى أكبر من أو يساوي الهدف الأدنى."
+      },
+      "abort": {
+        "reconfigure_successful": "تم تحديث وصفة المرحلة المخصصة."
+      }
+    },
+    "curing_container": {
+      "entry_type": "برطمان / كيس تعتيق",
+      "initiate_flow": {
+        "user": "إضافة برطمان / كيس تعتيق",
+        "reconfigure": "ضبط برطمان / كيس التعتيق"
+      },
+      "step": {
+        "user": {
+          "title": "إضافة برطمان تعتيق / Grove Bag",
+          "description": "راقب مقياس رطوبة BLE داخل برطمان أو كيس تعتيق لتلقي تنبيهات التهوية (burp) التلقائية.",
+          "data": {
+            "container_name": "اسم الحاوية / الصنف",
+            "container_humidity_sensor": "مستشعر رطوبة البرطمان",
+            "container_temp_sensor": "مستشعر حرارة البرطمان (اختياري)",
+            "burp_alert_rh_pct": "عتبة رطوبة تنبيه التهوية"
+          },
+          "data_description": {
+            "container_name": "تسمية لهذا البرطمان أو Grove Bag (مثل البرطمان #1 — Haze).",
+            "container_humidity_sensor": "مستشعر رطوبة BLE أو لاسلكي موضوع داخل الحاوية.",
+            "container_temp_sensor": "مستشعر حرارة اختياري داخل حاوية التعتيق.",
+            "burp_alert_rh_pct": "يطلق تنبيه تهوية (burp) / منع العفن عندما تتجاوز رطوبة البرطمان هذه العتبة."
+          }
+        },
+        "reconfigure": {
+          "title": "إعادة ضبط برطمان التعتيق / Grove Bag",
+          "description": "حدّث مستشعرات الحاوية أو عتبة تنبيه التهوية.",
+          "data": {
+            "container_name": "اسم الحاوية / الصنف",
+            "container_humidity_sensor": "مستشعر رطوبة البرطمان",
+            "container_temp_sensor": "مستشعر حرارة البرطمان (اختياري)",
+            "burp_alert_rh_pct": "عتبة رطوبة تنبيه التهوية"
+          },
+          "data_description": {
+            "container_name": "تسمية لهذا البرطمان أو Grove Bag (مثل البرطمان #1 — Haze).",
+            "container_humidity_sensor": "مستشعر رطوبة BLE أو لاسلكي موضوع داخل الحاوية.",
+            "container_temp_sensor": "مستشعر حرارة اختياري داخل حاوية التعتيق.",
+            "burp_alert_rh_pct": "يطلق تنبيه تهوية (burp) / منع العفن عندما تتجاوز رطوبة البرطمان هذه العتبة."
+          }
+        }
+      },
+      "error": {
+        "invalid_name": "أدخل اسم حاوية غير فارغ."
+      },
+      "abort": {
+        "reconfigure_successful": "تم تحديث حاوية التعتيق."
+      }
+    }
+  },
+  "entity": {
+    "select": {
+      "operating_mode": {
+        "name": "وضع التشغيل",
+        "state": {
+          "autopilot": "طيار آلي",
+          "advisor": "مستشار (ظل)",
+          "standby": "استعداد"
+        }
+      },
+      "growth_phase": {
+        "name": "مرحلة النمو",
+        "state": {
+          "seedling": "بادرة / عقلة",
+          "early_veg": "نمو خضري مبكر",
+          "late_veg": "نمو خضري متأخر",
+          "stretch": "تمدد / انتقال",
+          "early_flower": "إزهار مبكر / متوسط",
+          "late_flower": "إزهار متأخر / نضج",
+          "drying": "تجفيف (60/60)",
+          "curing": "تعتيق / استعداد"
+        }
+      }
+    },
+    "sensor": {
+      "status": {
+        "name": "حالة المتحكم",
+        "state": {
+          "optimal": "مثالي",
+          "cooling_passive": "تبريد (شفط سلبي)",
+          "cooling_active": "تبريد (نشط)",
+          "heating": "تدفئة",
+          "humidifying": "ترطيب",
+          "dehumidifying": "إزالة الرطوبة",
+          "pre_dark_purge": "تطهير الرطوبة قبل الظلام",
+          "paused_door_open": "متوقف مؤقتاً (الباب مفتوح)",
+          "paused_window_open": "متوقف مؤقتاً (نافذة الغرفة مفتوحة)",
+          "paused_maintenance": "توقف للصيانة",
+          "manual_override": "تعليق التجاوز اليدوي",
+          "advisor_observing": "المستشار يراقب",
+          "standby": "استعداد",
+          "fault_empty_tank": "افحص خزان مياه الجهاز",
+          "emergency_thermal_cutoff": "قطع حراري طارئ للإضاءة",
+          "emergency_leak_lockout": "قفل طارئ بسبب تسرب المياه"
+        }
+      },
+      "leaf_vpd": {
+        "name": "Leaf VPD"
+      },
+      "canopy_temperature": {
+        "name": "حرارة المظلة"
+      },
+      "canopy_humidity": {
+        "name": "رطوبة المظلة"
+      },
+      "maintenance_pause_ends_at": {
+        "name": "انتهاء توقف الصيانة"
+      },
+      "manual_hold_ends_at": {
+        "name": "انتهاء التعليق اليدوي"
+      },
+      "phase_day": {
+        "name": "يوم المرحلة"
+      },
+      "run_day": {
+        "name": "يوم دورة النمو"
+      },
+      "dew_point": {
+        "name": "نقطة الندى"
+      },
+      "absolute_humidity": {
+        "name": "الرطوبة المطلقة"
+      },
+      "dew_point_spread": {
+        "name": "هامش نقطة ندى الورقة"
+      },
+      "stability_score": {
+        "name": "درجة استقرار المناخ"
+      },
+      "daily_light_integral": {
+        "name": "التكامل الضوئي اليومي (DLI)"
+      },
+      "carbon_filter_wear_hours": {
+        "name": "التآكل الموزون لمرشح الكربون"
+      },
+      "run_energy": {
+        "name": "طاقة دورة النمو"
+      },
+      "lifetime_energy": {
+        "name": "الطاقة الإجمالية التراكمية"
+      },
+      "run_electricity_cost": {
+        "name": "تكلفة كهرباء دورة النمو"
+      },
+      "lung_room_absolute_humidity": {
+        "name": "الرطوبة المطلقة للغرفة"
+      },
+      "curing_jar_humidity": {
+        "name": "رطوبة البرطمان"
+      },
+      "irrigation_status": {
+        "name": "حالة الري",
+        "state": {
+          "idle": "خامل",
+          "pulsing": "نبضة ري",
+          "soaking": "توقف للنقع",
+          "manual_pulse": "نبضة ري يدوية",
+          "dark_window_blocked": "بانتظار نافذة الري النهارية",
+          "locked_leak": "مقفل (تسرب مياه)",
+          "locked_empty_reservoir": "مقفل (خزان فارغ)",
+          "locked_daily_cap": "مقفل (الحد اليومي للتشغيل)",
+          "locked_pulse_watchdog": "مقفل (مراقب النبضة)",
+          "locked_no_moisture_response": "مقفل (لا استجابة لرطوبة التربة)",
+          "standby": "استعداد"
+        }
+      },
+      "irrigation_daily_runtime": {
+        "name": "مدة الري اليومية"
+      },
+      "soil_moisture": {
+        "name": "رطوبة التربة"
+      },
+      "reservoir_ec": {
+        "name": "EC الخزان"
+      },
+      "reservoir_ph": {
+        "name": "pH الخزان"
+      },
+      "reservoir_water_temperature": {
+        "name": "حرارة ماء الخزان"
+      }
+    },
+    "binary_sensor": {
+      "condensation_risk": {
+        "name": "خطر التكثف / العفن"
+      },
+      "sensor_degraded": {
+        "name": "تدهور دمج المستشعرات"
+      },
+      "drying_equilibrium_ready": {
+        "name": "تم بلوغ توازن التجفيف"
+      },
+      "curing_burp_needed": {
+        "name": "يلزم تهوية (burp) البرطمان"
+      },
+      "irrigation_lockout": {
+        "name": "قفل أمان الري"
+      },
+      "reservoir_nutrient_drift": {
+        "name": "انحراف EC/pH/حرارة الخزان"
+      }
+    },
+    "number": {
+      "day_temp_offset": {
+        "name": "إزاحة الحرارة النهارية"
+      },
+      "night_temp_offset": {
+        "name": "إزاحة الحرارة الليلية"
+      },
+      "vpd_offset": {
+        "name": "إزاحة هدف Leaf VPD"
+      },
+      "day_leaf_temp_offset": {
+        "name": "إزاحة حرارة الورقة نهاراً"
+      },
+      "night_leaf_temp_offset": {
+        "name": "إزاحة حرارة الورقة ليلاً"
+      },
+      "min_exhaust_speed": {
+        "name": "أدنى سرعة للشفاط"
+      },
+      "max_exhaust_speed": {
+        "name": "أقصى سرعة للشفاط"
+      },
+      "sunrise_ramp_duration": {
+        "name": "منحدر الشروق / الغروب"
+      }
+    },
+    "switch": {
+      "quiet_hours_enabled": {
+        "name": "ساعات الهدوء"
+      },
+      "auto_tending_enabled": {
+        "name": "عناية تلقائية عند فتح الباب"
+      },
+      "inspection_dim_enabled": {
+        "name": "تعتيم الفحص"
+      }
+    },
+    "button": {
+      "maintenance_pause": {
+        "name": "توقف للصيانة (30 دقيقة)"
+      },
+      "resume_autopilot": {
+        "name": "استئناف الطيار الآلي"
+      },
+      "inspection_light": {
+        "name": "إضاءة الفحص (10 دقائق)"
+      },
+      "water_now": {
+        "name": "اسقِ الآن (نبضة مقيدة)"
+      },
+      "reset_irrigation_lockout": {
+        "name": "إعادة ضبط قفل الري"
+      }
+    },
+    "climate": {
+      "growbox_climate": {
+        "name": "المناخ"
+      }
+    }
+  },
+  "services": {
+    "start_new_run": {
+      "name": "بدء دورة نمو جديدة",
+      "description": "يؤرشف ملخص دورة النمو الحالية ويعيد ضبط عدادات اليوم والطاقة إلى اليوم 1.",
+      "fields": {
+        "initial_phase": {
+          "name": "مرحلة النمو الأولية",
+          "description": "المرحلة المراد تفعيلها لليوم 1 من الدورة الجديدة."
+        }
+      }
+    },
+    "set_phase_day": {
+      "name": "ضبط يوم المرحلة الحالي",
+      "description": "يضبط عداد الأيام المنقضية لمرحلة النمو النشطة.",
+      "fields": {
+        "phase_day": {
+          "name": "يوم المرحلة",
+          "description": "رقم اليوم في المرحلة الحالية (1–365)."
+        }
+      }
+    },
+    "finish_run": {
+      "name": "إنهاء دورة النمو",
+      "description": "يؤرشف إجمالي الأيام وأيام الإزهار والطاقة ودرجة الاستقرار للدورة وينتقل إلى التجفيف أو التعتيق.",
+      "fields": {
+        "next_phase": {
+          "name": "مرحلة ما بعد الحصاد",
+          "description": "الانتقال إلى تجفيف 60/60 أو التعتيق / الاستعداد."
+        }
+      }
+    },
+    "export_dashboard_config": {
+      "name": "تصدير إعدادات لوحة تحكم Lovelace",
+      "description": "يُرجع لوحة أقسام Lovelace الكاملة متعددة الخيام المولّدة بصيغة YAML أو JSON للتخصيص.",
+      "fields": {
+        "format": {
+          "name": "صيغة الإخراج",
+          "description": "إرجاع نص YAML مع البنية أو بنية JSON فقط."
+        }
+      }
+    }
+  },
+  "triggers": {
+    "condensation_risk": {
+      "name": "تم اكتشاف خطر تكثف أو عفن",
+      "description": "ينطلق عندما يدخل هامش نقطة ندى أوراق المظلة منطقة خطر التكثف.",
+      "fields": {
+        "behavior": {
+          "name": "الانطلاق عندما"
+        },
+        "for": {
+          "name": "لمدة لا تقل عن"
+        }
+      }
+    },
+    "irrigation_lockout": {
+      "name": "تم تفعيل قفل أمان الري",
+      "description": "ينطلق عندما تُقفل منطقة ري بسبب تسرب أو خزان فارغ أو حد يومي أو عدم استجابة الرطوبة.",
+      "fields": {
+        "behavior": {
+          "name": "الانطلاق عندما"
+        },
+        "for": {
+          "name": "لمدة لا تقل عن"
+        }
+      }
+    },
+    "curing_burp_needed": {
+      "name": "يلزم تهوية برطمان التعتيق",
+      "description": "ينطلق عندما يتجاوز برطمان أو كيس تعتيق مراقَب عتبة رطوبة التهوية.",
+      "fields": {
+        "behavior": {
+          "name": "الانطلاق عندما"
+        },
+        "for": {
+          "name": "لمدة لا تقل عن"
+        }
+      }
+    },
+    "drying_equilibrium_ready": {
+      "name": "تم بلوغ توازن التجفيف",
+      "description": "ينطلق عندما تحافظ خيمة تجفيف على رطوبة مستقرة جاهزة للتعبئة في البرطمانات لمدة 24 ساعة.",
+      "fields": {
+        "behavior": {
+          "name": "الانطلاق عندما"
+        },
+        "for": {
+          "name": "لمدة لا تقل عن"
+        }
+      }
+    }
+  },
+  "conditions": {
+    "condensation_risk": {
+      "name": "خطر التكثف أو العفن نشط",
+      "description": "يتحقق مما إذا كان صندوق زراعة محدد يبلغ حالياً عن خطر تكثف أو عفن.",
+      "fields": {
+        "behavior": {
+          "name": "يتحقق الشرط إذا"
+        },
+        "for": {
+          "name": "لمدة لا تقل عن"
+        }
+      }
+    },
+    "irrigation_lockout": {
+      "name": "قفل أمان الري نشط",
+      "description": "يتحقق مما إذا كانت منطقة ري مقفلة حالياً بواسطة مراقب أمان.",
+      "fields": {
+        "behavior": {
+          "name": "يتحقق الشرط إذا"
+        },
+        "for": {
+          "name": "لمدة لا تقل عن"
+        }
+      }
+    },
+    "curing_burp_needed": {
+      "name": "يلزم تهوية برطمان التعتيق",
+      "description": "يتحقق مما إذا كانت حاوية تعتيق تتجاوز حالياً عتبة رطوبة التهوية.",
+      "fields": {
+        "behavior": {
+          "name": "يتحقق الشرط إذا"
+        },
+        "for": {
+          "name": "لمدة لا تقل عن"
+        }
+      }
+    }
+  },
+  "issues": {
+    "missing_source_entity": {
+      "title": "{growbox}: مستشعر المصدر {entity_id} مفقود",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "إعادة ربط كيان المستشعر المفقود",
+            "description": "الكيان `{entity_id}` لم يعد موجوداً في Home Assistant. اختر الكيان البديل لتحديث KrautControl تلقائياً.",
+            "data": {
+              "replacement_entity": "الكيان البديل"
+            },
+            "data_description": {
+              "replacement_entity": "كيان مستشعر جديد يحل محل المستشعر المعاد تسميته أو المحذوف."
+            }
+          }
+        },
+        "abort": {
+          "entry_not_found": "تعذر العثور على إدخال إعدادات صندوق الزراعة."
+        }
+      }
+    },
+    "ac_infinity_mode_conflict": {
+      "title": "{growbox}: تعارض وضع متحكم AC Infinity على {entity_id}",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "تبديل منفذ AC Infinity إلى تحكم HA اليدوي",
+            "description": "يعمل `{entity_id}` حالياً بوضع متحكم داخلي مستقل (Auto/VPD/Schedule). أرسل للتبديل إلى الوضع اليدوي `On` حتى يتمكن KrautControl من تنظيم السرعة بسلاسة."
+          }
+        }
+      }
+    },
+    "empty_appliance_tank": {
+      "title": "{growbox}: خزان المرطب أو مزيل الرطوبة فارغ على الأرجح",
+      "description": "يسحب جهاز مناخي نشط ما يقارب صفر واط. املأ خزان المياه أو أفرغه وأكد لمسح هذا الإشعار."
+    },
+    "irrigation_zone_lockout": {
+      "title": "{growbox}: منطقة الري {zone} مقفلة ({reason})",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "إعادة ضبط قفل أمان الري",
+            "description": "افحص النقاطات وموضع مسبار رطوبة التربة ومستوى الماء في الخزان وأرضية الخيمة قبل مسح قفل الأمان."
+          }
+        },
+        "abort": {
+          "entry_not_found": "تعذر العثور على إدخال إعدادات صندوق الزراعة."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "no_target_growbox_found": {
+      "message": "لم يطابق أي صندوق زراعة KrautControl محمّل المنطقة أو الجهاز أو الكيان المحدد."
+    }
+  },
+  "system_health": {
+    "info": {
+      "loaded_growboxes": "صناديق الزراعة المحمّلة",
+      "autopilot_growboxes": "صناديق الزراعة في وضع الطيار الآلي",
+      "shared_lung_rooms": "حكّام Lung Room النشطون",
+      "configured_irrigation_zones": "مناطق الري المضبوطة",
+      "active_safety_lockouts": "أقفال الري النشطة",
+      "degraded_sensor_zones": "المناطق ذات المستشعرات المتدهورة"
+    }
+  }
+}

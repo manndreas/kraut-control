@@ -1,0 +1,933 @@
+{
+  "title": "KrautControl",
+  "selector": {
+    "genetics_type": {
+      "options": {
+        "photoperiod": "Fotoperiódica (floração 12/12)",
+        "autoflower": "Autoflorescente (fotoperíodo vegetativo constante)"
+      }
+    },
+    "growth_phase": {
+      "options": {
+        "seedling": "Plântula / Estaca",
+        "early_veg": "Vegetativo inicial",
+        "late_veg": "Vegetativo tardio",
+        "stretch": "Estiramento / Transição",
+        "early_flower": "Floração inicial / média",
+        "late_flower": "Floração tardia / Maturação",
+        "drying": "Secagem (60/60)",
+        "curing": "Cura / Em espera"
+      }
+    },
+    "operating_mode": {
+      "options": {
+        "autopilot": "Piloto automático (Controlo ativo)",
+        "advisor": "Consultor / Modo sombra (Apenas observar)",
+        "standby": "Em espera (Apenas monitorização)"
+      }
+    },
+    "fusion_strategy": {
+      "options": {
+        "average": "Média entre sensores",
+        "canopy_priority": "Prioridade do dossel (peso 3x no dossel)",
+        "worst_case": "Pior caso / Proteção de picos"
+      }
+    },
+    "standby_release_policy": {
+      "options": {
+        "release_only": "Libertar controlo (a automação da casa retoma)",
+        "apply_baseline_preset": "Aplicar predefinição base da divisão"
+      }
+    },
+    "substrate_type": {
+      "options": {
+        "standard_soil": "Solo padrão / Mistura de turfa",
+        "living_soil": "Solo vivo / Cama orgânica",
+        "coco_rockwool": "Fibra de coco / Lã de rocha (Crop Steering)"
+      }
+    },
+    "irrigation_mode": {
+      "options": {
+        "interval": "Horário / Intervalo (sem sonda de solo)",
+        "moisture_autopilot": "Piloto automático de humidade do solo (Pulso e absorção)"
+      }
+    },
+    "shared_lung_room": {
+      "options": {
+        "new_room": "Configurar um novo Lung Room separado"
+      }
+    }
+  },
+  "config": {
+    "step": {
+      "user": {
+        "title": "Configurar Growbox (1/3 — Básico)",
+        "description": "Selecione os sensores principais de temperatura e humidade da tenda, a genética da planta e a fase atual do ciclo de vida.",
+        "data": {
+          "name": "Nome da Growbox",
+          "temp_sensors": "Sensor(es) de temperatura da tenda",
+          "humidity_sensors": "Sensor(es) de humidade da tenda",
+          "genetics_type": "Genética da planta",
+          "initial_phase": "Fase de crescimento atual",
+          "phase_day": "Dia atual na fase"
+        },
+        "data_description": {
+          "name": "Nome de exibição para esta growbox, tenda de secagem ou armário de propagação.",
+          "temp_sensors": "Um ou mais sensores de temperatura dentro da growbox.",
+          "humidity_sensors": "Um ou mais sensores de humidade relativa dentro da growbox.",
+          "genetics_type": "As autoflorescentes mantêm o horário de luz vegetativo durante as fases de floração.",
+          "initial_phase": "Receita ativa do ciclo de vida com alvos de VPD, temperatura e humidade.",
+          "phase_day": "Defina superior a 1 ao integrar uma growbox que já está a meio do cultivo."
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigurar Growbox (1/3 — Básico)",
+        "description": "Atualize o nome da growbox, sensores principais da tenda, modo genético ou fase.",
+        "data": {
+          "name": "Nome da Growbox",
+          "temp_sensors": "Sensor(es) de temperatura da tenda",
+          "humidity_sensors": "Sensor(es) de humidade da tenda",
+          "genetics_type": "Genética da planta",
+          "initial_phase": "Fase de crescimento atual",
+          "phase_day": "Dia atual na fase"
+        },
+        "data_description": {
+          "name": "Nome de exibição para esta growbox, tenda de secagem ou armário de propagação.",
+          "temp_sensors": "Um ou mais sensores de temperatura dentro da growbox.",
+          "humidity_sensors": "Um ou mais sensores de humidade relativa dentro da growbox.",
+          "genetics_type": "As autoflorescentes mantêm o horário de luz vegetativo durante as fases de floração.",
+          "initial_phase": "Receita ativa do ciclo de vida com alvos de VPD, temperatura e humidade.",
+          "phase_day": "Defina superior a 1 ao integrar uma growbox que já está a meio do cultivo."
+        }
+      },
+      "actuators": {
+        "title": "Atuadores principais da tenda (2/3)",
+        "description": "Todos os atuadores são opcionais. Confirme a hora de ligar as luzes para que o KrautControl nunca interrompa um período escuro ativo de floração.",
+        "data": {
+          "grow_light": "Luz de cultivo ou regulador",
+          "lights_on_time": "Hora diária de ligar as luzes",
+          "exhaust_fan": "Exaustor ou entidade de velocidade UIS",
+          "exhaust_mode_select": "Seletor de modo do controlador (opcional, AC Infinity UIS)",
+          "exhaust_power_sensor": "Sensor de potência do exaustor (opcional)",
+          "carbon_filter_installed": "Filtro de carvão ativado (AKF) instalado",
+          "circulation_fans": "Ventoinha(s) de circulação do dossel"
+        },
+        "data_description": {
+          "grow_light": "Luz comutável ou regulável, tomada inteligente ou canal numérico 0-10V.",
+          "lights_on_time": "Hora local de início do dia da planta para fotoperíodo e valores de referência dia/noite.",
+          "exhaust_fan": "Exaustor principal ou entidade numérica de velocidade 0-10.",
+          "exhaust_mode_select": "Entidade seletora de modo AC Infinity UIS opcional para detetar conflitos com o controlador autónomo.",
+          "exhaust_power_sensor": "Sensor de potência em watts opcional para verificar o funcionamento da ventoinha.",
+          "carbon_filter_installed": "Limita a humidade de plântulas a 68% HR para evitar saturar o carvão ativado.",
+          "circulation_fans": "Uma ou mais ventoinhas de clipe/dossel dentro da tenda."
+        }
+      },
+      "climate": {
+        "title": "Auxiliares climáticos e modo (3/3)",
+        "description": "Associe opcionalmente equipamentos climáticos ativos e escolha iniciar em Piloto automático ou no Modo Consultor (Sombra) sem riscos.",
+        "data": {
+          "humidifier": "Humidificador da tenda",
+          "dehumidifier": "Desumidificador da tenda",
+          "heater": "Aquecedor / tapete térmico da tenda",
+          "cooler": "Refrigerador / ar condicionado da tenda",
+          "operating_mode": "Modo de operação inicial"
+        },
+        "data_description": {
+          "humidifier": "Entidade de humidificador ou tomada inteligente opcional dentro da tenda.",
+          "dehumidifier": "Entidade de desumidificador ou tomada inteligente opcional.",
+          "heater": "Entidade climática de aquecedor ou tomada inteligente opcional.",
+          "cooler": "Entidade de ar condicionado ou refrigeração ativa opcional.",
+          "operating_mode": "O Piloto automático controla o hardware ativamente; o Consultor calcula recomendações sem comutar dispositivos."
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "Introduza um nome não vazio.",
+      "sensors_required": "Selecione pelo menos um sensor."
+    },
+    "abort": {
+      "already_configured": "Já existe uma growbox configurada com este nome.",
+      "reconfigure_successful": "Configuração da growbox atualizada."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Configurar opções da Growbox",
+        "description": "Escolha entre ajustar parâmetros de controlo e conforto ou associar sensores auxiliares opcionais.",
+        "menu_options": {
+          "tuning": "Controlo, VPD foliar e horas de silêncio",
+          "auxiliary_sensors": "Sensores auxiliares opcionais"
+        }
+      },
+      "tuning": {
+        "title": "Controlo, VPD foliar e horas de silêncio",
+        "description": "Ajuste a fusão multissensor, desvios estomáticos diurnos/noturnos das folhas, proteção da zona morta LED, duração da substituição manual e horas de silêncio.",
+        "data": {
+          "fusion_strategy": "Estratégia de fusão multissensor",
+          "day_leaf_temp_offset_c": "Desvio diurno da temperatura foliar",
+          "night_leaf_temp_offset_c": "Desvio noturno da temperatura foliar",
+          "min_dim_percent": "Nível mínimo de regulação LED",
+          "autoflower_hours_on": "Horas diárias de luz para autoflorescentes",
+          "propagation_dome_used": "Cúpula de propagação usada para plântulas/estacas",
+          "manual_hold_minutes": "Duração de retenção por substituição manual",
+          "quiet_hours_enabled": "Ativar horas de silêncio noturnas",
+          "quiet_hours_start": "Início das horas de silêncio",
+          "quiet_hours_end": "Fim das horas de silêncio",
+          "quiet_max_fan_pct": "Velocidade máxima da ventoinha nas horas de silêncio",
+          "electricity_price_per_kwh": "Preço da eletricidade por kWh"
+        },
+        "data_description": {
+          "fusion_strategy": "Como múltiplas sondas de temperatura/humidade na tenda são ponderadas.",
+          "day_leaf_temp_offset_c": "Arrefecimento foliar por transpiração sob LEDs sem sensor IR de folha (tipicamente -1,5 °C).",
+          "night_leaf_temp_offset_c": "Desvio foliar com luzes apagadas quando os estomas estão fechados (tipicamente 0,0 °C).",
+          "min_dim_percent": "Menor comando de regulação não nulo acima da zona de corte/cintilação do driver LED.",
+          "autoflower_hours_on": "Horas de luz diárias mantidas em todas as fases vegetativas e de floração para autoflorescentes.",
+          "propagation_dome_used": "Permite alvos de humidade mais elevados para plântulas sem saturar o filtro de carvão da tenda.",
+          "manual_hold_minutes": "Minutos que um atuador pausa o controlo automático após um ajuste manual.",
+          "quiet_hours_enabled": "Limita a velocidade de exaustão não emergencial durante horas de sono ou trabalho.",
+          "quiet_hours_start": "Hora local de início do limite da ventoinha nas horas de silêncio.",
+          "quiet_hours_end": "Hora local de fim do limite da ventoinha nas horas de silêncio.",
+          "quiet_max_fan_pct": "Teto de velocidade da ventoinha durante as horas de silêncio salvo se limites de segurança forem excedidos.",
+          "electricity_price_per_kwh": "Preço unitário por kWh na sua moeda do Home Assistant para cálculo de custos do cultivo."
+        }
+      },
+      "auxiliary_sensors": {
+        "title": "Sensores auxiliares opcionais",
+        "description": "Associe entidades opcionais de IR do dossel, contacto de porta, fuga no chão, PPFD, CO2, potência ou referência exterior.",
+        "data": {
+          "ir_leaf_temp_sensor": "Sensor IR de temperatura foliar",
+          "tent_door_sensor": "Sensor de porta / fecho da tenda",
+          "leak_sensor": "Sensor de fuga de água no chão",
+          "ppfd_sensor": "Sensor de luz PPFD / Lux do dossel",
+          "co2_sensor": "Sensor de CO2 da tenda",
+          "power_sensor": "Sensor de potência da luz / tenda",
+          "outdoor_weather_entity": "Meteorologia exterior ou sensor de referência"
+        },
+        "data_description": {
+          "ir_leaf_temp_sensor": "Sensor infravermelho direto da temperatura foliar do dossel (limitado automaticamente a ±5 °C da temperatura do ar).",
+          "tent_door_sensor": "Aciona alertas de fuga de luz no período escuro da floração e modo opcional de manutenção mãos-livres.",
+          "leak_sensor": "Bloqueia imediatamente todas as válvulas e bombas de rega quando é detetada humidade.",
+          "ppfd_sensor": "Mede o fluxo de fotões fotossintéticos em direto para integração precisa do DLI diário.",
+          "co2_sensor": "Monitoriza a concentração de CO2 no dossel em ppm.",
+          "power_sensor": "Verifica a plausibilidade da potência da luz e regista o consumo de energia do cultivo.",
+          "outdoor_weather_entity": "Entidade meteorológica ou sensor exterior usado para comparar a humidade absoluta exterior vs. interior (g/m³)."
+        }
+      }
+    }
+  },
+  "config_subentries": {
+    "lung_room": {
+      "entry_type": "Lung Room",
+      "initiate_flow": {
+        "user": "Adicionar Lung Room",
+        "reconfigure": "Configurar Lung Room"
+      },
+      "step": {
+        "user": {
+          "title": "Partilhar ou criar Lung Room",
+          "description": "Outra growbox já configurou um Lung Room. Partilhe-o num clique para o KrautControl arbitrar o hardware partilhado entre tendas, ou configure uma divisão separada.",
+          "data": {
+            "shared_lung_room_source": "Configuração do Lung Room"
+          },
+          "data_description": {
+            "shared_lung_room_source": "Selecione um Lung Room existente partilhado com outra tenda na mesma divisão, ou crie um novo."
+          }
+        },
+        "details": {
+          "title": "Configurar Lung Room",
+          "description": "Associe sensores da divisão, janelas e equipamentos de climatização para que tenda e divisão nunca lutem entre si.",
+          "data": {
+            "room_name": "Nome da divisão",
+            "room_temp_sensors": "Sensor(es) de temperatura da divisão",
+            "room_humidity_sensors": "Sensor(es) de humidade da divisão",
+            "window_sensors": "Sensor(es) de janela / porta da divisão",
+            "room_ventilation_entity": "Ventilação da divisão (seletor Meltem ou ventoinha de insuflação)",
+            "room_extract_fan": "Exaustor secundário da divisão (opcional)",
+            "room_dehumidifier": "Desumidificador da divisão",
+            "room_humidifier": "Humidificador da divisão",
+            "room_climate": "Aquecedor / ar condicionado da divisão",
+            "shading_covers": "Estore(s) / sombreamento de janelas",
+            "max_room_rh_pct": "Teto antimofo do Lung Room (HR máx.)",
+            "standby_release_policy": "Comportamento ao entrar em Standby",
+            "standby_baseline_preset": "Predefinição base de ventilação"
+          },
+          "data_description": {
+            "room_name": "Nome da divisão onde se encontra a growbox (ex.: Cave ou Escritório).",
+            "room_temp_sensors": "Um ou mais sensores de temperatura ambiente no Lung Room.",
+            "room_humidity_sensors": "Um ou mais sensores de humidade ambiente no Lung Room.",
+            "window_sensors": "Pausa aquecimento, arrefecimento e humidificação ativos da divisão enquanto as janelas estiverem abertas.",
+            "room_ventilation_entity": "Entidade seletora de predefinição (ex.: Meltem) ou ventoinha principal de ventilação da divisão.",
+            "room_extract_fan": "Exaustor emparelhado opcional para sistemas HRV de dupla ventoinha.",
+            "room_dehumidifier": "Desumidificador autónomo ou com tomada inteligente que condiciona o Lung Room.",
+            "room_humidifier": "Humidificador da divisão que condiciona o ar de admissão.",
+            "room_climate": "Válvula termostática de radiador (TRV), aquecedor ou ar condicionado split.",
+            "shading_covers": "Estores fechados automaticamente contra o ganho térmico solar de verão.",
+            "max_room_rh_pct": "Limite rígido de humidade da divisão que protege paredes e móveis contra condensação.",
+            "standby_release_policy": "O que acontece ao hardware partilhado quando todas as growboxes desta divisão entram em Standby.",
+            "standby_baseline_preset": "Nome da predefinição aplicada quando 'Aplicar predefinição base da divisão' é selecionado (ex.: low)."
+          }
+        },
+        "reconfigure": {
+          "title": "Reconfigurar Lung Room",
+          "description": "Atualize sensores, equipamentos de climatização da divisão, teto antimofo ou comportamento em Standby.",
+          "data": {
+            "room_name": "Nome da divisão",
+            "room_temp_sensors": "Sensor(es) de temperatura da divisão",
+            "room_humidity_sensors": "Sensor(es) de humidade da divisão",
+            "window_sensors": "Sensor(es) de janela / porta da divisão",
+            "room_ventilation_entity": "Ventilação da divisão (seletor Meltem ou ventoinha de insuflação)",
+            "room_extract_fan": "Exaustor secundário da divisão (opcional)",
+            "room_dehumidifier": "Desumidificador da divisão",
+            "room_humidifier": "Humidificador da divisão",
+            "room_climate": "Aquecedor / ar condicionado da divisão",
+            "shading_covers": "Estore(s) / sombreamento de janelas",
+            "max_room_rh_pct": "Teto antimofo do Lung Room (HR máx.)",
+            "standby_release_policy": "Comportamento ao entrar em Standby",
+            "standby_baseline_preset": "Predefinição base de ventilação"
+          },
+          "data_description": {
+            "room_name": "Nome da divisão onde se encontra a growbox (ex.: Cave ou Escritório).",
+            "room_temp_sensors": "Um ou mais sensores de temperatura ambiente no Lung Room.",
+            "room_humidity_sensors": "Um ou mais sensores de humidade ambiente no Lung Room.",
+            "window_sensors": "Pausa aquecimento, arrefecimento e humidificação ativos da divisão enquanto as janelas estiverem abertas.",
+            "room_ventilation_entity": "Entidade seletora de predefinição (ex.: Meltem) ou ventoinha principal de ventilação da divisão.",
+            "room_extract_fan": "Exaustor emparelhado opcional para sistemas HRV de dupla ventoinha.",
+            "room_dehumidifier": "Desumidificador autónomo ou com tomada inteligente que condiciona o Lung Room.",
+            "room_humidifier": "Humidificador da divisão que condiciona o ar de admissão.",
+            "room_climate": "Válvula termostática de radiador (TRV), aquecedor ou ar condicionado split.",
+            "shading_covers": "Estores fechados automaticamente contra o ganho térmico solar de verão.",
+            "max_room_rh_pct": "Limite rígido de humidade da divisão que protege paredes e móveis contra condensação.",
+            "standby_release_policy": "O que acontece ao hardware partilhado quando todas as growboxes desta divisão entram em Standby.",
+            "standby_baseline_preset": "Nome da predefinição aplicada quando 'Aplicar predefinição base da divisão' é selecionado (ex.: low)."
+          }
+        }
+      },
+      "error": {
+        "invalid_name": "Introduza um nome de divisão não vazio.",
+        "sensors_required": "Selecione pelo menos um sensor."
+      },
+      "abort": {
+        "already_configured": "Já existe um Lung Room configurado para esta growbox.",
+        "reconfigure_successful": "Lung Room atualizado."
+      }
+    },
+    "irrigation_zone": {
+      "entry_type": "Zona de rega",
+      "initiate_flow": {
+        "user": "Adicionar zona de rega",
+        "reconfigure": "Configurar zona de rega"
+      },
+      "step": {
+        "user": {
+          "title": "Adicionar zona de rega",
+          "description": "Configure uma bomba partilhada da tenda ou uma válvula por planta com proteções obrigatórias contra inundações.",
+          "data": {
+            "zone_name": "Nome da zona",
+            "irrigation_actuator": "Interruptor da bomba ou eletroválvula",
+            "substrate_type": "Predefinição de substrato",
+            "irrigation_mode": "Modo de rega",
+            "soil_moisture_sensor": "Sensor de humidade do solo (VWC %)",
+            "interval_hours": "Intervalo programado",
+            "pulse_seconds": "Duração de pulso único",
+            "max_pulse_watchdog_seconds": "Watchdog de duração máxima de pulso",
+            "daily_max_seconds": "Limite máximo de funcionamento diário",
+            "reservoir_empty_sensor": "Sensor flutuador de reservatório vazio",
+            "ec_sensor": "Sensor de EC do reservatório / substrato",
+            "ph_sensor": "Sensor de pH do reservatório",
+            "water_temp_sensor": "Sensor de temperatura da água do reservatório"
+          },
+          "data_description": {
+            "zone_name": "Nome de exibição para esta zona de rega (ex.: Cama principal ou Vaso 1).",
+            "irrigation_actuator": "Entidade de interruptor ou válvula que controla o fluxo de água.",
+            "substrate_type": "Seleciona limites de secagem (dryback) e tempos de absorção para Solo, Solo vivo ou Coco/Lã de rocha.",
+            "irrigation_mode": "Intervalo rega segundo horário diurno; Piloto automático de humidade usa ciclos de Pulso e absorção.",
+            "soil_moisture_sensor": "Necessário para Piloto automático de humidade e verificação em malha fechada da resposta ΔVWC.",
+            "interval_hours": "Horas entre regas diurnas no modo Horário / Intervalo.",
+            "pulse_seconds": "Duração de uma descarga única de rega antes da absorção.",
+            "max_pulse_watchdog_seconds": "Corte de segurança rígido por pulso (deve ser >= duração do pulso).",
+            "daily_max_seconds": "Tempo máximo diário da bomba persistido após reinício para evitar inundações.",
+            "reservoir_empty_sensor": "Interruptor flutuador opcional que bloqueia o funcionamento a seco da bomba.",
+            "ec_sensor": "Sensor de EC só de leitura opcional para monitorização de nutrientes.",
+            "ph_sensor": "Sensor de pH só de leitura opcional para alertas de desvio do reservatório.",
+            "water_temp_sensor": "Sensor de temperatura da água só de leitura opcional para proteger o oxigénio dissolvido nas raízes."
+          }
+        },
+        "reconfigure": {
+          "title": "Reconfigurar zona de rega",
+          "description": "Atualize a predefinição de substrato, modo de rega, sondas ou limites de segurança contra inundações.",
+          "data": {
+            "zone_name": "Nome da zona",
+            "irrigation_actuator": "Interruptor da bomba ou eletroválvula",
+            "substrate_type": "Predefinição de substrato",
+            "irrigation_mode": "Modo de rega",
+            "soil_moisture_sensor": "Sensor de humidade do solo (VWC %)",
+            "interval_hours": "Intervalo programado",
+            "pulse_seconds": "Duração de pulso único",
+            "max_pulse_watchdog_seconds": "Watchdog de duração máxima de pulso",
+            "daily_max_seconds": "Limite máximo de funcionamento diário",
+            "reservoir_empty_sensor": "Sensor flutuador de reservatório vazio",
+            "ec_sensor": "Sensor de EC do reservatório / substrato",
+            "ph_sensor": "Sensor de pH do reservatório",
+            "water_temp_sensor": "Sensor de temperatura da água do reservatório"
+          },
+          "data_description": {
+            "zone_name": "Nome de exibição para esta zona de rega (ex.: Cama principal ou Vaso 1).",
+            "irrigation_actuator": "Entidade de interruptor ou válvula que controla o fluxo de água.",
+            "substrate_type": "Seleciona limites de secagem (dryback) e tempos de absorção para Solo, Solo vivo ou Coco/Lã de rocha.",
+            "irrigation_mode": "Intervalo rega segundo horário diurno; Piloto automático de humidade usa ciclos de Pulso e absorção.",
+            "soil_moisture_sensor": "Necessário para Piloto automático de humidade e verificação em malha fechada da resposta ΔVWC.",
+            "interval_hours": "Horas entre regas diurnas no modo Horário / Intervalo.",
+            "pulse_seconds": "Duração de uma descarga única de rega antes da absorção.",
+            "max_pulse_watchdog_seconds": "Corte de segurança rígido por pulso (deve ser >= duração do pulso).",
+            "daily_max_seconds": "Tempo máximo diário da bomba persistido após reinício para evitar inundações.",
+            "reservoir_empty_sensor": "Interruptor flutuador opcional que bloqueia o funcionamento a seco da bomba.",
+            "ec_sensor": "Sensor de EC só de leitura opcional para monitorização de nutrientes.",
+            "ph_sensor": "Sensor de pH só de leitura opcional para alertas de desvio do reservatório.",
+            "water_temp_sensor": "Sensor de temperatura da água só de leitura opcional para proteger o oxigénio dissolvido nas raízes."
+          }
+        }
+      },
+      "error": {
+        "invalid_name": "Introduza um nome de zona não vazio.",
+        "moisture_sensor_required": "Selecione um sensor de humidade do solo para o modo Piloto automático de humidade.",
+        "watchdog_below_pulse": "O corte do watchdog deve ser maior ou igual à duração do pulso.",
+        "daily_cap_below_pulse": "O tempo máximo diário deve ser maior ou igual à duração do pulso."
+      },
+      "abort": {
+        "reconfigure_successful": "Zona de rega atualizada."
+      }
+    },
+    "phase_recipe": {
+      "entry_type": "Receita de fase personalizada",
+      "initiate_flow": {
+        "user": "Adicionar receita de fase personalizada",
+        "reconfigure": "Editar receita de fase"
+      },
+      "step": {
+        "user": {
+          "title": "Adicionar receita de fase personalizada",
+          "description": "Defina um corredor personalizado de temperatura, humidade, Leaf-VPD e fotoperíodo.",
+          "data": {
+            "recipe_name": "Nome da receita",
+            "base_phase": "Comportamento da fase base",
+            "photoperiod_hours_on": "Horas de luz do fotoperíodo",
+            "day_temp_low_c": "Temperatura diurna mínima",
+            "day_temp_high_c": "Temperatura diurna máxima",
+            "night_temp_low_c": "Temperatura noturna mínima",
+            "night_temp_high_c": "Temperatura notturna máxima",
+            "target_rh_low_pct": "HR alvo mínima",
+            "target_rh_high_pct": "HR alvo máxima",
+            "target_vpd_low_kpa": "Leaf VPD alvo mínimo",
+            "target_vpd_high_kpa": "Leaf VPD alvo máximo"
+          },
+          "data_description": {
+            "recipe_name": "Nome único apresentado no seletor de fase da growbox.",
+            "base_phase": "Herda proteções de segurança (como prioridade antimofo ou bloqueio de luz na secagem) desta fase.",
+            "photoperiod_hours_on": "Horas diárias de luz para genética fotoperiódica (0 para secagem no escuro).",
+            "day_temp_low_c": "Limite inferior do corredor de temperatura com luzes ligadas.",
+            "day_temp_high_c": "Limite superior do corredor de temperatura com luzes ligadas.",
+            "night_temp_low_c": "Limite inferior do corredor de temperatura com luzes apagadas.",
+            "night_temp_high_c": "Limite superior do corredor de temperatura com luzes apagadas.",
+            "target_rh_low_pct": "Limite inferior do corredor de humidade relativa.",
+            "target_rh_high_pct": "Limite superior do corredor de humidade relativa.",
+            "target_vpd_low_kpa": "Limite inferior da faixa alvo de Leaf VPD.",
+            "target_vpd_high_kpa": "Limite superior da faixa alvo de Leaf VPD."
+          }
+        },
+        "reconfigure": {
+          "title": "Editar receita de fase personalizada",
+          "description": "Ajuste os alvos personalizados de temperatura, humidade, Leaf-VPD ou fotoperíodo.",
+          "data": {
+            "recipe_name": "Nome da receita",
+            "base_phase": "Comportamento da fase base",
+            "photoperiod_hours_on": "Horas de luz do fotoperíodo",
+            "day_temp_low_c": "Temperatura diurna mínima",
+            "day_temp_high_c": "Temperatura diurna máxima",
+            "night_temp_low_c": "Temperatura noturna mínima",
+            "night_temp_high_c": "Temperatura noturna máxima",
+            "target_rh_low_pct": "HR alvo mínima",
+            "target_rh_high_pct": "HR alvo máxima",
+            "target_vpd_low_kpa": "Leaf VPD alvo mínimo",
+            "target_vpd_high_kpa": "Leaf VPD alvo máximo"
+          },
+          "data_description": {
+            "recipe_name": "Nome único apresentado no seletor de fase da growbox.",
+            "base_phase": "Herda proteções de segurança (como prioridade antimofo ou bloqueio de luz na secagem) desta fase.",
+            "photoperiod_hours_on": "Horas diárias de luz para genética fotoperiódica (0 para secagem no escuro).",
+            "day_temp_low_c": "Limite inferior do corredor de temperatura com luzes ligadas.",
+            "day_temp_high_c": "Limite superior do corredor de temperatura com luzes ligadas.",
+            "night_temp_low_c": "Limite inferior do corredor de temperatura com luzes apagadas.",
+            "night_temp_high_c": "Limite superior do corredor de temperatura com luzes apagadas.",
+            "target_rh_low_pct": "Limite inferior do corredor de humidade relativa.",
+            "target_rh_high_pct": "Limite superior do corredor de humidade relativa.",
+            "target_vpd_low_kpa": "Limite inferior da faixa alvo de Leaf VPD.",
+            "target_vpd_high_kpa": "Limite superior da faixa alvo de Leaf VPD."
+          }
+        }
+      },
+      "error": {
+        "invalid_name": "Introduza um nome de receita não vazio.",
+        "min_above_max": "O alvo máximo deve ser maior ou igual ao alvo mínimo."
+      },
+      "abort": {
+        "reconfigure_successful": "Receita de fase personalizada atualizada."
+      }
+    },
+    "curing_container": {
+      "entry_type": "Frasco / Saco de cura",
+      "initiate_flow": {
+        "user": "Adicionar frasco / saco de cura",
+        "reconfigure": "Configurar frasco / saco de cura"
+      },
+      "step": {
+        "user": {
+          "title": "Adicionar frasco de cura / Grove Bag",
+          "description": "Monitorize um higrómetro BLE dentro de um frasco ou saco de cura para alertas automáticos de arejamento (burp).",
+          "data": {
+            "container_name": "Nome do recipiente / cultivar",
+            "container_humidity_sensor": "Sensor de humidade do frasco",
+            "container_temp_sensor": "Sensor de temperatura do frasco (opcional)",
+            "burp_alert_rh_pct": "Limiar de humidade para alerta de arejamento"
+          },
+          "data_description": {
+            "container_name": "Etiqueta para este frasco ou Grove Bag (ex.: Frasco #1 — Haze).",
+            "container_humidity_sensor": "Sensor de humidade BLE ou sem fios colocado dentro do recipiente.",
+            "container_temp_sensor": "Sensor de temperatura opcional dentro do recipiente de cura.",
+            "burp_alert_rh_pct": "Aciona um alerta de arejamento (burp) / prevenção de mofo quando a HR do frasco excede este limiar."
+          }
+        },
+        "reconfigure": {
+          "title": "Reconfigurar frasco de cura / Grove Bag",
+          "description": "Atualize os sensores do recipiente ou o limiar de alerta de arejamento.",
+          "data": {
+            "container_name": "Nome do recipiente / cultivar",
+            "container_humidity_sensor": "Sensor de humidade do frasco",
+            "container_temp_sensor": "Sensor de temperatura do frasco (opcional)",
+            "burp_alert_rh_pct": "Limiar de humidade para alerta de arejamento"
+          },
+          "data_description": {
+            "container_name": "Etiqueta para este frasco ou Grove Bag (ex.: Frasco #1 — Haze).",
+            "container_humidity_sensor": "Sensor de humidade BLE ou sem fios colocado dentro do recipiente.",
+            "container_temp_sensor": "Sensor de temperatura opcional dentro do recipiente de cura.",
+            "burp_alert_rh_pct": "Aciona um alerta de arejamento (burp) / prevenção de mofo quando a HR do frasco excede este limiar."
+          }
+        }
+      },
+      "error": {
+        "invalid_name": "Introduza um nome de recipiente não vazio."
+      },
+      "abort": {
+        "reconfigure_successful": "Recipiente de cura atualizado."
+      }
+    }
+  },
+  "entity": {
+    "select": {
+      "operating_mode": {
+        "name": "Modo de operação",
+        "state": {
+          "autopilot": "Piloto automático",
+          "advisor": "Consultor (Sombra)",
+          "standby": "Em espera"
+        }
+      },
+      "growth_phase": {
+        "name": "Fase de crescimento",
+        "state": {
+          "seedling": "Plântula / Estaca",
+          "early_veg": "Vegetativo inicial",
+          "late_veg": "Vegetativo tardio",
+          "stretch": "Estiramento / Transição",
+          "early_flower": "Floração inicial / média",
+          "late_flower": "Floração tardia / Maturação",
+          "drying": "Secagem (60/60)",
+          "curing": "Cura / Em espera"
+        }
+      }
+    },
+    "sensor": {
+      "status": {
+        "name": "Estado do controlador",
+        "state": {
+          "optimal": "Ótimo",
+          "cooling_passive": "A arrefecer (exaustão passiva)",
+          "cooling_active": "A arrefecer (ativo)",
+          "heating": "A aquecer",
+          "humidifying": "A humidificar",
+          "dehumidifying": "A desumidificar",
+          "pre_dark_purge": "Purga de humidade pré-escuridão",
+          "paused_door_open": "Em pausa (porta aberta)",
+          "paused_window_open": "Em pausa (janela da divisão aberta)",
+          "paused_maintenance": "Pausa de manutenção",
+          "manual_override": "Retenção por substituição manual",
+          "advisor_observing": "Consultor em observação",
+          "standby": "Em espera",
+          "fault_empty_tank": "Verificar depósito de água do aparelho",
+          "emergency_thermal_cutoff": "Corte térmico de emergência da luz",
+          "emergency_leak_lockout": "Bloqueio de emergência por fuga de água"
+        }
+      },
+      "leaf_vpd": {
+        "name": "Leaf VPD"
+      },
+      "canopy_temperature": {
+        "name": "Temperatura do dossel"
+      },
+      "canopy_humidity": {
+        "name": "Humidade do dossel"
+      },
+      "maintenance_pause_ends_at": {
+        "name": "Fim da pausa de manutenção"
+      },
+      "manual_hold_ends_at": {
+        "name": "Fim da retenção manual"
+      },
+      "phase_day": {
+        "name": "Dia da fase"
+      },
+      "run_day": {
+        "name": "Dia do ciclo de cultivo"
+      },
+      "dew_point": {
+        "name": "Ponto de orvalho"
+      },
+      "absolute_humidity": {
+        "name": "Humidade absoluta"
+      },
+      "dew_point_spread": {
+        "name": "Margem até ao ponto de orvalho foliar"
+      },
+      "stability_score": {
+        "name": "Índice de estabilidade climática"
+      },
+      "daily_light_integral": {
+        "name": "Integral diário de luz (DLI)"
+      },
+      "carbon_filter_wear_hours": {
+        "name": "Desgaste ponderado do filtro de carvão"
+      },
+      "run_energy": {
+        "name": "Energia do ciclo de cultivo"
+      },
+      "lifetime_energy": {
+        "name": "Energia total acumulada"
+      },
+      "run_electricity_cost": {
+        "name": "Custo elétrico do ciclo"
+      },
+      "lung_room_absolute_humidity": {
+        "name": "Humidade absoluta da divisão"
+      },
+      "curing_jar_humidity": {
+        "name": "Humidade do frasco"
+      },
+      "irrigation_status": {
+        "name": "Estado da rega",
+        "state": {
+          "idle": "Inativo",
+          "pulsing": "Pulso de rega",
+          "soaking": "Pausa de absorção",
+          "manual_pulse": "Pulso de rega manual",
+          "dark_window_blocked": "A aguardar janela diurna de rega",
+          "locked_leak": "Bloqueado (Fuga de água)",
+          "locked_empty_reservoir": "Bloqueado (Reservatório vazio)",
+          "locked_daily_cap": "Bloqueado (Limite diário atingido)",
+          "locked_pulse_watchdog": "Bloqueado (Watchdog de pulso)",
+          "locked_no_moisture_response": "Bloqueado (Sem resposta de humidade do solo)",
+          "standby": "Em espera"
+        }
+      },
+      "irrigation_daily_runtime": {
+        "name": "Tempo diário de rega"
+      },
+      "soil_moisture": {
+        "name": "Humidade do solo"
+      },
+      "reservoir_ec": {
+        "name": "EC do reservatório"
+      },
+      "reservoir_ph": {
+        "name": "pH do reservatório"
+      },
+      "reservoir_water_temperature": {
+        "name": "Temperatura da água do reservatório"
+      }
+    },
+    "binary_sensor": {
+      "condensation_risk": {
+        "name": "Risco de condensação / mofo"
+      },
+      "sensor_degraded": {
+        "name": "Fusão de sensores degradada"
+      },
+      "drying_equilibrium_ready": {
+        "name": "Equilíbrio de secagem atingido"
+      },
+      "curing_burp_needed": {
+        "name": "Arejamento (burp) necessário"
+      },
+      "irrigation_lockout": {
+        "name": "Bloqueio de segurança da rega"
+      },
+      "reservoir_nutrient_drift": {
+        "name": "Desvio de EC/pH/temp. do reservatório"
+      }
+    },
+    "number": {
+      "day_temp_offset": {
+        "name": "Desvio de temperatura diurna"
+      },
+      "night_temp_offset": {
+        "name": "Desvio de temperatura noturna"
+      },
+      "vpd_offset": {
+        "name": "Desvio do alvo Leaf VPD"
+      },
+      "day_leaf_temp_offset": {
+        "name": "Desvio diurno da temperatura foliar"
+      },
+      "night_leaf_temp_offset": {
+        "name": "Desvio noturno da temperatura foliar"
+      },
+      "min_exhaust_speed": {
+        "name": "Velocidade mínima de exaustão"
+      },
+      "max_exhaust_speed": {
+        "name": "Velocidade máxima de exaustão"
+      },
+      "sunrise_ramp_duration": {
+        "name": "Rampa de nascer / pôr do sol"
+      }
+    },
+    "switch": {
+      "quiet_hours_enabled": {
+        "name": "Horas de silêncio"
+      },
+      "auto_tending_enabled": {
+        "name": "Manutenção automática por porta"
+      },
+      "inspection_dim_enabled": {
+        "name": "Atenuação de inspeção"
+      }
+    },
+    "button": {
+      "maintenance_pause": {
+        "name": "Pausa de manutenção (30 min)"
+      },
+      "resume_autopilot": {
+        "name": "Retomar piloto automático"
+      },
+      "inspection_light": {
+        "name": "Luz de inspeção (10 min)"
+      },
+      "water_now": {
+        "name": "Regar agora (pulso limitado)"
+      },
+      "reset_irrigation_lockout": {
+        "name": "Repor bloqueio de rega"
+      }
+    },
+    "climate": {
+      "growbox_climate": {
+        "name": "Clima"
+      }
+    }
+  },
+  "services": {
+    "start_new_run": {
+      "name": "Iniciar novo ciclo de cultivo",
+      "description": "Arquiva o resumo do ciclo atual e repõe os contadores de dias e energia para o Dia 1.",
+      "fields": {
+        "initial_phase": {
+          "name": "Fase de crescimento inicial",
+          "description": "Fase a ativar para o Dia 1 do novo ciclo."
+        }
+      }
+    },
+    "set_phase_day": {
+      "name": "Definir dia da fase atual",
+      "description": "Ajusta o contador de dias decorridos da fase de crescimento ativa.",
+      "fields": {
+        "phase_day": {
+          "name": "Dia da fase",
+          "description": "Número do dia na fase atual (1–365)."
+        }
+      }
+    },
+    "finish_run": {
+      "name": "Terminar ciclo de cultivo",
+      "description": "Arquiva dias totais, dias de floração, energia e índice de estabilidade do ciclo e transita para Secagem ou Cura.",
+      "fields": {
+        "next_phase": {
+          "name": "Fase pós-colheita",
+          "description": "Transitar para Secagem 60/60 ou Cura / Em espera."
+        }
+      }
+    },
+    "export_dashboard_config": {
+      "name": "Exportar configuração do painel Lovelace",
+      "description": "Devolve a configuração completa gerada do painel Lovelace em secções multitenda como YAML ou JSON para personalização.",
+      "fields": {
+        "format": {
+          "name": "Formato de saída",
+          "description": "Devolver texto YAML mais estrutura ou apenas estrutura JSON."
+        }
+      }
+    }
+  },
+  "triggers": {
+    "condensation_risk": {
+      "name": "Risco de condensação ou mofo detetado",
+      "description": "Aciona quando a margem até ao ponto de orvalho foliar do dossel entra na zona de perigo de condensação.",
+      "fields": {
+        "behavior": {
+          "name": "Acionar quando"
+        },
+        "for": {
+          "name": "Durante pelo menos"
+        }
+      }
+    },
+    "irrigation_lockout": {
+      "name": "Bloqueio de segurança da rega acionado",
+      "description": "Aciona quando uma zona de rega bloqueia devido a fuga, depósito vazio, limite diário ou falta de resposta da humidade.",
+      "fields": {
+        "behavior": {
+          "name": "Acionar quando"
+        },
+        "for": {
+          "name": "Durante pelo menos"
+        }
+      }
+    },
+    "curing_burp_needed": {
+      "name": "Arejamento do frasco de cura necessário",
+      "description": "Aciona quando um frasco ou saco de cura monitorizado excede o seu limiar de humidade para arejamento.",
+      "fields": {
+        "behavior": {
+          "name": "Acionar quando"
+        },
+        "for": {
+          "name": "Durante pelo menos"
+        }
+      }
+    },
+    "drying_equilibrium_ready": {
+      "name": "Equilíbrio de secagem atingido",
+      "description": "Aciona quando uma tenda de secagem mantém humidade estável pronta para enfrascar durante 24 horas.",
+      "fields": {
+        "behavior": {
+          "name": "Acionar quando"
+        },
+        "for": {
+          "name": "Durante pelo menos"
+        }
+      }
+    }
+  },
+  "conditions": {
+    "condensation_risk": {
+      "name": "Risco de condensação ou mofo ativo",
+      "description": "Verifica se uma growbox selecionada reporta atualmente risco de condensação ou mofo.",
+      "fields": {
+        "behavior": {
+          "name": "A condição passa se"
+        },
+        "for": {
+          "name": "Durante pelo menos"
+        }
+      }
+    },
+    "irrigation_lockout": {
+      "name": "Bloqueio de segurança da rega ativo",
+      "description": "Verifica se uma zona de rega está atualmente bloqueada por um watchdog de segurança.",
+      "fields": {
+        "behavior": {
+          "name": "A condição passa se"
+        },
+        "for": {
+          "name": "Durante pelo menos"
+        }
+      }
+    },
+    "curing_burp_needed": {
+      "name": "Arejamento do frasco de cura necessário",
+      "description": "Verifica se um recipiente de cura excede atualmente o seu limiar de humidade para arejamento.",
+      "fields": {
+        "behavior": {
+          "name": "A condição passa se"
+        },
+        "for": {
+          "name": "Durante pelo menos"
+        }
+      }
+    }
+  },
+  "issues": {
+    "missing_source_entity": {
+      "title": "{growbox}: Sensor de origem {entity_id} em falta",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Reassociar entidade de sensor em falta",
+            "description": "A entidade `{entity_id}` já não existe no Home Assistant. Selecione a entidade de substituição para atualizar o KrautControl automaticamente.",
+            "data": {
+              "replacement_entity": "Entidade de substituição"
+            },
+            "data_description": {
+              "replacement_entity": "Nova entidade de sensor que substitui o sensor renomeado ou removido."
+            }
+          }
+        },
+        "abort": {
+          "entry_not_found": "Não foi possível encontrar a entrada de configuração da growbox."
+        }
+      }
+    },
+    "ac_infinity_mode_conflict": {
+      "title": "{growbox}: Conflito de modo do controlador AC Infinity em {entity_id}",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Mudar porta AC Infinity para controlo manual HA",
+            "description": "`{entity_id}` está atualmente num modo interno autónomo (Auto/VPD/Schedule). Submeta para mudar para o modo manual `On` para que o KrautControl regule a velocidade de forma limpa."
+          }
+        }
+      }
+    },
+    "empty_appliance_tank": {
+      "title": "{growbox}: Depósito do humidificador ou desumidificador provavelmente vazio",
+      "description": "Um aparelho climático ativo está a consumir quase zero watts. Encha ou esvazie o depósito de água e confirme para limpar este aviso."
+    },
+    "irrigation_zone_lockout": {
+      "title": "{growbox}: Zona de rega {zone} bloqueada ({reason})",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Repor bloqueio de segurança da rega",
+            "description": "Inspecione os gotejadores, o posicionamento da sonda de humidade do solo, o nível de água do reservatório e o chão da tenda antes de limpar o bloqueio de segurança."
+          }
+        },
+        "abort": {
+          "entry_not_found": "Não foi possível encontrar a entrada de configuração da growbox."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "no_target_growbox_found": {
+      "message": "Nenhuma growbox KrautControl carregada correspondeu à área, dispositivo ou entidade especificados."
+    }
+  },
+  "system_health": {
+    "info": {
+      "loaded_growboxes": "Growboxes carregadas",
+      "autopilot_growboxes": "Growboxes em piloto automático",
+      "shared_lung_rooms": "Árbitros Lung Room ativos",
+      "configured_irrigation_zones": "Zonas de rega configuradas",
+      "active_safety_lockouts": "Bloqueios de rega ativos",
+      "degraded_sensor_zones": "Zonas com sensores degradados"
+    }
+  }
+}

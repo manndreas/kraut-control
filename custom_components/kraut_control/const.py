@@ -129,7 +129,7 @@ CONF_OUTDOOR_WEATHER_ENTITY: Final = "outdoor_weather_entity"
 
 # Subentry: Lung Room
 CONF_SHARED_LUNG_ROOM_SOURCE: Final = "shared_lung_room_source"
-SHARED_LUNG_ROOM_NEW: Final = "__new__"
+SHARED_LUNG_ROOM_NEW: Final = "new_room"
 CONF_ROOM_NAME: Final = "room_name"
 CONF_ROOM_TEMP_SENSORS: Final = "room_temp_sensors"
 CONF_ROOM_HUMIDITY_SENSORS: Final = "room_humidity_sensors"
