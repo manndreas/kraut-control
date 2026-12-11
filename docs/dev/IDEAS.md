@@ -463,16 +463,3 @@ small changes) or promote it into a detailed vertical-slice plan under
   - Keep the 11 full-length handbook Markdown chapters under `docs/guide/` in
     EN + DE (linking other locales cleanly to EN for deep-dive reading) so
     long-form maintenance stays sustainable.
-
-
-
-
-
-
-
-
-
-
-
-
-

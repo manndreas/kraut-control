@@ -19,8 +19,8 @@ Dokumentation der schrittweisen Q&A-Runde zur Home-Assistant-Integration `kraut_
 1. **Transparenz & Fehlersuche genau am richtigen Ort:**
    Wer im Field Guide nachschlägt (z. B. bei Blatt-Symptomen oder beim Prüfen der Zielwerte), will wissen, ob das eigene Zelt überhaupt nach Standard läuft. Wenn vor Wochen ein Temperatur-Offset (`+2 °C`), ein VPD-Offset, ein eigenes Phasen-Rezept (`phase_recipe`), eine andere Autoflower-Photoperiode (`20/4`) oder eigene Bewässerungspulse eingestellt wurden, macht ein direkter Vergleich *Empfehlung vs. aktiv konfiguriert* solche Abweichungen sofort sichtbar.
 2. **Schließt eine reale Lücke im aktuellen Stand:**
-   - **Growbox-Cockpit ([`build_phase_tip_markdown`](./custom_components/kraut_control/frontend/field_guide.py)):** Zeigt in der Kopfzeile bereits die effektiven Zielwerte (`effective_targets`), kennzeichnet aber nicht, dass/wo sie vom Standardprofil abweichen — während die Bullet-Tipps darunter noch feste Standardzahlen nennen.
-   - **Field-Guide-Tab ([`build_field_guide_view`](./custom_components/kraut_control/frontend/field_guide.py) & [`kraut-control-field-guide-card.js`](./custom_components/kraut_control/frontend/kraut-control-field-guide-card.js)):** Zeigt trotz `Aktiv · <Zelt>`-Badge derzeit nur die eingebauten `PHASE_PROFILES` / `SUBSTRATE_PROFILES` (ohne Offsets, Custom Recipes oder abweichende Bewässerungspulse). Zudem werden `autoflower_hours_on`, `carbon_filter_installed` und `propagation_dome_used` aktuell in [`dashboard.py`](./custom_components/kraut_control/frontend/dashboard.py) nur vom ersten konfigurierten Zelt (`first_entry`) übernommen.
+   - **Growbox-Cockpit ([`build_phase_tip_markdown`](../../custom_components/kraut_control/frontend/field_guide.py)):** Zeigt in der Kopfzeile bereits die effektiven Zielwerte (`effective_targets`), kennzeichnet aber nicht, dass/wo sie vom Standardprofil abweichen — während die Bullet-Tipps darunter noch feste Standardzahlen nennen.
+   - **Field-Guide-Tab ([`build_field_guide_view`](../../custom_components/kraut_control/frontend/field_guide.py) & [`kraut-control-field-guide-card.js`](../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js)):** Zeigt trotz `Aktiv · <Zelt>`-Badge derzeit nur die eingebauten `PHASE_PROFILES` / `SUBSTRATE_PROFILES` (ohne Offsets, Custom Recipes oder abweichende Bewässerungspulse). Zudem werden `autoflower_hours_on`, `carbon_filter_installed` und `propagation_dome_used` aktuell in [`dashboard.py`](../../custom_components/kraut_control/frontend/dashboard.py) nur vom ersten konfigurierten Zelt (`first_entry`) übernommen.
 3. **Kein Rauschen bei Standard-Setups (Progressive Disclosure):**
    Da die Zusatzanzeige nur erscheint, wenn ein Wert wirklich abweicht, bleibt die Ansicht für Standard-Nutzer komplett unverändert und aufgeräumt.
 
@@ -40,8 +40,8 @@ Dokumentation der schrittweisen Q&A-Runde zur Home-Assistant-Integration `kraut_
 
 ### Empfohlene Umsetzung (Kurzskizze)
 
-- **Cockpit-Tipp ([`build_phase_tip_markdown`](./custom_components/kraut_control/frontend/field_guide.py)):** Effektive Ziele mit dem Basis-`PhaseProfile` vergleichen; bei Abweichung kompakt anzeigen (z. B. aktive Werte + Hinweis auf den Standardwert / das aktive Custom Recipe).
-- **Field-Guide-Tab ([`dashboard.py`](./custom_components/kraut_control/frontend/dashboard.py) + [`kraut-control-field-guide-card.js`](./custom_components/kraut_control/frontend/kraut-control-field-guide-card.js)):** `active_entries` für alle Zelte (auch bei 1 Zelt) um tatsächlich abweichende Zielwerte inkl. Ursache anreichern und im *Targets*-Tab nur dann eine kompakte Gegenüberstellung anzeigen, wenn mindestens eine Abweichung vorliegt.
+- **Cockpit-Tipp ([`build_phase_tip_markdown`](../../custom_components/kraut_control/frontend/field_guide.py)):** Effektive Ziele mit dem Basis-`PhaseProfile` vergleichen; bei Abweichung kompakt anzeigen (z. B. aktive Werte + Hinweis auf den Standardwert / das aktive Custom Recipe).
+- **Field-Guide-Tab ([`dashboard.py`](../../custom_components/kraut_control/frontend/dashboard.py) + [`kraut-control-field-guide-card.js`](../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js)):** `active_entries` für alle Zelte (auch bei 1 Zelt) um tatsächlich abweichende Zielwerte inkl. Ursache anreichern und im *Targets*-Tab nur dann eine kompakte Gegenüberstellung anzeigen, wenn mindestens eine Abweichung vorliegt.
 
 ---
 
@@ -57,7 +57,7 @@ Dokumentation der schrittweisen Q&A-Runde zur Home-Assistant-Integration `kraut_
 
 ### Warum das aktuelle Design bereits fast alle Marken abdeckt
 
-KrautControl ist bewusst auf Home Assistants Standard-Entity-Domains aufgebaut (`light`, `fan`, `switch`, `number`, `select`, `humidifier`, `climate`, `valve`, `cover` in [`adapters/entities.py`](./custom_components/kraut_control/adapters/entities.py)) und hat `"requirements": []`. Selbst die beiden bestehenden Composite-Adapter in [`adapters/composite.py`](./custom_components/kraut_control/adapters/composite.py) sind architektonisch keine Marken-Treiber, sondern lösen **Multi-Entity-Steuerungsmuster**:
+KrautControl ist bewusst auf Home Assistants Standard-Entity-Domains aufgebaut (`light`, `fan`, `switch`, `number`, `select`, `humidifier`, `climate`, `valve`, `cover` in [`adapters/entities.py`](../../custom_components/kraut_control/adapters/entities.py)) und hat `"requirements": []`. Selbst die beiden bestehenden Composite-Adapter in [`adapters/composite.py`](../../custom_components/kraut_control/adapters/composite.py) sind architektonisch keine Marken-Treiber, sondern lösen **Multi-Entity-Steuerungsmuster**:
 
 - **`AcInfinityUisAdapter`:** Verknüpft eine Stufen-Entity (`number.*`, `0–10`) mit einem separaten Modus-`select.*` (`On`/`Off`/`Auto`/`VPD`/`Schedule`) und erkennt Regelkonflikte, damit KrautControl nicht gegen eine interne Controller-Automatik arbeitet.
 - **`RoomVentilationAdapter`:** Steuert zentrale/dezentrale Raumlüftungen (z. B. Meltem, Zehnder, Vallox) über `fan`/`select` + optionalem separatem `extract_fan` inkl. transientem Snapshot/Restore und Standby-Freigabe.
@@ -75,9 +75,9 @@ Alle gängigen Einzelgeräte (SANlight/Mars Hydro/Spider Farmer/Lumatek über Sh
 Statt nach Marken solltest du nach **wiederkehrenden Multi-Entity-Lücken** priorisieren, die viele Marken gleichzeitig lösen:
 
 1. **Höchster Praxisnutzen — `SwitchedDimmerAdapter` (`switch` + `number`/`light`):**
-   Viele LED-Treiber (MeanWell, SANlight, Mars Hydro, Spider Farmer) und EC-Lüfter dimmen per `0–10 V` / PWM nur bis ~`10 %` herunter und schalten bei `0 V` nicht komplett stromlos (Standby-Verbrauch oder leichtes Nachglimmen in der Blüte-Dunkelphase). Deshalb hängen viele Grower zusätzlich einen Smart-Plug (`switch.*`) davor. Aktuell akzeptiert `CONF_GROW_LIGHT` in [`adapters/factory.py`](./custom_components/kraut_control/adapters/factory.py) nur eine einzige Entity. Ein generischer *Switch + Dimmer*-Adapter ist 100 % markenagnostisch und hilft sofort bei fast allen dimmbaren LEDs/EC-Lüftern.
+   Viele LED-Treiber (MeanWell, SANlight, Mars Hydro, Spider Farmer) und EC-Lüfter dimmen per `0–10 V` / PWM nur bis ~`10 %` herunter und schalten bei `0 V` nicht komplett stromlos (Standby-Verbrauch oder leichtes Nachglimmen in der Blüte-Dunkelphase). Deshalb hängen viele Grower zusätzlich einen Smart-Plug (`switch.*`) davor. Aktuell akzeptiert `CONF_GROW_LIGHT` in [`adapters/factory.py`](../../custom_components/kraut_control/adapters/factory.py) nur eine einzige Entity. Ein generischer *Switch + Dimmer*-Adapter ist 100 % markenagnostisch und hilft sofort bei fast allen dimmbaren LEDs/EC-Lüftern.
 2. **Verallgemeinerung von `AcInfinityUisAdapter` (nur bei echtem Nutzerbedarf):**
-   Aktuell wird `AcInfinityUisAdapter` in [`adapters/factory.py`](./custom_components/kraut_control/adapters/factory.py) nur für `CONF_EXHAUST_FAN` instanziiert — nicht für Grow-Lights oder Umluft-Ports am selben UIS-Controller. Wenn Nutzer-Issues mit konkreten Entity-Dumps für AC-Infinity-Licht/Umluft oder ähnliche Smart-Hubs (z. B. Vivosun GrowHub, Spider Farmer GGS mit `mode_select` + `level_number`) auftauchen, lohnt sich eine Verallgemeinerung zu einem generischen `ModeAndLevelAdapter` statt einzelner Marken-Klassen.
+   Aktuell wird `AcInfinityUisAdapter` in [`adapters/factory.py`](../../custom_components/kraut_control/adapters/factory.py) nur für `CONF_EXHAUST_FAN` instanziiert — nicht für Grow-Lights oder Umluft-Ports am selben UIS-Controller. Wenn Nutzer-Issues mit konkreten Entity-Dumps für AC-Infinity-Licht/Umluft oder ähnliche Smart-Hubs (z. B. Vivosun GrowHub, Spider Farmer GGS mit `mode_select` + `level_number`) auftauchen, lohnt sich eine Verallgemeinerung zu einem generischen `ModeAndLevelAdapter` statt einzelner Marken-Klassen.
 3. **Doku statt Code für den Rest:**
    Für gängige Marken-Kombinationen (z. B. *AC Infinity UIS*, *SANlight/MeanWell + Shelly 0–10 V*, *Prima Klima EC + ESPHome*, *Trotec/Govee + Smart Plug mit Power-Sensor*) bringt eine kompakte „Hardware-Rezepte / Getestete Setups“-Doku in `docs/` deutlich mehr Nutzerwert bei null Wartungsrisiko.
 
@@ -102,9 +102,9 @@ Die Faustformel beschreibt das klassische Klima für langsames, aromenschonendes
 
 ### Umsetzung in KrautControl
 
-In KrautControl wird „60/60“ als etablierter Szenebegriff im Namen der Phase verwendet (`Drying (60/60)` / `Trocknung (60/60)`). Die tatsächlich hinterlegten Zielwerte in [`engine/profiles.py`](./custom_components/kraut_control/engine/profiles.py) sind jedoch bewusst wohnraumtauglich auf **`18,0–20,0 °C`** und **`55–60 % rF`** (hartes Maximum `62 % rF`, VPD `0,75–1,05 kPa`) ausgelegt.
+In KrautControl wird „60/60“ als etablierter Szenebegriff im Namen der Phase verwendet (`Drying (60/60)` / `Trocknung (60/60)`). Die tatsächlich hinterlegten Zielwerte in [`engine/profiles.py`](../../custom_components/kraut_control/engine/profiles.py) sind jedoch bewusst wohnraumtauglich auf **`18,0–20,0 °C`** und **`55–60 % rF`** (hartes Maximum `62 % rF`, VPD `0,75–1,05 kPa`) ausgelegt.
 
-Der Grund ist auch in Kapitel 08 ([`docs/guide/de/08-ernte-trocknung-und-curing.md`](./docs/guide/de/08-ernte-trocknung-und-curing.md)) erläutert: Echte `15,5 °C` (`60 °F`) lassen sich im normalen Wohnraum ohne Klimakammer/AC kaum halten und erhöhen an kühlen Flächen das Taupunkt-Risiko, während `18–20 °C` bei `55–60 % rF` den praxisnahen Kompromiss im selben langsamen Trocknungs-VPD-Fenster treffen.
+Der Grund ist auch in Kapitel 08 ([`docs/guide/de/08-ernte-trocknung-und-curing.md`](../guide/de/08-ernte-trocknung-und-curing.md)) erläutert: Echte `15,5 °C` (`60 °F`) lassen sich im normalen Wohnraum ohne Klimakammer/AC kaum halten und erhöhen an kühlen Flächen das Taupunkt-Risiko, während `18–20 °C` bei `55–60 % rF` den praxisnahen Kompromiss im selben langsamen Trocknungs-VPD-Fenster treffen.
 
 ### Ergänzung / To-do-Idee: Terminologie direkt im Programm erklären
 
@@ -116,9 +116,9 @@ Der Grund ist auch in Kapitel 08 ([`docs/guide/de/08-ernte-trocknung-und-curing.
 
 Aktuell taucht „60/60“ an vielen Stellen direkt in der Home-Assistant-UI auf (`Trocknung (60/60)` in Phasen-Auswahl, Bestätigungsdialogen, Cockpit-Tipp und Field-Guide-Tab), die Erklärung (`60 °F ≈ 15,5 °C / 60 % rF`) steht bisher aber nur im externen GitHub-Handbuch (Kapitel 08). Sinnvolle Stellen für eine kurze Inline-Erklärung direkt in der UI:
 
-1. **Cockpit-Phasen-Tipp ([`frontend/field_guide.py`](./custom_components/kraut_control/frontend/field_guide.py), `_PHASE_GUIDANCE[GrowthPhase.DRYING]`):** Im ersten Tipp direkt ein kurzer Klammerzusatz, z. B. *„Langsame `60/60`-Trocknung (US-Faustformel `60 °F ≈ 15,5 °C` / `60 % rF`, wohnraumtauglich auf `18–20 °C` & `55–60 % rF`)“*.
-2. **Field-Guide-Tab — Trocknungs-Checkliste & Kapitel-08-Kurzfassung ([`frontend/field_guide.py`](./custom_components/kraut_control/frontend/field_guide.py) & [`frontend/kraut-control-field-guide-card.js`](./custom_components/kraut_control/frontend/kraut-control-field-guide-card.js)):** Derselbe knappe Hinweis in der Checkliste sowie in der Kurzfassung von Kapitel 08, damit die Bedeutung direkt im Dashboard (und per Kapitel-Suche nach `60/60`) sichtbar ist.
-3. **Tech-Doku ([`docs/DRYING_AND_CURING.md`](./docs/DRYING_AND_CURING.md)):** Kurze Einordnung direkt in der Einleitung (Begriffsherkunft + warum KrautControl `18–20 °C` / `55–60 % rF` als Standard nutzt).
+1. **Cockpit-Phasen-Tipp ([`frontend/field_guide.py`](../../custom_components/kraut_control/frontend/field_guide.py), `_PHASE_GUIDANCE[GrowthPhase.DRYING]`):** Im ersten Tipp direkt ein kurzer Klammerzusatz, z. B. *„Langsame `60/60`-Trocknung (US-Faustformel `60 °F ≈ 15,5 °C` / `60 % rF`, wohnraumtauglich auf `18–20 °C` & `55–60 % rF`)“*.
+2. **Field-Guide-Tab — Trocknungs-Checkliste & Kapitel-08-Kurzfassung ([`frontend/field_guide.py`](../../custom_components/kraut_control/frontend/field_guide.py) & [`frontend/kraut-control-field-guide-card.js`](../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js)):** Derselbe knappe Hinweis in der Checkliste sowie in der Kurzfassung von Kapitel 08, damit die Bedeutung direkt im Dashboard (und per Kapitel-Suche nach `60/60`) sichtbar ist.
+3. **Tech-Doku ([`docs/DRYING_AND_CURING.md`](../DRYING_AND_CURING.md)):** Kurze Einordnung direkt in der Einleitung (Begriffsherkunft + warum KrautControl `18–20 °C` / `55–60 % rF` als Standard nutzt).
 
 ---
 
@@ -134,11 +134,11 @@ Aktuell taucht „60/60“ an vielen Stellen direkt in der Home-Assistant-UI auf
 
 Im aktuellen Stand gibt es drei konkrete Engstellen für WebRTC-Setups:
 
-1. **Nur `camera.*` / `image.*`-Entities auswählbar ([`flow_helpers.py`](./custom_components/kraut_control/flow_helpers.py)):** Wer `AlexxIT/WebRTC` (`custom:webrtc-camera`) direkt mit einer `rtsp://`-URL oder einem `go2rtc`-Streamnamen ohne HA-Kamera-Entity nutzt, kann gar nichts auswählen.
-2. **Hart verdrahtetes `picture-entity` mit `camera_view: "auto"` ([`frontend/dashboard.py`](./custom_components/kraut_control/frontend/dashboard.py)):**
+1. **Nur `camera.*` / `image.*`-Entities auswählbar ([`flow_helpers.py`](../../custom_components/kraut_control/flow_helpers.py)):** Wer `AlexxIT/WebRTC` (`custom:webrtc-camera`) direkt mit einer `rtsp://`-URL oder einem `go2rtc`-Streamnamen ohne HA-Kamera-Entity nutzt, kann gar nichts auswählen.
+2. **Hart verdrahtetes `picture-entity` mit `camera_view: "auto"` ([`frontend/dashboard.py`](../../custom_components/kraut_control/frontend/dashboard.py)):**
    - `camera_view: "auto"` zeigt in Home Assistant standardmäßig nur periodische Standbilder — das eingebaute HA-Core-WebRTC startet erst bei `camera_view: "live"`.
    - Wer zwingend `custom:webrtc-camera` braucht (z. B. wegen H.265/HEVC, MSE-Fallback, speziellem `go2rtc`-Routing oder direkter Stream-URL), kann diese Karte aktuell nicht über die Dashboard-Strategy nutzen.
-3. **Snapshots verlangen `camera.async_get_image()` ([`snapshots.py`](./custom_components/kraut_control/snapshots.py)):** Stream-only-Kameras ohne konfigurierte Still-Image-URL liefern dort keinen JPEG-Frame, sodass tägliche Snapshots und Timelapse-GIFs scheitern.
+3. **Snapshots verlangen `camera.async_get_image()` ([`snapshots.py`](../../custom_components/kraut_control/snapshots.py)):** Stream-only-Kameras ohne konfigurierte Still-Image-URL liefern dort keinen JPEG-Frame, sodass tägliche Snapshots und Timelapse-GIFs scheitern.
 
 ### Sofort-Workaround im eigenen HA-Setup (ohne Code-Änderung)
 
@@ -150,7 +150,7 @@ Falls `go2rtc` (als Add-on, in HA Core oder via `AlexxIT/WebRTC`) im Einsatz ist
 ### Saubere Lösungen in KrautControl (empfohlene Erweiterungen)
 
 1. **`camera_view` konfigurierbar machen (`auto` vs. `live`):**
-   Kleinster Eingriff in [`frontend/dashboard.py`](./custom_components/kraut_control/frontend/dashboard.py) & OptionsFlow: In der Zelt-Detailansicht optional `camera_view: "live"` erlauben (in der Multi-Tent-Übersicht ggf. weiter `auto` zum Bandbreitensparen). Damit funktioniert Home Assistants natives Core-WebRTC direkt out of the box.
+   Kleinster Eingriff in [`frontend/dashboard.py`](../../custom_components/kraut_control/frontend/dashboard.py) & OptionsFlow: In der Zelt-Detailansicht optional `camera_view: "live"` erlauben (in der Multi-Tent-Übersicht ggf. weiter `auto` zum Bandbreitensparen). Damit funktioniert Home Assistants natives Core-WebRTC direkt out of the box.
 2. **Optionalen Karten-Typ `custom:webrtc-camera` unterstützen:**
    In den Kamera-Optionen optional auswählbar machen:
    - *Standard (`picture-entity`)* wie bisher, **oder**
@@ -173,8 +173,8 @@ Falls `go2rtc` (als Add-on, in HA Core oder via `AlexxIT/WebRTC`) im Einsatz ist
 
 ### Aktueller Stand im Code
 
-- Im Lung-Room-Subentry ([`flow_helpers.py`](./custom_components/kraut_control/flow_helpers.py), `build_lung_room_schema`) ist derzeit **nur die Feuchte-Obergrenze** konfigurierbar: `max_room_rh_pct` (Standard: `62,0 %`).
-- Für die **Raumtemperatur** sind in [`engine/controller.py`](./custom_components/kraut_control/engine/controller.py) (`_build_lung_room_demand`) aktuell feste Werte hardcodiert:
+- Im Lung-Room-Subentry ([`flow_helpers.py`](../../custom_components/kraut_control/flow_helpers.py), `build_lung_room_schema`) ist derzeit **nur die Feuchte-Obergrenze** konfigurierbar: `max_room_rh_pct` (Standard: `62,0 %`).
+- Für die **Raumtemperatur** sind in [`engine/controller.py`](../../custom_components/kraut_control/engine/controller.py) (`_build_lung_room_demand`) aktuell feste Werte hardcodiert:
   - **Beim Kühlen (`req_cool`):** `target_room_temp_c = max(16.0, temp_band.low - 1.5)` — ein Schlafzimmer kann also bis auf **`16,0 °C`** heruntergekühlt werden.
   - **Beim Heizen (`req_heat`):** `target_room_temp_c = min(26.0, temp_band.midpoint)` — der Raum kann bis auf **`26,0 °C`** aufgeheizt werden.
 - Auch die **Raumlüftung** (`room_ventilation_entity`, z. B. Meltem) prüft bei `req_cool` / `req_dehum` (`75 %`) oder `room_mold_breach` (`100 %`) aktuell **keine** Mindest-Raumtemperatur, wenn kalte Außenluft angesaugt wird.
@@ -187,7 +187,7 @@ Der Use Case „Growbox im Schlaf- oder Wohnzimmer“ ist absolut typisch — im
 1. **Zwei optionale Felder im `lung_room`-Subentry:**
    - `min_room_temp_c` (Standard `16,0 °C` → rückwärtskompatibel)
    - `max_room_temp_c` (Standard `26,0 °C` → rückwärtskompatibel)
-   Beide werden über `_sync_shared_lung_room_siblings` in [`subentry_flow.py`](./custom_components/kraut_control/subentry_flow.py) automatisch zwischen Zelten im selben Lung Room synchronisiert.
+   Beide werden über `_sync_shared_lung_room_siblings` in [`subentry_flow.py`](../../custom_components/kraut_control/subentry_flow.py) automatisch zwischen Zelten im selben Lung Room synchronisiert.
 2. **Wirkung als passiver Komfort-Guardrail (empfohlen statt aktiver Raumheizung):**
    - **Kühlung / AC (`req_cool`):** Unterdrücken, sobald der Lung Room bereits `<= min_room_temp_c` ist; Zieltemperatur nach unten auf `min_room_temp_c` begrenzen.
    - **Heizung (`req_heat`):** Unterdrücken, sobald der Lung Room bereits `>= max_room_temp_c` ist; Zieltemperatur nach oben auf `max_room_temp_c` begrenzen.
@@ -211,31 +211,31 @@ Der Use Case „Growbox im Schlaf- oder Wohnzimmer“ ist absolut typisch — im
 
 1. **Stärkt die Positionierung als „physics-aware autopilot“:** Viele Home-Assistant-Nutzer sind technik- und datenaffin und wollen nachvollziehen können, *wie* KrautControl Leaf-VPD, Taupunkt, Entfeuchtungs-Machbarkeit oder DLI tatsächlich berechnet.
 2. **Hält die Praxis-Kapitel `00–09` schlank:** Einsteiger lesen Kapitel `00–09` ohne Formel-Hürde weiter in ~5–6 Min., während Technik-Fans gezielt in ein **Kapitel `10 — Physik, Formeln & Regelungstechnik`** springen können.
-3. **Echter Mehrwert statt generischer Theorie:** [`docs/PHASES_AND_VPD.md`](./docs/PHASES_AND_VPD.md) erklärt das Verhalten bisher nur konzeptionell ohne Gleichungen. In [`custom_components/kraut_control/engine/`](./custom_components/kraut_control/engine) stecken aber bereits lauter echte, sauber implementierte Modelle, die dort 1:1 dokumentiert werden können.
+3. **Echter Mehrwert statt generischer Theorie:** [`docs/PHASES_AND_VPD.md`](../PHASES_AND_VPD.md) erklärt das Verhalten bisher nur konzeptionell ohne Gleichungen. In [`custom_components/kraut_control/engine/`](../../custom_components/kraut_control/engine) stecken aber bereits lauter echte, sauber implementierte Modelle, die dort 1:1 dokumentiert werden können.
 
 ### Welche realen Formeln aus KrautControl ins Kapitel gehören
 
-- **Psychrometrie ([`engine/psychrometrics.py`](./custom_components/kraut_control/engine/psychrometrics.py)):**
+- **Psychrometrie ([`engine/psychrometrics.py`](../../custom_components/kraut_control/engine/psychrometrics.py)):**
   - Sättigungsdampfdruck $e_s(T)$ nach **Alduchov & Eskridge (1996)** (Magnus-Formel: $a = 0{,}61094\text{ kPa}$, $b = 17{,}625$, $c = 243{,}04\text{ °C}$)
   - Luft-VPD vs. **Blatt-VPD** ($\max(0,\, e_s(T_\text{leaf}) - e_a)$), inkl. 15-Minuten-Stomata-Rampe (`-1,5 °C` Tag ↔ `0,0 °C` Nacht) und IR-Clamping (`±5 °C`)
   - **Analytischer Taupunkt** $T_d$ & **Taupunktabstand** ($T_\text{leaf} - T_d$ gegen *Botrytis*)
   - **Absolute Luftfeuchte** in $\text{g/m}^3$ über das ideale Gasgesetz ($\text{AH} = \frac{e_a \cdot 2166{,}74}{T + 273{,}15}$) — plus anschauliches Rechenbeispiel, warum `21 °C / 70 % rF` im Lung Room absolut *trockener* sein kann als `26 °C / 60 % rF` im Zelt
   - **Konstante-AH-Prognose** (`estimate_rh_at_temperature_pct`) zur Vorhersage von Nacht-rF-Spitzen beim Abkühlen
   - **Quadratisches AKF-Verschleißmodell** oberhalb `60 % rF`: $1 + \left(\frac{\text{rF} - 60}{10}\right)^2$
-- **Licht & Photobiologie ([`engine/profiles.py`](./custom_components/kraut_control/engine/profiles.py), [`engine/photoperiod.py`](./custom_components/kraut_control/engine/photoperiod.py)):**
+- **Licht & Photobiologie ([`engine/profiles.py`](../../custom_components/kraut_control/engine/profiles.py), [`engine/photoperiod.py`](../../custom_components/kraut_control/engine/photoperiod.py)):**
   - **PPFD ↔ DLI** ($\text{DLI} = \text{PPFD} \cdot h_\text{on} \cdot 0{,}0036$) und zeitdiskrete DLI-Integration pro Tick
   - **Lux → PPFD**-Faktor (`0,0185` für Vollspektrum-Weiß-LEDs) inkl. Grenzen bei anderen Spektren
   - **Lineares Thermal Dimming** zwischen `31 °C` und `43 °C` (P0-Abschaltung) sowie PPFD-Slew-Rate-Begrenzung (`<= 2 % / Tick`)
-- **Sensorfusion & Regelungstechnik ([`engine/fusion.py`](./custom_components/kraut_control/engine/fusion.py), [`engine/controller.py`](./custom_components/kraut_control/engine/controller.py)):**
+- **Sensorfusion & Regelungstechnik ([`engine/fusion.py`](../../custom_components/kraut_control/engine/fusion.py), [`engine/controller.py`](../../custom_components/kraut_control/engine/controller.py)):**
   - Median-Ausreißerfilter ab `>= 3` Sensoren (`±4 °C`, `±12 % rF`) und gewichtete `CANOPY_PRIORITY`-Fusion (`3,0 / 1,5 / 1,0`)
   - **PI-Abluftregler mit asymptotischem Anti-Windup** (Einfrieren des Integrals bei erreichter Lung-Room-Autoritätsgrenze)
-  - Kurzübersicht zur deterministischen `P0`–`P4`-Priorisierung und Multi-Tent-Arbitrierung ([`engine/arbiter.py`](./custom_components/kraut_control/engine/arbiter.py))
+  - Kurzübersicht zur deterministischen `P0`–`P4`-Priorisierung und Multi-Tent-Arbitrierung ([`engine/arbiter.py`](../../custom_components/kraut_control/engine/arbiter.py))
 
 ### Tipps für eine richtig gute Umsetzung
 
 - **Kurze Rechenbeispiele pro Formel:** Zu jeder Gleichung ein 1–2-zeiliges Praxisbeispiel macht den Unterschied zwischen „trockener Formelsammlung“ und echtem „Aha!“-Erlebnis.
 - **GitHub-LaTeX nutzen:** GitHub rendert `$...$` / `$$...$$` nativ sauber; in der HA-Dashboard-Card (`CHAPTERS_QUICK`) reichen wie bei den anderen Kapiteln 3 prägnante Klartext-Bullets + Link zum Vollkapitel.
-- **Sync-Checkliste aus [`AGENTS.md`](./AGENTS.md) mitnehmen:** EN + DE strukturgleich (`docs/guide/{en,de}/10-*.md`), Kapitelübersicht in beiden `README.md`, `CHAPTERS` in [`frontend/field_guide.py`](./custom_components/kraut_control/frontend/field_guide.py), `CHAPTERS_QUICK` in [`frontend/kraut-control-field-guide-card.js`](./custom_components/kraut_control/frontend/kraut-control-field-guide-card.js) sowie [`test_field_guide.py`](./tests/components/kraut_control/test_field_guide.py) (`len(md_files)` + ggf. Konstanten-Sync-Check) und „Kraut“-Terminologie beachten.
+- **Sync-Checkliste aus [`AGENTS.md`](../../AGENTS.md) mitnehmen:** EN + DE strukturgleich (`docs/guide/{en,de}/10-*.md`), Kapitelübersicht in beiden `README.md`, `CHAPTERS` in [`frontend/field_guide.py`](../../custom_components/kraut_control/frontend/field_guide.py), `CHAPTERS_QUICK` in [`frontend/kraut-control-field-guide-card.js`](../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js) sowie [`test_field_guide.py`](../../tests/components/kraut_control/test_field_guide.py) (`len(md_files)` + ggf. Konstanten-Sync-Check) und „Kraut“-Terminologie beachten.
 
 ---
 
@@ -247,7 +247,7 @@ Der Use Case „Growbox im Schlaf- oder Wohnzimmer“ ist absolut typisch — im
 
 **Antwort:**
 
-**Absolut berechtigter UX-Befund.** Ein Blick in [`build_field_guide_view`](./custom_components/kraut_control/frontend/field_guide.py) zeigt, dass die Dopplung sogar noch weiter geht:
+**Absolut berechtigter UX-Befund.** Ein Blick in [`build_field_guide_view`](../../custom_components/kraut_control/frontend/field_guide.py) zeigt, dass die Dopplung sogar noch weiter geht:
 
 - **Oben (Sektion 1):** `custom:kraut-control-field-guide-card` mit 4 Tabs (*Diagnose*, *Rechner*, *Zielwerte*, *Handbuch*). Der Tab *Zielwerte* enthält bereits die bessere Version der Phasen- & Substrat-Tabellen (mit Photoperiodisch/Autoflower-Umschalter, PPFD-Spalte und `Aktiv · <Zelt>`-Badges), und *Handbuch* enthält bereits alle 10 Kapitel inkl. GitHub-Links.
 - **Unten (Sektionen 2 & 3):** Zwei statische Markdown-Karten (`build_phase_matrix_markdown` und `build_substrate_and_handbook_markdown`), die im Kern dieselbe Phasen-Tabelle, dieselbe Substrat-Tabelle und dieselben 10 Kapitel-Links noch einmal rendern. Der **einzige** Inhalt unten, der oben nicht existiert, ist die kurze `60/60`-Trocknungs- & Curing-Checkliste.
@@ -255,7 +255,7 @@ Der Use Case „Growbox im Schlaf- oder Wohnzimmer“ ist absolut typisch — im
 ### Lösungsoptionen
 
 1. **Option A (Empfehlung — am saubersten):**
-   Die redundanten Markdown-Sektionen 2 & 3 aus [`build_field_guide_view`](./custom_components/kraut_control/frontend/field_guide.py) entfernen und die kurze `60/60`-Trocknungs-/Curing-Checkliste direkt in die interaktive JS-Card übernehmen (z. B. im Tab *Zielwerte* unter den Tabellen oder im Tab *Handbuch*).
+   Die redundanten Markdown-Sektionen 2 & 3 aus [`build_field_guide_view`](../../custom_components/kraut_control/frontend/field_guide.py) entfernen und die kurze `60/60`-Trocknungs-/Curing-Checkliste direkt in die interaktive JS-Card übernehmen (z. B. im Tab *Zielwerte* unter den Tabellen oder im Tab *Handbuch*).
    - **Vorteile:** Keine doppelten Tabellen/Links mehr, viel kompakter (besonders mobil), und künftige Erweiterungen wie Frage #1 (*abweichende Zelt-Werte anzeigen*) müssen im Guide-Tab nur noch an **einer** Stelle gepflegt werden.
 2. **Option B (Alternativ — strikte Trennung interaktiv vs. Referenz):**
    Den Tab *Zielwerte* aus der oberen JS-Card entfernen, sodass oben nur *Diagnose*, *Rechner* und *Handbuch* bleiben und die Referenz-Tabellen ausschließlich unten stehen.
@@ -284,9 +284,9 @@ Der Use Case „Growbox im Schlaf- oder Wohnzimmer“ ist absolut typisch — im
 
 1. **Installation & HA-Einstieg (größte Hürde):**
    Wer HA gerade erst aufgesetzt hat, stolpert schon über *HACS installieren → Custom Repository hinzufügen → vorher Sensoren/Steckdosen in HA anlegen*.
-   - **Verbesserung:** In [`README.md`](./README.md) / [`docs/SETUP.md`](./docs/SETUP.md) einen kompakten Abschnitt *„Neu bei Home Assistant?“* ergänzen (kurzer Starter-Pfad mit 2–3 typischen Beispiel-Geräten + Hinweis, warum Sensoren zuerst in HA auftauchen müssen) — und mittelfristig die Aufnahme ins offizielle **HACS Default Repository** anstreben, damit der *Custom Repository*-Schritt ganz wegfällt.
+   - **Verbesserung:** In [`README.md`](../../README.md) / [`docs/SETUP.md`](../SETUP.md) einen kompakten Abschnitt *„Neu bei Home Assistant?“* ergänzen (kurzer Starter-Pfad mit 2–3 typischen Beispiel-Geräten + Hinweis, warum Sensoren zuerst in HA auftauchen müssen) — und mittelfristig die Aufnahme ins offizielle **HACS Default Repository** anstreben, damit der *Custom Repository*-Schritt ganz wegfällt.
 2. **Profi-Felder aus Schritt 2 des Setup-Wizards ausblenden:**
-   In [`flow_helpers.py`](./custom_components/kraut_control/flow_helpers.py) (`build_step_actuators_schema`) erscheinen `exhaust_mode_select` (*Controller-Modus-Auswahl*) und `exhaust_power_sensor` direkt auf oberster Ebene. Für Einsteiger mit normalem Lüfter am Smart-Plug ist das verwirrend.
+   In [`flow_helpers.py`](../../custom_components/kraut_control/flow_helpers.py) (`build_step_actuators_schema`) erscheinen `exhaust_mode_select` (*Controller-Modus-Auswahl*) und `exhaust_power_sensor` direkt auf oberster Ebene. Für Einsteiger mit normalem Lüfter am Smart-Plug ist das verwirrend.
    - **Verbesserung:** Beide Felder in eine eingeklappte `Erweitert`-Sektion packen (oder erst in den Options / Reconfigure anbieten), sodass Schritt 2 nur noch *Lampe, Licht-Startzeit, Abluft, AKF, Umluft* zeigt.
 3. **Sichererer Einstiegs-Hinweis beim Start-Betriebsmodus:**
    In Schritt 3 steht `operating_mode` standardmäßig auf `Autopilot`. Klickt ein Anfänger schnell durch (und übersieht z. B. die voreingestellte Licht-Startzeit `06:00`), schaltet KrautControl sofort Geräte.
@@ -296,10 +296,10 @@ Der Use Case „Growbox im Schlaf- oder Wohnzimmer“ ist absolut typisch — im
    - **Verbesserung:** Kurze Klammer-Erklärungen an den ersten Kontaktpunkten (z. B. *Lung Room = Raum rund um das Zelt*, *Autoflower = Selbstblüher*, *60/60 = siehe Frage 3*) sowie im Setup-/Dashboard-Kontext sofort erkennbar machen, ob der aktuelle Wert im Zielbereich liegt.
 5. **„Wann wechsle ich in die nächste Phase?“ & Tag-1-Orientierung:**
    KrautControl wechselt Wachstumsphasen bewusst nicht blind automatisch — ein Grow-Anfänger weiß aber oft nicht, *wann* er von *Sämling* auf *Frühe Vegi* oder *Stretch* umstellen soll, und ob er die 4 Subentry-Typen (*Lung Room*, *Bewässerung*, *Rezepte*, *Curing-Gläser*) sofort anlegen muss.
-   - **Verbesserung:** Im Cockpit-Phasen-Tipp ([`frontend/field_guide.py`](./custom_components/kraut_control/frontend/field_guide.py)) pro Phase eine knappe 1-Zeilen-Faustregel ergänzen (*„Weiter zur nächsten Phase, wenn …“*) und in [`docs/SETUP.md`](./docs/SETUP.md) eine kurze *„Die ersten 3 Schritte nach dem Setup“*-Checkliste aufnehmen.
+   - **Verbesserung:** Im Cockpit-Phasen-Tipp ([`frontend/field_guide.py`](../../custom_components/kraut_control/frontend/field_guide.py)) pro Phase eine knappe 1-Zeilen-Faustregel ergänzen (*„Weiter zur nächsten Phase, wenn …“*) und in [`docs/SETUP.md`](../SETUP.md) eine kurze *„Die ersten 3 Schritte nach dem Setup“*-Checkliste aufnehmen.
 6. **Kleiner technischer Stolperstein bei Sensoren ohne `device_class`:**
    Der Setup-Selector filtert strikt auf `device_class: temperature` / `humidity`. Bei manchen günstigen MQTT-/Tuya-/Template-Sensoren fehlt diese Eigenschaft, sodass der Sensor kommentarlos nicht in der Auswahlliste erscheint.
-   - **Verbesserung:** Kurzer Troubleshooting-Hinweis in [`docs/SETUP.md`](./docs/SETUP.md) / [`docs/DIAGNOSTICS.md`](./docs/DIAGNOSTICS.md), wie man `device_class` prüft/setzt.
+   - **Verbesserung:** Kurzer Troubleshooting-Hinweis in [`docs/SETUP.md`](../SETUP.md) / [`docs/DIAGNOSTICS.md`](../DIAGNOSTICS.md), wie man `device_class` prüft/setzt.
 
 ---
 
@@ -335,7 +335,7 @@ Der Use Case „Growbox im Schlaf- oder Wohnzimmer“ ist absolut typisch — im
 Am besten **beides über denselben Baustein**, mit **Button als Standard** und **Automation als Opt-in**:
 
 1. **Stufe 1 (geringster Aufwand, sofort testbar): Importierbarer HA-Blueprint**
-   Analog zu [`blueprints/automation/kraut_control/critical_safety_alerts.yaml`](./blueprints/automation/kraut_control/critical_safety_alerts.yaml) ein Blueprint, der `kraut_control.export_run_data` + aktuellen Snapshot/Kamera an `ai_task.generate_data` übergibt und das Ergebnis per Push/Notification schickt. Null Wartungslast im Integrations-Core, und der Nutzer kann Prompt, Zeitplan und Modell frei anpassen.
+   Analog zu [`blueprints/automation/kraut_control/critical_safety_alerts.yaml`](../../blueprints/automation/kraut_control/critical_safety_alerts.yaml) ein Blueprint, der `kraut_control.export_run_data` + aktuellen Snapshot/Kamera an `ai_task.generate_data` übergibt und das Ergebnis per Push/Notification schickt. Null Wartungslast im Integrations-Core, und der Nutzer kann Prompt, Zeitplan und Modell frei anpassen.
 2. **Stufe 2 (falls es sich bewährt — nativ in KrautControl):**
    Eine Service-Action `kraut_control.analyze_growbox` (mit `SupportsResponse.OPTIONAL`, wählbarer `ai_task`-Entity und optionalem `include_camera`) als gemeinsamer Kern:
    - **Per Dashboard-Button (Standard):** Nur sichtbar, wenn der Nutzer das Feature / eine `ai_task`-Entity aktiviert hat (*Progressive Disclosure*) — volle Kosten- und Datenschutz-Kontrolle.
@@ -356,7 +356,7 @@ Am besten **beides über denselben Baustein**, mit **Button als Standard** und *
 ### Warum das ein echtes Verkaufs- & Vertrauensargument ist
 
 1. **Deterministische Physik statt Black Box:** Bei sicherheitskritischer Steuerung (Leck-Lockout, Übertemperatur-Abschaltung `>= 43 °C`, *Botrytis*-Taupunktschutz, Blüte-Dunkelphase, Bewässerungs-Watchdog) sind reproduzierbare Mathematik und eine feste `P0`–`P4`-Hierarchie jedem probabilistischen KI-Modell überlegen.
-2. **100 % Local-First & Offline-Fähigkeit:** KrautControl (`iot_class: "calculated"`, `"requirements": []`, reine Python-Engine unter [`engine/`](./custom_components/kraut_control/engine)) benötigt im Betrieb weder Internet noch Hersteller-Cloud, API-Keys oder Abos — ideal für Ausfallsicherheit und Privatsphäre.
+2. **100 % Local-First & Offline-Fähigkeit:** KrautControl (`iot_class: "calculated"`, `"requirements": []`, reine Python-Engine unter [`engine/`](../../custom_components/kraut_control/engine)) benötigt im Betrieb weder Internet noch Hersteller-Cloud, API-Keys oder Abos — ideal für Ausfallsicherheit und Privatsphäre.
 3. **Ehrliche Abgrenzung gegen KI-Buzzword-Müdigkeit:** Viele Nutzer sind genervt von Produkten, die simple Schwellwerte als „AI“ vermarkten. Explizit zu sagen *„Keine KI in der Regelung — reine Psychrometrie und deterministische Regeln“* schafft sofort Glaubwürdigkeit.
 
 ### Kein Widerspruch zu Frage 9 — im Gegenteil
@@ -370,7 +370,7 @@ Beides lässt sich glasklar und ehrlich nebeneinander positionieren:
 
 ### Wo man das gut herausstellen kann
 
-- Direkt in [`README.md`](./README.md) im Überblick (*„100 % local, offline & deterministic — no cloud, no AI in the control loop“*).
+- Direkt in [`README.md`](../../README.md) im Überblick (*„100 % local, offline & deterministic — no cloud, no AI in the control loop“*).
 - Passend dazu im geplanten Physik-/Formel-Kapitel (Frage 6) als bewusster Kontrast zu intransparenten Black-Box-Controllern.
 
 ---
@@ -385,7 +385,7 @@ Beides lässt sich glasklar und ehrlich nebeneinander positionieren:
 
 ### Was heute schon funktioniert (`0..N` Bewässerungszonen pro Growbox)
 
-Pro Growbox lassen sich beliebig viele separate **`irrigation_zone`-Subentries** anlegen (z. B. eine Zone pro Pflanze oder pro Gruppe mit ähnlichem Wasserbedarf). In [`coordinator.py`](./custom_components/kraut_control/coordinator.py) (`_evaluate_all_irrigation_zones`) wird jede Zone **völlig eigenständig** gesteuert und bekommt ein eigenes Child-Device in Home Assistant:
+Pro Growbox lassen sich beliebig viele separate **`irrigation_zone`-Subentries** anlegen (z. B. eine Zone pro Pflanze oder pro Gruppe mit ähnlichem Wasserbedarf). In [`coordinator.py`](../../custom_components/kraut_control/coordinator.py) (`_evaluate_all_irrigation_zones`) wird jede Zone **völlig eigenständig** gesteuert und bekommt ein eigenes Child-Device in Home Assistant:
 
 - **Eigener Aktor pro Zone:** eigene kleine Pumpe (`switch.*`) oder eigenes Magnetventil (`valve.*` / `switch.*`).
 - **Eigener Modus & eigene Parameter:** pro Zone frei wählbar zwischen *Intervall* (mit eigenem `interval_hours`, `pulse_seconds`, `daily_max_seconds`) und *Bodenfeuchte-Autopilot (Pulse & Soak)* mit eigenem `soil_moisture_sensor`.
@@ -422,17 +422,17 @@ Pro Growbox lassen sich beliebig viele separate **`irrigation_zone`-Subentries**
 
 **Antwort:**
 
-[`.github/FUNDING.yml`](./.github/FUNDING.yml) enthält bereits `github: manndreas` und `ko_fi: manndreas`. Um das innerhalb von Home Assistant wirklich dezent und stilvoll einzubinden, eignen sich vor allem drei Stellen:
+[`.github/FUNDING.yml`](../../.github/FUNDING.yml) enthält bereits `github: manndreas` und `ko_fi: manndreas`. Um das innerhalb von Home Assistant wirklich dezent und stilvoll einzubinden, eignen sich vor allem drei Stellen:
 
 ### Die besten (dezenten) Stellen
 
-1. **Kleine Fußzeile in der Field-Guide-Card ([`kraut-control-field-guide-card.js`](./custom_components/kraut_control/frontend/kraut-control-field-guide-card.js)) — beste Stelle in der UI:**
+1. **Kleine Fußzeile in der Field-Guide-Card ([`kraut-control-field-guide-card.js`](../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js)) — beste Stelle in der UI:**
    Ganz unten in der Card (oder speziell im Tab *Handbuch*) eine unaufdringliche Zeile in `--secondary-text-color` (`~0.78rem`), z. B.:
    *„KrautControl ist Open Source · Projekt freiwillig unterstützen: GitHub Sponsors · Ko-fi“*.
    Der Field Guide ist der redaktionelle Info-/Hilfe-Bereich — das eigentliche Growbox-Cockpit bleibt so zu 100 % ablenkungsfrei.
-2. **Ein kurzer Satz in [`README.md`](./README.md) unter `Contributing & Support` (wirkt automatisch auch in HACS in HA!):**
-   Da [`hacs.json`](./hacs.json) `"render_readme": true` setzt, rendert Home Assistant / HACS die `README.md` direkt beim Durchstöbern und Aktualisieren der Integration. Ein einziger sachlicher Satz am Ende (oder ein kleiner Badge neben *License*) erreicht Nutzer genau dort, wo sie Updates ansehen.
-3. **Optional in der Beschreibung des Options-Hauptmenüs (`options.step.init.description` in [`strings.json`](./custom_components/kraut_control/strings.json) / [`translations/*.json`](./custom_components/kraut_control/translations)):**
+2. **Ein kurzer Satz in [`README.md`](../../README.md) unter `Contributing & Support` (wirkt automatisch auch in HACS in HA!):**
+   Da [`hacs.json`](../../hacs.json) `"render_readme": true` setzt, rendert Home Assistant / HACS die `README.md` direkt beim Durchstöbern und Aktualisieren der Integration. Ein einziger sachlicher Satz am Ende (oder ein kleiner Badge neben *License*) erreicht Nutzer genau dort, wo sie Updates ansehen.
+3. **Optional in der Beschreibung des Options-Hauptmenüs (`options.step.init.description` in [`strings.json`](../../custom_components/kraut_control/strings.json) / [`translations/*.json`](../../custom_components/kraut_control/translations)):**
    Home Assistant rendert Markdown-Links in Flow-Beschreibungen. Im Konfigurations-Hauptmenü (*Einstellungen → Konfigurieren*) ganz unten ein knapper Link (*„Hilfe & Doku · Projekt unterstützen“*) ist sehr diskret, weil Nutzer dort nur gezielt hineinschauen.
 
 ### Stellen, die man bewusst vermeiden sollte
@@ -443,7 +443,7 @@ Pro Growbox lassen sich beliebig viele separate **`irrigation_zone`-Subentries**
 
 ---
 
-# Runde 2
+## Runde 2
 
 ## 13. CO₂-Steuerung über Zimmerlüftung (KWL) und Kopplung mit CO₂-Anreicherung — ist das denkbar und was berücksichtigen wir schon?
 
@@ -456,13 +456,13 @@ Pro Growbox lassen sich beliebig viele separate **`irrigation_zone`-Subentries**
 ### 1. Was KrautControl heute schon berücksichtigt (und was noch nicht)
 
 - **CO₂-Sensor (`CONF_CO2_SENSOR`) existiert bereits als optionales Feld:**
-  In [`options_flow.py`](./custom_components/kraut_control/options_flow.py) / [`flow_helpers.py`](./custom_components/kraut_control/flow_helpers.py) lässt sich ein Zelt-CO₂-Sensor (`SensorDeviceClass.CO2`) verknüpfen, und [`coordinator.py`](./custom_components/kraut_control/coordinator.py) liest ihn in `snapshot.growbox.co2_ppm` ein. Im Dashboard und in den abgeleiteten Sensoren wird er aktuell allerdings noch nicht sichtbar genutzt.
+  In [`options_flow.py`](../../custom_components/kraut_control/options_flow.py) / [`flow_helpers.py`](../../custom_components/kraut_control/flow_helpers.py) lässt sich ein Zelt-CO₂-Sensor (`SensorDeviceClass.CO2`) verknüpfen, und [`coordinator.py`](../../custom_components/kraut_control/coordinator.py) liest ihn in `snapshot.growbox.co2_ppm` ein. Im Dashboard und in den abgeleiteten Sensoren wird er aktuell allerdings noch nicht sichtbar genutzt.
 - **Ein erster Engine-Hook für ein CO₂-Ventil existiert bereits — aber nur in eine Richtung:**
-  In [`engine/controller.py`](./custom_components/kraut_control/engine/controller.py) ist `ActuatorRole.CO2_VALVE` als Prototyp angelegt:
+  In [`engine/controller.py`](../../custom_components/kraut_control/engine/controller.py) ist `ActuatorRole.CO2_VALVE` als Prototyp angelegt:
   - CO₂ wird nur freigegeben, wenn Licht an ist, die Zelttür geschlossen ist, kein Tending/Wartungsmodus aktiv ist, `co2_ppm < 800.0` liegt **und** die Zelt-Abluft ruhig läuft (`desired_exhaust <= min_exhaust + 15.0`). Läuft die Abluft stärker hoch, pausiert das Ventil (`co2_suspended_for_exhaust`), damit kein Gas sofort abgesaugt wird.
-  - **Wichtig:** `ActuatorRole.CO2_VALVE` ist in [`adapters/factory.py`](./custom_components/kraut_control/adapters/factory.py) sowie in Config-/Options-Flows noch **nicht** verdrahtet — es gibt aktuell noch kein konfigurierbares CO₂-Gerät.
+  - **Wichtig:** `ActuatorRole.CO2_VALVE` ist in [`adapters/factory.py`](../../custom_components/kraut_control/adapters/factory.py) sowie in Config-/Options-Flows noch **nicht** verdrahtet — es gibt aktuell noch kein konfigurierbares CO₂-Gerät.
 - **KWL / Lung-Room-Steuerung berücksichtigt CO₂ heute noch gar nicht:**
-  In `_build_lung_room_demand` ([`engine/controller.py`](./custom_components/kraut_control/engine/controller.py)) und [`engine/arbiter.py`](./custom_components/kraut_control/engine/arbiter.py) steuert KrautControl die Raumlüftung (`room_ventilation`, z. B. Meltem) bisher nur anhand von Feuchte/Schimmel (`P1`), Kühlbedarf (`P3`, mit Komfort-Temperatur-Guardrails) sowie **Befeuchter-Drosselung** (`throttle_ventilation`, wenn Außenluft trockener als die Raumluft ist). Die umgekehrte Kopplung (Abluft oder KWL gezielt *für CO₂* drosseln oder bei CO₂-Mangel hochfahren) existiert noch nicht.
+  In `_build_lung_room_demand` ([`engine/controller.py`](../../custom_components/kraut_control/engine/controller.py)) und [`engine/arbiter.py`](../../custom_components/kraut_control/engine/arbiter.py) steuert KrautControl die Raumlüftung (`room_ventilation`, z. B. Meltem) bisher nur anhand von Feuchte/Schimmel (`P1`), Kühlbedarf (`P3`, mit Komfort-Temperatur-Guardrails) sowie **Befeuchter-Drosselung** (`throttle_ventilation`, wenn Außenluft trockener als die Raumluft ist). Die umgekehrte Kopplung (Abluft oder KWL gezielt *für CO₂* drosseln oder bei CO₂-Mangel hochfahren) existiert noch nicht.
 
 ### 2. CO₂-Steuerung über KWL *ohne* CO₂-Gerät — warum es physikalisch auf den Raum ankommt
 
@@ -481,7 +481,7 @@ Hier muss man zwei gegensätzliche Fälle trennen:
 
 Hier stimmt die Intuition physikalisch vollständig:
 
-- **KWL-Drosselung während aktiver CO₂-Anreicherung ist sehr sinnvoll** — und folgt exakt demselben Muster wie die bereits eingebaute Befeuchter-Drosselung (`throttle_ventilation` in [`engine/arbiter.py`](./custom_components/kraut_control/engine/arbiter.py)): Solange das Zelt in den Lung Room ausbläst (Zelt ↔ Raum-Kreislauf) und die KWL pausiert/gedrosselt ist, bleibt das angereicherte CO₂ im Raum statt sofort nach draußen abgeführt zu werden.
+- **KWL-Drosselung während aktiver CO₂-Anreicherung ist sehr sinnvoll** — und folgt exakt demselben Muster wie die bereits eingebaute Befeuchter-Drosselung (`throttle_ventilation` in [`engine/arbiter.py`](../../custom_components/kraut_control/engine/arbiter.py)): Solange das Zelt in den Lung Room ausbläst (Zelt ↔ Raum-Kreislauf) und die KWL pausiert/gedrosselt ist, bleibt das angereicherte CO₂ im Raum statt sofort nach draußen abgeführt zu werden.
 - **Grenzen bei der Zelt-Abluft:**
   - Bläst die Zelt-Abluft direkt aus dem Fenster nach draußen, zieht selbst ein normaler Grunddurchsatz zugeführtes CO₂ binnen Minuten weg (vgl. Field Guide Kapitel 02).
   - Bei Geruchsfilter (AKF) darf der Zelt-Unterdruck (`min_exhaust_pct`) nicht einfach auf `0 %` fallen — im geschlossenen Zelt-↔-Raum-Kreislauf ist das aber unproblematisch, weil die Luft im Lung Room bleibt.
@@ -507,13 +507,13 @@ Hier stimmt die Intuition physikalisch vollständig:
 
 ### 1. Was `stability_score` heute tatsächlich misst
 
-Trotz des Namens „Stabilität“ misst `_update_counters` in [`engine/controller.py`](./custom_components/kraut_control/engine/controller.py) nicht bloß Schwankungen/Varianz, sondern konkret die **Zielband-Treue (`0–100 %`) zu den optimalen Phasen-Verhältnissen**:
+Trotz des Namens „Stabilität“ misst `_update_counters` in [`engine/controller.py`](../../custom_components/kraut_control/engine/controller.py) nicht bloß Schwankungen/Varianz, sondern konkret die **Zielband-Treue (`0–100 %`) zu den optimalen Phasen-Verhältnissen**:
 
 - **Temperatur-Abzug:** `18` Punkte pro `°C` außerhalb des aktiven Tag-/Nacht-Zielbands.
 - **Feuchte-/VPD-Abzug:** `120` Punkte pro `kPa` Blatt-VPD außerhalb des Phasen-Zielbands (im *Curing* ohne VPD stattdessen `4` Punkte pro `% rF`).
 - **Kombination & Glättung:** `max(temp, vpd) + 0.35 * min(temp, vpd)` ergibt den `instant_score` (`100 %`, sobald beide im Optimalband liegen). Per exponentiellem gleitenden Durchschnitt (`0.9 * alt + 0.1 * neu`, Halbwertszeit ca. 3–4 Min. bei 30 s-Ticks) wird daraus `stability_score_ema`.
 - **Langzeit-Durchschnitt inklusive:** Parallel wird `run_stability_sum_hours / run_stability_hours` (zeitgewichtet ohne Tending-Pausen) für Run-Berichte und `last_run_stability_score` mitgeführt.
-- **Bereits prominent integriert:** Als Entity (`sensor.<name>_stability_score` in [`sensor.py`](./custom_components/kraut_control/sensor.py)), als Badge direkt im Canopy-Header und als Telemetrie-Tile in [`frontend/dashboard.py`](./custom_components/kraut_control/frontend/dashboard.py).
+- **Bereits prominent integriert:** Als Entity (`sensor.<name>_stability_score` in [`sensor.py`](../../custom_components/kraut_control/sensor.py)), als Badge direkt im Canopy-Header und als Telemetrie-Tile in [`frontend/dashboard.py`](../../custom_components/kraut_control/frontend/dashboard.py).
 
 ### 2. Warum keine zweite Score-Entity sinnvoll ist
 
@@ -539,18 +539,18 @@ Trotz des Namens „Stabilität“ misst `_update_counters` in [`engine/controll
 
 **Antwort:**
 
-**Ja — das hat sogar sehr hohen Praxisnutzen, solange der Guide nicht zum zweiten Cockpit überladen wird.** Gerade weil die interaktive Card ([`kraut-control-field-guide-card.js`](./custom_components/kraut_control/frontend/kraut-control-field-guide-card.js)) bereits direkten Zugriff auf `this._hass` hat, lässt sich der Vergleich *Ist vs. Optimal* sehr elegant und sogar **echtzeit-live** umsetzen.
+**Ja — das hat sogar sehr hohen Praxisnutzen, solange der Guide nicht zum zweiten Cockpit überladen wird.** Gerade weil die interaktive Card ([`kraut-control-field-guide-card.js`](../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js)) bereits direkten Zugriff auf `this._hass` hat, lässt sich der Vergleich *Ist vs. Optimal* sehr elegant und sogar **echtzeit-live** umsetzen.
 
 ### 1. Was heute schon da ist — und wo die aktuellen Grenzen liegen
 
 - **Targets-Tab:** Zeigt bereits eine Abweichungs-Box (`deviations-box`) für konfigurierte Zielwerte (Offsets, Custom Recipes, Autoflower-Stunden, Pulsdauer, Curing-Burp), aber **keine Live-Messwerte**.
-- **Calculators-Tab:** Hat den Button *„Live-Zeltwerte laden“* — allerdings aktuell nur als **eingefrorenen Snapshot** aus [`dashboard.py`](./custom_components/kraut_control/frontend/dashboard.py) (`_entry_live_telemetry`) beim Laden der View und **nur für das erste Zelt (`first_entry`)**.
+- **Calculators-Tab:** Hat den Button *„Live-Zeltwerte laden“* — allerdings aktuell nur als **eingefrorenen Snapshot** aus [`dashboard.py`](../../custom_components/kraut_control/frontend/dashboard.py) (`_entry_live_telemetry`) beim Laden der View und **nur für das erste Zelt (`first_entry`)**.
 - **Diagnostics-Tab:** Rein statisch — kennt die aktuellen Zeltwerte nicht.
-- **Cockpit-Phasen-Tipp ([`build_phase_tip_markdown`](./custom_components/kraut_control/frontend/field_guide.py)):** Zeigt effektive Zielwerte und Abweichungen (dort fehlen aber aktuell noch `day_leaf_offset_c`, `irrigation_pulses` und `curing_burp_thresholds`, die im Targets-Tab schon angezeigt werden).
+- **Cockpit-Phasen-Tipp ([`build_phase_tip_markdown`](../../custom_components/kraut_control/frontend/field_guide.py)):** Zeigt effektive Zielwerte und Abweichungen (dort fehlen aber aktuell noch `day_leaf_offset_c`, `irrigation_pulses` und `curing_burp_thresholds`, die im Targets-Tab schon angezeigt werden).
 
 ### 2. Der wichtigste Architektur-Hebel: Entity-IDs + Zelt-Umschalter statt statischer Snapshots
 
-Statt in Python Momentaufnahmen (`live_telemetry`) einzufrieren, übergibt [`dashboard.py`](./custom_components/kraut_control/frontend/dashboard.py) pro Growbox die **Entity-IDs** der relevanten Sensoren (Canopy-Temp, rF, Blatt-VPD, Taupunktabstand, DLI, Phase, Stabilität sowie optional PPFD, Substrat-VWC, EC, pH, Wassertemp., Trocknungs-Gleichgewicht und Curing-Glas-rF) an die JS-Card.
+Statt in Python Momentaufnahmen (`live_telemetry`) einzufrieren, übergibt [`dashboard.py`](../../custom_components/kraut_control/frontend/dashboard.py) pro Growbox die **Entity-IDs** der relevanten Sensoren (Canopy-Temp, rF, Blatt-VPD, Taupunktabstand, DLI, Phase, Stabilität sowie optional PPFD, Substrat-VWC, EC, pH, Wassertemp., Trocknungs-Gleichgewicht und Curing-Glas-rF) an die JS-Card.
 
 - Die Card liest die Werte live aus `this._hass.states` (immer aktuell ohne Browser-Reload).
 - Bei `>= 2` Zelten erlaubt ein kleiner **Zelt-Umschalter** im Card-Header, jedes beliebige Zelt als Live-Kontext auszuwählen (nicht mehr nur `first_entry`).
@@ -588,7 +588,7 @@ Statt in Python Momentaufnahmen (`live_telemetry`) einzufrieren, übergibt [`das
 
 **Ja — unbedingt! Die Basis im Guide ist schon sehr ordentlich, aber gerade bei Inline-Verweisen, klickbaren DOIs und einigen gezielten Themenlücken lässt sich die wissenschaftliche Glaubwürdigkeit deutlich steigern.**
 
-### 1. Bestandsaufnahme des aktuellen Stands ([`docs/guide/`](./docs/guide))
+### 1. Bestandsaufnahme des aktuellen Stands ([`docs/guide/`](../guide))
 
 - **Gute Grundlage:** Alle 11 Kapitel (`00–10`, EN & DE) haben bereits einen Abschnitt *Scientific References / Wissenschaftliche Quellen* mit jeweils `3–7` seriösen Standardwerken und Peer-Reviewed-Papers (insgesamt ~`44` Einträge, u. a. Bugbee, Rodriguez-Morrison & Zheng, Westmoreland, Alduchov & Eskridge, Grossiord, Marschner, Raviv, Taiz & Zeiger, Danziger & Bernstein, Williamson, Fontana, Åström & Hägglund).
 - **Vier konkrete Schwachstellen heute:**
@@ -622,11 +622,11 @@ Statt in Python Momentaufnahmen (`live_telemetry`) einzufrieren, übergibt [`das
 
 ### 1. Aktueller Stand: Noch nicht — aber die Architektur ist bereits perfekt darauf vorbereitet
 
-- **Heute gibt es noch kein Activity Log:** Weder eine `logbook.py`-Plattform, noch eigene `hass.bus`-Events, noch eine Protokoll-Card im Dashboard ([`frontend/dashboard.py`](./custom_components/kraut_control/frontend/dashboard.py)).
+- **Heute gibt es noch kein Activity Log:** Weder eine `logbook.py`-Plattform, noch eigene `hass.bus`-Events, noch eine Protokoll-Card im Dashboard ([`frontend/dashboard.py`](../../custom_components/kraut_control/frontend/dashboard.py)).
 - Sichtbar sind bisher nur grobe Zustandswechsel von `sensor.<name>_status` (z. B. `optimal → dehumidifying`) sowie die Standard-HA-Logbucheinträge auf einzelnen Zielgeräten (z. B. *„Rollo geschlossen“*), aber **ohne** die eigentliche KrautControl-Begründung (*warum* geschaltet wurde).
 - **Alle Daten sind im Code aber schon vorhanden:**
-  - Jeder `ActuatorCommand` ([`engine/models.py`](./custom_components/kraut_control/engine/models.py)) liefert bereits `role`, `actuator_id`, `turn_on`, `level_pct`, `priority` (`P0–P4`) und einen sprechenden, deterministischen `reason_key` (z. B. `solar_heat_gain_shading`, `mold_guard_purge`, `pre_dark_purge`, `arbiter_throttle_for_humidification`, `vpd_humidifying`, `passive_exhaust_modulation`, `emergency_thermal_purge`).
-  - Jeder Adapter kennt den vorherigen Ist-Zustand (`prev_is_on`, `prev_level_pct`) und meldet über `AdapterWriteResult.dispatched` ([`adapters/base.py`](./custom_components/kraut_control/adapters/base.py)) exakt zurück, ob tatsächlich ein Befehl gesendet wurde.
+  - Jeder `ActuatorCommand` ([`engine/models.py`](../../custom_components/kraut_control/engine/models.py)) liefert bereits `role`, `actuator_id`, `turn_on`, `level_pct`, `priority` (`P0–P4`) und einen sprechenden, deterministischen `reason_key` (z. B. `solar_heat_gain_shading`, `mold_guard_purge`, `pre_dark_purge`, `arbiter_throttle_for_humidification`, `vpd_humidifying`, `passive_exhaust_modulation`, `emergency_thermal_purge`).
+  - Jeder Adapter kennt den vorherigen Ist-Zustand (`prev_is_on`, `prev_level_pct`) und meldet über `AdapterWriteResult.dispatched` ([`adapters/base.py`](../../custom_components/kraut_control/adapters/base.py)) exakt zurück, ob tatsächlich ein Befehl gesendet wurde.
 
 ### 2. Warum das ein hervorragendes Feature ist — und wie man es Home-Assistant-nativ umsetzt
 
@@ -672,7 +672,7 @@ Damit das Activity Log ein echtes Highlight bleibt und weder den Benutzer noch d
 ### 1. On-Demand AI-Analyse im Dashboard: **Ja — unter klaren Bedingungen**
 
 - **Echter UX-Gewinn gegenüber dem reinen Blueprint:**
-  Mit [`ai_grow_check.yaml`](./blueprints/automation/kraut_control/ai_grow_check.yaml) gibt es bereits den Read-Only-Blueprint, aber Nutzer müssen ihn erst importieren, konfigurieren und das Ergebnis in den Benachrichtigungen öffnen.
+  Mit [`ai_grow_check.yaml`](../../blueprints/automation/kraut_control/ai_grow_check.yaml) gibt es bereits den Read-Only-Blueprint, aber Nutzer müssen ihn erst importieren, konfigurieren und das Ergebnis in den Benachrichtigungen öffnen.
   Wenn ein Nutzer in den Optionen explizit eine `ai_task.*`-Entity hinterlegt, bietet ein kompakter **„AI Grow Check“-Button** (mit Ergebnis-Anzeige direkt in der UI, ggf. ergänzt um ein optionales 1-Zeilen-Fokusfeld wie *„Blattspitzen prüfen“*) enormen Komfort — egal ob im Growbox-Cockpit oder im *Diagnostics*-Tab des Field Guide.
 - **Unverzichtbare Guardrails:**
   1. **Standardmäßig 100 % unsichtbar (Progressive Disclosure & Local-First-Markenkern):** Wer keine `ai_task.*`-Entity konfiguriert hat, sieht im Dashboard keinerlei KI-Elemente oder Hinweise. So bleibt das Versprechen *„100 % lokal, offline & deterministisch — keine KI in der Regelung“* vollständig gewahrt.
@@ -688,7 +688,7 @@ Damit das Activity Log ein echtes Highlight bleibt und weder den Benutzer noch d
 
 ### 3. Der beste Mittelweg
 
-- **Strukturierte On-Demand-Analyse + optionales Fokus-Feld** (über Idee #6 in [`docs/dev/IDEAS.md`](./docs/dev/IDEAS.md)): Deckt ~80 % des gewünschten Chat-Nutzens (gezielte Frage mit vollem Telemetrie- & Licht-an-Kamera-Kontext) bei minimaler Komplexität und vollen Sicherheits-Guardrails ab.
+- **Strukturierte On-Demand-Analyse + optionales Fokus-Feld** (über Idee #6 in [`docs/dev/IDEAS.md`](./IDEAS.md)): Deckt ~80 % des gewünschten Chat-Nutzens (gezielte Frage mit vollem Telemetrie- & Licht-an-Kamera-Kontext) bei minimaler Komplexität und vollen Sicherheits-Guardrails ab.
 - **Für echte Chat-Nutzer:** Statt eigenem Chat-UI lieber dokumentieren, wie sich KrautControl-Entitäten / `export_run_data` sauber mit **Home Assistant Assist** nutzen lassen.
 
 ---
@@ -705,20 +705,20 @@ Damit das Activity Log ein echtes Highlight bleibt und weder den Benutzer noch d
 
 ### 1. Warum das aktuelle Glossar in der README zu kurz greift
 
-In [`docs/guide/en/README.md`](./docs/guide/en/README.md) und [`docs/guide/de/README.md`](./docs/guide/de/README.md) stehen aktuell nur **19 knappe Einzeiler** mitten auf der Startseite:
+In [`docs/guide/en/README.md`](../guide/en/README.md) und [`docs/guide/de/README.md`](../guide/de/README.md) stehen aktuell nur **19 knappe Einzeiler** mitten auf der Startseite:
 
 - **Viele wichtige Begriffe aus UI, Handbuch und Tech-Docs fehlen komplett:** u. a. *Taupunkt / Taupunktabstand*, *Absolute Luftfeuchtigkeit (`g/m³`)*, *PAR / ePAR*, *Photoperiodisch vs. Autoflower*, *Genotyp / Phänotyp*, *Stomata*, *Transpiration*, *Apikaldominanz*, *LST / Topping / Mainlining*, *DIF*, *60/60*, *Case Hardening*, *Lockout*, *KAK/CEC*, *Cal-Mag*, *RO-/Osmosewasser*, *IPM*, *Botrytis*, *HLVd*, *Tacoing*, *KWL*, *Pulse & Soak*, *Pre-Dark Purge*, *Advisor-Modus* und *Manual Hold*.
-- **In Home Assistant selbst noch gar nicht durchsuchbar:** In [`kraut-control-field-guide-card.js`](./custom_components/kraut_control/frontend/kraut-control-field-guide-card.js) gibt es aktuell noch kein Glossar — wer in HA über einen Fachbegriff stolpert, muss erst nach GitHub wechseln.
+- **In Home Assistant selbst noch gar nicht durchsuchbar:** In [`kraut-control-field-guide-card.js`](../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js) gibt es aktuell noch kein Glossar — wer in HA über einen Fachbegriff stolpert, muss erst nach GitHub wechseln.
 
 ### 2. Wie ein richtiges Glossar ideal aufgebaut wird
 
-1. **Eigene zweisprachige Dateien:** [`docs/guide/en/glossary.md`](./docs/guide/en/README.md) und [`docs/guide/de/glossar.md`](./docs/guide/de/README.md) mit alphabetischer A–Z-Sprungleiste (oder klarer Gruppierung nach *Klima & Physik*, *Licht*, *Botanik & Training*, *Substrat & Nährstoffe*, *Schädlinge & Ernte*, *KrautControl-Begriffe*).
+1. **Eigene zweisprachige Dateien:** [`docs/guide/en/glossary.md`](../guide/en/README.md) und [`docs/guide/de/glossar.md`](../guide/de/README.md) mit alphabetischer A–Z-Sprungleiste (oder klarer Gruppierung nach *Klima & Physik*, *Licht*, *Botanik & Training*, *Substrat & Nährstoffe*, *Schädlinge & Ernte*, *KrautControl-Begriffe*).
 2. **Umfang bewusst fokussiert halten (~45–60 Begriffe):** Jeder Fachbegriff, der tatsächlich in KrautControl-UI, Guide oder Tech-Docs auftaucht — mit prägnanter 1–2-Satz-Erklärung, Einheit/Zielbereich (wo sinnvoll) und direktem Link ins passende Handbuch-Kapitel (*„Mehr in Kap. 03“*). Kein aufgeblähtes 500-Begriffe-Lexikon.
 3. **Prominente Verlinkung ohne Doppelpflege:**
    - Den bisherigen 19-Zeilen-Block in `docs/guide/{en,de}/README.md` durch einen klaren Link auf das eigenständige Glossar ersetzen (Single Source of Truth) und das Glossar in der Kapitel-Fußzeile (`📖 Glossar`) verlinken.
 4. **Direkt im Dashboard durchsuchbar (ohne Tab-Überladung):**
-   - Im bestehenden *Handbuch*-Tab der [`kraut-control-field-guide-card.js`](./custom_components/kraut_control/frontend/kraut-control-field-guide-card.js) lässt sich das Glossar über einen kleinen Umschalter (*Kapitel | Glossar*) oder direkt über das bestehende Suchfeld durchsuchbar machen — so bleibt die mobile Tab-Leiste bei 4 Tabs und Einsteiger können jeden Begriff direkt in HA nachschlagen.
-5. **Test-Parität:** In [`test_field_guide.py`](./tests/components/kraut_control/test_field_guide.py) prüfen, dass EN- und DE-Glossar synchron bleiben und keine unzulässigen Begriffe oder kaputten Links enthalten.
+   - Im bestehenden *Handbuch*-Tab der [`kraut-control-field-guide-card.js`](../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js) lässt sich das Glossar über einen kleinen Umschalter (*Kapitel | Glossar*) oder direkt über das bestehende Suchfeld durchsuchbar machen — so bleibt die mobile Tab-Leiste bei 4 Tabs und Einsteiger können jeden Begriff direkt in HA nachschlagen.
+5. **Test-Parität:** In [`test_field_guide.py`](../../tests/components/kraut_control/test_field_guide.py) prüfen, dass EN- und DE-Glossar synchron bleiben und keine unzulässigen Begriffe oder kaputten Links enthalten.
 
 ---
 
@@ -734,9 +734,9 @@ In [`docs/guide/en/README.md`](./docs/guide/en/README.md) und [`docs/guide/de/RE
 
 ### 1. Was heute im Dashboard und in der Engine noch suboptimal ist
 
-- **Wiederholung bei Multi-Tent:** In [`frontend/dashboard.py`](./custom_components/kraut_control/frontend/dashboard.py) rendert heute **jeder** Growbox-Tab eine komplette *Lung Room*-Section mit Status, Schimmel-Alarm und 6 Raum-Sensoren. Teilen sich 2–3 Zelte denselben Lung Room, wiederholt sich derselbe Raum-Block in jedem einzelnen Zelt-Tab.
+- **Wiederholung bei Multi-Tent:** In [`frontend/dashboard.py`](../../custom_components/kraut_control/frontend/dashboard.py) rendert heute **jeder** Growbox-Tab eine komplette *Lung Room*-Section mit Status, Schimmel-Alarm und 6 Raum-Sensoren. Teilen sich 2–3 Zelte denselben Lung Room, wiederholt sich derselbe Raum-Block in jedem einzelnen Zelt-Tab.
 - **Raum-Aktoren und Raum-Einstellungen fehlen im Dashboard:** Die eigentlichen Raumgeräte (KWL / Raumlüftung, Raum-Entfeuchter, Raum-Befeuchter, Raum-Klima, Sonnenschutz-Rollos) sowie die Raum-Grenzwerte (`max_room_rh_pct`, `min_room_temp_c`, `max_room_temp_c`) tauchen heute gar nicht als bedienbare Tiles/Regler im Dashboard auf, sondern sind tief im Subentry-Konfigurationsdialog versteckt.
-- **KWL Min./Max.-Lüftergeschwindigkeit existiert heute noch gar nicht:** In [`number.py`](./custom_components/kraut_control/number.py) gibt es Min./Max.-Regler bisher nur für Zelt-Abluft und Zelt-Umluft. In `_build_lung_room_demand` ([`engine/controller.py`](./custom_components/kraut_control/engine/controller.py)) sind die KWL-Stufen aktuell fest verdrahtet (`0 %` beim Drosseln, `75 %` beim Kühlen/Entfeuchten, `100 %` bei `room_mold_breach`). Gerade für Wohnraum-KWLs (z. B. Meltem) sind ein **Mindest-Durchsatz** (hygienische Grundlüftung statt komplett `0 %`) und ein **Komfort-Maximum** (Geräuschgrenze tagsüber/nachts) im Alltag extrem wertvoll.
+- **KWL Min./Max.-Lüftergeschwindigkeit existiert heute noch gar nicht:** In [`number.py`](../../custom_components/kraut_control/number.py) gibt es Min./Max.-Regler bisher nur für Zelt-Abluft und Zelt-Umluft. In `_build_lung_room_demand` ([`engine/controller.py`](../../custom_components/kraut_control/engine/controller.py)) sind die KWL-Stufen aktuell fest verdrahtet (`0 %` beim Drosseln, `75 %` beim Kühlen/Entfeuchten, `100 %` bei `room_mold_breach`). Gerade für Wohnraum-KWLs (z. B. Meltem) sind ein **Mindest-Durchsatz** (hygienische Grundlüftung statt komplett `0 %`) und ein **Komfort-Maximum** (Geräuschgrenze tagsüber/nachts) im Alltag extrem wertvoll.
 
 ### 2. Wie ein eigener Lung-Room-Tab die Oberfläche klarer macht
 
@@ -765,7 +765,7 @@ In [`docs/guide/en/README.md`](./docs/guide/en/README.md) und [`docs/guide/de/RE
 
 **Antwort:**
 
-**Gezielt 2 (maximal 3) weitere physikalisch saubere Rechner sind sehr sinnvoll — mehr wäre Überladung.** Im *Calculators*-Tab von [`kraut-control-field-guide-card.js`](./custom_components/kraut_control/frontend/kraut-control-field-guide-card.js) existieren bisher zwei starke Rechner (*PPFD ↔ DLI* und *Leaf VPD & Taupunkt*).
+**Gezielt 2 (maximal 3) weitere physikalisch saubere Rechner sind sehr sinnvoll — mehr wäre Überladung.** Im *Calculators*-Tab von [`kraut-control-field-guide-card.js`](../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js) existieren bisher zwei starke Rechner (*PPFD ↔ DLI* und *Leaf VPD & Taupunkt*).
 
 ### 1. Die sinnvollsten neuen Rechner (hoher Alltagsnutzen, 100 % markenunabhängig)
 
@@ -805,7 +805,7 @@ Maximal `4` Rechner-Karten insgesamt (sauberes `2×2`-Grid auf Desktop oder komp
 
 ### 1. Lücken im aktuellen Stand (Triage-Card vs. Kapitel 07)
 
-Der Abgleich zwischen `TRIAGE_ZONES` ([`kraut-control-field-guide-card.js`](./custom_components/kraut_control/frontend/kraut-control-field-guide-card.js)) und Kapitel 07 ([`07-diagnose-schaedlinge-und-ipm.md`](./docs/guide/de/07-diagnose-schaedlinge-und-ipm.md)) zeigt zwei klare Gruppen fehlender Alltagsklassiker:
+Der Abgleich zwischen `TRIAGE_ZONES` ([`kraut-control-field-guide-card.js`](../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js)) und Kapitel 07 ([`07-diagnose-schaedlinge-und-ipm.md`](../guide/de/07-diagnose-schaedlinge-und-ipm.md)) zeigt zwei klare Gruppen fehlender Alltagsklassiker:
 
 - **Bereits in Kapitel 07 beschrieben, aber in der interaktiven Triage-Card noch fehlend:**
   1. **Wurzelfäule (*Pythium*)** — plötzliches Welken bei Licht trotz feuchtem Substrat, braune/schleimige Wurzeln (besonders wichtig für Coco/Hydro/DWC).
@@ -861,7 +861,7 @@ Zusätzlich zu den ~8–10 fehlenden Klassikern bringt eine knappe 1-Zeilen-Rubr
 1. **Kein falscher Fotorealismus:** Für Blattmuster, Haltung und Oberflächen-Schädlinge sind SVGs top. Bei schwer visualisierbaren Problemen (z. B. *HLVd*, mikroskopische *Weichhautmilben* oder *Botrytis* tief in einer Blüte) lieber eine ehrliche **Schema-/Lupen- bzw. Querschnitts-Grafik** nutzen — plus eine kurze Unterzeile *„Schematische Darstellung — echte Symptome variieren je nach Sorte und Stadium“*.
 2. **Dark- & Light-Mode-Tauglichkeit:** Keine harten schwarzen Linien, die im HA-Dark-Mode verschwinden — entweder neutrale, auf beiden Hintergründen lesbare Farben mit eigener dezenter Kachel-Fläche oder CSS-Variablen (`var(--primary-text-color)`) im Shadow DOM der Card.
 3. **Modularer SVG-Generator statt 25 Einzelzeichnungen (einheitlicher Stil & minimaler Pflegeaufwand):**
-   - Eine gemeinsame stilisierte Grund-Blattform (plus 2–3 kleine Zusatz-Silhouetten für Seitenansicht/Blüte/Pflanzenzonen) kombiniert mit wiederverwendbaren Symptom-Layern (Adern, Randnekrose, Rostpunkte, Spitzenbrand, Belag, Saugpunkte) ergibt einen **100 % konsistenten Lehrbuch-Stil** bei minimaler Dateigröße (`~8–12 KB`) und ohne Build-Step in [`kraut-control-field-guide-card.js`](./custom_components/kraut_control/frontend/kraut-control-field-guide-card.js).
+   - Eine gemeinsame stilisierte Grund-Blattform (plus 2–3 kleine Zusatz-Silhouetten für Seitenansicht/Blüte/Pflanzenzonen) kombiniert mit wiederverwendbaren Symptom-Layern (Adern, Randnekrose, Rostpunkte, Spitzenbrand, Belag, Saugpunkte) ergibt einen **100 % konsistenten Lehrbuch-Stil** bei minimaler Dateigröße (`~8–12 KB`) und ohne Build-Step in [`kraut-control-field-guide-card.js`](../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js).
    - Optional lassen sich daraus auch statische SVGs unter `docs/images/guide/` für die Markdown-Kapitel `05` und `07` (auf GitHub) erzeugen.
 
 ---
@@ -879,11 +879,11 @@ Zusätzlich zu den ~8–10 fehlenden Klassikern bringt eine knappe 1-Zeilen-Rubr
 ### 1. Warum das perfekt zu KrautControl passt
 
 1. **Sofortige Klarheit über das eigene Setup (Teil 1 — Fähigkeiten-Matrix):**
-   Viele Nutzer wissen nach dem Setup nicht genau, was KrautControl mit ihrer aktuellen Hardware tatsächlich regeln kann und in welcher Feinheit. Alle Infos sind bereits über `entry.data`, `entry.options`, Subentries und die Adapter bekannt (analog zu `has_dimmable_grow_light` / `has_variable_circulation_fan` in [`number.py`](./custom_components/kraut_control/number.py)):
+   Viele Nutzer wissen nach dem Setup nicht genau, was KrautControl mit ihrer aktuellen Hardware tatsächlich regeln kann und in welcher Feinheit. Alle Infos sind bereits über `entry.data`, `entry.options`, Subentries und die Adapter bekannt (analog zu `has_dimmable_grow_light` / `has_variable_circulation_fan` in [`number.py`](../../custom_components/kraut_control/number.py)):
    - Pro Fähigkeit (**Licht, Abluft, Umluft, Entfeuchtung, Befeuchtung, Kühlung, Heizung, Bewässerung, Lung Room, Sicherheit/Sensoren**) klar anzeigen:
      - `Nicht vorhanden` · `Passiv / Nur Messung` · `An / Aus` · `Stufen` · `Stufenlos dimmbar` (z. B. inkl. *0 W-Trennschalter*, *AKF aktiv*, *PPFD-Regelkreis*, *Pulse & Soak VWC*).
 2. **Persönliche, datengetriebene Hardware-Empfehlungen (Teil 2 — „Setup-Advisor“):**
-   KrautControl weiß in [`engine/controller.py`](./custom_components/kraut_control/engine/controller.py) schon auf **jedem Tick**, wann vorhandene Hardware an ihre physikalischen Grenzen stößt (`drying_saturated`, `cooling_saturated`, `mold_risk`, `thermal_dimming_active`, `need_heating` ohne Heizung, `need_humidifying` ohne Befeuchter). Zählt man diese ungedeckten Bedarfstunden kompakt in `PersistentCounters` (`store.py`, null Recorder-Spam!) mit, entstehen 100 % faktenbasierte Empfehlungen mit echter Begründung:
+   KrautControl weiß in [`engine/controller.py`](../../custom_components/kraut_control/engine/controller.py) schon auf **jedem Tick**, wann vorhandene Hardware an ihre physikalischen Grenzen stößt (`drying_saturated`, `cooling_saturated`, `mold_risk`, `thermal_dimming_active`, `need_heating` ohne Heizung, `need_humidifying` ohne Befeuchter). Zählt man diese ungedeckten Bedarfstunden kompakt in `PersistentCounters` (`store.py`, null Recorder-Spam!) mit, entstehen 100 % faktenbasierte Empfehlungen mit echter Begründung:
    - *Häufig zu hohe rF + Abluft am Limit / `drying_saturated` (kein Entfeuchter):* → **Luftentfeuchter** (vorzugsweise im Lung Room gegen Zelt-Wärmestau) — inkl. konkreter Zahl (*„in den letzten 7 Tagen 19 % der Zeit über Ziel-rF bei voller Abluft“*).
    - *Häufig zu hoher VPD / trockene Luft (kein Befeuchter):* → **Luftbefeuchter** (oder in der Sämlingsphase zuerst eine günstige **Anzuchthaube**).
    - *Häufig zu kalt (v. a. nachts, keine Heizung):* → **Heizung / Heizmatte**.
@@ -894,10 +894,10 @@ Zusätzlich zu den ~8–10 fehlenden Klassikern bringt eine knappe 1-Zeilen-Rubr
 
 ### 2. Worauf man unbedingt achten sollte (damit es nicht nach „Kauf-mehr-Werbung“ wirkt)
 
-1. **Richtiger Platz:** **Nicht** als dauerhaftes Banner im Haupt-Cockpit! Ideal aufgehoben in einem eigenen Bereich *„Mein Setup & Empfehlungen“* im **Kraut-Guide** (oder auf einer kompakten Diagnose-/Setup-Sektion) **sowie** als Abschnitt *„Setup-Auswertung für den nächsten Durchgang“* im exportierten Run-Report ([`export.py`](./custom_components/kraut_control/export.py)).
+1. **Richtiger Platz:** **Nicht** als dauerhaftes Banner im Haupt-Cockpit! Ideal aufgehoben in einem eigenen Bereich *„Mein Setup & Empfehlungen“* im **Kraut-Guide** (oder auf einer kompakten Diagnose-/Setup-Sektion) **sowie** als Abschnitt *„Setup-Auswertung für den nächsten Durchgang“* im exportierten Run-Report ([`export.py`](../../custom_components/kraut_control/export.py)).
 2. **Mindest-Beobachtungszeit (Warmup):** Empfehlungen erst nach z. B. `>= 48–72 h` laufender Daten (ohne Tending-/Tür-offen-Zeiten) anzeigen — niemals wenige Minuten nach dem Onboarding.
 3. **Positives Feedback statt Kaufzwang:** Wenn das Zelt stabil läuft (*z. B. Stabilität `>= 90 %` und kaum ungedeckte Sättigungsstunden*), explizit bestätigen: *„Deine aktuelle Hardware deckt deine Umgebung gut ab — kein Upgrade nötig ✓“*.
-4. **100 % markenneutral:** Immer nur die Gerätekategorie + physikalische Begründung nennen und optional auf [`docs/HARDWARE_RECIPES.md`](./docs/HARDWARE_RECIPES.md) / Kapitel `00` verlinken.
+4. **100 % markenneutral:** Immer nur die Gerätekategorie + physikalische Begründung nennen und optional auf [`docs/HARDWARE_RECIPES.md`](../HARDWARE_RECIPES.md) / Kapitel `00` verlinken.
 
 ---
 
@@ -909,12 +909,12 @@ Zusätzlich zu den ~8–10 fehlenden Klassikern bringt eine knappe 1-Zeilen-Rubr
 
 **Antwort:**
 
-**Ja, absolut — dein Gefühl täuscht nicht!** Ein genauer Blick in [`flow_helpers.py`](./custom_components/kraut_control/flow_helpers.py), [`config_flow.py`](./custom_components/kraut_control/config_flow.py) und [`options_flow.py`](./custom_components/kraut_control/options_flow.py) bestätigt das sehr deutlich:
+**Ja, absolut — dein Gefühl täuscht nicht!** Ein genauer Blick in [`flow_helpers.py`](../../custom_components/kraut_control/flow_helpers.py), [`config_flow.py`](../../custom_components/kraut_control/config_flow.py) und [`options_flow.py`](../../custom_components/kraut_control/options_flow.py) bestätigt das sehr deutlich:
 
 ### 1. Bestandsaufnahme der aktuellen Feldzahlen
 
-- **Reconfigure ([`config_flow.py`](./custom_components/kraut_control/config_flow.py), 3-Schritt-Setup):** Ist weiterhin angenehm schlank — Schritt 1 (`6` Felder), Schritt 2 (`5` Felder + `2` eingeklappte `section`-Blöcke), Schritt 3 (`5` Felder).
-- **Konfigurieren ([`options_flow.py`](./custom_components/kraut_control/options_flow.py), OptionsFlow) — hier ist es tatsächlich zu voll geworden:**
+- **Reconfigure ([`config_flow.py`](../../custom_components/kraut_control/config_flow.py), 3-Schritt-Setup):** Ist weiterhin angenehm schlank — Schritt 1 (`6` Felder), Schritt 2 (`5` Felder + `2` eingeklappte `section`-Blöcke), Schritt 3 (`5` Felder).
+- **Konfigurieren ([`options_flow.py`](../../custom_components/kraut_control/options_flow.py), OptionsFlow) — hier ist es tatsächlich zu voll geworden:**
   - **`tuning`: 18 Felder** in einer einzigen, ungruppierten Liste (Sensor-Fusion, Blatt-Offsets, Dimmer-Floor, Autoflower-Stunden, Anzuchthaube, Manual-Hold, 5 Ruhezeit-Felder, Tür-Verzögerung, Strompreis, 2 Dashboard-/Guide-Schalter, 2 Auto-Export-Felder).
   - **`auxiliary_sensors`: 16 Felder** in einer Liste — **davon allein 6 reine Kamera-/WebRTC-/Timelapse-Felder** (`tent_camera`, `camera_view`, `camera_card_type`, `camera_stream_url`, `camera_snapshots_per_day`, `camera_timelapse_gif`). Wer keine Kamera hat, sieht trotzdem 6 Kamera-Felder; wer nur schnell die Kamera umstellen will, scrollt erst an 10 Sensoren vorbei.
   - **`manage_run`:** 2 kurze, sehr saubere Formulare (`4` bzw. `3` Felder).
@@ -949,7 +949,7 @@ Zusätzlich zu den ~8–10 fehlenden Klassikern bringt eine knappe 1-Zeilen-Rubr
 ### 1. Warum *lokale* JSON-Assets besser sind als Inline-Text oder Remote-CDNs
 
 - **Warum nicht alles direkt in JS/Python einbetten?**
-  Aktuell sind `en` und `de` hart in [`dashboard.py`](./custom_components/kraut_control/frontend/dashboard.py), [`field_guide.py`](./custom_components/kraut_control/frontend/field_guide.py) und [`kraut-control-field-guide-card.js`](./custom_components/kraut_control/frontend/kraut-control-field-guide-card.js) kodiert. Bei 10 Sprachen (`ar, de, en, es, fr, it, pl, pt, tr, uk`) würde die JS-Card von ~`75 KB` auf `300+ KB` anschwellen — und jeder Browser würde 9 ungenutzte Sprachen mitladen.
+  Aktuell sind `en` und `de` hart in [`dashboard.py`](../../custom_components/kraut_control/frontend/dashboard.py), [`field_guide.py`](../../custom_components/kraut_control/frontend/field_guide.py) und [`kraut-control-field-guide-card.js`](../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js) kodiert. Bei 10 Sprachen (`ar, de, en, es, fr, it, pl, pt, tr, uk`) würde die JS-Card von ~`75 KB` auf `300+ KB` anschwellen — und jeder Browser würde 9 ungenutzte Sprachen mitladen.
 - **Warum keine Remote-Assets (z. B. von GitHub Raw / CDN nachladen)?**
   Das würde das Kernversprechen **„100 % lokal & offline“** brechen und in abgeschotteten Smart-Home-VLANs oder bei GitHub-Störungen fehlschlagen.
 - **Warum nicht in Home Assistants `strings.json` / `translations/*.json` stopfen?**
@@ -962,25 +962,11 @@ Zusätzlich zu den ~8–10 fehlenden Klassikern bringt eine knappe 1-Zeilen-Rubr
      - `dashboard`: Überschriften, Buttons, Bestätigungsdialoge (`_DASHBOARD_LABELS`)
      - `cockpit_tips`: Phasen- & Substrat-Tipps + Labels (`field_guide.py`)
      - `guide_card`: UI-Strings, Rechner-Labels, Symptom-Triage, Kapitel-Kurzfassungen (und künftig Glossar)
-   - Über **einen** `StaticPathConfig` in [`frontend/__init__.py`](./custom_components/kraut_control/frontend/__init__.py) lokal unter `/kraut_control_static/i18n/` ausliefern (mit `?v={_MANIFEST_VERSION}` als Cache-Buster — 100 % offline, null CORS-Probleme).
+   - Über **einen** `StaticPathConfig` in [`frontend/__init__.py`](../../custom_components/kraut_control/frontend/__init__.py) lokal unter `/kraut_control_static/i18n/` ausliefern (mit `?v={_MANIFEST_VERSION}` als Cache-Buster — 100 % offline, null CORS-Probleme).
 2. **Lazy Loading in der JS-Card & sauberes Laden in Python:**
    - **Python (`dashboard.py` / `field_guide.py`):** Lädt die passende `<lang>.json` gecacht im Speicher (Fallback auf `en.json`). Optional kann der WebSocket-Call `kraut_control/dashboard_config` künftig sogar die persönliche `hass.locale.language` des Browsers berücksichtigen statt nur `hass.config.language`.
    - **JS-Card (`kraut-control-field-guide-card.js`):** Lädt einmalig genau **eine** Datei per `fetch("/kraut_control_static/i18n/" + lang + ".json?v=" + version)` (~`20 KB`, im Browser gecacht) mit Fallback auf `en`. Für Arabisch (`ar`) automatisch `dir="rtl"` setzen.
    - **Qualitätssicherung & Community:** Ein einziger Pytest (analog zu `test_strings.py`) prüft Key-Parität, Platzhalter und `Ca…is`-Terminologie über alle 10 JSON-Dateien. Community-Übersetzer müssen weder Python noch JS anfassen.
-3. **Die 11 langen Handbuch-Kapitel ([`docs/guide/`](./docs/guide)) bewusst bei EN + DE belassen:**
+3. **Die 11 langen Handbuch-Kapitel ([`docs/guide/`](../guide)) bewusst bei EN + DE belassen:**
    - `11` wissenschaftliche Lang-Kapitel × `10` Sprachen wären `110` lange Markdown-Dateien (`~1,5 MB` Prosa), die bei jeder fachlichen Änderung synchron gepflegt werden müssten.
    - Mit den lokalen `i18n/*.json`-Assets bekommen **alle 10 Sprachen** eine zu 100 % lokalisierte Home-Assistant-Oberfläche (Dashboard, Cockpit-Tipps, Rechner, Diagnose-Triage, Zielwert-Tabellen, Kapitel-Kurzfassungen, Glossar), während der *„Vollständiges Kapitel auf GitHub lesen“*-Link bei den 8 weiteren Sprachen sauber auf `en` verweist (oder später auf freiwillige Community-Übersetzungen).
-
-
-
-
-
-
-
-
-
-
-
-
-
-
