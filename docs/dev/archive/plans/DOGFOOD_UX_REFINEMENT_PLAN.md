@@ -1,7 +1,7 @@
 # First-Run Dogfooding, Hardware Ergonomics & Dashboard UX Plan
 
 > **Status:** Archived — completed in `v0.6.0` (with `v0.6.1` hardening) across `engine/`, `adapters/`, platforms, flows, `frontend/`, i18n, and test suite  
-> **Parent specification:** [MASTER_PLAN.md](../MASTER_PLAN.md)  
+> **Parent specification:** [MASTER_PLAN.md](../../plans/MASTER_PLAN.md)  
 > **Scope:** Startup override hardening, contact-sensor hysteresis, circulation &
 > grow-light control parity, de-branding, smart standby presets, Lung-Room
 > telemetry, optional tent camera, and Lovelace dashboard UX overhaul.
@@ -10,7 +10,7 @@ This historical plan translated findings from initial local setup and live
 hardware dogfooding into vertical-slice engineering work while preserving all
 architectural invariants in [AGENTS.md](../../../../AGENTS.md),
 [DEVELOPER.md](../../DEVELOPER.md), and
-[MASTER_PLAN.md](../MASTER_PLAN.md) (ADRs 1–6).
+[MASTER_PLAN.md](../../plans/MASTER_PLAN.md) (ADRs 1–6).
 
 ---
 

@@ -1,9 +1,9 @@
 # KrautControl — Priorisierter Aktionsplan & Offene Fragen
 
-> **Status:** Entwurf (`v0.9.2`, laufend fortgeschrieben mit weiteren Q&A-Runden)  
-> **Quellen:** [Feature Ideas & Backlog](../IDEAS.md) (alle 18 offenen Ideen: `#2`, `#3`, `#5–#20`; `#1` und `#4` bereits implementiert) & [QA.md](../QA.md)
+> **Archived (`v0.10.0`, 2026-12-11):** 12 der 18 Ideen aus diesem Plan wurden in `v0.10.0` umgesetzt und in [IDEAS_ARCHIVE.md](../IDEAS_ARCHIVE.md) archiviert. Die 6 verbleibenden offenen Ideen (`#2`, `#3`, `#5`, `#7`, `#8`, `#20`) sowie deren offene Entscheidungen (`O2`, `O3`, `O7`, `O9`, `O11`) wurden zentral in [IDEAS.md](../../IDEAS.md) konsolidiert.  
+> **Quellen:** [Feature Ideas & Backlog](../../IDEAS.md), [Implemented Archive](../IDEAS_ARCHIVE.md) & [QA.md](../QA.md)
 
-Dieser Plan bündelt alle offenen Ideen aus [`IDEAS.md`](../IDEAS.md) in eine
+Dieser Plan bündelt alle offenen Ideen aus [`IDEAS.md`](../../IDEAS.md) in eine
 technisch saubere, risiko- und nutzenpriorisierte Reihenfolge — inklusive
 Abhängigkeiten (z. B. *erst* OptionsFlow aufräumen, *erst* alle neuen
 Guide-Texte fertigstellen, *dann* 10-Sprachen-i18n) sowie einer zentralen
@@ -48,28 +48,28 @@ Sammlung aller **offenen Fragen & Entscheidungen** zum schrittweisen Abarbeiten.
 ### 1.1 OptionsFlow aufräumen (`#19`)
 
 - **Aufwand / Risiko:** `S` / `Niedrig` · **Bezug:** [QA.md #25](../QA.md#25-kamera-als-eigenen-menüpunkt-auslagern--sind-die-konfigurations-dialoge-mittlerweile-zu-voll)
-- [x] Eigenen Options-Menüpunkt `camera` (*Kamera, WebRTC & Timelapse*) in [`options_flow.py`](../../../custom_components/kraut_control/options_flow.py) & [`flow_helpers.py`](../../../custom_components/kraut_control/flow_helpers.py) ausgliedern (`6` Kamera-Felder aus `auxiliary_sensors` verschieben).
+- [x] Eigenen Options-Menüpunkt `camera` (*Kamera, WebRTC & Timelapse*) in [`options_flow.py`](../../../../custom_components/kraut_control/options_flow.py) & [`flow_helpers.py`](../../../../custom_components/kraut_control/flow_helpers.py) ausgliedern (`6` Kamera-Felder aus `auxiliary_sensors` verschieben).
 - [x] `tuning` (aktuell `18` Felder) mit nativen einklappbaren `section(..., {"collapsed": ...})`-Blöcken gliedern (Kern, Ruhezeiten, Experten-Offsets/Verzögerungen, Dashboard/Guide & Auto-Export) sowie Leistungssensoren/Lux-Faktor in `auxiliary_sensors` sauber gruppieren.
 - [x] Alle `entry.options`-Keys flach & 100 % rückwärtskompatibel behalten; `strings.json`, alle 10 `translations/*.json`, Flow-Tests & Snapshots aktualisieren.
 
 ### 1.2 Climate Stability Score nachschärfen (`#9`)
 
 - **Aufwand / Risiko:** `S` / `Niedrig` · **Bezug:** [QA.md #14](../QA.md#14-eigene-score-entity-für-optimale-verhältnisse-einführen--oder-ist-das-schon-der-klimastabilitätswert)
-- [x] In [`engine/controller.py`](../../../custom_components/kraut_control/engine/controller.py) (`_update_counters`) `instant_score` bei `condensation_risk` oder `relative_humidity_pct > effective_max_rh_pct` abwerten und bei `grow_metrics is None` den vorherigen EMA-Wert einfrieren (statt Richtung `100.0` zu ziehen).
-- [x] Auf `sensor.<name>_stability_score` ([`sensor.py`](../../../custom_components/kraut_control/sensor.py)) kompakte Diagnose-Attribute (`instant_score`, `run_average_score`, `temp_penalty`, `vpd_penalty`, `limiting_factor`) ergänzen — keine redundante zweite Score-Entity.
+- [x] In [`engine/controller.py`](../../../../custom_components/kraut_control/engine/controller.py) (`_update_counters`) `instant_score` bei `condensation_risk` oder `relative_humidity_pct > effective_max_rh_pct` abwerten und bei `grow_metrics is None` den vorherigen EMA-Wert einfrieren (statt Richtung `100.0` zu ziehen).
+- [x] Auf `sensor.<name>_stability_score` ([`sensor.py`](../../../../custom_components/kraut_control/sensor.py)) kompakte Diagnose-Attribute (`instant_score`, `run_average_score`, `temp_penalty`, `vpd_penalty`, `limiting_factor`) ergänzen — keine redundante zweite Score-Entity.
 - [x] Engine- & Sensor-Tests für Schimmel-Penalty, Dropout-Freeze und Attribute ergänzen.
 
 ### 1.3 HACS Default Repository Submission (`#7`)
 
-- **Aufwand / Risiko:** `S` / `Niedrig` · **Bezug:** [IDEAS.md #7](../IDEAS.md#7-hacs-default-repository-submission--optional-options-menu-support-link)
+- **Aufwand / Risiko:** `S` / `Niedrig` · **Bezug:** [IDEAS.md #7](../../IDEAS.md#7-hacs-default-repository-submission--optional-options-menu-support-link)
 - [ ] Alle HACS-Default-Kriterien (`hacs.json`, Releases, Topics, Beschreibung, Brand-Assets, CI-Checks) final verifizieren und PR bei `hacs/default` einreichen.
 - [ ] Optional (siehe Offene Frage O2): Subtilen Doku-/Sponsor-Link in `options.step.init.description` (alle 10 Sprachen) ergänzen.
 
 ### 1.4 Dynamischer Stromtarif (`#2`)
 
-- **Aufwand / Risiko:** `S` / `Mittel` · **Bezug:** [IDEAS.md #2](../IDEAS.md#2-dynamic-electricity-tariff-entity-conf_electricity_price_entity)
+- **Aufwand / Risiko:** `S` / `Mittel` · **Bezug:** [IDEAS.md #2](../../IDEAS.md#2-dynamic-electricity-tariff-entity-conf_electricity_price_entity)
 - [ ] Optionale Entity `CONF_ELECTRICITY_PRICE_ENTITY` (`sensor.*` / `input_number.*`) mit Fallback auf statisches `electricity_price_per_kwh` ergänzen.
-- [ ] Inkrementelle Kostenintegration pro Tick (`run_cost += delta_kwh * max(0.0, current_price)`) in `StoredGrowboxState` & `LastRunSummary` persistieren (`STORAGE_MINOR_VERSION` erhöhen + Migration in [`store.py`](../../../custom_components/kraut_control/store.py)).
+- [ ] Inkrementelle Kostenintegration pro Tick (`run_cost += delta_kwh * max(0.0, current_price)`) in `StoredGrowboxState` & `LastRunSummary` persistieren (`STORAGE_MINOR_VERSION` erhöhen + Migration in [`store.py`](../../../../custom_components/kraut_control/store.py)).
 - [ ] Tests für schwankende Spotpreise, Fallback bei `unavailable` und Store-Migration schreiben.
 
 ---
@@ -79,23 +79,23 @@ Sammlung aller **offenen Fragen & Entscheidungen** zum schrittweisen Abarbeiten.
 ### 2.1 Natives Home Assistant Activity Log (`#12`)
 
 - **Aufwand / Risiko:** `M` / `Niedrig–Mittel` · **Bezug:** [QA.md #17](../QA.md#17-activity-log-der-integration-mit-nachvollziehbaren-gründen--gibt-es-das-schon-und-wäre-es-was-fürs-dashboard)
-- [x] Kompaktes Event `kraut_control_activity` aus [`coordinator.py`](../../../custom_components/kraut_control/coordinator.py) & [`lung_room.py`](../../../custom_components/kraut_control/lung_room.py) feuern — streng gefiltert auf `AdapterWriteResult.dispatched == True` (plus `P0/P1`-Trips, Lockouts, Manual Holds, Wartungspausen, Phasenwechsel) und mit Entprellung für stufenlose Lüfter/Dimmer (`reason_key`-Wechsel oder signifikanter Stufensprung; Rampen nur Start/Ende).
+- [x] Kompaktes Event `kraut_control_activity` aus [`coordinator.py`](../../../../custom_components/kraut_control/coordinator.py) & [`lung_room.py`](../../../../custom_components/kraut_control/lung_room.py) feuern — streng gefiltert auf `AdapterWriteResult.dispatched == True` (plus `P0/P1`-Trips, Lockouts, Manual Holds, Wartungspausen, Phasenwechsel) und mit Entprellung für stufenlose Lüfter/Dimmer (`reason_key`-Wechsel oder signifikanter Stufensprung; Rampen nur Start/Ende).
 - [x] Native Plattform `custom_components/kraut_control/logbook.py` (`async_describe_events`) implementieren, `logbook` in `manifest.json` (`after_dependencies`) deklarieren und 10-sprachige Satzbausteine anbinden.
-- [x] Native Lovelace-`type: logbook`-Card in einer *Aktivität*-Section in [`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py) einbauen (Zero-JS) + Tests & Snapshots.
+- [x] Native Lovelace-`type: logbook`-Card in einer *Aktivität*-Section in [`frontend/dashboard.py`](../../../../custom_components/kraut_control/frontend/dashboard.py) einbauen (Zero-JS) + Tests & Snapshots.
 
 ### 2.2 Eigener Lung-Room-Dashboard-Tab & KWL-Regler (`#14`)
 
 - **Aufwand / Risiko:** `M` / `Mittel` · **Bezug:** [QA.md #20](../QA.md#20-zusätzlicher-dashboard-tab-für-lung-rooms-inkl-kwl-minmax-lüftergeschwindigkeit--raum-einstellungen)
 - [x] Konfigurierbare `min_room_ventilation_pct` & `max_room_ventilation_pct` in Engine (`_build_lung_room_demand` / `arbiter.py`), Subentry-Flow und als Live-`EntityCategory.CONFIG`-`number`-Entities (zusammen mit `max_room_rh_pct`, `min_room_temp_c`, `max_room_temp_c`) umsetzen — synchronisiert über alle Growboxen desselben `room_key`, unter Wahrung von `P1`-Schimmelschutz.
-- [x] Capability-gated **Lung Room(s)**-Dashboard-Tab in [`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py) einführen (Arbiter-Status, beteiligte Zelte, Raumklima, Raum-Aktoren inkl. KWL/Rollos, Live-Raum-Einstellungen; nach `room_key` dedupliziert).
+- [x] Capability-gated **Lung Room(s)**-Dashboard-Tab in [`frontend/dashboard.py`](../../../../custom_components/kraut_control/frontend/dashboard.py) einführen (Arbiter-Status, beteiligte Zelte, Raumklima, Raum-Aktoren inkl. KWL/Rollos, Live-Raum-Einstellungen; nach `room_key` dedupliziert).
 - [x] Growbox-Cockpits entschlacken: großen 7–8-Kacheln-Lung-Room-Block auf kompakten Status-/Feuchte-Delta-Kontext + bedingten `lung_room_mold_risk`-Alarm reduzieren.
 
 ### 2.3 Setup-Fähigkeiten-Übersicht & Hardware-Empfehlungen (`#18`)
 
 - **Aufwand / Risiko:** `M` / `Niedrig–Mittel` · **Bezug:** [QA.md #24](../QA.md#24-fähigkeiten-übersicht-der-konfigurierten-geräte--datengetriebene-anschaffungs-empfehlungen--gute-idee)
 - [x] Deterministische Fähigkeiten-Matrix pro Growbox ableiten (*Licht, Abluft, Umluft, Entfeuchtung, Befeuchtung, Kühlung, Heizung, Bewässerung, Lung Room, Sicherheit* → `Nicht vorhanden` / `Passiv` / `An/Aus` / `Stufen` / `Dimmbar`).
-- [x] Kompakte Sättigungs-/Bedarfs-Stundenzähler in `PersistentCounters` ([`store.py`](../../../custom_components/kraut_control/store.py), `STORAGE_MINOR_VERSION`-Bump) mitführen (Warmup `>= 48–72 h`, Tending ausgeschlossen).
-- [x] Markenneutralen *Setup-Advisor* (inkl. positivem „Alles gut abgedeckt ✓“-Status) im Kraut-Guide und als Abschluss-Abschnitt im Run-Report ([`export.py`](../../../custom_components/kraut_control/export.py)) anzeigen.
+- [x] Kompakte Sättigungs-/Bedarfs-Stundenzähler in `PersistentCounters` ([`store.py`](../../../../custom_components/kraut_control/store.py), `STORAGE_MINOR_VERSION`-Bump) mitführen (Warmup `>= 48–72 h`, Tending ausgeschlossen).
+- [x] Markenneutralen *Setup-Advisor* (inkl. positivem „Alles gut abgedeckt ✓“-Status) im Kraut-Guide und als Abschluss-Abschnitt im Run-Report ([`export.py`](../../../../custom_components/kraut_control/export.py)) anzeigen.
 
 ### 2.4 CO₂-Sichtbarkeit & KWL-Depletion-Boost (`#8` Stufe 1)
 
@@ -113,7 +113,7 @@ Sammlung aller **offenen Fragen & Entscheidungen** zum schrittweisen Abarbeiten.
 
 - **Aufwand / Risiko:** `S` / `Niedrig` · **Bezug:** [QA.md #19](../QA.md#19-ein-richtiges-eigenständiges-glossar-statt-nur-eines-abschnitts-in-der-guide-readme)
 - [x] `docs/guide/en/glossary.md` & `docs/guide/de/glossar.md` (~`45–60` zentrale Begriffe inkl. Kapitel-Links) erstellen; alten 19-Zeilen-Block in `docs/guide/{en,de}/README.md` durch Link ersetzen und Kapitel-Fußzeilen verlinken.
-- [x] Glossar im *Handbuch*-Tab von [`kraut-control-field-guide-card.js`](../../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js) durchsuchbar machen (*Kapitel | Glossar*-Umschalter, weiter 4 Top-Level-Tabs) und EN/DE-Parität in `test_field_guide.py` absichern.
+- [x] Glossar im *Handbuch*-Tab von [`kraut-control-field-guide-card.js`](../../../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js) durchsuchbar machen (*Kapitel | Glossar*-Umschalter, weiter 4 Top-Level-Tabs) und EN/DE-Parität in `test_field_guide.py` absichern.
 
 ### 3.2 Diagnose-Triage ausbauen (`#16`)
 
@@ -129,7 +129,7 @@ Sammlung aller **offenen Fragen & Entscheidungen** zum schrittweisen Abarbeiten.
 ### 3.4 Live-Zeltwerte & Ist-vs.-Optimal-Vergleiche im Guide (`#10`)
 
 - **Aufwand / Risiko:** `M` / `Niedrig–Mittel` · **Bezug:** [QA.md #15](../QA.md#15-im-kraut-guide-noch-an-mehr-stellen-aktuelle-einstellungen-und-messwerte-zum-vergleich-mit-den-optimalwerten-anzeigen)
-- [x] Pro Growbox die relevanten Entity-IDs aus [`dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py) übergeben statt eingefrorener `first_entry`-Snapshots; kompakten **Zelt-Umschalter** im Header von `kraut-control-field-guide-card.js` ergänzen und gezielte DOM-Updates in `set hass()` ohne Flackern/Fokusverlust umsetzen.
+- [x] Pro Growbox die relevanten Entity-IDs aus [`dashboard.py`](../../../../custom_components/kraut_control/frontend/dashboard.py) übergeben statt eingefrorener `first_entry`-Snapshots; kompakten **Zelt-Umschalter** im Header von `kraut-control-field-guide-card.js` ergänzen und gezielte DOM-Updates in `set hass()` ohne Flackern/Fokusverlust umsetzen.
 - [x] **Targets-Tab:** Live-Streifen *Dein Zelt jetzt vs. Ziel* (Temp, rF, Blatt-VPD, Taupunktabstand, DLI/PPFD), Substrat-Istwerte (`VWC`/`pH`/`EC`/`Wassertemp.`) und Live-Trocknungs-/Curing-Fortschritt einbinden.
 - [x] **Diagnostics-Tab:** Symptom-spezifischen Live-Kontext unter *„Zuerst prüfen“* anzeigen (Temp/VPD/PPFD bei Tacoing, VPD/pH/EC bei Ca-Mangel, rF/Taupunktabstand bei Schimmel, VWC/Wassertemp. bei Wurzelstress).
 - [x] **Calculators-Tab:** Ergebnisse zusätzlich gegen das aktive Phasen-Ziel des gewählten Zelts bewerten und `day_leaf_temp_offset_c` auch ohne IR-Sensor übernehmen; fehlende Abweichungen im Cockpit-Tipp (`build_phase_tip_markdown`) angleichen.
@@ -150,7 +150,7 @@ Sammlung aller **offenen Fragen & Entscheidungen** zum schrittweisen Abarbeiten.
 
 - **Aufwand / Risiko:** `M` / `Mittel` · **Bezug:** [QA.md #26](../QA.md#26-dashboard-und-kraut-guide-in-alle-10-sprachen-übersetzen--wie-am-besten-strukturieren-externe-assets)
 - [ ] Alle Frontend-Texte (`dashboard`, `cockpit_tips`, `guide_card` inkl. Triage, Rechner, Kapitel-Kurzfassungen, Glossar, Setup-Advisor) in lokale gebündelte Dateien `custom_components/kraut_control/frontend/i18n/<lang>.json` für alle 10 Sprachen auslagern.
-- [ ] Ordner per `StaticPathConfig` in [`frontend/__init__.py`](../../../custom_components/kraut_control/frontend/__init__.py) mit `?v={_MANIFEST_VERSION}` lokal ausliefern; Lazy Loading + `en`-Fallback + `dir="rtl"` für `ar` in der JS-Card; automatischer Paritäts- & Terminologie-Test analog `test_strings.py`.
+- [ ] Ordner per `StaticPathConfig` in [`frontend/__init__.py`](../../../../custom_components/kraut_control/frontend/__init__.py) mit `?v={_MANIFEST_VERSION}` lokal ausliefern; Lazy Loading + `en`-Fallback + `dir="rtl"` für `ar` in der JS-Card; automatischer Paritäts- & Terminologie-Test analog `test_strings.py`.
 - [ ] Lange Markdown-Kapitel (`docs/guide/`) bewusst bei EN + DE belassen (`en`-Fallback-Link für übrige Sprachen).
 
 ---
@@ -165,7 +165,7 @@ Sammlung aller **offenen Fragen & Entscheidungen** zum schrittweisen Abarbeiten.
 ### 4.2 Multi-Plant-Bewässerung Stufe 1 & 2 (`#5` Teil 1 & 2)
 
 - **Aufwand / Risiko:** `S`–`M` / `Niedrig–Mittel` · **Bezug:** [QA.md #11](../QA.md#11-wie-funktioniert-das-aktuell-mit-mehreren-pflanzen-in-einem-zelt-die-unterschiedliche-bewässerungsbedürfnisse-haben)
-- [ ] Multi-Plant-Doku in [`docs/IRRIGATION.md`](../../IRRIGATION.md) ergänzen & Warnung in `subentry_flow.py`, falls zwei Zonen denselben `irrigation_actuator` binden (`S`).
+- [ ] Multi-Plant-Doku in [`docs/IRRIGATION.md`](../../../IRRIGATION.md) ergänzen & Warnung in `subentry_flow.py`, falls zwei Zonen denselben `irrigation_actuator` binden (`S`).
 - [ ] Optionale benutzerdefinierte VWC-Grenzen (`custom_vwc_low_pct` / `custom_vwc_high_pct`) pro `irrigation_zone`-Subentry implementieren (`M`).
 
 ---

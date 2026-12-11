@@ -2,7 +2,7 @@
 
 > **Archived (`v0.9.0`, 2026-12-11):** Waves 1–3 were implemented and shipped in `v0.9.0`. Remaining deferred items (#8 HACS Default submission, #9 Stage 2 native AI service, #11 multi-plant irrigation extensions, #12 optional options-menu link) were migrated to [Feature Ideas & Backlog](../../IDEAS.md).
 
-Konkrete, umsetzbare Doings abgeleitet aus [QA.md](../../QA.md), jeweils mit realistischer **Aufwands-** und **Risikoeinschätzung** (inkl. Berücksichtigung der Repo-Qualitätsgates: `>= 98 %` Branch-Coverage, `mypy --strict`, `pyright`, `ruff`, Syrupy-Snapshots, Hassfest und 10 Übersetzungen).
+Konkrete, umsetzbare Doings abgeleitet aus [QA.md](../QA.md), jeweils mit realistischer **Aufwands-** und **Risikoeinschätzung** (inkl. Berücksichtigung der Repo-Qualitätsgates: `>= 98 %` Branch-Coverage, `mypy --strict`, `pyright`, `ruff`, Syrupy-Snapshots, Hassfest und 10 Übersetzungen).
 
 ## Legende
 
@@ -30,7 +30,7 @@ Konkrete, umsetzbare Doings abgeleitet aus [QA.md](../../QA.md), jeweils mit rea
 
 ## 1. Abweichende konfigurierte Werte im Field Guide anzeigen
 
-Bezug: [QA.md #1](../../QA.md#1-tatsächlich-konfigurierte-werte-im-field-guide-anzeigen-wenn-sie-von-den-empfehlungen-abweichen--gute-idee)
+Bezug: [QA.md #1](../QA.md#1-tatsächlich-konfigurierte-werte-im-field-guide-anzeigen-wenn-sie-von-den-empfehlungen-abweichen--gute-idee)
 
 - **Aufwand:** `M` — Betrifft Python-Payload ([`dashboard.py`](../../../../custom_components/kraut_control/frontend/dashboard.py), [`field_guide.py`](../../../../custom_components/kraut_control/frontend/field_guide.py)), JS-Rendering ([`kraut-control-field-guide-card.js`](../../../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js)) sowie Tests & Syrupy-Snapshots ([`test_field_guide.py`](../../../../tests/components/kraut_control/test_field_guide.py), [`test_snapshots.py`](../../../../tests/components/kraut_control/test_snapshots.py)).
 - **Risiko:** `Niedrig` — Reine Anzeige-Erweiterung ohne Eingriff in die Engine. Einziges UX-Risiko ist Überladung bei Multi-Tent-Setups; durch „nur bei Abweichung“ und kompakte Zelt-Zusammenfassung leicht vermeidbar.
@@ -46,7 +46,7 @@ Bezug: [QA.md #1](../../QA.md#1-tatsächlich-konfigurierte-werte-im-field-guide-
 
 ## 2. Dedizierte Adapter vs. markenagnostische Muster-Adapter
 
-Bezug: [QA.md #2](../../QA.md#2-sollten-wir-mehr-dedizierte-adapter-für-gängige-marken-einbauen)
+Bezug: [QA.md #2](../QA.md#2-sollten-wir-mehr-dedizierte-adapter-für-gängige-marken-einbauen)
 
 - **Aufwand:** `S` für Hardware-Rezepte-Doku · `M` für den generischen `SwitchedDimmerAdapter` (Adapter + Flow/Schema + `CONFIG_ENTRY_MINOR_VERSION`-Migration + 10 Übersetzungen + Tests).
 - **Risiko:** `Niedrig` für Doku · `Mittel` für `SwitchedDimmerAdapter` (Synchronisierung von `switch` + `number`/`light` inkl. `ManualOverrideTracker`-Echo-Unterdrückung und Dunkelphasen-Sicherheit, sodass das Relais beim Einschalten/Ausschalten nicht gegen den Dimmer kämpft).
@@ -61,7 +61,7 @@ Bezug: [QA.md #2](../../QA.md#2-sollten-wir-mehr-dedizierte-adapter-für-gängig
 
 ## 3. Terminologie „60/60 Drying“ direkt im Programm erklären
 
-Bezug: [QA.md #3](../../QA.md#3-warum-heißt-es-6060-drying)
+Bezug: [QA.md #3](../QA.md#3-warum-heißt-es-6060-drying)
 
 - **Aufwand:** `XS` — Reine Text-Anpassung an 3–4 Stellen (EN/DE), kein Schema- oder Logik-Umbau.
 - **Risiko:** `Niedrig` — Keine funktionalen Risiken; lediglich bestehende String-/Guide-Tests und Snapshots prüfen.
@@ -76,7 +76,7 @@ Bezug: [QA.md #3](../../QA.md#3-warum-heißt-es-6060-drying)
 
 ## 4. Kamera-Integration für WebRTC-Setups in Home Assistant erweitern
 
-Bezug: [QA.md #4](../../QA.md#4-die-kameraintegration-funktioniert-nicht-mit-meinem-webrtc-setup-in-ha--wie-könnte-man-das-lösen)
+Bezug: [QA.md #4](../QA.md#4-die-kameraintegration-funktioniert-nicht-mit-meinem-webrtc-setup-in-ha--wie-könnte-man-das-lösen)
 
 - **Aufwand:** `S` für konfigurierbares `camera_view` (`auto` vs. `live`) · `M` inkl. optionaler `custom:webrtc-camera`-Unterstützung, optionaler Stream-URL, 10 Übersetzungen, Migration und Tests.
 - **Risiko:** `Niedrig`–`Mittel` — `camera_view: "live"` ist natives HA-Standardverhalten (sehr geringes Risiko). Bei `custom:webrtc-camera` besteht das kleine UX-Risiko, dass Nutzer die Option aktivieren, ohne die HACS-Karte installiert zu haben → klarer Hilfetext in `data_description` erforderlich. Für Snapshots weiterhin nur HA-`camera.*`/`image.*`-Entities nutzen (kein SSRF-Risiko durch freie Backend-HTTP-URLs).
@@ -92,7 +92,7 @@ Bezug: [QA.md #4](../../QA.md#4-die-kameraintegration-funktioniert-nicht-mit-mei
 
 ## 5. Konfigurierbare Lung-Room-Temperaturgrenzen (z. B. Schlafzimmer-Komfortband)
 
-Bezug: [QA.md #5](../../QA.md#5-konfigurierbare-lung-room-schwellwerte-z-b-schlafzimmer-nicht-unter-20-c--können-wir-das-schon)
+Bezug: [QA.md #5](../QA.md#5-konfigurierbare-lung-room-schwellwerte-z-b-schlafzimmer-nicht-unter-20-c--können-wir-das-schon)
 
 - **Aufwand:** `M` — Erfordert Erweiterungen in [`const.py`](../../../../custom_components/kraut_control/const.py), [`engine/models.py`](../../../../custom_components/kraut_control/engine/models.py), [`engine/controller.py`](../../../../custom_components/kraut_control/engine/controller.py), [`engine/arbiter.py`](../../../../custom_components/kraut_control/engine/arbiter.py), [`coordinator.py`](../../../../custom_components/kraut_control/coordinator.py), [`flow_helpers.py`](../../../../custom_components/kraut_control/flow_helpers.py), [`subentry_flow.py`](../../../../custom_components/kraut_control/subentry_flow.py), 10 Übersetzungen, Doku und Tests.
 - **Risiko:** `Mittel` — Greift in die Lung-Room-Regelung und Multi-Tent-Arbitrierung ein. Kritisch: `P1`-Bausubstanz-/Schimmelschutz (`room_mold_breach`) darf durch Komfortgrenzen nicht stillschweigend ausgehebelt werden, und bei bestehenden Setups müssen die Defaults (`16,0 °C` / `26,0 °C`) exakt das bisherige Verhalten bewahren.
@@ -111,7 +111,7 @@ Bezug: [QA.md #5](../../QA.md#5-konfigurierbare-lung-room-schwellwerte-z-b-schla
 
 ## 6. Neues Field-Guide-Kapitel 10: Physik, Formeln & Regelungstechnik („Nerd-Kapitel“)
 
-Bezug: [QA.md #6](../../QA.md#6-ein-nerd-kapitel-im-grow-guide-mit-den-mathematischen-und-physikalischen-formeln-der-integration--gute-idee)
+Bezug: [QA.md #6](../QA.md#6-ein-nerd-kapitel-im-grow-guide-mit-den-mathematischen-und-physikalischen-formeln-der-integration--gute-idee)
 
 - **Aufwand:** `M` — Zwei strukturgleiche Kapitel (EN & DE) mit überprüften Formeln + Rechenbeispielen, plus Registrierung in den Indizes, im Frontend und in den Tests.
 - **Risiko:** `Niedrig` — Keine Laufzeit- oder Regelungsrisiken; wichtig ist nur sauberer Sync mit den echten Engine-Konstanten, Einhaltung der „Kraut“-Terminologie und Bestehen von `markdownlint-cli2` + [`test_field_guide.py`](../../../../tests/components/kraut_control/test_field_guide.py).
@@ -129,7 +129,7 @@ Bezug: [QA.md #6](../../QA.md#6-ein-nerd-kapitel-im-grow-guide-mit-den-mathemati
 
 ## 7. Doppelte Phasen- und Substrat-Tabellen im Field Guide bereinigen
 
-Bezug: [QA.md #7](../../QA.md#7-im-field-guide-stehen-die-phasen-zielwerte-doppelt-oben-im-tab-und-immer-noch-einmal-unten--wie-lösen)
+Bezug: [QA.md #7](../QA.md#7-im-field-guide-stehen-die-phasen-zielwerte-doppelt-oben-im-tab-und-immer-noch-einmal-unten--wie-lösen)
 
 - **Aufwand:** `S` — Schlanker Umbau in [`frontend/field_guide.py`](../../../../custom_components/kraut_control/frontend/field_guide.py) & [`frontend/kraut-control-field-guide-card.js`](../../../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js) plus Anpassung der Field-Guide- und Snapshot-Tests.
 - **Risiko:** `Niedrig` — Reine UI-Bereinigung; darauf achten, dass die `60/60`-Trocknungs- & Curing-Checkliste dabei nicht verloren geht und ungenutzte Helper sauber entfernt werden (wegen `>= 98 %` Coverage-Gate!).
@@ -144,7 +144,7 @@ Bezug: [QA.md #7](../../QA.md#7-im-field-guide-stehen-die-phasen-zielwerte-doppe
 
 ## 8. Einsteigerfreundlichkeit für HA- und Grow-Neulinge verbessern
 
-Bezug: [QA.md #8](../../QA.md#8-kann-jemand-mit-wenig-bis-keiner-ahnung-von-ha-und-growen-krautcontrol-installierennutzen--oder-sollten-wir-nachbessern)
+Bezug: [QA.md #8](../QA.md#8-kann-jemand-mit-wenig-bis-keiner-ahnung-von-ha-und-growen-krautcontrol-installierennutzen--oder-sollten-wir-nachbessern)
 
 - **Aufwand:** `S` für Doku-, Übersetzungs- und Phasen-Tipp-Verbesserungen · `M` inkl. Umbau von Setup-Schritt 2 (`Erweitert`-Sektion) und ggf. Default-Modus-Überarbeitung (inkl. 10 Übersetzungen & Flow-Tests).
 - **Risiko:** `Niedrig`–`Mittel` — Doku- & Text-Verbesserungen sind risikolos. Bei Änderungen am `ConfigFlow` (eingeklappte `section` in Schritt 2 oder Änderung des Default-`operating_mode`) müssen `reconfigure`, alle Flow-Tests ([`test_flows.py`](../../../../tests/components/kraut_control/test_flows.py)) und das Demo-Screenshot-Skript ([`tools/capture_screenshots.py`](../../../../tools/capture_screenshots.py)) sauber mitgezogen werden.
@@ -161,7 +161,7 @@ Bezug: [QA.md #8](../../QA.md#8-kann-jemand-mit-wenig-bis-keiner-ahnung-von-ha-u
 
 ## 9. Optionale KI-Analyse über Home Assistant `ai_task` (Button / Automation)
 
-Bezug: [QA.md #9](../../QA.md#9-kamera-bilder--sensor-logs-an-die-in-home-assistant-hinterlegte-ki-zur-analyse-senden--per-button-oder-automation)
+Bezug: [QA.md #9](../QA.md#9-kamera-bilder--sensor-logs-an-die-in-home-assistant-hinterlegte-ki-zur-analyse-senden--per-button-oder-automation)
 
 - **Aufwand:** `S` für Stufe 1 (importierbarer HA-Blueprint) · `M` für Stufe 2 (native Service-Action `kraut_control.analyze_growbox` + optionaler Dashboard-Button + Tests + 10 Übersetzungen).
 - **Risiko:** `Niedrig` für den Blueprint (0 Eingriff in den Core) · `Mittel` für die native Service-Action (Abhängigkeit von optionaler `ai_task`-Plattform, saubere Fehlerbehandlung wenn kein Vision-/AI-Task-Provider existiert, strikte Einhaltung von Dunkelphasen-Schutz & Recorder-Hygiene).
@@ -175,7 +175,7 @@ Bezug: [QA.md #9](../../QA.md#9-kamera-bilder--sensor-logs-an-die-in-home-assist
 
 ## 10. „No AI in operation“ (100 % lokal, offline & deterministisch) positionieren
 
-Bezug: [QA.md #10](../../QA.md#10-no-ai-used-during-operation-als-qualitätsmerkmal--lokal-offline--deterministisch-trotz-optionaler-ki-analyse)
+Bezug: [QA.md #10](../QA.md#10-no-ai-used-during-operation-als-qualitätsmerkmal--lokal-offline--deterministisch-trotz-optionaler-ki-analyse)
 
 - **Aufwand:** `XS` — Reine Doku-/Positionierungs-Anpassung.
 - **Risiko:** `Niedrig` — Kein technisches Risiko; nur darauf achten, dass die Formulierung sauber zwischen *0 % KI im Regelbetrieb* und *optionaler, rein beratender KI-Analyse* (#9) trennt.
@@ -189,7 +189,7 @@ Bezug: [QA.md #10](../../QA.md#10-no-ai-used-during-operation-als-qualitätsmerk
 
 ## 11. Mehrere Pflanzen mit unterschiedlichem Wasserbedarf im selben Zelt
 
-Bezug: [QA.md #11](../../QA.md#11-wie-funktioniert-das-aktuell-mit-mehreren-pflanzen-in-einem-zelt-die-unterschiedliche-bewässerungsbedürfnisse-haben)
+Bezug: [QA.md #11](../QA.md#11-wie-funktioniert-das-aktuell-mit-mehreren-pflanzen-in-einem-zelt-die-unterschiedliche-bewässerungsbedürfnisse-haben)
 
 - **Aufwand:** `S` für Doku & Validierungs-Schutz · `M` für optionale Custom-VWC-Grenzen pro Zone · `L` für eine gemeinsame Master-Pumpe + sequenzielle Zonen-Queue (Engine-State-Machine, Persistenz in [`store.py`](../../../../custom_components/kraut_control/store.py), Coordinator-Dispatch, Schema-Migration, 10 Übersetzungen, umfangreiche Edge-Case-Tests).
 - **Risiko:** `Mittel`–`Hoch` — Bewässerung ist ein `P0`-Hochwassersicherheitsbereich! Bei Master-Pumpe + Ventil-Sequenzierung müssen Leck-Lockout, Leer-Tank-Erkennung, Ventil-Vorlauf/Nachlauf, Neustart-Persistenz und `ΔVWC`-Watchdog in jeder Teilphase absolut wasserdicht bleiben.
@@ -204,7 +204,7 @@ Bezug: [QA.md #11](../../QA.md#11-wie-funktioniert-das-aktuell-mit-mehreren-pfla
 
 ## 12. Subtile GitHub-Sponsors- & Ko-fi-Links integrieren
 
-Bezug: [QA.md #12](../../QA.md#12-links-zu-github-sponsors--ko-fi-subtil-in-der-integration-platzieren--wo-wäre-das-möglich)
+Bezug: [QA.md #12](../QA.md#12-links-zu-github-sponsors--ko-fi-subtil-in-der-integration-platzieren--wo-wäre-das-möglich)
 
 - **Aufwand:** `XS` — Wenige Zeilen in 2–3 Dateien, kein Schema- oder Logik-Umbau.
 - **Risiko:** `Niedrig` — Keine funktionalen Risiken; bei Änderungen an `strings.json` alle 10 Übersetzungen synchron halten (`test_strings.py`).

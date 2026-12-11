@@ -1,0 +1,181 @@
+# Implemented Feature Ideas Archive
+
+Archive of completed **KrautControl** feature ideas moved out of
+[IDEAS.md](../IDEAS.md) to keep the active backlog focused and readable.
+Original idea numbers are preserved so references from [QA.md](./QA.md),
+[IDEAS_ACTION_PLAN.md](./plans/IDEAS_ACTION_PLAN.md), and git history stay
+traceable.
+
+## Summary
+
+| # | Idea | Effort | Shipped |
+| --- | --- | --- | --- |
+| **1** | Camera Snapshots & Timelapse GIF in Grow Reports | `M` | `v0.8.0` |
+| **4** | Science-Backed "Kraut Growing Field Guide" & In-Dashboard Knowledge Base | `M` | `v0.8.0`–`v0.9.0` |
+| **6** | Native Read-Only AI Grow Check Service (`kraut_control.analyze_growbox`) | `M` | `v0.10.0` |
+| **9** | Climate Stability Score Polish (Breakdown Attributes, Mold Penalty & Dropout Freeze) | `S` | `v0.10.0` |
+| **10** | Live Tent Telemetry & Settings Comparisons Across the Interactive Field Guide | `M` | `v0.10.0` |
+| **11** | Field Guide Citation Upgrade (Inline Citations, Verified DOIs & Evidence Gaps) | `M` | `v0.10.0` |
+| **12** | Native Home Assistant Activity Log (`logbook.py` + Dashboard Logbook Card) | `M` | `v0.10.0` |
+| **13** | Dedicated Bilingual Glossary (`docs/guide/{en,de}/glossary` + In-Card Search) | `S` | `v0.10.0` |
+| **14** | Dedicated Lung Room Dashboard Tab & Live Room / KWL Tuning Controls | `M` | `v0.10.0` |
+| **15** | Additional Field Guide Calculators (Night-Spike / Air-Exchange `g/m³`, EC/PPM & RO-Mix) | `S` | `v0.10.0` |
+| **16** | Expand Field Guide Diagnostics Triage (Common Indoor Cases & Confusion Pairs) | `S` | `v0.10.0` |
+| **17** | Schematic SVG Symptom Illustrations for Field Guide Diagnostics | `M` | `v0.10.0` |
+| **18** | Setup Capabilities Overview & Data-Driven Hardware Recommendations | `M` | `v0.10.0` |
+| **19** | Declutter OptionsFlow (Dedicated Camera Menu Item & Collapsible Sections) | `S` | `v0.10.0` |
+
+---
+
+## Archived Ideas
+
+### 1. Camera Snapshots & Timelapse GIF in Grow Reports
+
+- **Status:** `Implemented` (`v0.8.0`)
+- **Effort:** `M`
+- **Summary:** When a growbox has a linked `tent_camera`, KrautControl can
+  automatically capture `1–2` JPEG snapshots per day (strictly during
+  `is_lights_on`, never in dark periods) plus on-demand captures via
+  `kraut_control.capture_snapshot`, save them under
+  `config/kraut_control_exports/snapshots/<growbox>/<run_id>/`, compile an
+  animated timelapse `.gif` (`timelapse.gif`), and embed both the timelapse and
+  captioned daily photos into exported grow reports (`snapshots.py`,
+  `export.py`, `run_lifecycle.py`, `coordinator.py`, `services.py`).
+- **Decisions applied:**
+  - Snapshot output format is fixed to `.jpg` (EXIF-normalized RGB JPEG via
+    Home Assistant Core's built-in Pillow dependency, preserving
+    `"requirements": []`).
+  - Timelapse output format is animated `.gif` (downscaled to max `640 px`
+    wide, requiring at least 2 photos).
+
+### 4. Science-Backed "Kraut Growing Field Guide" & In-Dashboard Knowledge Base
+
+- **Status:** `Implemented` (`v0.8.0`, reviewed in `v0.8.1`, expanded to 11
+  chapters & active tent override callouts in `v0.9.0`)
+- **Effort:** `M`
+- **Summary:** Shipped as an 11-chapter (`00–10`) bilingual (**EN / DE**)
+  handbook under [docs/guide/](../../guide/README.md) paired with profile-synced
+  phase tips, active tent override callouts, a streamlined dashboard tab
+  (`frontend/field_guide.py`), and the interactive
+  `custom:kraut-control-field-guide-card` (leaf/pest triage and live PPFD/DLI &
+  Leaf-VPD calculators).
+
+### 6. Native Read-Only AI Grow Check Service (`kraut_control.analyze_growbox`)
+
+- **Status:** `Implemented` (`v0.10.0`, migrated from [QA_ACTION_PLAN.md](./plans/QA_ACTION_PLAN.md) #9 Stage 2)
+- **Effort:** `M`
+- **Summary:** Exposed a strictly opt-in, read-only `kraut_control.analyze_growbox`
+  service action (`SupportsResponse.OPTIONAL`, `ai_task` in `after_dependencies`)
+  and a capability-gated trigger (with optional one-line focus prompt in the
+  Field Guide *Diagnostics* tab) shown **only** when the user explicitly links
+  an `ai_task.*` entity — with dark-period camera lockouts and no custom chat UI.
+
+### 9. Climate Stability Score Polish (Breakdown Attributes, Mold Penalty & Dropout Freeze)
+
+- **Status:** `Implemented` (`v0.10.0`)
+- **Effort:** `S`
+- **Summary:** Kept `stability_score` as the single `0–100%` climate-optimality
+  sensor and added diagnostic breakdown attributes (`instant_score`,
+  `run_average_score`, `temp_penalty`, `vpd_penalty`, `limiting_factor`),
+  mold/ceiling penalties (`condensation_risk` / `effective_max_rh_pct`), and
+  EMA freeze on sensor dropouts (`grow_metrics is None`).
+
+### 10. Live Tent Telemetry & Settings Comparisons Across the Interactive Field Guide
+
+- **Status:** `Implemented` (`v0.10.0`)
+- **Effort:** `M`
+- **Summary:** Upgraded `custom:kraut-control-field-guide-card` from a single
+  static `first_entry` snapshot to live `hass.states`-backed comparisons across
+  all growboxes with a compact tent selector, *Actual vs. Optimal* bars in
+  *Targets*, symptom-matched live readings in *Diagnostics*, and active-phase
+  target evaluation in *Calculators* using targeted DOM updates.
+
+### 11. Field Guide Citation Upgrade (Inline Citations, Verified DOIs & Evidence Gaps)
+
+- **Status:** `Implemented` (`v0.10.0`)
+- **Effort:** `M`
+- **Summary:** Upgraded all 11 bilingual chapters under
+  [docs/guide/](../../guide/README.md) with inline `(Author, Year)` citations,
+  Crossref-verified clickable `https://doi.org/...` links, closed citation gaps
+  in Chapters `01`, `04`, `05`, `07`, and `08`, and explicit evidence-level
+  labels in Chapter `09`.
+
+### 12. Native Home Assistant Activity Log (`logbook.py` + Dashboard Logbook Card)
+
+- **Status:** `Implemented` (`v0.10.0`)
+- **Effort:** `M`
+- **Summary:** Added compact `kraut_control_activity` events (strictly filtered
+  on dispatched commands with continuous-actuator debouncing), a native
+  `logbook.py` (`async_describe_events`) platform with `logbook` in
+  `after_dependencies`, and a native Lovelace `type: logbook` card in each
+  growbox cockpit.
+
+### 13. Dedicated Bilingual Glossary (`docs/guide/{en,de}/glossary` + In-Card Search)
+
+- **Status:** `Implemented` (`v0.10.0`)
+- **Effort:** `S`
+- **Summary:** Promoted the 19-item inline README glossary into dedicated
+  bilingual glossary pages (`docs/guide/en/glossary.md` &
+  `docs/guide/de/glossar.md`) with chapter links, replaced the inline README
+  block with a prominent link, and added searchable in-card glossary lookup
+  inside the *Handbook* tab of `custom:kraut-control-field-guide-card`.
+
+### 14. Dedicated Lung Room Dashboard Tab & Live Room / KWL Tuning Controls
+
+- **Status:** `Implemented` (`v0.10.0`)
+- **Effort:** `M`
+- **Summary:** Added a capability-gated, `room_key`-deduplicated **Lung Room(s)**
+  dashboard tab with arbiter status, room climate, room actuators, and live
+  `EntityCategory.CONFIG` room tuning controls (`min_room_ventilation_pct`,
+  `max_room_ventilation_pct`, `max_room_rh_pct`, `min_room_temp_c`,
+  `max_room_temp_c`) synced across sibling tents while slimming in-tent Lung
+  Room sections and preserving `P1` mold overrides.
+
+### 15. Additional Field Guide Calculators (Night-Spike / Air-Exchange `g/m³`, EC/PPM & RO-Mix)
+
+- **Status:** `Implemented` (`v0.10.0`)
+- **Effort:** `S`
+- **Summary:** Expanded the *Calculators* tab in
+  `custom:kraut-control-field-guide-card` into a clean `2×2` grid by adding the
+  **Night-Spike & Air-Exchange (`g/m³`) Calculator**, the **EC ↔ PPM
+  (`500`/`640`/`700`) & Tap/RO Water Mix Calculator**, and a reverse
+  DLI → PPFD toggle in the light calculator.
+
+### 16. Expand Field Guide Diagnostics Triage (Common Indoor Cases & Confusion Pairs)
+
+- **Status:** `Implemented` (`v0.10.0`)
+- **Effort:** `S`
+- **Summary:** Expanded interactive symptom triage in
+  `custom:kraut-control-field-guide-card` (synced with Chapter `07` EN/DE) to
+  `27` high-frequency indoor cases (adding *Pythium*, wind burn, aphids,
+  whiteflies, underwatering, pH-fluctuation lockout, hermaphroditism/nanners,
+  foxtailing, damping-off, and Sulfur deficiency) plus *"Often confused with"*
+  cues on each result.
+
+### 17. Schematic SVG Symptom Illustrations for Field Guide Diagnostics
+
+- **Status:** `Implemented` (`v0.10.0`)
+- **Effort:** `M`
+- **Summary:** Added a lightweight parametric schematic SVG illustration builder
+  for all triage entries and plant zones in
+  `custom:kraut-control-field-guide-card` (Light & Dark mode safe) along with
+  static SVG exports for handbook Chapters `05` and `07`.
+
+### 18. Setup Capabilities Overview & Data-Driven Hardware Recommendations
+
+- **Status:** `Implemented` (`v0.10.0`)
+- **Effort:** `M`
+- **Summary:** Added a deterministic per-growbox hardware capability matrix and
+  telemetry-backed upgrade advisor (backed by compact unmet-demand counters in
+  `PersistentCounters` with warmup filtering, brand-neutral recommendations,
+  and a positive *"well covered ✓"* state) surfaced in the Field Guide and
+  exported grow reports.
+
+### 19. Declutter OptionsFlow (Dedicated Camera Menu Item & Collapsible Sections)
+
+- **Status:** `Implemented` (`v0.10.0`)
+- **Effort:** `S`
+- **Summary:** Split **Configure** (`OptionsFlow`) with a dedicated `camera`
+  menu step (`6` camera/WebRTC/timelapse fields) and organized `tuning` and
+  `auxiliary_sensors` using collapsible `section(...)` blocks while keeping all
+  flattened `entry.options` keys 100% backwards-compatible.

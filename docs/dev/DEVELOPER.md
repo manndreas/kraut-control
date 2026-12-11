@@ -6,18 +6,23 @@ and controlled-environment horticulture.
 
 ## Architecture and Roadmap
 
-The complete product specification, progressive-disclosure UX strategy, 5-layer
-multi-tent architecture, irrigation safety design, and milestone checklist live
-in:
+Developer documentation under `docs/dev/` follows a clean 3-tier layout
+(living reference docs, active plans under `plans/`, and completed history
+under `archive/`):
 
-- [Master Plan & Roadmap](./plans/MASTER_PLAN.md)
-- [Feature Ideas & Backlog](./IDEAS.md)
+- [Master Plan & Roadmap](./plans/MASTER_PLAN.md) — product specification,
+  5-layer architecture, ADRs, and milestone checklist
+- [Feature Ideas & Backlog](./IDEAS.md) — active prioritized backlog and open
+  design decisions
 - [Integration Quality Scale Assessment](./INTEGRATION_QUALITY_SCALE.md)
 - [Contributing & Validation Commands](../../CONTRIBUTING.md)
-- Completed historical plans:
-  [Dogfooding & UX Refinement Plan](./plans/archive/DOGFOOD_UX_REFINEMENT_PLAN.md) (`v0.6.0`) ·
-  [Run Lifecycle & Export Plan](./plans/archive/RUN_LIFECYCLE_AND_EXPORT_PLAN.md) (`v0.8.0`) ·
-  [Q&A Action Plan](./plans/archive/QA_ACTION_PLAN.md) (`v0.9.0`)
+- [Developer Archive](./archive/README.md) —
+  [Implemented Ideas](./archive/IDEAS_ARCHIVE.md),
+  [Q&A Log](./archive/QA.md), and completed plans
+  ([Dogfooding & UX](./archive/plans/DOGFOOD_UX_REFINEMENT_PLAN.md) `v0.6.0` ·
+  [Run Lifecycle & Export](./archive/plans/RUN_LIFECYCLE_AND_EXPORT_PLAN.md) `v0.8.0` ·
+  [Q&A Action Plan](./archive/plans/QA_ACTION_PLAN.md) `v0.9.0` ·
+  [Ideas Action Plan](./archive/plans/IDEAS_ACTION_PLAN.md) `v0.10.0`)
 
 ## Architectural Principles
 

@@ -1,7 +1,7 @@
 # Grow Run Lifecycle UX, Multi-Run History & Data Export Plan
 
 > **Status:** Archived — completed in `v0.8.0` across `store.py`, `coordinator.py`, `export.py`, `services.py`, `sensor.py`, `options_flow.py`, `frontend/dashboard.py`, i18n, docs, and test suite  
-> **Parent specification:** [MASTER_PLAN.md](../MASTER_PLAN.md)  
+> **Parent specification:** [MASTER_PLAN.md](../../plans/MASTER_PLAN.md)  
 > **Scope:** Confirmation-protected dashboard run controls, interactive
 > `OptionsFlow` run management, drying-safe multi-run archive with phase
 > timelines, optional automatic post-harvest backup export, and on-demand
