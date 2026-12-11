@@ -1,10 +1,12 @@
 # KrautControl
 
-[![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
-[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.11%2B-18BCF2.svg?logo=homeassistant&logoColor=white)](https://www.home-assistant.io/)
-[![Release](https://img.shields.io/github/v/release/manndreas/kraut-control?include_prereleases)](https://github.com/manndreas/kraut-control/releases)
-[![CI](https://github.com/manndreas/kraut-control/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/manndreas/kraut-control/actions/workflows/ci.yml)
+[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.11%2B-18BCF2.svg?logo=homeassistant&logoColor=white)](https://www.home-assistant.io)
+[![HACS Custom](https://img.shields.io/badge/HA%20Marketplace-Custom-41BDF5.svg)](https://www.home-assistant.io/integrations/marketplace)
+[![Release](https://img.shields.io/github/v/release/manndreas/kraut-control)](https://github.com/manndreas/kraut-control/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/manndreas/kraut-control/ci.yml?branch=main&label=CI)](https://github.com/manndreas/kraut-control/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/manndreas/kraut-control)](https://github.com/manndreas/kraut-control/blob/main/LICENSE)
+
+![KrautControl banner](./custom_components/kraut_control/brand/logo-banner-flipped.png)
 
 **The physics-aware autopilot for indoor growboxes in Home Assistant.**
 
