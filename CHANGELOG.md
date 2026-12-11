@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Dedicated Lung Room(s) dashboard tab & live KWL / room tuning controls:**
+  Added a capability-gated **Lung Room(s)** dashboard tab (deduplicated by
+  `room_key` across sharing tents) showing arbiter status, participating tents,
+  window contacts, 24-hour room climate sparklines, linked room actuators
+  (KWL/HRV, extract fan, dehumidifier, humidifier, climate, shading covers),
+  and 5 live `CONFIG` `number` entities (`lung_room_max_rh`,
+  `lung_room_min_temp`, `lung_room_max_temp`, and capability-gated
+  `lung_room_min_ventilation` / `lung_room_max_ventilation`) that sync across
+  sharing sibling growboxes without reloading. Added configurable
+  `min_room_ventilation_pct` (hygienic floor during humidification throttling)
+  and `max_room_ventilation_pct` (`P3` comfort/noise ceiling, overridden up to
+  `100%` on `P1` room mold alerts), while slimming the in-tent Lung-Room block
+  to a compact clickable status & moisture-delta summary plus conditional mold
+  alert.
 - **Native Home Assistant Activity Log (`logbook.py`) & Dashboard Activity card:**
   Added a native `logbook` platform translating compact, anti-spam-debounced
   `kraut_control_activity` events (dispatched actuator commands, `P0`/`P1`

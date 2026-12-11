@@ -26,7 +26,10 @@ from custom_components.kraut_control.engine.models import (
     StandbyReleasePolicy,
     SubstrateType,
 )
-from custom_components.kraut_control.number import NUMBER_DESCRIPTIONS
+from custom_components.kraut_control.number import (
+    LUNG_ROOM_NUMBER_DESCRIPTIONS,
+    NUMBER_DESCRIPTIONS,
+)
 from custom_components.kraut_control.sensor import (
     GROWBOX_SENSOR_DESCRIPTIONS,
     IRRIGATION_SENSOR_DESCRIPTIONS,
@@ -159,7 +162,10 @@ def test_translations_match_strings_and_enum_options() -> None:
         "irrigation_lockout",
         "reservoir_nutrient_drift",
     }
-    assert set(ent["number"]) == {d.key for d in NUMBER_DESCRIPTIONS}
+    assert set(ent["number"]) == {
+        *(d.key for d in NUMBER_DESCRIPTIONS),
+        *(d.key for d in LUNG_ROOM_NUMBER_DESCRIPTIONS),
+    }
     assert set(ent["switch"]) == {d.key for d in SWITCH_DESCRIPTIONS}
     assert set(ent["button"]) == {
         *(d.key for d in BUTTON_DESCRIPTIONS),

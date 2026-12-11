@@ -63,8 +63,10 @@ from .const import (
     CONF_MAX_PULSE_WATCHDOG_SECONDS,
     CONF_MAX_ROOM_RH_PCT,
     CONF_MAX_ROOM_TEMP_C,
+    CONF_MAX_ROOM_VENTILATION_PCT,
     CONF_MIN_DIM_PERCENT,
     CONF_MIN_ROOM_TEMP_C,
+    CONF_MIN_ROOM_VENTILATION_PCT,
     CONF_NIGHT_LEAF_TEMP_OFFSET_C,
     CONF_NIGHT_TEMP_HIGH_C,
     CONF_NIGHT_TEMP_LOW_C,
@@ -116,9 +118,11 @@ from .const import (
     DEFAULT_MAX_EXHAUST_PCT,
     DEFAULT_MAX_LIGHT_INTENSITY_PCT,
     DEFAULT_MAX_PULSE_WATCHDOG_SECONDS,
+    DEFAULT_MAX_ROOM_VENTILATION_PCT,
     DEFAULT_MIN_CIRCULATION_PCT,
     DEFAULT_MIN_DIM_PERCENT,
     DEFAULT_MIN_ODOR_EXHAUST_PCT,
+    DEFAULT_MIN_ROOM_VENTILATION_PCT,
     DEFAULT_NAME,
     DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
     DEFAULT_PULSE_SECONDS,
@@ -189,6 +193,7 @@ from .engine import (
     resolve_effective_targets,
 )
 from .frontend import async_sync_sidebar_dashboard, status_tile_color
+from .identifiers import config_entry_unique_id
 from .logbook import (
     ActivityDebouncer,
     async_fire_activity_event,
@@ -567,6 +572,87 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         await self.async_refresh()
         if key == OPT_VPD_OFFSET_KPA:
             await async_sync_sidebar_dashboard(self.hass)
+
+    async def async_update_lung_room_setting(self, key: str, value: float) -> None:
+        """Persist a Lung-Room ``CONFIG`` number setting and sync shared sibling growboxes."""
+        lung_sub = self.lung_room_subentry
+        if lung_sub is None:
+            return
+        new_data: dict[str, Any] = {**lung_sub.data, key: float(value)}
+        changed_keys: dict[str, float] = {key: float(value)}
+        if key == CONF_MIN_ROOM_TEMP_C:
+            cur_max = float(new_data.get(CONF_MAX_ROOM_TEMP_C, DEFAULT_LUNG_ROOM_MAX_TEMP_C))
+            if float(value) >= cur_max:
+                clamped_max = min(32.0, round(float(value) + 0.5, 1))
+                new_data[CONF_MAX_ROOM_TEMP_C] = clamped_max
+                changed_keys[CONF_MAX_ROOM_TEMP_C] = clamped_max
+        elif key == CONF_MAX_ROOM_TEMP_C:
+            cur_min = float(new_data.get(CONF_MIN_ROOM_TEMP_C, DEFAULT_LUNG_ROOM_MIN_TEMP_C))
+            if float(value) <= cur_min:
+                clamped_min = max(12.0, round(float(value) - 0.5, 1))
+                new_data[CONF_MIN_ROOM_TEMP_C] = clamped_min
+                changed_keys[CONF_MIN_ROOM_TEMP_C] = clamped_min
+        elif key == CONF_MIN_ROOM_VENTILATION_PCT:
+            cur_max_v = float(
+                new_data.get(CONF_MAX_ROOM_VENTILATION_PCT, DEFAULT_MAX_ROOM_VENTILATION_PCT)
+            )
+            if float(value) > cur_max_v:
+                clamped_max_v = max(10.0, float(value))
+                new_data[CONF_MAX_ROOM_VENTILATION_PCT] = clamped_max_v
+                changed_keys[CONF_MAX_ROOM_VENTILATION_PCT] = clamped_max_v
+        elif key == CONF_MAX_ROOM_VENTILATION_PCT:
+            cur_min_v = float(
+                new_data.get(CONF_MIN_ROOM_VENTILATION_PCT, DEFAULT_MIN_ROOM_VENTILATION_PCT)
+            )
+            if float(value) < cur_min_v:
+                new_data[CONF_MIN_ROOM_VENTILATION_PCT] = float(value)
+                changed_keys[CONF_MIN_ROOM_VENTILATION_PCT] = float(value)
+
+        self._suppress_reload_count += 1
+        updated = self.hass.config_entries.async_update_subentry(
+            self.entry,
+            lung_sub,
+            data=new_data,
+        )
+        if not updated:
+            self._suppress_reload_count = max(0, self._suppress_reload_count - 1)
+
+        room_key = self._room_key or config_entry_unique_id(
+            str(lung_sub.data.get("room_name", lung_sub.title))
+        )
+        siblings_to_refresh: list[KrautControlCoordinator] = []
+        for other_entry in self.hass.config_entries.async_entries(DOMAIN):
+            if other_entry.entry_id == self.entry.entry_id:
+                continue
+            for other_sub in list(other_entry.subentries.values()):
+                if other_sub.subentry_type != SUBENTRY_TYPE_LUNG_ROOM:
+                    continue
+                other_key = config_entry_unique_id(
+                    str(other_sub.data.get("room_name", other_sub.title))
+                )
+                if other_key != room_key:
+                    continue
+                other_runtime = getattr(other_entry, "runtime_data", None)
+                other_coord: KrautControlCoordinator | None = (
+                    other_runtime.coordinator if other_runtime is not None else None
+                )
+                if other_coord is not None:
+                    other_coord._suppress_reload_count += 1
+                sib_updated = self.hass.config_entries.async_update_subentry(
+                    other_entry,
+                    other_sub,
+                    data={**other_sub.data, **changed_keys},
+                )
+                if not sib_updated and other_coord is not None:
+                    other_coord._suppress_reload_count = max(
+                        0, other_coord._suppress_reload_count - 1
+                    )
+                if other_coord is not None:
+                    siblings_to_refresh.append(other_coord)
+
+        await self.async_refresh()
+        for sibling_coord in siblings_to_refresh:
+            await sibling_coord.async_refresh()
 
     async def async_water_zone_now(self, subentry_id: str) -> None:
         """Trigger a single watchdog-bounded manual watering pulse on ``subentry_id``."""
@@ -1390,6 +1476,26 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             if lung_sub is not None
             else DEFAULT_LUNG_ROOM_MAX_TEMP_C
         )
+        min_room_vent = (
+            float(
+                lung_sub.data.get(
+                    CONF_MIN_ROOM_VENTILATION_PCT,
+                    DEFAULT_MIN_ROOM_VENTILATION_PCT,
+                )
+            )
+            if lung_sub is not None
+            else DEFAULT_MIN_ROOM_VENTILATION_PCT
+        )
+        max_room_vent = (
+            float(
+                lung_sub.data.get(
+                    CONF_MAX_ROOM_VENTILATION_PCT,
+                    DEFAULT_MAX_ROOM_VENTILATION_PCT,
+                )
+            )
+            if lung_sub is not None
+            else DEFAULT_MAX_ROOM_VENTILATION_PCT
+        )
         win_delay = (
             float(
                 lung_sub.data.get(
@@ -1447,6 +1553,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             lung_room_max_rh_pct=max_room_rh,
             lung_room_min_temp_c=min_room_temp,
             lung_room_max_temp_c=max_room_temp,
+            min_room_ventilation_pct=min_room_vent,
+            max_room_ventilation_pct=max_room_vent,
             window_open_delay_seconds=win_delay,
             auto_tending_enabled=bool(opts.get(OPT_AUTO_TENDING_ENABLED, False)),
             tent_door_open_delay_seconds=float(

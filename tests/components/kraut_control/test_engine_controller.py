@@ -2109,3 +2109,86 @@ def test_stability_score_breakdown_mold_penalty_and_dropout_freeze() -> None:
     assert res_drop.stability_breakdown is not None
     assert res_drop.stability_breakdown.instant_score is None
     assert res_drop.stability_breakdown.limiting_factor == "sensor_unavailable"
+
+
+def test_lung_room_kwl_ventilation_bounds_and_p1_mold_override() -> None:
+    """Verify configurable KWL min/max bounds, hygienic throttle floor, and P1 mold override."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)  # wants humidification when dry
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # wants cooling/dehum when warm
+    kwl_cfg = ControllerConfig(
+        min_room_ventilation_pct=20.0,
+        max_room_ventilation_pct=55.0,
+    )
+
+    # 1) Throttling for humidification keeps hygienic KWL floor (20%, turn_on=True) instead of 0%
+    res_throttle = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=veg,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 35.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 42.0),
+            outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 14.0, 45.0),
+            config=kwl_cfg,
+        )
+    )
+    assert res_throttle.lung_room_demand is not None
+    assert res_throttle.lung_room_demand.throttle_ventilation is True
+    assert res_throttle.lung_room_demand.desired_ventilation_pct == pytest.approx(20.0)
+    arb_throttle = arbitrate_lung_room(
+        [res_throttle.lung_room_demand],
+        SharedLungRoomTargets(ventilation_id="fan.kwl", humidifier_id="hum.room"),
+    )
+    vent_throttle_cmd = next(
+        c for c in arb_throttle.commands if c.role is ActuatorRole.ROOM_VENTILATION
+    )
+    assert arb_throttle.transient_ventilation_throttled is True
+    assert vent_throttle_cmd.turn_on is True
+    assert vent_throttle_cmd.level_pct == pytest.approx(20.0)
+
+    # 2) P3 cooling/dehum boost respects comfort ceiling max_room_ventilation_pct (55%)
+    res_p3 = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 27.5, 58.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 52.0),
+            outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 14.0, 45.0),
+            config=kwl_cfg,
+        )
+    )
+    assert res_p3.lung_room_demand is not None
+    assert res_p3.lung_room_demand.desired_ventilation_pct == pytest.approx(55.0)
+    arb_p3 = arbitrate_lung_room(
+        [res_p3.lung_room_demand],
+        SharedLungRoomTargets(ventilation_id="fan.kwl"),
+    )
+    vent_p3_cmd = next(c for c in arb_p3.commands if c.role is ActuatorRole.ROOM_VENTILATION)
+    assert vent_p3_cmd.level_pct == pytest.approx(55.0)
+
+    # 3) P1 room_mold_breach overrides max_room_ventilation_pct up to 100%
+    res_p1 = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 55.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 72.0),
+            outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 14.0, 45.0),
+            config=kwl_cfg,
+        )
+    )
+    assert res_p1.lung_room_demand is not None
+    assert res_p1.lung_room_demand.room_mold_breach is True
+    assert res_p1.lung_room_demand.desired_ventilation_pct == pytest.approx(100.0)
+    arb_p1 = arbitrate_lung_room(
+        [res_p1.lung_room_demand],
+        SharedLungRoomTargets(ventilation_id="fan.kwl"),
+    )
+    vent_p1_cmd = next(c for c in arb_p1.commands if c.role is ActuatorRole.ROOM_VENTILATION)
+    assert vent_p1_cmd.level_pct == pytest.approx(100.0)

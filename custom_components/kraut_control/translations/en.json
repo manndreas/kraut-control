@@ -419,7 +419,9 @@
             "max_room_rh_pct": "Lung-room mold ceiling (max RH)",
             "min_room_temp_c": "Minimum room comfort temperature",
             "max_room_temp_c": "Maximum room comfort temperature",
-            "standby_release_policy": "Standby release behavior"
+            "standby_release_policy": "Standby release behavior",
+            "min_room_ventilation_pct": "Minimum room ventilation speed",
+            "max_room_ventilation_pct": "Maximum room ventilation speed"
           },
           "data_description": {
             "room_name": "Name of the room housing the growbox (e.g. Basement or Office).",
@@ -436,7 +438,9 @@
             "max_room_rh_pct": "Hard room humidity limit protecting walls and furniture from condensation.",
             "min_room_temp_c": "Comfort floor (e.g. 20 °C for a bedroom): KrautControl will not cool or pull colder outdoor air below this limit unless P1 mold safety requires it.",
             "max_room_temp_c": "Comfort ceiling (e.g. 22 °C for a bedroom): KrautControl will not actively heat the room above this limit.",
-            "standby_release_policy": "What happens to shared room hardware once all growboxes in this room enter Standby."
+            "standby_release_policy": "What happens to shared room hardware once all growboxes in this room enter Standby.",
+            "min_room_ventilation_pct": "Hygienic baseline KWL/HRV airflow floor kept even when throttling ventilation for humidification (0% allows full shutoff).",
+            "max_room_ventilation_pct": "Comfort/noise ceiling for P3 room ventilation boosts (P1 room mold alerts can still override up to 100%)."
           }
         },
         "reconfigure": {
@@ -457,7 +461,9 @@
             "max_room_rh_pct": "Lung-room mold ceiling (max RH)",
             "min_room_temp_c": "Minimum room comfort temperature",
             "max_room_temp_c": "Maximum room comfort temperature",
-            "standby_release_policy": "Standby release behavior"
+            "standby_release_policy": "Standby release behavior",
+            "min_room_ventilation_pct": "Minimum room ventilation speed",
+            "max_room_ventilation_pct": "Maximum room ventilation speed"
           },
           "data_description": {
             "room_name": "Name of the room housing the growbox (e.g. Basement or Office).",
@@ -474,7 +480,9 @@
             "max_room_rh_pct": "Hard room humidity limit protecting walls and furniture from condensation.",
             "min_room_temp_c": "Comfort floor (e.g. 20 °C for a bedroom): KrautControl will not cool or pull colder outdoor air below this limit unless P1 mold safety requires it.",
             "max_room_temp_c": "Comfort ceiling (e.g. 22 °C for a bedroom): KrautControl will not actively heat the room above this limit.",
-            "standby_release_policy": "What happens to shared room hardware once all growboxes in this room enter Standby."
+            "standby_release_policy": "What happens to shared room hardware once all growboxes in this room enter Standby.",
+            "min_room_ventilation_pct": "Hygienic baseline KWL/HRV airflow floor kept even when throttling ventilation for humidification (0% allows full shutoff).",
+            "max_room_ventilation_pct": "Comfort/noise ceiling for P3 room ventilation boosts (P1 room mold alerts can still override up to 100%)."
           }
         },
         "standby_baseline": {
@@ -951,6 +959,21 @@
       },
       "sunrise_ramp_duration": {
         "name": "Sunrise / sunset ramp"
+      },
+      "lung_room_max_rh": {
+        "name": "Room mold ceiling (max RH)"
+      },
+      "lung_room_min_temp": {
+        "name": "Minimum room comfort temperature"
+      },
+      "lung_room_max_temp": {
+        "name": "Maximum room comfort temperature"
+      },
+      "lung_room_min_ventilation": {
+        "name": "Minimum room ventilation speed"
+      },
+      "lung_room_max_ventilation": {
+        "name": "Maximum room ventilation speed"
       }
     },
     "switch": {

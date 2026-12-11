@@ -419,7 +419,9 @@
             "min_room_temp_c": "Temperatura mínima de confort de la sala",
             "max_room_temp_c": "Temperatura máxima de confort de la sala",
             "standby_release_policy": "Comportamiento al pasar a Standby",
-            "window_open_delay_seconds": "Retardo de apertura de ventana / puerta"
+            "window_open_delay_seconds": "Retardo de apertura de ventana / puerta",
+            "min_room_ventilation_pct": "Velocidad mínima de ventilación de sala",
+            "max_room_ventilation_pct": "Velocidad máxima de ventilación de sala"
           },
           "data_description": {
             "room_name": "Nombre de la estancia donde está el armario (p. ej., Sótano u Oficina).",
@@ -436,7 +438,9 @@
             "min_room_temp_c": "Límite inferior de confort (p. ej. 20 °C en dormitorio): KrautControl no enfriará ni aspirará aire exterior más frío por debajo salvo protección antimoho P1.",
             "max_room_temp_c": "Límite superior de confort (p. ej. 22 °C en dormitorio): KrautControl no calentará activamente la sala por encima de este valor.",
             "standby_release_policy": "Qué ocurre con el hardware compartido cuando todos los armarios de esta sala entran en Standby.",
-            "window_open_delay_seconds": "Segundos que una puerta o ventana debe seguir abierta antes de pausar la climatización."
+            "window_open_delay_seconds": "Segundos que una puerta o ventana debe seguir abierta antes de pausar la climatización.",
+            "min_room_ventilation_pct": "Caudal mínimo higiénico mantenido incluso al reducir la ventilación durante la humidificación (0% permite apagado total).",
+            "max_room_ventilation_pct": "Límite de confort/ruido para impulsos P3 de ventilación (las alertas P1 de moho pueden superar este límite hasta el 100%)."
           }
         },
         "reconfigure": {
@@ -457,7 +461,9 @@
             "min_room_temp_c": "Temperatura mínima de confort de la sala",
             "max_room_temp_c": "Temperatura máxima de confort de la sala",
             "standby_release_policy": "Comportamiento al pasar a Standby",
-            "window_open_delay_seconds": "Retardo de apertura de ventana / puerta"
+            "window_open_delay_seconds": "Retardo de apertura de ventana / puerta",
+            "min_room_ventilation_pct": "Velocidad mínima de ventilación de sala",
+            "max_room_ventilation_pct": "Velocidad máxima de ventilación de sala"
           },
           "data_description": {
             "room_name": "Nombre de la estancia donde está el armario (p. ej., Sótano u Oficina).",
@@ -474,7 +480,9 @@
             "min_room_temp_c": "Límite inferior de confort (p. ej. 20 °C en dormitorio): KrautControl no enfriará ni aspirará aire exterior más frío por debajo salvo protección antimoho P1.",
             "max_room_temp_c": "Límite superior de confort (p. ej. 22 °C en dormitorio): KrautControl no calentará activamente la sala por encima de este valor.",
             "standby_release_policy": "Qué ocurre con el hardware compartido cuando todos los armarios de esta sala entran en Standby.",
-            "window_open_delay_seconds": "Segundos que una puerta o ventana debe seguir abierta antes de pausar la climatización."
+            "window_open_delay_seconds": "Segundos que una puerta o ventana debe seguir abierta antes de pausar la climatización.",
+            "min_room_ventilation_pct": "Caudal mínimo higiénico mantenido incluso al reducir la ventilación durante la humidificación (0% permite apagado total).",
+            "max_room_ventilation_pct": "Límite de confort/ruido para impulsos P3 de ventilación (las alertas P1 de moho pueden superar este límite hasta el 100%)."
           }
         },
         "standby_baseline": {
@@ -951,6 +959,21 @@
       },
       "max_light_intensity": {
         "name": "Intensidad máxima de la lámpara"
+      },
+      "lung_room_max_rh": {
+        "name": "Límite de humedad de sala (máx. HR)"
+      },
+      "lung_room_min_temp": {
+        "name": "Temperatura mínima de confort de sala"
+      },
+      "lung_room_max_temp": {
+        "name": "Temperatura máxima de confort de sala"
+      },
+      "lung_room_min_ventilation": {
+        "name": "Velocidad mínima de ventilación de sala"
+      },
+      "lung_room_max_ventilation": {
+        "name": "Velocidad máxima de ventilación de sala"
       }
     },
     "switch": {

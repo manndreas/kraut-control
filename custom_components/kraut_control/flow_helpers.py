@@ -66,8 +66,10 @@ from .const import (
     CONF_MAX_PULSE_WATCHDOG_SECONDS,
     CONF_MAX_ROOM_RH_PCT,
     CONF_MAX_ROOM_TEMP_C,
+    CONF_MAX_ROOM_VENTILATION_PCT,
     CONF_MIN_DIM_PERCENT,
     CONF_MIN_ROOM_TEMP_C,
+    CONF_MIN_ROOM_VENTILATION_PCT,
     CONF_NEXT_PHASE,
     CONF_NIGHT_LEAF_TEMP_OFFSET_C,
     CONF_NIGHT_TEMP_HIGH_C,
@@ -144,7 +146,9 @@ from .const import (
     DEFAULT_LUX_TO_PPFD_FACTOR,
     DEFAULT_MANUAL_HOLD_MINUTES,
     DEFAULT_MAX_PULSE_WATCHDOG_SECONDS,
+    DEFAULT_MAX_ROOM_VENTILATION_PCT,
     DEFAULT_MIN_DIM_PERCENT,
+    DEFAULT_MIN_ROOM_VENTILATION_PCT,
     DEFAULT_NAME,
     DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
     DEFAULT_PHASE_DAY,
@@ -1041,6 +1045,44 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             max=32.0,
             step=0.5,
             unit_of_measurement=UnitOfTemperature.CELSIUS,
+            mode=selector.NumberSelectorMode.BOX,
+        )
+    )
+    fields[
+        vol.Required(
+            CONF_MIN_ROOM_VENTILATION_PCT,
+            default=float(
+                defaults.get(
+                    CONF_MIN_ROOM_VENTILATION_PCT,
+                    DEFAULT_MIN_ROOM_VENTILATION_PCT,
+                )
+            ),
+        )
+    ] = selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=0.0,
+            max=100.0,
+            step=5.0,
+            unit_of_measurement="%",
+            mode=selector.NumberSelectorMode.BOX,
+        )
+    )
+    fields[
+        vol.Required(
+            CONF_MAX_ROOM_VENTILATION_PCT,
+            default=float(
+                defaults.get(
+                    CONF_MAX_ROOM_VENTILATION_PCT,
+                    DEFAULT_MAX_ROOM_VENTILATION_PCT,
+                )
+            ),
+        )
+    ] = selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=10.0,
+            max=100.0,
+            step=5.0,
+            unit_of_measurement="%",
             mode=selector.NumberSelectorMode.BOX,
         )
     )

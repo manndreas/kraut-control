@@ -1195,26 +1195,29 @@ def _build_lung_room_demand(
 
     # Prevent exhausting expensive humidifier moisture outdoors when outdoor air is drier
     throttle_vent = req_hum and (outdoor_feas is None or outdoor_feas.can_dehumidify_target)
+    min_vent = max(0.0, min(100.0, cfg.min_room_ventilation_pct))
+    max_vent = max(min_vent, min(100.0, cfg.max_room_ventilation_pct))
 
     desired_vent_pct: float | None = None
     if room_mold_breach and (outdoor_feas is None or outdoor_feas.can_dehumidify_target):
+        # P1 mold guard overrides comfort KWL ceiling up to 100%
         desired_vent_pct = 100.0
     elif throttle_vent:
-        desired_vent_pct = 0.0
+        desired_vent_pct = min_vent
     elif (
         req_dehum
         and not cold_outdoor_blocked
         and outdoor_feas is not None
         and outdoor_feas.can_dehumidify_target
     ):
-        desired_vent_pct = 75.0
+        desired_vent_pct = max_vent
     elif (
         req_cool
         and not cold_outdoor_blocked
         and outdoor_feas is not None
         and outdoor_feas.can_cool_target
     ):
-        desired_vent_pct = 75.0
+        desired_vent_pct = max_vent
 
     close_shading = (
         req_cool
@@ -1263,6 +1266,8 @@ def _build_lung_room_demand(
         max_room_rh_pct=cfg.lung_room_max_rh_pct,
         min_room_temp_c=cfg.lung_room_min_temp_c,
         max_room_temp_c=cfg.lung_room_max_temp_c,
+        min_room_ventilation_pct=min_vent,
+        max_room_ventilation_pct=max_vent,
         target_room_temp_c=target_room_temp_c,
         target_room_rh_pct=target_room_rh_pct,
         reason_key="window_open_pause" if window_open else "coupled_room_assist",

@@ -367,11 +367,12 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     )
     await hass.async_block_till_done()
 
-    # Single-tent dashboard covers Lung Room + Irrigation + Drying/Curing + Field Guide + Activity!
+    # Single-tent dashboard: Growbox + dedicated Lung Room tab + Field Guide tab!
     single_dash = build_dashboard_config(hass)
-    assert len(single_dash["views"]) == 2
+    assert len(single_dash["views"]) == 3
+    assert single_dash["views"][1]["path"] == "lung-rooms"
+    assert single_dash["views"][2]["path"] == "field-guide"
     assert len(single_dash["views"][0]["sections"]) == 9
-    assert single_dash["views"][1]["path"] == "field-guide"
 
     # Redacted diagnostics hides outdoor_weather_entity!
     diag = await async_get_config_entry_diagnostics(hass, entry)
@@ -1017,7 +1018,9 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
     for item in list(er.async_entries_for_config_entry(ent_reg, t2.entry_id)):
         ent_reg.async_remove(item.entity_id)
     sparse_dash = build_dashboard_config(hass)
-    assert len(sparse_dash["views"]) == 4
+    assert len(sparse_dash["views"]) == 5
+    lung_view = next(v for v in sparse_dash["views"] if v["path"] == "lung-rooms")
+    assert lung_view["title"] == "Lung Room · Cam Room"
 
     # Disabling register_sidebar_dashboard on both tents removes the sidebar dashboard cleanly
     for entry in (t1, t2):

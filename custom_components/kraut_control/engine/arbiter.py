@@ -276,13 +276,17 @@ def arbitrate_lung_room(
             )
 
     # Room ventilation: boost for dehumidification/cooling vs throttling for humidification
+    effective_min_vent = max(d.min_room_ventilation_pct for d in active)
+    effective_max_vent = max(effective_min_vent, min(d.max_room_ventilation_pct for d in active))
     throttled = False
     boost_outranks_throttle = False
     if targets.ventilation_id is not None:
         boost_demands = [
             d
             for d in ranked
-            if d.desired_ventilation_pct is not None and d.desired_ventilation_pct > 0.0
+            if not d.throttle_ventilation
+            and d.desired_ventilation_pct is not None
+            and d.desired_ventilation_pct > 0.0
         ]
         throttle_demands = [d for d in hum_demands if d.throttle_ventilation]
         boost_outranks_throttle = bool(boost_demands) and (
@@ -294,11 +298,14 @@ def arbitrate_lung_room(
             )
         )
         if boost_outranks_throttle:
-            vent_pct = max(
+            raw_vent_pct = max(
                 d.desired_ventilation_pct
                 for d in boost_demands
                 if d.desired_ventilation_pct is not None
             )
+            has_p1_mold = any(d.room_mold_breach for d in boost_demands)
+            ceiling = 100.0 if has_p1_mold else effective_max_vent
+            vent_pct = round(max(effective_min_vent, min(ceiling, raw_vent_pct)), 1)
             commands.append(
                 ActuatorCommand(
                     actuator_id=targets.ventilation_id,
@@ -311,12 +318,13 @@ def arbitrate_lung_room(
             )
         elif run_hum and throttle_demands:
             throttled = True
+            throttle_pct = round(effective_min_vent, 1)
             commands.append(
                 ActuatorCommand(
                     actuator_id=targets.ventilation_id,
                     role=ActuatorRole.ROOM_VENTILATION,
-                    turn_on=False,
-                    level_pct=0.0,
+                    turn_on=throttle_pct > 0.0,
+                    level_pct=throttle_pct,
                     priority=moisture_prio,
                     reason_key="arbiter_throttle_for_humidification",
                 )

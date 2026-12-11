@@ -42,7 +42,9 @@ are persisted in `entry.options`):
 
 ## Coupled Lung Room Entities (`lung_room` Subentry Device)
 
-When a Lung Room is configured, its read-only telemetry child device exposes:
+When a Lung Room is configured, its child device exposes live room telemetry and
+in-place `CONFIG` tuning controls (automatically synced across all growboxes
+sharing the same Lung Room without reloading):
 
 | Platform | Entity | Category | Source & Calculation |
 | --- | --- | --- | --- |
@@ -54,6 +56,11 @@ When a Lung Room is configured, its read-only telemetry child device exposes:
 | `sensor` | **Room dew point** (`°C`) | `DIAGNOSTIC` | Room dew point for wall/window condensation tracking. |
 | `sensor` | **Room absolute humidity** (`g/m³`) | `DIAGNOSTIC` | Water vapor mass per cubic meter of room air. |
 | `sensor` | **Tent-to-room moisture delta** (`g/m³`) | `DIAGNOSTIC` | `AH_growbox - AH_lung_room`. Positive values mean exhausting into the Lung Room actively dries the tent; negative values mean room intake air adds moisture. |
+| `number` | **Room mold ceiling (max RH)** (`%`) | `CONFIG` | Live room humidity mold limit (`45–75%`, default `62%`), synced across sharing tents. |
+| `number` | **Minimum room comfort temperature** (`°C`) | `CONFIG` | Lower room comfort guardrail (`12–26 °C`, default `16 °C`), coupled with maximum room comfort temperature. |
+| `number` | **Maximum room comfort temperature** (`°C`) | `CONFIG` | Upper room comfort guardrail (`16–32 °C`, default `26 °C`), coupled with minimum room comfort temperature. |
+| `number` | **Minimum room ventilation speed** (`%`) | `CONFIG` *(when KWL/HRV configured)* | Hygienic baseline room ventilation floor (`0–100%`, default `0%`) maintained even during humidification throttling. |
+| `number` | **Maximum room ventilation speed** (`%`) | `CONFIG` *(when KWL/HRV configured)* | Comfort/noise ceiling (`10–100%`, default `75%`) for `P3` room ventilation boosts (`P1` room mold alerts still override up to `100%`). |
 
 ## Irrigation Zone Entities (`irrigation_zone` Subentry Device)
 

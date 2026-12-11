@@ -123,8 +123,12 @@ time:
    default `62%`), and optional **room comfort temperature guardrails**
    (**Minimum room comfort temperature**, default `16.0 °C`; **Maximum room
    comfort temperature**, default `26.0 °C` — ideal for bedrooms where you want
-   e.g. `20–22 °C` without KrautControl chilling or overheating the room). When
-   *Apply baseline ventilation state* is chosen for
+   e.g. `20–22 °C` without KrautControl chilling or overheating the room), and
+   configurable **KWL / room ventilation speed bounds** (**Minimum room
+   ventilation speed**, default `0%`, hygienic floor kept even during
+   humidification throttling; **Maximum room ventilation speed**, default `75%`,
+   comfort/noise ceiling for `P3` boosts while `P1` mold alerts can override up
+   to `100%`). When *Apply baseline ventilation state* is chosen for
    Standby, a context-aware follow-up step lets you pick either a real device
    preset or a `0–100%` standby fan speed.
    - **1-Click Room Sharing:** If another growbox already configured a Lung

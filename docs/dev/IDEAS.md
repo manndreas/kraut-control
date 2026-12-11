@@ -289,7 +289,7 @@ small changes) or promote it into a detailed vertical-slice plan under
 
 ### 14. Dedicated Lung Room Dashboard Tab & Live Room / KWL Tuning Controls
 
-- **Status:** `Idea`
+- **Status:** `Implemented`
 - **Effort:** `M`
 - **Summary:** Declutter growbox cockpit tabs and centralize shared-room
   monitoring, actuators, and fine-tuning in a capability-gated **Lung Room(s)**

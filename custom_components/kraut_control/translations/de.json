@@ -419,7 +419,9 @@
             "max_room_rh_pct": "Raum-Schimmelschutzgrenze (max. RLF)",
             "min_room_temp_c": "Minimale Raum-Komforttemperatur",
             "max_room_temp_c": "Maximale Raum-Komforttemperatur",
-            "standby_release_policy": "Verhalten im Standby"
+            "standby_release_policy": "Verhalten im Standby",
+            "min_room_ventilation_pct": "Minimale Raumlüftungs-Geschwindigkeit",
+            "max_room_ventilation_pct": "Maximale Raumlüftungs-Geschwindigkeit"
           },
           "data_description": {
             "room_name": "Name des Aufstellraums (z. B. Keller oder Arbeitszimmer).",
@@ -436,7 +438,9 @@
             "max_room_rh_pct": "Strikte Feuchteobergrenze zum Schutz von Wänden und Bausubstanz vor Schimmel.",
             "min_room_temp_c": "Komfort-Untergrenze (z. B. 20 °C im Schlafzimmer): KrautControl kühlt nicht darunter und zieht keine kältere Außenluft für P3-Kühlung/Entfeuchtung an.",
             "max_room_temp_c": "Komfort-Obergrenze (z. B. 22 °C im Schlafzimmer): KrautControl heizt den Raum nicht aktiv über diese Grenze auf.",
-            "standby_release_policy": "Aktion für geteilte Raumgeräte, sobald alle Zelte im Raum im Standby sind."
+            "standby_release_policy": "Aktion für geteilte Raumgeräte, sobald alle Zelte im Raum im Standby sind.",
+            "min_room_ventilation_pct": "Hygienische KWL-Grundlüftung, die selbst beim Drosseln für Befeuchtung erhalten bleibt (0 % erlaubt komplettes Abschalten).",
+            "max_room_ventilation_pct": "Komfort-/Geräuschgrenze für P3-Raumlüftungs-Schübe (P1-Schimmelalarme dürfen weiterhin bis 100 % übersteuern)."
           }
         },
         "reconfigure": {
@@ -457,7 +461,9 @@
             "max_room_rh_pct": "Raum-Schimmelschutzgrenze (max. RLF)",
             "min_room_temp_c": "Minimale Raum-Komforttemperatur",
             "max_room_temp_c": "Maximale Raum-Komforttemperatur",
-            "standby_release_policy": "Verhalten im Standby"
+            "standby_release_policy": "Verhalten im Standby",
+            "min_room_ventilation_pct": "Minimale Raumlüftungs-Geschwindigkeit",
+            "max_room_ventilation_pct": "Maximale Raumlüftungs-Geschwindigkeit"
           },
           "data_description": {
             "room_name": "Name des Aufstellraums (z. B. Keller oder Arbeitszimmer).",
@@ -474,7 +480,9 @@
             "max_room_rh_pct": "Strikte Feuchteobergrenze zum Schutz von Wänden und Bausubstanz vor Schimmel.",
             "min_room_temp_c": "Komfort-Untergrenze (z. B. 20 °C im Schlafzimmer): KrautControl kühlt nicht darunter und zieht keine kältere Außenluft für P3-Kühlung/Entfeuchtung an.",
             "max_room_temp_c": "Komfort-Obergrenze (z. B. 22 °C im Schlafzimmer): KrautControl heizt den Raum nicht aktiv über diese Grenze auf.",
-            "standby_release_policy": "Aktion für geteilte Raumgeräte, sobald alle Zelte im Raum im Standby sind."
+            "standby_release_policy": "Aktion für geteilte Raumgeräte, sobald alle Zelte im Raum im Standby sind.",
+            "min_room_ventilation_pct": "Hygienische KWL-Grundlüftung, die selbst beim Drosseln für Befeuchtung erhalten bleibt (0 % erlaubt komplettes Abschalten).",
+            "max_room_ventilation_pct": "Komfort-/Geräuschgrenze für P3-Raumlüftungs-Schübe (P1-Schimmelalarme dürfen weiterhin bis 100 % übersteuern)."
           }
         },
         "standby_baseline": {
@@ -951,6 +959,21 @@
       },
       "sunrise_ramp_duration": {
         "name": "Sonnenauf-/untergangs-Rampe"
+      },
+      "lung_room_max_rh": {
+        "name": "Raum-Schimmelgrenze (max. rF)"
+      },
+      "lung_room_min_temp": {
+        "name": "Minimale Raum-Komforttemperatur"
+      },
+      "lung_room_max_temp": {
+        "name": "Maximale Raum-Komforttemperatur"
+      },
+      "lung_room_min_ventilation": {
+        "name": "Minimale Raumlüftungs-Geschwindigkeit"
+      },
+      "lung_room_max_ventilation": {
+        "name": "Maximale Raumlüftungs-Geschwindigkeit"
       }
     },
     "switch": {

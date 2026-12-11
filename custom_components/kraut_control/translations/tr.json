@@ -419,7 +419,9 @@
             "min_room_temp_c": "Minimum oda konfor sıcaklığı",
             "max_room_temp_c": "Maksimum oda konfor sıcaklığı",
             "standby_release_policy": "Bekleme moduna geçiş davranışı",
-            "window_open_delay_seconds": "Pencere / kapı açılma gecikmesi"
+            "window_open_delay_seconds": "Pencere / kapı açılma gecikmesi",
+            "min_room_ventilation_pct": "Minimum oda havalandırma hızı",
+            "max_room_ventilation_pct": "Maksimum oda havalandırma hızı"
           },
           "data_description": {
             "room_name": "Yetiştirme kabininin bulunduğu odanın adı (ör. Bodrum veya Ofis).",
@@ -436,7 +438,9 @@
             "min_room_temp_c": "Konfor alt sınırı (örn. yatak odası için 20 °C): P1 küf koruması gerekmedikçe KrautControl bu sınırın altına soğutmaz veya daha soğuk dış hava çekmez.",
             "max_room_temp_c": "Konfor üst sınırı (örn. yatak odası için 22 °C): KrautControl odayı bu sınırın üzerinde aktif olarak ısıtmaz.",
             "standby_release_policy": "Bu odadaki tüm kabinler Bekleme moduna geçtiğinde ortak oda donanımına ne olacağı.",
-            "window_open_delay_seconds": "Oda iklimlendirmesi duraklatılmadan önce kapı/pencerenin açık kalma süresi (saniye)."
+            "window_open_delay_seconds": "Oda iklimlendirmesi duraklatılmadan önce kapı/pencerenin açık kalma süresi (saniye).",
+            "min_room_ventilation_pct": "Nemlendirme için kısma yapılırken bile korunan hijyenik taban hava akışı (%0 tam kapatmaya izin verir).",
+            "max_room_ventilation_pct": "P3 oda havalandırma artışları için konfor/gürültü tavanı (P1 küf alarmları yine %100'e çıkabilir)."
           }
         },
         "reconfigure": {
@@ -457,7 +461,9 @@
             "min_room_temp_c": "Minimum oda konfor sıcaklığı",
             "max_room_temp_c": "Maksimum oda konfor sıcaklığı",
             "standby_release_policy": "Bekleme moduna geçiş davranışı",
-            "window_open_delay_seconds": "Pencere / kapı açılma gecikmesi"
+            "window_open_delay_seconds": "Pencere / kapı açılma gecikmesi",
+            "min_room_ventilation_pct": "Minimum oda havalandırma hızı",
+            "max_room_ventilation_pct": "Maksimum oda havalandırma hızı"
           },
           "data_description": {
             "room_name": "Yetiştirme kabininin bulunduğu odanın adı (ör. Bodrum veya Ofis).",
@@ -474,7 +480,9 @@
             "min_room_temp_c": "Konfor alt sınırı (örn. yatak odası için 20 °C): P1 küf koruması gerekmedikçe KrautControl bu sınırın altına soğutmaz veya daha soğuk dış hava çekmez.",
             "max_room_temp_c": "Konfor üst sınırı (örn. yatak odası için 22 °C): KrautControl odayı bu sınırın üzerinde aktif olarak ısıtmaz.",
             "standby_release_policy": "Bu odadaki tüm kabinler Bekleme moduna geçtiğinde ortak oda donanımına ne olacağı.",
-            "window_open_delay_seconds": "Oda iklimlendirmesi duraklatılmadan önce kapı/pencerenin açık kalma süresi (saniye)."
+            "window_open_delay_seconds": "Oda iklimlendirmesi duraklatılmadan önce kapı/pencerenin açık kalma süresi (saniye).",
+            "min_room_ventilation_pct": "Nemlendirme için kısma yapılırken bile korunan hijyenik taban hava akışı (%0 tam kapatmaya izin verir).",
+            "max_room_ventilation_pct": "P3 oda havalandırma artışları için konfor/gürültü tavanı (P1 küf alarmları yine %100'e çıkabilir)."
           }
         },
         "standby_baseline": {
@@ -951,6 +959,21 @@
       },
       "max_light_intensity": {
         "name": "Maksimum ışık yoğunluğu"
+      },
+      "lung_room_max_rh": {
+        "name": "Oda küf sınırı (maks. nem)"
+      },
+      "lung_room_min_temp": {
+        "name": "Minimum oda konfor sıcaklığı"
+      },
+      "lung_room_max_temp": {
+        "name": "Maksimum oda konfor sıcaklığı"
+      },
+      "lung_room_min_ventilation": {
+        "name": "Minimum oda havalandırma hızı"
+      },
+      "lung_room_max_ventilation": {
+        "name": "Maksimum oda havalandırma hızı"
       }
     },
     "switch": {

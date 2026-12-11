@@ -23,7 +23,9 @@ from .const import (
     CONF_IRRIGATION_MODE,
     CONF_MAX_PULSE_WATCHDOG_SECONDS,
     CONF_MAX_ROOM_TEMP_C,
+    CONF_MAX_ROOM_VENTILATION_PCT,
     CONF_MIN_ROOM_TEMP_C,
+    CONF_MIN_ROOM_VENTILATION_PCT,
     CONF_NIGHT_TEMP_HIGH_C,
     CONF_NIGHT_TEMP_LOW_C,
     CONF_PULSE_SECONDS,
@@ -175,6 +177,10 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
                 user_input.get(CONF_MAX_ROOM_TEMP_C, 26.0)
             ):
                 errors[CONF_MAX_ROOM_TEMP_C] = "invalid_range"
+            if float(user_input.get(CONF_MIN_ROOM_VENTILATION_PCT, 0.0)) > float(
+                user_input.get(CONF_MAX_ROOM_VENTILATION_PCT, 75.0)
+            ):
+                errors[CONF_MAX_ROOM_VENTILATION_PCT] = "invalid_range"
 
             if not errors:
                 cleaned = self._merge_lung_room_input({}, user_input, room_name)
@@ -215,6 +221,10 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
                 user_input.get(CONF_MAX_ROOM_TEMP_C, 26.0)
             ):
                 errors[CONF_MAX_ROOM_TEMP_C] = "invalid_range"
+            if float(user_input.get(CONF_MIN_ROOM_VENTILATION_PCT, 0.0)) > float(
+                user_input.get(CONF_MAX_ROOM_VENTILATION_PCT, 75.0)
+            ):
+                errors[CONF_MAX_ROOM_VENTILATION_PCT] = "invalid_range"
 
             if not errors:
                 old_room_key = config_entry_unique_id(

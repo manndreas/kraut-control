@@ -19,8 +19,18 @@ All dashboard generation runs in Python via WebSocket
   `thermostat`, optional `picture-entity` / WebRTC camera cards, a contextual
   **Field Guide · Phase Tip** card tailored to the active phase and substrate,
   and a native 24-hour **Activity** `logbook` card showing reason-annotated
-  KrautControl decisions. Unconfigured capabilities (such as Lung Room,
-  Irrigation, Camera, or Curing Jars) are omitted automatically.
+  KrautControl decisions. Coupled Lung Rooms appear in each tent as a compact
+  status + `g/m³` moisture-delta summary (plus conditional mold alert) linking
+  directly to the dedicated **Lung Room(s)** tab. Unconfigured capabilities
+  (such as Lung Room, Irrigation, Camera, or Curing Jars) are omitted
+  automatically.
+- **Dedicated Lung Room(s) Tab (`lung-rooms`):** Automatically appears whenever
+  at least one `lung_room` subentry is configured (deduplicated by `room_key`
+  across sharing growboxes), centralizing arbiter status, participating tents,
+  window contacts, 24-hour room climate sparklines, linked room actuators
+  (KWL/HRV, extract fan, dehumidifier, humidifier, climate, shading covers),
+  and live room `CONFIG` tuning sliders (mold RH ceiling, min/max room comfort
+  temperatures, and min/max KWL ventilation speeds).
 - **Built-In Bilingual Field Guide Tab (`field-guide`):** Automatically
   appended when enabled (default: on), hosting the zero-dependency interactive
   `custom:kraut-control-field-guide-card` (leaf-symptom & pest triage, live

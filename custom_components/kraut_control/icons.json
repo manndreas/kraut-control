@@ -64,6 +64,21 @@
       "max_exhaust_speed": {
         "default": "mdi:fan-plus"
       },
+      "lung_room_max_rh": {
+        "default": "mdi:water-alert-outline"
+      },
+      "lung_room_max_temp": {
+        "default": "mdi:thermometer-high"
+      },
+      "lung_room_max_ventilation": {
+        "default": "mdi:fan-plus"
+      },
+      "lung_room_min_temp": {
+        "default": "mdi:thermometer-low"
+      },
+      "lung_room_min_ventilation": {
+        "default": "mdi:fan-minus"
+      },
       "max_light_intensity": {
         "default": "mdi:brightness-percent"
       },

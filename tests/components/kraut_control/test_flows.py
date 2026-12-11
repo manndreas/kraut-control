@@ -48,8 +48,10 @@ from custom_components.kraut_control.const import (
     CONF_MAX_PULSE_WATCHDOG_SECONDS,
     CONF_MAX_ROOM_RH_PCT,
     CONF_MAX_ROOM_TEMP_C,
+    CONF_MAX_ROOM_VENTILATION_PCT,
     CONF_MIN_DIM_PERCENT,
     CONF_MIN_ROOM_TEMP_C,
+    CONF_MIN_ROOM_VENTILATION_PCT,
     CONF_NEXT_PHASE,
     CONF_NIGHT_LEAF_TEMP_OFFSET_C,
     CONF_NIGHT_TEMP_HIGH_C,
@@ -659,6 +661,8 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
             CONF_MAX_ROOM_RH_PCT: 62.0,
             CONF_MIN_ROOM_TEMP_C: 24.0,
             CONF_MAX_ROOM_TEMP_C: 20.0,
+            CONF_MIN_ROOM_VENTILATION_PCT: 80.0,
+            CONF_MAX_ROOM_VENTILATION_PCT: 50.0,
             CONF_STANDBY_RELEASE_POLICY: "release_only",
         },
     )
@@ -667,6 +671,7 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
         CONF_ROOM_TEMP_SENSORS: "sensors_required",
         CONF_ROOM_HUMIDITY_SENSORS: "sensors_required",
         CONF_MAX_ROOM_TEMP_C: "invalid_range",
+        CONF_MAX_ROOM_VENTILATION_PCT: "invalid_range",
     }
 
     sb_step = await hass.config_entries.subentries.async_configure(
@@ -679,6 +684,8 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
             CONF_MAX_ROOM_RH_PCT: 60.0,
             CONF_MIN_ROOM_TEMP_C: 18.0,
             CONF_MAX_ROOM_TEMP_C: 24.0,
+            CONF_MIN_ROOM_VENTILATION_PCT: 10.0,
+            CONF_MAX_ROOM_VENTILATION_PCT: 70.0,
             CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
         },
     )
@@ -797,12 +804,15 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
             CONF_MAX_ROOM_RH_PCT: 60.0,
             CONF_MIN_ROOM_TEMP_C: 24.0,
             CONF_MAX_ROOM_TEMP_C: 20.0,
+            CONF_MIN_ROOM_VENTILATION_PCT: 80.0,
+            CONF_MAX_ROOM_VENTILATION_PCT: 50.0,
             CONF_STANDBY_RELEASE_POLICY: "release_only",
         },
     )
     bad_rec_errors = bad_rec.get("errors")
     assert bad_rec_errors is not None
     assert bad_rec_errors[CONF_MAX_ROOM_TEMP_C] == "invalid_range"
+    assert bad_rec_errors[CONF_MAX_ROOM_VENTILATION_PCT] == "invalid_range"
 
     ok_rec = await hass.config_entries.subentries.async_configure(
         str(reconf["flow_id"]),
@@ -814,17 +824,75 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
             CONF_MAX_ROOM_RH_PCT: 58.0,
             CONF_MIN_ROOM_TEMP_C: 20.0,
             CONF_MAX_ROOM_TEMP_C: 22.0,
+            CONF_MIN_ROOM_VENTILATION_PCT: 15.0,
+            CONF_MAX_ROOM_VENTILATION_PCT: 65.0,
             CONF_STANDBY_RELEASE_POLICY: "release_only",
         },
     )
     assert ok_rec.get("type") is FlowResultType.ABORT
     assert ok_rec.get("reason") == "reconfigure_successful"
     await hass.async_block_till_done()
-    # Shared Lung Room sibling Tent B automatically synced to max_room_rh_pct + comfort temp bounds!
+    # Shared Lung Room sibling Tent B automatically synced to max_room_rh_pct + comfort + KWL!
     synced_sub_b = next(iter(tent_b.subentries.values()))
     assert synced_sub_b.data[CONF_MAX_ROOM_RH_PCT] == 58.0
     assert synced_sub_b.data[CONF_MIN_ROOM_TEMP_C] == 20.0
     assert synced_sub_b.data[CONF_MAX_ROOM_TEMP_C] == 22.0
+    assert synced_sub_b.data[CONF_MIN_ROOM_VENTILATION_PCT] == 15.0
+    assert synced_sub_b.data[CONF_MAX_ROOM_VENTILATION_PCT] == 65.0
+
+    # Live CONFIG Lung-Room number entities update in-place & sync across shared siblings!
+    await hass.services.async_call(
+        "number",
+        "set_value",
+        {
+            "entity_id": "number.basement_lung_room_maximum_room_ventilation_speed",
+            "value": 10.0,
+        },
+        blocking=True,
+    )
+    await hass.services.async_call(
+        "number",
+        "set_value",
+        {
+            "entity_id": "number.basement_lung_room_minimum_room_ventilation_speed",
+            "value": 30.0,
+        },
+        blocking=True,
+    )
+    await hass.services.async_call(
+        "number",
+        "set_value",
+        {
+            "entity_id": "number.basement_lung_room_minimum_room_comfort_temperature",
+            "value": 23.0,
+        },
+        blocking=True,
+    )
+    await hass.services.async_call(
+        "number",
+        "set_value",
+        {
+            "entity_id": "number.basement_lung_room_maximum_room_comfort_temperature",
+            "value": 22.0,
+        },
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    synced_sub_b2 = next(iter(tent_b.subentries.values()))
+    assert synced_sub_b2.data[CONF_MIN_ROOM_VENTILATION_PCT] == 30.0
+    assert synced_sub_b2.data[CONF_MAX_ROOM_VENTILATION_PCT] == 30.0
+    assert synced_sub_b2.data[CONF_MIN_ROOM_TEMP_C] == 21.5
+    assert synced_sub_b2.data[CONF_MAX_ROOM_TEMP_C] == 22.0
+
+    # Shared Lung Room is deduplicated across Tent A & Tent B (2 distinct rooms -> 6 sections, not 9)
+    from custom_components.kraut_control.frontend import build_dashboard_config
+
+    shared_dash = build_dashboard_config(hass)
+    lr_view = next(v for v in shared_dash["views"] if v["path"] == "lung-rooms")
+    assert lr_view["title"] == "Lung Rooms"
+    assert len(lr_view["sections"]) == 6
+    tents_md = lr_view["sections"][0]["cards"][-1]["content"]
+    assert "Veg Tent" in tents_md and "Flower Tent" in tents_md
 
 
 async def test_irrigation_recipe_and_curing_subentries(hass: HomeAssistant) -> None:

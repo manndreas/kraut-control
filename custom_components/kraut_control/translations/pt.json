@@ -419,7 +419,9 @@
             "min_room_temp_c": "Temperatura mínima de conforto da divisão",
             "max_room_temp_c": "Temperatura máxima de conforto da divisão",
             "standby_release_policy": "Comportamento ao entrar em Standby",
-            "window_open_delay_seconds": "Atraso de abertura de janela / porta"
+            "window_open_delay_seconds": "Atraso de abertura de janela / porta",
+            "min_room_ventilation_pct": "Velocidade mínima da ventilação da sala",
+            "max_room_ventilation_pct": "Velocidade máxima da ventilação da sala"
           },
           "data_description": {
             "room_name": "Nome da divisão onde se encontra a growbox (ex.: Cave ou Escritório).",
@@ -436,7 +438,9 @@
             "min_room_temp_c": "Limite mínimo de conforto (ex. 20 °C num quarto): o KrautControl não arrefece nem puxa ar exterior mais frio abaixo deste valor salvo proteção P1 contra bolor.",
             "max_room_temp_c": "Limite máximo de conforto (ex. 22 °C num quarto): o KrautControl não aquece ativamente a divisão acima deste limite.",
             "standby_release_policy": "O que acontece ao hardware partilhado quando todas as growboxes desta divisão entram em Standby.",
-            "window_open_delay_seconds": "Segundos de abertura contínua antes de pausar a climatização da divisão."
+            "window_open_delay_seconds": "Segundos de abertura contínua antes de pausar a climatização da divisão.",
+            "min_room_ventilation_pct": "Fluxo mínimo higiénico mantido mesmo ao reduzir a ventilação para humidificação (0% permite desligar).",
+            "max_room_ventilation_pct": "Teto de conforto/ruído para reforços P3 da ventilação (alertas P1 de mofo ainda podem subir até 100%)."
           }
         },
         "reconfigure": {
@@ -457,7 +461,9 @@
             "min_room_temp_c": "Temperatura mínima de conforto da divisão",
             "max_room_temp_c": "Temperatura máxima de conforto da divisão",
             "standby_release_policy": "Comportamento ao entrar em Standby",
-            "window_open_delay_seconds": "Atraso de abertura de janela / porta"
+            "window_open_delay_seconds": "Atraso de abertura de janela / porta",
+            "min_room_ventilation_pct": "Velocidade mínima da ventilação da sala",
+            "max_room_ventilation_pct": "Velocidade máxima da ventilação da sala"
           },
           "data_description": {
             "room_name": "Nome da divisão onde se encontra a growbox (ex.: Cave ou Escritório).",
@@ -474,7 +480,9 @@
             "min_room_temp_c": "Limite mínimo de conforto (ex. 20 °C num quarto): o KrautControl não arrefece nem puxa ar exterior mais frio abaixo deste valor salvo proteção P1 contra bolor.",
             "max_room_temp_c": "Limite máximo de conforto (ex. 22 °C num quarto): o KrautControl não aquece ativamente a divisão acima deste limite.",
             "standby_release_policy": "O que acontece ao hardware partilhado quando todas as growboxes desta divisão entram em Standby.",
-            "window_open_delay_seconds": "Segundos de abertura contínua antes de pausar a climatização da divisão."
+            "window_open_delay_seconds": "Segundos de abertura contínua antes de pausar a climatização da divisão.",
+            "min_room_ventilation_pct": "Fluxo mínimo higiénico mantido mesmo ao reduzir a ventilação para humidificação (0% permite desligar).",
+            "max_room_ventilation_pct": "Teto de conforto/ruído para reforços P3 da ventilação (alertas P1 de mofo ainda podem subir até 100%)."
           }
         },
         "standby_baseline": {
@@ -951,6 +959,21 @@
       },
       "max_light_intensity": {
         "name": "Intensidade máxima da luz"
+      },
+      "lung_room_max_rh": {
+        "name": "Limite de humidade da sala (HR máx.)"
+      },
+      "lung_room_min_temp": {
+        "name": "Temperatura mínima de conforto da sala"
+      },
+      "lung_room_max_temp": {
+        "name": "Temperatura máxima de conforto da sala"
+      },
+      "lung_room_min_ventilation": {
+        "name": "Velocidade mínima da ventilação da sala"
+      },
+      "lung_room_max_ventilation": {
+        "name": "Velocidade máxima da ventilação da sala"
       }
     },
     "switch": {

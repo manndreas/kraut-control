@@ -86,9 +86,9 @@ Sammlung aller **offenen Fragen & Entscheidungen** zum schrittweisen Abarbeiten.
 ### 2.2 Eigener Lung-Room-Dashboard-Tab & KWL-Regler (`#14`)
 
 - **Aufwand / Risiko:** `M` / `Mittel` · **Bezug:** [QA.md #20](../QA.md#20-zusätzlicher-dashboard-tab-für-lung-rooms-inkl-kwl-minmax-lüftergeschwindigkeit--raum-einstellungen)
-- [ ] Konfigurierbare `min_room_ventilation_pct` & `max_room_ventilation_pct` in Engine (`_build_lung_room_demand` / `arbiter.py`), Subentry-Flow und als Live-`EntityCategory.CONFIG`-`number`-Entities (zusammen mit `max_room_rh_pct`, `min_room_temp_c`, `max_room_temp_c`) umsetzen — synchronisiert über alle Growboxen desselben `room_key`, unter Wahrung von `P1`-Schimmelschutz.
-- [ ] Capability-gated **Lung Room(s)**-Dashboard-Tab in [`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py) einführen (Arbiter-Status, beteiligte Zelte, Raumklima, Raum-Aktoren inkl. KWL/Rollos, Live-Raum-Einstellungen; nach `room_key` dedupliziert).
-- [ ] Growbox-Cockpits entschlacken: großen 7–8-Kacheln-Lung-Room-Block auf kompakten Status-/Feuchte-Delta-Kontext + bedingten `lung_room_mold_risk`-Alarm reduzieren.
+- [x] Konfigurierbare `min_room_ventilation_pct` & `max_room_ventilation_pct` in Engine (`_build_lung_room_demand` / `arbiter.py`), Subentry-Flow und als Live-`EntityCategory.CONFIG`-`number`-Entities (zusammen mit `max_room_rh_pct`, `min_room_temp_c`, `max_room_temp_c`) umsetzen — synchronisiert über alle Growboxen desselben `room_key`, unter Wahrung von `P1`-Schimmelschutz.
+- [x] Capability-gated **Lung Room(s)**-Dashboard-Tab in [`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py) einführen (Arbiter-Status, beteiligte Zelte, Raumklima, Raum-Aktoren inkl. KWL/Rollos, Live-Raum-Einstellungen; nach `room_key` dedupliziert).
+- [x] Growbox-Cockpits entschlacken: großen 7–8-Kacheln-Lung-Room-Block auf kompakten Status-/Feuchte-Delta-Kontext + bedingten `lung_room_mold_risk`-Alarm reduzieren.
 
 ### 2.3 Setup-Fähigkeiten-Übersicht & Hardware-Empfehlungen (`#18`)
 

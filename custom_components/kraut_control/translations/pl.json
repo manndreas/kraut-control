@@ -419,7 +419,9 @@
             "min_room_temp_c": "Minimalna temperatura komfortu w pokoju",
             "max_room_temp_c": "Maksymalna temperatura komfortu w pokoju",
             "standby_release_policy": "Zachowanie po przejściu w Czuwanie",
-            "window_open_delay_seconds": "Opóźnienie otwarcia okna / drzwi"
+            "window_open_delay_seconds": "Opóźnienie otwarcia okna / drzwi",
+            "min_room_ventilation_pct": "Minimalna prędkość wentylacji pokoju",
+            "max_room_ventilation_pct": "Maksymalna prędkość wentylacji pokoju"
           },
           "data_description": {
             "room_name": "Nazwa pomieszczenia mieszczącego growbox (np. Piwnica lub Biuro).",
@@ -436,7 +438,9 @@
             "min_room_temp_c": "Dolny limit komfortu (np. 20 °C w sypialni): KrautControl nie będzie chłodzić ani nawiewać zimniejszego powietrza z zewnątrz poniżej tego progu poza ochroną P1 przed pleśnią.",
             "max_room_temp_c": "Górny limit komfortu (np. 22 °C w sypialni): KrautControl nie będzie aktywnie ogrzewać pokoju powyżej tego progu.",
             "standby_release_policy": "Co dzieje się ze wspólnym sprzętem, gdy wszystkie growboxy w tym pokoju przejdą w Czuwanie.",
-            "window_open_delay_seconds": "Czas otwarcia okna lub drzwi w sekundach przed wstrzymaniem klimatyzacji pokoju."
+            "window_open_delay_seconds": "Czas otwarcia okna lub drzwi w sekundach przed wstrzymaniem klimatyzacji pokoju.",
+            "min_room_ventilation_pct": "Higieniczne minimum nawiewu utrzymywane nawet przy dławieniu dla nawilżania (0% pozwala na pełne wyłączenie).",
+            "max_room_ventilation_pct": "Limit komfortu/hałasu dla podbicia wentylacji P3 (alarmy pleśni P1 mogą nadal podnieść prędkość do 100%)."
           }
         },
         "reconfigure": {
@@ -457,7 +461,9 @@
             "min_room_temp_c": "Minimalna temperatura komfortu w pokoju",
             "max_room_temp_c": "Maksymalna temperatura komfortu w pokoju",
             "standby_release_policy": "Zachowanie po przejściu w Czuwanie",
-            "window_open_delay_seconds": "Opóźnienie otwarcia okna / drzwi"
+            "window_open_delay_seconds": "Opóźnienie otwarcia okna / drzwi",
+            "min_room_ventilation_pct": "Minimalna prędkość wentylacji pokoju",
+            "max_room_ventilation_pct": "Maksymalna prędkość wentylacji pokoju"
           },
           "data_description": {
             "room_name": "Nazwa pomieszczenia mieszczącego growbox (np. Piwnica lub Biuro).",
@@ -474,7 +480,9 @@
             "min_room_temp_c": "Dolny limit komfortu (np. 20 °C w sypialni): KrautControl nie będzie chłodzić ani nawiewać zimniejszego powietrza z zewnątrz poniżej tego progu poza ochroną P1 przed pleśnią.",
             "max_room_temp_c": "Górny limit komfortu (np. 22 °C w sypialni): KrautControl nie będzie aktywnie ogrzewać pokoju powyżej tego progu.",
             "standby_release_policy": "Co dzieje się ze wspólnym sprzętem, gdy wszystkie growboxy w tym pokoju przejdą w Czuwanie.",
-            "window_open_delay_seconds": "Czas otwarcia okna lub drzwi w sekundach przed wstrzymaniem klimatyzacji pokoju."
+            "window_open_delay_seconds": "Czas otwarcia okna lub drzwi w sekundach przed wstrzymaniem klimatyzacji pokoju.",
+            "min_room_ventilation_pct": "Higieniczne minimum nawiewu utrzymywane nawet przy dławieniu dla nawilżania (0% pozwala na pełne wyłączenie).",
+            "max_room_ventilation_pct": "Limit komfortu/hałasu dla podbicia wentylacji P3 (alarmy pleśni P1 mogą nadal podnieść prędkość do 100%)."
           }
         },
         "standby_baseline": {
@@ -951,6 +959,21 @@
       },
       "max_light_intensity": {
         "name": "Maksymalna moc lampy"
+      },
+      "lung_room_max_rh": {
+        "name": "Limit wilgotności pokoju (maks. RH)"
+      },
+      "lung_room_min_temp": {
+        "name": "Minimalna temperatura komfortu pokoju"
+      },
+      "lung_room_max_temp": {
+        "name": "Maksymalna temperatura komfortu pokoju"
+      },
+      "lung_room_min_ventilation": {
+        "name": "Minimalna prędkość wentylacji pokoju"
+      },
+      "lung_room_max_ventilation": {
+        "name": "Maksymalna prędkość wentylacji pokoju"
       }
     },
     "switch": {

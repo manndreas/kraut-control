@@ -13,6 +13,7 @@ from homeassistant.components.number import (
     NumberEntityDescription,
     NumberMode,
 )
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import (
     PERCENTAGE,
     EntityCategory,
@@ -28,13 +29,24 @@ from .const import (
     CONF_DAY_LEAF_TEMP_OFFSET_C,
     CONF_EXHAUST_FAN,
     CONF_GROW_LIGHT,
+    CONF_MAX_ROOM_RH_PCT,
+    CONF_MAX_ROOM_TEMP_C,
+    CONF_MAX_ROOM_VENTILATION_PCT,
+    CONF_MIN_ROOM_TEMP_C,
+    CONF_MIN_ROOM_VENTILATION_PCT,
     CONF_NIGHT_LEAF_TEMP_OFFSET_C,
+    CONF_ROOM_VENTILATION_ENTITY,
     DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
+    DEFAULT_LUNG_ROOM_MAX_RH_PCT,
+    DEFAULT_LUNG_ROOM_MAX_TEMP_C,
+    DEFAULT_LUNG_ROOM_MIN_TEMP_C,
     DEFAULT_MAX_CIRCULATION_PCT,
     DEFAULT_MAX_EXHAUST_PCT,
     DEFAULT_MAX_LIGHT_INTENSITY_PCT,
+    DEFAULT_MAX_ROOM_VENTILATION_PCT,
     DEFAULT_MIN_CIRCULATION_PCT,
     DEFAULT_MIN_ODOR_EXHAUST_PCT,
+    DEFAULT_MIN_ROOM_VENTILATION_PCT,
     DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
     DEFAULT_SUNRISE_RAMP_MINUTES,
     OPT_DAY_TEMP_OFFSET_C,
@@ -255,6 +267,80 @@ NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
 )
 
 
+LUNG_ROOM_NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
+    KrautControlNumberDescription(
+        key="lung_room_max_rh",
+        translation_key="lung_room_max_rh",
+        option_key=CONF_MAX_ROOM_RH_PCT,
+        default_value=DEFAULT_LUNG_ROOM_MAX_RH_PCT,
+        native_unit_of_measurement=PERCENTAGE,
+        native_min_value=45.0,
+        native_max_value=75.0,
+        native_step=1.0,
+        mode=NumberMode.SLIDER,
+        entity_category=EntityCategory.CONFIG,
+    ),
+    KrautControlNumberDescription(
+        key="lung_room_min_temp",
+        translation_key="lung_room_min_temp",
+        option_key=CONF_MIN_ROOM_TEMP_C,
+        default_value=DEFAULT_LUNG_ROOM_MIN_TEMP_C,
+        device_class=NumberDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        native_min_value=12.0,
+        native_max_value=26.0,
+        native_step=0.5,
+        mode=NumberMode.BOX,
+        entity_category=EntityCategory.CONFIG,
+    ),
+    KrautControlNumberDescription(
+        key="lung_room_max_temp",
+        translation_key="lung_room_max_temp",
+        option_key=CONF_MAX_ROOM_TEMP_C,
+        default_value=DEFAULT_LUNG_ROOM_MAX_TEMP_C,
+        device_class=NumberDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        native_min_value=16.0,
+        native_max_value=32.0,
+        native_step=0.5,
+        mode=NumberMode.BOX,
+        entity_category=EntityCategory.CONFIG,
+    ),
+    KrautControlNumberDescription(
+        key="lung_room_min_ventilation",
+        translation_key="lung_room_min_ventilation",
+        option_key=CONF_MIN_ROOM_VENTILATION_PCT,
+        default_value=DEFAULT_MIN_ROOM_VENTILATION_PCT,
+        native_unit_of_measurement=PERCENTAGE,
+        native_min_value=0.0,
+        native_max_value=100.0,
+        native_step=5.0,
+        mode=NumberMode.SLIDER,
+        entity_category=EntityCategory.CONFIG,
+        capability_fn=lambda c: bool(
+            c.lung_room_subentry is not None
+            and c.lung_room_subentry.data.get(CONF_ROOM_VENTILATION_ENTITY)
+        ),
+    ),
+    KrautControlNumberDescription(
+        key="lung_room_max_ventilation",
+        translation_key="lung_room_max_ventilation",
+        option_key=CONF_MAX_ROOM_VENTILATION_PCT,
+        default_value=DEFAULT_MAX_ROOM_VENTILATION_PCT,
+        native_unit_of_measurement=PERCENTAGE,
+        native_min_value=10.0,
+        native_max_value=100.0,
+        native_step=5.0,
+        mode=NumberMode.SLIDER,
+        entity_category=EntityCategory.CONFIG,
+        capability_fn=lambda c: bool(
+            c.lung_room_subentry is not None
+            and c.lung_room_subentry.data.get(CONF_ROOM_VENTILATION_ENTITY)
+        ),
+    ),
+)
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: KrautControlConfigEntry,
@@ -270,6 +356,15 @@ async def async_setup_entry(
             if desc.capability_fn(coordinator)
         ]
     )
+    if (lung_sub := coordinator.lung_room_subentry) is not None:
+        async_add_entities(
+            [
+                KrautControlLungRoomNumber(coordinator, desc, lung_sub)
+                for desc in LUNG_ROOM_NUMBER_DESCRIPTIONS
+                if desc.capability_fn(coordinator)
+            ],
+            config_subentry_id=lung_sub.subentry_id,
+        )
 
 
 class KrautControlConfigNumber(KrautControlEntity, NumberEntity):
@@ -297,6 +392,42 @@ class KrautControlConfigNumber(KrautControlEntity, NumberEntity):
     async def async_set_native_value(self, value: float) -> None:
         """Persist the updated tuning value and trigger an evaluation tick."""
         await self.coordinator.async_update_option_value(
+            self.entity_description.option_key,
+            float(value),
+        )
+
+
+class KrautControlLungRoomNumber(KrautControlEntity, NumberEntity):
+    """Number entity persisting Lung-Room limits onto the shared Lung-Room subentry."""
+
+    entity_description: KrautControlNumberDescription
+
+    def __init__(
+        self,
+        coordinator: KrautControlCoordinator,
+        description: KrautControlNumberDescription,
+        subentry: ConfigSubentry,
+    ) -> None:
+        super().__init__(coordinator, description.key, subentry=subentry)
+        self.entity_description = description
+
+    @property
+    def native_value(self) -> float:
+        """Return the current configured Lung-Room threshold."""
+        sub = self.coordinator.lung_room_subentry
+        raw = (
+            sub.data.get(
+                self.entity_description.option_key,
+                self.entity_description.default_value,
+            )
+            if sub is not None
+            else self.entity_description.default_value
+        )
+        return float(raw)
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Persist the updated Lung-Room threshold and sync sharing sibling growboxes."""
+        await self.coordinator.async_update_lung_room_setting(
             self.entity_description.option_key,
             float(value),
         )

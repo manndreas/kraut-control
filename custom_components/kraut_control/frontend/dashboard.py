@@ -27,9 +27,17 @@ from ..const import (
     CONF_PROPAGATION_DOME_USED,
     CONF_PULSE_SECONDS,
     CONF_RECIPE_NAME,
+    CONF_ROOM_CLIMATE,
+    CONF_ROOM_DEHUMIDIFIER,
+    CONF_ROOM_EXTRACT_FAN,
+    CONF_ROOM_HUMIDIFIER,
+    CONF_ROOM_NAME,
+    CONF_ROOM_VENTILATION_ENTITY,
+    CONF_SHADING_COVERS,
     CONF_SHOW_FIELD_GUIDE,
     CONF_SUBSTRATE_TYPE,
     CONF_TENT_CAMERA,
+    CONF_WINDOW_SENSORS,
     CONF_ZONE_NAME,
     DASHBOARD_URL_PATH,
     DEFAULT_AUTOFLOWER_HOURS_ON,
@@ -44,12 +52,13 @@ from ..const import (
     DEFAULT_SHOW_FIELD_GUIDE,
     DOMAIN,
     FIELD_GUIDE_VIEW_PATH,
+    LUNG_ROOMS_VIEW_PATH,
     SERVICE_FINISH_RUN,
     SERVICE_START_NEW_RUN,
 )
 from ..engine.models import ControllerStatus, GeneticsType, OperatingMode, SubstrateType
 from ..engine.profiles import resolve_effective_targets
-from ..identifiers import entity_unique_id
+from ..identifiers import config_entry_unique_id, entity_unique_id
 from ..models import KrautControlConfigEntry, KrautControlRuntimeData
 from .field_guide import (
     build_field_guide_view,
@@ -71,6 +80,10 @@ _DASHBOARD_LABELS: Final[dict[str, dict[str, str]]] = {
         "canopy": "Canopy & Leaf VPD",
         "light_airflow": "Light & Airflow",
         "lung_room": "Lung Room · {title}",
+        "lung_rooms_tab": "Lung Rooms",
+        "lung_room_climate": "Room Climate & History",
+        "lung_room_actuators": "Room Hardware & Tuning",
+        "lung_room_tents": "**Participating growboxes:** {tents}",
         "irrigation": "Irrigation & Substrate",
         "drying_curing": "Drying & Curing",
         "telemetry": "Run Telemetry & Energy",
@@ -101,6 +114,10 @@ _DASHBOARD_LABELS: Final[dict[str, dict[str, str]]] = {
         "canopy": "Blätterdach & Blatt-VPD",
         "light_airflow": "Licht & Luftstrom",
         "lung_room": "Lung Room · {title}",
+        "lung_rooms_tab": "Lung Rooms",
+        "lung_room_climate": "Raumklima & Verlauf",
+        "lung_room_actuators": "Raum-Hardware & Feintuning",
+        "lung_room_tents": "**Beteiligte Growboxen:** {tents}",
         "irrigation": "Bewässerung & Substrat",
         "drying_curing": "Trocknung & Curing",
         "telemetry": "Durchgang & Energie",
@@ -301,10 +318,15 @@ def build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
             ],
         }
 
+    has_lung_rooms = any(
+        entry.runtime_data.coordinator.lung_room_subentry is not None for entry in loaded_entries
+    )
     show_guide_tab = any(_show_field_guide_for_entry(entry) for entry in loaded_entries)
     used_paths: set[str] = set()
     if len(loaded_entries) >= 2:
         used_paths.add("overview")
+    if has_lung_rooms:
+        used_paths.add(LUNG_ROOMS_VIEW_PATH)
     if show_guide_tab:
         used_paths.add(FIELD_GUIDE_VIEW_PATH)
 
@@ -343,6 +365,15 @@ def build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
                 view_path=entry_paths[entry.entry_id],
                 labels=labels,
                 language=language,
+            )
+        )
+
+    if has_lung_rooms:
+        views.append(
+            _build_lung_rooms_view(
+                entity_reg,
+                loaded_entries,
+                labels=labels,
             )
         )
 
@@ -604,6 +635,204 @@ def _build_multi_tent_overview_view(
         "title": labels["all_growboxes"],
         "path": "overview",
         "icon": "mdi:sprout",
+        "show_icon_and_title": True,
+        "max_columns": 3,
+        "sections": sections,
+    }
+
+
+def _external_entity_tile(
+    entity_reg: er.EntityRegistry,
+    entity_id: str,
+    *,
+    color: str | None = None,
+) -> dict[str, Any]:
+    card: dict[str, Any] = {"type": "tile", "entity": entity_id}
+    if (reg_entry := entity_reg.async_get(entity_id)) is not None and (
+        short_name := _short_entity_name(reg_entry)
+    ) is not None:
+        card["name"] = short_name
+    if color is not None:
+        card["color"] = color
+    return card
+
+
+def _build_lung_rooms_view(
+    entity_reg: er.EntityRegistry,
+    entries: list[KrautControlConfigEntry],
+    *,
+    labels: dict[str, str],
+) -> dict[str, Any]:
+    """Build a capability-gated, room-key-deduplicated Lung Room(s) dashboard tab."""
+    groups: dict[str, list[tuple[KrautControlConfigEntry, Any]]] = {}
+    for entry in entries:
+        lung_sub = entry.runtime_data.coordinator.lung_room_subentry
+        if lung_sub is None:
+            continue
+        room_key = config_entry_unique_id(str(lung_sub.data.get(CONF_ROOM_NAME, lung_sub.title)))
+        groups.setdefault(room_key, []).append((entry, lung_sub))
+
+    sections: list[dict[str, Any]] = []
+    single_room_title: str | None = None
+    for members in groups.values():
+        primary_entry, primary_sub = members[0]
+        psid = primary_sub.subentry_id
+        room_title = str(primary_sub.data.get(CONF_ROOM_NAME, primary_sub.title))
+        single_room_title = room_title
+        tent_names = ", ".join(
+            str(e.data.get(CONF_NAME, e.title or DEFAULT_NAME)) for e, _ in members
+        )
+
+        # 1) Arbiter Status, Mold Alert, Participating Tents & Window Contacts
+        status_heading: dict[str, Any] = {
+            "type": "heading",
+            "heading": labels["lung_room"].format(title=room_title),
+            "heading_style": "title",
+            "icon": "mdi:home-thermometer-outline",
+        }
+        if room_badges := _heading_badges(
+            entity_reg,
+            primary_entry.entry_id,
+            ("lung_room_moisture_delta", "lung_room_absolute_humidity"),
+            subentry_id=psid,
+        ):
+            status_heading["badges"] = room_badges
+
+        status_cards: list[dict[str, Any]] = [status_heading]
+        status_cards.extend(
+            _tile_if_present(
+                entity_reg,
+                primary_entry.entry_id,
+                "lung_room_status",
+                subentry_id=psid,
+                color="blue",
+                columns="full",
+            )
+        )
+        if (
+            mold_eid := _lookup_entity_id(
+                entity_reg, primary_entry.entry_id, "lung_room_mold_risk", subentry_id=psid
+            )
+        ) is not None:
+            status_cards.extend(
+                _tile_if_present(
+                    entity_reg,
+                    primary_entry.entry_id,
+                    "lung_room_mold_risk",
+                    subentry_id=psid,
+                    color="red",
+                    columns="full",
+                    visibility=[{"condition": "state", "entity": mold_eid, "state": "on"}],
+                )
+            )
+        status_cards.append(
+            {
+                "type": "markdown",
+                "content": labels["lung_room_tents"].format(tents=tent_names),
+            }
+        )
+        raw_windows = primary_sub.data.get(CONF_WINDOW_SENSORS)
+        if isinstance(raw_windows, (list, tuple)):
+            for win_eid in raw_windows:
+                if isinstance(win_eid, str) and win_eid.strip():
+                    status_cards.append(_external_entity_tile(entity_reg, win_eid.strip()))
+        sections.append({"type": "grid", "cards": status_cards})
+
+        # 2) Room Climate Telemetry & 24 h History
+        climate_cards: list[dict[str, Any]] = [
+            {
+                "type": "heading",
+                "heading": labels["lung_room_climate"],
+                "heading_style": "title",
+                "icon": "mdi:thermometer-lines",
+            }
+        ]
+        for lkey in (
+            "lung_room_temperature",
+            "lung_room_humidity",
+            "lung_room_vpd",
+            "lung_room_dew_point",
+            "lung_room_absolute_humidity",
+            "lung_room_moisture_delta",
+        ):
+            climate_cards.extend(
+                _tile_if_present(entity_reg, primary_entry.entry_id, lkey, subentry_id=psid)
+            )
+        for spark_key in ("lung_room_temperature", "lung_room_humidity"):
+            if (
+                spark_item := _lookup_entity_entry(
+                    entity_reg, primary_entry.entry_id, spark_key, subentry_id=psid
+                )
+            ) is not None:
+                spark_card: dict[str, Any] = {
+                    "type": "sensor",
+                    "entity": spark_item.entity_id,
+                    "graph": "line",
+                    "hours_to_show": 24,
+                    "detail": 2,
+                    "grid_options": {"columns": 6, "rows": 2},
+                }
+                if (short_name := _short_entity_name(spark_item)) is not None:
+                    spark_card["name"] = short_name
+                climate_cards.append(spark_card)
+        sections.append({"type": "grid", "cards": climate_cards})
+
+        # 3) Linked Room Hardware & Live CONFIG Tuning Controls
+        hw_cards: list[dict[str, Any]] = [
+            {
+                "type": "heading",
+                "heading": labels["lung_room_actuators"],
+                "heading_style": "title",
+                "icon": "mdi:tune-vertical",
+            }
+        ]
+        seen_hw: set[str] = set()
+        for hw_key in (
+            CONF_ROOM_VENTILATION_ENTITY,
+            CONF_ROOM_EXTRACT_FAN,
+            CONF_ROOM_DEHUMIDIFIER,
+            CONF_ROOM_HUMIDIFIER,
+            CONF_ROOM_CLIMATE,
+        ):
+            raw_eid = primary_sub.data.get(hw_key)
+            if isinstance(raw_eid, str) and raw_eid.strip() and raw_eid.strip() not in seen_hw:
+                seen_hw.add(raw_eid.strip())
+                hw_cards.append(_external_entity_tile(entity_reg, raw_eid.strip()))
+        raw_covers = primary_sub.data.get(CONF_SHADING_COVERS)
+        if isinstance(raw_covers, (list, tuple)):
+            for cov_eid in raw_covers:
+                if isinstance(cov_eid, str) and cov_eid.strip() and cov_eid.strip() not in seen_hw:
+                    seen_hw.add(cov_eid.strip())
+                    hw_cards.append(_external_entity_tile(entity_reg, cov_eid.strip()))
+
+        for tune_key in (
+            "lung_room_max_rh",
+            "lung_room_min_temp",
+            "lung_room_max_temp",
+            "lung_room_min_ventilation",
+            "lung_room_max_ventilation",
+        ):
+            hw_cards.extend(
+                _tile_if_present(
+                    entity_reg,
+                    primary_entry.entry_id,
+                    tune_key,
+                    subentry_id=psid,
+                    columns=6,
+                )
+            )
+        sections.append({"type": "grid", "cards": hw_cards})
+
+    title = (
+        labels["lung_room"].format(title=single_room_title)
+        if len(groups) == 1 and single_room_title is not None
+        else labels["lung_rooms_tab"]
+    )
+    return {
+        "type": "sections",
+        "title": title,
+        "path": LUNG_ROOMS_VIEW_PATH,
+        "icon": "mdi:home-thermometer-outline",
         "show_icon_and_title": True,
         "max_columns": 3,
         "sections": sections,
@@ -935,7 +1164,7 @@ def _build_growbox_view(
             hw_heading["badges"] = dli_badges
         sections.append({"type": "grid", "cards": [hw_heading, *hw_cards]})
 
-    # Section 5: Coupled Lung Room (only if configured)
+    # Section 5: Compact Lung Room context (full room monitoring & KWL tuning live in Lung Room tab)
     if (lung_sub := coord.lung_room_subentry) is not None:
         lsid = lung_sub.subentry_id
         lung_heading: dict[str, Any] = {
@@ -943,15 +1172,11 @@ def _build_growbox_view(
             "heading": labels["lung_room"].format(title=lung_sub.title),
             "heading_style": "title",
             "icon": "mdi:home-thermometer-outline",
+            "tap_action": {
+                "action": "navigate",
+                "navigation_path": LUNG_ROOMS_VIEW_PATH,
+            },
         }
-        if lung_badges := _heading_badges(
-            entity_reg,
-            entry.entry_id,
-            ("lung_room_moisture_delta", "lung_room_absolute_humidity"),
-            subentry_id=lsid,
-        ):
-            lung_heading["badges"] = lung_badges
-
         lung_cards: list[dict[str, Any]] = [lung_heading]
         lung_cards.extend(
             _tile_if_present(
@@ -960,7 +1185,16 @@ def _build_growbox_view(
                 "lung_room_status",
                 subentry_id=lsid,
                 color="blue",
-                columns="full",
+                columns=6,
+            )
+        )
+        lung_cards.extend(
+            _tile_if_present(
+                entity_reg,
+                entry.entry_id,
+                "lung_room_moisture_delta",
+                subentry_id=lsid,
+                columns=6,
             )
         )
         if (
@@ -979,15 +1213,6 @@ def _build_growbox_view(
                     visibility=[{"condition": "state", "entity": mold_eid, "state": "on"}],
                 )
             )
-        for lkey in (
-            "lung_room_temperature",
-            "lung_room_humidity",
-            "lung_room_vpd",
-            "lung_room_dew_point",
-            "lung_room_moisture_delta",
-            "lung_room_absolute_humidity",
-        ):
-            lung_cards.extend(_tile_if_present(entity_reg, entry.entry_id, lkey, subentry_id=lsid))
         sections.append({"type": "grid", "cards": lung_cards})
 
     # Section 6: Modular Irrigation Zones (only if configured)
