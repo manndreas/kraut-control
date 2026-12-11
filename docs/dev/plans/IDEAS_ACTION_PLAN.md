@@ -118,8 +118,8 @@ Sammlung aller **offenen Fragen & Entscheidungen** zum schrittweisen Abarbeiten.
 ### 3.2 Diagnose-Triage ausbauen (`#16`)
 
 - **Aufwand / Risiko:** `S` / `Niedrig` · **Bezug:** [QA.md #22](../QA.md#22-diagnose-im-kraut-guide-um-weitere-häufige-krankheiten-schädlinge-und-nährstoffprobleme-erweitern--gute-idee)
-- [ ] `TRIAGE_ZONES` von `17` auf `~25–27` häufige Indoor-Fälle erweitern (*Pythium*, Windbrand, Blattläuse, Weiße Fliege, Unterwässerung, pH-Fluktuation/Multi-Lockout, Zwitter/„Bananen“, Foxtailing, Umfallkrankheit/*Damping-Off*, Schwefel-Mangel) und Kapitel `07` (EN/DE) synchron halten.
-- [ ] Jedes Triage-Ergebnis um eine knappe Zeile **„Oft verwechselt mit …“** ergänzen; seltene Exoten (`B`, `Mo`, `Cu`, `Cl`) draußen lassen.
+- [x] `TRIAGE_ZONES` von `17` auf `~25–27` häufige Indoor-Fälle erweitern (*Pythium*, Windbrand, Blattläuse, Weiße Fliege, Unterwässerung, pH-Fluktuation/Multi-Lockout, Zwitter/„Bananen“, Foxtailing, Umfallkrankheit/*Damping-Off*, Schwefel-Mangel) und Kapitel `07` (EN/DE) synchron halten.
+- [x] Jedes Triage-Ergebnis um eine knappe Zeile **„Oft verwechselt mit …“** ergänzen; seltene Exoten (`B`, `Mo`, `Cu`, `Cl`) draußen lassen.
 
 ### 3.3 Zusätzliche Rechner (`#15`)
 

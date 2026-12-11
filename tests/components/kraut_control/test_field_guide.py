@@ -145,6 +145,14 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
     assert gloss_match is not None
     js_glossary = json.loads(gloss_match.group(1))
     assert len(js_glossary) == len(en_terms)
+
+    triage_match = re.search(r"const TRIAGE_ZONES = (\[.*?\n\]);", js_card, re.DOTALL)
+    assert triage_match is not None
+    triage_zones = json.loads(triage_match.group(1))
+    triage_symptoms = [s for z in triage_zones for s in z["symptoms"]]
+    assert len(triage_symptoms) == 27
+    for sym in triage_symptoms:
+        assert sym["confused"]["en"] and sym["confused"]["de"]
     disallowed_term = "ca" + "nna" + "bi" + "s"
     for md_file in md_files:
         text = md_file.read_text(encoding="utf-8")

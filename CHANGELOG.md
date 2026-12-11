@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Expanded Field Guide diagnostics triage (27 indoor cases + confusion pairs):**
+  Expanded `custom:kraut-control-field-guide-card`'s interactive symptom triage
+  from `17` to `27` common indoor cases (adding *Pythium* root rot, wind burn,
+  aphids, whiteflies, underwatering, pH fluctuation / multi-lockout,
+  hermaphroditism / "nanners", heat/light vs. genetic foxtailing, seedling
+  damping-off, and Sulfur deficiency), added a concise **"Often confused
+  with"** / **"Oft verwechselt mit"** cue on every result, and synced Chapter
+  07 (EN & DE) accordingly.
 - **Dedicated bilingual Glossary & in-card search:** Promoted the short inline
   glossary in `docs/guide/{en,de}/README.md` into dedicated 54-term bilingual
   glossary pages (`docs/guide/en/glossary.md` & `docs/guide/de/glossar.md`)

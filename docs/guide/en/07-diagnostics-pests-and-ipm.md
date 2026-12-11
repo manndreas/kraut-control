@@ -80,7 +80,11 @@ This same flow is also available as an **interactive 2-click triage tool** insid
 | **Dark green clawed tips ("ram's horns")** | `N` toxicity | Feed formula & Cal-Mag `N` | Dial back nitrogen — especially once Stretch finishes around flowering day 21 |
 | **Crisp burnt margins + high runoff EC** | Salt buildup / EC burn | Runoff EC vs. input EC | Irrigate to `15%` runoff with milder balanced solution; never flush Coco with plain distilled water |
 | **Droopy heavy leaves + soggy pot** | Root oxygen starvation | Pot weight / VWC trend | Pause watering until pot lightens cleanly; widen dryback window and elevate pot |
+| **Limp papery leaves + feather-light pot** | Underwatering / drought | Pot weight / VWC floor | Re-wet slowly in 2–3 small staggered pulses so dry pockets re-absorb evenly |
+| **Patchy brown/yellow blotches + twisted leaves** | pH fluctuation / multi-lockout | Calibrated pH pen + runoff pH | Do not add boosters; reset root-zone pH gently with a balanced moderate-EC feed |
 | **Local downward curling near clip fan** | Wind burn | Fan aim & speed | Point fan above/across canopy or lower speed so leaves only rustle gently |
+| **Bright yellow "nanners" or pollen sacs** | Hermaphroditism (light leak / stress) | Dark-period light leaks & IR LEDs | Seal every light leak immediately; pluck isolated late "nanners" with wet tweezers or remove heavily affected plants early |
+| **Finger-like calyx spires ONLY on top colas** | Heat / light foxtailing (vs. genetic) | Canopy temp (`22–24 °C`) & DLI | Dim LED `10–15%` and cool canopy (uniform whole-plant foxtailing is normal cultivar genetics) |
 
 ## Common Indoor Pests & Biological Controls
 
@@ -105,6 +109,7 @@ Pest control fails most often because growers treat **adults once** and forget t
 | **Powdery Mildew (PM)** | White flour-like dusty patches on leaf tops that wipe off transiently and return | Spores carried in (clones, clothing, intake air) + dense, stagnant canopy. Unlike *Botrytis*, PM needs **no free water** and spreads even at moderate RH; wide day/night swings help it along | Carefully remove & bag affected leaves, strengthen indirect airflow & exhaust, keep RH & dew-point spread strictly inside targets |
 | ***Botrytis* (Bud Rot)** | Grey-brown mushy decay **inside** dense colas; isolated sugar leaves turn suddenly yellow/crispy and pull out effortlessly | Dew-point condensation inside thick buds (`RH > 55–60%` in late flower) | Pause fans briefly, **bag and cut out affected colas generously** with `70%` alcohol-sanitized shears (do not shake spores!), lower RH to `42–48%`, inspect every dense cola daily |
 | **Root Rot (*Pythium*, a water mould/oomycete)** | Slimy brown foul-smelling roots; sudden daytime wilting despite wet substrate | Warm (`> 24 °C`), oxygen-starved root zone or light-leaking hydro tank | Cool water to `18–20 °C`, boost aeration, light-proof hydro reservoirs, inoculate with beneficial root bacteria (*Bacillus amyloliquefaciens*) |
+| **Seedling Damping-Off (*Pythium* / *Fusarium*)** | Week-1 seedling stem pinches thin and brown right at soil level and collapses | Saturated, cool, stagnant starter media under a sealed humidity dome | Collapsed seedlings cannot be saved; restart in lightly moist (never soggy) sterile media at `24–25 °C` with vented dome airflow |
 | **Hop Latent Viroid (HLVd, "dudding")** | Stunted, brittle plants with smaller, airy, less resinous buds; clones root poorly and mothers decline over time — often symptomless for weeks | Spread via plant sap: contaminated tools, infected clones and mothers (rarely via seed) | **No cure.** Have mothers lab-tested (RT-PCR), discard positive plants, sanitize tools with bleach (alcohol does not work), and restart from tested stock or seed |
 
 ## Weekly Preventive IPM Routine

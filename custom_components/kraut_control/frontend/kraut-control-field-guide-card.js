@@ -221,6 +221,7 @@ const UI = {
     diag_why: "Physiology",
     diag_check: "Check First",
     diag_action: "Recommended Action",
+    diag_confused: "Often confused with",
     diag_note:
       "Tip: Old damaged leaves will not turn green again — always judge recovery on NEW growth.",
     read_chapter: "Read full chapter on GitHub",
@@ -313,6 +314,7 @@ const UI = {
     diag_why: "Hintergrund",
     diag_check: "Zuerst prüfen",
     diag_action: "Empfohlene Maßnahme",
+    diag_confused: "Oft verwechselt mit",
     diag_note:
       "Hinweis: Geschädigte alte Blätter werden nicht wieder grün — bewerte Besserung immer am NEUAUSTRIEB.",
     read_chapter: "Kapitel auf GitHub öffnen",
@@ -394,569 +396,1131 @@ const UI = {
 
 const TRIAGE_ZONES = [
   {
-    id: "lower",
-    en: "Lower / Old Leaves",
-    de: "Untere / Alte Blätter",
-    symptoms: [
+    "id": "lower",
+    "en": "Lower / Old Leaves",
+    "de": "Untere / Alte Blätter",
+    "symptoms": [
       {
-        id: "n_def",
-        tag: { en: "Mobile Nutrient", de: "Mobiler Nährstoff" },
-        label: {
-          en: "Uniform pale yellowing (bottom-up)",
-          de: "Gleichmäßig hellgelb von unten",
+        "id": "n_def",
+        "tag": {
+          "en": "Mobile Nutrient",
+          "de": "Mobiler Nährstoff"
         },
-        cause: { en: "Nitrogen (N) Deficiency", de: "Stickstoff-Mangel (N)" },
-        why: {
-          en: "Nitrogen is mobile — the plant strips chlorophyll from older lower leaves to feed new upper shoots.",
-          de: "Stickstoff ist mobil — die Pflanze zieht Chlorophyll aus alten unteren Blättern in neue Triebe ab.",
+        "label": {
+          "en": "Uniform pale yellowing (bottom-up)",
+          "de": "Gleichmäßig hellgelb von unten"
         },
-        check: {
-          en: [
+        "cause": {
+          "en": "Nitrogen (N) Deficiency",
+          "de": "Stickstoff-Mangel (N)"
+        },
+        "why": {
+          "en": "Nitrogen is mobile — the plant strips chlorophyll from older lower leaves to feed new upper shoots.",
+          "de": "Stickstoff ist mobil — die Pflanze zieht Chlorophyll aus alten unteren Blättern in neue Triebe ab."
+        },
+        "check": {
+          "en": [
             "Verify root-zone/feed pH (Soil 6.0–6.8, Coco 5.6–6.2).",
-            "Check growth phase: mild lower fade in the last 2 weeks of flower is normal senescence.",
+            "Check growth phase: mild lower fade in the last 2 weeks of flower is normal senescence."
           ],
-          de: [
+          "de": [
             "Gieß-/Wurzel-pH prüfen (Erde 6,0–6,8 · Coco 5,6–6,2).",
-            "Phase beachten: leichtes Aufhellen in den letzten 2 Blütewochen ist normale Reifung.",
-          ],
+            "Phase beachten: leichtes Aufhellen in den letzten 2 Blütewochen ist normale Reifung."
+          ]
         },
-        action: {
-          en: "Increase balanced base nutrition slightly in Veg/Early Flower; avoid heavy nitrogen boosts in Late Flower.",
-          de: "Basisdünger in Vegi/Frühblüte moderat erhöhen; in der Spätblüte keinen starken Stickstoff-Schub mehr geben.",
+        "action": {
+          "en": "Increase balanced base nutrition slightly in Veg/Early Flower; avoid heavy nitrogen boosts in Late Flower.",
+          "de": "Basisdünger in Vegi/Frühblüte moderat erhöhen; in der Spätblüte keinen starken Stickstoff-Schub mehr geben."
         },
-        chapter: {
-          en: "05-nutrients-ph-and-ec.md",
-          de: "05-naehrstoffe-ph-und-ec.md",
+        "chapter": {
+          "en": "05-nutrients-ph-and-ec.md",
+          "de": "05-naehrstoffe-ph-und-ec.md"
         },
+        "confused": {
+          "en": "Normal late-flower fade (final 2 weeks) or Sulfur deficiency (which starts on NEW upper leaves, not old lower leaves).",
+          "de": "Normales Herbsteln in den letzten 2 Blütewochen oder Schwefel-Mangel (startet an NEUEN oberen Blättern statt unten)."
+        }
       },
       {
-        id: "mg_def",
-        tag: { en: "Mobile Nutrient", de: "Mobiler Nährstoff" },
-        label: {
-          en: "Yellow between green veins (interveinal)",
-          de: "Gelb zwischen grünen Blattadern",
+        "id": "mg_def",
+        "tag": {
+          "en": "Mobile Nutrient",
+          "de": "Mobiler Nährstoff"
         },
-        cause: { en: "Magnesium (Mg) Deficiency", de: "Magnesium-Mangel (Mg)" },
-        why: {
-          en: "Magnesium is the central atom of chlorophyll; high LED PPFD or excess Potassium (K) sharply increases Mg demand.",
-          de: "Magnesium ist das Zentralatom des Chlorophylls; hohe LED-PPFD oder zu viel Kalium (K) treiben den Bedarf hoch.",
+        "label": {
+          "en": "Yellow between green veins (interveinal)",
+          "de": "Gelb zwischen grünen Blattadern"
         },
-        check: {
-          en: [
+        "cause": {
+          "en": "Magnesium (Mg) Deficiency",
+          "de": "Magnesium-Mangel (Mg)"
+        },
+        "why": {
+          "en": "Magnesium is the central atom of chlorophyll; high LED PPFD or excess Potassium (K) sharply increases Mg demand.",
+          "de": "Magnesium ist das Zentralatom des Chlorophylls; hohe LED-PPFD oder zu viel Kalium (K) treiben den Bedarf hoch."
+        },
+        "check": {
+          "en": [
             "Check pH (low pH < 6.0 in soil or < 5.6 in Coco locks out Mg).",
-            "Check if PK boosters or hard Ca-heavy water are antagonizing Mg.",
+            "Check if PK boosters or hard Ca-heavy water are antagonizing Mg."
           ],
-          de: [
+          "de": [
             "pH prüfen (unter 6,0 in Erde bzw. < 5,6 in Coco blockiert Mg).",
-            "Prüfen, ob PK-Booster oder sehr kalkreiches Wasser Mg verdrängen.",
-          ],
+            "Prüfen, ob PK-Booster oder sehr kalkreiches Wasser Mg verdrängen."
+          ]
         },
-        action: {
-          en: "Correct pH first, then supplement 0.5–1.0 g/L Epsom salt (MgSO₄) or balanced Cal-Mag.",
-          de: "Zuerst pH korrigieren, dann 0,5–1,0 g/L Bittersalz (MgSO₄) oder ausgewogenes Cal-Mag ergänzen.",
+        "action": {
+          "en": "Correct pH first, then supplement 0.5–1.0 g/L Epsom salt (MgSO₄) or balanced Cal-Mag.",
+          "de": "Zuerst pH korrigieren, dann 0,5–1,0 g/L Bittersalz (MgSO₄) oder ausgewogenes Cal-Mag ergänzen."
         },
-        chapter: {
-          en: "05-nutrients-ph-and-ec.md",
-          de: "05-naehrstoffe-ph-und-ec.md",
+        "chapter": {
+          "en": "05-nutrients-ph-and-ec.md",
+          "de": "05-naehrstoffe-ph-und-ec.md"
         },
+        "confused": {
+          "en": "Iron (Fe) lockout (bright yellow on NEW upper shoots, whereas Mg starts on older/mid leaves).",
+          "de": "Eisen-Lockout (Fe — leuchtend gelb an NEUEN oberen Trieben, während Mg unten/in der Mitte startet)."
+        }
       },
       {
-        id: "k_def",
-        tag: { en: "Mobile Nutrient", de: "Mobiler Nährstoff" },
-        label: {
-          en: "Brown/yellow scorched leaf edges",
-          de: "Braun/gelb verbrannte Blattränder",
+        "id": "k_def",
+        "tag": {
+          "en": "Mobile Nutrient",
+          "de": "Mobiler Nährstoff"
         },
-        cause: {
-          en: "Potassium (K) Deficiency or Salt Lockout",
-          de: "Kalium-Mangel (K) oder Salzstau",
+        "label": {
+          "en": "Brown/yellow scorched leaf edges",
+          "de": "Braun/gelb verbrannte Blattränder"
         },
-        why: {
-          en: "Potassium regulates stomata and water transport; true deficiency and high-EC root salt burn look very similar at leaf margins.",
-          de: "Kalium steuert Stomata und Wasserhaushalt; echter K-Mangel und hoher Salz-EC sehen an Blatträndern sehr ähnlich aus.",
+        "cause": {
+          "en": "Potassium (K) Deficiency or Salt Lockout",
+          "de": "Kalium-Mangel (K) oder Salzstau"
         },
-        check: {
-          en: [
+        "why": {
+          "en": "Potassium regulates stomata and water transport; true deficiency and high-EC root salt burn look very similar at leaf margins.",
+          "de": "Kalium steuert Stomata und Wasserhaushalt; echter K-Mangel und hoher Salz-EC sehen an Blatträndern sehr ähnlich aus."
+        },
+        "check": {
+          "en": [
             "Measure runoff EC vs. input EC before adding more K.",
-            "Confirm substrate is not drying out too hard with elevated VPD.",
+            "Confirm substrate is not drying out too hard with elevated VPD."
           ],
-          de: [
+          "de": [
             "Unbedingt Drain-EC gegen Gieß-EC messen, bevor mehr K gegeben wird.",
-            "Prüfen, ob starkes Dryback + hoher VPD Salze aufkonzentrieren.",
-          ],
+            "Prüfen, ob starkes Dryback + hoher VPD Salze aufkonzentrieren."
+          ]
         },
-        action: {
-          en: "If runoff EC is > 0.6 mS/cm above input, lower feed EC with moderate runoff. Otherwise raise balanced bloom feed.",
-          de: "Liegt der Drain-EC > 0,6 mS/cm über dem Gieß-EC: milder mit leichtem Drain gießen. Sonst Blütedünger leicht anheben.",
+        "action": {
+          "en": "If runoff EC is > 0.6 mS/cm above input, lower feed EC with moderate runoff. Otherwise raise balanced bloom feed.",
+          "de": "Liegt der Drain-EC > 0,6 mS/cm über dem Gieß-EC: milder mit leichtem Drain gießen. Sonst Blütedünger leicht anheben."
         },
-        chapter: {
-          en: "05-nutrients-ph-and-ec.md",
-          de: "05-naehrstoffe-ph-und-ec.md",
+        "chapter": {
+          "en": "05-nutrients-ph-and-ec.md",
+          "de": "05-naehrstoffe-ph-und-ec.md"
         },
+        "confused": {
+          "en": "High-EC nutrient/salt burn (always check runoff EC first!) or upper-canopy light stress.",
+          "de": "EC-/Salzbrand durch Überdüngung (immer zuerst Drain-EC prüfen!) oder Lichtstress oben."
+        }
       },
       {
-        id: "p_def",
-        tag: { en: "Mobile / Root Temp", de: "Mobil / Wurzeltemp." },
-        label: {
-          en: "Dark blue-green leaves + bronze/purple blotches",
-          de: "Dunkel-blaugrün + bronze/violette Flecken",
+        "id": "p_def",
+        "tag": {
+          "en": "Mobile / Root Temp",
+          "de": "Mobil / Wurzeltemp."
         },
-        cause: {
-          en: "Phosphorus (P) Deficiency or Cold Roots",
-          de: "Phosphor-Mangel (P) oder kalte Wurzeln",
+        "label": {
+          "en": "Dark blue-green leaves + bronze/purple blotches",
+          "de": "Dunkel-blaugrün + bronze/violette Flecken"
         },
-        why: {
-          en: "Phosphorus uptake drops sharply when root-zone temperatures fall below 16 °C or pH drifts too low/high.",
-          de: "Die Phosphoraufnahme bricht unter 16 °C Wurzeltemperatur oder bei unpassendem pH stark ein.",
+        "cause": {
+          "en": "Phosphorus (P) Deficiency or Cold Roots",
+          "de": "Phosphor-Mangel (P) oder kalte Wurzeln"
         },
-        check: {
-          en: [
+        "why": {
+          "en": "Phosphorus uptake drops sharply when root-zone temperatures fall below 16 °C or pH drifts too low/high.",
+          "de": "Die Phosphoraufnahme bricht unter 16 °C Wurzeltemperatur oder bei unpassendem pH stark ein."
+        },
+        "check": {
+          "en": [
             "Check pot/root temperature (target 18–22 °C; lift pots off cold floors).",
-            "Verify pH is inside your substrate window.",
+            "Verify pH is inside your substrate window."
           ],
-          de: [
+          "de": [
             "Topf-/Wurzeltemperatur prüfen (Ziel 18–22 °C; Töpfe von kaltem Boden isolieren).",
-            "pH-Fenster des Substrats kontrollieren.",
-          ],
+            "pH-Fenster des Substrats kontrollieren."
+          ]
         },
-        action: {
-          en: "Warm root zone first and stabilize pH before increasing phosphorus feed.",
-          de: "Erst Wurzelraum wärmen und pH stabilisieren, bevor Phosphor erhöht wird.",
+        "action": {
+          "en": "Warm root zone first and stabilize pH before increasing phosphorus feed.",
+          "de": "Erst Wurzelraum wärmen und pH stabilisieren, bevor Phosphor erhöht wird."
         },
-        chapter: {
-          en: "05-nutrients-ph-and-ec.md",
-          de: "05-naehrstoffe-ph-und-ec.md",
+        "chapter": {
+          "en": "05-nutrients-ph-and-ec.md",
+          "de": "05-naehrstoffe-ph-und-ec.md"
         },
-      },
-    ],
+        "confused": {
+          "en": "Harmless genetic anthocyanin purpling triggered by cool nights (< 19 °C) with otherwise healthy vigor.",
+          "de": "Harmlose genetische Violettfärbung (Anthocyane) bei kühlen Nächten (< 19 °C) ohne Vitalitätsverlust."
+        }
+      }
+    ]
   },
   {
-    id: "upper",
-    en: "Upper / New Growth",
-    de: "Obere / Neue Triebe",
-    symptoms: [
+    "id": "upper",
+    "en": "Upper / New Growth",
+    "de": "Obere / Neue Triebe",
+    "symptoms": [
       {
-        id: "ca_def",
-        tag: { en: "Immobile + VPD", de: "Immobil + VPD" },
-        label: {
-          en: "Rusty brown spots & twisted young leaves",
-          de: "Rostbraune Flecken & verdrehte junge Blätter",
+        "id": "ca_def",
+        "tag": {
+          "en": "Immobile + VPD",
+          "de": "Immobil + VPD"
         },
-        cause: { en: "Calcium (Ca) Deficiency", de: "Kalzium-Mangel (Ca)" },
-        why: {
-          en: "Calcium is immobile and travels solely with the transpiration stream — low VPD, soft/RO water, or unbuffered Coco trigger it fast.",
-          de: "Kalzium ist immobil und wandert nur mit dem Transpirationsstrom — niedriger VPD, weiches/RO-Wasser oder Coco lösen Mängel schnell aus.",
+        "label": {
+          "en": "Rusty brown spots & twisted young leaves",
+          "de": "Rostbraune Flecken & verdrehte junge Blätter"
         },
-        check: {
-          en: [
+        "cause": {
+          "en": "Calcium (Ca) Deficiency",
+          "de": "Kalzium-Mangel (Ca)"
+        },
+        "why": {
+          "en": "Calcium is immobile and travels solely with the transpiration stream — low VPD, soft/RO water, or unbuffered Coco trigger it fast.",
+          "de": "Kalzium ist immobil und wandert nur mit dem Transpirationsstrom — niedriger VPD, weiches/RO-Wasser oder Coco lösen Mängel schnell aus."
+        },
+        "check": {
+          "en": [
             "Check Leaf VPD (must stay ≥ 0.8 kPa so transpiration moves Ca upward).",
-            "Check tap-water EC (< 0.2 mS/cm needs Cal-Mag remineralization).",
+            "Check tap-water EC (< 0.2 mS/cm needs Cal-Mag remineralization)."
           ],
-          de: [
+          "de": [
             "Blatt-VPD prüfen (mind. ≥ 0,8 kPa, sonst stockt der Ca-Transport).",
-            "Ausgangs-EC prüfen (< 0,2 mS/cm braucht Cal-Mag-Aufhärtung).",
-          ],
+            "Ausgangs-EC prüfen (< 0,2 mS/cm braucht Cal-Mag-Aufhärtung)."
+          ]
         },
-        action: {
-          en: "Bring Leaf VPD into range, verify pH (≥ 5.8 Coco / ≥ 6.2 Soil), and add Cal-Mag to 0.3–0.4 mS/cm base EC.",
-          de: "Blatt-VPD ins Zielband bringen, pH prüfen (≥ 5,8 Coco / ≥ 6,2 Erde) und Basiswasser mit Cal-Mag auf 0,3–0,4 mS/cm aufhärten.",
+        "action": {
+          "en": "Bring Leaf VPD into range, verify pH (≥ 5.8 Coco / ≥ 6.2 Soil), and add Cal-Mag to 0.3–0.4 mS/cm base EC.",
+          "de": "Blatt-VPD ins Zielband bringen, pH prüfen (≥ 5,8 Coco / ≥ 6,2 Erde) und Basiswasser mit Cal-Mag auf 0,3–0,4 mS/cm aufhärten."
         },
-        chapter: {
-          en: "05-nutrients-ph-and-ec.md",
-          de: "05-naehrstoffe-ph-und-ec.md",
+        "chapter": {
+          "en": "05-nutrients-ph-and-ec.md",
+          "de": "05-naehrstoffe-ph-und-ec.md"
         },
+        "confused": {
+          "en": "Broad mites (check new shoots at 60×+), pH fluctuation/multi-lockout, or spider mite stippling.",
+          "de": "Weichhautmilben (Neuaustrieb mit 60×+ prüfen), pH-Fluktuation/Multi-Lockout oder Spinnmilben-Saugpunkte."
+        }
       },
       {
-        id: "fe_lock",
-        tag: { en: "Immobile / High pH", de: "Immobil / Hoher pH" },
-        label: {
-          en: "Bright yellow new shoots with crisp green veins",
-          de: "Leuchtend gelbe neue Triebe, scharf grüne Adern",
+        "id": "fe_lock",
+        "tag": {
+          "en": "Immobile / High pH",
+          "de": "Immobil / Hoher pH"
         },
-        cause: {
-          en: "Iron (Fe) Lockout (Usually High pH)",
-          de: "Eisen-Lockout (Fe — meist pH zu hoch)",
+        "label": {
+          "en": "Bright yellow new shoots with crisp green veins",
+          "de": "Leuchtend gelbe neue Triebe, scharf grüne Adern"
         },
-        why: {
-          en: "Iron precipitates rapidly at elevated root pH or in cold, waterlogged media.",
-          de: "Eisen fällt bei zu hohem Wurzel-pH oder in kalten, dauerfeuchten Töpfen rasch unlöslich aus.",
+        "cause": {
+          "en": "Iron (Fe) Lockout (Usually High pH)",
+          "de": "Eisen-Lockout (Fe — meist pH zu hoch)"
         },
-        check: {
-          en: [
+        "why": {
+          "en": "Iron precipitates rapidly at elevated root pH or in cold, waterlogged media.",
+          "de": "Eisen fällt bei zu hohem Wurzel-pH oder in kalten, dauerfeuchten Töpfen rasch unlöslich aus."
+        },
+        "check": {
+          "en": [
             "Calibrate your pH pen and test feed + runoff pH.",
-            "Verify roots are not overwatered/cold.",
+            "Verify roots are not overwatered/cold."
           ],
-          de: [
+          "de": [
             "pH-Messgerät kalibrieren und Gieß- sowie Drain-pH prüfen.",
-            "Sicherstellen, dass Wurzeln nicht nasskalt stehen.",
-          ],
+            "Sicherstellen, dass Wurzeln nicht nasskalt stehen."
+          ]
         },
-        action: {
-          en: "Lower feed pH back into target band (5.7–6.0 Coco / 6.2–6.5 Soil) — rarely requires extra iron once pH is fixed.",
-          de: "Gieß-pH ins Zielband senken (5,7–6,0 Coco / 6,2–6,5 Erde) — extra Eisen ist nach pH-Korrektur meist gar nicht nötig.",
+        "action": {
+          "en": "Lower feed pH back into target band (5.7–6.0 Coco / 6.2–6.5 Soil) — rarely requires extra iron once pH is fixed.",
+          "de": "Gieß-pH ins Zielband senken (5,7–6,0 Coco / 6,2–6,5 Erde) — extra Eisen ist nach pH-Korrektur meist gar nicht nötig."
         },
-        chapter: {
-          en: "05-nutrients-ph-and-ec.md",
-          de: "05-naehrstoffe-ph-und-ec.md",
+        "chapter": {
+          "en": "05-nutrients-ph-and-ec.md",
+          "de": "05-naehrstoffe-ph-und-ec.md"
         },
+        "confused": {
+          "en": "Sulfur (S) deficiency (uniform pale lime-green without sharp dark-green veins) or Mg deficiency (starts lower).",
+          "de": "Schwefel-Mangel (S — gleichmäßig blass-hellgrün ohne messerscharf grüne Adern) oder Mg-Mangel (startet unten)."
+        }
       },
       {
-        id: "light_stress",
-        tag: { en: "Light / Heat", de: "Licht / Hitze" },
-        label: {
-          en: "Bleached tops or upward-curling edges ('tacoing')",
-          de: "Gebleichte Spitzen oder hochgerollte Ränder („Tacoing“)",
+        "id": "light_stress",
+        "tag": {
+          "en": "Light / Heat",
+          "de": "Licht / Hitze"
         },
-        cause: {
-          en: "Excess DLI / PPFD or High Leaf VPD",
-          de: "Lichtstress (zu hoher DLI/PPFD) oder zu hoher VPD",
+        "label": {
+          "en": "Bleached tops or upward-curling edges ('tacoing')",
+          "de": "Gebleichte Spitzen oder hochgerollte Ränder („Tacoing“)"
         },
-        why: {
-          en: "Top shoots directly beneath the LED receive peak photons and heat. When light exceeds what heat, VPD, nutrition, or the cultivar can handle — often around 1000+ µmol/m²/s on 12/12, far less at 18–20 h — the tops bleach.",
-          de: "Obere Spitzen direkt unter der LED erhalten maximale Photonen und Wärme. Übersteigt das Licht, was Hitze, VPD, Nährstoffe oder Sorte verkraften — oft ab ~1000 µmol/m²/s bei 12/12, bei 18–20 h deutlich früher —, bleichen die Spitzen aus.",
+        "cause": {
+          "en": "Excess DLI / PPFD or High Leaf VPD",
+          "de": "Lichtstress (zu hoher DLI/PPFD) oder zu hoher VPD"
         },
-        check: {
-          en: [
+        "why": {
+          "en": "Top shoots directly beneath the LED receive peak photons and heat. When light exceeds what heat, VPD, nutrition, or the cultivar can handle — often around 1000+ µmol/m²/s on 12/12, far less at 18–20 h — the tops bleach.",
+          "de": "Obere Spitzen direkt unter der LED erhalten maximale Photonen und Wärme. Übersteigt das Licht, was Hitze, VPD, Nährstoffe oder Sorte verkraften — oft ab ~1000 µmol/m²/s bei 12/12, bei 18–20 h deutlich früher —, bleichen die Spitzen aus."
+        },
+        "check": {
+          "en": [
             "Measure canopy PPFD & calculate DLI (use Calculators tab).",
-            "Check Leaf VPD (> 1.6 kPa intensifies curling).",
+            "Check Leaf VPD (> 1.6 kPa intensifies curling)."
           ],
-          de: [
+          "de": [
             "Blätterdach-PPFD messen & DLI im Rechner-Tab prüfen.",
-            "Blatt-VPD prüfen (> 1,6 kPa verstärkt das Einrollen).",
-          ],
+            "Blatt-VPD prüfen (> 1,6 kPa verstärkt das Einrollen)."
+          ]
         },
-        action: {
-          en: "Dim LED 10–15% or raise fixture 5–10 cm; verify KrautControl max_light_intensity and phase DLI target.",
-          de: "LED 10–15% dimmen oder 5–10 cm höher hängen; max_light_intensity und Ziel-DLI prüfen.",
+        "action": {
+          "en": "Dim LED 10–15% or raise fixture 5–10 cm; verify KrautControl max_light_intensity and phase DLI target.",
+          "de": "LED 10–15% dimmen oder 5–10 cm höher hängen; max_light_intensity und Ziel-DLI prüfen."
         },
-        chapter: {
-          en: "02-light-and-photosynthesis.md",
-          de: "02-licht-und-photosynthese.md",
+        "chapter": {
+          "en": "02-light-and-photosynthesis.md",
+          "de": "02-licht-und-photosynthese.md"
         },
+        "confused": {
+          "en": "High-VPD heat stress without excess PPFD, or russet mites (check undersides/stems at 60×+).",
+          "de": "Hitzestress/hoher VPD ohne zu hohe PPFD oder Rostmilben (Unterseiten/Stängel mit 60×+ prüfen)."
+        }
       },
-    ],
+      {
+        "id": "s_def",
+        "tag": {
+          "en": "Immobile Nutrient",
+          "de": "Immobiler Nährstoff"
+        },
+        "label": {
+          "en": "Uniform pale lime-green new upper shoots",
+          "de": "Gleichmäßig blass-hellgrüne neue obere Triebe"
+        },
+        "cause": {
+          "en": "Sulfur (S) Deficiency",
+          "de": "Schwefel-Mangel (S)"
+        },
+        "why": {
+          "en": "Sulfur is immobile and required for chlorophyll and terpene synthesis; unlike Nitrogen, yellowing begins at the newest top growth.",
+          "de": "Schwefel ist immobil und nötig für Chlorophyll- und Terpenbildung; anders als bei Stickstoff startet das Vergilben an den neuesten oberen Trieben."
+        },
+        "check": {
+          "en": [
+            "Verify root-zone pH (excessively high pH or cold roots reduce sulfate uptake).",
+            "Check if using pure RO water without Epsom salt (MgSO₄) or sulfur-containing base nutrients."
+          ],
+          "de": [
+            "Wurzel-pH prüfen (zu hoher pH oder kalte Wurzeln hemmen die Sulfataufnahme).",
+            "Prüfen, ob reines Osmosewasser ohne Bittersalz (MgSO₄) oder schwefelhaltigen Basisdünger genutzt wird."
+          ]
+        },
+        "action": {
+          "en": "Stabilize pH first, then add 0.5 g/L Epsom salt (magnesium sulfate) or a balanced complete base nutrient.",
+          "de": "Zuerst pH stabilisieren, dann 0,5 g/L Bittersalz (Magnesiumsulfat) oder einen vollständigen Basisdünger ergänzen."
+        },
+        "confused": {
+          "en": "Nitrogen (N) deficiency (starts on OLD lower leaves) or Iron (Fe) lockout (bright yellow with razor-sharp green veins).",
+          "de": "Stickstoff-Mangel (N — startet an ALTEN unteren Blättern) oder Eisen-Lockout (Fe — scharf grüne Adern)."
+        },
+        "chapter": {
+          "en": "05-nutrients-ph-and-ec.md",
+          "de": "05-naehrstoffe-ph-und-ec.md"
+        }
+      },
+      {
+        "id": "ph_fluct",
+        "tag": {
+          "en": "Root-Zone pH",
+          "de": "Wurzel-pH"
+        },
+        "label": {
+          "en": "Patchy brown/yellow blotches & twisted leaves ('multiple deficiencies at once')",
+          "de": "Unregelmäßige braun-gelbe Flecken & verdrehte Blätter („3 Mängel gleichzeitig“)"
+        },
+        "cause": {
+          "en": "pH Fluctuation / Multi-Nutrient Lockout",
+          "de": "pH-Fluktuation / Multi-Nährstoff-Lockout"
+        },
+        "why": {
+          "en": "Rapid swings or out-of-band root-zone pH precipitate multiple macro- and micronutrients simultaneously, causing chaotic overlapping symptoms.",
+          "de": "Starke Schwankungen oder falscher Wurzel-pH blockieren mehrere Nährstoffe gleichzeitig und erzeugen chaotische, überlappende Fleckenbilder."
+        },
+        "check": {
+          "en": [
+            "Calibrate your pH pen with fresh 4.01 / 7.01 buffer solutions immediately.",
+            "Measure both input feed pH and runoff/slurry pH (Soil 6.0–6.8, Coco/Hydro 5.6–6.2)."
+          ],
+          "de": [
+            "pH-Messgerät sofort mit frischen 4,01-/7,01-Pufferlösungen kalibrieren.",
+            "Sowohl Gieß-pH als auch Drain-/Slurry-pH messen (Erde 6,0–6,8 · Coco/Hydro 5,6–6,2)."
+          ]
+        },
+        "action": {
+          "en": "Do NOT add extra boosters! Reset root-zone pH gently with a properly pH-adjusted, moderate-EC base feed and judge recovery on new growth.",
+          "de": "KEINE extra Booster zugeben! Wurzel-pH ruhig mit sauber eingestellter, moderater Basis-Nährlösung zurückführen und Neuaustrieb beobachten."
+        },
+        "confused": {
+          "en": "Calcium (Ca) + Magnesium (Mg) deficiency or potassium burn — fixing pH usually resolves all of them together.",
+          "de": "Kalzium- + Magnesium-Mangel oder K-Brand — das Korrigieren des pH löst meist alle Symptome gemeinsam."
+        },
+        "chapter": {
+          "en": "05-nutrients-ph-and-ec.md",
+          "de": "05-naehrstoffe-ph-und-ec.md"
+        }
+      }
+    ]
   },
   {
-    id: "whole",
-    en: "Whole Plant / Posture",
-    de: "Ganze Pflanze / Haltung",
-    symptoms: [
+    "id": "whole",
+    "en": "Whole Plant / Posture",
+    "de": "Ganze Pflanze / Haltung",
+    "symptoms": [
       {
-        id: "n_tox",
-        tag: { en: "Toxicity", de: "Überschuss" },
-        label: {
-          en: "Dark glossy green + downward 'claw' tips",
-          de: "Dunkel-glänzend grün + „Adlerkrallen“ abwärts",
+        "id": "n_tox",
+        "tag": {
+          "en": "Toxicity",
+          "de": "Überschuss"
         },
-        cause: { en: "Nitrogen (N) Toxicity", de: "Stickstoff-Überschuss (N)" },
-        why: {
-          en: "Excess nitrogen creates overly lush, weak tissue, inhibits dense flower formation, and invites pests.",
-          de: "Zu viel Stickstoff schwächt Zellwände, bremst die Blütenentwicklung und macht Pflanzen anfälliger für Schädlinge.",
+        "label": {
+          "en": "Dark glossy green + downward 'claw' tips",
+          "de": "Dunkel-glänzend grün + „Adlerkrallen“ abwärts"
         },
-        check: {
-          en: [
-            "Check runoff EC and total nitrogen in base + Cal-Mag (many Cal-Mag bottles contain N!).",
+        "cause": {
+          "en": "Nitrogen (N) Toxicity",
+          "de": "Stickstoff-Überschuss (N)"
+        },
+        "why": {
+          "en": "Excess nitrogen creates overly lush, weak tissue, inhibits dense flower formation, and invites pests.",
+          "de": "Zu viel Stickstoff schwächt Zellwände, bremst die Blütenentwicklung und macht Pflanzen anfälliger für Schädlinge."
+        },
+        "check": {
+          "en": [
+            "Check runoff EC and total nitrogen in base + Cal-Mag (many Cal-Mag bottles contain N!)."
           ],
-          de: [
-            "Drain-EC und Stickstoffanteil in Basisdünger + Cal-Mag prüfen (viele Cal-Mag-Produkte enthalten N!).",
-          ],
+          "de": [
+            "Drain-EC und Stickstoffanteil in Basisdünger + Cal-Mag prüfen (viele Cal-Mag-Produkte enthalten N!)."
+          ]
         },
-        action: {
-          en: "Dial back nitrogen feed immediately and switch to bloom ratios after stretch.",
-          de: "Stickstoff sofort reduzieren und nach dem Stretch sauber auf Blüteverhältnis wechseln.",
+        "action": {
+          "en": "Dial back nitrogen feed immediately and switch to bloom ratios after stretch.",
+          "de": "Stickstoff sofort reduzieren und nach dem Stretch sauber auf Blüteverhältnis wechseln."
         },
-        chapter: {
-          en: "07-diagnostics-pests-and-ipm.md",
-          de: "07-diagnose-schaedlinge-und-ipm.md",
+        "chapter": {
+          "en": "07-diagnostics-pests-and-ipm.md",
+          "de": "07-diagnose-schaedlinge-und-ipm.md"
         },
+        "confused": {
+          "en": "Wind burn (clawing ONLY on leaves directly in a clip fan's blast rather than uniformly across the canopy).",
+          "de": "Windbrand (Krallen NUR an Blättern direkt im Luftstrahl eines Ventilators statt gleichmäßig im ganzen Zelt)."
+        }
       },
       {
-        id: "overwater",
-        tag: { en: "Root Hypoxia", de: "Wurzelsauerstoff" },
-        label: {
-          en: "Heavy droopy curled leaves + wet/heavy pot",
-          de: "Schwere eingerollte hängende Blätter + nasser Topf",
+        "id": "overwater",
+        "tag": {
+          "en": "Root Hypoxia",
+          "de": "Wurzelsauerstoff"
         },
-        cause: {
-          en: "Overwatering / Root Oxygen Starvation",
-          de: "Überwässerung / Sauerstoffmangel im Wurzelraum",
+        "label": {
+          "en": "Heavy droopy curled leaves + wet/heavy pot",
+          "de": "Schwere eingerollte hängende Blätter + nasser Topf"
         },
-        why: {
-          en: "Waterlogged pores block aerobic root respiration — roots cannot pull water even though the pot is soaked.",
-          de: "Dauernasse Poren verhindern die Wurzelatmung — die Pflanze lässt Blätter hängen, obwohl der Topf nass ist.",
+        "cause": {
+          "en": "Overwatering / Root Oxygen Starvation",
+          "de": "Überwässerung / Sauerstoffmangel im Wurzelraum"
         },
-        check: {
-          en: [
+        "why": {
+          "en": "Waterlogged pores block aerobic root respiration — roots cannot pull water even though the pot is soaked.",
+          "de": "Dauernasse Poren verhindern die Wurzelatmung — die Pflanze lässt Blätter hängen, obwohl der Topf nass ist."
+        },
+        "check": {
+          "en": [
             "Lift the pot or check Soil Moisture VWC trend (is dryback occurring?).",
-            "Check drainage holes and pot elevation.",
+            "Check drainage holes and pot elevation."
           ],
-          de: [
+          "de": [
             "Topf anheben oder VWC-Verlauf prüfen (findet überhaupt Dryback statt?).",
-            "Drainagelöcher und Untersetzer auf Staunässe kontrollieren.",
-          ],
+            "Drainagelöcher und Untersetzer auf Staunässe kontrollieren."
+          ]
         },
-        action: {
-          en: "Pause watering until VWC drops cleanly into the lower band; widen soak/dryback window in Irrigation Zone.",
-          de: "Gießen pausieren, bis VWC sauber ins untere Band fällt; Dryback-Fenster in der Bewässerungszone prüfen.",
+        "action": {
+          "en": "Pause watering until VWC drops cleanly into the lower band; widen soak/dryback window in Irrigation Zone.",
+          "de": "Gießen pausieren, bis VWC sauber ins untere Band fällt; Dryback-Fenster in der Bewässerungszone prüfen."
         },
-        chapter: {
-          en: "04-substrates-and-root-zone.md",
-          de: "04-substrate-und-wurzelzone.md",
+        "chapter": {
+          "en": "04-substrates-and-root-zone.md",
+          "de": "04-substrate-und-wurzelzone.md"
         },
+        "confused": {
+          "en": "Underwatering (feather-light pot & thin papery leaves) or Pythium root rot (sudden daytime wilting + foul brown roots).",
+          "de": "Unterwässerung (federleichter Topf & papierdünne Blätter) oder Pythium-Wurzelfäule (plötzliches Welken + faulige Wurzeln)."
+        }
       },
       {
-        id: "ec_burn",
-        tag: { en: "Osmotic Stress", de: "Osmose-Stress" },
-        label: {
-          en: "Crisp burnt brown tips (1–3 mm+) across canopy",
-          de: "Verbrannte braune Blattspitzen (1–3 mm+) überall",
+        "id": "ec_burn",
+        "tag": {
+          "en": "Osmotic Stress",
+          "de": "Osmose-Stress"
         },
-        cause: { en: "Nutrient Burn / High EC", de: "Überdüngung / Zu hoher EC" },
-        why: {
-          en: "Elevated root-zone salt concentration draws moisture back from leaf tips under transpiration.",
-          de: "Zu hohe Salzkonzentration im Wurzelraum erzeugt osmotischen Stress und trocknet Blattspitzen aus.",
+        "label": {
+          "en": "Crisp burnt brown tips (1–3 mm+) across canopy",
+          "de": "Verbrannte braune Blattspitzen (1–3 mm+) überall"
         },
-        check: {
-          en: [
-            "Compare input EC vs. runoff EC (a rise > 0.5 mS/cm signals salt accumulation).",
+        "cause": {
+          "en": "Nutrient Burn / High EC",
+          "de": "Überdüngung / Zu hoher EC"
+        },
+        "why": {
+          "en": "Elevated root-zone salt concentration draws moisture back from leaf tips under transpiration.",
+          "de": "Zu hohe Salzkonzentration im Wurzelraum erzeugt osmotischen Stress und trocknet Blattspitzen aus."
+        },
+        "check": {
+          "en": [
+            "Compare input EC vs. runoff EC (a rise > 0.5 mS/cm signals salt accumulation)."
           ],
-          de: [
-            "Gieß-EC mit Drain-EC vergleichen (> 0,5 mS/cm Anstieg zeigt Salzstau).",
-          ],
+          "de": [
+            "Gieß-EC mit Drain-EC vergleichen (> 0,5 mS/cm Anstieg zeigt Salzstau)."
+          ]
         },
-        action: {
-          en: "Reduce feed EC by 15–25%; in Coco/mineral soil irrigate with mild balanced solution to 15% runoff.",
-          de: "Gieß-EC um 15–25% senken; in Coco/mineralischer Erde mit milder Nährlösung auf ~15% Drain gießen.",
+        "action": {
+          "en": "Reduce feed EC by 15–25%; in Coco/mineral soil irrigate with mild balanced solution to 15% runoff.",
+          "de": "Gieß-EC um 15–25% senken; in Coco/mineralischer Erde mit milder Nährlösung auf ~15% Drain gießen."
         },
-        chapter: {
-          en: "05-nutrients-ph-and-ec.md",
-          de: "05-naehrstoffe-ph-und-ec.md",
+        "chapter": {
+          "en": "05-nutrients-ph-and-ec.md",
+          "de": "05-naehrstoffe-ph-und-ec.md"
         },
+        "confused": {
+          "en": "Potassium (K) deficiency (scorches entire leaf margins rather than just the outermost 1–3 mm tips).",
+          "de": "Kalium-Mangel (K — verbrennt ganze Blattränder statt nur die äußersten 1–3 mm der Spitzen)."
+        }
       },
-    ],
+      {
+        "id": "underwater",
+        "tag": {
+          "en": "Water Deficit",
+          "de": "Wassermangel"
+        },
+        "label": {
+          "en": "Limp, thin papery drooping leaves + feather-light pot",
+          "de": "Schlaffe, papierdünne hängende Blätter + federleichter Topf"
+        },
+        "cause": {
+          "en": "Underwatering / Drought Stress",
+          "de": "Unterwässerung / Trockenstress"
+        },
+        "why": {
+          "en": "Loss of cell turgor pressure makes both petioles and leaf blades go limp; repeated severe drybacks also spike substrate EC.",
+          "de": "Sinkender Zell-Turgor lässt Blattstiele und Blätter gleichzeitig erschlaffen; zu hartes Austrocknen treibt zudem den Substrat-EC hoch."
+        },
+        "check": {
+          "en": [
+            "Lift the pot (feels feather-light) or check VWC trend (dropped below target dryback floor).",
+            "Check for hydrophobic dry pockets where water runs straight down pot walls."
+          ],
+          "de": [
+            "Topf anheben (fühlt sich federleicht an) oder VWC-Verlauf prüfen (unter Ziel-Dryback gefallen).",
+            "Auf hydrophobe Trockennester prüfen, bei denen Gießwasser sofort am Rand vorbeiläuft."
+          ]
+        },
+        "action": {
+          "en": "Re-wet slowly in 2–3 small staggered pulses so dry substrate re-absorbs evenly; plants typically perk back up within 1–3 hours.",
+          "de": "Langsam in 2–3 kleinen zeitversetzten Pulsen wässern, damit das Substrat wieder gleichmäßig aufnimmt; Pflanzen richten sich meist binnen 1–3 h auf."
+        },
+        "confused": {
+          "en": "Overwatering (heavy, soggy pot with stiff curved-down leaves) or Pythium root rot (wilting despite wet medium).",
+          "de": "Überwässerung (schwerer nasser Topf mit prallen abwärts gekrümmten Blättern) oder Pythium-Wurzelfäule (Welken trotz nassem Topf)."
+        },
+        "chapter": {
+          "en": "04-substrates-and-root-zone.md",
+          "de": "04-substrate-und-wurzelzone.md"
+        }
+      },
+      {
+        "id": "pythium",
+        "tag": {
+          "en": "Root Pathogen",
+          "de": "Wurzel-Erreger"
+        },
+        "label": {
+          "en": "Sudden daytime wilting despite wet medium + slimy brown roots",
+          "de": "Plötzliches Welken bei Licht trotz feuchtem Substrat + braune/schleimige Wurzeln"
+        },
+        "cause": {
+          "en": "Root Rot (Pythium water mould)",
+          "de": "Wurzelfäule (Pythium)"
+        },
+        "why": {
+          "en": "Warm (> 24 °C), oxygen-starved root zones or light-leaking reservoirs let Pythium oomycetes destroy fine feeder roots so plants wilt under lights.",
+          "de": "Warme (> 24 °C), sauerstoffarme Wurzelzonen oder Lichtlecks im Tank lassen Pythium-Eipilze die Feinwurzeln zerstören, sodass Pflanzen bei Licht welken."
+        },
+        "check": {
+          "en": [
+            "Inspect roots or reservoir water temperature (target 18–22 °C) and check for musty/rotten odor.",
+            "Confirm hydro tanks are 100% light-proof and air stones run strongly."
+          ],
+          "de": [
+            "Wurzeln und Wassertemperatur (Ziel 18–22 °C) sowie Geruch (faulig/muffig?) prüfen.",
+            "Sicherstellen, dass Hydro-Tanks 100% lichtdicht sind und Ausströmer kräftig belüften."
+          ]
+        },
+        "action": {
+          "en": "Cool root zone/reservoir to 18–20 °C, maximize aeration and dryback, light-proof tanks, and inoculate with beneficial Bacillus amyloliquefaciens.",
+          "de": "Wurzelraum/Tank auf 18–20 °C kühlen, Belüftung und Dryback maximieren, Tanks abdichten und nützliche Bacillus-amyloliquefaciens-Kulturen einsetzen."
+        },
+        "confused": {
+          "en": "Simple overwatering (no foul odor or slimy brown root cortex) or underwatering (dry lightweight pot).",
+          "de": "Einfache Überwässerung (kein fauliger Geruch, weiße Wurzeln) oder Unterwässerung (trockener leichter Topf)."
+        },
+        "chapter": {
+          "en": "07-diagnostics-pests-and-ipm.md",
+          "de": "07-diagnose-schaedlinge-und-ipm.md"
+        }
+      },
+      {
+        "id": "wind_burn",
+        "tag": {
+          "en": "Airflow Stress",
+          "de": "Luftstrom-Stress"
+        },
+        "label": {
+          "en": "Localized clawed/crumpled leaves right in front of a clip fan",
+          "de": "Einseitig gekrallte/verknitterte Blätter direkt im Ventilatorstrahl"
+        },
+        "cause": {
+          "en": "Wind Burn",
+          "de": "Windbrand"
+        },
+        "why": {
+          "en": "Constant direct fan blast strips the leaf boundary layer faster than roots can replenish water, causing localized clawing and dry spots.",
+          "de": "Dauerhafter direkter Luftstrahl reißt die Blatt-Grenzschicht auf und trocknet Zellen lokal schneller aus, als die Wurzeln nachliefern können."
+        },
+        "check": {
+          "en": [
+            "Check if symptoms occur ONLY on the side facing a clip fan while sheltered branches look normal."
+          ],
+          "de": [
+            "Prüfen, ob die Krallen NUR auf der dem Clip-Ventilator zugewandten Seite auftreten, während der Rest normal aussieht."
+          ]
+        },
+        "action": {
+          "en": "Aim circulation fans indirectly (bouncing off tent walls or sweeping above the canopy) and lower max_circulation_speed so leaves only rustle gently.",
+          "de": "Umluft indirekt über Zeltwände oder über das Blätterdach richten und max_circulation_speed senken, sodass Blätter nur sanft rascheln."
+        },
+        "confused": {
+          "en": "Nitrogen (N) toxicity (affects the ENTIRE canopy uniformly with dark glossy green foliage).",
+          "de": "Stickstoff-Überschuss (N — betrifft die GESAMTE Pflanze gleichmäßig mit dunkel-glänzendem Laub)."
+        },
+        "chapter": {
+          "en": "07-diagnostics-pests-and-ipm.md",
+          "de": "07-diagnose-schaedlinge-und-ipm.md"
+        }
+      },
+      {
+        "id": "damping_off",
+        "tag": {
+          "en": "Seedling Pathogen",
+          "de": "Sämlings-Krankheit"
+        },
+        "label": {
+          "en": "Week-1 seedling stem pinches thin/brown at soil line and collapses",
+          "de": "Sämling (Woche 1) schnürt am Boden braun/dünn ein und kippt um"
+        },
+        "cause": {
+          "en": "Damping-Off (Seedling Stem Rot)",
+          "de": "Umfallkrankheit (Damping-Off)"
+        },
+        "why": {
+          "en": "Fungal/oomycete pathogens (Pythium, Fusarium) attack tender seedling stems in soaked, cool, stagnant media under closed humidity domes.",
+          "de": "Pilze/Eipilze (Pythium, Fusarium) greifen zarte Sämlingsstiele in dauernassem, kühlem, stickigem Substrat unter geschlossenen Anzuchthauben an."
+        },
+        "check": {
+          "en": [
+            "Inspect the stem base right at the soil surface for a pinched, water-soaked brown constriction.",
+            "Check if starter plugs or soil were kept saturated under a sealed dome."
+          ],
+          "de": [
+            "Stängelbasis direkt an der Substratoberfläche auf eine dünne, braun eingeschnürte Stelle prüfen.",
+            "Kontrollieren, ob Anzuchtwürfel/Erde unter geschlossener Haube dauerhaft tropfnass standen."
+          ]
+        },
+        "action": {
+          "en": "A collapsed damped-off seedling cannot be saved — start fresh with lightly moist (never soggy) sterile starter media, 24–25 °C warmth, and vented dome airflow.",
+          "de": "Ein umgefallener Sämling ist nicht zu retten — sauber neu starten mit nur leicht feuchtem (nie nassem) Anzuchtsubstrat, 24–25 °C und belüfteter Haube."
+        },
+        "confused": {
+          "en": "Leggy stretched seedling from weak/distant light (stem stays plump and green, just too tall to support itself).",
+          "de": "Spargelnder Sämling durch schwaches/zu hohes Licht (Stiel bleibt prall und grün, kippt nur wegen Überlänge)."
+        },
+        "chapter": {
+          "en": "07-diagnostics-pests-and-ipm.md",
+          "de": "07-diagnose-schaedlinge-und-ipm.md"
+        }
+      }
+    ]
   },
   {
-    id: "flowers",
-    en: "Flowers & Buds",
-    de: "Blüten & Colas",
-    symptoms: [
+    "id": "flowers",
+    "en": "Flowers & Buds",
+    "de": "Blüten & Colas",
+    "symptoms": [
       {
-        id: "botrytis",
-        tag: { en: "Urgent Pathogen", de: "Akuter Pilz" },
-        label: {
-          en: "Grey-brown mushy inner bud / loose yellow sugar leaf",
-          de: "Graubraune Fäule innen / loses gelbes Zuckerblatt",
+        "id": "botrytis",
+        "tag": {
+          "en": "Urgent Pathogen",
+          "de": "Akuter Pilz"
         },
-        cause: {
-          en: "Botrytis cinerea (Bud Rot)",
-          de: "Botrytis (Grauschimmel / Budrot)",
+        "label": {
+          "en": "Grey-brown mushy inner bud / loose yellow sugar leaf",
+          "de": "Graubraune Fäule innen / loses gelbes Zuckerblatt"
         },
-        why: {
-          en: "Nighttime dew-point condensation trapped inside dense colas germinates Botrytis spores rapidly.",
-          de: "Nächtliche Taupunkt-Kondensation im Inneren dichter Blüten lässt Botrytis-Sporen rasant auskeimen.",
+        "cause": {
+          "en": "Botrytis cinerea (Bud Rot)",
+          "de": "Botrytis (Grauschimmel / Budrot)"
         },
-        check: {
-          en: [
+        "why": {
+          "en": "Nighttime dew-point condensation trapped inside dense colas germinates Botrytis spores rapidly.",
+          "de": "Nächtliche Taupunkt-Kondensation im Inneren dichter Blüten lässt Botrytis-Sporen rasant auskeimen."
+        },
+        "check": {
+          "en": [
             "Gently tug suspicious yellow sugar leaves — if they slide out effortlessly, split the cola gently to inspect.",
-            "Review nighttime RH spikes and dew-point spread in KrautControl.",
+            "Review nighttime RH spikes and dew-point spread in KrautControl."
           ],
-          de: [
+          "de": [
             "Vorsichtig an auffälligen gelben Zuckerblättern zupfen — lösen sie sich widerstandslos, Blüte innen prüfen.",
-            "Nacht-rF-Spitzen und Taupunktabstand in KrautControl kontrollieren.",
-          ],
+            "Nacht-rF-Spitzen und Taupunktabstand in KrautControl kontrollieren."
+          ]
         },
-        action: {
-          en: "Turn off fans briefly, bag & cut out affected colas cleanly with 70% alcohol-sanitized shears, lower RH to 42–48%, and inspect daily.",
-          de: "Umluft kurz aus, befallene Blüten im Beutel mit desinfizierter Schere großzügig herausschneiden, rF auf 42–48% senken und täglich prüfen.",
+        "action": {
+          "en": "Turn off fans briefly, bag & cut out affected colas cleanly with 70% alcohol-sanitized shears, lower RH to 42–48%, and inspect daily.",
+          "de": "Umluft kurz aus, befallene Blüten im Beutel mit desinfizierter Schere großzügig herausschneiden, rF auf 42–48% senken und täglich prüfen."
         },
-        chapter: {
-          en: "07-diagnostics-pests-and-ipm.md",
-          de: "07-diagnose-schaedlinge-und-ipm.md",
+        "chapter": {
+          "en": "07-diagnostics-pests-and-ipm.md",
+          "de": "07-diagnose-schaedlinge-und-ipm.md"
         },
+        "confused": {
+          "en": "Normal late-flower leaf yellowing (healthy sugar leaves stay firmly attached and stems smell clean, never musty).",
+          "de": "Normales spätes Vergilben (gesunde Zuckerblätter sitzen fest und riechen nie muffig/pilzig)."
+        }
       },
       {
-        id: "hlvd",
-        tag: { en: "Viroid", de: "Viroid" },
-        label: {
-          en: "Stunted, brittle plant with small airy, less resinous buds",
-          de: "Gestauchte, spröde Pflanze mit kleinen, luftigen, harzarmen Blüten",
+        "id": "hlvd",
+        "tag": {
+          "en": "Viroid",
+          "de": "Viroid"
         },
-        cause: {
-          en: "Hop Latent Viroid (HLVd, \"dudding\")",
-          de: "Hop Latent Viroid (HLVd, „Dudding“)",
+        "label": {
+          "en": "Stunted, brittle plant with small airy, less resinous buds",
+          "de": "Gestauchte, spröde Pflanze mit kleinen, luftigen, harzarmen Blüten"
         },
-        why: {
-          en: "HLVd spreads through plant sap via tools, clones, and mother plants; alcohol does not inactivate it and infected plants cannot be cured.",
-          de: "HLVd verbreitet sich über Pflanzensaft durch Werkzeug, Stecklinge und Mutterpflanzen; Alkohol inaktiviert es nicht, befallene Pflanzen sind nicht heilbar.",
+        "cause": {
+          "en": "Hop Latent Viroid (HLVd, \"dudding\")",
+          "de": "Hop Latent Viroid (HLVd, „Dudding“)"
         },
-        check: {
-          en: [
+        "why": {
+          "en": "HLVd spreads through plant sap via tools, clones, and mother plants; alcohol does not inactivate it and infected plants cannot be cured.",
+          "de": "HLVd verbreitet sich über Pflanzensaft durch Werkzeug, Stecklinge und Mutterpflanzen; Alkohol inaktiviert es nicht, befallene Pflanzen sind nicht heilbar."
+        },
+        "check": {
+          "en": [
             "Rule out root, pH, and climate problems first — HLVd symptoms are unspecific.",
-            "Have mother plants lab-tested (RT-PCR) if clones root poorly or vigor declines over generations.",
+            "Have mother plants lab-tested (RT-PCR) if clones root poorly or vigor declines over generations."
           ],
-          de: [
+          "de": [
             "Zuerst Wurzel-, pH- und Klimaprobleme ausschließen — die Symptome sind unspezifisch.",
-            "Mutterpflanzen im Labor testen lassen (RT-PCR), wenn Stecklinge schlecht bewurzeln oder die Vitalität über Generationen nachlässt.",
-          ],
+            "Mutterpflanzen im Labor testen lassen (RT-PCR), wenn Stecklinge schlecht bewurzeln oder die Vitalität über Generationen nachlässt."
+          ]
         },
-        action: {
-          en: "Discard positive plants, sanitize tools in bleach diluted to 0.5–1% sodium hypochlorite, and restart from tested stock or seed.",
-          de: "Positive Pflanzen entsorgen, Werkzeug in auf 0,5–1% Natriumhypochlorit verdünnter Bleichlauge desinfizieren und mit getestetem Material oder Samen neu starten.",
+        "action": {
+          "en": "Discard positive plants, sanitize tools in bleach diluted to 0.5–1% sodium hypochlorite, and restart from tested stock or seed.",
+          "de": "Positive Pflanzen entsorgen, Werkzeug in auf 0,5–1% Natriumhypochlorit verdünnter Bleichlauge desinfizieren und mit getestetem Material oder Samen neu starten."
         },
-        chapter: {
-          en: "07-diagnostics-pests-and-ipm.md",
-          de: "07-diagnose-schaedlinge-und-ipm.md",
+        "chapter": {
+          "en": "07-diagnostics-pests-and-ipm.md",
+          "de": "07-diagnose-schaedlinge-und-ipm.md"
         },
+        "confused": {
+          "en": "Chronic root hypoxia / Pythium, prolonged pH lockout, or weak unverified clone stock.",
+          "de": "Chronischer Wurzelsauerstoffmangel / Pythium, anhaltender pH-Lockout oder schwache Stecklingsgenetik."
+        }
       },
       {
-        id: "pm",
-        tag: { en: "Fungal Pathogen", de: "Pilzkrankheit" },
-        label: {
-          en: "White flour-like dusty patches on leaves",
-          de: "Weißer mehlartiger Belag auf Blättern",
+        "id": "pm",
+        "tag": {
+          "en": "Fungal Pathogen",
+          "de": "Pilzkrankheit"
         },
-        cause: { en: "Powdery Mildew (PM)", de: "Echter Mehltau" },
-        why: {
-          en: "Spores arrive with clones, clothing, or intake air and thrive in dense, stagnant canopies. Unlike Botrytis, PM needs no free water and spreads even at moderate humidity; wide day/night swings help it along.",
-          de: "Sporen kommen mit Stecklingen, Kleidung oder Zuluft und gedeihen in dichtem, schlecht belüftetem Laub. Anders als Botrytis braucht Mehltau kein freies Wasser und breitet sich schon bei moderater Feuchte aus; große Tag/Nacht-Sprünge fördern ihn zusätzlich.",
+        "label": {
+          "en": "White flour-like dusty patches on leaves",
+          "de": "Weißer mehlartiger Belag auf Blättern"
         },
-        check: {
-          en: [
+        "cause": {
+          "en": "Powdery Mildew (PM)",
+          "de": "Echter Mehltau"
+        },
+        "why": {
+          "en": "Spores arrive with clones, clothing, or intake air and thrive in dense, stagnant canopies. Unlike Botrytis, PM needs no free water and spreads even at moderate humidity; wide day/night swings help it along.",
+          "de": "Sporen kommen mit Stecklingen, Kleidung oder Zuluft und gedeihen in dichtem, schlecht belüftetem Laub. Anders als Botrytis braucht Mehltau kein freies Wasser und breitet sich schon bei moderater Feuchte aus; große Tag/Nacht-Sprünge fördern ihn zusätzlich."
+        },
+        "check": {
+          "en": [
             "Confirm patches wipe off faintly like flour (unlike dried water mineral rings).",
-            "Check circulation coverage and Lung Room RH (≤ 62%).",
+            "Check circulation coverage and Lung Room RH (≤ 62%)."
           ],
-          de: [
+          "de": [
             "Prüfen, ob sich der Belag mehlartig abwischen lässt (im Gegensatz zu Kalkflecken).",
-            "Umluft-Abdeckung und Lung-Room-rF (≤ 62%) prüfen.",
-          ],
+            "Umluft-Abdeckung und Lung-Room-rF (≤ 62%) prüfen."
+          ]
         },
-        action: {
-          en: "Carefully remove & bag affected leaves, strengthen indirect airflow & exhaust, and never spray oils onto open flowers.",
-          de: "Befallene Blätter behutsam entfernen & eintüten, Umluft/Abluft verbessern und niemals Öle auf offene Blüten sprühen.",
+        "action": {
+          "en": "Carefully remove & bag affected leaves, strengthen indirect airflow & exhaust, and never spray oils onto open flowers.",
+          "de": "Befallene Blätter behutsam entfernen & eintüten, Umluft/Abluft verbessern und niemals Öle auf offene Blüten sprühen."
         },
-        chapter: {
-          en: "07-diagnostics-pests-and-ipm.md",
-          de: "07-diagnose-schaedlinge-und-ipm.md",
+        "chapter": {
+          "en": "07-diagnostics-pests-and-ipm.md",
+          "de": "07-diagnose-schaedlinge-und-ipm.md"
         },
+        "confused": {
+          "en": "Dried hard-water or foliar-spray mineral rings (mineral spots do not wipe off like dusty flour or spread).",
+          "de": "Eingetrocknete Kalk- oder Spritzflecken (lassen sich nicht mehlig abwischen und breiten sich nicht aus)."
+        }
       },
-    ],
+      {
+        "id": "hermie",
+        "tag": {
+          "en": "Pollination Risk",
+          "de": "Bestäubungsrisiko"
+        },
+        "label": {
+          "en": "Bright yellow 'nanners' inside buds or small pollen sacs at lower nodes",
+          "de": "Hellgelbe „Bananen“ (Nanners) in Blüten oder Pollensäcke an unteren Nodien"
+        },
+        "cause": {
+          "en": "Hermaphroditism (Light Leak or Stress Intersex)",
+          "de": "Zwitterbildung (Störlicht- oder Stress-Zwitter)"
+        },
+        "why": {
+          "en": "Interrupted photoperiod darkness (camera IR LEDs, pinholes, power-strip LEDs), severe heat/drought shock, or unstable genetics trigger male anthers on female plants.",
+          "de": "Unterbrochene Dunkelphasen (Kamera-IR-LEDs, Lichtlecks, Steckerleisten-LEDs), starker Hitze-/Trockenstress oder instabile Genetik lösen männliche Pollensäcke aus."
+        },
+        "check": {
+          "en": [
+            "Sit inside the closed tent during dark period (or check KrautControl dark_period_light_leak alerts) to hunt for any glowing LEDs or zipper leaks.",
+            "Distinguish true pollen sacs (smooth balls on tiny stalks, no white hairs) from swollen female bracts (teardrop with 2 pistils)."
+          ],
+          "de": [
+            "In der Dunkelphase auf Störlicht prüfen (Kamera-IR, Status-LEDs, Reißverschluss, KrautControl-Lichtleck-Warnungen).",
+            "Echte Pollensäcke (glatte Kügelchen an kleinem Stiel ohne weiße Härchen) sauber von geschwollenen weiblichen Brakteen unterscheiden."
+          ]
+        },
+        "action": {
+          "en": "Seal all light leaks immediately. Pluck isolated late-flower 'nanners' gently with wet tweezers; remove heavily affected plants if sacs appear early in flower to protect the rest of the tent.",
+          "de": "Störlicht sofort abdichten. Einzelne späte „Bananen“ mit feuchter Pinzette entfernen; bei frühem, starkem Befall Pflanze aus dem Zelt nehmen, um die übrigen Pflanzen vor Samenbildung zu schützen."
+        },
+        "confused": {
+          "en": "Swollen female bracts / calyxes at stem nodes (teardrop-shaped with white/orange pistils emerging — completely normal).",
+          "de": "Geschwollene weibliche Brakteen an den Achseln (tropfenförmig mit zwei weißen/braunen Härchen — völlig normal)."
+        },
+        "chapter": {
+          "en": "07-diagnostics-pests-and-ipm.md",
+          "de": "07-diagnose-schaedlinge-und-ipm.md"
+        }
+      },
+      {
+        "id": "foxtailing",
+        "tag": {
+          "en": "Heat / Light / Genetics",
+          "de": "Hitze / Licht / Genetik"
+        },
+        "label": {
+          "en": "Stacked finger-like calyx spires shooting off top buds under LEDs",
+          "de": "Turmartige fingerförmige Blüten-Auswüchse („Foxtails“) oben unter der LED"
+        },
+        "cause": {
+          "en": "Heat / Light-Induced Foxtailing (vs. Genetic)",
+          "de": "Hitze-/Licht-Foxtailing (vs. Genetik)"
+        },
+        "why": {
+          "en": "Excessive radiant heat (> 28 °C) or late-flower PPFD directly under LEDs causes buds to keep throwing fresh white-pistil spires instead of ripening cleanly.",
+          "de": "Hohe Strahlungswärme (> 28 °C) oder zu hohe Spätblüte-PPFD direkt unter der LED regen neue weiße Blüten-Türmchen an statt sauberer Abreife."
+        },
+        "check": {
+          "en": [
+            "Check if foxtails appear ONLY on the tallest colas closest to the LED (stress) or uniformly across lower shaded buds too (normal cultivar genetics).",
+            "Verify Late-Flower canopy temp (22–24 °C) and DLI taper (35–45 mol/m²/d)."
+          ],
+          "de": [
+            "Prüfen, ob Foxtails NUR an den höchsten Colas direkt unter der LED sitzen (Stress) oder gleichmäßig auch unten (normale Genetik).",
+            "Spätblüte-Temperatur (22–24 °C) und DLI-Absenkung (35–45 mol/m²/d) prüfen."
+          ]
+        },
+        "action": {
+          "en": "If localized at the top, dim LED 10–15% and cool canopy to 22–24 °C. Judge harvest ripeness on older inner bracts rather than fresh foxtail tips.",
+          "de": "Bei lokalen Spitzen-Foxtails LED um 10–15% dimmen und Zelt auf 22–24 °C kühlen. Erntereife an älteren inneren Brakteen statt an frischen Foxtail-Spitzen prüfen."
+        },
+        "confused": {
+          "en": "Genetic foxtailing common in certain Haze/landrace cultivars (harmless and even across the whole plant).",
+          "de": "Genetisches Foxtailing bei manchen Haze-/Landsorten-Genetiken (harmlos und gleichmäßig an der ganzen Pflanze)."
+        },
+        "chapter": {
+          "en": "07-diagnostics-pests-and-ipm.md",
+          "de": "07-diagnose-schaedlinge-und-ipm.md"
+        }
+      }
+    ]
   },
   {
-    id: "pests",
-    en: "Pests & Surface",
-    de: "Schädlinge & Oberfläche",
-    symptoms: [
+    "id": "pests",
+    "en": "Pests & Surface",
+    "de": "Schädlinge & Oberfläche",
+    "symptoms": [
       {
-        id: "gnats",
-        tag: { en: "Soil Pest", de: "Substrat-Schädling" },
-        label: {
-          en: "Tiny black flies hovering over damp soil",
-          de: "Kleine schwarze Fliegen über feuchter Erde",
+        "id": "gnats",
+        "tag": {
+          "en": "Soil Pest",
+          "de": "Substrat-Schädling"
         },
-        cause: { en: "Fungus Gnats (Bradysia)", de: "Trauermücken (Bradysia)" },
-        why: {
-          en: "Adults lay eggs in constantly moist topsoil; larvae feed on delicate root hairs.",
-          de: "Erwachsene Fliegen legen Eier in dauerfeuchte Erde; die Larven fressen feine Wurzelhaare.",
+        "label": {
+          "en": "Tiny black flies hovering over damp soil",
+          "de": "Kleine schwarze Fliegen über feuchter Erde"
         },
-        check: {
-          en: ["Place yellow sticky cards at soil level to gauge population size."],
-          de: ["Gelbtafeln direkt über dem Substrat platzieren, um den Befall abzuschätzen."],
+        "cause": {
+          "en": "Fungus Gnats (Bradysia)",
+          "de": "Trauermücken (Bradysia)"
         },
-        action: {
-          en: "Apply BTI (Bacillus thuringiensis israelensis) or Steinernema feltiae nematodes in irrigation water and let topsoil dry slightly.",
-          de: "BTI (Bacillus thuringiensis israelensis) oder Steinernema-feltiae-Nematoden gießen und die Substratoberfläche leicht abtrocknen lassen.",
+        "why": {
+          "en": "Adults lay eggs in constantly moist topsoil; larvae feed on delicate root hairs.",
+          "de": "Erwachsene Fliegen legen Eier in dauerfeuchte Erde; die Larven fressen feine Wurzelhaare."
         },
-        chapter: {
-          en: "07-diagnostics-pests-and-ipm.md",
-          de: "07-diagnose-schaedlinge-und-ipm.md",
+        "check": {
+          "en": [
+            "Place yellow sticky cards at soil level to gauge population size."
+          ],
+          "de": [
+            "Gelbtafeln direkt über dem Substrat platzieren, um den Befall abzuschätzen."
+          ]
         },
+        "action": {
+          "en": "Apply BTI (Bacillus thuringiensis israelensis) or Steinernema feltiae nematodes in irrigation water and let topsoil dry slightly.",
+          "de": "BTI (Bacillus thuringiensis israelensis) oder Steinernema-feltiae-Nematoden gießen und die Substratoberfläche leicht abtrocknen lassen."
+        },
+        "chapter": {
+          "en": "07-diagnostics-pests-and-ipm.md",
+          "de": "07-diagnose-schaedlinge-und-ipm.md"
+        },
+        "confused": {
+          "en": "Whiteflies (bright white moths on leaf undersides rather than dark flies over wet soil) or harmless fruit/shore flies.",
+          "de": "Weiße Fliegen (weiße Motten an Blattunterseiten statt schwarzer Fliegen über feuchter Erde) oder Fruchtfliegen."
+        }
       },
       {
-        id: "mites",
-        tag: { en: "Urgent Pest", de: "Akuter Schädling" },
-        label: {
-          en: "Fine pale stippling dots + tiny mites/webbing under leaves",
-          de: "Feine helle Saugpunkte + winzige Milben/Gespinste unten",
+        "id": "mites",
+        "tag": {
+          "en": "Urgent Pest",
+          "de": "Akuter Schädling"
         },
-        cause: { en: "Spider Mites", de: "Spinnmilben" },
-        why: {
-          en: "Spider mites multiply explosively in warm (> 27 °C), dry air.",
-          de: "Spinnmilben vermehren sich in warmer (> 27 °C), trockener Luft explosionsartig.",
+        "label": {
+          "en": "Fine pale stippling dots + tiny mites/webbing under leaves",
+          "de": "Feine helle Saugpunkte + winzige Milben/Gespinste unten"
         },
-        check: {
-          en: ["Inspect leaf undersides with a 30× loupe for moving dots and eggs."],
-          de: ["Blattunterseiten mit 30×-Lupe auf bewegliche Punkte und Eier prüfen."],
+        "cause": {
+          "en": "Spider Mites",
+          "de": "Spinnmilben"
         },
-        action: {
-          en: "Cool canopy slightly and release predatory mites (Neoseiulus californicus in dry < 55% RH flower; Phytoseiulus persimilis at ≥ 55% RH). Never spray oils in flower.",
-          de: "Temperatur leicht senken und Raubmilben ausbringen (Neoseiulus californicus bei trockener Blüte < 55% rF; Phytoseiulus persimilis ab ≥ 55% rF). Keine Öle in der Blüte sprühen.",
+        "why": {
+          "en": "Spider mites multiply explosively in warm (> 27 °C), dry air.",
+          "de": "Spinnmilben vermehren sich in warmer (> 27 °C), trockener Luft explosionsartig."
         },
-        chapter: {
-          en: "07-diagnostics-pests-and-ipm.md",
-          de: "07-diagnose-schaedlinge-und-ipm.md",
+        "check": {
+          "en": [
+            "Inspect leaf undersides with a 30× loupe for moving dots and eggs."
+          ],
+          "de": [
+            "Blattunterseiten mit 30×-Lupe auf bewegliche Punkte und Eier prüfen."
+          ]
         },
+        "action": {
+          "en": "Cool canopy slightly and release predatory mites (Neoseiulus californicus in dry < 55% RH flower; Phytoseiulus persimilis at ≥ 55% RH). Never spray oils in flower.",
+          "de": "Temperatur leicht senken und Raubmilben ausbringen (Neoseiulus californicus bei trockener Blüte < 55% rF; Phytoseiulus persimilis ab ≥ 55% rF). Keine Öle in der Blüte sprühen."
+        },
+        "chapter": {
+          "en": "07-diagnostics-pests-and-ipm.md",
+          "de": "07-diagnose-schaedlinge-und-ipm.md"
+        },
+        "confused": {
+          "en": "Thrips (silvery patches + black fecal dots instead of pin-prick stippling & fine webbing) or early Ca spotting.",
+          "de": "Thripse (silbrige Fraßbahnen + schwarze Kotpünktchen statt feiner Saugpunkte & Gespinste) oder frühe Ca-Flecken."
+        }
       },
       {
-        id: "thrips",
-        tag: { en: "Foliar Pest", de: "Blatt-Schädling" },
-        label: {
-          en: "Silvery shiny trails + tiny black fecal dots on leaves",
-          de: "Silbrig glänzende Fraßspuren + winzige schwarze Punkte",
+        "id": "thrips",
+        "tag": {
+          "en": "Foliar Pest",
+          "de": "Blatt-Schädling"
         },
-        cause: { en: "Thrips (Frankliniella)", de: "Thripse (Frankliniella)" },
-        why: {
-          en: "Slender larvae rasp leaf surface cells (leaving silvery sheen) and drop into soil to pupate.",
-          de: "Längliche Larven saugen Blattzellen aus (silbriger Glanz) und verpuppen sich im Substrat.",
+        "label": {
+          "en": "Silvery shiny trails + tiny black fecal dots on leaves",
+          "de": "Silbrig glänzende Fraßspuren + winzige schwarze Punkte"
         },
-        check: {
-          en: ["Hang blue sticky traps and inspect leaf midribs under magnification."],
-          de: ["Blautafeln aufhängen und Blattmittelrippen mit der Lupe absuchen."],
+        "cause": {
+          "en": "Thrips (Frankliniella)",
+          "de": "Thripse (Frankliniella)"
         },
-        action: {
-          en: "Combine Neoseiulus (Amblyseius) cucumeris (L1) / A. swirskii or Orius on foliage with Steinernema nematodes in substrate to break the lifecycle.",
-          de: "Neoseiulus (Amblyseius) cucumeris (L1) / A. swirskii bzw. Orius am Laub mit Steinernema-Nematoden im Substrat kombinieren, um den Zyklus zu brechen.",
+        "why": {
+          "en": "Slender larvae rasp leaf surface cells (leaving silvery sheen) and drop into soil to pupate.",
+          "de": "Längliche Larven saugen Blattzellen aus (silbriger Glanz) und verpuppen sich im Substrat."
         },
-        chapter: {
-          en: "07-diagnostics-pests-and-ipm.md",
-          de: "07-diagnose-schaedlinge-und-ipm.md",
+        "check": {
+          "en": [
+            "Hang blue sticky traps and inspect leaf midribs under magnification."
+          ],
+          "de": [
+            "Blautafeln aufhängen und Blattmittelrippen mit der Lupe absuchen."
+          ]
         },
+        "action": {
+          "en": "Combine Neoseiulus (Amblyseius) cucumeris (L1) / A. swirskii or Orius on foliage with Steinernema nematodes in substrate to break the lifecycle.",
+          "de": "Neoseiulus (Amblyseius) cucumeris (L1) / A. swirskii bzw. Orius am Laub mit Steinernema-Nematoden im Substrat kombinieren, um den Zyklus zu brechen."
+        },
+        "chapter": {
+          "en": "07-diagnostics-pests-and-ipm.md",
+          "de": "07-diagnose-schaedlinge-und-ipm.md"
+        },
+        "confused": {
+          "en": "Spider mite stippling (smaller pinpoint dots without silvery trails) or powdery mildew patches.",
+          "de": "Spinnmilben-Saugpunkte (feine Punkte ohne silbrige Bahnen) oder beginnender Echter Mehltau."
+        }
       },
       {
-        id: "broad_mites",
-        tag: { en: "Hidden Pest", de: "Versteckter Schädling" },
-        label: {
-          en: "Glossy, twisted, stunted new growth or bronzed leaves curling up from below",
-          de: "Glänzend verdrehter, verkrüppelter Neuaustrieb oder von unten bronzefarbene, eingerollte Blätter",
+        "id": "broad_mites",
+        "tag": {
+          "en": "Hidden Pest",
+          "de": "Versteckter Schädling"
         },
-        cause: {
-          en: "Broad Mites / Russet Mites",
-          de: "Weichhautmilben / Rostmilben",
+        "label": {
+          "en": "Glossy, twisted, stunted new growth or bronzed leaves curling up from below",
+          "de": "Glänzend verdrehter, verkrüppelter Neuaustrieb oder von unten bronzefarbene, eingerollte Blätter"
         },
-        why: {
-          en: "These microscopic mites (Polyphagotarsonemus latus, Aculops cannabicola) are almost always introduced with clones; their damage mimics herbicide injury or calcium deficiency.",
-          de: "Diese mikroskopisch kleinen Milben (Polyphagotarsonemus latus, Aculops cannabicola) kommen fast immer mit Stecklingen; ihr Schadbild ähnelt Herbizidschäden oder Kalzium-Mangel.",
+        "cause": {
+          "en": "Broad Mites / Russet Mites",
+          "de": "Weichhautmilben / Rostmilben"
         },
-        check: {
-          en: [
+        "why": {
+          "en": "These microscopic mites (Polyphagotarsonemus latus, Aculops cannabicola) are almost always introduced with clones; their damage mimics herbicide injury or calcium deficiency.",
+          "de": "Diese mikroskopisch kleinen Milben (Polyphagotarsonemus latus, Aculops cannabicola) kommen fast immer mit Stecklingen; ihr Schadbild ähnelt Herbizidschäden oder Kalzium-Mangel."
+        },
+        "check": {
+          "en": [
             "Inspect new growth and stems at 60×+ or with a USB microscope — a 30× loupe is usually not enough.",
-            "Rule out pH/Ca issues first if no mites are visible.",
+            "Rule out pH/Ca issues first if no mites are visible."
           ],
-          de: [
+          "de": [
             "Neuaustrieb und Stängel mit 60×+ oder USB-Mikroskop prüfen — eine 30×-Lupe reicht meist nicht.",
-            "Ohne sichtbare Milben zuerst pH-/Ca-Probleme ausschließen.",
-          ],
+            "Ohne sichtbare Milben zuerst pH-/Ca-Probleme ausschließen."
+          ]
         },
-        action: {
-          en: "Quarantine and remove heavily infested plants. In veg only: predatory mites (A. swirskii / N. californicus) or wettable sulfur — never sulfur in flower.",
-          de: "Isolieren und stark befallene Pflanzen entfernen. Nur in der Vegi: Raubmilben (A. swirskii / N. californicus) oder Netzschwefel — niemals Schwefel in der Blüte.",
+        "action": {
+          "en": "Quarantine and remove heavily infested plants. In veg only: predatory mites (A. swirskii / N. californicus) or wettable sulfur — never sulfur in flower.",
+          "de": "Isolieren und stark befallene Pflanzen entfernen. Nur in der Vegi: Raubmilben (A. swirskii / N. californicus) oder Netzschwefel — niemals Schwefel in der Blüte."
         },
-        chapter: {
-          en: "07-diagnostics-pests-and-ipm.md",
-          de: "07-diagnose-schaedlinge-und-ipm.md",
+        "chapter": {
+          "en": "07-diagnostics-pests-and-ipm.md",
+          "de": "07-diagnose-schaedlinge-und-ipm.md"
         },
+        "confused": {
+          "en": "Calcium (Ca) deficiency, pH fluctuation, or heat/light tacoing — always verify with 60×+ magnification.",
+          "de": "Kalzium-Mangel (Ca), pH-Schwankung oder Hitze-Tacoing — immer mit 60×+-Vergrößerung abklären."
+        }
       },
-    ],
-  },
+      {
+        "id": "aphids",
+        "tag": {
+          "en": "Sap-Sucking Pest",
+          "de": "Saug-Schädling"
+        },
+        "label": {
+          "en": "Soft pear-shaped insect clusters on tender stems + sticky honeydew",
+          "de": "Weiche birnenförmige Kolonien an zarten Trieben + klebriger Honigtau"
+        },
+        "cause": {
+          "en": "Aphids",
+          "de": "Blattläuse"
+        },
+        "why": {
+          "en": "Aphids reproduce rapidly without mating on lush, high-nitrogen shoots, excreting sugary honeydew that can invite sooty mold.",
+          "de": "Blattläuse vermehren sich auf weichen, stickstoffreichen Trieben explosionsartig und scheiden klebrigen Honigtau aus, der Pilze begünstigt."
+        },
+        "check": {
+          "en": [
+            "Inspect tender growing tips, stem junctions, and leaf undersides for green, black, or pale clusters and shed white skins."
+          ],
+          "de": [
+            "Zarte Triebspitzen, Stängelgabelungen und Blattunterseiten auf grüne/schwarze Kolonien und weiße Häutungsreste prüfen."
+          ]
+        },
+        "action": {
+          "en": "Wipe or rinse colonies off manually, dial back excess nitrogen, release lacewing larvae (Chrysoperla carnea), or use potassium insecticidal soap in veg only.",
+          "de": "Kolonien mechanisch abstreifen/abspülen, überschüssigen Stickstoff reduzieren, Florfliegenlarven (Chrysoperla carnea) einsetzen oder Kaliseife nur in der Vegi nutzen."
+        },
+        "confused": {
+          "en": "Whitefly nymphs (flat translucent scales on undersides with fluttering white adult moths) or fungus gnats.",
+          "de": "Weiße-Fliege-Larven (flache durchscheinende Schilde + auffliegende weiße Motten) oder Trauermücken."
+        },
+        "chapter": {
+          "en": "07-diagnostics-pests-and-ipm.md",
+          "de": "07-diagnose-schaedlinge-und-ipm.md"
+        }
+      },
+      {
+        "id": "whiteflies",
+        "tag": {
+          "en": "Sap-Sucking Pest",
+          "de": "Saug-Schädling"
+        },
+        "label": {
+          "en": "Tiny white moths fluttering up when touched + sticky leaves",
+          "de": "Winzige weiße Motten fliegen beim Schütteln auf + klebrige Blätter"
+        },
+        "cause": {
+          "en": "Whiteflies",
+          "de": "Weiße Fliege"
+        },
+        "why": {
+          "en": "Adults and flat scale-like nymphs feed on leaf undersides in warm, still air, weakening leaves and coating them in sticky honeydew.",
+          "de": "Erwachsene Motten und flache Larven saugen in warmer, stehender Luft an Blattunterseiten, schwächen das Laub und hinterlassen klebrigen Honigtau."
+        },
+        "check": {
+          "en": [
+            "Gently shake lower branches — whiteflies flutter upward immediately; check undersides for tiny oval eggs/nymphs."
+          ],
+          "de": [
+            "Untere Zweige sanft schütteln — Weiße Fliegen fliegen sofort auf; Unterseiten auf winzige ovale Eier/Larven prüfen."
+          ]
+        },
+        "action": {
+          "en": "Hang yellow sticky cards at canopy height, improve airflow, and release Encarsia formosa parasitic wasps or A. swirskii (potassium soap in veg only).",
+          "de": "Gelbtafeln auf Blätterdachhöhe aufhängen, Umluft verbessern und Schlupfwespen (Encarsia formosa) oder A. swirskii ausbringen (Kaliseife nur in der Vegi)."
+        },
+        "confused": {
+          "en": "Fungus gnats (dark/black flies hovering over damp soil rather than bright white moths under leaves).",
+          "de": "Trauermücken (schwarze Fliegen direkt über feuchter Erde statt weißer Motten unter den Blättern)."
+        },
+        "chapter": {
+          "en": "07-diagnostics-pests-and-ipm.md",
+          "de": "07-diagnose-schaedlinge-und-ipm.md"
+        }
+      }
+    ]
+  }
 ];
 
 const CHAPTERS_QUICK = [
@@ -1883,6 +2447,11 @@ class KrautControlFieldGuideCard extends HTMLElement {
           <ul class="clean-list">${checkItems}</ul>
           <div class="result-subhead">${esc(t.diag_action)}</div>
           <p class="result-text">${esc(symptom.action[lang])}</p>
+          ${
+            symptom.confused
+              ? `<p class="result-text"><strong>${esc(t.diag_confused)}:</strong> ${esc(symptom.confused[lang])}</p>`
+              : ""
+          }
           <div class="result-footer">
             <span class="hint">${esc(t.diag_note)}</span>
             <a class="link-btn" href="${esc(this._docsUrl(chFile))}" target="_blank" rel="noopener noreferrer">${esc(t.read_chapter)} ↗</a>

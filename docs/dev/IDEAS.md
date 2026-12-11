@@ -343,7 +343,7 @@ small changes) or promote it into a detailed vertical-slice plan under
 
 ### 16. Expand Field Guide Diagnostics Triage (Common Indoor Cases & Confusion Pairs)
 
-- **Status:** `Idea`
+- **Status:** `Implemented`
 - **Effort:** `S`
 - **Summary:** Expand the interactive symptom triage in
   `custom:kraut-control-field-guide-card` (and keep Chapter 07 EN/DE in sync)
