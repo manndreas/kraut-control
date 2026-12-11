@@ -294,7 +294,8 @@
           "leak_sensor": "Sensor de fuga de água no chão",
           "ppfd_sensor": "Sensor de luz PPFD / Lux do dossel",
           "co2_sensor": "Sensor de CO2 da tenda",
-          "outdoor_weather_entity": "Meteorologia exterior ou sensor de referência"
+          "outdoor_weather_entity": "Meteorologia exterior ou sensor de referência",
+          "ai_task_entity": "Entidade AI Task opcional (verificação só leitura)"
         },
         "data_description": {
           "ir_leaf_temp_sensor": "Sensor infravermelho direto da temperatura foliar do dossel (limitado automaticamente a ±5 °C da temperatura do ar).",
@@ -302,7 +303,8 @@
           "leak_sensor": "Bloqueia imediatamente todas as válvulas e bombas de rega quando é detetada humidade.",
           "ppfd_sensor": "Mede o fluxo de fotões fotossintéticos em direto para integração precisa do DLI diário.",
           "co2_sensor": "Monitoriza a concentração de CO2 no dossel em ppm.",
-          "outdoor_weather_entity": "Entidade meteorológica ou sensor exterior usado para comparar a humidade absoluta exterior vs. interior (g/m³)."
+          "outdoor_weather_entity": "Entidade meteorológica ou sensor exterior usado para comparar a humidade absoluta exterior vs. interior (g/m³).",
+          "ai_task_entity": "Entidade ai_task.* estritamente opcional (ex. Ollama local ou nuvem) que ativa o serviço consultivo só de leitura e o botão em Diagnóstico (zero IA no controlo)."
         },
         "sections": {
           "power_and_lux": {
@@ -1106,6 +1108,28 @@
           "description": "Ignora a proteção de luz ligada e captura mesmo com luzes desligadas (não recomendado na floração fotoperiódica)."
         }
       }
+    },
+    "analyze_growbox": {
+      "name": "Analisar estufa (verificação IA só leitura)",
+      "description": "Executa uma revisão consultiva só de leitura via ai_task.generate_data com a telemetria atual e imagem opcional com luz acesa (nunca no escuro).",
+      "fields": {
+        "ai_task_entity": {
+          "name": "Substituir entidade AI Task",
+          "description": "Entidade ai_task.* opcional que substitui a configurada nas opções."
+        },
+        "focus": {
+          "name": "Foco da análise (opcional)",
+          "description": "Pergunta curta ou ponto específico a verificar."
+        },
+        "include_camera": {
+          "name": "Incluir foto da câmara com luz acesa",
+          "description": "Anexa a câmara vinculada apenas com luz acesa (ignorada automaticamente no escuro)."
+        },
+        "include_statistics": {
+          "name": "Incluir estatísticas de longo prazo",
+          "description": "Inclui estatísticas climáticas diárias do Recorder do Home Assistant."
+        }
+      }
     }
   },
   "triggers": {
@@ -1313,6 +1337,12 @@
     },
     "snapshot_capture_failed": {
       "message": "Falha ao capturar uma foto JPEG da câmara ligada a {growbox}."
+    },
+    "no_ai_task_configured": {
+      "message": "A estufa {growbox} não tem entidade AI Task configurada e não foi fornecida nenhuma ai_task_entity."
+    },
+    "ai_task_unavailable": {
+      "message": "O serviço ai_task.generate_data do Home Assistant não está disponível."
     }
   },
   "system_health": {

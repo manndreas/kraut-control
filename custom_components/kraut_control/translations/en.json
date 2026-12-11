@@ -294,7 +294,8 @@
           "leak_sensor": "Floor water-leak sensor",
           "ppfd_sensor": "Canopy PPFD / Lux light sensor",
           "co2_sensor": "Tent CO2 sensor",
-          "outdoor_weather_entity": "Outdoor weather or reference sensor"
+          "outdoor_weather_entity": "Outdoor weather or reference sensor",
+          "ai_task_entity": "Optional AI Task entity (read-only Grow Check)"
         },
         "data_description": {
           "ir_leaf_temp_sensor": "Direct infrared canopy leaf temperature sensor (automatically clamped within ±5 °C of air temp).",
@@ -302,7 +303,8 @@
           "leak_sensor": "Immediately locks out all irrigation valves and pumps when moisture is detected.",
           "ppfd_sensor": "Measures live photosynthetic photon flux (or Lux converted automatically) for DLI and optional PPFD control.",
           "co2_sensor": "Tracks canopy CO2 concentration in ppm.",
-          "outdoor_weather_entity": "Weather or outdoor sensor used to compare outdoor vs. indoor absolute humidity (g/m³)."
+          "outdoor_weather_entity": "Weather or outdoor sensor used to compare outdoor vs. indoor absolute humidity (g/m³).",
+          "ai_task_entity": "Strictly opt-in Home Assistant ai_task.* entity (e.g. local Ollama or cloud model) unlocking the read-only AI Grow Check service and Diagnostics trigger (zero AI in control loop)."
         },
         "sections": {
           "power_and_lux": {
@@ -1106,6 +1108,28 @@
           "description": "Override the lights-on guard and capture even during scheduled lights-off (not recommended during photoperiod flowering)."
         }
       }
+    },
+    "analyze_growbox": {
+      "name": "Analyze growbox (read-only AI check)",
+      "description": "Runs a strictly advisory, read-only growbox review via Home Assistant's ai_task.generate_data using current run telemetry and an optional lights-on camera frame (never captures in dark periods).",
+      "fields": {
+        "ai_task_entity": {
+          "name": "AI Task entity override",
+          "description": "Optional ai_task.* entity overriding the one configured in Growbox Options."
+        },
+        "focus": {
+          "name": "Analysis focus (optional)",
+          "description": "Optional short question or focus area (e.g. check leaf tips or night humidity spikes)."
+        },
+        "include_camera": {
+          "name": "Include lights-on camera frame",
+          "description": "Attach the linked tent camera image only while lights are on (automatically skipped during dark periods)."
+        },
+        "include_statistics": {
+          "name": "Include Long-Term Statistics",
+          "description": "Include Home Assistant Recorder daily climate min/mean/max statistics in the prompt telemetry."
+        }
+      }
     }
   },
   "triggers": {
@@ -1313,6 +1337,12 @@
     },
     "snapshot_capture_failed": {
       "message": "Failed to capture a JPEG snapshot from the camera linked to {growbox}."
+    },
+    "no_ai_task_configured": {
+      "message": "Growbox {growbox} has no linked AI Task entity configured in Options and no ai_task_entity override was provided."
+    },
+    "ai_task_unavailable": {
+      "message": "Home Assistant's ai_task.generate_data service is not available. Configure an AI Task integration first."
     }
   },
   "system_health": {

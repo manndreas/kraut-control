@@ -294,7 +294,8 @@
           "leak_sensor": "Sensor de fuga de agua en suelo",
           "ppfd_sensor": "Sensor de luz PPFD / Lux del dosel",
           "co2_sensor": "Sensor de CO2 del armario",
-          "outdoor_weather_entity": "Entidad meteorológica o sensor exterior"
+          "outdoor_weather_entity": "Entidad meteorológica o sensor exterior",
+          "ai_task_entity": "Entidad AI Task opcional (revisión solo lectura)"
         },
         "data_description": {
           "ir_leaf_temp_sensor": "Sensor infrarrojo directo de temperatura foliar del dosel (limitado automáticamente a ±5 °C respecto al aire).",
@@ -302,7 +303,8 @@
           "leak_sensor": "Bloquea inmediatamente todas las válvulas y bombas de riego al detectar humedad.",
           "ppfd_sensor": "Mide el flujo fotónico fotosintético en vivo para una integración precisa del DLI diario.",
           "co2_sensor": "Registra la concentración de CO2 en el dosel en ppm.",
-          "outdoor_weather_entity": "Entidad meteorológica o sensor exterior usado para comparar la humedad absoluta exterior vs. interior (g/m³)."
+          "outdoor_weather_entity": "Entidad meteorológica o sensor exterior usado para comparar la humedad absoluta exterior vs. interior (g/m³).",
+          "ai_task_entity": "Entidad ai_task.* estrictamente opcional (p. ej. Ollama local o nube) que habilita el servicio de revisión solo lectura y el botón en Diagnóstico (cero IA en el control)."
         },
         "sections": {
           "power_and_lux": {
@@ -1106,6 +1108,28 @@
           "description": "Omite la protección de luces encendidas y captura incluso con luces apagadas (no recomendado en floración fotoperiódica)."
         }
       }
+    },
+    "analyze_growbox": {
+      "name": "Analizar carpa (revisión IA solo lectura)",
+      "description": "Ejecuta una revisión consultiva de solo lectura vía ai_task.generate_data usando la telemetría actual y una imagen opcional con luz encendida (nunca en oscuridad).",
+      "fields": {
+        "ai_task_entity": {
+          "name": "Entidad AI Task alternativa",
+          "description": "Entidad ai_task.* opcional que sustituye la configurada en las opciones."
+        },
+        "focus": {
+          "name": "Enfoque del análisis (opcional)",
+          "description": "Pregunta breve o aspecto específico a revisar."
+        },
+        "include_camera": {
+          "name": "Incluir imagen de cámara con luz encendida",
+          "description": "Adjunta la cámara vinculada solo con luz encendida (se omite automáticamente en oscuridad)."
+        },
+        "include_statistics": {
+          "name": "Incluir estadísticas a largo plazo",
+          "description": "Incluye estadísticas climáticas diarias del Recorder de Home Assistant."
+        }
+      }
     }
   },
   "triggers": {
@@ -1313,6 +1337,12 @@
     },
     "snapshot_capture_failed": {
       "message": "No se pudo capturar una instantánea JPEG de la cámara vinculada a {growbox}."
+    },
+    "no_ai_task_configured": {
+      "message": "La carpa {growbox} no tiene ninguna entidad AI Task configurada ni se indicó ai_task_entity."
+    },
+    "ai_task_unavailable": {
+      "message": "El servicio ai_task.generate_data no está disponible en Home Assistant."
     }
   },
   "system_health": {

@@ -294,7 +294,8 @@
           "leak_sensor": "Czujnik wycieku wody na podłodze",
           "ppfd_sensor": "Czujnik światła PPFD / Lux korony",
           "co2_sensor": "Czujnik CO2 namiotu",
-          "outdoor_weather_entity": "Pogoda zewnętrzna lub czujnik odniesienia"
+          "outdoor_weather_entity": "Pogoda zewnętrzna lub czujnik odniesienia",
+          "ai_task_entity": "Opcjonalna encja AI Task (tylko do odczytu)"
         },
         "data_description": {
           "ir_leaf_temp_sensor": "Bezpośredni czujnik podczerwieni temperatury liści korony (automatycznie ograniczany do ±5 °C względem powietrza).",
@@ -302,7 +303,8 @@
           "leak_sensor": "Natychmiast blokuje wszystkie zawory i pompy nawadniania po wykryciu wilgoci.",
           "ppfd_sensor": "Mierzy na żywo strumień fotonów fotosyntetycznych do dokładnego całkowania dziennego DLI.",
           "co2_sensor": "Śledzi stężenie CO2 w koronie w ppm.",
-          "outdoor_weather_entity": "Encja pogodowa lub czujnik zewnętrzny używany do porównania wilgotności bezwzględnej zewnętrznej i wewnętrznej (g/m³)."
+          "outdoor_weather_entity": "Encja pogodowa lub czujnik zewnętrzny używany do porównania wilgotności bezwzględnej zewnętrznej i wewnętrznej (g/m³).",
+          "ai_task_entity": "W pełni opcjonalna encja ai_task.* (np. lokalna Ollama lub chmura) włączająca doradczą analizę tylko do odczytu i przycisk w Diagnostyce (zero AI w pętli sterowania)."
         },
         "sections": {
           "power_and_lux": {
@@ -1106,6 +1108,28 @@
           "description": "Omija blokadę włączonego światła i robi zdjęcie nawet przy zgaszonej lampie (niezalecane podczas kwitnienia fotoperiodycznego)."
         }
       }
+    },
+    "analyze_growbox": {
+      "name": "Analizuj namiot (doradczy test AI)",
+      "description": "Wykonuje analizę tylko do odczytu przez ai_task.generate_data z bieżącą telemetrią i opcjonalnym zdjęciem przy włączonym świetle (nigdy w ciemności).",
+      "fields": {
+        "ai_task_entity": {
+          "name": "Nadpisanie encji AI Task",
+          "description": "Opcjonalna encja ai_task.* zastępująca encję z opcji namiotu."
+        },
+        "focus": {
+          "name": "Fokus analizy (opcjonalnie)",
+          "description": "Opcjonalne krótkie pytanie lub obszar do sprawdzenia."
+        },
+        "include_camera": {
+          "name": "Dołącz zdjęcie z kamery przy włączonym świetle",
+          "description": "Dołącza obraz z kamery tylko gdy światło jest włączone (pomijane w fazie ciemnej)."
+        },
+        "include_statistics": {
+          "name": "Dołącz statystyki długoterminowe",
+          "description": "Dołącza dzienne statystyki klimatu z Home Assistant Recorder."
+        }
+      }
     }
   },
   "triggers": {
@@ -1313,6 +1337,12 @@
     },
     "snapshot_capture_failed": {
       "message": "Nie udało się zapisać zdjęcia JPEG z kamery przypisanej do {growbox}."
+    },
+    "no_ai_task_configured": {
+      "message": "Namiot {growbox} nie ma skonfigurowanej encji AI Task i nie podano ai_task_entity."
+    },
+    "ai_task_unavailable": {
+      "message": "Usługa Home Assistant ai_task.generate_data jest niedostępna."
     }
   },
   "system_health": {

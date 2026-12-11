@@ -284,6 +284,9 @@
     }
   },
   "services": {
+    "analyze_growbox": {
+      "service": "mdi:auto-fix"
+    },
     "capture_snapshot": {
       "service": "mdi:camera-outline"
     },

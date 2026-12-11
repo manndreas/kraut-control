@@ -22,18 +22,21 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.typing import VolDictType
 
 from .const import (
+    CONF_AI_TASK_ENTITY,
     CONF_NEXT_PHASE,
     CONF_OPERATING_MODE,
     CONF_PHASE_DAY,
     CONF_RUN_NAME,
     CONF_RUN_NOTES,
     CONF_SAVE_EXPORT,
+    CONF_TENT_CAMERA,
     DEFAULT_NAME,
     DOMAIN,
     EXPORT_FORMAT_CSV,
     EXPORT_FORMAT_JSON,
     EXPORT_FORMAT_MARKDOWN,
     EXPORT_FORMATS,
+    SERVICE_ANALYZE_GROWBOX,
     SERVICE_CAPTURE_SNAPSHOT,
     SERVICE_EXPORT_DASHBOARD_CONFIG,
     SERVICE_EXPORT_RUN_DATA,
@@ -44,6 +47,7 @@ from .const import (
 from .coordinator import KrautControlCoordinator
 from .engine import GrowthPhase, OperatingMode
 from .export import (
+    RUN_SELECTION_CURRENT,
     RUN_SELECTION_LATEST,
     async_build_growbox_export,
     async_save_export_file,
@@ -66,6 +70,18 @@ ATTR_INCLUDE_STATISTICS: Final = "include_statistics"
 ATTR_INCLUDE_TIMELAPSE: Final = "include_timelapse"
 ATTR_SAVE_TO_FILE: Final = "save_to_file"
 ATTR_ALLOW_DARK: Final = "allow_dark"
+ATTR_AI_TASK_ENTITY: Final = CONF_AI_TASK_ENTITY
+ATTR_FOCUS: Final = "focus"
+ATTR_INCLUDE_CAMERA: Final = "include_camera"
+
+_ANALYZE_GROWBOX_FIELDS: VolDictType = {
+    **cv.TARGET_SERVICE_FIELDS,
+    vol.Optional(ATTR_AI_TASK_ENTITY): cv.entity_id,
+    vol.Optional(ATTR_FOCUS): cv.string,
+    vol.Optional(ATTR_INCLUDE_CAMERA, default=True): cv.boolean,
+    vol.Optional(ATTR_INCLUDE_STATISTICS, default=True): cv.boolean,
+}
+ANALYZE_GROWBOX_SCHEMA: Final = vol.Schema(_ANALYZE_GROWBOX_FIELDS)
 
 _START_NEW_RUN_FIELDS: VolDictType = {
     **cv.TARGET_SERVICE_FIELDS,
@@ -341,6 +357,128 @@ def async_setup_services(hass: HomeAssistant) -> None:
         response: dict[str, Any] = {"snapshots": captured}
         return response
 
+    async def _handle_analyze_growbox(call: ServiceCall) -> ServiceResponse:
+        override_ai = call.data.get(ATTR_AI_TASK_ENTITY)
+        raw_focus = call.data.get(ATTR_FOCUS)
+        focus = str(raw_focus).strip() if isinstance(raw_focus, str) else ""
+        include_camera = bool(call.data.get(ATTR_INCLUDE_CAMERA, True))
+        include_stats = bool(call.data.get(ATTR_INCLUDE_STATISTICS, True))
+
+        if not hass.services.has_service("ai_task", "generate_data"):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="ai_task_unavailable",
+            )
+
+        coords = _resolve_target_coordinators(hass, call)
+        results: list[dict[str, Any]] = []
+
+        for coord in coords:
+            gb_name = str(coord.entry.data.get(CONF_NAME, coord.entry.title or DEFAULT_NAME))
+            ai_entity = (
+                str(override_ai).strip()
+                if isinstance(override_ai, str) and override_ai.strip()
+                else str(coord.entry.options.get(CONF_AI_TASK_ENTITY) or "").strip()
+            )
+            if not ai_entity:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="no_ai_task_configured",
+                    translation_placeholders={"growbox": gb_name},
+                )
+
+            gb_payload = await async_build_growbox_export(
+                hass,
+                coord.entry,
+                coord.stored_state,
+                run_selection=RUN_SELECTION_CURRENT,
+                include_statistics=include_stats,
+                include_timelapse=False,
+            )
+            report_md = format_export_markdown([gb_payload])
+
+            # Strict dark-period camera guard: never attach/capture during dark period!
+            cam_raw = coord.entry.options.get(CONF_TENT_CAMERA)
+            cam_entity = (
+                cam_raw.strip()
+                if isinstance(cam_raw, str) and cam_raw.strip().startswith("camera.")
+                else None
+            )
+            is_lights_on = bool(coord.data is not None and coord.data.result.is_lights_on)
+            camera_attached = False
+            camera_skipped_reason: str | None = None
+            attachments: list[dict[str, str]] = []
+            if not include_camera:
+                camera_skipped_reason = "disabled"
+            elif cam_entity is None:
+                camera_skipped_reason = "no_camera"
+            elif not is_lights_on:
+                camera_skipped_reason = "dark_period_guard"
+            else:
+                camera_attached = True
+                attachments.append(
+                    {
+                        "media_content_id": f"media-source://camera/{cam_entity}",
+                        "media_content_type": "image/jpeg",
+                    }
+                )
+
+            instructions = (
+                "You are a conservative, science-based indoor horticulture advisor "
+                "reviewing a Home Assistant KrautControl growbox report"
+                + (
+                    " and a lights-on canopy photo. Note that LED tent photos can distort "
+                    "leaf color and cannot detect microscopic pests or trichomes — clearly "
+                    "state uncertainty and recommend verifying pH, runoff EC, and leaf "
+                    "undersides with a 30x loupe before changing nutrition."
+                    if camera_attached
+                    else " (no camera photo attached)."
+                )
+                + " Stay strictly advisory (read-only). Keep the answer concise "
+                "(max 8 bullet points) covering: (1) climate/VPD/DLI trends, "
+                "(2) potential risks or visible observations, and (3) practical next checks."
+            )
+            if focus:
+                instructions += f"\nExtra user focus: {focus}"
+            instructions += f"\n\nCurrent KrautControl Run Report:\n{report_md}"
+
+            svc_data: dict[str, Any] = {
+                "entity_id": ai_entity,
+                "task_name": f"KrautControl Advisory Grow Check — {gb_name}",
+                "instructions": instructions,
+            }
+            if attachments:
+                svc_data["attachments"] = attachments
+
+            ai_resp = await hass.services.async_call(
+                "ai_task",
+                "generate_data",
+                svc_data,
+                blocking=True,
+                return_response=True,
+            )
+            raw_data = ai_resp.get("data") if isinstance(ai_resp, dict) else None
+            analysis_text = (
+                str(raw_data).strip() if raw_data is not None else "No AI response returned."
+            )
+            results.append(
+                {
+                    "growbox": gb_name,
+                    "ai_task_entity": ai_entity,
+                    "camera_attached": camera_attached,
+                    "camera_skipped_reason": camera_skipped_reason,
+                    "analysis": analysis_text,
+                }
+            )
+
+        if len(results) == 1:
+            return results[0]
+        multi_resp: dict[str, Any] = {
+            "results": results,
+            "analysis": results[0]["analysis"],
+        }
+        return multi_resp
+
     hass.services.async_register(
         DOMAIN,
         SERVICE_START_NEW_RUN,
@@ -378,5 +516,12 @@ def async_setup_services(hass: HomeAssistant) -> None:
         SERVICE_CAPTURE_SNAPSHOT,
         _handle_capture_snapshot,
         schema=CAPTURE_SNAPSHOT_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_ANALYZE_GROWBOX,
+        _handle_analyze_growbox,
+        schema=ANALYZE_GROWBOX_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )

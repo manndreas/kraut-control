@@ -2,6 +2,7 @@
   "domain": "kraut_control",
   "name": "KrautControl",
   "after_dependencies": [
+    "ai_task",
     "frontend",
     "http",
     "logbook",

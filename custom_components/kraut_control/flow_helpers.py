@@ -18,6 +18,7 @@ from .const import (
     CAMERA_CARD_TYPE_OPTIONS,
     CAMERA_SNAPSHOTS_PER_DAY_OPTIONS,
     CAMERA_VIEW_OPTIONS,
+    CONF_AI_TASK_ENTITY,
     CONF_AUTO_EXPORT_FORMAT,
     CONF_AUTO_EXPORT_ON_FINISH,
     CONF_AUTOFLOWER_HOURS_ON,
@@ -816,6 +817,7 @@ def build_options_auxiliary_sensors_schema(defaults: Mapping[str, Any]) -> vol.S
                 device_class=SensorDeviceClass.CO2,
             ),
             _opt_entity(CONF_OUTDOOR_WEATHER_ENTITY, defaults, domain=["weather", "sensor"]),
+            _opt_entity(CONF_AI_TASK_ENTITY, defaults, domain="ai_task"),
         ]
     )
 

@@ -294,7 +294,8 @@
           "leak_sensor": "Sensore perdita d'acqua a pavimento",
           "ppfd_sensor": "Sensore luce PPFD / Lux della chioma",
           "co2_sensor": "Sensore CO2 della tenda",
-          "outdoor_weather_entity": "Meteo esterno o sensore di riferimento"
+          "outdoor_weather_entity": "Meteo esterno o sensore di riferimento",
+          "ai_task_entity": "Entità AI Task opzionale (verifica sola lettura)"
         },
         "data_description": {
           "ir_leaf_temp_sensor": "Sensore a infrarossi diretto della temperatura fogliare della chioma (limitato automaticamente entro ±5 °C dalla temperatura dell'aria).",
@@ -302,7 +303,8 @@
           "leak_sensor": "Blocca immediatamente tutte le valvole e le pompe di irrigazione quando viene rilevata umidità.",
           "ppfd_sensor": "Misura il flusso fotonico fotosintetico in tempo reale per un'integrazione accurata del DLI giornaliero.",
           "co2_sensor": "Monitora la concentrazione di CO2 nella chioma in ppm.",
-          "outdoor_weather_entity": "Entità meteo o sensore esterno usato per confrontare l'umidità assoluta esterna e interna (g/m³)."
+          "outdoor_weather_entity": "Entità meteo o sensore esterno usato per confrontare l'umidità assoluta esterna e interna (g/m³).",
+          "ai_task_entity": "Entità ai_task.* strettamente opzionale (es. Ollama locale o cloud) che abilita il servizio di analisi in sola lettura e il pulsante in Diagnostica (zero IA nel controllo)."
         },
         "sections": {
           "power_and_lux": {
@@ -1106,6 +1108,28 @@
           "description": "Ignora il blocco luci accese e scatta anche a luci spente (sconsigliato in fioritura fotoperiodica)."
         }
       }
+    },
+    "analyze_growbox": {
+      "name": "Analizza growbox (controllo IA sola lettura)",
+      "description": "Esegue una revisione consultiva in sola lettura tramite ai_task.generate_data con telemetria attiva e immagine opzionale a luce accesa (mai al buio).",
+      "fields": {
+        "ai_task_entity": {
+          "name": "Sostituzione entità AI Task",
+          "description": "Entità ai_task.* opzionale che sostituisce quella impostata nelle opzioni."
+        },
+        "focus": {
+          "name": "Focus analisi (opzionale)",
+          "description": "Domanda breve o aspetto specifico da controllare."
+        },
+        "include_camera": {
+          "name": "Includi foto fotocamera a luce accesa",
+          "description": "Allega la fotocamera collegata solo a luce accesa (saltata automaticamente al buio)."
+        },
+        "include_statistics": {
+          "name": "Includi statistiche a lungo termine",
+          "description": "Include le statistiche climatiche giornaliere del Recorder di Home Assistant."
+        }
+      }
     }
   },
   "triggers": {
@@ -1313,6 +1337,12 @@
     },
     "snapshot_capture_failed": {
       "message": "Impossibile acquisire uno scatto JPEG dalla telecamera collegata a {growbox}."
+    },
+    "no_ai_task_configured": {
+      "message": "La growbox {growbox} non ha un'entità AI Task configurata e non è stato fornito alcun ai_task_entity."
+    },
+    "ai_task_unavailable": {
+      "message": "Il servizio Home Assistant ai_task.generate_data non è disponibile."
     }
   },
   "system_health": {

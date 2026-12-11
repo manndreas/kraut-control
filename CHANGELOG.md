@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Opt-in Read-Only AI Grow Check service (`kraut_control.analyze_growbox`):**
+  Added an optional `ai_task_entity` setting under **Configure → Optional
+  Auxiliary Sensors**, a read-only `kraut_control.analyze_growbox` service
+  action (`SupportsResponse.OPTIONAL`, `ai_task` declared in
+  `after_dependencies`) that calls Home Assistant's native
+  `ai_task.generate_data` with current run telemetry and an optional lights-on
+  camera frame (strictly skipping cameras during dark periods — zero AI in the
+  control loop and zero Recorder state bloat), and a strictly capability-gated
+  one-shot trigger with an optional 1-line focus field inside the Field Guide
+  **Diagnostics** tab (100% hidden unless an `ai_task.*` entity is linked).
 - **Schematic SVG symptom illustrations for Field Guide diagnostics & handbook:**
   Added a zero-build parametric SVG illustration builder in
   `custom:kraut-control-field-guide-card` covering all `27` triage symptoms

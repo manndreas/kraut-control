@@ -294,7 +294,8 @@
           "leak_sensor": "Wasserleck-Sensor am Boden",
           "ppfd_sensor": "PPFD- / Lux-Lichtsensor am Blätterdach",
           "co2_sensor": "Zelt-CO2-Sensor",
-          "outdoor_weather_entity": "Außenwetter- oder Außenreferenz-Sensor"
+          "outdoor_weather_entity": "Außenwetter- oder Außenreferenz-Sensor",
+          "ai_task_entity": "Optionale AI-Task-Entität (Nur-Lesen Grow-Check)"
         },
         "data_description": {
           "ir_leaf_temp_sensor": "Direkter Infrarot-Blattsensor (automatisch auf ±5 °C um Lufttemperatur begrenzt).",
@@ -302,7 +303,8 @@
           "leak_sensor": "Sperrt bei Feuchteerkennung sofort alle Bewässerungspumpen und Ventile.",
           "ppfd_sensor": "Misst die Lichtintensität (PPFD oder automatisch umgerechnete Lux) für DLI und optionale PPFD-Regelung.",
           "co2_sensor": "Erfasst die CO2-Konzentration im Zelt in ppm.",
-          "outdoor_weather_entity": "Wetter- oder Außensensor zum Vergleich der absoluten Außenfeuchte (g/m³)."
+          "outdoor_weather_entity": "Wetter- oder Außensensor zum Vergleich der absoluten Außenfeuchte (g/m³).",
+          "ai_task_entity": "Streng freiwillige Home-Assistant-ai_task.*-Entität (z. B. lokales Ollama oder Cloud-Modell) für den Read-Only-Service und den Diagnose-Button (null KI in der Regelung)."
         },
         "sections": {
           "power_and_lux": {
@@ -1106,6 +1108,28 @@
           "description": "Umgeht den Lichtphasen-Schutz und nimmt auch bei ausgeschaltetem Licht auf (bei photoperiodischer Blüte nicht empfohlen)."
         }
       }
+    },
+    "analyze_growbox": {
+      "name": "Growbox analysieren (Read-Only AI-Check)",
+      "description": "Führt eine rein beratende Auswertung über Home Assistants ai_task.generate_data mit aktuellen Run-Daten und optionalem Lichtphasen-Kamerabild durch (nie in Dunkelphasen).",
+      "fields": {
+        "ai_task_entity": {
+          "name": "AI-Task-Entität (Überschreibung)",
+          "description": "Optionale ai_task.*-Entität, die die in den Optionen hinterlegte Entität für diesen Aufruf überschreibt."
+        },
+        "focus": {
+          "name": "Analyse-Fokus (optional)",
+          "description": "Optionale kurze Frage oder Schwerpunkt (z. B. Blattspitzen oder Nacht-rF prüfen)."
+        },
+        "include_camera": {
+          "name": "Lichtphasen-Kamerabild anhängen",
+          "description": "Hängt die verknüpfte Zeltkamera nur bei eingeschaltetem Licht an (wird in Dunkelphasen automatisch übersprungen)."
+        },
+        "include_statistics": {
+          "name": "Langzeitstatistiken einbeziehen",
+          "description": "Bindet tägliche Min/Mittel/Max-Klimastatistiken aus dem Home-Assistant-Recorder ein."
+        }
+      }
     }
   },
   "triggers": {
@@ -1313,6 +1337,12 @@
     },
     "snapshot_capture_failed": {
       "message": "JPEG-Snapshot von der Kamera für {growbox} konnte nicht aufgenommen werden."
+    },
+    "no_ai_task_configured": {
+      "message": "Für Growbox {growbox} ist keine AI-Task-Entität in den Optionen konfiguriert und es wurde keine ai_task_entity übergeben."
+    },
+    "ai_task_unavailable": {
+      "message": "Der Home-Assistant-Dienst ai_task.generate_data ist nicht verfügbar. Bitte zuerst eine AI-Task-Integration einrichten."
     }
   },
   "system_health": {

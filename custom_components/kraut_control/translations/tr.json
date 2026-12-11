@@ -294,7 +294,8 @@
           "leak_sensor": "Zemin su kaçağı sensörü",
           "ppfd_sensor": "Tepe PPFD / Lux ışık sensörü",
           "co2_sensor": "Kabin CO2 sensörü",
-          "outdoor_weather_entity": "Dış hava durumu veya referans sensörü"
+          "outdoor_weather_entity": "Dış hava durumu veya referans sensörü",
+          "ai_task_entity": "İsteğe bağlı AI Task varlığı (salt okunur kontrol)"
         },
         "data_description": {
           "ir_leaf_temp_sensor": "Doğrudan kızılötesi tepe yaprak sıcaklık sensörü (hava sıcaklığının ±5 °C aralığına otomatik sınırlandırılır).",
@@ -302,7 +303,8 @@
           "leak_sensor": "Nem algılandığında tüm sulama vanalarını ve pompalarını derhal kilitler.",
           "ppfd_sensor": "Doğru günlük DLI entegrasyonu için canlı fotosentetik foton akısını ölçer.",
           "co2_sensor": "Tepe CO2 konsantrasyonunu ppm cinsinden izler.",
-          "outdoor_weather_entity": "Dış ve iç mutlak nemi (g/m³) karşılaştırmak için kullanılan hava durumu veya dış sensör."
+          "outdoor_weather_entity": "Dış ve iç mutlak nemi (g/m³) karşılaştırmak için kullanılan hava durumu veya dış sensör.",
+          "ai_task_entity": "Salt okunur danışma servisini ve Teşhis düğmesini açan tamamen isteğe bağlı ai_task.* varlığı (kontrol döngüsünde sıfır yapay zeka)."
         },
         "sections": {
           "power_and_lux": {
@@ -1106,6 +1108,28 @@
           "description": "Işık açık korumasını geçersiz kılar ve ışıklar kapalıyken bile çeker (fotoperiyodik çiçeklenmede önerilmez)."
         }
       }
+    },
+    "analyze_growbox": {
+      "name": "Çadırı analiz et (salt okunur AI kontrolü)",
+      "description": "Mevcut telemetri ve ışık açıkken isteğe bağlı kamera görüntüsüyle ai_task.generate_data üzerinden salt okunur danışma raporu oluşturur.",
+      "fields": {
+        "ai_task_entity": {
+          "name": "AI Task varlığı geçersiz kılma",
+          "description": "Seçeneklerde ayarlanan varlığı geçersiz kılan isteğe bağlı ai_task.* varlığı."
+        },
+        "focus": {
+          "name": "Analiz odağı (isteğe bağlı)",
+          "description": "İsteğe bağlı kısa soru veya odak noktası."
+        },
+        "include_camera": {
+          "name": "Işık açıkken kamera karesi ekle",
+          "description": "Bağlı kamerayı yalnızca ışık açıkken ekler (karanlık dönemde otomatik atlanır)."
+        },
+        "include_statistics": {
+          "name": "Uzun vadeli istatistikleri dahil et",
+          "description": "Home Assistant Recorder günlük iklim istatistiklerini dahil eder."
+        }
+      }
     }
   },
   "triggers": {
@@ -1313,6 +1337,12 @@
     },
     "snapshot_capture_failed": {
       "message": "{growbox} kabinine bağlı kameradan JPEG fotoğraf çekilemedi."
+    },
+    "no_ai_task_configured": {
+      "message": "{growbox} için yapılandırılmış AI Task varlığı yok ve ai_task_entity belirtilmedi."
+    },
+    "ai_task_unavailable": {
+      "message": "Home Assistant ai_task.generate_data servisi kullanılamıyor."
     }
   },
   "system_health": {

@@ -294,7 +294,8 @@
           "leak_sensor": "Capteur de fuite d'eau au sol",
           "ppfd_sensor": "Capteur de lumière PPFD / Lux de la canopée",
           "co2_sensor": "Capteur de CO2 de la tente",
-          "outdoor_weather_entity": "Météo extérieure ou capteur de référence"
+          "outdoor_weather_entity": "Météo extérieure ou capteur de référence",
+          "ai_task_entity": "Entité AI Task optionnelle (bilan lecture seule)"
         },
         "data_description": {
           "ir_leaf_temp_sensor": "Capteur infrarouge direct de température des feuilles de la canopée (automatiquement borné à ±5 °C de la température de l'air).",
@@ -302,7 +303,8 @@
           "leak_sensor": "Verrouille immédiatement toutes les vannes et pompes d'irrigation dès qu'une humidité est détectée.",
           "ppfd_sensor": "Mesure le flux de photons photosynthétiques en direct pour une intégration précise du DLI quotidien.",
           "co2_sensor": "Suit la concentration de CO2 de la canopée en ppm.",
-          "outdoor_weather_entity": "Entité météo ou capteur extérieur utilisé pour comparer l'humidité absolue extérieure et intérieure (g/m³)."
+          "outdoor_weather_entity": "Entité météo ou capteur extérieur utilisé pour comparer l'humidité absolue extérieure et intérieure (g/m³).",
+          "ai_task_entity": "Entité ai_task.* strictement facultative (ex. Ollama local ou cloud) activant le service de bilan en lecture seule et le bouton dans Diagnostic (zéro IA dans la régulation)."
         },
         "sections": {
           "power_and_lux": {
@@ -1106,6 +1108,28 @@
           "description": "Contourne la protection lumière allumée et capture même lumières éteintes (déconseillé en floraison photopériodique)."
         }
       }
+    },
+    "analyze_growbox": {
+      "name": "Analyser la tente (bilan IA lecture seule)",
+      "description": "Effectue une analyse consultative en lecture seule via ai_task.generate_data avec la télémétrie en cours et une image optionnelle lampe allumée (jamais en période sombre).",
+      "fields": {
+        "ai_task_entity": {
+          "name": "Remplacement d'entité AI Task",
+          "description": "Entité ai_task.* optionnelle remplaçant celle configurée dans les options."
+        },
+        "focus": {
+          "name": "Focus d'analyse (optionnel)",
+          "description": "Question courte ou point précis à examiner."
+        },
+        "include_camera": {
+          "name": "Inclure une image caméra lampe allumée",
+          "description": "Joint la caméra uniquement lorsque la lampe est allumée (ignorée automatiquement dans le noir)."
+        },
+        "include_statistics": {
+          "name": "Inclure les statistiques à long terme",
+          "description": "Inclut les statistiques climatiques journalières du Recorder Home Assistant."
+        }
+      }
     }
   },
   "triggers": {
@@ -1313,6 +1337,12 @@
     },
     "snapshot_capture_failed": {
       "message": "Échec de la capture JPEG depuis la caméra liée à {growbox}."
+    },
+    "no_ai_task_configured": {
+      "message": "La tente {growbox} n'a aucune entité AI Task configurée et aucune ai_task_entity n'a été fournie."
+    },
+    "ai_task_unavailable": {
+      "message": "Le service Home Assistant ai_task.generate_data n'est pas disponible."
     }
   },
   "system_health": {

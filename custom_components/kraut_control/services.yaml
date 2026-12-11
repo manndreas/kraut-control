@@ -141,3 +141,29 @@ capture_snapshot:
       default: false
       selector:
         boolean:
+
+analyze_growbox:
+  target:
+    entity:
+      - integration: kraut_control
+  fields:
+    ai_task_entity:
+      required: false
+      selector:
+        entity:
+          filter:
+            domain: ai_task
+    focus:
+      required: false
+      selector:
+        text:
+    include_camera:
+      required: false
+      default: true
+      selector:
+        boolean:
+    include_statistics:
+      required: false
+      default: true
+      selector:
+        boolean:

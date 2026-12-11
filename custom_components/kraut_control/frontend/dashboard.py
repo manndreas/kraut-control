@@ -14,6 +14,7 @@ from homeassistant.util.yaml import dump as yaml_dump
 from ..const import (
     CAMERA_CARD_WEBRTC,
     CAMERA_VIEW_AUTO,
+    CONF_AI_TASK_ENTITY,
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_BURP_ALERT_RH_PCT,
     CONF_CAMERA_CARD_TYPE,
@@ -385,6 +386,11 @@ def _build_tent_guide_context(
         "targets": targets_dict,
         "entities": eid_map,
     }
+    raw_ai = entry.options.get(CONF_AI_TASK_ENTITY)
+    if isinstance(raw_ai, str) and raw_ai.strip():
+        ctx["ai_task_entity"] = raw_ai.strip()
+        if (status_eid := _lookup_entity_id(entity_reg, entry.entry_id, "status")) is not None:
+            eid_map["status"] = status_eid
     if (snap := _entry_live_telemetry(entry)) is not None:
         ctx["snapshot"] = snap
     return ctx

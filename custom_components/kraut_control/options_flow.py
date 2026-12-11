@@ -8,6 +8,7 @@ from homeassistant.config_entries import ConfigFlowResult, OptionsFlow
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_AI_TASK_ENTITY,
     CONF_AUTO_EXPORT_ON_FINISH,
     CONF_CAMERA_CARD_TYPE,
     CONF_CAMERA_SNAPSHOTS_PER_DAY,
@@ -64,6 +65,7 @@ _AUX_TOP_ENTITY_KEYS = (
     CONF_PPFD_SENSOR,
     CONF_CO2_SENSOR,
     CONF_OUTDOOR_WEATHER_ENTITY,
+    CONF_AI_TASK_ENTITY,
 )
 
 _AUX_POWER_ENTITY_KEYS = (

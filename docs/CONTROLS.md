@@ -240,6 +240,26 @@ its run day, growth phase, and live climate telemetry on the active grow run
   lights-on guard and capture even during scheduled lights-off *(not
   recommended during photoperiod flowering)*.
 
+### `kraut_control.analyze_growbox`
+
+Runs a strictly opt-in, **read-only** advisory growbox review via Home
+Assistant's native `ai_task.generate_data` action (supporting local Ollama
+models for 100% offline privacy as well as cloud providers), combining current
+run telemetry with an optional lights-on camera frame (`SupportsResponse.OPTIONAL`,
+zero AI in the control loop, zero Recorder state bloat).
+
+- **Target:** Growbox entity, device, area, floor, or label
+- **`ai_task_entity`** *(optional)*: Override the growbox's configured
+  `ai_task.*` entity (configured under **Configure → Optional Auxiliary
+  Sensors**).
+- **`focus`** *(optional string)*: Short optional question or focus area (e.g.
+  *"Check leaf tips or night humidity spikes"*).
+- **`include_camera`** *(optional, default `true`)*: Attaches the linked
+  `camera.*` entity **only during `is_lights_on`** — strictly skipped during
+  dark periods (`dark_period_guard`).
+- **`include_statistics`** *(optional, default `true`)*: Include Home Assistant
+  Recorder daily Long-Term Statistics in the prompt telemetry.
+
 ### `kraut_control.export_dashboard_config`
 
 Returns the complete Python-generated Lovelace `sections` dashboard

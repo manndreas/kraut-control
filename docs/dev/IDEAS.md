@@ -102,7 +102,7 @@ small changes) or promote it into a detailed vertical-slice plan under
 
 ### 6. Native Read-Only AI Grow Check Service (`kraut_control.analyze_growbox`)
 
-- **Status:** `Idea` *(migrated from [QA_ACTION_PLAN.md](./plans/archive/QA_ACTION_PLAN.md) #9 Stage 2)*
+- **Status:** `Implemented` *(migrated from [QA_ACTION_PLAN.md](./plans/archive/QA_ACTION_PLAN.md) #9 Stage 2)*
 - **Effort:** `M`
 - **Summary:** Optional follow-up if the `v0.9.0` opt-in blueprint
   (`blueprints/automation/kraut_control/ai_grow_check.yaml`) sees strong user

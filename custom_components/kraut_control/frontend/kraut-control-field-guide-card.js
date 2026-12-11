@@ -346,6 +346,14 @@ const UI = {
     calc_tent_high: "Above {tent} target ({band})",
     condensation_on: "Condensation risk ACTIVE!",
     condensation_off: "No condensation risk",
+    ai_title: "Advisory AI Grow Check (Read-Only)",
+    ai_focus_placeholder: "Optional focus (e.g. check leaf tips or night RH spikes)...",
+    ai_run_btn: "Run AI Grow Check",
+    ai_running: "Analyzing telemetry...",
+    ai_cam_yes: "Lights-on photo attached",
+    ai_cam_dark: "Dark period — photo skipped",
+    ai_cam_no: "Telemetry only (no camera)",
+    ai_error: "AI Grow Check failed:",
   },
   de: {
     title: "Kraut-Praxis-Guide",
@@ -485,6 +493,14 @@ const UI = {
     calc_tent_high: "Über Zielband von {tent} ({band})",
     condensation_on: "Kondensationsrisiko AKTIV!",
     condensation_off: "Kein Kondensationsrisiko",
+    ai_title: "Optionaler AI Grow Check (Nur Lesen)",
+    ai_focus_placeholder: "Optionaler Fokus (z. B. Blattspitzen oder Nacht-rF prüfen)...",
+    ai_run_btn: "AI Grow Check starten",
+    ai_running: "Analysiere Telemetrie...",
+    ai_cam_yes: "Lichtphasen-Foto angehängt",
+    ai_cam_dark: "Dunkelphase — Foto übersprungen",
+    ai_cam_no: "Nur Telemetrie (keine Kamera)",
+    ai_error: "AI Grow Check fehlgeschlagen:",
   },
 };
 
@@ -2679,6 +2695,10 @@ class KrautControlFieldGuideCard extends HTMLElement {
     this._tapEc = 0.75;
     this._baseEc = 0.35;
     this._mixLiters = 10;
+    this._aiFocus = "";
+    this._aiBusy = false;
+    this._aiResult = null;
+    this._aiError = null;
   }
 
   setConfig(config) {
@@ -3178,6 +3198,51 @@ class KrautControlFieldGuideCard extends HTMLElement {
             <a class="link-btn" href="${esc(this._docsUrl(chFile))}" target="_blank" rel="noopener noreferrer">${esc(t.read_chapter)} ↗</a>
           </div>
         </div>
+        ${this._renderAiCheckHtml(t)}
+      </div>
+    `;
+  }
+
+  _renderAiCheckHtml(t) {
+    const ctx = this._activeTent();
+    if (!ctx || !ctx.ai_task_entity || !ctx.entities?.status) return "";
+    let resultHtml = "";
+    if (this._aiError) {
+      resultHtml = `<p class="hint" style="color: var(--error-color, #d9534f); margin-top: 8px;">${esc(t.ai_error)} ${esc(this._aiError)}</p>`;
+    } else if (this._aiResult) {
+      const camLabel = this._aiResult.camera_attached
+        ? t.ai_cam_yes
+        : this._aiResult.camera_skipped_reason === "dark_period_guard"
+          ? t.ai_cam_dark
+          : t.ai_cam_no;
+      resultHtml = `
+        <div class="ai-result-box">
+          <div class="status-row" style="margin-bottom: 6px;">
+            <span class="badge badge-soft">${esc(ctx.name)}</span>
+            <span class="badge ${this._aiResult.camera_attached ? "badge-ok" : "badge-soft"}">${esc(camLabel)}</span>
+          </div>
+          <pre class="ai-pre">${esc(this._aiResult.analysis || "")}</pre>
+        </div>
+      `;
+    }
+    return `
+      <div class="panel-card" style="margin-top: 12px;">
+        <div class="panel-title">✨ ${esc(t.ai_title)} · ${esc(ctx.name)}</div>
+        <div class="ai-input-row">
+          <input
+            id="in-ai-focus"
+            class="search-input"
+            style="margin-bottom: 0; flex: 1;"
+            type="text"
+            aria-label="${esc(t.ai_focus_placeholder)}"
+            placeholder="${esc(t.ai_focus_placeholder)}"
+            value="${esc(this._aiFocus)}"
+          />
+          <button class="pill active" id="btn-run-ai" ${this._aiBusy ? "disabled" : ""}>
+            ${esc(this._aiBusy ? t.ai_running : t.ai_run_btn)}
+          </button>
+        </div>
+        ${resultHtml}
       </div>
     `;
   }
@@ -4333,6 +4398,26 @@ class KrautControlFieldGuideCard extends HTMLElement {
           color: var(--secondary-text-color);
           margin-top: 4px;
         }
+        .ai-input-row {
+          display: flex;
+          gap: 8px;
+          flex-wrap: wrap;
+          align-items: center;
+        }
+        .ai-result-box {
+          margin-top: 10px;
+          padding: 10px 12px;
+          border-radius: 8px;
+          border: 1px solid var(--divider-color, rgba(127,127,127,0.28));
+          background: var(--ha-card-background, var(--card-background-color, rgba(127,127,127,0.06)));
+        }
+        .ai-pre {
+          margin: 0;
+          white-space: pre-wrap;
+          font-family: inherit;
+          font-size: 0.84rem;
+          line-height: 1.45;
+        }
       </style>
       <ha-card>
         <div class="header">
@@ -4562,6 +4647,44 @@ class KrautControlFieldGuideCard extends HTMLElement {
     bindRange("in-mix-l", (v) => {
       this._mixLiters = v;
     });
+
+    const aiFocusInput = root.getElementById("in-ai-focus");
+    if (aiFocusInput) {
+      aiFocusInput.addEventListener("input", () => {
+        this._aiFocus = aiFocusInput.value;
+      });
+    }
+
+    const aiRunBtn = root.getElementById("btn-run-ai");
+    if (aiRunBtn) {
+      aiRunBtn.addEventListener("click", async () => {
+        const ctx = this._activeTent();
+        if (!ctx || !ctx.entities?.status || !this._hass || this._aiBusy) return;
+        this._aiBusy = true;
+        this._aiError = null;
+        this._render();
+        try {
+          const svcData = {};
+          if (this._aiFocus.trim()) {
+            svcData.focus = this._aiFocus.trim();
+          }
+          const resp = await this._hass.callWS({
+            type: "call_service",
+            domain: "kraut_control",
+            service: "analyze_growbox",
+            target: { entity_id: ctx.entities.status },
+            service_data: svcData,
+            return_response: true,
+          });
+          this._aiResult = resp?.response || resp || null;
+        } catch (err) {
+          this._aiError = err?.message || String(err);
+        } finally {
+          this._aiBusy = false;
+          this._render();
+        }
+      });
+    }
 
     const searchInput = root.getElementById("in-search");
     if (searchInput) {

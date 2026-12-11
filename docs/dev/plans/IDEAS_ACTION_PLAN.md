@@ -160,7 +160,7 @@ Sammlung aller **offenen Fragen & Entscheidungen** zum schrittweisen Abarbeiten.
 ### 4.1 Nativer Read-Only AI Grow Check Service (`#6`)
 
 - **Aufwand / Risiko:** `M` / `Mittel` · **Bezug:** [QA.md #9](../QA.md#9-kamera-bilder--sensor-logs-an-die-in-home-assistant-hinterlegte-ki-zur-analyse-senden--per-button-oder-automation) & [QA.md #18](../QA.md#18-ai-analyse-oder-einen-ai-chat-agent-direkt-ins-dashboard-aufnehmen)
-- [ ] Optionales `ai_task_entity`-Feld (Opt-in), Read-Only-Service `kraut_control.analyze_growbox` (`SupportsResponse.OPTIONAL`, `ai_task` in `after_dependencies`, strikter Dunkelphasen-Schutz im Code) und streng capability-gated Dashboard-Trigger inkl. 1-Zeilen-Fokusfeld — **kein** eigenes Chat-Agent-UI.
+- [x] Optionales `ai_task_entity`-Feld (Opt-in), Read-Only-Service `kraut_control.analyze_growbox` (`SupportsResponse.OPTIONAL`, `ai_task` in `after_dependencies`, strikter Dunkelphasen-Schutz im Code) und streng capability-gated Dashboard-Trigger inkl. 1-Zeilen-Fokusfeld — **kein** eigenes Chat-Agent-UI.
 
 ### 4.2 Multi-Plant-Bewässerung Stufe 1 & 2 (`#5` Teil 1 & 2)
 
