@@ -1,6 +1,6 @@
 # 07 — Diagnose, Schädlinge & IPM
 
-[🏠 Handbuch-Start](./README.md) · [🌐 English](../en/07-diagnostics-pests-and-ipm.md) · [← 06 Training & Pflanzenführung](./06-training-und-pflanzenfuehrung.md) · [08 Ernte, Trocknung & Curing →](./08-ernte-trocknung-und-curing.md)
+[🏠 Handbuch-Start](./README.md) · [📖 Glossar](./glossar.md) · [🌐 English](../en/07-diagnostics-pests-and-ipm.md) · [← 06 Training & Pflanzenführung](./06-training-und-pflanzenfuehrung.md) · [08 Ernte, Trocknung & Curing →](./08-ernte-trocknung-und-curing.md)
 
 **Lesezeit:** ~6 Min. · **Passende Tech-Doku:** [Diagnose & Fehlerbehebung](../../DIAGNOSTICS.md)
 

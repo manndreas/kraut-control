@@ -1,6 +1,6 @@
 # 05 — Nutrients, pH & EC
 
-[🏠 Guide Home](./README.md) · [🌐 Deutsch](../de/05-naehrstoffe-ph-und-ec.md) · [← 04 Substrates](./04-substrates-and-root-zone.md) · [06 Training & Canopy →](./06-training-and-canopy.md)
+[🏠 Guide Home](./README.md) · [📖 Glossary](./glossary.md) · [🌐 Deutsch](../de/05-naehrstoffe-ph-und-ec.md) · [← 04 Substrates](./04-substrates-and-root-zone.md) · [06 Training & Canopy →](./06-training-and-canopy.md)
 
 **Reading time:** ~6 min · **Related tech doc:** [Modular Irrigation](../../IRRIGATION.md)
 

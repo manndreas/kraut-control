@@ -1,6 +1,6 @@
 # 05 — Nährstoffe, pH & EC
 
-[🏠 Handbuch-Start](./README.md) · [🌐 English](../en/05-nutrients-ph-and-ec.md) · [← 04 Substrate](./04-substrate-und-wurzelzone.md) · [06 Training & Pflanzenführung →](./06-training-und-pflanzenfuehrung.md)
+[🏠 Handbuch-Start](./README.md) · [📖 Glossar](./glossar.md) · [🌐 English](../en/05-nutrients-ph-and-ec.md) · [← 04 Substrate](./04-substrate-und-wurzelzone.md) · [06 Training & Pflanzenführung →](./06-training-und-pflanzenfuehrung.md)
 
 **Lesezeit:** ~6 Min. · **Passende Tech-Doku:** [Modulare Bewässerung](../../IRRIGATION.md)
 

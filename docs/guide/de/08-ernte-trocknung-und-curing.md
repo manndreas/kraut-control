@@ -1,6 +1,6 @@
 # 08 — Ernte, Trocknung & Curing
 
-[🏠 Handbuch-Start](./README.md) · [🌐 English](../en/08-harvest-drying-and-curing.md) · [← 07 Diagnose & IPM](./07-diagnose-schaedlinge-und-ipm.md) · [09 Wissenschaft vs. Bro-Science →](./09-wissenschaft-vs-bro-science.md)
+[🏠 Handbuch-Start](./README.md) · [📖 Glossar](./glossar.md) · [🌐 English](../en/08-harvest-drying-and-curing.md) · [← 07 Diagnose & IPM](./07-diagnose-schaedlinge-und-ipm.md) · [09 Wissenschaft vs. Bro-Science →](./09-wissenschaft-vs-bro-science.md)
 
 **Lesezeit:** ~5 Min. · **Passende Tech-Doku:** [Trocknung (`60/60`) & Curing](../../DRYING_AND_CURING.md)
 

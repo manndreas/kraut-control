@@ -1,6 +1,6 @@
 # 01 — Genetics & Botany
 
-[🏠 Guide Home](./README.md) · [🌐 Deutsch](../de/01-genetik-und-botanik.md) · [← 00 Planning & Setup](./00-planning-and-setup-basics.md) · [02 Light & Photosynthesis →](./02-light-and-photosynthesis.md)
+[🏠 Guide Home](./README.md) · [📖 Glossary](./glossary.md) · [🌐 Deutsch](../de/01-genetik-und-botanik.md) · [← 00 Planning & Setup](./00-planning-and-setup-basics.md) · [02 Light & Photosynthesis →](./02-light-and-photosynthesis.md)
 
 **Reading time:** ~5 min · **Related tech doc:** [Setup Guide](../../SETUP.md)
 

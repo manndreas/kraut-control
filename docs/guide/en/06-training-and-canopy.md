@@ -1,6 +1,6 @@
 # 06 — Training & Canopy Management
 
-[🏠 Guide Home](./README.md) · [🌐 Deutsch](../de/06-training-und-pflanzenfuehrung.md) · [← 05 Nutrients, pH & EC](./05-nutrients-ph-and-ec.md) · [07 Diagnostics & IPM →](./07-diagnostics-pests-and-ipm.md)
+[🏠 Guide Home](./README.md) · [📖 Glossary](./glossary.md) · [🌐 Deutsch](../de/06-training-und-pflanzenfuehrung.md) · [← 05 Nutrients, pH & EC](./05-nutrients-ph-and-ec.md) · [07 Diagnostics & IPM →](./07-diagnostics-pests-and-ipm.md)
 
 **Reading time:** ~5 min · **Related tech doc:** [Controls & Entities](../../CONTROLS.md)
 

@@ -1,6 +1,6 @@
 # 07 — Diagnostics, Pests & IPM
 
-[🏠 Guide Home](./README.md) · [🌐 Deutsch](../de/07-diagnose-schaedlinge-und-ipm.md) · [← 06 Training & Canopy](./06-training-and-canopy.md) · [08 Harvest, Drying & Curing →](./08-harvest-drying-and-curing.md)
+[🏠 Guide Home](./README.md) · [📖 Glossary](./glossary.md) · [🌐 Deutsch](../de/07-diagnose-schaedlinge-und-ipm.md) · [← 06 Training & Canopy](./06-training-and-canopy.md) · [08 Harvest, Drying & Curing →](./08-harvest-drying-and-curing.md)
 
 **Reading time:** ~6 min · **Related tech doc:** [Diagnostics & Troubleshooting](../../DIAGNOSTICS.md)
 

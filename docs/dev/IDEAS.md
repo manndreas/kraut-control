@@ -269,7 +269,7 @@ small changes) or promote it into a detailed vertical-slice plan under
 
 ### 13. Dedicated Bilingual Glossary (`docs/guide/{en,de}/glossary` + In-Card Search)
 
-- **Status:** `Idea`
+- **Status:** `Implemented`
 - **Effort:** `S`
 - **Summary:** Promote the current 19-item inline glossary in
   `docs/guide/{en,de}/README.md` into dedicated bilingual glossary pages

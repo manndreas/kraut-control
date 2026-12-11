@@ -120,7 +120,31 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
         assert chapter_url(chapter.key, "de").endswith(f"/de/{chapter.de_file}")
 
     md_files = sorted(_GUIDE_DIR.rglob("*.md"))
-    assert len(md_files) == 25
+    assert len(md_files) == 27
+
+    # Verify EN/DE dedicated glossary structural parity and JS card sync
+    en_gloss = (_GUIDE_DIR / "en" / "glossary.md").read_text(encoding="utf-8")
+    de_gloss = (_GUIDE_DIR / "de" / "glossar.md").read_text(encoding="utf-8")
+    en_cats = [line for line in en_gloss.splitlines() if line.startswith("## ")]
+    de_cats = [line for line in de_gloss.splitlines() if line.startswith("## ")]
+    en_terms = [line for line in en_gloss.splitlines() if line.startswith("- **")]
+    de_terms = [line for line in de_gloss.splitlines() if line.startswith("- **")]
+    assert len(en_cats) == len(de_cats) == 6
+    assert len(en_terms) == len(de_terms) == 54
+    assert "./glossary.md" in (_GUIDE_DIR / "en" / "README.md").read_text(encoding="utf-8")
+    assert "./glossar.md" in (_GUIDE_DIR / "de" / "README.md").read_text(encoding="utf-8")
+
+    js_card = (
+        _REPO_ROOT
+        / "custom_components"
+        / "kraut_control"
+        / "frontend"
+        / "kraut-control-field-guide-card.js"
+    ).read_text(encoding="utf-8")
+    gloss_match = re.search(r"const GLOSSARY_TERMS = (\[.*?\]);\n", js_card, re.DOTALL)
+    assert gloss_match is not None
+    js_glossary = json.loads(gloss_match.group(1))
+    assert len(js_glossary) == len(en_terms)
     disallowed_term = "ca" + "nna" + "bi" + "s"
     for md_file in md_files:
         text = md_file.read_text(encoding="utf-8")

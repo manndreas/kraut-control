@@ -1,6 +1,6 @@
 # Kraut-Praxis-Handbuch (Deutsch)
 
-[🏠 KrautControl Startseite](../../../README.md) · [🌐 English](../en/README.md) · [📊 Dashboard-Doku](../../DASHBOARD.md)
+[🏠 KrautControl Startseite](../../../README.md) · [🌐 English](../en/README.md) · [📖 Glossar](./glossar.md) · [📊 Dashboard-Doku](../../DASHBOARD.md)
 
 Willkommen im **Kraut-Praxis-Handbuch** — einem kompakten, wissenschaftlich fundierten Leitfaden für den Indoor-Anbau von **Kraut**, vom ersten Zeltkauf bis zur sauber gereiften Ernte im Glas. Jedes Kapitel liest sich in rund 5–6 Minuten, verbindet konkrete Praxis-Basics (Growbox-Größe, Substrat- und Düngerwahl, Gießrhythmus, ruhige Fehlersuche) mit echter Pflanzenphysiologie und verknüpft alles direkt mit der Physik-Engine und dem Home-Assistant-Dashboard von **KrautControl**.
 
@@ -51,25 +51,7 @@ Ein typischer photoperiodischer Durchgang ab Samen — Autoflowers durchlaufen d
 
 ## Glossar
 
-- **AKF (Aktivkohlefilter):** Geruchsfilter an der Abluft; verliert oberhalb von `~68% rF` an Wirkung.
-- **`aw` (Wasseraktivität):** Für Mikroben verfügbares freies Wasser in getrockneten Blüten; `aw ≈ Glas-rF / 100`.
-- **Brakteen:** Kleine blattartige Hüllen um jede Einzelblüte (umgangssprachlich „Kelche“); Hauptsitz der Harztrichome.
-- **Burpen:** Curing-Gläser kurz öffnen, um Feuchtigkeit abzulassen.
-- **Chemotyp:** Messbares Profil einer Pflanze aus Harzbestandteilen und Terpenen.
-- **Crop Steering:** Wachstum über Bewässerungszeitpunkte und Dryback gezielt vegetativ oder generativ lenken.
-- **DLI (Daily Light Integral):** Gesamte tägliche Photonenmenge in `mol/m²/d`.
-- **Drain:** Wasser, das nach dem Gießen unten aus dem Topf läuft.
-- **Dryback:** Rückgang der Substratfeuchte (`VWC`) zwischen zwei Bewässerungen.
-- **EC (elektrische Leitfähigkeit):** Maß für gelöste Nährsalze in `mS/cm`.
-- **Blatt-VPD:** Dampfdruckdefizit zwischen Blattinnerem und umgebender Luft in `kPa`.
-- **Lollipopping:** Schwache, beschattete untere Triebe entfernen, um Energie und Luftstrom nach oben zu lenken.
-- **Lung Room:** Der Raum um das Zelt, aus dem die Zuluft kommt.
-- **Nodium (Blattknoten):** Stelle am Stängel, an der Blätter und Seitentriebe austreiben.
-- **PPFD:** Momentane photosynthetisch wirksame Photonenmenge am Blätterdach in `µmol/m²/s`.
-- **SCROG / SOG:** Screen of Green (Training unter einem Netz) / Sea of Green (viele kleine Pflanzen, früh in die Blüte).
-- **Stretch:** Schnelles Höhenwachstum in den ersten `2–3` Blütewochen.
-- **Trichome:** Winzige Harzdrüsen auf Blüten und Zuckerblättern.
-- **VWC:** Volumetrischer Wassergehalt des Substrats in `%`.
+Suchst du einen Gartenbau-, Physik- oder KrautControl-Fachbegriff? Nutze das eigenständige **[📖 Kraut-Glossar (`54` Begriffe inkl. Kapitel-Links)](./glossar.md)** — auch direkt in Home Assistant durchsuchbar unter **Kraut-Guide → Handbuch → Glossar**.
 
 ## Schnellreferenz — KrautControl-Zielwerte im Überblick
 

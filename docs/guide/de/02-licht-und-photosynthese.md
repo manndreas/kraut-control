@@ -1,6 +1,6 @@
 # 02 — Licht & Photosynthese
 
-[🏠 Handbuch-Start](./README.md) · [🌐 English](../en/02-light-and-photosynthesis.md) · [← 01 Genetik](./01-genetik-und-botanik.md) · [03 Klima & VPD →](./03-klima-vpd-und-luftfuehrung.md)
+[🏠 Handbuch-Start](./README.md) · [📖 Glossar](./glossar.md) · [🌐 English](../en/02-light-and-photosynthesis.md) · [← 01 Genetik](./01-genetik-und-botanik.md) · [03 Klima & VPD →](./03-klima-vpd-und-luftfuehrung.md)
 
 **Lesezeit:** ~5 Min. · **Passende Tech-Doku:** [Phasen & VPD](../../PHASES_AND_VPD.md)
 

@@ -1,6 +1,6 @@
 # 10 — Physics, Formulas & Control Theory (Under the Hood)
 
-[🏠 Guide Home](./README.md) · [🌐 Deutsch](../de/10-physik-formeln-und-regelungstechnik.md) · [← 09 Science vs. Bro-Science](./09-science-vs-bro-science.md)
+[🏠 Guide Home](./README.md) · [📖 Glossary](./glossary.md) · [🌐 Deutsch](../de/10-physik-formeln-und-regelungstechnik.md) · [← 09 Science vs. Bro-Science](./09-science-vs-bro-science.md)
 
 **Reading time:** ~7 min · **Related tech doc:** [Phases & VPD](../../PHASES_AND_VPD.md)
 

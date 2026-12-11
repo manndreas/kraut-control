@@ -1,6 +1,6 @@
 # 10 — Physik, Formeln & Regelungstechnik (Under the Hood)
 
-[🏠 Handbuch-Start](./README.md) · [🌐 English](../en/10-physics-formulas-and-control-theory.md) · [← 09 Wissenschaft vs. Bro-Science](./09-wissenschaft-vs-bro-science.md)
+[🏠 Handbuch-Start](./README.md) · [📖 Glossar](./glossar.md) · [🌐 English](../en/10-physics-formulas-and-control-theory.md) · [← 09 Wissenschaft vs. Bro-Science](./09-wissenschaft-vs-bro-science.md)
 
 **Lesezeit:** ~7 Min. · **Passende Tech-Doku:** [Phasen & VPD](../../PHASES_AND_VPD.md)
 

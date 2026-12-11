@@ -1,6 +1,6 @@
 # Kraut Growing Field Guide (English)
 
-[🏠 KrautControl Home](../../../README.md) · [🌐 Deutsch](../de/README.md) · [📊 Dashboard Guide](../../DASHBOARD.md)
+[🏠 KrautControl Home](../../../README.md) · [🌐 Deutsch](../de/README.md) · [📖 Glossary](./glossary.md) · [📊 Dashboard Guide](../../DASHBOARD.md)
 
 Welcome to the **Kraut Growing Field Guide** — a compact, science-backed handbook covering indoor **kraut** cultivation from your first growbox purchase to jarred, well-cured flowers. Each chapter takes around 5–6 minutes to read, blends practical fundamentals (tent sizing, substrate and fertilizer selection, watering habits, and calm troubleshooting) with real plant physiology, and connects directly to **KrautControl's** physics engine and Home Assistant dashboard.
 
@@ -51,25 +51,7 @@ A typical photoperiod run from seed — autoflowers compress the same steps into
 
 ## Glossary
 
-- **AKF (activated carbon filter):** Odor filter on the exhaust; loses efficiency above `~68% RH`.
-- **`aw` (water activity):** Free water available to microbes in dried flowers; `aw ≈ jar RH / 100`.
-- **Bracts:** The small leaf-like structures around each flower (often called "calyxes"); main site of resin trichomes.
-- **Burping:** Briefly opening curing jars to release moisture.
-- **Chemotype:** A plant's measurable profile of resin compounds and terpenes.
-- **Crop steering:** Using irrigation timing and dryback to push growth vegetative or generative.
-- **DLI (Daily Light Integral):** Total photons per day in `mol/m²/d`.
-- **Dryback:** Drop in substrate moisture (`VWC`) between irrigations.
-- **EC (electrical conductivity):** Measure of dissolved nutrient salts in `mS/cm`.
-- **Leaf VPD:** Vapor pressure deficit between the leaf interior and the surrounding air, in `kPa`.
-- **Lollipopping:** Removing weak, shaded lower growth to focus energy and airflow on the top.
-- **Lung Room:** The room surrounding the tent that supplies its intake air.
-- **Node:** The point on a stem where leaves and side shoots emerge.
-- **PPFD:** Instantaneous photosynthetic photon flux at the canopy in `µmol/m²/s`.
-- **Runoff / drain:** Water that drains out of the pot after irrigation.
-- **SCROG / SOG:** Screen of Green (training under a net) / Sea of Green (many small plants flipped early).
-- **Stretch:** Rapid vertical growth during the first `2–3` weeks of flowering.
-- **Trichomes:** Tiny resin glands on flowers and sugar leaves.
-- **VWC:** Volumetric water content of the substrate in `%`.
+Looking up a horticulture, psychrometrics, or KrautControl term? Browse the dedicated **[📖 Kraut Growing Glossary (`54` terms with chapter links)](./glossary.md)** — also searchable directly inside Home Assistant under **Field Guide → Handbook → Glossary**.
 
 ## Quick Reference — Core KrautControl Targets
 

@@ -288,7 +288,12 @@ const UI = {
       "Curing: 58–62% RH (aw 0.58–0.62) · burp airtight jars if ≥ 64% RH",
     ],
     search_placeholder: "Filter chapters (e.g. VPD, Cal-Mag, Botrytis, 60/60)...",
+    glossary_search_placeholder: "Search 54 glossary terms (e.g. VPD, DIF, HLVd, KWL, 60/60)...",
+    hb_chapters: "Chapters (11)",
+    hb_glossary: "Glossary (54)",
+    open_glossary: "Open full glossary on GitHub",
     no_matches: "No matching chapters found.",
+    no_glossary_matches: "No matching glossary terms found.",
     footer_prefix: "KrautControl is free & open source · Support development:",
     footer_sponsors: "GitHub Sponsors",
     footer_kofi: "Ko-fi",
@@ -375,7 +380,12 @@ const UI = {
       "Curing: 58–62% rF (aw 0,58–0,62) · luftdichte Gläser lüften („Burpen“) ab ≥ 64% rF",
     ],
     search_placeholder: "Kapitel filtern (z. B. VPD, Cal-Mag, Botrytis, 60/60)...",
+    glossary_search_placeholder: "54 Glossar-Begriffe durchsuchen (z. B. VPD, DIF, HLVd, KWL, 60/60)...",
+    hb_chapters: "Kapitel (11)",
+    hb_glossary: "Glossar (54)",
+    open_glossary: "Vollständiges Glossar auf GitHub öffnen",
     no_matches: "Keine passenden Kapitel gefunden.",
+    no_glossary_matches: "Keine passenden Glossar-Begriffe gefunden.",
     footer_prefix: "KrautControl ist kostenlos & Open Source · Entwicklung unterstützen:",
     footer_sponsors: "GitHub Sponsors",
     footer_kofi: "Ko-fi",
@@ -1150,6 +1160,549 @@ const CHAPTERS_QUICK = [
   },
 ];
 
+const GLOSSARY_TERMS = [
+  {
+    "en_cat": "Climate, Psychrometrics & Airflow",
+    "de_cat": "Klima, Psychrometrie & Luftführung",
+    "en_term": "Absolute Humidity (g/m³)",
+    "de_term": "Absolute Luftfeuchtigkeit (g/m³)",
+    "en_def": "Actual mass of water vapor per cubic meter of air, independent of temperature. Determines whether intake air can physically dry a warmer tent.",
+    "de_def": "Tatsächliche Masse an Wasserdampf pro Kubikmeter Luft, unabhängig von der Temperatur. Entscheidet darüber, ob Zuluft ein wärmeres Zelt physikalisch überhaupt trocknen kann.",
+    "en_file": "03-climate-vpd-and-airflow.md",
+    "de_file": "03-klima-vpd-und-luftfuehrung.md"
+  },
+  {
+    "en_cat": "Climate, Psychrometrics & Airflow",
+    "de_cat": "Klima, Psychrometrie & Luftführung",
+    "en_term": "AKF (Activated Carbon Filter)",
+    "de_term": "AKF (Aktivkohlefilter)",
+    "en_def": "Exhaust odor filter packed with microporous carbon. Above ~68% RH, water vapor clogs pores and accelerates filter wear.",
+    "de_def": "Geruchsfilter an der Abluft mit mikroporöser Aktivkohle. Oberhalb von ~68% rF verstopft Wasserdampf die Poren und beschleunigt den Verschleiß.",
+    "en_file": "00-planning-and-setup-basics.md",
+    "de_file": "00-planung-und-setup-basics.md"
+  },
+  {
+    "en_cat": "Climate, Psychrometrics & Airflow",
+    "de_cat": "Klima, Psychrometrie & Luftführung",
+    "en_term": "Dew Point & Dew-Point Spread (°C)",
+    "de_term": "Taupunkt & Taupunktabstand (°C)",
+    "en_def": "The temperature where air hits 100% RH and condenses into liquid water. Keeping T_leaf - T_dew_point above 2.5–3.5 °C prevents Botrytis condensation on buds.",
+    "de_def": "Temperatur, bei der Luft 100% rF erreicht und flüssig kondensiert. Ein Abstand T_Blatt - T_Taupunkt über 2,5–3,5 °C verhindert Botrytis-Kondensation an Blüten.",
+    "en_file": "03-climate-vpd-and-airflow.md",
+    "de_file": "03-klima-vpd-und-luftfuehrung.md"
+  },
+  {
+    "en_cat": "Climate, Psychrometrics & Airflow",
+    "de_cat": "Klima, Psychrometrie & Luftführung",
+    "en_term": "DIF (T_day - T_night)",
+    "de_term": "DIF (T_Tag - T_Nacht)",
+    "en_def": "Difference between daytime and nighttime canopy temperatures. A smaller or zero DIF during Stretch reduces excessive internode elongation.",
+    "de_def": "Differenz zwischen Tag- und Nachttemperatur am Blätterdach. Ein geringer oder Null-DIF im Stretch bremst übermäßiges Höhenwachstum.",
+    "en_file": "03-climate-vpd-and-airflow.md",
+    "de_file": "03-klima-vpd-und-luftfuehrung.md"
+  },
+  {
+    "en_cat": "Climate, Psychrometrics & Airflow",
+    "de_cat": "Klima, Psychrometrie & Luftführung",
+    "en_term": "KWL / HRV (Room Ventilation)",
+    "de_term": "KWL (Kontrollierte Wohnraumlüftung)",
+    "en_def": "Mechanical whole-room heat-recovery ventilation that exchanges indoor air with outdoor air, coordinated by KrautControl's Lung-Room arbiter.",
+    "de_def": "Mechanische Raumlüftung mit Wärmerückgewinnung, die Raum- und Außenluft austauscht und vom KrautControl-Lung-Room-Arbiter gesteuert wird.",
+    "en_file": "00-planning-and-setup-basics.md",
+    "de_file": "00-planung-und-setup-basics.md"
+  },
+  {
+    "en_cat": "Climate, Psychrometrics & Airflow",
+    "de_cat": "Klima, Psychrometrie & Luftführung",
+    "en_term": "Leaf VPD (kPa)",
+    "de_term": "Blatt-VPD (kPa)",
+    "en_def": "Vapor pressure deficit between the saturated leaf interior (at leaf temperature, typically ~1.5 °C cooler than air under LEDs) and surrounding tent air — the primary driver of transpiration.",
+    "de_def": "Dampfdruckdefizit zwischen dem gesättigten Blattinneren (bei Blatttemperatur, unter LEDs meist ~1,5 °C kühler als Luft) und der Zeltluft — der Hauptantrieb der Transpiration.",
+    "en_file": "03-climate-vpd-and-airflow.md",
+    "de_file": "03-klima-vpd-und-luftfuehrung.md"
+  },
+  {
+    "en_cat": "Climate, Psychrometrics & Airflow",
+    "de_cat": "Klima, Psychrometrie & Luftführung",
+    "en_term": "Lung Room",
+    "de_term": "Lung Room",
+    "en_def": "The room surrounding your growbox that supplies intake air and receives tent exhaust; conditioning the Lung Room stabilizes one or multiple tents smoothly.",
+    "de_def": "Der Raum rund um das Zelt, der Zuluft liefert und Abluft aufnimmt; seine Klimatisierung stabilisiert ein oder mehrere Zelte besonders ruhig.",
+    "en_file": "00-planning-and-setup-basics.md",
+    "de_file": "00-planung-und-setup-basics.md"
+  },
+  {
+    "en_cat": "Climate, Psychrometrics & Airflow",
+    "de_cat": "Klima, Psychrometrie & Luftführung",
+    "en_term": "Magnus Equation",
+    "de_term": "Magnus-Formel",
+    "en_def": "Psychrometric formula (Alduchov-Eskridge constants) used by KrautControl to compute saturation vapor pressure, Leaf VPD, and dew point offline.",
+    "de_def": "Psychrometrische Gleichung (Alduchov-Eskridge-Konstanten), mit der KrautControl Sättigungsdampfdruck, Blatt-VPD und Taupunkt lokal berechnet.",
+    "en_file": "10-physics-formulas-and-control-theory.md",
+    "de_file": "10-physik-formeln-und-regelungstechnik.md"
+  },
+  {
+    "en_cat": "Climate, Psychrometrics & Airflow",
+    "de_cat": "Klima, Psychrometrie & Luftführung",
+    "en_term": "Negative Pressure",
+    "de_term": "Unterdruck (Negative Pressure)",
+    "en_def": "Slight vacuum inside the tent (walls pull gently inward) maintained by continuous minimum exhaust so all odor exits through the AKF.",
+    "de_def": "Leichter Sog im Zelt (Wände ziehen sich leicht nach innen) durch dauerhafte Mindestabluft, damit alle Gerüche sicher durch den AKF laufen.",
+    "en_file": "00-planning-and-setup-basics.md",
+    "de_file": "00-planung-und-setup-basics.md"
+  },
+  {
+    "en_cat": "Climate, Psychrometrics & Airflow",
+    "de_cat": "Klima, Psychrometrie & Luftführung",
+    "en_term": "Night RH Spike",
+    "de_term": "Nacht-rF-Spike",
+    "en_def": "Rapid jump in relative humidity after lights-off as cooling air holds less moisture at constant g/m³; mitigated by Pre-Dark Purge.",
+    "de_def": "Rascher Anstieg der relativen Luftfeuchte nach Licht-aus, weil abkühlende Luft bei konstantem g/m³ weniger Wasser fasst; wird durch Pre-Dark Purge abgefedert.",
+    "en_file": "03-climate-vpd-and-airflow.md",
+    "de_file": "03-klima-vpd-und-luftfuehrung.md"
+  },
+  {
+    "en_cat": "Climate, Psychrometrics & Airflow",
+    "de_cat": "Klima, Psychrometrie & Luftführung",
+    "en_term": "Stomata",
+    "de_term": "Stomata (Spaltöffnungen)",
+    "en_def": "Microscopic pores on the underside of leaves that regulate CO₂ uptake and water transpiration; they open under light and close in darkness or extreme VPD.",
+    "de_def": "Mikroskopische Poren auf der Blattunterseite für CO₂-Aufnahme und Wasserabgabe; sie öffnen sich bei Licht und schließen nachts oder bei extremem VPD.",
+    "en_file": "02-light-and-photosynthesis.md",
+    "de_file": "02-licht-und-photosynthese.md"
+  },
+  {
+    "en_cat": "Climate, Psychrometrics & Airflow",
+    "de_cat": "Klima, Psychrometrie & Luftführung",
+    "en_term": "Transpiration",
+    "de_term": "Transpiration",
+    "en_def": "Evaporation of water through leaf stomata, pulling water and immobile nutrients like Calcium upward through the xylem while cooling the leaf.",
+    "de_def": "Verdunstung von Wasser über die Stomata; zieht Wasser und immobile Nährstoffe wie Kalzium durch das Xylem nach oben und kühlt die Blätter.",
+    "en_file": "03-climate-vpd-and-airflow.md",
+    "de_file": "03-klima-vpd-und-luftfuehrung.md"
+  },
+  {
+    "en_cat": "Light & Photoperiod",
+    "de_cat": "Licht & Photoperiode",
+    "en_term": "Autoflower",
+    "de_term": "Autoflower",
+    "en_def": "Day-neutral genetics that flower automatically by age (~3–4 weeks) rather than night length, keeping an 18/6 or 20/4 light schedule across bloom.",
+    "de_def": "Tagneutrale Genetik, die automatisch nach Alter (~3–4 Wochen) blüht statt nach Nachtlänge und über die gesamte Blüte bei 18/6 oder 20/4 bleibt.",
+    "en_file": "01-genetics-and-botany.md",
+    "de_file": "01-genetik-und-botanik.md"
+  },
+  {
+    "en_cat": "Light & Photoperiod",
+    "de_cat": "Licht & Photoperiode",
+    "en_term": "DLI (Daily Light Integral, mol/m²/d)",
+    "de_term": "DLI (Daily Light Integral, mol/m²/d)",
+    "en_def": "Cumulative daily dose of photosynthetic photons hitting the canopy: PPFD × hours_on × 0.0036.",
+    "de_def": "Gesamte tägliche Dosis photosynthetisch wirksamer Photonen am Blätterdach: PPFD × Lichtstunden × 0,0036.",
+    "en_file": "02-light-and-photosynthesis.md",
+    "de_file": "02-licht-und-photosynthese.md"
+  },
+  {
+    "en_cat": "Light & Photoperiod",
+    "de_cat": "Licht & Photoperiode",
+    "en_term": "PAR / ePAR (400–700 / 400–750 nm)",
+    "de_term": "PAR / ePAR (400–700 / 400–750 nm)",
+    "en_def": "Photosynthetically Active Radiation wavelength band driving plant photosynthesis; ePAR includes far-red (700–750 nm) Emerson enhancement.",
+    "de_def": "Wellenlängenbereich für die Photosynthese; ePAR schließt Fernrot (700–750 nm, Emerson-Effekt) mit ein.",
+    "en_file": "02-light-and-photosynthesis.md",
+    "de_file": "02-licht-und-photosynthese.md"
+  },
+  {
+    "en_cat": "Light & Photoperiod",
+    "de_cat": "Licht & Photoperiode",
+    "en_term": "Photoperiodic",
+    "de_term": "Photoperiodisch",
+    "en_def": "Short-day genetics that remain vegetative under 18/6 light and initiate flowering once uninterrupted dark periods reach 12 h (12/12).",
+    "de_def": "Kurztag-Genetik, die bei 18/6 vegetativ bleibt und die Blüte einleitet, sobald ununterbrochene Dunkelphasen 12 h (12/12) erreichen.",
+    "en_file": "01-genetics-and-botany.md",
+    "de_file": "01-genetik-und-botanik.md"
+  },
+  {
+    "en_cat": "Light & Photoperiod",
+    "de_cat": "Licht & Photoperiode",
+    "en_term": "PPFD (µmol/m²/s)",
+    "de_term": "PPFD (µmol/m²/s)",
+    "en_def": "Instantaneous photosynthetic photon flux density measured at canopy height; target values scale with photoperiod hours to hit daily DLI.",
+    "de_def": "Momentane Photonenflussdichte auf Höhe des Blätterdachs; Zielwerte richten sich nach der täglichen Lichtdauer für das DLI-Ziel.",
+    "en_file": "02-light-and-photosynthesis.md",
+    "de_file": "02-licht-und-photosynthese.md"
+  },
+  {
+    "en_cat": "Light & Photoperiod",
+    "de_cat": "Licht & Photoperiode",
+    "en_term": "Tacoing / Light Stress",
+    "de_term": "Tacoing / Lichtstress",
+    "en_def": "Upward curling (\"canoeing\") of upper leaf margins and pale tops caused by excessive PPFD, radiant heat, or high VPD.",
+    "de_def": "Aufwärtsrollen der Blattränder („Kanu-Form“) und aufgehellte Spitzen durch zu hohe PPFD, Strahlungswärme oder zu hohen VPD.",
+    "en_file": "02-light-and-photosynthesis.md",
+    "de_file": "02-licht-und-photosynthese.md"
+  },
+  {
+    "en_cat": "Botany & Canopy Training",
+    "de_cat": "Botanik & Pflanzenführung",
+    "en_term": "Apical Dominance",
+    "de_term": "Apikaldominanz",
+    "en_def": "Hormonal (auxin) suppression of lower side shoots by the main central tip; broken by LST or Topping to build an even multi-cola canopy.",
+    "de_def": "Hormonelle (Auxin-)Hemmung unterer Seitentriebe durch den Haupttrieb; wird durch LST oder Topping gebrochen für ein gleichmäßiges Blätterdach.",
+    "en_file": "06-training-and-canopy.md",
+    "de_file": "06-training-und-pflanzenfuehrung.md"
+  },
+  {
+    "en_cat": "Botany & Canopy Training",
+    "de_cat": "Botanik & Pflanzenführung",
+    "en_term": "Bracts",
+    "de_term": "Brakteen",
+    "en_def": "Small teardrop-shaped leaf structures enveloping each individual flower (often colloquially called \"calyxes\"); densest site of resin trichomes.",
+    "de_def": "Kleine blattartige Hüllen um jede Einzelblüte (umgangssprachlich „Kelche“); dichtester Sitz der Harztrichome.",
+    "en_file": "01-genetics-and-botany.md",
+    "de_file": "01-genetik-und-botanik.md"
+  },
+  {
+    "en_cat": "Botany & Canopy Training",
+    "de_cat": "Botanik & Pflanzenführung",
+    "en_term": "Chemotype",
+    "de_term": "Chemotyp",
+    "en_def": "A plant's measurable biochemical profile of resin compounds and terpenes — far more informative than broad \"Indica/Sativa\" folklore.",
+    "de_def": "Messbares biochemisches Profil aus Harzbestandteilen und Terpenen — deutlich aussagekräftiger als pauschale „Indica/Sativa“-Etiketten.",
+    "en_file": "01-genetics-and-botany.md",
+    "de_file": "01-genetik-und-botanik.md"
+  },
+  {
+    "en_cat": "Botany & Canopy Training",
+    "de_cat": "Botanik & Pflanzenführung",
+    "en_term": "Genotype vs. Phenotype",
+    "de_term": "Genotyp vs. Phänotyp",
+    "en_def": "Genotype (G) is the fixed DNA blueprint; Phenotype (P = G + E + G×E) is the actual plant expression shaped by your tent environment (E).",
+    "de_def": "Genotyp (G) ist der feste DNA-Bauplan; Phänotyp (P = G + E + G×E) ist die tatsächliche Ausprägung unter deinem Zeltklima (E).",
+    "en_file": "01-genetics-and-botany.md",
+    "de_file": "01-genetik-und-botanik.md"
+  },
+  {
+    "en_cat": "Botany & Canopy Training",
+    "de_cat": "Botanik & Pflanzenführung",
+    "en_term": "Lollipopping",
+    "de_term": "Lollipopping",
+    "en_def": "Removing shaded, weak lower shoots around flowering day 18–21 to improve under-canopy airflow and concentrate resources into top colas.",
+    "de_def": "Entfernen schwacher, beschatteter unterer Triebe um Blütetag 18–21 für bessere Luftzirkulation und Fokus auf die Hauptblüten.",
+    "en_file": "06-training-and-canopy.md",
+    "de_file": "06-training-und-pflanzenfuehrung.md"
+  },
+  {
+    "en_cat": "Botany & Canopy Training",
+    "de_cat": "Botanik & Pflanzenführung",
+    "en_term": "LST / Topping / Mainlining",
+    "de_term": "LST / Topping / Mainlining",
+    "en_def": "Low-Stress Training (gentle bending/tying), Topping (removing the main tip above a node), and Mainlining (symmetrical manifold framing).",
+    "de_def": "Low-Stress-Training (sanftes Biegen/Binden), Topping (Kappen der Hauptspitze über einem Nodium) und Mainlining (symmetrischer Grundaufbau).",
+    "en_file": "06-training-and-canopy.md",
+    "de_file": "06-training-und-pflanzenfuehrung.md"
+  },
+  {
+    "en_cat": "Botany & Canopy Training",
+    "de_cat": "Botanik & Pflanzenführung",
+    "en_term": "Node",
+    "de_term": "Nodium (Blattknoten)",
+    "en_def": "Point along the stem where fan leaves and lateral branches emerge; internode spacing reflects light intensity and DIF.",
+    "de_def": "Stelle am Stängel, an der Blätter und Seitentriebe entspringen; der Internodienabstand spiegelt Lichtstärke und DIF wider.",
+    "en_file": "01-genetics-and-botany.md",
+    "de_file": "01-genetik-und-botanik.md"
+  },
+  {
+    "en_cat": "Botany & Canopy Training",
+    "de_cat": "Botanik & Pflanzenführung",
+    "en_term": "SCROG / SOG",
+    "de_term": "SCROG / SOG",
+    "en_def": "Screen of Green (weaving fewer plants horizontally under a trellis net) vs. Sea of Green (many small plants flipped early into single-cola bloom).",
+    "de_def": "Screen of Green (wenige Pflanzen flächig unter einem Netz) vs. Sea of Green (viele kleine Pflanzen, früh als Einzeltriebe in die Blüte).",
+    "en_file": "06-training-and-canopy.md",
+    "de_file": "06-training-und-pflanzenfuehrung.md"
+  },
+  {
+    "en_cat": "Botany & Canopy Training",
+    "de_cat": "Botanik & Pflanzenführung",
+    "en_term": "Stretch",
+    "de_term": "Stretch",
+    "en_def": "Rapid vertical stem elongation (1.5×–3×) driven by gibberellins during the first 2–3 weeks after switching to flowering.",
+    "de_def": "Schnelles Höhenwachstum (1,5×–3×) durch Gibberelline in den ersten 2–3 Wochen nach Blüteeinleitung.",
+    "en_file": "01-genetics-and-botany.md",
+    "de_file": "01-genetik-und-botanik.md"
+  },
+  {
+    "en_cat": "Substrates, Irrigation & Nutrients",
+    "de_cat": "Substrate, Bewässerung & Nährstoffe",
+    "en_term": "Cal-Mag",
+    "de_term": "Cal-Mag",
+    "en_def": "Supplemental Calcium (Ca) and Magnesium (Mg), commonly needed with soft/RO water, buffered coco coir, and intense full-spectrum LEDs.",
+    "de_def": "Ergänzung mit Kalzium (Ca) und Magnesium (Mg), häufig nötig bei weichem/Osmosewasser, Coco-Substrat und starken Vollspektrum-LEDs.",
+    "en_file": "04-substrates-and-root-zone.md",
+    "de_file": "04-substrate-und-wurzelzone.md"
+  },
+  {
+    "en_cat": "Substrates, Irrigation & Nutrients",
+    "de_cat": "Substrate, Bewässerung & Nährstoffe",
+    "en_term": "CEC (Cation Exchange Capacity)",
+    "de_term": "KAK / CEC (Kationenaustauschkapazität)",
+    "en_def": "A substrate's ability to hold and release positively charged nutrient ions (Ca²⁺, Mg²⁺, K⁺); high in soil/coco, near zero in rockwool.",
+    "de_def": "Fähigkeit eines Substrats, positiv geladene Nährstoff-Ionen (Ca²⁺, Mg²⁺, K⁺) zu puffern; hoch in Erde/Coco, nahe null in Steinwolle.",
+    "en_file": "04-substrates-and-root-zone.md",
+    "de_file": "04-substrate-und-wurzelzone.md"
+  },
+  {
+    "en_cat": "Substrates, Irrigation & Nutrients",
+    "de_cat": "Substrate, Bewässerung & Nährstoffe",
+    "en_term": "Crop Steering",
+    "de_term": "Crop Steering",
+    "en_def": "Using irrigation timing, pulse volume, and dryback depth to steer plants toward vegetative growth (smaller drybacks) or generative flower stacking (deeper drybacks).",
+    "de_def": "Gezielte Lenkung über Bewässerungszeiten, Pulsmengen und Dryback-Tiefe in Richtung vegetatives Wachstum oder generativen Blütenaufbau.",
+    "en_file": "04-substrates-and-root-zone.md",
+    "de_file": "04-substrate-und-wurzelzone.md"
+  },
+  {
+    "en_cat": "Substrates, Irrigation & Nutrients",
+    "de_cat": "Substrate, Bewässerung & Nährstoffe",
+    "en_term": "Dryback",
+    "de_term": "Dryback",
+    "en_def": "Controlled decline in substrate moisture (VWC) between irrigation events, pulling fresh oxygen into the root zone.",
+    "de_def": "Kontrollierter Rückgang der Substratfeuchte (VWC) zwischen zwei Gießvorgängen, um frischen Sauerstoff an die Wurzeln zu ziehen.",
+    "en_file": "04-substrates-and-root-zone.md",
+    "de_file": "04-substrate-und-wurzelzone.md"
+  },
+  {
+    "en_cat": "Substrates, Irrigation & Nutrients",
+    "de_cat": "Substrate, Bewässerung & Nährstoffe",
+    "en_term": "EC (mS/cm) & PPM",
+    "de_term": "EC (mS/cm) & PPM",
+    "en_def": "Electrical conductivity measuring total dissolved mineral salts; PPM scales vary by meter (500, 640, or 700 × EC), so EC is the universal standard.",
+    "de_def": "Elektrische Leitfähigkeit als Maß für gelöste Nährsalze; PPM-Skalen unterscheiden sich je nach Messgerät (500, 640 oder 700 × EC), daher ist EC eindeutig.",
+    "en_file": "05-nutrients-ph-and-ec.md",
+    "de_file": "05-naehrstoffe-ph-und-ec.md"
+  },
+  {
+    "en_cat": "Substrates, Irrigation & Nutrients",
+    "de_cat": "Substrate, Bewässerung & Nährstoffe",
+    "en_term": "Living Soil",
+    "de_term": "Living Soil",
+    "en_def": "Biologically active organic soil bed where microbes and mycorrhizae break down solid amendments; prefers steady moderate moisture (35–48% VWC) and zero runoff.",
+    "de_def": "Biologisch aktives organisches Erdbeet, in dem Mikroben und Mykorrhiza feste Dünger aufschließen; bevorzugt gleichmäßige Feuchte (35–48% VWC) ohne Drain.",
+    "en_file": "04-substrates-and-root-zone.md",
+    "de_file": "04-substrate-und-wurzelzone.md"
+  },
+  {
+    "en_cat": "Substrates, Irrigation & Nutrients",
+    "de_cat": "Substrate, Bewässerung & Nährstoffe",
+    "en_term": "Lockout",
+    "de_term": "Lockout (Nährstoffsperre)",
+    "en_def": "Inability of roots to absorb nutrients that are physically present in the medium, usually caused by out-of-range pH, excess EC salt buildup, or mineral antagonism.",
+    "de_def": "Wurzeln können vorhandene Nährstoffe nicht aufnehmen — meist durch falschen pH, zu hohe EC-Salzanreicherung oder Nährstoff-Antagonismus.",
+    "en_file": "05-nutrients-ph-and-ec.md",
+    "de_file": "05-naehrstoffe-ph-und-ec.md"
+  },
+  {
+    "en_cat": "Substrates, Irrigation & Nutrients",
+    "de_cat": "Substrate, Bewässerung & Nährstoffe",
+    "en_term": "Mobile vs. Immobile Nutrients",
+    "de_term": "Mobile vs. Immobile Nährstoffe",
+    "en_def": "Mobile elements (N, P, K, Mg) relocate from older lower leaves to new growth (deficiencies start low); immobile elements (Ca, S, Fe) cannot relocate (deficiencies start high).",
+    "de_def": "Mobile Elemente (N, P, K, Mg) wandern von alten Blättern nach oben (Mangel startet unten); immobile (Ca, S, Fe) wandern nicht (Mangel startet oben).",
+    "en_file": "05-nutrients-ph-and-ec.md",
+    "de_file": "05-naehrstoffe-ph-und-ec.md"
+  },
+  {
+    "en_cat": "Substrates, Irrigation & Nutrients",
+    "de_cat": "Substrate, Bewässerung & Nährstoffe",
+    "en_term": "pH",
+    "de_term": "pH-Wert",
+    "en_def": "Acidity/alkalinity of the root-zone solution (6.0–6.8 in soil, 5.6–6.2 in coco/hydro); outside this window key macro- and micronutrients precipitate out.",
+    "de_def": "Säure-/Basengrad der Nährlösung (6,0–6,8 in Erde, 5,6–6,2 in Coco/Hydro); außerhalb dieses Fensters fallen wichtige Nährstoffe aus.",
+    "en_file": "05-nutrients-ph-and-ec.md",
+    "de_file": "05-naehrstoffe-ph-und-ec.md"
+  },
+  {
+    "en_cat": "Substrates, Irrigation & Nutrients",
+    "de_cat": "Substrate, Bewässerung & Nährstoffe",
+    "en_term": "RO (Reverse Osmosis) Water",
+    "de_term": "RO- / Osmosewasser",
+    "en_def": "Membrane-filtered water near 0.0 mS/cm EC; often blended with tap water to reach a clean 0.2–0.4 mS/cm base.",
+    "de_def": "Membran-gefiltertes Wasser nahe 0,0 mS/cm EC; wird oft mit Leitungswasser auf eine saubere Basis von 0,2–0,4 mS/cm verschnitten.",
+    "en_file": "05-nutrients-ph-and-ec.md",
+    "de_file": "05-naehrstoffe-ph-und-ec.md"
+  },
+  {
+    "en_cat": "Substrates, Irrigation & Nutrients",
+    "de_cat": "Substrate, Bewässerung & Nährstoffe",
+    "en_term": "Runoff / Drain",
+    "de_term": "Drain / Runoff",
+    "en_def": "Excess nutrient solution draining from the bottom of mineral/coco pots (10–20%) to flush accumulated salts and measure root-zone EC/pH.",
+    "de_def": "Überschüssige Nährlösung (10–20%), die bei Mineral-/Coco-Töpfen unten abläuft, um Salze auszuspülen und Wurzelzonen-EC/pH zu prüfen.",
+    "en_file": "04-substrates-and-root-zone.md",
+    "de_file": "04-substrate-und-wurzelzone.md"
+  },
+  {
+    "en_cat": "Substrates, Irrigation & Nutrients",
+    "de_cat": "Substrate, Bewässerung & Nährstoffe",
+    "en_term": "VWC (Volumetric Water Content, %)",
+    "de_term": "VWC (Volumetrischer Wassergehalt, %)",
+    "en_def": "Percentage of substrate volume occupied by water, measured by soil-moisture probes for Pulse & Soak automation.",
+    "de_def": "Wasseranteil am Substratvolumen, gemessen durch Bodenfeuchtesonden für den Pulse-&-Soak-Autopiloten.",
+    "en_file": "04-substrates-and-root-zone.md",
+    "de_file": "04-substrate-und-wurzelzone.md"
+  },
+  {
+    "en_cat": "Diagnostics, Pests & Harvest",
+    "de_cat": "Diagnose, Schädlinge & Ernte",
+    "en_term": "60/60 Drying",
+    "de_term": "60/60-Trocknung",
+    "en_def": "Classic US rule of thumb (60 °F ≈ 15.5 °C / 60% RH) for slow 10–14 day drying; KrautControl targets a practical indoor 18–20 °C & 55–60% RH in the same drying-VPD window.",
+    "de_def": "Klassische US-Faustformel (60 °F ≈ 15,5 °C / 60% rF) für langsames Trocknen über 10–14 Tage; KrautControl nutzt wohnraumtaugliche 18–20 °C & 55–60% rF im selben VPD-Fenster.",
+    "en_file": "08-harvest-drying-and-curing.md",
+    "de_file": "08-ernte-trocknung-und-curing.md"
+  },
+  {
+    "en_cat": "Diagnostics, Pests & Harvest",
+    "de_cat": "Diagnose, Schädlinge & Ernte",
+    "en_term": "aw (Water Activity)",
+    "de_term": "aw (Wasseraktivität)",
+    "en_def": "Free, unbound moisture available to mold inside dried flowers (aw ≈ sealed jar RH / 100); target 0.58–0.62 (58–62% RH).",
+    "de_def": "Freies, für Schimmel verfügbares Wasser in getrockneten Blüten (aw ≈ Glas-rF / 100); Zielbereich 0,58–0,62 (58–62% rF).",
+    "en_file": "08-harvest-drying-and-curing.md",
+    "de_file": "08-ernte-trocknung-und-curing.md"
+  },
+  {
+    "en_cat": "Diagnostics, Pests & Harvest",
+    "de_cat": "Diagnose, Schädlinge & Ernte",
+    "en_term": "Botrytis (Bud Rot)",
+    "de_term": "Botrytis (Grauschimmel / Budrot)",
+    "en_def": "Aggressive gray mold thriving inside dense late-flower colas when RH exceeds ~60% or dew-point condensation occurs.",
+    "de_def": "Aggressiver Schimmelpilz tief in dichten Spätblüte-Colas bei rF über ~60% oder Taupunkt-Kondensation.",
+    "en_file": "03-climate-vpd-and-airflow.md",
+    "de_file": "03-klima-vpd-und-luftfuehrung.md"
+  },
+  {
+    "en_cat": "Diagnostics, Pests & Harvest",
+    "de_cat": "Diagnose, Schädlinge & Ernte",
+    "en_term": "Burping",
+    "de_term": "Burpen (Lüften)",
+    "en_def": "Briefly opening airtight curing jars (5–15 min) during the first weeks whenever jar RH rises to >= 64% to vent excess moisture.",
+    "de_def": "Kurzes Öffnen luftdichter Curing-Gläser (5–15 Min.) in den ersten Wochen, sobald die Glas-rF auf >= 64% steigt.",
+    "en_file": "08-harvest-drying-and-curing.md",
+    "de_file": "08-ernte-trocknung-und-curing.md"
+  },
+  {
+    "en_cat": "Diagnostics, Pests & Harvest",
+    "de_cat": "Diagnose, Schädlinge & Ernte",
+    "en_term": "Case Hardening",
+    "de_term": "Case Hardening",
+    "en_def": "Rapid drying (< 5 days in dry/warm air) that crisps the outer bud shell while trapping moisture and harsh chlorophyll inside.",
+    "de_def": "Zu schnelles Trocknen (< 5 Tage in warmer/trockener Luft), das die Außenschicht knusprig versiegelt, während innen Feuchte und Chlorophyll stecken bleiben.",
+    "en_file": "08-harvest-drying-and-curing.md",
+    "de_file": "08-ernte-trocknung-und-curing.md"
+  },
+  {
+    "en_cat": "Diagnostics, Pests & Harvest",
+    "de_cat": "Diagnose, Schädlinge & Ernte",
+    "en_term": "HLVd (Hop Latent Viroid, HpLVd)",
+    "de_term": "HLVd (Hop Latent Viroid, HpLVd)",
+    "en_def": "Systemic viroid spread mainly via unsterilized shears or infected clones, causing brittle stems, stunted growth, and weak resin (\"dudding\").",
+    "de_def": "Systemisches Viroid, übertragen v. a. über unsterile Scheren oder befallene Stecklinge; führt zu spröden Ästen, Kümmerwuchs und schwachem Harz.",
+    "en_file": "07-diagnostics-pests-and-ipm.md",
+    "de_file": "07-diagnose-schaedlinge-und-ipm.md"
+  },
+  {
+    "en_cat": "Diagnostics, Pests & Harvest",
+    "de_cat": "Diagnose, Schädlinge & Ernte",
+    "en_term": "IPM (Integrated Pest Management)",
+    "de_term": "IPM (Integrierter Pflanzenschutz)",
+    "en_def": "Layered prevention routine — quarantine, clean tools, yellow/blue sticky traps, weekly leaf-underside scouting, and beneficial predators before sprays.",
+    "de_def": "Gestufte Prävention aus Quarantäne, sauberen Werkzeugen, Gelb-/Blautafeln, wöchentlicher Blattunterseiten-Kontrolle und Nützlingen.",
+    "en_file": "07-diagnostics-pests-and-ipm.md",
+    "de_file": "07-diagnose-schaedlinge-und-ipm.md"
+  },
+  {
+    "en_cat": "Diagnostics, Pests & Harvest",
+    "de_cat": "Diagnose, Schädlinge & Ernte",
+    "en_term": "Powdery Mildew (PM)",
+    "de_term": "Echter Mehltau (PM)",
+    "en_def": "Surface fungal pathogen forming white flour-like patches, favored by stagnant air and wide day/night RH swings.",
+    "de_def": "Oberflächlicher Pilzbefall mit weißen mehlartigen Inseln, begünstigt durch stehende Luft und starke Tag-/Nacht-rF-Schwankungen.",
+    "en_file": "07-diagnostics-pests-and-ipm.md",
+    "de_file": "07-diagnose-schaedlinge-und-ipm.md"
+  },
+  {
+    "en_cat": "Diagnostics, Pests & Harvest",
+    "de_cat": "Diagnose, Schädlinge & Ernte",
+    "en_term": "Trichomes",
+    "de_term": "Trichome",
+    "en_def": "Microscopic stalked resin glands on bracts and sugar leaves whose heads shift from clear → cloudy/milky → amber as harvest ripeness progresses.",
+    "de_def": "Mikroskopische gestielte Harzdrüsen auf Brakteen und Zuckerblättern, deren Köpfe von klar → milchig → bernsteinfarben reifen.",
+    "en_file": "08-harvest-drying-and-curing.md",
+    "de_file": "08-ernte-trocknung-und-curing.md"
+  },
+  {
+    "en_cat": "KrautControl Concepts",
+    "de_cat": "KrautControl-Konzepte",
+    "en_term": "Advisor / Shadow Mode",
+    "de_term": "Advisor- / Shadow-Modus",
+    "en_def": "Risk-free observation mode where KrautControl runs the full physics engine and shows live recommendations without switching any hardware.",
+    "de_def": "Risikofreier Beobachtungsmodus, in dem die komplette Physik-Engine Empfehlungen berechnet, ohne ein einziges Gerät zu schalten.",
+    "en_file": "glossary.md",
+    "de_file": "glossar.md"
+  },
+  {
+    "en_cat": "KrautControl Concepts",
+    "de_cat": "KrautControl-Konzepte",
+    "en_term": "Manual Override Hold",
+    "de_term": "Manual Override Hold",
+    "en_def": "Automatic pause window (default 30 min) triggered via Home Assistant event.context whenever you adjust a bound actuator manually.",
+    "de_def": "Automatische Pausenzeit (Standard 30 Min.), die über Home Assistants event.context greift, sobald du einen Aktor manuell verstellst.",
+    "en_file": "glossary.md",
+    "de_file": "glossar.md"
+  },
+  {
+    "en_cat": "KrautControl Concepts",
+    "de_cat": "KrautControl-Konzepte",
+    "en_term": "Pre-Dark Purge",
+    "de_term": "Pre-Dark Purge",
+    "en_def": "Automatic exhaust boost during the final 20 min before lights-off (when intake air is drier in g/m³) to blunt the Night RH Spike.",
+    "de_def": "Automatischer Abluft-Schub in den letzten 20 Min. vor Licht-aus (bei trockenerer Zuluft in g/m³), um den Nacht-rF-Spike abzufangen.",
+    "en_file": "03-climate-vpd-and-airflow.md",
+    "de_file": "03-klima-vpd-und-luftfuehrung.md"
+  },
+  {
+    "en_cat": "KrautControl Concepts",
+    "de_cat": "KrautControl-Konzepte",
+    "en_term": "Priority Stack (P0–P4)",
+    "de_term": "Prioritäten-Hierarchie (P0–P4)",
+    "en_def": "Strict deterministic safety hierarchy from P0 (leak/fire shutoffs) and P1 (mold/thermal dimming) down to P3 (VPD/climate) and P4 (quiet hours/comfort).",
+    "de_def": "Strikte deterministische Sicherheitsordnung von P0 (Leck-/Überhitzungs-Notaus) und P1 (Schimmel/Dimmen) bis P3 (VPD/Klima) und P4 (Nachtruhe/Komfort).",
+    "en_file": "glossary.md",
+    "de_file": "glossar.md"
+  },
+  {
+    "en_cat": "KrautControl Concepts",
+    "de_cat": "KrautControl-Konzepte",
+    "en_term": "Pulse & Soak",
+    "de_term": "Pulse & Soak",
+    "en_def": "Closed-loop irrigation strategy firing short metered water pulses followed by mandatory soak pauses while verifying ΔVWC sensor response.",
+    "de_def": "Regelkreis-Bewässerung mit kurzen dosierten Pulsen und Pflicht-Einwirkpausen inkl. ΔVWC-Reaktionsprüfung.",
+    "en_file": "04-substrates-and-root-zone.md",
+    "de_file": "04-substrate-und-wurzelzone.md"
+  },
+  {
+    "en_cat": "KrautControl Concepts",
+    "de_cat": "KrautControl-Konzepte",
+    "en_term": "Tending / Maintenance Pause",
+    "de_term": "Wartungs- / Pflegemodus (Tending)",
+    "en_def": "Timed pause (30 min button or optional door contact) that suspends misting/CO₂, dims blinding LEDs to 15%, and holds gentle exhaust while you work in the tent.",
+    "de_def": "Zeitgesteuerte Pause (30 Min.-Button oder optionaler Türkontakt), die Befeuchtung/CO₂ pausiert, grelle LEDs auf 15% dimmt und sanfte Abluft hält.",
+    "en_file": "glossary.md",
+    "de_file": "glossar.md"
+  }
+];
+
 function esc(val) {
   return String(val ?? "")
     .replace(/&/g, "&amp;")
@@ -1195,6 +1748,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
     this._langManual = false;
     this._geneticsManual = false;
     this._tab = "diagnostics";
+    this._handbookMode = "chapters";
     this._zoneId = "lower";
     this._symptomId = "n_def";
     this._genetics = "photoperiod";
@@ -1683,6 +2237,70 @@ class KrautControlFieldGuideCard extends HTMLElement {
 
   _renderChapters(t, lang) {
     const q = this._search.trim().toLowerCase();
+    const isGlossary = this._handbookMode === "glossary";
+    const toggleHtml = `
+      <div class="pill-row" style="margin-bottom: 10px;">
+        <button class="pill ${!isGlossary ? "active" : ""}" data-hbmode="chapters">${esc(t.hb_chapters)}</button>
+        <button class="pill ${isGlossary ? "active" : ""}" data-hbmode="glossary">${esc(t.hb_glossary)}</button>
+      </div>
+    `;
+
+    if (isGlossary) {
+      const matchedTerms = GLOSSARY_TERMS.filter((item) => {
+        if (!q) return true;
+        const hay = [
+          item.en_term,
+          item.de_term,
+          item.en_def,
+          item.de_def,
+          item.en_cat,
+          item.de_cat,
+        ]
+          .join(" ")
+          .toLowerCase();
+        return hay.includes(q);
+      });
+      const glossFile = lang === "de" ? "glossar.md" : "glossary.md";
+      const rows =
+        matchedTerms.length > 0
+          ? matchedTerms
+              .map((item) => {
+                const term = lang === "de" ? item.de_term : item.en_term;
+                const def = lang === "de" ? item.de_def : item.en_def;
+                const cat = lang === "de" ? item.de_cat : item.en_cat;
+                const file = lang === "de" ? item.de_file : item.en_file;
+                return `
+                  <div class="chapter-card">
+                    <div class="chapter-head">
+                      <strong>${esc(term)}</strong>
+                      <span class="badge-soft">${esc(cat)}</span>
+                    </div>
+                    <p class="hint" style="margin: 4px 0 6px;">${esc(def)}</p>
+                    <a class="link-btn" href="${esc(this._docsUrl(file))}" target="_blank" rel="noopener noreferrer">${esc(t.read_chapter)} ↗</a>
+                  </div>
+                `;
+              })
+              .join("")
+          : `<p class="hint">${esc(t.no_glossary_matches)}</p>`;
+      return `
+        <div class="section-block">
+          ${toggleHtml}
+          <input
+            id="in-search"
+            class="search-input"
+            type="search"
+            aria-label="${esc(t.glossary_search_placeholder)}"
+            placeholder="${esc(t.glossary_search_placeholder)}"
+            value="${esc(this._search)}"
+          />
+          <div class="chapter-grid">${rows}</div>
+          <p class="hint" style="margin-top: 10px;">
+            <a class="link-btn" href="${esc(this._docsUrl(glossFile))}" target="_blank" rel="noopener noreferrer">${esc(t.open_glossary)} ↗</a>
+          </p>
+        </div>
+      `;
+    }
+
     const matched = CHAPTERS_QUICK.filter((ch) => {
       if (!q) return true;
       const hay = [
@@ -1723,6 +2341,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
 
     return `
       <div class="section-block">
+        ${toggleHtml}
         <input
           id="in-search"
           class="search-input"
@@ -2142,6 +2761,16 @@ class KrautControlFieldGuideCard extends HTMLElement {
         const next = btn.getAttribute("data-tab");
         if (next) {
           this._tab = next;
+          this._render();
+        }
+      });
+    });
+
+    root.querySelectorAll("[data-hbmode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextMode = btn.getAttribute("data-hbmode");
+        if (nextMode === "chapters" || nextMode === "glossary") {
+          this._handbookMode = nextMode;
           this._render();
         }
       });

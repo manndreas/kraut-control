@@ -1,6 +1,6 @@
 # 06 — Training & Pflanzenführung
 
-[🏠 Handbuch-Start](./README.md) · [🌐 English](../en/06-training-and-canopy.md) · [← 05 Nährstoffe, pH & EC](./05-naehrstoffe-ph-und-ec.md) · [07 Diagnose & IPM →](./07-diagnose-schaedlinge-und-ipm.md)
+[🏠 Handbuch-Start](./README.md) · [📖 Glossar](./glossar.md) · [🌐 English](../en/06-training-and-canopy.md) · [← 05 Nährstoffe, pH & EC](./05-naehrstoffe-ph-und-ec.md) · [07 Diagnose & IPM →](./07-diagnose-schaedlinge-und-ipm.md)
 
 **Lesezeit:** ~5 Min. · **Passende Tech-Doku:** [Steuerung & Entitäten](../../CONTROLS.md)
 

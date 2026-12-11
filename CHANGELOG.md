@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Dedicated bilingual Glossary & in-card search:** Promoted the short inline
+  glossary in `docs/guide/{en,de}/README.md` into dedicated 54-term bilingual
+  glossary pages (`docs/guide/en/glossary.md` & `docs/guide/de/glossar.md`)
+  grouped across 6 topics with chapter links and footer links across all 22
+  chapters, and added a compact **Chapters | Glossary** toggle with instant
+  search inside the **Handbook** tab of `custom:kraut-control-field-guide-card`.
 - **Setup Capabilities Overview & Data-Driven Hardware Advisor:** Added a
   deterministic 10-subsystem hardware capability matrix (`Not configured` /
   `Passive` / `On / Off` / `Stepped` / `Variable / Dimmable`) and compact

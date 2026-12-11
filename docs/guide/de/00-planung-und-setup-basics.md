@@ -1,6 +1,6 @@
 # 00 — Planung & Setup-Basics
 
-[🏠 Handbuch-Start](./README.md) · [🌐 English](../en/00-planning-and-setup-basics.md) · [Weiter: 01 Genetik & Botanik →](./01-genetik-und-botanik.md)
+[🏠 Handbuch-Start](./README.md) · [📖 Glossar](./glossar.md) · [🌐 English](../en/00-planning-and-setup-basics.md) · [Weiter: 01 Genetik & Botanik →](./01-genetik-und-botanik.md)
 
 **Lesezeit:** ~6 Min. · **Passende Tech-Doku:** [Setup-Guide](../../SETUP.md)
 

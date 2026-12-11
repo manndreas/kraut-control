@@ -1,6 +1,6 @@
 # 09 — Wissenschaft vs. Bro-Science
 
-[🏠 Handbuch-Start](./README.md) · [🌐 English](../en/09-science-vs-bro-science.md) · [← 08 Ernte, Trocknung & Curing](./08-ernte-trocknung-und-curing.md)
+[🏠 Handbuch-Start](./README.md) · [📖 Glossar](./glossar.md) · [🌐 English](../en/09-science-vs-bro-science.md) · [← 08 Ernte, Trocknung & Curing](./08-ernte-trocknung-und-curing.md)
 
 **Lesezeit:** ~5 Min. · **Passende Tech-Doku:** [Phasen & VPD](../../PHASES_AND_VPD.md)
 

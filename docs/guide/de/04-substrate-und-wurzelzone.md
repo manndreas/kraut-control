@@ -1,6 +1,6 @@
 # 04 — Substrate & Wurzelzone
 
-[🏠 Handbuch-Start](./README.md) · [🌐 English](../en/04-substrates-and-root-zone.md) · [← 03 Klima & VPD](./03-klima-vpd-und-luftfuehrung.md) · [05 Nährstoffe, pH & EC →](./05-naehrstoffe-ph-und-ec.md)
+[🏠 Handbuch-Start](./README.md) · [📖 Glossar](./glossar.md) · [🌐 English](../en/04-substrates-and-root-zone.md) · [← 03 Klima & VPD](./03-klima-vpd-und-luftfuehrung.md) · [05 Nährstoffe, pH & EC →](./05-naehrstoffe-ph-und-ec.md)
 
 **Lesezeit:** ~6 Min. · **Passende Tech-Doku:** [Modulare Bewässerung](../../IRRIGATION.md)
 

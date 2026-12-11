@@ -1,6 +1,6 @@
 # 09 — Science vs. Bro-Science
 
-[🏠 Guide Home](./README.md) · [🌐 Deutsch](../de/09-wissenschaft-vs-bro-science.md) · [← 08 Harvest, Drying & Curing](./08-harvest-drying-and-curing.md)
+[🏠 Guide Home](./README.md) · [📖 Glossary](./glossary.md) · [🌐 Deutsch](../de/09-wissenschaft-vs-bro-science.md) · [← 08 Harvest, Drying & Curing](./08-harvest-drying-and-curing.md)
 
 **Reading time:** ~5 min · **Related tech doc:** [Phases & VPD](../../PHASES_AND_VPD.md)
 

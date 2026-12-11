@@ -1,6 +1,6 @@
 # 03 — Klima, VPD & Luftführung
 
-[🏠 Handbuch-Start](./README.md) · [🌐 English](../en/03-climate-vpd-and-airflow.md) · [← 02 Licht](./02-licht-und-photosynthese.md) · [04 Substrate →](./04-substrate-und-wurzelzone.md)
+[🏠 Handbuch-Start](./README.md) · [📖 Glossar](./glossar.md) · [🌐 English](../en/03-climate-vpd-and-airflow.md) · [← 02 Licht](./02-licht-und-photosynthese.md) · [04 Substrate →](./04-substrate-und-wurzelzone.md)
 
 **Lesezeit:** ~6 Min. · **Passende Tech-Doku:** [Phasen & VPD](../../PHASES_AND_VPD.md)
 

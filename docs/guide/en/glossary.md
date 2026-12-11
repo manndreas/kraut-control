@@ -1,0 +1,85 @@
+# Kraut Growing Glossary (English)
+
+[🏠 Guide Home](./README.md) · [🌐 Deutsch](../de/glossar.md) · [🏠 KrautControl Home](../../../README.md)
+
+Quick alphabetical-by-topic reference for the horticulture, physics, and **KrautControl** terms used across the dashboard and handbook.
+
+**Jump to:** [Climate & Airflow](#climate-psychrometrics--airflow) · [Light & Photoperiod](#light--photoperiod) · [Botany & Training](#botany--canopy-training) · [Substrates & Nutrients](#substrates-irrigation--nutrients) · [Diagnostics & Harvest](#diagnostics-pests--harvest) · [KrautControl Terms](#krautcontrol-concepts)
+
+---
+
+## Climate, Psychrometrics & Airflow
+
+- **Absolute Humidity (`g/m³`):** Actual mass of water vapor per cubic meter of air, independent of temperature. Determines whether intake air can physically dry a warmer tent ([Ch. 03](./03-climate-vpd-and-airflow.md), [Ch. 10](./10-physics-formulas-and-control-theory.md)).
+- **AKF (Activated Carbon Filter):** Exhaust odor filter packed with microporous carbon. Above `~68% RH`, water vapor clogs pores and accelerates filter wear ([Ch. 00](./00-planning-and-setup-basics.md), [Ch. 10](./10-physics-formulas-and-control-theory.md)).
+- **Dew Point & Dew-Point Spread (`°C`):** The temperature where air hits `100% RH` and condenses into liquid water. Keeping `T_leaf - T_dew_point` above `2.5–3.5 °C` prevents *Botrytis* condensation on buds ([Ch. 03](./03-climate-vpd-and-airflow.md), [Ch. 10](./10-physics-formulas-and-control-theory.md)).
+- **DIF (`T_day - T_night`):** Difference between daytime and nighttime canopy temperatures. A smaller or zero DIF during Stretch reduces excessive internode elongation ([Ch. 03](./03-climate-vpd-and-airflow.md), [Ch. 06](./06-training-and-canopy.md)).
+- **KWL / HRV (Room Ventilation):** Mechanical whole-room heat-recovery ventilation that exchanges indoor air with outdoor air, coordinated by KrautControl's Lung-Room arbiter ([Ch. 00](./00-planning-and-setup-basics.md), [Ch. 03](./03-climate-vpd-and-airflow.md)).
+- **Leaf VPD (`kPa`):** Vapor pressure deficit between the saturated leaf interior (at leaf temperature, typically `~1.5 °C` cooler than air under LEDs) and surrounding tent air — the primary driver of transpiration ([Ch. 03](./03-climate-vpd-and-airflow.md), [Ch. 10](./10-physics-formulas-and-control-theory.md)).
+- **Lung Room:** The room surrounding your growbox that supplies intake air and receives tent exhaust; conditioning the Lung Room stabilizes one or multiple tents smoothly ([Ch. 00](./00-planning-and-setup-basics.md), [Ch. 03](./03-climate-vpd-and-airflow.md)).
+- **Magnus Equation:** Psychrometric formula (Alduchov-Eskridge constants) used by KrautControl to compute saturation vapor pressure, Leaf VPD, and dew point offline ([Ch. 10](./10-physics-formulas-and-control-theory.md)).
+- **Negative Pressure:** Slight vacuum inside the tent (walls pull gently inward) maintained by continuous minimum exhaust so all odor exits through the AKF ([Ch. 00](./00-planning-and-setup-basics.md), [Ch. 03](./03-climate-vpd-and-airflow.md)).
+- **Night RH Spike:** Rapid jump in relative humidity after lights-off as cooling air holds less moisture at constant `g/m³`; mitigated by Pre-Dark Purge ([Ch. 03](./03-climate-vpd-and-airflow.md)).
+- **Stomata:** Microscopic pores on the underside of leaves that regulate `CO₂` uptake and water transpiration; they open under light and close in darkness or extreme VPD ([Ch. 02](./02-light-and-photosynthesis.md), [Ch. 03](./03-climate-vpd-and-airflow.md)).
+- **Transpiration:** Evaporation of water through leaf stomata, pulling water and immobile nutrients like Calcium upward through the xylem while cooling the leaf ([Ch. 03](./03-climate-vpd-and-airflow.md), [Ch. 05](./05-nutrients-ph-and-ec.md)).
+
+## Light & Photoperiod
+
+- **Autoflower:** Day-neutral genetics that flower automatically by age (`~3–4` weeks) rather than night length, keeping an `18/6` or `20/4` light schedule across bloom ([Ch. 01](./01-genetics-and-botany.md)).
+- **DLI (Daily Light Integral, `mol/m²/d`):** Cumulative daily dose of photosynthetic photons hitting the canopy: `PPFD × hours_on × 0.0036` ([Ch. 02](./02-light-and-photosynthesis.md), [Ch. 10](./10-physics-formulas-and-control-theory.md)).
+- **PAR / ePAR (`400–700` / `400–750 nm`):** Photosynthetically Active Radiation wavelength band driving plant photosynthesis; ePAR includes far-red (`700–750 nm`) Emerson enhancement ([Ch. 02](./02-light-and-photosynthesis.md)).
+- **Photoperiodic:** Short-day genetics that remain vegetative under `18/6` light and initiate flowering once uninterrupted dark periods reach `12 h` (`12/12`) ([Ch. 01](./01-genetics-and-botany.md)).
+- **PPFD (`µmol/m²/s`):** Instantaneous photosynthetic photon flux density measured at canopy height; target values scale with photoperiod hours to hit daily DLI ([Ch. 02](./02-light-and-photosynthesis.md)).
+- **Tacoing / Light Stress:** Upward curling ("canoeing") of upper leaf margins and pale tops caused by excessive PPFD, radiant heat, or high VPD ([Ch. 02](./02-light-and-photosynthesis.md), [Ch. 07](./07-diagnostics-pests-and-ipm.md)).
+
+## Botany & Canopy Training
+
+- **Apical Dominance:** Hormonal (auxin) suppression of lower side shoots by the main central tip; broken by LST or Topping to build an even multi-cola canopy ([Ch. 06](./06-training-and-canopy.md)).
+- **Bracts:** Small teardrop-shaped leaf structures enveloping each individual flower (often colloquially called "calyxes"); densest site of resin trichomes ([Ch. 01](./01-genetics-and-botany.md), [Ch. 08](./08-harvest-drying-and-curing.md)).
+- **Chemotype:** A plant's measurable biochemical profile of resin compounds and terpenes — far more informative than broad "Indica/Sativa" folklore ([Ch. 01](./01-genetics-and-botany.md), [Ch. 09](./09-science-vs-bro-science.md)).
+- **Genotype vs. Phenotype:** Genotype (`G`) is the fixed DNA blueprint; Phenotype (`P = G + E + G×E`) is the actual plant expression shaped by your tent environment (`E`) ([Ch. 01](./01-genetics-and-botany.md)).
+- **Lollipopping:** Removing shaded, weak lower shoots around flowering day `18–21` to improve under-canopy airflow and concentrate resources into top colas ([Ch. 06](./06-training-and-canopy.md)).
+- **LST / Topping / Mainlining:** Low-Stress Training (gentle bending/tying), Topping (removing the main tip above a node), and Mainlining (symmetrical manifold framing) ([Ch. 06](./06-training-and-canopy.md)).
+- **Node:** Point along the stem where fan leaves and lateral branches emerge; internode spacing reflects light intensity and DIF ([Ch. 01](./01-genetics-and-botany.md), [Ch. 06](./06-training-and-canopy.md)).
+- **SCROG / SOG:** Screen of Green (weaving fewer plants horizontally under a trellis net) vs. Sea of Green (many small plants flipped early into single-cola bloom) ([Ch. 06](./06-training-and-canopy.md)).
+- **Stretch:** Rapid vertical stem elongation (`1.5×–3×`) driven by gibberellins during the first `2–3` weeks after switching to flowering ([Ch. 01](./01-genetics-and-botany.md), [Ch. 06](./06-training-and-canopy.md)).
+
+## Substrates, Irrigation & Nutrients
+
+- **Cal-Mag:** Supplemental Calcium (`Ca`) and Magnesium (`Mg`), commonly needed with soft/RO water, buffered coco coir, and intense full-spectrum LEDs ([Ch. 04](./04-substrates-and-root-zone.md), [Ch. 05](./05-nutrients-ph-and-ec.md)).
+- **CEC (Cation Exchange Capacity):** A substrate's ability to hold and release positively charged nutrient ions (`Ca²⁺`, `Mg²⁺`, `K⁺`); high in soil/coco, near zero in rockwool ([Ch. 04](./04-substrates-and-root-zone.md), [Ch. 05](./05-nutrients-ph-and-ec.md)).
+- **Crop Steering:** Using irrigation timing, pulse volume, and dryback depth to steer plants toward vegetative growth (smaller drybacks) or generative flower stacking (deeper drybacks) ([Ch. 04](./04-substrates-and-root-zone.md)).
+- **Dryback:** Controlled decline in substrate moisture (`VWC`) between irrigation events, pulling fresh oxygen into the root zone ([Ch. 04](./04-substrates-and-root-zone.md)).
+- **EC (`mS/cm`) & PPM:** Electrical conductivity measuring total dissolved mineral salts; PPM scales vary by meter (`500`, `640`, or `700 × EC`), so EC is the universal standard ([Ch. 05](./05-nutrients-ph-and-ec.md)).
+- **Living Soil:** Biologically active organic soil bed where microbes and mycorrhizae break down solid amendments; prefers steady moderate moisture (`35–48% VWC`) and zero runoff ([Ch. 04](./04-substrates-and-root-zone.md)).
+- **Lockout:** Inability of roots to absorb nutrients that are physically present in the medium, usually caused by out-of-range pH, excess EC salt buildup, or mineral antagonism ([Ch. 05](./05-nutrients-ph-and-ec.md), [Ch. 07](./07-diagnostics-pests-and-ipm.md)).
+- **Mobile vs. Immobile Nutrients:** Mobile elements (`N, P, K, Mg`) relocate from older lower leaves to new growth (deficiencies start **low**); immobile elements (`Ca, S, Fe`) cannot relocate (deficiencies start **high**) ([Ch. 05](./05-nutrients-ph-and-ec.md)).
+- **pH:** Acidity/alkalinity of the root-zone solution (`6.0–6.8` in soil, `5.6–6.2` in coco/hydro); outside this window key macro- and micronutrients precipitate out ([Ch. 05](./05-nutrients-ph-and-ec.md)).
+- **RO (Reverse Osmosis) Water:** Membrane-filtered water near `0.0 mS/cm` EC; often blended with tap water to reach a clean `0.2–0.4 mS/cm` base ([Ch. 05](./05-nutrients-ph-and-ec.md)).
+- **Runoff / Drain:** Excess nutrient solution draining from the bottom of mineral/coco pots (`10–20%`) to flush accumulated salts and measure root-zone EC/pH ([Ch. 04](./04-substrates-and-root-zone.md), [Ch. 05](./05-nutrients-ph-and-ec.md)).
+- **VWC (Volumetric Water Content, `%`):** Percentage of substrate volume occupied by water, measured by soil-moisture probes for Pulse & Soak automation ([Ch. 04](./04-substrates-and-root-zone.md)).
+
+## Diagnostics, Pests & Harvest
+
+- **`60/60` Drying:** Classic US rule of thumb (`60 °F ≈ 15.5 °C` / `60% RH`) for slow `10–14` day drying; KrautControl targets a practical indoor `18–20 °C` & `55–60% RH` in the same drying-VPD window ([Ch. 08](./08-harvest-drying-and-curing.md)).
+- **`aw` (Water Activity):** Free, unbound moisture available to mold inside dried flowers (`aw ≈ sealed jar RH / 100`); target `0.58–0.62` (`58–62% RH`) ([Ch. 08](./08-harvest-drying-and-curing.md)).
+- ***Botrytis* (Bud Rot):** Aggressive gray mold thriving inside dense late-flower colas when RH exceeds `~60%` or dew-point condensation occurs ([Ch. 03](./03-climate-vpd-and-airflow.md), [Ch. 07](./07-diagnostics-pests-and-ipm.md)).
+- **Burping:** Briefly opening airtight curing jars (`5–15 min`) during the first weeks whenever jar RH rises to `>= 64%` to vent excess moisture ([Ch. 08](./08-harvest-drying-and-curing.md)).
+- **Case Hardening:** Rapid drying (`< 5` days in dry/warm air) that crisps the outer bud shell while trapping moisture and harsh chlorophyll inside ([Ch. 08](./08-harvest-drying-and-curing.md)).
+- **HLVd (Hop Latent Viroid, *HpLVd*):** Systemic viroid spread mainly via unsterilized shears or infected clones, causing brittle stems, stunted growth, and weak resin ("dudding") ([Ch. 07](./07-diagnostics-pests-and-ipm.md)).
+- **IPM (Integrated Pest Management):** Layered prevention routine — quarantine, clean tools, yellow/blue sticky traps, weekly leaf-underside scouting, and beneficial predators before sprays ([Ch. 07](./07-diagnostics-pests-and-ipm.md)).
+- **Powdery Mildew (PM):** Surface fungal pathogen forming white flour-like patches, favored by stagnant air and wide day/night RH swings ([Ch. 07](./07-diagnostics-pests-and-ipm.md)).
+- **Trichomes:** Microscopic stalked resin glands on bracts and sugar leaves whose heads shift from clear → cloudy/milky → amber as harvest ripeness progresses ([Ch. 08](./08-harvest-drying-and-curing.md)).
+
+## KrautControl Concepts
+
+- **Advisor / Shadow Mode:** Risk-free observation mode where KrautControl runs the full physics engine and shows live recommendations without switching any hardware ([Setup Guide](../../SETUP.md)).
+- **Manual Override Hold:** Automatic pause window (default `30 min`) triggered via Home Assistant `event.context` whenever you adjust a bound actuator manually ([Controls](../../CONTROLS.md)).
+- **Pre-Dark Purge:** Automatic exhaust boost during the final `20 min` before lights-off (when intake air is drier in `g/m³`) to blunt the Night RH Spike ([Phases & VPD](../../PHASES_AND_VPD.md), [Ch. 03](./03-climate-vpd-and-airflow.md)).
+- **Priority Stack (`P0`–`P4`):** Strict deterministic safety hierarchy from `P0` (leak/fire shutoffs) and `P1` (mold/thermal dimming) down to `P3` (VPD/climate) and `P4` (quiet hours/comfort) ([Phases & VPD](../../PHASES_AND_VPD.md)).
+- **Pulse & Soak:** Closed-loop irrigation strategy firing short metered water pulses followed by mandatory soak pauses while verifying `ΔVWC` sensor response ([Irrigation](../../IRRIGATION.md), [Ch. 04](./04-substrates-and-root-zone.md)).
+- **Tending / Maintenance Pause:** Timed pause (`30 min` button or optional door contact) that suspends misting/CO₂, dims blinding LEDs to `15%`, and holds gentle exhaust while you work in the tent ([Controls](../../CONTROLS.md)).
+
+---
+
+[🏠 Guide Home](./README.md) · [🌐 Deutsch](../de/glossar.md) · [Start Reading: 00 — Planning & Setup Basics →](./00-planning-and-setup-basics.md)
