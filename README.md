@@ -30,8 +30,8 @@ mold, and flood safety first.
 | 🏠 **Multi-tent & shared rooms** | `1..N` independent growboxes; tents sharing a Lung Room are arbitrated automatically so devices never work against each other. |
 | 🛡️ **Safety first** | A strict 5-tier priority stack, device-fault detection, Repair wizards, and an importable critical-alert blueprint. |
 | 🫙 **Drying & curing** | Dedicated `60/60` drying profile, 24 h equilibrium detection, and BLE jar hygrometers with burp alerts. |
-| 📊 **Dashboard, runs & reports** | Auto-generated sidebar dashboard, grow-run lifecycle and history, daily camera snapshots with timelapse GIFs, and `JSON` / `Markdown` / `CSV` exports. |
-| 📖 **Kraut Field Guide** | A bilingual (EN / DE), science-backed growing handbook — built into the dashboard with leaf-symptom triage and live calculators. |
+| 📊 **Dashboard, runs & reports** | Auto-generated sidebar dashboard with dedicated Lung-Room tab and native Home Assistant Activity Log, grow-run history, daily camera snapshots with timelapse GIFs, and `JSON` / `Markdown` / `CSV` exports. |
+| 📖 **Kraut Field Guide** | A bilingual (EN / DE), science-backed growing handbook — built into the dashboard with live tent comparisons, illustrated symptom triage, calculators, glossary, and a data-driven Hardware Advisor. |
 
 ## How It Works
 
@@ -85,9 +85,12 @@ target value matches KrautControl's built-in profiles.
 - 📗 [Kraut-Praxis-Handbuch (Deutsch)](./docs/guide/de/README.md)
 
 Inside Home Assistant, the **Field Guide** dashboard tab adds interactive
-leaf-symptom and pest triage, PPFD ↔ DLI and Leaf-VPD / dew-point calculators
-prefilled with live tent values, and phase-specific tips on every growbox
-cockpit.
+leaf-symptom and pest triage (27 cases with schematic illustrations), live
+*Actual vs. Target* tent comparisons, four live calculators (PPFD ↔ DLI, Leaf
+VPD / dew-point, Night-Spike & `g/m³` air-exchange, and EC ↔ PPM / RO water
+mix), a searchable glossary, phase-specific cockpit tips, and a data-driven
+**My Setup & Hardware Advisor** that suggests brand-neutral upgrades only when
+real runtime data shows a climate bottleneck.
 
 ## Getting Started
 
@@ -165,7 +168,8 @@ it can be used.
 - **Automations:** Native triggers and conditions for `condensation_risk`,
   `dark_period_light_leak`, `device_fault`, `irrigation_lockout`,
   `curing_burp_needed`, and `drying_equilibrium_ready`, plus service actions
-  for run lifecycle, snapshots, and data export.
+  for run lifecycle, snapshots, data export, and an opt-in read-only AI grow
+  check.
 - **Languages:** Full English and German localization across flows, entities,
   Activity Log, dashboard, Setup Advisor, and Field Guide (with centralized JSON
   translation catalogs so additional community languages can be added without
