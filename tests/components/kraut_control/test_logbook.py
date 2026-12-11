@@ -163,9 +163,12 @@ def test_activity_debouncer_continuous_ramps_and_binary() -> None:
         is True
     )
 
-    # Continuous command with None level transitions cleanly & clear() resets history
+    # Continuous command with None level transitions cleanly & forget()/clear() reset history
     assert deb.should_log_command(_cmd(actuator_id="fan.c", level_pct=None)) is True
     assert deb.should_log_command(_cmd(actuator_id="fan.c", level_pct=None)) is False
+    assert deb.should_log_command(_cmd(actuator_id="fan.c", level_pct=30.0)) is True
+    assert deb.should_log_command(_cmd(actuator_id="fan.c", level_pct=30.0)) is False
+    deb.forget("fan.c")
     assert deb.should_log_command(_cmd(actuator_id="fan.c", level_pct=30.0)) is True
     deb.clear()
     assert deb.should_log_command(_cmd(actuator_id="fan.c", level_pct=30.0)) is True
@@ -448,5 +451,190 @@ async def test_logbook_platform_and_end_to_end_activity_events(
         assert logbook_cards[0]["hours_to_show"] == 24
         assert "sensor.logbook_tent_controller_status" in logbook_cards[0]["entities"]
         assert "sensor.south_bedroom_room_status" in logbook_cards[0]["entities"]
+    finally:
+        unsub()
+
+
+async def test_logbook_irrigation_safety_and_lung_room_debouncer_resets(
+    hass: HomeAssistant,
+) -> None:
+    """Verify irrigation P0/P1 safety events, Lung-Room holds, and KWL restore debouncer reset."""
+    from custom_components.kraut_control.const import (
+        CONF_DAILY_MAX_SECONDS,
+        CONF_INTERVAL_HOURS,
+        CONF_IRRIGATION_ACTUATOR,
+        CONF_IRRIGATION_MODE,
+        CONF_MAX_PULSE_WATCHDOG_SECONDS,
+        CONF_PULSE_SECONDS,
+        CONF_ROOM_VENTILATION_ENTITY,
+        CONF_SUBSTRATE_TYPE,
+        CONF_ZONE_NAME,
+        IRRIGATION_MODE_INTERVAL,
+        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    )
+    from custom_components.kraut_control.engine import (
+        IrrigationZonePersistentState,
+        IrrigationZoneStatus,
+        OperatingMode,
+    )
+
+    async def _noop(_call: ServiceCall) -> None:
+        return None
+
+    for dom, srvs in (
+        ("fan", ("turn_on", "turn_off", "set_percentage")),
+        ("switch", ("turn_on", "turn_off")),
+    ):
+        for srv in srvs:
+            if not hass.services.has_service(dom, srv):
+                hass.services.async_register(dom, srv, _noop)
+
+    hass.states.async_set("sensor.lb2_t", "24.5")
+    hass.states.async_set("sensor.lb2_h", "60.0")
+    hass.states.async_set("sensor.lb2_room_t", "22.0")
+    hass.states.async_set("sensor.lb2_room_h", "68.0")
+    hass.states.async_set("fan.lb2_kwl", "on", {"percentage": 30, "supported_features": 1})
+    hass.states.async_set("switch.lb2_pump", "off")
+
+    captured: list[Event[dict[str, Any]]] = []
+
+    @callback
+    def _on_activity(event: Event[dict[str, Any]]) -> None:
+        captured.append(event)
+
+    unsub = hass.bus.async_listen(EVENT_KRAUT_CONTROL_ACTIVITY, _on_activity)
+    try:
+        entry = MockConfigEntry(
+            domain=DOMAIN,
+            version=CONFIG_ENTRY_VERSION,
+            minor_version=CONFIG_ENTRY_MINOR_VERSION,
+            entry_id="01KRAUTLOGBOOKENTRY00002",
+            unique_id="logbook_tent_2",
+            title="Logbook Tent 2",
+            data={
+                CONF_NAME: "Logbook Tent 2",
+                CONF_TEMP_SENSORS: ["sensor.lb2_t"],
+                CONF_HUMIDITY_SENSORS: ["sensor.lb2_h"],
+                CONF_GENETICS_TYPE: "photoperiod",
+                CONF_INITIAL_PHASE: "early_flower",
+                CONF_PHASE_DAY: 10,
+                CONF_LIGHTS_ON_TIME: "06:00:00",
+                CONF_CARBON_FILTER_INSTALLED: True,
+                CONF_CIRCULATION_FANS: [],
+                CONF_OPERATING_MODE: "autopilot",
+            },
+            subentries_data=[
+                {
+                    "subentry_id": "01KRAUTLOGBOOKSUBLR00002",
+                    "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                    "title": "KWL Room",
+                    "unique_id": "kwl_room",
+                    "data": {
+                        CONF_ROOM_NAME: "KWL Room",
+                        CONF_ROOM_TEMP_SENSORS: ["sensor.lb2_room_t"],
+                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.lb2_room_h"],
+                        CONF_ROOM_VENTILATION_ENTITY: "fan.lb2_kwl",
+                    },
+                },
+                {
+                    "subentry_id": "01KRAUTLOGBOOKSUBIRR0002",
+                    "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                    "title": "Pot Zone",
+                    "unique_id": "pot_zone",
+                    "data": {
+                        CONF_ZONE_NAME: "Pot Zone",
+                        CONF_IRRIGATION_ACTUATOR: "switch.lb2_pump",
+                        CONF_SUBSTRATE_TYPE: "standard_soil",
+                        CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+                        CONF_INTERVAL_HOURS: 24,
+                        CONF_PULSE_SECONDS: 20,
+                        CONF_DAILY_MAX_SECONDS: 60,
+                        CONF_MAX_PULSE_WATCHDOG_SECONDS: 30,
+                    },
+                },
+            ],
+        )
+        entry.add_to_hass(hass)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+        coord = entry.runtime_data.coordinator
+
+        # 1) First P1 room mold boost logs on KWL
+        kwl_boosts_1 = sum(
+            1
+            for e in captured
+            if e.data.get("kind") == "actuator" and e.data.get("target_entity_id") == "fan.lb2_kwl"
+        )
+        assert kwl_boosts_1 == 1
+
+        # 2) Room RH drops -> KWL restores transient snapshot & forgets debouncer state
+        hass.states.async_set("sensor.lb2_room_h", "45.0")
+        hass.states.async_set("sensor.lb2_h", "48.0")
+        await coord.async_refresh()
+        await hass.async_block_till_done()
+
+        # 3) Room RH spikes again -> second identical KWL boost MUST log again (not suppressed!)
+        hass.states.async_set("sensor.lb2_room_h", "68.0")
+        await coord.async_refresh()
+        await hass.async_block_till_done()
+        kwl_boosts_2 = sum(
+            1
+            for e in captured
+            if e.data.get("kind") == "actuator" and e.data.get("target_entity_id") == "fan.lb2_kwl"
+        )
+        assert kwl_boosts_2 == 2
+
+        # 4) Shared Lung-Room manual hold (non-emergency RH) logs once on lung_room_status
+        hass.states.async_set("sensor.lb2_room_h", "45.0")
+        room_key = coord._room_key
+        assert room_key is not None
+        room_rt = coord._domain_arbiter._rooms[room_key]
+        room_rt.override_tracker._holds_until_utc["fan.lb2_kwl"] = datetime(
+            2099, 1, 1, 0, 0, tzinfo=UTC
+        )
+        await coord.async_refresh()
+        await hass.async_block_till_done()
+        room_hold_events = [
+            e
+            for e in captured
+            if e.data.get("kind") == "manual_hold"
+            and e.data.get("target_entity_id") == "fan.lb2_kwl"
+        ]
+        assert len(room_hold_events) == 1
+        assert room_hold_events[0].data.get("entity_id") == "sensor.kwl_room_room_status"
+        await coord.async_resume_autopilot()
+        await hass.async_block_till_done()
+
+        # 5) Irrigation P1 safety event (no-VWC lockout) logs on irrigation_status (rising edge)
+        coord.stored_state.irrigation_zones["01KRAUTLOGBOOKSUBIRR0002"] = (
+            IrrigationZonePersistentState(
+                locked_status=IrrigationZoneStatus.LOCKED_NO_MOISTURE_RESPONSE,
+            )
+        )
+        await coord.async_refresh()
+        await hass.async_block_till_done()
+        irr_safety = [
+            e
+            for e in captured
+            if e.data.get("kind") == "safety"
+            and str(e.data.get("reason_key", "")).startswith("irrigation_no_vwc_response")
+        ]
+        assert len(irr_safety) == 1
+        assert irr_safety[0].data.get("entity_id") == "sensor.pot_zone_irrigation_status"
+        # Standing lockout does not spam on subsequent ticks
+        await coord.async_refresh()
+        await hass.async_block_till_done()
+        irr_safety_after = [
+            e
+            for e in captured
+            if e.data.get("kind") == "safety"
+            and str(e.data.get("reason_key", "")).startswith("irrigation_no_vwc_response")
+        ]
+        assert len(irr_safety_after) == 1
+
+        # 6) Standby clears room debouncer cleanly
+        await coord.async_set_operating_mode(OperatingMode.STANDBY)
+        await hass.async_block_till_done()
     finally:
         unsub()

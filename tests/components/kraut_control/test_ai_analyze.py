@@ -85,7 +85,19 @@ async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(
     card_default = dash_default["views"][-1]["sections"][0]["cards"][1]
     assert "ai_task_entity" not in card_default["tent_contexts"][0]
 
-    # 1) Calling service when ai_task.generate_data is not registered raises ai_task_unavailable
+    # 1) Calling service without return_response=True is rejected (SupportsResponse.ONLY)
+    from homeassistant.exceptions import HomeAssistantError
+
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_ANALYZE_GROWBOX,
+            {ATTR_ENTITY_ID: "sensor.ai_tent_controller_status"},
+            blocking=True,
+            return_response=False,
+        )
+
+    # 2) Calling service when ai_task.generate_data is not registered raises ai_task_unavailable
     with pytest.raises(ServiceValidationError) as err_unavail:
         await hass.services.async_call(
             DOMAIN,

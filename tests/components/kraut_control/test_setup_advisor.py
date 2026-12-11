@@ -423,3 +423,100 @@ async def test_export_includes_setup_advisor_section(hass: HomeAssistant) -> Non
     )
     md_ok = format_export_markdown([payload_ok])
     assert "no hardware upgrade needed ✓" in md_ok
+
+    # German locale formats decimals with comma in both warmup note and recommendation rationale
+    rep_de_warm = evaluate_setup_advisor(
+        hass,
+        entry,
+        unmet_demand=UnmetDemandCounters(observed_hours=12.5),
+        active_phase=GrowthPhase.EARLY_FLOWER,
+    )
+    md_de_warm = format_setup_advisor_markdown([rep_de_warm], language="de")
+    assert "`12,5 / 72 h`" in md_de_warm
+
+    rep_de_rec = evaluate_setup_advisor(
+        hass,
+        entry,
+        unmet_demand=UnmetDemandCounters(observed_hours=80.0, unmet_dehumidify_hours=10.0),
+        active_phase=GrowthPhase.EARLY_FLOWER,
+    )
+    md_de_rec = format_setup_advisor_markdown([rep_de_rec], language="de")
+    assert "12,5 %" in md_de_rec
+
+
+async def test_start_new_run_auto_export_preserves_previous_unmet_demand(
+    hass: HomeAssistant,
+    tmp_path: pytest.TempPathFactory,
+) -> None:
+    """Verify start_new_run with auto-export uses pre-reset unmet_demand for the archived run."""
+    import json
+    from pathlib import Path
+
+    from custom_components.kraut_control.const import (
+        CONF_AUTO_EXPORT_FORMAT,
+        CONF_AUTO_EXPORT_ON_FINISH,
+        EXPORT_FORMAT_JSON,
+    )
+
+    hass.config.config_dir = str(tmp_path)
+    hass.states.async_set("sensor.ar_t", "24.0")
+    hass.states.async_set("sensor.ar_h", "55.0")
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        entry_id="01KRAUTAUTOEXPORTADV0001",
+        unique_id="auto_export_adv_1",
+        title="Auto Export Tent",
+        data={
+            CONF_NAME: "Auto Export Tent",
+            CONF_TEMP_SENSORS: ["sensor.ar_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.ar_h"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_flower",
+            CONF_PHASE_DAY: 30,
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        options={
+            CONF_AUTO_EXPORT_ON_FINISH: True,
+            CONF_AUTO_EXPORT_FORMAT: EXPORT_FORMAT_JSON,
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    now = datetime(2026, 6, 20, 12, 0, tzinfo=UTC)
+    coord.stored_state.counters = PersistentCounters(
+        run_started_at=now - timedelta(days=30),
+        phase_started_at=now - timedelta(days=10),
+        last_tick_utc=now,
+        energy_kwh_current_run=42.0,
+        unmet_demand=UnmetDemandCounters(
+            observed_hours=100.0,
+            unmet_dehumidify_hours=25.0,
+        ),
+    )
+
+    await coord.async_start_new_run(initial_phase=GrowthPhase.SEEDLING, run_name="Run 2")
+    await hass.async_block_till_done()
+
+    # Counters for the new run are reset, while the exported file kept Run 1's advisor findings
+    assert coord.stored_state.counters.unmet_demand == UnmetDemandCounters()
+    last_summary = coord.stored_state.last_run_summary
+    assert last_summary is not None and last_summary.export_path is not None
+    raw_export = await hass.async_add_executor_job(
+        Path(last_summary.export_path).read_text,
+        "utf-8",
+    )
+    exported = json.loads(raw_export)
+    assert exported["setup_advisor"]["warmup_complete"] is True
+    assert exported["setup_advisor"]["observed_hours"] == 100.0
+    assert any(
+        r["code"] == "add_dehumidifier" for r in exported["setup_advisor"]["recommendations"]
+    )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 from pathlib import Path
@@ -75,6 +76,44 @@ def test_locale_files_parity_placeholders_enums_and_terminology() -> None:
     assert set(en_data["guide"]["substrates"]) == {s.value for s in SubstrateType}
     assert set(en_data["guide"]["chapters"]) == {c.key for c in CHAPTERS}
     assert {r.value for r in ActuatorRole} <= set(en_data["logbook"]["roles"])
+
+    # Every engine ActuatorCommand reason_key literal & SafetyEvent code base key must be localized
+    engine_dir = _LOCALE_DIR.parent / "engine"
+    known_reasons = set(en_data["logbook"]["reasons"])
+    missing_reasons: set[str] = set()
+    for py_path in sorted(engine_dir.glob("*.py")):
+        tree = ast.parse(py_path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "SafetyEvent"
+            ):
+                for kw in node.keywords:
+                    if kw.arg == "code":
+                        if isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
+                            base = kw.value.value.split(":", 1)[0]
+                            if base not in known_reasons:
+                                missing_reasons.add(base)
+                        elif isinstance(kw.value, ast.JoinedStr) and kw.value.values:
+                            first = kw.value.values[0]
+                            if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                                base = first.value.split(":", 1)[0]
+                                if base and base not in known_reasons:
+                                    missing_reasons.add(base)
+            if isinstance(node, ast.keyword) and node.arg == "reason_key":
+                for sub in ast.walk(node.value):
+                    if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                        if sub.value not in known_reasons:
+                            missing_reasons.add(sub.value)
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name) and "reason" in target.id:
+                        for sub in ast.walk(node.value):
+                            if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                                if sub.value not in known_reasons:
+                                    missing_reasons.add(sub.value)
+    assert not missing_reasons, f"Unlocalized engine logbook reasons: {sorted(missing_reasons)}"
 
 
 def test_i18n_helpers_normalization_fallbacks_and_formatting() -> None:

@@ -198,6 +198,8 @@ class KrautControlOptionsFlow(OptionsFlow):
                 store = KrautControlStore(self.hass, self.config_entry.entry_id)
                 state = await store.async_load()
                 now = dt_util.utcnow()
+                prev_unmet_demand = state.counters.unmet_demand
+                prev_phase = state.active_phase
                 archived_summary = apply_start_new_run(
                     self.hass,
                     self.config_entry,
@@ -216,6 +218,8 @@ class KrautControlOptionsFlow(OptionsFlow):
                         archived_summary,
                         save_export=None,
                         now=now,
+                        unmet_demand_override=prev_unmet_demand,
+                        advisor_phase_override=prev_phase,
                     )
                 await store.async_save(state)
 

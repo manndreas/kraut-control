@@ -23,7 +23,7 @@ from .const import (
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
     DEFAULT_NAME,
 )
-from .engine import GrowthPhase, OperatingMode, PersistentCounters
+from .engine import GrowthPhase, OperatingMode, PersistentCounters, UnmetDemandCounters
 from .export import async_build_growbox_export, async_save_export_file
 from .snapshots import async_generate_run_timelapse
 from .store import LastRunSummary, PhaseRecord, RunSnapshotRecord, StoredGrowboxState
@@ -233,6 +233,8 @@ async def async_maybe_auto_export(
     *,
     save_export: bool | None,
     now: datetime,
+    unmet_demand_override: UnmetDemandCounters | None = None,
+    advisor_phase_override: GrowthPhase | None = None,
 ) -> str | None:
     """Save an automatic run report when explicitly requested or enabled in options."""
     should_export = (
@@ -281,6 +283,8 @@ async def async_maybe_auto_export(
             include_statistics=True,
             include_timelapse=False,
             now_utc=now,
+            unmet_demand_override=unmet_demand_override,
+            advisor_phase_override=advisor_phase_override,
         )
         saved_path = await async_save_export_file(
             hass,

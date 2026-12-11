@@ -30,7 +30,7 @@ from .const import (
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
-from .engine.models import GrowthPhase
+from .engine.models import GrowthPhase, UnmetDemandCounters
 from .identifiers import entity_unique_id
 from .models import KrautControlConfigEntry
 from .setup_advisor import evaluate_setup_advisor
@@ -79,6 +79,8 @@ async def async_build_growbox_export(
     include_statistics: bool = True,
     include_timelapse: bool | None = None,
     now_utc: datetime | None = None,
+    unmet_demand_override: UnmetDemandCounters | None = None,
+    advisor_phase_override: GrowthPhase | None = None,
 ) -> dict[str, Any]:
     """Build a structured export payload for one growbox and selected run(s)."""
     now = now_utc or dt_util.utcnow()
@@ -171,8 +173,14 @@ async def async_build_growbox_export(
     advisor_report = evaluate_setup_advisor(
         hass,
         entry,
-        unmet_demand=state.counters.unmet_demand,
-        active_phase=state.active_phase,
+        unmet_demand=(
+            unmet_demand_override
+            if unmet_demand_override is not None
+            else state.counters.unmet_demand
+        ),
+        active_phase=(
+            advisor_phase_override if advisor_phase_override is not None else state.active_phase
+        ),
     )
 
     return {

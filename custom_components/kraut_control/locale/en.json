@@ -36,37 +36,52 @@
       "optimal": "optimal conditions",
       "idle": "target band reached",
       "standby": "standby mode",
+      "standby_monitoring": "standby monitoring",
       "sunrise_ramp": "sunrise ramp",
       "sunset_ramp": "sunset ramp",
       "photoperiod_day": "daytime photoperiod",
       "phase_light_preset": "phase light preset",
       "ppfd_target_loop": "PPFD target loop",
+      "ppfd_closed_loop": "PPFD target loop",
       "dark_period": "dark period",
       "drying_light_locked": "drying dark lock",
       "inspection_light_dim": "inspection light",
+      "inspection_light_active": "inspection light active",
+      "inspection_light_expired": "inspection light ended",
       "thermal_light_dimming": "thermal light dimming",
       "emergency_thermal_cutoff": "emergency over-temperature cutoff",
       "emergency_thermal_purge": "emergency thermal exhaust purge",
       "mold_guard_purge": "mold & dew-point guard purge",
       "mold_guard_circulation": "mold-guard airflow boost",
+      "humidity_spike_canopy_boost": "humidity-spike canopy airflow boost",
       "pre_dark_purge": "pre-dark moisture purge",
       "passive_exhaust_cooling": "passive exhaust cooling",
       "passive_exhaust_dehumidifying": "passive exhaust dehumidifying",
       "passive_exhaust_modulation": "passive humidity/VPD modulation",
+      "odor_baseline": "minimum odor-control exhaust",
+      "retain_heat_or_moisture": "exhaust held low to retain heat/moisture",
       "quiet_hours_exhaust_cap": "quiet-hours fan cap",
       "quiet_hours_circulation_cap": "quiet-hours circulation cap",
       "canopy_circulation": "canopy airflow",
+      "canopy_baseline_breeze": "canopy baseline airflow",
       "drying_gentle_circulation": "gentle drying circulation",
+      "drying_gentle_anti_case_hardening": "gentle drying circulation",
       "vpd_humidifying": "VPD humidification",
       "vpd_dehumidifying": "VPD / humidity removal",
+      "dehumidifying": "VPD / humidity removal",
       "dehumidifier_heat_trap_guard": "dehumidifier heat-trap guard",
       "heating": "canopy heating",
       "cooling": "active cooling",
+      "active_cooling": "active cooling",
       "mutual_exclusion_guard": "mutual exclusion guard",
+      "min_on_cycle_guard": "minimum on-time cycle guard",
+      "min_off_cycle_guard": "minimum off-time cycle guard",
       "paused_tending": "paused during tending",
       "tending_gentle_exhaust": "gentle tending exhaust",
       "tending_gentle_breeze": "gentle tending breeze",
       "paused_window_open": "paused while window open",
+      "window_open_pause": "paused while window open",
+      "coupled_room_assist": "coupled Lung-Room assist",
       "solar_heat_gain_shading": "solar heat-gain protection",
       "shading_open": "shading opened",
       "arbiter_room_dehumidify": "shared Lung-Room dehumidification",
@@ -76,10 +91,25 @@
       "arbiter_room_ventilation_boost": "Lung-Room ventilation boost",
       "arbiter_throttle_for_humidification": "ventilation throttled to preserve humidity",
       "active_irrigation_pulse": "irrigation pulse",
+      "interval_schedule_due": "scheduled irrigation interval",
+      "dryback_reached": "substrate dryback reached",
+      "crop_steering_next_pulse": "crop-steering follow-up pulse",
       "manual_water_now_pulse": "manual Water Now pulse",
       "pulse_complete": "irrigation pulse complete",
+      "soak_pause": "substrate soak pause",
+      "target_vwc_reached": "target soil moisture reached",
+      "advisor_observing": "advisor mode (observing)",
+      "awaiting_daytime_crop_steering_window": "waiting for daytime irrigation window",
       "emergency_leak_lockout": "water leak detected",
       "water_leak_detected": "water leak detected",
+      "irrigation_leak_lockout": "irrigation leak lockout",
+      "irrigation_pulse_watchdog": "irrigation max-pulse watchdog cutoff",
+      "irrigation_daily_cap": "daily irrigation runtime cap reached",
+      "irrigation_no_vwc_response": "no soil-moisture response lockout",
+      "irrigation_empty_reservoir": "irrigation reservoir empty / dry-run",
+      "reservoir_ec_drift": "reservoir EC outside target range",
+      "reservoir_ph_drift": "reservoir pH outside target range",
+      "reservoir_temp_drift": "reservoir water temperature outside target range",
       "high_temperature_dimming": "thermal light dimming active",
       "botrytis_mold_ceiling": "canopy mold / dew-point ceiling exceeded",
       "lung_room_mold_ceiling": "Lung-Room mold humidity ceiling exceeded",
@@ -91,8 +121,12 @@
       "flowering_dark_period_door_open": "tent door opened during flowering dark period",
       "critical_over_temperature": "critical canopy over-temperature",
       "grow_light_stuck_on": "grow light still drawing power in dark period",
+      "grow_light_no_power": "grow light drawing no power while scheduled on",
       "grow_light_failure": "grow light power drop while commanded on",
       "exhaust_fan_failure": "exhaust fan wattage failure",
+      "ppfd_sensor_occluded": "PPFD sensor reads zero while light is on",
+      "humidifier_tank_empty_or_idle": "humidifier tank empty or idle",
+      "dehumidifier_tank_empty_or_idle": "dehumidifier tank full or idle",
       "co2_enrichment": "CO2 enrichment",
       "co2_suspended_for_exhaust": "CO2 paused during high exhaust"
     },
@@ -160,8 +194,8 @@
       "col_tier": "Control tier",
       "col_details": "Details",
       "rec_heading": "Evidence-based upgrade recommendations",
-      "warmup_note": "Climate analysis warming up: `{observed:.1f} / {warmup:.0f} h` observed (excluding tending/door-open periods) — climate-driven hardware recommendations unlock once `{warmup:.0f} h` of telemetry are collected.",
-      "all_good": "Your current setup covers your room environment well (`{observed:.0f} h` observed) — no hardware upgrade needed ✓",
+      "warmup_note": "Climate analysis warming up: `{observed} / {warmup} h` observed (excluding tending/door-open periods) — climate-driven hardware recommendations unlock once `{warmup} h` of telemetry are collected.",
+      "all_good": "Your current setup covers your room environment well (`{observed} h` observed) — no hardware upgrade needed ✓",
       "recipes_link": "Brand-neutral Hardware Recipes",
       "ch00_link": "Chapter 00 — Planning & Setup Basics"
     },
@@ -199,31 +233,31 @@
       },
       "add_dehumidifier": {
         "title": "Dehumidifier (ideally placed in the Lung Room)",
-        "reason": "Canopy humidity exceeded target or exhaust drying saturated for {pct:.1f}% of the last {observed:.0f} h without an active dehumidifier."
+        "reason": "Canopy humidity exceeded target or exhaust drying saturated for {pct}% of the last {observed} h without an active dehumidifier."
       },
       "add_dome_or_humidifier": {
         "title": "Propagation dome or ultrasonic/evaporative humidifier",
-        "reason": "Seedling air was too dry for {pct:.1f}% of the last {observed:.0f} h — a simple dome or humidifier stabilizes early VPD."
+        "reason": "Seedling air was too dry for {pct}% of the last {observed} h — a simple dome or humidifier stabilizes early VPD."
       },
       "add_humidifier": {
         "title": "Humidifier",
-        "reason": "Leaf VPD was too dry for {pct:.1f}% of the last {observed:.0f} h without an active humidifier."
+        "reason": "Leaf VPD was too dry for {pct}% of the last {observed} h without an active humidifier."
       },
       "add_heater": {
         "title": "Tent heater or root-zone heat mat",
-        "reason": "Canopy temperature fell below the target band for {pct:.1f}% of the last {observed:.0f} h without an active heater."
+        "reason": "Canopy temperature fell below the target band for {pct}% of the last {observed} h without an active heater."
       },
       "upgrade_dimmable_light": {
         "title": "Dimmable grow LED (0–10 V / PWM)",
-        "reason": "Cooling saturated or canopy overheated for {pct:.1f}% of {observed:.0f} h — a dimmable LED unlocks automatic thermal dimming."
+        "reason": "Cooling saturated or canopy overheated for {pct}% of {observed} h — a dimmable LED unlocks automatic thermal dimming."
       },
       "upgrade_ec_exhaust": {
         "title": "Variable-speed EC inline exhaust fan",
-        "reason": "Heat exceeded passive capacity for {pct:.1f}% of {observed:.0f} h — variable EC airflow smooths temperature and noise."
+        "reason": "Heat exceeded passive capacity for {pct}% of {observed} h — variable EC airflow smooths temperature and noise."
       },
       "add_cooling_or_shading": {
         "title": "Window shading covers or Lung-Room cooling",
-        "reason": "Cooling saturated or thermal dimming triggered for {pct:.1f}% of {observed:.0f} h despite variable exhaust."
+        "reason": "Cooling saturated or thermal dimming triggered for {pct}% of {observed} h despite variable exhaust."
       },
       "add_lung_room_sensors": {
         "title": "Lung-Room temperature & humidity sensor",

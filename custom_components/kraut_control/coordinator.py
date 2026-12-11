@@ -292,6 +292,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self._last_snapshot_failure_utc: datetime | None = None
         self._activity_debouncer = ActivityDebouncer()
         self._logged_safety_codes: set[str] = set()
+        self._logged_irrigation_safety_codes: set[str] = set()
         self._logged_manual_holds: set[str] = set(state.manual_holds)
 
         lung_sub = self.lung_room_subentry
@@ -501,6 +502,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self.stored_state.inspection_light_until = None
         self.stored_state.manual_holds.clear()
         self._logged_manual_holds.clear()
+        self._activity_debouncer.clear()
         self.override_tracker.clear_hold()
         self._domain_arbiter.clear_room_holds(self._room_key)
         self._emit_lifecycle_activity(
@@ -702,6 +704,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
     ) -> None:
         """Archive any active run (without clobbering post-harvest archives) and start a fresh run."""
         now = dt_util.utcnow()
+        prev_unmet_demand = self.stored_state.counters.unmet_demand
+        prev_phase = self.stored_state.active_phase
         archived_summary = apply_start_new_run(
             self.hass,
             self.entry,
@@ -720,6 +724,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 archived_summary,
                 save_export=None,
                 now=now,
+                unmet_demand_override=prev_unmet_demand,
+                advisor_phase_override=prev_phase,
             )
         self._emit_lifecycle_activity(
             kind="run_started",
@@ -1120,7 +1126,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                         detail=z_name,
                     )
 
-        self._emit_safety_and_hold_activities(result, now_utc=now_utc)
+        self._emit_safety_and_hold_activities(result, irrigation_runtimes, now_utc=now_utc)
 
         default_next = now_utc + timedelta(seconds=DEFAULT_TICK_INTERVAL_SECONDS)
         contact_wakeup = result.next_wakeup_utc if result.next_wakeup_utc < default_next else None
@@ -1234,6 +1240,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
     def _emit_safety_and_hold_activities(
         self,
         result: TickResult,
+        irrigation_runtimes: dict[str, IrrigationZoneRuntime],
         *,
         now_utc: datetime,
     ) -> None:
@@ -1262,8 +1269,35 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 )
         self._logged_safety_codes = active_high_codes
 
-        # Newly latched manual override holds
+        # P0/P1 irrigation-zone safety events (rising edge on each zone device)
+        active_irr_codes: set[str] = set()
+        for z_id, rt in irrigation_runtimes.items():
+            for ev in rt.result.safety_events:
+                if not ev.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
+                    continue
+                active_irr_codes.add(ev.code)
+                if ev.code not in self._logged_irrigation_safety_codes:
+                    z_dev_id, z_status_eid = resolve_device_and_status_entity(
+                        self.hass,
+                        entry_id=self.entry.entry_id,
+                        status_key="irrigation_status",
+                        subentry_id=z_id,
+                    )
+                    async_fire_activity_event(
+                        self.hass,
+                        name=rt.config.name,
+                        kind="safety",
+                        reason_key=ev.code,
+                        entity_id=z_status_eid,
+                        device_id=z_dev_id,
+                        priority=priority_code(ev.priority),
+                    )
+        self._logged_irrigation_safety_codes = active_irr_codes
+
+        # Newly latched manual override holds (and forget debouncer state on hold start/expiry)
         active_holds = self.stored_state.manual_holds
+        for changed_id in self._logged_manual_holds ^ set(active_holds):
+            self._activity_debouncer.forget(changed_id)
         for act_id, hold_until in active_holds.items():
             if act_id in self._logged_manual_holds:
                 continue

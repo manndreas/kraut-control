@@ -884,15 +884,27 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
     assert synced_sub_b2.data[CONF_MIN_ROOM_TEMP_C] == 21.5
     assert synced_sub_b2.data[CONF_MAX_ROOM_TEMP_C] == 22.0
 
-    # Shared Lung Room is deduplicated across Tent A & Tent B (2 distinct rooms -> 6 sections, not 9)
+    # Shared Lung Room is deduplicated across Tent A & Tent B (2 distinct rooms -> 8 sections, not 12)
     from custom_components.kraut_control.frontend import build_dashboard_config
 
     shared_dash = build_dashboard_config(hass)
     lr_view = next(v for v in shared_dash["views"] if v["path"] == "lung-rooms")
     assert lr_view["title"] == "Lung Rooms"
-    assert len(lr_view["sections"]) == 6
+    assert len(lr_view["sections"]) == 8
     tents_md = lr_view["sections"][0]["cards"][-1]["content"]
     assert "Veg Tent" in tents_md and "Flower Tent" in tents_md
+    # Shared Lung Room Activity card + both sharing tents' Activity cards track both member statuses
+    shared_lr_logbook = lr_view["sections"][3]["cards"][1]
+    assert shared_lr_logbook["type"] == "logbook"
+    assert len(shared_lr_logbook["entities"]) == 2
+    veg_view = next(v for v in shared_dash["views"] if v["title"] == "Veg Tent")
+    flower_view = next(v for v in shared_dash["views"] if v["title"] == "Flower Tent")
+    veg_lb = next(c for s in veg_view["sections"] for c in s["cards"] if c.get("type") == "logbook")
+    flower_lb = next(
+        c for s in flower_view["sections"] for c in s["cards"] if c.get("type") == "logbook"
+    )
+    assert set(shared_lr_logbook["entities"]) <= set(veg_lb["entities"])
+    assert set(shared_lr_logbook["entities"]) <= set(flower_lb["entities"])
 
 
 async def test_irrigation_recipe_and_curing_subentries(hass: HomeAssistant) -> None:

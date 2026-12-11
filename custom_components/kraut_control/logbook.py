@@ -135,6 +135,10 @@ class ActivityDebouncer:
             return True
         return False
 
+    def forget(self, actuator_id: str) -> None:
+        """Forget tracked state for one actuator after external/manual/standby changes."""
+        self._last_by_actuator.pop(actuator_id, None)
+
     def clear(self) -> None:
         """Reset tracked actuator history."""
         self._last_by_actuator.clear()

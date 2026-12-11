@@ -75,6 +75,7 @@ class _SharedRoomRuntime:
     registered_entries: set[str] = field(default_factory=set)
     member_subentries: dict[str, tuple[str, str]] = field(default_factory=dict)
     activity_debouncer: ActivityDebouncer = field(default_factory=ActivityDebouncer)
+    logged_manual_holds: set[str] = field(default_factory=set)
     was_standby: bool = True
     last_result: LungRoomArbitrationResult | None = None
 
@@ -266,6 +267,9 @@ class LungRoomDomainCoordinator:
             activity_debouncer=(
                 existing.activity_debouncer if existing is not None else ActivityDebouncer()
             ),
+            logged_manual_holds=(
+                set(existing.logged_manual_holds) if existing is not None else set()
+            ),
             was_standby=existing.was_standby if existing is not None else True,
             last_result=existing.last_result if existing is not None else None,
         )
@@ -275,6 +279,8 @@ class LungRoomDomainCoordinator:
         """Clear manual override holds on shared Lung-Room actuators."""
         if room_key is not None and (room := self._rooms.get(room_key)) is not None:
             room.override_tracker.clear_hold()
+            room.logged_manual_holds.clear()
+            room.activity_debouncer.clear()
 
     def active_room_holds(
         self,
@@ -323,6 +329,7 @@ class LungRoomDomainCoordinator:
         if result.all_standby:
             if not room.was_standby:
                 room.was_standby = True
+                room.activity_debouncer.clear()
                 if room.ventilation_adapter is not None:
                     await room.ventilation_adapter.async_apply_standby(
                         room.standby_policy,
@@ -349,6 +356,7 @@ class LungRoomDomainCoordinator:
                     room.ventilation_adapter.clear_transient_snapshot()
                 else:
                     await room.ventilation_adapter.async_restore_transient_snapshot()
+                    room.activity_debouncer.forget(vent_id)
 
         primary_entry_id = (
             result.winning_growbox_id
@@ -386,6 +394,35 @@ class LungRoomDomainCoordinator:
                         to_state=to_st,
                         priority=priority_code(cmd.priority),
                     )
+
+        active_holds = room.override_tracker.active_holds(now_utc=now_utc)
+        for changed_id in room.logged_manual_holds ^ set(active_holds):
+            room.activity_debouncer.forget(changed_id)
+        if primary_entry_id is not None:
+            sub_id, room_title = room.member_subentries[primary_entry_id]
+            dev_id, status_eid = resolve_device_and_status_entity(
+                self._hass,
+                entry_id=primary_entry_id,
+                status_key="lung_room_status",
+                subentry_id=sub_id,
+            )
+            for act_id, hold_until in active_holds.items():
+                if act_id in room.logged_manual_holds:
+                    continue
+                hold_adapter = room.adapters.get(act_id)
+                mins = max(1, round((hold_until - now_utc).total_seconds() / 60.0))
+                async_fire_activity_event(
+                    self._hass,
+                    name=room_title,
+                    kind="manual_hold",
+                    reason_key="manual_hold_active",
+                    entity_id=status_eid,
+                    device_id=dev_id,
+                    role=hold_adapter.role.value if hold_adapter is not None else None,
+                    target_entity_id=act_id,
+                    detail=str(mins),
+                )
+        room.logged_manual_holds = set(active_holds)
         return result
 
     async def async_unregister_growbox(

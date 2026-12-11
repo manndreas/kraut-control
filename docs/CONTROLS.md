@@ -245,7 +245,7 @@ its run day, growth phase, and live climate telemetry on the active grow run
 Runs a strictly opt-in, **read-only** advisory growbox review via Home
 Assistant's native `ai_task.generate_data` action (supporting local Ollama
 models for 100% offline privacy as well as cloud providers), combining current
-run telemetry with an optional lights-on camera frame (`SupportsResponse.OPTIONAL`,
+run telemetry with an optional lights-on camera frame (`SupportsResponse.ONLY`,
 zero AI in the control loop, zero Recorder state bloat).
 
 - **Target:** Growbox entity, device, area, floor, or label

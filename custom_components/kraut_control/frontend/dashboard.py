@@ -189,10 +189,17 @@ def _entry_live_telemetry(entry: KrautControlConfigEntry) -> dict[str, float] | 
     if gb.temperature_c is not None and gb.leaf_temperature_c is not None:
         live["leaf_offset_c"] = round(gb.leaf_temperature_c - gb.temperature_c, 1)
     else:
-        live["leaf_offset_c"] = round(
-            float(entry.options.get(CONF_DAY_LEAF_TEMP_OFFSET_C, DEFAULT_DAY_LEAF_TEMP_OFFSET_C)),
-            1,
+        offset_key = (
+            CONF_DAY_LEAF_TEMP_OFFSET_C
+            if coord.data.result.is_lights_on
+            else CONF_NIGHT_LEAF_TEMP_OFFSET_C
         )
+        offset_default = (
+            DEFAULT_DAY_LEAF_TEMP_OFFSET_C
+            if coord.data.result.is_lights_on
+            else DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C
+        )
+        live["leaf_offset_c"] = round(float(entry.options.get(offset_key, offset_default)), 1)
     if gb.ppfd_umol is not None and gb.ppfd_umol > 0.0:
         live["ppfd"] = round(gb.ppfd_umol)
     if snap.targets.hours_on > 0.0:
@@ -214,6 +221,7 @@ def _build_tent_guide_context(
     eff = _entry_effective_targets(entry)
     eid_map: dict[str, Any] = {}
     for slot, key in (
+        ("status", "status"),
         ("temp", "canopy_temperature"),
         ("rh", "canopy_humidity"),
         ("vpd", "leaf_vpd"),
@@ -311,14 +319,19 @@ def _build_tent_guide_context(
             float(entry.options.get(CONF_DAY_LEAF_TEMP_OFFSET_C, DEFAULT_DAY_LEAF_TEMP_OFFSET_C)),
             1,
         ),
+        "night_leaf_offset_c": round(
+            float(
+                entry.options.get(CONF_NIGHT_LEAF_TEMP_OFFSET_C, DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C)
+            ),
+            1,
+        ),
+        "is_lights_on": bool(coord.data.result.is_lights_on) if coord.data is not None else True,
         "targets": targets_dict,
         "entities": eid_map,
     }
     raw_ai = entry.options.get(CONF_AI_TASK_ENTITY)
     if isinstance(raw_ai, str) and raw_ai.strip():
         ctx["ai_task_entity"] = raw_ai.strip()
-        if (status_eid := _lookup_entity_id(entity_reg, entry.entry_id, "status")) is not None:
-            eid_map["status"] = status_eid
     if (snap := _entry_live_telemetry(entry)) is not None:
         ctx["snapshot"] = snap
     return ctx
@@ -430,6 +443,21 @@ def build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
             )
         )
 
+    shared_room_status_eids: dict[str, list[str]] = {}
+    for entry in loaded_entries:
+        if (lung_sub := entry.runtime_data.coordinator.lung_room_subentry) is None:
+            continue
+        room_key = config_entry_unique_id(str(lung_sub.data.get(CONF_ROOM_NAME, lung_sub.title)))
+        if (
+            lr_eid := _lookup_entity_id(
+                entity_reg,
+                entry.entry_id,
+                "lung_room_status",
+                subentry_id=lung_sub.subentry_id,
+            )
+        ) is not None:
+            shared_room_status_eids.setdefault(room_key, []).append(lr_eid)
+
     for entry in loaded_entries:
         views.append(
             _build_growbox_view(
@@ -438,6 +466,7 @@ def build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
                 view_path=entry_paths[entry.entry_id],
                 labels=labels,
                 language=language,
+                shared_room_status_eids=shared_room_status_eids,
             )
         )
 
@@ -447,6 +476,7 @@ def build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
                 entity_reg,
                 loaded_entries,
                 labels=labels,
+                shared_room_status_eids=shared_room_status_eids,
             )
         )
 
@@ -750,6 +780,7 @@ def _build_lung_rooms_view(
     entries: list[KrautControlConfigEntry],
     *,
     labels: dict[str, str],
+    shared_room_status_eids: dict[str, list[str]],
 ) -> dict[str, Any]:
     """Build a capability-gated, room-key-deduplicated Lung Room(s) dashboard tab."""
     groups: dict[str, list[tuple[KrautControlConfigEntry, Any]]] = {}
@@ -762,7 +793,7 @@ def _build_lung_rooms_view(
 
     sections: list[dict[str, Any]] = []
     single_room_title: str | None = None
-    for members in groups.values():
+    for room_key, members in groups.items():
         primary_entry, primary_sub = members[0]
         psid = primary_sub.subentry_id
         room_title = str(primary_sub.data.get(CONF_ROOM_NAME, primary_sub.title))
@@ -911,6 +942,27 @@ def _build_lung_rooms_view(
             )
         sections.append({"type": "grid", "cards": hw_cards})
 
+        if room_logbook_eids := shared_room_status_eids.get(room_key):
+            sections.append(
+                {
+                    "type": "grid",
+                    "cards": [
+                        {
+                            "type": "heading",
+                            "heading": labels["activity"],
+                            "heading_style": "title",
+                            "icon": "mdi:history",
+                        },
+                        {
+                            "type": "logbook",
+                            "entities": list(room_logbook_eids),
+                            "hours_to_show": 24,
+                            "grid_options": {"columns": "full", "rows": "auto"},
+                        },
+                    ],
+                }
+            )
+
     title = (
         labels["lung_room"].format(title=single_room_title)
         if len(groups) == 1 and single_room_title is not None
@@ -934,6 +986,7 @@ def _build_growbox_view(
     view_path: str,
     labels: dict[str, str],
     language: str,
+    shared_room_status_eids: dict[str, list[str]],
 ) -> dict[str, Any]:
     runtime_data: KrautControlRuntimeData = entry.runtime_data
     coord = runtime_data.coordinator
@@ -1585,15 +1638,9 @@ def _build_growbox_view(
     logbook_entities: list[str] = []
     if (status_eid := _lookup_entity_id(entity_reg, entry.entry_id, "status")) is not None:
         logbook_entities.append(status_eid)
-    if (lung_sub := coord.lung_room_subentry) is not None and (
-        lr_status_eid := _lookup_entity_id(
-            entity_reg,
-            entry.entry_id,
-            "lung_room_status",
-            subentry_id=lung_sub.subentry_id,
-        )
-    ) is not None:
-        logbook_entities.append(lr_status_eid)
+    if (lung_sub := coord.lung_room_subentry) is not None:
+        room_key = config_entry_unique_id(str(lung_sub.data.get(CONF_ROOM_NAME, lung_sub.title)))
+        logbook_entities.extend(shared_room_status_eids.get(room_key, ()))
     for irr_sub in coord.irrigation_zone_subentries:
         if (
             irr_status_eid := _lookup_entity_id(

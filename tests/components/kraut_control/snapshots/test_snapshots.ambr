@@ -1413,6 +1413,28 @@
             ]),
             'type': 'grid',
           }),
+          dict({
+            'cards': list([
+              dict({
+                'heading': 'Activity',
+                'heading_style': 'title',
+                'icon': 'mdi:history',
+                'type': 'heading',
+              }),
+              dict({
+                'entities': list([
+                  'sensor.basement_room_room_status',
+                ]),
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
+                'hours_to_show': 24,
+                'type': 'logbook',
+              }),
+            ]),
+            'type': 'grid',
+          }),
         ]),
         'show_icon_and_title': True,
         'title': 'Lung Room · Basement Room',
@@ -1920,6 +1942,7 @@
                       'rh': 'sensor.snapshot_growbox_canopy_humidity',
                       'room_rh': 'sensor.basement_room_room_humidity',
                       'room_temp': 'sensor.basement_room_room_temperature',
+                      'status': 'sensor.snapshot_growbox_controller_status',
                       'temp': 'sensor.snapshot_growbox_canopy_temperature',
                       'vpd': 'sensor.snapshot_growbox_leaf_vpd',
                       'zones': list([
@@ -1932,7 +1955,9 @@
                     }),
                     'entry_id': '01KRAUTSNAPSHOTENTRY000000',
                     'genetics': 'photoperiod',
+                    'is_lights_on': False,
                     'name': 'Snapshot Growbox',
+                    'night_leaf_offset_c': 0.0,
                     'phase': 'early_flower',
                     'snapshot': dict({
                       'air_temp_c': 24.5,
@@ -4668,6 +4693,7 @@
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Controller status',
       'inspection_light_active': False,
       'inspection_light_ends_at': None,
+      'is_lights_on': False,
       'maintenance_pause_active': False,
       'manual_override_active': False,
       'manual_override_actuators': list([

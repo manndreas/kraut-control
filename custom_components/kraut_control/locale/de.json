@@ -36,37 +36,52 @@
       "optimal": "optimale Bedingungen",
       "idle": "Zielband erreicht",
       "standby": "Standby-Modus",
+      "standby_monitoring": "Standby-Überwachung",
       "sunrise_ramp": "Sonnenaufgangs-Rampe",
       "sunset_ramp": "Sonnenuntergangs-Rampe",
       "photoperiod_day": "Lichtphase (Tag)",
       "phase_light_preset": "Phasen-Lichtvorgabe",
       "ppfd_target_loop": "PPFD-Zielregelung",
+      "ppfd_closed_loop": "PPFD-Zielregelung",
       "dark_period": "Dunkelphase",
       "drying_light_locked": "Trocknungs-Dunkelsperre",
       "inspection_light_dim": "Inspektionslicht",
+      "inspection_light_active": "Inspektionslicht aktiv",
+      "inspection_light_expired": "Inspektionslicht beendet",
       "thermal_light_dimming": "thermisches Dimmen",
       "emergency_thermal_cutoff": "Notabschaltung wegen Übertemperatur",
       "emergency_thermal_purge": "Notlüftung wegen Übertemperatur",
       "mold_guard_purge": "Schimmel- & Taupunktschutz",
       "mold_guard_circulation": "Umluft-Schub gegen Schimmelrisiko",
+      "humidity_spike_canopy_boost": "Umluft-Schub bei Feuchtespitze",
       "pre_dark_purge": "Vorentfeuchtung vor Licht-aus",
       "passive_exhaust_cooling": "passive Abluftkühlung",
       "passive_exhaust_dehumidifying": "passive Entfeuchtung über Abluft",
       "passive_exhaust_modulation": "passive VPD-/Feuchteregelung",
+      "odor_baseline": "Grundabluft für Geruchsschutz",
+      "retain_heat_or_moisture": "Abluft reduziert (Wärme/Feuchte halten)",
       "quiet_hours_exhaust_cap": "Nachtruhe-Abluftbegrenzung",
       "quiet_hours_circulation_cap": "Nachtruhe-Umluftbegrenzung",
       "canopy_circulation": "Blätterdach-Umluft",
+      "canopy_baseline_breeze": "Blätterdach-Grundumluft",
       "drying_gentle_circulation": "sanfte Trocknungs-Umluft",
+      "drying_gentle_anti_case_hardening": "sanfte Trocknungs-Umluft",
       "vpd_humidifying": "VPD-Befeuchtung",
       "vpd_dehumidifying": "VPD- / Feuchteabfuhr",
+      "dehumidifying": "VPD- / Feuchteabfuhr",
       "dehumidifier_heat_trap_guard": "Entfeuchter-Wärmestauschutz",
       "heating": "Heizen",
       "cooling": "aktives Kühlen",
+      "active_cooling": "aktives Kühlen",
       "mutual_exclusion_guard": "Gegenlauf-Sperre",
+      "min_on_cycle_guard": "Mindestlaufzeit-Schutz",
+      "min_off_cycle_guard": "Mindestpausen-Schutz",
       "paused_tending": "pausiert während Pflege",
       "tending_gentle_exhaust": "sanfte Pflege-Abluft",
       "tending_gentle_breeze": "sanfte Pflege-Umluft",
       "paused_window_open": "pausiert bei offenem Fenster",
+      "window_open_pause": "pausiert bei offenem Fenster",
+      "coupled_room_assist": "gekoppelte Lung-Room-Unterstützung",
       "solar_heat_gain_shading": "Sonnenschutz zur Temperatursenkung",
       "shading_open": "Sonnenschutz geöffnet",
       "arbiter_room_dehumidify": "Lung-Room-Entfeuchtung",
@@ -76,10 +91,25 @@
       "arbiter_room_ventilation_boost": "Raumlüftungs-Schub",
       "arbiter_throttle_for_humidification": "Raumlüftung gedrosselt (Feuchte halten)",
       "active_irrigation_pulse": "Bewässerungspuls",
+      "interval_schedule_due": "geplantes Bewässerungsintervall",
+      "dryback_reached": "Substrat-Dryback erreicht",
+      "crop_steering_next_pulse": "Crop-Steering-Folgepuls",
       "manual_water_now_pulse": "manueller Bewässerungspuls",
       "pulse_complete": "Bewässerungspuls beendet",
+      "soak_pause": "Substrat-Einwirkpause",
+      "target_vwc_reached": "Ziel-Bodenfeuchte erreicht",
+      "advisor_observing": "Advisor-Modus (nur Beobachtung)",
+      "awaiting_daytime_crop_steering_window": "Warten auf Tages-Bewässerungsfenster",
       "emergency_leak_lockout": "Wasserleck erkannt",
       "water_leak_detected": "Wasserleck erkannt",
+      "irrigation_leak_lockout": "Bewässerungs-Leckagesperre",
+      "irrigation_pulse_watchdog": "Bewässerungs-Puls-Watchdog ausgelöst",
+      "irrigation_daily_cap": "Tages-Bewässerungslimit erreicht",
+      "irrigation_no_vwc_response": "keine Bodenfeuchte-Reaktion (Sperre)",
+      "irrigation_empty_reservoir": "Bewässerungstank leer / Trockenlaufschutz",
+      "reservoir_ec_drift": "Nährlösungs-EC außerhalb des Zielbereichs",
+      "reservoir_ph_drift": "Nährlösungs-pH außerhalb des Zielbereichs",
+      "reservoir_temp_drift": "Wassertemperatur außerhalb des Zielbereichs",
       "high_temperature_dimming": "thermisches Dimmen aktiv",
       "botrytis_mold_ceiling": "Schimmel-/Taupunktobergrenze im Zelt überschritten",
       "lung_room_mold_ceiling": "Schimmel-Feuchtegrenze im Lung Room überschritten",
@@ -91,8 +121,12 @@
       "flowering_dark_period_door_open": "Zelttür in Blüte-Dunkelphase geöffnet",
       "critical_over_temperature": "kritische Übertemperatur am Blätterdach",
       "grow_light_stuck_on": "Grow-Lampe zieht Leistung in Dunkelphase",
+      "grow_light_no_power": "Grow-Lampe zieht keine Leistung trotz Lichtphase",
       "grow_light_failure": "Leistungsabfall an eingeschalteter Grow-Lampe",
       "exhaust_fan_failure": "Leistungsausfall der Abluft",
+      "ppfd_sensor_occluded": "PPFD-Sensor misst 0 bei eingeschalteter Lampe",
+      "humidifier_tank_empty_or_idle": "Befeuchter-Tank leer oder im Leerlauf",
+      "dehumidifier_tank_empty_or_idle": "Entfeuchter-Tank voll oder im Leerlauf",
       "co2_enrichment": "CO2-Anreicherung",
       "co2_suspended_for_exhaust": "CO2 bei hoher Abluft pausiert"
     },
@@ -160,8 +194,8 @@
       "col_tier": "Regelungsstufe",
       "col_details": "Details",
       "rec_heading": "Datengetriebene Anschaffungs-Empfehlungen",
-      "warmup_note": "Klimaanalyse in der Lernphase: `{observed:.1f} / {warmup:.0f} h` beobachtet (ohne Wartungs-/Tür-offen-Zeiten) — klimabasierte Hardware-Empfehlungen erscheinen ab `{warmup:.0f} h` Betriebsdaten.",
-      "all_good": "Deine aktuelle Hardware deckt deine Umgebung gut ab (`{observed:.0f} h` beobachtet) — kein Upgrade nötig ✓",
+      "warmup_note": "Klimaanalyse in der Lernphase: `{observed} / {warmup} h` beobachtet (ohne Wartungs-/Tür-offen-Zeiten) — klimabasierte Hardware-Empfehlungen erscheinen ab `{warmup} h` Betriebsdaten.",
+      "all_good": "Deine aktuelle Hardware deckt deine Umgebung gut ab (`{observed} h` beobachtet) — kein Upgrade nötig ✓",
       "recipes_link": "Markenneutrale Hardware-Rezepte",
       "ch00_link": "Kapitel 00 — Planung & Setup-Basics"
     },
@@ -199,31 +233,31 @@
       },
       "add_dehumidifier": {
         "title": "Luftentfeuchter (ideal im Lung Room gegen Wärmestau)",
-        "reason": "Die Zeltfeuchte lag {pct:.1f} % der letzten {observed:.0f} h trotz Abluft im Sättigungs- oder Schimmelbereich ohne aktiven Entfeuchter."
+        "reason": "Die Zeltfeuchte lag {pct} % der letzten {observed} h trotz Abluft im Sättigungs- oder Schimmelbereich ohne aktiven Entfeuchter."
       },
       "add_dome_or_humidifier": {
         "title": "Anzuchthaube (Dome) oder Luftbefeuchter",
-        "reason": "Die Sämlingsluft war {pct:.1f} % der letzten {observed:.0f} h zu trocken — eine günstige Anzuchthaube oder ein Befeuchter hilft sofort."
+        "reason": "Die Sämlingsluft war {pct} % der letzten {observed} h zu trocken — eine günstige Anzuchthaube oder ein Befeuchter hilft sofort."
       },
       "add_humidifier": {
         "title": "Luftbefeuchter",
-        "reason": "Der Blatt-VPD lag {pct:.1f} % der letzten {observed:.0f} h zu trocken ohne aktiven Luftbefeuchter."
+        "reason": "Der Blatt-VPD lag {pct} % der letzten {observed} h zu trocken ohne aktiven Luftbefeuchter."
       },
       "add_heater": {
         "title": "Zeltheizung oder Heizmatte",
-        "reason": "Die Zelt-Temperatur lag {pct:.1f} % der letzten {observed:.0f} h unter dem Zielband ohne aktive Heizung."
+        "reason": "Die Zelt-Temperatur lag {pct} % der letzten {observed} h unter dem Zielband ohne aktive Heizung."
       },
       "upgrade_dimmable_light": {
         "title": "Dimmbare Grow-LED (0–10 V / PWM)",
-        "reason": "Kühlung war {pct:.1f} % von {observed:.0f} h am Limit — eine dimmbare LED schaltet automatisches thermisches Dimmen frei."
+        "reason": "Kühlung war {pct} % von {observed} h am Limit — eine dimmbare LED schaltet automatisches thermisches Dimmen frei."
       },
       "upgrade_ec_exhaust": {
         "title": "Stufenlose EC-Abluft",
-        "reason": "Die Wärme lag {pct:.1f} % von {observed:.0f} h über der Grenze — stufenlose EC-Abluft regelt Temperatur und Lautstärke sauber."
+        "reason": "Die Wärme lag {pct} % von {observed} h über der Grenze — stufenlose EC-Abluft regelt Temperatur und Lautstärke sauber."
       },
       "add_cooling_or_shading": {
         "title": "Sonnenschutz-Rollos oder Raumkühlung",
-        "reason": "Kühlsättigung oder thermisches Dimmen trat {pct:.1f} % von {observed:.0f} h trotz variabler Abluft auf."
+        "reason": "Kühlsättigung oder thermisches Dimmen trat {pct} % von {observed} h trotz variabler Abluft auf."
       },
       "add_lung_room_sensors": {
         "title": "Temperatur- & Feuchtesensor im Lung Room",

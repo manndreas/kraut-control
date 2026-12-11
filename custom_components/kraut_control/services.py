@@ -523,5 +523,5 @@ def async_setup_services(hass: HomeAssistant) -> None:
         SERVICE_ANALYZE_GROWBOX,
         _handle_analyze_growbox,
         schema=ANALYZE_GROWBOX_SCHEMA,
-        supports_response=SupportsResponse.OPTIONAL,
+        supports_response=SupportsResponse.ONLY,
     )

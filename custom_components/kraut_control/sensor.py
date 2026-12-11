@@ -128,6 +128,7 @@ def _status_extra_attributes(data: GrowboxCoordinatorData) -> Mapping[str, Any]:
         "reason_key": data.result.reason_key,
         "active_priority": data.result.active_priority.name,
         "operating_mode": data.snapshot.operating_mode.value,
+        "is_lights_on": data.result.is_lights_on,
         "advisor_recommendation": data.result.advisor_recommendation,
         "maintenance_pause_active": maint_active,
         "inspection_light_active": insp_active,

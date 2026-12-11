@@ -501,10 +501,42 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     assert len(guide_card["active_entries"]) == 2
     assert len(guide_card["tent_contexts"]) == 2
     assert guide_card["tent_contexts"][0]["entities"]["temp"].startswith("sensor.")
+    assert guide_card["tent_contexts"][0]["entities"]["status"].startswith("sensor.")
     assert guide_card["tent_contexts"][0]["entities"]["ppfd"] == "sensor.fg_ppfd"
     assert guide_card["tent_contexts"][0]["day_leaf_offset_c"] == -1.5
+    assert guide_card["tent_contexts"][0]["night_leaf_offset_c"] == 0.0
+    assert isinstance(guide_card["tent_contexts"][0]["is_lights_on"], bool)
     assert guide_card["live_telemetry"]["ppfd"] == 650
     assert guide_card["live_telemetry"]["leaf_offset_c"] == -1.5
+
+    # Verify night-period leaf offset & is_lights_on=False in tent context and JS card safeguards
+    from dataclasses import replace as _dc_replace
+
+    orig_data = entry.runtime_data.coordinator.data
+    assert orig_data is not None
+    entry.runtime_data.coordinator.data = _dc_replace(
+        orig_data,
+        snapshot=_dc_replace(
+            orig_data.snapshot,
+            growbox=_dc_replace(orig_data.snapshot.growbox, leaf_temperature_c=None),
+        ),
+        result=_dc_replace(orig_data.result, is_lights_on=False),
+    )
+    dash_night = build_dashboard_config(hass)
+    night_card = dash_night["views"][-1]["sections"][0]["cards"][1]
+    assert night_card["tent_contexts"][0]["is_lights_on"] is False
+    assert night_card["live_telemetry"]["leaf_offset_c"] == 0.0
+    entry.runtime_data.coordinator.data = orig_data
+
+    js_source = (
+        _REPO_ROOT
+        / "custom_components"
+        / "kraut_control"
+        / "frontend"
+        / "kraut-control-field-guide-card.js"
+    ).read_text(encoding="utf-8")
+    assert "tgt.night_temp_c" in js_source
+    assert "_aiStateByTent" in js_source
 
     await hass.config_entries.async_unload(entry2.entry_id)
     await hass.config_entries.async_remove(entry2.entry_id)

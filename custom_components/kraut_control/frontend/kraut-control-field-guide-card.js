@@ -2735,10 +2735,20 @@ class KrautControlFieldGuideCard extends HTMLElement {
     this._tapEc = 0.75;
     this._baseEc = 0.35;
     this._mixLiters = 10;
-    this._aiFocus = "";
-    this._aiBusy = false;
-    this._aiResult = null;
-    this._aiError = null;
+    this._aiStateByTent = {};
+  }
+
+  _aiState(ctx) {
+    const key = ctx?.entry_id || ctx?.name || "default";
+    if (!this._aiStateByTent[key]) {
+      this._aiStateByTent[key] = {
+        focus: "",
+        busy: false,
+        result: null,
+        error: null,
+      };
+    }
+    return this._aiStateByTent[key];
   }
 
   setConfig(config) {
@@ -2815,11 +2825,24 @@ class KrautControlFieldGuideCard extends HTMLElement {
     const dryingEq = this._readBoolEntity(e.drying_eq);
     const roomTemp = this._readNumEntity(e.room_temp) ?? (Number.isFinite(snap.room_temp_c) ? snap.room_temp_c : null);
     const roomRh = this._readNumEntity(e.room_rh) ?? (Number.isFinite(snap.room_rh_pct) ? snap.room_rh_pct : null);
+    const statusSt = e.status && this._hass?.states ? this._hass.states[e.status] : null;
+    const attrLightsOn = statusSt?.attributes?.is_lights_on;
+    const isLightsOn =
+      typeof attrLightsOn === "boolean"
+        ? attrLightsOn
+        : typeof ctx.is_lights_on === "boolean"
+          ? ctx.is_lights_on
+          : true;
+    const cfgLeafOffset = isLightsOn
+      ? Number.isFinite(ctx.day_leaf_offset_c)
+        ? ctx.day_leaf_offset_c
+        : -1.5
+      : Number.isFinite(ctx.night_leaf_offset_c)
+        ? ctx.night_leaf_offset_c
+        : 0.0;
     const leafOffset = Number.isFinite(snap.leaf_offset_c)
       ? snap.leaf_offset_c
-      : Number.isFinite(ctx.day_leaf_offset_c)
-        ? ctx.day_leaf_offset_c
-        : -1.5;
+      : cfgLeafOffset;
     const zones = (Array.isArray(e.zones) ? e.zones : []).map((z) => ({
       name: z.name,
       substrate: z.substrate,
@@ -2844,6 +2867,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
       dryingEq,
       roomTemp,
       roomRh,
+      isLightsOn,
       leafOffset,
       hoursOn: ctx.targets?.hours_on ?? snap.hours_on ?? null,
       zones,
@@ -2876,9 +2900,11 @@ class KrautControlFieldGuideCard extends HTMLElement {
     const live = this._readLive(ctx);
     if (!live) return "";
     const tgt = ctx.targets || {};
+    const tempBand =
+      live.isLightsOn === false && tgt.night_temp_c ? tgt.night_temp_c : tgt.day_temp_c;
     const chips = [];
     if (live.temp !== null) {
-      const band = tgt.day_temp_c;
+      const band = tempBand;
       const tStr = band ? `${t.live_target_prefix}: ${fmtNum(band[0], lang, 1)}–${fmtNum(band[1], lang, 1)} °C` : "";
       chips.push(
         this._renderLiveChip(
@@ -3015,11 +3041,13 @@ class KrautControlFieldGuideCard extends HTMLElement {
     if (!live) return "";
     const grp = SYMPTOM_LIVE_GROUPS[symptomId] || "light_heat";
     const tgt = ctx.targets || {};
+    const tempBand =
+      live.isLightsOn === false && tgt.night_temp_c ? tgt.night_temp_c : tgt.day_temp_c;
     const chips = [];
 
     if (grp === "light_heat") {
       if (live.temp !== null) {
-        chips.push(this._renderLiveChip(t.calc_air_temp.replace(" (°C)", ""), `${fmtNum(live.temp, lang, 1)} °C`, "", this._bandClass(live.temp, tgt.day_temp_c, 1.5)));
+        chips.push(this._renderLiveChip(t.calc_air_temp.replace(" (°C)", ""), `${fmtNum(live.temp, lang, 1)} °C`, "", this._bandClass(live.temp, tempBand, 1.5)));
       }
       if (live.vpd !== null) {
         chips.push(this._renderLiveChip(t.col_vpd, `${fmtNum(live.vpd, lang, 2)} kPa`, "", this._bandClass(live.vpd, tgt.vpd_kpa, 0.2)));
@@ -3064,11 +3092,11 @@ class KrautControlFieldGuideCard extends HTMLElement {
         }
       }
       if (!chips.length && live.temp !== null) {
-        chips.push(this._renderLiveChip(t.calc_air_temp.replace(" (°C)", ""), `${fmtNum(live.temp, lang, 1)} °C`, "", this._bandClass(live.temp, tgt.day_temp_c, 1.5)));
+        chips.push(this._renderLiveChip(t.calc_air_temp.replace(" (°C)", ""), `${fmtNum(live.temp, lang, 1)} °C`, "", this._bandClass(live.temp, tempBand, 1.5)));
       }
     } else if (grp === "pests") {
       if (live.temp !== null) {
-        chips.push(this._renderLiveChip(t.calc_air_temp.replace(" (°C)", ""), `${fmtNum(live.temp, lang, 1)} °C`, "", this._bandClass(live.temp, tgt.day_temp_c, 1.5)));
+        chips.push(this._renderLiveChip(t.calc_air_temp.replace(" (°C)", ""), `${fmtNum(live.temp, lang, 1)} °C`, "", this._bandClass(live.temp, tempBand, 1.5)));
       }
       if (live.rh !== null) {
         chips.push(this._renderLiveChip(t.col_rh, `${fmtNum(live.rh, lang, 0)}%`, "", this._bandClass(live.rh, tgt.rh_pct, 5)));
@@ -3246,22 +3274,23 @@ class KrautControlFieldGuideCard extends HTMLElement {
   _renderAiCheckHtml(t) {
     const ctx = this._activeTent();
     if (!ctx || !ctx.ai_task_entity || !ctx.entities?.status) return "";
+    const ai = this._aiState(ctx);
     let resultHtml = "";
-    if (this._aiError) {
-      resultHtml = `<p class="hint" style="color: var(--error-color, #d9534f); margin-top: 8px;">${esc(t.ai_error)} ${esc(this._aiError)}</p>`;
-    } else if (this._aiResult) {
-      const camLabel = this._aiResult.camera_attached
+    if (ai.error) {
+      resultHtml = `<p class="hint" style="color: var(--error-color, #d9534f); margin-top: 8px;">${esc(t.ai_error)} ${esc(ai.error)}</p>`;
+    } else if (ai.result) {
+      const camLabel = ai.result.camera_attached
         ? t.ai_cam_yes
-        : this._aiResult.camera_skipped_reason === "dark_period_guard"
+        : ai.result.camera_skipped_reason === "dark_period_guard"
           ? t.ai_cam_dark
           : t.ai_cam_no;
       resultHtml = `
         <div class="ai-result-box">
           <div class="status-row" style="margin-bottom: 6px;">
             <span class="badge badge-soft">${esc(ctx.name)}</span>
-            <span class="badge ${this._aiResult.camera_attached ? "badge-ok" : "badge-soft"}">${esc(camLabel)}</span>
+            <span class="badge ${ai.result.camera_attached ? "badge-ok" : "badge-soft"}">${esc(camLabel)}</span>
           </div>
-          <pre class="ai-pre">${esc(this._aiResult.analysis || "")}</pre>
+          <pre class="ai-pre">${esc(ai.result.analysis || "")}</pre>
         </div>
       `;
     }
@@ -3276,10 +3305,10 @@ class KrautControlFieldGuideCard extends HTMLElement {
             type="text"
             aria-label="${esc(t.ai_focus_placeholder)}"
             placeholder="${esc(t.ai_focus_placeholder)}"
-            value="${esc(this._aiFocus)}"
+            value="${esc(ai.focus)}"
           />
-          <button class="pill active" id="btn-run-ai" ${this._aiBusy ? "disabled" : ""}>
-            ${esc(this._aiBusy ? t.ai_running : t.ai_run_btn)}
+          <button class="pill active" id="btn-run-ai" ${ai.busy ? "disabled" : ""}>
+            ${esc(ai.busy ? t.ai_running : t.ai_run_btn)}
           </button>
         </div>
         ${resultHtml}
@@ -4569,6 +4598,11 @@ class KrautControlFieldGuideCard extends HTMLElement {
         const idx = Number(selTent.value);
         if (Number.isInteger(idx) && idx >= 0) {
           this._selectedTentIdx = idx;
+          const nextCtx = this._activeTent();
+          if (!this._geneticsManual && nextCtx?.genetics) {
+            this._genetics =
+              nextCtx.genetics === "autoflower" ? "autoflower" : "photoperiod";
+          }
           this._render();
         }
       });
@@ -4690,7 +4724,10 @@ class KrautControlFieldGuideCard extends HTMLElement {
     const aiFocusInput = root.getElementById("in-ai-focus");
     if (aiFocusInput) {
       aiFocusInput.addEventListener("input", () => {
-        this._aiFocus = aiFocusInput.value;
+        const ctx = this._activeTent();
+        if (ctx) {
+          this._aiState(ctx).focus = aiFocusInput.value;
+        }
       });
     }
 
@@ -4698,14 +4735,16 @@ class KrautControlFieldGuideCard extends HTMLElement {
     if (aiRunBtn) {
       aiRunBtn.addEventListener("click", async () => {
         const ctx = this._activeTent();
-        if (!ctx || !ctx.entities?.status || !this._hass || this._aiBusy) return;
-        this._aiBusy = true;
-        this._aiError = null;
+        if (!ctx || !ctx.entities?.status || !this._hass) return;
+        const ai = this._aiState(ctx);
+        if (ai.busy) return;
+        ai.busy = true;
+        ai.error = null;
         this._render();
         try {
           const svcData = {};
-          if (this._aiFocus.trim()) {
-            svcData.focus = this._aiFocus.trim();
+          if (ai.focus.trim()) {
+            svcData.focus = ai.focus.trim();
           }
           const resp = await this._hass.callWS({
             type: "call_service",
@@ -4715,11 +4754,11 @@ class KrautControlFieldGuideCard extends HTMLElement {
             service_data: svcData,
             return_response: true,
           });
-          this._aiResult = resp?.response || resp || null;
+          ai.result = resp?.response || resp || null;
         } catch (err) {
-          this._aiError = err?.message || String(err);
+          ai.error = err?.message || String(err);
         } finally {
-          this._aiBusy = false;
+          ai.busy = false;
           this._render();
         }
       });

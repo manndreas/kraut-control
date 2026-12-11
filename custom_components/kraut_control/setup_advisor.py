@@ -51,7 +51,7 @@ from .const import (
     SUBENTRY_TYPE_LUNG_ROOM,
 )
 from .engine.models import GrowthPhase, UnmetDemandCounters
-from .i18n import normalize_language, t
+from .i18n import format_number, normalize_language, t
 
 TIER_NONE: Final = "none"
 TIER_PASSIVE: Final = "passive"
@@ -118,8 +118,16 @@ class HardwareRecommendation:
         return t(
             lang,
             f"advisor.recommendations.{self.code}.reason",
-            pct=self.observed_pct if self.observed_pct is not None else 0.0,
-            observed=self.observed_hours if self.observed_hours is not None else 0.0,
+            pct=format_number(
+                self.observed_pct if self.observed_pct is not None else 0.0,
+                lang,
+                decimals=1,
+            ),
+            observed=format_number(
+                self.observed_hours if self.observed_hours is not None else 0.0,
+                lang,
+                decimals=0,
+            ),
         )
 
     def to_dict(self, *, lang: str = "en") -> dict[str, Any]:
@@ -527,14 +535,22 @@ def format_setup_advisor_markdown(
                 + t(
                     lang,
                     "advisor.ui.warmup_note",
-                    observed=rep.observed_hours,
-                    warmup=rep.warmup_hours,
+                    observed=format_number(rep.observed_hours, lang, decimals=1),
+                    warmup=format_number(rep.warmup_hours, lang, decimals=0),
                 )
                 + "*"
             )
             lines.append("")
         elif not rep.recommendations:
-            lines.append("**" + t(lang, "advisor.ui.all_good", observed=rep.observed_hours) + "**")
+            lines.append(
+                "**"
+                + t(
+                    lang,
+                    "advisor.ui.all_good",
+                    observed=format_number(rep.observed_hours, lang, decimals=0),
+                )
+                + "**"
+            )
             lines.append("")
 
     lines.append(
