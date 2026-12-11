@@ -60,6 +60,7 @@ from ..const import (
 )
 from ..engine.models import ControllerStatus, GeneticsType, OperatingMode, SubstrateType
 from ..engine.profiles import resolve_effective_targets
+from ..i18n import normalize_language, t_section
 from ..identifiers import config_entry_unique_id, entity_unique_id
 from ..models import KrautControlConfigEntry, KrautControlRuntimeData
 from ..setup_advisor import evaluate_setup_advisor, format_setup_advisor_markdown
@@ -68,84 +69,11 @@ from .field_guide import (
     build_phase_tip_markdown,
     cockpit_guide_heading,
     compute_tent_guide_deviations,
-    normalize_guide_language,
 )
-
-_DASHBOARD_LABELS: Final[dict[str, dict[str, str]]] = {
-    "en": {
-        "empty_md": (
-            "## KrautControl\n"
-            "Add a growbox in **Settings → Devices & services → "
-            "KrautControl** to populate this dashboard automatically."
-        ),
-        "all_growboxes": "All Growboxes",
-        "cockpit": "{name} · Cockpit",
-        "canopy": "Canopy & Leaf VPD",
-        "light_airflow": "Light & Airflow",
-        "lung_room": "Lung Room · {title}",
-        "lung_rooms_tab": "Lung Rooms",
-        "lung_room_climate": "Room Climate & History",
-        "lung_room_actuators": "Room Hardware & Tuning",
-        "lung_room_tents": "**Participating growboxes:** {tents}",
-        "irrigation": "Irrigation & Substrate",
-        "drying_curing": "Drying & Curing",
-        "telemetry": "Run Telemetry & Energy",
-        "activity": "Activity",
-        "btn_finish_drying": "Finish run (Drying)",
-        "confirm_finish_drying": (
-            "Finish active grow run in {name}, archive its summary, and switch to 60/60 Drying?"
-        ),
-        "btn_finish_curing": "Finish drying (Curing)",
-        "confirm_finish_curing": (
-            "Record drying duration for {name}, move to Curing, and switch the growbox to Standby?"
-        ),
-        "btn_start_new": "Start new run",
-        "confirm_start_new": (
-            "Start a fresh grow run in {name} at Seedling Day 1? "
-            "Active cultivation telemetry is archived automatically and "
-            "drying metrics are preserved."
-        ),
-    },
-    "de": {
-        "empty_md": (
-            "## KrautControl\n"
-            "Richte unter **Einstellungen → Geräte & Dienste → "
-            "KrautControl** eine Growbox ein, um dieses Dashboard automatisch zu füllen."
-        ),
-        "all_growboxes": "Alle Growboxen",
-        "cockpit": "{name} · Cockpit",
-        "canopy": "Blätterdach & Blatt-VPD",
-        "light_airflow": "Licht & Luftstrom",
-        "lung_room": "Lung Room · {title}",
-        "lung_rooms_tab": "Lung Rooms",
-        "lung_room_climate": "Raumklima & Verlauf",
-        "lung_room_actuators": "Raum-Hardware & Feintuning",
-        "lung_room_tents": "**Beteiligte Growboxen:** {tents}",
-        "irrigation": "Bewässerung & Substrat",
-        "drying_curing": "Trocknung & Curing",
-        "telemetry": "Durchgang & Energie",
-        "activity": "Aktivität",
-        "btn_finish_drying": "Grow abschließen (Trocknung)",
-        "confirm_finish_drying": (
-            "Aktiven Grow in {name} abschließen, Zusammenfassung archivieren "
-            "und auf 60/60-Trocknung umschalten?"
-        ),
-        "btn_finish_curing": "Trocknung beenden (Curing)",
-        "confirm_finish_curing": (
-            "Trocknungsdauer für {name} speichern, auf Curing umstellen "
-            "und die Growbox in Standby schalten?"
-        ),
-        "btn_start_new": "Neuen Durchgang starten",
-        "confirm_start_new": (
-            "Neuen Grow-Durchgang in {name} bei Sämling Tag 1 starten? "
-            "Laufende Anbaudaten werden automatisch archiviert und Trocknungsdaten bleiben erhalten."
-        ),
-    },
-}
 
 
 def _language_for_hass(hass: HomeAssistant) -> str:
-    return normalize_guide_language(getattr(hass.config, "language", "en"))
+    return normalize_language(getattr(hass.config, "language", "en"))
 
 
 _VALID_GENETICS: Final[dict[str, GeneticsType]] = {g.value: g for g in GeneticsType}
@@ -430,7 +358,7 @@ def build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
       decoupled ``sensor`` sparklines, ``thermostat``, and optional ``picture-entity``).
     """
     language = _language_for_hass(hass)
-    labels = _DASHBOARD_LABELS[language]
+    labels: dict[str, str] = t_section(language, "dashboard")
     entity_reg = er.async_get(hass)
     loaded_entries: list[KrautControlConfigEntry] = [
         entry

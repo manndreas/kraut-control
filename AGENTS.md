@@ -44,7 +44,8 @@ git ls-files -z -- '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.0
 | `config_flow.py`, `options_flow.py`, `subentry_flow.py`, `flow_helpers.py` | Setup wizard (`<= 3` steps), options, and subentries (`lung_room`, `irrigation_zone`, `phase_recipe`, `curing_container`) |
 | `store.py`, `migration.py` | Versioned runtime `Store` and config-entry migrations |
 | `services.py` + `services.yaml`, `trigger.py` + `triggers.yaml`, `condition.py` + `conditions.yaml` | Service actions, automation triggers, and conditions |
-| `strings.json`, `translations/*.json`, `icons.json` | UI strings (10 languages) and entity/service icons |
+| `strings.json`, `translations/{en,de}.json`, `icons.json` | Native HA UI strings (English & German) and entity/service icons |
+| `i18n.py`, `locale/{en,de}.json` | Zero-dependency runtime localization for Logbook, dashboard labels, Setup Advisor, and Field Guide metadata |
 | `frontend/` | Python-built Lovelace dashboard strategy (`dashboard.py`), Field Guide builders (`field_guide.py`), zero-build JS cards |
 | `docs/` | User docs; `docs/guide/{en,de}/` is the bilingual Kraut Field Guide; `docs/dev/` holds developer docs and plans |
 | `blueprints/automation/kraut_control/` | Importable critical-safety alert blueprint |
@@ -91,7 +92,7 @@ When you change… update all of these together:
 
 | Change | Also update |
 | --- | --- |
-| Any UI string / error message | `strings.json`, `translations/en.json` (must be identical), and all other `translations/*.json` with the same keys and placeholders (`test_strings.py`) |
+| Any UI string / error message | `strings.json` and `translations/{en,de}.json` (`en.json` must equal `strings.json`; `test_strings.py`); for runtime Logbook / Dashboard / Advisor / Guide strings, update `locale/{en,de}.json` (`test_i18n.py`) |
 | New or changed entity | Capability gating, `strings.json` + translations, `icons.json`, `docs/CONTROLS.md`, dashboard (`frontend/dashboard.py`) if user-visible |
 | New or changed service action | `services.yaml`, `services.py`, strings + translations, `icons.json`, `docs/CONTROLS.md` |
 | Trigger or condition | `trigger.py` / `condition.py`, `triggers.yaml` / `conditions.yaml`, strings + translations, `docs/AUTOMATION_EXAMPLES.md`, blueprint if safety-relevant |

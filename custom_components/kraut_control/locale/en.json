@@ -1,0 +1,382 @@
+{
+  "format": {
+    "decimal_sep": ".",
+    "rh_unit": "RH"
+  },
+  "phases": {
+    "seedling": "Seedling / Clone",
+    "early_veg": "Early Veg",
+    "late_veg": "Late Veg",
+    "stretch": "Stretch / Transition",
+    "early_flower": "Early / Mid Flower",
+    "late_flower": "Late Flower / Ripening",
+    "drying": "Drying (60/60)",
+    "curing": "Curing / Standby"
+  },
+  "logbook": {
+    "fallback_actuator": "Actuator",
+    "roles": {
+      "grow_light": "Grow light",
+      "exhaust_fan": "Exhaust fan",
+      "circulation_fan": "Circulation fan",
+      "humidifier": "Humidifier",
+      "dehumidifier": "Dehumidifier",
+      "heater": "Heater",
+      "cooler": "Cooler",
+      "irrigation_valve": "Irrigation",
+      "co2_valve": "CO2 valve",
+      "room_ventilation": "Room ventilation",
+      "room_humidifier": "Room humidifier",
+      "room_dehumidifier": "Room dehumidifier",
+      "room_cooler": "Room cooler",
+      "room_heater": "Room heater",
+      "shading_cover": "Shading cover"
+    },
+    "reasons": {
+      "optimal": "optimal conditions",
+      "idle": "target band reached",
+      "standby": "standby mode",
+      "sunrise_ramp": "sunrise ramp",
+      "sunset_ramp": "sunset ramp",
+      "photoperiod_day": "daytime photoperiod",
+      "phase_light_preset": "phase light preset",
+      "ppfd_target_loop": "PPFD target loop",
+      "dark_period": "dark period",
+      "drying_light_locked": "drying dark lock",
+      "inspection_light_dim": "inspection light",
+      "thermal_light_dimming": "thermal light dimming",
+      "emergency_thermal_cutoff": "emergency over-temperature cutoff",
+      "emergency_thermal_purge": "emergency thermal exhaust purge",
+      "mold_guard_purge": "mold & dew-point guard purge",
+      "mold_guard_circulation": "mold-guard airflow boost",
+      "pre_dark_purge": "pre-dark moisture purge",
+      "passive_exhaust_cooling": "passive exhaust cooling",
+      "passive_exhaust_dehumidifying": "passive exhaust dehumidifying",
+      "passive_exhaust_modulation": "passive humidity/VPD modulation",
+      "quiet_hours_exhaust_cap": "quiet-hours fan cap",
+      "quiet_hours_circulation_cap": "quiet-hours circulation cap",
+      "canopy_circulation": "canopy airflow",
+      "drying_gentle_circulation": "gentle drying circulation",
+      "vpd_humidifying": "VPD humidification",
+      "vpd_dehumidifying": "VPD / humidity removal",
+      "dehumidifier_heat_trap_guard": "dehumidifier heat-trap guard",
+      "heating": "canopy heating",
+      "cooling": "active cooling",
+      "mutual_exclusion_guard": "mutual exclusion guard",
+      "paused_tending": "paused during tending",
+      "tending_gentle_exhaust": "gentle tending exhaust",
+      "tending_gentle_breeze": "gentle tending breeze",
+      "paused_window_open": "paused while window open",
+      "solar_heat_gain_shading": "solar heat-gain protection",
+      "shading_open": "shading opened",
+      "arbiter_room_dehumidify": "shared Lung-Room dehumidification",
+      "arbiter_room_humidify": "shared Lung-Room humidification",
+      "arbiter_room_cool": "shared Lung-Room cooling",
+      "arbiter_room_heat": "shared Lung-Room heating",
+      "arbiter_room_ventilation_boost": "Lung-Room ventilation boost",
+      "arbiter_throttle_for_humidification": "ventilation throttled to preserve humidity",
+      "active_irrigation_pulse": "irrigation pulse",
+      "manual_water_now_pulse": "manual Water Now pulse",
+      "pulse_complete": "irrigation pulse complete",
+      "emergency_leak_lockout": "water leak detected",
+      "water_leak_detected": "water leak detected",
+      "high_temperature_dimming": "thermal light dimming active",
+      "botrytis_mold_ceiling": "canopy mold / dew-point ceiling exceeded",
+      "lung_room_mold_ceiling": "Lung-Room mold humidity ceiling exceeded",
+      "curing_burp_needed": "curing jar humidity high — burp needed",
+      "empty_reservoir_lockout": "empty reservoir / dry-run protection",
+      "max_pulse_watchdog_cutoff": "max pulse watchdog cutoff",
+      "daily_runtime_cap_cutoff": "daily irrigation cap reached",
+      "no_moisture_response_lockout": "no soil-moisture response lockout",
+      "flowering_dark_period_door_open": "tent door opened during flowering dark period",
+      "critical_over_temperature": "critical canopy over-temperature",
+      "grow_light_stuck_on": "grow light still drawing power in dark period",
+      "grow_light_failure": "grow light power drop while commanded on",
+      "exhaust_fan_failure": "exhaust fan wattage failure",
+      "co2_enrichment": "CO2 enrichment",
+      "co2_suspended_for_exhaust": "CO2 paused during high exhaust"
+    },
+    "templates": {
+      "on": "turned on",
+      "off": "turned off",
+      "cover_closed": "closed",
+      "cover_opened": "opened",
+      "irr_started": "started",
+      "irr_stopped": "stopped",
+      "manual_hold": "Manual override detected on {target} ({detail} min hold)",
+      "safety": "Safety alert: {reason}",
+      "phase_change": "Growth phase changed: {from_state} → {to_state}",
+      "maintenance": "Maintenance pause started ({detail} min)",
+      "resume_autopilot": "Autopilot resumed (holds & pauses cleared)",
+      "run_started": "New grow run started ({to_state})",
+      "run_finished": "Grow run finished → {to_state}"
+    }
+  },
+  "dashboard": {
+    "empty_md": "## KrautControl\nAdd a growbox in **Settings → Devices & services → KrautControl** to populate this dashboard automatically.",
+    "all_growboxes": "All Growboxes",
+    "cockpit": "{name} · Cockpit",
+    "canopy": "Canopy & Leaf VPD",
+    "light_airflow": "Light & Airflow",
+    "lung_room": "Lung Room · {title}",
+    "lung_rooms_tab": "Lung Rooms",
+    "lung_room_climate": "Room Climate & History",
+    "lung_room_actuators": "Room Hardware & Tuning",
+    "lung_room_tents": "**Participating growboxes:** {tents}",
+    "irrigation": "Irrigation & Substrate",
+    "drying_curing": "Drying & Curing",
+    "telemetry": "Run Telemetry & Energy",
+    "activity": "Activity",
+    "btn_finish_drying": "Finish run (Drying)",
+    "confirm_finish_drying": "Finish active grow run in {name}, archive its summary, and switch to 60/60 Drying?",
+    "btn_finish_curing": "Finish drying (Curing)",
+    "confirm_finish_curing": "Record drying duration for {name}, move to Curing, and switch the growbox to Standby?",
+    "btn_start_new": "Start new run",
+    "confirm_start_new": "Start a fresh grow run in {name} at Seedling Day 1? Active cultivation telemetry is archived automatically and drying metrics are preserved."
+  },
+  "advisor": {
+    "tiers": {
+      "none": "Not configured",
+      "passive": "Passive / Monitor only",
+      "on_off": "On / Off",
+      "stepped": "Stepped",
+      "variable": "Variable / Dimmable"
+    },
+    "subsystems": {
+      "light": "Grow light",
+      "exhaust": "Exhaust",
+      "circulation": "Circulation",
+      "dehumidification": "Dehumidification",
+      "humidification": "Humidification",
+      "cooling": "Cooling",
+      "heating": "Heating",
+      "irrigation": "Irrigation",
+      "lung_room": "Lung Room",
+      "safety_sensors": "Safety & Sensors"
+    },
+    "ui": {
+      "section_heading": "My Setup & Hardware Advisor",
+      "col_subsystem": "Subsystem",
+      "col_tier": "Control tier",
+      "col_details": "Details",
+      "rec_heading": "Evidence-based upgrade recommendations",
+      "warmup_note": "Climate analysis warming up: `{observed:.1f} / {warmup:.0f} h` observed (excluding tending/door-open periods) — climate-driven hardware recommendations unlock once `{warmup:.0f} h` of telemetry are collected.",
+      "all_good": "Your current setup covers your room environment well (`{observed:.0f} h` observed) — no hardware upgrade needed ✓",
+      "recipes_link": "Brand-neutral Hardware Recipes",
+      "ch00_link": "Chapter 00 — Planning & Setup Basics"
+    },
+    "details": {
+      "zero_watt_relay": "0 W power relay",
+      "ppfd_sensor": "PPFD/Lux sensor",
+      "akf_cap": "AKF cap",
+      "controller_guard": "external controller guard",
+      "fans_count": "{count} fan(s)",
+      "location_both": "Tent + Lung Room",
+      "location_room": "Lung Room",
+      "location_tent": "Tent",
+      "tent_ac": "Tent AC",
+      "room_ac": "Lung Room AC",
+      "shading_covers": "Shading covers",
+      "irrigation_summary": "{count} zone(s) · {mode}",
+      "irrigation_summary_ec_ph": "{count} zone(s) · {mode} · EC/pH",
+      "irrigation_mode_vwc": "Pulse & Soak VWC",
+      "irrigation_mode_schedule": "Schedule",
+      "kwl_linked": "KWL / HRV linked",
+      "room_sensors_gm3": "Room sensors & g/m³ check",
+      "leak_p0": "Leak P0",
+      "door_guard": "Door guard",
+      "ir_leaf": "IR leaf",
+      "power_kwh": "Power / kWh",
+      "co2": "CO2",
+      "outdoor": "Outdoor",
+      "camera": "Camera",
+      "default_canopy": "Canopy Temp & RH"
+    },
+    "recommendations": {
+      "add_leak_sensor": {
+        "title": "Floor water-leak sensor (P0 flood safety)",
+        "reason": "Active irrigation is configured without a linked leak sensor — adding an inexpensive floor moisture probe unlocks instant P0 pump/valve cutoffs."
+      },
+      "add_dehumidifier": {
+        "title": "Dehumidifier (ideally placed in the Lung Room)",
+        "reason": "Canopy humidity exceeded target or exhaust drying saturated for {pct:.1f}% of the last {observed:.0f} h without an active dehumidifier."
+      },
+      "add_dome_or_humidifier": {
+        "title": "Propagation dome or ultrasonic/evaporative humidifier",
+        "reason": "Seedling air was too dry for {pct:.1f}% of the last {observed:.0f} h — a simple dome or humidifier stabilizes early VPD."
+      },
+      "add_humidifier": {
+        "title": "Humidifier",
+        "reason": "Leaf VPD was too dry for {pct:.1f}% of the last {observed:.0f} h without an active humidifier."
+      },
+      "add_heater": {
+        "title": "Tent heater or root-zone heat mat",
+        "reason": "Canopy temperature fell below the target band for {pct:.1f}% of the last {observed:.0f} h without an active heater."
+      },
+      "upgrade_dimmable_light": {
+        "title": "Dimmable grow LED (0–10 V / PWM)",
+        "reason": "Cooling saturated or canopy overheated for {pct:.1f}% of {observed:.0f} h — a dimmable LED unlocks automatic thermal dimming."
+      },
+      "upgrade_ec_exhaust": {
+        "title": "Variable-speed EC inline exhaust fan",
+        "reason": "Heat exceeded passive capacity for {pct:.1f}% of {observed:.0f} h — variable EC airflow smooths temperature and noise."
+      },
+      "add_cooling_or_shading": {
+        "title": "Window shading covers or Lung-Room cooling",
+        "reason": "Cooling saturated or thermal dimming triggered for {pct:.1f}% of {observed:.0f} h despite variable exhaust."
+      },
+      "add_lung_room_sensors": {
+        "title": "Lung-Room temperature & humidity sensor",
+        "reason": "Recurring climate bottlenecks occurred without Lung-Room telemetry — adding one room sensor enables exact g/m³ air-exchange feasibility checks."
+      }
+    }
+  },
+  "guide": {
+    "ui": {
+      "view_title": "Field Guide",
+      "cockpit_heading": "Field Guide · Phase Tip",
+      "interactive_heading": "Interactive Diagnostics, Calculators & Quick Reference",
+      "setup_heading": "My Setup & Hardware Advisor",
+      "targets_label": "Targets",
+      "substrate_label": "Substrate",
+      "read_full": "Read full chapter",
+      "deviates_label": "Customized vs. recommendation",
+      "rec_short": "rec."
+    },
+    "chapters": {
+      "planning": {
+        "title": "Planning & Setup Basics",
+        "file": "00-planning-and-setup-basics.md"
+      },
+      "genetics": {
+        "title": "Genetics & Botany",
+        "file": "01-genetics-and-botany.md"
+      },
+      "light": {
+        "title": "Light & Photosynthesis",
+        "file": "02-light-and-photosynthesis.md"
+      },
+      "climate": {
+        "title": "Climate, VPD & Airflow",
+        "file": "03-climate-vpd-and-airflow.md"
+      },
+      "substrates": {
+        "title": "Substrates & Root Zone",
+        "file": "04-substrates-and-root-zone.md"
+      },
+      "nutrients": {
+        "title": "Nutrients, pH & EC",
+        "file": "05-nutrients-ph-and-ec.md"
+      },
+      "training": {
+        "title": "Training & Canopy",
+        "file": "06-training-and-canopy.md"
+      },
+      "diagnostics": {
+        "title": "Diagnostics, Pests & IPM",
+        "file": "07-diagnostics-pests-and-ipm.md"
+      },
+      "harvest": {
+        "title": "Harvest, Drying & Curing",
+        "file": "08-harvest-drying-and-curing.md"
+      },
+      "science": {
+        "title": "Science vs. Bro-Science",
+        "file": "09-science-vs-bro-science.md"
+      },
+      "physics": {
+        "title": "Physics, Formulas & Control Theory",
+        "file": "10-physics-formulas-and-control-theory.md"
+      }
+    },
+    "substrates": {
+      "standard_soil": {
+        "name": "Standard Soil",
+        "ph_range": "6.0–6.8",
+        "ec_veg": "0.8–1.5",
+        "ec_flower": "1.2–2.0",
+        "tip": "Allow rhythmic wet-to-dry cycles for root oxygen; keep feed pH in `6.0–6.8` and avoid soggy topsoil to deter fungus gnats."
+      },
+      "living_soil": {
+        "name": "Living Soil",
+        "ph_range": "6.2–6.8",
+        "ec_veg": "Water / Organic",
+        "ec_flower": "Water / Organic",
+        "tip": "Keep moisture steady without runoff — never let organic topsoil dry hydrophobic or soil microbes stall."
+      },
+      "coco_rockwool": {
+        "name": "Coco / Rockwool",
+        "ph_range": "5.6–6.2",
+        "ec_veg": "1.0–1.8",
+        "ec_flower": "1.6–2.4",
+        "tip": "Feed balanced nutrients + Cal-Mag at `pH 5.6–6.2` (`10–20%` runoff) and watch runoff EC so dryback never triggers salt buildup."
+      }
+    },
+    "phase_guidance": {
+      "seedling": [
+        "Use gentle light (`12–18 mol/m²/d`) and high local humidity (or a dome) while roots establish.",
+        "Avoid overwatering tiny roots — wait until the medium lightens before the next small watering.",
+        "Keep root-zone temperature around `21–24 °C` and feed very mild EC (`0.3–0.6 mS/cm`, water only in pre-fertilized soil).",
+        "**When to advance:** Switch to *Early Veg* once 3–4 sets of true serrated leaves form and roots anchor the pot (~10–14 days)."
+      ],
+      "early_veg": [
+        "Ramp DLI smoothly toward `20–30 mol/m²/d` and keep Leaf VPD in `0.80–1.00 kPa` for steady calcium flow.",
+        "Start gentle Low-Stress Training (LST) once 4–5 nodes form to build a flat, even canopy.",
+        "Introduce balanced vegetative nutrition (`N` + `Ca/Mg`) and verify feed pH matches your substrate window.",
+        "**When to advance:** Switch to *Late Veg* once side branches accelerate and foliage covers ~50% of the tent footprint (~2–3 weeks)."
+      ],
+      "late_veg": [
+        "Finish structural training (Topping, SCROG weaving) `5–7 days` before flipping photoperiod kraut so shoots recover fully.",
+        "Scout leaf undersides with a `30×` loupe now — biological IPM is easiest before flowers form.",
+        "Check tent zippers and glowing device LEDs for dark-period light leaks prior to `12/12`.",
+        "**When to advance:** Switch to *Stretch* at ~60–70% canopy fill (photoperiods flip to `12/12`; autoflowers on first white pistils)."
+      ],
+      "stretch": [
+        "Expect `1.5×–2.5×` vertical stretch over 2–3 weeks; keep LED height calibrated as tops rise.",
+        "Keep day/night temperatures close (`~2 °C` DIF) — likely limits excessive internode elongation and prevents night RH spikes.",
+        "Plan final lower-canopy lollipopping around flowering day `18–21` and add a support net before colas get heavy.",
+        "**When to advance:** Switch to *Early / Mid Flower* once vertical stretch slows and distinct bud clusters form (~flower week 2–3)."
+      ],
+      "early_flower": [
+        "Peak photosynthesis window (`40–50 mol/m²/d` DLI): keep Leaf VPD in `1.20–1.40 kPa` and circulation steady across colas.",
+        "Taper nitrogen slightly after stretch while keeping `Ca`, `Mg`, and `K` steady — avoid excessive PK mega-doses.",
+        "Stop all foliar sprays now; rely strictly on climate control and beneficial predators if pests appear.",
+        "**When to advance:** Switch to *Late Flower* once new white pistils slow down and bracts begin swelling (~2–3 weeks before harvest)."
+      ],
+      "late_flower": [
+        "Botrytis protection first: keep RH `42–48%` (`<= 52%` hard max), dew-point spread `>= 3.5 °C`, and inspect dense tops daily.",
+        "Slightly cooler temps (`22–24 °C`) and gentle DLI taper (`35–45`) plausibly reduce loss of volatile monoterpenes.",
+        "Inspect glandular trichomes on flower **bracts** (not sugar leaves) at `30×–60×` for cloudy + `10–30%` amber ripeness.",
+        "**When to advance:** Press **Finish run (Drying)** once bract trichomes are mostly cloudy with `10–30%` amber."
+      ],
+      "drying": [
+        "Target slow `60/60` drying (named after the US `60 °F ≈ 15.5 °C` / `60% RH` rule; tuned for home rooms to `18–20 °C`, `55–60% RH`, `0/24` darkness) over `10–14 days` for clean chlorophyll breakdown.",
+        "Never aim fans directly at hanging branches — gentle indirect airflow prevents crispy outsides with damp stems (case hardening).",
+        "Watch `drying_equilibrium_ready` (`58–62% RH` steady for `24 h`) and test clean snap on small stems before jarring.",
+        "**When to advance:** Press **Finish drying (Curing)** once small stems snap cleanly and `drying_equilibrium_ready` turns on."
+      ],
+      "curing": [
+        "Fill airtight jars `70–75%` full and keep in darkness at `17–21 °C` inside the golden `58–62% RH` (`aw 0.58–0.62`) zone.",
+        "Burp jars for `10–15 min` whenever container RH hits `>= 64%` (spread out briefly if any jar spikes above `68%`).",
+        "Flavor and smoothness peak after `2–4 weeks` of stable curing.",
+        "**When to advance:** Keep jars sealed at `58–62% RH` for long-term storage, or press **Start new run** when starting your next cycle."
+      ]
+    },
+    "deviations": {
+      "photoperiod": "Photoperiod",
+      "day_temp": "Day temp",
+      "night_temp": "Night temp",
+      "target_rh": "Target RH",
+      "leaf_vpd": "Leaf VPD",
+      "leaf_temp_offset": "Leaf temp offset",
+      "irrigation_pulse": "Irrigation pulse ({name})",
+      "curing_burp": "Curing burp ({name})",
+      "source_recipe": "Recipe: {name}",
+      "source_offset": "Offset",
+      "source_autoflower": "Autoflower",
+      "source_options": "Options",
+      "source_zone": "Zone setting",
+      "source_jar": "Jar setting"
+    }
+  }
+}

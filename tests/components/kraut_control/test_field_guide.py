@@ -84,6 +84,7 @@ from custom_components.kraut_control.frontend.field_guide import (
     build_field_guide_card_config,
     build_field_guide_view,
     build_phase_tip_markdown,
+    chapter_file,
     chapter_url,
     cockpit_guide_heading,
     compute_tent_guide_deviations,
@@ -112,12 +113,14 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
     assert (_GUIDE_DIR / "de" / "README.md").is_file()
 
     for chapter in CHAPTERS:
-        en_path = _GUIDE_DIR / "en" / chapter.en_file
-        de_path = _GUIDE_DIR / "de" / chapter.de_file
+        en_file = chapter_file(chapter.key, "en")
+        de_file = chapter_file(chapter.key, "de")
+        en_path = _GUIDE_DIR / "en" / en_file
+        de_path = _GUIDE_DIR / "de" / de_file
         assert en_path.is_file(), f"Missing English chapter {en_path}"
         assert de_path.is_file(), f"Missing German chapter {de_path}"
-        assert chapter_url(chapter.key, "en").endswith(f"/en/{chapter.en_file}")
-        assert chapter_url(chapter.key, "de").endswith(f"/de/{chapter.de_file}")
+        assert chapter_url(chapter.key, "en").endswith(f"/en/{en_file}")
+        assert chapter_url(chapter.key, "de").endswith(f"/de/{de_file}")
 
     md_files = sorted(_GUIDE_DIR.rglob("*.md"))
     assert len(md_files) == 27
@@ -167,12 +170,12 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
     inline_year_re = re.compile(r"\b(?:19|20)\d\d[a-b]?\b")
     for chapter in CHAPTERS:
         en_body, en_sep, en_refs = (
-            (_GUIDE_DIR / "en" / chapter.en_file)
+            (_GUIDE_DIR / "en" / chapter_file(chapter.key, "en"))
             .read_text(encoding="utf-8")
             .partition("## Scientific References")
         )
         de_body, de_sep, de_refs = (
-            (_GUIDE_DIR / "de" / chapter.de_file)
+            (_GUIDE_DIR / "de" / chapter_file(chapter.key, "de"))
             .read_text(encoding="utf-8")
             .partition("## Wissenschaftliche Quellen")
         )
@@ -280,8 +283,8 @@ def test_field_guide_metadata_and_markdown_bilingual_coverage() -> None:
     substrates = serialize_substrate_reference()
     assert len(substrates) == len(SUBSTRATE_PROFILES)
     living_sub = next(s for s in substrates if s["substrate"] == "living_soil")
-    assert living_sub["ec_veg"] == "Water / Organic"
-    assert living_sub["de_ec_veg"] == "Wasser / Organisch"
+    assert living_sub["i18n"]["en"]["ec_veg"] == "Water / Organic"
+    assert living_sub["i18n"]["de"]["ec_veg"] == "Wasser / Organisch"
 
     # Regression for .5 banker's rounding, localized DE commas, AKF capping, 60/60 note & advance cues
     veg_en = build_phase_tip_markdown(
@@ -616,7 +619,7 @@ def test_tent_guide_deviations_and_cockpit_comparison() -> None:
         irrigation_pulses=[("Pot A", SubstrateType.COCO_ROCKWOOL, 25.0)],
         curing_burp_thresholds=[("Jar A", 62.0)],
     )
-    labels = {d["en_label"] for d in devs}
+    labels = {d["i18n"]["en"]["label"] for d in devs}
     assert labels == {
         "Photoperiod",
         "Day temp",
@@ -748,7 +751,7 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
 
     guide_card = dash["views"][-1]["sections"][0]["cards"][1]
     assert len(guide_card["active_entries"]) == 1
-    dev_labels = {d["en_label"] for d in guide_card["active_entries"][0]["deviations"]}
+    dev_labels = {d["i18n"]["en"]["label"] for d in guide_card["active_entries"][0]["deviations"]}
     assert {
         "Photoperiod",
         "Target RH",

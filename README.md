@@ -166,8 +166,10 @@ it can be used.
   `dark_period_light_leak`, `device_fault`, `irrigation_lockout`,
   `curing_burp_needed`, and `drying_equilibrium_ready`, plus service actions
   for run lifecycle, snapshots, and data export.
-- **Languages:** The integration UI is available in 10 languages; the Field
-  Guide in English and German.
+- **Languages:** Full English and German localization across flows, entities,
+  Activity Log, dashboard, Setup Advisor, and Field Guide (with centralized JSON
+  translation catalogs so additional community languages can be added without
+  code changes).
 
 ## Safety & Responsibility
 

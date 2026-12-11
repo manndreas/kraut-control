@@ -1,0 +1,108 @@
+"""Tests for centralized runtime i18n loader and locale/{en,de}.json parity."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from custom_components.kraut_control.engine.models import ActuatorRole, GrowthPhase, SubstrateType
+from custom_components.kraut_control.frontend.field_guide import CHAPTERS
+from custom_components.kraut_control.i18n import (
+    DEFAULT_LOCALE,
+    available_locales,
+    format_band,
+    format_number,
+    normalize_language,
+    t,
+    t_list,
+    t_or,
+    t_section,
+)
+
+_LOCALE_DIR = Path(__file__).resolve().parents[3] / "custom_components" / "kraut_control" / "locale"
+_PH_RE = re.compile(r"\{[a-zA-Z0-9_]+(?::[^}]+)?\}")
+
+
+def _flatten_locale(payload: Any, prefix: str = "") -> dict[str, Any]:
+    leaves: dict[str, Any] = {}
+    if isinstance(payload, dict):
+        for key, value in payload.items():
+            path = f"{prefix}.{key}" if prefix else key
+            if isinstance(value, dict):
+                leaves.update(_flatten_locale(value, path))
+            else:
+                leaves[path] = value
+    return leaves
+
+
+def test_locale_files_parity_placeholders_enums_and_terminology() -> None:
+    """Verify EN/DE runtime locale JSON files share exact keys, list lengths, and placeholders."""
+    locale_files = sorted(_LOCALE_DIR.glob("*.json"))
+    assert {p.stem for p in locale_files} == {"en", "de"}
+    assert available_locales() == ("en", "de")
+
+    en_data = json.loads((_LOCALE_DIR / "en.json").read_text(encoding="utf-8"))
+    en_leaves = _flatten_locale(en_data)
+    disallowed = "ca" + "nna" + "bi" + "s"
+
+    for path in locale_files:
+        raw = path.read_text(encoding="utf-8")
+        assert disallowed not in raw.lower(), f"Disallowed genus term in {path.name}"
+        loc_data = json.loads(raw)
+        loc_leaves = _flatten_locale(loc_data)
+        assert set(loc_leaves) == set(en_leaves), f"Key mismatch in {path.name}"
+        for key, en_val in en_leaves.items():
+            loc_val = loc_leaves[key]
+            assert type(loc_val) is type(en_val), f"Type mismatch at {path.name}:{key}"
+            if isinstance(en_val, list):
+                assert len(loc_val) == len(en_val), f"List length mismatch at {path.name}:{key}"
+                for idx, (e_item, l_item) in enumerate(zip(en_val, loc_val, strict=True)):
+                    assert set(_PH_RE.findall(l_item)) == set(_PH_RE.findall(e_item)), (
+                        f"Placeholder mismatch at {path.name}:{key}[{idx}]"
+                    )
+            elif isinstance(en_val, str):
+                assert set(_PH_RE.findall(loc_val)) == set(_PH_RE.findall(en_val)), (
+                    f"Placeholder mismatch at {path.name}:{key}"
+                )
+
+    # Enum & chapter coverage in runtime locale catalogs
+    assert set(en_data["phases"]) == {p.value for p in GrowthPhase}
+    assert set(en_data["guide"]["phase_guidance"]) == {p.value for p in GrowthPhase}
+    assert set(en_data["guide"]["substrates"]) == {s.value for s in SubstrateType}
+    assert set(en_data["guide"]["chapters"]) == {c.key for c in CHAPTERS}
+    assert {r.value for r in ActuatorRole} <= set(en_data["logbook"]["roles"])
+
+
+def test_i18n_helpers_normalization_fallbacks_and_formatting() -> None:
+    """Verify normalize_language, t, t_or, t_list, t_section, and locale-aware numbers."""
+    assert normalize_language("de-AT") == "de"
+    assert normalize_language("DE_CH") == "de"
+    assert normalize_language("en-US") == "en"
+    assert normalize_language("fr") == DEFAULT_LOCALE
+    assert normalize_language(None) == DEFAULT_LOCALE
+    assert normalize_language("") == DEFAULT_LOCALE
+
+    assert t("en", "dashboard.cockpit", name="Tent 1") == "Tent 1 · Cockpit"
+    assert t("de-DE", "dashboard.activity") == "Aktivität"
+    assert t("fr", "dashboard.activity") == "Activity"
+
+    with pytest.raises(KeyError):
+        t("en", "does.not.exist")
+    with pytest.raises(KeyError):
+        t_list("en", "dashboard.activity")
+    with pytest.raises(KeyError):
+        t_section("en", "dashboard.activity")
+
+    assert t_or("de", "logbook.roles.exhaust_fan", "fallback") == "Abluft"
+    assert t_or("de", "logbook.roles.unknown_role", "fallback {x}", x="ok") == "fallback ok"
+    assert len(t_list("de", "guide.phase_guidance.seedling")) == 4
+    assert "cockpit" in t_section("en", "dashboard")
+
+    assert format_number(24.5, "en") == "24.5"
+    assert format_number(24.5, "de") == "24,5"
+    assert format_number(24.0, "de") == "24"
+    assert format_band(0.8, 1.0, "de", decimals=2) == "0,80–1,00"

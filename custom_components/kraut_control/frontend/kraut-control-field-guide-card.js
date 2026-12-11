@@ -21,8 +21,10 @@ const DEFAULT_LUX_FACTOR = 0.0185;
 const FALLBACK_PHASES = [
   {
     phase: "seedling",
-    en_name: "Seedling / Clone",
-    de_name: "Sämling / Steckling",
+    names: {
+      en: "Seedling / Clone",
+      de: "Sämling / Steckling",
+    },
     photoperiod_h: 18,
     autoflower_h: 18,
     day_temp_c: [24, 25],
@@ -41,8 +43,10 @@ const FALLBACK_PHASES = [
   },
   {
     phase: "early_veg",
-    en_name: "Early Veg",
-    de_name: "Frühe Vegi",
+    names: {
+      en: "Early Veg",
+      de: "Frühe Vegi",
+    },
     photoperiod_h: 18,
     day_temp_c: [24.5, 25.5],
     night_temp_c: [21, 22],
@@ -57,8 +61,10 @@ const FALLBACK_PHASES = [
   },
   {
     phase: "late_veg",
-    en_name: "Late Veg",
-    de_name: "Späte Vegi",
+    names: {
+      en: "Late Veg",
+      de: "Späte Vegi",
+    },
     photoperiod_h: 18,
     day_temp_c: [24.5, 25.5],
     night_temp_c: [20.5, 21.5],
@@ -73,8 +79,10 @@ const FALLBACK_PHASES = [
   },
   {
     phase: "stretch",
-    en_name: "Stretch / Transition",
-    de_name: "Stretch / Übergang",
+    names: {
+      en: "Stretch / Transition",
+      de: "Stretch / Übergang",
+    },
     photoperiod_h: 12,
     day_temp_c: [24, 25],
     night_temp_c: [22, 23],
@@ -89,8 +97,10 @@ const FALLBACK_PHASES = [
   },
   {
     phase: "early_flower",
-    en_name: "Early / Mid Flower",
-    de_name: "Frühe / Mittlere Blüte",
+    names: {
+      en: "Early / Mid Flower",
+      de: "Frühe / Mittlere Blüte",
+    },
     photoperiod_h: 12,
     day_temp_c: [24, 25],
     night_temp_c: [20, 21],
@@ -105,8 +115,10 @@ const FALLBACK_PHASES = [
   },
   {
     phase: "late_flower",
-    en_name: "Late Flower / Ripening",
-    de_name: "Späte Blüte / Reife",
+    names: {
+      en: "Late Flower / Ripening",
+      de: "Späte Blüte / Reife",
+    },
     photoperiod_h: 12,
     day_temp_c: [22, 24],
     night_temp_c: [18, 20],
@@ -121,8 +133,10 @@ const FALLBACK_PHASES = [
   },
   {
     phase: "drying",
-    en_name: "Drying (60/60)",
-    de_name: "Trocknung (60/60)",
+    names: {
+      en: "Drying (60/60)",
+      de: "Trocknung (60/60)",
+    },
     photoperiod_h: 0,
     day_temp_c: [18, 20],
     night_temp_c: [18, 20],
@@ -137,8 +151,10 @@ const FALLBACK_PHASES = [
   },
   {
     phase: "curing",
-    en_name: "Curing / Standby",
-    de_name: "Curing / Standby",
+    names: {
+      en: "Curing / Standby",
+      de: "Curing / Standby",
+    },
     photoperiod_h: 0,
     day_temp_c: [17, 21],
     night_temp_c: [17, 21],
@@ -156,54 +172,78 @@ const FALLBACK_PHASES = [
 const FALLBACK_SUBSTRATES = [
   {
     substrate: "standard_soil",
-    en_name: "Standard Soil",
-    de_name: "Standard-Erde",
+    names: {
+      en: "Standard Soil",
+      de: "Standard-Erde",
+    },
     veg_vwc_pct: [38, 62],
     flower_vwc_pct: [32, 58],
     pulse_seconds: 20,
     soak_minutes: 5,
     lights_on_delay_min: 30,
     lights_off_cutoff_min: 120,
-    ph_range: "6.0–6.8",
-    de_ph_range: "6,0–6,8",
-    ec_veg: "0.8–1.5",
-    ec_flower: "1.2–2.0",
-    de_ec_veg: "0,8–1,5",
-    de_ec_flower: "1,2–2,0",
+    i18n: {
+      en: {
+        ph_range: "6.0–6.8",
+        ec_veg: "0.8–1.5",
+        ec_flower: "1.2–2.0",
+      },
+      de: {
+        ph_range: "6,0–6,8",
+        ec_veg: "0,8–1,5",
+        ec_flower: "1,2–2,0",
+      },
+    },
   },
   {
     substrate: "living_soil",
-    en_name: "Living Soil",
-    de_name: "Living Soil",
+    names: {
+      en: "Living Soil",
+      de: "Living Soil",
+    },
     veg_vwc_pct: [48, 60],
     flower_vwc_pct: [45, 56],
     pulse_seconds: 15,
     soak_minutes: 8,
     lights_on_delay_min: 30,
     lights_off_cutoff_min: 150,
-    ph_range: "6.2–6.8",
-    de_ph_range: "6,2–6,8",
-    ec_veg: "Water / Organic",
-    ec_flower: "Water / Organic",
-    de_ec_veg: "Wasser / Organisch",
-    de_ec_flower: "Wasser / Organisch",
+    i18n: {
+      en: {
+        ph_range: "6.2–6.8",
+        ec_veg: "Water / Organic",
+        ec_flower: "Water / Organic",
+      },
+      de: {
+        ph_range: "6,2–6,8",
+        ec_veg: "Wasser / Organisch",
+        ec_flower: "Wasser / Organisch",
+      },
+    },
   },
   {
     substrate: "coco_rockwool",
-    en_name: "Coco / Rockwool",
-    de_name: "Coco / Steinwolle",
+    names: {
+      en: "Coco / Rockwool",
+      de: "Coco / Steinwolle",
+    },
     veg_vwc_pct: [50, 68],
     flower_vwc_pct: [35, 62],
     pulse_seconds: 12,
     soak_minutes: 4,
     lights_on_delay_min: 90,
     lights_off_cutoff_min: 180,
-    ph_range: "5.6–6.2",
-    de_ph_range: "5,6–6,2",
-    ec_veg: "1.0–1.8",
-    ec_flower: "1.6–2.4",
-    de_ec_veg: "1,0–1,8",
-    de_ec_flower: "1,6–2,4",
+    i18n: {
+      en: {
+        ph_range: "5.6–6.2",
+        ec_veg: "1.0–1.8",
+        ec_flower: "1.6–2.4",
+      },
+      de: {
+        ph_range: "5,6–6,2",
+        ec_veg: "1,0–1,8",
+        ec_flower: "1,6–2,4",
+      },
+    },
   },
 ];
 
@@ -3672,12 +3712,11 @@ class KrautControlFieldGuideCard extends HTMLElement {
               .map((entry) => {
                 const devItems = entry.deviations
                   .map((d) => {
-                    const lbl = lang === "de" ? d.de_label : d.en_label;
-                    const cfg =
-                      lang === "de" ? d.de_configured : d.en_configured;
-                    const rec =
-                      lang === "de" ? d.de_recommended : d.en_recommended;
-                    const src = lang === "de" ? d.de_source : d.en_source;
+                    const loc = d.i18n?.[lang] || d.i18n?.en || {};
+                    const lbl = loc.label || "";
+                    const cfg = loc.configured || "";
+                    const rec = loc.recommended || "";
+                    const src = loc.source || "";
                     return `<li><strong>${esc(lbl)}:</strong> <code>${esc(cfg)}</code> <span class="hint">(${esc(t.deviations_rec)} ${esc(rec)} · ${esc(src)})</span></li>`;
                   })
                   .join("");
@@ -3711,7 +3750,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
           isMultiTent && matchedTents.length > 0
             ? `${t.active_badge} · ${matchedTents.join(", ")}`
             : t.active_badge;
-        const name = lang === "de" ? p.de_name : p.en_name;
+        const name = p.names?.[lang] || p.names?.en || p.phase;
         const light =
           p.photoperiod_h === 0
             ? "0/24"
@@ -3763,12 +3802,12 @@ class KrautControlFieldGuideCard extends HTMLElement {
           isMultiTent && matchedTents.length > 0
             ? `${t.active_badge} · ${matchedTents.join(", ")}`
             : t.active_badge;
-        const name = lang === "de" ? s.de_name : s.en_name;
-        const ecVeg = lang === "de" && s.de_ec_veg ? s.de_ec_veg : s.ec_veg;
-        const ecFlw =
-          lang === "de" && s.de_ec_flower ? s.de_ec_flower : s.ec_flower;
+        const name = s.names?.[lang] || s.names?.en || s.substrate;
+        const sLoc = s.i18n?.[lang] || s.i18n?.en || {};
+        const ecVeg = sLoc.ec_veg || "";
+        const ecFlw = sLoc.ec_flower || "";
         const ec = ecVeg === ecFlw ? ecVeg : `${ecVeg} / ${ecFlw}`;
-        const ph = lang === "de" && s.de_ph_range ? s.de_ph_range : s.ph_range;
+        const ph = sLoc.ph_range || "";
         return `
           <tr class="${isAct ? "row-active" : ""}">
             <td><strong>${esc(name)}</strong>${isAct ? ` <span class="badge badge-ok">${esc(badgeText)}</span>` : ""}</td>

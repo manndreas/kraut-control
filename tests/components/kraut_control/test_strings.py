@@ -101,7 +101,7 @@ def _flatten_leaves(payload: object, prefix: str = "") -> dict[str, str]:
 
 
 def test_translations_match_strings_and_enum_options() -> None:
-    """Verify en.json equals strings.json, all 10 locales match keys/placeholders, and enums."""
+    """Verify en.json equals strings.json, EN/DE locales match keys/placeholders, and enums."""
     strings = _load_json(_STRINGS_PATH)
     en = _load_json(_EN_PATH)
     de = _load_json(_DE_PATH)
@@ -112,7 +112,7 @@ def test_translations_match_strings_and_enum_options() -> None:
     string_leaves = _flatten_leaves(strings)
     ph_re = re.compile(r"\{[a-zA-Z0-9_]+\}")
     translation_files = sorted((_COMPONENT_DIR / "translations").glob("*.json"))
-    assert len(translation_files) >= 10
+    assert {p.stem for p in translation_files} == {"en", "de"}
     for tr_path in translation_files:
         tr_data = _load_json(tr_path)
         tr_leaves = _flatten_leaves(tr_data)

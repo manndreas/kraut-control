@@ -99,6 +99,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Centralized runtime i18n (`i18n.py` + `locale/{en,de}.json`) & consistent EN/DE localization:**
+  Replaced inline `en_*`/`de_*` fields, per-module language conditionals, and
+  hardcoded translation dictionaries across `logbook.py`, `setup_advisor.py`,
+  `frontend/dashboard.py`, and `frontend/field_guide.py` with a zero-dependency
+  JSON localization layer (`i18n.py` + `locale/{en,de}.json`) and focused the
+  integration consistently on maintained English and German translations across
+  `translations/{en,de}.json` and `locale/{en,de}.json` (removing 8 unreviewed
+  machine-translated locale files while keeping the architecture open for future
+  JSON-only community translations).
 - **Field Guide scientific citation upgrade (verified DOIs, inline citations & evidence levels):**
   Verified every peer-reviewed journal article across all `11` bilingual
   handbook chapters (`docs/guide/{en,de}/00–10`) against primary Crossref

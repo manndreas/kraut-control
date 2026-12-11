@@ -1,0 +1,382 @@
+{
+  "format": {
+    "decimal_sep": ",",
+    "rh_unit": "rF"
+  },
+  "phases": {
+    "seedling": "Sämling / Steckling",
+    "early_veg": "Frühe Vegi",
+    "late_veg": "Späte Vegi",
+    "stretch": "Stretch / Übergang",
+    "early_flower": "Frühe / Mittlere Blüte",
+    "late_flower": "Späte Blüte / Reife",
+    "drying": "Trocknung (60/60)",
+    "curing": "Curing / Standby"
+  },
+  "logbook": {
+    "fallback_actuator": "Aktor",
+    "roles": {
+      "grow_light": "Grow-Lampe",
+      "exhaust_fan": "Abluft",
+      "circulation_fan": "Umluft",
+      "humidifier": "Luftbefeuchter",
+      "dehumidifier": "Luftentfeuchter",
+      "heater": "Heizung",
+      "cooler": "Kühlung",
+      "irrigation_valve": "Bewässerung",
+      "co2_valve": "CO2-Ventil",
+      "room_ventilation": "Raumlüftung",
+      "room_humidifier": "Raum-Befeuchter",
+      "room_dehumidifier": "Raum-Entfeuchter",
+      "room_cooler": "Raum-Kühlung",
+      "room_heater": "Raum-Heizung",
+      "shading_cover": "Sonnenschutz-Rollo"
+    },
+    "reasons": {
+      "optimal": "optimale Bedingungen",
+      "idle": "Zielband erreicht",
+      "standby": "Standby-Modus",
+      "sunrise_ramp": "Sonnenaufgangs-Rampe",
+      "sunset_ramp": "Sonnenuntergangs-Rampe",
+      "photoperiod_day": "Lichtphase (Tag)",
+      "phase_light_preset": "Phasen-Lichtvorgabe",
+      "ppfd_target_loop": "PPFD-Zielregelung",
+      "dark_period": "Dunkelphase",
+      "drying_light_locked": "Trocknungs-Dunkelsperre",
+      "inspection_light_dim": "Inspektionslicht",
+      "thermal_light_dimming": "thermisches Dimmen",
+      "emergency_thermal_cutoff": "Notabschaltung wegen Übertemperatur",
+      "emergency_thermal_purge": "Notlüftung wegen Übertemperatur",
+      "mold_guard_purge": "Schimmel- & Taupunktschutz",
+      "mold_guard_circulation": "Umluft-Schub gegen Schimmelrisiko",
+      "pre_dark_purge": "Vorentfeuchtung vor Licht-aus",
+      "passive_exhaust_cooling": "passive Abluftkühlung",
+      "passive_exhaust_dehumidifying": "passive Entfeuchtung über Abluft",
+      "passive_exhaust_modulation": "passive VPD-/Feuchteregelung",
+      "quiet_hours_exhaust_cap": "Nachtruhe-Abluftbegrenzung",
+      "quiet_hours_circulation_cap": "Nachtruhe-Umluftbegrenzung",
+      "canopy_circulation": "Blätterdach-Umluft",
+      "drying_gentle_circulation": "sanfte Trocknungs-Umluft",
+      "vpd_humidifying": "VPD-Befeuchtung",
+      "vpd_dehumidifying": "VPD- / Feuchteabfuhr",
+      "dehumidifier_heat_trap_guard": "Entfeuchter-Wärmestauschutz",
+      "heating": "Heizen",
+      "cooling": "aktives Kühlen",
+      "mutual_exclusion_guard": "Gegenlauf-Sperre",
+      "paused_tending": "pausiert während Pflege",
+      "tending_gentle_exhaust": "sanfte Pflege-Abluft",
+      "tending_gentle_breeze": "sanfte Pflege-Umluft",
+      "paused_window_open": "pausiert bei offenem Fenster",
+      "solar_heat_gain_shading": "Sonnenschutz zur Temperatursenkung",
+      "shading_open": "Sonnenschutz geöffnet",
+      "arbiter_room_dehumidify": "Lung-Room-Entfeuchtung",
+      "arbiter_room_humidify": "Lung-Room-Befeuchtung",
+      "arbiter_room_cool": "Lung-Room-Kühlung",
+      "arbiter_room_heat": "Lung-Room-Heizung",
+      "arbiter_room_ventilation_boost": "Raumlüftungs-Schub",
+      "arbiter_throttle_for_humidification": "Raumlüftung gedrosselt (Feuchte halten)",
+      "active_irrigation_pulse": "Bewässerungspuls",
+      "manual_water_now_pulse": "manueller Bewässerungspuls",
+      "pulse_complete": "Bewässerungspuls beendet",
+      "emergency_leak_lockout": "Wasserleck erkannt",
+      "water_leak_detected": "Wasserleck erkannt",
+      "high_temperature_dimming": "thermisches Dimmen aktiv",
+      "botrytis_mold_ceiling": "Schimmel-/Taupunktobergrenze im Zelt überschritten",
+      "lung_room_mold_ceiling": "Schimmel-Feuchtegrenze im Lung Room überschritten",
+      "curing_burp_needed": "Curing-Glas zu feucht — Lüften (Burp) nötig",
+      "empty_reservoir_lockout": "Tank leer / Trockenlaufschutz",
+      "max_pulse_watchdog_cutoff": "Puls-Watchdog-Abschaltung",
+      "daily_runtime_cap_cutoff": "Tages-Bewässerungslimit erreicht",
+      "no_moisture_response_lockout": "keine Bodenfeuchte-Reaktion (Sperre)",
+      "flowering_dark_period_door_open": "Zelttür in Blüte-Dunkelphase geöffnet",
+      "critical_over_temperature": "kritische Übertemperatur am Blätterdach",
+      "grow_light_stuck_on": "Grow-Lampe zieht Leistung in Dunkelphase",
+      "grow_light_failure": "Leistungsabfall an eingeschalteter Grow-Lampe",
+      "exhaust_fan_failure": "Leistungsausfall der Abluft",
+      "co2_enrichment": "CO2-Anreicherung",
+      "co2_suspended_for_exhaust": "CO2 bei hoher Abluft pausiert"
+    },
+    "templates": {
+      "on": "eingeschaltet",
+      "off": "ausgeschaltet",
+      "cover_closed": "geschlossen",
+      "cover_opened": "geöffnet",
+      "irr_started": "gestartet",
+      "irr_stopped": "beendet",
+      "manual_hold": "Manueller Eingriff an {target} erkannt ({detail} Min. Haltezeit)",
+      "safety": "Sicherheitsalarm: {reason}",
+      "phase_change": "Wachstumsphase gewechselt: {from_state} → {to_state}",
+      "maintenance": "Wartungspause gestartet ({detail} Min.)",
+      "resume_autopilot": "Autopilot fortgesetzt (Haltezeiten & Pausen gelöscht)",
+      "run_started": "Neuer Grow-Durchgang gestartet ({to_state})",
+      "run_finished": "Grow-Durchgang abgeschlossen → {to_state}"
+    }
+  },
+  "dashboard": {
+    "empty_md": "## KrautControl\nRichte unter **Einstellungen → Geräte & Dienste → KrautControl** eine Growbox ein, um dieses Dashboard automatisch zu füllen.",
+    "all_growboxes": "Alle Growboxen",
+    "cockpit": "{name} · Cockpit",
+    "canopy": "Blätterdach & Blatt-VPD",
+    "light_airflow": "Licht & Luftstrom",
+    "lung_room": "Lung Room · {title}",
+    "lung_rooms_tab": "Lung Rooms",
+    "lung_room_climate": "Raumklima & Verlauf",
+    "lung_room_actuators": "Raum-Hardware & Feintuning",
+    "lung_room_tents": "**Beteiligte Growboxen:** {tents}",
+    "irrigation": "Bewässerung & Substrat",
+    "drying_curing": "Trocknung & Curing",
+    "telemetry": "Durchgang & Energie",
+    "activity": "Aktivität",
+    "btn_finish_drying": "Grow abschließen (Trocknung)",
+    "confirm_finish_drying": "Aktiven Grow in {name} abschließen, Zusammenfassung archivieren und auf 60/60-Trocknung umschalten?",
+    "btn_finish_curing": "Trocknung beenden (Curing)",
+    "confirm_finish_curing": "Trocknungsdauer für {name} speichern, auf Curing umstellen und die Growbox in Standby schalten?",
+    "btn_start_new": "Neuen Durchgang starten",
+    "confirm_start_new": "Neuen Grow-Durchgang in {name} bei Sämling Tag 1 starten? Laufende Anbaudaten werden automatisch archiviert und Trocknungsdaten bleiben erhalten."
+  },
+  "advisor": {
+    "tiers": {
+      "none": "Nicht vorhanden",
+      "passive": "Passiv / Nur Messung",
+      "on_off": "An / Aus",
+      "stepped": "Stufen",
+      "variable": "Stufenlos dimmbar"
+    },
+    "subsystems": {
+      "light": "Beleuchtung",
+      "exhaust": "Abluft",
+      "circulation": "Umluft",
+      "dehumidification": "Entfeuchtung",
+      "humidification": "Befeuchtung",
+      "cooling": "Kühlung",
+      "heating": "Heizung",
+      "irrigation": "Bewässerung",
+      "lung_room": "Lung Room",
+      "safety_sensors": "Sicherheit & Sensoren"
+    },
+    "ui": {
+      "section_heading": "Mein Setup & Hardware-Empfehlungen",
+      "col_subsystem": "Fähigkeit",
+      "col_tier": "Regelungsstufe",
+      "col_details": "Details",
+      "rec_heading": "Datengetriebene Anschaffungs-Empfehlungen",
+      "warmup_note": "Klimaanalyse in der Lernphase: `{observed:.1f} / {warmup:.0f} h` beobachtet (ohne Wartungs-/Tür-offen-Zeiten) — klimabasierte Hardware-Empfehlungen erscheinen ab `{warmup:.0f} h` Betriebsdaten.",
+      "all_good": "Deine aktuelle Hardware deckt deine Umgebung gut ab (`{observed:.0f} h` beobachtet) — kein Upgrade nötig ✓",
+      "recipes_link": "Markenneutrale Hardware-Rezepte",
+      "ch00_link": "Kapitel 00 — Planung & Setup-Basics"
+    },
+    "details": {
+      "zero_watt_relay": "0 W-Trennschalter",
+      "ppfd_sensor": "PPFD-/Lux-Sensor",
+      "akf_cap": "AKF-Schutz",
+      "controller_guard": "Controller-Konfliktschutz",
+      "fans_count": "{count} Lüfter",
+      "location_both": "Zelt + Lung Room",
+      "location_room": "Lung Room",
+      "location_tent": "Zelt",
+      "tent_ac": "Zelt-Kühlung",
+      "room_ac": "Raum-Klima",
+      "shading_covers": "Sonnenschutz-Rollos",
+      "irrigation_summary": "{count} Zone(n) · {mode}",
+      "irrigation_summary_ec_ph": "{count} Zone(n) · {mode} · EC/pH",
+      "irrigation_mode_vwc": "Pulse & Soak VWC",
+      "irrigation_mode_schedule": "Intervall",
+      "kwl_linked": "KWL / Raumlüftung aktiv",
+      "room_sensors_gm3": "Raumsensoren & g/m³-Check",
+      "leak_p0": "Leck P0",
+      "door_guard": "Türkontakt",
+      "ir_leaf": "IR-Blatt",
+      "power_kwh": "Leistung / kWh",
+      "co2": "CO2",
+      "outdoor": "Außenwetter",
+      "camera": "Kamera",
+      "default_canopy": "Zelt-Temp. & rF"
+    },
+    "recommendations": {
+      "add_leak_sensor": {
+        "title": "Boden-Wasserlecksensor (P0-Flutschutz)",
+        "reason": "Aktive Bewässerung läuft ohne verknüpften Wasserlecksensor — ein günstiger Bodensensor schaltet sofortigen P0-Pumpen-/Ventilstopp frei."
+      },
+      "add_dehumidifier": {
+        "title": "Luftentfeuchter (ideal im Lung Room gegen Wärmestau)",
+        "reason": "Die Zeltfeuchte lag {pct:.1f} % der letzten {observed:.0f} h trotz Abluft im Sättigungs- oder Schimmelbereich ohne aktiven Entfeuchter."
+      },
+      "add_dome_or_humidifier": {
+        "title": "Anzuchthaube (Dome) oder Luftbefeuchter",
+        "reason": "Die Sämlingsluft war {pct:.1f} % der letzten {observed:.0f} h zu trocken — eine günstige Anzuchthaube oder ein Befeuchter hilft sofort."
+      },
+      "add_humidifier": {
+        "title": "Luftbefeuchter",
+        "reason": "Der Blatt-VPD lag {pct:.1f} % der letzten {observed:.0f} h zu trocken ohne aktiven Luftbefeuchter."
+      },
+      "add_heater": {
+        "title": "Zeltheizung oder Heizmatte",
+        "reason": "Die Zelt-Temperatur lag {pct:.1f} % der letzten {observed:.0f} h unter dem Zielband ohne aktive Heizung."
+      },
+      "upgrade_dimmable_light": {
+        "title": "Dimmbare Grow-LED (0–10 V / PWM)",
+        "reason": "Kühlung war {pct:.1f} % von {observed:.0f} h am Limit — eine dimmbare LED schaltet automatisches thermisches Dimmen frei."
+      },
+      "upgrade_ec_exhaust": {
+        "title": "Stufenlose EC-Abluft",
+        "reason": "Die Wärme lag {pct:.1f} % von {observed:.0f} h über der Grenze — stufenlose EC-Abluft regelt Temperatur und Lautstärke sauber."
+      },
+      "add_cooling_or_shading": {
+        "title": "Sonnenschutz-Rollos oder Raumkühlung",
+        "reason": "Kühlsättigung oder thermisches Dimmen trat {pct:.1f} % von {observed:.0f} h trotz variabler Abluft auf."
+      },
+      "add_lung_room_sensors": {
+        "title": "Temperatur- & Feuchtesensor im Lung Room",
+        "reason": "Wiederkehrende Klimaengpässe traten ohne Lung-Room-Sensoren auf — ein Raumsensor aktiviert die exakte g/m³-Zuluft-Machbarkeitsprüfung."
+      }
+    }
+  },
+  "guide": {
+    "ui": {
+      "view_title": "Kraut-Guide",
+      "cockpit_heading": "Kraut-Guide · Phasen-Tipp",
+      "interactive_heading": "Interaktive Diagnose, Rechner & Schnellreferenz",
+      "setup_heading": "Mein Setup & Hardware-Empfehlungen",
+      "targets_label": "Zielwerte",
+      "substrate_label": "Substrat",
+      "read_full": "Vollständiges Kapitel lesen",
+      "deviates_label": "Abweichend von der Empfehlung",
+      "rec_short": "Empf."
+    },
+    "chapters": {
+      "planning": {
+        "title": "Planung & Setup-Basics",
+        "file": "00-planung-und-setup-basics.md"
+      },
+      "genetics": {
+        "title": "Genetik & Botanik",
+        "file": "01-genetik-und-botanik.md"
+      },
+      "light": {
+        "title": "Licht & Photosynthese",
+        "file": "02-licht-und-photosynthese.md"
+      },
+      "climate": {
+        "title": "Klima, VPD & Luftführung",
+        "file": "03-klima-vpd-und-luftfuehrung.md"
+      },
+      "substrates": {
+        "title": "Substrate & Wurzelzone",
+        "file": "04-substrate-und-wurzelzone.md"
+      },
+      "nutrients": {
+        "title": "Nährstoffe, pH & EC",
+        "file": "05-naehrstoffe-ph-und-ec.md"
+      },
+      "training": {
+        "title": "Training & Pflanzenführung",
+        "file": "06-training-und-pflanzenfuehrung.md"
+      },
+      "diagnostics": {
+        "title": "Diagnose, Schädlinge & IPM",
+        "file": "07-diagnose-schaedlinge-und-ipm.md"
+      },
+      "harvest": {
+        "title": "Ernte, Trocknung & Curing",
+        "file": "08-ernte-trocknung-und-curing.md"
+      },
+      "science": {
+        "title": "Wissenschaft vs. Bro-Science",
+        "file": "09-wissenschaft-vs-bro-science.md"
+      },
+      "physics": {
+        "title": "Physik, Formeln & Regelungstechnik",
+        "file": "10-physik-formeln-und-regelungstechnik.md"
+      }
+    },
+    "substrates": {
+      "standard_soil": {
+        "name": "Standard-Erde",
+        "ph_range": "6,0–6,8",
+        "ec_veg": "0,8–1,5",
+        "ec_flower": "1,2–2,0",
+        "tip": "Rhythmische Nass-zu-Trocken-Zyklen liefern Wurzelsauerstoff; Gieß-pH bei `6,0–6,8` halten und Dauerfeuchte gegen Trauermücken vermeiden."
+      },
+      "living_soil": {
+        "name": "Living Soil",
+        "ph_range": "6,2–6,8",
+        "ec_veg": "Wasser / Organisch",
+        "ec_flower": "Wasser / Organisch",
+        "tip": "Feuchte gleichmäßig ohne Drain halten — Oberfläche nie hydrophob austrocknen lassen, damit das Bodenmikrobiom aktiv bleibt."
+      },
+      "coco_rockwool": {
+        "name": "Coco / Steinwolle",
+        "ph_range": "5,6–6,2",
+        "ec_veg": "1,0–1,8",
+        "ec_flower": "1,6–2,4",
+        "tip": "Ausgewogene Nährlösung + Cal-Mag bei `pH 5,6–6,2` (`10–20%` Drain) geben und Drain-EC gegen Salzstau beim Dryback im Blick behalten."
+      }
+    },
+    "phase_guidance": {
+      "seedling": [
+        "Sanftes Licht (`12–18 mol/m²/d`) und hohe lokale Luftfeuchte (oder Anzuchthaube) nutzen, bis die Wurzeln greifen.",
+        "Junge Wurzeln nicht ertränken — erst gießen, wenn das Substrat spürbar leichter wird.",
+        "Wurzeltemperatur bei `21–24 °C` halten und nur sehr mild düngen (`0,3–0,6 mS/cm`; in vorgedüngter Erde nur Wasser).",
+        "**Wann weiter:** Auf *Frühe Vegi* wechseln, sobald 3–4 echte Blattpaare stehen und die Pflanze stabil wurzelt (~10–14 Tage)."
+      ],
+      "early_veg": [
+        "DLI schrittweise auf `20–30 mol/m²/d` steigern und Blatt-VPD bei `0,80–1,00 kPa` für stabilen Kalziumtransport halten.",
+        "Ab dem 4.–5. Nodium (Blattknoten) mit sanftem Low-Stress Training (LST) für ein ebenes Blätterdach starten.",
+        "Ausgewogene Vegi-Versorgung (`N` + `Ca/Mg`) beginnen und pH sauber im Substrat-Fenster prüfen.",
+        "**Wann weiter:** Auf *Späte Vegi* wechseln, sobald Seitentriebe kräftig zulegen und ~50% der Zeltfläche begrünt sind (~2–3 Wochen)."
+      ],
+      "late_veg": [
+        "Struktur-Training (Topping, SCROG-Einflechten) `5–7 Tage` vor der Umstellung auf `12/12` abschließen.",
+        "Blattunterseiten jetzt mit `30×`-Lupe auf Schädlinge prüfen — vor Blütenbildung ist IPM am effektivsten.",
+        "Reißverschlüsse und Geräte-LEDs vor `12/12` auf Störlicht in der Dunkelphase kontrollieren.",
+        "**Wann weiter:** Auf *Stretch* wechseln, wenn ~60–70% der Fläche voll sind (Photoperiodisch: `12/12`-Umstellung; Autoflower: erste weiße Blütenfäden)."
+      ],
+      "stretch": [
+        "Plane `1,5×–2,5×` Höhenwachstum über 2–3 Wochen ein und passe den LED-Abstand laufend an.",
+        "Geringe Tag/Nacht-Temperaturdifferenz (`~2 °C` DIF) dämpft vermutlich übermäßigen Stretch und verhindert Nacht-rF-Spitzen.",
+        "Abschließendes Lollipopping um Blütetag `18–21` einplanen und ein Stütznetz spannen, bevor die Colas schwer werden.",
+        "**Wann weiter:** Auf *Frühe / Mittlere Blüte* wechseln, sobald der Höhenschub abklingt und klare Blütenansätze stehen (~Blütewoche 2–3)."
+      ],
+      "early_flower": [
+        "Haupt-Photosynthesephase (`40–50 mol/m²/d` DLI): Blatt-VPD bei `1,20–1,40 kPa` und gleichmäßige Umluft sichern.",
+        "Stickstoff nach dem Stretch leicht senken, `Ca`, `Mg` und `K` stabil halten — extreme PK-Überdosen vermeiden.",
+        "Ab jetzt keinerlei Blattspritzungen mehr; bei Schädlingen nur Nützlinge und Klima einsetzen.",
+        "**Wann weiter:** Auf *Späte Blüte* wechseln, wenn kaum neue weiße Fäden nachkommen und die Blütenkelche anschwellen (~2–3 Wochen vor Ernte)."
+      ],
+      "late_flower": [
+        "Botrytis-Schutz hat Vorrang: rF bei `42–48%` (hart `<= 52%`), Taupunktabstand `>= 3,5 °C` und dichte Blüten täglich prüfen.",
+        "Leicht kühlere Temperaturen (`22–24 °C`) und sanftes DLI-Tapering (`35–45`) verringern plausibel den Verlust flüchtiger Monoterpene.",
+        "Drüsentrichome auf den **Brakteen** („Kelchen“, nicht Zuckerblättern) mit `30×–60×` prüfen: milchig + `10–30%` bernstein.",
+        "**Wann weiter:** **Durchgang beenden (Trocknung)** auslösen, sobald Brakteen-Trichome überwiegend milchig + `10–30%` bernstein zeigen."
+      ],
+      "drying": [
+        "Langsame `60/60`-Trocknung (benannt nach der US-Faustformel `60 °F ≈ 15,5 °C` / `60% rF`; wohnraumtauglich auf `18–20 °C`, `55–60% rF`, `0/24` dunkel) über `10–14 Tage` für sauberen Chlorophyll-Abbau.",
+        "Ventilatoren nie direkt auf Äste richten — nur sanfte indirekte Umluft verhindert Case Hardening.",
+        "`drying_equilibrium_ready` (`58–62% rF` stabil über `24 h`) und sauberes Knacken kleiner Stängel vor dem Einglasen prüfen.",
+        "**Wann weiter:** **Trocknung beenden (Curing)** drücken, sobald kleine Stängel sauber knacken und `drying_equilibrium_ready` aktiv ist."
+      ],
+      "curing": [
+        "Gläser zu `70–75%` füllen und dunkel bei `17–21 °C` in der goldenen `58–62% rF`-Zone (`aw 0,58–0,62`) reifen lassen.",
+        "Gläser `10–15 Min.` lüften („Burpen“), sobald die Glas-rF `>= 64%` erreicht (über `68%` kurz offen nachlüften).",
+        "Aroma und Milde entfalten sich besonders ab `2–4 Wochen` stabilem Curing.",
+        "**Wann weiter:** Gläser bei `58–62% rF` stabil lagern oder **Neuen Durchgang starten** für den nächsten Zyklus."
+      ]
+    },
+    "deviations": {
+      "photoperiod": "Photoperiode",
+      "day_temp": "Tag-Temp",
+      "night_temp": "Nacht-Temp",
+      "target_rh": "Ziel-rF",
+      "leaf_vpd": "Blatt-VPD",
+      "leaf_temp_offset": "Blatttemp.-Offset",
+      "irrigation_pulse": "Bewässerungs-Puls ({name})",
+      "curing_burp": "Curing-Burp ({name})",
+      "source_recipe": "Rezept: {name}",
+      "source_offset": "Offset",
+      "source_autoflower": "Autoflower",
+      "source_options": "Optionen",
+      "source_zone": "Zonen-Einstellung",
+      "source_jar": "Glas-Einstellung"
+    }
+  }
+}

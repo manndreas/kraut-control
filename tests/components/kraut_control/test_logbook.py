@@ -50,8 +50,6 @@ from custom_components.kraut_control.engine.models import (
 )
 from custom_components.kraut_control.frontend import build_dashboard_config
 from custom_components.kraut_control.logbook import (
-    _ROLES,
-    _TEMPLATES,
     ActivityDebouncer,
     async_describe_events,
     command_state_transition,
@@ -173,16 +171,8 @@ def test_activity_debouncer_continuous_ramps_and_binary() -> None:
     assert deb.should_log_command(_cmd(actuator_id="fan.c", level_pct=30.0)) is True
 
 
-def test_command_state_transition_and_10_locale_formatting() -> None:
-    """Verify state transition formatting and 10-language parity across all event kinds."""
-    assert set(_ROLES) == set(_TEMPLATES)
-    assert len(_ROLES) == 10
-    en_role_keys = set(_ROLES["en"])
-    en_tpl_keys = set(_TEMPLATES["en"])
-    for lang in _ROLES:
-        assert set(_ROLES[lang]) == en_role_keys
-        assert set(_TEMPLATES[lang]) == en_tpl_keys
-
+def test_command_state_transition_and_locale_formatting() -> None:
+    """Verify state transition formatting and EN/DE (+ fallback) rendering across all event kinds."""
     # Shading cover transitions
     assert command_state_transition(
         _cmd(role=ActuatorRole.SHADING_COVER, turn_on=True, level_pct=None), None
