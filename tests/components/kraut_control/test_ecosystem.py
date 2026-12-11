@@ -367,10 +367,10 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     )
     await hass.async_block_till_done()
 
-    # Single-tent dashboard covers Lung Room + Irrigation + Drying/Curing + Field Guide tip sections!
+    # Single-tent dashboard covers Lung Room + Irrigation + Drying/Curing + Field Guide + Activity!
     single_dash = build_dashboard_config(hass)
     assert len(single_dash["views"]) == 2
-    assert len(single_dash["views"][0]["sections"]) == 8
+    assert len(single_dash["views"][0]["sections"]) == 9
     assert single_dash["views"][1]["path"] == "field-guide"
 
     # Redacted diagnostics hides outdoor_weather_entity!

@@ -42,6 +42,13 @@ from .engine import (
     arbitrate_lung_room,
 )
 from .identifiers import config_entry_unique_id
+from .logbook import (
+    ActivityDebouncer,
+    async_fire_activity_event,
+    command_state_transition,
+    priority_code,
+    resolve_device_and_status_entity,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -66,6 +73,8 @@ class _SharedRoomRuntime:
     standby_fan_pct: float | None
     demands: dict[str, LungRoomDemand]
     registered_entries: set[str] = field(default_factory=set)
+    member_subentries: dict[str, tuple[str, str]] = field(default_factory=dict)
+    activity_debouncer: ActivityDebouncer = field(default_factory=ActivityDebouncer)
     was_standby: bool = True
     last_result: LungRoomArbitrationResult | None = None
 
@@ -240,6 +249,8 @@ class LungRoomDomainCoordinator:
         )
         registered = set(existing.registered_entries) if existing is not None else set()
         registered.add(entry_id)
+        member_subs = dict(existing.member_subentries) if existing is not None else {}
+        member_subs[entry_id] = (subentry.subentry_id, subentry.title or "Lung Room")
         self._rooms[room_key] = _SharedRoomRuntime(
             room_key=room_key,
             targets=targets,
@@ -251,6 +262,10 @@ class LungRoomDomainCoordinator:
             standby_fan_pct=standby_fan_pct,
             demands=existing.demands if existing is not None else {},
             registered_entries=registered,
+            member_subentries=member_subs,
+            activity_debouncer=(
+                existing.activity_debouncer if existing is not None else ActivityDebouncer()
+            ),
             was_standby=existing.was_standby if existing is not None else True,
             last_result=existing.last_result if existing is not None else None,
         )
@@ -335,10 +350,42 @@ class LungRoomDomainCoordinator:
                 else:
                     await room.ventilation_adapter.async_restore_transient_snapshot()
 
+        primary_entry_id = (
+            result.winning_growbox_id
+            if result.winning_growbox_id in room.member_subentries
+            else next(iter(sorted(room.member_subentries)), None)
+        )
         for cmd in result.commands:
             adapter = room.adapters.get(cmd.actuator_id)
             if adapter is not None:
-                await adapter.async_apply(cmd, now_utc=now_utc)
+                prev_snap = adapter.read_snapshot(now_utc=now_utc)
+                apply_res = await adapter.async_apply(cmd, now_utc=now_utc)
+                if (
+                    apply_res.dispatched
+                    and primary_entry_id is not None
+                    and room.activity_debouncer.should_log_command(cmd)
+                ):
+                    sub_id, room_title = room.member_subentries[primary_entry_id]
+                    dev_id, status_eid = resolve_device_and_status_entity(
+                        self._hass,
+                        entry_id=primary_entry_id,
+                        status_key="lung_room_status",
+                        subentry_id=sub_id,
+                    )
+                    from_st, to_st = command_state_transition(cmd, prev_snap)
+                    async_fire_activity_event(
+                        self._hass,
+                        name=room_title,
+                        kind="actuator",
+                        reason_key=cmd.reason_key,
+                        entity_id=status_eid,
+                        device_id=dev_id,
+                        role=cmd.role.value,
+                        target_entity_id=cmd.actuator_id,
+                        from_state=from_st,
+                        to_state=to_st,
+                        priority=priority_code(cmd.priority),
+                    )
         return result
 
     async def async_unregister_growbox(
@@ -353,6 +400,7 @@ class LungRoomDomainCoordinator:
             return
         room = self._rooms[room_key]
         room.registered_entries.discard(entry_id)
+        room.member_subentries.pop(entry_id, None)
         await self.async_update_demand(room_key, entry_id, None, now_utc=now_utc)
         if not room.demands and not room.registered_entries:
             room.override_tracker.async_stop()

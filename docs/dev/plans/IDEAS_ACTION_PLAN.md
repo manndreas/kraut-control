@@ -79,9 +79,9 @@ Sammlung aller **offenen Fragen & Entscheidungen** zum schrittweisen Abarbeiten.
 ### 2.1 Natives Home Assistant Activity Log (`#12`)
 
 - **Aufwand / Risiko:** `M` / `Niedrig–Mittel` · **Bezug:** [QA.md #17](../QA.md#17-activity-log-der-integration-mit-nachvollziehbaren-gründen--gibt-es-das-schon-und-wäre-es-was-fürs-dashboard)
-- [ ] Kompaktes Event `kraut_control_activity` aus [`coordinator.py`](../../../custom_components/kraut_control/coordinator.py) & [`lung_room.py`](../../../custom_components/kraut_control/lung_room.py) feuern — streng gefiltert auf `AdapterWriteResult.dispatched == True` (plus `P0/P1`-Trips, Lockouts, Manual Holds, Wartungspausen, Phasenwechsel) und mit Entprellung für stufenlose Lüfter/Dimmer (`reason_key`-Wechsel oder signifikanter Stufensprung; Rampen nur Start/Ende).
-- [ ] Native Plattform `custom_components/kraut_control/logbook.py` (`async_describe_events`) implementieren, `logbook` in `manifest.json` (`after_dependencies`) deklarieren und 10-sprachige Satzbausteine anbinden.
-- [ ] Native Lovelace-`type: logbook`-Card in einer *Aktivität*-Section in [`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py) einbauen (Zero-JS) + Tests & Snapshots.
+- [x] Kompaktes Event `kraut_control_activity` aus [`coordinator.py`](../../../custom_components/kraut_control/coordinator.py) & [`lung_room.py`](../../../custom_components/kraut_control/lung_room.py) feuern — streng gefiltert auf `AdapterWriteResult.dispatched == True` (plus `P0/P1`-Trips, Lockouts, Manual Holds, Wartungspausen, Phasenwechsel) und mit Entprellung für stufenlose Lüfter/Dimmer (`reason_key`-Wechsel oder signifikanter Stufensprung; Rampen nur Start/Ende).
+- [x] Native Plattform `custom_components/kraut_control/logbook.py` (`async_describe_events`) implementieren, `logbook` in `manifest.json` (`after_dependencies`) deklarieren und 10-sprachige Satzbausteine anbinden.
+- [x] Native Lovelace-`type: logbook`-Card in einer *Aktivität*-Section in [`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py) einbauen (Zero-JS) + Tests & Snapshots.
 
 ### 2.2 Eigener Lung-Room-Dashboard-Tab & KWL-Regler (`#14`)
 

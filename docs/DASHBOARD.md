@@ -16,10 +16,11 @@ All dashboard generation runs in Python via WebSocket
   Assistant `heading` (with inline badges), interactive `tile` (dropdowns and
   sliders), conditional alert `visibility`, `gauge` (with phase-calibrated
   Leaf-VPD color segments), decoupled 24-hour `sensor` line sparklines,
-  `thermostat`, optional `picture-entity` camera cards, and a contextual
-  **Field Guide · Phase Tip** card tailored to the active phase and substrate.
-  Unconfigured capabilities (such as Lung Room, Irrigation, Camera, or Curing
-  Jars) are omitted automatically.
+  `thermostat`, optional `picture-entity` / WebRTC camera cards, a contextual
+  **Field Guide · Phase Tip** card tailored to the active phase and substrate,
+  and a native 24-hour **Activity** `logbook` card showing reason-annotated
+  KrautControl decisions. Unconfigured capabilities (such as Lung Room,
+  Irrigation, Camera, or Curing Jars) are omitted automatically.
 - **Built-In Bilingual Field Guide Tab (`field-guide`):** Automatically
   appended when enabled (default: on), hosting the zero-dependency interactive
   `custom:kraut-control-field-guide-card` (leaf-symptom & pest triage, live

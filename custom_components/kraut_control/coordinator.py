@@ -151,6 +151,7 @@ from .const import (
 )
 from .engine import (
     ActuatorCommand,
+    ActuatorStateSnapshot,
     ControllerConfig,
     ControllerStatus,
     CuringContainerSnapshot,
@@ -188,6 +189,13 @@ from .engine import (
     resolve_effective_targets,
 )
 from .frontend import async_sync_sidebar_dashboard, status_tile_color
+from .logbook import (
+    ActivityDebouncer,
+    async_fire_activity_event,
+    command_state_transition,
+    priority_code,
+    resolve_device_and_status_entity,
+)
 from .lung_room import LungRoomDomainCoordinator
 from .repairs import collect_referenced_sensor_entities, sync_coordinator_repairs
 from .run_lifecycle import (
@@ -277,6 +285,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self._unsub_pulse_timer: CALLBACK_TYPE | None = None
         self._suppress_reload_count = 0
         self._last_snapshot_failure_utc: datetime | None = None
+        self._activity_debouncer = ActivityDebouncer()
+        self._logged_safety_codes: set[str] = set()
+        self._logged_manual_holds: set[str] = set(state.manual_holds)
 
         lung_sub = self.lung_room_subentry
         if lung_sub is not None:
@@ -433,6 +444,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         )
         self.stored_state.current_run_phase_history = closed_history
 
+        prev_phase = self.stored_state.active_phase
         self.stored_state.active_phase = next_phase
         self.stored_state.counters = PersistentCounters(
             run_started_at=prev.run_started_at or now,
@@ -450,6 +462,13 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             run_stability_sum_hours=prev.run_stability_sum_hours,
             run_stability_hours=prev.run_stability_hours,
         )
+        if prev_phase is not next_phase:
+            self._emit_lifecycle_activity(
+                kind="phase_change",
+                reason_key="phase_change",
+                from_state=prev_phase.value,
+                to_state=next_phase.value,
+            )
         await self.store.async_save(self.stored_state)
         await self.async_refresh()
         await async_sync_sidebar_dashboard(self.hass)
@@ -460,8 +479,12 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         minutes: float = DEFAULT_MAINTENANCE_PAUSE_MINUTES,
     ) -> None:
         """Engage a timed tending pause and gentle inspection dim."""
-        self.stored_state.maintenance_pause_until = dt_util.utcnow() + timedelta(
-            minutes=max(1.0, minutes)
+        duration = max(1.0, minutes)
+        self.stored_state.maintenance_pause_until = dt_util.utcnow() + timedelta(minutes=duration)
+        self._emit_lifecycle_activity(
+            kind="maintenance",
+            reason_key="paused_tending",
+            detail=str(round(duration)),
         )
         await self.store.async_save(self.stored_state)
         await self.async_refresh()
@@ -471,8 +494,13 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self.stored_state.maintenance_pause_until = None
         self.stored_state.inspection_light_until = None
         self.stored_state.manual_holds.clear()
+        self._logged_manual_holds.clear()
         self.override_tracker.clear_hold()
         self._domain_arbiter.clear_room_holds(self._room_key)
+        self._emit_lifecycle_activity(
+            kind="resume_autopilot",
+            reason_key="optimal",
+        )
         await self.store.async_save(self.stored_state)
         await self.async_refresh()
 
@@ -606,6 +634,11 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 save_export=None,
                 now=now,
             )
+        self._emit_lifecycle_activity(
+            kind="run_started",
+            reason_key="run_started",
+            to_state=initial_phase.value,
+        )
         await self.store.async_save(self.stored_state)
         await self.async_refresh()
         await async_sync_sidebar_dashboard(self.hass)
@@ -642,6 +675,11 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 save_export=save_export,
                 now=now,
             )
+        self._emit_lifecycle_activity(
+            kind="run_finished",
+            reason_key="run_finished",
+            to_state=next_phase.value,
+        )
         await self.store.async_save(self.stored_state)
         await self.async_refresh()
         await async_sync_sidebar_dashboard(self.hass)
@@ -946,6 +984,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 if prev_cmd is None or _command_rank(cmd) < _command_rank(prev_cmd):
                     winning_by_entity[eid] = cmd
 
+        prev_by_actuator = {a.actuator_id: a for a in snapshot.actuators}
         for cmd in result.commands:
             adapter = self.adapters.get(cmd.actuator_id)
             if adapter is None:
@@ -953,6 +992,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             if any(winning_by_entity.get(eid) is not cmd for eid in adapter.watched_entity_ids):
                 continue
             apply_res = await adapter.async_apply(cmd, now_utc=now_utc)
+            if apply_res.dispatched:
+                self._emit_command_activity(cmd, prev_by_actuator.get(cmd.actuator_id))
             if apply_res.dispatched or apply_res.coalesced:
                 watched_set = set(adapter.watched_entity_ids)
                 for other in self.adapters.values():
@@ -961,7 +1002,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
         # Dispatch irrigation commands; in Advisor/Standby only act on manual pulses or P0 safety
         is_autopilot = self.stored_state.operating_mode is OperatingMode.AUTOPILOT
-        irr_winning: dict[str, ActuatorCommand] = {}
+        irr_winning: dict[str, tuple[ActuatorCommand, str, str]] = {}
         for z_id, rt in irrigation_runtimes.items():
             cmd = rt.result.command
             prev_z = prev_zone_states.get(z_id)
@@ -973,14 +1014,24 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             )
             if not should_dispatch:
                 continue
-            prev_irr = irr_winning.get(cmd.actuator_id)
-            if prev_irr is None or _command_rank(cmd) < _command_rank(prev_irr):
-                irr_winning[cmd.actuator_id] = cmd
+            prev_entry = irr_winning.get(cmd.actuator_id)
+            if prev_entry is None or _command_rank(cmd) < _command_rank(prev_entry[0]):
+                irr_winning[cmd.actuator_id] = (cmd, z_id, rt.config.name)
 
-        for cmd in irr_winning.values():
+        for cmd, z_id, z_name in irr_winning.values():
             adapter = self.adapters.get(cmd.actuator_id)
             if adapter is not None:
-                await adapter.async_apply(cmd, now_utc=now_utc)
+                irr_res = await adapter.async_apply(cmd, now_utc=now_utc)
+                if irr_res.dispatched:
+                    self._emit_command_activity(
+                        cmd,
+                        prev_by_actuator.get(cmd.actuator_id),
+                        subentry_id=z_id,
+                        status_key="irrigation_status",
+                        detail=z_name,
+                    )
+
+        self._emit_safety_and_hold_activities(result, now_utc=now_utc)
 
         default_next = now_utc + timedelta(seconds=DEFAULT_TICK_INTERVAL_SECONDS)
         contact_wakeup = result.next_wakeup_utc if result.next_wakeup_utc < default_next else None
@@ -1028,6 +1079,119 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         if prev_status_color is not None and prev_status_color != status_tile_color(result.status):
             await async_sync_sidebar_dashboard(self.hass)
         return coord_data
+
+    def _growbox_display_name(self) -> str:
+        return str(self.entry.data.get(CONF_NAME, self.entry.title or DEFAULT_NAME))
+
+    def _emit_lifecycle_activity(
+        self,
+        *,
+        kind: str,
+        reason_key: str,
+        from_state: str | None = None,
+        to_state: str | None = None,
+        detail: str | None = None,
+    ) -> None:
+        device_id, status_eid = resolve_device_and_status_entity(
+            self.hass,
+            entry_id=self.entry.entry_id,
+            status_key="status",
+        )
+        async_fire_activity_event(
+            self.hass,
+            name=self._growbox_display_name(),
+            kind=kind,
+            reason_key=reason_key,
+            entity_id=status_eid,
+            device_id=device_id,
+            from_state=from_state,
+            to_state=to_state,
+            detail=detail,
+        )
+
+    def _emit_command_activity(
+        self,
+        cmd: ActuatorCommand,
+        prev_snap: ActuatorStateSnapshot | None,
+        *,
+        subentry_id: str | None = None,
+        status_key: str = "status",
+        detail: str | None = None,
+    ) -> None:
+        if not self._activity_debouncer.should_log_command(cmd):
+            return
+        device_id, status_eid = resolve_device_and_status_entity(
+            self.hass,
+            entry_id=self.entry.entry_id,
+            status_key=status_key,
+            subentry_id=subentry_id,
+        )
+        from_st, to_st = command_state_transition(cmd, prev_snap)
+        async_fire_activity_event(
+            self.hass,
+            name=self._growbox_display_name(),
+            kind="actuator",
+            reason_key=cmd.reason_key,
+            entity_id=status_eid,
+            device_id=device_id,
+            role=cmd.role.value,
+            target_entity_id=cmd.actuator_id,
+            from_state=from_st,
+            to_state=to_st,
+            priority=priority_code(cmd.priority),
+            detail=detail,
+        )
+
+    def _emit_safety_and_hold_activities(
+        self,
+        result: TickResult,
+        *,
+        now_utc: datetime,
+    ) -> None:
+        device_id, status_eid = resolve_device_and_status_entity(
+            self.hass,
+            entry_id=self.entry.entry_id,
+            status_key="status",
+        )
+        name = self._growbox_display_name()
+
+        # P0/P1 safety events (rising edge only so standing alerts do not spam)
+        active_high_codes: set[str] = set()
+        for ev in result.safety_events:
+            if not ev.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
+                continue
+            active_high_codes.add(ev.code)
+            if ev.code not in self._logged_safety_codes:
+                async_fire_activity_event(
+                    self.hass,
+                    name=name,
+                    kind="safety",
+                    reason_key=ev.code,
+                    entity_id=status_eid,
+                    device_id=device_id,
+                    priority=priority_code(ev.priority),
+                )
+        self._logged_safety_codes = active_high_codes
+
+        # Newly latched manual override holds
+        active_holds = self.stored_state.manual_holds
+        for act_id, hold_until in active_holds.items():
+            if act_id in self._logged_manual_holds:
+                continue
+            adapter = self.adapters.get(act_id)
+            mins = max(1, round((hold_until - now_utc).total_seconds() / 60.0))
+            async_fire_activity_event(
+                self.hass,
+                name=name,
+                kind="manual_hold",
+                reason_key="manual_hold_active",
+                entity_id=status_eid,
+                device_id=device_id,
+                role=adapter.role.value if adapter is not None else None,
+                target_entity_id=act_id,
+                detail=str(mins),
+            )
+        self._logged_manual_holds = set(active_holds)
 
     def _collect_device_faults(
         self,

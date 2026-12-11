@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Native Home Assistant Activity Log (`logbook.py`) & Dashboard Activity card:**
+  Added a native `logbook` platform translating compact, anti-spam-debounced
+  `kraut_control_activity` events (dispatched actuator commands, `P0`/`P1`
+  safety alerts, manual override holds, maintenance pauses, phase changes, and
+  run lifecycle actions) into localized reason-annotated entries across all 10
+  languages — visible on device pages, in Home Assistant's Activity view, and in
+  a new 24-hour **Activity** `logbook` section in every growbox cockpit.
 - **Diagnostic breakdown on Climate Stability Score:** `sensor.<name>_climate_stability_score`
   now exposes `instant_score`, `run_average_score`, `temp_penalty`,
   `vpd_penalty`, `mold_penalty`, and `limiting_factor` attributes so growers

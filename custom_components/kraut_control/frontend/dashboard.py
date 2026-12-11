@@ -74,6 +74,7 @@ _DASHBOARD_LABELS: Final[dict[str, dict[str, str]]] = {
         "irrigation": "Irrigation & Substrate",
         "drying_curing": "Drying & Curing",
         "telemetry": "Run Telemetry & Energy",
+        "activity": "Activity",
         "btn_finish_drying": "Finish run (Drying)",
         "confirm_finish_drying": (
             "Finish active grow run in {name}, archive its summary, and switch to 60/60 Drying?"
@@ -103,6 +104,7 @@ _DASHBOARD_LABELS: Final[dict[str, dict[str, str]]] = {
         "irrigation": "Bewässerung & Substrat",
         "drying_curing": "Trocknung & Curing",
         "telemetry": "Durchgang & Energie",
+        "activity": "Aktivität",
         "btn_finish_drying": "Grow abschließen (Trocknung)",
         "confirm_finish_drying": (
             "Aktiven Grow in {name} abschließen, Zusammenfassung archivieren "
@@ -1247,6 +1249,50 @@ def _build_growbox_view(
                                 entry.options.get(CONF_PROPAGATION_DOME_USED, False)
                             ),
                         ),
+                    },
+                ],
+            }
+        )
+
+    # Section 9: Native Home Assistant Activity Log (last 24 h)
+    logbook_entities: list[str] = []
+    if (status_eid := _lookup_entity_id(entity_reg, entry.entry_id, "status")) is not None:
+        logbook_entities.append(status_eid)
+    if (lung_sub := coord.lung_room_subentry) is not None and (
+        lr_status_eid := _lookup_entity_id(
+            entity_reg,
+            entry.entry_id,
+            "lung_room_status",
+            subentry_id=lung_sub.subentry_id,
+        )
+    ) is not None:
+        logbook_entities.append(lr_status_eid)
+    for irr_sub in coord.irrigation_zone_subentries:
+        if (
+            irr_status_eid := _lookup_entity_id(
+                entity_reg,
+                entry.entry_id,
+                "irrigation_status",
+                subentry_id=irr_sub.subentry_id,
+            )
+        ) is not None:
+            logbook_entities.append(irr_status_eid)
+    if logbook_entities:
+        sections.append(
+            {
+                "type": "grid",
+                "cards": [
+                    {
+                        "type": "heading",
+                        "heading": labels["activity"],
+                        "heading_style": "title",
+                        "icon": "mdi:history",
+                    },
+                    {
+                        "type": "logbook",
+                        "entities": logbook_entities,
+                        "hours_to_show": 24,
+                        "grid_options": {"columns": "full", "rows": "auto"},
                     },
                 ],
             }

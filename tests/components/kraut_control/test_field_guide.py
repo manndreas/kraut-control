@@ -381,8 +381,9 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     assert len(paths) == len(set(paths)) == 2
     assert paths[-1] == FIELD_GUIDE_VIEW_PATH
     assert dash_de["views"][-1]["title"] == "Kraut-Guide"
-    assert dash_de["views"][0]["sections"][-1]["cards"][0]["heading"] == "Kraut-Guide · Phasen-Tipp"
-    tip_md = dash_de["views"][0]["sections"][-1]["cards"][1]["content"]
+    assert dash_de["views"][0]["sections"][-2]["cards"][0]["heading"] == "Kraut-Guide · Phasen-Tipp"
+    tip_md = dash_de["views"][0]["sections"][-2]["cards"][1]["content"]
+    assert dash_de["views"][0]["sections"][-1]["cards"][0]["heading"] == "Aktivität"
     assert "65–68% rF" in tip_md
     assert "(Clone Boost)" in tip_md
 

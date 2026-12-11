@@ -1226,6 +1226,30 @@
             ]),
             'type': 'grid',
           }),
+          dict({
+            'cards': list([
+              dict({
+                'heading': 'Activity',
+                'heading_style': 'title',
+                'icon': 'mdi:history',
+                'type': 'heading',
+              }),
+              dict({
+                'entities': list([
+                  'sensor.snapshot_growbox_controller_status',
+                  'sensor.basement_room_room_status',
+                  'sensor.main_bed_irrigation_status',
+                ]),
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
+                'hours_to_show': 24,
+                'type': 'logbook',
+              }),
+            ]),
+            'type': 'grid',
+          }),
         ]),
         'show_icon_and_title': True,
         'title': 'Snapshot Growbox',

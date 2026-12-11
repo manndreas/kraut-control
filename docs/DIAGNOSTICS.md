@@ -71,6 +71,24 @@ To prevent losing historical grow context across repeated cycles:
   on run finish** under **Configure → Control, Leaf VPD & Quiet Hours** to save
   a `Markdown`, `JSON`, or `CSV` backup automatically whenever a run completes.
 
+## Activity Log (Home Assistant Logbook)
+
+KrautControl provides a native Home Assistant `logbook` platform that translates
+dispatched autonomous decisions (`kraut_control_activity` events) into concise,
+reason-annotated entries — for example *"Exhaust fan 40% → 50% (passive
+humidity/VPD modulation · P3)"*, *"Shading cover closed (solar heat-gain
+protection · P3)"*, or *"Manual override detected on Exhaust fan (30 min
+hold)"*.
+
+- Entries appear automatically on each growbox, Lung-Room, and irrigation-zone
+  device page, in Home Assistant's global Activity view, and in each growbox
+  cockpit's 24-hour **Activity** card.
+- To prevent Recorder spam, binary switches, shading covers, irrigation pulses,
+  `P0`/`P1` safety trips, manual holds, and lifecycle transitions log
+  immediately, while continuous fans and dimmers only log on `reason_key`
+  changes or `>= 10%` level deltas (and sunrise/sunset ramps log only start and
+  completion).
+
 ## Downloading Redacted Diagnostics & System Health
 
 - **Diagnostics:** Open **Settings → Devices & services → KrautControl**, open

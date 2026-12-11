@@ -237,7 +237,7 @@ small changes) or promote it into a detailed vertical-slice plan under
 
 ### 12. Native Home Assistant Activity Log (`logbook.py` + Dashboard Logbook Card)
 
-- **Status:** `Idea`
+- **Status:** `Implemented`
 - **Effort:** `M`
 - **Summary:** Provide a human-readable, reason-annotated activity log of
   KrautControl's autonomous decisions (e.g. *"08:52 — Shading cover closed

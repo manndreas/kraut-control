@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Final
 
 DOMAIN: Final = "kraut_control"
+EVENT_KRAUT_CONTROL_ACTIVITY: Final = "kraut_control_activity"
+ACTIVITY_CONTINUOUS_MIN_DELTA_PCT: Final = 10.0
 DEFAULT_NAME: Final = "Growbox"
 
 # ConfigSubentry types (ADR-1)
