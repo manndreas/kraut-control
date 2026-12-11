@@ -21,6 +21,7 @@ from ..const import (
     DASHBOARD_URL_PATH,
     DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
     DOMAIN,
+    FRONTEND_FIELD_GUIDE_LOCALE_URL,
     FRONTEND_FIELD_GUIDE_STATIC_URL,
     FRONTEND_STATIC_URL,
     WS_TYPE_DASHBOARD_CONFIG,
@@ -39,6 +40,7 @@ __all__ = [
 _FRONTEND_DIR = Path(__file__).resolve().parent
 _JS_FILE = _FRONTEND_DIR / "kraut-control-strategy.js"
 _FIELD_GUIDE_JS_FILE = _FRONTEND_DIR / "kraut-control-field-guide-card.js"
+_FIELD_GUIDE_LOCALE_DIR = _FRONTEND_DIR.parent / "locale" / "field_guide"
 _REGISTERED_KEY = "kraut_control_frontend_registered"
 _MANIFEST_VERSION = str(
     json.loads((_FRONTEND_DIR.parent / "manifest.json").read_text(encoding="utf-8")).get(
@@ -106,6 +108,11 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
                 StaticPathConfig(
                     FRONTEND_FIELD_GUIDE_STATIC_URL,
                     str(_FIELD_GUIDE_JS_FILE),
+                    cache_headers=False,
+                ),
+                StaticPathConfig(
+                    FRONTEND_FIELD_GUIDE_LOCALE_URL,
+                    str(_FIELD_GUIDE_LOCALE_DIR),
                     cache_headers=False,
                 ),
             ]

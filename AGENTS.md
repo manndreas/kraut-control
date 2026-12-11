@@ -45,7 +45,7 @@ git ls-files -z -- '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.0
 | `store.py`, `migration.py` | Versioned runtime `Store` and config-entry migrations |
 | `services.py` + `services.yaml`, `trigger.py` + `triggers.yaml`, `condition.py` + `conditions.yaml` | Service actions, automation triggers, and conditions |
 | `strings.json`, `translations/{en,de}.json`, `icons.json` | Native HA UI strings (English & German) and entity/service icons |
-| `i18n.py`, `locale/{en,de}.json` | Zero-dependency runtime localization for Logbook, dashboard labels, Setup Advisor, and Field Guide metadata |
+| `i18n.py`, `locale/{en,de}.json`, `locale/field_guide/{en,de}.json` | Zero-dependency runtime localization for Logbook, dashboard labels, Setup Advisor, Field Guide metadata, and the interactive Field Guide JS card |
 | `frontend/` | Python-built Lovelace dashboard strategy (`dashboard.py`), Field Guide builders (`field_guide.py`), zero-build JS cards |
 | `docs/` | User docs; `docs/guide/{en,de}/` is the bilingual Kraut Field Guide; `docs/dev/` holds developer docs and plans |
 | `blueprints/automation/kraut_control/` | Importable critical-safety alert blueprint |
@@ -92,14 +92,14 @@ When you change… update all of these together:
 
 | Change | Also update |
 | --- | --- |
-| Any UI string / error message | `strings.json` and `translations/{en,de}.json` (`en.json` must equal `strings.json`; `test_strings.py`); for runtime Logbook / Dashboard / Advisor / Guide strings, update `locale/{en,de}.json` (`test_i18n.py`) |
+| Any UI string / error message | `strings.json` and `translations/{en,de}.json` (`en.json` must equal `strings.json`; `test_strings.py`); for runtime Logbook / Dashboard / Advisor / Guide strings, update `locale/{en,de}.json` and `locale/field_guide/{en,de}.json` (`test_i18n.py`) |
 | New or changed entity | Capability gating, `strings.json` + translations, `icons.json`, `docs/CONTROLS.md`, dashboard (`frontend/dashboard.py`) if user-visible |
 | New or changed service action | `services.yaml`, `services.py`, strings + translations, `icons.json`, `docs/CONTROLS.md` |
 | Trigger or condition | `trigger.py` / `condition.py`, `triggers.yaml` / `conditions.yaml`, strings + translations, `docs/AUTOMATION_EXAMPLES.md`, blueprint if safety-relevant |
 | Phase or substrate profile (`engine/profiles.py`) | Field Guide tables in `docs/guide/{en,de}/`, `FALLBACK_PHASES` / `FALLBACK_SUBSTRATES` in `frontend/kraut-control-field-guide-card.js` (`test_field_guide.py` checks sync), `docs/PHASES_AND_VPD.md`, `docs/IRRIGATION.md` |
 | Persisted runtime state (`store.py`) | Bump `STORAGE_MINOR_VERSION` and migrate old data |
 | Config-entry data or options schema | Bump `CONFIG_ENTRY_MINOR_VERSION` and extend `migration.py` |
-| Field Guide content | Keep EN and DE structurally identical (same sections, tables, and references); check `frontend/field_guide.py` tips and the JS card's triage and chapter summaries |
+| Field Guide content | Keep EN and DE structurally identical (same sections, tables, and references); check `frontend/field_guide.py` tips and `locale/field_guide/{en,de}.json` triage, glossary, and chapter summaries |
 | Visible dashboard or config-flow UI | Snapshots (`pytest --snapshot-update`, then review the diff line by line); regenerate README screenshots per [docs/dev/DEVELOPER.md](./docs/dev/DEVELOPER.md) when the look changes noticeably |
 
 ## Validation & Quality Gates

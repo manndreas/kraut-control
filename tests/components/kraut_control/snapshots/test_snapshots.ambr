@@ -1457,6 +1457,10 @@
                 'active_genetics': 'photoperiod',
                 'active_phase': 'early_flower',
                 'active_substrate': 'coco_rockwool',
+                'available_locales': list([
+                  'en',
+                  'de',
+                ]),
                 'docs_base_url': 'https://github.com/manndreas/kraut-control/blob/main/docs/guide',
                 'grid_options': dict({
                   'columns': 'full',
@@ -1471,6 +1475,7 @@
                   'room_rh_pct': 48,
                   'room_temp_c': 21.0,
                 }),
+                'locale_base_url': '/kraut_control_static/field_guide_locale',
                 'phases': list([
                   dict({
                     'akf_rh_cap_active': True,

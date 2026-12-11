@@ -247,2175 +247,13 @@ const FALLBACK_SUBSTRATES = [
   },
 ];
 
-const UI = {
-  en: {
-    title: "Kraut Field Guide",
-    subtitle: "Science-backed indoor cultivation reference",
-    tabs: {
-      diagnostics: "Diagnostics",
-      calculators: "Calculators",
-      targets: "Targets",
-      chapters: "Handbook",
-    },
-    diag_step1: "1. Where did the symptom appear first?",
-    diag_step2: "2. What matches best?",
-    diag_cause: "Likely Cause",
-    diag_why: "Physiology",
-    diag_check: "Check First",
-    diag_action: "Recommended Action",
-    diag_confused: "Often confused with",
-    diag_svg_caption: "Schematic pattern — real symptoms vary by cultivar and stage.",
-    diag_note:
-      "Tip: Old damaged leaves will not turn green again — always judge recovery on NEW growth.",
-    read_chapter: "Read full chapter on GitHub",
-    calc_dli_title: "PPFD ↔ DLI Light Calculator",
-    calc_mode_ppfd: "PPFD → DLI",
-    calc_mode_dli: "DLI → PPFD",
-    calc_target_dli: "Target DLI (mol/m²/d)",
-    calc_req_ppfd: "Required Canopy PPFD",
-    calc_preset_12: "12h Photo",
-    calc_preset_18: "18h Veg / Auto",
-    calc_preset_20: "20h Auto",
-    calc_load_live: "Load live tent values",
-    calc_ppfd: "Canopy PPFD (µmol/m²/s)",
-    calc_hours: "Photoperiod (hours/day)",
-    calc_dli_out: "Daily Light Integral (DLI)",
-    calc_lux_est: "Approx. White LED Lux",
-    calc_vpd_title: "Leaf VPD & Dew-Point Calculator",
-    calc_night_title: "Night-Spike & Air-Exchange (g/m³)",
-    calc_night_temp: "Lights-off night temp (°C)",
-    calc_room_temp: "Lung-Room intake temp (°C)",
-    calc_room_rh: "Lung-Room intake RH (%)",
-    calc_night_rh_out: "Predicted lights-off RH",
-    calc_tent_ah: "Tent abs. humidity",
-    calc_room_ah: "Room abs. humidity",
-    calc_delta_ah: "Delta (Tent − Room)",
-    calc_night_safe: "Night RH stays manageable",
-    calc_night_watch: "Elevated night RH — use Pre-Dark Purge",
-    calc_night_risk: "High condensation / Botrytis risk!",
-    calc_intake_dry: "Exhaust can dry tent ✓ (room air drier)",
-    calc_intake_marginal: "Marginal drying potential (small Δ g/m³)",
-    calc_intake_wet: "Intake air too wet — dehumidifier needed",
-    calc_ec_title: "EC ↔ PPM & Tap / RO Water Mix",
-    calc_ec_in: "Solution EC (mS/cm)",
-    calc_tap_ec: "Tap water EC (mS/cm)",
-    calc_base_ec: "Target base EC (mS/cm)",
-    calc_volume_l: "Batch volume (L)",
-    calc_tap_out: "Tap water",
-    calc_ro_out: "RO / distilled water",
-    calc_ro_none: "Tap water is already ≤ target base EC (0 L RO needed)",
-    calc_ro_ratio: "Mix {tap}% tap + {ro}% RO for {ec} mS/cm base",
-    calc_air_temp: "Air Temperature (°C)",
-    calc_rh: "Relative Humidity (%)",
-    calc_leaf_offset: "Leaf Temp Offset (°C)",
-    calc_leaf_temp: "Leaf Temp",
-    calc_leaf_vpd: "Leaf VPD",
-    calc_dew_point: "Dew Point",
-    calc_dp_spread: "Dew-Point Spread",
-    dli_bands: {
-      low: "Low / Propagation",
-      seedling: "Seedling / Clone (12–18)",
-      veg: "Vegetative (20–40)",
-      flower: "Peak Flower (40–50)",
-      high: "Very High — needs top climate / CO₂ (50+)",
-    },
-    vpd_bands: {
-      low: "Low VPD (< 0.4) — Mold / Ca Risk",
-      seedling: "Seedling / Clone (0.4–0.8)",
-      veg: "Vegetative (0.8–1.2)",
-      flower: "Flowering (1.2–1.6)",
-      high: "High VPD (> 1.6) — Transpiration Stress",
-    },
-    mold_safe: "Dew-Point Safe (≥ 3.0 °C)",
-    mold_watch: "Tight Margin (2.0–3.0 °C)",
-    mold_risk: "Condensation / Mold Risk (< 2.0 °C)",
-    targets_phases: "Phase Targets",
-    targets_substrates: "Substrates & pH/EC",
-    targets_genetics_photo: "Photoperiod (12/12 Flower)",
-    targets_genetics_auto: "Autoflower ({sched})",
-    targets_akf_note:
-      "*Up to 65–72% (75% max) with a propagation dome or without an activated carbon filter.",
-    deviations_title: "Active tent overrides vs. built-in recommendations",
-    deviations_rec: "rec.",
-    active_badge: "Active",
-    col_phase: "Phase",
-    col_light: "Light",
-    col_temp: "Day / Night",
-    col_rh: "RH",
-    col_vpd: "Leaf VPD",
-    col_dli: "DLI",
-    col_ppfd: "PPFD",
-    col_sub: "Substrate",
-    col_vwc: "Veg / Flower VWC",
-    col_pulse: "Pulse / Soak",
-    col_ph: "pH",
-    col_ec: "EC (mS/cm)",
-    drying_checklist_title: "Quick 60/60 Drying & Curing Checklist",
-    drying_checklist_note:
-      'Named after the classic US "60 °F (≈ 15.5 °C) / 60% RH" rule; KrautControl targets a practical indoor 18–20 °C & 55–60% RH.',
-    drying_checklist_items: [
-      "Drying: 18–20 °C · 55–60% RH · 0/24 darkness · gentle indirect airflow only · 10–14 days",
-      "Ready to jar: Small stems snap cleanly & tent holds 58–62% RH steadily for 24 h",
-      "Curing: 58–62% RH (aw 0.58–0.62) · burp airtight jars if ≥ 64% RH",
-    ],
-    search_placeholder: "Filter chapters (e.g. VPD, Cal-Mag, Botrytis, 60/60)...",
-    glossary_search_placeholder: "Search 54 glossary terms (e.g. VPD, DIF, HLVd, KWL, 60/60)...",
-    hb_chapters: "Chapters (11)",
-    hb_glossary: "Glossary (54)",
-    open_glossary: "Open full glossary on GitHub",
-    no_matches: "No matching chapters found.",
-    no_glossary_matches: "No matching glossary terms found.",
-    footer_prefix: "KrautControl is free & open source · Support development:",
-    footer_sponsors: "GitHub Sponsors",
-    footer_kofi: "Ko-fi",
-    tent_selector_label: "Live tent",
-    live_now_title: "Live in {tent} vs. active target",
-    live_diag_title: "Live readings for this check ({tent})",
-    live_in_band: "In band",
-    live_watch: "Borderline",
-    live_out: "Out of band",
-    live_target_prefix: "Target",
-    live_substrate_title: "Live root-zone / reservoir probes",
-    live_postharvest_title: "Live drying & curing telemetry",
-    live_eq_ready: "Equilibrium reached ✓",
-    live_eq_pending: "Drying in progress",
-    live_burp_due: "Burp needed",
-    live_jar_ok: "In curing range",
-    calc_tent_in: "Matches {tent} target ({band}) ✓",
-    calc_tent_low: "Below {tent} target ({band})",
-    calc_tent_high: "Above {tent} target ({band})",
-    condensation_on: "Condensation risk ACTIVE!",
-    condensation_off: "No condensation risk",
-    ai_title: "Advisory AI Grow Check (Read-Only)",
-    ai_focus_placeholder: "Optional focus (e.g. check leaf tips or night RH spikes)...",
-    ai_run_btn: "Run AI Grow Check",
-    ai_running: "Analyzing telemetry...",
-    ai_cam_yes: "Lights-on photo attached",
-    ai_cam_dark: "Dark period — photo skipped",
-    ai_cam_no: "Telemetry only (no camera)",
-    ai_error: "AI Grow Check failed:",
-  },
-  de: {
-    title: "Kraut-Praxis-Guide",
-    subtitle: "Wissenschaftlich fundierte Indoor-Anbau-Referenz",
-    tabs: {
-      diagnostics: "Diagnose",
-      calculators: "Rechner",
-      targets: "Zielwerte",
-      chapters: "Handbuch",
-    },
-    diag_step1: "1. Wo traten die Symptome zuerst auf?",
-    diag_step2: "2. Welches Bild passt am besten?",
-    diag_cause: "Wahrscheinliche Ursache",
-    diag_why: "Hintergrund",
-    diag_check: "Zuerst prüfen",
-    diag_action: "Empfohlene Maßnahme",
-    diag_confused: "Oft verwechselt mit",
-    diag_svg_caption: "Schematische Darstellung — echte Symptome variieren je nach Sorte und Stadium.",
-    diag_note:
-      "Hinweis: Geschädigte alte Blätter werden nicht wieder grün — bewerte Besserung immer am NEUAUSTRIEB.",
-    read_chapter: "Kapitel auf GitHub öffnen",
-    calc_dli_title: "PPFD ↔ DLI Licht-Rechner",
-    calc_mode_ppfd: "PPFD → DLI",
-    calc_mode_dli: "DLI → PPFD",
-    calc_target_dli: "Ziel-DLI (mol/m²/d)",
-    calc_req_ppfd: "Benötigter PPFD",
-    calc_preset_12: "12h Photo",
-    calc_preset_18: "18h Vegi / Auto",
-    calc_preset_20: "20h Auto",
-    calc_load_live: "Live-Zeltwerte laden",
-    calc_ppfd: "Blätterdach-PPFD (µmol/m²/s)",
-    calc_hours: "Photoperiode (Stunden/Tag)",
-    calc_dli_out: "Daily Light Integral (DLI)",
-    calc_lux_est: "Ca. Weiß-LED-Lux",
-    calc_vpd_title: "Blatt-VPD & Taupunkt-Rechner",
-    calc_night_title: "Nacht-Spike & Zuluft-Check (g/m³)",
-    calc_night_temp: "Nachttemperatur nach Licht-aus (°C)",
-    calc_room_temp: "Lung-Room Zuluft-Temp. (°C)",
-    calc_room_rh: "Lung-Room Zuluft-rF (%)",
-    calc_night_rh_out: "Erwartete Nacht-rF",
-    calc_tent_ah: "Zelt abs. Feuchte",
-    calc_room_ah: "Raum abs. Feuchte",
-    calc_delta_ah: "Delta (Zelt − Raum)",
-    calc_night_safe: "Nacht-rF bleibt im grünen Bereich",
-    calc_night_watch: "Erhöhte Nacht-rF — Pre-Dark Purge sinnvoll",
-    calc_night_risk: "Hohes Kondensations-/Botrytis-Risiko!",
-    calc_intake_dry: "Abluft kann Zelt trocknen ✓ (Raumluft trockener)",
-    calc_intake_marginal: "Geringe Trocknungsreserve (kleines Δ g/m³)",
-    calc_intake_wet: "Zuluft zu feucht — Entfeuchter erforderlich",
-    calc_ec_title: "EC ↔ PPM & Leitungswasser/RO-Mix",
-    calc_ec_in: "Nährlösungs-EC (mS/cm)",
-    calc_tap_ec: "Leitungswasser-EC (mS/cm)",
-    calc_base_ec: "Ziel-Basis-EC (mS/cm)",
-    calc_volume_l: "Gesamtmenge (L)",
-    calc_tap_out: "Leitungswasser",
-    calc_ro_out: "Osmose- (RO-)Wasser",
-    calc_ro_none: "Leitungswasser ist bereits ≤ Ziel-Basis-EC (0 L RO nötig)",
-    calc_ro_ratio: "Mischung {tap}% Leitung + {ro}% RO für {ec} mS/cm Basis",
-    calc_air_temp: "Lufttemperatur (°C)",
-    calc_rh: "Relative Luftfeuchte (%)",
-    calc_leaf_offset: "Blatttemperatur-Offset (°C)",
-    calc_leaf_temp: "Blatttemp.",
-    calc_leaf_vpd: "Blatt-VPD",
-    calc_dew_point: "Taupunkt",
-    calc_dp_spread: "Taupunktabstand",
-    dli_bands: {
-      low: "Niedrig / Anzucht",
-      seedling: "Sämling / Steckling (12–18)",
-      veg: "Wachstum / Vegi (20–40)",
-      flower: "Hauptblüte (40–50)",
-      high: "Sehr hoch — nur mit Top-Klima / CO₂ (50+)",
-    },
-    vpd_bands: {
-      low: "VPD zu niedrig (< 0,4) — Schimmel/Ca-Risiko",
-      seedling: "Sämling / Steckling (0,4–0,8)",
-      veg: "Wachstum / Vegi (0,8–1,2)",
-      flower: "Blüte (1,2–1,6)",
-      high: "VPD zu hoch (> 1,6) — Trockenstress",
-    },
-    mold_safe: "Taupunkt sicher (≥ 3,0 °C)",
-    mold_watch: "Knappe Reserve (2,0–3,0 °C)",
-    mold_risk: "Kondensations-/Schimmelrisiko (< 2,0 °C)",
-    targets_phases: "Phasen-Zielwerte",
-    targets_substrates: "Substrate & pH/EC",
-    targets_genetics_photo: "Photoperiodisch (12/12 Blüte)",
-    targets_genetics_auto: "Autoflower ({sched})",
-    targets_akf_note:
-      "*Bis 65–72% (75% Max) mit Anzuchthaube oder ohne Aktivkohlefilter.",
-    deviations_title: "Abweichende Konfigurationen deiner Zelte",
-    deviations_rec: "Empf.",
-    active_badge: "Aktiv",
-    col_phase: "Phase",
-    col_light: "Licht",
-    col_temp: "Tag / Nacht",
-    col_rh: "rF",
-    col_vpd: "Blatt-VPD",
-    col_dli: "DLI",
-    col_ppfd: "PPFD",
-    col_sub: "Substrat",
-    col_vwc: "Vegi / Blüte VWC",
-    col_pulse: "Puls / Soak",
-    col_ph: "pH",
-    col_ec: "EC (mS/cm)",
-    drying_checklist_title: "Kurz-Checkliste 60/60-Trocknung & Curing",
-    drying_checklist_note:
-      'Benannt nach der US-Faustformel „60 °F (≈ 15,5 °C) / 60% rF“; KrautControl regelt wohnraumtauglich auf 18–20 °C & 55–60% rF.',
-    drying_checklist_items: [
-      "Trocknung: 18–20 °C · 55–60% rF · 0/24 dunkel · nur sanfte indirekte Umluft · 10–14 Tage",
-      "Bereit fürs Glas: Kleine Stängel knacken sauber & Zelt hält 58–62% rF stabil über 24 h",
-      "Curing: 58–62% rF (aw 0,58–0,62) · luftdichte Gläser lüften („Burpen“) ab ≥ 64% rF",
-    ],
-    search_placeholder: "Kapitel filtern (z. B. VPD, Cal-Mag, Botrytis, 60/60)...",
-    glossary_search_placeholder: "54 Glossar-Begriffe durchsuchen (z. B. VPD, DIF, HLVd, KWL, 60/60)...",
-    hb_chapters: "Kapitel (11)",
-    hb_glossary: "Glossar (54)",
-    open_glossary: "Vollständiges Glossar auf GitHub öffnen",
-    no_matches: "Keine passenden Kapitel gefunden.",
-    no_glossary_matches: "Keine passenden Glossar-Begriffe gefunden.",
-    footer_prefix: "KrautControl ist kostenlos & Open Source · Entwicklung unterstützen:",
-    footer_sponsors: "GitHub Sponsors",
-    footer_kofi: "Ko-fi",
-    tent_selector_label: "Live-Zelt",
-    live_now_title: "Live in {tent} vs. aktives Ziel",
-    live_diag_title: "Passende Live-Werte zum Prüfen ({tent})",
-    live_in_band: "Im Band",
-    live_watch: "Knapp",
-    live_out: "Außerhalb",
-    live_target_prefix: "Ziel",
-    live_substrate_title: "Live-Wurzelzonen- & Tank-Sensoren",
-    live_postharvest_title: "Live-Trocknung & Curing",
-    live_eq_ready: "Gleichgewicht erreicht ✓",
-    live_eq_pending: "Trocknung läuft",
-    live_burp_due: "Lüften (Burp) nötig",
-    live_jar_ok: "Im Curing-Fenster",
-    calc_tent_in: "Im Zielband von {tent} ({band}) ✓",
-    calc_tent_low: "Unter Zielband von {tent} ({band})",
-    calc_tent_high: "Über Zielband von {tent} ({band})",
-    condensation_on: "Kondensationsrisiko AKTIV!",
-    condensation_off: "Kein Kondensationsrisiko",
-    ai_title: "Optionaler AI Grow Check (Nur Lesen)",
-    ai_focus_placeholder: "Optionaler Fokus (z. B. Blattspitzen oder Nacht-rF prüfen)...",
-    ai_run_btn: "AI Grow Check starten",
-    ai_running: "Analysiere Telemetrie...",
-    ai_cam_yes: "Lichtphasen-Foto angehängt",
-    ai_cam_dark: "Dunkelphase — Foto übersprungen",
-    ai_cam_no: "Nur Telemetrie (keine Kamera)",
-    ai_error: "AI Grow Check fehlgeschlagen:",
-  },
-};
-
-const TRIAGE_ZONES = [
-  {
-    "id": "lower",
-    "en": "Lower / Old Leaves",
-    "de": "Untere / Alte Blätter",
-    "symptoms": [
-      {
-        "id": "n_def",
-        "tag": {
-          "en": "Mobile Nutrient",
-          "de": "Mobiler Nährstoff"
-        },
-        "label": {
-          "en": "Uniform pale yellowing (bottom-up)",
-          "de": "Gleichmäßig hellgelb von unten"
-        },
-        "cause": {
-          "en": "Nitrogen (N) Deficiency",
-          "de": "Stickstoff-Mangel (N)"
-        },
-        "why": {
-          "en": "Nitrogen is mobile — the plant strips chlorophyll from older lower leaves to feed new upper shoots.",
-          "de": "Stickstoff ist mobil — die Pflanze zieht Chlorophyll aus alten unteren Blättern in neue Triebe ab."
-        },
-        "check": {
-          "en": [
-            "Verify root-zone/feed pH (Soil 6.0–6.8, Coco 5.6–6.2).",
-            "Check growth phase: mild lower fade in the last 2 weeks of flower is normal senescence."
-          ],
-          "de": [
-            "Gieß-/Wurzel-pH prüfen (Erde 6,0–6,8 · Coco 5,6–6,2).",
-            "Phase beachten: leichtes Aufhellen in den letzten 2 Blütewochen ist normale Reifung."
-          ]
-        },
-        "action": {
-          "en": "Increase balanced base nutrition slightly in Veg/Early Flower; avoid heavy nitrogen boosts in Late Flower.",
-          "de": "Basisdünger in Vegi/Frühblüte moderat erhöhen; in der Spätblüte keinen starken Stickstoff-Schub mehr geben."
-        },
-        "chapter": {
-          "en": "05-nutrients-ph-and-ec.md",
-          "de": "05-naehrstoffe-ph-und-ec.md"
-        },
-        "confused": {
-          "en": "Normal late-flower fade (final 2 weeks) or Sulfur deficiency (which starts on NEW upper leaves, not old lower leaves).",
-          "de": "Normales Herbsteln in den letzten 2 Blütewochen oder Schwefel-Mangel (startet an NEUEN oberen Blättern statt unten)."
-        }
-      },
-      {
-        "id": "mg_def",
-        "tag": {
-          "en": "Mobile Nutrient",
-          "de": "Mobiler Nährstoff"
-        },
-        "label": {
-          "en": "Yellow between green veins (interveinal)",
-          "de": "Gelb zwischen grünen Blattadern"
-        },
-        "cause": {
-          "en": "Magnesium (Mg) Deficiency",
-          "de": "Magnesium-Mangel (Mg)"
-        },
-        "why": {
-          "en": "Magnesium is the central atom of chlorophyll; high LED PPFD or excess Potassium (K) sharply increases Mg demand.",
-          "de": "Magnesium ist das Zentralatom des Chlorophylls; hohe LED-PPFD oder zu viel Kalium (K) treiben den Bedarf hoch."
-        },
-        "check": {
-          "en": [
-            "Check pH (low pH < 6.0 in soil or < 5.6 in Coco locks out Mg).",
-            "Check if PK boosters or hard Ca-heavy water are antagonizing Mg."
-          ],
-          "de": [
-            "pH prüfen (unter 6,0 in Erde bzw. < 5,6 in Coco blockiert Mg).",
-            "Prüfen, ob PK-Booster oder sehr kalkreiches Wasser Mg verdrängen."
-          ]
-        },
-        "action": {
-          "en": "Correct pH first, then supplement 0.5–1.0 g/L Epsom salt (MgSO₄) or balanced Cal-Mag.",
-          "de": "Zuerst pH korrigieren, dann 0,5–1,0 g/L Bittersalz (MgSO₄) oder ausgewogenes Cal-Mag ergänzen."
-        },
-        "chapter": {
-          "en": "05-nutrients-ph-and-ec.md",
-          "de": "05-naehrstoffe-ph-und-ec.md"
-        },
-        "confused": {
-          "en": "Iron (Fe) lockout (bright yellow on NEW upper shoots, whereas Mg starts on older/mid leaves).",
-          "de": "Eisen-Lockout (Fe — leuchtend gelb an NEUEN oberen Trieben, während Mg unten/in der Mitte startet)."
-        }
-      },
-      {
-        "id": "k_def",
-        "tag": {
-          "en": "Mobile Nutrient",
-          "de": "Mobiler Nährstoff"
-        },
-        "label": {
-          "en": "Brown/yellow scorched leaf edges",
-          "de": "Braun/gelb verbrannte Blattränder"
-        },
-        "cause": {
-          "en": "Potassium (K) Deficiency or Salt Lockout",
-          "de": "Kalium-Mangel (K) oder Salzstau"
-        },
-        "why": {
-          "en": "Potassium regulates stomata and water transport; true deficiency and high-EC root salt burn look very similar at leaf margins.",
-          "de": "Kalium steuert Stomata und Wasserhaushalt; echter K-Mangel und hoher Salz-EC sehen an Blatträndern sehr ähnlich aus."
-        },
-        "check": {
-          "en": [
-            "Measure runoff EC vs. input EC before adding more K.",
-            "Confirm substrate is not drying out too hard with elevated VPD."
-          ],
-          "de": [
-            "Unbedingt Drain-EC gegen Gieß-EC messen, bevor mehr K gegeben wird.",
-            "Prüfen, ob starkes Dryback + hoher VPD Salze aufkonzentrieren."
-          ]
-        },
-        "action": {
-          "en": "If runoff EC is > 0.6 mS/cm above input, lower feed EC with moderate runoff. Otherwise raise balanced bloom feed.",
-          "de": "Liegt der Drain-EC > 0,6 mS/cm über dem Gieß-EC: milder mit leichtem Drain gießen. Sonst Blütedünger leicht anheben."
-        },
-        "chapter": {
-          "en": "05-nutrients-ph-and-ec.md",
-          "de": "05-naehrstoffe-ph-und-ec.md"
-        },
-        "confused": {
-          "en": "High-EC nutrient/salt burn (always check runoff EC first!) or upper-canopy light stress.",
-          "de": "EC-/Salzbrand durch Überdüngung (immer zuerst Drain-EC prüfen!) oder Lichtstress oben."
-        }
-      },
-      {
-        "id": "p_def",
-        "tag": {
-          "en": "Mobile / Root Temp",
-          "de": "Mobil / Wurzeltemp."
-        },
-        "label": {
-          "en": "Dark blue-green leaves + bronze/purple blotches",
-          "de": "Dunkel-blaugrün + bronze/violette Flecken"
-        },
-        "cause": {
-          "en": "Phosphorus (P) Deficiency or Cold Roots",
-          "de": "Phosphor-Mangel (P) oder kalte Wurzeln"
-        },
-        "why": {
-          "en": "Phosphorus uptake drops sharply when root-zone temperatures fall below 16 °C or pH drifts too low/high.",
-          "de": "Die Phosphoraufnahme bricht unter 16 °C Wurzeltemperatur oder bei unpassendem pH stark ein."
-        },
-        "check": {
-          "en": [
-            "Check pot/root temperature (target 18–22 °C; lift pots off cold floors).",
-            "Verify pH is inside your substrate window."
-          ],
-          "de": [
-            "Topf-/Wurzeltemperatur prüfen (Ziel 18–22 °C; Töpfe von kaltem Boden isolieren).",
-            "pH-Fenster des Substrats kontrollieren."
-          ]
-        },
-        "action": {
-          "en": "Warm root zone first and stabilize pH before increasing phosphorus feed.",
-          "de": "Erst Wurzelraum wärmen und pH stabilisieren, bevor Phosphor erhöht wird."
-        },
-        "chapter": {
-          "en": "05-nutrients-ph-and-ec.md",
-          "de": "05-naehrstoffe-ph-und-ec.md"
-        },
-        "confused": {
-          "en": "Harmless genetic anthocyanin purpling triggered by cool nights (< 19 °C) with otherwise healthy vigor.",
-          "de": "Harmlose genetische Violettfärbung (Anthocyane) bei kühlen Nächten (< 19 °C) ohne Vitalitätsverlust."
-        }
-      }
-    ]
-  },
-  {
-    "id": "upper",
-    "en": "Upper / New Growth",
-    "de": "Obere / Neue Triebe",
-    "symptoms": [
-      {
-        "id": "ca_def",
-        "tag": {
-          "en": "Immobile + VPD",
-          "de": "Immobil + VPD"
-        },
-        "label": {
-          "en": "Rusty brown spots & twisted young leaves",
-          "de": "Rostbraune Flecken & verdrehte junge Blätter"
-        },
-        "cause": {
-          "en": "Calcium (Ca) Deficiency",
-          "de": "Kalzium-Mangel (Ca)"
-        },
-        "why": {
-          "en": "Calcium is immobile and travels solely with the transpiration stream — low VPD, soft/RO water, or unbuffered Coco trigger it fast.",
-          "de": "Kalzium ist immobil und wandert nur mit dem Transpirationsstrom — niedriger VPD, weiches/RO-Wasser oder Coco lösen Mängel schnell aus."
-        },
-        "check": {
-          "en": [
-            "Check Leaf VPD (must stay ≥ 0.8 kPa so transpiration moves Ca upward).",
-            "Check tap-water EC (< 0.2 mS/cm needs Cal-Mag remineralization)."
-          ],
-          "de": [
-            "Blatt-VPD prüfen (mind. ≥ 0,8 kPa, sonst stockt der Ca-Transport).",
-            "Ausgangs-EC prüfen (< 0,2 mS/cm braucht Cal-Mag-Aufhärtung)."
-          ]
-        },
-        "action": {
-          "en": "Bring Leaf VPD into range, verify pH (≥ 5.8 Coco / ≥ 6.2 Soil), and add Cal-Mag to 0.3–0.4 mS/cm base EC.",
-          "de": "Blatt-VPD ins Zielband bringen, pH prüfen (≥ 5,8 Coco / ≥ 6,2 Erde) und Basiswasser mit Cal-Mag auf 0,3–0,4 mS/cm aufhärten."
-        },
-        "chapter": {
-          "en": "05-nutrients-ph-and-ec.md",
-          "de": "05-naehrstoffe-ph-und-ec.md"
-        },
-        "confused": {
-          "en": "Broad mites (check new shoots at 60×+), pH fluctuation/multi-lockout, or spider mite stippling.",
-          "de": "Weichhautmilben (Neuaustrieb mit 60×+ prüfen), pH-Fluktuation/Multi-Lockout oder Spinnmilben-Saugpunkte."
-        }
-      },
-      {
-        "id": "fe_lock",
-        "tag": {
-          "en": "Immobile / High pH",
-          "de": "Immobil / Hoher pH"
-        },
-        "label": {
-          "en": "Bright yellow new shoots with crisp green veins",
-          "de": "Leuchtend gelbe neue Triebe, scharf grüne Adern"
-        },
-        "cause": {
-          "en": "Iron (Fe) Lockout (Usually High pH)",
-          "de": "Eisen-Lockout (Fe — meist pH zu hoch)"
-        },
-        "why": {
-          "en": "Iron precipitates rapidly at elevated root pH or in cold, waterlogged media.",
-          "de": "Eisen fällt bei zu hohem Wurzel-pH oder in kalten, dauerfeuchten Töpfen rasch unlöslich aus."
-        },
-        "check": {
-          "en": [
-            "Calibrate your pH pen and test feed + runoff pH.",
-            "Verify roots are not overwatered/cold."
-          ],
-          "de": [
-            "pH-Messgerät kalibrieren und Gieß- sowie Drain-pH prüfen.",
-            "Sicherstellen, dass Wurzeln nicht nasskalt stehen."
-          ]
-        },
-        "action": {
-          "en": "Lower feed pH back into target band (5.7–6.0 Coco / 6.2–6.5 Soil) — rarely requires extra iron once pH is fixed.",
-          "de": "Gieß-pH ins Zielband senken (5,7–6,0 Coco / 6,2–6,5 Erde) — extra Eisen ist nach pH-Korrektur meist gar nicht nötig."
-        },
-        "chapter": {
-          "en": "05-nutrients-ph-and-ec.md",
-          "de": "05-naehrstoffe-ph-und-ec.md"
-        },
-        "confused": {
-          "en": "Sulfur (S) deficiency (uniform pale lime-green without sharp dark-green veins) or Mg deficiency (starts lower).",
-          "de": "Schwefel-Mangel (S — gleichmäßig blass-hellgrün ohne messerscharf grüne Adern) oder Mg-Mangel (startet unten)."
-        }
-      },
-      {
-        "id": "light_stress",
-        "tag": {
-          "en": "Light / Heat",
-          "de": "Licht / Hitze"
-        },
-        "label": {
-          "en": "Bleached tops or upward-curling edges ('tacoing')",
-          "de": "Gebleichte Spitzen oder hochgerollte Ränder („Tacoing“)"
-        },
-        "cause": {
-          "en": "Excess DLI / PPFD or High Leaf VPD",
-          "de": "Lichtstress (zu hoher DLI/PPFD) oder zu hoher VPD"
-        },
-        "why": {
-          "en": "Top shoots directly beneath the LED receive peak photons and heat. When light exceeds what heat, VPD, nutrition, or the cultivar can handle — often around 1000+ µmol/m²/s on 12/12, far less at 18–20 h — the tops bleach.",
-          "de": "Obere Spitzen direkt unter der LED erhalten maximale Photonen und Wärme. Übersteigt das Licht, was Hitze, VPD, Nährstoffe oder Sorte verkraften — oft ab ~1000 µmol/m²/s bei 12/12, bei 18–20 h deutlich früher —, bleichen die Spitzen aus."
-        },
-        "check": {
-          "en": [
-            "Measure canopy PPFD & calculate DLI (use Calculators tab).",
-            "Check Leaf VPD (> 1.6 kPa intensifies curling)."
-          ],
-          "de": [
-            "Blätterdach-PPFD messen & DLI im Rechner-Tab prüfen.",
-            "Blatt-VPD prüfen (> 1,6 kPa verstärkt das Einrollen)."
-          ]
-        },
-        "action": {
-          "en": "Dim LED 10–15% or raise fixture 5–10 cm; verify KrautControl max_light_intensity and phase DLI target.",
-          "de": "LED 10–15% dimmen oder 5–10 cm höher hängen; max_light_intensity und Ziel-DLI prüfen."
-        },
-        "chapter": {
-          "en": "02-light-and-photosynthesis.md",
-          "de": "02-licht-und-photosynthese.md"
-        },
-        "confused": {
-          "en": "High-VPD heat stress without excess PPFD, or russet mites (check undersides/stems at 60×+).",
-          "de": "Hitzestress/hoher VPD ohne zu hohe PPFD oder Rostmilben (Unterseiten/Stängel mit 60×+ prüfen)."
-        }
-      },
-      {
-        "id": "s_def",
-        "tag": {
-          "en": "Immobile Nutrient",
-          "de": "Immobiler Nährstoff"
-        },
-        "label": {
-          "en": "Uniform pale lime-green new upper shoots",
-          "de": "Gleichmäßig blass-hellgrüne neue obere Triebe"
-        },
-        "cause": {
-          "en": "Sulfur (S) Deficiency",
-          "de": "Schwefel-Mangel (S)"
-        },
-        "why": {
-          "en": "Sulfur is immobile and required for chlorophyll and terpene synthesis; unlike Nitrogen, yellowing begins at the newest top growth.",
-          "de": "Schwefel ist immobil und nötig für Chlorophyll- und Terpenbildung; anders als bei Stickstoff startet das Vergilben an den neuesten oberen Trieben."
-        },
-        "check": {
-          "en": [
-            "Verify root-zone pH (excessively high pH or cold roots reduce sulfate uptake).",
-            "Check if using pure RO water without Epsom salt (MgSO₄) or sulfur-containing base nutrients."
-          ],
-          "de": [
-            "Wurzel-pH prüfen (zu hoher pH oder kalte Wurzeln hemmen die Sulfataufnahme).",
-            "Prüfen, ob reines Osmosewasser ohne Bittersalz (MgSO₄) oder schwefelhaltigen Basisdünger genutzt wird."
-          ]
-        },
-        "action": {
-          "en": "Stabilize pH first, then add 0.5 g/L Epsom salt (magnesium sulfate) or a balanced complete base nutrient.",
-          "de": "Zuerst pH stabilisieren, dann 0,5 g/L Bittersalz (Magnesiumsulfat) oder einen vollständigen Basisdünger ergänzen."
-        },
-        "confused": {
-          "en": "Nitrogen (N) deficiency (starts on OLD lower leaves) or Iron (Fe) lockout (bright yellow with razor-sharp green veins).",
-          "de": "Stickstoff-Mangel (N — startet an ALTEN unteren Blättern) oder Eisen-Lockout (Fe — scharf grüne Adern)."
-        },
-        "chapter": {
-          "en": "05-nutrients-ph-and-ec.md",
-          "de": "05-naehrstoffe-ph-und-ec.md"
-        }
-      },
-      {
-        "id": "ph_fluct",
-        "tag": {
-          "en": "Root-Zone pH",
-          "de": "Wurzel-pH"
-        },
-        "label": {
-          "en": "Patchy brown/yellow blotches & twisted leaves ('multiple deficiencies at once')",
-          "de": "Unregelmäßige braun-gelbe Flecken & verdrehte Blätter („3 Mängel gleichzeitig“)"
-        },
-        "cause": {
-          "en": "pH Fluctuation / Multi-Nutrient Lockout",
-          "de": "pH-Fluktuation / Multi-Nährstoff-Lockout"
-        },
-        "why": {
-          "en": "Rapid swings or out-of-band root-zone pH precipitate multiple macro- and micronutrients simultaneously, causing chaotic overlapping symptoms.",
-          "de": "Starke Schwankungen oder falscher Wurzel-pH blockieren mehrere Nährstoffe gleichzeitig und erzeugen chaotische, überlappende Fleckenbilder."
-        },
-        "check": {
-          "en": [
-            "Calibrate your pH pen with fresh 4.01 / 7.01 buffer solutions immediately.",
-            "Measure both input feed pH and runoff/slurry pH (Soil 6.0–6.8, Coco/Hydro 5.6–6.2)."
-          ],
-          "de": [
-            "pH-Messgerät sofort mit frischen 4,01-/7,01-Pufferlösungen kalibrieren.",
-            "Sowohl Gieß-pH als auch Drain-/Slurry-pH messen (Erde 6,0–6,8 · Coco/Hydro 5,6–6,2)."
-          ]
-        },
-        "action": {
-          "en": "Do NOT add extra boosters! Reset root-zone pH gently with a properly pH-adjusted, moderate-EC base feed and judge recovery on new growth.",
-          "de": "KEINE extra Booster zugeben! Wurzel-pH ruhig mit sauber eingestellter, moderater Basis-Nährlösung zurückführen und Neuaustrieb beobachten."
-        },
-        "confused": {
-          "en": "Calcium (Ca) + Magnesium (Mg) deficiency or potassium burn — fixing pH usually resolves all of them together.",
-          "de": "Kalzium- + Magnesium-Mangel oder K-Brand — das Korrigieren des pH löst meist alle Symptome gemeinsam."
-        },
-        "chapter": {
-          "en": "05-nutrients-ph-and-ec.md",
-          "de": "05-naehrstoffe-ph-und-ec.md"
-        }
-      }
-    ]
-  },
-  {
-    "id": "whole",
-    "en": "Whole Plant / Posture",
-    "de": "Ganze Pflanze / Haltung",
-    "symptoms": [
-      {
-        "id": "n_tox",
-        "tag": {
-          "en": "Toxicity",
-          "de": "Überschuss"
-        },
-        "label": {
-          "en": "Dark glossy green + downward 'claw' tips",
-          "de": "Dunkel-glänzend grün + „Adlerkrallen“ abwärts"
-        },
-        "cause": {
-          "en": "Nitrogen (N) Toxicity",
-          "de": "Stickstoff-Überschuss (N)"
-        },
-        "why": {
-          "en": "Excess nitrogen creates overly lush, weak tissue, inhibits dense flower formation, and invites pests.",
-          "de": "Zu viel Stickstoff schwächt Zellwände, bremst die Blütenentwicklung und macht Pflanzen anfälliger für Schädlinge."
-        },
-        "check": {
-          "en": [
-            "Check runoff EC and total nitrogen in base + Cal-Mag (many Cal-Mag bottles contain N!)."
-          ],
-          "de": [
-            "Drain-EC und Stickstoffanteil in Basisdünger + Cal-Mag prüfen (viele Cal-Mag-Produkte enthalten N!)."
-          ]
-        },
-        "action": {
-          "en": "Dial back nitrogen feed immediately and switch to bloom ratios after stretch.",
-          "de": "Stickstoff sofort reduzieren und nach dem Stretch sauber auf Blüteverhältnis wechseln."
-        },
-        "chapter": {
-          "en": "07-diagnostics-pests-and-ipm.md",
-          "de": "07-diagnose-schaedlinge-und-ipm.md"
-        },
-        "confused": {
-          "en": "Wind burn (clawing ONLY on leaves directly in a clip fan's blast rather than uniformly across the canopy).",
-          "de": "Windbrand (Krallen NUR an Blättern direkt im Luftstrahl eines Ventilators statt gleichmäßig im ganzen Zelt)."
-        }
-      },
-      {
-        "id": "overwater",
-        "tag": {
-          "en": "Root Hypoxia",
-          "de": "Wurzelsauerstoff"
-        },
-        "label": {
-          "en": "Heavy droopy curled leaves + wet/heavy pot",
-          "de": "Schwere eingerollte hängende Blätter + nasser Topf"
-        },
-        "cause": {
-          "en": "Overwatering / Root Oxygen Starvation",
-          "de": "Überwässerung / Sauerstoffmangel im Wurzelraum"
-        },
-        "why": {
-          "en": "Waterlogged pores block aerobic root respiration — roots cannot pull water even though the pot is soaked.",
-          "de": "Dauernasse Poren verhindern die Wurzelatmung — die Pflanze lässt Blätter hängen, obwohl der Topf nass ist."
-        },
-        "check": {
-          "en": [
-            "Lift the pot or check Soil Moisture VWC trend (is dryback occurring?).",
-            "Check drainage holes and pot elevation."
-          ],
-          "de": [
-            "Topf anheben oder VWC-Verlauf prüfen (findet überhaupt Dryback statt?).",
-            "Drainagelöcher und Untersetzer auf Staunässe kontrollieren."
-          ]
-        },
-        "action": {
-          "en": "Pause watering until VWC drops cleanly into the lower band; widen soak/dryback window in Irrigation Zone.",
-          "de": "Gießen pausieren, bis VWC sauber ins untere Band fällt; Dryback-Fenster in der Bewässerungszone prüfen."
-        },
-        "chapter": {
-          "en": "04-substrates-and-root-zone.md",
-          "de": "04-substrate-und-wurzelzone.md"
-        },
-        "confused": {
-          "en": "Underwatering (feather-light pot & thin papery leaves) or Pythium root rot (sudden daytime wilting + foul brown roots).",
-          "de": "Unterwässerung (federleichter Topf & papierdünne Blätter) oder Pythium-Wurzelfäule (plötzliches Welken + faulige Wurzeln)."
-        }
-      },
-      {
-        "id": "ec_burn",
-        "tag": {
-          "en": "Osmotic Stress",
-          "de": "Osmose-Stress"
-        },
-        "label": {
-          "en": "Crisp burnt brown tips (1–3 mm+) across canopy",
-          "de": "Verbrannte braune Blattspitzen (1–3 mm+) überall"
-        },
-        "cause": {
-          "en": "Nutrient Burn / High EC",
-          "de": "Überdüngung / Zu hoher EC"
-        },
-        "why": {
-          "en": "Elevated root-zone salt concentration draws moisture back from leaf tips under transpiration.",
-          "de": "Zu hohe Salzkonzentration im Wurzelraum erzeugt osmotischen Stress und trocknet Blattspitzen aus."
-        },
-        "check": {
-          "en": [
-            "Compare input EC vs. runoff EC (a rise > 0.5 mS/cm signals salt accumulation)."
-          ],
-          "de": [
-            "Gieß-EC mit Drain-EC vergleichen (> 0,5 mS/cm Anstieg zeigt Salzstau)."
-          ]
-        },
-        "action": {
-          "en": "Reduce feed EC by 15–25%; in Coco/mineral soil irrigate with mild balanced solution to 15% runoff.",
-          "de": "Gieß-EC um 15–25% senken; in Coco/mineralischer Erde mit milder Nährlösung auf ~15% Drain gießen."
-        },
-        "chapter": {
-          "en": "05-nutrients-ph-and-ec.md",
-          "de": "05-naehrstoffe-ph-und-ec.md"
-        },
-        "confused": {
-          "en": "Potassium (K) deficiency (scorches entire leaf margins rather than just the outermost 1–3 mm tips).",
-          "de": "Kalium-Mangel (K — verbrennt ganze Blattränder statt nur die äußersten 1–3 mm der Spitzen)."
-        }
-      },
-      {
-        "id": "underwater",
-        "tag": {
-          "en": "Water Deficit",
-          "de": "Wassermangel"
-        },
-        "label": {
-          "en": "Limp, thin papery drooping leaves + feather-light pot",
-          "de": "Schlaffe, papierdünne hängende Blätter + federleichter Topf"
-        },
-        "cause": {
-          "en": "Underwatering / Drought Stress",
-          "de": "Unterwässerung / Trockenstress"
-        },
-        "why": {
-          "en": "Loss of cell turgor pressure makes both petioles and leaf blades go limp; repeated severe drybacks also spike substrate EC.",
-          "de": "Sinkender Zell-Turgor lässt Blattstiele und Blätter gleichzeitig erschlaffen; zu hartes Austrocknen treibt zudem den Substrat-EC hoch."
-        },
-        "check": {
-          "en": [
-            "Lift the pot (feels feather-light) or check VWC trend (dropped below target dryback floor).",
-            "Check for hydrophobic dry pockets where water runs straight down pot walls."
-          ],
-          "de": [
-            "Topf anheben (fühlt sich federleicht an) oder VWC-Verlauf prüfen (unter Ziel-Dryback gefallen).",
-            "Auf hydrophobe Trockennester prüfen, bei denen Gießwasser sofort am Rand vorbeiläuft."
-          ]
-        },
-        "action": {
-          "en": "Re-wet slowly in 2–3 small staggered pulses so dry substrate re-absorbs evenly; plants typically perk back up within 1–3 hours.",
-          "de": "Langsam in 2–3 kleinen zeitversetzten Pulsen wässern, damit das Substrat wieder gleichmäßig aufnimmt; Pflanzen richten sich meist binnen 1–3 h auf."
-        },
-        "confused": {
-          "en": "Overwatering (heavy, soggy pot with stiff curved-down leaves) or Pythium root rot (wilting despite wet medium).",
-          "de": "Überwässerung (schwerer nasser Topf mit prallen abwärts gekrümmten Blättern) oder Pythium-Wurzelfäule (Welken trotz nassem Topf)."
-        },
-        "chapter": {
-          "en": "04-substrates-and-root-zone.md",
-          "de": "04-substrate-und-wurzelzone.md"
-        }
-      },
-      {
-        "id": "pythium",
-        "tag": {
-          "en": "Root Pathogen",
-          "de": "Wurzel-Erreger"
-        },
-        "label": {
-          "en": "Sudden daytime wilting despite wet medium + slimy brown roots",
-          "de": "Plötzliches Welken bei Licht trotz feuchtem Substrat + braune/schleimige Wurzeln"
-        },
-        "cause": {
-          "en": "Root Rot (Pythium water mould)",
-          "de": "Wurzelfäule (Pythium)"
-        },
-        "why": {
-          "en": "Warm (> 24 °C), oxygen-starved root zones or light-leaking reservoirs let Pythium oomycetes destroy fine feeder roots so plants wilt under lights.",
-          "de": "Warme (> 24 °C), sauerstoffarme Wurzelzonen oder Lichtlecks im Tank lassen Pythium-Eipilze die Feinwurzeln zerstören, sodass Pflanzen bei Licht welken."
-        },
-        "check": {
-          "en": [
-            "Inspect roots or reservoir water temperature (target 18–22 °C) and check for musty/rotten odor.",
-            "Confirm hydro tanks are 100% light-proof and air stones run strongly."
-          ],
-          "de": [
-            "Wurzeln und Wassertemperatur (Ziel 18–22 °C) sowie Geruch (faulig/muffig?) prüfen.",
-            "Sicherstellen, dass Hydro-Tanks 100% lichtdicht sind und Ausströmer kräftig belüften."
-          ]
-        },
-        "action": {
-          "en": "Cool root zone/reservoir to 18–20 °C, maximize aeration and dryback, light-proof tanks, and inoculate with beneficial Bacillus amyloliquefaciens.",
-          "de": "Wurzelraum/Tank auf 18–20 °C kühlen, Belüftung und Dryback maximieren, Tanks abdichten und nützliche Bacillus-amyloliquefaciens-Kulturen einsetzen."
-        },
-        "confused": {
-          "en": "Simple overwatering (no foul odor or slimy brown root cortex) or underwatering (dry lightweight pot).",
-          "de": "Einfache Überwässerung (kein fauliger Geruch, weiße Wurzeln) oder Unterwässerung (trockener leichter Topf)."
-        },
-        "chapter": {
-          "en": "07-diagnostics-pests-and-ipm.md",
-          "de": "07-diagnose-schaedlinge-und-ipm.md"
-        }
-      },
-      {
-        "id": "wind_burn",
-        "tag": {
-          "en": "Airflow Stress",
-          "de": "Luftstrom-Stress"
-        },
-        "label": {
-          "en": "Localized clawed/crumpled leaves right in front of a clip fan",
-          "de": "Einseitig gekrallte/verknitterte Blätter direkt im Ventilatorstrahl"
-        },
-        "cause": {
-          "en": "Wind Burn",
-          "de": "Windbrand"
-        },
-        "why": {
-          "en": "Constant direct fan blast strips the leaf boundary layer faster than roots can replenish water, causing localized clawing and dry spots.",
-          "de": "Dauerhafter direkter Luftstrahl reißt die Blatt-Grenzschicht auf und trocknet Zellen lokal schneller aus, als die Wurzeln nachliefern können."
-        },
-        "check": {
-          "en": [
-            "Check if symptoms occur ONLY on the side facing a clip fan while sheltered branches look normal."
-          ],
-          "de": [
-            "Prüfen, ob die Krallen NUR auf der dem Clip-Ventilator zugewandten Seite auftreten, während der Rest normal aussieht."
-          ]
-        },
-        "action": {
-          "en": "Aim circulation fans indirectly (bouncing off tent walls or sweeping above the canopy) and lower max_circulation_speed so leaves only rustle gently.",
-          "de": "Umluft indirekt über Zeltwände oder über das Blätterdach richten und max_circulation_speed senken, sodass Blätter nur sanft rascheln."
-        },
-        "confused": {
-          "en": "Nitrogen (N) toxicity (affects the ENTIRE canopy uniformly with dark glossy green foliage).",
-          "de": "Stickstoff-Überschuss (N — betrifft die GESAMTE Pflanze gleichmäßig mit dunkel-glänzendem Laub)."
-        },
-        "chapter": {
-          "en": "07-diagnostics-pests-and-ipm.md",
-          "de": "07-diagnose-schaedlinge-und-ipm.md"
-        }
-      },
-      {
-        "id": "damping_off",
-        "tag": {
-          "en": "Seedling Pathogen",
-          "de": "Sämlings-Krankheit"
-        },
-        "label": {
-          "en": "Week-1 seedling stem pinches thin/brown at soil line and collapses",
-          "de": "Sämling (Woche 1) schnürt am Boden braun/dünn ein und kippt um"
-        },
-        "cause": {
-          "en": "Damping-Off (Seedling Stem Rot)",
-          "de": "Umfallkrankheit (Damping-Off)"
-        },
-        "why": {
-          "en": "Fungal/oomycete pathogens (Pythium, Fusarium) attack tender seedling stems in soaked, cool, stagnant media under closed humidity domes.",
-          "de": "Pilze/Eipilze (Pythium, Fusarium) greifen zarte Sämlingsstiele in dauernassem, kühlem, stickigem Substrat unter geschlossenen Anzuchthauben an."
-        },
-        "check": {
-          "en": [
-            "Inspect the stem base right at the soil surface for a pinched, water-soaked brown constriction.",
-            "Check if starter plugs or soil were kept saturated under a sealed dome."
-          ],
-          "de": [
-            "Stängelbasis direkt an der Substratoberfläche auf eine dünne, braun eingeschnürte Stelle prüfen.",
-            "Kontrollieren, ob Anzuchtwürfel/Erde unter geschlossener Haube dauerhaft tropfnass standen."
-          ]
-        },
-        "action": {
-          "en": "A collapsed damped-off seedling cannot be saved — start fresh with lightly moist (never soggy) sterile starter media, 24–25 °C warmth, and vented dome airflow.",
-          "de": "Ein umgefallener Sämling ist nicht zu retten — sauber neu starten mit nur leicht feuchtem (nie nassem) Anzuchtsubstrat, 24–25 °C und belüfteter Haube."
-        },
-        "confused": {
-          "en": "Leggy stretched seedling from weak/distant light (stem stays plump and green, just too tall to support itself).",
-          "de": "Spargelnder Sämling durch schwaches/zu hohes Licht (Stiel bleibt prall und grün, kippt nur wegen Überlänge)."
-        },
-        "chapter": {
-          "en": "07-diagnostics-pests-and-ipm.md",
-          "de": "07-diagnose-schaedlinge-und-ipm.md"
-        }
-      }
-    ]
-  },
-  {
-    "id": "flowers",
-    "en": "Flowers & Buds",
-    "de": "Blüten & Colas",
-    "symptoms": [
-      {
-        "id": "botrytis",
-        "tag": {
-          "en": "Urgent Pathogen",
-          "de": "Akuter Pilz"
-        },
-        "label": {
-          "en": "Grey-brown mushy inner bud / loose yellow sugar leaf",
-          "de": "Graubraune Fäule innen / loses gelbes Zuckerblatt"
-        },
-        "cause": {
-          "en": "Botrytis cinerea (Bud Rot)",
-          "de": "Botrytis (Grauschimmel / Budrot)"
-        },
-        "why": {
-          "en": "Nighttime dew-point condensation trapped inside dense colas germinates Botrytis spores rapidly.",
-          "de": "Nächtliche Taupunkt-Kondensation im Inneren dichter Blüten lässt Botrytis-Sporen rasant auskeimen."
-        },
-        "check": {
-          "en": [
-            "Gently tug suspicious yellow sugar leaves — if they slide out effortlessly, split the cola gently to inspect.",
-            "Review nighttime RH spikes and dew-point spread in KrautControl."
-          ],
-          "de": [
-            "Vorsichtig an auffälligen gelben Zuckerblättern zupfen — lösen sie sich widerstandslos, Blüte innen prüfen.",
-            "Nacht-rF-Spitzen und Taupunktabstand in KrautControl kontrollieren."
-          ]
-        },
-        "action": {
-          "en": "Turn off fans briefly, bag & cut out affected colas cleanly with 70% alcohol-sanitized shears, lower RH to 42–48%, and inspect daily.",
-          "de": "Umluft kurz aus, befallene Blüten im Beutel mit desinfizierter Schere großzügig herausschneiden, rF auf 42–48% senken und täglich prüfen."
-        },
-        "chapter": {
-          "en": "07-diagnostics-pests-and-ipm.md",
-          "de": "07-diagnose-schaedlinge-und-ipm.md"
-        },
-        "confused": {
-          "en": "Normal late-flower leaf yellowing (healthy sugar leaves stay firmly attached and stems smell clean, never musty).",
-          "de": "Normales spätes Vergilben (gesunde Zuckerblätter sitzen fest und riechen nie muffig/pilzig)."
-        }
-      },
-      {
-        "id": "hlvd",
-        "tag": {
-          "en": "Viroid",
-          "de": "Viroid"
-        },
-        "label": {
-          "en": "Stunted, brittle plant with small airy, less resinous buds",
-          "de": "Gestauchte, spröde Pflanze mit kleinen, luftigen, harzarmen Blüten"
-        },
-        "cause": {
-          "en": "Hop Latent Viroid (HLVd, \"dudding\")",
-          "de": "Hop Latent Viroid (HLVd, „Dudding“)"
-        },
-        "why": {
-          "en": "HLVd spreads through plant sap via tools, clones, and mother plants; alcohol does not inactivate it and infected plants cannot be cured.",
-          "de": "HLVd verbreitet sich über Pflanzensaft durch Werkzeug, Stecklinge und Mutterpflanzen; Alkohol inaktiviert es nicht, befallene Pflanzen sind nicht heilbar."
-        },
-        "check": {
-          "en": [
-            "Rule out root, pH, and climate problems first — HLVd symptoms are unspecific.",
-            "Have mother plants lab-tested (RT-PCR) if clones root poorly or vigor declines over generations."
-          ],
-          "de": [
-            "Zuerst Wurzel-, pH- und Klimaprobleme ausschließen — die Symptome sind unspezifisch.",
-            "Mutterpflanzen im Labor testen lassen (RT-PCR), wenn Stecklinge schlecht bewurzeln oder die Vitalität über Generationen nachlässt."
-          ]
-        },
-        "action": {
-          "en": "Discard positive plants, sanitize tools in bleach diluted to 0.5–1% sodium hypochlorite, and restart from tested stock or seed.",
-          "de": "Positive Pflanzen entsorgen, Werkzeug in auf 0,5–1% Natriumhypochlorit verdünnter Bleichlauge desinfizieren und mit getestetem Material oder Samen neu starten."
-        },
-        "chapter": {
-          "en": "07-diagnostics-pests-and-ipm.md",
-          "de": "07-diagnose-schaedlinge-und-ipm.md"
-        },
-        "confused": {
-          "en": "Chronic root hypoxia / Pythium, prolonged pH lockout, or weak unverified clone stock.",
-          "de": "Chronischer Wurzelsauerstoffmangel / Pythium, anhaltender pH-Lockout oder schwache Stecklingsgenetik."
-        }
-      },
-      {
-        "id": "pm",
-        "tag": {
-          "en": "Fungal Pathogen",
-          "de": "Pilzkrankheit"
-        },
-        "label": {
-          "en": "White flour-like dusty patches on leaves",
-          "de": "Weißer mehlartiger Belag auf Blättern"
-        },
-        "cause": {
-          "en": "Powdery Mildew (PM)",
-          "de": "Echter Mehltau"
-        },
-        "why": {
-          "en": "Spores arrive with clones, clothing, or intake air and thrive in dense, stagnant canopies. Unlike Botrytis, PM needs no free water and spreads even at moderate humidity; wide day/night swings help it along.",
-          "de": "Sporen kommen mit Stecklingen, Kleidung oder Zuluft und gedeihen in dichtem, schlecht belüftetem Laub. Anders als Botrytis braucht Mehltau kein freies Wasser und breitet sich schon bei moderater Feuchte aus; große Tag/Nacht-Sprünge fördern ihn zusätzlich."
-        },
-        "check": {
-          "en": [
-            "Confirm patches wipe off faintly like flour (unlike dried water mineral rings).",
-            "Check circulation coverage and Lung Room RH (≤ 62%)."
-          ],
-          "de": [
-            "Prüfen, ob sich der Belag mehlartig abwischen lässt (im Gegensatz zu Kalkflecken).",
-            "Umluft-Abdeckung und Lung-Room-rF (≤ 62%) prüfen."
-          ]
-        },
-        "action": {
-          "en": "Carefully remove & bag affected leaves, strengthen indirect airflow & exhaust, and never spray oils onto open flowers.",
-          "de": "Befallene Blätter behutsam entfernen & eintüten, Umluft/Abluft verbessern und niemals Öle auf offene Blüten sprühen."
-        },
-        "chapter": {
-          "en": "07-diagnostics-pests-and-ipm.md",
-          "de": "07-diagnose-schaedlinge-und-ipm.md"
-        },
-        "confused": {
-          "en": "Dried hard-water or foliar-spray mineral rings (mineral spots do not wipe off like dusty flour or spread).",
-          "de": "Eingetrocknete Kalk- oder Spritzflecken (lassen sich nicht mehlig abwischen und breiten sich nicht aus)."
-        }
-      },
-      {
-        "id": "hermie",
-        "tag": {
-          "en": "Pollination Risk",
-          "de": "Bestäubungsrisiko"
-        },
-        "label": {
-          "en": "Bright yellow 'nanners' inside buds or small pollen sacs at lower nodes",
-          "de": "Hellgelbe „Bananen“ (Nanners) in Blüten oder Pollensäcke an unteren Nodien"
-        },
-        "cause": {
-          "en": "Hermaphroditism (Light Leak or Stress Intersex)",
-          "de": "Zwitterbildung (Störlicht- oder Stress-Zwitter)"
-        },
-        "why": {
-          "en": "Interrupted photoperiod darkness (camera IR LEDs, pinholes, power-strip LEDs), severe heat/drought shock, or unstable genetics trigger male anthers on female plants.",
-          "de": "Unterbrochene Dunkelphasen (Kamera-IR-LEDs, Lichtlecks, Steckerleisten-LEDs), starker Hitze-/Trockenstress oder instabile Genetik lösen männliche Pollensäcke aus."
-        },
-        "check": {
-          "en": [
-            "Sit inside the closed tent during dark period (or check KrautControl dark_period_light_leak alerts) to hunt for any glowing LEDs or zipper leaks.",
-            "Distinguish true pollen sacs (smooth balls on tiny stalks, no white hairs) from swollen female bracts (teardrop with 2 pistils)."
-          ],
-          "de": [
-            "In der Dunkelphase auf Störlicht prüfen (Kamera-IR, Status-LEDs, Reißverschluss, KrautControl-Lichtleck-Warnungen).",
-            "Echte Pollensäcke (glatte Kügelchen an kleinem Stiel ohne weiße Härchen) sauber von geschwollenen weiblichen Brakteen unterscheiden."
-          ]
-        },
-        "action": {
-          "en": "Seal all light leaks immediately. Pluck isolated late-flower 'nanners' gently with wet tweezers; remove heavily affected plants if sacs appear early in flower to protect the rest of the tent.",
-          "de": "Störlicht sofort abdichten. Einzelne späte „Bananen“ mit feuchter Pinzette entfernen; bei frühem, starkem Befall Pflanze aus dem Zelt nehmen, um die übrigen Pflanzen vor Samenbildung zu schützen."
-        },
-        "confused": {
-          "en": "Swollen female bracts / calyxes at stem nodes (teardrop-shaped with white/orange pistils emerging — completely normal).",
-          "de": "Geschwollene weibliche Brakteen an den Achseln (tropfenförmig mit zwei weißen/braunen Härchen — völlig normal)."
-        },
-        "chapter": {
-          "en": "07-diagnostics-pests-and-ipm.md",
-          "de": "07-diagnose-schaedlinge-und-ipm.md"
-        }
-      },
-      {
-        "id": "foxtailing",
-        "tag": {
-          "en": "Heat / Light / Genetics",
-          "de": "Hitze / Licht / Genetik"
-        },
-        "label": {
-          "en": "Stacked finger-like calyx spires shooting off top buds under LEDs",
-          "de": "Turmartige fingerförmige Blüten-Auswüchse („Foxtails“) oben unter der LED"
-        },
-        "cause": {
-          "en": "Heat / Light-Induced Foxtailing (vs. Genetic)",
-          "de": "Hitze-/Licht-Foxtailing (vs. Genetik)"
-        },
-        "why": {
-          "en": "Excessive radiant heat (> 28 °C) or late-flower PPFD directly under LEDs causes buds to keep throwing fresh white-pistil spires instead of ripening cleanly.",
-          "de": "Hohe Strahlungswärme (> 28 °C) oder zu hohe Spätblüte-PPFD direkt unter der LED regen neue weiße Blüten-Türmchen an statt sauberer Abreife."
-        },
-        "check": {
-          "en": [
-            "Check if foxtails appear ONLY on the tallest colas closest to the LED (stress) or uniformly across lower shaded buds too (normal cultivar genetics).",
-            "Verify Late-Flower canopy temp (22–24 °C) and DLI taper (35–45 mol/m²/d)."
-          ],
-          "de": [
-            "Prüfen, ob Foxtails NUR an den höchsten Colas direkt unter der LED sitzen (Stress) oder gleichmäßig auch unten (normale Genetik).",
-            "Spätblüte-Temperatur (22–24 °C) und DLI-Absenkung (35–45 mol/m²/d) prüfen."
-          ]
-        },
-        "action": {
-          "en": "If localized at the top, dim LED 10–15% and cool canopy to 22–24 °C. Judge harvest ripeness on older inner bracts rather than fresh foxtail tips.",
-          "de": "Bei lokalen Spitzen-Foxtails LED um 10–15% dimmen und Zelt auf 22–24 °C kühlen. Erntereife an älteren inneren Brakteen statt an frischen Foxtail-Spitzen prüfen."
-        },
-        "confused": {
-          "en": "Genetic foxtailing common in certain Haze/landrace cultivars (harmless and even across the whole plant).",
-          "de": "Genetisches Foxtailing bei manchen Haze-/Landsorten-Genetiken (harmlos und gleichmäßig an der ganzen Pflanze)."
-        },
-        "chapter": {
-          "en": "07-diagnostics-pests-and-ipm.md",
-          "de": "07-diagnose-schaedlinge-und-ipm.md"
-        }
-      }
-    ]
-  },
-  {
-    "id": "pests",
-    "en": "Pests & Surface",
-    "de": "Schädlinge & Oberfläche",
-    "symptoms": [
-      {
-        "id": "gnats",
-        "tag": {
-          "en": "Soil Pest",
-          "de": "Substrat-Schädling"
-        },
-        "label": {
-          "en": "Tiny black flies hovering over damp soil",
-          "de": "Kleine schwarze Fliegen über feuchter Erde"
-        },
-        "cause": {
-          "en": "Fungus Gnats (Bradysia)",
-          "de": "Trauermücken (Bradysia)"
-        },
-        "why": {
-          "en": "Adults lay eggs in constantly moist topsoil; larvae feed on delicate root hairs.",
-          "de": "Erwachsene Fliegen legen Eier in dauerfeuchte Erde; die Larven fressen feine Wurzelhaare."
-        },
-        "check": {
-          "en": [
-            "Place yellow sticky cards at soil level to gauge population size."
-          ],
-          "de": [
-            "Gelbtafeln direkt über dem Substrat platzieren, um den Befall abzuschätzen."
-          ]
-        },
-        "action": {
-          "en": "Apply BTI (Bacillus thuringiensis israelensis) or Steinernema feltiae nematodes in irrigation water and let topsoil dry slightly.",
-          "de": "BTI (Bacillus thuringiensis israelensis) oder Steinernema-feltiae-Nematoden gießen und die Substratoberfläche leicht abtrocknen lassen."
-        },
-        "chapter": {
-          "en": "07-diagnostics-pests-and-ipm.md",
-          "de": "07-diagnose-schaedlinge-und-ipm.md"
-        },
-        "confused": {
-          "en": "Whiteflies (bright white moths on leaf undersides rather than dark flies over wet soil) or harmless fruit/shore flies.",
-          "de": "Weiße Fliegen (weiße Motten an Blattunterseiten statt schwarzer Fliegen über feuchter Erde) oder Fruchtfliegen."
-        }
-      },
-      {
-        "id": "mites",
-        "tag": {
-          "en": "Urgent Pest",
-          "de": "Akuter Schädling"
-        },
-        "label": {
-          "en": "Fine pale stippling dots + tiny mites/webbing under leaves",
-          "de": "Feine helle Saugpunkte + winzige Milben/Gespinste unten"
-        },
-        "cause": {
-          "en": "Spider Mites",
-          "de": "Spinnmilben"
-        },
-        "why": {
-          "en": "Spider mites multiply explosively in warm (> 27 °C), dry air.",
-          "de": "Spinnmilben vermehren sich in warmer (> 27 °C), trockener Luft explosionsartig."
-        },
-        "check": {
-          "en": [
-            "Inspect leaf undersides with a 30× loupe for moving dots and eggs."
-          ],
-          "de": [
-            "Blattunterseiten mit 30×-Lupe auf bewegliche Punkte und Eier prüfen."
-          ]
-        },
-        "action": {
-          "en": "Cool canopy slightly and release predatory mites (Neoseiulus californicus in dry < 55% RH flower; Phytoseiulus persimilis at ≥ 55% RH). Never spray oils in flower.",
-          "de": "Temperatur leicht senken und Raubmilben ausbringen (Neoseiulus californicus bei trockener Blüte < 55% rF; Phytoseiulus persimilis ab ≥ 55% rF). Keine Öle in der Blüte sprühen."
-        },
-        "chapter": {
-          "en": "07-diagnostics-pests-and-ipm.md",
-          "de": "07-diagnose-schaedlinge-und-ipm.md"
-        },
-        "confused": {
-          "en": "Thrips (silvery patches + black fecal dots instead of pin-prick stippling & fine webbing) or early Ca spotting.",
-          "de": "Thripse (silbrige Fraßbahnen + schwarze Kotpünktchen statt feiner Saugpunkte & Gespinste) oder frühe Ca-Flecken."
-        }
-      },
-      {
-        "id": "thrips",
-        "tag": {
-          "en": "Foliar Pest",
-          "de": "Blatt-Schädling"
-        },
-        "label": {
-          "en": "Silvery shiny trails + tiny black fecal dots on leaves",
-          "de": "Silbrig glänzende Fraßspuren + winzige schwarze Punkte"
-        },
-        "cause": {
-          "en": "Thrips (Frankliniella)",
-          "de": "Thripse (Frankliniella)"
-        },
-        "why": {
-          "en": "Slender larvae rasp leaf surface cells (leaving silvery sheen) and drop into soil to pupate.",
-          "de": "Längliche Larven saugen Blattzellen aus (silbriger Glanz) und verpuppen sich im Substrat."
-        },
-        "check": {
-          "en": [
-            "Hang blue sticky traps and inspect leaf midribs under magnification."
-          ],
-          "de": [
-            "Blautafeln aufhängen und Blattmittelrippen mit der Lupe absuchen."
-          ]
-        },
-        "action": {
-          "en": "Combine Neoseiulus (Amblyseius) cucumeris (L1) / A. swirskii or Orius on foliage with Steinernema nematodes in substrate to break the lifecycle.",
-          "de": "Neoseiulus (Amblyseius) cucumeris (L1) / A. swirskii bzw. Orius am Laub mit Steinernema-Nematoden im Substrat kombinieren, um den Zyklus zu brechen."
-        },
-        "chapter": {
-          "en": "07-diagnostics-pests-and-ipm.md",
-          "de": "07-diagnose-schaedlinge-und-ipm.md"
-        },
-        "confused": {
-          "en": "Spider mite stippling (smaller pinpoint dots without silvery trails) or powdery mildew patches.",
-          "de": "Spinnmilben-Saugpunkte (feine Punkte ohne silbrige Bahnen) oder beginnender Echter Mehltau."
-        }
-      },
-      {
-        "id": "broad_mites",
-        "tag": {
-          "en": "Hidden Pest",
-          "de": "Versteckter Schädling"
-        },
-        "label": {
-          "en": "Glossy, twisted, stunted new growth or bronzed leaves curling up from below",
-          "de": "Glänzend verdrehter, verkrüppelter Neuaustrieb oder von unten bronzefarbene, eingerollte Blätter"
-        },
-        "cause": {
-          "en": "Broad Mites / Russet Mites",
-          "de": "Weichhautmilben / Rostmilben"
-        },
-        "why": {
-          "en": "These microscopic mites (Polyphagotarsonemus latus, Aculops cannabicola) are almost always introduced with clones; their damage mimics herbicide injury or calcium deficiency.",
-          "de": "Diese mikroskopisch kleinen Milben (Polyphagotarsonemus latus, Aculops cannabicola) kommen fast immer mit Stecklingen; ihr Schadbild ähnelt Herbizidschäden oder Kalzium-Mangel."
-        },
-        "check": {
-          "en": [
-            "Inspect new growth and stems at 60×+ or with a USB microscope — a 30× loupe is usually not enough.",
-            "Rule out pH/Ca issues first if no mites are visible."
-          ],
-          "de": [
-            "Neuaustrieb und Stängel mit 60×+ oder USB-Mikroskop prüfen — eine 30×-Lupe reicht meist nicht.",
-            "Ohne sichtbare Milben zuerst pH-/Ca-Probleme ausschließen."
-          ]
-        },
-        "action": {
-          "en": "Quarantine and remove heavily infested plants. In veg only: predatory mites (A. swirskii / N. californicus) or wettable sulfur — never sulfur in flower.",
-          "de": "Isolieren und stark befallene Pflanzen entfernen. Nur in der Vegi: Raubmilben (A. swirskii / N. californicus) oder Netzschwefel — niemals Schwefel in der Blüte."
-        },
-        "chapter": {
-          "en": "07-diagnostics-pests-and-ipm.md",
-          "de": "07-diagnose-schaedlinge-und-ipm.md"
-        },
-        "confused": {
-          "en": "Calcium (Ca) deficiency, pH fluctuation, or heat/light tacoing — always verify with 60×+ magnification.",
-          "de": "Kalzium-Mangel (Ca), pH-Schwankung oder Hitze-Tacoing — immer mit 60×+-Vergrößerung abklären."
-        }
-      },
-      {
-        "id": "aphids",
-        "tag": {
-          "en": "Sap-Sucking Pest",
-          "de": "Saug-Schädling"
-        },
-        "label": {
-          "en": "Soft pear-shaped insect clusters on tender stems + sticky honeydew",
-          "de": "Weiche birnenförmige Kolonien an zarten Trieben + klebriger Honigtau"
-        },
-        "cause": {
-          "en": "Aphids",
-          "de": "Blattläuse"
-        },
-        "why": {
-          "en": "Aphids reproduce rapidly without mating on lush, high-nitrogen shoots, excreting sugary honeydew that can invite sooty mold.",
-          "de": "Blattläuse vermehren sich auf weichen, stickstoffreichen Trieben explosionsartig und scheiden klebrigen Honigtau aus, der Pilze begünstigt."
-        },
-        "check": {
-          "en": [
-            "Inspect tender growing tips, stem junctions, and leaf undersides for green, black, or pale clusters and shed white skins."
-          ],
-          "de": [
-            "Zarte Triebspitzen, Stängelgabelungen und Blattunterseiten auf grüne/schwarze Kolonien und weiße Häutungsreste prüfen."
-          ]
-        },
-        "action": {
-          "en": "Wipe or rinse colonies off manually, dial back excess nitrogen, release lacewing larvae (Chrysoperla carnea), or use potassium insecticidal soap in veg only.",
-          "de": "Kolonien mechanisch abstreifen/abspülen, überschüssigen Stickstoff reduzieren, Florfliegenlarven (Chrysoperla carnea) einsetzen oder Kaliseife nur in der Vegi nutzen."
-        },
-        "confused": {
-          "en": "Whitefly nymphs (flat translucent scales on undersides with fluttering white adult moths) or fungus gnats.",
-          "de": "Weiße-Fliege-Larven (flache durchscheinende Schilde + auffliegende weiße Motten) oder Trauermücken."
-        },
-        "chapter": {
-          "en": "07-diagnostics-pests-and-ipm.md",
-          "de": "07-diagnose-schaedlinge-und-ipm.md"
-        }
-      },
-      {
-        "id": "whiteflies",
-        "tag": {
-          "en": "Sap-Sucking Pest",
-          "de": "Saug-Schädling"
-        },
-        "label": {
-          "en": "Tiny white moths fluttering up when touched + sticky leaves",
-          "de": "Winzige weiße Motten fliegen beim Schütteln auf + klebrige Blätter"
-        },
-        "cause": {
-          "en": "Whiteflies",
-          "de": "Weiße Fliege"
-        },
-        "why": {
-          "en": "Adults and flat scale-like nymphs feed on leaf undersides in warm, still air, weakening leaves and coating them in sticky honeydew.",
-          "de": "Erwachsene Motten und flache Larven saugen in warmer, stehender Luft an Blattunterseiten, schwächen das Laub und hinterlassen klebrigen Honigtau."
-        },
-        "check": {
-          "en": [
-            "Gently shake lower branches — whiteflies flutter upward immediately; check undersides for tiny oval eggs/nymphs."
-          ],
-          "de": [
-            "Untere Zweige sanft schütteln — Weiße Fliegen fliegen sofort auf; Unterseiten auf winzige ovale Eier/Larven prüfen."
-          ]
-        },
-        "action": {
-          "en": "Hang yellow sticky cards at canopy height, improve airflow, and release Encarsia formosa parasitic wasps or A. swirskii (potassium soap in veg only).",
-          "de": "Gelbtafeln auf Blätterdachhöhe aufhängen, Umluft verbessern und Schlupfwespen (Encarsia formosa) oder A. swirskii ausbringen (Kaliseife nur in der Vegi)."
-        },
-        "confused": {
-          "en": "Fungus gnats (dark/black flies hovering over damp soil rather than bright white moths under leaves).",
-          "de": "Trauermücken (schwarze Fliegen direkt über feuchter Erde statt weißer Motten unter den Blättern)."
-        },
-        "chapter": {
-          "en": "07-diagnostics-pests-and-ipm.md",
-          "de": "07-diagnose-schaedlinge-und-ipm.md"
-        }
-      }
-    ]
-  }
-];
-
-const CHAPTERS_QUICK = [
-  {
-    num: "00",
-    en_file: "00-planning-and-setup-basics.md",
-    de_file: "00-planung-und-setup-basics.md",
-    en_title: "Planning & Setup Basics",
-    de_title: "Planung & Setup-Basics",
-    keywords: "planning setup tent growbox size height clearance lung room led watt exhaust akf starter zelt zeltgröße höhe planung abluft",
-    en_points: [
-      "Aim for 180–200 cm tent height — filter, LED, safe lamp gap, and pot quickly eat 80–100 cm.",
-      "Size LEDs around 300–400 W/m² and oversize your EC exhaust fan so it runs quietly at 25–50%.",
-      "Your Lung Room sets the intake climate floor; rectangular 120 × 60 cm tents keep every plant within easy reach.",
-    ],
-    de_points: [
-      "Plane 180–200 cm Zelthöhe ein — AKF, LED, Lampenabstand und Topf beanspruchen schnell 80–100 cm.",
-      "LED rund 300–400 W/m² wählen und EC-Abluft größer dimensionieren, damit sie leise bei 25–50% läuft.",
-      "Der Lung Room bestimmt dein Klima-Fundament; 120 × 60 cm Zelte halten jede Pflanze bequem in Griffweite.",
-    ],
-  },
-  {
-    num: "01",
-    en_file: "01-genetics-and-botany.md",
-    de_file: "01-genetik-und-botanik.md",
-    en_title: "Genetics & Botany",
-    de_title: "Genetik & Botanik",
-    keywords: "genotype phenotype chemotype photoperiod autoflower clone mother hermie stress genetics genetik phänotyp steckling",
-    en_points: [
-      "Phenotype = Genetics + Environment + G×E — identical clones express differently across climates.",
-      "Photoperiod kraut flowers on uninterrupted 12/12 darkness; Autoflowers bloom by age (18/6 or 20/4).",
-      "Eliminate dark-period light leaks before flipping photoperiod plants to prevent hermaphroditism.",
-    ],
-    de_points: [
-      "Phänotyp = Genetik + Umwelt + G×E — identische Klone reagieren stark auf Klima und Licht.",
-      "Photoperiodisches Kraut blüht bei 12/12 Dunkelheit; Autoflower blühen altersabhängig (18/6 oder 20/4).",
-      "Störlicht vor der Umstellung auf 12/12 komplett ausschließen, um Zwitterbildung zu vermeiden.",
-    ],
-  },
-  {
-    num: "02",
-    en_file: "02-light-and-photosynthesis.md",
-    de_file: "02-licht-und-photosynthese.md",
-    en_title: "Light & Photosynthesis",
-    de_title: "Licht & Photosynthese",
-    keywords: "light par ppfd dli spectrum led lux co2 saturation liebig licht spektrum",
-    en_points: [
-      "DLI (mol/m²/d) = PPFD × Hours_On × 0.0036 — autoflowers need lower PPFD than 12/12 plants for the same DLI.",
-      "Full-spectrum white + 660 nm red LEDs deliver deep green canopy penetration and natural leaf color.",
-      "Leaves saturate around 900–1000 µmol/m²/s, whole-plant yield can rise further — ~850–1000 µmol/m²/s on 12/12 is a sensible home sweet spot.",
-    ],
-    de_points: [
-      "DLI (mol/m²/d) = PPFD × Stunden × 0,0036 — Autoflower brauchen weniger PPFD für denselben DLI.",
-      "Vollspektrum-Weiß-LEDs mit 660 nm Rot durchdringen das Blätterdach tief und zeigen echte Blattfarben.",
-      "Blätter sättigen um 900–1000 µmol/m²/s, der Pflanzenertrag kann weiter steigen — ~850–1000 µmol/m²/s bei 12/12 ist ein sinnvoller Home-Sweet-Spot.",
-    ],
-  },
-  {
-    num: "03",
-    en_file: "03-climate-vpd-and-airflow.md",
-    de_file: "03-klima-vpd-und-luftfuehrung.md",
-    en_title: "Climate, VPD & Airflow",
-    de_title: "Klima, VPD & Luftführung",
-    keywords: "climate vpd leaf temp dew point airflow akf carbon filter mold lung room klima taupunkt abluft umluft",
-    en_points: [
-      "LED-lit leaves cool ~1.5 °C below tent air during lights-on and equalize near 0 °C offset at night.",
-      "Keep dew-point spread ≥ 3.0 °C in flower (≥ 3.5 °C late flower) to stop night-spike condensation.",
-      "Protect activated carbon filters by holding tent exhaust RH ≤ 68%.",
-    ],
-    de_points: [
-      "Unter LEDs sind transpirierende Blätter tagsüber ~1,5 °C kühler als die Luft und nachts nahe 0 °C Differenz.",
-      "Taupunktabstand in der Blüte ≥ 3,0 °C (Spätblüte ≥ 3,5 °C) verhindert Nacht-Kondensation.",
-      "Aktivkohlefilter schützen: Abluft-rF dauerhaft ≤ 68% halten.",
-    ],
-  },
-  {
-    num: "04",
-    en_file: "04-substrates-and-root-zone.md",
-    de_file: "04-substrate-und-wurzelzone.md",
-    en_title: "Substrates & Root Zone",
-    de_title: "Substrate & Wurzelzone",
-    keywords: "soil living soil coco rockwool hydro cec oxygen dryback crop steering vwc root erde steinwolle wurzel",
-    en_points: [
-      "Most overwatering is root oxygen starvation caused by watering too frequently.",
-      "Living Soil prefers steady 45–60% VWC without runoff; Coco/Rockwool excels with Pulse & Soak dryback.",
-      "Maintain root-zone & reservoir temperatures at 18–22 °C for high dissolved oxygen.",
-    ],
-    de_points: [
-      "Überwässerung ist fast immer Wurzelsauerstoffmangel durch zu häufiges Gießen.",
-      "Living Soil liebt gleichmäßige 45–60% VWC ohne Drain; Coco/Steinwolle glänzt mit Pulse-&-Soak-Dryback.",
-      "Wurzel- und Tanktemperatur bei 18–22 °C für hohen gelösten Sauerstoff halten.",
-    ],
-  },
-  {
-    num: "05",
-    en_file: "05-nutrients-ph-and-ec.md",
-    de_file: "05-naehrstoffe-ph-und-ec.md",
-    en_title: "Nutrients, pH & EC",
-    de_title: "Nährstoffe, pH & EC",
-    keywords: "nutrients npk calcium magnesium cal-mag calmag ph ec lockout osmosis mulder dünger nährstoffe",
-    en_points: [
-      "Check pH and runoff EC before adding fertilizer — most 'deficiencies' are lockout or salt buildup.",
-      "Mobile elements (N, P, K, Mg) show on lower old leaves; immobile (Ca, Fe, S, B, Mn, Zn) show on upper new shoots.",
-      "Soft/RO water (< 0.2 mS/cm) and Coco require reliable Cal-Mag baseline buffering.",
-    ],
-    de_points: [
-      "Vor dem Nachdüngen immer pH und Drain-EC prüfen — meist liegt ein Lockout oder Salzstau vor.",
-      "Mobile Nährstoffe (N, P, K, Mg) zeigen sich unten/alt; immobile (Ca, Fe, S, B, Mn, Zn) oben/jung.",
-      "Weiches/Osmosewasser (< 0,2 mS/cm) und Coco brauchen zuverlässige Cal-Mag-Grundversorgung.",
-    ],
-  },
-  {
-    num: "06",
-    en_file: "06-training-and-canopy.md",
-    de_file: "06-training-und-pflanzenfuehrung.md",
-    en_title: "Training & Canopy",
-    de_title: "Training & Pflanzenführung",
-    keywords: "training lst topping fim mainlining manifolding scrog sog lollipopping defoliation apical dominance canopy support net entlaubung stützen",
-    en_points: [
-      "A level canopy maximizes LED photon distribution across every main cola.",
-      "LST works cleanly on both Photoperiod and Autoflower kraut with virtually zero recovery delay.",
-      "Prune selectively for airflow (lollipop bottom 25–30% around flower day 18–21) — avoid stripping healthy solar leaves bare.",
-    ],
-    de_points: [
-      "Ein ebenes Blätterdach hält alle Hauptblüten im selben produktiven Lichtband unter der LED.",
-      "LST funktioniert bei Photoperiodisch und Autoflower nahezu ohne Erholungspause.",
-      "Gezielt für Luftstrom auslichten (Lollipopping um Blütetag 18–21) — gesunde Lichtblätter nicht kahlrasieren.",
-    ],
-  },
-  {
-    num: "07",
-    en_file: "07-diagnostics-pests-and-ipm.md",
-    de_file: "07-diagnose-schaedlinge-und-ipm.md",
-    en_title: "Diagnostics, Pests & IPM",
-    de_title: "Diagnose, Schädlinge & IPM",
-    keywords: "diagnostics pests ipm fungus gnats spider mites broad mites russet mites thrips whiteflies powdery mildew botrytis bud rot root rot hlvd viroid schädlinge schimmel trauermücken spinnmilben weichhautmilben rostmilben mehltau",
-    en_points: [
-      "Quarantine incoming clones 10–14 days and scout leaf undersides weekly with a 30× loupe.",
-      "Never spray oils or pesticides onto open flowers — use predators (BTI, nematodes, predatory mites) & climate control.",
-      "Cut and bag Botrytis colas immediately; drop late-flower RH to 42–48%.",
-    ],
-    de_points: [
-      "Fremde Stecklinge 10–14 Tage isolieren und Blattunterseiten wöchentlich mit 30×-Lupe prüfen.",
-      "Niemals Öle oder Spritzmittel auf offene Blüten — in der Blüte nur Nützlinge (BTI, Nematoden, Raubmilben) & Klima.",
-      "Botrytis-Blüten sofort im Beutel herausschneiden und Spätblüte-rF auf 42–48% senken.",
-    ],
-  },
-  {
-    num: "08",
-    en_file: "08-harvest-drying-and-curing.md",
-    de_file: "08-ernte-trocknung-und-curing.md",
-    en_title: "Harvest, Drying & Curing",
-    de_title: "Ernte, Trocknung & Curing",
-    keywords: "harvest trichomes drying 60/60 curing water activity burp jars storage terpenes ernte trocknung trichome lagerung",
-    en_points: [
-      "Inspect glandular trichomes on flower bracts (not sugar leaves): cloudy + 10–30% amber is the classic sweet spot.",
-      "Slow 60/60 drying (US rule: 60 °F ≈ 15.5 °C / 60% RH; indoor target 18–20 °C, 55–60% RH, 0/24 dark, indirect air) over 10–14 days prevents hay smell.",
-      "Cure sealed at 58–62% RH (aw 0.58–0.62) and burp jars whenever humidity reaches ≥ 64%.",
-    ],
-    de_points: [
-      "Trichome auf den Brakteen („Kelchen“) prüfen, nicht auf Zuckerblättern: milchig + 10–30% bernstein ist der Klassiker.",
-      "Langsame 60/60-Trocknung (US-Faustformel: 60 °F ≈ 15,5 °C / 60% rF; Wohnraum-Ziel 18–20 °C, 55–60% rF, 0/24 dunkel, indirekte Luft) über 10–14 Tage schützt Terpene.",
-      "Curing bei 58–62% rF (aw 0,58–0,62); Gläser ab ≥ 64% rF regelmäßig kurz lüften.",
-    ],
-  },
-  {
-    num: "09",
-    en_file: "09-science-vs-bro-science.md",
-    de_file: "09-wissenschaft-vs-bro-science.md",
-    en_title: "Science vs. Bro-Science",
-    de_title: "Wissenschaft vs. Bro-Science",
-    keywords: "science bro-science myth flush darkness ice water pk booster uv-b indica sativa wissenschaft mythos spülen dunkelheit",
-    en_points: [
-      "48–72 h pre-harvest darkness shows no proven resin boost while sharply increasing late Botrytis mold risk.",
-      "A blind flushing trial found no benefit from 14-day water flushes — smoothness comes from patient 60/60 drying & curing.",
-      "Taper EC gently in the last 7–10 days and focus on DLI, Leaf VPD, root oxygen, and post-harvest physics.",
-    ],
-    de_points: [
-      "48–72 h Dunkelheit vor Ernte bringt keinen belegten Harz-Vorteil, erhöht aber das Botrytis-Risiko deutlich.",
-      "Ein Blindversuch fand keinen Nutzen durch 14 Tage Spülen — Milde entsteht durch saubere 60/60-Trocknung & Curing.",
-      "EC in den letzten 7–10 Tagen sanft absenken und auf DLI, Blatt-VPD, Wurzeln & Trocknung setzen.",
-    ],
-  },
-  {
-    num: "10",
-    en_file: "10-physics-formulas-and-control-theory.md",
-    de_file: "10-physik-formeln-und-regelungstechnik.md",
-    en_title: "Physics, Formulas & Control Theory",
-    de_title: "Physik, Formeln & Regelungstechnik",
-    keywords: "physics math formulas magnus alduchov eskridge vpd dew point absolute humidity ideal gas pi controller anti windup fusion median akf wear deterministic offline physik formeln mathe regelungstechnik taupunkt",
-    en_points: [
-      "100% local, offline, deterministic psychrometrics (Alduchov-Eskridge 1996 Magnus, Leaf VPD, ideal-gas g/m³) — zero black-box AI in the control loop.",
-      "Exhaust PI control freezes integral windup once tent temp or g/m³ reaches the physical Lung-Room intake floor.",
-      "Median outlier filtering (≥ 3 probes), quadratic AKF wear above 60% RH, and linear thermal dimming (31–43 °C) are documented with worked examples.",
-    ],
-    de_points: [
-      "100% lokale, offline-fähige, deterministische Psychrometrie (Alduchov-Eskridge 1996 Magnus, Blatt-VPD, ideales Gasgesetz g/m³) — null Black-Box-KI in der Regelung.",
-      "Der PI-Abluftregler friert das Integral (Anti-Windup) ein, sobald Zelt-Temp oder g/m³ das physische Lung-Room-Limit erreichen.",
-      "Median-Ausreißerfilter (≥ 3 Sensoren), quadratischer AKF-Verschleiß ab 60% rF und lineares Thermal Dimming (31–43 °C) mit Rechenbeispielen.",
-    ],
-  },
-];
-
-const GLOSSARY_TERMS = [
-  {
-    "en_cat": "Climate, Psychrometrics & Airflow",
-    "de_cat": "Klima, Psychrometrie & Luftführung",
-    "en_term": "Absolute Humidity (g/m³)",
-    "de_term": "Absolute Luftfeuchtigkeit (g/m³)",
-    "en_def": "Actual mass of water vapor per cubic meter of air, independent of temperature. Determines whether intake air can physically dry a warmer tent.",
-    "de_def": "Tatsächliche Masse an Wasserdampf pro Kubikmeter Luft, unabhängig von der Temperatur. Entscheidet darüber, ob Zuluft ein wärmeres Zelt physikalisch überhaupt trocknen kann.",
-    "en_file": "03-climate-vpd-and-airflow.md",
-    "de_file": "03-klima-vpd-und-luftfuehrung.md"
-  },
-  {
-    "en_cat": "Climate, Psychrometrics & Airflow",
-    "de_cat": "Klima, Psychrometrie & Luftführung",
-    "en_term": "AKF (Activated Carbon Filter)",
-    "de_term": "AKF (Aktivkohlefilter)",
-    "en_def": "Exhaust odor filter packed with microporous carbon. Above ~68% RH, water vapor clogs pores and accelerates filter wear.",
-    "de_def": "Geruchsfilter an der Abluft mit mikroporöser Aktivkohle. Oberhalb von ~68% rF verstopft Wasserdampf die Poren und beschleunigt den Verschleiß.",
-    "en_file": "00-planning-and-setup-basics.md",
-    "de_file": "00-planung-und-setup-basics.md"
-  },
-  {
-    "en_cat": "Climate, Psychrometrics & Airflow",
-    "de_cat": "Klima, Psychrometrie & Luftführung",
-    "en_term": "Dew Point & Dew-Point Spread (°C)",
-    "de_term": "Taupunkt & Taupunktabstand (°C)",
-    "en_def": "The temperature where air hits 100% RH and condenses into liquid water. Keeping T_leaf - T_dew_point above 2.5–3.5 °C prevents Botrytis condensation on buds.",
-    "de_def": "Temperatur, bei der Luft 100% rF erreicht und flüssig kondensiert. Ein Abstand T_Blatt - T_Taupunkt über 2,5–3,5 °C verhindert Botrytis-Kondensation an Blüten.",
-    "en_file": "03-climate-vpd-and-airflow.md",
-    "de_file": "03-klima-vpd-und-luftfuehrung.md"
-  },
-  {
-    "en_cat": "Climate, Psychrometrics & Airflow",
-    "de_cat": "Klima, Psychrometrie & Luftführung",
-    "en_term": "DIF (T_day - T_night)",
-    "de_term": "DIF (T_Tag - T_Nacht)",
-    "en_def": "Difference between daytime and nighttime canopy temperatures. A smaller or zero DIF during Stretch reduces excessive internode elongation.",
-    "de_def": "Differenz zwischen Tag- und Nachttemperatur am Blätterdach. Ein geringer oder Null-DIF im Stretch bremst übermäßiges Höhenwachstum.",
-    "en_file": "03-climate-vpd-and-airflow.md",
-    "de_file": "03-klima-vpd-und-luftfuehrung.md"
-  },
-  {
-    "en_cat": "Climate, Psychrometrics & Airflow",
-    "de_cat": "Klima, Psychrometrie & Luftführung",
-    "en_term": "KWL / HRV (Room Ventilation)",
-    "de_term": "KWL (Kontrollierte Wohnraumlüftung)",
-    "en_def": "Mechanical whole-room heat-recovery ventilation that exchanges indoor air with outdoor air, coordinated by KrautControl's Lung-Room arbiter.",
-    "de_def": "Mechanische Raumlüftung mit Wärmerückgewinnung, die Raum- und Außenluft austauscht und vom KrautControl-Lung-Room-Arbiter gesteuert wird.",
-    "en_file": "00-planning-and-setup-basics.md",
-    "de_file": "00-planung-und-setup-basics.md"
-  },
-  {
-    "en_cat": "Climate, Psychrometrics & Airflow",
-    "de_cat": "Klima, Psychrometrie & Luftführung",
-    "en_term": "Leaf VPD (kPa)",
-    "de_term": "Blatt-VPD (kPa)",
-    "en_def": "Vapor pressure deficit between the saturated leaf interior (at leaf temperature, typically ~1.5 °C cooler than air under LEDs) and surrounding tent air — the primary driver of transpiration.",
-    "de_def": "Dampfdruckdefizit zwischen dem gesättigten Blattinneren (bei Blatttemperatur, unter LEDs meist ~1,5 °C kühler als Luft) und der Zeltluft — der Hauptantrieb der Transpiration.",
-    "en_file": "03-climate-vpd-and-airflow.md",
-    "de_file": "03-klima-vpd-und-luftfuehrung.md"
-  },
-  {
-    "en_cat": "Climate, Psychrometrics & Airflow",
-    "de_cat": "Klima, Psychrometrie & Luftführung",
-    "en_term": "Lung Room",
-    "de_term": "Lung Room",
-    "en_def": "The room surrounding your growbox that supplies intake air and receives tent exhaust; conditioning the Lung Room stabilizes one or multiple tents smoothly.",
-    "de_def": "Der Raum rund um das Zelt, der Zuluft liefert und Abluft aufnimmt; seine Klimatisierung stabilisiert ein oder mehrere Zelte besonders ruhig.",
-    "en_file": "00-planning-and-setup-basics.md",
-    "de_file": "00-planung-und-setup-basics.md"
-  },
-  {
-    "en_cat": "Climate, Psychrometrics & Airflow",
-    "de_cat": "Klima, Psychrometrie & Luftführung",
-    "en_term": "Magnus Equation",
-    "de_term": "Magnus-Formel",
-    "en_def": "Psychrometric formula (Alduchov-Eskridge constants) used by KrautControl to compute saturation vapor pressure, Leaf VPD, and dew point offline.",
-    "de_def": "Psychrometrische Gleichung (Alduchov-Eskridge-Konstanten), mit der KrautControl Sättigungsdampfdruck, Blatt-VPD und Taupunkt lokal berechnet.",
-    "en_file": "10-physics-formulas-and-control-theory.md",
-    "de_file": "10-physik-formeln-und-regelungstechnik.md"
-  },
-  {
-    "en_cat": "Climate, Psychrometrics & Airflow",
-    "de_cat": "Klima, Psychrometrie & Luftführung",
-    "en_term": "Negative Pressure",
-    "de_term": "Unterdruck (Negative Pressure)",
-    "en_def": "Slight vacuum inside the tent (walls pull gently inward) maintained by continuous minimum exhaust so all odor exits through the AKF.",
-    "de_def": "Leichter Sog im Zelt (Wände ziehen sich leicht nach innen) durch dauerhafte Mindestabluft, damit alle Gerüche sicher durch den AKF laufen.",
-    "en_file": "00-planning-and-setup-basics.md",
-    "de_file": "00-planung-und-setup-basics.md"
-  },
-  {
-    "en_cat": "Climate, Psychrometrics & Airflow",
-    "de_cat": "Klima, Psychrometrie & Luftführung",
-    "en_term": "Night RH Spike",
-    "de_term": "Nacht-rF-Spike",
-    "en_def": "Rapid jump in relative humidity after lights-off as cooling air holds less moisture at constant g/m³; mitigated by Pre-Dark Purge.",
-    "de_def": "Rascher Anstieg der relativen Luftfeuchte nach Licht-aus, weil abkühlende Luft bei konstantem g/m³ weniger Wasser fasst; wird durch Pre-Dark Purge abgefedert.",
-    "en_file": "03-climate-vpd-and-airflow.md",
-    "de_file": "03-klima-vpd-und-luftfuehrung.md"
-  },
-  {
-    "en_cat": "Climate, Psychrometrics & Airflow",
-    "de_cat": "Klima, Psychrometrie & Luftführung",
-    "en_term": "Stomata",
-    "de_term": "Stomata (Spaltöffnungen)",
-    "en_def": "Microscopic pores on the underside of leaves that regulate CO₂ uptake and water transpiration; they open under light and close in darkness or extreme VPD.",
-    "de_def": "Mikroskopische Poren auf der Blattunterseite für CO₂-Aufnahme und Wasserabgabe; sie öffnen sich bei Licht und schließen nachts oder bei extremem VPD.",
-    "en_file": "02-light-and-photosynthesis.md",
-    "de_file": "02-licht-und-photosynthese.md"
-  },
-  {
-    "en_cat": "Climate, Psychrometrics & Airflow",
-    "de_cat": "Klima, Psychrometrie & Luftführung",
-    "en_term": "Transpiration",
-    "de_term": "Transpiration",
-    "en_def": "Evaporation of water through leaf stomata, pulling water and immobile nutrients like Calcium upward through the xylem while cooling the leaf.",
-    "de_def": "Verdunstung von Wasser über die Stomata; zieht Wasser und immobile Nährstoffe wie Kalzium durch das Xylem nach oben und kühlt die Blätter.",
-    "en_file": "03-climate-vpd-and-airflow.md",
-    "de_file": "03-klima-vpd-und-luftfuehrung.md"
-  },
-  {
-    "en_cat": "Light & Photoperiod",
-    "de_cat": "Licht & Photoperiode",
-    "en_term": "Autoflower",
-    "de_term": "Autoflower",
-    "en_def": "Day-neutral genetics that flower automatically by age (~3–4 weeks) rather than night length, keeping an 18/6 or 20/4 light schedule across bloom.",
-    "de_def": "Tagneutrale Genetik, die automatisch nach Alter (~3–4 Wochen) blüht statt nach Nachtlänge und über die gesamte Blüte bei 18/6 oder 20/4 bleibt.",
-    "en_file": "01-genetics-and-botany.md",
-    "de_file": "01-genetik-und-botanik.md"
-  },
-  {
-    "en_cat": "Light & Photoperiod",
-    "de_cat": "Licht & Photoperiode",
-    "en_term": "DLI (Daily Light Integral, mol/m²/d)",
-    "de_term": "DLI (Daily Light Integral, mol/m²/d)",
-    "en_def": "Cumulative daily dose of photosynthetic photons hitting the canopy: PPFD × hours_on × 0.0036.",
-    "de_def": "Gesamte tägliche Dosis photosynthetisch wirksamer Photonen am Blätterdach: PPFD × Lichtstunden × 0,0036.",
-    "en_file": "02-light-and-photosynthesis.md",
-    "de_file": "02-licht-und-photosynthese.md"
-  },
-  {
-    "en_cat": "Light & Photoperiod",
-    "de_cat": "Licht & Photoperiode",
-    "en_term": "PAR / ePAR (400–700 / 400–750 nm)",
-    "de_term": "PAR / ePAR (400–700 / 400–750 nm)",
-    "en_def": "Photosynthetically Active Radiation wavelength band driving plant photosynthesis; ePAR includes far-red (700–750 nm) Emerson enhancement.",
-    "de_def": "Wellenlängenbereich für die Photosynthese; ePAR schließt Fernrot (700–750 nm, Emerson-Effekt) mit ein.",
-    "en_file": "02-light-and-photosynthesis.md",
-    "de_file": "02-licht-und-photosynthese.md"
-  },
-  {
-    "en_cat": "Light & Photoperiod",
-    "de_cat": "Licht & Photoperiode",
-    "en_term": "Photoperiodic",
-    "de_term": "Photoperiodisch",
-    "en_def": "Short-day genetics that remain vegetative under 18/6 light and initiate flowering once uninterrupted dark periods reach 12 h (12/12).",
-    "de_def": "Kurztag-Genetik, die bei 18/6 vegetativ bleibt und die Blüte einleitet, sobald ununterbrochene Dunkelphasen 12 h (12/12) erreichen.",
-    "en_file": "01-genetics-and-botany.md",
-    "de_file": "01-genetik-und-botanik.md"
-  },
-  {
-    "en_cat": "Light & Photoperiod",
-    "de_cat": "Licht & Photoperiode",
-    "en_term": "PPFD (µmol/m²/s)",
-    "de_term": "PPFD (µmol/m²/s)",
-    "en_def": "Instantaneous photosynthetic photon flux density measured at canopy height; target values scale with photoperiod hours to hit daily DLI.",
-    "de_def": "Momentane Photonenflussdichte auf Höhe des Blätterdachs; Zielwerte richten sich nach der täglichen Lichtdauer für das DLI-Ziel.",
-    "en_file": "02-light-and-photosynthesis.md",
-    "de_file": "02-licht-und-photosynthese.md"
-  },
-  {
-    "en_cat": "Light & Photoperiod",
-    "de_cat": "Licht & Photoperiode",
-    "en_term": "Tacoing / Light Stress",
-    "de_term": "Tacoing / Lichtstress",
-    "en_def": "Upward curling (\"canoeing\") of upper leaf margins and pale tops caused by excessive PPFD, radiant heat, or high VPD.",
-    "de_def": "Aufwärtsrollen der Blattränder („Kanu-Form“) und aufgehellte Spitzen durch zu hohe PPFD, Strahlungswärme oder zu hohen VPD.",
-    "en_file": "02-light-and-photosynthesis.md",
-    "de_file": "02-licht-und-photosynthese.md"
-  },
-  {
-    "en_cat": "Botany & Canopy Training",
-    "de_cat": "Botanik & Pflanzenführung",
-    "en_term": "Apical Dominance",
-    "de_term": "Apikaldominanz",
-    "en_def": "Hormonal (auxin) suppression of lower side shoots by the main central tip; broken by LST or Topping to build an even multi-cola canopy.",
-    "de_def": "Hormonelle (Auxin-)Hemmung unterer Seitentriebe durch den Haupttrieb; wird durch LST oder Topping gebrochen für ein gleichmäßiges Blätterdach.",
-    "en_file": "06-training-and-canopy.md",
-    "de_file": "06-training-und-pflanzenfuehrung.md"
-  },
-  {
-    "en_cat": "Botany & Canopy Training",
-    "de_cat": "Botanik & Pflanzenführung",
-    "en_term": "Bracts",
-    "de_term": "Brakteen",
-    "en_def": "Small teardrop-shaped leaf structures enveloping each individual flower (often colloquially called \"calyxes\"); densest site of resin trichomes.",
-    "de_def": "Kleine blattartige Hüllen um jede Einzelblüte (umgangssprachlich „Kelche“); dichtester Sitz der Harztrichome.",
-    "en_file": "01-genetics-and-botany.md",
-    "de_file": "01-genetik-und-botanik.md"
-  },
-  {
-    "en_cat": "Botany & Canopy Training",
-    "de_cat": "Botanik & Pflanzenführung",
-    "en_term": "Chemotype",
-    "de_term": "Chemotyp",
-    "en_def": "A plant's measurable biochemical profile of resin compounds and terpenes — far more informative than broad \"Indica/Sativa\" folklore.",
-    "de_def": "Messbares biochemisches Profil aus Harzbestandteilen und Terpenen — deutlich aussagekräftiger als pauschale „Indica/Sativa“-Etiketten.",
-    "en_file": "01-genetics-and-botany.md",
-    "de_file": "01-genetik-und-botanik.md"
-  },
-  {
-    "en_cat": "Botany & Canopy Training",
-    "de_cat": "Botanik & Pflanzenführung",
-    "en_term": "Genotype vs. Phenotype",
-    "de_term": "Genotyp vs. Phänotyp",
-    "en_def": "Genotype (G) is the fixed DNA blueprint; Phenotype (P = G + E + G×E) is the actual plant expression shaped by your tent environment (E).",
-    "de_def": "Genotyp (G) ist der feste DNA-Bauplan; Phänotyp (P = G + E + G×E) ist die tatsächliche Ausprägung unter deinem Zeltklima (E).",
-    "en_file": "01-genetics-and-botany.md",
-    "de_file": "01-genetik-und-botanik.md"
-  },
-  {
-    "en_cat": "Botany & Canopy Training",
-    "de_cat": "Botanik & Pflanzenführung",
-    "en_term": "Lollipopping",
-    "de_term": "Lollipopping",
-    "en_def": "Removing shaded, weak lower shoots around flowering day 18–21 to improve under-canopy airflow and concentrate resources into top colas.",
-    "de_def": "Entfernen schwacher, beschatteter unterer Triebe um Blütetag 18–21 für bessere Luftzirkulation und Fokus auf die Hauptblüten.",
-    "en_file": "06-training-and-canopy.md",
-    "de_file": "06-training-und-pflanzenfuehrung.md"
-  },
-  {
-    "en_cat": "Botany & Canopy Training",
-    "de_cat": "Botanik & Pflanzenführung",
-    "en_term": "LST / Topping / Mainlining",
-    "de_term": "LST / Topping / Mainlining",
-    "en_def": "Low-Stress Training (gentle bending/tying), Topping (removing the main tip above a node), and Mainlining (symmetrical manifold framing).",
-    "de_def": "Low-Stress-Training (sanftes Biegen/Binden), Topping (Kappen der Hauptspitze über einem Nodium) und Mainlining (symmetrischer Grundaufbau).",
-    "en_file": "06-training-and-canopy.md",
-    "de_file": "06-training-und-pflanzenfuehrung.md"
-  },
-  {
-    "en_cat": "Botany & Canopy Training",
-    "de_cat": "Botanik & Pflanzenführung",
-    "en_term": "Node",
-    "de_term": "Nodium (Blattknoten)",
-    "en_def": "Point along the stem where fan leaves and lateral branches emerge; internode spacing reflects light intensity and DIF.",
-    "de_def": "Stelle am Stängel, an der Blätter und Seitentriebe entspringen; der Internodienabstand spiegelt Lichtstärke und DIF wider.",
-    "en_file": "01-genetics-and-botany.md",
-    "de_file": "01-genetik-und-botanik.md"
-  },
-  {
-    "en_cat": "Botany & Canopy Training",
-    "de_cat": "Botanik & Pflanzenführung",
-    "en_term": "SCROG / SOG",
-    "de_term": "SCROG / SOG",
-    "en_def": "Screen of Green (weaving fewer plants horizontally under a trellis net) vs. Sea of Green (many small plants flipped early into single-cola bloom).",
-    "de_def": "Screen of Green (wenige Pflanzen flächig unter einem Netz) vs. Sea of Green (viele kleine Pflanzen, früh als Einzeltriebe in die Blüte).",
-    "en_file": "06-training-and-canopy.md",
-    "de_file": "06-training-und-pflanzenfuehrung.md"
-  },
-  {
-    "en_cat": "Botany & Canopy Training",
-    "de_cat": "Botanik & Pflanzenführung",
-    "en_term": "Stretch",
-    "de_term": "Stretch",
-    "en_def": "Rapid vertical stem elongation (1.5×–3×) driven by gibberellins during the first 2–3 weeks after switching to flowering.",
-    "de_def": "Schnelles Höhenwachstum (1,5×–3×) durch Gibberelline in den ersten 2–3 Wochen nach Blüteeinleitung.",
-    "en_file": "01-genetics-and-botany.md",
-    "de_file": "01-genetik-und-botanik.md"
-  },
-  {
-    "en_cat": "Substrates, Irrigation & Nutrients",
-    "de_cat": "Substrate, Bewässerung & Nährstoffe",
-    "en_term": "Cal-Mag",
-    "de_term": "Cal-Mag",
-    "en_def": "Supplemental Calcium (Ca) and Magnesium (Mg), commonly needed with soft/RO water, buffered coco coir, and intense full-spectrum LEDs.",
-    "de_def": "Ergänzung mit Kalzium (Ca) und Magnesium (Mg), häufig nötig bei weichem/Osmosewasser, Coco-Substrat und starken Vollspektrum-LEDs.",
-    "en_file": "04-substrates-and-root-zone.md",
-    "de_file": "04-substrate-und-wurzelzone.md"
-  },
-  {
-    "en_cat": "Substrates, Irrigation & Nutrients",
-    "de_cat": "Substrate, Bewässerung & Nährstoffe",
-    "en_term": "CEC (Cation Exchange Capacity)",
-    "de_term": "KAK / CEC (Kationenaustauschkapazität)",
-    "en_def": "A substrate's ability to hold and release positively charged nutrient ions (Ca²⁺, Mg²⁺, K⁺); high in soil/coco, near zero in rockwool.",
-    "de_def": "Fähigkeit eines Substrats, positiv geladene Nährstoff-Ionen (Ca²⁺, Mg²⁺, K⁺) zu puffern; hoch in Erde/Coco, nahe null in Steinwolle.",
-    "en_file": "04-substrates-and-root-zone.md",
-    "de_file": "04-substrate-und-wurzelzone.md"
-  },
-  {
-    "en_cat": "Substrates, Irrigation & Nutrients",
-    "de_cat": "Substrate, Bewässerung & Nährstoffe",
-    "en_term": "Crop Steering",
-    "de_term": "Crop Steering",
-    "en_def": "Using irrigation timing, pulse volume, and dryback depth to steer plants toward vegetative growth (smaller drybacks) or generative flower stacking (deeper drybacks).",
-    "de_def": "Gezielte Lenkung über Bewässerungszeiten, Pulsmengen und Dryback-Tiefe in Richtung vegetatives Wachstum oder generativen Blütenaufbau.",
-    "en_file": "04-substrates-and-root-zone.md",
-    "de_file": "04-substrate-und-wurzelzone.md"
-  },
-  {
-    "en_cat": "Substrates, Irrigation & Nutrients",
-    "de_cat": "Substrate, Bewässerung & Nährstoffe",
-    "en_term": "Dryback",
-    "de_term": "Dryback",
-    "en_def": "Controlled decline in substrate moisture (VWC) between irrigation events, pulling fresh oxygen into the root zone.",
-    "de_def": "Kontrollierter Rückgang der Substratfeuchte (VWC) zwischen zwei Gießvorgängen, um frischen Sauerstoff an die Wurzeln zu ziehen.",
-    "en_file": "04-substrates-and-root-zone.md",
-    "de_file": "04-substrate-und-wurzelzone.md"
-  },
-  {
-    "en_cat": "Substrates, Irrigation & Nutrients",
-    "de_cat": "Substrate, Bewässerung & Nährstoffe",
-    "en_term": "EC (mS/cm) & PPM",
-    "de_term": "EC (mS/cm) & PPM",
-    "en_def": "Electrical conductivity measuring total dissolved mineral salts; PPM scales vary by meter (500, 640, or 700 × EC), so EC is the universal standard.",
-    "de_def": "Elektrische Leitfähigkeit als Maß für gelöste Nährsalze; PPM-Skalen unterscheiden sich je nach Messgerät (500, 640 oder 700 × EC), daher ist EC eindeutig.",
-    "en_file": "05-nutrients-ph-and-ec.md",
-    "de_file": "05-naehrstoffe-ph-und-ec.md"
-  },
-  {
-    "en_cat": "Substrates, Irrigation & Nutrients",
-    "de_cat": "Substrate, Bewässerung & Nährstoffe",
-    "en_term": "Living Soil",
-    "de_term": "Living Soil",
-    "en_def": "Biologically active organic soil bed where microbes and mycorrhizae break down solid amendments; prefers steady moderate moisture (35–48% VWC) and zero runoff.",
-    "de_def": "Biologisch aktives organisches Erdbeet, in dem Mikroben und Mykorrhiza feste Dünger aufschließen; bevorzugt gleichmäßige Feuchte (35–48% VWC) ohne Drain.",
-    "en_file": "04-substrates-and-root-zone.md",
-    "de_file": "04-substrate-und-wurzelzone.md"
-  },
-  {
-    "en_cat": "Substrates, Irrigation & Nutrients",
-    "de_cat": "Substrate, Bewässerung & Nährstoffe",
-    "en_term": "Lockout",
-    "de_term": "Lockout (Nährstoffsperre)",
-    "en_def": "Inability of roots to absorb nutrients that are physically present in the medium, usually caused by out-of-range pH, excess EC salt buildup, or mineral antagonism.",
-    "de_def": "Wurzeln können vorhandene Nährstoffe nicht aufnehmen — meist durch falschen pH, zu hohe EC-Salzanreicherung oder Nährstoff-Antagonismus.",
-    "en_file": "05-nutrients-ph-and-ec.md",
-    "de_file": "05-naehrstoffe-ph-und-ec.md"
-  },
-  {
-    "en_cat": "Substrates, Irrigation & Nutrients",
-    "de_cat": "Substrate, Bewässerung & Nährstoffe",
-    "en_term": "Mobile vs. Immobile Nutrients",
-    "de_term": "Mobile vs. Immobile Nährstoffe",
-    "en_def": "Mobile elements (N, P, K, Mg) relocate from older lower leaves to new growth (deficiencies start low); immobile elements (Ca, S, Fe) cannot relocate (deficiencies start high).",
-    "de_def": "Mobile Elemente (N, P, K, Mg) wandern von alten Blättern nach oben (Mangel startet unten); immobile (Ca, S, Fe) wandern nicht (Mangel startet oben).",
-    "en_file": "05-nutrients-ph-and-ec.md",
-    "de_file": "05-naehrstoffe-ph-und-ec.md"
-  },
-  {
-    "en_cat": "Substrates, Irrigation & Nutrients",
-    "de_cat": "Substrate, Bewässerung & Nährstoffe",
-    "en_term": "pH",
-    "de_term": "pH-Wert",
-    "en_def": "Acidity/alkalinity of the root-zone solution (6.0–6.8 in soil, 5.6–6.2 in coco/hydro); outside this window key macro- and micronutrients precipitate out.",
-    "de_def": "Säure-/Basengrad der Nährlösung (6,0–6,8 in Erde, 5,6–6,2 in Coco/Hydro); außerhalb dieses Fensters fallen wichtige Nährstoffe aus.",
-    "en_file": "05-nutrients-ph-and-ec.md",
-    "de_file": "05-naehrstoffe-ph-und-ec.md"
-  },
-  {
-    "en_cat": "Substrates, Irrigation & Nutrients",
-    "de_cat": "Substrate, Bewässerung & Nährstoffe",
-    "en_term": "RO (Reverse Osmosis) Water",
-    "de_term": "RO- / Osmosewasser",
-    "en_def": "Membrane-filtered water near 0.0 mS/cm EC; often blended with tap water to reach a clean 0.2–0.4 mS/cm base.",
-    "de_def": "Membran-gefiltertes Wasser nahe 0,0 mS/cm EC; wird oft mit Leitungswasser auf eine saubere Basis von 0,2–0,4 mS/cm verschnitten.",
-    "en_file": "05-nutrients-ph-and-ec.md",
-    "de_file": "05-naehrstoffe-ph-und-ec.md"
-  },
-  {
-    "en_cat": "Substrates, Irrigation & Nutrients",
-    "de_cat": "Substrate, Bewässerung & Nährstoffe",
-    "en_term": "Runoff / Drain",
-    "de_term": "Drain / Runoff",
-    "en_def": "Excess nutrient solution draining from the bottom of mineral/coco pots (10–20%) to flush accumulated salts and measure root-zone EC/pH.",
-    "de_def": "Überschüssige Nährlösung (10–20%), die bei Mineral-/Coco-Töpfen unten abläuft, um Salze auszuspülen und Wurzelzonen-EC/pH zu prüfen.",
-    "en_file": "04-substrates-and-root-zone.md",
-    "de_file": "04-substrate-und-wurzelzone.md"
-  },
-  {
-    "en_cat": "Substrates, Irrigation & Nutrients",
-    "de_cat": "Substrate, Bewässerung & Nährstoffe",
-    "en_term": "VWC (Volumetric Water Content, %)",
-    "de_term": "VWC (Volumetrischer Wassergehalt, %)",
-    "en_def": "Percentage of substrate volume occupied by water, measured by soil-moisture probes for Pulse & Soak automation.",
-    "de_def": "Wasseranteil am Substratvolumen, gemessen durch Bodenfeuchtesonden für den Pulse-&-Soak-Autopiloten.",
-    "en_file": "04-substrates-and-root-zone.md",
-    "de_file": "04-substrate-und-wurzelzone.md"
-  },
-  {
-    "en_cat": "Diagnostics, Pests & Harvest",
-    "de_cat": "Diagnose, Schädlinge & Ernte",
-    "en_term": "60/60 Drying",
-    "de_term": "60/60-Trocknung",
-    "en_def": "Classic US rule of thumb (60 °F ≈ 15.5 °C / 60% RH) for slow 10–14 day drying; KrautControl targets a practical indoor 18–20 °C & 55–60% RH in the same drying-VPD window.",
-    "de_def": "Klassische US-Faustformel (60 °F ≈ 15,5 °C / 60% rF) für langsames Trocknen über 10–14 Tage; KrautControl nutzt wohnraumtaugliche 18–20 °C & 55–60% rF im selben VPD-Fenster.",
-    "en_file": "08-harvest-drying-and-curing.md",
-    "de_file": "08-ernte-trocknung-und-curing.md"
-  },
-  {
-    "en_cat": "Diagnostics, Pests & Harvest",
-    "de_cat": "Diagnose, Schädlinge & Ernte",
-    "en_term": "aw (Water Activity)",
-    "de_term": "aw (Wasseraktivität)",
-    "en_def": "Free, unbound moisture available to mold inside dried flowers (aw ≈ sealed jar RH / 100); target 0.58–0.62 (58–62% RH).",
-    "de_def": "Freies, für Schimmel verfügbares Wasser in getrockneten Blüten (aw ≈ Glas-rF / 100); Zielbereich 0,58–0,62 (58–62% rF).",
-    "en_file": "08-harvest-drying-and-curing.md",
-    "de_file": "08-ernte-trocknung-und-curing.md"
-  },
-  {
-    "en_cat": "Diagnostics, Pests & Harvest",
-    "de_cat": "Diagnose, Schädlinge & Ernte",
-    "en_term": "Botrytis (Bud Rot)",
-    "de_term": "Botrytis (Grauschimmel / Budrot)",
-    "en_def": "Aggressive gray mold thriving inside dense late-flower colas when RH exceeds ~60% or dew-point condensation occurs.",
-    "de_def": "Aggressiver Schimmelpilz tief in dichten Spätblüte-Colas bei rF über ~60% oder Taupunkt-Kondensation.",
-    "en_file": "03-climate-vpd-and-airflow.md",
-    "de_file": "03-klima-vpd-und-luftfuehrung.md"
-  },
-  {
-    "en_cat": "Diagnostics, Pests & Harvest",
-    "de_cat": "Diagnose, Schädlinge & Ernte",
-    "en_term": "Burping",
-    "de_term": "Burpen (Lüften)",
-    "en_def": "Briefly opening airtight curing jars (5–15 min) during the first weeks whenever jar RH rises to >= 64% to vent excess moisture.",
-    "de_def": "Kurzes Öffnen luftdichter Curing-Gläser (5–15 Min.) in den ersten Wochen, sobald die Glas-rF auf >= 64% steigt.",
-    "en_file": "08-harvest-drying-and-curing.md",
-    "de_file": "08-ernte-trocknung-und-curing.md"
-  },
-  {
-    "en_cat": "Diagnostics, Pests & Harvest",
-    "de_cat": "Diagnose, Schädlinge & Ernte",
-    "en_term": "Case Hardening",
-    "de_term": "Case Hardening",
-    "en_def": "Rapid drying (< 5 days in dry/warm air) that crisps the outer bud shell while trapping moisture and harsh chlorophyll inside.",
-    "de_def": "Zu schnelles Trocknen (< 5 Tage in warmer/trockener Luft), das die Außenschicht knusprig versiegelt, während innen Feuchte und Chlorophyll stecken bleiben.",
-    "en_file": "08-harvest-drying-and-curing.md",
-    "de_file": "08-ernte-trocknung-und-curing.md"
-  },
-  {
-    "en_cat": "Diagnostics, Pests & Harvest",
-    "de_cat": "Diagnose, Schädlinge & Ernte",
-    "en_term": "HLVd (Hop Latent Viroid, HpLVd)",
-    "de_term": "HLVd (Hop Latent Viroid, HpLVd)",
-    "en_def": "Systemic viroid spread mainly via unsterilized shears or infected clones, causing brittle stems, stunted growth, and weak resin (\"dudding\").",
-    "de_def": "Systemisches Viroid, übertragen v. a. über unsterile Scheren oder befallene Stecklinge; führt zu spröden Ästen, Kümmerwuchs und schwachem Harz.",
-    "en_file": "07-diagnostics-pests-and-ipm.md",
-    "de_file": "07-diagnose-schaedlinge-und-ipm.md"
-  },
-  {
-    "en_cat": "Diagnostics, Pests & Harvest",
-    "de_cat": "Diagnose, Schädlinge & Ernte",
-    "en_term": "IPM (Integrated Pest Management)",
-    "de_term": "IPM (Integrierter Pflanzenschutz)",
-    "en_def": "Layered prevention routine — quarantine, clean tools, yellow/blue sticky traps, weekly leaf-underside scouting, and beneficial predators before sprays.",
-    "de_def": "Gestufte Prävention aus Quarantäne, sauberen Werkzeugen, Gelb-/Blautafeln, wöchentlicher Blattunterseiten-Kontrolle und Nützlingen.",
-    "en_file": "07-diagnostics-pests-and-ipm.md",
-    "de_file": "07-diagnose-schaedlinge-und-ipm.md"
-  },
-  {
-    "en_cat": "Diagnostics, Pests & Harvest",
-    "de_cat": "Diagnose, Schädlinge & Ernte",
-    "en_term": "Powdery Mildew (PM)",
-    "de_term": "Echter Mehltau (PM)",
-    "en_def": "Surface fungal pathogen forming white flour-like patches, favored by stagnant air and wide day/night RH swings.",
-    "de_def": "Oberflächlicher Pilzbefall mit weißen mehlartigen Inseln, begünstigt durch stehende Luft und starke Tag-/Nacht-rF-Schwankungen.",
-    "en_file": "07-diagnostics-pests-and-ipm.md",
-    "de_file": "07-diagnose-schaedlinge-und-ipm.md"
-  },
-  {
-    "en_cat": "Diagnostics, Pests & Harvest",
-    "de_cat": "Diagnose, Schädlinge & Ernte",
-    "en_term": "Trichomes",
-    "de_term": "Trichome",
-    "en_def": "Microscopic stalked resin glands on bracts and sugar leaves whose heads shift from clear → cloudy/milky → amber as harvest ripeness progresses.",
-    "de_def": "Mikroskopische gestielte Harzdrüsen auf Brakteen und Zuckerblättern, deren Köpfe von klar → milchig → bernsteinfarben reifen.",
-    "en_file": "08-harvest-drying-and-curing.md",
-    "de_file": "08-ernte-trocknung-und-curing.md"
-  },
-  {
-    "en_cat": "KrautControl Concepts",
-    "de_cat": "KrautControl-Konzepte",
-    "en_term": "Advisor / Shadow Mode",
-    "de_term": "Advisor- / Shadow-Modus",
-    "en_def": "Risk-free observation mode where KrautControl runs the full physics engine and shows live recommendations without switching any hardware.",
-    "de_def": "Risikofreier Beobachtungsmodus, in dem die komplette Physik-Engine Empfehlungen berechnet, ohne ein einziges Gerät zu schalten.",
-    "en_file": "glossary.md",
-    "de_file": "glossar.md"
-  },
-  {
-    "en_cat": "KrautControl Concepts",
-    "de_cat": "KrautControl-Konzepte",
-    "en_term": "Manual Override Hold",
-    "de_term": "Manual Override Hold",
-    "en_def": "Automatic pause window (default 30 min) triggered via Home Assistant event.context whenever you adjust a bound actuator manually.",
-    "de_def": "Automatische Pausenzeit (Standard 30 Min.), die über Home Assistants event.context greift, sobald du einen Aktor manuell verstellst.",
-    "en_file": "glossary.md",
-    "de_file": "glossar.md"
-  },
-  {
-    "en_cat": "KrautControl Concepts",
-    "de_cat": "KrautControl-Konzepte",
-    "en_term": "Pre-Dark Purge",
-    "de_term": "Pre-Dark Purge",
-    "en_def": "Automatic exhaust boost during the final 20 min before lights-off (when intake air is drier in g/m³) to blunt the Night RH Spike.",
-    "de_def": "Automatischer Abluft-Schub in den letzten 20 Min. vor Licht-aus (bei trockenerer Zuluft in g/m³), um den Nacht-rF-Spike abzufangen.",
-    "en_file": "03-climate-vpd-and-airflow.md",
-    "de_file": "03-klima-vpd-und-luftfuehrung.md"
-  },
-  {
-    "en_cat": "KrautControl Concepts",
-    "de_cat": "KrautControl-Konzepte",
-    "en_term": "Priority Stack (P0–P4)",
-    "de_term": "Prioritäten-Hierarchie (P0–P4)",
-    "en_def": "Strict deterministic safety hierarchy from P0 (leak/fire shutoffs) and P1 (mold/thermal dimming) down to P3 (VPD/climate) and P4 (quiet hours/comfort).",
-    "de_def": "Strikte deterministische Sicherheitsordnung von P0 (Leck-/Überhitzungs-Notaus) und P1 (Schimmel/Dimmen) bis P3 (VPD/Klima) und P4 (Nachtruhe/Komfort).",
-    "en_file": "glossary.md",
-    "de_file": "glossar.md"
-  },
-  {
-    "en_cat": "KrautControl Concepts",
-    "de_cat": "KrautControl-Konzepte",
-    "en_term": "Pulse & Soak",
-    "de_term": "Pulse & Soak",
-    "en_def": "Closed-loop irrigation strategy firing short metered water pulses followed by mandatory soak pauses while verifying ΔVWC sensor response.",
-    "de_def": "Regelkreis-Bewässerung mit kurzen dosierten Pulsen und Pflicht-Einwirkpausen inkl. ΔVWC-Reaktionsprüfung.",
-    "en_file": "04-substrates-and-root-zone.md",
-    "de_file": "04-substrate-und-wurzelzone.md"
-  },
-  {
-    "en_cat": "KrautControl Concepts",
-    "de_cat": "KrautControl-Konzepte",
-    "en_term": "Tending / Maintenance Pause",
-    "de_term": "Wartungs- / Pflegemodus (Tending)",
-    "en_def": "Timed pause (30 min button or optional door contact) that suspends misting/CO₂, dims blinding LEDs to 15%, and holds gentle exhaust while you work in the tent.",
-    "de_def": "Zeitgesteuerte Pause (30 Min.-Button oder optionaler Türkontakt), die Befeuchtung/CO₂ pausiert, grelle LEDs auf 15% dimmt und sanfte Abluft hält.",
-    "en_file": "glossary.md",
-    "de_file": "glossar.md"
-  }
-];
+const DEFAULT_LOCALE_BASE = "/kraut_control_static/field_guide_locale";
+const _LOCALE_VERSION_QUERY =
+  typeof import.meta !== "undefined" && import.meta.url
+    ? new URL(import.meta.url).search
+    : "";
+const _LOCALE_CACHE = new Map();
+const _LOCALE_INFLIGHT = new Map();
 
 const SYMPTOM_LIVE_GROUPS = {
   light_stress: "light_heat",
@@ -2659,7 +497,7 @@ function svpKpa(tempC) {
   return MAGNUS_A * Math.exp((MAGNUS_B * tempC) / (tempC + MAGNUS_C));
 }
 
-function fmtNum(val, lang, decimals = null) {
+function fmtNum(val, langOrSep, decimals = null) {
   const num = Number(val);
   if (!Number.isFinite(num)) return String(val ?? "");
   let text;
@@ -2669,7 +507,19 @@ function fmtNum(val, lang, decimals = null) {
     const rounded = Math.round(num * 10) / 10;
     text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
   }
-  return lang === "de" ? text.replace(".", ",") : text;
+  let sep = ".";
+  if (langOrSep === "," || langOrSep === ".") {
+    sep = langOrSep;
+  } else if (langOrSep) {
+    for (const [cacheKey, catalog] of _LOCALE_CACHE.entries()) {
+      if (cacheKey.endsWith(`|${langOrSep}`) && catalog?.decimal_sep) {
+        sep = catalog.decimal_sep;
+        break;
+      }
+    }
+    if (sep === "." && langOrSep === "de") sep = ",";
+  }
+  return sep !== "." ? text.replace(".", sep) : text;
 }
 
 function absHumidityGm3(tempC, rhPct) {
@@ -2712,6 +562,8 @@ class KrautControlFieldGuideCard extends HTMLElement {
     this._config = {};
     this._hass = null;
     this._lang = "en";
+    this._loadedLang = null;
+    this._localeError = null;
     this._langManual = false;
     this._geneticsManual = false;
     this._tab = "diagnostics";
@@ -2751,12 +603,104 @@ class KrautControlFieldGuideCard extends HTMLElement {
     return this._aiStateByTent[key];
   }
 
+  _availableLocales() {
+    if (
+      Array.isArray(this._config.available_locales) &&
+      this._config.available_locales.length > 0
+    ) {
+      return this._config.available_locales.map((code) =>
+        String(code).trim().toLowerCase(),
+      );
+    }
+    return ["en", "de"];
+  }
+
+  _normalizeLang(raw) {
+    const avail = this._availableLocales();
+    const base = String(raw || "en")
+      .trim()
+      .toLowerCase()
+      .replace("_", "-")
+      .split("-")[0];
+    return avail.includes(base) ? base : avail[0] || "en";
+  }
+
+  _localeBaseUrl() {
+    return String(
+      this._config.locale_base_url || DEFAULT_LOCALE_BASE,
+    ).replace(/\/+$/, "");
+  }
+
+  _localeCacheKey(lang) {
+    return `${this._localeBaseUrl()}|${lang}`;
+  }
+
+  _localeData() {
+    return (
+      _LOCALE_CACHE.get(this._localeCacheKey(this._lang)) ||
+      (this._loadedLang
+        ? _LOCALE_CACHE.get(this._localeCacheKey(this._loadedLang))
+        : null) ||
+      _LOCALE_CACHE.get(this._localeCacheKey("en")) ||
+      null
+    );
+  }
+
+  _ensureLocale(lang) {
+    const key = this._localeCacheKey(lang);
+    if (_LOCALE_CACHE.has(key)) {
+      this._loadedLang = lang;
+      this._localeError = null;
+      return;
+    }
+    let promise = _LOCALE_INFLIGHT.get(key);
+    if (!promise) {
+      const base = this._localeBaseUrl();
+      const fetchJson = async (code) => {
+        const url = `${base}/${encodeURIComponent(code)}.json${_LOCALE_VERSION_QUERY}`;
+        const resp = await fetch(url);
+        if (!resp.ok) {
+          throw new Error(`HTTP ${resp.status} (${code}.json)`);
+        }
+        return resp.json();
+      };
+      promise = (async () => {
+        try {
+          const data = await fetchJson(lang);
+          _LOCALE_CACHE.set(key, data);
+          return data;
+        } catch (err) {
+          if (lang !== "en") {
+            const fallback = await fetchJson("en");
+            _LOCALE_CACHE.set(this._localeCacheKey("en"), fallback);
+            _LOCALE_CACHE.set(key, fallback);
+            return fallback;
+          }
+          throw err;
+        } finally {
+          _LOCALE_INFLIGHT.delete(key);
+        }
+      })();
+      _LOCALE_INFLIGHT.set(key, promise);
+    }
+    promise
+      .then(() => {
+        this._localeError = null;
+        if (this._lang === lang) {
+          this._loadedLang = lang;
+        }
+        this._render();
+      })
+      .catch((err) => {
+        this._localeError = err?.message || String(err);
+        this._render();
+      });
+  }
+
   setConfig(config) {
     this._config = config || {};
     if (!this._langManual && this._config.language) {
-      this._lang = String(this._config.language).toLowerCase().startsWith("de")
-        ? "de"
-        : "en";
+      this._lang = this._normalizeLang(this._config.language);
     }
     if (!this._geneticsManual && this._config.active_genetics) {
       this._genetics =
@@ -2764,6 +708,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
           ? "autoflower"
           : "photoperiod";
     }
+    this._ensureLocale(this._lang);
     this._render();
   }
 
@@ -2771,9 +716,10 @@ class KrautControlFieldGuideCard extends HTMLElement {
     this._hass = hass;
     if (!this._langManual && !this._config.language && hass) {
       const raw = hass.locale?.language || hass.language || "en";
-      const detected = String(raw).toLowerCase().startsWith("de") ? "de" : "en";
+      const detected = this._normalizeLang(raw);
       if (detected !== this._lang) {
         this._lang = detected;
+        this._ensureLocale(this._lang);
         this._render();
         return;
       }
@@ -3136,9 +1082,10 @@ class KrautControlFieldGuideCard extends HTMLElement {
 
   _updateLiveDom() {
     const root = this.shadowRoot;
-    if (!root) return;
+    const loc = this._localeData();
+    if (!root || !loc) return;
     const lang = this._lang;
-    const t = UI[lang];
+    const t = loc.ui;
     const targetSlot = root.querySelector('[data-live-slot="targets-bar"]');
     if (targetSlot) {
       targetSlot.innerHTML = this._renderTargetsLiveHtml(t, lang);
@@ -3158,11 +1105,13 @@ class KrautControlFieldGuideCard extends HTMLElement {
   }
 
   _docsUrl(file) {
+    const loc = this._localeData();
+    const docsLang = loc?.docs_lang || this._lang;
     const base = String(this._config.docs_base_url || DEFAULT_DOCS_BASE).replace(
       /\/+$/,
       "",
     );
-    return `${base}/${this._lang}/${file}`;
+    return `${base}/${docsLang}/${file}`;
   }
 
   _phases() {
@@ -3200,30 +1149,34 @@ class KrautControlFieldGuideCard extends HTMLElement {
     return { cls: "badge-danger", text: t.mold_risk };
   }
 
-  _renderDiagnostics(t, lang) {
-    const zone =
-      TRIAGE_ZONES.find((z) => z.id === this._zoneId) || TRIAGE_ZONES[0];
+  _renderDiagnostics(loc, lang) {
+    const t = loc.ui;
+    const zones = Array.isArray(loc.triage_zones) ? loc.triage_zones : [];
+    const zone = zones.find((z) => z.id === this._zoneId) || zones[0];
+    if (!zone) return "";
     const symptom =
       zone.symptoms.find((s) => s.id === this._symptomId) || zone.symptoms[0];
     this._zoneId = zone.id;
     this._symptomId = symptom.id;
 
-    const zonePills = TRIAGE_ZONES.map(
-      (z) =>
-        `<button class="pill ${z.id === zone.id ? "active" : ""}" data-zone="${esc(z.id)}">${esc(z[lang])}</button>`,
-    ).join("");
+    const zonePills = zones
+      .map(
+        (z) =>
+          `<button class="pill ${z.id === zone.id ? "active" : ""}" data-zone="${esc(z.id)}">${esc(z.label)}</button>`,
+      )
+      .join("");
 
     const symptomPills = zone.symptoms
       .map(
         (s) =>
-          `<button class="pill pill-sub ${s.id === symptom.id ? "active" : ""}" data-symptom="${esc(s.id)}">${esc(s.label[lang])}</button>`,
+          `<button class="pill pill-sub ${s.id === symptom.id ? "active" : ""}" data-symptom="${esc(s.id)}">${esc(s.label)}</button>`,
       )
       .join("");
 
-    const checkItems = symptom.check[lang]
+    const checkItems = symptom.check
       .map((item) => `<li>${esc(item)}</li>`)
       .join("");
-    const chFile = symptom.chapter[lang];
+    const chFile = symptom.chapter;
 
     return `
       <div class="section-block">
@@ -3238,9 +1191,9 @@ class KrautControlFieldGuideCard extends HTMLElement {
           <div class="result-header">
             <div>
               <div class="eyebrow">${esc(t.diag_cause)}</div>
-              <div class="result-title">${esc(symptom.cause[lang])}</div>
+              <div class="result-title">${esc(symptom.cause)}</div>
             </div>
-            <span class="badge badge-accent">${esc(symptom.tag[lang])}</span>
+            <span class="badge badge-accent">${esc(symptom.tag)}</span>
           </div>
           <div class="diag-visual-row">
             <div class="symptom-svg-card">
@@ -3248,17 +1201,17 @@ class KrautControlFieldGuideCard extends HTMLElement {
               <div class="symptom-svg-caption">${esc(t.diag_svg_caption)}</div>
             </div>
             <div style="flex: 1; min-width: 210px;">
-              <p class="result-text" style="margin-top: 0;"><strong>${esc(t.diag_why)}:</strong> ${esc(symptom.why[lang])}</p>
+              <p class="result-text" style="margin-top: 0;"><strong>${esc(t.diag_why)}:</strong> ${esc(symptom.why)}</p>
               <div class="result-subhead">${esc(t.diag_check)}</div>
               <div data-live-slot="diag-live">${this._renderDiagLiveHtml(symptom.id, t, lang)}</div>
               <ul class="clean-list">${checkItems}</ul>
             </div>
           </div>
           <div class="result-subhead">${esc(t.diag_action)}</div>
-          <p class="result-text">${esc(symptom.action[lang])}</p>
+          <p class="result-text">${esc(symptom.action)}</p>
           ${
             symptom.confused
-              ? `<p class="result-text"><strong>${esc(t.diag_confused)}:</strong> ${esc(symptom.confused[lang])}</p>`
+              ? `<p class="result-text"><strong>${esc(t.diag_confused)}:</strong> ${esc(symptom.confused)}</p>`
               : ""
           }
           <div class="result-footer">
@@ -3328,9 +1281,10 @@ class KrautControlFieldGuideCard extends HTMLElement {
     return { text: t.calc_intake_wet, cls: "badge-danger" };
   }
 
-  _renderCalculators(t) {
+  _renderCalculators(loc) {
+    const t = loc.ui;
     const lang = this._lang;
-    const locale = lang === "de" ? "de-DE" : "en-US";
+    const locale = loc.number_locale || "en-US";
     const isRev = this._dliMode === "dli_to_ppfd";
     const dli = isRev
       ? this._targetDli
@@ -3596,10 +1550,11 @@ class KrautControlFieldGuideCard extends HTMLElement {
 
   _updateCalcDom() {
     const root = this.shadowRoot;
-    if (!root) return;
+    const loc = this._localeData();
+    if (!root || !loc) return;
     const lang = this._lang;
-    const locale = lang === "de" ? "de-DE" : "en-US";
-    const t = UI[lang];
+    const locale = loc.number_locale || "en-US";
+    const t = loc.ui;
     const isRev = this._dliMode === "dli_to_ppfd";
     const dli = isRev
       ? this._targetDli
@@ -3909,7 +1864,8 @@ class KrautControlFieldGuideCard extends HTMLElement {
     `;
   }
 
-  _renderChapters(t, lang) {
+  _renderChapters(loc) {
+    const t = loc.ui;
     const q = this._search.trim().toLowerCase();
     const isGlossary = this._handbookMode === "glossary";
     const toggleHtml = `
@@ -3920,40 +1876,28 @@ class KrautControlFieldGuideCard extends HTMLElement {
     `;
 
     if (isGlossary) {
-      const matchedTerms = GLOSSARY_TERMS.filter((item) => {
+      const glossary = Array.isArray(loc.glossary) ? loc.glossary : [];
+      const matchedTerms = glossary.filter((item) => {
         if (!q) return true;
-        const hay = [
-          item.en_term,
-          item.de_term,
-          item.en_def,
-          item.de_def,
-          item.en_cat,
-          item.de_cat,
-        ]
-          .join(" ")
-          .toLowerCase();
+        const hay = [item.term, item.def, item.cat].join(" ").toLowerCase();
         return hay.includes(q);
       });
-      const glossFile = lang === "de" ? "glossar.md" : "glossary.md";
+      const glossFile = loc.glossary_file || "glossary.md";
       const rows =
         matchedTerms.length > 0
           ? matchedTerms
-              .map((item) => {
-                const term = lang === "de" ? item.de_term : item.en_term;
-                const def = lang === "de" ? item.de_def : item.en_def;
-                const cat = lang === "de" ? item.de_cat : item.en_cat;
-                const file = lang === "de" ? item.de_file : item.en_file;
-                return `
+              .map(
+                (item) => `
                   <div class="chapter-card">
                     <div class="chapter-head">
-                      <strong>${esc(term)}</strong>
-                      <span class="badge-soft">${esc(cat)}</span>
+                      <strong>${esc(item.term)}</strong>
+                      <span class="badge-soft">${esc(item.cat)}</span>
                     </div>
-                    <p class="hint" style="margin: 4px 0 6px;">${esc(def)}</p>
-                    <a class="link-btn" href="${esc(this._docsUrl(file))}" target="_blank" rel="noopener noreferrer">${esc(t.read_chapter)} ↗</a>
+                    <p class="hint" style="margin: 4px 0 6px;">${esc(item.def)}</p>
+                    <a class="link-btn" href="${esc(this._docsUrl(item.file))}" target="_blank" rel="noopener noreferrer">${esc(t.read_chapter)} ↗</a>
                   </div>
-                `;
-              })
+                `,
+              )
               .join("")
           : `<p class="hint">${esc(t.no_glossary_matches)}</p>`;
       return `
@@ -3975,16 +1919,10 @@ class KrautControlFieldGuideCard extends HTMLElement {
       `;
     }
 
-    const matched = CHAPTERS_QUICK.filter((ch) => {
+    const chapters = Array.isArray(loc.chapters) ? loc.chapters : [];
+    const matched = chapters.filter((ch) => {
       if (!q) return true;
-      const hay = [
-        ch.num,
-        ch.en_title,
-        ch.de_title,
-        ch.keywords,
-        ...ch.en_points,
-        ...ch.de_points,
-      ]
+      const hay = [ch.num, ch.title, ch.keywords, ...(ch.points || [])]
         .join(" ")
         .toLowerCase();
       return hay.includes(q);
@@ -3994,19 +1932,17 @@ class KrautControlFieldGuideCard extends HTMLElement {
       matched.length > 0
         ? matched
             .map((ch) => {
-              const title = lang === "de" ? ch.de_title : ch.en_title;
-              const file = lang === "de" ? ch.de_file : ch.en_file;
-              const points = (lang === "de" ? ch.de_points : ch.en_points)
+              const points = (ch.points || [])
                 .map((pt) => `<li>${esc(pt)}</li>`)
                 .join("");
               return `
                 <div class="chapter-card">
                   <div class="chapter-head">
                     <span class="chapter-num">${esc(ch.num)}</span>
-                    <strong>${esc(title)}</strong>
+                    <strong>${esc(ch.title)}</strong>
                   </div>
                   <ul class="clean-list">${points}</ul>
-                  <a class="link-btn" href="${esc(this._docsUrl(file))}" target="_blank" rel="noopener noreferrer">${esc(t.read_chapter)} ↗</a>
+                  <a class="link-btn" href="${esc(this._docsUrl(ch.file))}" target="_blank" rel="noopener noreferrer">${esc(t.read_chapter)} ↗</a>
                 </div>
               `;
             })
@@ -4031,18 +1967,28 @@ class KrautControlFieldGuideCard extends HTMLElement {
 
   _render() {
     if (!this.shadowRoot) return;
+    const loc = this._localeData();
+    if (!loc) {
+      this._ensureLocale(this._lang);
+      const msg = this._localeError
+        ? `Failed to load Field Guide translations (${esc(this._localeError)}).`
+        : "Loading Kraut Field Guide…";
+      this.shadowRoot.innerHTML = `<ha-card style="padding:16px;"><div style="font-size:0.9rem;color:var(--secondary-text-color);">${msg}</div></ha-card>`;
+      return;
+    }
+
     const lang = this._lang;
-    const t = UI[lang];
+    const t = loc.ui;
 
     let body = "";
     if (this._tab === "diagnostics") {
-      body = this._renderDiagnostics(t, lang);
+      body = this._renderDiagnostics(loc, lang);
     } else if (this._tab === "calculators") {
-      body = this._renderCalculators(t);
+      body = this._renderCalculators(loc);
     } else if (this._tab === "targets") {
       body = this._renderTargets(t, lang);
     } else {
-      body = this._renderChapters(t, lang);
+      body = this._renderChapters(loc);
     }
 
     const tabsHtml = ["diagnostics", "calculators", "targets", "chapters"]
@@ -4505,8 +2451,12 @@ class KrautControlFieldGuideCard extends HTMLElement {
                 : ""
             }
             <div class="lang-switch" role="group" aria-label="Language">
-              <button class="lang-btn ${lang === "en" ? "active" : ""}" data-lang="en">EN</button>
-              <button class="lang-btn ${lang === "de" ? "active" : ""}" data-lang="de">DE</button>
+              ${this._availableLocales()
+                .map(
+                  (code) =>
+                    `<button class="lang-btn ${lang === code ? "active" : ""}" data-lang="${esc(code)}">${esc(code.toUpperCase())}</button>`,
+                )
+                .join("")}
             </div>
           </div>
         </div>
@@ -4531,9 +2481,10 @@ class KrautControlFieldGuideCard extends HTMLElement {
     root.querySelectorAll("[data-lang]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const next = btn.getAttribute("data-lang");
-        if (next === "en" || next === "de") {
+        if (next && this._availableLocales().includes(next)) {
           this._lang = next;
           this._langManual = true;
+          this._ensureLocale(next);
           this._render();
         }
       });
@@ -4562,7 +2513,8 @@ class KrautControlFieldGuideCard extends HTMLElement {
     root.querySelectorAll("[data-zone]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const nextZone = btn.getAttribute("data-zone");
-        const found = TRIAGE_ZONES.find((z) => z.id === nextZone);
+        const zones = this._localeData()?.triage_zones || [];
+        const found = zones.find((z) => z.id === nextZone);
         if (found) {
           this._zoneId = found.id;
           this._symptomId = found.symptoms[0].id;

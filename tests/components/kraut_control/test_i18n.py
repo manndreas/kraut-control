@@ -145,3 +145,65 @@ def test_i18n_helpers_normalization_fallbacks_and_formatting() -> None:
     assert format_number(24.5, "de") == "24,5"
     assert format_number(24.0, "de") == "24"
     assert format_band(0.8, 1.0, "de", decimals=2) == "0,80–1,00"
+
+
+def test_field_guide_locale_catalogs_parity_and_terminology() -> None:
+    """Verify locale/field_guide/{en,de}.json structural, placeholder, and terminology parity."""
+    fg_dir = _LOCALE_DIR / "field_guide"
+    fg_files = sorted(fg_dir.glob("*.json"))
+    assert {p.stem for p in fg_files} == set(available_locales())
+
+    en_fg = json.loads((fg_dir / "en.json").read_text(encoding="utf-8"))
+    en_ui_leaves = _flatten_locale(en_fg["ui"])
+    en_zone_ids = [z["id"] for z in en_fg["triage_zones"]]
+    en_sym_ids = [[s["id"] for s in z["symptoms"]] for z in en_fg["triage_zones"]]
+    en_chap_nums = [c["num"] for c in en_fg["chapters"]]
+    disallowed = "ca" + "nna" + "bi" + "s"
+    guide_root = _LOCALE_DIR.parents[2] / "docs" / "guide"
+
+    for path in fg_files:
+        raw = path.read_text(encoding="utf-8")
+        assert disallowed not in raw.lower(), f"Disallowed genus term in {path.name}"
+        data = json.loads(raw)
+        docs_lang = data["docs_lang"]
+        assert (guide_root / docs_lang / data["glossary_file"]).is_file()
+
+        # UI strings: exact key, type, list-length & placeholder parity
+        ui_leaves = _flatten_locale(data["ui"])
+        assert set(ui_leaves) == set(en_ui_leaves), f"UI key mismatch in {path.name}"
+        for key, en_val in en_ui_leaves.items():
+            loc_val = ui_leaves[key]
+            assert type(loc_val) is type(en_val), f"UI type mismatch at {path.name}:{key}"
+            if isinstance(en_val, list):
+                assert len(loc_val) == len(en_val), f"UI list length mismatch at {path.name}:{key}"
+                for idx, (e_item, l_item) in enumerate(zip(en_val, loc_val, strict=True)):
+                    assert set(_PH_RE.findall(l_item)) == set(_PH_RE.findall(e_item)), (
+                        f"Placeholder mismatch at {path.name}:{key}[{idx}]"
+                    )
+            elif isinstance(en_val, str):
+                assert set(_PH_RE.findall(loc_val)) == set(_PH_RE.findall(en_val)), (
+                    f"Placeholder mismatch at {path.name}:{key}"
+                )
+
+        # Triage zones & symptoms parity + valid handbook links
+        assert [z["id"] for z in data["triage_zones"]] == en_zone_ids
+        assert [[s["id"] for s in z["symptoms"]] for z in data["triage_zones"]] == en_sym_ids
+        for z_en, z_loc in zip(en_fg["triage_zones"], data["triage_zones"], strict=True):
+            assert z_loc["label"].strip()
+            for s_en, s_loc in zip(z_en["symptoms"], z_loc["symptoms"], strict=True):
+                assert len(s_loc["check"]) == len(s_en["check"]) >= 1
+                for field in ("label", "cause", "tag", "why", "action", "confused"):
+                    assert isinstance(s_loc[field], str) and s_loc[field].strip()
+                assert (guide_root / docs_lang / s_loc["chapter"]).is_file()
+
+        # Chapters & glossary parity + valid handbook links
+        assert [c["num"] for c in data["chapters"]] == en_chap_nums
+        for c_en, c_loc in zip(en_fg["chapters"], data["chapters"], strict=True):
+            assert len(c_loc["points"]) == len(c_en["points"]) >= 2
+            assert (guide_root / docs_lang / c_loc["file"]).is_file()
+
+        assert len(data["glossary"]) == len(en_fg["glossary"]) == 54
+        for g_loc in data["glossary"]:
+            for field in ("term", "cat", "def"):
+                assert isinstance(g_loc[field], str) and g_loc[field].strip()
+            assert (guide_root / docs_lang / g_loc["file"]).is_file()

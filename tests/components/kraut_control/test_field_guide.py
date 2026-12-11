@@ -144,19 +144,18 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
         / "frontend"
         / "kraut-control-field-guide-card.js"
     ).read_text(encoding="utf-8")
-    gloss_match = re.search(r"const GLOSSARY_TERMS = (\[.*?\]);\n", js_card, re.DOTALL)
-    assert gloss_match is not None
-    js_glossary = json.loads(gloss_match.group(1))
-    assert len(js_glossary) == len(en_terms)
+    fg_locale_dir = _REPO_ROOT / "custom_components" / "kraut_control" / "locale" / "field_guide"
+    en_fg = json.loads((fg_locale_dir / "en.json").read_text(encoding="utf-8"))
+    de_fg = json.loads((fg_locale_dir / "de.json").read_text(encoding="utf-8"))
+    assert len(en_fg["glossary"]) == len(de_fg["glossary"]) == len(en_terms)
 
-    triage_match = re.search(r"const TRIAGE_ZONES = (\[.*?\n\]);", js_card, re.DOTALL)
-    assert triage_match is not None
-    triage_zones = json.loads(triage_match.group(1))
-    triage_symptoms = [s for z in triage_zones for s in z["symptoms"]]
-    assert len(triage_symptoms) == 27
-    for sym in triage_symptoms:
-        assert sym["confused"]["en"] and sym["confused"]["de"]
-        assert f'case "{sym["id"]}":' in js_card, f"Missing SVG case for {sym['id']}"
+    en_symptoms = [s for z in en_fg["triage_zones"] for s in z["symptoms"]]
+    de_symptoms = [s for z in de_fg["triage_zones"] for s in z["symptoms"]]
+    assert len(en_symptoms) == len(de_symptoms) == 27
+    for en_sym, de_sym in zip(en_symptoms, de_symptoms, strict=True):
+        assert en_sym["id"] == de_sym["id"]
+        assert en_sym["confused"] and de_sym["confused"]
+        assert f'case "{en_sym["id"]}":' in js_card, f"Missing SVG case for {en_sym['id']}"
 
     assert (
         _REPO_ROOT / "docs" / "images" / "guide" / "nutrient-deficiencies-overview.svg"
@@ -500,6 +499,8 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     guide_card = dash_multi["views"][-1]["sections"][0]["cards"][1]
     assert len(guide_card["active_entries"]) == 2
     assert len(guide_card["tent_contexts"]) == 2
+    assert guide_card["locale_base_url"] == "/kraut_control_static/field_guide_locale"
+    assert guide_card["available_locales"] == ["en", "de"]
     assert guide_card["tent_contexts"][0]["entities"]["temp"].startswith("sensor.")
     assert guide_card["tent_contexts"][0]["entities"]["status"].startswith("sensor.")
     assert guide_card["tent_contexts"][0]["entities"]["ppfd"] == "sensor.fg_ppfd"
@@ -611,11 +612,14 @@ def test_field_guide_card_fallback_data_matches_python_profiles() -> None:
         for key, value in row.items():
             assert value == expected[key], f"FALLBACK_SUBSTRATES[{row['substrate']}].{key} drifted"
 
-    # Verify inline 60/60 checklist + explanation and subtle support links exist in the JS card
-    assert "60 °F" in card_js
+    # Verify 60/60 checklist, chapter links (in locale catalogs) & support links (in JS card)
+    fg_locale_dir = _REPO_ROOT / "custom_components/kraut_control/locale/field_guide"
+    en_fg_text = (fg_locale_dir / "en.json").read_text(encoding="utf-8")
+    de_fg_text = (fg_locale_dir / "de.json").read_text(encoding="utf-8")
+    assert "60 °F" in en_fg_text and "60 °F" in de_fg_text
     assert "drying_checklist_title" in card_js
     assert "deviations_title" in card_js
-    assert "10-physics-formulas-and-control-theory.md" in card_js
+    assert "10-physics-formulas-and-control-theory.md" in en_fg_text
     assert "https://github.com/sponsors/manndreas" in card_js
     assert "https://ko-fi.com/manndreas" in card_js
 

@@ -19,6 +19,7 @@ from ..const import (
     DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
     DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
     FIELD_GUIDE_VIEW_PATH,
+    FRONTEND_FIELD_GUIDE_LOCALE_URL,
 )
 from ..engine.models import EffectivePhaseTargets, GeneticsType, GrowthPhase, SubstrateType
 from ..engine.profiles import (
@@ -542,6 +543,8 @@ def build_field_guide_card_config(
     card: dict[str, Any] = {
         "type": "custom:kraut-control-field-guide-card",
         "language": lang,
+        "available_locales": list(available_locales()),
+        "locale_base_url": FRONTEND_FIELD_GUIDE_LOCALE_URL,
         "docs_base_url": DOCS_GUIDE_BASE_URL,
         "phases": serialize_phase_reference(
             autoflower_hours_on=autoflower_hours_on,

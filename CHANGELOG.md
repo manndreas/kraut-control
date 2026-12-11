@@ -81,8 +81,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in Chapter 09 (*Science vs. Bro-Science*).
 - **Consistent English & German Localization:** Focused the integration on
   fully maintained English and German translations across settings, entities,
-  Activity Log, dashboard, and Field Guide, removing 8 unreviewed
-  machine-translated languages while keeping the translation files cleanly
+  Activity Log, dashboard, and Field Guide — including externalized JSON
+  catalogs for the interactive Field Guide card — removing 8 unreviewed
+  machine-translated languages while keeping all translation files cleanly
   structured for future community contributions.
 - **Cleaner Dashboard Cards & Tabs:** Simplified dashboard card titles to avoid
   repeating the growbox name, added per-jar headings for multi-container curing

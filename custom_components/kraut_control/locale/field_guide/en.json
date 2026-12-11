@@ -1,0 +1,1001 @@
+{
+  "docs_lang": "en",
+  "decimal_sep": ".",
+  "number_locale": "en-US",
+  "glossary_file": "glossary.md",
+  "ui": {
+    "title": "Kraut Field Guide",
+    "subtitle": "Science-backed indoor cultivation reference",
+    "tabs": {
+      "diagnostics": "Diagnostics",
+      "calculators": "Calculators",
+      "targets": "Targets",
+      "chapters": "Handbook"
+    },
+    "diag_step1": "1. Where did the symptom appear first?",
+    "diag_step2": "2. What matches best?",
+    "diag_cause": "Likely Cause",
+    "diag_why": "Physiology",
+    "diag_check": "Check First",
+    "diag_action": "Recommended Action",
+    "diag_confused": "Often confused with",
+    "diag_svg_caption": "Schematic pattern — real symptoms vary by cultivar and stage.",
+    "diag_note": "Tip: Old damaged leaves will not turn green again — always judge recovery on NEW growth.",
+    "read_chapter": "Read full chapter on GitHub",
+    "calc_dli_title": "PPFD ↔ DLI Light Calculator",
+    "calc_mode_ppfd": "PPFD → DLI",
+    "calc_mode_dli": "DLI → PPFD",
+    "calc_target_dli": "Target DLI (mol/m²/d)",
+    "calc_req_ppfd": "Required Canopy PPFD",
+    "calc_preset_12": "12h Photo",
+    "calc_preset_18": "18h Veg / Auto",
+    "calc_preset_20": "20h Auto",
+    "calc_load_live": "Load live tent values",
+    "calc_ppfd": "Canopy PPFD (µmol/m²/s)",
+    "calc_hours": "Photoperiod (hours/day)",
+    "calc_dli_out": "Daily Light Integral (DLI)",
+    "calc_lux_est": "Approx. White LED Lux",
+    "calc_vpd_title": "Leaf VPD & Dew-Point Calculator",
+    "calc_night_title": "Night-Spike & Air-Exchange (g/m³)",
+    "calc_night_temp": "Lights-off night temp (°C)",
+    "calc_room_temp": "Lung-Room intake temp (°C)",
+    "calc_room_rh": "Lung-Room intake RH (%)",
+    "calc_night_rh_out": "Predicted lights-off RH",
+    "calc_tent_ah": "Tent abs. humidity",
+    "calc_room_ah": "Room abs. humidity",
+    "calc_delta_ah": "Delta (Tent − Room)",
+    "calc_night_safe": "Night RH stays manageable",
+    "calc_night_watch": "Elevated night RH — use Pre-Dark Purge",
+    "calc_night_risk": "High condensation / Botrytis risk!",
+    "calc_intake_dry": "Exhaust can dry tent ✓ (room air drier)",
+    "calc_intake_marginal": "Marginal drying potential (small Δ g/m³)",
+    "calc_intake_wet": "Intake air too wet — dehumidifier needed",
+    "calc_ec_title": "EC ↔ PPM & Tap / RO Water Mix",
+    "calc_ec_in": "Solution EC (mS/cm)",
+    "calc_tap_ec": "Tap water EC (mS/cm)",
+    "calc_base_ec": "Target base EC (mS/cm)",
+    "calc_volume_l": "Batch volume (L)",
+    "calc_tap_out": "Tap water",
+    "calc_ro_out": "RO / distilled water",
+    "calc_ro_none": "Tap water is already ≤ target base EC (0 L RO needed)",
+    "calc_ro_ratio": "Mix {tap}% tap + {ro}% RO for {ec} mS/cm base",
+    "calc_air_temp": "Air Temperature (°C)",
+    "calc_rh": "Relative Humidity (%)",
+    "calc_leaf_offset": "Leaf Temp Offset (°C)",
+    "calc_leaf_temp": "Leaf Temp",
+    "calc_leaf_vpd": "Leaf VPD",
+    "calc_dew_point": "Dew Point",
+    "calc_dp_spread": "Dew-Point Spread",
+    "dli_bands": {
+      "low": "Low / Propagation",
+      "seedling": "Seedling / Clone (12–18)",
+      "veg": "Vegetative (20–40)",
+      "flower": "Peak Flower (40–50)",
+      "high": "Very High — needs top climate / CO₂ (50+)"
+    },
+    "vpd_bands": {
+      "low": "Low VPD (< 0.4) — Mold / Ca Risk",
+      "seedling": "Seedling / Clone (0.4–0.8)",
+      "veg": "Vegetative (0.8–1.2)",
+      "flower": "Flowering (1.2–1.6)",
+      "high": "High VPD (> 1.6) — Transpiration Stress"
+    },
+    "mold_safe": "Dew-Point Safe (≥ 3.0 °C)",
+    "mold_watch": "Tight Margin (2.0–3.0 °C)",
+    "mold_risk": "Condensation / Mold Risk (< 2.0 °C)",
+    "targets_phases": "Phase Targets",
+    "targets_substrates": "Substrates & pH/EC",
+    "targets_genetics_photo": "Photoperiod (12/12 Flower)",
+    "targets_genetics_auto": "Autoflower ({sched})",
+    "targets_akf_note": "*Up to 65–72% (75% max) with a propagation dome or without an activated carbon filter.",
+    "deviations_title": "Active tent overrides vs. built-in recommendations",
+    "deviations_rec": "rec.",
+    "active_badge": "Active",
+    "col_phase": "Phase",
+    "col_light": "Light",
+    "col_temp": "Day / Night",
+    "col_rh": "RH",
+    "col_vpd": "Leaf VPD",
+    "col_dli": "DLI",
+    "col_ppfd": "PPFD",
+    "col_sub": "Substrate",
+    "col_vwc": "Veg / Flower VWC",
+    "col_pulse": "Pulse / Soak",
+    "col_ph": "pH",
+    "col_ec": "EC (mS/cm)",
+    "drying_checklist_title": "Quick 60/60 Drying & Curing Checklist",
+    "drying_checklist_note": "Named after the classic US \"60 °F (≈ 15.5 °C) / 60% RH\" rule; KrautControl targets a practical indoor 18–20 °C & 55–60% RH.",
+    "drying_checklist_items": [
+      "Drying: 18–20 °C · 55–60% RH · 0/24 darkness · gentle indirect airflow only · 10–14 days",
+      "Ready to jar: Small stems snap cleanly & tent holds 58–62% RH steadily for 24 h",
+      "Curing: 58–62% RH (aw 0.58–0.62) · burp airtight jars if ≥ 64% RH"
+    ],
+    "search_placeholder": "Filter chapters (e.g. VPD, Cal-Mag, Botrytis, 60/60)...",
+    "glossary_search_placeholder": "Search 54 glossary terms (e.g. VPD, DIF, HLVd, KWL, 60/60)...",
+    "hb_chapters": "Chapters (11)",
+    "hb_glossary": "Glossary (54)",
+    "open_glossary": "Open full glossary on GitHub",
+    "no_matches": "No matching chapters found.",
+    "no_glossary_matches": "No matching glossary terms found.",
+    "footer_prefix": "KrautControl is free & open source · Support development:",
+    "footer_sponsors": "GitHub Sponsors",
+    "footer_kofi": "Ko-fi",
+    "tent_selector_label": "Live tent",
+    "live_now_title": "Live in {tent} vs. active target",
+    "live_diag_title": "Live readings for this check ({tent})",
+    "live_in_band": "In band",
+    "live_watch": "Borderline",
+    "live_out": "Out of band",
+    "live_target_prefix": "Target",
+    "live_substrate_title": "Live root-zone / reservoir probes",
+    "live_postharvest_title": "Live drying & curing telemetry",
+    "live_eq_ready": "Equilibrium reached ✓",
+    "live_eq_pending": "Drying in progress",
+    "live_burp_due": "Burp needed",
+    "live_jar_ok": "In curing range",
+    "calc_tent_in": "Matches {tent} target ({band}) ✓",
+    "calc_tent_low": "Below {tent} target ({band})",
+    "calc_tent_high": "Above {tent} target ({band})",
+    "condensation_on": "Condensation risk ACTIVE!",
+    "condensation_off": "No condensation risk",
+    "ai_title": "Advisory AI Grow Check (Read-Only)",
+    "ai_focus_placeholder": "Optional focus (e.g. check leaf tips or night RH spikes)...",
+    "ai_run_btn": "Run AI Grow Check",
+    "ai_running": "Analyzing telemetry...",
+    "ai_cam_yes": "Lights-on photo attached",
+    "ai_cam_dark": "Dark period — photo skipped",
+    "ai_cam_no": "Telemetry only (no camera)",
+    "ai_error": "AI Grow Check failed:"
+  },
+  "triage_zones": [
+    {
+      "id": "lower",
+      "label": "Lower / Old Leaves",
+      "symptoms": [
+        {
+          "id": "n_def",
+          "label": "Uniform pale yellowing (bottom-up)",
+          "cause": "Nitrogen (N) Deficiency",
+          "tag": "Mobile Nutrient",
+          "why": "Nitrogen is mobile — the plant strips chlorophyll from older lower leaves to feed new upper shoots.",
+          "check": [
+            "Verify root-zone/feed pH (Soil 6.0–6.8, Coco 5.6–6.2).",
+            "Check growth phase: mild lower fade in the last 2 weeks of flower is normal senescence."
+          ],
+          "action": "Increase balanced base nutrition slightly in Veg/Early Flower; avoid heavy nitrogen boosts in Late Flower.",
+          "confused": "Normal late-flower fade (final 2 weeks) or Sulfur deficiency (which starts on NEW upper leaves, not old lower leaves).",
+          "chapter": "05-nutrients-ph-and-ec.md"
+        },
+        {
+          "id": "mg_def",
+          "label": "Yellow between green veins (interveinal)",
+          "cause": "Magnesium (Mg) Deficiency",
+          "tag": "Mobile Nutrient",
+          "why": "Magnesium is the central atom of chlorophyll; high LED PPFD or excess Potassium (K) sharply increases Mg demand.",
+          "check": [
+            "Check pH (low pH < 6.0 in soil or < 5.6 in Coco locks out Mg).",
+            "Check if PK boosters or hard Ca-heavy water are antagonizing Mg."
+          ],
+          "action": "Correct pH first, then supplement 0.5–1.0 g/L Epsom salt (MgSO₄) or balanced Cal-Mag.",
+          "confused": "Iron (Fe) lockout (bright yellow on NEW upper shoots, whereas Mg starts on older/mid leaves).",
+          "chapter": "05-nutrients-ph-and-ec.md"
+        },
+        {
+          "id": "k_def",
+          "label": "Brown/yellow scorched leaf edges",
+          "cause": "Potassium (K) Deficiency or Salt Lockout",
+          "tag": "Mobile Nutrient",
+          "why": "Potassium regulates stomata and water transport; true deficiency and high-EC root salt burn look very similar at leaf margins.",
+          "check": [
+            "Measure runoff EC vs. input EC before adding more K.",
+            "Confirm substrate is not drying out too hard with elevated VPD."
+          ],
+          "action": "If runoff EC is > 0.6 mS/cm above input, lower feed EC with moderate runoff. Otherwise raise balanced bloom feed.",
+          "confused": "High-EC nutrient/salt burn (always check runoff EC first!) or upper-canopy light stress.",
+          "chapter": "05-nutrients-ph-and-ec.md"
+        },
+        {
+          "id": "p_def",
+          "label": "Dark blue-green leaves + bronze/purple blotches",
+          "cause": "Phosphorus (P) Deficiency or Cold Roots",
+          "tag": "Mobile / Root Temp",
+          "why": "Phosphorus uptake drops sharply when root-zone temperatures fall below 16 °C or pH drifts too low/high.",
+          "check": [
+            "Check pot/root temperature (target 18–22 °C; lift pots off cold floors).",
+            "Verify pH is inside your substrate window."
+          ],
+          "action": "Warm root zone first and stabilize pH before increasing phosphorus feed.",
+          "confused": "Harmless genetic anthocyanin purpling triggered by cool nights (< 19 °C) with otherwise healthy vigor.",
+          "chapter": "05-nutrients-ph-and-ec.md"
+        }
+      ]
+    },
+    {
+      "id": "upper",
+      "label": "Upper / New Growth",
+      "symptoms": [
+        {
+          "id": "ca_def",
+          "label": "Rusty brown spots & twisted young leaves",
+          "cause": "Calcium (Ca) Deficiency",
+          "tag": "Immobile + VPD",
+          "why": "Calcium is immobile and travels solely with the transpiration stream — low VPD, soft/RO water, or unbuffered Coco trigger it fast.",
+          "check": [
+            "Check Leaf VPD (must stay ≥ 0.8 kPa so transpiration moves Ca upward).",
+            "Check tap-water EC (< 0.2 mS/cm needs Cal-Mag remineralization)."
+          ],
+          "action": "Bring Leaf VPD into range, verify pH (≥ 5.8 Coco / ≥ 6.2 Soil), and add Cal-Mag to 0.3–0.4 mS/cm base EC.",
+          "confused": "Broad mites (check new shoots at 60×+), pH fluctuation/multi-lockout, or spider mite stippling.",
+          "chapter": "05-nutrients-ph-and-ec.md"
+        },
+        {
+          "id": "fe_lock",
+          "label": "Bright yellow new shoots with crisp green veins",
+          "cause": "Iron (Fe) Lockout (Usually High pH)",
+          "tag": "Immobile / High pH",
+          "why": "Iron precipitates rapidly at elevated root pH or in cold, waterlogged media.",
+          "check": [
+            "Calibrate your pH pen and test feed + runoff pH.",
+            "Verify roots are not overwatered/cold."
+          ],
+          "action": "Lower feed pH back into target band (5.7–6.0 Coco / 6.2–6.5 Soil) — rarely requires extra iron once pH is fixed.",
+          "confused": "Sulfur (S) deficiency (uniform pale lime-green without sharp dark-green veins) or Mg deficiency (starts lower).",
+          "chapter": "05-nutrients-ph-and-ec.md"
+        },
+        {
+          "id": "light_stress",
+          "label": "Bleached tops or upward-curling edges ('tacoing')",
+          "cause": "Excess DLI / PPFD or High Leaf VPD",
+          "tag": "Light / Heat",
+          "why": "Top shoots directly beneath the LED receive peak photons and heat. When light exceeds what heat, VPD, nutrition, or the cultivar can handle — often around 1000+ µmol/m²/s on 12/12, far less at 18–20 h — the tops bleach.",
+          "check": [
+            "Measure canopy PPFD & calculate DLI (use Calculators tab).",
+            "Check Leaf VPD (> 1.6 kPa intensifies curling)."
+          ],
+          "action": "Dim LED 10–15% or raise fixture 5–10 cm; verify KrautControl max_light_intensity and phase DLI target.",
+          "confused": "High-VPD heat stress without excess PPFD, or russet mites (check undersides/stems at 60×+).",
+          "chapter": "02-light-and-photosynthesis.md"
+        },
+        {
+          "id": "s_def",
+          "label": "Uniform pale lime-green new upper shoots",
+          "cause": "Sulfur (S) Deficiency",
+          "tag": "Immobile Nutrient",
+          "why": "Sulfur is immobile and required for chlorophyll and terpene synthesis; unlike Nitrogen, yellowing begins at the newest top growth.",
+          "check": [
+            "Verify root-zone pH (excessively high pH or cold roots reduce sulfate uptake).",
+            "Check if using pure RO water without Epsom salt (MgSO₄) or sulfur-containing base nutrients."
+          ],
+          "action": "Stabilize pH first, then add 0.5 g/L Epsom salt (magnesium sulfate) or a balanced complete base nutrient.",
+          "confused": "Nitrogen (N) deficiency (starts on OLD lower leaves) or Iron (Fe) lockout (bright yellow with razor-sharp green veins).",
+          "chapter": "05-nutrients-ph-and-ec.md"
+        },
+        {
+          "id": "ph_fluct",
+          "label": "Patchy brown/yellow blotches & twisted leaves ('multiple deficiencies at once')",
+          "cause": "pH Fluctuation / Multi-Nutrient Lockout",
+          "tag": "Root-Zone pH",
+          "why": "Rapid swings or out-of-band root-zone pH precipitate multiple macro- and micronutrients simultaneously, causing chaotic overlapping symptoms.",
+          "check": [
+            "Calibrate your pH pen with fresh 4.01 / 7.01 buffer solutions immediately.",
+            "Measure both input feed pH and runoff/slurry pH (Soil 6.0–6.8, Coco/Hydro 5.6–6.2)."
+          ],
+          "action": "Do NOT add extra boosters! Reset root-zone pH gently with a properly pH-adjusted, moderate-EC base feed and judge recovery on new growth.",
+          "confused": "Calcium (Ca) + Magnesium (Mg) deficiency or potassium burn — fixing pH usually resolves all of them together.",
+          "chapter": "05-nutrients-ph-and-ec.md"
+        }
+      ]
+    },
+    {
+      "id": "whole",
+      "label": "Whole Plant / Posture",
+      "symptoms": [
+        {
+          "id": "n_tox",
+          "label": "Dark glossy green + downward 'claw' tips",
+          "cause": "Nitrogen (N) Toxicity",
+          "tag": "Toxicity",
+          "why": "Excess nitrogen creates overly lush, weak tissue, inhibits dense flower formation, and invites pests.",
+          "check": [
+            "Check runoff EC and total nitrogen in base + Cal-Mag (many Cal-Mag bottles contain N!)."
+          ],
+          "action": "Dial back nitrogen feed immediately and switch to bloom ratios after stretch.",
+          "confused": "Wind burn (clawing ONLY on leaves directly in a clip fan's blast rather than uniformly across the canopy).",
+          "chapter": "07-diagnostics-pests-and-ipm.md"
+        },
+        {
+          "id": "overwater",
+          "label": "Heavy droopy curled leaves + wet/heavy pot",
+          "cause": "Overwatering / Root Oxygen Starvation",
+          "tag": "Root Hypoxia",
+          "why": "Waterlogged pores block aerobic root respiration — roots cannot pull water even though the pot is soaked.",
+          "check": [
+            "Lift the pot or check Soil Moisture VWC trend (is dryback occurring?).",
+            "Check drainage holes and pot elevation."
+          ],
+          "action": "Pause watering until VWC drops cleanly into the lower band; widen soak/dryback window in Irrigation Zone.",
+          "confused": "Underwatering (feather-light pot & thin papery leaves) or Pythium root rot (sudden daytime wilting + foul brown roots).",
+          "chapter": "04-substrates-and-root-zone.md"
+        },
+        {
+          "id": "ec_burn",
+          "label": "Crisp burnt brown tips (1–3 mm+) across canopy",
+          "cause": "Nutrient Burn / High EC",
+          "tag": "Osmotic Stress",
+          "why": "Elevated root-zone salt concentration draws moisture back from leaf tips under transpiration.",
+          "check": [
+            "Compare input EC vs. runoff EC (a rise > 0.5 mS/cm signals salt accumulation)."
+          ],
+          "action": "Reduce feed EC by 15–25%; in Coco/mineral soil irrigate with mild balanced solution to 15% runoff.",
+          "confused": "Potassium (K) deficiency (scorches entire leaf margins rather than just the outermost 1–3 mm tips).",
+          "chapter": "05-nutrients-ph-and-ec.md"
+        },
+        {
+          "id": "underwater",
+          "label": "Limp, thin papery drooping leaves + feather-light pot",
+          "cause": "Underwatering / Drought Stress",
+          "tag": "Water Deficit",
+          "why": "Loss of cell turgor pressure makes both petioles and leaf blades go limp; repeated severe drybacks also spike substrate EC.",
+          "check": [
+            "Lift the pot (feels feather-light) or check VWC trend (dropped below target dryback floor).",
+            "Check for hydrophobic dry pockets where water runs straight down pot walls."
+          ],
+          "action": "Re-wet slowly in 2–3 small staggered pulses so dry substrate re-absorbs evenly; plants typically perk back up within 1–3 hours.",
+          "confused": "Overwatering (heavy, soggy pot with stiff curved-down leaves) or Pythium root rot (wilting despite wet medium).",
+          "chapter": "04-substrates-and-root-zone.md"
+        },
+        {
+          "id": "pythium",
+          "label": "Sudden daytime wilting despite wet medium + slimy brown roots",
+          "cause": "Root Rot (Pythium water mould)",
+          "tag": "Root Pathogen",
+          "why": "Warm (> 24 °C), oxygen-starved root zones or light-leaking reservoirs let Pythium oomycetes destroy fine feeder roots so plants wilt under lights.",
+          "check": [
+            "Inspect roots or reservoir water temperature (target 18–22 °C) and check for musty/rotten odor.",
+            "Confirm hydro tanks are 100% light-proof and air stones run strongly."
+          ],
+          "action": "Cool root zone/reservoir to 18–20 °C, maximize aeration and dryback, light-proof tanks, and inoculate with beneficial Bacillus amyloliquefaciens.",
+          "confused": "Simple overwatering (no foul odor or slimy brown root cortex) or underwatering (dry lightweight pot).",
+          "chapter": "07-diagnostics-pests-and-ipm.md"
+        },
+        {
+          "id": "wind_burn",
+          "label": "Localized clawed/crumpled leaves right in front of a clip fan",
+          "cause": "Wind Burn",
+          "tag": "Airflow Stress",
+          "why": "Constant direct fan blast strips the leaf boundary layer faster than roots can replenish water, causing localized clawing and dry spots.",
+          "check": [
+            "Check if symptoms occur ONLY on the side facing a clip fan while sheltered branches look normal."
+          ],
+          "action": "Aim circulation fans indirectly (bouncing off tent walls or sweeping above the canopy) and lower max_circulation_speed so leaves only rustle gently.",
+          "confused": "Nitrogen (N) toxicity (affects the ENTIRE canopy uniformly with dark glossy green foliage).",
+          "chapter": "07-diagnostics-pests-and-ipm.md"
+        },
+        {
+          "id": "damping_off",
+          "label": "Week-1 seedling stem pinches thin/brown at soil line and collapses",
+          "cause": "Damping-Off (Seedling Stem Rot)",
+          "tag": "Seedling Pathogen",
+          "why": "Fungal/oomycete pathogens (Pythium, Fusarium) attack tender seedling stems in soaked, cool, stagnant media under closed humidity domes.",
+          "check": [
+            "Inspect the stem base right at the soil surface for a pinched, water-soaked brown constriction.",
+            "Check if starter plugs or soil were kept saturated under a sealed dome."
+          ],
+          "action": "A collapsed damped-off seedling cannot be saved — start fresh with lightly moist (never soggy) sterile starter media, 24–25 °C warmth, and vented dome airflow.",
+          "confused": "Leggy stretched seedling from weak/distant light (stem stays plump and green, just too tall to support itself).",
+          "chapter": "07-diagnostics-pests-and-ipm.md"
+        }
+      ]
+    },
+    {
+      "id": "flowers",
+      "label": "Flowers & Buds",
+      "symptoms": [
+        {
+          "id": "botrytis",
+          "label": "Grey-brown mushy inner bud / loose yellow sugar leaf",
+          "cause": "Botrytis cinerea (Bud Rot)",
+          "tag": "Urgent Pathogen",
+          "why": "Nighttime dew-point condensation trapped inside dense colas germinates Botrytis spores rapidly.",
+          "check": [
+            "Gently tug suspicious yellow sugar leaves — if they slide out effortlessly, split the cola gently to inspect.",
+            "Review nighttime RH spikes and dew-point spread in KrautControl."
+          ],
+          "action": "Turn off fans briefly, bag & cut out affected colas cleanly with 70% alcohol-sanitized shears, lower RH to 42–48%, and inspect daily.",
+          "confused": "Normal late-flower leaf yellowing (healthy sugar leaves stay firmly attached and stems smell clean, never musty).",
+          "chapter": "07-diagnostics-pests-and-ipm.md"
+        },
+        {
+          "id": "hlvd",
+          "label": "Stunted, brittle plant with small airy, less resinous buds",
+          "cause": "Hop Latent Viroid (HLVd, \"dudding\")",
+          "tag": "Viroid",
+          "why": "HLVd spreads through plant sap via tools, clones, and mother plants; alcohol does not inactivate it and infected plants cannot be cured.",
+          "check": [
+            "Rule out root, pH, and climate problems first — HLVd symptoms are unspecific.",
+            "Have mother plants lab-tested (RT-PCR) if clones root poorly or vigor declines over generations."
+          ],
+          "action": "Discard positive plants, sanitize tools in bleach diluted to 0.5–1% sodium hypochlorite, and restart from tested stock or seed.",
+          "confused": "Chronic root hypoxia / Pythium, prolonged pH lockout, or weak unverified clone stock.",
+          "chapter": "07-diagnostics-pests-and-ipm.md"
+        },
+        {
+          "id": "pm",
+          "label": "White flour-like dusty patches on leaves",
+          "cause": "Powdery Mildew (PM)",
+          "tag": "Fungal Pathogen",
+          "why": "Spores arrive with clones, clothing, or intake air and thrive in dense, stagnant canopies. Unlike Botrytis, PM needs no free water and spreads even at moderate humidity; wide day/night swings help it along.",
+          "check": [
+            "Confirm patches wipe off faintly like flour (unlike dried water mineral rings).",
+            "Check circulation coverage and Lung Room RH (≤ 62%)."
+          ],
+          "action": "Carefully remove & bag affected leaves, strengthen indirect airflow & exhaust, and never spray oils onto open flowers.",
+          "confused": "Dried hard-water or foliar-spray mineral rings (mineral spots do not wipe off like dusty flour or spread).",
+          "chapter": "07-diagnostics-pests-and-ipm.md"
+        },
+        {
+          "id": "hermie",
+          "label": "Bright yellow 'nanners' inside buds or small pollen sacs at lower nodes",
+          "cause": "Hermaphroditism (Light Leak or Stress Intersex)",
+          "tag": "Pollination Risk",
+          "why": "Interrupted photoperiod darkness (camera IR LEDs, pinholes, power-strip LEDs), severe heat/drought shock, or unstable genetics trigger male anthers on female plants.",
+          "check": [
+            "Sit inside the closed tent during dark period (or check KrautControl dark_period_light_leak alerts) to hunt for any glowing LEDs or zipper leaks.",
+            "Distinguish true pollen sacs (smooth balls on tiny stalks, no white hairs) from swollen female bracts (teardrop with 2 pistils)."
+          ],
+          "action": "Seal all light leaks immediately. Pluck isolated late-flower 'nanners' gently with wet tweezers; remove heavily affected plants if sacs appear early in flower to protect the rest of the tent.",
+          "confused": "Swollen female bracts / calyxes at stem nodes (teardrop-shaped with white/orange pistils emerging — completely normal).",
+          "chapter": "07-diagnostics-pests-and-ipm.md"
+        },
+        {
+          "id": "foxtailing",
+          "label": "Stacked finger-like calyx spires shooting off top buds under LEDs",
+          "cause": "Heat / Light-Induced Foxtailing (vs. Genetic)",
+          "tag": "Heat / Light / Genetics",
+          "why": "Excessive radiant heat (> 28 °C) or late-flower PPFD directly under LEDs causes buds to keep throwing fresh white-pistil spires instead of ripening cleanly.",
+          "check": [
+            "Check if foxtails appear ONLY on the tallest colas closest to the LED (stress) or uniformly across lower shaded buds too (normal cultivar genetics).",
+            "Verify Late-Flower canopy temp (22–24 °C) and DLI taper (35–45 mol/m²/d)."
+          ],
+          "action": "If localized at the top, dim LED 10–15% and cool canopy to 22–24 °C. Judge harvest ripeness on older inner bracts rather than fresh foxtail tips.",
+          "confused": "Genetic foxtailing common in certain Haze/landrace cultivars (harmless and even across the whole plant).",
+          "chapter": "07-diagnostics-pests-and-ipm.md"
+        }
+      ]
+    },
+    {
+      "id": "pests",
+      "label": "Pests & Surface",
+      "symptoms": [
+        {
+          "id": "gnats",
+          "label": "Tiny black flies hovering over damp soil",
+          "cause": "Fungus Gnats (Bradysia)",
+          "tag": "Soil Pest",
+          "why": "Adults lay eggs in constantly moist topsoil; larvae feed on delicate root hairs.",
+          "check": [
+            "Place yellow sticky cards at soil level to gauge population size."
+          ],
+          "action": "Apply BTI (Bacillus thuringiensis israelensis) or Steinernema feltiae nematodes in irrigation water and let topsoil dry slightly.",
+          "confused": "Whiteflies (bright white moths on leaf undersides rather than dark flies over wet soil) or harmless fruit/shore flies.",
+          "chapter": "07-diagnostics-pests-and-ipm.md"
+        },
+        {
+          "id": "mites",
+          "label": "Fine pale stippling dots + tiny mites/webbing under leaves",
+          "cause": "Spider Mites",
+          "tag": "Urgent Pest",
+          "why": "Spider mites multiply explosively in warm (> 27 °C), dry air.",
+          "check": [
+            "Inspect leaf undersides with a 30× loupe for moving dots and eggs."
+          ],
+          "action": "Cool canopy slightly and release predatory mites (Neoseiulus californicus in dry < 55% RH flower; Phytoseiulus persimilis at ≥ 55% RH). Never spray oils in flower.",
+          "confused": "Thrips (silvery patches + black fecal dots instead of pin-prick stippling & fine webbing) or early Ca spotting.",
+          "chapter": "07-diagnostics-pests-and-ipm.md"
+        },
+        {
+          "id": "thrips",
+          "label": "Silvery shiny trails + tiny black fecal dots on leaves",
+          "cause": "Thrips (Frankliniella)",
+          "tag": "Foliar Pest",
+          "why": "Slender larvae rasp leaf surface cells (leaving silvery sheen) and drop into soil to pupate.",
+          "check": [
+            "Hang blue sticky traps and inspect leaf midribs under magnification."
+          ],
+          "action": "Combine Neoseiulus (Amblyseius) cucumeris (L1) / A. swirskii or Orius on foliage with Steinernema nematodes in substrate to break the lifecycle.",
+          "confused": "Spider mite stippling (smaller pinpoint dots without silvery trails) or powdery mildew patches.",
+          "chapter": "07-diagnostics-pests-and-ipm.md"
+        },
+        {
+          "id": "broad_mites",
+          "label": "Glossy, twisted, stunted new growth or bronzed leaves curling up from below",
+          "cause": "Broad Mites / Russet Mites",
+          "tag": "Hidden Pest",
+          "why": "These microscopic mites (Polyphagotarsonemus latus, Aculops cannabicola) are almost always introduced with clones; their damage mimics herbicide injury or calcium deficiency.",
+          "check": [
+            "Inspect new growth and stems at 60×+ or with a USB microscope — a 30× loupe is usually not enough.",
+            "Rule out pH/Ca issues first if no mites are visible."
+          ],
+          "action": "Quarantine and remove heavily infested plants. In veg only: predatory mites (A. swirskii / N. californicus) or wettable sulfur — never sulfur in flower.",
+          "confused": "Calcium (Ca) deficiency, pH fluctuation, or heat/light tacoing — always verify with 60×+ magnification.",
+          "chapter": "07-diagnostics-pests-and-ipm.md"
+        },
+        {
+          "id": "aphids",
+          "label": "Soft pear-shaped insect clusters on tender stems + sticky honeydew",
+          "cause": "Aphids",
+          "tag": "Sap-Sucking Pest",
+          "why": "Aphids reproduce rapidly without mating on lush, high-nitrogen shoots, excreting sugary honeydew that can invite sooty mold.",
+          "check": [
+            "Inspect tender growing tips, stem junctions, and leaf undersides for green, black, or pale clusters and shed white skins."
+          ],
+          "action": "Wipe or rinse colonies off manually, dial back excess nitrogen, release lacewing larvae (Chrysoperla carnea), or use potassium insecticidal soap in veg only.",
+          "confused": "Whitefly nymphs (flat translucent scales on undersides with fluttering white adult moths) or fungus gnats.",
+          "chapter": "07-diagnostics-pests-and-ipm.md"
+        },
+        {
+          "id": "whiteflies",
+          "label": "Tiny white moths fluttering up when touched + sticky leaves",
+          "cause": "Whiteflies",
+          "tag": "Sap-Sucking Pest",
+          "why": "Adults and flat scale-like nymphs feed on leaf undersides in warm, still air, weakening leaves and coating them in sticky honeydew.",
+          "check": [
+            "Gently shake lower branches — whiteflies flutter upward immediately; check undersides for tiny oval eggs/nymphs."
+          ],
+          "action": "Hang yellow sticky cards at canopy height, improve airflow, and release Encarsia formosa parasitic wasps or A. swirskii (potassium soap in veg only).",
+          "confused": "Fungus gnats (dark/black flies hovering over damp soil rather than bright white moths under leaves).",
+          "chapter": "07-diagnostics-pests-and-ipm.md"
+        }
+      ]
+    }
+  ],
+  "chapters": [
+    {
+      "num": "00",
+      "title": "Planning & Setup Basics",
+      "file": "00-planning-and-setup-basics.md",
+      "keywords": "planning setup tent growbox size height clearance lung room led watt exhaust akf starter zelt zeltgröße höhe planung abluft",
+      "points": [
+        "Aim for 180–200 cm tent height — filter, LED, safe lamp gap, and pot quickly eat 80–100 cm.",
+        "Size LEDs around 300–400 W/m² and oversize your EC exhaust fan so it runs quietly at 25–50%.",
+        "Your Lung Room sets the intake climate floor; rectangular 120 × 60 cm tents keep every plant within easy reach."
+      ]
+    },
+    {
+      "num": "01",
+      "title": "Genetics & Botany",
+      "file": "01-genetics-and-botany.md",
+      "keywords": "genotype phenotype chemotype photoperiod autoflower clone mother hermie stress genetics genetik phänotyp steckling",
+      "points": [
+        "Phenotype = Genetics + Environment + G×E — identical clones express differently across climates.",
+        "Photoperiod kraut flowers on uninterrupted 12/12 darkness; Autoflowers bloom by age (18/6 or 20/4).",
+        "Eliminate dark-period light leaks before flipping photoperiod plants to prevent hermaphroditism."
+      ]
+    },
+    {
+      "num": "02",
+      "title": "Light & Photosynthesis",
+      "file": "02-light-and-photosynthesis.md",
+      "keywords": "light par ppfd dli spectrum led lux co2 saturation liebig licht spektrum",
+      "points": [
+        "DLI (mol/m²/d) = PPFD × Hours_On × 0.0036 — autoflowers need lower PPFD than 12/12 plants for the same DLI.",
+        "Full-spectrum white + 660 nm red LEDs deliver deep green canopy penetration and natural leaf color.",
+        "Leaves saturate around 900–1000 µmol/m²/s, whole-plant yield can rise further — ~850–1000 µmol/m²/s on 12/12 is a sensible home sweet spot."
+      ]
+    },
+    {
+      "num": "03",
+      "title": "Climate, VPD & Airflow",
+      "file": "03-climate-vpd-and-airflow.md",
+      "keywords": "climate vpd leaf temp dew point airflow akf carbon filter mold lung room klima taupunkt abluft umluft",
+      "points": [
+        "LED-lit leaves cool ~1.5 °C below tent air during lights-on and equalize near 0 °C offset at night.",
+        "Keep dew-point spread ≥ 3.0 °C in flower (≥ 3.5 °C late flower) to stop night-spike condensation.",
+        "Protect activated carbon filters by holding tent exhaust RH ≤ 68%."
+      ]
+    },
+    {
+      "num": "04",
+      "title": "Substrates & Root Zone",
+      "file": "04-substrates-and-root-zone.md",
+      "keywords": "soil living soil coco rockwool hydro cec oxygen dryback crop steering vwc root erde steinwolle wurzel",
+      "points": [
+        "Most overwatering is root oxygen starvation caused by watering too frequently.",
+        "Living Soil prefers steady 45–60% VWC without runoff; Coco/Rockwool excels with Pulse & Soak dryback.",
+        "Maintain root-zone & reservoir temperatures at 18–22 °C for high dissolved oxygen."
+      ]
+    },
+    {
+      "num": "05",
+      "title": "Nutrients, pH & EC",
+      "file": "05-nutrients-ph-and-ec.md",
+      "keywords": "nutrients npk calcium magnesium cal-mag calmag ph ec lockout osmosis mulder dünger nährstoffe",
+      "points": [
+        "Check pH and runoff EC before adding fertilizer — most 'deficiencies' are lockout or salt buildup.",
+        "Mobile elements (N, P, K, Mg) show on lower old leaves; immobile (Ca, Fe, S, B, Mn, Zn) show on upper new shoots.",
+        "Soft/RO water (< 0.2 mS/cm) and Coco require reliable Cal-Mag baseline buffering."
+      ]
+    },
+    {
+      "num": "06",
+      "title": "Training & Canopy",
+      "file": "06-training-and-canopy.md",
+      "keywords": "training lst topping fim mainlining manifolding scrog sog lollipopping defoliation apical dominance canopy support net entlaubung stützen",
+      "points": [
+        "A level canopy maximizes LED photon distribution across every main cola.",
+        "LST works cleanly on both Photoperiod and Autoflower kraut with virtually zero recovery delay.",
+        "Prune selectively for airflow (lollipop bottom 25–30% around flower day 18–21) — avoid stripping healthy solar leaves bare."
+      ]
+    },
+    {
+      "num": "07",
+      "title": "Diagnostics, Pests & IPM",
+      "file": "07-diagnostics-pests-and-ipm.md",
+      "keywords": "diagnostics pests ipm fungus gnats spider mites broad mites russet mites thrips whiteflies powdery mildew botrytis bud rot root rot hlvd viroid schädlinge schimmel trauermücken spinnmilben weichhautmilben rostmilben mehltau",
+      "points": [
+        "Quarantine incoming clones 10–14 days and scout leaf undersides weekly with a 30× loupe.",
+        "Never spray oils or pesticides onto open flowers — use predators (BTI, nematodes, predatory mites) & climate control.",
+        "Cut and bag Botrytis colas immediately; drop late-flower RH to 42–48%."
+      ]
+    },
+    {
+      "num": "08",
+      "title": "Harvest, Drying & Curing",
+      "file": "08-harvest-drying-and-curing.md",
+      "keywords": "harvest trichomes drying 60/60 curing water activity burp jars storage terpenes ernte trocknung trichome lagerung",
+      "points": [
+        "Inspect glandular trichomes on flower bracts (not sugar leaves): cloudy + 10–30% amber is the classic sweet spot.",
+        "Slow 60/60 drying (US rule: 60 °F ≈ 15.5 °C / 60% RH; indoor target 18–20 °C, 55–60% RH, 0/24 dark, indirect air) over 10–14 days prevents hay smell.",
+        "Cure sealed at 58–62% RH (aw 0.58–0.62) and burp jars whenever humidity reaches ≥ 64%."
+      ]
+    },
+    {
+      "num": "09",
+      "title": "Science vs. Bro-Science",
+      "file": "09-science-vs-bro-science.md",
+      "keywords": "science bro-science myth flush darkness ice water pk booster uv-b indica sativa wissenschaft mythos spülen dunkelheit",
+      "points": [
+        "48–72 h pre-harvest darkness shows no proven resin boost while sharply increasing late Botrytis mold risk.",
+        "A blind flushing trial found no benefit from 14-day water flushes — smoothness comes from patient 60/60 drying & curing.",
+        "Taper EC gently in the last 7–10 days and focus on DLI, Leaf VPD, root oxygen, and post-harvest physics."
+      ]
+    },
+    {
+      "num": "10",
+      "title": "Physics, Formulas & Control Theory",
+      "file": "10-physics-formulas-and-control-theory.md",
+      "keywords": "physics math formulas magnus alduchov eskridge vpd dew point absolute humidity ideal gas pi controller anti windup fusion median akf wear deterministic offline physik formeln mathe regelungstechnik taupunkt",
+      "points": [
+        "100% local, offline, deterministic psychrometrics (Alduchov-Eskridge 1996 Magnus, Leaf VPD, ideal-gas g/m³) — zero black-box AI in the control loop.",
+        "Exhaust PI control freezes integral windup once tent temp or g/m³ reaches the physical Lung-Room intake floor.",
+        "Median outlier filtering (≥ 3 probes), quadratic AKF wear above 60% RH, and linear thermal dimming (31–43 °C) are documented with worked examples."
+      ]
+    }
+  ],
+  "glossary": [
+    {
+      "term": "Absolute Humidity (g/m³)",
+      "cat": "Climate, Psychrometrics & Airflow",
+      "def": "Actual mass of water vapor per cubic meter of air, independent of temperature. Determines whether intake air can physically dry a warmer tent.",
+      "file": "03-climate-vpd-and-airflow.md"
+    },
+    {
+      "term": "AKF (Activated Carbon Filter)",
+      "cat": "Climate, Psychrometrics & Airflow",
+      "def": "Exhaust odor filter packed with microporous carbon. Above ~68% RH, water vapor clogs pores and accelerates filter wear.",
+      "file": "00-planning-and-setup-basics.md"
+    },
+    {
+      "term": "Dew Point & Dew-Point Spread (°C)",
+      "cat": "Climate, Psychrometrics & Airflow",
+      "def": "The temperature where air hits 100% RH and condenses into liquid water. Keeping T_leaf - T_dew_point above 2.5–3.5 °C prevents Botrytis condensation on buds.",
+      "file": "03-climate-vpd-and-airflow.md"
+    },
+    {
+      "term": "DIF (T_day - T_night)",
+      "cat": "Climate, Psychrometrics & Airflow",
+      "def": "Difference between daytime and nighttime canopy temperatures. A smaller or zero DIF during Stretch reduces excessive internode elongation.",
+      "file": "03-climate-vpd-and-airflow.md"
+    },
+    {
+      "term": "KWL / HRV (Room Ventilation)",
+      "cat": "Climate, Psychrometrics & Airflow",
+      "def": "Mechanical whole-room heat-recovery ventilation that exchanges indoor air with outdoor air, coordinated by KrautControl's Lung-Room arbiter.",
+      "file": "00-planning-and-setup-basics.md"
+    },
+    {
+      "term": "Leaf VPD (kPa)",
+      "cat": "Climate, Psychrometrics & Airflow",
+      "def": "Vapor pressure deficit between the saturated leaf interior (at leaf temperature, typically ~1.5 °C cooler than air under LEDs) and surrounding tent air — the primary driver of transpiration.",
+      "file": "03-climate-vpd-and-airflow.md"
+    },
+    {
+      "term": "Lung Room",
+      "cat": "Climate, Psychrometrics & Airflow",
+      "def": "The room surrounding your growbox that supplies intake air and receives tent exhaust; conditioning the Lung Room stabilizes one or multiple tents smoothly.",
+      "file": "00-planning-and-setup-basics.md"
+    },
+    {
+      "term": "Magnus Equation",
+      "cat": "Climate, Psychrometrics & Airflow",
+      "def": "Psychrometric formula (Alduchov-Eskridge constants) used by KrautControl to compute saturation vapor pressure, Leaf VPD, and dew point offline.",
+      "file": "10-physics-formulas-and-control-theory.md"
+    },
+    {
+      "term": "Negative Pressure",
+      "cat": "Climate, Psychrometrics & Airflow",
+      "def": "Slight vacuum inside the tent (walls pull gently inward) maintained by continuous minimum exhaust so all odor exits through the AKF.",
+      "file": "00-planning-and-setup-basics.md"
+    },
+    {
+      "term": "Night RH Spike",
+      "cat": "Climate, Psychrometrics & Airflow",
+      "def": "Rapid jump in relative humidity after lights-off as cooling air holds less moisture at constant g/m³; mitigated by Pre-Dark Purge.",
+      "file": "03-climate-vpd-and-airflow.md"
+    },
+    {
+      "term": "Stomata",
+      "cat": "Climate, Psychrometrics & Airflow",
+      "def": "Microscopic pores on the underside of leaves that regulate CO₂ uptake and water transpiration; they open under light and close in darkness or extreme VPD.",
+      "file": "02-light-and-photosynthesis.md"
+    },
+    {
+      "term": "Transpiration",
+      "cat": "Climate, Psychrometrics & Airflow",
+      "def": "Evaporation of water through leaf stomata, pulling water and immobile nutrients like Calcium upward through the xylem while cooling the leaf.",
+      "file": "03-climate-vpd-and-airflow.md"
+    },
+    {
+      "term": "Autoflower",
+      "cat": "Light & Photoperiod",
+      "def": "Day-neutral genetics that flower automatically by age (~3–4 weeks) rather than night length, keeping an 18/6 or 20/4 light schedule across bloom.",
+      "file": "01-genetics-and-botany.md"
+    },
+    {
+      "term": "DLI (Daily Light Integral, mol/m²/d)",
+      "cat": "Light & Photoperiod",
+      "def": "Cumulative daily dose of photosynthetic photons hitting the canopy: PPFD × hours_on × 0.0036.",
+      "file": "02-light-and-photosynthesis.md"
+    },
+    {
+      "term": "PAR / ePAR (400–700 / 400–750 nm)",
+      "cat": "Light & Photoperiod",
+      "def": "Photosynthetically Active Radiation wavelength band driving plant photosynthesis; ePAR includes far-red (700–750 nm) Emerson enhancement.",
+      "file": "02-light-and-photosynthesis.md"
+    },
+    {
+      "term": "Photoperiodic",
+      "cat": "Light & Photoperiod",
+      "def": "Short-day genetics that remain vegetative under 18/6 light and initiate flowering once uninterrupted dark periods reach 12 h (12/12).",
+      "file": "01-genetics-and-botany.md"
+    },
+    {
+      "term": "PPFD (µmol/m²/s)",
+      "cat": "Light & Photoperiod",
+      "def": "Instantaneous photosynthetic photon flux density measured at canopy height; target values scale with photoperiod hours to hit daily DLI.",
+      "file": "02-light-and-photosynthesis.md"
+    },
+    {
+      "term": "Tacoing / Light Stress",
+      "cat": "Light & Photoperiod",
+      "def": "Upward curling (\"canoeing\") of upper leaf margins and pale tops caused by excessive PPFD, radiant heat, or high VPD.",
+      "file": "02-light-and-photosynthesis.md"
+    },
+    {
+      "term": "Apical Dominance",
+      "cat": "Botany & Canopy Training",
+      "def": "Hormonal (auxin) suppression of lower side shoots by the main central tip; broken by LST or Topping to build an even multi-cola canopy.",
+      "file": "06-training-and-canopy.md"
+    },
+    {
+      "term": "Bracts",
+      "cat": "Botany & Canopy Training",
+      "def": "Small teardrop-shaped leaf structures enveloping each individual flower (often colloquially called \"calyxes\"); densest site of resin trichomes.",
+      "file": "01-genetics-and-botany.md"
+    },
+    {
+      "term": "Chemotype",
+      "cat": "Botany & Canopy Training",
+      "def": "A plant's measurable biochemical profile of resin compounds and terpenes — far more informative than broad \"Indica/Sativa\" folklore.",
+      "file": "01-genetics-and-botany.md"
+    },
+    {
+      "term": "Genotype vs. Phenotype",
+      "cat": "Botany & Canopy Training",
+      "def": "Genotype (G) is the fixed DNA blueprint; Phenotype (P = G + E + G×E) is the actual plant expression shaped by your tent environment (E).",
+      "file": "01-genetics-and-botany.md"
+    },
+    {
+      "term": "Lollipopping",
+      "cat": "Botany & Canopy Training",
+      "def": "Removing shaded, weak lower shoots around flowering day 18–21 to improve under-canopy airflow and concentrate resources into top colas.",
+      "file": "06-training-and-canopy.md"
+    },
+    {
+      "term": "LST / Topping / Mainlining",
+      "cat": "Botany & Canopy Training",
+      "def": "Low-Stress Training (gentle bending/tying), Topping (removing the main tip above a node), and Mainlining (symmetrical manifold framing).",
+      "file": "06-training-and-canopy.md"
+    },
+    {
+      "term": "Node",
+      "cat": "Botany & Canopy Training",
+      "def": "Point along the stem where fan leaves and lateral branches emerge; internode spacing reflects light intensity and DIF.",
+      "file": "01-genetics-and-botany.md"
+    },
+    {
+      "term": "SCROG / SOG",
+      "cat": "Botany & Canopy Training",
+      "def": "Screen of Green (weaving fewer plants horizontally under a trellis net) vs. Sea of Green (many small plants flipped early into single-cola bloom).",
+      "file": "06-training-and-canopy.md"
+    },
+    {
+      "term": "Stretch",
+      "cat": "Botany & Canopy Training",
+      "def": "Rapid vertical stem elongation (1.5×–3×) driven by gibberellins during the first 2–3 weeks after switching to flowering.",
+      "file": "01-genetics-and-botany.md"
+    },
+    {
+      "term": "Cal-Mag",
+      "cat": "Substrates, Irrigation & Nutrients",
+      "def": "Supplemental Calcium (Ca) and Magnesium (Mg), commonly needed with soft/RO water, buffered coco coir, and intense full-spectrum LEDs.",
+      "file": "04-substrates-and-root-zone.md"
+    },
+    {
+      "term": "CEC (Cation Exchange Capacity)",
+      "cat": "Substrates, Irrigation & Nutrients",
+      "def": "A substrate's ability to hold and release positively charged nutrient ions (Ca²⁺, Mg²⁺, K⁺); high in soil/coco, near zero in rockwool.",
+      "file": "04-substrates-and-root-zone.md"
+    },
+    {
+      "term": "Crop Steering",
+      "cat": "Substrates, Irrigation & Nutrients",
+      "def": "Using irrigation timing, pulse volume, and dryback depth to steer plants toward vegetative growth (smaller drybacks) or generative flower stacking (deeper drybacks).",
+      "file": "04-substrates-and-root-zone.md"
+    },
+    {
+      "term": "Dryback",
+      "cat": "Substrates, Irrigation & Nutrients",
+      "def": "Controlled decline in substrate moisture (VWC) between irrigation events, pulling fresh oxygen into the root zone.",
+      "file": "04-substrates-and-root-zone.md"
+    },
+    {
+      "term": "EC (mS/cm) & PPM",
+      "cat": "Substrates, Irrigation & Nutrients",
+      "def": "Electrical conductivity measuring total dissolved mineral salts; PPM scales vary by meter (500, 640, or 700 × EC), so EC is the universal standard.",
+      "file": "05-nutrients-ph-and-ec.md"
+    },
+    {
+      "term": "Living Soil",
+      "cat": "Substrates, Irrigation & Nutrients",
+      "def": "Biologically active organic soil bed where microbes and mycorrhizae break down solid amendments; prefers steady moderate moisture (35–48% VWC) and zero runoff.",
+      "file": "04-substrates-and-root-zone.md"
+    },
+    {
+      "term": "Lockout",
+      "cat": "Substrates, Irrigation & Nutrients",
+      "def": "Inability of roots to absorb nutrients that are physically present in the medium, usually caused by out-of-range pH, excess EC salt buildup, or mineral antagonism.",
+      "file": "05-nutrients-ph-and-ec.md"
+    },
+    {
+      "term": "Mobile vs. Immobile Nutrients",
+      "cat": "Substrates, Irrigation & Nutrients",
+      "def": "Mobile elements (N, P, K, Mg) relocate from older lower leaves to new growth (deficiencies start low); immobile elements (Ca, S, Fe) cannot relocate (deficiencies start high).",
+      "file": "05-nutrients-ph-and-ec.md"
+    },
+    {
+      "term": "pH",
+      "cat": "Substrates, Irrigation & Nutrients",
+      "def": "Acidity/alkalinity of the root-zone solution (6.0–6.8 in soil, 5.6–6.2 in coco/hydro); outside this window key macro- and micronutrients precipitate out.",
+      "file": "05-nutrients-ph-and-ec.md"
+    },
+    {
+      "term": "RO (Reverse Osmosis) Water",
+      "cat": "Substrates, Irrigation & Nutrients",
+      "def": "Membrane-filtered water near 0.0 mS/cm EC; often blended with tap water to reach a clean 0.2–0.4 mS/cm base.",
+      "file": "05-nutrients-ph-and-ec.md"
+    },
+    {
+      "term": "Runoff / Drain",
+      "cat": "Substrates, Irrigation & Nutrients",
+      "def": "Excess nutrient solution draining from the bottom of mineral/coco pots (10–20%) to flush accumulated salts and measure root-zone EC/pH.",
+      "file": "04-substrates-and-root-zone.md"
+    },
+    {
+      "term": "VWC (Volumetric Water Content, %)",
+      "cat": "Substrates, Irrigation & Nutrients",
+      "def": "Percentage of substrate volume occupied by water, measured by soil-moisture probes for Pulse & Soak automation.",
+      "file": "04-substrates-and-root-zone.md"
+    },
+    {
+      "term": "60/60 Drying",
+      "cat": "Diagnostics, Pests & Harvest",
+      "def": "Classic US rule of thumb (60 °F ≈ 15.5 °C / 60% RH) for slow 10–14 day drying; KrautControl targets a practical indoor 18–20 °C & 55–60% RH in the same drying-VPD window.",
+      "file": "08-harvest-drying-and-curing.md"
+    },
+    {
+      "term": "aw (Water Activity)",
+      "cat": "Diagnostics, Pests & Harvest",
+      "def": "Free, unbound moisture available to mold inside dried flowers (aw ≈ sealed jar RH / 100); target 0.58–0.62 (58–62% RH).",
+      "file": "08-harvest-drying-and-curing.md"
+    },
+    {
+      "term": "Botrytis (Bud Rot)",
+      "cat": "Diagnostics, Pests & Harvest",
+      "def": "Aggressive gray mold thriving inside dense late-flower colas when RH exceeds ~60% or dew-point condensation occurs.",
+      "file": "03-climate-vpd-and-airflow.md"
+    },
+    {
+      "term": "Burping",
+      "cat": "Diagnostics, Pests & Harvest",
+      "def": "Briefly opening airtight curing jars (5–15 min) during the first weeks whenever jar RH rises to >= 64% to vent excess moisture.",
+      "file": "08-harvest-drying-and-curing.md"
+    },
+    {
+      "term": "Case Hardening",
+      "cat": "Diagnostics, Pests & Harvest",
+      "def": "Rapid drying (< 5 days in dry/warm air) that crisps the outer bud shell while trapping moisture and harsh chlorophyll inside.",
+      "file": "08-harvest-drying-and-curing.md"
+    },
+    {
+      "term": "HLVd (Hop Latent Viroid, HpLVd)",
+      "cat": "Diagnostics, Pests & Harvest",
+      "def": "Systemic viroid spread mainly via unsterilized shears or infected clones, causing brittle stems, stunted growth, and weak resin (\"dudding\").",
+      "file": "07-diagnostics-pests-and-ipm.md"
+    },
+    {
+      "term": "IPM (Integrated Pest Management)",
+      "cat": "Diagnostics, Pests & Harvest",
+      "def": "Layered prevention routine — quarantine, clean tools, yellow/blue sticky traps, weekly leaf-underside scouting, and beneficial predators before sprays.",
+      "file": "07-diagnostics-pests-and-ipm.md"
+    },
+    {
+      "term": "Powdery Mildew (PM)",
+      "cat": "Diagnostics, Pests & Harvest",
+      "def": "Surface fungal pathogen forming white flour-like patches, favored by stagnant air and wide day/night RH swings.",
+      "file": "07-diagnostics-pests-and-ipm.md"
+    },
+    {
+      "term": "Trichomes",
+      "cat": "Diagnostics, Pests & Harvest",
+      "def": "Microscopic stalked resin glands on bracts and sugar leaves whose heads shift from clear → cloudy/milky → amber as harvest ripeness progresses.",
+      "file": "08-harvest-drying-and-curing.md"
+    },
+    {
+      "term": "Advisor / Shadow Mode",
+      "cat": "KrautControl Concepts",
+      "def": "Risk-free observation mode where KrautControl runs the full physics engine and shows live recommendations without switching any hardware.",
+      "file": "glossary.md"
+    },
+    {
+      "term": "Manual Override Hold",
+      "cat": "KrautControl Concepts",
+      "def": "Automatic pause window (default 30 min) triggered via Home Assistant event.context whenever you adjust a bound actuator manually.",
+      "file": "glossary.md"
+    },
+    {
+      "term": "Pre-Dark Purge",
+      "cat": "KrautControl Concepts",
+      "def": "Automatic exhaust boost during the final 20 min before lights-off (when intake air is drier in g/m³) to blunt the Night RH Spike.",
+      "file": "03-climate-vpd-and-airflow.md"
+    },
+    {
+      "term": "Priority Stack (P0–P4)",
+      "cat": "KrautControl Concepts",
+      "def": "Strict deterministic safety hierarchy from P0 (leak/fire shutoffs) and P1 (mold/thermal dimming) down to P3 (VPD/climate) and P4 (quiet hours/comfort).",
+      "file": "glossary.md"
+    },
+    {
+      "term": "Pulse & Soak",
+      "cat": "KrautControl Concepts",
+      "def": "Closed-loop irrigation strategy firing short metered water pulses followed by mandatory soak pauses while verifying ΔVWC sensor response.",
+      "file": "04-substrates-and-root-zone.md"
+    },
+    {
+      "term": "Tending / Maintenance Pause",
+      "cat": "KrautControl Concepts",
+      "def": "Timed pause (30 min button or optional door contact) that suspends misting/CO₂, dims blinding LEDs to 15%, and holds gentle exhaust while you work in the tent.",
+      "file": "glossary.md"
+    }
+  ]
+}
