@@ -77,11 +77,13 @@ def _discover_shareable_lung_rooms(
 
 
 _LUNG_ROOM_OPTIONAL_ENTITIES = (
+    "window_sensors",
     "room_ventilation_entity",
     "room_extract_fan",
     "room_dehumidifier",
     "room_humidifier",
     "room_climate",
+    "shading_covers",
 )
 
 

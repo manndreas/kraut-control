@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any, override
 
@@ -39,6 +40,11 @@ _FRONTEND_DIR = Path(__file__).resolve().parent
 _JS_FILE = _FRONTEND_DIR / "kraut-control-strategy.js"
 _FIELD_GUIDE_JS_FILE = _FRONTEND_DIR / "kraut-control-field-guide-card.js"
 _REGISTERED_KEY = "kraut_control_frontend_registered"
+_MANIFEST_VERSION = str(
+    json.loads((_FRONTEND_DIR.parent / "manifest.json").read_text(encoding="utf-8")).get(
+        "version", "0"
+    )
+)
 
 
 class KrautControlLovelaceDashboard(LovelaceConfig):
@@ -106,7 +112,7 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
         )
 
     if DATA_EXTRA_MODULE_URL in hass.data:
-        add_extra_js_url(hass, FRONTEND_STATIC_URL)
+        add_extra_js_url(hass, f"{FRONTEND_STATIC_URL}?v={_MANIFEST_VERSION}")
 
 
 async def async_sync_sidebar_dashboard(

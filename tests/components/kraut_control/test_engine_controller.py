@@ -1959,3 +1959,32 @@ def test_lung_room_comfort_temperature_guardrails_and_arbiter_clamping() -> None
         SharedLungRoomTargets(cooler_id="climate.room", heater_id="climate.room"),
     )
     assert arb_cool.commands[0].level_pct == pytest.approx(20.0)
+
+
+def test_no_humidification_when_rh_exceeds_target_band() -> None:
+    """High VPD due to high temp must never trigger humidification while RH > target_rh.high."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    late_flower = resolve_effective_targets(
+        GrowthPhase.LATE_FLOWER,
+        carbon_filter_installed=False,
+    )
+    # 29 °C / 50% RH: RH > 48% (target_rh_pct.high) while Leaf VPD (~1.67 kPa) > 1.60 kPa
+    res = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=late_flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 29.0, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 45.0),
+            actuators=(
+                ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 30.0),
+                ActuatorStateSnapshot("humidifier.tent", ActuatorRole.HUMIDIFIER, False),
+                ActuatorStateSnapshot("dehumidifier.tent", ActuatorRole.DEHUMIDIFIER, False),
+            ),
+        )
+    )
+    hum_cmd = next(c for c in res.commands if c.role is ActuatorRole.HUMIDIFIER)
+    assert hum_cmd.turn_on is False
+    assert res.lung_room_demand is not None
+    assert res.lung_room_demand.request_humidify is False

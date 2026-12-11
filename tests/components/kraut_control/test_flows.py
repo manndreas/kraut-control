@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import probatio as vol
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_NAME
@@ -70,6 +71,7 @@ from custom_components.kraut_control.const import (
     CONF_RUN_NAME,
     CONF_RUN_NOTES,
     CONF_SAVE_EXPORT,
+    CONF_SHADING_COVERS,
     CONF_SHARED_LUNG_ROOM_SOURCE,
     CONF_SOIL_MOISTURE_SENSOR,
     CONF_STANDBY_BASELINE_FAN_PCT,
@@ -82,6 +84,7 @@ from custom_components.kraut_control.const import (
     CONF_TARGET_VPD_LOW_KPA,
     CONF_TEMP_SENSORS,
     CONF_TENT_CAMERA,
+    CONF_WINDOW_SENSORS,
     CONF_ZONE_NAME,
     DOMAIN,
     EXPORT_FORMAT_MARKDOWN,
@@ -985,3 +988,205 @@ async def test_irrigation_recipe_and_curing_subentries(hass: HomeAssistant) -> N
         },
     )
     assert unloaded_done.get("reason") == "reconfigure_successful"
+
+
+async def test_optional_entity_lists_cleared_without_placeholder_default(
+    hass: HomeAssistant,
+) -> None:
+    """Verify clearing multi-entity selectors uses suggested_value (no stale placeholder default)."""
+    tent = await _create_growbox_entry(hass, "Shutter Tent")
+
+    # 1) Create a Lung Room with shading_covers and window_sensors populated
+    lung_init = await hass.config_entries.subentries.async_init(
+        (tent.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    lung_created = await hass.config_entries.subentries.async_configure(
+        str(lung_init["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Living Room",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
+            CONF_WINDOW_SENSORS: ["binary_sensor.win_1"],
+            CONF_SHADING_COVERS: [
+                "cover.andi_room_shutter_east_window",
+                "cover.andi_room_shutter_south_window",
+            ],
+            CONF_MAX_ROOM_RH_PCT: 60.0,
+            CONF_STANDBY_RELEASE_POLICY: "release_only",
+        },
+    )
+    assert lung_created.get("type") is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    sub = next(iter(tent.subentries.values()))
+
+    # 2) Reconfigure: schema markers must use suggested_value, NOT default (which becomes placeholder)
+    reconf = await hass.config_entries.subentries.async_init(
+        (tent.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={
+            "source": config_entries.SOURCE_RECONFIGURE,
+            "subentry_id": sub.subentry_id,
+        },
+    )
+    schema = reconf.get("data_schema")
+    assert schema is not None
+    markers = {k.schema: k for k in schema.schema}
+    for key, expected in (
+        (
+            CONF_SHADING_COVERS,
+            [
+                "cover.andi_room_shutter_east_window",
+                "cover.andi_room_shutter_south_window",
+            ],
+        ),
+        (CONF_WINDOW_SENSORS, ["binary_sensor.win_1"]),
+    ):
+        marker = markers[key]
+        assert marker.default is vol.UNDEFINED
+        assert marker.description == {"suggested_value": expected}
+
+    # 3) Submitting reconfigure with shutters & windows omitted clears them from subentry.data
+    reconf_done = await hass.config_entries.subentries.async_configure(
+        str(reconf["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Living Room",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
+            CONF_MAX_ROOM_RH_PCT: 60.0,
+            CONF_STANDBY_RELEASE_POLICY: "release_only",
+        },
+    )
+    assert reconf_done.get("reason") == "reconfigure_successful"
+    await hass.async_block_till_done()
+    assert CONF_SHADING_COVERS not in sub.data
+    assert CONF_WINDOW_SENSORS not in sub.data
+
+    # 4) Main ConfigFlow reconfigure: clearing circulation_fans removes stale fans too
+    step1 = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": tent.entry_id},
+    )
+    step2 = await hass.config_entries.flow.async_configure(
+        str(step1["flow_id"]),
+        {
+            CONF_NAME: "Shutter Tent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 1,
+        },
+    )
+    step2_schema = step2.get("data_schema")
+    assert step2_schema is not None
+    step2_markers = {k.schema: k for k in step2_schema.schema}
+    assert step2_markers[CONF_CIRCULATION_FANS].default is vol.UNDEFINED
+    assert step2_markers[CONF_CIRCULATION_FANS].description == {"suggested_value": ["fan.clip"]}
+
+    step3 = await hass.config_entries.flow.async_configure(
+        str(step2["flow_id"]),
+        {
+            CONF_GROW_LIGHT: "light.led",
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_EXHAUST_FAN: "fan.exhaust",
+            CONF_CARBON_FILTER_INSTALLED: True,
+        },
+    )
+    done = await hass.config_entries.flow.async_configure(
+        str(step3["flow_id"]),
+        {CONF_OPERATING_MODE: "autopilot"},
+    )
+    assert done.get("reason") == "reconfigure_successful"
+    await hass.async_block_till_done()
+    assert CONF_CIRCULATION_FANS not in tent.data
+
+
+async def test_unloaded_options_lifecycle_and_shared_lung_room_repair_sync(
+    hass: HomeAssistant,
+) -> None:
+    """Verify unloaded OptionsFlow run lifecycle preserves lifetime kWh & Repair syncs siblings."""
+    tent_a = await _create_growbox_entry(hass, "Lifecycle Tent A")
+    tent_b = await _create_growbox_entry(hass, "Lifecycle Tent B")
+
+    # Configure shared Lung Room on A and share with B
+    lung_init = await hass.config_entries.subentries.async_init(
+        (tent_a.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(lung_init["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Shared Room",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.room_t_old"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
+            CONF_MAX_ROOM_RH_PCT: 60.0,
+            CONF_STANDBY_RELEASE_POLICY: "release_only",
+        },
+    )
+    await hass.async_block_till_done()
+
+    share_init = await hass.config_entries.subentries.async_init(
+        (tent_b.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(share_init["flow_id"]),
+        {"shared_lung_room_source": f"{tent_a.entry_id}:{next(iter(tent_a.subentries))}"},
+    )
+    await hass.async_block_till_done()
+
+    # Rebind missing sensor via Repair flow on A -> B's shared Lung Room subentry updates too
+    from custom_components.kraut_control.repairs import (
+        CONF_REPLACEMENT_ENTITY,
+        ISSUE_MISSING_ENTITY_PREFIX,
+        RebindMissingEntityRepairFlow,
+    )
+
+    hass.states.async_set("sensor.room_t_new", "21.5", {"unit_of_measurement": "°C"})
+    flow = RebindMissingEntityRepairFlow(
+        {"entry_id": tent_a.entry_id, "missing_entity_id": "sensor.room_t_old"}
+    )
+    flow.hass = hass
+    flow.issue_id = f"{ISSUE_MISSING_ENTITY_PREFIX}{tent_a.entry_id}_sensor.room_t_old"
+    res = await flow.async_step_init({CONF_REPLACEMENT_ENTITY: "sensor.room_t_new"})
+    assert res.get("type") is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    sub_b = next(iter(tent_b.subentries.values()))
+    assert sub_b.data[CONF_ROOM_TEMP_SENSORS] == ["sensor.room_t_new"]
+
+    # Unload Tent A, record lifetime_energy_kwh, and run OptionsFlow start_new_run
+    assert await hass.config_entries.async_unload(tent_a.entry_id)
+    from custom_components.kraut_control.store import KrautControlStore
+
+    store = KrautControlStore(hass, tent_a.entry_id)
+    st = await store.async_load()
+    st.counters = st.counters.__class__(
+        run_started_at=st.counters.run_started_at,
+        phase_started_at=st.counters.phase_started_at,
+        energy_kwh_current_run=12.5,
+        lifetime_energy_kwh=42.5,
+        last_tick_utc=st.counters.last_tick_utc,
+    )
+    await store.async_save(st)
+
+    opt_init = await hass.config_entries.options.async_init(tent_a.entry_id)
+    opt_manage = await hass.config_entries.options.async_configure(
+        str(opt_init["flow_id"]),
+        {"next_step_id": "manage_run"},
+    )
+    opt_done = await hass.config_entries.options.async_configure(
+        str(opt_manage["flow_id"]),
+        {"next_step_id": "start_new_run"},
+    )
+    await hass.config_entries.options.async_configure(
+        str(opt_done["flow_id"]),
+        {
+            CONF_INITIAL_PHASE: "seedling",
+            CONF_PHASE_DAY: 1,
+            CONF_OPERATING_MODE: "autopilot",
+        },
+    )
+    reloaded = await store.async_load()
+    assert reloaded.counters.lifetime_energy_kwh == 42.5
+    assert reloaded.run_counter >= 2
+    assert len(reloaded.run_history) >= 1

@@ -534,7 +534,9 @@ async def test_device_targeted_automations_frontend_loader_area_service_and_sub6
     url_mgr = UrlManager(lambda _act, _url: None, [])
     hass.data[DATA_EXTRA_MODULE_URL] = url_mgr
     await async_setup_frontend(hass)
-    assert "/kraut_control_static/kraut-control-strategy.js" in url_mgr.urls
+    assert any(
+        u.startswith("/kraut_control_static/kraut-control-strategy.js?v=") for u in url_mgr.urls
+    )
 
     # 2) Dashboard view path collision guard when a tent is named "Overview"
     t_over1 = await _create_tent(hass, "Overview", with_uis=True)

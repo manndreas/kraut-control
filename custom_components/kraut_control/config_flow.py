@@ -176,6 +176,7 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
                 "grow_light",
                 "grow_light_power_switch",
                 "exhaust_fan",
+                "circulation_fans",
                 "exhaust_mode_select",
                 "exhaust_power_sensor",
             ):

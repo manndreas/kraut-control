@@ -5,7 +5,8 @@
  * filtering live in Python (`kraut_control/dashboard_config` WebSocket),
  * keeping this module zero-build and 100% snapshot-tested in pytest.
  */
-import "./kraut-control-field-guide-card.js";
+const _versionQuery = new URL(import.meta.url).search;
+await import(`./kraut-control-field-guide-card.js${_versionQuery}`);
 
 class KrautControlDashboardStrategy extends HTMLElement {
   static async generate(config, hass) {

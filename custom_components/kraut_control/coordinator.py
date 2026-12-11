@@ -909,7 +909,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         )
         self.stored_state.counters = updated_counters
         self.stored_state.manual_holds = self.override_tracker.active_holds(now_utc=now_utc)
-        if extra_kwh > 0.0:
+        if updated_counters != result.counters:
             result = replace(result, counters=updated_counters)
 
         if (

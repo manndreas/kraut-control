@@ -168,6 +168,10 @@
           'accumulated_dli_mol_m2_d': 0.0,
           'carbon_filter_wear_hours': 0.0,
           'daily_irrigation_seconds': list([
+            list([
+              '01KRAUTSNAPSUBIRR000000000',
+              0.0,
+            ]),
           ]),
           'drying_equilibrium_hours': 0.0,
           'energy_kwh_current_run': 0.0,

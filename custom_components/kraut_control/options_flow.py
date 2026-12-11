@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigFlowResult, OptionsFlow
@@ -20,7 +19,7 @@ from .const import (
     DEFAULT_AUTO_EXPORT_ON_FINISH,
     DEFAULT_PHASE_DAY,
 )
-from .engine.models import GrowthPhase, OperatingMode, PersistentCounters
+from .engine.models import GrowthPhase, OperatingMode
 from .flow_helpers import (
     build_options_auxiliary_sensors_schema,
     build_options_finish_run_schema,
@@ -28,7 +27,8 @@ from .flow_helpers import (
     build_options_tuning_schema,
 )
 from .models import KrautControlRuntimeData
-from .store import KrautControlStore, PhaseRecord
+from .run_lifecycle import apply_finish_run, apply_start_new_run, async_maybe_auto_export
+from .store import KrautControlStore
 
 
 class KrautControlOptionsFlow(OptionsFlow):
@@ -131,19 +131,25 @@ class KrautControlOptionsFlow(OptionsFlow):
                 store = KrautControlStore(self.hass, self.config_entry.entry_id)
                 state = await store.async_load()
                 now = dt_util.utcnow()
-                start_ts = now - timedelta(days=max(1, min(365, phase_day)) - 1)
-                state.active_phase = phase
-                state.operating_mode = mode
-                state.current_run_name = run_name or None
-                state.current_run_phase_history = [
-                    PhaseRecord(phase=phase.value, started_at=start_ts)
-                ]
-                state.counters = PersistentCounters(
-                    run_started_at=start_ts,
-                    phase_started_at=start_ts,
-                    carbon_filter_wear_hours=state.counters.carbon_filter_wear_hours,
-                    last_tick_utc=now,
+                archived_summary = apply_start_new_run(
+                    self.hass,
+                    self.config_entry,
+                    state,
+                    now=now,
+                    initial_phase=phase,
+                    run_name=run_name or None,
+                    phase_day=phase_day,
+                    operating_mode=mode,
                 )
+                if archived_summary is not None:
+                    await async_maybe_auto_export(
+                        self.hass,
+                        self.config_entry,
+                        state,
+                        archived_summary,
+                        save_export=None,
+                        now=now,
+                    )
                 await store.async_save(state)
 
             return self.async_create_entry(title="", data=dict(self.config_entry.options))
@@ -182,12 +188,23 @@ class KrautControlOptionsFlow(OptionsFlow):
                 store = KrautControlStore(self.hass, self.config_entry.entry_id)
                 state = await store.async_load()
                 now = dt_util.utcnow()
-                state.active_phase = next_phase
-                if next_phase is GrowthPhase.CURING:
-                    state.operating_mode = OperatingMode.STANDBY
-                state.current_run_phase_history = [
-                    PhaseRecord(phase=next_phase.value, started_at=now)
-                ]
+                summary = apply_finish_run(
+                    self.hass,
+                    self.config_entry,
+                    state,
+                    now=now,
+                    next_phase=next_phase,
+                    notes=notes or None,
+                )
+                if summary is not None:
+                    await async_maybe_auto_export(
+                        self.hass,
+                        self.config_entry,
+                        state,
+                        summary,
+                        save_export=save_export,
+                        now=now,
+                    )
                 await store.async_save(state)
 
             return self.async_create_entry(title="", data=dict(self.config_entry.options))

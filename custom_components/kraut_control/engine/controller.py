@@ -706,6 +706,7 @@ def _compute_climate_and_fan_plan(
         not mold_risk
         and not akf_ceiling_hit
         and not photo_win.in_pre_dark_purge
+        and not need_drying
         and (
             vpd_err > 0.0
             or (
@@ -1083,7 +1084,7 @@ def _compute_climate_and_fan_plan(
         empty_tank_detected=empty_tank_detected,
         manual_inspection_active=manual_inspection_active,
         lung_window_open=lung_window_open,
-        in_pre_dark_purge=photo_win.in_pre_dark_purge,
+        in_pre_dark_purge=photo_win.in_pre_dark_purge and can_vent_dry,
         want_cooler=has_cooler and (want_cooler or actual_cooler_on),
         need_cooling=need_cooling and has_exhaust,
         can_vent_cool=can_vent_cool,

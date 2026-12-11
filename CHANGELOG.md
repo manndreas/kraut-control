@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-11
+
+### Fixed
+
+- **Clean clearing of shutter, window, and fan fields during Reconfigure:**
+  Removing all window shading covers, window sensors, circulation fans, or
+  temperature/humidity sensors in the setup or reconfigure dialog no longer
+  leaves old entity IDs behind as ghost placeholder text and cleanly clears the
+  saved list.
+- **No humidification when relative humidity is already above target:** High
+  canopy temperature (raising Leaf VPD) while relative humidity is already above
+  the active phase's target ceiling can no longer trigger the tent humidifier
+  or a Lung-Room humidification request at the same time.
+- **Preserved lifetime energy and run archiving across edge cases:** Lifetime
+  energy (`kWh`) and run stability counters are now preserved during startup
+  recovery, and starting or finishing a grow run via **Configure → Manage Run**
+  archives the active run even if the integration entry is temporarily unloaded.
+- **Shared Lung-Room sync in Repairs:** Rebinding a renamed or replaced
+  Lung-Room sensor or actuator via Home Assistant Repairs now updates all
+  sibling growboxes sharing that Lung Room.
+- **Automatic browser cache refresh after updates:** Dashboard and Field Guide
+  frontend scripts now include a version query parameter so browsers load
+  updated views immediately after an integration upgrade without requiring a
+  manual reload.
+- **Consistent pre-dark purge status & irrigation telemetry:** The **Pre-dark
+  purge** headline status now only appears when Lung-Room or ambient air can
+  actually dry the tent, and daily irrigation runtime counters stay in sync
+  even without a separate power sensor.
+
 ## [0.9.0] - 2026-12-11
 
 ### Added

@@ -196,33 +196,81 @@ def _opt_entity(
     return marker, selector.EntitySelector(cfg)
 
 
+def _opt_entities(
+    key: str,
+    defaults: Mapping[str, Any],
+    *,
+    domain: str | list[str],
+    device_class: str | list[str] | None = None,
+) -> tuple[Any, selector.EntitySelector]:
+    raw = defaults.get(key)
+    current = (
+        [e for e in raw if isinstance(e, str) and e] if isinstance(raw, (list, tuple, set)) else []
+    )
+    marker = (
+        vol.Optional(key, description={"suggested_value": current})
+        if current
+        else vol.Optional(key)
+    )
+    cfg = (
+        selector.EntitySelectorConfig(domain=domain, device_class=device_class, multiple=True)
+        if device_class is not None
+        else selector.EntitySelectorConfig(domain=domain, multiple=True)
+    )
+    return marker, selector.EntitySelector(cfg)
+
+
+def _req_entities(
+    key: str,
+    defaults: Mapping[str, Any],
+    *,
+    domain: str | list[str],
+    device_class: str | list[str] | None = None,
+) -> tuple[Any, selector.EntitySelector]:
+    raw = defaults.get(key)
+    current = (
+        [e for e in raw if isinstance(e, str) and e] if isinstance(raw, (list, tuple, set)) else []
+    )
+    marker = (
+        vol.Required(key, description={"suggested_value": current})
+        if current
+        else vol.Required(key)
+    )
+    cfg = (
+        selector.EntitySelectorConfig(domain=domain, device_class=device_class, multiple=True)
+        if device_class is not None
+        else selector.EntitySelectorConfig(domain=domain, multiple=True)
+    )
+    return marker, selector.EntitySelector(cfg)
+
+
 def build_step_user_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     """Step 1 of 3: Tent name, primary environmental sensors, genetics, and phase."""
-    return vol.Schema(
-        {
-            vol.Required(CONF_NAME, default=defaults.get(CONF_NAME, DEFAULT_NAME)): (
-                selector.TextSelector()
-            ),
-            vol.Required(
-                CONF_TEMP_SENSORS,
-                default=list(defaults.get(CONF_TEMP_SENSORS, [])),
-            ): selector.EntitySelector(
-                selector.EntitySelectorConfig(
+    fields: dict[Any, Any] = {
+        vol.Required(CONF_NAME, default=defaults.get(CONF_NAME, DEFAULT_NAME)): (
+            selector.TextSelector()
+        ),
+    }
+    fields.update(
+        dict(
+            [
+                _req_entities(
+                    CONF_TEMP_SENSORS,
+                    defaults,
                     domain="sensor",
                     device_class=SensorDeviceClass.TEMPERATURE,
-                    multiple=True,
-                )
-            ),
-            vol.Required(
-                CONF_HUMIDITY_SENSORS,
-                default=list(defaults.get(CONF_HUMIDITY_SENSORS, [])),
-            ): selector.EntitySelector(
-                selector.EntitySelectorConfig(
+                ),
+                _req_entities(
+                    CONF_HUMIDITY_SENSORS,
+                    defaults,
                     domain="sensor",
                     device_class=SensorDeviceClass.HUMIDITY,
-                    multiple=True,
-                )
-            ),
+                ),
+            ]
+        )
+    )
+    fields.update(
+        {
             vol.Required(
                 CONF_GENETICS_TYPE,
                 default=defaults.get(CONF_GENETICS_TYPE, GeneticsType.PHOTOPERIOD.value),
@@ -256,6 +304,7 @@ def build_step_user_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             ),
         }
     )
+    return vol.Schema(fields)
 
 
 def build_step_actuators_schema(defaults: Mapping[str, Any]) -> vol.Schema:
@@ -313,15 +362,15 @@ def build_step_actuators_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             ),
         )
     ] = selector.BooleanSelector()
-    fields[
-        vol.Optional(
-            CONF_CIRCULATION_FANS,
-            default=list(defaults.get(CONF_CIRCULATION_FANS, [])),
-        )
-    ] = selector.EntitySelector(
-        selector.EntitySelectorConfig(
-            domain=["fan", "switch", "number", "select"],
-            multiple=True,
+    fields.update(
+        dict(
+            [
+                _opt_entities(
+                    CONF_CIRCULATION_FANS,
+                    defaults,
+                    domain=["fan", "switch", "number", "select"],
+                )
+            ]
         )
     )
     raw_adv = defaults.get(SECTION_ADVANCED_EXHAUST)
@@ -780,47 +829,42 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             CONF_ROOM_NAME,
             default=defaults.get(CONF_ROOM_NAME, DEFAULT_LUNG_ROOM_NAME),
         ): selector.TextSelector(),
-        vol.Required(
-            CONF_ROOM_TEMP_SENSORS,
-            default=list(defaults.get(CONF_ROOM_TEMP_SENSORS, [])),
-        ): selector.EntitySelector(
-            selector.EntitySelectorConfig(
-                domain="sensor",
-                device_class=SensorDeviceClass.TEMPERATURE,
-                multiple=True,
-            )
-        ),
-        vol.Required(
-            CONF_ROOM_HUMIDITY_SENSORS,
-            default=list(defaults.get(CONF_ROOM_HUMIDITY_SENSORS, [])),
-        ): selector.EntitySelector(
-            selector.EntitySelectorConfig(
-                domain="sensor",
-                device_class=SensorDeviceClass.HUMIDITY,
-                multiple=True,
-            )
-        ),
-        vol.Optional(
-            CONF_WINDOW_SENSORS,
-            default=list(defaults.get(CONF_WINDOW_SENSORS, [])),
-        ): selector.EntitySelector(
-            selector.EntitySelectorConfig(domain="binary_sensor", multiple=True)
-        ),
+    }
+    fields.update(
+        dict(
+            [
+                _req_entities(
+                    CONF_ROOM_TEMP_SENSORS,
+                    defaults,
+                    domain="sensor",
+                    device_class=SensorDeviceClass.TEMPERATURE,
+                ),
+                _req_entities(
+                    CONF_ROOM_HUMIDITY_SENSORS,
+                    defaults,
+                    domain="sensor",
+                    device_class=SensorDeviceClass.HUMIDITY,
+                ),
+            ]
+        )
+    )
+    fields.update(dict([_opt_entities(CONF_WINDOW_SENSORS, defaults, domain="binary_sensor")]))
+    fields[
         vol.Required(
             CONF_WINDOW_OPEN_DELAY_SECONDS,
             default=int(
                 defaults.get(CONF_WINDOW_OPEN_DELAY_SECONDS, DEFAULT_WINDOW_OPEN_DELAY_SECONDS)
             ),
-        ): selector.NumberSelector(
-            selector.NumberSelectorConfig(
-                min=0,
-                max=300,
-                step=5,
-                unit_of_measurement=UnitOfTime.SECONDS,
-                mode=selector.NumberSelectorMode.BOX,
-            )
-        ),
-    }
+        )
+    ] = selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=0,
+            max=300,
+            step=5,
+            unit_of_measurement=UnitOfTime.SECONDS,
+            mode=selector.NumberSelectorMode.BOX,
+        )
+    )
     fields.update(
         dict(
             [
@@ -844,12 +888,7 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             ]
         )
     )
-    fields[
-        vol.Optional(
-            CONF_SHADING_COVERS,
-            default=list(defaults.get(CONF_SHADING_COVERS, [])),
-        )
-    ] = selector.EntitySelector(selector.EntitySelectorConfig(domain="cover", multiple=True))
+    fields.update(dict([_opt_entities(CONF_SHADING_COVERS, defaults, domain="cover")]))
     fields[
         vol.Required(
             CONF_MAX_ROOM_RH_PCT,

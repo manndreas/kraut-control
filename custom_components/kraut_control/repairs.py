@@ -45,6 +45,7 @@ from .const import (
     CONF_ROOM_EXTRACT_FAN,
     CONF_ROOM_HUMIDIFIER,
     CONF_ROOM_HUMIDITY_SENSORS,
+    CONF_ROOM_NAME,
     CONF_ROOM_TEMP_SENSORS,
     CONF_ROOM_VENTILATION_ENTITY,
     CONF_SHADING_COVERS,
@@ -55,8 +56,10 @@ from .const import (
     CONF_WATER_TEMP_SENSOR,
     CONF_WINDOW_SENSORS,
     DOMAIN,
+    SUBENTRY_TYPE_LUNG_ROOM,
 )
 from .engine import ControllerStatus
+from .identifiers import config_entry_unique_id
 
 if TYPE_CHECKING:
     from .coordinator import GrowboxCoordinatorData, KrautControlCoordinator
@@ -344,6 +347,30 @@ class RebindMissingEntityRepairFlow(RepairsFlow):
                 sub_data = dict(sub.data)
                 if _replace_entity_in_mapping(sub_data, old_entity_id, new_entity_id):
                     self.hass.config_entries.async_update_subentry(entry, sub, data=sub_data)
+                    if sub.subentry_type == SUBENTRY_TYPE_LUNG_ROOM:
+                        room_key = config_entry_unique_id(
+                            str(sub.data.get(CONF_ROOM_NAME, sub.title))
+                        )
+                        for other_entry in self.hass.config_entries.async_entries(DOMAIN):
+                            if other_entry.entry_id == entry.entry_id:
+                                continue
+                            for other_sub in list(other_entry.subentries.values()):
+                                if other_sub.subentry_type != SUBENTRY_TYPE_LUNG_ROOM:
+                                    continue
+                                other_key = config_entry_unique_id(
+                                    str(other_sub.data.get(CONF_ROOM_NAME, other_sub.title))
+                                )
+                                if other_key != room_key:
+                                    continue
+                                other_data = dict(other_sub.data)
+                                if _replace_entity_in_mapping(
+                                    other_data, old_entity_id, new_entity_id
+                                ):
+                                    self.hass.config_entries.async_update_subentry(
+                                        other_entry,
+                                        other_sub,
+                                        data=other_data,
+                                    )
             return self.async_create_entry(data={})
 
         return self.async_show_form(

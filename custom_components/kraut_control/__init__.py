@@ -90,11 +90,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
             daily_irrigation_seconds=prev.daily_irrigation_seconds,
             carbon_filter_wear_hours=prev.carbon_filter_wear_hours,
             energy_kwh_current_run=prev.energy_kwh_current_run,
+            lifetime_energy_kwh=prev.lifetime_energy_kwh,
             pi_integral_error=prev.pi_integral_error,
             drying_equilibrium_hours=prev.drying_equilibrium_hours,
             last_door_open_utc=prev.last_door_open_utc,
             last_tick_utc=prev.last_tick_utc,
             stability_score_ema=prev.stability_score_ema,
+            run_stability_sum_hours=prev.run_stability_sum_hours,
+            run_stability_hours=prev.run_stability_hours,
             ppfd_target_dim_pct=prev.ppfd_target_dim_pct,
         )
         if (
