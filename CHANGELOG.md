@@ -7,135 +7,86 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-11
+
 ### Added
 
-- **Opt-in Read-Only AI Grow Check service (`kraut_control.analyze_growbox`):**
-  Added an optional `ai_task_entity` setting under **Configure → Optional
-  Auxiliary Sensors**, a read-only `kraut_control.analyze_growbox` service
-  action (`SupportsResponse.OPTIONAL`, `ai_task` declared in
-  `after_dependencies`) that calls Home Assistant's native
-  `ai_task.generate_data` with current run telemetry and an optional lights-on
-  camera frame (strictly skipping cameras during dark periods — zero AI in the
-  control loop and zero Recorder state bloat), and a strictly capability-gated
-  one-shot trigger with an optional 1-line focus field inside the Field Guide
-  **Diagnostics** tab (100% hidden unless an `ai_task.*` entity is linked).
-- **Schematic SVG symptom illustrations for Field Guide diagnostics & handbook:**
-  Added a zero-build parametric SVG illustration builder in
-  `custom:kraut-control-field-guide-card` covering all `27` triage symptoms
-  (leaf chlorosis/necrosis, posture/claw/tacoing, bud rot/nanners/foxtailing,
-  and pests) plus a compact plant-zone indicator silhouette in Step 1, and
-  generated matching Light/Dark-safe static overview sheets under
-  `docs/images/guide/` embedded in Handbook Chapters `05` and `07` (EN & DE).
-- **Live tent telemetry & Actual-vs.-Target comparisons across the Field Guide:**
-  Upgraded `custom:kraut-control-field-guide-card` with per-tent `tent_contexts`
-  (entity IDs + active effective targets), a compact header tent selector for
-  multi-tent setups, and targeted zero-flicker `set hass()` DOM updates:
-  - **Targets tab:** Live *Actual vs. Target* strip for canopy Temp, RH, Leaf
-    VPD, dew-point spread, DLI/PPFD, per-zone root-zone/reservoir probes
-    (`VWC`/`pH`/`EC`/`H₂O`), and live drying equilibrium / curing jar RH.
-  - **Diagnostics tab:** Symptom-matched live readings shown automatically under
-    **Check First** for every triage case.
-  - **Calculators tab:** Evaluates slider DLI and Leaf VPD against the selected
-    tent's active effective targets and prefills `day_leaf_temp_offset_c` even
-    without an IR leaf probe.
-  - **Cockpit Phase Tip:** Now mirrors leaf-temperature offsets, custom
-    irrigation pulse durations, and custom curing burp thresholds consistently
-    with the Field Guide Targets tab.
-- **Additional Field Guide calculators (2×2 grid):** Expanded the **Calculators**
-  tab of `custom:kraut-control-field-guide-card` with a **Night-Spike &
-  Air-Exchange (`g/m³`)** calculator (using KrautControl's exact ideal-gas
-  psychrometrics, prefillable with live tent & Lung-Room values), an **EC ↔ PPM
-  (`500`/`640`/`700`) & Tap/RO Water Mix** calculator, and a **DLI → PPFD**
-  reverse-mode toggle on the light calculator.
-- **Expanded Field Guide diagnostics triage (27 indoor cases + confusion pairs):**
-  Expanded `custom:kraut-control-field-guide-card`'s interactive symptom triage
-  from `17` to `27` common indoor cases (adding *Pythium* root rot, wind burn,
-  aphids, whiteflies, underwatering, pH fluctuation / multi-lockout,
-  hermaphroditism / "nanners", heat/light vs. genetic foxtailing, seedling
-  damping-off, and Sulfur deficiency), added a concise **"Often confused
-  with"** / **"Oft verwechselt mit"** cue on every result, and synced Chapter
-  07 (EN & DE) accordingly.
-- **Dedicated bilingual Glossary & in-card search:** Promoted the short inline
-  glossary in `docs/guide/{en,de}/README.md` into dedicated 54-term bilingual
-  glossary pages (`docs/guide/en/glossary.md` & `docs/guide/de/glossar.md`)
-  grouped across 6 topics with chapter links and footer links across all 22
-  chapters, and added a compact **Chapters | Glossary** toggle with instant
-  search inside the **Handbook** tab of `custom:kraut-control-field-guide-card`.
-- **Setup Capabilities Overview & Data-Driven Hardware Advisor:** Added a
-  deterministic 10-subsystem hardware capability matrix (`Not configured` /
-  `Passive` / `On / Off` / `Stepped` / `Variable / Dimmable`) and compact
-  per-run unmet-demand hour counters persisted in `Store` (`v1.4`, zero
-  Recorder spam, excluding tending/door-open periods). Surfaces brand-neutral,
-  evidence-based upgrade recommendations (after a 72-hour warmup, plus
-  immediate `P0` leak-sensor reminders for active irrigation and a positive
-  *"no hardware upgrade needed ✓"* confirmation when covered) in a new **My
-  Setup & Hardware Advisor** section on the Field Guide tab and in exported
-  JSON/Markdown grow reports.
-- **Dedicated Lung Room(s) dashboard tab & live KWL / room tuning controls:**
-  Added a capability-gated **Lung Room(s)** dashboard tab (deduplicated by
-  `room_key` across sharing tents) showing arbiter status, participating tents,
-  window contacts, 24-hour room climate sparklines, linked room actuators
-  (KWL/HRV, extract fan, dehumidifier, humidifier, climate, shading covers),
-  and 5 live `CONFIG` `number` entities (`lung_room_max_rh`,
-  `lung_room_min_temp`, `lung_room_max_temp`, and capability-gated
-  `lung_room_min_ventilation` / `lung_room_max_ventilation`) that sync across
-  sharing sibling growboxes without reloading. Added configurable
-  `min_room_ventilation_pct` (hygienic floor during humidification throttling)
-  and `max_room_ventilation_pct` (`P3` comfort/noise ceiling, overridden up to
-  `100%` on `P1` room mold alerts), while slimming the in-tent Lung-Room block
-  to a compact clickable status & moisture-delta summary plus conditional mold
-  alert.
-- **Native Home Assistant Activity Log (`logbook.py`) & Dashboard Activity card:**
-  Added a native `logbook` platform translating compact, anti-spam-debounced
-  `kraut_control_activity` events (dispatched actuator commands, `P0`/`P1`
-  safety alerts, manual override holds, maintenance pauses, phase changes, and
-  run lifecycle actions) into localized reason-annotated entries across all 10
-  languages — visible on device pages, in Home Assistant's Activity view, and in
-  a new 24-hour **Activity** `logbook` section in every growbox cockpit.
-- **Diagnostic breakdown on Climate Stability Score:** `sensor.<name>_climate_stability_score`
-  now exposes `instant_score`, `run_average_score`, `temp_penalty`,
-  `vpd_penalty`, `mold_penalty`, and `limiting_factor` attributes so growers
-  can immediately see why a tent sits below `100%`.
+- **Dedicated Lung Room Dashboard Tab & Live Room Controls:** When you link one
+  or more Lung Rooms, KrautControl now adds a dedicated **Lung Room(s)** tab
+  showing room climate history, participating growboxes, window contacts, room
+  hardware, and live sliders for room temperature, humidity ceiling, and
+  ventilation speed limits (minimum hygienic airflow and maximum comfort speed,
+  with mold-protection alerts still able to boost to `100%`). Shared rooms stay
+  automatically in sync across all linked growboxes, while the growbox cockpit
+  keeps a compact clickable room summary.
+- **Native Home Assistant Activity Log:** KrautControl now logs meaningful
+  actions — fan and light changes, safety alerts, manual overrides, maintenance
+  pauses, phase switches, and run starts/finishes — directly into Home
+  Assistant's Activity feed and device pages, plus a new 24-hour **Activity**
+  card in every growbox cockpit. Small routine nudges and sunrise/sunset ramps
+  are automatically condensed so the log stays easy to read.
+- **My Setup & Hardware Upgrade Advisor:** A new **My Setup & Hardware Advisor**
+  section in the Field Guide (and in exported grow reports) summarizes what your
+  current hardware can control across 10 subsystems. After 72 hours of
+  real-world runtime, it highlights evidence-based, brand-neutral hardware
+  suggestions only when your tent actually hits climate limits (plus an
+  immediate flood-safety reminder if active irrigation has no leak sensor) — or
+  confirms that your current setup already covers your room well.
+- **Live Tent Readings & Target Comparisons in the Field Guide:** The
+  interactive Field Guide now connects directly to your growboxes with a tent
+  switcher for multi-tent setups:
+  - **Targets:** Live *Actual vs. Target* overview for canopy climate, Leaf
+    VPD, light, root-zone/reservoir sensors, drying equilibrium, and curing jars.
+  - **Diagnostics:** Shows the relevant live tent readings right alongside each
+    symptom's *Check First* checklist.
+  - **Calculators:** Compares your slider values against your active phase
+    targets and prefills live tent and Lung-Room readings in one click.
+- **More Field Guide Calculators:** Added a **Night-Spike & Air-Exchange**
+  calculator (predicting lights-off humidity and whether room intake air can
+  dry your tent), an **EC ↔ PPM & Tap/RO Water Mix** calculator, and a reverse
+  **DLI → PPFD** mode on the light calculator.
+- **Expanded Symptom Diagnostics & Schematic Illustrations:** Grew the
+  interactive diagnostics triage from 17 to 27 common indoor issues (including
+  root rot, wind burn, aphids, whiteflies, underwatering, pH lockout,
+  hermaphroditism/"nanners", foxtailing, damping-off, and Sulfur deficiency),
+  added **"Often confused with"** hints on every case, and introduced schematic
+  symptom illustrations both inside the card and in Handbook Chapters 05 and 07.
+- **Dedicated Bilingual Glossary & Search:** Added a 54-term searchable
+  **Glossary** in English and German — accessible both as a toggle inside the
+  Field Guide's **Handbook** tab and as standalone reference pages linked from
+  every handbook chapter.
+- **Optional Read-Only AI Grow Check:** If you link a Home Assistant AI Task
+  entity in **Configure → Optional Auxiliary Sensors**, you can run an on-demand
+  read-only grow check via the `kraut_control.analyze_growbox` action or from
+  the bottom of the Field Guide **Diagnostics** tab. It summarizes your current
+  run data (and optionally a camera snapshot while lights are on — strictly
+  blocked during dark periods) without ever touching your automation or control
+  loop. Completely hidden unless enabled.
+- **Climate Stability Score Breakdown:** The Climate Stability Score sensor now
+  includes breakdown attributes showing instant vs. run-average score,
+  temperature/VPD/mold penalties, and the main limiting factor.
 
 ### Changed
 
-- **Centralized runtime i18n (`i18n.py` + `locale/{en,de}.json`) & consistent EN/DE localization:**
-  Replaced inline `en_*`/`de_*` fields, per-module language conditionals, and
-  hardcoded translation dictionaries across `logbook.py`, `setup_advisor.py`,
-  `frontend/dashboard.py`, and `frontend/field_guide.py` with a zero-dependency
-  JSON localization layer (`i18n.py` + `locale/{en,de}.json`) and focused the
-  integration consistently on maintained English and German translations across
-  `translations/{en,de}.json` and `locale/{en,de}.json` (removing 8 unreviewed
-  machine-translated locale files while keeping the architecture open for future
-  JSON-only community translations).
-- **Field Guide scientific citation upgrade (verified DOIs, inline citations & evidence levels):**
-  Verified every peer-reviewed journal article across all `11` bilingual
-  handbook chapters (`docs/guide/{en,de}/00–10`) against primary Crossref
-  metadata, adding clickable `https://doi.org/...` links, targeted inline
-  `(Author, Year)` citations, `12` new primary references closing gaps in
-  Chapters `01`, `04`, `05`, `07`, and `08` (autoflower genetics, night
-  interruption, controlled dryback, N/P/K dose-response, soilless pH drift,
-  powdery mildew, *HpLVd*, broad/russet mites, trichome maturation, drying
-  kinetics, and postharvest storage), and an explicit **Evidence Level** column
-  in Chapter `09`.
-- **More accurate Climate Stability Score under mold risk & sensor dropouts:**
-  Penalized `instant_score` whenever `condensation_risk` is active or canopy
-  humidity exceeds `effective_max_rh_pct` (preventing near-`100%` scores while
-  breaching mold/AKF ceilings), and froze `stability_score_ema` during brief
-  sensor dropouts instead of pulling the EMA toward `100%`.
-- **Cleaner OptionsFlow with dedicated Camera menu & collapsible sections:**
-  Split **Configure → Camera, WebRTC & Timelapse** into its own top-level
-  options menu item (4-item menu alongside Tuning, Optional Auxiliary Sensors,
-  and Manage Grow Run) and organized **Control, Leaf VPD & Quiet Hours** and
-  **Optional Auxiliary Sensors** with collapsible native Home Assistant
-  sections (auto-expanded when customized), keeping all stored `entry.options`
-  keys flat and 100% backwards-compatible across all 10 locales.
-- **Cleaner dashboard card names & icon+title tabs:** Dashboard `tile`,
-  `gauge`, `sensor`, and `thermostat` cards now display the concise entity name
-  without repeating the growbox/device prefix, multi-container curing sections
-  add per-container subtitle headings, and all dashboard view tabs show both
-  their icon and title (`show_icon_and_title: true`). Updated README
-  screenshots accordingly.
+- **Cleaner Settings Menu:** Moved **Camera, WebRTC & Timelapse** into its own
+  menu item under **Configure** and grouped advanced tuning and auxiliary sensor
+  settings into collapsible sections so day-to-day adjustments are quicker to
+  find.
+- **More Accurate Climate Stability Score:** The stability score now reflects
+  active condensation or mold-ceiling breaches instead of staying near `100%`,
+  and pauses updates during brief sensor dropouts instead of drifting upward.
+- **Verified Scientific References in the Field Guide:** Audited all 11
+  handbook chapters (English and German), adding clickable DOI links, inline
+  citations, 12 new peer-reviewed references, and clear evidence-level ratings
+  in Chapter 09 (*Science vs. Bro-Science*).
+- **Consistent English & German Localization:** Focused the integration on
+  fully maintained English and German translations across settings, entities,
+  Activity Log, dashboard, and Field Guide, removing 8 unreviewed
+  machine-translated languages while keeping the translation files cleanly
+  structured for future community contributions.
+- **Cleaner Dashboard Cards & Tabs:** Simplified dashboard card titles to avoid
+  repeating the growbox name, added per-jar headings for multi-container curing
+  setups, and displayed both icon and label on every dashboard tab.
 
 ## [0.9.2] - 2026-12-11
 
@@ -536,7 +487,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `set_phase_day`, `finish_run`), energy and cost tracking, automation
   triggers/conditions, interactive Repair wizards, and 10 UI languages.
 
-[Unreleased]: https://github.com/manndreas/kraut-control/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/manndreas/kraut-control/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/manndreas/kraut-control/compare/v0.9.2...v0.10.0
+[0.9.2]: https://github.com/manndreas/kraut-control/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/manndreas/kraut-control/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/manndreas/kraut-control/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/manndreas/kraut-control/compare/v0.8.0...v0.8.1
