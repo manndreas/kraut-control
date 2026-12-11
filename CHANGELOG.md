@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Live tent telemetry & Actual-vs.-Target comparisons across the Field Guide:**
+  Upgraded `custom:kraut-control-field-guide-card` with per-tent `tent_contexts`
+  (entity IDs + active effective targets), a compact header tent selector for
+  multi-tent setups, and targeted zero-flicker `set hass()` DOM updates:
+  - **Targets tab:** Live *Actual vs. Target* strip for canopy Temp, RH, Leaf
+    VPD, dew-point spread, DLI/PPFD, per-zone root-zone/reservoir probes
+    (`VWC`/`pH`/`EC`/`H₂O`), and live drying equilibrium / curing jar RH.
+  - **Diagnostics tab:** Symptom-matched live readings shown automatically under
+    **Check First** for every triage case.
+  - **Calculators tab:** Evaluates slider DLI and Leaf VPD against the selected
+    tent's active effective targets and prefills `day_leaf_temp_offset_c` even
+    without an IR leaf probe.
+  - **Cockpit Phase Tip:** Now mirrors leaf-temperature offsets, custom
+    irrigation pulse durations, and custom curing burp thresholds consistently
+    with the Field Guide Targets tab.
 - **Additional Field Guide calculators (2×2 grid):** Expanded the **Calculators**
   tab of `custom:kraut-control-field-guide-card` with a **Night-Spike &
   Air-Exchange (`g/m³`)** calculator (using KrautControl's exact ideal-gas

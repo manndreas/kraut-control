@@ -129,10 +129,10 @@ Sammlung aller **offenen Fragen & Entscheidungen** zum schrittweisen Abarbeiten.
 ### 3.4 Live-Zeltwerte & Ist-vs.-Optimal-Vergleiche im Guide (`#10`)
 
 - **Aufwand / Risiko:** `M` / `Niedrig–Mittel` · **Bezug:** [QA.md #15](../QA.md#15-im-kraut-guide-noch-an-mehr-stellen-aktuelle-einstellungen-und-messwerte-zum-vergleich-mit-den-optimalwerten-anzeigen)
-- [ ] Pro Growbox die relevanten Entity-IDs aus [`dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py) übergeben statt eingefrorener `first_entry`-Snapshots; kompakten **Zelt-Umschalter** im Header von `kraut-control-field-guide-card.js` ergänzen und gezielte DOM-Updates in `set hass()` ohne Flackern/Fokusverlust umsetzen.
-- [ ] **Targets-Tab:** Live-Streifen *Dein Zelt jetzt vs. Ziel* (Temp, rF, Blatt-VPD, Taupunktabstand, DLI/PPFD), Substrat-Istwerte (`VWC`/`pH`/`EC`/`Wassertemp.`) und Live-Trocknungs-/Curing-Fortschritt einbinden.
-- [ ] **Diagnostics-Tab:** Symptom-spezifischen Live-Kontext unter *„Zuerst prüfen“* anzeigen (Temp/VPD/PPFD bei Tacoing, VPD/pH/EC bei Ca-Mangel, rF/Taupunktabstand bei Schimmel, VWC/Wassertemp. bei Wurzelstress).
-- [ ] **Calculators-Tab:** Ergebnisse zusätzlich gegen das aktive Phasen-Ziel des gewählten Zelts bewerten und `day_leaf_temp_offset_c` auch ohne IR-Sensor übernehmen; fehlende Abweichungen im Cockpit-Tipp (`build_phase_tip_markdown`) angleichen.
+- [x] Pro Growbox die relevanten Entity-IDs aus [`dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py) übergeben statt eingefrorener `first_entry`-Snapshots; kompakten **Zelt-Umschalter** im Header von `kraut-control-field-guide-card.js` ergänzen und gezielte DOM-Updates in `set hass()` ohne Flackern/Fokusverlust umsetzen.
+- [x] **Targets-Tab:** Live-Streifen *Dein Zelt jetzt vs. Ziel* (Temp, rF, Blatt-VPD, Taupunktabstand, DLI/PPFD), Substrat-Istwerte (`VWC`/`pH`/`EC`/`Wassertemp.`) und Live-Trocknungs-/Curing-Fortschritt einbinden.
+- [x] **Diagnostics-Tab:** Symptom-spezifischen Live-Kontext unter *„Zuerst prüfen“* anzeigen (Temp/VPD/PPFD bei Tacoing, VPD/pH/EC bei Ca-Mangel, rF/Taupunktabstand bei Schimmel, VWC/Wassertemp. bei Wurzelstress).
+- [x] **Calculators-Tab:** Ergebnisse zusätzlich gegen das aktive Phasen-Ziel des gewählten Zelts bewerten und `day_leaf_temp_offset_c` auch ohne IR-Sensor übernehmen; fehlende Abweichungen im Cockpit-Tipp (`build_phase_tip_markdown`) angleichen.
 
 ### 3.5 Schematische SVG-Symptom-Illustrationen (`#17`)
 

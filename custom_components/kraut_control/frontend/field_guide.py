@@ -778,6 +778,10 @@ def build_phase_tip_markdown(
     autoflower_hours_on: float = DEFAULT_AUTOFLOWER_HOURS_ON,
     carbon_filter_installed: bool = DEFAULT_CARBON_FILTER_INSTALLED,
     propagation_dome_used: bool = False,
+    day_leaf_offset_c: float = DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
+    night_leaf_offset_c: float = DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
+    irrigation_pulses: Sequence[tuple[str, SubstrateType, float]] = (),
+    curing_burp_thresholds: Sequence[tuple[str, float]] = (),
 ) -> str:
     """Build concise phase- & substrate-contextual Markdown tips for a growbox cockpit."""
     lang = normalize_guide_language(language)
@@ -822,6 +826,10 @@ def build_phase_tip_markdown(
         custom_recipe_name=custom_recipe_name,
         carbon_filter_installed=carbon_filter_installed,
         propagation_dome_used=propagation_dome_used,
+        day_leaf_offset_c=day_leaf_offset_c,
+        night_leaf_offset_c=night_leaf_offset_c,
+        irrigation_pulses=irrigation_pulses,
+        curing_burp_thresholds=curing_burp_thresholds,
     )
 
     guidance = _PHASE_GUIDANCE[phase]
@@ -880,6 +888,7 @@ def build_field_guide_card_config(
     propagation_dome_used: bool = False,
     active_entries: Sequence[dict[str, Any]] | None = None,
     live_telemetry: dict[str, float] | None = None,
+    tent_contexts: Sequence[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build configuration for ``custom:kraut-control-field-guide-card``."""
     lang = normalize_guide_language(language)
@@ -907,6 +916,8 @@ def build_field_guide_card_config(
         card["active_entries"] = list(active_entries)
     if live_telemetry:
         card["live_telemetry"] = dict(live_telemetry)
+    if tent_contexts:
+        card["tent_contexts"] = list(tent_contexts)
     return card
 
 
@@ -921,6 +932,7 @@ def build_field_guide_view(
     propagation_dome_used: bool = False,
     active_entries: Sequence[dict[str, Any]] | None = None,
     live_telemetry: dict[str, float] | None = None,
+    tent_contexts: Sequence[dict[str, Any]] | None = None,
     setup_advisor_markdown: str | None = None,
 ) -> dict[str, Any]:
     """Build the dedicated bilingual ``Field Guide`` Lovelace sections view."""
@@ -947,6 +959,7 @@ def build_field_guide_view(
                     propagation_dome_used=propagation_dome_used,
                     active_entries=active_entries,
                     live_telemetry=live_telemetry,
+                    tent_contexts=tent_contexts,
                 ),
             ],
         },

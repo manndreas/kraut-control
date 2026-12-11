@@ -36,8 +36,10 @@ All dashboard generation runs in Python via WebSocket
   `custom:kraut-control-field-guide-card` (27-case leaf-symptom & pest triage
   with confusion pairs, 2×2 calculator grid covering PPFD↔DLI with reverse-DLI,
   Leaf-VPD/dew-point, Night-Spike & `g/m³` air-exchange feasibility, and
-  EC↔PPM + tap/RO water mixing, live-highlighted phase/substrate matrices with
-  active tent override callouts and a quick `60/60` drying & curing checklist,
+  EC↔PPM + tap/RO water mixing, live `hass.states`-backed *Actual vs. Target*
+  comparisons across all tents with a multi-tent selector, symptom-matched live
+  diagnostics context, live-highlighted phase/substrate matrices with active
+  tent override callouts and a quick `60/60` drying & curing checklist,
   searchable 11-chapter summary + 54-term glossary linking to the full
   [English](./guide/en/README.md) and [German](./guide/de/README.md) handbook,
   and live `EN | DE` toggle) alongside a **My Setup & Hardware Advisor**

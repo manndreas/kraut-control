@@ -458,7 +458,12 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     dash_multi = build_dashboard_config(hass)
     guide_card = dash_multi["views"][-1]["sections"][0]["cards"][1]
     assert len(guide_card["active_entries"]) == 2
+    assert len(guide_card["tent_contexts"]) == 2
+    assert guide_card["tent_contexts"][0]["entities"]["temp"].startswith("sensor.")
+    assert guide_card["tent_contexts"][0]["entities"]["ppfd"] == "sensor.fg_ppfd"
+    assert guide_card["tent_contexts"][0]["day_leaf_offset_c"] == -1.5
     assert guide_card["live_telemetry"]["ppfd"] == 650
+    assert guide_card["live_telemetry"]["leaf_offset_c"] == -1.5
 
     await hass.config_entries.async_unload(entry2.entry_id)
     await hass.config_entries.async_remove(entry2.entry_id)

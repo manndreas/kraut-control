@@ -180,7 +180,7 @@ small changes) or promote it into a detailed vertical-slice plan under
 
 ### 10. Live Tent Telemetry & Settings Comparisons Across the Interactive Field Guide
 
-- **Status:** `Idea`
+- **Status:** `Implemented`
 - **Effort:** `M`
 - **Summary:** Upgrade `custom:kraut-control-field-guide-card` from a single
   static `first_entry` snapshot to live `hass.states`-backed comparisons against

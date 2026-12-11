@@ -1862,6 +1862,80 @@
                     ]),
                   }),
                 ]),
+                'tent_contexts': list([
+                  dict({
+                    'day_leaf_offset_c': -1.5,
+                    'entities': dict({
+                      'condensation_risk': 'binary_sensor.snapshot_growbox_condensation_mold_risk',
+                      'dli': 'sensor.snapshot_growbox_daily_light_integral_dli',
+                      'dp_spread': 'sensor.snapshot_growbox_leaf_dew_point_spread',
+                      'drying_eq': 'binary_sensor.snapshot_growbox_drying_equilibrium_reached',
+                      'jars': list([
+                        dict({
+                          'burp_threshold': 64.0,
+                          'name': 'Cure Jar 1',
+                          'rh': 'sensor.cure_jar_1_jar_humidity',
+                        }),
+                      ]),
+                      'rh': 'sensor.snapshot_growbox_canopy_humidity',
+                      'room_rh': 'sensor.basement_room_room_humidity',
+                      'room_temp': 'sensor.basement_room_room_temperature',
+                      'temp': 'sensor.snapshot_growbox_canopy_temperature',
+                      'vpd': 'sensor.snapshot_growbox_leaf_vpd',
+                      'zones': list([
+                        dict({
+                          'name': 'Main Bed',
+                          'substrate': 'coco_rockwool',
+                          'vwc': 'sensor.main_bed_soil_moisture',
+                        }),
+                      ]),
+                    }),
+                    'entry_id': '01KRAUTSNAPSHOTENTRY000000',
+                    'genetics': 'photoperiod',
+                    'name': 'Snapshot Growbox',
+                    'phase': 'early_flower',
+                    'snapshot': dict({
+                      'air_temp_c': 24.5,
+                      'hours_on': 12.0,
+                      'leaf_offset_c': 0.0,
+                      'rh_pct': 50,
+                      'room_rh_pct': 48,
+                      'room_temp_c': 21.0,
+                    }),
+                    'substrates': list([
+                      'coco_rockwool',
+                    ]),
+                    'targets': dict({
+                      'day_temp_c': list([
+                        24.0,
+                        25.0,
+                      ]),
+                      'dli': list([
+                        40.0,
+                        50.0,
+                      ]),
+                      'dp_spread_c': 3.0,
+                      'hours_on': 12.0,
+                      'max_rh_pct': 58.0,
+                      'night_temp_c': list([
+                        20.0,
+                        21.0,
+                      ]),
+                      'ppfd': list([
+                        926,
+                        1157,
+                      ]),
+                      'rh_pct': list([
+                        48.0,
+                        52.0,
+                      ]),
+                      'vpd_kpa': list([
+                        1.2,
+                        1.4,
+                      ]),
+                    }),
+                  }),
+                ]),
                 'type': 'custom:kraut-control-field-guide-card',
               }),
             ]),

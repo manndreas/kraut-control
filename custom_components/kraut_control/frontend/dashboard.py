@@ -24,6 +24,7 @@ from ..const import (
     CONF_DAY_LEAF_TEMP_OFFSET_C,
     CONF_GENETICS_TYPE,
     CONF_NIGHT_LEAF_TEMP_OFFSET_C,
+    CONF_PPFD_SENSOR,
     CONF_PROPAGATION_DOME_USED,
     CONF_PULSE_SECONDS,
     CONF_RECIPE_NAME,
@@ -178,6 +179,46 @@ def _entry_custom_recipe_name(entry: KrautControlConfigEntry) -> str | None:
     return None
 
 
+def _entry_irrigation_pulses(
+    entry: KrautControlConfigEntry,
+) -> list[tuple[str, SubstrateType, float]]:
+    pulses: list[tuple[str, SubstrateType, float]] = []
+    for sub in entry.runtime_data.coordinator.irrigation_zone_subentries:
+        raw_sub = sub.data.get(CONF_SUBSTRATE_TYPE)
+        if isinstance(raw_sub, str) and (sub_enum := _VALID_SUBSTRATES.get(raw_sub)) is not None:
+            zone_name = str(sub.data.get(CONF_ZONE_NAME, sub.title))
+            pulse_s = float(sub.data.get(CONF_PULSE_SECONDS, DEFAULT_PULSE_SECONDS))
+            pulses.append((zone_name, sub_enum, pulse_s))
+    return pulses
+
+
+def _entry_curing_burps(entry: KrautControlConfigEntry) -> list[tuple[str, float]]:
+    return [
+        (
+            str(sub.data.get(CONF_CONTAINER_NAME, sub.title)),
+            float(sub.data.get(CONF_BURP_ALERT_RH_PCT, DEFAULT_CURING_JAR_BURP_RH_PCT)),
+        )
+        for sub in entry.runtime_data.coordinator.curing_container_subentries
+    ]
+
+
+def _entry_effective_targets(entry: KrautControlConfigEntry) -> Any:
+    coord = entry.runtime_data.coordinator
+    if coord.data is not None:
+        return coord.data.snapshot.targets
+    return resolve_effective_targets(
+        coord.stored_state.active_phase,
+        genetics=_entry_genetics(entry),
+        autoflower_hours_on=float(
+            entry.options.get(CONF_AUTOFLOWER_HOURS_ON, DEFAULT_AUTOFLOWER_HOURS_ON)
+        ),
+        carbon_filter_installed=bool(
+            entry.data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)
+        ),
+        propagation_dome_used=bool(entry.options.get(CONF_PROPAGATION_DOME_USED, False)),
+    )
+
+
 def _entry_guide_deviations(entry: KrautControlConfigEntry) -> list[dict[str, str]]:
     coord = entry.runtime_data.coordinator
     phase = coord.stored_state.active_phase
@@ -186,34 +227,7 @@ def _entry_guide_deviations(entry: KrautControlConfigEntry) -> list[dict[str, st
         entry.data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)
     )
     dome_used = bool(entry.options.get(CONF_PROPAGATION_DOME_USED, False))
-    eff_targets = (
-        coord.data.snapshot.targets
-        if coord.data is not None
-        else resolve_effective_targets(
-            phase,
-            genetics=genetics,
-            autoflower_hours_on=float(
-                entry.options.get(CONF_AUTOFLOWER_HOURS_ON, DEFAULT_AUTOFLOWER_HOURS_ON)
-            ),
-            carbon_filter_installed=akf_installed,
-            propagation_dome_used=dome_used,
-        )
-    )
-    irrigation_pulses: list[tuple[str, SubstrateType, float]] = []
-    for sub in coord.irrigation_zone_subentries:
-        raw_sub = sub.data.get(CONF_SUBSTRATE_TYPE)
-        if isinstance(raw_sub, str) and (sub_enum := _VALID_SUBSTRATES.get(raw_sub)) is not None:
-            zone_name = str(sub.data.get(CONF_ZONE_NAME, sub.title))
-            pulse_s = float(sub.data.get(CONF_PULSE_SECONDS, DEFAULT_PULSE_SECONDS))
-            irrigation_pulses.append((zone_name, sub_enum, pulse_s))
-
-    curing_burps: list[tuple[str, float]] = [
-        (
-            str(sub.data.get(CONF_CONTAINER_NAME, sub.title)),
-            float(sub.data.get(CONF_BURP_ALERT_RH_PCT, DEFAULT_CURING_JAR_BURP_RH_PCT)),
-        )
-        for sub in coord.curing_container_subentries
-    ]
+    eff_targets = _entry_effective_targets(entry)
     return compute_tent_guide_deviations(
         phase,
         genetics=genetics,
@@ -227,8 +241,8 @@ def _entry_guide_deviations(entry: KrautControlConfigEntry) -> list[dict[str, st
         night_leaf_offset_c=float(
             entry.options.get(CONF_NIGHT_LEAF_TEMP_OFFSET_C, DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C)
         ),
-        irrigation_pulses=irrigation_pulses,
-        curing_burp_thresholds=curing_burps,
+        irrigation_pulses=_entry_irrigation_pulses(entry),
+        curing_burp_thresholds=_entry_curing_burps(entry),
     )
 
 
@@ -245,6 +259,11 @@ def _entry_live_telemetry(entry: KrautControlConfigEntry) -> dict[str, float] | 
         live["rh_pct"] = round(gb.relative_humidity_pct)
     if gb.temperature_c is not None and gb.leaf_temperature_c is not None:
         live["leaf_offset_c"] = round(gb.leaf_temperature_c - gb.temperature_c, 1)
+    else:
+        live["leaf_offset_c"] = round(
+            float(entry.options.get(CONF_DAY_LEAF_TEMP_OFFSET_C, DEFAULT_DAY_LEAF_TEMP_OFFSET_C)),
+            1,
+        )
     if gb.ppfd_umol is not None and gb.ppfd_umol > 0.0:
         live["ppfd"] = round(gb.ppfd_umol)
     if snap.targets.hours_on > 0.0:
@@ -255,6 +274,120 @@ def _entry_live_telemetry(entry: KrautControlConfigEntry) -> dict[str, float] | 
         if snap.lung_room.relative_humidity_pct is not None:
             live["room_rh_pct"] = round(snap.lung_room.relative_humidity_pct)
     return live or None
+
+
+def _build_tent_guide_context(
+    entity_reg: er.EntityRegistry,
+    entry: KrautControlConfigEntry,
+) -> dict[str, Any]:
+    """Build per-tent entity IDs and active effective targets for live Field Guide comparisons."""
+    coord = entry.runtime_data.coordinator
+    eff = _entry_effective_targets(entry)
+    eid_map: dict[str, Any] = {}
+    for slot, key in (
+        ("temp", "canopy_temperature"),
+        ("rh", "canopy_humidity"),
+        ("vpd", "leaf_vpd"),
+        ("dp_spread", "dew_point_spread"),
+        ("condensation_risk", "condensation_risk"),
+        ("dli", "daily_light_integral"),
+        ("drying_eq", "drying_equilibrium_ready"),
+    ):
+        if (found := _lookup_entity_id(entity_reg, entry.entry_id, key)) is not None:
+            eid_map[slot] = found
+
+    raw_ppfd = entry.options.get(CONF_PPFD_SENSOR)
+    if isinstance(raw_ppfd, str) and raw_ppfd.strip():
+        eid_map["ppfd"] = raw_ppfd.strip()
+
+    if (lung_sub := coord.lung_room_subentry) is not None:
+        for slot, key in (
+            ("room_temp", "lung_room_temperature"),
+            ("room_rh", "lung_room_humidity"),
+        ):
+            if (
+                found := _lookup_entity_id(
+                    entity_reg, entry.entry_id, key, subentry_id=lung_sub.subentry_id
+                )
+            ) is not None:
+                eid_map[slot] = found
+
+    zones: list[dict[str, Any]] = []
+    for irr_sub in coord.irrigation_zone_subentries:
+        z_item: dict[str, Any] = {
+            "name": str(irr_sub.data.get(CONF_ZONE_NAME, irr_sub.title)),
+            "substrate": str(irr_sub.data.get(CONF_SUBSTRATE_TYPE, "")),
+        }
+        for slot, key in (
+            ("vwc", "soil_moisture"),
+            ("ec", "reservoir_ec"),
+            ("ph", "reservoir_ph"),
+            ("water_temp", "reservoir_water_temperature"),
+        ):
+            if (
+                found := _lookup_entity_id(
+                    entity_reg, entry.entry_id, key, subentry_id=irr_sub.subentry_id
+                )
+            ) is not None:
+                z_item[slot] = found
+        if any(k in z_item for k in ("vwc", "ec", "ph", "water_temp")):
+            zones.append(z_item)
+    if zones:
+        eid_map["zones"] = zones
+
+    jars: list[dict[str, Any]] = []
+    for jar_sub in coord.curing_container_subentries:
+        if (
+            jar_rh := _lookup_entity_id(
+                entity_reg,
+                entry.entry_id,
+                "curing_jar_humidity",
+                subentry_id=jar_sub.subentry_id,
+            )
+        ) is not None:
+            jars.append(
+                {
+                    "name": str(jar_sub.data.get(CONF_CONTAINER_NAME, jar_sub.title)),
+                    "rh": jar_rh,
+                    "burp_threshold": float(
+                        jar_sub.data.get(CONF_BURP_ALERT_RH_PCT, DEFAULT_CURING_JAR_BURP_RH_PCT)
+                    ),
+                }
+            )
+    if jars:
+        eid_map["jars"] = jars
+
+    targets_dict: dict[str, Any] = {
+        "day_temp_c": [eff.day_temp_c.low, eff.day_temp_c.high],
+        "night_temp_c": [eff.night_temp_c.low, eff.night_temp_c.high],
+        "rh_pct": [eff.target_rh_pct.low, eff.target_rh_pct.high],
+        "max_rh_pct": eff.effective_max_rh_pct,
+        "dp_spread_c": eff.min_dew_point_spread_c,
+        "hours_on": round(eff.hours_on, 1),
+    }
+    if eff.target_leaf_vpd_kpa is not None:
+        targets_dict["vpd_kpa"] = [eff.target_leaf_vpd_kpa.low, eff.target_leaf_vpd_kpa.high]
+    if eff.target_dli_mol_m2_d is not None:
+        targets_dict["dli"] = [eff.target_dli_mol_m2_d.low, eff.target_dli_mol_m2_d.high]
+    if eff.target_ppfd_umol is not None:
+        targets_dict["ppfd"] = [round(eff.target_ppfd_umol.low), round(eff.target_ppfd_umol.high)]
+
+    ctx: dict[str, Any] = {
+        "entry_id": entry.entry_id,
+        "name": str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME)),
+        "phase": coord.stored_state.active_phase.value,
+        "genetics": _entry_genetics(entry).value,
+        "substrates": [s.value for s in _entry_substrates(entry)],
+        "day_leaf_offset_c": round(
+            float(entry.options.get(CONF_DAY_LEAF_TEMP_OFFSET_C, DEFAULT_DAY_LEAF_TEMP_OFFSET_C)),
+            1,
+        ),
+        "targets": targets_dict,
+        "entities": eid_map,
+    }
+    if (snap := _entry_live_telemetry(entry)) is not None:
+        ctx["snapshot"] = snap
+    return ctx
 
 
 def status_tile_color(status: ControllerStatus | None) -> str:
@@ -413,6 +546,7 @@ def build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
             )
             for e in guide_entries
         ]
+        tent_contexts = [_build_tent_guide_context(entity_reg, e) for e in guide_entries]
         views.append(
             build_field_guide_view(
                 language=language,
@@ -433,6 +567,7 @@ def build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
                 ),
                 active_entries=active_entries,
                 live_telemetry=_entry_live_telemetry(first_entry),
+                tent_contexts=tent_contexts,
                 setup_advisor_markdown=format_setup_advisor_markdown(
                     advisor_reports,
                     language=language,
@@ -1492,6 +1627,20 @@ def _build_growbox_view(
                             propagation_dome_used=bool(
                                 entry.options.get(CONF_PROPAGATION_DOME_USED, False)
                             ),
+                            day_leaf_offset_c=float(
+                                entry.options.get(
+                                    CONF_DAY_LEAF_TEMP_OFFSET_C,
+                                    DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
+                                )
+                            ),
+                            night_leaf_offset_c=float(
+                                entry.options.get(
+                                    CONF_NIGHT_LEAF_TEMP_OFFSET_C,
+                                    DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
+                                )
+                            ),
+                            irrigation_pulses=_entry_irrigation_pulses(entry),
+                            curing_burp_thresholds=_entry_curing_burps(entry),
                         ),
                     },
                 ],

@@ -327,6 +327,24 @@ const UI = {
     footer_prefix: "KrautControl is free & open source · Support development:",
     footer_sponsors: "GitHub Sponsors",
     footer_kofi: "Ko-fi",
+    tent_selector_label: "Live tent",
+    live_now_title: "Live in {tent} vs. active target",
+    live_diag_title: "Live readings for this check ({tent})",
+    live_in_band: "In band",
+    live_watch: "Borderline",
+    live_out: "Out of band",
+    live_target_prefix: "Target",
+    live_substrate_title: "Live root-zone / reservoir probes",
+    live_postharvest_title: "Live drying & curing telemetry",
+    live_eq_ready: "Equilibrium reached ✓",
+    live_eq_pending: "Drying in progress",
+    live_burp_due: "Burp needed",
+    live_jar_ok: "In curing range",
+    calc_tent_in: "Matches {tent} target ({band}) ✓",
+    calc_tent_low: "Below {tent} target ({band})",
+    calc_tent_high: "Above {tent} target ({band})",
+    condensation_on: "Condensation risk ACTIVE!",
+    condensation_off: "No condensation risk",
   },
   de: {
     title: "Kraut-Praxis-Guide",
@@ -447,6 +465,24 @@ const UI = {
     footer_prefix: "KrautControl ist kostenlos & Open Source · Entwicklung unterstützen:",
     footer_sponsors: "GitHub Sponsors",
     footer_kofi: "Ko-fi",
+    tent_selector_label: "Live-Zelt",
+    live_now_title: "Live in {tent} vs. aktives Ziel",
+    live_diag_title: "Passende Live-Werte zum Prüfen ({tent})",
+    live_in_band: "Im Band",
+    live_watch: "Knapp",
+    live_out: "Außerhalb",
+    live_target_prefix: "Ziel",
+    live_substrate_title: "Live-Wurzelzonen- & Tank-Sensoren",
+    live_postharvest_title: "Live-Trocknung & Curing",
+    live_eq_ready: "Gleichgewicht erreicht ✓",
+    live_eq_pending: "Trocknung läuft",
+    live_burp_due: "Lüften (Burp) nötig",
+    live_jar_ok: "Im Curing-Fenster",
+    calc_tent_in: "Im Zielband von {tent} ({band}) ✓",
+    calc_tent_low: "Unter Zielband von {tent} ({band})",
+    calc_tent_high: "Über Zielband von {tent} ({band})",
+    condensation_on: "Kondensationsrisiko AKTIV!",
+    condensation_off: "Kein Kondensationsrisiko",
   },
 };
 
@@ -2323,6 +2359,36 @@ const GLOSSARY_TERMS = [
   }
 ];
 
+const SYMPTOM_LIVE_GROUPS = {
+  light_stress: "light_heat",
+  foxtailing: "light_heat",
+  ca_def: "nutrients_vpd",
+  ph_fluct: "nutrients_vpd",
+  fe_lock: "nutrients_vpd",
+  mg_def: "nutrients_vpd",
+  k_def: "nutrients_vpd",
+  n_def: "nutrients_vpd",
+  p_def: "nutrients_vpd",
+  s_def: "nutrients_vpd",
+  ec_burn: "nutrients_vpd",
+  n_tox: "nutrients_vpd",
+  botrytis: "mold",
+  pm: "mold",
+  damping_off: "mold",
+  overwater: "roots",
+  underwater: "roots",
+  pythium: "roots",
+  mites: "pests",
+  broad_mites: "pests",
+  thrips: "pests",
+  aphids: "pests",
+  whiteflies: "pests",
+  gnats: "pests",
+  wind_burn: "light_heat",
+  hermie: "light_heat",
+  hlvd: "roots",
+};
+
 function esc(val) {
   return String(val ?? "")
     .replace(/&/g, "&amp;")
@@ -2392,6 +2458,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
     this._geneticsManual = false;
     this._tab = "diagnostics";
     this._handbookMode = "chapters";
+    this._selectedTentIdx = 0;
     this._zoneId = "lower";
     this._symptomId = "n_def";
     this._genetics = "photoperiod";
@@ -2436,7 +2503,359 @@ class KrautControlFieldGuideCard extends HTMLElement {
       if (detected !== this._lang) {
         this._lang = detected;
         this._render();
+        return;
       }
+    }
+    this._updateLiveDom();
+  }
+
+  _tentContexts() {
+    return Array.isArray(this._config.tent_contexts)
+      ? this._config.tent_contexts
+      : [];
+  }
+
+  _activeTent() {
+    const list = this._tentContexts();
+    if (!list.length) return null;
+    if (this._selectedTentIdx >= list.length || this._selectedTentIdx < 0) {
+      this._selectedTentIdx = 0;
+    }
+    return list[this._selectedTentIdx];
+  }
+
+  _readNumEntity(entityId) {
+    if (!entityId || !this._hass || !this._hass.states) return null;
+    const st = this._hass.states[entityId];
+    if (!st || st.state === "unavailable" || st.state === "unknown") return null;
+    const n = Number(st.state);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  _readBoolEntity(entityId) {
+    if (!entityId || !this._hass || !this._hass.states) return null;
+    const st = this._hass.states[entityId];
+    if (!st || st.state === "unavailable" || st.state === "unknown") return null;
+    return st.state === "on";
+  }
+
+  _readLive(ctx) {
+    if (!ctx) return null;
+    const e = ctx.entities || {};
+    const snap = ctx.snapshot || {};
+    const temp = this._readNumEntity(e.temp) ?? (Number.isFinite(snap.air_temp_c) ? snap.air_temp_c : null);
+    const rh = this._readNumEntity(e.rh) ?? (Number.isFinite(snap.rh_pct) ? snap.rh_pct : null);
+    const vpd = this._readNumEntity(e.vpd);
+    const dpSpread = this._readNumEntity(e.dp_spread);
+    const condRisk = this._readBoolEntity(e.condensation_risk);
+    const dli = this._readNumEntity(e.dli);
+    const ppfd = this._readNumEntity(e.ppfd) ?? (Number.isFinite(snap.ppfd) ? snap.ppfd : null);
+    const dryingEq = this._readBoolEntity(e.drying_eq);
+    const roomTemp = this._readNumEntity(e.room_temp) ?? (Number.isFinite(snap.room_temp_c) ? snap.room_temp_c : null);
+    const roomRh = this._readNumEntity(e.room_rh) ?? (Number.isFinite(snap.room_rh_pct) ? snap.room_rh_pct : null);
+    const leafOffset = Number.isFinite(snap.leaf_offset_c)
+      ? snap.leaf_offset_c
+      : Number.isFinite(ctx.day_leaf_offset_c)
+        ? ctx.day_leaf_offset_c
+        : -1.5;
+    const zones = (Array.isArray(e.zones) ? e.zones : []).map((z) => ({
+      name: z.name,
+      substrate: z.substrate,
+      vwc: this._readNumEntity(z.vwc),
+      ec: this._readNumEntity(z.ec),
+      ph: this._readNumEntity(z.ph),
+      waterTemp: this._readNumEntity(z.water_temp),
+    }));
+    const jars = (Array.isArray(e.jars) ? e.jars : []).map((j) => ({
+      name: j.name,
+      rh: this._readNumEntity(j.rh),
+      burpThreshold: j.burp_threshold ?? 64,
+    }));
+    return {
+      temp,
+      rh,
+      vpd,
+      dpSpread,
+      condRisk,
+      dli,
+      ppfd,
+      dryingEq,
+      roomTemp,
+      roomRh,
+      leafOffset,
+      hoursOn: ctx.targets?.hours_on ?? snap.hours_on ?? null,
+      zones,
+      jars,
+    };
+  }
+
+  _bandClass(val, band, margin) {
+    if (!Array.isArray(band) || band.length < 2 || !Number.isFinite(val)) return "badge-soft";
+    if (val >= band[0] && val <= band[1]) return "badge-ok";
+    if (val >= band[0] - margin && val <= band[1] + margin) return "badge-warn";
+    return "badge-danger";
+  }
+
+  _renderLiveChip(label, valStr, targetStr, cls) {
+    return `
+      <div class="live-chip">
+        <div class="live-chip-head">
+          <span>${esc(label)}</span>
+          <span class="badge ${cls}">${esc(valStr)}</span>
+        </div>
+        ${targetStr ? `<div class="hint">${esc(targetStr)}</div>` : ""}
+      </div>
+    `;
+  }
+
+  _renderTargetsLiveHtml(t, lang) {
+    const ctx = this._activeTent();
+    if (!ctx) return "";
+    const live = this._readLive(ctx);
+    if (!live) return "";
+    const tgt = ctx.targets || {};
+    const chips = [];
+    if (live.temp !== null) {
+      const band = tgt.day_temp_c;
+      const tStr = band ? `${t.live_target_prefix}: ${fmtNum(band[0], lang, 1)}–${fmtNum(band[1], lang, 1)} °C` : "";
+      chips.push(
+        this._renderLiveChip(
+          t.calc_air_temp.replace(" (°C)", ""),
+          `${fmtNum(live.temp, lang, 1)} °C`,
+          tStr,
+          this._bandClass(live.temp, band, 1.5),
+        ),
+      );
+    }
+    if (live.rh !== null) {
+      const band = tgt.rh_pct;
+      const cls =
+        Number.isFinite(tgt.max_rh_pct) && live.rh > tgt.max_rh_pct
+          ? "badge-danger"
+          : this._bandClass(live.rh, band, 5);
+      const tStr = band ? `${t.live_target_prefix}: ${fmtNum(band[0], lang, 0)}–${fmtNum(band[1], lang, 0)}%` : "";
+      chips.push(this._renderLiveChip(t.col_rh, `${fmtNum(live.rh, lang, 0)}%`, tStr, cls));
+    }
+    if (live.vpd !== null) {
+      const band = tgt.vpd_kpa;
+      const tStr = band ? `${t.live_target_prefix}: ${fmtNum(band[0], lang, 2)}–${fmtNum(band[1], lang, 2)} kPa` : "";
+      chips.push(
+        this._renderLiveChip(
+          t.col_vpd,
+          `${fmtNum(live.vpd, lang, 2)} kPa`,
+          tStr,
+          this._bandClass(live.vpd, band, 0.2),
+        ),
+      );
+    }
+    if (live.dpSpread !== null) {
+      const minSp = tgt.dp_spread_c ?? 2.5;
+      const cls = live.dpSpread >= minSp ? "badge-ok" : live.dpSpread >= minSp - 0.8 ? "badge-warn" : "badge-danger";
+      chips.push(
+        this._renderLiveChip(
+          t.calc_dp_spread,
+          `${fmtNum(live.dpSpread, lang, 1)} °C`,
+          `${t.live_target_prefix}: ≥ ${fmtNum(minSp, lang, 1)} °C`,
+          cls,
+        ),
+      );
+    }
+    if (live.dli !== null) {
+      const band = tgt.dli;
+      const tStr = band ? `${t.live_target_prefix}: ${fmtNum(band[0], lang, 0)}–${fmtNum(band[1], lang, 0)}` : "";
+      chips.push(
+        this._renderLiveChip(
+          t.col_dli,
+          `${fmtNum(live.dli, lang, 1)} mol/m²/d`,
+          tStr,
+          this._bandClass(live.dli, band, 5),
+        ),
+      );
+    }
+    if (live.ppfd !== null) {
+      const band = tgt.ppfd;
+      const tStr = band ? `${t.live_target_prefix}: ${band[0]}–${band[1]}` : "";
+      chips.push(
+        this._renderLiveChip(
+          t.col_ppfd,
+          `${Math.round(live.ppfd)} µmol`,
+          tStr,
+          this._bandClass(live.ppfd, band, 100),
+        ),
+      );
+    }
+
+    const subChips = [];
+    for (const z of live.zones) {
+      if (z.vwc !== null) {
+        subChips.push(this._renderLiveChip(`${z.name} · VWC`, `${fmtNum(z.vwc, lang, 1)}%`, "", "badge-soft"));
+      }
+      if (z.ph !== null) {
+        const phBand = z.substrate === "coco_rockwool" ? [5.6, 6.2] : [6.0, 6.8];
+        subChips.push(
+          this._renderLiveChip(
+            `${z.name} · pH`,
+            fmtNum(z.ph, lang, 2),
+            `${t.live_target_prefix}: ${fmtNum(phBand[0], lang, 1)}–${fmtNum(phBand[1], lang, 1)}`,
+            this._bandClass(z.ph, phBand, 0.3),
+          ),
+        );
+      }
+      if (z.ec !== null) {
+        subChips.push(this._renderLiveChip(`${z.name} · EC`, `${fmtNum(z.ec, lang, 2)} mS/cm`, "", "badge-soft"));
+      }
+      if (z.waterTemp !== null) {
+        subChips.push(
+          this._renderLiveChip(
+            `${z.name} · H₂O`,
+            `${fmtNum(z.waterTemp, lang, 1)} °C`,
+            `${t.live_target_prefix}: 18–22 °C`,
+            this._bandClass(z.waterTemp, [18, 22], 2),
+          ),
+        );
+      }
+    }
+
+    const postChips = [];
+    if (ctx.phase === "drying" && live.dryingEq !== null) {
+      postChips.push(
+        this._renderLiveChip(
+          "60/60",
+          live.dryingEq ? t.live_eq_ready : t.live_eq_pending,
+          "",
+          live.dryingEq ? "badge-ok" : "badge-soft",
+        ),
+      );
+    }
+    for (const j of live.jars) {
+      if (j.rh !== null) {
+        const cls = j.rh >= j.burpThreshold ? "badge-danger" : this._bandClass(j.rh, [58, 62], 2);
+        const note = j.rh >= j.burpThreshold ? t.live_burp_due : t.live_jar_ok;
+        postChips.push(this._renderLiveChip(j.name, `${fmtNum(j.rh, lang, 1)}%`, note, cls));
+      }
+    }
+
+    if (!chips.length && !subChips.length && !postChips.length) return "";
+    return `
+      <div class="live-box">
+        <div class="panel-title" style="margin-bottom: 8px;">⚡ ${esc(t.live_now_title.replace("{tent}", ctx.name))}</div>
+        ${chips.length ? `<div class="live-grid">${chips.join("")}</div>` : ""}
+        ${subChips.length ? `<div class="hint" style="margin: 8px 0 4px; font-weight: 600;">${esc(t.live_substrate_title)}</div><div class="live-grid">${subChips.join("")}</div>` : ""}
+        ${postChips.length ? `<div class="hint" style="margin: 8px 0 4px; font-weight: 600;">${esc(t.live_postharvest_title)}</div><div class="live-grid">${postChips.join("")}</div>` : ""}
+      </div>
+    `;
+  }
+
+  _renderDiagLiveHtml(symptomId, t, lang) {
+    const ctx = this._activeTent();
+    if (!ctx) return "";
+    const live = this._readLive(ctx);
+    if (!live) return "";
+    const grp = SYMPTOM_LIVE_GROUPS[symptomId] || "light_heat";
+    const tgt = ctx.targets || {};
+    const chips = [];
+
+    if (grp === "light_heat") {
+      if (live.temp !== null) {
+        chips.push(this._renderLiveChip(t.calc_air_temp.replace(" (°C)", ""), `${fmtNum(live.temp, lang, 1)} °C`, "", this._bandClass(live.temp, tgt.day_temp_c, 1.5)));
+      }
+      if (live.vpd !== null) {
+        chips.push(this._renderLiveChip(t.col_vpd, `${fmtNum(live.vpd, lang, 2)} kPa`, "", this._bandClass(live.vpd, tgt.vpd_kpa, 0.2)));
+      }
+      if (live.ppfd !== null) {
+        chips.push(this._renderLiveChip(t.col_ppfd, `${Math.round(live.ppfd)} µmol`, "", this._bandClass(live.ppfd, tgt.ppfd, 100)));
+      } else if (live.dli !== null) {
+        chips.push(this._renderLiveChip(t.col_dli, `${fmtNum(live.dli, lang, 1)} mol/m²/d`, "", this._bandClass(live.dli, tgt.dli, 5)));
+      }
+    } else if (grp === "nutrients_vpd") {
+      if (live.vpd !== null) {
+        chips.push(this._renderLiveChip(t.col_vpd, `${fmtNum(live.vpd, lang, 2)} kPa`, "", this._bandClass(live.vpd, tgt.vpd_kpa, 0.2)));
+      }
+      for (const z of live.zones) {
+        if (z.ph !== null) {
+          const phBand = z.substrate === "coco_rockwool" ? [5.6, 6.2] : [6.0, 6.8];
+          chips.push(this._renderLiveChip(`${z.name} · pH`, fmtNum(z.ph, lang, 2), "", this._bandClass(z.ph, phBand, 0.3)));
+        }
+        if (z.ec !== null) {
+          chips.push(this._renderLiveChip(`${z.name} · EC`, `${fmtNum(z.ec, lang, 2)} mS/cm`, "", "badge-soft"));
+        }
+      }
+    } else if (grp === "mold") {
+      if (live.rh !== null) {
+        const cls = Number.isFinite(tgt.max_rh_pct) && live.rh > tgt.max_rh_pct ? "badge-danger" : this._bandClass(live.rh, tgt.rh_pct, 5);
+        chips.push(this._renderLiveChip(t.col_rh, `${fmtNum(live.rh, lang, 0)}%`, "", cls));
+      }
+      if (live.dpSpread !== null) {
+        const minSp = tgt.dp_spread_c ?? 2.5;
+        chips.push(this._renderLiveChip(t.calc_dp_spread, `${fmtNum(live.dpSpread, lang, 1)} °C`, "", live.dpSpread >= minSp ? "badge-ok" : "badge-danger"));
+      }
+      if (live.condRisk !== null) {
+        chips.push(this._renderLiveChip("Dew / Mold", live.condRisk ? t.condensation_on : t.condensation_off, "", live.condRisk ? "badge-danger" : "badge-ok"));
+      }
+    } else if (grp === "roots") {
+      for (const z of live.zones) {
+        if (z.vwc !== null) {
+          chips.push(this._renderLiveChip(`${z.name} · VWC`, `${fmtNum(z.vwc, lang, 1)}%`, "", "badge-soft"));
+        }
+        if (z.waterTemp !== null) {
+          chips.push(this._renderLiveChip(`${z.name} · H₂O`, `${fmtNum(z.waterTemp, lang, 1)} °C`, "", this._bandClass(z.waterTemp, [18, 22], 2)));
+        }
+      }
+      if (!chips.length && live.temp !== null) {
+        chips.push(this._renderLiveChip(t.calc_air_temp.replace(" (°C)", ""), `${fmtNum(live.temp, lang, 1)} °C`, "", this._bandClass(live.temp, tgt.day_temp_c, 1.5)));
+      }
+    } else if (grp === "pests") {
+      if (live.temp !== null) {
+        chips.push(this._renderLiveChip(t.calc_air_temp.replace(" (°C)", ""), `${fmtNum(live.temp, lang, 1)} °C`, "", this._bandClass(live.temp, tgt.day_temp_c, 1.5)));
+      }
+      if (live.rh !== null) {
+        chips.push(this._renderLiveChip(t.col_rh, `${fmtNum(live.rh, lang, 0)}%`, "", this._bandClass(live.rh, tgt.rh_pct, 5)));
+      }
+    }
+
+    if (!chips.length) return "";
+    return `
+      <div class="live-diag-box">
+        <div class="hint" style="font-weight: 600; margin-bottom: 6px;">⚡ ${esc(t.live_diag_title.replace("{tent}", ctx.name))}</div>
+        <div class="live-grid">${chips.join("")}</div>
+      </div>
+    `;
+  }
+
+  _tentBandCompare(val, band, unit, decimals, t, lang) {
+    const ctx = this._activeTent();
+    if (!ctx || !Array.isArray(band) || band.length < 2 || !Number.isFinite(val)) return null;
+    const bandStr = `${fmtNum(band[0], lang, decimals)}–${fmtNum(band[1], lang, decimals)} ${unit}`.trim();
+    if (val < band[0]) {
+      return {
+        text: t.calc_tent_low.replace("{tent}", ctx.name).replace("{band}", bandStr),
+        cls: "badge-warn",
+      };
+    }
+    if (val > band[1]) {
+      return {
+        text: t.calc_tent_high.replace("{tent}", ctx.name).replace("{band}", bandStr),
+        cls: "badge-warn",
+      };
+    }
+    return {
+      text: t.calc_tent_in.replace("{tent}", ctx.name).replace("{band}", bandStr),
+      cls: "badge-ok",
+    };
+  }
+
+  _updateLiveDom() {
+    const root = this.shadowRoot;
+    if (!root) return;
+    const lang = this._lang;
+    const t = UI[lang];
+    const targetSlot = root.querySelector('[data-live-slot="targets-bar"]');
+    if (targetSlot) {
+      targetSlot.innerHTML = this._renderTargetsLiveHtml(t, lang);
+    }
+    const diagSlot = root.querySelector('[data-live-slot="diag-live"]');
+    if (diagSlot) {
+      diagSlot.innerHTML = this._renderDiagLiveHtml(this._symptomId, t, lang);
     }
   }
 
@@ -2532,6 +2951,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
           </div>
           <p class="result-text"><strong>${esc(t.diag_why)}:</strong> ${esc(symptom.why[lang])}</p>
           <div class="result-subhead">${esc(t.diag_check)}</div>
+          <div data-live-slot="diag-live">${this._renderDiagLiveHtml(symptom.id, t, lang)}</div>
           <ul class="clean-list">${checkItems}</ul>
           <div class="result-subhead">${esc(t.diag_action)}</div>
           <p class="result-text">${esc(symptom.action[lang])}</p>
@@ -2595,10 +3015,29 @@ class KrautControlFieldGuideCard extends HTMLElement {
           .replace("{ro}", String(mix.roPct))
           .replace("{ec}", fmtNum(this._baseEc, lang, 2));
 
-    const hasLive =
-      this._config.live_telemetry &&
-      typeof this._config.live_telemetry === "object" &&
-      Object.keys(this._config.live_telemetry).length > 0;
+    const activeCtx = this._activeTent();
+    const dliTentBadge = this._tentBandCompare(
+      dli,
+      activeCtx?.targets?.dli,
+      "mol/m²/d",
+      0,
+      t,
+      lang,
+    );
+    const vpdTentBadge = this._tentBandCompare(
+      m.leafVpd,
+      activeCtx?.targets?.vpd_kpa,
+      "kPa",
+      2,
+      t,
+      lang,
+    );
+    const hasLive = Boolean(
+      activeCtx ||
+        (this._config.live_telemetry &&
+          typeof this._config.live_telemetry === "object" &&
+          Object.keys(this._config.live_telemetry).length > 0),
+    );
     const liveBtn = hasLive
       ? `<button class="mini-btn" id="btn-load-live">⚡ ${esc(t.calc_load_live)}</button>`
       : "";
@@ -2656,6 +3095,11 @@ class KrautControlFieldGuideCard extends HTMLElement {
           </div>
           <div class="status-row">
             <span id="out-dli-badge" class="badge ${dliState.cls}">${esc(dliState.text)}</span>
+            ${
+              dliTentBadge
+                ? `<span id="out-dli-tent-badge" class="badge ${dliTentBadge.cls}">${esc(dliTentBadge.text)}</span>`
+                : ""
+            }
           </div>
         </div>
 
@@ -2700,6 +3144,11 @@ class KrautControlFieldGuideCard extends HTMLElement {
           <div class="status-row">
             <span id="out-vpd-badge" class="badge ${vpdState.cls}">${esc(vpdState.text)}</span>
             <span id="out-mold-badge" class="badge ${moldState.cls}">${esc(moldState.text)}</span>
+            ${
+              vpdTentBadge
+                ? `<span id="out-vpd-tent-badge" class="badge ${vpdTentBadge.cls}">${esc(vpdTentBadge.text)}</span>`
+                : ""
+            }
           </div>
         </div>
 
@@ -2859,6 +3308,16 @@ class KrautControlFieldGuideCard extends HTMLElement {
     );
     setHtml("out-lux", `${luxEst.toLocaleString(locale)} <small>lx</small>`);
     setBadge("out-dli-badge", dliState);
+    const activeCtx = this._activeTent();
+    const dliTentBadge = this._tentBandCompare(
+      dli,
+      activeCtx?.targets?.dli,
+      "mol/m²/d",
+      0,
+      t,
+      lang,
+    );
+    if (dliTentBadge) setBadge("out-dli-tent-badge", dliTentBadge);
 
     setText("out-air-temp", `${fmtNum(this._airTemp, lang, 1)} °C`);
     setText("out-rh", `${this._rh}%`);
@@ -2872,6 +3331,15 @@ class KrautControlFieldGuideCard extends HTMLElement {
     setHtml("out-spread", `${fmtNum(m.spreadC, lang, 1)} <small>°C</small>`);
     setBadge("out-vpd-badge", vpdState);
     setBadge("out-mold-badge", moldState);
+    const vpdTentBadge = this._tentBandCompare(
+      m.leafVpd,
+      activeCtx?.targets?.vpd_kpa,
+      "kPa",
+      2,
+      t,
+      lang,
+    );
+    if (vpdTentBadge) setBadge("out-vpd-tent-badge", vpdTentBadge);
 
     setText("out-night-temp", `${fmtNum(this._nightTemp, lang, 1)} °C`);
     setText("out-room-temp", `${fmtNum(this._roomTemp, lang, 1)} °C`);
@@ -3041,6 +3509,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
 
     return `
       <div class="section-block">
+        <div data-live-slot="targets-bar">${this._renderTargetsLiveHtml(t, lang)}</div>
         ${deviationsHtml}
         <div class="targets-bar">
           <div class="panel-title">${esc(t.targets_phases)}</div>
@@ -3574,6 +4043,48 @@ class KrautControlFieldGuideCard extends HTMLElement {
         .footer-link:hover {
           color: var(--primary-color, #03a9f4);
         }
+        .header-controls {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          flex-wrap: wrap;
+        }
+        .tent-select {
+          border: 1px solid var(--divider-color, rgba(127,127,127,0.35));
+          background: var(--secondary-background-color, rgba(127,127,127,0.08));
+          color: var(--primary-text-color);
+          border-radius: 999px;
+          padding: 4px 10px;
+          font-size: 0.8rem;
+          font-weight: 600;
+        }
+        .live-box, .live-diag-box {
+          margin-bottom: 12px;
+          padding: 10px 12px;
+          border-radius: 10px;
+          border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 35%, transparent);
+          background: color-mix(in srgb, var(--primary-color, #03a9f4) 6%, transparent);
+        }
+        .live-diag-box { margin: 6px 0 8px; }
+        .live-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+          gap: 8px;
+        }
+        .live-chip {
+          padding: 6px 8px;
+          border-radius: 8px;
+          background: var(--ha-card-background, var(--card-background-color, rgba(127,127,127,0.08)));
+          border: 1px solid var(--divider-color, rgba(127,127,127,0.2));
+        }
+        .live-chip-head {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          gap: 6px;
+          font-size: 0.78rem;
+          font-weight: 600;
+        }
       </style>
       <ha-card>
         <div class="header">
@@ -3581,9 +4092,21 @@ class KrautControlFieldGuideCard extends HTMLElement {
             <div class="title">${esc(t.title)}</div>
             <div class="subtitle">${esc(t.subtitle)}</div>
           </div>
-          <div class="lang-switch" role="group" aria-label="Language">
-            <button class="lang-btn ${lang === "en" ? "active" : ""}" data-lang="en">EN</button>
-            <button class="lang-btn ${lang === "de" ? "active" : ""}" data-lang="de">DE</button>
+          <div class="header-controls">
+            ${
+              this._tentContexts().length >= 2
+                ? `<select id="sel-tent" class="tent-select" aria-label="${esc(t.tent_selector_label)}">${this._tentContexts()
+                    .map(
+                      (c, idx) =>
+                        `<option value="${idx}" ${idx === this._selectedTentIdx ? "selected" : ""}>${esc(c.name)}</option>`,
+                    )
+                    .join("")}</select>`
+                : ""
+            }
+            <div class="lang-switch" role="group" aria-label="Language">
+              <button class="lang-btn ${lang === "en" ? "active" : ""}" data-lang="en">EN</button>
+              <button class="lang-btn ${lang === "de" ? "active" : ""}" data-lang="de">DE</button>
+            </div>
           </div>
         </div>
         <div class="tab-bar" role="tablist">${tabsHtml}</div>
@@ -3668,35 +4191,54 @@ class KrautControlFieldGuideCard extends HTMLElement {
       });
     });
 
+    const selTent = root.getElementById("sel-tent");
+    if (selTent) {
+      selTent.addEventListener("change", () => {
+        const idx = Number(selTent.value);
+        if (Number.isInteger(idx) && idx >= 0) {
+          this._selectedTentIdx = idx;
+          this._render();
+        }
+      });
+    }
+
     const loadLiveBtn = root.getElementById("btn-load-live");
     if (loadLiveBtn) {
       loadLiveBtn.addEventListener("click", () => {
-        const live = this._config.live_telemetry;
-        if (!live || typeof live !== "object") return;
+        const ctx = this._activeTent();
+        const live = ctx ? this._readLive(ctx) : null;
+        const fallback = this._config.live_telemetry || {};
         const clamp = (v, lo, hi, step) => {
           const snapped = Math.round(v / step) * step;
           return Math.min(hi, Math.max(lo, Number(snapped.toFixed(2))));
         };
-        if (Number.isFinite(live.air_temp_c)) {
-          this._airTemp = clamp(live.air_temp_c, 14, 34, 0.5);
+        const airTemp = live?.temp ?? fallback.air_temp_c;
+        const rhPct = live?.rh ?? fallback.rh_pct;
+        const leafOffset = live?.leafOffset ?? fallback.leaf_offset_c;
+        const ppfd = live?.ppfd ?? fallback.ppfd;
+        const hoursOn = live?.hoursOn ?? fallback.hours_on;
+        const roomTemp = live?.roomTemp ?? fallback.room_temp_c;
+        const roomRh = live?.roomRh ?? fallback.room_rh_pct;
+        if (Number.isFinite(airTemp)) {
+          this._airTemp = clamp(airTemp, 14, 34, 0.5);
         }
-        if (Number.isFinite(live.rh_pct)) {
-          this._rh = clamp(live.rh_pct, 30, 85, 1);
+        if (Number.isFinite(rhPct)) {
+          this._rh = clamp(rhPct, 30, 85, 1);
         }
-        if (Number.isFinite(live.leaf_offset_c)) {
-          this._leafOffset = clamp(live.leaf_offset_c, -3, 1, 0.5);
+        if (Number.isFinite(leafOffset)) {
+          this._leafOffset = clamp(leafOffset, -3, 1, 0.5);
         }
-        if (Number.isFinite(live.ppfd)) {
-          this._ppfd = clamp(live.ppfd, 100, 1400, 10);
+        if (Number.isFinite(ppfd)) {
+          this._ppfd = clamp(ppfd, 100, 1400, 10);
         }
-        if (Number.isFinite(live.hours_on)) {
-          this._hours = clamp(live.hours_on, 6, 24, 1);
+        if (Number.isFinite(hoursOn)) {
+          this._hours = clamp(hoursOn, 6, 24, 1);
         }
-        if (Number.isFinite(live.room_temp_c)) {
-          this._roomTemp = clamp(live.room_temp_c, 12, 30, 0.5);
+        if (Number.isFinite(roomTemp)) {
+          this._roomTemp = clamp(roomTemp, 12, 30, 0.5);
         }
-        if (Number.isFinite(live.room_rh_pct)) {
-          this._roomRh = clamp(live.room_rh_pct, 25, 85, 1);
+        if (Number.isFinite(roomRh)) {
+          this._roomRh = clamp(roomRh, 25, 85, 1);
         }
         this._render();
       });
