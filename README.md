@@ -6,7 +6,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/manndreas/kraut-control/ci.yml?branch=main&label=CI)](https://github.com/manndreas/kraut-control/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/manndreas/kraut-control)](https://github.com/manndreas/kraut-control/blob/main/LICENSE)
 
-![KrautControl banner](./custom_components/kraut_control/brand/logo-banner-flipped.png)
+![KrautControl banner](./docs/images/logo-banner-flipped.png)
 
 **The physics-aware autopilot for indoor growboxes in Home Assistant.**
 
