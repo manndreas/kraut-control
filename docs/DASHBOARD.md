@@ -34,7 +34,8 @@ All dashboard generation runs in Python via WebSocket
 - **Built-In Bilingual Field Guide Tab (`field-guide`):** Automatically
   appended when enabled (default: on), hosting the zero-dependency interactive
   `custom:kraut-control-field-guide-card` (27-case leaf-symptom & pest triage
-  with confusion pairs, 2×2 calculator grid covering PPFD↔DLI with reverse-DLI,
+  with schematic SVG illustrations, plant-zone indicator, and confusion pairs,
+  2×2 calculator grid covering PPFD↔DLI with reverse-DLI,
   Leaf-VPD/dew-point, Night-Spike & `g/m³` air-exchange feasibility, and
   EC↔PPM + tap/RO water mixing, live `hass.states`-backed *Actual vs. Target*
   comparisons across all tents with a multi-tent selector, symptom-matched live

@@ -71,6 +71,8 @@ Denselben Ablauf findest du auch als **interaktiven 2-Klick-Helfer** im Home-Ass
 
 ## Schnellreferenz — Mängel, Überschüsse & Umweltstress
 
+![Schematische Übersicht typischer Indoor-Stress-, Schädlings- und Schimmelmuster](../../images/guide/diagnostics-patterns-overview.svg)
+
 | Sichtbares Zeichen | Wahrscheinlichste Ursache | Erster Check | Korrektur |
 | --- | --- | --- | --- |
 | **Untere Blätter gleichmäßig gelb** | `N`-Mangel | Gieß-EC & Blütewoche | Ausgewogenes Vegi-/Blüte-`N` moderat erhöhen (leichtes Aufhellen in den letzten 2 Blütewochen ist normal) |

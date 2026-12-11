@@ -60,6 +60,8 @@ Bei mineralischen Düngern gilt eine goldene Regel: **niemals Konzentrate unverd
 
 Die Unterscheidung zwischen **mobilen** (die Pflanze verlagert sie aus alten Blättern in neue Spitzen) und **immobilen** Elementen (einmal eingebaut, bleiben sie fest) grenzt jedes Blattbild sofort ein:
 
+![Schematische Übersicht typischer Nährstoffmangel- und Salzstress-Blattmuster](../../images/guide/nutrient-deficiencies-overview.svg)
+
 | Nährstoff | Gruppe | Mobilität | Physiologische Kernaufgabe | Typisches Mangelbild |
 | --- | --- | --- | --- | --- |
 | **Stickstoff (`N`)** | Primär-Makro | **Mobil** | Chlorophyll, Aminosäuren, Proteine, Wuchskraft | Gleichmäßiges Aufhellen/Vergilben von unten nach oben |

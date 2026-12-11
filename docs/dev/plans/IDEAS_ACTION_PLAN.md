@@ -137,8 +137,8 @@ Sammlung aller **offenen Fragen & Entscheidungen** zum schrittweisen Abarbeiten.
 ### 3.5 Schematische SVG-Symptom-Illustrationen (`#17`)
 
 - **Aufwand / Risiko:** `M` / `Niedrig` · **Bezug:** [QA.md #23](../QA.md#23-svg-basierte-beispielillustrationen-für-krankheiten-und-nährstoffimbalanzen-im-kraut-guide)
-- [ ] Parametrischen SVG-Baukasten (Grund-Blatt, Seitenansicht, Blüte, Zonen-Silhouette + modulare Symptom-Layer) für alle `~25–27` Triage-Einträge in `kraut-control-field-guide-card.js` implementieren (`~8–12 KB`, Zero-Build, Light- & Dark-Mode-kontraststark, Kennzeichnung *„Schematische Darstellung“*).
-- [ ] Optional (siehe Frage O8b): statische `.svg`-Exporte unter `docs/images/guide/` für die Markdown-Kapitel `05` & `07`.
+- [x] Parametrischen SVG-Baukasten (Grund-Blatt, Seitenansicht, Blüte, Zonen-Silhouette + modulare Symptom-Layer) für alle `~25–27` Triage-Einträge in `kraut-control-field-guide-card.js` implementieren (`~8–12 KB`, Zero-Build, Light- & Dark-Mode-kontraststark, Kennzeichnung *„Schematische Darstellung“*).
+- [x] Optional (siehe Frage O8b): statische `.svg`-Exporte unter `docs/images/guide/` für die Markdown-Kapitel `05` & `07`.
 
 ### 3.6 Wissenschaftliche Quellen-Aufwertung (`#11`)
 

@@ -153,6 +153,14 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
     assert len(triage_symptoms) == 27
     for sym in triage_symptoms:
         assert sym["confused"]["en"] and sym["confused"]["de"]
+        assert f'case "{sym["id"]}":' in js_card, f"Missing SVG case for {sym['id']}"
+
+    assert (
+        _REPO_ROOT / "docs" / "images" / "guide" / "nutrient-deficiencies-overview.svg"
+    ).is_file()
+    assert (
+        _REPO_ROOT / "docs" / "images" / "guide" / "diagnostics-patterns-overview.svg"
+    ).is_file()
 
     # Verify JS Night-Spike / Air-Exchange constants stay synced with engine/psychrometrics.py
     assert "const WATER_VAPOR_DENSITY_FACTOR = 2166.74;" in js_card

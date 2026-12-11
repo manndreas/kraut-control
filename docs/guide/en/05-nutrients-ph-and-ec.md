@@ -60,6 +60,8 @@ When mixing mineral nutrients, **never mix concentrated liquids together undilut
 
 Knowing whether an element is **mobile** (the plant relocates it from old leaves to new shoots) or **immobile** (locked into existing tissue) immediately narrows down any leaf symptom:
 
+![Schematic nutrient deficiency and salt-stress leaf patterns](../../images/guide/nutrient-deficiencies-overview.svg)
+
 | Nutrient | Group | Mobility | Core Physiological Role | Classic Deficiency Cue |
 | --- | --- | --- | --- | --- |
 | **Nitrogen (`N`)** | Primary Macro | **Mobile** | Chlorophyll, amino acids, proteins, vegetative vigor | Uniform pale yellowing starting on lowest old leaves |

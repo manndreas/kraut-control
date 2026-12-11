@@ -71,6 +71,8 @@ This same flow is also available as an **interactive 2-click triage tool** insid
 
 ## Quick Reference — Deficiencies, Toxicities & Environmental Stress
 
+![Schematic overview of common indoor stress, pest, and mold patterns](../../images/guide/diagnostics-patterns-overview.svg)
+
 | Visual Cue | Most Likely Cause | First Check | Corrective Step |
 | --- | --- | --- | --- |
 | **Lower leaves uniformly yellow** | `N` deficiency | Feed EC & flower week | Raise balanced veg/bloom `N` slightly (mild fade in final 2 weeks of flower is normal) |

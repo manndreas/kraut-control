@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Schematic SVG symptom illustrations for Field Guide diagnostics & handbook:**
+  Added a zero-build parametric SVG illustration builder in
+  `custom:kraut-control-field-guide-card` covering all `27` triage symptoms
+  (leaf chlorosis/necrosis, posture/claw/tacoing, bud rot/nanners/foxtailing,
+  and pests) plus a compact plant-zone indicator silhouette in Step 1, and
+  generated matching Light/Dark-safe static overview sheets under
+  `docs/images/guide/` embedded in Handbook Chapters `05` and `07` (EN & DE).
 - **Live tent telemetry & Actual-vs.-Target comparisons across the Field Guide:**
   Upgraded `custom:kraut-control-field-guide-card` with per-tent `tent_contexts`
   (entity IDs + active effective targets), a compact header tent selector for

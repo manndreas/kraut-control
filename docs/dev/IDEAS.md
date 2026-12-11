@@ -366,7 +366,7 @@ small changes) or promote it into a detailed vertical-slice plan under
 
 ### 17. Schematic SVG Symptom Illustrations for Field Guide Diagnostics
 
-- **Status:** `Idea`
+- **Status:** `Implemented`
 - **Effort:** `M`
 - **Summary:** Add clean, botanical-schematic SVG illustrations to each
   triage entry in `custom:kraut-control-field-guide-card` (and optionally to
