@@ -7,8 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Diagnostic breakdown on Climate Stability Score:** `sensor.<name>_climate_stability_score`
+  now exposes `instant_score`, `run_average_score`, `temp_penalty`,
+  `vpd_penalty`, `mold_penalty`, and `limiting_factor` attributes so growers
+  can immediately see why a tent sits below `100%`.
+
 ### Changed
 
+- **More accurate Climate Stability Score under mold risk & sensor dropouts:**
+  Penalized `instant_score` whenever `condensation_risk` is active or canopy
+  humidity exceeds `effective_max_rh_pct` (preventing near-`100%` scores while
+  breaching mold/AKF ceilings), and froze `stability_score_ema` during brief
+  sensor dropouts instead of pulling the EMA toward `100%`.
 - **Cleaner OptionsFlow with dedicated Camera menu & collapsible sections:**
   Split **Configure → Camera, WebRTC & Timelapse** into its own top-level
   options menu item (4-item menu alongside Tuning, Optional Auxiliary Sensors,

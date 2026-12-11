@@ -533,6 +533,17 @@ class TickSnapshot:
 
 
 @dataclass(frozen=True, slots=True)
+class StabilityBreakdown:
+    """Diagnostic decomposition of the current tick's climate stability score."""
+
+    instant_score: float | None
+    temp_penalty: float
+    vpd_penalty: float
+    mold_penalty: float
+    limiting_factor: str
+
+
+@dataclass(frozen=True, slots=True)
 class TickResult:
     """Complete deterministic decision output produced by one engine tick."""
 
@@ -550,3 +561,4 @@ class TickResult:
     is_lights_on: bool = False
     drying_equilibrium_reached: bool = False
     curing_burp_container_ids: tuple[str, ...] = ()
+    stability_breakdown: StabilityBreakdown | None = None

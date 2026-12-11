@@ -205,6 +205,24 @@ def _run_day_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, An
     return attrs
 
 
+def _stability_score_attributes(data: GrowboxCoordinatorData) -> Mapping[str, Any]:
+    counters = data.result.counters
+    run_avg = (
+        round(counters.run_stability_sum_hours / counters.run_stability_hours, 2)
+        if counters.run_stability_hours > 0.0
+        else round(counters.stability_score_ema, 2)
+    )
+    breakdown = data.result.stability_breakdown
+    return {
+        "instant_score": breakdown.instant_score if breakdown is not None else None,
+        "run_average_score": run_avg,
+        "temp_penalty": breakdown.temp_penalty if breakdown is not None else 0.0,
+        "vpd_penalty": breakdown.vpd_penalty if breakdown is not None else 0.0,
+        "mold_penalty": breakdown.mold_penalty if breakdown is not None else 0.0,
+        "limiting_factor": breakdown.limiting_factor if breakdown is not None else "optimal",
+    }
+
+
 def _lung_room_moisture_delta(data: GrowboxCoordinatorData) -> float | None:
     grow_m = data.result.growbox_metrics
     lung_m = data.result.lung_room_metrics
@@ -335,6 +353,7 @@ GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         suggested_display_precision=1,
         value_fn=lambda d: d.result.counters.stability_score_ema,
+        extra_attrs_fn=_stability_score_attributes,
     ),
     # Capability-gated DLI, AKF wear, and run energy
     KrautControlSensorDescription(

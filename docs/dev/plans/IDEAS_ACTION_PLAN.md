@@ -55,9 +55,9 @@ Sammlung aller **offenen Fragen & Entscheidungen** zum schrittweisen Abarbeiten.
 ### 1.2 Climate Stability Score nachschärfen (`#9`)
 
 - **Aufwand / Risiko:** `S` / `Niedrig` · **Bezug:** [QA.md #14](../QA.md#14-eigene-score-entity-für-optimale-verhältnisse-einführen--oder-ist-das-schon-der-klimastabilitätswert)
-- [ ] In [`engine/controller.py`](../../../custom_components/kraut_control/engine/controller.py) (`_update_counters`) `instant_score` bei `condensation_risk` oder `relative_humidity_pct > effective_max_rh_pct` abwerten und bei `grow_metrics is None` den vorherigen EMA-Wert einfrieren (statt Richtung `100.0` zu ziehen).
-- [ ] Auf `sensor.<name>_stability_score` ([`sensor.py`](../../../custom_components/kraut_control/sensor.py)) kompakte Diagnose-Attribute (`instant_score`, `run_average_score`, `temp_penalty`, `vpd_penalty`, `limiting_factor`) ergänzen — keine redundante zweite Score-Entity.
-- [ ] Engine- & Sensor-Tests für Schimmel-Penalty, Dropout-Freeze und Attribute ergänzen.
+- [x] In [`engine/controller.py`](../../../custom_components/kraut_control/engine/controller.py) (`_update_counters`) `instant_score` bei `condensation_risk` oder `relative_humidity_pct > effective_max_rh_pct` abwerten und bei `grow_metrics is None` den vorherigen EMA-Wert einfrieren (statt Richtung `100.0` zu ziehen).
+- [x] Auf `sensor.<name>_stability_score` ([`sensor.py`](../../../custom_components/kraut_control/sensor.py)) kompakte Diagnose-Attribute (`instant_score`, `run_average_score`, `temp_penalty`, `vpd_penalty`, `limiting_factor`) ergänzen — keine redundante zweite Score-Entity.
+- [x] Engine- & Sensor-Tests für Schimmel-Penalty, Dropout-Freeze und Attribute ergänzen.
 
 ### 1.3 HACS Default Repository Submission (`#7`)
 

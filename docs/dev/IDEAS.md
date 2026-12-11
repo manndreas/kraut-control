@@ -162,7 +162,7 @@ small changes) or promote it into a detailed vertical-slice plan under
 
 ### 9. Climate Stability Score Polish (Breakdown Attributes, Mold Penalty & Dropout Freeze)
 
-- **Status:** `Idea`
+- **Status:** `Implemented`
 - **Effort:** `S`
 - **Summary:** Keep `stability_score` as the single `0–100%` climate-optimality
   sensor (avoiding a redundant second "score" entity) and make it more

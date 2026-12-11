@@ -1988,3 +1988,124 @@ def test_no_humidification_when_rh_exceeds_target_band() -> None:
     assert hum_cmd.turn_on is False
     assert res.lung_room_demand is not None
     assert res.lung_room_demand.request_humidify is False
+
+
+def test_stability_score_breakdown_mold_penalty_and_dropout_freeze() -> None:
+    """Verify breakdown attributes, RH-ceiling / condensation penalties, and dropout EMA freeze."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    late_flower = resolve_effective_targets(GrowthPhase.LATE_FLOWER)  # day 22-24°C, max RH 50%
+
+    # 1) Optimal conditions -> 100 instant_score, limiting_factor="optimal"
+    res_opt = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=late_flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.5, 42.0),
+        )
+    )
+    assert res_opt.stability_breakdown is not None
+    assert res_opt.stability_breakdown.instant_score == pytest.approx(100.0)
+    assert res_opt.stability_breakdown.temp_penalty == 0.0
+    assert res_opt.stability_breakdown.vpd_penalty == 0.0
+    assert res_opt.stability_breakdown.mold_penalty == 0.0
+    assert res_opt.stability_breakdown.limiting_factor == "optimal"
+
+    # 2) RH ceiling breach (> effective_max_rh_pct) while temp & VPD are in-band -> humidity_ceiling
+    # Seedling with AKF caps RH at 68% (day 23-26 °C, VPD 0.55-0.85 kPa). At 25.0 °C / 74% RH:
+    # temp_penalty=0, vpd_penalty=0 (Leaf VPD ~0.55 kPa), mold_penalty=(74-68)*5=30.0!
+    seedling_akf = resolve_effective_targets(GrowthPhase.SEEDLING, carbon_filter_installed=True)
+    res_ceil = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=seedling_akf,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.0, 74.0),
+        )
+    )
+    assert res_ceil.stability_breakdown is not None
+    assert res_ceil.stability_breakdown.temp_penalty == 0.0
+    assert res_ceil.stability_breakdown.mold_penalty == pytest.approx(30.0)
+    assert res_ceil.stability_breakdown.limiting_factor == "humidity_ceiling"
+    assert res_ceil.stability_breakdown.instant_score is not None
+    assert res_ceil.stability_breakdown.instant_score <= 70.0
+
+    # 3) Condensation risk -> +35 mold penalty & limiting_factor="mold_risk"
+    res_cond = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=late_flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 88.0),
+        )
+    )
+    assert res_cond.stability_breakdown is not None
+    assert res_cond.stability_breakdown.mold_penalty >= 35.0
+    assert res_cond.stability_breakdown.limiting_factor == "mold_risk"
+    assert res_cond.stability_breakdown.instant_score == pytest.approx(0.0)
+
+    # 4) Pure temperature deviation -> limiting_factor="temperature"
+    res_temp = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=late_flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 20.0, 42.0),
+        )
+    )
+    assert res_temp.stability_breakdown is not None
+    assert res_temp.stability_breakdown.temp_penalty > 0.0
+    assert res_temp.stability_breakdown.limiting_factor == "temperature"
+
+    # 5) Pure VPD deviation (in-band temp, very dry air) -> limiting_factor="vpd"
+    res_vpd = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=late_flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 22.0),
+        )
+    )
+    assert res_vpd.stability_breakdown is not None
+    assert res_vpd.stability_breakdown.vpd_penalty > 0.0
+    assert res_vpd.stability_breakdown.limiting_factor == "vpd"
+
+    # 6) Curing (no VPD target) humidity deviation -> limiting_factor="humidity"
+    res_cure = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.STANDBY,
+            targets=resolve_effective_targets(GrowthPhase.CURING),
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 45.0),
+        )
+    )
+    assert res_cure.stability_breakdown is not None
+    assert res_cure.stability_breakdown.limiting_factor == "humidity"
+
+    # 7) Sensor dropout (grow_metrics is None) -> freezes EMA instead of drifting toward 100.0
+    res_drop = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=late_flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, None, None),
+            counters=PersistentCounters(
+                stability_score_ema=72.5,
+                run_stability_sum_hours=145.0,
+                run_stability_hours=2.0,
+                last_tick_utc=now - timedelta(minutes=5),
+            ),
+        )
+    )
+    assert res_drop.counters.stability_score_ema == pytest.approx(72.5)
+    assert res_drop.counters.run_stability_hours == pytest.approx(2.0)
+    assert res_drop.stability_breakdown is not None
+    assert res_drop.stability_breakdown.instant_score is None
+    assert res_drop.stability_breakdown.limiting_factor == "sensor_unavailable"

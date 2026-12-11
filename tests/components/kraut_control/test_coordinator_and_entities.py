@@ -225,6 +225,22 @@ async def test_all_seven_entity_platforms_and_live_controls(
     assert phase_day_state is not None
     assert int(phase_day_state.state) >= 21
 
+    stab_state = _require_state(hass, "sensor.connoisseur_tent_climate_stability_score")
+    assert stab_state.attributes.get("instant_score") is not None
+    assert stab_state.attributes.get("run_average_score") is not None
+    assert "temp_penalty" in stab_state.attributes
+    assert "vpd_penalty" in stab_state.attributes
+    assert "mold_penalty" in stab_state.attributes
+    assert stab_state.attributes.get("limiting_factor") in {
+        "optimal",
+        "temperature",
+        "vpd",
+        "humidity",
+        "humidity_ceiling",
+        "mold_risk",
+        "sensor_unavailable",
+    }
+
     # 2) Select entities: switch Operating Mode -> advisor, switch Growth Phase -> late_flower
     await hass.services.async_call(
         "select",

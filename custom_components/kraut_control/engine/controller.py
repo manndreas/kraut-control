@@ -28,6 +28,7 @@ from .models import (
     PriorityTier,
     PsychrometricMetrics,
     SafetyEvent,
+    StabilityBreakdown,
     TickResult,
     TickSnapshot,
     ZoneEnvironment,
@@ -334,7 +335,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         standby_exhaust_on = any(
             a.is_on for a in _by_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN)
         )
-        updated_counters = _update_counters(
+        updated_counters, stability_breakdown = _update_counters(
             snapshot,
             dt_seconds=dt_seconds,
             crossed_lights_on=crossed_lights_on,
@@ -400,6 +401,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             is_lights_on=standby_insp_on or photo_win.is_lights_on,
             drying_equilibrium_reached=standby_drying_eq,
             curing_burp_container_ids=burp_ids,
+            stability_breakdown=stability_breakdown,
         )
 
     # Compute coordinated actuator commands across tent + lung room demand
@@ -446,7 +448,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             for c in commands
         )
 
-    updated_counters = _update_counters(
+    updated_counters, stability_breakdown = _update_counters(
         snapshot,
         dt_seconds=dt_seconds,
         crossed_lights_on=crossed_lights_on,
@@ -487,6 +489,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             is_lights_on=photo_win.is_lights_on,
             drying_equilibrium_reached=drying_eq,
             curing_burp_container_ids=burp_ids,
+            stability_breakdown=stability_breakdown,
         )
 
     return TickResult(
@@ -503,6 +506,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         is_lights_on=photo_win.is_lights_on,
         drying_equilibrium_reached=drying_eq,
         curing_burp_container_ids=burp_ids,
+        stability_breakdown=stability_breakdown,
     )
 
 
@@ -1515,6 +1519,58 @@ def _zone_metrics(
     )
 
 
+def _compute_stability_breakdown(
+    snapshot: TickSnapshot,
+    *,
+    photo_is_day: bool,
+    grow_metrics: PsychrometricMetrics | None,
+) -> StabilityBreakdown:
+    """Decompose the current tick's climate optimality into temperature, VPD/RH, and mold terms."""
+    if grow_metrics is None:
+        return StabilityBreakdown(
+            instant_score=None,
+            temp_penalty=0.0,
+            vpd_penalty=0.0,
+            mold_penalty=0.0,
+            limiting_factor="sensor_unavailable",
+        )
+
+    temp_band = snapshot.targets.day_temp_c if photo_is_day else snapshot.targets.night_temp_c
+    temp_penalty = abs(temp_band.signed_error(grow_metrics.air_temp_c)) * 18.0
+    if snapshot.targets.target_leaf_vpd_kpa is not None:
+        vpd_dev = abs(snapshot.targets.target_leaf_vpd_kpa.signed_error(grow_metrics.leaf_vpd_kpa))
+        vpd_penalty = vpd_dev * 120.0
+    else:
+        rh_dev = abs(
+            snapshot.targets.target_rh_pct.signed_error(grow_metrics.relative_humidity_pct)
+        )
+        vpd_penalty = rh_dev * 4.0
+
+    rh_excess = max(0.0, grow_metrics.relative_humidity_pct - snapshot.targets.effective_max_rh_pct)
+    mold_penalty = rh_excess * 5.0 + (35.0 if grow_metrics.condensation_risk else 0.0)
+
+    penalties = sorted((temp_penalty, vpd_penalty, mold_penalty), reverse=True)
+    combined_penalty = penalties[0] + 0.35 * penalties[1] + 0.25 * penalties[2]
+    instant_score = round(max(0.0, 100.0 - combined_penalty), 2)
+
+    if combined_penalty == 0.0:
+        limiting_factor = "optimal"
+    elif mold_penalty >= temp_penalty and mold_penalty >= vpd_penalty:
+        limiting_factor = "mold_risk" if grow_metrics.condensation_risk else "humidity_ceiling"
+    elif vpd_penalty >= temp_penalty:
+        limiting_factor = "vpd" if snapshot.targets.target_leaf_vpd_kpa is not None else "humidity"
+    else:
+        limiting_factor = "temperature"
+
+    return StabilityBreakdown(
+        instant_score=instant_score,
+        temp_penalty=round(temp_penalty, 2),
+        vpd_penalty=round(vpd_penalty, 2),
+        mold_penalty=round(mold_penalty, 2),
+        limiting_factor=limiting_factor,
+    )
+
+
 def _update_counters(
     snapshot: TickSnapshot,
     *,
@@ -1530,7 +1586,7 @@ def _update_counters(
     tending_active: bool,
     last_door_open: datetime | None,
     ppfd_target_dim_pct: float | None,
-) -> PersistentCounters:
+) -> tuple[PersistentCounters, StabilityBreakdown]:
     prev = snapshot.counters
     dt_hours = dt_seconds / _SECONDS_PER_HOUR
 
@@ -1589,48 +1645,41 @@ def _update_counters(
         eq_hours = 0.0
 
     # Exponential moving stability score (0..100%) + cumulative time-weighted run stability
-    instant_score = 100.0
-    if grow_metrics is not None:
-        temp_band = snapshot.targets.day_temp_c if photo_is_day else snapshot.targets.night_temp_c
-        temp_penalty = abs(temp_band.signed_error(grow_metrics.air_temp_c)) * 18.0
-        if snapshot.targets.target_leaf_vpd_kpa is not None:
-            vpd_dev = abs(
-                snapshot.targets.target_leaf_vpd_kpa.signed_error(grow_metrics.leaf_vpd_kpa)
-            )
-            moisture_penalty = vpd_dev * 120.0
-        else:
-            rh_dev = abs(
-                snapshot.targets.target_rh_pct.signed_error(grow_metrics.relative_humidity_pct)
-            )
-            moisture_penalty = rh_dev * 4.0
-        combined_penalty = max(temp_penalty, moisture_penalty) + 0.35 * min(
-            temp_penalty, moisture_penalty
-        )
-        instant_score = max(0.0, 100.0 - combined_penalty)
-    stability = round(prev.stability_score_ema * 0.9 + instant_score * 0.1, 2)
+    breakdown = _compute_stability_breakdown(
+        snapshot,
+        photo_is_day=photo_is_day,
+        grow_metrics=grow_metrics,
+    )
+    if breakdown.instant_score is None:
+        stability = prev.stability_score_ema
+    else:
+        stability = round(prev.stability_score_ema * 0.9 + breakdown.instant_score * 0.1, 2)
 
     run_stab_sum = prev.run_stability_sum_hours
     run_stab_hours = prev.run_stability_hours
-    if not tending_active and dt_hours > 0.0 and grow_metrics is not None:
-        run_stab_sum = round(run_stab_sum + instant_score * dt_hours, 4)
+    if not tending_active and dt_hours > 0.0 and breakdown.instant_score is not None:
+        run_stab_sum = round(run_stab_sum + breakdown.instant_score * dt_hours, 4)
         run_stab_hours = round(run_stab_hours + dt_hours, 4)
 
-    return PersistentCounters(
-        run_started_at=prev.run_started_at,
-        phase_started_at=prev.phase_started_at,
-        accumulated_dli_mol_m2_d=dli,
-        daily_irrigation_seconds=prev.daily_irrigation_seconds,
-        carbon_filter_wear_hours=akf_wear,
-        energy_kwh_current_run=energy_kwh,
-        lifetime_energy_kwh=lifetime_kwh,
-        pi_integral_error=new_pi_integral,
-        drying_equilibrium_hours=eq_hours,
-        last_door_open_utc=last_door_open,
-        last_tick_utc=snapshot.now_utc,
-        stability_score_ema=stability,
-        run_stability_sum_hours=run_stab_sum,
-        run_stability_hours=run_stab_hours,
-        ppfd_target_dim_pct=ppfd_target_dim_pct,
+    return (
+        PersistentCounters(
+            run_started_at=prev.run_started_at,
+            phase_started_at=prev.phase_started_at,
+            accumulated_dli_mol_m2_d=dli,
+            daily_irrigation_seconds=prev.daily_irrigation_seconds,
+            carbon_filter_wear_hours=akf_wear,
+            energy_kwh_current_run=energy_kwh,
+            lifetime_energy_kwh=lifetime_kwh,
+            pi_integral_error=new_pi_integral,
+            drying_equilibrium_hours=eq_hours,
+            last_door_open_utc=last_door_open,
+            last_tick_utc=snapshot.now_utc,
+            stability_score_ema=stability,
+            run_stability_sum_hours=run_stab_sum,
+            run_stability_hours=run_stab_hours,
+            ppfd_target_dim_pct=ppfd_target_dim_pct,
+        ),
+        breakdown,
     )
 
 

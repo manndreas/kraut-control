@@ -243,6 +243,13 @@
         'reason_key': 'passive_exhaust_cooling',
         'safety_events': list([
         ]),
+        'stability_breakdown': dict({
+          'instant_score': 31.36,
+          'limiting_factor': 'temperature',
+          'mold_penalty': 0.0,
+          'temp_penalty': 63.0,
+          'vpd_penalty': 16.13,
+        }),
         'status': 'cooling_passive',
       }),
       'room_arbitration': dict({
@@ -4057,8 +4064,14 @@
   StateSnapshot({
     'attributes': ReadOnlyDict({
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Climate stability score',
+      'instant_score': 31.36,
+      'limiting_factor': 'temperature',
+      'mold_penalty': 0.0,
+      'run_average_score': 93.14,
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
+      'temp_penalty': 63.0,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: '%',
+      'vpd_penalty': 16.13,
     }),
     'context': <ANY>,
     'entity_id': 'sensor.snapshot_growbox_climate_stability_score',
