@@ -207,10 +207,11 @@
     "step": {
       "init": {
         "title": "Konfiguruj opcje Growboxa",
-        "description": "Wybierz, czy chcesz dostroić parametry sterowania, podłączyć czujniki dodatkowe, czy zakończyć / rozpocząć cykl uprawy.",
+        "description": "Wybierz regulację parametrów sterowania, podłączenie dodatkowych czujników, konfigurację kamery i timelapse lub zakończenie / rozpoczęcie cyklu.",
         "menu_options": {
           "tuning": "Sterowanie, Leaf VPD i godziny ciszy",
-          "auxiliary_sensors": "Czujniki dodatkowe i kamera",
+          "auxiliary_sensors": "Opcjonalne czujniki pomocnicze",
+          "camera": "Kamera, WebRTC i Timelapse",
           "manage_run": "Zarządzaj cyklem uprawy (Zakończ / Rozpocznij nowy)"
         }
       },
@@ -219,59 +220,113 @@
         "description": "Dostrój fuzję czujników, przesunięcia temperatury liści dzień/noc, minimum ściemniania LED, godziny ciszy i automatyczny eksport raportów.",
         "data": {
           "fusion_strategy": "Strategia fuzji wieloczujnikowej",
-          "day_leaf_temp_offset_c": "Dzienny offset temperatury liści",
-          "night_leaf_temp_offset_c": "Nocny offset temperatury liści",
-          "min_dim_percent": "Minimalny poziom ściemnienia LED",
           "autoflower_hours_on": "Dzienne godziny światła dla automatów",
           "propagation_dome_used": "Klosz propagacyjny używany dla siewek/klonów",
           "manual_hold_minutes": "Czas podtrzymania ręcznego nadpisania",
-          "quiet_hours_enabled": "Włącz godziny ciszy nocnej",
-          "quiet_hours_start": "Początek godzin ciszy",
-          "quiet_hours_end": "Koniec godzin ciszy",
-          "quiet_max_fan_pct": "Maksymalna prędkość wentylatora w godzinach ciszy",
-          "electricity_price_per_kwh": "Cena prądu za kWh",
-          "quiet_max_circulation_pct": "Maksymalna prędkość mieszania w ciszy nocnej",
-          "tent_door_open_delay_seconds": "Opóźnienie otwarcia drzwi namiotu",
-          "register_sidebar_dashboard": "Pokaż panel KrautControl na pasku bocznym",
-          "show_field_guide": "Pokaż przewodnik uprawy i wskazówki fazowe na panelu",
-          "auto_export_on_finish": "Automatycznie eksportuj raport po zakończeniu cyklu",
-          "auto_export_format": "Format automatycznego eksportu"
+          "electricity_price_per_kwh": "Cena prądu za kWh"
         },
         "data_description": {
           "fusion_strategy": "Sposób ważenia wielu sond temperatury/wilgotności w namiocie.",
-          "day_leaf_temp_offset_c": "Chłodzenie liści przez transpirację pod LED bez czujnika IR liści (zwykle -1,5 °C).",
-          "night_leaf_temp_offset_c": "Offset liści przy wyłączonym świetle, gdy aparaty szparkowe są zamknięte (zwykle 0,0 °C).",
-          "min_dim_percent": "Najniższe niezerowe wysterowanie ściemniacza powyżej strefy odcięcia/migotania zasilacza LED.",
           "autoflower_hours_on": "Dzienne godziny światła utrzymywane we wszystkich fazach wegetacji i kwitnienia dla automatów.",
           "propagation_dome_used": "Pozwala na wyższe nastawy wilgotności dla siewek bez nasycania filtra węglowego namiotu.",
           "manual_hold_minutes": "Liczba minut wstrzymania automatycznego sterowania po ręcznej zmianie urządzenia.",
-          "quiet_hours_enabled": "Ogranicza nieawaryjną prędkość wyciągu w godzinach snu lub pracy.",
-          "quiet_hours_start": "Lokalny czas rozpoczęcia limitu wentylatora w godzinach ciszy.",
-          "quiet_hours_end": "Lokalny czas zakończenia limitu wentylatora w godzinach ciszy.",
-          "quiet_max_fan_pct": "Górny limit prędkości wentylatora w godzinach ciszy, o ile nie przekroczono limitów bezpieczeństwa.",
-          "electricity_price_per_kwh": "Cena jednostkowa za kWh w walucie Home Assistant do obliczania kosztów uprawy.",
-          "quiet_max_circulation_pct": "Limit wentylatorów mieszających w godzinach ciszy, o ile nie ma ryzyka pleśni.",
-          "tent_door_open_delay_seconds": "Czas otwarcia drzwi w sekundach przed wstrzymaniem urządzeń.",
-          "register_sidebar_dashboard": "Automatycznie dodaje panel KrautControl do bocznego menu Home Assistant (wyłącz we wszystkich namiotach, aby go ukryć).",
-          "show_field_guide": "Dodaje kontekstowe wskazówki fazy i podłoża w kokpicie tego namiotu oraz włącza interaktywną zakładkę przewodnika w wbudowanym panelu.",
-          "auto_export_on_finish": "Zapisuje raport uprawy (wraz ze statystykami długoterminowymi Home Assistant) w config/kraut_control_exports/ po zakończeniu cyklu.",
-          "auto_export_format": "Format pliku używany do automatycznych kopii raportu uprawy."
+          "electricity_price_per_kwh": "Cena jednostkowa za kWh w walucie Home Assistant do obliczania kosztów uprawy."
+        },
+        "sections": {
+          "quiet_hours": {
+            "name": "Cisza nocna",
+            "description": "Opcjonalny harmonogram ograniczający prędkość wyciągu i mieszania poza alarmami podczas snu lub pracy.",
+            "data": {
+              "quiet_hours_enabled": "Włącz godziny ciszy nocnej",
+              "quiet_hours_start": "Początek godzin ciszy",
+              "quiet_hours_end": "Koniec godzin ciszy",
+              "quiet_max_fan_pct": "Maksymalna prędkość wentylatora w godzinach ciszy",
+              "quiet_max_circulation_pct": "Maksymalna prędkość mieszania w ciszy nocnej"
+            },
+            "data_description": {
+              "quiet_hours_enabled": "Ogranicza nieawaryjną prędkość wyciągu w godzinach snu lub pracy.",
+              "quiet_hours_start": "Lokalny czas rozpoczęcia limitu wentylatora w godzinach ciszy.",
+              "quiet_hours_end": "Lokalny czas zakończenia limitu wentylatora w godzinach ciszy.",
+              "quiet_max_fan_pct": "Górny limit prędkości wentylatora w godzinach ciszy, o ile nie przekroczono limitów bezpieczeństwa.",
+              "quiet_max_circulation_pct": "Limit wentylatorów mieszających w godzinach ciszy, o ile nie ma ryzyka pleśni."
+            }
+          },
+          "expert_offsets": {
+            "name": "Zaawansowane offsety i opóźnienia",
+            "description": "Offsety temperatury liści dzień/noc, minimalny poziom ściemniania LED i opóźnienie czujnika drzwi.",
+            "data": {
+              "day_leaf_temp_offset_c": "Dzienny offset temperatury liści",
+              "night_leaf_temp_offset_c": "Nocny offset temperatury liści",
+              "min_dim_percent": "Minimalny poziom ściemnienia LED",
+              "tent_door_open_delay_seconds": "Opóźnienie otwarcia drzwi namiotu"
+            },
+            "data_description": {
+              "day_leaf_temp_offset_c": "Chłodzenie liści przez transpirację pod LED bez czujnika IR liści (zwykle -1,5 °C).",
+              "night_leaf_temp_offset_c": "Offset liści przy wyłączonym świetle, gdy aparaty szparkowe są zamknięte (zwykle 0,0 °C).",
+              "min_dim_percent": "Najniższe niezerowe wysterowanie ściemniacza powyżej strefy odcięcia/migotania zasilacza LED.",
+              "tent_door_open_delay_seconds": "Czas otwarcia drzwi w sekundach przed wstrzymaniem urządzeń."
+            }
+          },
+          "dashboard_export": {
+            "name": "Panel, Przewodnik i auto-eksport",
+            "description": "Panel w pasku bocznym, kontekstowe wskazówki Przewodnika oraz automatyczny eksport raportów z cyklu.",
+            "data": {
+              "register_sidebar_dashboard": "Pokaż panel KrautControl na pasku bocznym",
+              "show_field_guide": "Pokaż przewodnik uprawy i wskazówki fazowe na panelu",
+              "auto_export_on_finish": "Automatycznie eksportuj raport po zakończeniu cyklu",
+              "auto_export_format": "Format automatycznego eksportu"
+            },
+            "data_description": {
+              "register_sidebar_dashboard": "Automatycznie dodaje panel KrautControl do bocznego menu Home Assistant (wyłącz we wszystkich namiotach, aby go ukryć).",
+              "show_field_guide": "Dodaje kontekstowe wskazówki fazy i podłoża w kokpicie tego namiotu oraz włącza interaktywną zakładkę przewodnika w wbudowanym panelu.",
+              "auto_export_on_finish": "Zapisuje raport uprawy (wraz ze statystykami długoterminowymi Home Assistant) w config/kraut_control_exports/ po zakończeniu cyklu.",
+              "auto_export_format": "Format pliku używany do automatycznych kopii raportu uprawy."
+            }
+          }
         }
       },
       "auxiliary_sensors": {
-        "title": "Czujniki dodatkowe i kamera",
-        "description": "Powiąż opcjonalne encje IR korony, kontaktronu drzwi, zalania podłogi, PPFD, CO2, mocy lub odniesienia zewnętrznego.",
+        "title": "Opcjonalne czujniki pomocnicze",
+        "description": "Podłącz opcjonalne czujniki IR liści, otwarcia drzwi, wycieku wody, PPFD/Lux, CO2, pogody zewnętrznej lub mocy.",
         "data": {
           "ir_leaf_temp_sensor": "Czujnik IR temperatury liści",
           "tent_door_sensor": "Czujnik drzwi / zamka namiotu",
           "leak_sensor": "Czujnik wycieku wody na podłodze",
           "ppfd_sensor": "Czujnik światła PPFD / Lux korony",
           "co2_sensor": "Czujnik CO2 namiotu",
-          "power_sensor": "Czujnik mocy lampy / namiotu",
-          "humidifier_power_sensor": "Czujnik mocy nawilżacza",
-          "dehumidifier_power_sensor": "Czujnik mocy osuszacza",
-          "outdoor_weather_entity": "Pogoda zewnętrzna lub czujnik odniesienia",
-          "lux_to_ppfd_factor": "Współczynnik konwersji Lux na PPFD",
+          "outdoor_weather_entity": "Pogoda zewnętrzna lub czujnik odniesienia"
+        },
+        "data_description": {
+          "ir_leaf_temp_sensor": "Bezpośredni czujnik podczerwieni temperatury liści korony (automatycznie ograniczany do ±5 °C względem powietrza).",
+          "tent_door_sensor": "Wyzwala alerty wycieku światła w fazie ciemnej kwitnienia oraz opcjonalny bezdotykowy tryb pielęgnacji.",
+          "leak_sensor": "Natychmiast blokuje wszystkie zawory i pompy nawadniania po wykryciu wilgoci.",
+          "ppfd_sensor": "Mierzy na żywo strumień fotonów fotosyntetycznych do dokładnego całkowania dziennego DLI.",
+          "co2_sensor": "Śledzi stężenie CO2 w koronie w ppm.",
+          "outdoor_weather_entity": "Encja pogodowa lub czujnik zewnętrzny używany do porównania wilgotności bezwzględnej zewnętrznej i wewnętrznej (g/m³)."
+        },
+        "sections": {
+          "power_and_lux": {
+            "name": "Pomiar mocy i przelicznik Lux",
+            "description": "Opcjonalne czujniki mocy do pomiaru energii i kontroli zbiornika oraz współczynnik Lux na PPFD.",
+            "data": {
+              "power_sensor": "Czujnik mocy lampy / namiotu",
+              "humidifier_power_sensor": "Czujnik mocy nawilżacza",
+              "dehumidifier_power_sensor": "Czujnik mocy osuszacza",
+              "lux_to_ppfd_factor": "Współczynnik konwersji Lux na PPFD"
+            },
+            "data_description": {
+              "power_sensor": "Weryfikuje poprawność mocy lampy i rejestruje zużycie energii uprawy.",
+              "humidifier_power_sensor": "Opcjonalny czujnik mocy inteligentnego gniazdka wykrywający pusty zbiornik nawilżacza (< 2,5 W podczas pracy) i rejestrujący zużycie energii.",
+              "dehumidifier_power_sensor": "Opcjonalny czujnik mocy inteligentnego gniazdka wykrywający pełny lub bezczynny zbiornik osuszacza (< 2,5 W podczas pracy) i rejestrujący zużycie energii.",
+              "lux_to_ppfd_factor": "Stosowany tylko dla czujników Lux (lx); ~0,0185 dla białych LED pełnego spektrum."
+            }
+          }
+        }
+      },
+      "camera": {
+        "title": "Kamera, WebRTC i Timelapse",
+        "description": "Skonfiguruj opcjonalną kamerę namiotu, podgląd WebRTC na żywo, codzienne zdjęcia przy włączonym świetle i GIF-y timelapse do raportów.",
+        "data": {
           "tent_camera": "Kamera w namiocie lub obraz",
           "camera_view": "Tryb podglądu kamery na panelu",
           "camera_card_type": "Typ karty kamery na panelu",
@@ -280,16 +335,6 @@
           "camera_timelapse_gif": "Generuj GIF poklatkowy do raportów"
         },
         "data_description": {
-          "ir_leaf_temp_sensor": "Bezpośredni czujnik podczerwieni temperatury liści korony (automatycznie ograniczany do ±5 °C względem powietrza).",
-          "tent_door_sensor": "Wyzwala alerty wycieku światła w fazie ciemnej kwitnienia oraz opcjonalny bezdotykowy tryb pielęgnacji.",
-          "leak_sensor": "Natychmiast blokuje wszystkie zawory i pompy nawadniania po wykryciu wilgoci.",
-          "ppfd_sensor": "Mierzy na żywo strumień fotonów fotosyntetycznych do dokładnego całkowania dziennego DLI.",
-          "co2_sensor": "Śledzi stężenie CO2 w koronie w ppm.",
-          "power_sensor": "Weryfikuje poprawność mocy lampy i rejestruje zużycie energii uprawy.",
-          "humidifier_power_sensor": "Opcjonalny czujnik mocy inteligentnego gniazdka wykrywający pusty zbiornik nawilżacza (< 2,5 W podczas pracy) i rejestrujący zużycie energii.",
-          "dehumidifier_power_sensor": "Opcjonalny czujnik mocy inteligentnego gniazdka wykrywający pełny lub bezczynny zbiornik osuszacza (< 2,5 W podczas pracy) i rejestrujący zużycie energii.",
-          "outdoor_weather_entity": "Encja pogodowa lub czujnik zewnętrzny używany do porównania wilgotności bezwzględnej zewnętrznej i wewnętrznej (g/m³).",
-          "lux_to_ppfd_factor": "Stosowany tylko dla czujników Lux (lx); ~0,0185 dla białych LED pełnego spektrum.",
           "tent_camera": "Widoczna na panelu. Wyłącz diody IR noktowizji podczas kwitnienia fotoperiodycznego.",
           "camera_view": "Automatyczny pokazuje okresowe zrzuty; Na żywo uruchamia natywny strumień WebRTC/go2rtc Home Assistant w widoku namiotu.",
           "camera_card_type": "Używa wbudowanej karty picture-entity (domyślnie) lub custom:webrtc-camera AlexxIT, jeśli jest zainstalowana przez HACS.",

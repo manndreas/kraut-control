@@ -207,10 +207,11 @@
     "step": {
       "init": {
         "title": "Configure Growbox Options",
-        "description": "Choose whether to tune control parameters, link optional sensors, or finish / start a grow run.",
+        "description": "Choose whether to tune control parameters, link optional sensors, configure camera & timelapse, or finish / start a grow run.",
         "menu_options": {
           "tuning": "Control, Leaf VPD & Quiet Hours",
           "auxiliary_sensors": "Optional Auxiliary Sensors",
+          "camera": "Camera, WebRTC & Timelapse",
           "manage_run": "Manage Grow Run (Finish / Start New)"
         }
       },
@@ -219,59 +220,113 @@
         "description": "Fine-tune multi-sensor fusion, stomatal day/night leaf offsets, LED dead-zone protection, manual override duration, quiet hours, and automatic grow-run backup exports.",
         "data": {
           "fusion_strategy": "Multi-sensor fusion strategy",
-          "day_leaf_temp_offset_c": "Daytime leaf temperature offset",
-          "night_leaf_temp_offset_c": "Nighttime leaf temperature offset",
-          "min_dim_percent": "Minimum LED dim level",
           "autoflower_hours_on": "Autoflower daily light hours",
           "propagation_dome_used": "Propagation dome used for seedlings/clones",
           "manual_hold_minutes": "Manual override hold duration",
-          "quiet_hours_enabled": "Enable bedroom quiet hours",
-          "quiet_hours_start": "Quiet hours start",
-          "quiet_hours_end": "Quiet hours end",
-          "quiet_max_fan_pct": "Maximum exhaust speed during quiet hours",
-          "quiet_max_circulation_pct": "Maximum circulation speed during quiet hours",
-          "tent_door_open_delay_seconds": "Tent door open debounce delay",
-          "electricity_price_per_kwh": "Electricity price per kWh",
-          "register_sidebar_dashboard": "Show KrautControl dashboard in Home Assistant sidebar",
-          "show_field_guide": "Show Kraut Field Guide & contextual phase tips in dashboard",
-          "auto_export_on_finish": "Automatically export grow report on run finish",
-          "auto_export_format": "Automatic export file format"
+          "electricity_price_per_kwh": "Electricity price per kWh"
         },
         "data_description": {
           "fusion_strategy": "How multiple temperature/humidity probes in the tent are weighted.",
-          "day_leaf_temp_offset_c": "Transpirational leaf cooling under LEDs when no IR leaf sensor is present (typically -1.5 °C).",
-          "night_leaf_temp_offset_c": "Leaf offset during lights-off when stomata are closed (typically 0.0 °C).",
-          "min_dim_percent": "Lowest non-zero dimmer command above LED driver cutoff/flicker zone.",
           "autoflower_hours_on": "Daily light hours maintained across all veg and flower phases for autoflowers.",
           "propagation_dome_used": "Allows higher seedling humidity presets without saturating the tent carbon filter.",
           "manual_hold_minutes": "Minutes an actuator pauses automatic control after you adjust it manually.",
-          "quiet_hours_enabled": "Caps non-emergency exhaust and circulation speed during sleep or work hours.",
-          "quiet_hours_start": "Local start time of the quiet-hours fan cap.",
-          "quiet_hours_end": "Local end time of the quiet-hours fan cap.",
-          "quiet_max_fan_pct": "Upper exhaust fan ceiling during quiet hours unless safety limits are exceeded.",
-          "quiet_max_circulation_pct": "Upper circulation fan ceiling during quiet hours unless mold risk overrides it.",
-          "tent_door_open_delay_seconds": "Seconds the tent door must stay open before auto-tending pauses appliances.",
-          "electricity_price_per_kwh": "Unit price per kWh in your Home Assistant currency for grow-run cost tracking.",
-          "register_sidebar_dashboard": "Automatically registers the live KrautControl sections dashboard in the left sidebar (disable on all growboxes to hide).",
-          "show_field_guide": "Adds contextual phase and substrate tips to this growbox cockpit and includes the interactive Field Guide tab in the built-in dashboard.",
-          "auto_export_on_finish": "Saves a grow report (including Home Assistant Long-Term Statistics) under config/kraut_control_exports/ whenever a run finishes.",
-          "auto_export_format": "File format used for automatic grow-run backup exports."
+          "electricity_price_per_kwh": "Unit price per kWh in your Home Assistant currency for grow-run cost tracking."
+        },
+        "sections": {
+          "quiet_hours": {
+            "name": "Bedroom quiet hours",
+            "description": "Optional schedule capping non-emergency exhaust and circulation fan speeds during sleep or work hours.",
+            "data": {
+              "quiet_hours_enabled": "Enable bedroom quiet hours",
+              "quiet_hours_start": "Quiet hours start",
+              "quiet_hours_end": "Quiet hours end",
+              "quiet_max_fan_pct": "Maximum exhaust speed during quiet hours",
+              "quiet_max_circulation_pct": "Maximum circulation speed during quiet hours"
+            },
+            "data_description": {
+              "quiet_hours_enabled": "Caps non-emergency exhaust and circulation speed during sleep or work hours.",
+              "quiet_hours_start": "Local start time of the quiet-hours fan cap.",
+              "quiet_hours_end": "Local end time of the quiet-hours fan cap.",
+              "quiet_max_fan_pct": "Upper exhaust fan ceiling during quiet hours unless safety limits are exceeded.",
+              "quiet_max_circulation_pct": "Upper circulation fan ceiling during quiet hours unless mold risk overrides it."
+            }
+          },
+          "expert_offsets": {
+            "name": "Expert offsets & delays",
+            "description": "Stomatal leaf temperature offsets, minimum LED dimmer floor, and tent door debounce delay.",
+            "data": {
+              "day_leaf_temp_offset_c": "Daytime leaf temperature offset",
+              "night_leaf_temp_offset_c": "Nighttime leaf temperature offset",
+              "min_dim_percent": "Minimum LED dim level",
+              "tent_door_open_delay_seconds": "Tent door open debounce delay"
+            },
+            "data_description": {
+              "day_leaf_temp_offset_c": "Transpirational leaf cooling under LEDs when no IR leaf sensor is present (typically -1.5 °C).",
+              "night_leaf_temp_offset_c": "Leaf offset during lights-off when stomata are closed (typically 0.0 °C).",
+              "min_dim_percent": "Lowest non-zero dimmer command above LED driver cutoff/flicker zone.",
+              "tent_door_open_delay_seconds": "Seconds the tent door must stay open before auto-tending pauses appliances."
+            }
+          },
+          "dashboard_export": {
+            "name": "Dashboard, Field Guide & auto-export",
+            "description": "Sidebar dashboard registration, contextual Field Guide tips, and automatic grow-report backup exports.",
+            "data": {
+              "register_sidebar_dashboard": "Show KrautControl dashboard in Home Assistant sidebar",
+              "show_field_guide": "Show Kraut Field Guide & contextual phase tips in dashboard",
+              "auto_export_on_finish": "Automatically export grow report on run finish",
+              "auto_export_format": "Automatic export file format"
+            },
+            "data_description": {
+              "register_sidebar_dashboard": "Automatically registers the live KrautControl sections dashboard in the left sidebar (disable on all growboxes to hide).",
+              "show_field_guide": "Adds contextual phase and substrate tips to this growbox cockpit and includes the interactive Field Guide tab in the built-in dashboard.",
+              "auto_export_on_finish": "Saves a grow report (including Home Assistant Long-Term Statistics) under config/kraut_control_exports/ whenever a run finishes.",
+              "auto_export_format": "File format used for automatic grow-run backup exports."
+            }
+          }
         }
       },
       "auxiliary_sensors": {
-        "title": "Optional Auxiliary Sensors & Camera",
-        "description": "Link optional canopy IR, door contact, floor leak, PPFD/Lux, CO2, power, camera, or outdoor reference entities.",
+        "title": "Optional Auxiliary Sensors",
+        "description": "Link optional canopy IR, door contact, floor leak, PPFD/Lux, CO2, outdoor reference, or power sensors.",
         "data": {
           "ir_leaf_temp_sensor": "IR leaf temperature sensor",
           "tent_door_sensor": "Tent door / zipper contact sensor",
           "leak_sensor": "Floor water-leak sensor",
           "ppfd_sensor": "Canopy PPFD / Lux light sensor",
-          "lux_to_ppfd_factor": "Lux-to-PPFD conversion factor",
           "co2_sensor": "Tent CO2 sensor",
-          "power_sensor": "Grow light / tent power sensor",
-          "humidifier_power_sensor": "Humidifier power sensor",
-          "dehumidifier_power_sensor": "Dehumidifier power sensor",
-          "outdoor_weather_entity": "Outdoor weather or reference sensor",
+          "outdoor_weather_entity": "Outdoor weather or reference sensor"
+        },
+        "data_description": {
+          "ir_leaf_temp_sensor": "Direct infrared canopy leaf temperature sensor (automatically clamped within ±5 °C of air temp).",
+          "tent_door_sensor": "Triggers flowering dark-period light-leak alerts and optional hands-free tending mode.",
+          "leak_sensor": "Immediately locks out all irrigation valves and pumps when moisture is detected.",
+          "ppfd_sensor": "Measures live photosynthetic photon flux (or Lux converted automatically) for DLI and optional PPFD control.",
+          "co2_sensor": "Tracks canopy CO2 concentration in ppm.",
+          "outdoor_weather_entity": "Weather or outdoor sensor used to compare outdoor vs. indoor absolute humidity (g/m³)."
+        },
+        "sections": {
+          "power_and_lux": {
+            "name": "Power monitoring & Lux conversion",
+            "description": "Optional smart-plug wattage sensors for energy/tank monitoring and Lux-to-PPFD conversion factor.",
+            "data": {
+              "power_sensor": "Grow light / tent power sensor",
+              "humidifier_power_sensor": "Humidifier power sensor",
+              "dehumidifier_power_sensor": "Dehumidifier power sensor",
+              "lux_to_ppfd_factor": "Lux-to-PPFD conversion factor"
+            },
+            "data_description": {
+              "power_sensor": "Verifies grow light wattage plausibility and tracks run energy consumption.",
+              "humidifier_power_sensor": "Optional smart-plug wattage sensor detecting an empty humidifier tank (< 2.5 W while active) and tracking run energy.",
+              "dehumidifier_power_sensor": "Optional smart-plug wattage sensor detecting a full or idle dehumidifier tank (< 2.5 W while active) and tracking run energy.",
+              "lux_to_ppfd_factor": "Applied only when the selected light sensor reports Lux (lx); ~0.0185 matches white full-spectrum LEDs."
+            }
+          }
+        }
+      },
+      "camera": {
+        "title": "Camera, WebRTC & Timelapse",
+        "description": "Configure an optional tent camera, live WebRTC streaming, daily lights-on snapshots, and timelapse GIFs for grow reports.",
+        "data": {
           "tent_camera": "Tent camera or snapshot image",
           "camera_view": "Dashboard camera view mode",
           "camera_card_type": "Dashboard camera card type",
@@ -280,16 +335,6 @@
           "camera_timelapse_gif": "Generate timelapse GIF for grow reports"
         },
         "data_description": {
-          "ir_leaf_temp_sensor": "Direct infrared canopy leaf temperature sensor (automatically clamped within ±5 °C of air temp).",
-          "tent_door_sensor": "Triggers flowering dark-period light-leak alerts and optional hands-free tending mode.",
-          "leak_sensor": "Immediately locks out all irrigation valves and pumps when moisture is detected.",
-          "ppfd_sensor": "Measures live photosynthetic photon flux (or Lux converted automatically) for DLI and optional PPFD control.",
-          "lux_to_ppfd_factor": "Applied only when the selected light sensor reports Lux (lx); ~0.0185 matches white full-spectrum LEDs.",
-          "co2_sensor": "Tracks canopy CO2 concentration in ppm.",
-          "power_sensor": "Verifies grow light wattage plausibility and tracks run energy consumption.",
-          "humidifier_power_sensor": "Optional smart-plug wattage sensor detecting an empty humidifier tank (< 2.5 W while active) and tracking run energy.",
-          "dehumidifier_power_sensor": "Optional smart-plug wattage sensor detecting a full or idle dehumidifier tank (< 2.5 W while active) and tracking run energy.",
-          "outdoor_weather_entity": "Weather or outdoor sensor used to compare outdoor vs. indoor absolute humidity (g/m³).",
           "tent_camera": "Shown on the KrautControl dashboard. Disable camera IR night-vision LEDs during photoperiod flowering to prevent light stress.",
           "camera_view": "Auto shows periodic snapshots; Live starts Home Assistant's native WebRTC/go2rtc stream in the tent view.",
           "camera_card_type": "Use the built-in picture-entity card (default) or AlexxIT's custom:webrtc-camera card if installed via HACS.",

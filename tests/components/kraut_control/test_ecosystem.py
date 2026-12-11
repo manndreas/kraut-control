@@ -64,6 +64,7 @@ from custom_components.kraut_control.const import (
     DOMAIN,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
     SECTION_ADVANCED_EXHAUST,
+    SECTION_POWER_AND_LUX,
     SERVICE_EXPORT_DASHBOARD_CONFIG,
     SERVICE_EXPORT_RUN_DATA,
     SERVICE_FINISH_RUN,
@@ -159,9 +160,11 @@ async def _create_tent(
     await hass.config_entries.options.async_configure(
         str(opt_aux.get("flow_id")),
         {
-            CONF_POWER_SENSOR: "sensor.power_w",
             CONF_LEAK_SENSOR: "binary_sensor.leak",
             CONF_OUTDOOR_WEATHER_ENTITY: "weather.secret_home",
+            SECTION_POWER_AND_LUX: {
+                CONF_POWER_SENSOR: "sensor.power_w",
+            },
         },
     )
     await hass.async_block_till_done()
@@ -886,7 +889,21 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
         str(opt_aux["flow_id"]),
         {
             CONF_PPFD_SENSOR: "sensor.lux_meter",
-            CONF_LUX_TO_PPFD_FACTOR: 0.02,
+            SECTION_POWER_AND_LUX: {
+                CONF_LUX_TO_PPFD_FACTOR: 0.02,
+            },
+        },
+    )
+    await hass.async_block_till_done()
+
+    opt_cam_m = await hass.config_entries.options.async_init(t1.entry_id)
+    opt_cam = await hass.config_entries.options.async_configure(
+        str(opt_cam_m["flow_id"]),
+        {"next_step_id": "camera"},
+    )
+    await hass.config_entries.options.async_configure(
+        str(opt_cam["flow_id"]),
+        {
             CONF_TENT_CAMERA: "camera.tent_live",
         },
     )

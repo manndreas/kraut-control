@@ -9,19 +9,40 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_AUTO_EXPORT_ON_FINISH,
+    CONF_CAMERA_CARD_TYPE,
+    CONF_CAMERA_SNAPSHOTS_PER_DAY,
+    CONF_CAMERA_STREAM_URL,
+    CONF_CAMERA_TIMELAPSE_GIF,
+    CONF_CAMERA_VIEW,
+    CONF_CO2_SENSOR,
+    CONF_DEHUMIDIFIER_POWER_SENSOR,
+    CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_INITIAL_PHASE,
+    CONF_IR_LEAF_TEMP_SENSOR,
+    CONF_LEAK_SENSOR,
+    CONF_LUX_TO_PPFD_FACTOR,
     CONF_NEXT_PHASE,
     CONF_OPERATING_MODE,
+    CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_PHASE_DAY,
+    CONF_POWER_SENSOR,
+    CONF_PPFD_SENSOR,
     CONF_RUN_NAME,
     CONF_RUN_NOTES,
     CONF_SAVE_EXPORT,
+    CONF_TENT_CAMERA,
+    CONF_TENT_DOOR_SENSOR,
     DEFAULT_AUTO_EXPORT_ON_FINISH,
     DEFAULT_PHASE_DAY,
+    SECTION_DASHBOARD_EXPORT,
+    SECTION_EXPERT_OFFSETS,
+    SECTION_POWER_AND_LUX,
+    SECTION_QUIET_HOURS,
 )
 from .engine.models import GrowthPhase, OperatingMode
 from .flow_helpers import (
     build_options_auxiliary_sensors_schema,
+    build_options_camera_schema,
     build_options_finish_run_schema,
     build_options_start_new_run_schema,
     build_options_tuning_schema,
@@ -30,25 +51,60 @@ from .models import KrautControlRuntimeData
 from .run_lifecycle import apply_finish_run, apply_start_new_run, async_maybe_auto_export
 from .store import KrautControlStore
 
+_TUNING_SECTIONS = (
+    SECTION_QUIET_HOURS,
+    SECTION_EXPERT_OFFSETS,
+    SECTION_DASHBOARD_EXPORT,
+)
+
+_AUX_TOP_ENTITY_KEYS = (
+    CONF_IR_LEAF_TEMP_SENSOR,
+    CONF_TENT_DOOR_SENSOR,
+    CONF_LEAK_SENSOR,
+    CONF_PPFD_SENSOR,
+    CONF_CO2_SENSOR,
+    CONF_OUTDOOR_WEATHER_ENTITY,
+)
+
+_AUX_POWER_ENTITY_KEYS = (
+    CONF_POWER_SENSOR,
+    CONF_HUMIDIFIER_POWER_SENSOR,
+    CONF_DEHUMIDIFIER_POWER_SENSOR,
+)
+
+
+def _flatten_sections(
+    user_input: dict[str, Any],
+    section_keys: tuple[str, ...],
+) -> dict[str, Any]:
+    """Flatten collapsible HA section dicts into flat option keys."""
+    flat = {k: v for k, v in user_input.items() if k not in section_keys}
+    for sec_key in section_keys:
+        sec_val = user_input.get(sec_key)
+        if isinstance(sec_val, dict):
+            flat.update(sec_val)
+    return flat
+
 
 class KrautControlOptionsFlow(OptionsFlow):
-    """Progressive-disclosure OptionsFlow split into tuning, sensors, and run lifecycle."""
+    """Progressive-disclosure OptionsFlow split into tuning, sensors, camera, and run lifecycle."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Present a clean 3-item menu rather than an overwhelming wall of settings."""
+        """Present a clean 4-item menu rather than an overwhelming wall of settings."""
         del user_input
         return self.async_show_menu(
             step_id="init",
-            menu_options=["tuning", "auxiliary_sensors", "manage_run"],
+            menu_options=["tuning", "auxiliary_sensors", "camera", "manage_run"],
         )
 
     async def async_step_tuning(
         self,
         user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
-        """Configure sensor fusion, leaf offsets, dimmer floor, quiet hours, and auto-export."""
+        """Configure sensor fusion, quiet hours, expert offsets, and dashboard/auto-export."""
         if user_input is not None:
-            merged = {**self.config_entry.options, **user_input}
+            flat = _flatten_sections(user_input, _TUNING_SECTIONS)
+            merged = {**self.config_entry.options, **flat}
             return self.async_create_entry(title="", data=merged)
 
         return self.async_show_form(
@@ -60,40 +116,49 @@ class KrautControlOptionsFlow(OptionsFlow):
         self,
         user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
-        """Configure optional IR leaf, door, leak, PPFD, CO2, power, camera, and weather."""
+        """Configure optional IR leaf, door, leak, PPFD, CO2, outdoor, and power sensors."""
         if user_input is not None:
             cleaned = dict(self.config_entry.options)
-            for key in (
-                "ir_leaf_temp_sensor",
-                "tent_door_sensor",
-                "leak_sensor",
-                "ppfd_sensor",
-                "co2_sensor",
-                "power_sensor",
-                "humidifier_power_sensor",
-                "dehumidifier_power_sensor",
-                "outdoor_weather_entity",
-                "tent_camera",
-            ):
-                if key in user_input and user_input[key]:
-                    cleaned[key] = user_input[key]
+            flat = _flatten_sections(user_input, (SECTION_POWER_AND_LUX,))
+            for key in (*_AUX_TOP_ENTITY_KEYS, *_AUX_POWER_ENTITY_KEYS):
+                if key in flat and flat[key]:
+                    cleaned[key] = flat[key]
                 else:
                     cleaned.pop(key, None)
-            cleaned["lux_to_ppfd_factor"] = float(user_input["lux_to_ppfd_factor"])
-            cleaned["camera_view"] = str(user_input["camera_view"])
-            cleaned["camera_card_type"] = str(user_input["camera_card_type"])
-            raw_stream = user_input.get("camera_stream_url")
-            if isinstance(raw_stream, str) and raw_stream.strip():
-                cleaned["camera_stream_url"] = raw_stream.strip()
-            else:
-                cleaned.pop("camera_stream_url", None)
-            cleaned["camera_snapshots_per_day"] = int(user_input["camera_snapshots_per_day"])
-            cleaned["camera_timelapse_gif"] = bool(user_input["camera_timelapse_gif"])
+            if CONF_LUX_TO_PPFD_FACTOR in flat:
+                cleaned[CONF_LUX_TO_PPFD_FACTOR] = float(flat[CONF_LUX_TO_PPFD_FACTOR])
             return self.async_create_entry(title="", data=cleaned)
 
         return self.async_show_form(
             step_id="auxiliary_sensors",
             data_schema=build_options_auxiliary_sensors_schema(self.config_entry.options),
+        )
+
+    async def async_step_camera(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Configure optional tent camera, WebRTC streaming, snapshots, and timelapse GIFs."""
+        if user_input is not None:
+            cleaned = dict(self.config_entry.options)
+            if user_input.get(CONF_TENT_CAMERA):
+                cleaned[CONF_TENT_CAMERA] = user_input[CONF_TENT_CAMERA]
+            else:
+                cleaned.pop(CONF_TENT_CAMERA, None)
+            cleaned[CONF_CAMERA_VIEW] = str(user_input[CONF_CAMERA_VIEW])
+            cleaned[CONF_CAMERA_CARD_TYPE] = str(user_input[CONF_CAMERA_CARD_TYPE])
+            raw_stream = user_input.get(CONF_CAMERA_STREAM_URL)
+            if isinstance(raw_stream, str) and raw_stream.strip():
+                cleaned[CONF_CAMERA_STREAM_URL] = raw_stream.strip()
+            else:
+                cleaned.pop(CONF_CAMERA_STREAM_URL, None)
+            cleaned[CONF_CAMERA_SNAPSHOTS_PER_DAY] = int(user_input[CONF_CAMERA_SNAPSHOTS_PER_DAY])
+            cleaned[CONF_CAMERA_TIMELAPSE_GIF] = bool(user_input[CONF_CAMERA_TIMELAPSE_GIF])
+            return self.async_create_entry(title="", data=cleaned)
+
+        return self.async_show_form(
+            step_id="camera",
+            data_schema=build_options_camera_schema(self.config_entry.options),
         )
 
     async def async_step_manage_run(

@@ -84,6 +84,7 @@ from custom_components.kraut_control.const import (
     CONF_TENT_DOOR_SENSOR,
     CONF_WINDOW_SENSORS,
     DOMAIN,
+    SECTION_POWER_AND_LUX,
     SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_LUNG_ROOM,
     SUBENTRY_TYPE_PHASE_RECIPE,
@@ -186,8 +187,10 @@ async def _setup_equipped_growbox(hass: HomeAssistant, name: str = "Main Tent"):
             CONF_LEAK_SENSOR: "binary_sensor.tent_leak",
             CONF_PPFD_SENSOR: "sensor.canopy_ppfd",
             CONF_CO2_SENSOR: "sensor.tent_co2",
-            CONF_POWER_SENSOR: "sensor.led_power",
             CONF_OUTDOOR_WEATHER_ENTITY: "weather.home",
+            SECTION_POWER_AND_LUX: {
+                CONF_POWER_SENSOR: "sensor.led_power",
+            },
         },
     )
     await hass.async_block_till_done()
@@ -781,8 +784,10 @@ async def test_fahrenheit_sensors_standalone_power_resume_room_holds_and_flower_
     await hass.config_entries.options.async_configure(
         str(opt_aux["flow_id"]),
         {
-            CONF_POWER_SENSOR: "sensor.tent_total_kw",
             CONF_OUTDOOR_WEATHER_ENTITY: "weather.f_out",
+            SECTION_POWER_AND_LUX: {
+                CONF_POWER_SENSOR: "sensor.tent_total_kw",
+            },
         },
     )
     await hass.async_block_till_done()

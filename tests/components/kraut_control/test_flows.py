@@ -92,6 +92,10 @@ from custom_components.kraut_control.const import (
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
     SECTION_ADVANCED_EXHAUST,
     SECTION_ADVANCED_LIGHT,
+    SECTION_DASHBOARD_EXPORT,
+    SECTION_EXPERT_OFFSETS,
+    SECTION_POWER_AND_LUX,
+    SECTION_QUIET_HOURS,
     SHARED_LUNG_ROOM_NEW,
     SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
@@ -328,6 +332,7 @@ async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssis
 
     menu = await hass.config_entries.options.async_init(entry.entry_id)
     assert menu.get("type") is FlowResultType.MENU
+    assert menu.get("menu_options") == ["tuning", "auxiliary_sensors", "camera", "manage_run"]
 
     tuning_form = await hass.config_entries.options.async_configure(
         str(menu["flow_id"]),
@@ -338,24 +343,55 @@ async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssis
         str(tuning_form["flow_id"]),
         {
             CONF_FUSION_STRATEGY: "canopy_priority",
-            CONF_DAY_LEAF_TEMP_OFFSET_C: -1.8,
-            CONF_NIGHT_LEAF_TEMP_OFFSET_C: -0.2,
-            CONF_MIN_DIM_PERCENT: 12.0,
             CONF_AUTOFLOWER_HOURS_ON: 20.0,
             CONF_PROPAGATION_DOME_USED: True,
             CONF_MANUAL_HOLD_MINUTES: 45,
-            CONF_QUIET_HOURS_ENABLED: True,
-            CONF_QUIET_HOURS_START: "22:30:00",
-            CONF_QUIET_HOURS_END: "06:30:00",
-            CONF_QUIET_MAX_FAN_PCT: 40.0,
             CONF_ELECTRICITY_PRICE_PER_KWH: 0.34,
+            SECTION_QUIET_HOURS: {
+                CONF_QUIET_HOURS_ENABLED: True,
+                CONF_QUIET_HOURS_START: "22:30:00",
+                CONF_QUIET_HOURS_END: "06:30:00",
+                CONF_QUIET_MAX_FAN_PCT: 40.0,
+            },
+            SECTION_EXPERT_OFFSETS: {
+                CONF_DAY_LEAF_TEMP_OFFSET_C: -1.8,
+                CONF_NIGHT_LEAF_TEMP_OFFSET_C: -0.2,
+                CONF_MIN_DIM_PERCENT: 12.0,
+            },
         },
     )
     assert tuning_done.get("type") is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert entry.options[CONF_FUSION_STRATEGY] == "canopy_priority"
+    assert entry.options[CONF_QUIET_HOURS_ENABLED] is True
+    assert entry.options[CONF_DAY_LEAF_TEMP_OFFSET_C] == -1.8
+    assert SECTION_QUIET_HOURS not in entry.options
+    assert SECTION_EXPERT_OFFSETS not in entry.options
+    assert SECTION_DASHBOARD_EXPORT not in entry.options
 
-    # Auxiliary sensors: set (incl. WebRTC camera options) then clear
+    # Dedicated camera step: set WebRTC camera options without touching auxiliary sensors
+    menu_cam = await hass.config_entries.options.async_init(entry.entry_id)
+    cam_form = await hass.config_entries.options.async_configure(
+        str(menu_cam["flow_id"]),
+        {"next_step_id": "camera"},
+    )
+    assert cam_form.get("step_id") == "camera"
+    await hass.config_entries.options.async_configure(
+        str(cam_form["flow_id"]),
+        {
+            CONF_TENT_CAMERA: "camera.tent_cam",
+            CONF_CAMERA_VIEW: CAMERA_VIEW_LIVE,
+            CONF_CAMERA_CARD_TYPE: CAMERA_CARD_WEBRTC,
+            CONF_CAMERA_STREAM_URL: "  rtsp://go2rtc:8554/tent  ",
+        },
+    )
+    await hass.async_block_till_done()
+    assert entry.options[CONF_TENT_CAMERA] == "camera.tent_cam"
+    assert entry.options[CONF_CAMERA_VIEW] == CAMERA_VIEW_LIVE
+    assert entry.options[CONF_CAMERA_CARD_TYPE] == CAMERA_CARD_WEBRTC
+    assert entry.options[CONF_CAMERA_STREAM_URL] == "rtsp://go2rtc:8554/tent"
+
+    # Auxiliary sensors: set then clear — camera options remain intact
     menu2 = await hass.config_entries.options.async_init(entry.entry_id)
     aux_form = await hass.config_entries.options.async_configure(
         str(menu2["flow_id"]),
@@ -366,18 +402,12 @@ async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssis
         {
             CONF_IR_LEAF_TEMP_SENSOR: "sensor.ir_leaf",
             CONF_LEAK_SENSOR: "binary_sensor.leak",
-            CONF_TENT_CAMERA: "camera.tent_cam",
-            CONF_CAMERA_VIEW: CAMERA_VIEW_LIVE,
-            CONF_CAMERA_CARD_TYPE: CAMERA_CARD_WEBRTC,
-            CONF_CAMERA_STREAM_URL: "  rtsp://go2rtc:8554/tent  ",
         },
     )
     await hass.async_block_till_done()
     assert entry.options[CONF_LEAK_SENSOR] == "binary_sensor.leak"
     assert entry.options[CONF_TENT_CAMERA] == "camera.tent_cam"
-    assert entry.options[CONF_CAMERA_VIEW] == CAMERA_VIEW_LIVE
-    assert entry.options[CONF_CAMERA_CARD_TYPE] == CAMERA_CARD_WEBRTC
-    assert entry.options[CONF_CAMERA_STREAM_URL] == "rtsp://go2rtc:8554/tent"
+    assert SECTION_POWER_AND_LUX not in entry.options
 
     menu3 = await hass.config_entries.options.async_init(entry.entry_id)
     aux_form2 = await hass.config_entries.options.async_configure(
@@ -387,6 +417,19 @@ async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssis
     await hass.config_entries.options.async_configure(str(aux_form2["flow_id"]), {})
     await hass.async_block_till_done()
     assert CONF_LEAK_SENSOR not in entry.options
+    assert entry.options[CONF_TENT_CAMERA] == "camera.tent_cam"
+
+    # Clearing camera step removes camera entity and stream URL
+    menu_cam_clear = await hass.config_entries.options.async_init(entry.entry_id)
+    cam_form2 = await hass.config_entries.options.async_configure(
+        str(menu_cam_clear["flow_id"]),
+        {"next_step_id": "camera"},
+    )
+    await hass.config_entries.options.async_configure(
+        str(cam_form2["flow_id"]),
+        {CONF_CAMERA_STREAM_URL: "   "},
+    )
+    await hass.async_block_till_done()
     assert CONF_TENT_CAMERA not in entry.options
     assert CONF_CAMERA_STREAM_URL not in entry.options
 
@@ -457,8 +500,10 @@ async def test_options_flow_manage_run_and_auto_export_options(
     await hass.config_entries.options.async_configure(
         str(tuning["flow_id"]),
         {
-            CONF_AUTO_EXPORT_ON_FINISH: True,
-            CONF_AUTO_EXPORT_FORMAT: EXPORT_FORMAT_MARKDOWN,
+            SECTION_DASHBOARD_EXPORT: {
+                CONF_AUTO_EXPORT_ON_FINISH: True,
+                CONF_AUTO_EXPORT_FORMAT: EXPORT_FORMAT_MARKDOWN,
+            },
         },
     )
     await hass.async_block_till_done()

@@ -33,8 +33,9 @@ stress during flowering dark periods.
   dimmer on, and cuts the smart plug completely to `0 W` during every dark
   period.
 - **Bonus:** Link the smart plug's wattage sensor under **Configure → Optional
-  Auxiliary Sensors & Camera → Grow-light / tent power sensor** to enable
-  automatic lamp-failure, stuck-relay, and run-energy (`kWh`) tracking.
+  Auxiliary Sensors → Power monitoring & Lux conversion → Grow-light / tent
+  power sensor** to enable automatic lamp-failure, stuck-relay, and run-energy
+  (`kWh`) tracking.
 
 ## 2. AC Infinity UIS Controllers (Controller 69 Pro / AI+)
 
@@ -69,10 +70,10 @@ stress during flowering dark periods.
   handles hysteresis, compressor `180 s` min on/off cycle guards, and
   dehumidifier heat-trap protection automatically.
 - **Empty / full tank detection:** Link the smart plug's wattage sensor under
-  **Configure → Optional Auxiliary Sensors & Camera** (**Humidifier power
-  sensor** / **Dehumidifier power sensor**). If an active unit draws `< 2.5 W`
-  after warm-up, KrautControl raises an auto-clearing **Empty appliance tank**
-  notice.
+  **Configure → Optional Auxiliary Sensors → Power monitoring & Lux
+  conversion** (**Humidifier power sensor** / **Dehumidifier power sensor**). If
+  an active unit draws `< 2.5 W` after warm-up, KrautControl raises an
+  auto-clearing **Empty appliance tank** notice.
 
 ## 5. Room Ventilation / HRV (Meltem, Zehnder, Vallox, Brink)
 
@@ -91,8 +92,8 @@ stress during flowering dark periods.
 ## 6. WebRTC & `go2rtc` Tent Cameras
 
 - **Native HA WebRTC:** Select your `camera.*` entity under **Configure →
-  Optional Auxiliary Sensors & Camera** and switch **Dashboard camera view
-  mode** to **Live stream**.
+  Camera, WebRTC & Timelapse** and switch **Dashboard camera view mode** to
+  **Live stream**.
 - **AlexxIT `custom:webrtc-camera`:** Select **AlexxIT WebRTC card** as
   **Dashboard camera card type** and optionally provide an RTSP URL or `go2rtc`
   stream name.

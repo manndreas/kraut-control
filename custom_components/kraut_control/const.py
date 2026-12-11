@@ -125,6 +125,10 @@ CONF_COOLER: Final = "cooler"
 CONF_OPERATING_MODE: Final = "operating_mode"
 
 # OptionsFlow keys (fine-tuning & optional tent sensors)
+SECTION_QUIET_HOURS: Final = "quiet_hours"
+SECTION_EXPERT_OFFSETS: Final = "expert_offsets"
+SECTION_DASHBOARD_EXPORT: Final = "dashboard_export"
+SECTION_POWER_AND_LUX: Final = "power_and_lux"
 CONF_FUSION_STRATEGY: Final = "fusion_strategy"
 CONF_IR_LEAF_TEMP_SENSOR: Final = "ir_leaf_temp_sensor"
 CONF_DAY_LEAF_TEMP_OFFSET_C: Final = "day_leaf_temp_offset_c"

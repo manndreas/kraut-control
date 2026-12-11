@@ -207,10 +207,11 @@
     "step": {
       "init": {
         "title": "Yetiştirme Kabini Seçeneklerini Yapılandır",
-        "description": "Kontrol parametrelerini ayarlamayı, isteğe bağlı sensörleri bağlamayı veya yetiştirme döngüsünü bitirip yenisini başlatmayı seçin.",
+        "description": "Kontrol parametrelerini ayarlamayı, isteğe bağlı sensörleri bağlamayı, kamera ve timelapse yapılandırmayı veya yetiştirme dönemini bitirip yenisini başlatmayı seçin.",
         "menu_options": {
           "tuning": "Kontrol, Yaprak VPD ve Sessiz Saatler",
-          "auxiliary_sensors": "Yardımcı sensörler ve kamera",
+          "auxiliary_sensors": "İsteğe Bağlı Yardımcı Sensörler",
+          "camera": "Kamera, WebRTC ve Timelapse",
           "manage_run": "Yetiştirme döngüsünü yönet (Bitir / Yeni başlat)"
         }
       },
@@ -219,59 +220,113 @@
         "description": "Sensör füzyonu, gündüz/gece yaprak ofsetleri, minimum LED kısma seviyesi, sessiz saatler ve otomatik rapor dışa aktarımını ayarlayın.",
         "data": {
           "fusion_strategy": "Çoklu sensör füzyon stratejisi",
-          "day_leaf_temp_offset_c": "Gündüz yaprak sıcaklık farkı",
-          "night_leaf_temp_offset_c": "Gece yaprak sıcaklık farkı",
-          "min_dim_percent": "Minimum LED kısma seviyesi",
           "autoflower_hours_on": "Otomatik çiçeklenen günlük ışık saati",
           "propagation_dome_used": "Fideler/klonlar için köklendirme kubbesi kullanılıyor",
           "manual_hold_minutes": "Manuel müdahale bekletme süresi",
-          "quiet_hours_enabled": "Yatak odası sessiz saatlerini etkinleştir",
-          "quiet_hours_start": "Sessiz saatler başlangıcı",
-          "quiet_hours_end": "Sessiz saatler bitişi",
-          "quiet_max_fan_pct": "Sessiz saatlerde maksimum fan hızı",
-          "electricity_price_per_kwh": "kWh başına elektrik fiyatı",
-          "quiet_max_circulation_pct": "Sessiz saatlerde maksimum sirkülasyon hızı",
-          "tent_door_open_delay_seconds": "Kabin kapısı açılma gecikmesi",
-          "register_sidebar_dashboard": "KrautControl panelini yan menüde göster",
-          "show_field_guide": "Panelde yetiştirme rehberi ve evre ipuçlarını göster",
-          "auto_export_on_finish": "Döngü bittiğinde raporu otomatik dışa aktar",
-          "auto_export_format": "Otomatik dışa aktarım dosya biçimi"
+          "electricity_price_per_kwh": "kWh başına elektrik fiyatı"
         },
         "data_description": {
           "fusion_strategy": "Kabin içindeki birden fazla sıcaklık/nem probunun nasıl ağırlıklandırılacağı.",
-          "day_leaf_temp_offset_c": "IR yaprak sensörü olmadığında LED altında terleme kaynaklı yaprak soğuması (genellikle -1,5 °C).",
-          "night_leaf_temp_offset_c": "Stomalar kapalıyken ışıklar kapalı dönemde yaprak farkı (genellikle 0,0 °C).",
-          "min_dim_percent": "LED sürücü kesme/titreşim bölgesinin üzerindeki en düşük sıfır olmayan kısma komutu.",
           "autoflower_hours_on": "Otomatik çiçeklenen türler için tüm vejetatif ve çiçeklenme aşamalarında korunan günlük ışık saati.",
           "propagation_dome_used": "Kabin karbon filtresini doyurmadan fideler için daha yüksek nem hedeflerine izin verir.",
           "manual_hold_minutes": "Manuel ayarlamadan sonra bir aktüatörün otomatik kontrolü duraklattığı dakika.",
-          "quiet_hours_enabled": "Uyku veya çalışma saatlerinde acil durum dışı egzoz hızını sınırlar.",
-          "quiet_hours_start": "Sessiz saatler fan sınırının yerel başlangıç saati.",
-          "quiet_hours_end": "Sessiz saatler fan sınırının yerel bitiş saati.",
-          "quiet_max_fan_pct": "Güvenlik limitleri aşılmadıkça sessiz saatlerdeki üst fan hızı sınırı.",
-          "electricity_price_per_kwh": "Yetiştirme maliyeti takibi için Home Assistant para biriminizde kWh başına birim fiyat.",
-          "quiet_max_circulation_pct": "Küf riski olmadıkça sessiz saatlerde sirkülasyon fanı üst sınırı.",
-          "tent_door_open_delay_seconds": "Cihazlar duraklatılmadan önce kapının açık kalması gereken saniye.",
-          "register_sidebar_dashboard": "Canlı KrautControl panelini Home Assistant sol menüsüne otomatik ekler (gizlemek için tüm kabinlerde kapatın).",
-          "show_field_guide": "Bu kabin görünümüne evre ve substrat ipuçları ekler ve yerleşik panelde etkileşimli rehber sekmesini gösterir.",
-          "auto_export_on_finish": "Bir döngü bittiğinde Home Assistant uzun vadeli istatistiklerini içeren raporu config/kraut_control_exports/ altına kaydeder.",
-          "auto_export_format": "Otomatik döngü yedek dışa aktarımları için kullanılan dosya biçimi."
+          "electricity_price_per_kwh": "Yetiştirme maliyeti takibi için Home Assistant para biriminizde kWh başına birim fiyat."
+        },
+        "sections": {
+          "quiet_hours": {
+            "name": "Sessiz saatler",
+            "description": "Uyku veya çalışma saatlerinde acil durum dışı egzoz ve sirkülasyon fan hızlarını sınırlayan isteğe bağlı program.",
+            "data": {
+              "quiet_hours_enabled": "Yatak odası sessiz saatlerini etkinleştir",
+              "quiet_hours_start": "Sessiz saatler başlangıcı",
+              "quiet_hours_end": "Sessiz saatler bitişi",
+              "quiet_max_fan_pct": "Sessiz saatlerde maksimum fan hızı",
+              "quiet_max_circulation_pct": "Sessiz saatlerde maksimum sirkülasyon hızı"
+            },
+            "data_description": {
+              "quiet_hours_enabled": "Uyku veya çalışma saatlerinde acil durum dışı egzoz hızını sınırlar.",
+              "quiet_hours_start": "Sessiz saatler fan sınırının yerel başlangıç saati.",
+              "quiet_hours_end": "Sessiz saatler fan sınırının yerel bitiş saati.",
+              "quiet_max_fan_pct": "Güvenlik limitleri aşılmadıkça sessiz saatlerdeki üst fan hızı sınırı.",
+              "quiet_max_circulation_pct": "Küf riski olmadıkça sessiz saatlerde sirkülasyon fanı üst sınırı."
+            }
+          },
+          "expert_offsets": {
+            "name": "Uzman ofsetleri ve gecikmeler",
+            "description": "Gündüz/gece yaprak sıcaklığı ofsetleri, minimum LED kısma seviyesi ve çadır kapısı gecikme süresi.",
+            "data": {
+              "day_leaf_temp_offset_c": "Gündüz yaprak sıcaklık farkı",
+              "night_leaf_temp_offset_c": "Gece yaprak sıcaklık farkı",
+              "min_dim_percent": "Minimum LED kısma seviyesi",
+              "tent_door_open_delay_seconds": "Kabin kapısı açılma gecikmesi"
+            },
+            "data_description": {
+              "day_leaf_temp_offset_c": "IR yaprak sensörü olmadığında LED altında terleme kaynaklı yaprak soğuması (genellikle -1,5 °C).",
+              "night_leaf_temp_offset_c": "Stomalar kapalıyken ışıklar kapalı dönemde yaprak farkı (genellikle 0,0 °C).",
+              "min_dim_percent": "LED sürücü kesme/titreşim bölgesinin üzerindeki en düşük sıfır olmayan kısma komutu.",
+              "tent_door_open_delay_seconds": "Cihazlar duraklatılmadan önce kapının açık kalması gereken saniye."
+            }
+          },
+          "dashboard_export": {
+            "name": "Pano, Rehber ve otomatik dışa aktarma",
+            "description": "Kenar çubuğu panosu, bağlamsal Rehber ipuçları ve dönem sonunda otomatik rapor yedeklemesi.",
+            "data": {
+              "register_sidebar_dashboard": "KrautControl panelini yan menüde göster",
+              "show_field_guide": "Panelde yetiştirme rehberi ve evre ipuçlarını göster",
+              "auto_export_on_finish": "Döngü bittiğinde raporu otomatik dışa aktar",
+              "auto_export_format": "Otomatik dışa aktarım dosya biçimi"
+            },
+            "data_description": {
+              "register_sidebar_dashboard": "Canlı KrautControl panelini Home Assistant sol menüsüne otomatik ekler (gizlemek için tüm kabinlerde kapatın).",
+              "show_field_guide": "Bu kabin görünümüne evre ve substrat ipuçları ekler ve yerleşik panelde etkileşimli rehber sekmesini gösterir.",
+              "auto_export_on_finish": "Bir döngü bittiğinde Home Assistant uzun vadeli istatistiklerini içeren raporu config/kraut_control_exports/ altına kaydeder.",
+              "auto_export_format": "Otomatik döngü yedek dışa aktarımları için kullanılan dosya biçimi."
+            }
+          }
         }
       },
       "auxiliary_sensors": {
-        "title": "Yardımcı sensörler ve kamera",
-        "description": "İsteğe bağlı tepe IR, kapı kontağı, zemin su kaçağı, PPFD, CO2, güç veya dış ortam referans varlıklarını bağlayın.",
+        "title": "İsteğe Bağlı Yardımcı Sensörler",
+        "description": "İsteğe bağlı IR yaprak, kapı kontağı, su kaçağı, PPFD/Lux, CO2, dış hava durumu veya güç sensörlerini bağlayın.",
         "data": {
           "ir_leaf_temp_sensor": "IR yaprak sıcaklık sensörü",
           "tent_door_sensor": "Kabin kapı / fermuar kontak sensörü",
           "leak_sensor": "Zemin su kaçağı sensörü",
           "ppfd_sensor": "Tepe PPFD / Lux ışık sensörü",
           "co2_sensor": "Kabin CO2 sensörü",
-          "power_sensor": "Yetiştirme ışığı / kabin güç sensörü",
-          "humidifier_power_sensor": "Nemlendirici güç sensörü",
-          "dehumidifier_power_sensor": "Nem alma cihazı güç sensörü",
-          "outdoor_weather_entity": "Dış hava durumu veya referans sensörü",
-          "lux_to_ppfd_factor": "Lux - PPFD dönüşüm katsayısı",
+          "outdoor_weather_entity": "Dış hava durumu veya referans sensörü"
+        },
+        "data_description": {
+          "ir_leaf_temp_sensor": "Doğrudan kızılötesi tepe yaprak sıcaklık sensörü (hava sıcaklığının ±5 °C aralığına otomatik sınırlandırılır).",
+          "tent_door_sensor": "Çiçeklenme karanlık döneminde ışık sızıntısı uyarılarını ve isteğe bağlı eller serbest bakım modunu tetikler.",
+          "leak_sensor": "Nem algılandığında tüm sulama vanalarını ve pompalarını derhal kilitler.",
+          "ppfd_sensor": "Doğru günlük DLI entegrasyonu için canlı fotosentetik foton akısını ölçer.",
+          "co2_sensor": "Tepe CO2 konsantrasyonunu ppm cinsinden izler.",
+          "outdoor_weather_entity": "Dış ve iç mutlak nemi (g/m³) karşılaştırmak için kullanılan hava durumu veya dış sensör."
+        },
+        "sections": {
+          "power_and_lux": {
+            "name": "Güç izleme ve Lux dönüşümü",
+            "description": "Enerji ve depo izleme için isteğe bağlı priz watt sensörleri ile Lux-PPFD dönüşüm katsayısı.",
+            "data": {
+              "power_sensor": "Yetiştirme ışığı / kabin güç sensörü",
+              "humidifier_power_sensor": "Nemlendirici güç sensörü",
+              "dehumidifier_power_sensor": "Nem alma cihazı güç sensörü",
+              "lux_to_ppfd_factor": "Lux - PPFD dönüşüm katsayısı"
+            },
+            "data_description": {
+              "power_sensor": "Yetiştirme ışığı watt değerinin tutarlılığını doğrular ve enerji tüketimini takip eder.",
+              "humidifier_power_sensor": "Nemlendirici deposunun boşaldığını algılayan (< 2,5 W aktifken) ve enerji tüketimini takip eden isteğe bağlı akıllı priz watt sensörü.",
+              "dehumidifier_power_sensor": "Nem alma cihazının deposunun dolduğunu veya boşa düştüğünü algılayan (< 2,5 W aktifken) ve enerji tüketimini takip eden isteğe bağlı akıllı priz watt sensörü.",
+              "lux_to_ppfd_factor": "Yalnızca Lux (lx) sensörlerinde kullanılır; ~0,0185 tam spektrum beyaz LED'lere uygundur."
+            }
+          }
+        }
+      },
+      "camera": {
+        "title": "Kamera, WebRTC ve Timelapse",
+        "description": "İsteğe bağlı çadır kamerası, canlı WebRTC akışı, ışık açıkken günlük fotoğraflar ve raporlar için timelapse GIF ayarlarını yapın.",
+        "data": {
           "tent_camera": "Kabin kamerası veya anlık görüntü",
           "camera_view": "Pano kamera görünüm modu",
           "camera_card_type": "Pano kamera kartı türü",
@@ -280,16 +335,6 @@
           "camera_timelapse_gif": "Raporlar için hızlandırılmış GIF oluştur"
         },
         "data_description": {
-          "ir_leaf_temp_sensor": "Doğrudan kızılötesi tepe yaprak sıcaklık sensörü (hava sıcaklığının ±5 °C aralığına otomatik sınırlandırılır).",
-          "tent_door_sensor": "Çiçeklenme karanlık döneminde ışık sızıntısı uyarılarını ve isteğe bağlı eller serbest bakım modunu tetikler.",
-          "leak_sensor": "Nem algılandığında tüm sulama vanalarını ve pompalarını derhal kilitler.",
-          "ppfd_sensor": "Doğru günlük DLI entegrasyonu için canlı fotosentetik foton akısını ölçer.",
-          "co2_sensor": "Tepe CO2 konsantrasyonunu ppm cinsinden izler.",
-          "power_sensor": "Yetiştirme ışığı watt değerinin tutarlılığını doğrular ve enerji tüketimini takip eder.",
-          "humidifier_power_sensor": "Nemlendirici deposunun boşaldığını algılayan (< 2,5 W aktifken) ve enerji tüketimini takip eden isteğe bağlı akıllı priz watt sensörü.",
-          "dehumidifier_power_sensor": "Nem alma cihazının deposunun dolduğunu veya boşa düştüğünü algılayan (< 2,5 W aktifken) ve enerji tüketimini takip eden isteğe bağlı akıllı priz watt sensörü.",
-          "outdoor_weather_entity": "Dış ve iç mutlak nemi (g/m³) karşılaştırmak için kullanılan hava durumu veya dış sensör.",
-          "lux_to_ppfd_factor": "Yalnızca Lux (lx) sensörlerinde kullanılır; ~0,0185 tam spektrum beyaz LED'lere uygundur.",
           "tent_camera": "Panelde gösterilir. Fotoperiyodik çiçeklenmede kameranın IR gece görüş LED'lerini kapatın.",
           "camera_view": "Otomatik periyodik kareler gösterir; Canlı, kabin görünümünde Home Assistant'ın yerleşik WebRTC/go2rtc akışını başlatır.",
           "camera_card_type": "Varsayılan yerleşik picture-entity kartını veya HACS üzerinden kuruluysa AlexxIT custom:webrtc-camera kartını kullanır.",

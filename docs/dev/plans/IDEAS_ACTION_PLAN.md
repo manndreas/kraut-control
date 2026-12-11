@@ -48,9 +48,9 @@ Sammlung aller **offenen Fragen & Entscheidungen** zum schrittweisen Abarbeiten.
 ### 1.1 OptionsFlow aufräumen (`#19`)
 
 - **Aufwand / Risiko:** `S` / `Niedrig` · **Bezug:** [QA.md #25](../QA.md#25-kamera-als-eigenen-menüpunkt-auslagern--sind-die-konfigurations-dialoge-mittlerweile-zu-voll)
-- [ ] Eigenen Options-Menüpunkt `camera` (*Kamera, WebRTC & Timelapse*) in [`options_flow.py`](../../../custom_components/kraut_control/options_flow.py) & [`flow_helpers.py`](../../../custom_components/kraut_control/flow_helpers.py) ausgliedern (`6` Kamera-Felder aus `auxiliary_sensors` verschieben).
-- [ ] `tuning` (aktuell `18` Felder) mit nativen einklappbaren `section(..., {"collapsed": ...})`-Blöcken gliedern (Kern, Ruhezeiten, Experten-Offsets/Verzögerungen, Dashboard/Guide & Auto-Export) sowie Leistungssensoren/Lux-Faktor in `auxiliary_sensors` sauber gruppieren.
-- [ ] Alle `entry.options`-Keys flach & 100 % rückwärtskompatibel behalten; `strings.json`, alle 10 `translations/*.json`, Flow-Tests & Snapshots aktualisieren.
+- [x] Eigenen Options-Menüpunkt `camera` (*Kamera, WebRTC & Timelapse*) in [`options_flow.py`](../../../custom_components/kraut_control/options_flow.py) & [`flow_helpers.py`](../../../custom_components/kraut_control/flow_helpers.py) ausgliedern (`6` Kamera-Felder aus `auxiliary_sensors` verschieben).
+- [x] `tuning` (aktuell `18` Felder) mit nativen einklappbaren `section(..., {"collapsed": ...})`-Blöcken gliedern (Kern, Ruhezeiten, Experten-Offsets/Verzögerungen, Dashboard/Guide & Auto-Export) sowie Leistungssensoren/Lux-Faktor in `auxiliary_sensors` sauber gruppieren.
+- [x] Alle `entry.options`-Keys flach & 100 % rückwärtskompatibel behalten; `strings.json`, alle 10 `translations/*.json`, Flow-Tests & Snapshots aktualisieren.
 
 ### 1.2 Climate Stability Score nachschärfen (`#9`)
 

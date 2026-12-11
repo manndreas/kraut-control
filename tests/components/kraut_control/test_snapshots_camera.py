@@ -535,13 +535,13 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
     assert no_cam_err.value.translation_key == "no_camera_configured"
     assert await entry.runtime_data.coordinator.async_capture_snapshot() is None
 
-    # 2) Configure camera + 1 daily snapshot + timelapse GIF via OptionsFlow
+    # 2) Configure camera + 1 daily snapshot + timelapse GIF via OptionsFlow camera step
     init_res = await hass.config_entries.options.async_init(entry.entry_id)
-    aux_form = await hass.config_entries.options.async_configure(
+    cam_form = await hass.config_entries.options.async_configure(
         init_res["flow_id"],
-        {"next_step_id": "auxiliary_sensors"},
+        {"next_step_id": "camera"},
     )
-    assert aux_form.get("type") is FlowResultType.FORM
+    assert cam_form.get("type") is FlowResultType.FORM
     png1 = _make_image_bytes(mode="RGB", size=(120, 90), color=(40, 170, 50), fmt="PNG")
     png2 = _make_image_bytes(mode="RGB", size=(120, 90), color=(70, 210, 90), fmt="PNG")
 
@@ -550,7 +550,7 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
         new=AsyncMock(return_value=png1),
     ) as mock_fetch:
         saved_opt = await hass.config_entries.options.async_configure(
-            aux_form["flow_id"],
+            cam_form["flow_id"],
             {
                 CONF_TENT_CAMERA: "camera.tent_cam",
                 CONF_CAMERA_SNAPSHOTS_PER_DAY: "1",

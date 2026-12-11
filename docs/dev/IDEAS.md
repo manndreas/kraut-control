@@ -414,7 +414,7 @@ small changes) or promote it into a detailed vertical-slice plan under
 
 ### 19. Declutter OptionsFlow (Dedicated Camera Menu Item & Collapsible Sections)
 
-- **Status:** `Idea`
+- **Status:** `Implemented`
 - **Effort:** `S`
 - **Summary:** Split and organize the increasingly crowded **Configure**
   (`OptionsFlow`) forms (`tuning` currently has `18` flat fields;

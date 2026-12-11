@@ -151,28 +151,29 @@ time:
 - Use **Reconfigure** on a growbox (or on any subentry) to change bound hardware
   entities or core settings.
 - Select **Configure** (gear icon) on a growbox for:
-  - **Control, Leaf VPD & Quiet Hours:** Multi-sensor fusion strategy, day/night
-    leaf temperature offsets, minimum LED dim percentage, autoflower hours,
-    propagation dome toggle, manual override hold minutes, bedroom quiet hours
-    (with separate exhaust and circulation caps), tent door debounce delay,
-    electricity price per `kWh`, automatic sidebar dashboard registration,
-    **Show Kraut Field Guide & contextual phase tips in dashboard**,
-    **Automatically export grow report on run finish**, and **Automatic export
-    file format**.
-  - **Optional Auxiliary Sensors & Camera:** IR leaf temperature probe, tent
-    door/zipper contact, floor water-leak sensor, canopy PPFD/Lux sensor (with
-    automatic `lx -> PPFD` conversion factor), CO2 sensor, grow-light / tent
-    power sensor (`W`), **humidifier power sensor** (`W`) and **dehumidifier
-    power sensor** (`W`) for empty-tank `< 2.5 W` alerts and `kWh` tracking,
-    outdoor reference (`weather.*` or `sensor.*`), optional tent `camera.*` /
-    `image.*` entity, **Dashboard camera view mode** (`auto` snapshots vs.
-    `live` native HA WebRTC/go2rtc), **Dashboard camera card type**
-    (`picture-entity` or AlexxIT's `custom:webrtc-camera` with an optional
-    **WebRTC stream URL / go2rtc stream name**), daily lights-on JPEG report
-    snapshots (`0` / `1` / `2` per day), and automatic timelapse GIF generation
-    for grow reports. If a tent-wide power strip sensor is shared across
-    multiple slots, KrautControl deduplicates `kWh` automatically and
-    suppresses single-appliance wattage fault checks on that shared sensor.
+  - **Control, Leaf VPD & Quiet Hours:** Core tuning (multi-sensor fusion
+    strategy, autoflower hours, propagation dome toggle, manual override hold
+    minutes, electricity price per `kWh`) plus collapsible sections for
+    **Bedroom quiet hours** (with separate exhaust and circulation caps),
+    **Expert offsets & delays** (day/night leaf temperature offsets, minimum
+    LED dim percentage, tent door debounce delay), and **Dashboard, Field Guide
+    & auto-export** (sidebar dashboard registration, contextual Field Guide
+    tips, automatic grow-report export and format).
+  - **Optional Auxiliary Sensors:** IR leaf temperature probe, tent door/zipper
+    contact, floor water-leak sensor, canopy PPFD/Lux sensor, CO2 sensor,
+    outdoor reference (`weather.*` or `sensor.*`), plus a collapsible **Power
+    monitoring & Lux conversion** section for the grow-light / tent power
+    sensor (`W`), **humidifier power sensor** (`W`), **dehumidifier power
+    sensor** (`W`), and `lx -> PPFD` conversion factor. If a tent-wide power
+    strip sensor is shared across multiple slots, KrautControl deduplicates
+    `kWh` automatically and suppresses single-appliance wattage fault checks on
+    that shared sensor.
+  - **Camera, WebRTC & Timelapse:** Optional tent `camera.*` / `image.*`
+    entity, **Dashboard camera view mode** (`auto` snapshots vs. `live` native
+    HA WebRTC/go2rtc), **Dashboard camera card type** (`picture-entity` or
+    AlexxIT's `custom:webrtc-camera` with an optional **WebRTC stream URL /
+    go2rtc stream name**), daily lights-on JPEG report snapshots (`0` / `1` /
+    `2` per day), and automatic timelapse GIF generation for grow reports.
 
     > **Tip for `go2rtc` / WebRTC setups:** To use both low-latency WebRTC live
     > video *and* daily KrautControl report snapshots, either switch **Dashboard

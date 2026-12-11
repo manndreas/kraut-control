@@ -207,10 +207,11 @@
     "step": {
       "init": {
         "title": "Configurer les options de la chambre",
-        "description": "Choisissez d'ajuster les paramètres de régulation, de lier des capteurs auxiliaires ou de terminer / démarrer un cycle de culture.",
+        "description": "Choisissez d'ajuster les paramètres de régulation, d'associer des capteurs optionnels, de configurer la caméra et le timelapse, ou de terminer / démarrer une session.",
         "menu_options": {
           "tuning": "Contrôle, VPD foliaire et heures calmes",
-          "auxiliary_sensors": "Capteurs auxiliaires et caméra",
+          "auxiliary_sensors": "Capteurs auxiliaires optionnels",
+          "camera": "Caméra, WebRTC et Timelapse",
           "manage_run": "Gérer le cycle de culture (Terminer / Nouveau)"
         }
       },
@@ -219,59 +220,113 @@
         "description": "Affinez la fusion des capteurs, les décalages foliaires jour/nuit, la gradation LED minimale, les heures calmes et l'exportation automatique.",
         "data": {
           "fusion_strategy": "Stratégie de fusion multi-capteurs",
-          "day_leaf_temp_offset_c": "Décalage diurne de température foliaire",
-          "night_leaf_temp_offset_c": "Décalage nocturne de température foliaire",
-          "min_dim_percent": "Niveau minimal de gradation LED",
           "autoflower_hours_on": "Heures de lumière quotidiennes (autofloraison)",
           "propagation_dome_used": "Cloche de propagation utilisée pour semis/boutures",
           "manual_hold_minutes": "Durée de maintien du forçage manuel",
-          "quiet_hours_enabled": "Activer les heures calmes nocturnes",
-          "quiet_hours_start": "Début des heures calmes",
-          "quiet_hours_end": "Fin des heures calmes",
-          "quiet_max_fan_pct": "Vitesse maximale du ventilateur pendant les heures calmes",
-          "electricity_price_per_kwh": "Prix de l'électricité par kWh",
-          "quiet_max_circulation_pct": "Vitesse maximale de brassage pendant les heures calmes",
-          "tent_door_open_delay_seconds": "Délai d'ouverture de la porte de tente",
-          "register_sidebar_dashboard": "Afficher le tableau de bord KrautControl dans la barre latérale",
-          "show_field_guide": "Afficher le guide de culture et les conseils de phase dans le tableau de bord",
-          "auto_export_on_finish": "Exporter automatiquement le rapport en fin de cycle",
-          "auto_export_format": "Format d'exportation automatique"
+          "electricity_price_per_kwh": "Prix de l'électricité par kWh"
         },
         "data_description": {
           "fusion_strategy": "Manière dont plusieurs sondes de température/humidité dans la tente sont pondérées.",
-          "day_leaf_temp_offset_c": "Refroidissement foliaire par transpiration sous LED sans capteur IR de feuille (généralement -1,5 °C).",
-          "night_leaf_temp_offset_c": "Décalage foliaire lampes éteintes lorsque les stomates sont fermés (généralement 0,0 °C).",
-          "min_dim_percent": "Plus petite commande de variateur non nulle au-dessus de la zone de coupure/scintillement du driver LED.",
           "autoflower_hours_on": "Heures de lumière quotidiennes maintenues sur toutes les phases de croissance et floraison pour les autofloraisons.",
           "propagation_dome_used": "Permet des consignes d'humidité plus élevées pour les semis sans saturer le filtre à charbon de la tente.",
           "manual_hold_minutes": "Minutes pendant lesquelles un actionneur suspend le contrôle automatique après un réglage manuel.",
-          "quiet_hours_enabled": "Plafonne la vitesse d'extraction non urgente pendant les heures de sommeil ou de travail.",
-          "quiet_hours_start": "Heure locale de début du plafond de ventilation pendant les heures calmes.",
-          "quiet_hours_end": "Heure locale de fin du plafond de ventilation pendant les heures calmes.",
-          "quiet_max_fan_pct": "Plafond de vitesse du ventilateur pendant les heures calmes sauf dépassement des limites de sécurité.",
-          "electricity_price_per_kwh": "Prix unitaire par kWh dans votre devise Home Assistant pour le suivi du coût de la culture.",
-          "quiet_max_circulation_pct": "Plafond du brassage pendant les heures calmes sauf risque de moisissure.",
-          "tent_door_open_delay_seconds": "Secondes d'ouverture avant la mise en pause automatique des appareils.",
-          "register_sidebar_dashboard": "Enregistre automatiquement le tableau de bord KrautControl dans le menu latéral Home Assistant (désactivez sur toutes les tentes pour le masquer).",
-          "show_field_guide": "Ajoute des conseils contextuels de phase et de substrat dans cette tente et inclut l'onglet interactif du guide dans le tableau de bord intégré.",
-          "auto_export_on_finish": "Enregistre un rapport de culture (avec statistiques long terme Home Assistant) dans config/kraut_control_exports/ à la fin de chaque cycle.",
-          "auto_export_format": "Format de fichier utilisé pour les sauvegardes automatiques de fin de cycle."
+          "electricity_price_per_kwh": "Prix unitaire par kWh dans votre devise Home Assistant pour le suivi du coût de la culture."
+        },
+        "sections": {
+          "quiet_hours": {
+            "name": "Heures silencieuses",
+            "description": "Plage horaire optionnelle limitant la vitesse d'extraction et de brassage hors urgence pendant le sommeil ou le travail.",
+            "data": {
+              "quiet_hours_enabled": "Activer les heures calmes nocturnes",
+              "quiet_hours_start": "Début des heures calmes",
+              "quiet_hours_end": "Fin des heures calmes",
+              "quiet_max_fan_pct": "Vitesse maximale du ventilateur pendant les heures calmes",
+              "quiet_max_circulation_pct": "Vitesse maximale de brassage pendant les heures calmes"
+            },
+            "data_description": {
+              "quiet_hours_enabled": "Plafonne la vitesse d'extraction non urgente pendant les heures de sommeil ou de travail.",
+              "quiet_hours_start": "Heure locale de début du plafond de ventilation pendant les heures calmes.",
+              "quiet_hours_end": "Heure locale de fin du plafond de ventilation pendant les heures calmes.",
+              "quiet_max_fan_pct": "Plafond de vitesse du ventilateur pendant les heures calmes sauf dépassement des limites de sécurité.",
+              "quiet_max_circulation_pct": "Plafond du brassage pendant les heures calmes sauf risque de moisissure."
+            }
+          },
+          "expert_offsets": {
+            "name": "Décalages experts et délais",
+            "description": "Décalages de température foliaire jour/nuit, seuil minimal de variation LED et délai anti-rebond de la porte.",
+            "data": {
+              "day_leaf_temp_offset_c": "Décalage diurne de température foliaire",
+              "night_leaf_temp_offset_c": "Décalage nocturne de température foliaire",
+              "min_dim_percent": "Niveau minimal de gradation LED",
+              "tent_door_open_delay_seconds": "Délai d'ouverture de la porte de tente"
+            },
+            "data_description": {
+              "day_leaf_temp_offset_c": "Refroidissement foliaire par transpiration sous LED sans capteur IR de feuille (généralement -1,5 °C).",
+              "night_leaf_temp_offset_c": "Décalage foliaire lampes éteintes lorsque les stomates sont fermés (généralement 0,0 °C).",
+              "min_dim_percent": "Plus petite commande de variateur non nulle au-dessus de la zone de coupure/scintillement du driver LED.",
+              "tent_door_open_delay_seconds": "Secondes d'ouverture avant la mise en pause automatique des appareils."
+            }
+          },
+          "dashboard_export": {
+            "name": "Tableau de bord, Guide et export auto",
+            "description": "Affichage du tableau de bord dans la barre latérale, conseils du Guide et export automatique des rapports.",
+            "data": {
+              "register_sidebar_dashboard": "Afficher le tableau de bord KrautControl dans la barre latérale",
+              "show_field_guide": "Afficher le guide de culture et les conseils de phase dans le tableau de bord",
+              "auto_export_on_finish": "Exporter automatiquement le rapport en fin de cycle",
+              "auto_export_format": "Format d'exportation automatique"
+            },
+            "data_description": {
+              "register_sidebar_dashboard": "Enregistre automatiquement le tableau de bord KrautControl dans le menu latéral Home Assistant (désactivez sur toutes les tentes pour le masquer).",
+              "show_field_guide": "Ajoute des conseils contextuels de phase et de substrat dans cette tente et inclut l'onglet interactif du guide dans le tableau de bord intégré.",
+              "auto_export_on_finish": "Enregistre un rapport de culture (avec statistiques long terme Home Assistant) dans config/kraut_control_exports/ à la fin de chaque cycle.",
+              "auto_export_format": "Format de fichier utilisé pour les sauvegardes automatiques de fin de cycle."
+            }
+          }
         }
       },
       "auxiliary_sensors": {
-        "title": "Capteurs auxiliaires et caméra",
-        "description": "Associez des entités optionnelles IR de canopée, contact de porte, fuite au sol, PPFD, CO2, puissance ou référence extérieure.",
+        "title": "Capteurs auxiliaires optionnels",
+        "description": "Associez des capteurs optionnels IR foliaire, contact de porte, fuite d'eau, PPFD/Lux, CO2, météo extérieure ou puissance.",
         "data": {
           "ir_leaf_temp_sensor": "Capteur IR de température foliaire",
           "tent_door_sensor": "Capteur de porte / fermeture de la tente",
           "leak_sensor": "Capteur de fuite d'eau au sol",
           "ppfd_sensor": "Capteur de lumière PPFD / Lux de la canopée",
           "co2_sensor": "Capteur de CO2 de la tente",
-          "power_sensor": "Capteur de puissance lampe / tente",
-          "humidifier_power_sensor": "Capteur de puissance humidificateur",
-          "dehumidifier_power_sensor": "Capteur de puissance déshumidificateur",
-          "outdoor_weather_entity": "Météo extérieure ou capteur de référence",
-          "lux_to_ppfd_factor": "Facteur de conversion Lux vers PPFD",
+          "outdoor_weather_entity": "Météo extérieure ou capteur de référence"
+        },
+        "data_description": {
+          "ir_leaf_temp_sensor": "Capteur infrarouge direct de température des feuilles de la canopée (automatiquement borné à ±5 °C de la température de l'air).",
+          "tent_door_sensor": "Déclenche les alertes de fuite lumineuse en période d'obscurité de floraison et un mode entretien mains libres optionnel.",
+          "leak_sensor": "Verrouille immédiatement toutes les vannes et pompes d'irrigation dès qu'une humidité est détectée.",
+          "ppfd_sensor": "Mesure le flux de photons photosynthétiques en direct pour une intégration précise du DLI quotidien.",
+          "co2_sensor": "Suit la concentration de CO2 de la canopée en ppm.",
+          "outdoor_weather_entity": "Entité météo ou capteur extérieur utilisé pour comparer l'humidité absolue extérieure et intérieure (g/m³)."
+        },
+        "sections": {
+          "power_and_lux": {
+            "name": "Suivi de puissance et conversion Lux",
+            "description": "Capteurs de puissance optionnels pour l'énergie et la détection de réservoir, ainsi que le facteur Lux vers PPFD.",
+            "data": {
+              "power_sensor": "Capteur de puissance lampe / tente",
+              "humidifier_power_sensor": "Capteur de puissance humidificateur",
+              "dehumidifier_power_sensor": "Capteur de puissance déshumidificateur",
+              "lux_to_ppfd_factor": "Facteur de conversion Lux vers PPFD"
+            },
+            "data_description": {
+              "power_sensor": "Vérifie la plausibilité de la puissance de la lampe et suit la consommation d'énergie de la culture.",
+              "humidifier_power_sensor": "Capteur de puissance optionnel sur prise connectée détectant un réservoir d'humidificateur vide (< 2,5 W en marche) et suivant la consommation d'énergie.",
+              "dehumidifier_power_sensor": "Capteur de puissance optionnel sur prise connectée détectant un bac de déshumidificateur plein ou à l'arrêt (< 2,5 W en marche) et suivant la consommation d'énergie.",
+              "lux_to_ppfd_factor": "Appliqué uniquement aux capteurs Lux (lx) ; ~0,0185 correspond aux LED blanches plein spectre."
+            }
+          }
+        }
+      },
+      "camera": {
+        "title": "Caméra, WebRTC et Timelapse",
+        "description": "Configurez une caméra de tente optionnelle, le flux WebRTC en direct, les clichés quotidiens lampe allumée et les GIFs timelapse pour les rapports.",
+        "data": {
           "tent_camera": "Caméra de tente ou image instantanée",
           "camera_view": "Mode d'affichage caméra du tableau de bord",
           "camera_card_type": "Type de carte caméra du tableau de bord",
@@ -280,16 +335,6 @@
           "camera_timelapse_gif": "Générer un GIF accéléré pour les rapports"
         },
         "data_description": {
-          "ir_leaf_temp_sensor": "Capteur infrarouge direct de température des feuilles de la canopée (automatiquement borné à ±5 °C de la température de l'air).",
-          "tent_door_sensor": "Déclenche les alertes de fuite lumineuse en période d'obscurité de floraison et un mode entretien mains libres optionnel.",
-          "leak_sensor": "Verrouille immédiatement toutes les vannes et pompes d'irrigation dès qu'une humidité est détectée.",
-          "ppfd_sensor": "Mesure le flux de photons photosynthétiques en direct pour une intégration précise du DLI quotidien.",
-          "co2_sensor": "Suit la concentration de CO2 de la canopée en ppm.",
-          "power_sensor": "Vérifie la plausibilité de la puissance de la lampe et suit la consommation d'énergie de la culture.",
-          "humidifier_power_sensor": "Capteur de puissance optionnel sur prise connectée détectant un réservoir d'humidificateur vide (< 2,5 W en marche) et suivant la consommation d'énergie.",
-          "dehumidifier_power_sensor": "Capteur de puissance optionnel sur prise connectée détectant un bac de déshumidificateur plein ou à l'arrêt (< 2,5 W en marche) et suivant la consommation d'énergie.",
-          "outdoor_weather_entity": "Entité météo ou capteur extérieur utilisé pour comparer l'humidité absolue extérieure et intérieure (g/m³).",
-          "lux_to_ppfd_factor": "Appliqué uniquement aux capteurs Lux (lx) ; ~0,0185 correspond aux LED blanches plein spectre.",
           "tent_camera": "Affichée sur le tableau de bord. Désactivez la vision nocturne IR en floraison photopériodique.",
           "camera_view": "Automatique affiche des instantanés périodiques ; Direct lance le flux WebRTC/go2rtc natif de Home Assistant dans la vue de la tente.",
           "camera_card_type": "Utilise la carte picture-entity intégrée (par défaut) ou custom:webrtc-camera d'AlexxIT si installée via HACS.",

@@ -207,10 +207,11 @@
     "step": {
       "init": {
         "title": "Growbox-Optionen",
-        "description": "Wähle, ob du Regelparameter anpassen, optionale Sensoren verknüpfen oder einen Grow-Durchgang abschließen bzw. neu starten möchtest.",
+        "description": "Wähle, ob du Regelparameter anpassen, optionale Sensoren verknüpfen, Kamera & Zeitraffer einrichten oder einen Grow-Durchgang abschließen bzw. neu starten möchtest.",
         "menu_options": {
           "tuning": "Regelung, Blatt-VPD & Nachtruhe",
-          "auxiliary_sensors": "Optionale Zusatzsensoren & Kamera",
+          "auxiliary_sensors": "Optionale Zusatzsensoren",
+          "camera": "Kamera, WebRTC & Zeitraffer",
           "manage_run": "Grow-Durchgang verwalten (Abschließen / Neu starten)"
         }
       },
@@ -219,59 +220,113 @@
         "description": "Feinabstimmung für Sensor-Fusion, Tag-/Nacht-Blattoffsets, LED-Mindestdimmwert, manuelle Sperrzeit, Nachtruhe und automatischen Grow-Bericht-Export.",
         "data": {
           "fusion_strategy": "Multi-Sensor-Fusionsstrategie",
-          "day_leaf_temp_offset_c": "Blatttemperatur-Offset am Tag",
-          "night_leaf_temp_offset_c": "Blatttemperatur-Offset in der Nacht",
-          "min_dim_percent": "Minimale LED-Dimmstufe",
           "autoflower_hours_on": "Tägliche Lichtstunden für Autoflower",
           "propagation_dome_used": "Anzuchthaube (Dome) für Sämlinge/Stecklinge genutzt",
           "manual_hold_minutes": "Haltezeit bei manueller Übersteuerung",
-          "quiet_hours_enabled": "Schlafzimmer-Nachtruhe aktivieren",
-          "quiet_hours_start": "Beginn der Nachtruhe",
-          "quiet_hours_end": "Ende der Nachtruhe",
-          "quiet_max_fan_pct": "Maximale Abluftstufe während der Nachtruhe",
-          "quiet_max_circulation_pct": "Maximale Umluftstufe während der Nachtruhe",
-          "tent_door_open_delay_seconds": "Entprellzeit für Zelttür-Kontakt",
-          "electricity_price_per_kwh": "Strompreis pro kWh",
-          "register_sidebar_dashboard": "KrautControl-Dashboard in der Seitenleiste anzeigen",
-          "show_field_guide": "Kraut-Guide & phasenabhängige Tipps im Dashboard anzeigen",
-          "auto_export_on_finish": "Grow-Bericht bei Abschluss automatisch exportieren",
-          "auto_export_format": "Dateiformat für automatischen Export"
+          "electricity_price_per_kwh": "Strompreis pro kWh"
         },
         "data_description": {
           "fusion_strategy": "Gewichtung mehrerer Temperatur- und Feuchtesonden im Zelt.",
-          "day_leaf_temp_offset_c": "Transpirationskühlung unter LED ohne IR-Blattsensor (typisch -1,5 °C).",
-          "night_leaf_temp_offset_c": "Blattoffset bei Licht aus mit geschlossenen Stomata (typisch 0,0 °C).",
-          "min_dim_percent": "Kleinster Dimmwert oberhalb der Abschalt-/Flackergrenze des LED-Treibers.",
           "autoflower_hours_on": "Lichtstunden pro Tag über alle Wachstums- und Blütephasen bei Autoflowers.",
           "propagation_dome_used": "Erlaubt höhere Sämlings-Sollwerte ohne Sättigung des Zelt-Aktivkohlefilters.",
           "manual_hold_minutes": "Minuten, für die ein manuell verstellter Aktor pausiert, bevor der Autopilot übernimmt.",
-          "quiet_hours_enabled": "Begrenzt Abluft- und Umluftdrehzahl in Ruhezeiten, solange keine Sicherheitsgrenze greift.",
-          "quiet_hours_start": "Lokale Startzeit der Lüfterbegrenzung.",
-          "quiet_hours_end": "Lokale Endzeit der Lüfterbegrenzung.",
-          "quiet_max_fan_pct": "Maximale Abluftleistung während der Nachtruhe ohne Sicherheitsalarm.",
-          "quiet_max_circulation_pct": "Maximale Umluftleistung während der Nachtruhe (wird bei Schimmelrisiko überstimmt).",
-          "tent_door_open_delay_seconds": "Sekunden, die die Zelttür offen stehen muss, bevor der Pflegemodus Aktoren umschaltet.",
-          "electricity_price_per_kwh": "Arbeitspreis pro kWh in deiner Home-Assistant-Währung zur Kostenberechnung pro Grow.",
-          "register_sidebar_dashboard": "Blendet das automatisch aktualisierte KrautControl-Dashboard direkt links in Home Assistant ein (bei mehreren Zelten in allen deaktivieren, um es auszublenden).",
-          "show_field_guide": "Zeigt phasen- und substratbezogene Tipps im Growbox-Cockpit und blendet den interaktiven Tab Kraut-Guide im integrierten Dashboard ein.",
-          "auto_export_on_finish": "Speichert bei jedem Abschluss eines Grows automatisch einen Bericht (inkl. Home-Assistant-Langzeitstatistiken) unter config/kraut_control_exports/.",
-          "auto_export_format": "Dateiformat für automatische Grow-Durchgang-Backups."
+          "electricity_price_per_kwh": "Arbeitspreis pro kWh in deiner Home-Assistant-Währung zur Kostenberechnung pro Grow."
+        },
+        "sections": {
+          "quiet_hours": {
+            "name": "Schlafzimmer-Nachtruhe",
+            "description": "Optionaler Zeitplan zur Begrenzung von Abluft- und Umluftdrehzahl während Schlaf- oder Arbeitszeiten.",
+            "data": {
+              "quiet_hours_enabled": "Schlafzimmer-Nachtruhe aktivieren",
+              "quiet_hours_start": "Beginn der Nachtruhe",
+              "quiet_hours_end": "Ende der Nachtruhe",
+              "quiet_max_fan_pct": "Maximale Abluftstufe während der Nachtruhe",
+              "quiet_max_circulation_pct": "Maximale Umluftstufe während der Nachtruhe"
+            },
+            "data_description": {
+              "quiet_hours_enabled": "Begrenzt Abluft- und Umluftdrehzahl in Ruhezeiten, solange keine Sicherheitsgrenze greift.",
+              "quiet_hours_start": "Lokale Startzeit der Lüfterbegrenzung.",
+              "quiet_hours_end": "Lokale Endzeit der Lüfterbegrenzung.",
+              "quiet_max_fan_pct": "Maximale Abluftleistung während der Nachtruhe ohne Sicherheitsalarm.",
+              "quiet_max_circulation_pct": "Maximale Umluftleistung während der Nachtruhe (wird bei Schimmelrisiko überstimmt)."
+            }
+          },
+          "expert_offsets": {
+            "name": "Experten-Offsets & Verzögerungen",
+            "description": "Blatttemperatur-Offsets für Tag/Nacht, minimaler LED-Dimmwert und Entprellzeit des Zelttür-Kontakts.",
+            "data": {
+              "day_leaf_temp_offset_c": "Blatttemperatur-Offset am Tag",
+              "night_leaf_temp_offset_c": "Blatttemperatur-Offset in der Nacht",
+              "min_dim_percent": "Minimale LED-Dimmstufe",
+              "tent_door_open_delay_seconds": "Entprellzeit für Zelttür-Kontakt"
+            },
+            "data_description": {
+              "day_leaf_temp_offset_c": "Transpirationskühlung unter LED ohne IR-Blattsensor (typisch -1,5 °C).",
+              "night_leaf_temp_offset_c": "Blattoffset bei Licht aus mit geschlossenen Stomata (typisch 0,0 °C).",
+              "min_dim_percent": "Kleinster Dimmwert oberhalb der Abschalt-/Flackergrenze des LED-Treibers.",
+              "tent_door_open_delay_seconds": "Sekunden, die die Zelttür offen stehen muss, bevor der Pflegemodus Aktoren umschaltet."
+            }
+          },
+          "dashboard_export": {
+            "name": "Dashboard, Kraut-Guide & Auto-Export",
+            "description": "Seitenleisten-Dashboard, kontextbezogene Kraut-Guide-Tipps und automatischer Grow-Bericht-Export.",
+            "data": {
+              "register_sidebar_dashboard": "KrautControl-Dashboard in der Seitenleiste anzeigen",
+              "show_field_guide": "Kraut-Guide & phasenabhängige Tipps im Dashboard anzeigen",
+              "auto_export_on_finish": "Grow-Bericht bei Abschluss automatisch exportieren",
+              "auto_export_format": "Dateiformat für automatischen Export"
+            },
+            "data_description": {
+              "register_sidebar_dashboard": "Blendet das automatisch aktualisierte KrautControl-Dashboard direkt links in Home Assistant ein (bei mehreren Zelten in allen deaktivieren, um es auszublenden).",
+              "show_field_guide": "Zeigt phasen- und substratbezogene Tipps im Growbox-Cockpit und blendet den interaktiven Tab Kraut-Guide im integrierten Dashboard ein.",
+              "auto_export_on_finish": "Speichert bei jedem Abschluss eines Grows automatisch einen Bericht (inkl. Home-Assistant-Langzeitstatistiken) unter config/kraut_control_exports/.",
+              "auto_export_format": "Dateiformat für automatische Grow-Durchgang-Backups."
+            }
+          }
         }
       },
       "auxiliary_sensors": {
-        "title": "Optionale Zusatzsensoren & Kamera",
-        "description": "Optionale IR-Blatt-, Türkontakt-, Wasserleck-, PPFD-/Lux-, CO2-, Leistungs-, Kamera- oder Außenwetter-Entitäten verknüpfen.",
+        "title": "Optionale Zusatzsensoren",
+        "description": "Optionale IR-Blatt-, Türkontakt-, Wasserleck-, PPFD-/Lux-, CO2-, Außenwetter- oder Leistungssensoren verknüpfen.",
         "data": {
           "ir_leaf_temp_sensor": "IR-Blatttemperatursensor",
           "tent_door_sensor": "Zelttür- / Reißverschluss-Kontaktsensor",
           "leak_sensor": "Wasserleck-Sensor am Boden",
           "ppfd_sensor": "PPFD- / Lux-Lichtsensor am Blätterdach",
-          "lux_to_ppfd_factor": "Umrechnungsfaktor Lux zu PPFD",
           "co2_sensor": "Zelt-CO2-Sensor",
-          "power_sensor": "Leistungssensor (Grow-Lampe / Zelt)",
-          "humidifier_power_sensor": "Leistungssensor (Luftbefeuchter)",
-          "dehumidifier_power_sensor": "Leistungssensor (Luftentfeuchter)",
-          "outdoor_weather_entity": "Außenwetter- oder Außenreferenz-Sensor",
+          "outdoor_weather_entity": "Außenwetter- oder Außenreferenz-Sensor"
+        },
+        "data_description": {
+          "ir_leaf_temp_sensor": "Direkter Infrarot-Blattsensor (automatisch auf ±5 °C um Lufttemperatur begrenzt).",
+          "tent_door_sensor": "Meldet Störlicht in der Blüte-Dunkelphase und aktiviert optional den Pflegemodus.",
+          "leak_sensor": "Sperrt bei Feuchteerkennung sofort alle Bewässerungspumpen und Ventile.",
+          "ppfd_sensor": "Misst die Lichtintensität (PPFD oder automatisch umgerechnete Lux) für DLI und optionale PPFD-Regelung.",
+          "co2_sensor": "Erfasst die CO2-Konzentration im Zelt in ppm.",
+          "outdoor_weather_entity": "Wetter- oder Außensensor zum Vergleich der absoluten Außenfeuchte (g/m³)."
+        },
+        "sections": {
+          "power_and_lux": {
+            "name": "Leistungsmessung & Lux-Faktor",
+            "description": "Optionale Zwischenstecker-Leistungssensoren für Energie-/Tanküberwachung und Lux-zu-PPFD-Faktor.",
+            "data": {
+              "power_sensor": "Leistungssensor (Grow-Lampe / Zelt)",
+              "humidifier_power_sensor": "Leistungssensor (Luftbefeuchter)",
+              "dehumidifier_power_sensor": "Leistungssensor (Luftentfeuchter)",
+              "lux_to_ppfd_factor": "Umrechnungsfaktor Lux zu PPFD"
+            },
+            "data_description": {
+              "power_sensor": "Prüft die Leistungsaufnahme der Lampe auf Plausibilität und zählt kWh pro Run.",
+              "humidifier_power_sensor": "Optionaler Zwischenstecker-Leistungssensor zur Erkennung eines leeren Befeuchter-Tanks (< 2,5 W im Betrieb) und zur kWh-Zählung.",
+              "dehumidifier_power_sensor": "Optionaler Zwischenstecker-Leistungssensor zur Erkennung eines vollen oder pausierenden Entfeuchter-Tanks (< 2,5 W im Betrieb) und zur kWh-Zählung.",
+              "lux_to_ppfd_factor": "Wird nur bei Lux-Sensoren (lx) angewendet; ~0,0185 entspricht weißen Vollspektrum-LEDs."
+            }
+          }
+        }
+      },
+      "camera": {
+        "title": "Kamera, WebRTC & Zeitraffer",
+        "description": "Optionale Zelt-Kamera, Live-WebRTC-Stream, tägliche Lichtphasen-Snapshots und Zeitraffer-GIFs für Grow-Reports einrichten.",
+        "data": {
           "tent_camera": "Zelt-Kamera oder Snapshot-Bild",
           "camera_view": "Dashboard-Kameraansicht",
           "camera_card_type": "Dashboard-Kamerakarten-Typ",
@@ -280,16 +335,6 @@
           "camera_timelapse_gif": "Zeitraffer-GIF für Grow-Reports erstellen"
         },
         "data_description": {
-          "ir_leaf_temp_sensor": "Direkter Infrarot-Blattsensor (automatisch auf ±5 °C um Lufttemperatur begrenzt).",
-          "tent_door_sensor": "Meldet Störlicht in der Blüte-Dunkelphase und aktiviert optional den Pflegemodus.",
-          "leak_sensor": "Sperrt bei Feuchteerkennung sofort alle Bewässerungspumpen und Ventile.",
-          "ppfd_sensor": "Misst die Lichtintensität (PPFD oder automatisch umgerechnete Lux) für DLI und optionale PPFD-Regelung.",
-          "lux_to_ppfd_factor": "Wird nur bei Lux-Sensoren (lx) angewendet; ~0,0185 entspricht weißen Vollspektrum-LEDs.",
-          "co2_sensor": "Erfasst die CO2-Konzentration im Zelt in ppm.",
-          "power_sensor": "Prüft die Leistungsaufnahme der Lampe auf Plausibilität und zählt kWh pro Run.",
-          "humidifier_power_sensor": "Optionaler Zwischenstecker-Leistungssensor zur Erkennung eines leeren Befeuchter-Tanks (< 2,5 W im Betrieb) und zur kWh-Zählung.",
-          "dehumidifier_power_sensor": "Optionaler Zwischenstecker-Leistungssensor zur Erkennung eines vollen oder pausierenden Entfeuchter-Tanks (< 2,5 W im Betrieb) und zur kWh-Zählung.",
-          "outdoor_weather_entity": "Wetter- oder Außensensor zum Vergleich der absoluten Außenfeuchte (g/m³).",
           "tent_camera": "Erscheint direkt im KrautControl-Dashboard. Wichtig: IR-Nachtsicht-LEDs der Kamera bei photoperiodischer Blüte deaktivieren (Störlichtschutz)!",
           "camera_view": "Automatisch zeigt periodische Standbilder; Live startet Home Assistants nativen WebRTC/go2rtc-Stream in der Zeltansicht.",
           "camera_card_type": "Nutzt standardmäßig die eingebaute picture-entity-Karte oder optional AlexxITs custom:webrtc-camera (falls über HACS installiert).",

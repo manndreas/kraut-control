@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Cleaner OptionsFlow with dedicated Camera menu & collapsible sections:**
+  Split **Configure → Camera, WebRTC & Timelapse** into its own top-level
+  options menu item (4-item menu alongside Tuning, Optional Auxiliary Sensors,
+  and Manage Grow Run) and organized **Control, Leaf VPD & Quiet Hours** and
+  **Optional Auxiliary Sensors** with collapsible native Home Assistant
+  sections (auto-expanded when customized), keeping all stored `entry.options`
+  keys flat and 100% backwards-compatible across all 10 locales.
 - **Cleaner dashboard card names & icon+title tabs:** Dashboard `tile`,
   `gauge`, `sensor`, and `thermostat` cards now display the concise entity name
   without repeating the growbox/device prefix, multi-container curing sections

@@ -207,10 +207,11 @@
     "step": {
       "init": {
         "title": "Configurar opciones del armario",
-        "description": "Elige ajustar parámetros de control, vincular sensores auxiliares o finalizar / iniciar un ciclo de cultivo.",
+        "description": "Elige si deseas ajustar parámetros de control, vincular sensores opcionales, configurar la cámara y timelapse, o finalizar / iniciar un cultivo.",
         "menu_options": {
           "tuning": "Control, VPD foliar y horas de silencio",
-          "auxiliary_sensors": "Sensores auxiliares y cámara",
+          "auxiliary_sensors": "Sensores auxiliares opcionales",
+          "camera": "Cámara, WebRTC y Timelapse",
           "manage_run": "Gestionar ciclo de cultivo (Finalizar / Iniciar nuevo)"
         }
       },
@@ -219,59 +220,113 @@
         "description": "Ajusta la fusión de sensores, compensaciones foliares día/noche, atenuación mínima LED, retención manual, horario silencioso y exportación automática.",
         "data": {
           "fusion_strategy": "Estrategia de fusión multisensor",
-          "day_leaf_temp_offset_c": "Compensación diurna de temperatura foliar",
-          "night_leaf_temp_offset_c": "Compensación nocturna de temperatura foliar",
-          "min_dim_percent": "Nivel mínimo de atenuación LED",
           "autoflower_hours_on": "Horas diarias de luz para autoflorecientes",
           "propagation_dome_used": "Cúpula de propagación usada para plántulas/esquejes",
           "manual_hold_minutes": "Duración de retención por anulación manual",
-          "quiet_hours_enabled": "Activar horas de silencio nocturnas",
-          "quiet_hours_start": "Inicio de horas de silencio",
-          "quiet_hours_end": "Fin de horas de silencio",
-          "quiet_max_fan_pct": "Velocidad máxima del ventilador en horas de silencio",
-          "electricity_price_per_kwh": "Precio de la electricidad por kWh",
-          "quiet_max_circulation_pct": "Velocidad máxima de recirculación en horas de silencio",
-          "tent_door_open_delay_seconds": "Retardo de apertura de puerta del armario",
-          "register_sidebar_dashboard": "Mostrar panel KrautControl en la barra lateral",
-          "show_field_guide": "Mostrar guía de cultivo y consejos por fase en el panel",
-          "auto_export_on_finish": "Exportar informe automáticamente al finalizar el ciclo",
-          "auto_export_format": "Formato de exportación automática"
+          "electricity_price_per_kwh": "Precio de la electricidad por kWh"
         },
         "data_description": {
           "fusion_strategy": "Cómo se ponderan múltiples sondas de temperatura/humedad en el armario.",
-          "day_leaf_temp_offset_c": "Enfriamiento foliar por transpiración bajo LEDs sin sensor IR de hoja (normalmente -1,5 °C).",
-          "night_leaf_temp_offset_c": "Compensación foliar con luces apagadas cuando los estomas están cerrados (normalmente 0,0 °C).",
-          "min_dim_percent": "Comando de regulación mínimo distinto de cero por encima de la zona de corte/parpadeo del driver LED.",
           "autoflower_hours_on": "Horas de luz diarias mantenidas en todas las fases vegetativas y de floración para autoflorecientes.",
           "propagation_dome_used": "Permite consignas de humedad más altas en plántulas sin saturar el filtro de carbón del armario.",
           "manual_hold_minutes": "Minutos que un actuador pausa el control automático tras ajustarlo manualmente.",
-          "quiet_hours_enabled": "Limita la velocidad de extracción no de emergencia durante horas de sueño o trabajo.",
-          "quiet_hours_start": "Hora local de inicio del límite de ventilación en horas de silencio.",
-          "quiet_hours_end": "Hora local de fin del límite de ventilación en horas de silencio.",
-          "quiet_max_fan_pct": "Límite superior de velocidad del ventilador en horas de silencio salvo que se superen límites de seguridad.",
-          "electricity_price_per_kwh": "Precio unitario por kWh en tu moneda de Home Assistant para calcular el coste del cultivo.",
-          "quiet_max_circulation_pct": "Límite superior de recirculación durante las horas de silencio salvo riesgo de moho.",
-          "tent_door_open_delay_seconds": "Segundos que la puerta debe permanecer abierta antes de pausar equipos.",
-          "register_sidebar_dashboard": "Registra automáticamente el panel en vivo de KrautControl en la barra lateral de Home Assistant (desactívelo en todas las carpas para ocultarlo).",
-          "show_field_guide": "Añade consejos contextuales de fase y sustrato en esta carpa e incluye la pestaña interactiva de la guía en el panel integrado.",
-          "auto_export_on_finish": "Guarda un informe del cultivo (con estadísticas a largo plazo de Home Assistant) en config/kraut_control_exports/ al finalizar cada ciclo.",
-          "auto_export_format": "Formato de archivo utilizado para las copias de seguridad automáticas del ciclo."
+          "electricity_price_per_kwh": "Precio unitario por kWh en tu moneda de Home Assistant para calcular el coste del cultivo."
+        },
+        "sections": {
+          "quiet_hours": {
+            "name": "Horas de silencio",
+            "description": "Horario opcional que limita la velocidad de extracción y circulación no crítica durante las horas de descanso o trabajo.",
+            "data": {
+              "quiet_hours_enabled": "Activar horas de silencio nocturnas",
+              "quiet_hours_start": "Inicio de horas de silencio",
+              "quiet_hours_end": "Fin de horas de silencio",
+              "quiet_max_fan_pct": "Velocidad máxima del ventilador en horas de silencio",
+              "quiet_max_circulation_pct": "Velocidad máxima de recirculación en horas de silencio"
+            },
+            "data_description": {
+              "quiet_hours_enabled": "Limita la velocidad de extracción no de emergencia durante horas de sueño o trabajo.",
+              "quiet_hours_start": "Hora local de inicio del límite de ventilación en horas de silencio.",
+              "quiet_hours_end": "Hora local de fin del límite de ventilación en horas de silencio.",
+              "quiet_max_fan_pct": "Límite superior de velocidad del ventilador en horas de silencio salvo que se superen límites de seguridad.",
+              "quiet_max_circulation_pct": "Límite superior de recirculación durante las horas de silencio salvo riesgo de moho."
+            }
+          },
+          "expert_offsets": {
+            "name": "Ajustes avanzados y retardos",
+            "description": "Desplazamientos de temperatura foliar día/noche, nivel mínimo de atenuación LED y retardo de puerta.",
+            "data": {
+              "day_leaf_temp_offset_c": "Compensación diurna de temperatura foliar",
+              "night_leaf_temp_offset_c": "Compensación nocturna de temperatura foliar",
+              "min_dim_percent": "Nivel mínimo de atenuación LED",
+              "tent_door_open_delay_seconds": "Retardo de apertura de puerta del armario"
+            },
+            "data_description": {
+              "day_leaf_temp_offset_c": "Enfriamiento foliar por transpiración bajo LEDs sin sensor IR de hoja (normalmente -1,5 °C).",
+              "night_leaf_temp_offset_c": "Compensación foliar con luces apagadas cuando los estomas están cerrados (normalmente 0,0 °C).",
+              "min_dim_percent": "Comando de regulación mínimo distinto de cero por encima de la zona de corte/parpadeo del driver LED.",
+              "tent_door_open_delay_seconds": "Segundos que la puerta debe permanecer abierta antes de pausar equipos."
+            }
+          },
+          "dashboard_export": {
+            "name": "Panel, Guía y exportación automática",
+            "description": "Registro del panel en la barra lateral, consejos de la Guía y copias automáticas de informes de cultivo.",
+            "data": {
+              "register_sidebar_dashboard": "Mostrar panel KrautControl en la barra lateral",
+              "show_field_guide": "Mostrar guía de cultivo y consejos por fase en el panel",
+              "auto_export_on_finish": "Exportar informe automáticamente al finalizar el ciclo",
+              "auto_export_format": "Formato de exportación automática"
+            },
+            "data_description": {
+              "register_sidebar_dashboard": "Registra automáticamente el panel en vivo de KrautControl en la barra lateral de Home Assistant (desactívelo en todas las carpas para ocultarlo).",
+              "show_field_guide": "Añade consejos contextuales de fase y sustrato en esta carpa e incluye la pestaña interactiva de la guía en el panel integrado.",
+              "auto_export_on_finish": "Guarda un informe del cultivo (con estadísticas a largo plazo de Home Assistant) en config/kraut_control_exports/ al finalizar cada ciclo.",
+              "auto_export_format": "Formato de archivo utilizado para las copias de seguridad automáticas del ciclo."
+            }
+          }
         }
       },
       "auxiliary_sensors": {
-        "title": "Sensores auxiliares y cámara",
-        "description": "Vincula entidades opcionales de IR de dosel, contacto de puerta, fuga en suelo, PPFD, CO2, potencia o referencia exterior.",
+        "title": "Sensores auxiliares opcionales",
+        "description": "Vincula sensores opcionales de hoja IR, contacto de puerta, fuga de agua, PPFD/Lux, CO2, clima exterior o potencia.",
         "data": {
           "ir_leaf_temp_sensor": "Sensor IR de temperatura foliar",
           "tent_door_sensor": "Sensor de puerta / cremallera del armario",
           "leak_sensor": "Sensor de fuga de agua en suelo",
           "ppfd_sensor": "Sensor de luz PPFD / Lux del dosel",
           "co2_sensor": "Sensor de CO2 del armario",
-          "power_sensor": "Sensor de potencia de luz / armario",
-          "humidifier_power_sensor": "Sensor de potencia del humidificador",
-          "dehumidifier_power_sensor": "Sensor de potencia del deshumidificador",
-          "outdoor_weather_entity": "Entidad meteorológica o sensor exterior",
-          "lux_to_ppfd_factor": "Factor de conversión Lux a PPFD",
+          "outdoor_weather_entity": "Entidad meteorológica o sensor exterior"
+        },
+        "data_description": {
+          "ir_leaf_temp_sensor": "Sensor infrarrojo directo de temperatura foliar del dosel (limitado automáticamente a ±5 °C respecto al aire).",
+          "tent_door_sensor": "Activa alertas de fuga de luz en fase oscura de floración y modo opcional de mantenimiento manos libres.",
+          "leak_sensor": "Bloquea inmediatamente todas las válvulas y bombas de riego al detectar humedad.",
+          "ppfd_sensor": "Mide el flujo fotónico fotosintético en vivo para una integración precisa del DLI diario.",
+          "co2_sensor": "Registra la concentración de CO2 en el dosel en ppm.",
+          "outdoor_weather_entity": "Entidad meteorológica o sensor exterior usado para comparar la humedad absoluta exterior vs. interior (g/m³)."
+        },
+        "sections": {
+          "power_and_lux": {
+            "name": "Medición de potencia y conversión Lux",
+            "description": "Sensores de potencia opcionales para energía y detección de depósito, más el factor de conversión Lux a PPFD.",
+            "data": {
+              "power_sensor": "Sensor de potencia de luz / armario",
+              "humidifier_power_sensor": "Sensor de potencia del humidificador",
+              "dehumidifier_power_sensor": "Sensor de potencia del deshumidificador",
+              "lux_to_ppfd_factor": "Factor de conversión Lux a PPFD"
+            },
+            "data_description": {
+              "power_sensor": "Verifica la plausibilidad de potencia de la luz y registra el consumo energético del cultivo.",
+              "humidifier_power_sensor": "Sensor de vatios opcional en enchufe inteligente que detecta el depósito vacío del humidificador (< 2,5 W activo) y registra el consumo energético.",
+              "dehumidifier_power_sensor": "Sensor de vatios opcional en enchufe inteligente que detecta el depósito lleno o detenido del deshumidificador (< 2,5 W activo) y registra el consumo energético.",
+              "lux_to_ppfd_factor": "Solo se aplica a sensores en Lux (lx); ~0,0185 corresponde a LEDs blancos de espectro completo."
+            }
+          }
+        }
+      },
+      "camera": {
+        "title": "Cámara, WebRTC y Timelapse",
+        "description": "Configura una cámara opcional para la carpa, transmisión WebRTC en vivo, capturas diarias con luz encendida y GIFs timelapse para informes.",
+        "data": {
           "tent_camera": "Cámara del armario o imagen instantánea",
           "camera_view": "Modo de vista de cámara en el panel",
           "camera_card_type": "Tipo de tarjeta de cámara en el panel",
@@ -280,16 +335,6 @@
           "camera_timelapse_gif": "Generar GIF en cámara rápida para informes"
         },
         "data_description": {
-          "ir_leaf_temp_sensor": "Sensor infrarrojo directo de temperatura foliar del dosel (limitado automáticamente a ±5 °C respecto al aire).",
-          "tent_door_sensor": "Activa alertas de fuga de luz en fase oscura de floración y modo opcional de mantenimiento manos libres.",
-          "leak_sensor": "Bloquea inmediatamente todas las válvulas y bombas de riego al detectar humedad.",
-          "ppfd_sensor": "Mide el flujo fotónico fotosintético en vivo para una integración precisa del DLI diario.",
-          "co2_sensor": "Registra la concentración de CO2 en el dosel en ppm.",
-          "power_sensor": "Verifica la plausibilidad de potencia de la luz y registra el consumo energético del cultivo.",
-          "humidifier_power_sensor": "Sensor de vatios opcional en enchufe inteligente que detecta el depósito vacío del humidificador (< 2,5 W activo) y registra el consumo energético.",
-          "dehumidifier_power_sensor": "Sensor de vatios opcional en enchufe inteligente que detecta el depósito lleno o detenido del deshumidificador (< 2,5 W activo) y registra el consumo energético.",
-          "outdoor_weather_entity": "Entidad meteorológica o sensor exterior usado para comparar la humedad absoluta exterior vs. interior (g/m³).",
-          "lux_to_ppfd_factor": "Solo se aplica a sensores en Lux (lx); ~0,0185 corresponde a LEDs blancos de espectro completo.",
           "tent_camera": "Se muestra en el panel. Desactive los LEDs infrarrojos nocturnos durante la floración fotoperiódica.",
           "camera_view": "Automático muestra capturas periódicas; En directo inicia el flujo WebRTC/go2rtc nativo de Home Assistant en la vista del armario.",
           "camera_card_type": "Usa la tarjeta picture-entity integrada (predeterminada) o custom:webrtc-camera de AlexxIT si está instalada vía HACS.",
