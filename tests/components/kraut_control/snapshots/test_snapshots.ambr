@@ -517,6 +517,7 @@
                   'columns': 'full',
                   'rows': 'auto',
                 }),
+                'name': 'Controller status',
                 'type': 'tile',
               }),
               dict({
@@ -526,6 +527,7 @@
                   'columns': 'full',
                   'rows': 'auto',
                 }),
+                'name': 'Device or sensor fault',
                 'type': 'tile',
                 'visibility': list([
                   dict({
@@ -542,6 +544,7 @@
                   'columns': 'full',
                   'rows': 'auto',
                 }),
+                'name': 'Maintenance pause ends',
                 'type': 'tile',
                 'visibility': list([
                   dict({
@@ -561,6 +564,7 @@
                   'columns': 'full',
                   'rows': 'auto',
                 }),
+                'name': 'Manual hold ends',
                 'type': 'tile',
                 'visibility': list([
                   dict({
@@ -580,6 +584,7 @@
                   'columns': 'full',
                   'rows': 'auto',
                 }),
+                'name': 'Resume autopilot',
                 'type': 'tile',
                 'visibility': list([
                   dict({
@@ -629,6 +634,7 @@
                   'columns': 'full',
                   'rows': 'auto',
                 }),
+                'name': 'Operating mode',
                 'type': 'tile',
               }),
               dict({
@@ -643,6 +649,7 @@
                   'columns': 'full',
                   'rows': 'auto',
                 }),
+                'name': 'Growth phase',
                 'type': 'tile',
               }),
               dict({
@@ -652,6 +659,7 @@
                   'columns': 6,
                   'rows': 'auto',
                 }),
+                'name': 'Maintenance pause (30 min)',
                 'type': 'tile',
               }),
               dict({
@@ -661,6 +669,7 @@
                   'columns': 6,
                   'rows': 'auto',
                 }),
+                'name': 'Inspection light (10 min)',
                 'type': 'tile',
               }),
             ]),
@@ -691,6 +700,7 @@
                   'columns': 'full',
                   'rows': 'auto',
                 }),
+                'name': 'Condensation / mold risk',
                 'type': 'tile',
                 'visibility': list([
                   dict({
@@ -704,6 +714,7 @@
                 'entity': 'sensor.snapshot_growbox_leaf_vpd',
                 'max': 2.2,
                 'min': 0.2,
+                'name': 'Leaf VPD',
                 'needle': True,
                 'segments': list([
                   dict({
@@ -726,6 +737,7 @@
                 'entity': 'sensor.snapshot_growbox_canopy_temperature',
                 'graph': 'line',
                 'hours_to_show': 24,
+                'name': 'Canopy temperature',
                 'type': 'sensor',
               }),
               dict({
@@ -733,6 +745,7 @@
                 'entity': 'sensor.snapshot_growbox_canopy_humidity',
                 'graph': 'line',
                 'hours_to_show': 24,
+                'name': 'Canopy humidity',
                 'type': 'sensor',
               }),
               dict({
@@ -744,6 +757,7 @@
                   'rows': 'auto',
                 }),
                 'hours_to_show': 24,
+                'name': 'Leaf VPD',
                 'type': 'sensor',
               }),
               dict({
@@ -757,6 +771,7 @@
                     'type': 'climate-hvac-modes',
                   }),
                 ]),
+                'name': 'Climate',
                 'type': 'thermostat',
               }),
             ]),
@@ -788,6 +803,7 @@
                   'columns': 'full',
                   'rows': 'auto',
                 }),
+                'name': 'Light intensity mode',
                 'type': 'tile',
               }),
               dict({
@@ -803,6 +819,7 @@
                   'columns': 'full',
                   'rows': 'auto',
                 }),
+                'name': 'Maximum grow-light intensity',
                 'type': 'tile',
               }),
               dict({
@@ -818,6 +835,7 @@
                   'columns': 'full',
                   'rows': 'auto',
                 }),
+                'name': 'Minimum exhaust speed',
                 'type': 'tile',
               }),
               dict({
@@ -833,16 +851,19 @@
                   'columns': 'full',
                   'rows': 'auto',
                 }),
+                'name': 'Maximum exhaust speed',
                 'type': 'tile',
               }),
               dict({
                 'color': 'indigo',
                 'entity': 'switch.snapshot_growbox_quiet_hours',
+                'name': 'Quiet hours',
                 'type': 'tile',
               }),
               dict({
                 'color': 'indigo',
                 'entity': 'switch.snapshot_growbox_tending_inspection_dim',
+                'name': 'Tending inspection dim',
                 'type': 'tile',
               }),
             ]),
@@ -873,6 +894,7 @@
                   'columns': 'full',
                   'rows': 'auto',
                 }),
+                'name': 'Room status',
                 'type': 'tile',
               }),
               dict({
@@ -882,6 +904,7 @@
                   'columns': 'full',
                   'rows': 'auto',
                 }),
+                'name': 'Room mold / condensation risk',
                 'type': 'tile',
                 'visibility': list([
                   dict({
@@ -893,26 +916,32 @@
               }),
               dict({
                 'entity': 'sensor.basement_room_room_temperature',
+                'name': 'Room temperature',
                 'type': 'tile',
               }),
               dict({
                 'entity': 'sensor.basement_room_room_humidity',
+                'name': 'Room humidity',
                 'type': 'tile',
               }),
               dict({
                 'entity': 'sensor.basement_room_room_vpd',
+                'name': 'Room VPD',
                 'type': 'tile',
               }),
               dict({
                 'entity': 'sensor.basement_room_room_dew_point',
+                'name': 'Room dew point',
                 'type': 'tile',
               }),
               dict({
                 'entity': 'sensor.basement_room_tent_to_room_moisture_delta',
+                'name': 'Tent-to-room moisture delta',
                 'type': 'tile',
               }),
               dict({
                 'entity': 'sensor.basement_room_room_absolute_humidity',
+                'name': 'Room absolute humidity',
                 'type': 'tile',
               }),
             ]),
@@ -929,11 +958,13 @@
               dict({
                 'color': 'blue',
                 'entity': 'sensor.main_bed_irrigation_status',
+                'name': 'Irrigation status',
                 'type': 'tile',
               }),
               dict({
                 'color': 'cyan',
                 'entity': 'button.main_bed_water_now_bounded_pulse',
+                'name': 'Water now (bounded pulse)',
                 'type': 'tile',
               }),
               dict({
@@ -943,6 +974,7 @@
                   'columns': 'full',
                   'rows': 'auto',
                 }),
+                'name': 'Irrigation safety lockout',
                 'type': 'tile',
                 'visibility': list([
                   dict({
@@ -959,6 +991,7 @@
                   'columns': 'full',
                   'rows': 'auto',
                 }),
+                'name': 'Reset irrigation lockout',
                 'type': 'tile',
                 'visibility': list([
                   dict({
@@ -970,10 +1003,12 @@
               }),
               dict({
                 'entity': 'sensor.main_bed_soil_moisture',
+                'name': 'Soil moisture',
                 'type': 'tile',
               }),
               dict({
                 'entity': 'sensor.main_bed_daily_irrigation_runtime',
+                'name': 'Daily irrigation runtime',
                 'type': 'tile',
               }),
             ]),
@@ -994,15 +1029,18 @@
                   'columns': 'full',
                   'rows': 'auto',
                 }),
+                'name': 'Drying equilibrium reached',
                 'type': 'tile',
               }),
               dict({
                 'entity': 'sensor.cure_jar_1_jar_humidity',
+                'name': 'Jar humidity',
                 'type': 'tile',
               }),
               dict({
                 'color': 'amber',
                 'entity': 'binary_sensor.cure_jar_1_burp_jar_needed',
+                'name': 'Burp jar needed',
                 'type': 'tile',
                 'visibility': list([
                   dict({
@@ -1025,34 +1063,42 @@
               }),
               dict({
                 'entity': 'sensor.snapshot_growbox_phase_day',
+                'name': 'Phase day',
                 'type': 'tile',
               }),
               dict({
                 'entity': 'sensor.snapshot_growbox_grow_run_day',
+                'name': 'Grow run day',
                 'type': 'tile',
               }),
               dict({
                 'entity': 'sensor.snapshot_growbox_daily_light_integral_dli',
+                'name': 'Daily light integral (DLI)',
                 'type': 'tile',
               }),
               dict({
                 'entity': 'sensor.snapshot_growbox_dew_point',
+                'name': 'Dew point',
                 'type': 'tile',
               }),
               dict({
                 'entity': 'sensor.snapshot_growbox_climate_stability_score',
+                'name': 'Climate stability score',
                 'type': 'tile',
               }),
               dict({
                 'entity': 'sensor.snapshot_growbox_grow_run_energy',
+                'name': 'Grow run energy',
                 'type': 'tile',
               }),
               dict({
                 'entity': 'sensor.snapshot_growbox_lifetime_energy',
+                'name': 'Lifetime energy',
                 'type': 'tile',
               }),
               dict({
                 'entity': 'sensor.snapshot_growbox_grow_run_electricity_cost',
+                'name': 'Grow run electricity cost',
                 'type': 'tile',
               }),
               dict({
@@ -1174,6 +1220,7 @@
             'type': 'grid',
           }),
         ]),
+        'show_icon_and_title': True,
         'title': 'Snapshot Growbox',
         'type': 'sections',
       }),
@@ -1626,6 +1673,7 @@
             'type': 'grid',
           }),
         ]),
+        'show_icon_and_title': True,
         'title': 'Field Guide',
         'type': 'sections',
       }),

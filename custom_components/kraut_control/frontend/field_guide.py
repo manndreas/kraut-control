@@ -928,6 +928,7 @@ def build_field_guide_view(
         "title": txt["view_title"],
         "path": FIELD_GUIDE_VIEW_PATH,
         "icon": "mdi:book-open-variant",
+        "show_icon_and_title": True,
         "max_columns": 2,
         "sections": [
             {

@@ -769,17 +769,22 @@ def main() -> int:
         _create_demo_automations(token)
         # Press tending buttons once and resume autopilot so button tiles show
         # real timestamps instead of HA's default unpressed "Unknown" state.
+        # Inspection light is intentionally refused during flowering dark hours.
         for btn in (
             "button.flower_tent_1_maintenance_pause_30_min",
             "button.flower_tent_1_inspection_light_10_min",
             "button.flower_tent_1_resume_autopilot",
         ):
-            _http_json(
-                "POST",
-                "/api/services/button/press",
-                {"entity_id": btn},
-                token=token,
-            )
+            try:
+                _http_json(
+                    "POST",
+                    "/api/services/button/press",
+                    {"entity_id": btn},
+                    token=token,
+                )
+            except RuntimeError:
+                if "inspection_light" not in btn:
+                    raise
         # Run one short bounded irrigation pulse and simulate substrate moisture rise
         # so the Irrigation Zone device shows realistic Activity & daily runtime.
         _http_json(

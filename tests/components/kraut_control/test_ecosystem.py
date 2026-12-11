@@ -2150,6 +2150,75 @@ async def test_v080_dropdown_drying_archive_thermostat_sync_slider_coupling_and_
     assert DASHBOARD_URL_PATH not in hass.data[LOVELACE_DATA].dashboards
 
 
+async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
+    """Verify views show icon+title and cards omit the growbox prefix."""
+    t1 = await _create_tent(hass, "Growbox Andi")
+    t2 = await _create_tent(hass, "Drying Tent")
+
+    # Add two curing containers to verify subtitle headings when >1 jar exists
+    for idx, jar_name in enumerate(("Jar Alpha", "Jar Beta"), start=1):
+        hass.states.async_set(f"sensor.jar_{idx}_rh", "61.0")
+        sub = await hass.config_entries.subentries.async_init(
+            (t1.entry_id, SUBENTRY_TYPE_CURING_CONTAINER),
+            context={"source": "user"},
+        )
+        res = await hass.config_entries.subentries.async_configure(
+            sub["flow_id"],
+            {
+                CONF_CONTAINER_NAME: jar_name,
+                CONF_CONTAINER_HUMIDITY_SENSOR: f"sensor.jar_{idx}_rh",
+                CONF_BURP_ALERT_RH_PCT: 62.0,
+            },
+        )
+        assert res["type"] == "create_entry"
+    await hass.async_block_till_done()
+
+    # Customize one entity's name in the registry to verify user overrides win
+    from homeassistant.helpers import entity_registry as er
+
+    ent_reg = er.async_get(hass)
+    ent_reg.async_update_entity("select.growbox_andi_operating_mode", name="Custom Mode")
+
+    dash = build_dashboard_config(hass)
+    assert len(dash["views"]) == 4
+    for view in dash["views"]:
+        assert view.get("icon")
+        assert view.get("title")
+        assert view.get("show_icon_and_title") is True
+
+    tent_view = dash["views"][1]
+    all_cards = [card for sec in tent_view["sections"] for card in sec["cards"]]
+    by_entity = {
+        (c.get("type"), c.get("entity")): c for c in all_cards if isinstance(c.get("entity"), str)
+    }
+
+    assert by_entity[("tile", "sensor.growbox_andi_controller_status")]["name"] == (
+        "Controller status"
+    )
+    assert by_entity[("tile", "select.growbox_andi_operating_mode")]["name"] == "Custom Mode"
+    assert by_entity[("gauge", "sensor.growbox_andi_leaf_vpd")]["name"] == "Leaf VPD"
+    assert by_entity[("sensor", "sensor.growbox_andi_canopy_temperature")]["name"] == (
+        "Canopy temperature"
+    )
+    assert by_entity[("thermostat", "climate.growbox_andi_climate")]["name"] == "Climate"
+
+    # No entity card on the tent view should be prefixed with the growbox name
+    for (ctype, _eid), card in by_entity.items():
+        if ctype in ("tile", "gauge", "sensor", "thermostat"):
+            assert not str(card.get("name", "")).startswith("Growbox Andi")
+
+    subtitles = [
+        c.get("heading")
+        for c in all_cards
+        if c.get("type") == "heading" and c.get("heading_style") == "subtitle"
+    ]
+    assert "Jar Alpha" in subtitles
+    assert "Jar Beta" in subtitles
+
+    assert await hass.config_entries.async_unload(t1.entry_id)
+    assert await hass.config_entries.async_unload(t2.entry_id)
+
+
 async def test_ai_grow_check_blueprint_schema_validation(
     hass: HomeAssistant,
     tmp_path: Any,

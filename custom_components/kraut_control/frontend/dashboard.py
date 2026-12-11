@@ -400,6 +400,20 @@ def export_dashboard_yaml(hass: HomeAssistant) -> str:
     return yaml_dump(config)
 
 
+def _lookup_entity_entry(
+    entity_reg: er.EntityRegistry,
+    entry_id: str,
+    key: str,
+    *,
+    subentry_id: str | None = None,
+) -> er.RegistryEntry | None:
+    uid = entity_unique_id(entry_id, key, subentry_id=subentry_id)
+    for item in er.async_entries_for_config_entry(entity_reg, entry_id):
+        if item.unique_id == uid:
+            return item
+    return None
+
+
 def _lookup_entity_id(
     entity_reg: er.EntityRegistry,
     entry_id: str,
@@ -407,11 +421,13 @@ def _lookup_entity_id(
     *,
     subentry_id: str | None = None,
 ) -> str | None:
-    uid = entity_unique_id(entry_id, key, subentry_id=subentry_id)
-    for item in er.async_entries_for_config_entry(entity_reg, entry_id):
-        if item.unique_id == uid:
-            return item.entity_id
-    return None
+    item = _lookup_entity_entry(entity_reg, entry_id, key, subentry_id=subentry_id)
+    return item.entity_id if item is not None else None
+
+
+def _short_entity_name(item: er.RegistryEntry) -> str | None:
+    name = item.name or item.original_name
+    return name.strip() if isinstance(name, str) and name.strip() else None
 
 
 def _tile_if_present(
@@ -426,10 +442,12 @@ def _tile_if_present(
     visibility: list[dict[str, Any]] | None = None,
     state_content: list[str] | None = None,
 ) -> list[dict[str, Any]]:
-    eid = _lookup_entity_id(entity_reg, entry_id, key, subentry_id=subentry_id)
-    if eid is None:
+    item = _lookup_entity_entry(entity_reg, entry_id, key, subentry_id=subentry_id)
+    if item is None:
         return []
-    card: dict[str, Any] = {"type": "tile", "entity": eid}
+    card: dict[str, Any] = {"type": "tile", "entity": item.entity_id}
+    if (short_name := _short_entity_name(item)) is not None:
+        card["name"] = short_name
     if color is not None:
         card["color"] = color
     if state_content is not None:
@@ -584,6 +602,7 @@ def _build_multi_tent_overview_view(
         "title": labels["all_growboxes"],
         "path": "overview",
         "icon": "mdi:sprout",
+        "show_icon_and_title": True,
         "max_columns": 3,
         "sections": sections,
     }
@@ -790,8 +809,8 @@ def _build_growbox_view(
             )
         )
 
-    vpd_eid = _lookup_entity_id(entity_reg, entry.entry_id, "leaf_vpd")
-    if vpd_eid is not None:
+    vpd_item = _lookup_entity_entry(entity_reg, entry.entry_id, "leaf_vpd")
+    if vpd_item is not None:
         vpd_band = (
             coord.data.snapshot.targets.target_leaf_vpd_kpa if coord.data is not None else None
         )
@@ -800,53 +819,59 @@ def _build_growbox_view(
         low_seg = max(0.25, round(low, 2))
         high_seg = max(low_seg + 0.05, round(high, 2))
         gauge_max = max(2.2, round(high_seg + 0.4, 2))
-        canopy_cards.append(
-            {
-                "type": "gauge",
-                "entity": vpd_eid,
-                "min": 0.2,
-                "max": gauge_max,
-                "needle": True,
-                "segments": [
-                    {"from": 0.2, "color": "#42a5f5"},
-                    {"from": low_seg, "color": "#66bb6a"},
-                    {"from": high_seg, "color": "#ffa726"},
-                ],
-            }
-        )
+        gauge_card: dict[str, Any] = {
+            "type": "gauge",
+            "entity": vpd_item.entity_id,
+            "min": 0.2,
+            "max": gauge_max,
+            "needle": True,
+            "segments": [
+                {"from": 0.2, "color": "#42a5f5"},
+                {"from": low_seg, "color": "#66bb6a"},
+                {"from": high_seg, "color": "#ffa726"},
+            ],
+        }
+        if (vpd_name := _short_entity_name(vpd_item)) is not None:
+            gauge_card["name"] = vpd_name
+        canopy_cards.append(gauge_card)
 
     for spark_key in ("canopy_temperature", "canopy_humidity"):
-        if (s_eid := _lookup_entity_id(entity_reg, entry.entry_id, spark_key)) is not None:
-            canopy_cards.append(
-                {
-                    "type": "sensor",
-                    "entity": s_eid,
-                    "graph": "line",
-                    "hours_to_show": 24,
-                    "detail": 2,
-                }
-            )
-
-    if vpd_eid is not None:
-        canopy_cards.append(
-            {
+        if (s_item := _lookup_entity_entry(entity_reg, entry.entry_id, spark_key)) is not None:
+            sensor_card: dict[str, Any] = {
                 "type": "sensor",
-                "entity": vpd_eid,
+                "entity": s_item.entity_id,
                 "graph": "line",
                 "hours_to_show": 24,
                 "detail": 2,
-                "grid_options": {"columns": "full", "rows": "auto"},
             }
-        )
+            if (s_name := _short_entity_name(s_item)) is not None:
+                sensor_card["name"] = s_name
+            canopy_cards.append(sensor_card)
 
-    if (clim_eid := _lookup_entity_id(entity_reg, entry.entry_id, "growbox_climate")) is not None:
-        canopy_cards.append(
-            {
-                "type": "thermostat",
-                "entity": clim_eid,
-                "features": [{"type": "climate-hvac-modes", "hvac_modes": ["auto", "off"]}],
-            }
-        )
+    if vpd_item is not None:
+        vpd_sensor_card: dict[str, Any] = {
+            "type": "sensor",
+            "entity": vpd_item.entity_id,
+            "graph": "line",
+            "hours_to_show": 24,
+            "detail": 2,
+            "grid_options": {"columns": "full", "rows": "auto"},
+        }
+        if (vpd_name := _short_entity_name(vpd_item)) is not None:
+            vpd_sensor_card["name"] = vpd_name
+        canopy_cards.append(vpd_sensor_card)
+
+    if (
+        clim_item := _lookup_entity_entry(entity_reg, entry.entry_id, "growbox_climate")
+    ) is not None:
+        thermostat_card: dict[str, Any] = {
+            "type": "thermostat",
+            "entity": clim_item.entity_id,
+            "features": [{"type": "climate-hvac-modes", "hvac_modes": ["auto", "off"]}],
+        }
+        if (clim_name := _short_entity_name(clim_item)) is not None:
+            thermostat_card["name"] = clim_name
+        canopy_cards.append(thermostat_card)
     sections.append({"type": "grid", "cards": canopy_cards})
 
     # Section 3: Lighting & Airflow Controls (with inline sliders & dropdowns)
@@ -1061,6 +1086,14 @@ def _build_growbox_view(
         ]
         for jar_sub in coord.curing_container_subentries:
             jsid = jar_sub.subentry_id
+            if len(coord.curing_container_subentries) > 1:
+                cure_cards.append(
+                    {
+                        "type": "heading",
+                        "heading": jar_sub.title,
+                        "heading_style": "subtitle",
+                    }
+                )
             cure_cards.extend(
                 _tile_if_present(
                     entity_reg, entry.entry_id, "curing_jar_humidity", subentry_id=jsid
@@ -1224,6 +1257,7 @@ def _build_growbox_view(
         "title": name,
         "path": view_path,
         "icon": "mdi:greenhouse",
+        "show_icon_and_title": True,
         "max_columns": 3,
         "sections": sections,
     }

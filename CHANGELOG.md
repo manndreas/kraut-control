@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Cleaner dashboard card names & icon+title tabs:** Dashboard `tile`,
+  `gauge`, `sensor`, and `thermostat` cards now display the concise entity name
+  without repeating the growbox/device prefix, multi-container curing sections
+  add per-container subtitle headings, and all dashboard view tabs show both
+  their icon and title (`show_icon_and_title: true`). Updated README
+  screenshots accordingly.
+
 ## [0.9.2] - 2026-12-11
 
 ### Changed
