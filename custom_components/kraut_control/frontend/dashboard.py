@@ -249,6 +249,11 @@ def _entry_live_telemetry(entry: KrautControlConfigEntry) -> dict[str, float] | 
         live["ppfd"] = round(gb.ppfd_umol)
     if snap.targets.hours_on > 0.0:
         live["hours_on"] = round(snap.targets.hours_on, 1)
+    if snap.lung_room is not None:
+        if snap.lung_room.temperature_c is not None:
+            live["room_temp_c"] = round(snap.lung_room.temperature_c, 1)
+        if snap.lung_room.relative_humidity_pct is not None:
+            live["room_rh_pct"] = round(snap.lung_room.relative_humidity_pct)
     return live or None
 
 

@@ -318,7 +318,7 @@ small changes) or promote it into a detailed vertical-slice plan under
 
 ### 15. Additional Field Guide Calculators (Night-Spike / Air-Exchange `g/m³`, EC/PPM & RO-Mix)
 
-- **Status:** `Idea`
+- **Status:** `Implemented`
 - **Effort:** `S`
 - **Summary:** Expand the *Calculators* tab in
   `custom:kraut-control-field-guide-card` with up to two high-utility,

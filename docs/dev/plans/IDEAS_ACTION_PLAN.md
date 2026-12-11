@@ -124,7 +124,7 @@ Sammlung aller **offenen Fragen & Entscheidungen** zum schrittweisen Abarbeiten.
 ### 3.3 Zusätzliche Rechner (`#15`)
 
 - **Aufwand / Risiko:** `S` / `Niedrig` · **Bezug:** [QA.md #21](../QA.md#21-noch-mehr-rechner-für-den-kraut-guide--sinnvolle-ideen-oder-eher-spielerei)
-- [ ] **Nacht-Spike- & Zuluft-Machbarkeits-Rechner (`g/m³`)** und **EC ↔ PPM (`500`/`640`/`700`) + Leitungswasser/RO-Mischrechner** (plus Reverse-DLI-Umschalter im bestehenden Lichtrechner) in den *Calculators*-Tab integrieren (kompaktes `2×2`-Grid; optional Kap.-00-Zeltplaner je nach Frage O8a).
+- [x] **Nacht-Spike- & Zuluft-Machbarkeits-Rechner (`g/m³`)** und **EC ↔ PPM (`500`/`640`/`700`) + Leitungswasser/RO-Mischrechner** (plus Reverse-DLI-Umschalter im bestehenden Lichtrechner) in den *Calculators*-Tab integrieren (kompaktes `2×2`-Grid; optional Kap.-00-Zeltplaner je nach Frage O8a).
 
 ### 3.4 Live-Zeltwerte & Ist-vs.-Optimal-Vergleiche im Guide (`#10`)
 

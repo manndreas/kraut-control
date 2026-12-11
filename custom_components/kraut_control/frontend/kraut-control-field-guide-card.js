@@ -14,6 +14,8 @@ const DEFAULT_DOCS_BASE =
 const MAGNUS_A = 0.61094;
 const MAGNUS_B = 17.625;
 const MAGNUS_C = 243.04;
+const WATER_VAPOR_DENSITY_FACTOR = 2166.74;
+const KELVIN_OFFSET = 273.15;
 const DEFAULT_LUX_FACTOR = 0.0185;
 
 const FALLBACK_PHASES = [
@@ -226,6 +228,10 @@ const UI = {
       "Tip: Old damaged leaves will not turn green again — always judge recovery on NEW growth.",
     read_chapter: "Read full chapter on GitHub",
     calc_dli_title: "PPFD ↔ DLI Light Calculator",
+    calc_mode_ppfd: "PPFD → DLI",
+    calc_mode_dli: "DLI → PPFD",
+    calc_target_dli: "Target DLI (mol/m²/d)",
+    calc_req_ppfd: "Required Canopy PPFD",
     calc_preset_12: "12h Photo",
     calc_preset_18: "18h Veg / Auto",
     calc_preset_20: "20h Auto",
@@ -235,6 +241,29 @@ const UI = {
     calc_dli_out: "Daily Light Integral (DLI)",
     calc_lux_est: "Approx. White LED Lux",
     calc_vpd_title: "Leaf VPD & Dew-Point Calculator",
+    calc_night_title: "Night-Spike & Air-Exchange (g/m³)",
+    calc_night_temp: "Lights-off night temp (°C)",
+    calc_room_temp: "Lung-Room intake temp (°C)",
+    calc_room_rh: "Lung-Room intake RH (%)",
+    calc_night_rh_out: "Predicted lights-off RH",
+    calc_tent_ah: "Tent abs. humidity",
+    calc_room_ah: "Room abs. humidity",
+    calc_delta_ah: "Delta (Tent − Room)",
+    calc_night_safe: "Night RH stays manageable",
+    calc_night_watch: "Elevated night RH — use Pre-Dark Purge",
+    calc_night_risk: "High condensation / Botrytis risk!",
+    calc_intake_dry: "Exhaust can dry tent ✓ (room air drier)",
+    calc_intake_marginal: "Marginal drying potential (small Δ g/m³)",
+    calc_intake_wet: "Intake air too wet — dehumidifier needed",
+    calc_ec_title: "EC ↔ PPM & Tap / RO Water Mix",
+    calc_ec_in: "Solution EC (mS/cm)",
+    calc_tap_ec: "Tap water EC (mS/cm)",
+    calc_base_ec: "Target base EC (mS/cm)",
+    calc_volume_l: "Batch volume (L)",
+    calc_tap_out: "Tap water",
+    calc_ro_out: "RO / distilled water",
+    calc_ro_none: "Tap water is already ≤ target base EC (0 L RO needed)",
+    calc_ro_ratio: "Mix {tap}% tap + {ro}% RO for {ec} mS/cm base",
     calc_air_temp: "Air Temperature (°C)",
     calc_rh: "Relative Humidity (%)",
     calc_leaf_offset: "Leaf Temp Offset (°C)",
@@ -319,6 +348,10 @@ const UI = {
       "Hinweis: Geschädigte alte Blätter werden nicht wieder grün — bewerte Besserung immer am NEUAUSTRIEB.",
     read_chapter: "Kapitel auf GitHub öffnen",
     calc_dli_title: "PPFD ↔ DLI Licht-Rechner",
+    calc_mode_ppfd: "PPFD → DLI",
+    calc_mode_dli: "DLI → PPFD",
+    calc_target_dli: "Ziel-DLI (mol/m²/d)",
+    calc_req_ppfd: "Benötigter PPFD",
     calc_preset_12: "12h Photo",
     calc_preset_18: "18h Vegi / Auto",
     calc_preset_20: "20h Auto",
@@ -328,6 +361,29 @@ const UI = {
     calc_dli_out: "Daily Light Integral (DLI)",
     calc_lux_est: "Ca. Weiß-LED-Lux",
     calc_vpd_title: "Blatt-VPD & Taupunkt-Rechner",
+    calc_night_title: "Nacht-Spike & Zuluft-Check (g/m³)",
+    calc_night_temp: "Nachttemperatur nach Licht-aus (°C)",
+    calc_room_temp: "Lung-Room Zuluft-Temp. (°C)",
+    calc_room_rh: "Lung-Room Zuluft-rF (%)",
+    calc_night_rh_out: "Erwartete Nacht-rF",
+    calc_tent_ah: "Zelt abs. Feuchte",
+    calc_room_ah: "Raum abs. Feuchte",
+    calc_delta_ah: "Delta (Zelt − Raum)",
+    calc_night_safe: "Nacht-rF bleibt im grünen Bereich",
+    calc_night_watch: "Erhöhte Nacht-rF — Pre-Dark Purge sinnvoll",
+    calc_night_risk: "Hohes Kondensations-/Botrytis-Risiko!",
+    calc_intake_dry: "Abluft kann Zelt trocknen ✓ (Raumluft trockener)",
+    calc_intake_marginal: "Geringe Trocknungsreserve (kleines Δ g/m³)",
+    calc_intake_wet: "Zuluft zu feucht — Entfeuchter erforderlich",
+    calc_ec_title: "EC ↔ PPM & Leitungswasser/RO-Mix",
+    calc_ec_in: "Nährlösungs-EC (mS/cm)",
+    calc_tap_ec: "Leitungswasser-EC (mS/cm)",
+    calc_base_ec: "Ziel-Basis-EC (mS/cm)",
+    calc_volume_l: "Gesamtmenge (L)",
+    calc_tap_out: "Leitungswasser",
+    calc_ro_out: "Osmose- (RO-)Wasser",
+    calc_ro_none: "Leitungswasser ist bereits ≤ Ziel-Basis-EC (0 L RO nötig)",
+    calc_ro_ratio: "Mischung {tap}% Leitung + {ro}% RO für {ec} mS/cm Basis",
     calc_air_temp: "Lufttemperatur (°C)",
     calc_rh: "Relative Luftfeuchte (%)",
     calc_leaf_offset: "Blatttemperatur-Offset (°C)",
@@ -2292,6 +2348,29 @@ function fmtNum(val, lang, decimals = null) {
   return lang === "de" ? text.replace(".", ",") : text;
 }
 
+function absHumidityGm3(tempC, rhPct) {
+  const eaKpa = svpKpa(tempC) * (rhPct / 100);
+  return (eaKpa * WATER_VAPOR_DENSITY_FACTOR) / (tempC + KELVIN_OFFSET);
+}
+
+function estimateRhAtTemp(curTempC, curRhPct, targetTempC) {
+  const ah = absHumidityGm3(curTempC, curRhPct);
+  const eaTarget = (ah * (targetTempC + KELVIN_OFFSET)) / WATER_VAPOR_DENSITY_FACTOR;
+  const esTarget = svpKpa(targetTempC);
+  return Math.min(100, Math.max(1, (eaTarget / esTarget) * 100));
+}
+
+function calcRoMix(tapEc, targetEc, totalL) {
+  if (tapEc <= 0 || tapEc <= targetEc) {
+    return { tapL: totalL, roL: 0, tapPct: 100, roPct: 0, noRoNeeded: true };
+  }
+  const ratio = Math.min(1, Math.max(0, targetEc / tapEc));
+  const tapL = totalL * ratio;
+  const roL = Math.max(0, totalL - tapL);
+  const tapPct = Math.round(ratio * 100);
+  return { tapL, roL, tapPct, roPct: 100 - tapPct, noRoNeeded: false };
+}
+
 function calcMetrics(airTempC, rhPct, leafOffsetC) {
   const leafTempC = airTempC + leafOffsetC;
   const avp = svpKpa(airTempC) * (rhPct / 100);
@@ -2318,10 +2397,19 @@ class KrautControlFieldGuideCard extends HTMLElement {
     this._genetics = "photoperiod";
     this._search = "";
     this._ppfd = 750;
+    this._dliMode = "ppfd_to_dli";
+    this._targetDli = 35;
     this._hours = 12;
     this._airTemp = 24.5;
     this._rh = 52;
     this._leafOffset = -1.5;
+    this._nightTemp = 19.0;
+    this._roomTemp = 21.0;
+    this._roomRh = 48;
+    this._ecVal = 1.4;
+    this._tapEc = 0.75;
+    this._baseEc = 0.35;
+    this._mixLiters = 10;
   }
 
   setConfig(config) {
@@ -2461,15 +2549,52 @@ class KrautControlFieldGuideCard extends HTMLElement {
     `;
   }
 
+  _nightSpikeStatus(nightRh, t) {
+    if (nightRh >= 75) return { text: t.calc_night_risk, cls: "badge-danger" };
+    if (nightRh >= 62) return { text: t.calc_night_watch, cls: "badge-warn" };
+    return { text: t.calc_night_safe, cls: "badge-ok" };
+  }
+
+  _intakeStatus(deltaAh, t) {
+    if (deltaAh >= 1.0) return { text: t.calc_intake_dry, cls: "badge-ok" };
+    if (deltaAh > 0.2) return { text: t.calc_intake_marginal, cls: "badge-warn" };
+    return { text: t.calc_intake_wet, cls: "badge-danger" };
+  }
+
   _renderCalculators(t) {
     const lang = this._lang;
     const locale = lang === "de" ? "de-DE" : "en-US";
-    const dli = (this._ppfd * this._hours * 3600) / 1_000_000;
-    const luxEst = Math.round(this._ppfd / DEFAULT_LUX_FACTOR);
+    const isRev = this._dliMode === "dli_to_ppfd";
+    const dli = isRev
+      ? this._targetDli
+      : (this._ppfd * this._hours * 3600) / 1_000_000;
+    const effPpfd = isRev
+      ? Math.round((this._targetDli * 1_000_000) / (this._hours * 3600))
+      : this._ppfd;
+    const luxEst = Math.round(effPpfd / DEFAULT_LUX_FACTOR);
     const dliState = this._dliStatus(dli, t);
     const m = calcMetrics(this._airTemp, this._rh, this._leafOffset);
     const vpdState = this._vpdStatus(m.leafVpd, t);
     const moldState = this._moldStatus(m.spreadC, t);
+
+    const nightRh = estimateRhAtTemp(this._airTemp, this._rh, this._nightTemp);
+    const tentAh = absHumidityGm3(this._airTemp, this._rh);
+    const roomAh = absHumidityGm3(this._roomTemp, this._roomRh);
+    const deltaAh = tentAh - roomAh;
+    const nightState = this._nightSpikeStatus(nightRh, t);
+    const intakeState = this._intakeStatus(deltaAh, t);
+
+    const ppm500 = Math.round(this._ecVal * 500);
+    const ppm640 = Math.round(this._ecVal * 640);
+    const ppm700 = Math.round(this._ecVal * 700);
+    const mix = calcRoMix(this._tapEc, this._baseEc, this._mixLiters);
+    const mixNote = mix.noRoNeeded
+      ? t.calc_ro_none
+      : t.calc_ro_ratio
+          .replace("{tap}", String(mix.tapPct))
+          .replace("{ro}", String(mix.roPct))
+          .replace("{ec}", fmtNum(this._baseEc, lang, 2));
+
     const hasLive =
       this._config.live_telemetry &&
       typeof this._config.live_telemetry === "object" &&
@@ -2481,17 +2606,35 @@ class KrautControlFieldGuideCard extends HTMLElement {
     return `
       <div class="calc-grid">
         <div class="panel-card">
-          <div class="panel-title">${esc(t.calc_dli_title)}</div>
+          <div class="targets-bar">
+            <div class="panel-title" style="margin-bottom: 0;">${esc(t.calc_dli_title)}</div>
+            <div class="preset-row" style="margin-bottom: 0;">
+              <button class="mini-btn ${!isRev ? "active" : ""}" data-dlimode="ppfd_to_dli">${esc(t.calc_mode_ppfd)}</button>
+              <button class="mini-btn ${isRev ? "active" : ""}" data-dlimode="dli_to_ppfd">${esc(t.calc_mode_dli)}</button>
+            </div>
+          </div>
           <div class="preset-row">
             <button class="mini-btn ${this._hours === 12 ? "active" : ""}" data-hours="12">${esc(t.calc_preset_12)}</button>
             <button class="mini-btn ${this._hours === 18 ? "active" : ""}" data-hours="18">${esc(t.calc_preset_18)}</button>
             <button class="mini-btn ${this._hours === 20 ? "active" : ""}" data-hours="20">${esc(t.calc_preset_20)}</button>
           </div>
-          <label class="slider-row" for="in-ppfd">
-            <span>${esc(t.calc_ppfd)}</span>
-            <strong id="out-ppfd">${this._ppfd}</strong>
-          </label>
-          <input id="in-ppfd" type="range" min="100" max="1400" step="10" value="${this._ppfd}" />
+          ${
+            isRev
+              ? `
+                <label class="slider-row" for="in-target-dli">
+                  <span>${esc(t.calc_target_dli)}</span>
+                  <strong id="out-target-dli">${fmtNum(this._targetDli, lang, 0)} mol/m²/d</strong>
+                </label>
+                <input id="in-target-dli" type="range" min="10" max="60" step="1" value="${this._targetDli}" />
+              `
+              : `
+                <label class="slider-row" for="in-ppfd">
+                  <span>${esc(t.calc_ppfd)}</span>
+                  <strong id="out-ppfd">${this._ppfd}</strong>
+                </label>
+                <input id="in-ppfd" type="range" min="100" max="1400" step="10" value="${this._ppfd}" />
+              `
+          }
           <label class="slider-row" for="in-hours">
             <span>${esc(t.calc_hours)}</span>
             <strong id="out-hours">${fmtNum(this._hours, lang)} h</strong>
@@ -2499,8 +2642,12 @@ class KrautControlFieldGuideCard extends HTMLElement {
           <input id="in-hours" type="range" min="6" max="24" step="1" value="${this._hours}" />
           <div class="metric-grid">
             <div class="metric-tile">
-              <div class="metric-label">${esc(t.calc_dli_out)}</div>
-              <div class="metric-value" id="out-dli">${fmtNum(dli, lang, 1)} <small>mol/m²/d</small></div>
+              <div class="metric-label">${esc(isRev ? t.calc_req_ppfd : t.calc_dli_out)}</div>
+              <div class="metric-value" id="out-dli">${
+                isRev
+                  ? `${effPpfd} <small>µmol/m²/s</small>`
+                  : `${fmtNum(dli, lang, 1)} <small>mol/m²/d</small>`
+              }</div>
             </div>
             <div class="metric-tile">
               <div class="metric-label">${esc(t.calc_lux_est)}</div>
@@ -2555,6 +2702,98 @@ class KrautControlFieldGuideCard extends HTMLElement {
             <span id="out-mold-badge" class="badge ${moldState.cls}">${esc(moldState.text)}</span>
           </div>
         </div>
+
+        <div class="panel-card">
+          <div class="panel-title">${esc(t.calc_night_title)}</div>
+          <label class="slider-row" for="in-night-temp">
+            <span>${esc(t.calc_night_temp)}</span>
+            <strong id="out-night-temp">${fmtNum(this._nightTemp, lang, 1)} °C</strong>
+          </label>
+          <input id="in-night-temp" type="range" min="14" max="26" step="0.5" value="${this._nightTemp}" />
+          <label class="slider-row" for="in-room-temp">
+            <span>${esc(t.calc_room_temp)}</span>
+            <strong id="out-room-temp">${fmtNum(this._roomTemp, lang, 1)} °C</strong>
+          </label>
+          <input id="in-room-temp" type="range" min="12" max="30" step="0.5" value="${this._roomTemp}" />
+          <label class="slider-row" for="in-room-rh">
+            <span>${esc(t.calc_room_rh)}</span>
+            <strong id="out-room-rh">${this._roomRh}%</strong>
+          </label>
+          <input id="in-room-rh" type="range" min="25" max="85" step="1" value="${this._roomRh}" />
+          <div class="metric-grid">
+            <div class="metric-tile">
+              <div class="metric-label">${esc(t.calc_night_rh_out)}</div>
+              <div class="metric-value" id="out-night-rh">${fmtNum(nightRh, lang, 1)} <small>%</small></div>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-label">${esc(t.calc_delta_ah)}</div>
+              <div class="metric-value" id="out-delta-ah">${deltaAh >= 0 ? "+" : ""}${fmtNum(deltaAh, lang, 1)} <small>g/m³</small></div>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-label">${esc(t.calc_tent_ah)}</div>
+              <div class="metric-value" id="out-tent-ah">${fmtNum(tentAh, lang, 1)} <small>g/m³</small></div>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-label">${esc(t.calc_room_ah)}</div>
+              <div class="metric-value" id="out-room-ah">${fmtNum(roomAh, lang, 1)} <small>g/m³</small></div>
+            </div>
+          </div>
+          <div class="status-row">
+            <span id="out-night-badge" class="badge ${nightState.cls}">${esc(nightState.text)}</span>
+            <span id="out-intake-badge" class="badge ${intakeState.cls}">${esc(intakeState.text)}</span>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <div class="panel-title">${esc(t.calc_ec_title)}</div>
+          <label class="slider-row" for="in-ec">
+            <span>${esc(t.calc_ec_in)}</span>
+            <strong id="out-ec">${fmtNum(this._ecVal, lang, 2)} mS/cm</strong>
+          </label>
+          <input id="in-ec" type="range" min="0" max="3.2" step="0.05" value="${this._ecVal}" />
+          <div class="metric-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
+            <div class="metric-tile">
+              <div class="metric-label">PPM 500</div>
+              <div class="metric-value" id="out-ppm-500">${ppm500}</div>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-label">PPM 640</div>
+              <div class="metric-value" id="out-ppm-640">${ppm640}</div>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-label">PPM 700</div>
+              <div class="metric-value" id="out-ppm-700">${ppm700}</div>
+            </div>
+          </div>
+          <label class="slider-row" for="in-tap-ec">
+            <span>${esc(t.calc_tap_ec)}</span>
+            <strong id="out-tap-ec">${fmtNum(this._tapEc, lang, 2)} mS/cm</strong>
+          </label>
+          <input id="in-tap-ec" type="range" min="0.1" max="1.5" step="0.05" value="${this._tapEc}" />
+          <label class="slider-row" for="in-base-ec">
+            <span>${esc(t.calc_base_ec)}</span>
+            <strong id="out-base-ec">${fmtNum(this._baseEc, lang, 2)} mS/cm</strong>
+          </label>
+          <input id="in-base-ec" type="range" min="0.05" max="0.8" step="0.05" value="${this._baseEc}" />
+          <label class="slider-row" for="in-mix-l">
+            <span>${esc(t.calc_volume_l)}</span>
+            <strong id="out-mix-l">${this._mixLiters} L</strong>
+          </label>
+          <input id="in-mix-l" type="range" min="1" max="100" step="1" value="${this._mixLiters}" />
+          <div class="metric-grid">
+            <div class="metric-tile">
+              <div class="metric-label">${esc(t.calc_tap_out)}</div>
+              <div class="metric-value" id="out-tap-l">${fmtNum(mix.tapL, lang, 1)} <small>L</small></div>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-label">${esc(t.calc_ro_out)}</div>
+              <div class="metric-value" id="out-ro-l">${fmtNum(mix.roL, lang, 1)} <small>L</small></div>
+            </div>
+          </div>
+          <div class="status-row">
+            <span id="out-mix-badge" class="badge badge-ok">${esc(mixNote)}</span>
+          </div>
+        </div>
       </div>
     `;
   }
@@ -2565,12 +2804,33 @@ class KrautControlFieldGuideCard extends HTMLElement {
     const lang = this._lang;
     const locale = lang === "de" ? "de-DE" : "en-US";
     const t = UI[lang];
-    const dli = (this._ppfd * this._hours * 3600) / 1_000_000;
-    const luxEst = Math.round(this._ppfd / DEFAULT_LUX_FACTOR);
+    const isRev = this._dliMode === "dli_to_ppfd";
+    const dli = isRev
+      ? this._targetDli
+      : (this._ppfd * this._hours * 3600) / 1_000_000;
+    const effPpfd = isRev
+      ? Math.round((this._targetDli * 1_000_000) / (this._hours * 3600))
+      : this._ppfd;
+    const luxEst = Math.round(effPpfd / DEFAULT_LUX_FACTOR);
     const dliState = this._dliStatus(dli, t);
     const m = calcMetrics(this._airTemp, this._rh, this._leafOffset);
     const vpdState = this._vpdStatus(m.leafVpd, t);
     const moldState = this._moldStatus(m.spreadC, t);
+
+    const nightRh = estimateRhAtTemp(this._airTemp, this._rh, this._nightTemp);
+    const tentAh = absHumidityGm3(this._airTemp, this._rh);
+    const roomAh = absHumidityGm3(this._roomTemp, this._roomRh);
+    const deltaAh = tentAh - roomAh;
+    const nightState = this._nightSpikeStatus(nightRh, t);
+    const intakeState = this._intakeStatus(deltaAh, t);
+
+    const mix = calcRoMix(this._tapEc, this._baseEc, this._mixLiters);
+    const mixNote = mix.noRoNeeded
+      ? t.calc_ro_none
+      : t.calc_ro_ratio
+          .replace("{tap}", String(mix.tapPct))
+          .replace("{ro}", String(mix.roPct))
+          .replace("{ec}", fmtNum(this._baseEc, lang, 2));
 
     const setText = (id, text) => {
       const el = root.getElementById(id);
@@ -2589,8 +2849,14 @@ class KrautControlFieldGuideCard extends HTMLElement {
     };
 
     setText("out-ppfd", `${this._ppfd}`);
+    setText("out-target-dli", `${fmtNum(this._targetDli, lang, 0)} mol/m²/d`);
     setText("out-hours", `${fmtNum(this._hours, lang)} h`);
-    setHtml("out-dli", `${fmtNum(dli, lang, 1)} <small>mol/m²/d</small>`);
+    setHtml(
+      "out-dli",
+      isRev
+        ? `${effPpfd} <small>µmol/m²/s</small>`
+        : `${fmtNum(dli, lang, 1)} <small>mol/m²/d</small>`,
+    );
     setHtml("out-lux", `${luxEst.toLocaleString(locale)} <small>lx</small>`);
     setBadge("out-dli-badge", dliState);
 
@@ -2606,6 +2872,30 @@ class KrautControlFieldGuideCard extends HTMLElement {
     setHtml("out-spread", `${fmtNum(m.spreadC, lang, 1)} <small>°C</small>`);
     setBadge("out-vpd-badge", vpdState);
     setBadge("out-mold-badge", moldState);
+
+    setText("out-night-temp", `${fmtNum(this._nightTemp, lang, 1)} °C`);
+    setText("out-room-temp", `${fmtNum(this._roomTemp, lang, 1)} °C`);
+    setText("out-room-rh", `${this._roomRh}%`);
+    setHtml("out-night-rh", `${fmtNum(nightRh, lang, 1)} <small>%</small>`);
+    setHtml(
+      "out-delta-ah",
+      `${deltaAh >= 0 ? "+" : ""}${fmtNum(deltaAh, lang, 1)} <small>g/m³</small>`,
+    );
+    setHtml("out-tent-ah", `${fmtNum(tentAh, lang, 1)} <small>g/m³</small>`);
+    setHtml("out-room-ah", `${fmtNum(roomAh, lang, 1)} <small>g/m³</small>`);
+    setBadge("out-night-badge", nightState);
+    setBadge("out-intake-badge", intakeState);
+
+    setText("out-ec", `${fmtNum(this._ecVal, lang, 2)} mS/cm`);
+    setText("out-ppm-500", `${Math.round(this._ecVal * 500)}`);
+    setText("out-ppm-640", `${Math.round(this._ecVal * 640)}`);
+    setText("out-ppm-700", `${Math.round(this._ecVal * 700)}`);
+    setText("out-tap-ec", `${fmtNum(this._tapEc, lang, 2)} mS/cm`);
+    setText("out-base-ec", `${fmtNum(this._baseEc, lang, 2)} mS/cm`);
+    setText("out-mix-l", `${this._mixLiters} L`);
+    setHtml("out-tap-l", `${fmtNum(mix.tapL, lang, 1)} <small>L</small>`);
+    setHtml("out-ro-l", `${fmtNum(mix.roL, lang, 1)} <small>L</small>`);
+    setText("out-mix-badge", mixNote);
 
     root.querySelectorAll("[data-hours]").forEach((btn) => {
       btn.classList.toggle(
@@ -3402,9 +3692,25 @@ class KrautControlFieldGuideCard extends HTMLElement {
         if (Number.isFinite(live.hours_on)) {
           this._hours = clamp(live.hours_on, 6, 24, 1);
         }
+        if (Number.isFinite(live.room_temp_c)) {
+          this._roomTemp = clamp(live.room_temp_c, 12, 30, 0.5);
+        }
+        if (Number.isFinite(live.room_rh_pct)) {
+          this._roomRh = clamp(live.room_rh_pct, 25, 85, 1);
+        }
         this._render();
       });
     }
+
+    root.querySelectorAll("[data-dlimode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mode = btn.getAttribute("data-dlimode");
+        if (mode === "ppfd_to_dli" || mode === "dli_to_ppfd") {
+          this._dliMode = mode;
+          this._render();
+        }
+      });
+    });
 
     root.querySelectorAll("[data-hours]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -3430,6 +3736,9 @@ class KrautControlFieldGuideCard extends HTMLElement {
     bindRange("in-ppfd", (v) => {
       this._ppfd = v;
     });
+    bindRange("in-target-dli", (v) => {
+      this._targetDli = v;
+    });
     bindRange("in-hours", (v) => {
       this._hours = v;
     });
@@ -3441,6 +3750,27 @@ class KrautControlFieldGuideCard extends HTMLElement {
     });
     bindRange("in-leaf-offset", (v) => {
       this._leafOffset = v;
+    });
+    bindRange("in-night-temp", (v) => {
+      this._nightTemp = v;
+    });
+    bindRange("in-room-temp", (v) => {
+      this._roomTemp = v;
+    });
+    bindRange("in-room-rh", (v) => {
+      this._roomRh = v;
+    });
+    bindRange("in-ec", (v) => {
+      this._ecVal = v;
+    });
+    bindRange("in-tap-ec", (v) => {
+      this._tapEc = v;
+    });
+    bindRange("in-base-ec", (v) => {
+      this._baseEc = v;
+    });
+    bindRange("in-mix-l", (v) => {
+      this._mixLiters = v;
     });
 
     const searchInput = root.getElementById("in-search");

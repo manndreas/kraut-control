@@ -33,10 +33,12 @@ All dashboard generation runs in Python via WebSocket
   temperatures, and min/max KWL ventilation speeds).
 - **Built-In Bilingual Field Guide Tab (`field-guide`):** Automatically
   appended when enabled (default: on), hosting the zero-dependency interactive
-  `custom:kraut-control-field-guide-card` (leaf-symptom & pest triage, live
-  PPFD↔DLI & Leaf-VPD/dew-point calculators, live-highlighted phase/substrate
-  matrices with active tent override callouts and a quick `60/60` drying &
-  curing checklist, searchable 11-chapter summary linking to the full
+  `custom:kraut-control-field-guide-card` (27-case leaf-symptom & pest triage
+  with confusion pairs, 2×2 calculator grid covering PPFD↔DLI with reverse-DLI,
+  Leaf-VPD/dew-point, Night-Spike & `g/m³` air-exchange feasibility, and
+  EC↔PPM + tap/RO water mixing, live-highlighted phase/substrate matrices with
+  active tent override callouts and a quick `60/60` drying & curing checklist,
+  searchable 11-chapter summary + 54-term glossary linking to the full
   [English](./guide/en/README.md) and [German](./guide/de/README.md) handbook,
   and live `EN | DE` toggle) alongside a **My Setup & Hardware Advisor**
   section summarizing every growbox's 10-subsystem control tier and

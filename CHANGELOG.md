@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Additional Field Guide calculators (2×2 grid):** Expanded the **Calculators**
+  tab of `custom:kraut-control-field-guide-card` with a **Night-Spike &
+  Air-Exchange (`g/m³`)** calculator (using KrautControl's exact ideal-gas
+  psychrometrics, prefillable with live tent & Lung-Room values), an **EC ↔ PPM
+  (`500`/`640`/`700`) & Tap/RO Water Mix** calculator, and a **DLI → PPFD**
+  reverse-mode toggle on the light calculator.
 - **Expanded Field Guide diagnostics triage (27 indoor cases + confusion pairs):**
   Expanded `custom:kraut-control-field-guide-card`'s interactive symptom triage
   from `17` to `27` common indoor cases (adding *Pythium* root rot, wind burn,

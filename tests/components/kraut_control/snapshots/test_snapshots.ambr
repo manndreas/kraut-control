@@ -1446,6 +1446,8 @@
                   'hours_on': 12.0,
                   'leaf_offset_c': 0.0,
                   'rh_pct': 50,
+                  'room_rh_pct': 48,
+                  'room_temp_c': 21.0,
                 }),
                 'phases': list([
                   dict({

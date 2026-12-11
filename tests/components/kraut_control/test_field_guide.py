@@ -153,6 +153,13 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
     assert len(triage_symptoms) == 27
     for sym in triage_symptoms:
         assert sym["confused"]["en"] and sym["confused"]["de"]
+
+    # Verify JS Night-Spike / Air-Exchange constants stay synced with engine/psychrometrics.py
+    assert "const WATER_VAPOR_DENSITY_FACTOR = 2166.74;" in js_card
+    assert "function absHumidityGm3(" in js_card
+    assert "function estimateRhAtTemp(" in js_card
+    assert "function calcRoMix(" in js_card
+    assert 'data-dlimode="dli_to_ppfd"' in js_card
     disallowed_term = "ca" + "nna" + "bi" + "s"
     for md_file in md_files:
         text = md_file.read_text(encoding="utf-8")
