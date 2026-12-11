@@ -33,6 +33,7 @@ from .const import (
 from .engine.models import GrowthPhase
 from .identifiers import entity_unique_id
 from .models import KrautControlConfigEntry
+from .setup_advisor import evaluate_setup_advisor
 from .snapshots import async_generate_run_timelapse
 from .store import LastRunSummary, PhaseRecord, RunSnapshotRecord, StoredGrowboxState
 
@@ -167,6 +168,13 @@ async def async_build_growbox_export(
                 if timelapse_rel is not None:
                     run_dict["timelapse_path"] = timelapse_rel
 
+    advisor_report = evaluate_setup_advisor(
+        hass,
+        entry,
+        unmet_demand=state.counters.unmet_demand,
+        active_phase=state.active_phase,
+    )
+
     return {
         "schema_version": EXPORT_SCHEMA_VERSION,
         "exported_at": now.isoformat(),
@@ -180,6 +188,7 @@ async def async_build_growbox_export(
         },
         "run_selection": selection,
         "statistics_available": statistics_available,
+        "setup_advisor": advisor_report.to_dict(lang="en"),
         "runs": selected_runs,
     }
 
@@ -282,6 +291,35 @@ def format_export_markdown(growbox_exports: list[dict[str, Any]]) -> str:
                     caption = " · ".join(caption_parts)
                     lines.append(f"![{caption}](./{snap['file_path']})")
                     lines.append("")
+
+        advisor = gb_export.get("setup_advisor")
+        if isinstance(advisor, dict):
+            lines.append("### Setup Capabilities & Hardware Recommendations")
+            lines.append("")
+            lines.append("| Subsystem | Control Tier | Details |")
+            lines.append("| --- | --- | --- |")
+            for cap in advisor.get("capabilities", ()):
+                lines.append(
+                    f"| **{cap.get('label', '')}** | `{cap.get('tier_label', '')}` | "
+                    f"{cap.get('detail', '')} |"
+                )
+            lines.append("")
+            recs = advisor.get("recommendations") or []
+            if recs:
+                lines.append("#### Recommendations for Next Run")
+                lines.append("")
+                for rec in recs:
+                    lines.append(
+                        f"- **[{rec.get('priority', 'P3')}] {rec.get('title', '')}:** "
+                        f"{rec.get('reason', '')}"
+                    )
+                lines.append("")
+            elif advisor.get("warmup_complete"):
+                lines.append(
+                    f"**Your current setup covers your room environment well "
+                    f"({advisor.get('observed_hours', 0)} h observed) — no hardware upgrade needed ✓**"
+                )
+                lines.append("")
 
     return "\n".join(lines).rstrip() + "\n"
 

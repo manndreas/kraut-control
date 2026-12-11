@@ -466,6 +466,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             stability_score_ema=prev.stability_score_ema,
             run_stability_sum_hours=prev.run_stability_sum_hours,
             run_stability_hours=prev.run_stability_hours,
+            unmet_demand=prev.unmet_demand,
         )
         if prev_phase is not next_phase:
             self._emit_lifecycle_activity(
@@ -937,6 +938,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 run_stability_sum_hours=prev.run_stability_sum_hours,
                 run_stability_hours=prev.run_stability_hours,
                 ppfd_target_dim_pct=prev.ppfd_target_dim_pct,
+                unmet_demand=prev.unmet_demand,
             )
             for z_id, z_st in list(self.stored_state.irrigation_zones.items()):
                 self.stored_state.irrigation_zones[z_id] = IrrigationZonePersistentState(
@@ -1030,6 +1032,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             run_stability_sum_hours=rc.run_stability_sum_hours,
             run_stability_hours=rc.run_stability_hours,
             ppfd_target_dim_pct=rc.ppfd_target_dim_pct,
+            unmet_demand=rc.unmet_demand,
         )
         self.stored_state.counters = updated_counters
         self.stored_state.manual_holds = self.override_tracker.active_holds(now_utc=now_utc)

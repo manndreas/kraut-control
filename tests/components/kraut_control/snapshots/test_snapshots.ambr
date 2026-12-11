@@ -185,6 +185,13 @@
           'run_stability_sum_hours': 0.0,
           'run_started_at': '2026-11-19T12:00:00+00:00',
           'stability_score_ema': 93.14,
+          'unmet_demand': dict({
+            'observed_hours': 0.0,
+            'unmet_cooling_hours': 0.0,
+            'unmet_dehumidify_hours': 0.0,
+            'unmet_heating_hours': 0.0,
+            'unmet_humidify_hours': 0.0,
+          }),
         }),
         'curing_burp_container_ids': list([
         ]),
@@ -355,6 +362,13 @@
           'run_stability_sum_hours': 0.0,
           'run_started_at': '2026-11-19T12:00:00+00:00',
           'stability_score_ema': 100.0,
+          'unmet_demand': dict({
+            'observed_hours': 0.0,
+            'unmet_cooling_hours': 0.0,
+            'unmet_dehumidify_hours': 0.0,
+            'unmet_heating_hours': 0.0,
+            'unmet_humidify_hours': 0.0,
+          }),
         }),
         'curing_containers': list([
           dict({
@@ -490,6 +504,13 @@
         'run_stability_sum_hours': 0.0,
         'run_started_at': '2026-11-19T12:00:00+00:00',
         'stability_score_ema': 93.14,
+        'unmet_demand': dict({
+          'observed_hours': 0.0,
+          'unmet_cooling_hours': 0.0,
+          'unmet_dehumidify_hours': 0.0,
+          'unmet_heating_hours': 0.0,
+          'unmet_humidify_hours': 0.0,
+        }),
       }),
     }),
   })
@@ -1840,6 +1861,42 @@
                   }),
                 ]),
                 'type': 'custom:kraut-control-field-guide-card',
+              }),
+            ]),
+            'column_span': 2,
+            'type': 'grid',
+          }),
+          dict({
+            'cards': list([
+              dict({
+                'heading': 'My Setup & Hardware Advisor',
+                'heading_style': 'title',
+                'icon': 'mdi:clipboard-check-outline',
+                'type': 'heading',
+              }),
+              dict({
+                'content': '''
+                  | Subsystem | Control tier | Details |
+                  | --- | --- | --- |
+                  | **Grow light** | `Variable / Dimmable` |  |
+                  | **Exhaust** | `Variable / Dimmable` | AKF cap |
+                  | **Circulation** | `Not configured` |  |
+                  | **Dehumidification** | `Not configured` |  |
+                  | **Humidification** | `Not configured` |  |
+                  | **Cooling** | `Not configured` |  |
+                  | **Heating** | `Not configured` |  |
+                  | **Irrigation** | `Variable / Dimmable` | 1 zone(s) · Pulse & Soak VWC |
+                  | **Lung Room** | `Passive / Monitor only` | Room sensors & g/m³ check |
+                  | **Safety & Sensors** | `Passive / Monitor only` | Power / kWh, Outdoor |
+                  
+                  **Evidence-based upgrade recommendations:**
+                  - **[P0] Floor water-leak sensor (P0 flood safety):** Active irrigation is configured without a linked leak sensor — adding an inexpensive floor moisture probe unlocks instant P0 pump/valve cutoffs.
+                  
+                  *Climate analysis warming up: `0.0 / 72 h` observed (excluding tending/door-open periods) — climate-driven hardware recommendations unlock once `72 h` of telemetry are collected.*
+                  
+                  [Brand-neutral Hardware Recipes](https://github.com/manndreas/kraut-control/blob/main/docs/HARDWARE_RECIPES.md) · [Chapter 00 — Planning & Setup Basics](https://github.com/manndreas/kraut-control/blob/main/docs/guide/en/00-planning-and-setup-basics.md)
+                ''',
+                'type': 'markdown',
               }),
             ]),
             'column_span': 2,

@@ -103,8 +103,13 @@ DEFAULT_SETUP_OVERRIDE_SETTLE_SECONDS: Final = 15.0
 CONFIG_ENTRY_VERSION: Final = 1
 CONFIG_ENTRY_MINOR_VERSION: Final = 4
 STORAGE_VERSION: Final = 1
-STORAGE_MINOR_VERSION: Final = 3
+STORAGE_MINOR_VERSION: Final = 4
 MAX_RUN_HISTORY: Final = 25
+SETUP_ADVISOR_WARMUP_HOURS: Final = 72.0
+DOCS_GUIDE_BASE_URL: Final = "https://github.com/manndreas/kraut-control/blob/main/docs/guide"
+DOCS_HARDWARE_RECIPES_URL: Final = (
+    "https://github.com/manndreas/kraut-control/blob/main/docs/HARDWARE_RECIPES.md"
+)
 
 # Main ConfigEntry data keys (3-step setup)
 CONF_TEMP_SENSORS: Final = "temp_sensors"

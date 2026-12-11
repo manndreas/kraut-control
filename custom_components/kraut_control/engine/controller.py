@@ -31,6 +31,7 @@ from .models import (
     StabilityBreakdown,
     TickResult,
     TickSnapshot,
+    UnmetDemandCounters,
     ZoneEnvironment,
     ZoneKind,
 )
@@ -413,6 +414,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         new_pi_integral,
         lung_demand,
         active_moisture_intervention,
+        unmet_flags,
     ) = _compute_climate_and_fan_plan(
         snapshot,
         growbox_id=growbox_id,
@@ -466,6 +468,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             if snapshot.operating_mode is OperatingMode.ADVISOR
             else light_decision.ppfd_target_dim_pct
         ),
+        unmet_flags=unmet_flags,
     )
     drying_eq = (
         targets.phase is GrowthPhase.DRYING
@@ -533,6 +536,7 @@ def _compute_climate_and_fan_plan(
     float,
     LungRoomDemand | None,
     bool,
+    tuple[bool, bool, bool, bool],
 ]:
     from .photoperiod import LightScheduleDecision, PhotoperiodWindow
 
@@ -653,6 +657,7 @@ def _compute_climate_and_fan_plan(
                 window_open=lung_window_open,
             ),
             False,
+            (False, False, False, False),
         )
 
     temp_band = targets.day_temp_c if photo_win.is_lights_on else targets.night_temp_c
@@ -1098,6 +1103,16 @@ def _compute_climate_and_fan_plan(
         want_hum=has_hum and (want_hum or actual_hum_on),
     )
     active_moisture = actual_hum_on or actual_dehum_on
+    unmet_flags = (
+        drying_saturated or mold_risk,
+        need_humidifying and not actual_hum_on,
+        need_heating and not actual_heater_on,
+        (
+            cooling_saturated
+            or light_decision.thermal_dimming_active
+            or light_decision.thermal_shutoff_active
+        ),
+    )
     return (
         tuple(commands),
         status,
@@ -1106,6 +1121,7 @@ def _compute_climate_and_fan_plan(
         round(pi_integral, 4),
         lung_demand,
         active_moisture,
+        unmet_flags,
     )
 
 
@@ -1591,6 +1607,7 @@ def _update_counters(
     tending_active: bool,
     last_door_open: datetime | None,
     ppfd_target_dim_pct: float | None,
+    unmet_flags: tuple[bool, bool, bool, bool] = (False, False, False, False),
 ) -> tuple[PersistentCounters, StabilityBreakdown]:
     prev = snapshot.counters
     dt_hours = dt_seconds / _SECONDS_PER_HOUR
@@ -1662,9 +1679,27 @@ def _update_counters(
 
     run_stab_sum = prev.run_stability_sum_hours
     run_stab_hours = prev.run_stability_hours
+    unmet = prev.unmet_demand
     if not tending_active and dt_hours > 0.0 and breakdown.instant_score is not None:
         run_stab_sum = round(run_stab_sum + breakdown.instant_score * dt_hours, 4)
         run_stab_hours = round(run_stab_hours + dt_hours, 4)
+        if snapshot.targets.phase is not GrowthPhase.CURING:
+            u_dehum, u_hum, u_heat, u_cool = unmet_flags
+            unmet = UnmetDemandCounters(
+                observed_hours=round(unmet.observed_hours + dt_hours, 4),
+                unmet_dehumidify_hours=round(
+                    unmet.unmet_dehumidify_hours + (dt_hours if u_dehum else 0.0), 4
+                ),
+                unmet_humidify_hours=round(
+                    unmet.unmet_humidify_hours + (dt_hours if u_hum else 0.0), 4
+                ),
+                unmet_heating_hours=round(
+                    unmet.unmet_heating_hours + (dt_hours if u_heat else 0.0), 4
+                ),
+                unmet_cooling_hours=round(
+                    unmet.unmet_cooling_hours + (dt_hours if u_cool else 0.0), 4
+                ),
+            )
 
     return (
         PersistentCounters(
@@ -1683,6 +1718,7 @@ def _update_counters(
             run_stability_sum_hours=run_stab_sum,
             run_stability_hours=run_stab_hours,
             ppfd_target_dim_pct=ppfd_target_dim_pct,
+            unmet_demand=unmet,
         ),
         breakdown,
     )

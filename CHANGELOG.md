@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Setup Capabilities Overview & Data-Driven Hardware Advisor:** Added a
+  deterministic 10-subsystem hardware capability matrix (`Not configured` /
+  `Passive` / `On / Off` / `Stepped` / `Variable / Dimmable`) and compact
+  per-run unmet-demand hour counters persisted in `Store` (`v1.4`, zero
+  Recorder spam, excluding tending/door-open periods). Surfaces brand-neutral,
+  evidence-based upgrade recommendations (after a 72-hour warmup, plus
+  immediate `P0` leak-sensor reminders for active irrigation and a positive
+  *"no hardware upgrade needed ✓"* confirmation when covered) in a new **My
+  Setup & Hardware Advisor** section on the Field Guide tab and in exported
+  JSON/Markdown grow reports.
 - **Dedicated Lung Room(s) dashboard tab & live KWL / room tuning controls:**
   Added a capability-gated **Lung Room(s)** dashboard tab (deduplicated by
   `room_key` across sharing tents) showing arbiter status, participating tents,

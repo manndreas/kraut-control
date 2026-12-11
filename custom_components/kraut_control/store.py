@@ -19,7 +19,12 @@ from .const import (
     STORAGE_VERSION,
 )
 from .engine.irrigation import IrrigationZonePersistentState, IrrigationZoneStatus
-from .engine.models import GrowthPhase, OperatingMode, PersistentCounters
+from .engine.models import (
+    GrowthPhase,
+    OperatingMode,
+    PersistentCounters,
+    UnmetDemandCounters,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,6 +162,15 @@ class StoredGrowboxState:
                 if self.counters.ppfd_target_dim_pct is not None
                 else None
             ),
+            "unmet_demand": {
+                "observed_hours": round(self.counters.unmet_demand.observed_hours, 4),
+                "unmet_dehumidify_hours": round(
+                    self.counters.unmet_demand.unmet_dehumidify_hours, 4
+                ),
+                "unmet_humidify_hours": round(self.counters.unmet_demand.unmet_humidify_hours, 4),
+                "unmet_heating_hours": round(self.counters.unmet_demand.unmet_heating_hours, 4),
+                "unmet_cooling_hours": round(self.counters.unmet_demand.unmet_cooling_hours, 4),
+            },
             "daily_budget_date": self.daily_budget_date,
             "maintenance_pause_until": _dt_to_iso(self.maintenance_pause_until),
             "inspection_light_until": _dt_to_iso(self.inspection_light_until),
@@ -209,6 +223,19 @@ class StoredGrowboxState:
         raw_ppfd_dim = _optional_float(raw.get("ppfd_target_dim_pct"))
         ppfd_dim = min(100.0, max(1.0, raw_ppfd_dim)) if raw_ppfd_dim is not None else None
 
+        raw_unmet = raw.get("unmet_demand")
+        unmet = (
+            UnmetDemandCounters(
+                observed_hours=_non_negative_float(raw_unmet.get("observed_hours")),
+                unmet_dehumidify_hours=_non_negative_float(raw_unmet.get("unmet_dehumidify_hours")),
+                unmet_humidify_hours=_non_negative_float(raw_unmet.get("unmet_humidify_hours")),
+                unmet_heating_hours=_non_negative_float(raw_unmet.get("unmet_heating_hours")),
+                unmet_cooling_hours=_non_negative_float(raw_unmet.get("unmet_cooling_hours")),
+            )
+            if isinstance(raw_unmet, dict)
+            else UnmetDemandCounters()
+        )
+
         counters = PersistentCounters(
             run_started_at=_iso_to_dt(raw.get("run_started_at")),
             phase_started_at=_iso_to_dt(raw.get("phase_started_at")),
@@ -225,6 +252,7 @@ class StoredGrowboxState:
             run_stability_sum_hours=_non_negative_float(raw.get("run_stability_sum_hours")),
             run_stability_hours=_non_negative_float(raw.get("run_stability_hours")),
             ppfd_target_dim_pct=ppfd_dim,
+            unmet_demand=unmet,
         )
 
         run_history: list[LastRunSummary] = []

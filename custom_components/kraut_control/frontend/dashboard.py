@@ -60,6 +60,7 @@ from ..engine.models import ControllerStatus, GeneticsType, OperatingMode, Subst
 from ..engine.profiles import resolve_effective_targets
 from ..identifiers import config_entry_unique_id, entity_unique_id
 from ..models import KrautControlConfigEntry, KrautControlRuntimeData
+from ..setup_advisor import evaluate_setup_advisor, format_setup_advisor_markdown
 from .field_guide import (
     build_field_guide_view,
     build_phase_tip_markdown,
@@ -398,6 +399,15 @@ def build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
         active_entries: list[dict[str, Any]] | None = (
             built_entries if (len(guide_entries) >= 2 or any_deviations) else None
         )
+        advisor_reports = [
+            evaluate_setup_advisor(
+                hass,
+                e,
+                unmet_demand=e.runtime_data.coordinator.stored_state.counters.unmet_demand,
+                active_phase=e.runtime_data.coordinator.stored_state.active_phase,
+            )
+            for e in guide_entries
+        ]
         views.append(
             build_field_guide_view(
                 language=language,
@@ -418,6 +428,10 @@ def build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
                 ),
                 active_entries=active_entries,
                 live_telemetry=_entry_live_telemetry(first_entry),
+                setup_advisor_markdown=format_setup_advisor_markdown(
+                    advisor_reports,
+                    language=language,
+                ),
             )
         )
 

@@ -1,0 +1,425 @@
+"""Tests for Setup Capabilities Matrix, Unmet-Demand counters, and Hardware Advisor (#18)."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, time, timedelta
+from types import MappingProxyType
+
+import pytest
+from homeassistant.components.fan import FanEntityFeature
+from homeassistant.const import CONF_NAME
+from homeassistant.core import HomeAssistant
+from pytest_homeassistant.common import MockConfigEntry
+
+from custom_components.kraut_control.const import (
+    CONF_CARBON_FILTER_INSTALLED,
+    CONF_CIRCULATION_FANS,
+    CONF_CO2_SENSOR,
+    CONF_COOLER,
+    CONF_DEHUMIDIFIER,
+    CONF_EC_SENSOR,
+    CONF_EXHAUST_FAN,
+    CONF_EXHAUST_MODE_SELECT,
+    CONF_GENETICS_TYPE,
+    CONF_GROW_LIGHT,
+    CONF_GROW_LIGHT_POWER_SWITCH,
+    CONF_HEATER,
+    CONF_HUMIDIFIER,
+    CONF_HUMIDITY_SENSORS,
+    CONF_INITIAL_PHASE,
+    CONF_IR_LEAF_TEMP_SENSOR,
+    CONF_IRRIGATION_ACTUATOR,
+    CONF_IRRIGATION_MODE,
+    CONF_LEAK_SENSOR,
+    CONF_LIGHTS_ON_TIME,
+    CONF_OPERATING_MODE,
+    CONF_OUTDOOR_WEATHER_ENTITY,
+    CONF_PHASE_DAY,
+    CONF_POWER_SENSOR,
+    CONF_PPFD_SENSOR,
+    CONF_ROOM_CLIMATE,
+    CONF_ROOM_DEHUMIDIFIER,
+    CONF_ROOM_HUMIDIFIER,
+    CONF_ROOM_HUMIDITY_SENSORS,
+    CONF_ROOM_NAME,
+    CONF_ROOM_TEMP_SENSORS,
+    CONF_ROOM_VENTILATION_ENTITY,
+    CONF_SHADING_COVERS,
+    CONF_TEMP_SENSORS,
+    CONF_TENT_CAMERA,
+    CONF_TENT_DOOR_SENSOR,
+    CONF_ZONE_NAME,
+    CONFIG_ENTRY_MINOR_VERSION,
+    CONFIG_ENTRY_VERSION,
+    DOMAIN,
+    IRRIGATION_MODE_INTERVAL,
+    IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+    SUBENTRY_TYPE_IRRIGATION_ZONE,
+    SUBENTRY_TYPE_LUNG_ROOM,
+)
+from custom_components.kraut_control.engine import (
+    ActuatorRole,
+    ActuatorStateSnapshot,
+    GrowthPhase,
+    OperatingMode,
+    PersistentCounters,
+    TickSnapshot,
+    UnmetDemandCounters,
+    ZoneEnvironment,
+    ZoneKind,
+    evaluate_tick,
+    resolve_effective_targets,
+)
+from custom_components.kraut_control.export import (
+    async_build_growbox_export,
+    format_export_markdown,
+)
+from custom_components.kraut_control.setup_advisor import (
+    TIER_NONE,
+    TIER_ON_OFF,
+    TIER_PASSIVE,
+    TIER_STEPPED,
+    TIER_VARIABLE,
+    build_capability_matrix,
+    evaluate_setup_advisor,
+    format_setup_advisor_markdown,
+)
+from custom_components.kraut_control.store import StoredGrowboxState
+
+
+def test_engine_tracks_unmet_demand_hours_and_store_roundtrip() -> None:
+    """Verify engine accumulates unmet climate demand hours (excluding tending) and persists."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    prev = PersistentCounters(last_tick_utc=now - timedelta(minutes=10))
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+
+    # Warm & humid tent with hotter/wetter lung room -> both cooling & drying saturated
+    res = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 28.5, 68.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 29.0, 72.0),
+            counters=prev,
+            actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),),
+        )
+    )
+    ud = res.counters.unmet_demand
+    assert ud.observed_hours == pytest.approx(10.0 / 60.0, abs=1e-3)
+    assert ud.unmet_dehumidify_hours > 0.1
+    assert ud.unmet_cooling_hours > 0.1
+    assert ud.unmet_heating_hours == 0.0
+
+    # Store v1.4 roundtrip + v1.3 backwards-compatibility (missing unmet_demand defaults cleanly)
+    state = StoredGrowboxState(counters=res.counters)
+    raw = state.to_dict()
+    reloaded = StoredGrowboxState.from_dict(raw)
+    assert reloaded.counters.unmet_demand == ud
+
+    legacy_raw = dict(raw)
+    legacy_raw.pop("unmet_demand")
+    legacy_state = StoredGrowboxState.from_dict(legacy_raw)
+    assert legacy_state.counters.unmet_demand == UnmetDemandCounters()
+
+
+def test_capability_matrix_tiers_and_recommendations_across_scenarios(
+    hass: HomeAssistant,
+) -> None:
+    """Verify all 10 capability tiers, warmup gate, immediate P0 leak, climate advice, & OK state."""
+    # Set varied entity states to exercise every _entity_control_tier branch
+    hass.states.async_set("light.onoff_led", "on", {"supported_color_modes": ["onoff"]})
+    hass.states.async_set("light.dim_led", "on", {"supported_color_modes": ["brightness"]})
+    hass.states.async_set(
+        "fan.stepped_circ",
+        "on",
+        {"supported_features": int(FanEntityFeature.PRESET_MODE)},
+    )
+    hass.states.async_set("fan.onoff_exh", "on", {"supported_features": 0})
+    hass.states.async_set(
+        "fan.var_exh",
+        "on",
+        {"supported_features": int(FanEntityFeature.SET_SPEED)},
+    )
+
+    # 1) Minimal setup with interval irrigation & NO leak sensor -> immediate P0 advice during warmup
+    minimal = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="Minimal Tent",
+        data={
+            CONF_NAME: "Minimal Tent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "seedling",
+            CONF_PHASE_DAY: 1,
+            CONF_GROW_LIGHT: "light.onoff_led",
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_EXHAUST_FAN: "fan.onoff_exh",
+            CONF_CARBON_FILTER_INSTALLED: False,
+            CONF_CIRCULATION_FANS: ["fan.stepped_circ"],
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Pot 1",
+                "unique_id": "pot_1",
+                "data": MappingProxyType(
+                    {
+                        CONF_ZONE_NAME: "Pot 1",
+                        CONF_IRRIGATION_ACTUATOR: "valve.pot1",
+                        CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+                    }
+                ),
+            }
+        ],
+    )
+    caps_min = {c.key: c for c in build_capability_matrix(hass, minimal)}
+    assert caps_min["light"].tier == TIER_ON_OFF
+    assert caps_min["exhaust"].tier == TIER_ON_OFF
+    assert caps_min["circulation"].tier == TIER_STEPPED
+    assert caps_min["dehumidification"].tier == TIER_NONE
+    assert caps_min["irrigation"].tier == TIER_ON_OFF
+    assert caps_min["lung_room"].tier == TIER_NONE
+    assert caps_min["safety_sensors"].tier == TIER_PASSIVE
+
+    # During warmup (< 72h): only P0 leak sensor triggers; climate advice waits
+    rep_warm = evaluate_setup_advisor(
+        hass,
+        minimal,
+        unmet_demand=UnmetDemandCounters(
+            observed_hours=20.0,
+            unmet_dehumidify_hours=15.0,
+            unmet_humidify_hours=15.0,
+        ),
+        active_phase=GrowthPhase.SEEDLING,
+    )
+    assert rep_warm.warmup_complete is False
+    assert [r.code for r in rep_warm.recommendations] == ["add_leak_sensor"]
+    md_warm_de = format_setup_advisor_markdown([rep_warm], language="de")
+    assert "Lernphase" in md_warm_de
+    assert "Boden-Wasserlecksensor" in md_warm_de
+
+    # After warmup (>= 72h) in Seedling with dry, humid, cold & hot hours -> all relevant recs fire!
+    rep_seedling = evaluate_setup_advisor(
+        hass,
+        minimal,
+        unmet_demand=UnmetDemandCounters(
+            observed_hours=100.0,
+            unmet_dehumidify_hours=20.0,
+            unmet_humidify_hours=18.0,
+            unmet_heating_hours=15.0,
+            unmet_cooling_hours=12.0,
+        ),
+        active_phase=GrowthPhase.SEEDLING,
+    )
+    codes = {r.code for r in rep_seedling.recommendations}
+    assert {
+        "add_leak_sensor",
+        "add_dehumidifier",
+        "add_dome_or_humidifier",
+        "add_heater",
+        "upgrade_dimmable_light",
+        "add_lung_room_sensors",
+    } <= codes
+
+    # In Early Flower with dimmable LED + on/off exhaust -> recommends EC exhaust & humidifier
+    dim_tent = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="Dim Tent",
+        data={
+            **minimal.data,
+            CONF_GROW_LIGHT: "light.dim_led",
+            CONF_EXHAUST_FAN: "switch.ac_fan",
+        },
+    )
+    rep_ec = evaluate_setup_advisor(
+        hass,
+        dim_tent,
+        unmet_demand=UnmetDemandCounters(
+            observed_hours=80.0,
+            unmet_humidify_hours=12.0,
+            unmet_cooling_hours=10.0,
+        ),
+        active_phase=GrowthPhase.EARLY_FLOWER,
+    )
+    assert {"add_humidifier", "upgrade_ec_exhaust"} <= {r.code for r in rep_ec.recommendations}
+
+    # With dimmable LED + variable EC exhaust + cooling saturation -> recommends cooling/shading
+    var_tent = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="Var Tent",
+        data={
+            **minimal.data,
+            CONF_GROW_LIGHT: "light.dim_led",
+            CONF_EXHAUST_FAN: "fan.var_exh",
+        },
+    )
+    rep_cool = evaluate_setup_advisor(
+        hass,
+        var_tent,
+        unmet_demand=UnmetDemandCounters(observed_hours=80.0, unmet_cooling_hours=10.0),
+        active_phase=GrowthPhase.EARLY_FLOWER,
+    )
+    assert "add_cooling_or_shading" in {r.code for r in rep_cool.recommendations}
+
+    # 2) Fully equipped setup after warmup with low unmet demand -> positive confirmation ✓
+    equipped = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="Pro Tent",
+        data={
+            CONF_NAME: "Pro Tent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_flower",
+            CONF_PHASE_DAY: 20,
+            CONF_GROW_LIGHT: "light.dim_led",
+            CONF_GROW_LIGHT_POWER_SWITCH: "switch.led_relay",
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_EXHAUST_FAN: "fan.var_exh",
+            CONF_EXHAUST_MODE_SELECT: "select.uis_mode",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: ["fan.var_exh"],
+            CONF_HUMIDIFIER: "humidifier.tent_h",
+            CONF_DEHUMIDIFIER: "humidifier.tent_d",
+            CONF_HEATER: "climate.tent_heat",
+            CONF_COOLER: "climate.tent_ac",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        options={
+            CONF_LEAK_SENSOR: "binary_sensor.leak",
+            CONF_TENT_DOOR_SENSOR: "binary_sensor.door",
+            CONF_IR_LEAF_TEMP_SENSOR: "sensor.ir",
+            CONF_POWER_SENSOR: "sensor.watts",
+            CONF_PPFD_SENSOR: "sensor.ppfd",
+            CONF_CO2_SENSOR: "sensor.co2",
+            CONF_OUTDOOR_WEATHER_ENTITY: "weather.home",
+            CONF_TENT_CAMERA: "camera.tent",
+        },
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Room",
+                "unique_id": "room",
+                "data": MappingProxyType(
+                    {
+                        CONF_ROOM_NAME: "Room",
+                        CONF_ROOM_TEMP_SENSORS: ["sensor.rt"],
+                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rh"],
+                        CONF_ROOM_VENTILATION_ENTITY: "select.meltem",
+                        CONF_ROOM_DEHUMIDIFIER: "humidifier.room_d",
+                        CONF_ROOM_HUMIDIFIER: "humidifier.room_h",
+                        CONF_ROOM_CLIMATE: "climate.room_ac",
+                        CONF_SHADING_COVERS: ["cover.shade"],
+                    }
+                ),
+            },
+            {
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Coco",
+                "unique_id": "coco",
+                "data": MappingProxyType(
+                    {
+                        CONF_ZONE_NAME: "Coco",
+                        CONF_IRRIGATION_ACTUATOR: "valve.coco",
+                        CONF_IRRIGATION_MODE: IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+                        CONF_EC_SENSOR: "sensor.ec",
+                    }
+                ),
+            },
+        ],
+    )
+    rep_ok = evaluate_setup_advisor(
+        hass,
+        equipped,
+        unmet_demand=UnmetDemandCounters(observed_hours=120.0),
+        active_phase=GrowthPhase.EARLY_FLOWER,
+    )
+    assert rep_ok.warmup_complete is True
+    assert rep_ok.recommendations == ()
+    eq_caps = {c.key: c for c in rep_ok.capabilities}
+    assert eq_caps["light"].tier == TIER_VARIABLE
+    assert eq_caps["irrigation"].tier == TIER_VARIABLE
+    assert eq_caps["lung_room"].tier == TIER_VARIABLE
+
+    md_multi = format_setup_advisor_markdown([rep_seedling, rep_ok], language="en")
+    assert "### Minimal Tent" in md_multi
+    assert "### Pro Tent" in md_multi
+    assert "no hardware upgrade needed ✓" in md_multi
+
+
+async def test_export_includes_setup_advisor_section(hass: HomeAssistant) -> None:
+    """Verify JSON and Markdown run exports include capabilities and next-run recommendations."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="Export Tent",
+        data={
+            CONF_NAME: "Export Tent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_flower",
+            CONF_PHASE_DAY: 14,
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+            CONF_OPERATING_MODE: "autopilot",
+        },
+    )
+    state = StoredGrowboxState(
+        active_phase=GrowthPhase.EARLY_FLOWER,
+        counters=PersistentCounters(
+            run_started_at=datetime(2026, 6, 1, 0, 0, tzinfo=UTC),
+            phase_started_at=datetime(2026, 6, 1, 0, 0, tzinfo=UTC),
+            unmet_demand=UnmetDemandCounters(
+                observed_hours=96.0,
+                unmet_dehumidify_hours=24.0,
+            ),
+        ),
+    )
+    payload = await async_build_growbox_export(
+        hass,
+        entry,
+        state,
+        include_statistics=False,
+        include_timelapse=False,
+    )
+    assert "setup_advisor" in payload
+    assert payload["setup_advisor"]["warmup_complete"] is True
+    assert any(r["code"] == "add_dehumidifier" for r in payload["setup_advisor"]["recommendations"])
+
+    md = format_export_markdown([payload])
+    assert "### Setup Capabilities & Hardware Recommendations" in md
+    assert "Dehumidifier" in md
+
+    # Also verify positive confirmation branch in Markdown export
+    state_ok = StoredGrowboxState(
+        active_phase=GrowthPhase.EARLY_FLOWER,
+        counters=PersistentCounters(
+            run_started_at=datetime(2026, 6, 1, 0, 0, tzinfo=UTC),
+            phase_started_at=datetime(2026, 6, 1, 0, 0, tzinfo=UTC),
+            unmet_demand=UnmetDemandCounters(observed_hours=96.0),
+        ),
+    )
+    payload_ok = await async_build_growbox_export(
+        hass,
+        entry,
+        state_ok,
+        include_statistics=False,
+        include_timelapse=False,
+    )
+    md_ok = format_export_markdown([payload_ok])
+    assert "no hardware upgrade needed ✓" in md_ok

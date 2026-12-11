@@ -499,6 +499,17 @@ class LungRoomDemand:
 
 
 @dataclass(frozen=True, slots=True)
+class UnmetDemandCounters:
+    """Compact per-run hours of unmet climate demand (excluding tending/door-open)."""
+
+    observed_hours: float = 0.0
+    unmet_dehumidify_hours: float = 0.0
+    unmet_humidify_hours: float = 0.0
+    unmet_heating_hours: float = 0.0
+    unmet_cooling_hours: float = 0.0
+
+
+@dataclass(frozen=True, slots=True)
 class PersistentCounters:
     """Reboot-persisted operational counters carried across ticks."""
 
@@ -517,6 +528,7 @@ class PersistentCounters:
     run_stability_sum_hours: float = 0.0
     run_stability_hours: float = 0.0
     ppfd_target_dim_pct: float | None = None
+    unmet_demand: UnmetDemandCounters = field(default_factory=UnmetDemandCounters)
 
 
 @dataclass(frozen=True, slots=True)

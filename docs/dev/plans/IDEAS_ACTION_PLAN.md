@@ -93,9 +93,9 @@ Sammlung aller **offenen Fragen & Entscheidungen** zum schrittweisen Abarbeiten.
 ### 2.3 Setup-Fähigkeiten-Übersicht & Hardware-Empfehlungen (`#18`)
 
 - **Aufwand / Risiko:** `M` / `Niedrig–Mittel` · **Bezug:** [QA.md #24](../QA.md#24-fähigkeiten-übersicht-der-konfigurierten-geräte--datengetriebene-anschaffungs-empfehlungen--gute-idee)
-- [ ] Deterministische Fähigkeiten-Matrix pro Growbox ableiten (*Licht, Abluft, Umluft, Entfeuchtung, Befeuchtung, Kühlung, Heizung, Bewässerung, Lung Room, Sicherheit* → `Nicht vorhanden` / `Passiv` / `An/Aus` / `Stufen` / `Dimmbar`).
-- [ ] Kompakte Sättigungs-/Bedarfs-Stundenzähler in `PersistentCounters` ([`store.py`](../../../custom_components/kraut_control/store.py), `STORAGE_MINOR_VERSION`-Bump) mitführen (Warmup `>= 48–72 h`, Tending ausgeschlossen).
-- [ ] Markenneutralen *Setup-Advisor* (inkl. positivem „Alles gut abgedeckt ✓“-Status) im Kraut-Guide und als Abschluss-Abschnitt im Run-Report ([`export.py`](../../../custom_components/kraut_control/export.py)) anzeigen.
+- [x] Deterministische Fähigkeiten-Matrix pro Growbox ableiten (*Licht, Abluft, Umluft, Entfeuchtung, Befeuchtung, Kühlung, Heizung, Bewässerung, Lung Room, Sicherheit* → `Nicht vorhanden` / `Passiv` / `An/Aus` / `Stufen` / `Dimmbar`).
+- [x] Kompakte Sättigungs-/Bedarfs-Stundenzähler in `PersistentCounters` ([`store.py`](../../../custom_components/kraut_control/store.py), `STORAGE_MINOR_VERSION`-Bump) mitführen (Warmup `>= 48–72 h`, Tending ausgeschlossen).
+- [x] Markenneutralen *Setup-Advisor* (inkl. positivem „Alles gut abgedeckt ✓“-Status) im Kraut-Guide und als Abschluss-Abschnitt im Run-Report ([`export.py`](../../../custom_components/kraut_control/export.py)) anzeigen.
 
 ### 2.4 CO₂-Sichtbarkeit & KWL-Depletion-Boost (`#8` Stufe 1)
 

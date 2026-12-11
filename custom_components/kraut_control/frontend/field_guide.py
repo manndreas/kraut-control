@@ -403,6 +403,7 @@ _GUIDE_TEXT: Final[dict[str, dict[str, str]]] = {
         "view_title": "Field Guide",
         "cockpit_heading": "Field Guide · Phase Tip",
         "interactive_heading": "Interactive Diagnostics, Calculators & Quick Reference",
+        "setup_heading": "My Setup & Hardware Advisor",
         "targets_label": "Targets",
         "substrate_label": "Substrate",
         "read_full": "Read full chapter",
@@ -413,6 +414,7 @@ _GUIDE_TEXT: Final[dict[str, dict[str, str]]] = {
         "view_title": "Kraut-Guide",
         "cockpit_heading": "Kraut-Guide · Phasen-Tipp",
         "interactive_heading": "Interaktive Diagnose, Rechner & Schnellreferenz",
+        "setup_heading": "Mein Setup & Hardware-Empfehlungen",
         "targets_label": "Zielwerte",
         "substrate_label": "Substrat",
         "read_full": "Vollständiges Kapitel lesen",
@@ -919,10 +921,55 @@ def build_field_guide_view(
     propagation_dome_used: bool = False,
     active_entries: Sequence[dict[str, Any]] | None = None,
     live_telemetry: dict[str, float] | None = None,
+    setup_advisor_markdown: str | None = None,
 ) -> dict[str, Any]:
     """Build the dedicated bilingual ``Field Guide`` Lovelace sections view."""
     lang = normalize_guide_language(language)
     txt = _GUIDE_TEXT[lang]
+    sections: list[dict[str, Any]] = [
+        {
+            "type": "grid",
+            "column_span": 2,
+            "cards": [
+                {
+                    "type": "heading",
+                    "heading": txt["interactive_heading"],
+                    "heading_style": "title",
+                    "icon": "mdi:sprout-outline",
+                },
+                build_field_guide_card_config(
+                    language=lang,
+                    active_phase=active_phase,
+                    active_substrate=active_substrate,
+                    active_genetics=active_genetics,
+                    autoflower_hours_on=autoflower_hours_on,
+                    carbon_filter_installed=carbon_filter_installed,
+                    propagation_dome_used=propagation_dome_used,
+                    active_entries=active_entries,
+                    live_telemetry=live_telemetry,
+                ),
+            ],
+        },
+    ]
+    if setup_advisor_markdown:
+        sections.append(
+            {
+                "type": "grid",
+                "column_span": 2,
+                "cards": [
+                    {
+                        "type": "heading",
+                        "heading": txt["setup_heading"],
+                        "heading_style": "title",
+                        "icon": "mdi:clipboard-check-outline",
+                    },
+                    {
+                        "type": "markdown",
+                        "content": setup_advisor_markdown,
+                    },
+                ],
+            }
+        )
     return {
         "type": "sections",
         "title": txt["view_title"],
@@ -930,31 +977,7 @@ def build_field_guide_view(
         "icon": "mdi:book-open-variant",
         "show_icon_and_title": True,
         "max_columns": 2,
-        "sections": [
-            {
-                "type": "grid",
-                "column_span": 2,
-                "cards": [
-                    {
-                        "type": "heading",
-                        "heading": txt["interactive_heading"],
-                        "heading_style": "title",
-                        "icon": "mdi:sprout-outline",
-                    },
-                    build_field_guide_card_config(
-                        language=lang,
-                        active_phase=active_phase,
-                        active_substrate=active_substrate,
-                        active_genetics=active_genetics,
-                        autoflower_hours_on=autoflower_hours_on,
-                        carbon_filter_installed=carbon_filter_installed,
-                        propagation_dome_used=propagation_dome_used,
-                        active_entries=active_entries,
-                        live_telemetry=live_telemetry,
-                    ),
-                ],
-            },
-        ],
+        "sections": sections,
     }
 
 

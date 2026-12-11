@@ -38,7 +38,10 @@ All dashboard generation runs in Python via WebSocket
   matrices with active tent override callouts and a quick `60/60` drying &
   curing checklist, searchable 11-chapter summary linking to the full
   [English](./guide/en/README.md) and [German](./guide/de/README.md) handbook,
-  and live `EN | DE` toggle).
+  and live `EN | DE` toggle) alongside a **My Setup & Hardware Advisor**
+  section summarizing every growbox's 10-subsystem control tier and
+  telemetry-backed, brand-neutral upgrade recommendations (after a 72-hour
+  warmup window, plus immediate `P0` leak-sensor safety reminders).
 
 ## Zero-Setup Sidebar Dashboard (Default)
 

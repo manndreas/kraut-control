@@ -332,6 +332,7 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
                 run_stability_sum_hours=prev.run_stability_sum_hours,
                 run_stability_hours=prev.run_stability_hours,
                 ppfd_target_dim_pct=None,
+                unmet_demand=prev.unmet_demand,
             )
             changed = True
         elif day_changed:

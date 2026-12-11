@@ -461,6 +461,7 @@ def apply_set_phase_day(
         run_stability_sum_hours=prev.run_stability_sum_hours,
         run_stability_hours=prev.run_stability_hours,
         ppfd_target_dim_pct=prev.ppfd_target_dim_pct,
+        unmet_demand=prev.unmet_demand,
     )
 
 
@@ -519,5 +520,6 @@ def apply_finish_run(
         last_door_open_utc=prev.last_door_open_utc,
         last_tick_utc=now,
         stability_score_ema=100.0,
+        unmet_demand=prev.unmet_demand,
     )
     return summary

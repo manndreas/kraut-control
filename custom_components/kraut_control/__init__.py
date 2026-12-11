@@ -99,6 +99,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
             run_stability_sum_hours=prev.run_stability_sum_hours,
             run_stability_hours=prev.run_stability_hours,
             ppfd_target_dim_pct=prev.ppfd_target_dim_pct,
+            unmet_demand=prev.unmet_demand,
         )
         if (
             state.active_phase

@@ -387,7 +387,7 @@ small changes) or promote it into a detailed vertical-slice plan under
 
 ### 18. Setup Capabilities Overview & Data-Driven Hardware Recommendations
 
-- **Status:** `Idea`
+- **Status:** `Implemented`
 - **Effort:** `M`
 - **Summary:** Give growers a clear inventory of what KrautControl can control
   with their currently linked hardware and offer honest, telemetry-backed
