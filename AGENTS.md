@@ -96,7 +96,7 @@ When you change… update all of these together:
 | New or changed entity | Capability gating, `strings.json` + translations, `icons.json`, `docs/CONTROLS.md`, dashboard (`frontend/dashboard.py`) if user-visible |
 | New or changed service action | `services.yaml`, `services.py`, strings + translations, `icons.json`, `docs/CONTROLS.md` |
 | Trigger or condition | `trigger.py` / `condition.py`, `triggers.yaml` / `conditions.yaml`, strings + translations, `docs/AUTOMATION_EXAMPLES.md`, blueprint if safety-relevant |
-| Phase or substrate profile (`engine/profiles.py`) | Field Guide tables in `docs/guide/{en,de}/`, `FALLBACK_PHASES` / `FALLBACK_SUBSTRATES` in `frontend/kraut-control-field-guide-card.js` (`test_field_guide.py` checks sync), `docs/PHASES_AND_VPD.md`, `docs/IRRIGATION.md` |
+| Phase or substrate profile (`engine/profiles.py`) | Field Guide tables in `docs/guide/{en,de}/`, `FALLBACK_PHASES` / `FALLBACK_SUBSTRATES` in `frontend/field_guide/fallbacks.js` (`test_field_guide.py` checks sync), `docs/PHASES_AND_VPD.md`, `docs/IRRIGATION.md` |
 | Persisted runtime state (`store.py`) | Bump `STORAGE_MINOR_VERSION` and migrate old data |
 | Config-entry data or options schema | Bump `CONFIG_ENTRY_MINOR_VERSION` and extend `migration.py` |
 | Field Guide content | Keep EN and DE structurally identical (same sections, tables, and references); check `frontend/field_guide.py` tips and `locale/field_guide/{en,de}.json` triage, glossary, and chapter summaries |

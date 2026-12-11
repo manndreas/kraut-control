@@ -7,24 +7,11 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import vm from "node:vm";
+import { renderSymptomSvg } from "../custom_components/kraut_control/frontend/field_guide/svgs.js";
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
-const cardPath = path.join(
-  repoRoot,
-  "custom_components/kraut_control/frontend/kraut-control-field-guide-card.js",
-);
 const outDir = path.join(repoRoot, "docs/images/guide");
 fs.mkdirSync(outDir, { recursive: true });
-
-const cardSrc = fs.readFileSync(cardPath, "utf8");
-const startIdx = cardSrc.indexOf("const _LEAF_PATHS = [");
-const endIdx = cardSrc.indexOf("\nfunction esc(val)");
-if (startIdx === -1 || endIdx === -1) {
-  throw new Error("Could not locate SVG helper functions in field guide card");
-}
-const snippet = `${cardSrc.slice(startIdx, endIdx)}\n({ renderSymptomSvg });`;
-const { renderSymptomSvg } = vm.runInNewContext(snippet);
 
 function extractInner(svgMarkup) {
   const m = svgMarkup.match(/<svg[^>]*>([\s\S]*)<\/svg>/);

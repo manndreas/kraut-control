@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
 from types import MappingProxyType
 
@@ -137,13 +139,10 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
     assert "./glossary.md" in (_GUIDE_DIR / "en" / "README.md").read_text(encoding="utf-8")
     assert "./glossar.md" in (_GUIDE_DIR / "de" / "README.md").read_text(encoding="utf-8")
 
-    js_card = (
-        _REPO_ROOT
-        / "custom_components"
-        / "kraut_control"
-        / "frontend"
-        / "kraut-control-field-guide-card.js"
-    ).read_text(encoding="utf-8")
+    frontend_dir = _REPO_ROOT / "custom_components" / "kraut_control" / "frontend"
+    js_card = (frontend_dir / "kraut-control-field-guide-card.js").read_text(encoding="utf-8")
+    js_svgs = (frontend_dir / "field_guide" / "svgs.js").read_text(encoding="utf-8")
+    js_physics = (frontend_dir / "field_guide" / "physics.js").read_text(encoding="utf-8")
     fg_locale_dir = _REPO_ROOT / "custom_components" / "kraut_control" / "locale" / "field_guide"
     en_fg = json.loads((fg_locale_dir / "en.json").read_text(encoding="utf-8"))
     de_fg = json.loads((fg_locale_dir / "de.json").read_text(encoding="utf-8"))
@@ -155,7 +154,7 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
     for en_sym, de_sym in zip(en_symptoms, de_symptoms, strict=True):
         assert en_sym["id"] == de_sym["id"]
         assert en_sym["confused"] and de_sym["confused"]
-        assert f'case "{en_sym["id"]}":' in js_card, f"Missing SVG case for {en_sym['id']}"
+        assert f'case "{en_sym["id"]}":' in js_svgs, f"Missing SVG case for {en_sym['id']}"
 
     assert (
         _REPO_ROOT / "docs" / "images" / "guide" / "nutrient-deficiencies-overview.svg"
@@ -195,10 +194,10 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
         )
 
     # Verify JS Night-Spike / Air-Exchange constants stay synced with engine/psychrometrics.py
-    assert "const WATER_VAPOR_DENSITY_FACTOR = 2166.74;" in js_card
-    assert "function absHumidityGm3(" in js_card
-    assert "function estimateRhAtTemp(" in js_card
-    assert "function calcRoMix(" in js_card
+    assert "export const WATER_VAPOR_DENSITY_FACTOR = 2166.74;" in js_physics
+    assert "export function absHumidityGm3(" in js_physics
+    assert "export function estimateRhAtTemp(" in js_physics
+    assert "export function calcRoMix(" in js_physics
     assert 'data-dlimode="dli_to_ppfd"' in js_card
     disallowed_term = "ca" + "nna" + "bi" + "s"
     for md_file in md_files:
@@ -580,8 +579,12 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
 
 
 def _parse_js_fallback_array(source: str, const_name: str) -> list[dict[str, object]]:
-    """Parse a plain JS object-literal array constant (``const NAME = [...];``) into Python."""
-    match = re.search(rf"^const {const_name} = (\[.*?^\]);", source, re.MULTILINE | re.DOTALL)
+    """Parse a plain JS object-literal array constant (``[export ]const NAME = [...];``)."""
+    match = re.search(
+        rf"^(?:export )?const {const_name} = (\[.*?^\]);",
+        source,
+        re.MULTILINE | re.DOTALL,
+    )
     assert match is not None, f"{const_name} not found in field guide card"
     literal = re.sub(r"^(\s*)([A-Za-z_]\w*):", r'\1"\2":', match.group(1), flags=re.MULTILINE)
     literal = re.sub(r",(\s*[\]}])", r"\1", literal)
@@ -592,12 +595,12 @@ def _parse_js_fallback_array(source: str, const_name: str) -> list[dict[str, obj
 
 def test_field_guide_card_fallback_data_matches_python_profiles() -> None:
     """Keep the JS card's offline fallback tables in sync with PHASE/SUBSTRATE_PROFILES."""
-    card_js = (
-        _REPO_ROOT / "custom_components/kraut_control/frontend/kraut-control-field-guide-card.js"
-    ).read_text(encoding="utf-8")
+    frontend_dir = _REPO_ROOT / "custom_components/kraut_control/frontend"
+    card_js = (frontend_dir / "kraut-control-field-guide-card.js").read_text(encoding="utf-8")
+    fallbacks_js = (frontend_dir / "field_guide/fallbacks.js").read_text(encoding="utf-8")
 
     expected_phases = {row["phase"]: row for row in serialize_phase_reference()}
-    fallback_phases = _parse_js_fallback_array(card_js, "FALLBACK_PHASES")
+    fallback_phases = _parse_js_fallback_array(fallbacks_js, "FALLBACK_PHASES")
     assert [row["phase"] for row in fallback_phases] == list(expected_phases)
     for row in fallback_phases:
         expected = expected_phases[str(row["phase"])]
@@ -605,7 +608,7 @@ def test_field_guide_card_fallback_data_matches_python_profiles() -> None:
             assert value == expected[key], f"FALLBACK_PHASES[{row['phase']}].{key} drifted"
 
     expected_subs = {row["substrate"]: row for row in serialize_substrate_reference()}
-    fallback_subs = _parse_js_fallback_array(card_js, "FALLBACK_SUBSTRATES")
+    fallback_subs = _parse_js_fallback_array(fallbacks_js, "FALLBACK_SUBSTRATES")
     assert [row["substrate"] for row in fallback_subs] == list(expected_subs)
     for row in fallback_subs:
         expected = expected_subs[str(row["substrate"])]
@@ -622,6 +625,17 @@ def test_field_guide_card_fallback_data_matches_python_profiles() -> None:
     assert "10-physics-formulas-and-control-theory.md" in en_fg_text
     assert "https://github.com/sponsors/manndreas" in card_js
     assert "https://ko-fi.com/manndreas" in card_js
+
+    # Run native Node.js unit tests for field_guide ES modules when Node is installed
+    node_bin = shutil.which("node")
+    if node_bin is not None:
+        proc = subprocess.run(
+            [node_bin, "--test", str(Path(__file__).with_name("test_field_guide_js.mjs"))],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, f"JS unit tests failed:\n{proc.stdout}\n{proc.stderr}"
 
 
 def test_tent_guide_deviations_and_cockpit_comparison() -> None:
