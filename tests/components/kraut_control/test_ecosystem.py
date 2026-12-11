@@ -2187,7 +2187,7 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
                 CONF_BURP_ALERT_RH_PCT: 62.0,
             },
         )
-        assert res["type"] == "create_entry"
+        assert res.get("type") == "create_entry"
     await hass.async_block_till_done()
 
     # Customize one entity's name in the registry to verify user overrides win
