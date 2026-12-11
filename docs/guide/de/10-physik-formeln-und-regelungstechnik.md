@@ -69,7 +69,7 @@ Kondensations- und *Botrytis*-Warnung greifen, sobald der Blatt-Taupunktabstand 
 
 ## Absolute Luftfeuchte, Zuluft-Machbarkeit & Nacht-Spikes
 
-Über das ideale Gasgesetz für Wasserdampf ($\frac{M_w}{R} \cdot 1000 = \frac{18{,}01528}{8{,}314462618} \cdot 1000 \approx 2166{,}74$) ergibt sich die absolute Luftfeuchte $\text{AH}$ in `g/m³`:
+Über das ideale Gasgesetz für Wasserdampf (Monteith & Unsworth, 2013; $\frac{M_w}{R} \cdot 1000 = \frac{18{,}01528}{8{,}314462618} \cdot 1000 \approx 2166{,}74$) ergibt sich die absolute Luftfeuchte $\text{AH}$ in `g/m³`:
 
 $$
 \text{AH}(T, \text{rF}) = \frac{e_a(T, \text{rF}) \cdot 2166{,}74}{T + 273{,}15}
@@ -156,6 +156,8 @@ Implementiert in [`engine/fusion.py`](../../../custom_components/kraut_control/e
 
 ## PI-Abluftregler, Anti-Windup & Deterministische Prioritäten
 
+Der PI-Abluftregler von KrautControl nutzt bedingte Integration / Anti-Windup (Åström & Hägglund, 2006), sobald das Zelt den physischen Lung-Room-Boden erreicht; die Lichtumrechnungen folgen gartenbaulichen PPFD/DLI-Standards (Bugbee, 2016).
+
 Implementiert in [`engine/controller.py`](../../../custom_components/kraut_control/engine/controller.py) und [`engine/arbiter.py`](../../../custom_components/kraut_control/engine/arbiter.py).
 
 ### PI-Abluftgesetz mit asymptotischem Anti-Windup
@@ -179,9 +181,9 @@ Jeder Aktor-Befehl trägt einen expliziten `PriorityTier` (`0` höchste, `4` nie
 
 ## Wissenschaftliche Quellen
 
-- Alduchov, O. A., & Eskridge, R. E. (1996). *Improved Magnus Form Approximation of Saturation Vapor Pressure*. Journal of Applied Meteorology, 35(4), 601–609. *(Magnus-Koeffizienten `0,61094`, `17,625`, `243,04` für Sättigungsdampfdruck.)*
+- Alduchov, O. A., & Eskridge, R. E. (1996). *Improved Magnus Form Approximation of Saturation Vapor Pressure*. Journal of Applied Meteorology, 35(4), 601–609. DOI: [10.1175/1520-0450(1996)035<0601:IMFAOS>2.0.CO;2](https://doi.org/10.1175/1520-0450(1996)035%3C0601:IMFAOS%3E2.0.CO;2). *(Magnus-Koeffizienten `0,61094`, `17,625`, `243,04` für Sättigungsdampfdruck.)*
 - Monteith, J. L., & Unsworth, M. H. (2013). *Principles of Environmental Physics* (4. Aufl.). Academic Press. *(Blatt-Luft-Dampfdruckdefizit, Stomata-Leitfähigkeit und ideales Gasgesetz für Wasserdampf.)*
-- Bugbee, B. (2016). *Toward an Optimal Spectral Quality for Plant Growth and Development: The Importance of Radiation Capture*. Acta Horticulturae, 1134, 1–12. *(PPFD, DLI und photometrische Umrechnung bei Weiß-LEDs.)*
+- Bugbee, B. (2016). *Toward an Optimal Spectral Quality for Plant Growth and Development: The Importance of Radiation Capture*. Acta Horticulturae, 1134, 1–12. DOI: [10.17660/ActaHortic.2016.1134.1](https://doi.org/10.17660/ActaHortic.2016.1134.1). *(PPFD, DLI und photometrische Umrechnung bei Weiß-LEDs.)*
 - Åström, K. J., & Hägglund, T. (2006). *Advanced PID Control*. ISA. *(PI-Regelung mit bedingter Integration / Anti-Windup bei physischer Sättigung.)*
 
 ---

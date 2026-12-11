@@ -29,7 +29,7 @@ Implemented in [`engine/psychrometrics.py`](../../../custom_components/kraut_con
 
 ### Saturation & Actual Vapor Pressure (Alduchov & Eskridge 1996)
 
-For air or leaf temperature $T$ in `°C` (`-40` to `+50 °C`), saturation vapor pressure $e_s(T)$ in `kPa` uses the Alduchov–Eskridge Magnus coefficients ($a = 0.61094\text{ kPa}$, $b = 17.625$, $c = 243.04\text{ °C}$):
+For air or leaf temperature $T$ in `°C` (`-40` to `+50 °C`), saturation vapor pressure $e_s(T)$ in `kPa` uses the Alduchov & Eskridge (1996) Magnus coefficients ($a = 0.61094\text{ kPa}$, $b = 17.625$, $c = 243.04\text{ °C}$):
 
 $$
 e_s(T) = 0.61094 \cdot \exp\!\left(\frac{17.625 \cdot T}{T + 243.04}\right)
@@ -69,7 +69,7 @@ Condensation and *Botrytis* risk trigger whenever the leaf dew-point spread $\De
 
 ## Absolute Humidity, Air-Exchange Feasibility & Night Spikes
 
-From the ideal gas law for water vapor ($\frac{M_w}{R} \cdot 1000 = \frac{18.01528}{8.314462618} \cdot 1000 \approx 2166.74$), water-vapor mass density $\text{AH}$ in `g/m³` is:
+From the ideal gas law for water vapor (Monteith & Unsworth, 2013) ($\frac{M_w}{R} \cdot 1000 = \frac{18.01528}{8.314462618} \cdot 1000 \approx 2166.74$), water-vapor mass density $\text{AH}$ in `g/m³` is:
 
 $$
 \text{AH}(T, \text{RH}) = \frac{e_a(T, \text{RH}) \cdot 2166.74}{T + 273.15}
@@ -156,6 +156,8 @@ Implemented in [`engine/fusion.py`](../../../custom_components/kraut_control/eng
 
 ## PI Exhaust Control, Anti-Windup & Deterministic Priorities
 
+KrautControl's proportional-integral exhaust loop uses conditional integration / anti-windup (Åström & Hägglund, 2006) whenever the tent reaches the physical Lung-Room floor, while lighting conversions follow horticultural PPFD/DLI standards (Bugbee, 2016).
+
 Implemented in [`engine/controller.py`](../../../custom_components/kraut_control/engine/controller.py) and [`engine/arbiter.py`](../../../custom_components/kraut_control/engine/arbiter.py).
 
 ### Exhaust PI Law with Asymptotic Anti-Windup
@@ -179,9 +181,9 @@ Every actuator command carries an explicit `PriorityTier` (`0` highest, `4` lowe
 
 ## Scientific References
 
-- Alduchov, O. A., & Eskridge, R. E. (1996). *Improved Magnus Form Approximation of Saturation Vapor Pressure*. Journal of Applied Meteorology, 35(4), 601–609. *(Magnus saturation vapor pressure coefficients `0.61094`, `17.625`, `243.04`.)*
+- Alduchov, O. A., & Eskridge, R. E. (1996). *Improved Magnus Form Approximation of Saturation Vapor Pressure*. Journal of Applied Meteorology, 35(4), 601–609. DOI: [10.1175/1520-0450(1996)035<0601:IMFAOS>2.0.CO;2](https://doi.org/10.1175/1520-0450(1996)035%3C0601:IMFAOS%3E2.0.CO;2). *(Magnus saturation vapor pressure coefficients `0.61094`, `17.625`, `243.04`.)*
 - Monteith, J. L., & Unsworth, M. H. (2013). *Principles of Environmental Physics* (4th ed.). Academic Press. *(Leaf-to-air vapor-pressure deficit, stomatal conductance, and ideal-gas water-vapor density.)*
-- Bugbee, B. (2016). *Toward an Optimal Spectral Quality for Plant Growth and Development: The Importance of Radiation Capture*. Acta Horticulturae, 1134, 1–12. *(PPFD, DLI, and white-LED photometric conversion context.)*
+- Bugbee, B. (2016). *Toward an Optimal Spectral Quality for Plant Growth and Development: The Importance of Radiation Capture*. Acta Horticulturae, 1134, 1–12. DOI: [10.17660/ActaHortic.2016.1134.1](https://doi.org/10.17660/ActaHortic.2016.1134.1). *(PPFD, DLI, and white-LED photometric conversion context.)*
 - Åström, K. J., & Hägglund, T. (2006). *Advanced PID Control*. ISA. *(PI control with conditional integration / anti-windup under actuator or physical authority saturation.)*
 
 ---

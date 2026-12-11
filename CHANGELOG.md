@@ -89,6 +89,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Field Guide scientific citation upgrade (verified DOIs, inline citations & evidence levels):**
+  Verified every peer-reviewed journal article across all `11` bilingual
+  handbook chapters (`docs/guide/{en,de}/00–10`) against primary Crossref
+  metadata, adding clickable `https://doi.org/...` links, targeted inline
+  `(Author, Year)` citations, `12` new primary references closing gaps in
+  Chapters `01`, `04`, `05`, `07`, and `08` (autoflower genetics, night
+  interruption, controlled dryback, N/P/K dose-response, soilless pH drift,
+  powdery mildew, *HpLVd*, broad/russet mites, trichome maturation, drying
+  kinetics, and postharvest storage), and an explicit **Evidence Level** column
+  in Chapter `09`.
 - **More accurate Climate Stability Score under mold risk & sensor dropouts:**
   Penalized `instant_score` whenever `condensation_risk` is active or canopy
   humidity exceeds `effective_max_rh_pct` (preventing near-`100%` scores while

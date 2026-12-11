@@ -58,6 +58,8 @@ Bei mineralischen Düngern gilt eine goldene Regel: **niemals Konzentrate unverd
 
 ## Makro- & Mikronährstoffe (Mobil vs. Immobil)
 
+Nährstoffmobilität und pH-Verfügbarkeit folgen klassischer Pflanzenphysiologie (Marschner, 2012), während moderne erdlose Blüte-Studien zeigen, dass ausgewogenes N/P/K extreme PK-Überdosierungen klar schlägt (Bevan et al., 2021; Westmoreland & Bugbee, 2022; Saloner & Bernstein, 2022).
+
 Die Unterscheidung zwischen **mobilen** (die Pflanze verlagert sie aus alten Blättern in neue Spitzen) und **immobilen** Elementen (einmal eingebaut, bleiben sie fest) grenzt jedes Blattbild sofort ein:
 
 ![Schematische Übersicht typischer Nährstoffmangel- und Salzstress-Blattmuster](../../images/guide/nutrient-deficiencies-overview.svg)
@@ -111,6 +113,8 @@ Wurzeln ziehen Wasser per **Osmose** — Wasser strömt aus niedrigerer Salzkonz
 
 ## Nährstoff-Antagonismen & Lockout (Mulder-Diagramm)
 
+Überschüsse einzelner Ionen blockieren die Aufnahme anderer Elemente (Mulder, 1953; Bugbee, 2004), und das Ammonium-/Nitrat-Verhältnis steuert direkt die pH-Drift in erdlosen Substraten (Jeong et al., 2016).
+
 Ein Überschuss eines Minerals blockiert direkt die Aufnahme anderer Elemente an der Wurzelmembran (**Antagonismus**):
 
 - **Zu viel Kalium (`K`)** → blockiert **Magnesium (`Mg`)** und **Kalzium (`Ca`)** (der typische PK-Booster-Fehler!).
@@ -134,9 +138,12 @@ Prüfe die Wasserwerte deines Versorgers (oder miss den Basis-EC):
 ## Wissenschaftliche Quellen
 
 - Marschner, P. (Hrsg.). (2012). *Marschner's Mineral Nutrition of Higher Plants* (3. Aufl.). Academic Press. *(Phloem-Mobilität vs. Immobilität von Makro- und Mikronährstoffen, pH-Verfügbarkeit und Xylem-gebundener Kalziumtransport.)*
-- Bugbee, B. (2004). *Nutrient Management in Recirculating Hydroponic Culture*. Acta Horticulturae, 648, 99–112. *(Massenbilanz-Düngung, EC-/pH-Stabilität und Vermeidung von Phosphor-Überschüssen.)*
+- Bugbee, B. (2004). *Nutrient Management in Recirculating Hydroponic Culture*. Acta Horticulturae, 648, 99–112. DOI: [10.17660/ActaHortic.2004.648.12](https://doi.org/10.17660/ActaHortic.2004.648.12). *(Massenbilanz-Düngung, EC-/pH-Stabilität und Vermeidung von Phosphor-Überschüssen.)*
 - Mulder, D. (1953). *Les éléments mineurs en culture fruitière*. Convegno Nazionale di Frutticoltura, Ferrara. *(Grundlagen der Nährstoff-Antagonismen und Synergien — „Mulder-Diagramm“.)*
-- Westmoreland, F. M., & Bugbee, B. (2022). *Sustainable Ca…is Nutrition: Elevated root-zone phosphorus significantly increases leachate P and does not improve yield or quality*. Frontiers in Plant Science, 13, 1015652. *(`25 mg/L` P reichten für maximalen Ertrag und Qualität; `50–75 mg/L` erhöhten nur die P-Auswaschung.)*
+- Westmoreland, F. M., & Bugbee, B. (2022). *Sustainable Ca…is Nutrition: Elevated root-zone phosphorus significantly increases leachate P and does not improve yield or quality*. Frontiers in Plant Science, 13, 1015652. DOI: [10.3389/fpls.2022.1015652](https://doi.org/10.3389/fpls.2022.1015652). *(`25 mg/L` P reichten für maximalen Ertrag und Qualität; `50–75 mg/L` erhöhten nur die P-Auswaschung.)*
+- Bevan, L., Jones, M., & Zheng, Y. (2021). *Optimisation of Nitrogen, Phosphorus, and Potassium for Soilless Production of Ca…is sativa in the Flowering Stage Using Response Surface Analysis*. Frontiers in Plant Science, 12, 764103. DOI: [10.3389/fpls.2021.764103](https://doi.org/10.3389/fpls.2021.764103). *(Dosis-Wirkungskurven für N, P und K in der Blüte in erdlosen Substraten.)*
+- Saloner, A., & Bernstein, N. (2022). *Effect of Potassium (K) Supply on Cannabinoids, Terpenoids and Plant Function in Medical Ca…is*. Agronomy, 12(5), 1242. DOI: [10.3390/agronomy12051242](https://doi.org/10.3390/agronomy12051242). *(Optimaler Kalium-Bereich in der Blüte vs. Ca/Mg-Antagonismus durch überhöhtes K.)*
+- Jeong, K. Y., Nelson, P. V., Niedziela, C. E., & Dickey, D. A. (2016). *Effect of Plant Species, Fertilizer Acidity/Basicity, and Fertilizer Concentration on pH of Soilless Root Substrate*. HortScience, 51(12), 1596–1601. DOI: [10.21273/hortsci11237-16](https://doi.org/10.21273/hortsci11237-16). *(Wie Ammonium-/Nitrat-Verhältnis und EC-Konzentration die pH-Drift in erdlosen Medien steuern.)*
 
 ---
 

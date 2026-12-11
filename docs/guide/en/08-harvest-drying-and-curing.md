@@ -35,6 +35,8 @@ Get your drying space and tools ready **a few days before chopping** so flowers 
 
 ## Judging Harvest Readiness (Trichome Science)
 
+Capitate-stalked glandular trichomes shift structurally and accumulate peak secondary metabolites as flowers mature (Livingston et al., 2020).
+
 Breeder "flowering week" estimates are only rough averages — actual maturity depends on phenotype, DLI, and temperature. Inspect **swollen bracts** (often called "calyxes") across several mid- and upper-canopy buds (never judge by outer sugar leaves, which ripen 1–2 weeks earlier!) using a `30×–60×` loupe or macro lens:
 
 | Trichome Head Appearance | Biological Stage | Characteristics |
@@ -87,6 +89,8 @@ After final dry-trimming, place trimmed flowers loosely into airtight glass jars
 
 ## Long-Term Storage
 
+Controlled storage profiling confirms that elevated temperature, light exposure, and time drive cannabinoid oxidation and monoterpene loss (Milay et al., 2020; Loreto & Schnitzler, 2010), while water activity above `aw 0.65` enables microbial spoilage (Fontana, 2007). Slow dark drying also allows enzymatic chlorophyll breakdown (Hörtensteiner & Kräutler, 2011) and preserves volatile aromatics (Addo et al., 2024).
+
 Once the cure is finished (usually after `4–8 weeks`), the goal shifts from refining to preserving:
 
 - **Airtight glass, dark and cool:** Store jars in the dark at a stable `15–21 °C`; light, heat, and oxygen slowly degrade resin compounds and terpenes.
@@ -110,8 +114,11 @@ Once the cure is finished (usually after `4–8 weeks`), the goal shifts from re
 ## Scientific References
 
 - Fontana, A. J., Jr. (2007). *Minimum Water Activity Limits for Growth of Microorganisms*. In G. V. Barbosa-Cánovas et al. (Eds.), *Water Activity in Foods: Fundamentals and Applications* (pp. 405–407). Blackwell Publishing / IFT Press. *(Microbial growth thresholds above `aw 0.65` and safe equilibrium storage inside `aw 0.55–0.62`.)*
-- Hörtensteiner, S., & Kräutler, B. (2011). *Chlorophyll breakdown in higher plants*. Biochimica et Biophysica Acta (BBA) — Bioenergetics, 1807(8), 977–988. *(Enzymatic chlorophyll degradation pathways requiring living tissue moisture during slow drying.)*
-- Loreto, F., & Schnitzler, J.-P. (2010). *Abiotic stresses and induced BVOCs*. Trends in Plant Science, 15(3), 154–166. *(Volatility and temperature-driven loss of plant monoterpenes.)*
+- Hörtensteiner, S., & Kräutler, B. (2011). *Chlorophyll breakdown in higher plants*. Biochimica et Biophysica Acta (BBA) — Bioenergetics, 1807(8), 977–988. DOI: [10.1016/j.bbabio.2010.12.007](https://doi.org/10.1016/j.bbabio.2010.12.007). *(Enzymatic chlorophyll degradation pathways requiring living tissue moisture during slow drying.)*
+- Loreto, F., & Schnitzler, J.-P. (2010). *Abiotic stresses and induced BVOCs*. Trends in Plant Science, 15(3), 154–166. DOI: [10.1016/j.tplants.2009.12.006](https://doi.org/10.1016/j.tplants.2009.12.006). *(Volatility and temperature-driven loss of plant monoterpenes.)*
+- Livingston, S. J., Quilichini, T. D., Booth, J. K., Wong, D. C. J., Rensing, K. H., Laflamme-Yonkman, J., Castellarin, S. D., Bohlmann, J., Page, J. E., & Samuels, A. L. (2020). *Ca…is glandular trichomes alter morphology and metabolite content during flower maturation*. The Plant Journal, 101(1), 37–56. DOI: [10.1111/tpj.14516](https://doi.org/10.1111/tpj.14516). *(Structural transition of capitate-stalked trichomes and resin accumulation through harvest maturity.)*
+- Addo, P. W., Gariepy, Y., Shearer, M., Taylor, N., MacPherson, S., Raghavan, V., Orsat, V., & Lefsrud, M. (2024). *Microwave-assisted hot air drying of Ca…is sativa: Effect of vacuum and pre-freezing on drying kinetics and quality*. Industrial Crops and Products, 218, 119015. DOI: [10.1016/j.indcrop.2024.119015](https://doi.org/10.1016/j.indcrop.2024.119015). *(Sensitivity of volatile monoterpenes and postharvest quality to elevated drying temperatures.)*
+- Milay, L., Berman, P., Shapira, A., Guberman, O., & Meiri, D. (2020). *Metabolic Profiling of Ca…is Secondary Metabolites for Evaluation of Optimal Postharvest Storage Conditions*. Frontiers in Plant Science, 11, 583605. DOI: [10.3389/fpls.2020.583605](https://doi.org/10.3389/fpls.2020.583605). *(How light, heat, and storage duration drive cannabinoid oxidation and monoterpene loss after harvest.)*
 
 ---
 

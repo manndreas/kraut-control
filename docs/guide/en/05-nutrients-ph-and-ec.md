@@ -58,6 +58,8 @@ When mixing mineral nutrients, **never mix concentrated liquids together undilut
 
 ## Macro- & Micronutrients (Mobile vs. Immobile)
 
+Nutrient mobility and rhizosphere availability follow classical plant mineral physiology (Marschner, 2012), while modern soilless flowering trials show moderate balanced N/P/K outperforms extreme PK loading (Bevan et al., 2021; Westmoreland & Bugbee, 2022; Saloner & Bernstein, 2022).
+
 Knowing whether an element is **mobile** (the plant relocates it from old leaves to new shoots) or **immobile** (locked into existing tissue) immediately narrows down any leaf symptom:
 
 ![Schematic nutrient deficiency and salt-stress leaf patterns](../../images/guide/nutrient-deficiencies-overview.svg)
@@ -111,6 +113,8 @@ Roots pull water by **osmosis** — water moves from lower salt concentration (s
 
 ## Nutrient Antagonisms & Lockout (Mulder's Chart)
 
+Excess of one mineral ion can competitively block uptake of another (Mulder, 1953; Bugbee, 2004), and ammonium-to-nitrate ratios directly steer root-zone pH drift in soilless media (Jeong et al., 2016).
+
 Excess of one mineral actively blocks absorption of another at the root membrane (**antagonism**):
 
 - **Excess Potassium (`K`)** → blocks **Magnesium (`Mg`)** and **Calcium (`Ca`)** (the classic PK-booster mistake!).
@@ -134,9 +138,12 @@ Check your local municipal water report (or measure starting EC):
 ## Scientific References
 
 - Marschner, P. (Ed.). (2012). *Marschner's Mineral Nutrition of Higher Plants* (3rd ed.). Academic Press. *(Phloem mobility vs. immobility of macro- and micronutrients, rhizosphere pH availability, and xylem-only calcium transport.)*
-- Bugbee, B. (2004). *Nutrient Management in Recirculating Hydroponic Culture*. Acta Horticulturae, 648, 99–112. *(Mass-balance mineral nutrition, EC/pH stability, and avoiding excessive phosphorus accumulation.)*
+- Bugbee, B. (2004). *Nutrient Management in Recirculating Hydroponic Culture*. Acta Horticulturae, 648, 99–112. DOI: [10.17660/ActaHortic.2004.648.12](https://doi.org/10.17660/ActaHortic.2004.648.12). *(Mass-balance mineral nutrition, EC/pH stability, and avoiding excessive phosphorus accumulation.)*
 - Mulder, D. (1953). *Les éléments mineurs en culture fruitière*. Convegno Nazionale di Frutticoltura, Ferrara. *(Foundational framework for mineral antagonisms and synergisms — "Mulder's Chart".)*
-- Westmoreland, F. M., & Bugbee, B. (2022). *Sustainable Ca…is Nutrition: Elevated root-zone phosphorus significantly increases leachate P and does not improve yield or quality*. Frontiers in Plant Science, 13, 1015652. *(`25 mg/L` P was sufficient for maximum yield and quality; `50–75 mg/L` only increased P leaching.)*
+- Westmoreland, F. M., & Bugbee, B. (2022). *Sustainable Ca…is Nutrition: Elevated root-zone phosphorus significantly increases leachate P and does not improve yield or quality*. Frontiers in Plant Science, 13, 1015652. DOI: [10.3389/fpls.2022.1015652](https://doi.org/10.3389/fpls.2022.1015652). *(`25 mg/L` P was sufficient for maximum yield and quality; `50–75 mg/L` only increased P leaching.)*
+- Bevan, L., Jones, M., & Zheng, Y. (2021). *Optimisation of Nitrogen, Phosphorus, and Potassium for Soilless Production of Ca…is sativa in the Flowering Stage Using Response Surface Analysis*. Frontiers in Plant Science, 12, 764103. DOI: [10.3389/fpls.2021.764103](https://doi.org/10.3389/fpls.2021.764103). *(Response-surface dose-response curves for flowering N, P, and K in soilless media.)*
+- Saloner, A., & Bernstein, N. (2022). *Effect of Potassium (K) Supply on Cannabinoids, Terpenoids and Plant Function in Medical Ca…is*. Agronomy, 12(5), 1242. DOI: [10.3390/agronomy12051242](https://doi.org/10.3390/agronomy12051242). *(Optimal flowering potassium range vs. excessive K antagonizing Ca/Mg without extra yield.)*
+- Jeong, K. Y., Nelson, P. V., Niedziela, C. E., & Dickey, D. A. (2016). *Effect of Plant Species, Fertilizer Acidity/Basicity, and Fertilizer Concentration on pH of Soilless Root Substrate*. HortScience, 51(12), 1596–1601. DOI: [10.21273/hortsci11237-16](https://doi.org/10.21273/hortsci11237-16). *(How ammonium/nitrate ratios and feed strength drive root-zone pH drift in soilless substrates.)*
 
 ---
 

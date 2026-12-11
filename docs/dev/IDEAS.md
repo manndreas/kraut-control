@@ -211,7 +211,7 @@ small changes) or promote it into a detailed vertical-slice plan under
 
 ### 11. Field Guide Citation Upgrade (Inline Citations, Verified DOIs & Evidence Gaps)
 
-- **Status:** `Idea`
+- **Status:** `Implemented`
 - **Effort:** `M`
 - **Summary:** Strengthen the scientific backing across all 11 bilingual
   chapters under [docs/guide/](../guide/README.md) without sacrificing

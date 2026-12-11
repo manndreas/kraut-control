@@ -45,7 +45,7 @@ Pick **one** clear canopy plan before veg gets crowded:
 
 ## Apical Dominance & Plant Hormones
 
-Untrained kraut sends **auxin** downward from the highest terminal shoot, chemically suppressing lateral branches (**apical dominance**). As soon as you either:
+Untrained kraut sends **auxin** downward from the highest terminal shoot (Cline, 1991), while rapid sucrose redirection after topping releases lateral buds even before auxin falls (Mason et al., 2014), chemically suppressing lateral branches (**apical dominance**). As soon as you either:
 
 1. **Bend** the main top below the height of lower side branches (**LST**), or
 2. **Remove** the terminal growth tip (**Topping / FIM**),
@@ -104,11 +104,11 @@ From mid flower onward, dense colas gain weight quickly — and a branch that fo
 
 ## Scientific References
 
-- Cline, M. G. (1991). *Apical dominance*. The Botanical Review, 57(4), 318–358. *(Auxin transport and cytokinin activation underlying LST, topping, and lateral branching.)*
+- Cline, M. G. (1991). *Apical dominance*. The Botanical Review, 57(4), 318–358. DOI: [10.1007/BF02858771](https://doi.org/10.1007/BF02858771). *(Auxin transport and cytokinin activation underlying LST, topping, and lateral branching.)*
 - Taiz, L., Zeiger, E., Møller, I. M., & Murphy, A. (2015). *Plant Physiology and Development* (6th ed.). Sinauer Associates. *(Canopy light interception, source-sink sugar partitioning, and physiological basis of DIF stem-elongation control.)*
-- Mason, M. G., Ross, J. J., Babst, B. A., Wienclaw, B. N., & Beveridge, C. A. (2014). *Sugar demand, not auxin, is the initial regulator of apical dominance*. Proceedings of the National Academy of Sciences, 111(16), 6092–6097. *(Sugar redistribution releases side buds after topping before auxin levels change.)*
-- Danziger, N., & Bernstein, N. (2021). *Plant architecture manipulation increases cannabinoid standardization in 'drug-type' medical ca…is*. Industrial Crops and Products, 167. *(Training and pruning measurably change plant structure and make the resin profile more uniform across the plant.)*
-- Myster, J., & Moe, R. (1995). *Effect of diurnal temperature alternations on plant morphology in some greenhouse crops — a mini review*. Scientia Horticulturae, 62(4), 205–215. *(How smaller positive day–night temperature differentials — low DIF — curb excessive internode stretch in ornamental greenhouse crops.)*
+- Mason, M. G., Ross, J. J., Babst, B. A., Wienclaw, B. N., & Beveridge, C. A. (2014). *Sugar demand, not auxin, is the initial regulator of apical dominance*. Proceedings of the National Academy of Sciences, 111(16), 6092–6097. DOI: [10.1073/pnas.1322045111](https://doi.org/10.1073/pnas.1322045111). *(Sugar redistribution releases side buds after topping before auxin levels change.)*
+- Danziger, N., & Bernstein, N. (2021). *Plant architecture manipulation increases cannabinoid standardization in 'drug-type' medical ca…is*. Industrial Crops and Products, 167, 113528. DOI: [10.1016/j.indcrop.2021.113528](https://doi.org/10.1016/j.indcrop.2021.113528). *(Training and pruning measurably change plant structure and make the resin profile more uniform across the plant.)*
+- Myster, J., & Moe, R. (1995). *Effect of diurnal temperature alternations on plant morphology in some greenhouse crops — a mini review*. Scientia Horticulturae, 62(4), 205–215. DOI: [10.1016/0304-4238(95)00783-P](https://doi.org/10.1016/0304-4238(95)00783-P). *(How smaller positive day–night temperature differentials (Myster & Moe, 1995; Taiz et al., 2015) — low DIF — curb excessive internode stretch in ornamental greenhouse crops.)*
 
 ---
 

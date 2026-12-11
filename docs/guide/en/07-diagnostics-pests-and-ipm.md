@@ -90,7 +90,7 @@ This same flow is also available as an **interactive 2-click triage tool** insid
 
 ## Common Indoor Pests & Biological Controls
 
-Pest control fails most often because growers treat **adults once** and forget that eggs and soil pupae hatch `5–10 days` later. Always target the **full lifecycle** across `2–3` weeks:
+Pest control fails most often because growers treat **adults once** and forget that eggs and soil pupae hatch `5–10 days` later. Always target the **full lifecycle** across `2–3` weeks using lifecycle-matched biological controls (van Lenteren et al., 2018; Cranshaw et al., 2019):
 
 | Pest | Early Signs | Preferred Conditions | Effective Controls (Lifecycle-Aware) |
 | --- | --- | --- | --- |
@@ -109,10 +109,10 @@ Pest control fails most often because growers treat **adults once** and forget t
 | Pathogen | What It Looks Like | Root Cause | Action |
 | --- | --- | --- | --- |
 | **Powdery Mildew (PM)** | White flour-like dusty patches on leaf tops that wipe off transiently and return | Spores carried in (clones, clothing, intake air) + dense, stagnant canopy. Unlike *Botrytis*, PM needs **no free water** and spreads even at moderate RH; wide day/night swings help it along | Carefully remove & bag affected leaves, strengthen indirect airflow & exhaust, keep RH & dew-point spread strictly inside targets |
-| ***Botrytis* (Bud Rot)** | Grey-brown mushy decay **inside** dense colas; isolated sugar leaves turn suddenly yellow/crispy and pull out effortlessly | Dew-point condensation inside thick buds (`RH > 55–60%` in late flower) | Pause fans briefly, **bag and cut out affected colas generously** with `70%` alcohol-sanitized shears (do not shake spores!), lower RH to `42–48%`, inspect every dense cola daily |
-| **Root Rot (*Pythium*, a water mould/oomycete)** | Slimy brown foul-smelling roots; sudden daytime wilting despite wet substrate | Warm (`> 24 °C`), oxygen-starved root zone or light-leaking hydro tank | Cool water to `18–20 °C`, boost aeration, light-proof hydro reservoirs, inoculate with beneficial root bacteria (*Bacillus amyloliquefaciens*) |
+| ***Botrytis* (Bud Rot)** | Grey-brown mushy decay **inside** dense colas; isolated sugar leaves turn suddenly yellow/crispy and pull out effortlessly | Dew-point condensation inside thick buds (`RH > 55–60%` in late flower; Williamson et al., 2007; Punja et al., 2019) | Pause fans briefly, **bag and cut out affected colas generously** with `70%` alcohol-sanitized shears (do not shake spores!), lower RH to `42–48%`, inspect every dense cola daily |
+| **Root Rot (*Pythium*, a water mould/oomycete)** | Slimy brown foul-smelling roots; sudden daytime wilting despite wet substrate | Warm (`> 24 °C`), oxygen-starved root zone or light-leaking hydro tank (Sutton et al., 2006) | Cool water to `18–20 °C`, boost aeration, light-proof hydro reservoirs, inoculate with beneficial root bacteria (*Bacillus amyloliquefaciens*) |
 | **Seedling Damping-Off (*Pythium* / *Fusarium*)** | Week-1 seedling stem pinches thin and brown right at soil level and collapses | Saturated, cool, stagnant starter media under a sealed humidity dome | Collapsed seedlings cannot be saved; restart in lightly moist (never soggy) sterile media at `24–25 °C` with vented dome airflow |
-| **Hop Latent Viroid (HLVd, "dudding")** | Stunted, brittle plants with smaller, airy, less resinous buds; clones root poorly and mothers decline over time — often symptomless for weeks | Spread via plant sap: contaminated tools, infected clones and mothers (rarely via seed) | **No cure.** Have mothers lab-tested (RT-PCR), discard positive plants, sanitize tools with bleach (alcohol does not work), and restart from tested stock or seed |
+| **Hop Latent Viroid (HLVd, "dudding")** | Stunted, brittle plants with smaller, airy, less resinous buds; clones root poorly and mothers decline over time — often symptomless for weeks | Spread via plant sap: contaminated tools, infected clones and mothers (Adkar-Purushothama et al., 2023) | **No cure.** Have mothers lab-tested (RT-PCR), discard positive plants, sanitize tools with bleach (alcohol does not work), and restart from tested stock or seed |
 
 ## Weekly Preventive IPM Routine
 
@@ -131,10 +131,13 @@ Ten calm minutes a week beats a month of firefighting:
 
 ## Scientific References
 
-- Williamson, B., Tudzynski, B., Tudzynski, P., & van Kan, J. A. L. (2007). *Botrytis cinerea: the cause of grey mould disease*. Molecular Plant Pathology, 8(5), 561–580. *(Microclimate humidity, free moisture condensation, and *Botrytis* infection dynamics.)*
-- van Lenteren, J. C., Bolckmans, K., Köhl, J., Ravensberg, W. J., & Urbaneja, A. (2018). *Biological control using invertebrates and microorganisms: plenty of new opportunities*. BioControl, 63(1), 39–59. *(Evidence base for biological IPM using predatory mites, entomopathogenic nematodes, and *BTI*.)*
-- Sutton, J. C., et al. (2006). *Etiology and epidemiology of Pythium root rot in hydroponic crops: current knowledge and perspectives*. Summa Phytopathologica, 32(4), 307–321. *(Root hypoxia, warm reservoir temperatures, and *Pythium* prevention.)*
+- Williamson, B., Tudzynski, B., Tudzynski, P., & van Kan, J. A. L. (2007). *Botrytis cinerea: the cause of grey mould disease*. Molecular Plant Pathology, 8(5), 561–580. DOI: [10.1111/j.1364-3703.2007.00417.x](https://doi.org/10.1111/j.1364-3703.2007.00417.x). *(Microclimate humidity, free moisture condensation, and *Botrytis* infection dynamics.)*
+- van Lenteren, J. C., Bolckmans, K., Köhl, J., Ravensberg, W. J., & Urbaneja, A. (2018). *Biological control using invertebrates and microorganisms: plenty of new opportunities*. BioControl, 63(1), 39–59. DOI: [10.1007/s10526-017-9801-4](https://doi.org/10.1007/s10526-017-9801-4). *(Evidence base for biological IPM using predatory mites, entomopathogenic nematodes, and *BTI*.)*
+- Sutton, J. C., et al. (2006). *Etiology and epidemiology of Pythium root rot in hydroponic crops: current knowledge and perspectives*. Summa Phytopathologica, 32(4), 307–321. DOI: [10.1590/S0100-54052006000400001](https://doi.org/10.1590/S0100-54052006000400001). *(Root hypoxia, warm reservoir temperatures, and *Pythium* prevention.)*
 - Marschner, P. (Ed.). (2012). *Marschner's Mineral Nutrition of Higher Plants* (3rd ed.). Academic Press. *(Diagnostic localization of mobile vs. immobile element deficiency symptoms.)*
+- Punja, Z. K., Collyer, D., Scott, C., Lung, S., Holmes, J., & Sutton, D. (2019). *Pathogens and Molds Affecting Production and Quality of Ca…is sativa L.* Frontiers in Plant Science, 10, 1120. DOI: [10.3389/fpls.2019.01120](https://doi.org/10.3389/fpls.2019.01120). *(Epidemiology of indoor powdery mildew, *Botrytis* bud rot, and root pathogens in controlled environments.)*
+- Adkar-Purushothama, C. R., Sano, T., & Perreault, J.-P. (2023). *Hop Latent Viroid: A Hidden Threat to the Ca…is Industry*. Viruses, 15(3), 681. DOI: [10.3390/v15030681](https://doi.org/10.3390/v15030681). *(Transmission of *HpLVd* via tools/clones, "dudding" symptoms, RT-PCR testing, and bleach tool sanitation.)*
+- Cranshaw, W., Schreiner, M., Britt, K., Kuhar, T. P., McPartland, J., & Grant, J. (2019). *Developing Insect Pest Management Systems for Hemp in the United States: A Work in Progress*. Journal of Integrated Pest Management, 10(1), 26. DOI: [10.1093/jipm/pmz023](https://doi.org/10.1093/jipm/pmz023). *(Biology and IPM identification of russet/broad mites, spider mites, aphids, and thrips.)*
 
 ---
 

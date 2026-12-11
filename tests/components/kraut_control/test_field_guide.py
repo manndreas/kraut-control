@@ -162,6 +162,36 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
         _REPO_ROOT / "docs" / "images" / "guide" / "diagnostics-patterns-overview.svg"
     ).is_file()
 
+    # Verify EN/DE reference count, clickable DOI link parity, and inline citations across all 11 chapters
+    doi_re = re.compile(r"https://doi\.org/10\.\d{4,9}/[^\s)]+")
+    inline_year_re = re.compile(r"\b(?:19|20)\d\d[a-b]?\b")
+    for chapter in CHAPTERS:
+        en_body, en_sep, en_refs = (
+            (_GUIDE_DIR / "en" / chapter.en_file)
+            .read_text(encoding="utf-8")
+            .partition("## Scientific References")
+        )
+        de_body, de_sep, de_refs = (
+            (_GUIDE_DIR / "de" / chapter.de_file)
+            .read_text(encoding="utf-8")
+            .partition("## Wissenschaftliche Quellen")
+        )
+        assert en_sep and de_sep, f"Missing references heading in {chapter.key}"
+        en_ref_lines = [ln for ln in en_refs.splitlines() if ln.startswith("- ")]
+        de_ref_lines = [ln for ln in de_refs.splitlines() if ln.startswith("- ")]
+        assert len(en_ref_lines) == len(de_ref_lines) >= 3, (
+            f"Reference count mismatch in {chapter.key}"
+        )
+        en_dois = doi_re.findall(en_refs)
+        de_dois = doi_re.findall(de_refs)
+        assert en_dois == de_dois and len(en_dois) >= 2, f"DOI parity mismatch in {chapter.key}"
+        assert len(inline_year_re.findall(en_body)) >= 2, (
+            f"Missing inline cites in EN {chapter.key}"
+        )
+        assert len(inline_year_re.findall(de_body)) >= 2, (
+            f"Missing inline cites in DE {chapter.key}"
+        )
+
     # Verify JS Night-Spike / Air-Exchange constants stay synced with engine/psychrometrics.py
     assert "const WATER_VAPOR_DENSITY_FACTOR = 2166.74;" in js_card
     assert "function absHumidityGm3(" in js_card

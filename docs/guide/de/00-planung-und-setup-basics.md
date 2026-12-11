@@ -77,7 +77,7 @@ Der Raum rund um deine Growbox — dein **Lung Room** — liefert jeden Liter Zu
 
 ### 1. LED-Leistung passend zur Fläche
 
-Als Faustregel gelten **`300–400 W` pro `m²`** mit effizienten Vollspektrum-Weiß-LEDs + `660 nm`-Rot (`>= 2,5 µmol/J`). Eine dimmbare Balken-LED („Bar-Style“), die fast bis an die Zeltwände reicht, leuchtet die Ecken deutlich gleichmäßiger aus als ein kleines, mittiges Einzelpanel.
+Als Faustregel gelten **`300–400 W` pro `m²`** mit effizienten Vollspektrum-Weiß-LEDs + `660 nm`-Rot (`>= 2,5 µmol/J`; Nelson & Bugbee, 2014; Both et al., 2017). Eine dimmbare Balken-LED („Bar-Style“), die fast bis an die Zeltwände reicht, leuchtet die Ecken deutlich gleichmäßiger aus als ein kleines, mittiges Einzelpanel.
 
 ### 2. Abluft & Aktivkohlefilter (AKF)
 
@@ -120,9 +120,9 @@ Eine Growbox ist ein Dauerverbraucher mit Wasser, Wärme und Chemikalien auf eng
 
 ## Wissenschaftliche Quellen
 
-- Nelson, J. A., & Bugbee, B. (2014). *Economic Analysis of Greenhouse Lighting: Light Emitting Diodes vs. High Intensity Discharge Fixtures*. PLOS ONE, 9(6), e99010. *(LED-Systemeffizienz in `µmol/J` und geringere Wärmelast gegenüber NDL/HID.)*
-- Rudisill, E. N., Hacskaylo, J. J., & LeVan, M. D. (1992). *Coadsorption of hydrocarbons and water on BPL activated carbon*. Industrial & Engineering Chemistry Research, 31(4), 1122–1130. *(Warum Dimensionierung und Abluft-rF unter `68%` die Leistung von Aktivkohlefiltern sichern.)*
-- Both, A. J., Bugbee, B., Kubota, C., Lopez, R. G., Mitchell, C., Runkle, E. S., & Wallace, C. (2017). *Proposed Product Label for Electric Lamps Used in the Plant Sciences*. HortTechnology, 27(4), 544–549. *(Standardisierte Messgrößen zum objektiven Vergleich von Pflanzen-LEDs jenseits von Werbe-Wattangaben.)*
+- Nelson, J. A., & Bugbee, B. (2014). *Economic Analysis of Greenhouse Lighting: Light Emitting Diodes vs. High Intensity Discharge Fixtures*. PLOS ONE, 9(6), e99010. DOI: [10.1371/journal.pone.0099010](https://doi.org/10.1371/journal.pone.0099010). *(LED-Systemeffizienz in `µmol/J` und geringere Wärmelast gegenüber NDL/HID.)*
+- Rudisill, E. N., Hacskaylo, J. J., & LeVan, M. D. (1992). *Coadsorption of hydrocarbons and water on BPL activated carbon*. Industrial & Engineering Chemistry Research, 31(4), 1122–1130. DOI: [10.1021/ie00004a022](https://doi.org/10.1021/ie00004a022). *(Warum Dimensionierung und Abluft-rF unter `68%` die Leistung von Aktivkohlefiltern sichern.)*
+- Both, A. J., Bugbee, B., Kubota, C., Lopez, R. G., Mitchell, C., Runkle, E. S., & Wallace, C. (2017). *Proposed Product Label for Electric Lamps Used in the Plant Sciences*. HortTechnology, 27(4), 544–549. DOI: [10.21273/horttech03648-16](https://doi.org/10.21273/horttech03648-16). *(Standardisierte Messgrößen zum objektiven Vergleich von Pflanzen-LEDs jenseits von Werbe-Wattangaben.)*
 
 ---
 

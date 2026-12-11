@@ -77,7 +77,7 @@ The room surrounding your tent — your **Lung Room** — supplies every liter o
 
 ### 1. LED Fixture Sizing
 
-Aim for **`300–400 W` per `m²`** of high-efficiency full-spectrum white + `660 nm` red LEDs (`>= 2.5 µmol/J`). A dimmable bar-style fixture that spans close to the tent walls gives much better corner-to-corner uniformity than a single small bright puck hanging in the center.
+Aim for **`300–400 W` per `m²`** of high-efficiency full-spectrum white + `660 nm` red LEDs (`>= 2.5 µmol/J`; Nelson & Bugbee, 2014; Both et al., 2017). A dimmable bar-style fixture that spans close to the tent walls gives much better corner-to-corner uniformity than a single small bright puck hanging in the center.
 
 ### 2. Exhaust Fan & Activated Carbon Filter (AKF)
 
@@ -120,9 +120,9 @@ A growbox is a 24/7 appliance that combines water, heat, and chemicals in a smal
 
 ## Scientific References
 
-- Nelson, J. A., & Bugbee, B. (2014). *Economic Analysis of Greenhouse Lighting: Light Emitting Diodes vs. High Intensity Discharge Fixtures*. PLOS ONE, 9(6), e99010. *(LED fixture efficiency in `µmol/J` and reduced radiant heat load compared to HID lamps.)*
-- Rudisill, E. N., Hacskaylo, J. J., & LeVan, M. D. (1992). *Coadsorption of hydrocarbons and water on BPL activated carbon*. Industrial & Engineering Chemistry Research, 31(4), 1122–1130. *(Why activated carbon filter sizing and keeping exhaust RH below `68%` preserve odor-adsorption capacity.)*
-- Both, A. J., Bugbee, B., Kubota, C., Lopez, R. G., Mitchell, C., Runkle, E. S., & Wallace, C. (2017). *Proposed Product Label for Electric Lamps Used in the Plant Sciences*. HortTechnology, 27(4), 544–549. *(Standardized metrics for comparing horticultural LED fixtures honestly beyond marketing watt claims.)*
+- Nelson, J. A., & Bugbee, B. (2014). *Economic Analysis of Greenhouse Lighting: Light Emitting Diodes vs. High Intensity Discharge Fixtures*. PLOS ONE, 9(6), e99010. DOI: [10.1371/journal.pone.0099010](https://doi.org/10.1371/journal.pone.0099010). *(LED fixture efficiency in `µmol/J` and reduced radiant heat load compared to HID lamps.)*
+- Rudisill, E. N., Hacskaylo, J. J., & LeVan, M. D. (1992). *Coadsorption of hydrocarbons and water on BPL activated carbon*. Industrial & Engineering Chemistry Research, 31(4), 1122–1130. DOI: [10.1021/ie00004a022](https://doi.org/10.1021/ie00004a022). *(Why activated carbon filter sizing and keeping exhaust RH below `68%` preserve odor-adsorption capacity.)*
+- Both, A. J., Bugbee, B., Kubota, C., Lopez, R. G., Mitchell, C., Runkle, E. S., & Wallace, C. (2017). *Proposed Product Label for Electric Lamps Used in the Plant Sciences*. HortTechnology, 27(4), 544–549. DOI: [10.21273/horttech03648-16](https://doi.org/10.21273/horttech03648-16). *(Standardized metrics for comparing horticultural LED fixtures honestly beyond marketing watt claims.)*
 
 ---
 

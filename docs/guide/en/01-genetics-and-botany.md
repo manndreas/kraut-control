@@ -9,7 +9,7 @@ No climate controller, LED fixture, or nutrient line can unlock traits that are 
 > [!TIP]
 > **At a Glance (TL;DR)**
 >
-> - **Genotype** is the genetic blueprint; **Phenotype** is the living result (`Phenotype = Genetics + Environment + G×E`).
+> - **Genotype** is the genetic blueprint; **Phenotype** is the living result (`Phenotype = Genetics + Environment + G×E` (Falconer & Mackay, 1996)).
 > - **Photoperiod feminized seeds** are usually the most forgiving starting point for beginners because you control when flowering starts and can recover from early veg mistakes.
 > - **Unpollinated female flowers** produce the aromatic glandular trichomes you are growing for — eliminate dark-period light leaks and chronic stress to prevent pollen sacs.
 
@@ -48,11 +48,13 @@ Modern plant science classifies kraut primarily by **chemotype** — its quantit
 
 ## Photoperiod vs. Autoflower
 
-Biologically, **photoperiod** kraut is a **short-day plant**: its leaves measure uninterrupted darkness via the light-sensitive **phytochrome (`Pr/Pfr`)** pigment system and initiate flowering once day length drops below a cultivar-specific critical threshold. Many cultivars already start flowering at `13–14 h` of light; `12/12` is the practical standard because it triggers reliably and quickly across virtually all photoperiod genetics. **Autoflower** kraut carries recessive **day-neutral** flowering genetics derived from northern short-summer lines, triggering bloom automatically by biological age (~`3–5 weeks` from sprout) regardless of day length.
+In short-day plants, even weak red or white night-interruption light breaks phytochrome night-length measurement (Meng & Runkle, 2015), whereas autoflowers flower independently of photoperiod via recessive `Autoflower1` genetics (Toth et al., 2022).
+
+Biologically, **photoperiod** kraut is a **short-day plant**: its leaves measure uninterrupted darkness via the light-sensitive **phytochrome (`Pr/Pfr`)** (Thomas & Vince-Prue, 1997; Zhang et al., 2021) pigment system and initiate flowering once day length drops below a cultivar-specific critical threshold. Many cultivars already start flowering at `13–14 h` of light; `12/12` is the practical standard because it triggers reliably and quickly across virtually all photoperiod genetics. **Autoflower** kraut carries recessive **day-neutral** flowering genetics derived from northern short-summer lines, triggering bloom automatically by biological age (~`3–5 weeks` from sprout) regardless of day length.
 
 | Trait | Photoperiod Kraut | Autoflower Kraut |
 | --- | --- | --- |
-| **Flowering trigger** | Uninterrupted dark period (`12/12` cycle via phytochrome) | Biological age (~`3–5 weeks` from sprout; day-neutral) |
+| **Flowering trigger** | Uninterrupted dark period (`12/12` cycle via phytochrome) | Biological age (~`3–5 weeks` from sprout; day-neutral `Autoflower1` locus — Toth et al., 2022) |
 | **Total seed-to-harvest** | Flexible: typically `12–16 weeks` (`4–6w` veg + `8–10w` flower) | Fixed: typically `10–13 weeks` (`75–95 days` from sprout) |
 | **Veg duration** | Fully controlled by you (weeks to months) | Fixed by genetics — early setbacks shrink final yield permanently |
 | **Light schedule in flower** | `12 h` on / `12 h` off | Typically `18/6` or `20/4` for entire life |
@@ -105,9 +107,11 @@ Under severe survival stress, genetically female kraut can develop **hermaphrodi
 ## Scientific References
 
 - Falconer, D. S., & Mackay, T. F. C. (1996). *Introduction to Quantitative Genetics* (4th ed.). Longman. *(Quantitative basis of `Phenotype = G + E + G×E` and environmental expression across identical genotypes.)*
-- Zhang, M., Anderson, S. L., Brym, Z. T., & Pearson, B. J. (2021). *Photoperiodic Flowering Response of Essential Oil, Grain, and Fiber Hemp (Ca…is sativa L.) Cultivars*. Frontiers in Plant Science, 12, 694153. *(Cultivar-specific critical day lengths around `13¾–14 h`; `12/12` triggers fastest in all tested cultivars.)*
+- Zhang, M., Anderson, S. L., Brym, Z. T., & Pearson, B. J. (2021). *Photoperiodic Flowering Response of Essential Oil, Grain, and Fiber Hemp (Ca…is sativa L.) Cultivars*. Frontiers in Plant Science, 12, 694153. DOI: [10.3389/fpls.2021.694153](https://doi.org/10.3389/fpls.2021.694153). *(Cultivar-specific critical day lengths around `13¾–14 h`; `12/12` triggers fastest in all tested cultivars.)*
 - Thomas, B., & Vince-Prue, D. (1997). *Photoperiodism in Plants* (2nd ed.). Academic Press. *(Phytochrome `Pr/Pfr` night-length measurement in short-day plants vs. day-neutral flowering physiology.)*
 - Taiz, L., Zeiger, E., Møller, I. M., & Murphy, A. (2015). *Plant Physiology and Development* (6th ed.). Sinauer Associates. *(Hormonal control of floral transition, gibberellin-mediated stem elongation, and abiotic stress responses.)*
+- Toth, J. A., Stack, G. M., Carlson, C. H., & Smart, L. B. (2022). *Identification and mapping of major-effect flowering time loci Autoflower1 and Early1 in Ca…is sativa L.* Frontiers in Plant Science, 13, 991680. DOI: [10.3389/fpls.2022.991680](https://doi.org/10.3389/fpls.2022.991680). *(Genetic basis of recessive `Autoflower1` day-neutral flowering independent of photoperiod.)*
+- Meng, Q., & Runkle, E. S. (2015). *Low-intensity blue light in night-interruption lighting does not influence flowering of herbaceous ornamentals*. Scientia Horticulturae, 186, 230–238. DOI: [10.1016/j.scienta.2015.01.038](https://doi.org/10.1016/j.scienta.2015.01.038). *(Why even low-intensity red/white light leaks during the dark period disrupt phytochrome night-length measurement in short-day crops.)*
 
 ---
 

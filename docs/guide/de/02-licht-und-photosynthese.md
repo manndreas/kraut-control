@@ -53,10 +53,10 @@ Licht liefert zugleich **Energie** (für Zucker- und Biomasseaufbau) und **Steue
 | Bereich | Wellenlänge | Gartenbauliche Wirkung |
 | --- | --- | --- |
 | **Blau** | `400–500 nm` | Fördert kompakte Internodien, dickere Blätter, Stomata-Öffnung und Terpenbildung. Höherer Blauanteil (`15–25%`) hält die Vegi gedrungen. |
-| **Grün** | `500–600 nm` | Oft missverstanden — Grün wird *nicht* verschwendet, sondern durchdringt obere Blätter tief bis ins untere Blätterdach und erlaubt realistische Blattdiagnose mit bloßem Auge. |
+| **Grün** | `500–600 nm` | Oft missverstanden — Grün wird *nicht* verschwendet, sondern durchdringt obere Blätter tief bis ins untere Blätterdach (Terashima et al., 2009) und erlaubt realistische Blattdiagnose mit bloßem Auge. |
 | **Rot** | `600–700 nm` | Höchste Quanteneffizienz pro Watt (`660 nm`-Peak); treibt schnellen Biomasse- und dichten Blütenaufbau. |
-| **Far-Red (Fernrot)** | `700–750 nm` | Löst Schattenflucht-Streckung aus und steigert die Photosynthese über den Emerson-Effekt (ePAR, `400–750 nm`); zu viel Far-Red vergrößert den Stretch. |
-| **UV-A / UV-B** | `280–400 nm` | Bei vielen Kulturen ein Stresssignal für sekundäre Pflanzenstoffe — kontrollierte Kraut-Versuche fanden durch zusätzliches UV-B aber **keinen Cannabinoid-Gewinn**, sondern Ertrags- und Qualitätsverluste. Extra-UV lohnt den Kauf nicht. |
+| **Far-Red (Fernrot)** | `700–750 nm` | Löst Schattenflucht-Streckung aus und steigert die Photosynthese über den Emerson-Effekt (ePAR, `400–750 nm`; Zhen & Bugbee, 2020); zu viel Far-Red vergrößert den Stretch. |
+| **UV-A / UV-B** | `280–400 nm` | Bei vielen Kulturen ein Stresssignal für sekundäre Pflanzenstoffe — kontrollierte Kraut-Versuche (Rodriguez-Morrison et al., 2021b) fanden durch zusätzliches UV-B aber **keinen Cannabinoid-Gewinn**, sondern Ertrags- und Qualitätsverluste. Extra-UV lohnt den Kauf nicht. |
 
 ## Ziel-DLI, PPFD & Lampenabstand nach Phase
 
@@ -109,12 +109,12 @@ Photosynthese folgt dem **Liebigschen Minimumgesetz**: Das Wachstum wird immer v
 
 ## Wissenschaftliche Quellen
 
-- McCree, K. J. (1972). *The action spectrum, absorptance and quantum yield of photosynthesis in crop plants*. Agricultural Meteorology, 9, 191–216. *(Grundlegende Definition der photosynthetischen Quantenausbeute im PAR-Bereich `400–700 nm`.)*
-- Zhen, S., & Bugbee, B. (2020). *Far-red photons have equivalent efficiency to traditional photosynthetic photons: Implications for redefining photosynthetically active radiation*. Plant, Cell & Environment, 43(5), 1259–1272. *(Erweitertes ePAR-Spektrum `400–750 nm` und synergistischer Fernrot-Effekt.)*
-- Terashima, I., Fujita, T., Inoue, T., Chow, W. S., & Oguchi, R. (2009). *Green Light Drives Leaf Photosynthesis More Efficiently than Red Light in Strong White Light: Revisiting the Enigmatic Question of Why Leaves are Green*. Plant and Cell Physiology, 50(4), 684–697. *(Tiefenwirkung von grünem Licht `500–600 nm` im Blätterdach.)*
-- Rodriguez-Morrison, V., Llewellyn, D., & Zheng, Y. (2021). *Ca…is Yield, Potency, and Leaf Photosynthesis Respond Differently to Increasing Light Levels in an Indoor Environment*. Frontiers in Plant Science, 12, 646020. *(Blatt-Photosynthese sättigt deutlich unter `1800 µmol/m²/s`, der Blütenertrag steigt bis dorthin linear.)*
-- Rodriguez-Morrison, V., Llewellyn, D., & Zheng, Y. (2021). *Ca…is Inflorescence Yield and Cannabinoid Concentration Are Not Increased With Exposure to Short-Wavelength Ultraviolet-B Radiation*. Frontiers in Plant Science, 12, 725078. *(Kein kommerziell relevanter Cannabinoid- oder Terpengewinn durch UV-B, stattdessen Ertrags- und Qualitätsverluste.)*
-- Faust, J. E., & Logan, J. (2018). *Daily Light Integral: A Research Review and High-Resolution Maps of the United States*. HortScience, 53(9), 1250–1257. *(DLI-Konzept und tägliche Photonendosis-Steuerung im Gartenbau.)*
+- McCree, K. J. (1972). *The action spectrum, absorptance and quantum yield of photosynthesis in crop plants*. Agricultural Meteorology, 9, 191–216. DOI: [10.1016/0002-1571(71)90022-7](https://doi.org/10.1016/0002-1571(71)90022-7). *(Grundlegende Definition der photosynthetischen Quantenausbeute im PAR-Bereich `400–700 nm`.)*
+- Zhen, S., & Bugbee, B. (2020). *Far-red photons have equivalent efficiency to traditional photosynthetic photons: Implications for redefining photosynthetically active radiation*. Plant, Cell & Environment, 43(5), 1259–1272. DOI: [10.1111/pce.13730](https://doi.org/10.1111/pce.13730). *(Erweitertes ePAR-Spektrum `400–750 nm` und synergistischer Fernrot-Effekt.)*
+- Terashima, I., Fujita, T., Inoue, T., Chow, W. S., & Oguchi, R. (2009). *Green Light Drives Leaf Photosynthesis More Efficiently than Red Light in Strong White Light: Revisiting the Enigmatic Question of Why Leaves are Green*. Plant and Cell Physiology, 50(4), 684–697. DOI: [10.1093/pcp/pcp034](https://doi.org/10.1093/pcp/pcp034). *(Tiefenwirkung von grünem Licht `500–600 nm` im Blätterdach.)*
+- Rodriguez-Morrison, V., Llewellyn, D., & Zheng, Y. (2021). *Ca…is Yield, Potency, and Leaf Photosynthesis Respond Differently to Increasing Light Levels in an Indoor Environment*. Frontiers in Plant Science, 12, 646020. DOI: [10.3389/fpls.2021.646020](https://doi.org/10.3389/fpls.2021.646020). *(Blatt-Photosynthese sättigt deutlich unter `1800 µmol/m²/s`, der Blütenertrag steigt bis dorthin linear.)*
+- Rodriguez-Morrison, V., Llewellyn, D., & Zheng, Y. (2021). *Ca…is Inflorescence Yield and Cannabinoid Concentration Are Not Increased With Exposure to Short-Wavelength Ultraviolet-B Radiation*. Frontiers in Plant Science, 12, 725078. DOI: [10.3389/fpls.2021.725078](https://doi.org/10.3389/fpls.2021.725078). *(Kein kommerziell relevanter Cannabinoid- oder Terpengewinn durch UV-B, stattdessen Ertrags- und Qualitätsverluste.)*
+- Faust, J. E., & Logan, J. (2018). *Daily Light Integral: A Research Review and High-Resolution Maps of the United States*. HortScience, 53(9), 1250–1257. DOI: [10.21273/hortsci13144-18](https://doi.org/10.21273/hortsci13144-18). *(DLI-Konzept und tägliche Photonendosis-Steuerung im Gartenbau.)*
 
 ---
 

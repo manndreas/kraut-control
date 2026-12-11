@@ -9,7 +9,7 @@ Kein Klimaregler, keine High-End-LED und kein Dünger kann Eigenschaften herbeiz
 > [!TIP]
 > **Kurzfassung (TL;DR)**
 >
-> - Der **Genotyp** ist der DNA-Bauplan; der **Phänotyp** ist das reale Ergebnis im Zelt (`Phänotyp = Genetik + Umwelt + G×E`).
+> - Der **Genotyp** ist der DNA-Bauplan; der **Phänotyp** ist das reale Ergebnis im Zelt (`Phänotyp = Genetik + Umwelt + G×E` (Falconer & Mackay, 1996)).
 > - **Photoperiodische feminisierte Samen** sind für Einsteiger meist am verzeihendsten, weil du den Blütestart selbst wählst und frühe Fehler vorher auswachsen können.
 > - **Unbestäubte weibliche Blüten** bilden die harz- und terpenreichen Drüsentrichome — vermeide Störlicht und Dauerstress, um Pollensäcke (Zwitter) auszuschließen.
 
@@ -48,11 +48,13 @@ Die moderne Pflanzenforschung ordnet Kraut primär nach dem **Chemotyp** ein —
 
 ## Photoperiodisch vs. Autoflower
 
-Botanisch ist **photoperiodisches** Kraut eine **Kurztagpflanze**: Seine Blätter messen über das lichtempfindliche **Phytochrom-System (`Pr/Pfr`)** die Dauer der ununterbrochenen Dunkelheit und leiten die Blüte ein, sobald die Tageslänge unter eine sortenabhängige kritische Schwelle fällt. Viele Sorten beginnen bereits bei `13–14 h` Licht zu blühen; `12/12` ist der Praxis-Standard, weil er bei praktisch allen photoperiodischen Genetiken zuverlässig und schnell auslöst. **Autoflower**-Kraut trägt rezessive **tagneutrale** Blüte-Genetik aus nördlichen Kurzsommer-Linien und beginnt unabhängig von der Tageslänge nach ca. `3–5 Wochen` automatisch zu blühen.
+Bei Kurztagpflanzen unterbricht schon schwaches rotes oder weißes Störlicht die Phytochrom-Nachtmessung (Meng & Runkle, 2015), während Autoflowers über rezessive `Autoflower1`-Genetik unabhängig von der Photoperiode blühen (Toth et al., 2022).
+
+Botanisch ist **photoperiodisches** Kraut eine **Kurztagpflanze**: Seine Blätter messen über das lichtempfindliche **Phytochrom-System (`Pr/Pfr`)** (Thomas & Vince-Prue, 1997; Zhang et al., 2021) die Dauer der ununterbrochenen Dunkelheit und leiten die Blüte ein, sobald die Tageslänge unter eine sortenabhängige kritische Schwelle fällt. Viele Sorten beginnen bereits bei `13–14 h` Licht zu blühen; `12/12` ist der Praxis-Standard, weil er bei praktisch allen photoperiodischen Genetiken zuverlässig und schnell auslöst. **Autoflower**-Kraut trägt rezessive **tagneutrale** Blüte-Genetik aus nördlichen Kurzsommer-Linien und beginnt unabhängig von der Tageslänge nach ca. `3–5 Wochen` automatisch zu blühen.
 
 | Merkmal | Photoperiodisches Kraut | Autoflower-Kraut |
 | --- | --- | --- |
-| **Blüteauslöser** | Ununterbrochene Dunkelphase (`12/12` über Phytochrom) | Biologisches Alter (ca. `3–5 Wochen` ab Keimung; tagneutral) |
+| **Blüteauslöser** | Ununterbrochene Dunkelphase (`12/12` über Phytochrom) | Biologisches Alter (ca. `3–5 Wochen` ab Keimung; tagneutraler `Autoflower1`-Lokus — Toth et al., 2022) |
 | **Gesamtdauer Samen → Ernte** | Flexibel: meist `12–16 Wochen` (`4–6 W.` Vegi + `8–10 W.` Blüte) | Fest: typischerweise `10–13 Wochen` (`75–95 Tage` ab Keimung) |
 | **Wachstumsdauer (Vegi)** | Frei steuerbar (Wochen bis Monate) | Genetisch festgelegt — frühe Bremsen kosten dauerhaft Ertrag |
 | **Lichtplan in der Blüte** | `12 h` an / `12 h` aus | Meist dauerhaft `18/6` oder `20/4` |
@@ -105,9 +107,11 @@ Unter starkem Überlebensstress kann genetisch weibliches Kraut **zwittrige** Po
 ## Wissenschaftliche Quellen
 
 - Falconer, D. S., & Mackay, T. F. C. (1996). *Introduction to Quantitative Genetics* (4. Aufl.). Longman. *(Quantitative Grundlagen von `Phänotyp = G + E + G×E` und Umweltwirkung bei identischem Genotyp.)*
-- Zhang, M., Anderson, S. L., Brym, Z. T., & Pearson, B. J. (2021). *Photoperiodic Flowering Response of Essential Oil, Grain, and Fiber Hemp (Ca…is sativa L.) Cultivars*. Frontiers in Plant Science, 12, 694153. *(Sortenabhängige kritische Tageslängen um `13¾–14 h`; `12/12` löst bei allen getesteten Sorten am schnellsten aus.)*
+- Zhang, M., Anderson, S. L., Brym, Z. T., & Pearson, B. J. (2021). *Photoperiodic Flowering Response of Essential Oil, Grain, and Fiber Hemp (Ca…is sativa L.) Cultivars*. Frontiers in Plant Science, 12, 694153. DOI: [10.3389/fpls.2021.694153](https://doi.org/10.3389/fpls.2021.694153). *(Sortenabhängige kritische Tageslängen um `13¾–14 h`; `12/12` löst bei allen getesteten Sorten am schnellsten aus.)*
 - Thomas, B., & Vince-Prue, D. (1997). *Photoperiodism in Plants* (2. Aufl.). Academic Press. *(Phytochrom-`Pr/Pfr`-Nachtlängenmessung bei Kurztagpflanzen vs. tagneutraler Blütephysiologie.)*
 - Taiz, L., Zeiger, E., Møller, I. M., & Murphy, A. (2015). *Plant Physiology and Development* (6. Aufl.). Sinauer Associates. *(Hormonelle Steuerung des Blüteübergangs, Gibberellin-Stretch und Stressphysiologie.)*
+- Toth, J. A., Stack, G. M., Carlson, C. H., & Smart, L. B. (2022). *Identification and mapping of major-effect flowering time loci Autoflower1 and Early1 in Ca…is sativa L.* Frontiers in Plant Science, 13, 991680. DOI: [10.3389/fpls.2022.991680](https://doi.org/10.3389/fpls.2022.991680). *(Genetische Grundlage des rezessiven `Autoflower1`-Lokus für photoperiode-unabhängige Blüte.)*
+- Meng, Q., & Runkle, E. S. (2015). *Low-intensity blue light in night-interruption lighting does not influence flowering of herbaceous ornamentals*. Scientia Horticulturae, 186, 230–238. DOI: [10.1016/j.scienta.2015.01.038](https://doi.org/10.1016/j.scienta.2015.01.038). *(Warum bereits schwaches rotes/weißes Störlicht in der Dunkelphase die Phytochrom-Nachtmessung bei Kurztagpflanzen stört.)*
 
 ---
 

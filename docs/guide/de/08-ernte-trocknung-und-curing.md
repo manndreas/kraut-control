@@ -35,6 +35,8 @@ Bereite Trocknungsraum und Werkzeug **ein paar Tage vor dem Schnitt** vor, damit
 
 ## Erntereife bestimmen (Trichom-Wissenschaft)
 
+Gestielte Drüsentrichome verändern ihre Struktur und reichern bis zur Vollreife maximale Harz-Metaboliten an (Livingston et al., 2020).
+
 Züchter-Angaben zur „Blütewoche“ sind nur grobe Richtwerte — die echte Reife hängt von Phänotyp, DLI und Temperatur ab. Prüfe **geschwollene Brakteen** (umgangssprachlich „Kelche“) an mehreren oberen und mittleren Blüten (niemals an äußeren Zuckerblättern, die 1–2 Wochen früher reifen!) mit `30×–60×`-Lupe oder Makro-Linse:
 
 | Aussehen der Trichom-Köpfe | Biologisches Stadium | Charakteristik |
@@ -87,6 +89,8 @@ Nach dem Trocken-Trimm füllst du die Blüten locker in luftdichte Gläser (**`7
 
 ## Langzeitlagerung
 
+Kontrollierte Lagerungsstudien zeigen, dass Wärme, Licht und Lagerdauer Cannabinoid-Oxidation und Monoterpen-Verlust antreiben (Milay et al., 2020; Loreto & Schnitzler, 2010), während Wasseraktivität über `aw 0,65` Schimmelwachstum ermöglicht (Fontana, 2007). Langsame Dunkeltrocknung ermöglicht zudem enzymatischen Chlorophyll-Abbau (Hörtensteiner & Kräutler, 2011) und schont flüchtige Aromen (Addo et al., 2024).
+
 Ist das Curing abgeschlossen (meist nach `4–8 Wochen`), geht es nicht mehr ums Verfeinern, sondern ums Bewahren:
 
 - **Luftdichtes Glas, dunkel und kühl:** Gläser dunkel bei stabilen `15–21 °C` lagern; Licht, Wärme und Sauerstoff bauen Harzbestandteile und Terpene langsam ab.
@@ -110,8 +114,11 @@ Ist das Curing abgeschlossen (meist nach `4–8 Wochen`), geht es nicht mehr ums
 ## Wissenschaftliche Quellen
 
 - Fontana, A. J., Jr. (2007). *Minimum Water Activity Limits for Growth of Microorganisms*. In G. V. Barbosa-Cánovas et al. (Hrsg.), *Water Activity in Foods: Fundamentals and Applications* (S. 405–407). Blackwell Publishing / IFT Press. *(Schimmel-Grenzwerte oberhalb `aw 0,65` und sichere Gleichgewichtslagerung bei `aw 0,55–0,62`.)*
-- Hörtensteiner, S., & Kräutler, B. (2011). *Chlorophyll breakdown in higher plants*. Biochimica et Biophysica Acta (BBA) — Bioenergetics, 1807(8), 977–988. *(Enzymatische Abbauwege des Chlorophylls, die bei langsamer Trocknung Restfeuchte erfordern.)*
-- Loreto, F., & Schnitzler, J.-P. (2010). *Abiotic stresses and induced BVOCs*. Trends in Plant Science, 15(3), 154–166. *(Flüchtigkeit und temperaturgetriebener Verlust pflanzlicher Monoterpene.)*
+- Hörtensteiner, S., & Kräutler, B. (2011). *Chlorophyll breakdown in higher plants*. Biochimica et Biophysica Acta (BBA) — Bioenergetics, 1807(8), 977–988. DOI: [10.1016/j.bbabio.2010.12.007](https://doi.org/10.1016/j.bbabio.2010.12.007). *(Enzymatische Abbauwege des Chlorophylls, die bei langsamer Trocknung Restfeuchte erfordern.)*
+- Loreto, F., & Schnitzler, J.-P. (2010). *Abiotic stresses and induced BVOCs*. Trends in Plant Science, 15(3), 154–166. DOI: [10.1016/j.tplants.2009.12.006](https://doi.org/10.1016/j.tplants.2009.12.006). *(Flüchtigkeit und temperaturgetriebener Verlust pflanzlicher Monoterpene.)*
+- Livingston, S. J., Quilichini, T. D., Booth, J. K., Wong, D. C. J., Rensing, K. H., Laflamme-Yonkman, J., Castellarin, S. D., Bohlmann, J., Page, J. E., & Samuels, A. L. (2020). *Ca…is glandular trichomes alter morphology and metabolite content during flower maturation*. The Plant Journal, 101(1), 37–56. DOI: [10.1111/tpj.14516](https://doi.org/10.1111/tpj.14516). *(Strukturwandel gestielter Drüsentrichome und Harzaufbau bis zur Erntereife.)*
+- Addo, P. W., Gariepy, Y., Shearer, M., Taylor, N., MacPherson, S., Raghavan, V., Orsat, V., & Lefsrud, M. (2024). *Microwave-assisted hot air drying of Ca…is sativa: Effect of vacuum and pre-freezing on drying kinetics and quality*. Industrial Crops and Products, 218, 119015. DOI: [10.1016/j.indcrop.2024.119015](https://doi.org/10.1016/j.indcrop.2024.119015). *(Empfindlichkeit flüchtiger Monoterpene und der Erntequalität gegenüber erhöhten Trocknungstemperaturen.)*
+- Milay, L., Berman, P., Shapira, A., Guberman, O., & Meiri, D. (2020). *Metabolic Profiling of Ca…is Secondary Metabolites for Evaluation of Optimal Postharvest Storage Conditions*. Frontiers in Plant Science, 11, 583605. DOI: [10.3389/fpls.2020.583605](https://doi.org/10.3389/fpls.2020.583605). *(Wie Licht, Wärme und Lagerdauer die Cannabinoid-Oxidation und den Terpenverlust nach der Ernte antreiben.)*
 
 ---
 

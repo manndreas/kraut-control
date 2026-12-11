@@ -45,9 +45,9 @@ When air cools down at lights-off, the exact same amount of water (`g/m³`) sudd
 
 ## Leaf Temperature vs. Air Temperature
 
-Old HPS lamps threw intense radiant infrared heat onto leaves, making foliage *warmer* than tent air. Modern LEDs emit almost no radiant IR, so evaporative cooling typically puts transpiring leaves **`~1.5 °C` cooler** than ambient air during lights-on.
+Old HPS lamps threw intense radiant infrared heat onto leaves, making foliage *warmer* than tent air. Modern LEDs emit almost no radiant IR, so evaporative cooling typically puts transpiring leaves **`~1.5 °C` cooler** than ambient air during lights-on (Nelson & Bugbee, 2015).
 
-That `1.5 °C` difference shifts VPD by **`~0.25–0.35 kPa`**! At `25.0 °C` air and `55% RH` (Alduchov-Eskridge):
+That `1.5 °C` difference shifts VPD by **`~0.25–0.35 kPa`**! At `25.0 °C` air and `55% RH` (Alduchov & Eskridge, 1996):
 
 - **Air VPD** = `1.42 kPa`
 - **Leaf VPD** (at `23.5 °C` leaf temp) = **`1.15 kPa`** — dead center for Late Veg / Stretch.
@@ -111,10 +111,10 @@ Good hardware in the wrong position still creates bad microclimates:
 
 ## Scientific References
 
-- Alduchov, O. A., & Eskridge, R. E. (1996). *Improved Magnus Form Approximation of Saturation Vapor Pressure*. Journal of Applied Meteorology, 35(4), 601–609. *(Exact Magnus saturation vapor-pressure coefficients used in KrautControl's psychrometric engine.)*
-- Grossiord, C., Buckley, T. N., Cernusak, L. A., Novick, K. A., Poulter, B., Siegwolf, R. T. W., Sperry, J. S., & McDowell, N. G. (2020). *Plant responses to rising vapor pressure deficit*. New Phytologist, 226(6), 1550–1566. *(Stomatal closure, hydraulic stress, and transpiration mechanics across VPD bands.)*
-- Nelson, J. A., & Bugbee, B. (2015). *Analysis of Environmental Effects on Leaf Temperature under Sunlight, High Pressure Sodium and Light Emitting Diodes*. PLOS ONE, 10(10), e0138930. *(Why LED-grown leaves typically run cooler than ambient air compared to HPS lighting.)*
-- Rudisill, E. N., Hacskaylo, J. J., & LeVan, M. D. (1992). *Coadsorption of hydrocarbons and water on BPL activated carbon*. Industrial & Engineering Chemistry Research, 31(4), 1122–1130. *(Moisture saturation limits in granular activated carbon filters.)*
+- Alduchov, O. A., & Eskridge, R. E. (1996). *Improved Magnus Form Approximation of Saturation Vapor Pressure*. Journal of Applied Meteorology, 35(4), 601–609. DOI: [10.1175/1520-0450(1996)035<0601:IMFAOS>2.0.CO;2](https://doi.org/10.1175/1520-0450(1996)035%3C0601:IMFAOS%3E2.0.CO;2). *(Exact Magnus saturation vapor-pressure coefficients used in KrautControl's psychrometric engine.)*
+- Grossiord, C., Buckley, T. N., Cernusak, L. A., Novick, K. A., Poulter, B., Siegwolf, R. T. W., Sperry, J. S., & McDowell, N. G. (2020). *Plant responses to rising vapor pressure deficit*. New Phytologist, 226(6), 1550–1566. DOI: [10.1111/nph.16485](https://doi.org/10.1111/nph.16485). *(Stomatal closure, hydraulic stress, and transpiration mechanics across VPD bands.)*
+- Nelson, J. A., & Bugbee, B. (2015). *Analysis of Environmental Effects on Leaf Temperature under Sunlight, High Pressure Sodium and Light Emitting Diodes*. PLOS ONE, 10(10), e0138930. DOI: [10.1371/journal.pone.0138930](https://doi.org/10.1371/journal.pone.0138930). *(Why LED-grown leaves typically run cooler than ambient air compared to HPS lighting.)*
+- Rudisill, E. N., Hacskaylo, J. J., & LeVan, M. D. (1992). *Coadsorption of hydrocarbons and water on BPL activated carbon*. Industrial & Engineering Chemistry Research, 31(4), 1122–1130. DOI: [10.1021/ie00004a022](https://doi.org/10.1021/ie00004a022). *(Moisture saturation limits in granular activated carbon filters.)*
 
 ---
 

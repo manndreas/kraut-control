@@ -143,8 +143,8 @@ Sammlung aller **offenen Fragen & Entscheidungen** zum schrittweisen Abarbeiten.
 ### 3.6 Wissenschaftliche Quellen-Aufwertung (`#11`)
 
 - **Aufwand / Risiko:** `M` / `Niedrig` · **Bezug:** [QA.md #16](../QA.md#16-mehr-wissenschaftliche-quellenangaben-im-kraut-guide-ergänzen-und-aussagen-direkt-hinterlegen)
-- [ ] Alle 11 Kapitel (EN & DE) um gezielte Inline-`(Autor, Jahr)`-Verweise an Kernaussagen/Schwellenwerten und **einzeln verifizierte** `https://doi.org/...`-Links erweitern.
-- [ ] Gezielte Themenlücken (Kap. `01`, `04`, `05`, `07`, `08`) mit verifizierter Primärliteratur schließen und in Kap. `09` Evidenzstufen klar ausweisen; EN/DE-Parität & `Ca…is`-Regel per `test_field_guide.py` prüfen.
+- [x] Alle 11 Kapitel (EN & DE) um gezielte Inline-`(Autor, Jahr)`-Verweise an Kernaussagen/Schwellenwerten und **einzeln verifizierte** `https://doi.org/...`-Links erweitern.
+- [x] Gezielte Themenlücken (Kap. `01`, `04`, `05`, `07`, `08`) mit verifizierter Primärliteratur schließen und in Kap. `09` Evidenzstufen klar ausweisen; EN/DE-Parität & `Ca…is`-Regel per `test_field_guide.py` prüfen.
 
 ### 3.7 10-Sprachen-Dashboard & Field-Guide-Card (`#20`)
 

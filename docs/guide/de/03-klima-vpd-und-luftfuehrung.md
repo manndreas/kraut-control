@@ -37,6 +37,8 @@ Kühlt die Luft bei Licht-Aus ab, füllt exakt dieselbe Wassermenge (`g/m³`) pl
 
 ## Was ist Blatt-VPD und warum ist er entscheidend
 
+Steigender VPD erhöht den Verdunstungszug an den Stomata, bis diese sich zum Schutz vor hydraulischem Stress schließen (Grossiord et al., 2020).
+
 Das **Dampfdruckdefizit (VPD — Vapor Pressure Deficit)** beschreibt den Druckunterschied zwischen der wassergesättigten Luft im Blattinneren (`100% rF` bei Blatttemperatur) und der Feuchte der umgebenden Zeltluft. Es wirkt als **Sog-Motor** für Wasser und gelöste Mineralien von den Wurzeln ins Blätterdach:
 
 - **Zu niedriger VPD (`< 0,4 kPa` Vegi / `< 0,8 kPa` Blüte):** Luft ist fast gesättigt. Die Transpiration stockt, der Kalziumtransport bricht ein (Rostflecken/verkrüppelte neue Spitzen) und feuchte Oberflächen begünstigen Mehltau und *Botrytis* (Budrot).
@@ -45,9 +47,9 @@ Das **Dampfdruckdefizit (VPD — Vapor Pressure Deficit)** beschreibt den Drucku
 
 ## Blatttemperatur vs. Lufttemperatur
 
-Alte NDL-/HPS-Lampen warfen starke Infrarot-Strahlungswärme ab, sodass Blätter oft *wärmer* als die Luft waren. Moderne LEDs senden kaum Strahlungswärme — durch Verdunstungskälte liegen transpirierende Blätter bei Licht an typischerweise **`~1,5 °C` unter der Lufttemperatur**.
+Alte NDL-/HPS-Lampen warfen starke Infrarot-Strahlungswärme ab, sodass Blätter oft *wärmer* als die Luft waren (Nelson & Bugbee, 2015). Moderne LEDs senden kaum Strahlungswärme — durch Verdunstungskälte liegen transpirierende Blätter bei Licht an typischerweise **`~1,5 °C` unter der Lufttemperatur**.
 
-Diese `1,5 °C` verschieben den VPD um **`~0,25–0,35 kPa`**! Bei `25,0 °C` Luft und `55% rF` (Alduchov-Eskridge):
+Diese `1,5 °C` verschieben den VPD um **`~0,25–0,35 kPa`**! Bei `25,0 °C` Luft und `55% rF` (Alduchov & Eskridge, 1996):
 
 - **Luft-VPD** = `1,42 kPa`
 - **Blatt-VPD** (bei `23,5 °C` Blatttemperatur) = **`1,15 kPa`** — mitten im Zielbereich für Späte Vegi / Stretch.
@@ -111,10 +113,10 @@ Selbst starke Technik erzeugt bei falscher Platzierung problematische Mikroklima
 
 ## Wissenschaftliche Quellen
 
-- Alduchov, O. A., & Eskridge, R. E. (1996). *Improved Magnus Form Approximation of Saturation Vapor Pressure*. Journal of Applied Meteorology, 35(4), 601–609. *(Exakte Magnus-Koeffizienten der Psychrometrie-Engine in KrautControl.)*
-- Grossiord, C., Buckley, T. N., Cernusak, L. A., Novick, K. A., Poulter, B., Siegwolf, R. T. W., Sperry, J. S., & McDowell, N. G. (2020). *Plant responses to rising vapor pressure deficit*. New Phytologist, 226(6), 1550–1566. *(Stomata-Regulation, Transpirationsstrom und Trockenstress über VPD-Bereiche.)*
-- Nelson, J. A., & Bugbee, B. (2015). *Analysis of Environmental Effects on Leaf Temperature under Sunlight, High Pressure Sodium and Light Emitting Diodes*. PLOS ONE, 10(10), e0138930. *(Warum Blätter unter LEDs typischerweise kühler als die Umgebungsluft bleiben.)*
-- Rudisill, E. N., Hacskaylo, J. J., & LeVan, M. D. (1992). *Coadsorption of hydrocarbons and water on BPL activated carbon*. Industrial & Engineering Chemistry Research, 31(4), 1122–1130. *(Feuchte-Sättigungsgrenze von Aktivkohlefiltern oberhalb ca. `68% rF`.)*
+- Alduchov, O. A., & Eskridge, R. E. (1996). *Improved Magnus Form Approximation of Saturation Vapor Pressure*. Journal of Applied Meteorology, 35(4), 601–609. DOI: [10.1175/1520-0450(1996)035<0601:IMFAOS>2.0.CO;2](https://doi.org/10.1175/1520-0450(1996)035%3C0601:IMFAOS%3E2.0.CO;2). *(Exakte Magnus-Koeffizienten der Psychrometrie-Engine in KrautControl.)*
+- Grossiord, C., Buckley, T. N., Cernusak, L. A., Novick, K. A., Poulter, B., Siegwolf, R. T. W., Sperry, J. S., & McDowell, N. G. (2020). *Plant responses to rising vapor pressure deficit*. New Phytologist, 226(6), 1550–1566. DOI: [10.1111/nph.16485](https://doi.org/10.1111/nph.16485). *(Stomata-Regulation, Transpirationsstrom und Trockenstress über VPD-Bereiche.)*
+- Nelson, J. A., & Bugbee, B. (2015). *Analysis of Environmental Effects on Leaf Temperature under Sunlight, High Pressure Sodium and Light Emitting Diodes*. PLOS ONE, 10(10), e0138930. DOI: [10.1371/journal.pone.0138930](https://doi.org/10.1371/journal.pone.0138930). *(Warum Blätter unter LEDs typischerweise kühler als die Umgebungsluft bleiben.)*
+- Rudisill, E. N., Hacskaylo, J. J., & LeVan, M. D. (1992). *Coadsorption of hydrocarbons and water on BPL activated carbon*. Industrial & Engineering Chemistry Research, 31(4), 1122–1130. DOI: [10.1021/ie00004a022](https://doi.org/10.1021/ie00004a022). *(Feuchte-Sättigungsgrenze von Aktivkohlefiltern oberhalb ca. `68% rF`.)*
 
 ---
 

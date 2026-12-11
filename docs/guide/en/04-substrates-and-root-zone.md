@@ -11,7 +11,7 @@ Everything happening above the pot mirrors what happens below it. A vibrant, whi
 >
 > - **Match substrate to your schedule:** **Standard Soil** or **Living Soil** is forgiving and low-frequency; **Coco** delivers hydro-level growth if you enjoy precision (or automated drip irrigation).
 > - **Roots breathe oxygen:** "Overwatering" is almost always watering too *frequently*, not giving too much water in a single session.
-> - Keep root-zone and reservoir water temperatures around **`18–22 °C`** (`16–24 °C` outer bounds) for high dissolved oxygen and zero root rot.
+> - Keep root-zone and reservoir water temperatures around **`18–22 °C`** (`16–24 °C` outer bounds) for high dissolved oxygen and zero *Pythium* root rot (Sutton et al., 2006; Marschner, 2012).
 
 ## On This Page
 
@@ -72,6 +72,8 @@ When a pot stays waterlogged, oxygen diffuses `~10,000×` slower through water t
 
 ## Dryback & Crop Steering Basics
 
+Controlled flowering dryback improves root oxygenation and has been shown in controlled trials to increase inflorescence dry weight and resin concentration compared with continuously saturated media (Caplan et al., 2019; Raviv et al., 2019).
+
 > [!NOTE]
 > **Advanced topic:** Crop steering pays off mainly with Coco/Rockwool, automated drip irrigation, and calibrated moisture sensors. On your first soil grow you can safely skip this section — the hand-watering basics above are all you need.
 
@@ -113,7 +115,8 @@ Keep pots and irrigation reservoirs in the **`18–22 °C`** sweet spot:
 
 - Raviv, M., Lieth, J. H., & Bar-Tal, A. (Eds.). (2019). *Soilless Culture: Theory and Practice* (2nd ed.). Academic Press. *(Air-filled porosity, hydraulic conductivity, cation exchange in coco/peat/rockwool, and pulse fertigation steering.)*
 - Marschner, P. (Ed.). (2012). *Marschner's Mineral Nutrition of Higher Plants* (3rd ed.). Academic Press. *(Root respiration, hypoxia effects on mineral uptake, rhizosphere buffering, and root-zone temperature physiology.)*
-- Sutton, J. C., Sopher, C. R., Owen-Going, T. N., Liu, W., Grodzinski, B., Hall, J. C., & Benchimol, R. L. (2006). *Etiology and epidemiology of Pythium root rot in hydroponic crops: current knowledge and perspectives*. Summa Phytopathologica, 32(4), 307–321. *(Dissolved oxygen, elevated root temperature `> 24 °C`, and *Pythium* risk.)*
+- Sutton, J. C., Sopher, C. R., Owen-Going, T. N., Liu, W., Grodzinski, B., Hall, J. C., & Benchimol, R. L. (2006). *Etiology and epidemiology of Pythium root rot in hydroponic crops: current knowledge and perspectives*. Summa Phytopathologica, 32(4), 307–321. DOI: [10.1590/S0100-54052006000400001](https://doi.org/10.1590/S0100-54052006000400001). *(Dissolved oxygen, elevated root temperature `> 24 °C`, and *Pythium* risk.)*
+- Caplan, D., Dixon, M., & Zheng, Y. (2019). *Increasing Inflorescence Dry Weight and Cannabinoid Content in Medical Ca…is Using Controlled Drought Stress*. HortScience, 54(5), 964–969. DOI: [10.21273/hortsci13510-18](https://doi.org/10.21273/hortsci13510-18). *(Controlled flowering dryback / drought steering improved inflorescence dry weight and major resin-compound concentration compared with continuously wet controls.)*
 
 ---
 

@@ -45,7 +45,7 @@ Lege dich früh auf **eine** klare Methode fest, bevor das Zelt zuwächst:
 
 ## Apikaldominanz & Pflanzenhormone
 
-Untrainiertes Kraut sendet **Auxin** aus dem höchsten Haupttrieb nach unten und unterdrückt chemisch die Seitentriebe (**Apikaldominanz**). Sobald du entweder:
+Untrainiertes Kraut sendet **Auxin** aus dem höchsten Haupttrieb nach unten (Cline, 1991) — beim Topping gibt zudem rasche Zucker-Umverteilung die Seitentriebe noch vor dem Auxin-Abfall frei (Mason et al., 2014) — und unterdrückt chemisch die Seitentriebe (**Apikaldominanz**). Sobald du entweder:
 
 1. die Hauptspitze sanft unter die Höhe der Seitentriebe **herunterbindest** (**LST**), oder
 2. die oberste Wachstumsspitze **entfernst** (**Topping / FIM**),
@@ -104,11 +104,11 @@ Ab der mittleren Blüte legen dichte Colas schnell an Gewicht zu — und ein Ast
 
 ## Wissenschaftliche Quellen
 
-- Cline, M. G. (1991). *Apical dominance*. The Botanical Review, 57(4), 318–358. *(Auxin-Transport und Cytokinin-Aktivierung als hormonelle Grundlage von LST, Topping und Seitenverzweigung.)*
+- Cline, M. G. (1991). *Apical dominance*. The Botanical Review, 57(4), 318–358. DOI: [10.1007/BF02858771](https://doi.org/10.1007/BF02858771). *(Auxin-Transport und Cytokinin-Aktivierung als hormonelle Grundlage von LST, Topping und Seitenverzweigung.)*
 - Taiz, L., Zeiger, E., Møller, I. M., & Murphy, A. (2015). *Plant Physiology and Development* (6. Aufl.). Sinauer Associates. *(Lichtaufnahme im Blätterdach, Zuckerverteilung und physiologische Grundlagen der DIF-Streckungssteuerung.)*
-- Mason, M. G., Ross, J. J., Babst, B. A., Wienclaw, B. N., & Beveridge, C. A. (2014). *Sugar demand, not auxin, is the initial regulator of apical dominance*. Proceedings of the National Academy of Sciences, 111(16), 6092–6097. *(Zuckerumverteilung weckt Seitenknospen nach dem Toppen, bevor sich der Auxinspiegel ändert.)*
-- Danziger, N., & Bernstein, N. (2021). *Plant architecture manipulation increases cannabinoid standardization in 'drug-type' medical ca…is*. Industrial Crops and Products, 167. *(Training und Rückschnitt verändern die Pflanzenarchitektur messbar und machen das Harzprofil über die Pflanze gleichmäßiger.)*
-- Myster, J., & Moe, R. (1995). *Effect of diurnal temperature alternations on plant morphology in some greenhouse crops — a mini review*. Scientia Horticulturae, 62(4), 205–215. *(Wie geringere Tag/Nacht-Temperaturdifferenzen — niedriger DIF — übermäßigen Internodien-Stretch bei Zierpflanzen im Gewächshaus dämpfen.)*
+- Mason, M. G., Ross, J. J., Babst, B. A., Wienclaw, B. N., & Beveridge, C. A. (2014). *Sugar demand, not auxin, is the initial regulator of apical dominance*. Proceedings of the National Academy of Sciences, 111(16), 6092–6097. DOI: [10.1073/pnas.1322045111](https://doi.org/10.1073/pnas.1322045111). *(Zuckerumverteilung weckt Seitenknospen nach dem Toppen, bevor sich der Auxinspiegel ändert.)*
+- Danziger, N., & Bernstein, N. (2021). *Plant architecture manipulation increases cannabinoid standardization in 'drug-type' medical ca…is*. Industrial Crops and Products, 167, 113528. DOI: [10.1016/j.indcrop.2021.113528](https://doi.org/10.1016/j.indcrop.2021.113528). *(Training und Rückschnitt verändern die Pflanzenarchitektur messbar und machen das Harzprofil über die Pflanze gleichmäßiger.)*
+- Myster, J., & Moe, R. (1995). *Effect of diurnal temperature alternations on plant morphology in some greenhouse crops — a mini review*. Scientia Horticulturae, 62(4), 205–215. DOI: [10.1016/0304-4238(95)00783-P](https://doi.org/10.1016/0304-4238(95)00783-P). *(Wie geringere Tag/Nacht-Temperaturdifferenzen — niedriger DIF — übermäßigen Internodien-Stretch bei Zierpflanzen im Gewächshaus dämpfen.)*
 
 ---
 

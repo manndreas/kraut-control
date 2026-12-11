@@ -11,7 +11,7 @@ Alles, was oberhalb des Topfrands wächst, spiegelt exakt wider, wie es den Wurz
 >
 > - **Substrat nach deinem Alltag wählen:** **Standard-Erde** oder **Living Soil** ist verzeihend und pflegeleicht; **Coco** liefert Hydro-Tempo für alle, die gerne präzise messen oder automatisieren.
 > - **Wurzeln atmen Sauerstoff:** „Überwässerung“ bedeutet fast immer zu *häufiges* Gießen, nicht zu viel Wasser bei einem einzelnen Gießgang.
-> - Halte Wurzel- und Tanktemperaturen bei **`18–22 °C`** (`16–24 °C` Grenzbereich) für viel gelösten Sauerstoff und Schutz vor Wurzelfäule.
+> - Halte Wurzel- und Tanktemperaturen bei **`18–22 °C`** (`16–24 °C` Grenzbereich) für viel gelösten Sauerstoff und Schutz vor *Pythium*-Wurzelfäule (Sutton et al., 2006; Marschner, 2012).
 
 ## Auf dieser Seite
 
@@ -72,6 +72,8 @@ Die **Kationenaustauschkapazität (KAK / CEC)** beschreibt, wie gut ein Substrat
 
 ## Dryback & Crop-Steering-Grundlagen
 
+Kontrolliertes Dryback in der Blüte verbessert die Wurzeldurchlüftung und steigerte in kontrollierten Studien Blütentrockengewicht sowie Harzkonzentration gegenüber dauerhaft nassem Substrat (Caplan et al., 2019; Raviv et al., 2019).
+
 > [!NOTE]
 > **Fortgeschrittenes Thema:** Crop Steering lohnt sich vor allem mit Coco/Steinwolle, automatischer Tropfbewässerung und kalibrierten Feuchtesensoren. Beim ersten Erd-Grow kannst du diesen Abschnitt getrost überspringen — die Handgieß-Grundlagen oben reichen völlig.
 
@@ -113,7 +115,8 @@ Halte Töpfe und Nährlösungstanks im Optimum von **`18–22 °C`**:
 
 - Raviv, M., Lieth, J. H., & Bar-Tal, A. (Hrsg.). (2019). *Soilless Culture: Theory and Practice* (2. Aufl.). Academic Press. *(Luftkapazität, Wasserleitung, KAK/CEC in Coco/Torf/Steinwolle und Puls-Bewässerung.)*
 - Marschner, P. (Hrsg.). (2012). *Marschner's Mineral Nutrition of Higher Plants* (3. Aufl.). Academic Press. *(Wurzelatmung, Sauerstoffmangel, Rhizosphären-Pufferung und Wurzeltemperatur-Physiologie.)*
-- Sutton, J. C., Sopher, C. R., Owen-Going, T. N., Liu, W., Grodzinski, B., Hall, J. C., & Benchimol, R. L. (2006). *Etiology and epidemiology of Pythium root rot in hydroponic crops: current knowledge and perspectives*. Summa Phytopathologica, 32(4), 307–321. *(Gelöster Sauerstoff, warme Tanks `> 24 °C` und *Pythium*-Risiko.)*
+- Sutton, J. C., Sopher, C. R., Owen-Going, T. N., Liu, W., Grodzinski, B., Hall, J. C., & Benchimol, R. L. (2006). *Etiology and epidemiology of Pythium root rot in hydroponic crops: current knowledge and perspectives*. Summa Phytopathologica, 32(4), 307–321. DOI: [10.1590/S0100-54052006000400001](https://doi.org/10.1590/S0100-54052006000400001). *(Gelöster Sauerstoff, warme Tanks `> 24 °C` und *Pythium*-Risiko.)*
+- Caplan, D., Dixon, M., & Zheng, Y. (2019). *Increasing Inflorescence Dry Weight and Cannabinoid Content in Medical Ca…is Using Controlled Drought Stress*. HortScience, 54(5), 964–969. DOI: [10.21273/hortsci13510-18](https://doi.org/10.21273/hortsci13510-18). *(Kontrollierter Blüte-Trockenstress / Dryback steigerte Blütentrockengewicht und Harzkonzentration gegenüber dauerfeuchten Kontrollen.)*
 
 ---
 
