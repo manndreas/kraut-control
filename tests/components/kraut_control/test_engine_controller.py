@@ -2237,3 +2237,212 @@ def test_advisor_mode_still_emits_p0_emergency_cutoffs() -> None:
     )
     assert leak_adv.status is ControllerStatus.EMERGENCY_LEAK_LOCKOUT
     assert any(c.role is ActuatorRole.IRRIGATION_VALVE and not c.turn_on for c in leak_adv.commands)
+
+
+def test_thermal_hysteresis_empty_tank_cutoff_pi_freeze_dli_clipping_and_dst() -> None:
+    """Verify thermal hysteresis, empty-tank cutoff, PI hold/pause reset, DLI clipping, & DST."""
+    from zoneinfo import ZoneInfo
+
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+
+    # 1) Thermal shutoff hysteresis: trips at 43 °C, stays latched at 41 °C, recovers at 39.5 °C
+    t_trip = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 43.2, 45.0),
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 100.0),),
+        )
+    )
+    assert t_trip.status is ControllerStatus.EMERGENCY_THERMAL_CUTOFF
+    assert t_trip.counters.thermal_shutoff_latched is True
+
+    t_still_hot = evaluate_tick(
+        TickSnapshot(
+            now_utc=now + timedelta(seconds=30),
+            local_time=time(12, 0, 30),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 41.0, 45.0),
+            counters=t_trip.counters,
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),),
+        )
+    )
+    assert t_still_hot.status is ControllerStatus.EMERGENCY_THERMAL_CUTOFF
+    assert t_still_hot.counters.thermal_shutoff_latched is True
+    assert (
+        next(c for c in t_still_hot.commands if c.role is ActuatorRole.GROW_LIGHT).turn_on is False
+    )
+
+    t_cooled = evaluate_tick(
+        TickSnapshot(
+            now_utc=now + timedelta(seconds=60),
+            local_time=time(12, 1),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 39.5, 45.0),
+            counters=t_still_hot.counters,
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),),
+        )
+    )
+    assert t_cooled.counters.thermal_shutoff_latched is False
+    assert next(c for c in t_cooled.commands if c.role is ActuatorRole.GROW_LIGHT).turn_on is True
+
+    # 2) Empty tank dry-run cutoff turns off both humidifier and dehumidifier immediately
+    dry_hum = ActuatorStateSnapshot(
+        "hum.tent",
+        ActuatorRole.HUMIDIFIER,
+        True,
+        power_w=0.4,
+        last_changed_at=now - timedelta(minutes=2),
+    )
+    dry_dehum = ActuatorStateSnapshot(
+        "dehum.tent",
+        ActuatorRole.DEHUMIDIFIER,
+        True,
+        power_w=0.8,
+        last_changed_at=now - timedelta(minutes=2),
+    )
+    res_empty_hum = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 28.0),
+            actuators=(dry_hum, dry_dehum),
+        )
+    )
+    hum_cmd = next(c for c in res_empty_hum.commands if c.actuator_id == "hum.tent")
+    dehum_cmd = next(c for c in res_empty_hum.commands if c.actuator_id == "dehum.tent")
+    assert hum_cmd.turn_on is False
+    assert hum_cmd.reason_key == "humidifier_tank_empty_or_idle"
+    assert dehum_cmd.turn_on is False
+    assert dehum_cmd.reason_key == "dehumidifier_tank_empty_or_idle"
+
+    res_empty_dehum = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 75.0),
+            actuators=(dry_hum, dry_dehum),
+        )
+    )
+    assert (
+        next(c for c in res_empty_dehum.commands if c.actuator_id == "dehum.tent").turn_on is False
+    )
+    assert next(c for c in res_empty_dehum.commands if c.actuator_id == "hum.tent").turn_on is False
+
+    # 3) PI integral freezes during manual exhaust hold and resets on tending pause
+    held_exh = ActuatorStateSnapshot(
+        "fan.exh",
+        ActuatorRole.EXHAUST_FAN,
+        True,
+        30.0,
+        manual_hold_until=now + timedelta(minutes=20),
+    )
+    res_held = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 29.0, 62.0),
+            counters=PersistentCounters(pi_integral_error=4.0),
+            actuators=(held_exh,),
+        )
+    )
+    assert res_held.counters.pi_integral_error == pytest.approx(4.0)
+
+    res_tending = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 29.0, 62.0),
+            counters=PersistentCounters(pi_integral_error=4.0),
+            actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 30.0),),
+            maintenance_pause_until=now + timedelta(minutes=10),
+        )
+    )
+    assert res_tending.counters.pi_integral_error == pytest.approx(0.0)
+
+    # 4) DLI boundary clipping: tick 05:59:30 -> 06:00:30 integrates 30s (not 60s),
+    # and tick 17:59:20 -> 18:00:20 integrates the 40s before lights-off.
+    cfg_no_ramp = ControllerConfig(
+        lights_on_time=time(6, 0),
+        sunrise_ramp_minutes=0.0,
+        sunset_ramp_minutes=0.0,
+        nominal_ppfd_umol=1000.0,
+    )
+    t_on_cross = evaluate_tick(
+        TickSnapshot(
+            now_utc=datetime(2026, 6, 15, 6, 0, 30, tzinfo=UTC),
+            local_time=time(6, 0, 30),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 50.0, ppfd_umol=1000.0),
+            config=cfg_no_ramp,
+            counters=PersistentCounters(
+                accumulated_dli_mol_m2_d=20.0,
+                last_tick_utc=datetime(2026, 6, 15, 5, 59, 30, tzinfo=UTC),
+            ),
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),),
+        )
+    )
+    # 1000 µmol/m²/s * 30s / 1e6 = 0.03 mol/m² (not 0.06!)
+    assert t_on_cross.counters.accumulated_dli_mol_m2_d == pytest.approx(0.03, abs=1e-4)
+
+    t_off_cross = evaluate_tick(
+        TickSnapshot(
+            now_utc=datetime(2026, 6, 15, 18, 0, 20, tzinfo=UTC),
+            local_time=time(18, 0, 20),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 50.0, ppfd_umol=1000.0),
+            config=cfg_no_ramp,
+            counters=PersistentCounters(
+                accumulated_dli_mol_m2_d=10.0,
+                last_tick_utc=datetime(2026, 6, 15, 17, 59, 20, tzinfo=UTC),
+            ),
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 100.0),),
+        )
+    )
+    # 10.0 + 1000 * 40s / 1e6 = 10.04 mol/m²
+    assert t_off_cross.counters.accumulated_dli_mol_m2_d == pytest.approx(10.04, abs=1e-4)
+
+    # 5) DST-aware photoperiod across Europe/Berlin fall-back (2026-10-25, 20:00 lights-on, 12h)
+    berlin = ZoneInfo("Europe/Berlin")
+    # 2026-10-24 20:00 CEST (18:00 UTC) + 12h = 2026-10-25 07:00 CET (06:00 UTC)
+    fb_before = datetime(2026, 10, 25, 6, 55, tzinfo=berlin)
+    fb_after = datetime(2026, 10, 25, 7, 5, tzinfo=berlin)
+    win_fb_before = evaluate_photoperiod_window(
+        fb_before.time(),
+        lights_on_time=time(20, 0),
+        hours_on=12.0,
+        local_dt=fb_before,
+    )
+    win_fb_after = evaluate_photoperiod_window(
+        fb_after.time(),
+        lights_on_time=time(20, 0),
+        hours_on=12.0,
+        local_dt=fb_after,
+    )
+    assert win_fb_before.is_lights_on is True
+    assert win_fb_after.is_lights_on is False
+    # Same-day after lights_on (2026-10-25 21:00 CET)
+    fb_evening = datetime(2026, 10, 25, 21, 0, tzinfo=berlin)
+    win_fb_evening = evaluate_photoperiod_window(
+        fb_evening.time(),
+        lights_on_time=time(20, 0),
+        hours_on=12.0,
+        local_dt=fb_evening,
+    )
+    assert win_fb_evening.is_lights_on is True
+    assert win_fb_evening.minutes_into_period == pytest.approx(60.0)

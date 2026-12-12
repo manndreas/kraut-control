@@ -560,7 +560,7 @@ def _lookup_entity_entry(
 ) -> er.RegistryEntry | None:
     uid = entity_unique_id(entry_id, key, subentry_id=subentry_id)
     for item in er.async_entries_for_config_entry(entity_reg, entry_id):
-        if item.unique_id == uid:
+        if item.unique_id == uid and item.disabled_by is None:
             return item
     return None
 

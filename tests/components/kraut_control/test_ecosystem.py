@@ -2253,3 +2253,266 @@ async def test_ai_grow_check_blueprint_schema_validation(
     )
     validated = BLUEPRINT_SCHEMA(bp_raw)
     assert validated["blueprint"]["domain"] == "automation"
+
+
+async def test_repairs_cross_domain_rebind_optional_unbind_errors_and_localization(
+    hass: HomeAssistant,
+) -> None:
+    """Verify Repair UX: cross-domain rebind, optional unbind, error handling, & localization."""
+    from homeassistant.data_entry_flow import FlowResultType
+    from homeassistant.exceptions import HomeAssistantError
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.const import (
+        CONF_CONTAINER_HUMIDITY_SENSOR,
+        CONF_CONTAINER_NAME,
+        CONF_HUMIDIFIER,
+        CONF_IR_LEAF_TEMP_SENSOR,
+        CONF_IRRIGATION_ACTUATOR,
+        CONF_IRRIGATION_MODE,
+        CONF_ROOM_HUMIDITY_SENSORS,
+        CONF_ROOM_NAME,
+        CONF_ROOM_TEMP_SENSORS,
+        CONF_SOIL_MOISTURE_SENSOR,
+        CONF_WINDOW_SENSORS,
+        CONF_ZONE_NAME,
+        IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+        SUBENTRY_TYPE_CURING_CONTAINER,
+        SUBENTRY_TYPE_IRRIGATION_ZONE,
+        SUBENTRY_TYPE_LUNG_ROOM,
+    )
+    from custom_components.kraut_control.engine import (
+        IrrigationZonePersistentState,
+        IrrigationZoneStatus,
+    )
+    from custom_components.kraut_control.repairs import (
+        CONF_REMOVE_ENTITY,
+        CONF_REPLACEMENT_ENTITY,
+        AcInfinityConflictRepairFlow,
+        IrrigationLockoutRepairFlow,
+        RebindMissingEntityRepairFlow,
+        _can_unbind_entity,
+        _localize_lockout_reason,
+        _resolve_allowed_domains,
+    )
+    from custom_components.kraut_control.store import KrautControlStore
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Repair Tent",
+        data={
+            CONF_NAME: "Repair Tent",
+            CONF_TEMP_SENSORS: ["sensor.t_req"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h_req"],
+            CONF_HUMIDIFIER: "switch.old_hum_plug",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        options={
+            CONF_IR_LEAF_TEMP_SENSOR: "sensor.old_ir_leaf",
+        },
+        subentries_data=[
+            {
+                "subentry_id": "sub_room",
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Shared Repair Room",
+                "unique_id": "lung_room:shared_repair_room",
+                "data": {
+                    CONF_ROOM_NAME: "Shared Repair Room",
+                    CONF_ROOM_TEMP_SENSORS: ["sensor.rt_req"],
+                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rh_req"],
+                    CONF_WINDOW_SENSORS: ["binary_sensor.old_win"],
+                },
+            },
+            {
+                "subentry_id": "sub_irr",
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Bed 1",
+                "unique_id": "irrigation_zone:bed_1",
+                "data": {
+                    CONF_ZONE_NAME: "Bed 1",
+                    CONF_IRRIGATION_ACTUATOR: "switch.irr_req",
+                    CONF_IRRIGATION_MODE: IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+                    CONF_SOIL_MOISTURE_SENSOR: "sensor.vwc_req",
+                },
+            },
+            {
+                "subentry_id": "sub_jar",
+                "subentry_type": SUBENTRY_TYPE_CURING_CONTAINER,
+                "title": "Jar 1",
+                "unique_id": "curing_container:jar_1",
+                "data": {
+                    CONF_CONTAINER_NAME: "Jar 1",
+                    CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar_req",
+                },
+            },
+        ],
+    )
+    entry.add_to_hass(hass)
+
+    sibling = MockConfigEntry(
+        domain=DOMAIN,
+        title="Repair Sibling",
+        data={
+            CONF_NAME: "Repair Sibling",
+            CONF_TEMP_SENSORS: ["sensor.t_sib"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h_sib"],
+        },
+        subentries_data=[
+            {
+                "subentry_id": "sub_room_sib",
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Shared Repair Room",
+                "unique_id": "lung_room:shared_repair_room",
+                "data": {
+                    CONF_ROOM_NAME: "Shared Repair Room",
+                    CONF_ROOM_TEMP_SENSORS: ["sensor.rt_req"],
+                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rh_req"],
+                    CONF_WINDOW_SENSORS: ["binary_sensor.old_win", "binary_sensor.keep_win"],
+                },
+            }
+        ],
+    )
+    sibling.add_to_hass(hass)
+
+    # 1) Cross-domain allowed domains & required vs optional unbind checks
+    assert _resolve_allowed_domains(entry, "switch.old_hum_plug") == [
+        "humidifier",
+        "switch",
+        "fan",
+    ]
+    assert _resolve_allowed_domains(entry, "unknown.unreferenced") == ["unknown"]
+    assert _can_unbind_entity(entry, "sensor.t_req") is False
+    assert _can_unbind_entity(entry, "sensor.rt_req") is False
+    assert _can_unbind_entity(entry, "switch.irr_req") is False
+    assert _can_unbind_entity(entry, "sensor.vwc_req") is False
+    assert _can_unbind_entity(entry, "sensor.jar_req") is False
+    assert _can_unbind_entity(entry, "switch.old_hum_plug") is True
+    assert _can_unbind_entity(entry, "sensor.old_ir_leaf") is True
+    assert _can_unbind_entity(entry, "binary_sensor.old_win") is True
+
+    # Cross-domain rebind: switch.old_hum_plug -> humidifier.new_smart_hum
+    f_cross = RebindMissingEntityRepairFlow(
+        {"entry_id": entry.entry_id, "missing_entity_id": "switch.old_hum_plug"}
+    )
+    f_cross.hass = hass
+    form_cross = await f_cross.async_step_init()
+    assert form_cross.get("type") is FlowResultType.FORM
+    err_cross = await f_cross.async_step_init({})
+    assert err_cross.get("errors") == {CONF_REPLACEMENT_ENTITY: "replacement_or_remove_required"}
+    done_cross = await f_cross.async_step_init(
+        {CONF_REPLACEMENT_ENTITY: "humidifier.new_smart_hum"}
+    )
+    assert done_cross.get("type") is FlowResultType.CREATE_ENTRY
+    assert entry.data[CONF_HUMIDIFIER] == "humidifier.new_smart_hum"
+
+    # Optional entity unbind (options + shared Lung Room sibling subentry!)
+    f_unbind_opt = RebindMissingEntityRepairFlow(
+        {"entry_id": entry.entry_id, "missing_entity_id": "sensor.old_ir_leaf"}
+    )
+    f_unbind_opt.hass = hass
+    res_unbind = await f_unbind_opt.async_step_init({CONF_REMOVE_ENTITY: True})
+    assert res_unbind.get("type") is FlowResultType.CREATE_ENTRY
+    assert CONF_IR_LEAF_TEMP_SENSOR not in entry.options
+
+    f_unbind_win = RebindMissingEntityRepairFlow(
+        {"entry_id": entry.entry_id, "missing_entity_id": "binary_sensor.old_win"}
+    )
+    f_unbind_win.hass = hass
+    res_win = await f_unbind_win.async_step_init({CONF_REMOVE_ENTITY: True})
+    assert res_win.get("type") is FlowResultType.CREATE_ENTRY
+    assert CONF_WINDOW_SENSORS not in entry.subentries["sub_room"].data
+    assert sibling.subentries["sub_room_sib"].data[CONF_WINDOW_SENSORS] == [
+        "binary_sensor.keep_win"
+    ]
+
+    # Required entity form has no remove_entity toggle
+    f_req = RebindMissingEntityRepairFlow(
+        {"entry_id": entry.entry_id, "missing_entity_id": "sensor.t_req"}
+    )
+    f_req.hass = hass
+    req_form = await f_req.async_step_init()
+    req_schema = req_form.get("data_schema")
+    assert req_schema is not None
+    assert CONF_REMOVE_ENTITY not in {k.schema for k in req_schema.schema}
+
+    # 2) AcInfinityConflictRepairFlow: entry_not_found abort & HomeAssistantError form error
+    f_uis_missing = AcInfinityConflictRepairFlow(
+        {"entry_id": "missing_entry_id", "mode_entity_id": "select.uis_mode"}
+    )
+    f_uis_missing.hass = hass
+    assert (await f_uis_missing.async_step_init()).get("reason") == "entry_not_found"
+
+    async def _fail_select(_call: Any) -> None:
+        raise HomeAssistantError("controller offline")
+
+    hass.services.async_register("select", "select_option", _fail_select)
+    f_uis_err = AcInfinityConflictRepairFlow(
+        {"entry_id": entry.entry_id, "mode_entity_id": "select.uis_mode"}
+    )
+    f_uis_err.hass = hass
+    uis_res = await f_uis_err.async_step_init({})
+    assert uis_res.get("type") is FlowResultType.FORM
+    assert uis_res.get("errors") == {"base": "mode_switch_failed"}
+
+    # 3) IrrigationLockoutRepairFlow: placeholders on form + direct store clear when unloaded!
+    store = KrautControlStore(hass, entry.entry_id)
+    st = await store.async_load()
+    st.irrigation_zones["sub_irr"] = IrrigationZonePersistentState(
+        daily_runtime_seconds=90.0,
+        locked_status=IrrigationZoneStatus.LOCKED_NO_MOISTURE_RESPONSE,
+    )
+    await store.async_save(st)
+
+    f_lock = IrrigationLockoutRepairFlow(
+        {
+            "entry_id": entry.entry_id,
+            "zone_id": "sub_irr",
+            "zone": "Bed 1",
+            "reason": _localize_lockout_reason("de", "locked_no_moisture_response"),
+        }
+    )
+    f_lock.hass = hass
+    lock_form = await f_lock.async_step_init()
+    assert lock_form.get("description_placeholders") == {
+        "zone": "Bed 1",
+        "reason": "kein Bodenfeuchte-Anstieg nach Bewässerung",
+    }
+    lock_done = await f_lock.async_step_init({})
+    assert lock_done.get("type") is FlowResultType.CREATE_ENTRY
+    reloaded = await store.async_load()
+    assert reloaded.irrigation_zones["sub_irr"].locked_status is None
+    assert reloaded.irrigation_zones["sub_irr"].daily_runtime_seconds == 90.0
+    assert _localize_lockout_reason("en", "unknown_reason") == "unknown_reason"
+
+
+async def test_dashboard_omits_disabled_entities(hass: HomeAssistant) -> None:
+    """Verify disabled KrautControl entities are omitted from the generated dashboard."""
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.frontend import build_dashboard_config
+
+    hass.states.async_set("sensor.dash_dis_t", "24.0")
+    hass.states.async_set("sensor.dash_dis_h", "55.0")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Disabled Entity Tent",
+        data={
+            CONF_NAME: "Disabled Entity Tent",
+            CONF_TEMP_SENSORS: ["sensor.dash_dis_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.dash_dis_h"],
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    ent_reg = er.async_get(hass)
+    target_eid = "sensor.disabled_entity_tent_canopy_temperature"
+    assert target_eid in str(build_dashboard_config(hass))
+    ent_reg.async_update_entity(target_eid, disabled_by=er.RegistryEntryDisabler.USER)
+    assert target_eid not in str(build_dashboard_config(hass))
+    assert await hass.config_entries.async_unload(entry.entry_id)

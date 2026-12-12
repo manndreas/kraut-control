@@ -69,17 +69,38 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
     dt_seconds = min(600.0, raw_dt_seconds)
     next_wakeup = now + timedelta(seconds=DEFAULT_TICK_INTERVAL_SECONDS)
 
-    elapsed_since_lights_on_s = (
-        (time_to_minutes(snapshot.local_time) - time_to_minutes(cfg.lights_on_time)) % 1440.0
-    ) * 60.0
-    crossed_lights_on = raw_dt_seconds > 0.0 and elapsed_since_lights_on_s < raw_dt_seconds
-
     photo_win = evaluate_photoperiod_window(
         snapshot.local_time,
         lights_on_time=cfg.lights_on_time,
         hours_on=targets.hours_on,
         lock_light_off=targets.lock_light_off,
         pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
+        local_dt=snapshot.local_dt,
+    )
+
+    if (
+        not targets.lock_light_off
+        and 0.0 < targets.hours_on < 24.0
+        and snapshot.local_dt is not None
+    ):
+        elapsed_since_lights_on_s = (
+            photo_win.minutes_into_period * 60.0
+            if photo_win.is_lights_on
+            else (targets.hours_on * 60.0 + photo_win.minutes_into_period) * 60.0
+        )
+    else:
+        elapsed_since_lights_on_s = (
+            (time_to_minutes(snapshot.local_time) - time_to_minutes(cfg.lights_on_time)) % 1440.0
+        ) * 60.0
+    crossed_lights_on = raw_dt_seconds > 0.0 and elapsed_since_lights_on_s < raw_dt_seconds
+    elapsed_into_dark_s = (
+        photo_win.minutes_into_period * 60.0
+        if (
+            not photo_win.is_lights_on
+            and not targets.lock_light_off
+            and 0.0 < targets.hours_on < 24.0
+        )
+        else None
     )
 
     grow_metrics = _zone_metrics(
@@ -196,6 +217,8 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         sunset_ramp_minutes=cfg.sunset_ramp_minutes,
         thermal_dim_start_c=cfg.thermal_dim_start_c,
         thermal_critical_shutoff_c=cfg.thermal_critical_shutoff_c,
+        thermal_shutoff_latched=snapshot.counters.thermal_shutoff_latched,
+        thermal_shutoff_recovery_hysteresis_c=cfg.thermal_shutoff_recovery_hysteresis_c,
         inspection_dim_pct=(cfg.inspection_light_dim_pct if inspection_active else None),
     )
     if light_decision.thermal_shutoff_active:
@@ -274,7 +297,8 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         )
 
     # Appliance empty-tank / fault detection (smart-plug wattage check)
-    empty_tank_detected = _check_empty_tank_wattage(snapshot.actuators, now, safety_events)
+    empty_tank_actuator_ids = _check_empty_tank_wattage(snapshot.actuators, now, safety_events)
+    empty_tank_detected = bool(empty_tank_actuator_ids)
 
     # Standby / Curing mode: release actuators & track telemetry only (P0 leak still locks valves,
     # and explicit Inspection Light button still works safely with automatic turn-off on expiry)
@@ -341,6 +365,9 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             snapshot,
             dt_seconds=dt_seconds,
             crossed_lights_on=crossed_lights_on,
+            elapsed_since_lights_on_s=elapsed_since_lights_on_s,
+            elapsed_into_dark_s=elapsed_into_dark_s,
+            prev_light_level_pct=current_light_pct,
             is_lights_on=standby_live_light_on,
             photo_is_day=standby_insp_on or photo_win.is_lights_on,
             light_level_pct=standby_light_pct,
@@ -351,6 +378,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             tending_active=True,
             last_door_open=last_door_open,
             ppfd_target_dim_pct=snapshot.counters.ppfd_target_dim_pct,
+            thermal_shutoff_latched=light_decision.thermal_shutoff_active,
         )
         standby_drying_eq = (
             targets.phase is GrowthPhase.DRYING
@@ -429,6 +457,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         lung_window_open=debounced_lung_window_open,
         leak_detected=leak_detected,
         empty_tank_detected=empty_tank_detected,
+        empty_tank_actuator_ids=empty_tank_actuator_ids,
         safety_events=safety_events,
     )
 
@@ -455,6 +484,9 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         snapshot,
         dt_seconds=dt_seconds,
         crossed_lights_on=crossed_lights_on,
+        elapsed_since_lights_on_s=elapsed_since_lights_on_s,
+        elapsed_into_dark_s=elapsed_into_dark_s,
+        prev_light_level_pct=current_light_pct,
         is_lights_on=observed_light_on,
         photo_is_day=photo_win.is_lights_on,
         light_level_pct=observed_light_level,
@@ -469,6 +501,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             if snapshot.operating_mode is OperatingMode.ADVISOR
             else light_decision.ppfd_target_dim_pct
         ),
+        thermal_shutoff_latched=light_decision.thermal_shutoff_active,
         unmet_flags=unmet_flags,
     )
     drying_eq = (
@@ -540,6 +573,7 @@ def _compute_climate_and_fan_plan(
     lung_window_open: bool,
     leak_detected: bool,
     empty_tank_detected: bool,
+    empty_tank_actuator_ids: frozenset[str],
     safety_events: list[SafetyEvent],
 ) -> tuple[
     tuple[ActuatorCommand, ...],
@@ -662,7 +696,7 @@ def _compute_climate_and_fan_plan(
             pause_status,
             "maintenance_pause" if manual_maint_active else "door_open_auto_tending",
             PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
-            snapshot.counters.pi_integral_error,
+            0.0,
             _standby_lung_demand(
                 growbox_id,
                 targets.phase,
@@ -763,7 +797,11 @@ def _compute_climate_and_fan_plan(
     cooling_saturated = need_cooling and not can_vent_cool
     drying_saturated = need_drying and not can_vent_dry
     authority_saturated = cooling_saturated or drying_saturated
-    if proportional > 0.0 and not authority_saturated:
+    exhaust_held = any(
+        a.manual_hold_until is not None and a.manual_hold_until > now
+        for a in _by_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN)
+    )
+    if proportional > 0.0 and not authority_saturated and not exhaust_held:
         raw_err = max(temp_err if can_vent_cool else 0.0, abs(min(0.0, vpd_err)) * 3.0)
         pi_integral = min(_MAX_PI_INTEGRAL, pi_integral + raw_err * 0.25)
     elif not need_cooling and not need_drying:
@@ -923,7 +961,15 @@ def _compute_climate_and_fan_plan(
     )
     if want_hum:
         dehum_cmds = [
-            _guarded_binary_command(
+            ActuatorCommand(
+                actuator_id=dehum.actuator_id,
+                role=dehum.role,
+                turn_on=False,
+                priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+                reason_key="dehumidifier_tank_empty_or_idle",
+            )
+            if dehum.actuator_id in empty_tank_actuator_ids
+            else _guarded_binary_command(
                 dehum,
                 desired_on=False,
                 now_utc=now,
@@ -937,7 +983,15 @@ def _compute_climate_and_fan_plan(
         ]
         effective_want_hum = not any(c.turn_on for c in dehum_cmds)
         hum_cmds = [
-            _guarded_binary_command(
+            ActuatorCommand(
+                actuator_id=hum.actuator_id,
+                role=hum.role,
+                turn_on=False,
+                priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+                reason_key="humidifier_tank_empty_or_idle",
+            )
+            if hum.actuator_id in empty_tank_actuator_ids
+            else _guarded_binary_command(
                 hum,
                 desired_on=effective_want_hum,
                 now_utc=now,
@@ -951,7 +1005,15 @@ def _compute_climate_and_fan_plan(
         ]
     else:
         hum_cmds = [
-            _guarded_binary_command(
+            ActuatorCommand(
+                actuator_id=hum.actuator_id,
+                role=hum.role,
+                turn_on=False,
+                priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+                reason_key="humidifier_tank_empty_or_idle",
+            )
+            if hum.actuator_id in empty_tank_actuator_ids
+            else _guarded_binary_command(
                 hum,
                 desired_on=False,
                 now_utc=now,
@@ -965,7 +1027,15 @@ def _compute_climate_and_fan_plan(
         ]
         effective_want_dehum = want_dehum and not any(c.turn_on for c in hum_cmds)
         dehum_cmds = [
-            _guarded_binary_command(
+            ActuatorCommand(
+                actuator_id=dehum.actuator_id,
+                role=dehum.role,
+                turn_on=False,
+                priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+                reason_key="dehumidifier_tank_empty_or_idle",
+            )
+            if dehum.actuator_id in empty_tank_actuator_ids
+            else _guarded_binary_command(
                 dehum,
                 desired_on=effective_want_dehum,
                 now_utc=now,
@@ -1380,8 +1450,8 @@ def _check_empty_tank_wattage(
     actuators: tuple[ActuatorStateSnapshot, ...],
     now_utc: datetime,
     safety_events: list[SafetyEvent],
-) -> bool:
-    fault = False
+) -> frozenset[str]:
+    fault_ids: set[str] = set()
     for act in actuators:
         if (
             act.role in (ActuatorRole.HUMIDIFIER, ActuatorRole.DEHUMIDIFIER)
@@ -1394,7 +1464,7 @@ def _check_empty_tank_wattage(
                 or (now_utc - act.last_changed_at).total_seconds() >= 60.0
             )
         ):
-            fault = True
+            fault_ids.add(act.actuator_id)
             safety_events.append(
                 SafetyEvent(
                     code=f"{act.role.value}_tank_empty_or_idle",
@@ -1402,7 +1472,7 @@ def _check_empty_tank_wattage(
                     message_key="appliance_low_wattage_check_tank",
                 )
             )
-    return fault
+    return frozenset(fault_ids)
 
 
 def _evaluate_curing_containers(
@@ -1610,6 +1680,9 @@ def _update_counters(
     *,
     dt_seconds: float,
     crossed_lights_on: bool,
+    elapsed_since_lights_on_s: float,
+    elapsed_into_dark_s: float | None,
+    prev_light_level_pct: float | None,
     is_lights_on: bool,
     photo_is_day: bool,
     light_level_pct: float,
@@ -1620,12 +1693,14 @@ def _update_counters(
     tending_active: bool,
     last_door_open: datetime | None,
     ppfd_target_dim_pct: float | None,
+    thermal_shutoff_latched: bool,
     unmet_flags: tuple[bool, bool, bool, bool] = (False, False, False, False),
 ) -> tuple[PersistentCounters, StabilityBreakdown]:
     prev = snapshot.counters
     dt_hours = dt_seconds / _SECONDS_PER_HOUR
 
-    # Reset daily DLI at lights-on transition when crossing into a new photoperiod day
+    # Reset daily DLI at lights-on transition when crossing into a new photoperiod day,
+    # and clip the integrated interval to the portion of the tick inside the lit window.
     base_dli = (
         0.0
         if (
@@ -1633,13 +1708,36 @@ def _update_counters(
         )
         else prev.accumulated_dli_mol_m2_d
     )
+    if is_lights_on:
+        dli_dt_seconds = (
+            min(dt_seconds, elapsed_since_lights_on_s) if crossed_lights_on else dt_seconds
+        )
+        dli_is_lit = True
+        dli_level_pct = light_level_pct
+    elif (
+        not crossed_lights_on
+        and elapsed_into_dark_s is not None
+        and 0.0 < elapsed_into_dark_s < dt_seconds
+    ):
+        dli_dt_seconds = dt_seconds - elapsed_into_dark_s
+        dli_is_lit = True
+        dli_level_pct = (
+            prev_light_level_pct
+            if prev_light_level_pct is not None
+            else snapshot.targets.default_light_intensity_pct
+        )
+    else:
+        dli_dt_seconds = dt_seconds
+        dli_is_lit = False
+        dli_level_pct = light_level_pct
+
     dli = integrate_dli_step(
         base_dli,
-        dt_seconds=dt_seconds,
-        is_lights_on=is_lights_on,
+        dt_seconds=dli_dt_seconds,
+        is_lights_on=dli_is_lit,
         measured_ppfd_umol=snapshot.growbox.ppfd_umol,
         nominal_ppfd_umol=snapshot.config.nominal_ppfd_umol,
-        dim_level_pct=light_level_pct,
+        dim_level_pct=dli_level_pct,
     )
 
     akf_wear = prev.carbon_filter_wear_hours
@@ -1729,6 +1827,7 @@ def _update_counters(
             run_stability_sum_hours=run_stab_sum,
             run_stability_hours=run_stab_hours,
             ppfd_target_dim_pct=ppfd_target_dim_pct,
+            thermal_shutoff_latched=thermal_shutoff_latched,
             unmet_demand=unmet,
         ),
         breakdown,

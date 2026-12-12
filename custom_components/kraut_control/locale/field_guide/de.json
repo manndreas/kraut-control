@@ -6,6 +6,7 @@
   "ui": {
     "title": "Kraut-Praxis-Guide",
     "subtitle": "Wissenschaftlich fundierte Indoor-Anbau-Referenz",
+    "lang_selector_label": "Sprache",
     "tabs": {
       "diagnostics": "Diagnose",
       "calculators": "Rechner",

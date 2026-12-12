@@ -47,7 +47,10 @@ from .const import (
     DOMAIN,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
     SHARED_LUNG_ROOM_NEW,
+    SUBENTRY_TYPE_CURING_CONTAINER,
+    SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
+    SUBENTRY_TYPE_PHASE_RECIPE,
 )
 from .engine.models import StandbyReleasePolicy
 from .flow_helpers import (
@@ -118,7 +121,7 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
                 return self.async_create_entry(
                     title=room_name,
                     data=data,
-                    unique_id=config_entry_unique_id(room_name),
+                    unique_id=_subentry_unique_id(SUBENTRY_TYPE_LUNG_ROOM, room_name),
                 )
 
         translations = await translation.async_get_translations(
@@ -190,7 +193,7 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
                 return self.async_create_entry(
                     title=room_name,
                     data=cleaned,
-                    unique_id=config_entry_unique_id(room_name),
+                    unique_id=_subentry_unique_id(SUBENTRY_TYPE_LUNG_ROOM, room_name),
                 )
 
         return self.async_show_form(
@@ -247,6 +250,7 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
                     subentry,
                     title=room_name,
                     data=cleaned,
+                    unique_id=_subentry_unique_id(SUBENTRY_TYPE_LUNG_ROOM, room_name),
                 )
 
         defaults = user_input if user_input is not None else subentry.data
@@ -294,11 +298,12 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
                     subentry,
                     title=room_name,
                     data=merged,
+                    unique_id=_subentry_unique_id(SUBENTRY_TYPE_LUNG_ROOM, room_name),
                 )
             return self.async_create_entry(
                 title=room_name,
                 data=merged,
-                unique_id=config_entry_unique_id(room_name),
+                unique_id=_subentry_unique_id(SUBENTRY_TYPE_LUNG_ROOM, room_name),
             )
 
         return self.async_show_form(
@@ -333,7 +338,12 @@ class IrrigationZoneSubentryFlow(ConfigSubentryFlow):
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Configure a new Irrigation Zone with mandatory flood watchdogs."""
+        entry = self._get_entry()
         errors = _validate_irrigation_zone(user_input) if user_input is not None else {}
+        if user_input is not None and not errors:
+            zone_name = str(user_input[CONF_ZONE_NAME]).strip()
+            if _has_duplicate_subentry_name(entry, SUBENTRY_TYPE_IRRIGATION_ZONE, zone_name):
+                errors[CONF_ZONE_NAME] = "name_already_exists"
         if user_input is not None and not errors:
             zone_name = str(user_input[CONF_ZONE_NAME]).strip()
             cleaned = {k: v for k, v in user_input.items() if v not in ("", None)}
@@ -341,12 +351,21 @@ class IrrigationZoneSubentryFlow(ConfigSubentryFlow):
             return self.async_create_entry(
                 title=zone_name,
                 data=cleaned,
-                unique_id=config_entry_unique_id(zone_name),
+                unique_id=_subentry_unique_id(SUBENTRY_TYPE_IRRIGATION_ZONE, zone_name),
             )
 
+        defaults: dict[str, Any] = (
+            dict(user_input)
+            if user_input is not None
+            else {
+                CONF_ZONE_NAME: _next_default_subentry_name(
+                    entry, SUBENTRY_TYPE_IRRIGATION_ZONE, "Zone"
+                )
+            }
+        )
         return self.async_show_form(
             step_id="user",
-            data_schema=build_irrigation_zone_schema(user_input or {}),
+            data_schema=build_irrigation_zone_schema(defaults),
             errors=errors,
         )
 
@@ -358,6 +377,15 @@ class IrrigationZoneSubentryFlow(ConfigSubentryFlow):
         entry = self._get_entry()
         subentry = self._get_reconfigure_subentry()
         errors = _validate_irrigation_zone(user_input) if user_input is not None else {}
+        if user_input is not None and not errors:
+            zone_name = str(user_input[CONF_ZONE_NAME]).strip()
+            if _has_duplicate_subentry_name(
+                entry,
+                SUBENTRY_TYPE_IRRIGATION_ZONE,
+                zone_name,
+                exclude_subentry_id=subentry.subentry_id,
+            ):
+                errors[CONF_ZONE_NAME] = "name_already_exists"
 
         if user_input is not None and not errors:
             zone_name = str(user_input[CONF_ZONE_NAME]).strip()
@@ -369,6 +397,7 @@ class IrrigationZoneSubentryFlow(ConfigSubentryFlow):
                 subentry,
                 title=zone_name,
                 data=cleaned,
+                unique_id=_subentry_unique_id(SUBENTRY_TYPE_IRRIGATION_ZONE, zone_name),
             )
 
         defaults = user_input if user_input is not None else subentry.data
@@ -384,14 +413,19 @@ class PhaseRecipeSubentryFlow(ConfigSubentryFlow):
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Create a custom lifecycle phase recipe."""
+        entry = self._get_entry()
         errors = _validate_phase_recipe(user_input) if user_input is not None else {}
+        if user_input is not None and not errors:
+            name = str(user_input[CONF_RECIPE_NAME]).strip()
+            if _has_duplicate_subentry_name(entry, SUBENTRY_TYPE_PHASE_RECIPE, name):
+                errors[CONF_RECIPE_NAME] = "name_already_exists"
         if user_input is not None and not errors:
             name = str(user_input[CONF_RECIPE_NAME]).strip()
             cleaned = {**user_input, CONF_RECIPE_NAME: name}
             return self.async_create_entry(
                 title=name,
                 data=cleaned,
-                unique_id=config_entry_unique_id(name),
+                unique_id=_subentry_unique_id(SUBENTRY_TYPE_PHASE_RECIPE, name),
             )
 
         return self.async_show_form(
@@ -408,6 +442,15 @@ class PhaseRecipeSubentryFlow(ConfigSubentryFlow):
         entry = self._get_entry()
         subentry = self._get_reconfigure_subentry()
         errors = _validate_phase_recipe(user_input) if user_input is not None else {}
+        if user_input is not None and not errors:
+            name = str(user_input[CONF_RECIPE_NAME]).strip()
+            if _has_duplicate_subentry_name(
+                entry,
+                SUBENTRY_TYPE_PHASE_RECIPE,
+                name,
+                exclude_subentry_id=subentry.subentry_id,
+            ):
+                errors[CONF_RECIPE_NAME] = "name_already_exists"
 
         if user_input is not None and not errors:
             name = str(user_input[CONF_RECIPE_NAME]).strip()
@@ -418,6 +461,7 @@ class PhaseRecipeSubentryFlow(ConfigSubentryFlow):
                 subentry,
                 title=name,
                 data=cleaned,
+                unique_id=_subentry_unique_id(SUBENTRY_TYPE_PHASE_RECIPE, name),
             )
 
         defaults = user_input if user_input is not None else subentry.data
@@ -433,23 +477,35 @@ class CuringContainerSubentryFlow(ConfigSubentryFlow):
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Create a curing container monitor."""
+        entry = self._get_entry()
         errors: dict[str, str] = {}
         if user_input is not None:
             name = str(user_input.get(CONF_CONTAINER_NAME, "")).strip()
             if not name:
                 errors[CONF_CONTAINER_NAME] = "invalid_name"
+            elif _has_duplicate_subentry_name(entry, SUBENTRY_TYPE_CURING_CONTAINER, name):
+                errors[CONF_CONTAINER_NAME] = "name_already_exists"
             else:
                 cleaned = {k: v for k, v in user_input.items() if v not in ("", None)}
                 cleaned[CONF_CONTAINER_NAME] = name
                 return self.async_create_entry(
                     title=name,
                     data=cleaned,
-                    unique_id=config_entry_unique_id(name),
+                    unique_id=_subentry_unique_id(SUBENTRY_TYPE_CURING_CONTAINER, name),
                 )
 
+        defaults: dict[str, Any] = (
+            dict(user_input)
+            if user_input is not None
+            else {
+                CONF_CONTAINER_NAME: _next_default_subentry_name(
+                    entry, SUBENTRY_TYPE_CURING_CONTAINER, "Jar"
+                )
+            }
+        )
         return self.async_show_form(
             step_id="user",
-            data_schema=build_curing_container_schema(user_input or {}),
+            data_schema=build_curing_container_schema(defaults),
             errors=errors,
         )
 
@@ -466,6 +522,13 @@ class CuringContainerSubentryFlow(ConfigSubentryFlow):
             name = str(user_input.get(CONF_CONTAINER_NAME, "")).strip()
             if not name:
                 errors[CONF_CONTAINER_NAME] = "invalid_name"
+            elif _has_duplicate_subentry_name(
+                entry,
+                SUBENTRY_TYPE_CURING_CONTAINER,
+                name,
+                exclude_subentry_id=subentry.subentry_id,
+            ):
+                errors[CONF_CONTAINER_NAME] = "name_already_exists"
             else:
                 cleaned = {k: v for k, v in user_input.items() if v not in ("", None)}
                 cleaned[CONF_CONTAINER_NAME] = name
@@ -475,6 +538,7 @@ class CuringContainerSubentryFlow(ConfigSubentryFlow):
                     subentry,
                     title=name,
                     data=cleaned,
+                    unique_id=_subentry_unique_id(SUBENTRY_TYPE_CURING_CONTAINER, name),
                 )
 
         defaults = user_input if user_input is not None else subentry.data
@@ -483,6 +547,43 @@ class CuringContainerSubentryFlow(ConfigSubentryFlow):
             data_schema=build_curing_container_schema(defaults),
             errors=errors,
         )
+
+
+def _subentry_unique_id(subentry_type: str, name: str) -> str:
+    """Return a type-scoped unique_id preventing collisions across different subentry types."""
+    return f"{subentry_type}:{config_entry_unique_id(name)}"
+
+
+def _has_duplicate_subentry_name(
+    entry: ConfigEntry[Any],
+    subentry_type: str,
+    name: str,
+    *,
+    exclude_subentry_id: str | None = None,
+) -> bool:
+    """Return True if another subentry on ``entry`` already claims the same unique_id."""
+    raw_slug = config_entry_unique_id(name)
+    typed_uid = _subentry_unique_id(subentry_type, name)
+    for sub in entry.subentries.values():
+        if exclude_subentry_id is not None and sub.subentry_id == exclude_subentry_id:
+            continue
+        if sub.unique_id == typed_uid:
+            return True
+        if sub.subentry_type == subentry_type and sub.unique_id == raw_slug:
+            return True
+    return False
+
+
+def _next_default_subentry_name(
+    entry: ConfigEntry[Any],
+    subentry_type: str,
+    prefix: str,
+) -> str:
+    """Suggest the first unused numbered name such as ``Zone 1``, ``Zone 2``, ..."""
+    idx = 1
+    while _has_duplicate_subentry_name(entry, subentry_type, f"{prefix} {idx}"):
+        idx += 1
+    return f"{prefix} {idx}"
 
 
 def _sync_shared_lung_room_siblings(
@@ -494,7 +595,7 @@ def _sync_shared_lung_room_siblings(
     data: Mapping[str, Any],
 ) -> None:
     """Propagate Lung Room reconfigure changes to sibling growboxes sharing the same room."""
-    new_uid = config_entry_unique_id(room_name)
+    new_uid = _subentry_unique_id(SUBENTRY_TYPE_LUNG_ROOM, room_name)
     for other_entry in hass.config_entries.async_entries(DOMAIN):
         if other_entry.entry_id == source_entry_id:
             continue
@@ -521,15 +622,18 @@ def _finish_subentry_reconfigure(
     *,
     title: str,
     data: Mapping[str, Any],
+    unique_id: str | None = None,
 ) -> SubentryFlowResult:
     """Update a subentry safely whether its parent entry is loaded or unloaded."""
+    kwargs: dict[str, Any] = {"title": title, "data": data}
+    if unique_id is not None:
+        kwargs["unique_id"] = unique_id
     if entry.update_listeners:
-        return flow.async_update_and_abort(entry, subentry, title=title, data=data)
+        return flow.async_update_and_abort(entry, subentry, **kwargs)
     return flow.async_update_reload_and_abort(
         entry,
         subentry,
-        title=title,
-        data=data,
+        **kwargs,
         reload_even_if_entry_is_unchanged=False,
     )
 

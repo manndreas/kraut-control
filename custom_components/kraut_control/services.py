@@ -55,6 +55,7 @@ from .export import (
     format_export_markdown,
 )
 from .frontend import build_dashboard_config, export_dashboard_yaml
+from .i18n import normalize_language
 from .models import KrautControlConfigEntry
 
 ATTR_INITIAL_PHASE: Final = "initial_phase"
@@ -404,14 +405,16 @@ def async_setup_services(hass: HomeAssistant) -> None:
             )
             report_md = format_export_markdown([gb_payload])
 
-            # Strict dark-period camera guard: never attach/capture during dark period!
+            # Strict dark-period camera guard: evaluate live photoperiod window (never stale tick)!
             cam_raw = coord.entry.options.get(CONF_TENT_CAMERA)
             cam_entity = (
                 cam_raw.strip()
                 if isinstance(cam_raw, str) and cam_raw.strip().startswith("camera.")
                 else None
             )
-            is_lights_on = bool(coord.data is not None and coord.data.result.is_lights_on)
+            is_lights_on = coord.is_currently_lights_on() and bool(
+                coord.data is not None and coord.data.result.is_lights_on
+            )
             camera_attached = False
             camera_skipped_reason: str | None = None
             attachments: list[dict[str, str]] = []
@@ -430,6 +433,8 @@ def async_setup_services(hass: HomeAssistant) -> None:
                     }
                 )
 
+            lang_code = normalize_language(hass.config.language)
+            response_lang = "German" if lang_code == "de" else "English"
             instructions = (
                 "You are a conservative, science-based indoor horticulture advisor "
                 "reviewing a Home Assistant KrautControl growbox report"
@@ -441,7 +446,8 @@ def async_setup_services(hass: HomeAssistant) -> None:
                     if camera_attached
                     else " (no camera photo attached)."
                 )
-                + " Stay strictly advisory (read-only). Keep the answer concise "
+                + f" Respond in {response_lang}. Stay strictly advisory (read-only). "
+                "Keep the answer concise "
                 "(max 8 bullet points) covering: (1) climate/VPD/DLI trends, "
                 "(2) potential risks or visible observations, and (3) practical next checks."
             )

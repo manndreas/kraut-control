@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import time
+from datetime import UTC, datetime, time, timedelta
 from typing import Final
 
 from ..const import (
@@ -18,6 +18,7 @@ from ..const import (
     DEFAULT_SUNSET_RAMP_MINUTES,
     DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C,
     DEFAULT_THERMAL_DIM_START_TEMP_C,
+    DEFAULT_THERMAL_SHUTOFF_RECOVERY_HYSTERESIS_C,
 )
 from .models import LightIntensityMode, PriorityTier, RangeBand, SafetyEvent
 
@@ -77,8 +78,9 @@ def evaluate_photoperiod_window(
     hours_on: float,
     lock_light_off: bool = False,
     pre_dark_purge_minutes: float = DEFAULT_PRE_DARK_PURGE_MINUTES,
+    local_dt: datetime | None = None,
 ) -> PhotoperiodWindow:
-    """Reconcile wall-clock photoperiod state (reboot-safe across power outages)."""
+    """Reconcile photoperiod state (reboot-safe and DST-aware when ``local_dt`` is supplied)."""
     if lock_light_off or hours_on <= 0.0:
         return PhotoperiodWindow(
             is_lights_on=False,
@@ -97,6 +99,44 @@ def evaluate_photoperiod_window(
 
     on_duration_m = hours_on * 60.0
     dark_duration_m = _MINUTES_PER_DAY - on_duration_m
+
+    if local_dt is not None and local_dt.tzinfo is not None and local_dt.utcoffset() is not None:
+        tz = local_dt.tzinfo
+        now_utc = local_dt.astimezone(UTC)
+        today_on_utc = datetime.combine(local_dt.date(), lights_on_time, tzinfo=tz).astimezone(UTC)
+        if now_utc >= today_on_utc:
+            anchor_utc = today_on_utc
+            next_on_utc = datetime.combine(
+                local_dt.date() + timedelta(days=1),
+                lights_on_time,
+                tzinfo=tz,
+            ).astimezone(UTC)
+        else:
+            anchor_utc = datetime.combine(
+                local_dt.date() - timedelta(days=1),
+                lights_on_time,
+                tzinfo=tz,
+            ).astimezone(UTC)
+            next_on_utc = today_on_utc
+        elapsed_since_on = max(0.0, (now_utc - anchor_utc).total_seconds() / 60.0)
+        if elapsed_since_on < on_duration_m:
+            until_off = on_duration_m - elapsed_since_on
+            in_purge = pre_dark_purge_minutes > 0.0 and until_off <= pre_dark_purge_minutes
+            return PhotoperiodWindow(
+                is_lights_on=True,
+                minutes_into_period=round(elapsed_since_on, 3),
+                minutes_until_transition=round(until_off, 3),
+                in_pre_dark_purge=in_purge,
+            )
+        into_dark = elapsed_since_on - on_duration_m
+        until_on = max(0.0, (next_on_utc - now_utc).total_seconds() / 60.0)
+        return PhotoperiodWindow(
+            is_lights_on=False,
+            minutes_into_period=round(into_dark, 3),
+            minutes_until_transition=round(until_on, 3),
+            in_pre_dark_purge=False,
+        )
+
     elapsed_since_on = (time_to_minutes(local_time) - time_to_minutes(lights_on_time)) % (
         _MINUTES_PER_DAY
     )
@@ -140,6 +180,8 @@ def compute_light_schedule_decision(
     sunset_ramp_minutes: float = DEFAULT_SUNSET_RAMP_MINUTES,
     thermal_dim_start_c: float = DEFAULT_THERMAL_DIM_START_TEMP_C,
     thermal_critical_shutoff_c: float = DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C,
+    thermal_shutoff_latched: bool = False,
+    thermal_shutoff_recovery_hysteresis_c: float = DEFAULT_THERMAL_SHUTOFF_RECOVERY_HYSTERESIS_C,
     inspection_dim_pct: float | None = None,
 ) -> LightScheduleDecision:
     """Compute dead-zone-aware grow-light state, ramps, and P0/P1 thermal protection."""
@@ -147,7 +189,12 @@ def compute_light_schedule_decision(
         ppfd_target_dim_pct if intensity_mode is LightIntensityMode.PPFD_TARGET else None
     )
 
-    if canopy_temp_c is not None and canopy_temp_c >= thermal_critical_shutoff_c:
+    shutoff_threshold_c = (
+        thermal_critical_shutoff_c - max(0.0, thermal_shutoff_recovery_hysteresis_c)
+        if thermal_shutoff_latched
+        else thermal_critical_shutoff_c
+    )
+    if canopy_temp_c is not None and canopy_temp_c >= shutoff_threshold_c:
         return LightScheduleDecision(
             turn_on=False,
             level_pct=0.0,

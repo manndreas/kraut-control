@@ -429,7 +429,10 @@ def apply_phase_change(
     if was_flowering and not now_flowering:
         anchor = state.flower_started_at or state.counters.phase_started_at
         if anchor is not None and (now - anchor).total_seconds() >= 3600.0:
-            elapsed_days = max(1, int((now - anchor).total_seconds() // 86400) + 1)
+            whole_days = int((now - anchor).total_seconds() // 86400)
+            elapsed_days = (
+                max(1, whole_days + 1) if next_phase in POST_HARVEST_PHASES else whole_days
+            )
             state.completed_flower_days += elapsed_days
         state.flower_started_at = None
     elif now_flowering and state.flower_started_at is None:
@@ -479,11 +482,6 @@ def apply_set_phase_day(
     clamped_day = max(1, min(365, int(phase_day)))
     new_phase_start = now - timedelta(days=clamped_day - 1)
     prev = state.counters
-    run_start = (
-        min(prev.run_started_at, new_phase_start)
-        if prev.run_started_at is not None
-        else new_phase_start
-    )
     if state.active_phase in FLOWER_PHASES:
         if (
             state.flower_started_at is None
@@ -497,6 +495,12 @@ def apply_set_phase_day(
                 new_phase_start,
                 state.flower_started_at + delta,
             )
+    candidates = [new_phase_start]
+    if prev.run_started_at is not None:
+        candidates.append(prev.run_started_at)
+    if state.flower_started_at is not None:
+        candidates.append(state.flower_started_at)
+    run_start = min(candidates)
     if state.current_run_phase_history:
         last_rec = state.current_run_phase_history[-1]
         if last_rec.ended_at is None and last_rec.phase == state.active_phase.value:

@@ -378,12 +378,12 @@ def format_export_csv(growbox_exports: list[dict[str, Any]]) -> str:
             dli = stats.get("daily_light_integral") or {}
             writer.writerow(
                 {
-                    "growbox": gb_name,
-                    "run_id": run.get("run_id", ""),
+                    "growbox": _csv_safe_text(gb_name),
+                    "run_id": _csv_safe_text(run.get("run_id", "")),
                     "run_number": run.get("run_number", ""),
-                    "run_name": run.get("run_name") or "",
-                    "status": run.get("status", ""),
-                    "genetics_type": run.get("genetics_type") or "",
+                    "run_name": _csv_safe_text(run.get("run_name") or ""),
+                    "status": _csv_safe_text(run.get("status", "")),
+                    "genetics_type": _csv_safe_text(run.get("genetics_type") or ""),
                     "started_at": run.get("started_at") or "",
                     "finished_at": run.get("finished_at") or "",
                     "total_days": run.get("total_days", ""),
@@ -398,7 +398,7 @@ def format_export_csv(growbox_exports: list[dict[str, Any]]) -> str:
                     "estimated_cost": (
                         run["estimated_cost"] if run.get("estimated_cost") is not None else ""
                     ),
-                    "currency": run.get("currency") or "",
+                    "currency": _csv_safe_text(run.get("currency") or ""),
                     "average_stability_score": (
                         run["average_stability_score"]
                         if run.get("average_stability_score") is not None
@@ -415,11 +415,20 @@ def format_export_csv(growbox_exports: list[dict[str, Any]]) -> str:
                     "leaf_vpd_max": _csv_opt(vpd.get("max")),
                     "dli_mean": _csv_opt(dli.get("mean")),
                     "snapshot_count": len(run.get("snapshots") or ()),
-                    "timelapse_path": run.get("timelapse_path") or "",
-                    "notes": run.get("notes") or "",
+                    "timelapse_path": _csv_safe_text(run.get("timelapse_path") or ""),
+                    "notes": _csv_safe_text(run.get("notes") or ""),
                 }
             )
     return buf.getvalue()
+
+
+def _csv_safe_text(value: Any) -> str:
+    """Neutralize leading spreadsheet formula characters (CSV formula injection)."""
+    text = str(value) if value is not None else ""
+    stripped = text.lstrip(" ")
+    if stripped and stripped[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return f"'{text}"
+    return text
 
 
 async def async_save_export_file(
@@ -437,10 +446,9 @@ async def async_save_export_file(
     gb_slug = slugify(growbox_name) or "growbox"
     run_slug = slugify(run_label) or "run"
     stamp = now.strftime("%Y%m%d_%H%M%S")
-    filename = f"{gb_slug}_{run_slug}_{stamp}.{ext}"
+    base_name = f"{gb_slug}_{run_slug}_{stamp}"
 
     export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
-    target_path = (export_dir / filename).resolve()
 
     if export_format == EXPORT_FORMAT_MARKDOWN:
         serialized = format_export_markdown([payload])
@@ -449,13 +457,28 @@ async def async_save_export_file(
     else:
         serialized = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
 
-    await hass.async_add_executor_job(_write_text_file, target_path, serialized)
-    return str(target_path)
+    written_path = await hass.async_add_executor_job(
+        _write_unique_text_file,
+        export_dir,
+        base_name,
+        ext,
+        serialized,
+    )
+    return str(written_path)
 
 
-def _write_text_file(path: Path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8")
+def _write_unique_text_file(export_dir: Path, base_name: str, ext: str, content: str) -> Path:
+    export_dir.mkdir(parents=True, exist_ok=True)
+    suffix = 1
+    while True:
+        filename = f"{base_name}.{ext}" if suffix == 1 else f"{base_name}_{suffix}.{ext}"
+        candidate = (export_dir / filename).resolve()
+        try:
+            with candidate.open("x", encoding="utf-8") as fh:
+                fh.write(content)
+            return candidate
+        except FileExistsError:
+            suffix += 1
 
 
 def _archived_runs_for_state(state: StoredGrowboxState) -> list[LastRunSummary]:

@@ -88,6 +88,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Cleaner Dashboard Cards & Tabs:** Simplified dashboard card titles to avoid
   repeating the growbox name, added per-jar headings for multi-container curing
   setups, and displayed both icon and label on every dashboard tab.
+- **Interactive Repair Flows & Localization:** Missing-entity Repairs now allow
+  reconnecting across compatible Home Assistant domains (e.g. swapping a smart
+  plug `switch.*` for a native `humidifier.*`) and unbinding removed optional
+  entities directly. Irrigation lockout Repairs now show the affected zone and a
+  localized reason in the confirmation step and work even when the growbox entry
+  is temporarily unloaded, while empty-tank notices specify whether the
+  humidifier or dehumidifier needs attention.
+- **Cleaner Options & Entity UX:** Moved the tent-door debounce delay next to
+  the tent-door sensor in *Optional Auxiliary Sensors*, hid Autoflower light
+  hours on photoperiod growboxes, relaxed the leak-sensor picker to accept all
+  `binary_sensor` entities, validated that daily snapshots require a linked tent
+  camera, gated the *Reset irrigation lockout* button to active lockouts only,
+  and marked the reservoir EC sensor with Home Assistant's native `conductivity`
+  device class (`mS/cm`).
 
 ### Fixed
 
@@ -124,6 +138,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Home Assistant's debounced `async_delay_save`, while safety lockouts,
   irrigation state transitions, snapshots, manual holds, and lifecycle actions
   continue persisting immediately.
+- **Hardware & Dark-Period Safety:** Guaranteed `SwitchedDimmerAdapter` still
+  powers off the zero-watt relay even if the dimmer call fails; added a `3 °C`
+  recovery hysteresis to the `43 °C` thermal light cutoff to prevent rapid lamp
+  cycling; switched dry-running humidifiers/dehumidifiers off when an empty tank
+  is detected; froze PI exhaust integral accumulation during manual overrides
+  and reset it on tending pauses; stopped `SelectActuatorAdapter` from falling
+  back to the first active speed when no `off` option exists; evaluated the live
+  photoperiod window in `kraut_control.analyze_growbox` (and matched the user's
+  Home Assistant language); and accounted for DST transitions and tick-boundary
+  DLI clipping in the photoperiod scheduler.
+- **Flows, Lifecycle & Multi-Zone Hygiene:** Prevented duplicate subentry-name
+  crashes with type-scoped IDs, translated form errors, and auto-numbered
+  defaults (`Zone 2`, `Jar 2`); kept Lung-Room `unique_id` in sync on rename;
+  refreshed live state when Reconfigure reverts phase/mode to initial values;
+  stopped accidental phase bounces from double-counting flower days (and clamped
+  `run_started_at <= flower_started_at`); deduplicated multi-zone irrigation
+  safety Logbook entries per zone; and reported `ServiceNotFound` cleanly in
+  `HardwareAdapter`.
+- **Diagnostics, Exports, Climate & Frontend:** Redacted `camera_stream_url`
+  (including embedded RTSP credentials) from Diagnostics bundles; neutralized
+  spreadsheet formula prefixes in CSV exports and prevented same-second export
+  overwrites; hardened timelapse GIF generation with export-directory path
+  checks and bounded frame counts; inspected `hvac_modes` on Lung-Room
+  `climate.*` entities in Setup Advisor; aligned the growbox `climate` entity's
+  `OFF` state with read-only Advisor mode and added single-bound temperature
+  updates; refused Inspection Light explicitly in read-only Advisor mode;
+  omitted disabled entities from generated dashboards; improved Field Guide
+  ARIA tab navigation, live-value button gating, and localized language switch
+  accessibility label; and fixed a typo in the German reconfigure description.
 - **Snapshot Event-Loop Hygiene & Manifest Metadata:** Moved snapshot filename
   collision checks into the executor job, deduplicated phase-change lifecycle
   handling into `run_lifecycle.py` using `dataclasses.replace()`, and aligned

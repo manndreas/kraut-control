@@ -6,6 +6,7 @@
   "ui": {
     "title": "Kraut Field Guide",
     "subtitle": "Science-backed indoor cultivation reference",
+    "lang_selector_label": "Language",
     "tabs": {
       "diagnostics": "Diagnostics",
       "calculators": "Calculators",

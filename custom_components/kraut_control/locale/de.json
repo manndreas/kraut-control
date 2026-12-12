@@ -414,5 +414,20 @@
       "source_zone": "Zonen-Einstellung",
       "source_jar": "Glas-Einstellung"
     }
+  },
+  "repairs": {
+    "empty_tank_appliances": {
+      "humidifier": "Luftbefeuchter",
+      "dehumidifier": "Luftentfeuchter",
+      "both": "Be- & Entfeuchter",
+      "generic": "Be- oder Entfeuchter"
+    },
+    "lockout_reasons": {
+      "locked_leak": "Wasserleck erkannt",
+      "locked_empty_reservoir": "Wassertank leer",
+      "locked_daily_cap": "Tageslimit überschritten",
+      "locked_pulse_watchdog": "Impuls-Watchdog ausgelöst",
+      "locked_no_moisture_response": "kein Bodenfeuchte-Anstieg nach Bewässerung"
+    }
   }
 }

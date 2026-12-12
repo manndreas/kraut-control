@@ -414,5 +414,20 @@
       "source_zone": "Zone setting",
       "source_jar": "Jar setting"
     }
+  },
+  "repairs": {
+    "empty_tank_appliances": {
+      "humidifier": "Humidifier",
+      "dehumidifier": "Dehumidifier",
+      "both": "Humidifier & dehumidifier",
+      "generic": "Humidifier or dehumidifier"
+    },
+    "lockout_reasons": {
+      "locked_leak": "water leak detected",
+      "locked_empty_reservoir": "reservoir empty",
+      "locked_daily_cap": "daily runtime cap exceeded",
+      "locked_pulse_watchdog": "pulse watchdog tripped",
+      "locked_no_moisture_response": "no soil moisture rise after watering"
+    }
   }
 }

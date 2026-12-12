@@ -210,19 +210,30 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
 
             if self._is_reconfigure:
                 entry = self._get_reconfigure_entry()
-                await self._async_sync_reconfigured_store(entry)
+                store_changed = await self._async_sync_reconfigured_store(entry)
+                new_uid = config_entry_unique_id(name)
+                new_data = dict(self._draft)
+                entry_unchanged = (
+                    dict(entry.data) == new_data
+                    and entry.title == name
+                    and entry.unique_id == new_uid
+                )
+                if store_changed and entry_unchanged:
+                    runtime = getattr(entry, "runtime_data", None)
+                    if runtime is not None:
+                        await runtime.coordinator.async_refresh()
                 if entry.update_listeners:
                     return self.async_update_and_abort(
                         entry,
-                        unique_id=config_entry_unique_id(name),
+                        unique_id=new_uid,
                         title=name,
-                        data=dict(self._draft),
+                        data=new_data,
                     )
                 return self.async_update_reload_and_abort(
                     entry,
-                    unique_id=config_entry_unique_id(name),
+                    unique_id=new_uid,
                     title=name,
-                    data=dict(self._draft),
+                    data=new_data,
                     reload_even_if_entry_is_unchanged=False,
                 )
 
@@ -249,9 +260,12 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
             default_mode=fallback_mode,
         )
 
-    async def _async_sync_reconfigured_store(self, entry: ConfigEntry[Any]) -> None:
+    async def _async_sync_reconfigured_store(self, entry: ConfigEntry[Any]) -> bool:
         """Apply reconfigured mode, phase, or phase_day edits to persisted runtime state."""
-        store = KrautControlStore(self.hass, entry.entry_id)
+        runtime = getattr(entry, "runtime_data", None)
+        store = (
+            runtime.store if runtime is not None else KrautControlStore(self.hass, entry.entry_id)
+        )
         new_mode = OperatingMode(
             str(self._draft.get(CONF_OPERATING_MODE, OperatingMode.AUTOPILOT.value))
         )
@@ -299,3 +313,4 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
 
         if changed:
             await store.async_save(state)
+        return changed

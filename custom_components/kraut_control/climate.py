@@ -56,15 +56,15 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
 
     @property
     def hvac_mode(self) -> HVACMode:
-        """Return ``OFF`` in Standby, ``AUTO`` in Autopilot/Advisor."""
-        if self.coordinator.stored_state.operating_mode is OperatingMode.STANDBY:
-            return HVACMode.OFF
-        return HVACMode.AUTO
+        """Return ``AUTO`` only in Autopilot, and ``OFF`` in Standby or read-only Advisor."""
+        if self.coordinator.stored_state.operating_mode is OperatingMode.AUTOPILOT:
+            return HVACMode.AUTO
+        return HVACMode.OFF
 
     @property
     def hvac_action(self) -> HVACAction:
         """Map ``ControllerStatus`` and active commands to Home Assistant ``HVACAction``."""
-        if self.coordinator.stored_state.operating_mode is OperatingMode.STANDBY:
+        if self.coordinator.stored_state.operating_mode is not OperatingMode.AUTOPILOT:
             return HVACAction.OFF
         res = self.coordinator.data.result
         status = res.status
@@ -165,6 +165,10 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
             desired_mid = (
                 float(kwargs[ATTR_TARGET_TEMP_LOW]) + float(kwargs[ATTR_TARGET_TEMP_HIGH])
             ) / 2.0
+        elif ATTR_TARGET_TEMP_LOW in kwargs:
+            desired_mid = band.midpoint + (float(kwargs[ATTR_TARGET_TEMP_LOW]) - band.low)
+        elif ATTR_TARGET_TEMP_HIGH in kwargs:
+            desired_mid = band.midpoint + (float(kwargs[ATTR_TARGET_TEMP_HIGH]) - band.high)
         elif ATTR_TEMPERATURE in kwargs:
             desired_mid = float(kwargs[ATTR_TEMPERATURE])
         else:

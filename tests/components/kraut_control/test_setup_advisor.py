@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, time, timedelta
+from pathlib import Path
 from types import MappingProxyType
+from typing import Any
 
 import pytest
 from homeassistant.components.fan import FanEntityFeature
@@ -520,3 +522,115 @@ async def test_start_new_run_auto_export_preserves_previous_unmet_demand(
     assert any(
         r["code"] == "add_dehumidifier" for r in exported["setup_advisor"]["recommendations"]
     )
+
+
+async def test_diagnostics_redaction_csv_formula_safety_and_trv_hvac_modes(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify camera_stream_url redaction, CSV formula escaping, unique filenames, & TRV hvac_modes."""
+    from custom_components.kraut_control.const import CONF_CAMERA_STREAM_URL, EXPORT_FORMAT_CSV
+    from custom_components.kraut_control.diagnostics import async_get_config_entry_diagnostics
+    from custom_components.kraut_control.export import async_save_export_file, format_export_csv
+
+    hass.config.config_dir = str(tmp_path)
+
+    # 1) Diagnostics redacts camera_stream_url (e.g. RTSP credentials)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="Diag Tent",
+        data={
+            CONF_NAME: "Diag Tent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+        },
+        options={
+            CONF_CAMERA_STREAM_URL: "rtsp://admin:s3cr3t@192.168.1.50:554/stream1",
+        },
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "TRV Room",
+                "unique_id": "lung_room:trv_room",
+                "data": MappingProxyType(
+                    {
+                        CONF_ROOM_NAME: "TRV Room",
+                        CONF_ROOM_TEMP_SENSORS: ["sensor.rt"],
+                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rh"],
+                        CONF_ROOM_CLIMATE: "climate.radiator_trv",
+                    }
+                ),
+            }
+        ],
+    )
+    entry.add_to_hass(hass)
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    assert "s3cr3t" not in str(diag)
+    assert diag["entry"]["options"][CONF_CAMERA_STREAM_URL] == "**REDACTED**"
+
+    # 2) Setup Advisor inspects room_climate hvac_modes: heat-only TRV does NOT count as cooling
+    hass.states.async_set(
+        "climate.radiator_trv",
+        "heat",
+        {"hvac_modes": ["off", "heat"]},
+    )
+    rep_trv = evaluate_setup_advisor(
+        hass,
+        entry,
+        unmet_demand=UnmetDemandCounters(observed_hours=80.0, unmet_cooling_hours=10.0),
+        active_phase=GrowthPhase.EARLY_FLOWER,
+    )
+    caps_trv = {c.key: c for c in rep_trv.capabilities}
+    assert caps_trv["heating"].tier == TIER_VARIABLE
+    assert caps_trv["cooling"].tier == TIER_NONE
+
+    # Climate with no hvac_modes attribute still falls back cleanly
+    hass.states.async_set("climate.radiator_trv", "heat", {})
+    caps_fallback = {c.key: c for c in build_capability_matrix(hass, entry)}
+    assert caps_fallback["cooling"].tier == TIER_VARIABLE
+
+    # 3) CSV formula neutralization & collision-safe same-second export filenames
+    sample_payload: dict[str, Any] = {
+        "growbox": {"name": "=CMD|' /C calc'!A0"},
+        "runs": [
+            {
+                "run_id": "run-001",
+                "run_number": 1,
+                "run_name": "+SUM(A1:A2)",
+                "status": "finished",
+                "genetics_type": "photoperiod",
+                "total_days": 70,
+                "flower_days": 50,
+                "total_energy_kwh": 100.0,
+                "notes": '@HYPERLINK("http://evil")',
+                "statistics": {},
+                "snapshots": [],
+            }
+        ],
+    }
+    csv_out = format_export_csv([sample_payload])
+    assert "'=CMD" in csv_out
+    assert "'+SUM(A1:A2)" in csv_out
+    assert "'@HYPERLINK" in csv_out
+
+    ts = datetime(2026, 12, 12, 12, 0, 0, tzinfo=UTC)
+    p1 = await async_save_export_file(
+        hass,
+        growbox_name="Diag Tent",
+        run_label="run-001",
+        export_format=EXPORT_FORMAT_CSV,
+        payload=sample_payload,
+        now_utc=ts,
+    )
+    p2 = await async_save_export_file(
+        hass,
+        growbox_name="Diag Tent",
+        run_label="run-001",
+        export_format=EXPORT_FORMAT_CSV,
+        payload=sample_payload,
+        now_utc=ts,
+    )
+    assert p1 != p2
+    assert p2.endswith("_2.csv")

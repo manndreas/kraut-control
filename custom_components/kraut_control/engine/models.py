@@ -34,6 +34,7 @@ from ..const import (
     DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS,
     DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C,
     DEFAULT_THERMAL_DIM_START_TEMP_C,
+    DEFAULT_THERMAL_SHUTOFF_RECOVERY_HYSTERESIS_C,
     DEFAULT_WINDOW_OPEN_DELAY_SECONDS,
 )
 
@@ -434,6 +435,7 @@ class ControllerConfig:
     nominal_ppfd_umol: float = DEFAULT_NOMINAL_PPFD_UMOL
     thermal_dim_start_c: float = DEFAULT_THERMAL_DIM_START_TEMP_C
     thermal_critical_shutoff_c: float = DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C
+    thermal_shutoff_recovery_hysteresis_c: float = DEFAULT_THERMAL_SHUTOFF_RECOVERY_HYSTERESIS_C
     min_exhaust_pct: float = DEFAULT_MIN_ODOR_EXHAUST_PCT
     max_exhaust_pct: float = DEFAULT_MAX_EXHAUST_PCT
     carbon_filter_installed: bool = DEFAULT_CARBON_FILTER_INSTALLED
@@ -528,6 +530,7 @@ class PersistentCounters:
     run_stability_sum_hours: float = 0.0
     run_stability_hours: float = 0.0
     ppfd_target_dim_pct: float | None = None
+    thermal_shutoff_latched: bool = False
     unmet_demand: UnmetDemandCounters = field(default_factory=UnmetDemandCounters)
 
 
@@ -548,6 +551,7 @@ class TickSnapshot:
     curing_containers: tuple[CuringContainerSnapshot, ...] = ()
     maintenance_pause_until: datetime | None = None
     inspection_light_until: datetime | None = None
+    local_dt: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

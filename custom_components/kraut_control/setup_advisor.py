@@ -217,6 +217,20 @@ def _subentries_of(entry: ConfigEntry[Any], sub_type: str) -> list[ConfigSubentr
     return [sub for sub in entry.subentries.values() if sub.subentry_type == sub_type]
 
 
+def _climate_supports_mode(hass: HomeAssistant, entity_id: str | None, mode: str) -> bool:
+    """Return True if ``climate.*`` entity supports ``mode`` (or modes are unavailable)."""
+    if not entity_id:
+        return False
+    state = hass.states.get(entity_id)
+    if state is None:
+        return True
+    raw_modes = state.attributes.get("hvac_modes")
+    if not isinstance(raw_modes, (list, tuple, set, frozenset)) or not raw_modes:
+        return True
+    normalized = {str(m).strip().lower() for m in raw_modes}
+    return mode in normalized or "heat_cool" in normalized
+
+
 def _location_details(tent_eid: str | None, room_eid: str | None) -> tuple[DetailSpec, ...]:
     if tent_eid and room_eid:
         return (DetailSpec("location_both"),)
@@ -285,6 +299,8 @@ def build_capability_matrix(
     # 6. Cooling (tent + Lung Room climate / shading)
     tent_cool = _opt_str(data.get(CONF_COOLER))
     room_clim = _opt_str(lung_sub.data.get(CONF_ROOM_CLIMATE)) if lung_sub else None
+    room_clim_cool = room_clim if _climate_supports_mode(hass, room_clim, "cool") else None
+    room_clim_heat = room_clim if _climate_supports_mode(hass, room_clim, "heat") else None
     raw_shades = lung_sub.data.get(CONF_SHADING_COVERS) if lung_sub else None
     has_shades = isinstance(raw_shades, (list, tuple)) and any(
         isinstance(c, str) and c.strip() for c in raw_shades
@@ -292,14 +308,14 @@ def build_capability_matrix(
     cool_tier = _best_tier(
         [
             _entity_control_tier(hass, tent_cool),
-            _entity_control_tier(hass, room_clim),
+            _entity_control_tier(hass, room_clim_cool),
             TIER_ON_OFF if has_shades else TIER_NONE,
         ]
     )
     cool_details: list[DetailSpec] = []
     if tent_cool:
         cool_details.append(DetailSpec("tent_ac"))
-    if room_clim:
+    if room_clim_cool:
         cool_details.append(DetailSpec("room_ac"))
     if has_shades:
         cool_details.append(DetailSpec("shading_covers"))
@@ -307,7 +323,7 @@ def build_capability_matrix(
     # 7. Heating (tent + Lung Room climate)
     tent_heat = _opt_str(data.get(CONF_HEATER))
     heat_tier = _best_tier(
-        [_entity_control_tier(hass, tent_heat), _entity_control_tier(hass, room_clim)]
+        [_entity_control_tier(hass, tent_heat), _entity_control_tier(hass, room_clim_heat)]
     )
 
     # 8. Irrigation
@@ -380,7 +396,7 @@ def build_capability_matrix(
         CapabilityItem("dehumidification", dehum_tier, _location_details(tent_dehum, room_dehum)),
         CapabilityItem("humidification", hum_tier, _location_details(tent_hum, room_hum)),
         CapabilityItem("cooling", cool_tier, tuple(cool_details)),
-        CapabilityItem("heating", heat_tier, _location_details(tent_heat, room_clim)),
+        CapabilityItem("heating", heat_tier, _location_details(tent_heat, room_clim_heat)),
         CapabilityItem("irrigation", irr_tier, irr_details),
         CapabilityItem("lung_room", lr_tier, lr_details),
         CapabilityItem(

@@ -186,6 +186,7 @@
           'run_stability_sum_hours': 0.0,
           'run_started_at': '2026-11-19T12:00:00+00:00',
           'stability_score_ema': 93.14,
+          'thermal_shutoff_latched': False,
           'unmet_demand': dict({
             'observed_hours': 0.0,
             'unmet_cooling_hours': 0.0,
@@ -344,6 +345,7 @@
           'tent_door_open_delay_seconds': 10.0,
           'thermal_critical_shutoff_c': 43.0,
           'thermal_dim_start_c': 31.0,
+          'thermal_shutoff_recovery_hysteresis_c': 3.0,
           'window_open_delay_seconds': 30.0,
         }),
         'counters': dict({
@@ -363,6 +365,7 @@
           'run_stability_sum_hours': 0.0,
           'run_started_at': '2026-11-19T12:00:00+00:00',
           'stability_score_ema': 100.0,
+          'thermal_shutoff_latched': False,
           'unmet_demand': dict({
             'observed_hours': 0.0,
             'unmet_cooling_hours': 0.0,
@@ -392,6 +395,7 @@
           'zone': 'growbox',
         }),
         'inspection_light_until': None,
+        'local_dt': '2026-12-09T04:00:00-08:00',
         'local_time': '04:00:00',
         'lung_room': dict({
           'co2_ppm': None,
@@ -505,6 +509,7 @@
         'run_stability_sum_hours': 0.0,
         'run_started_at': '2026-11-19T12:00:00+00:00',
         'stability_score_ema': 93.14,
+        'thermal_shutoff_latched': False,
         'unmet_demand': dict({
           'observed_hours': 0.0,
           'unmet_cooling_hours': 0.0,
@@ -1936,7 +1941,6 @@
                     'entities': dict({
                       'condensation_risk': 'binary_sensor.snapshot_growbox_condensation_mold_risk',
                       'dli': 'sensor.snapshot_growbox_daily_light_integral_dli',
-                      'dp_spread': 'sensor.snapshot_growbox_leaf_dew_point_spread',
                       'drying_eq': 'binary_sensor.snapshot_growbox_drying_equilibrium_reached',
                       'jars': list([
                         dict({
@@ -2464,7 +2468,7 @@
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,
-    'state': 'unknown',
+    'state': 'unavailable',
   })
 # ---
 # name: test_platform_entity_snapshots[button][button.main_bed_water_now_bounded_pulse-entry]

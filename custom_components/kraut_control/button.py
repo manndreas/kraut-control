@@ -127,6 +127,14 @@ class KrautControlResetIrrigationLockoutButton(KrautControlEntity, ButtonEntity)
         )
         self._subentry_id = subentry.subentry_id
 
+    @property
+    def available(self) -> bool:
+        """Enable lockout reset only while this irrigation zone has an active safety lockout."""
+        if not super().available or self.coordinator.data is None:
+            return False
+        rt = self.coordinator.data.irrigation_zones.get(self._subentry_id)
+        return rt is not None and rt.result.state.locked_status is not None
+
     async def async_press(self) -> None:
         """Clear latched irrigation lockout after grower inspection."""
         await self.coordinator.async_clear_zone_lockout(self._subentry_id)

@@ -399,9 +399,7 @@ class SelectActuatorAdapter(HardwareAdapter):
                 )
                 if off_opt is not None:
                     return off_opt, active
-                if self._role is ActuatorRole.GROW_LIGHT:
-                    return None, active
-                return opts[0], tuple(opts[1:])
+                return None, active
         return self._off_option, self._active_options
 
     def _find_off_option(self, opts: list[str]) -> str | None:

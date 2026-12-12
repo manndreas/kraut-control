@@ -896,17 +896,25 @@ class KrautControlFieldGuideCard extends HTMLElement {
     `;
   }
 
+  _hasReadableLiveValues(activeCtx) {
+    const live = activeCtx ? this._readLive(activeCtx) : null;
+    const fallback = this._config.live_telemetry || {};
+    const candidates = [
+      live?.temp ?? fallback.air_temp_c,
+      live?.rh ?? fallback.rh_pct,
+      live?.ppfd ?? fallback.ppfd,
+      live?.roomTemp ?? fallback.room_temp_c,
+      live?.roomRh ?? fallback.room_rh_pct,
+    ];
+    return candidates.some((val) => Number.isFinite(val));
+  }
+
   _renderCalculators(loc) {
     const t = loc.ui;
     const activeCtx = this._activeTent();
     const st = computeCalculatorState(this._calcInputs(), loc, activeCtx);
     const { sep, isRev, metrics: m, mix } = st;
-    const hasLive = Boolean(
-      activeCtx ||
-        (this._config.live_telemetry &&
-          typeof this._config.live_telemetry === "object" &&
-          Object.keys(this._config.live_telemetry).length > 0),
-    );
+    const hasLive = this._hasReadableLiveValues(activeCtx);
     const liveBtn = hasLive
       ? `<button class="mini-btn" id="btn-load-live">⚡ ${esc(t.calc_load_live)}</button>`
       : "";
@@ -1498,11 +1506,12 @@ class KrautControlFieldGuideCard extends HTMLElement {
       body = this._renderChapters(loc);
     }
 
-    const tabsHtml = ["diagnostics", "calculators", "targets", "chapters"]
-      .map(
-        (key) =>
-          `<button class="tab-btn ${this._tab === key ? "active" : ""}" role="tab" aria-selected="${this._tab === key ? "true" : "false"}" data-tab="${key}">${esc(t.tabs[key])}</button>`,
-      )
+    const tabKeys = ["diagnostics", "calculators", "targets", "chapters"];
+    const tabsHtml = tabKeys
+      .map((key) => {
+        const active = this._tab === key;
+        return `<button class="tab-btn ${active ? "active" : ""}" id="tab-${key}" role="tab" aria-selected="${active ? "true" : "false"}" aria-controls="panel-${key}" tabindex="${active ? "0" : "-1"}" data-tab="${key}">${esc(t.tabs[key])}</button>`;
+      })
       .join("");
 
     this._appEl.innerHTML = `
@@ -1523,7 +1532,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
                     .join("")}</select>`
                 : ""
             }
-            <div class="lang-switch" role="group" aria-label="Language">
+            <div class="lang-switch" role="group" aria-label="${esc(t.lang_selector_label || "Language")}">
               ${this._availableLocales()
                 .map(
                   (code) =>
@@ -1534,7 +1543,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
           </div>
         </div>
         <div class="tab-bar" role="tablist">${tabsHtml}</div>
-        ${body}
+        <div id="panel-${esc(this._tab)}" role="tabpanel" aria-labelledby="tab-${esc(this._tab)}">${body}</div>
         <div class="card-footer">
           <span>${esc(t.footer_prefix)}</span>
           <a class="footer-link" href="https://github.com/sponsors/manndreas" target="_blank" rel="noopener noreferrer">${esc(t.footer_sponsors)}</a>
@@ -1603,6 +1612,24 @@ class KrautControlFieldGuideCard extends HTMLElement {
   _bindDelegatedEvents() {
     const root = this.shadowRoot;
     if (!root) return;
+
+    root.addEventListener("keydown", (ev) => {
+      const tabBtn = ev.target?.closest?.('button[role="tab"]');
+      if (!tabBtn) return;
+      const keys = ["diagnostics", "calculators", "targets", "chapters"];
+      const idx = keys.indexOf(tabBtn.getAttribute("data-tab") || "");
+      if (idx < 0) return;
+      let nextIdx = -1;
+      if (ev.key === "ArrowRight") nextIdx = (idx + 1) % keys.length;
+      else if (ev.key === "ArrowLeft") nextIdx = (idx - 1 + keys.length) % keys.length;
+      else if (ev.key === "Home") nextIdx = 0;
+      else if (ev.key === "End") nextIdx = keys.length - 1;
+      if (nextIdx < 0) return;
+      ev.preventDefault();
+      this._tab = keys[nextIdx];
+      this._render();
+      root.getElementById(`tab-${keys[nextIdx]}`)?.focus();
+    });
 
     root.addEventListener("click", (ev) => {
       const target = ev.target?.closest?.("button");

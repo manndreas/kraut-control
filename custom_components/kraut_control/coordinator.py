@@ -291,7 +291,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self._last_snapshot_failure_utc: datetime | None = None
         self._activity_debouncer = ActivityDebouncer()
         self._logged_safety_codes: set[str] = set()
-        self._logged_irrigation_safety_codes: set[str] = set()
+        self._logged_irrigation_safety_codes: set[tuple[str, str]] = set()
         self._logged_manual_holds: set[str] = set(state.manual_holds)
 
         lung_sub = self.lung_room_subentry
@@ -470,29 +470,47 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         await self.store.async_save(self.stored_state)
         await self.async_refresh()
 
+    def is_currently_lights_on(self) -> bool:
+        """Evaluate the live photoperiod window right now (never relies on cached ticks)."""
+        local_now = dt_util.as_local(dt_util.utcnow())
+        targets = self._build_effective_targets()
+        cfg = self._build_controller_config()
+        return evaluate_photoperiod_window(
+            local_now.time(),
+            lights_on_time=cfg.lights_on_time,
+            hours_on=targets.hours_on,
+            lock_light_off=targets.lock_light_off,
+            local_dt=local_now,
+        ).is_lights_on
+
     async def async_trigger_inspection_light(self, *, minutes: float = 10.0) -> None:
         """Temporarily turn on gentle inspection lighting (e.g. for checking drying buds).
 
-        Refused during a guarded photoperiod flowering dark period.
+        Refused in read-only Advisor mode and during a guarded photoperiod flowering dark period.
         """
+        growbox_name = str(self.entry.data.get(CONF_NAME, self.entry.title or DEFAULT_NAME))
+        if self.stored_state.operating_mode is OperatingMode.ADVISOR:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="advisor_mode_inspection_blocked",
+                translation_placeholders={"growbox": growbox_name},
+            )
         targets = self._build_effective_targets()
         if targets.dark_period_light_leak_guard:
             cfg = self._build_controller_config()
+            local_now = dt_util.as_local(dt_util.utcnow())
             photo_win = evaluate_photoperiod_window(
-                dt_util.as_local(dt_util.utcnow()).time(),
+                local_now.time(),
                 lights_on_time=cfg.lights_on_time,
                 hours_on=targets.hours_on,
                 lock_light_off=targets.lock_light_off,
+                local_dt=local_now,
             )
             if not photo_win.is_lights_on:
                 raise ServiceValidationError(
                     translation_domain=DOMAIN,
                     translation_key="dark_period_inspection_blocked",
-                    translation_placeholders={
-                        "growbox": str(
-                            self.entry.data.get(CONF_NAME, self.entry.title or DEFAULT_NAME)
-                        )
-                    },
+                    translation_placeholders={"growbox": growbox_name},
                 )
         self.stored_state.inspection_light_until = dt_util.utcnow() + timedelta(
             minutes=max(1.0, minutes)
@@ -748,6 +766,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             lights_on_time=cfg.lights_on_time,
             hours_on=targets.hours_on,
             lock_light_off=targets.lock_light_off,
+            local_dt=local_dt,
         )
         if not photo_win.is_lights_on:
             if targets.dark_period_light_leak_guard:
@@ -915,6 +934,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             hours_on=targets.hours_on,
             lock_light_off=targets.lock_light_off,
             pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
+            local_dt=local_dt,
         )
 
         growbox_env, temp_res, rh_res = self._read_growbox_zone(
@@ -943,6 +963,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             curing_containers=jars,
             maintenance_pause_until=self.stored_state.maintenance_pause_until,
             inspection_light_until=self.stored_state.inspection_light_until,
+            local_dt=local_dt,
         )
 
         result = evaluate_tick(snapshot, growbox_id=self.entry.entry_id)
@@ -1239,14 +1260,15 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 )
         self._logged_safety_codes = active_high_codes
 
-        # P0/P1 irrigation-zone safety events (rising edge on each zone device)
-        active_irr_codes: set[str] = set()
+        # P0/P1 irrigation-zone safety events (rising edge per zone device)
+        active_irr_codes: set[tuple[str, str]] = set()
         for z_id, rt in irrigation_runtimes.items():
             for ev in rt.result.safety_events:
                 if not ev.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
                     continue
-                active_irr_codes.add(ev.code)
-                if ev.code not in self._logged_irrigation_safety_codes:
+                irr_key = (z_id, ev.code)
+                active_irr_codes.add(irr_key)
+                if irr_key not in self._logged_irrigation_safety_codes:
                     z_dev_id, z_status_eid = resolve_device_and_status_entity(
                         self.hass,
                         entry_id=self.entry.entry_id,

@@ -360,6 +360,45 @@ def test_encode_snapshot_jpeg_and_timelapse_gif_generation(tmp_path: Path) -> No
     with Image.open(tmp_path / out_small) as gif_small:
         assert gif_small.size == (200, 150)
 
+    # Path traversal outside export_dir is rejected for both source & output, & max_frames subsamples
+    outside = tmp_path.parent / "escaped_snap.jpg"
+    outside.write_bytes(encode_snapshot_jpeg(rgb_webp))
+    try:
+        assert (
+            build_timelapse_gif(
+                tmp_path,
+                ["../escaped_snap.jpg", "snapshots/tent/run-001/day001.jpg"],
+                "snapshots/tent/run-001/escape_src.gif",
+            )
+            is None
+        )
+        assert (
+            build_timelapse_gif(
+                tmp_path,
+                ["snapshots/tent/run-001/day001.jpg", "snapshots/tent/run-001/day002.jpg"],
+                "../escape_out.gif",
+            )
+            is None
+        )
+    finally:
+        outside.unlink(missing_ok=True)
+
+    out_sub = build_timelapse_gif(
+        tmp_path,
+        [
+            "snapshots/tent/run-001/day001.jpg",
+            "snapshots/tent/run-001/day002.jpg",
+            "snapshots/tent/run-001/small.jpg",
+            "snapshots/tent/run-001/day001.jpg",
+            "snapshots/tent/run-001/day002.jpg",
+        ],
+        "snapshots/tent/run-001/timelapse_capped.gif",
+        max_frames=3,
+    )
+    assert out_sub == "snapshots/tent/run-001/timelapse_capped.gif"
+    with Image.open(tmp_path / out_sub) as gif_cap:
+        assert getattr(gif_cap, "n_frames", 1) == 3
+
 
 async def test_fetch_camera_bytes_and_capture_errors(hass: HomeAssistant, tmp_path: Path) -> None:
     """Verify image.*, camera.*, unsupported domains, and corrupt payload handling."""

@@ -261,3 +261,26 @@ async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(
     assert isinstance(second, dict)
     assert second["ai_task_entity"] == "ai_task.override_model"
     assert entry2.entry_id == "01KRAUTAITENT00000000002"
+
+    # 8) Live dark-period race guard (clock moved past lights-off WITHOUT refreshing cached tick!)
+    #    plus German HA language instructs AI to respond in German!
+    freezer.move_to("2026-06-15T12:00:00+00:00")
+    await entry.runtime_data.coordinator.async_refresh()
+    assert entry.runtime_data.coordinator.data.result.is_lights_on is True
+    freezer.move_to("2026-06-15T18:00:05+00:00")  # 5s past 18:00 lights-off, tick NOT refreshed!
+    hass.config.language = "de"
+    resp_race = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ANALYZE_GROWBOX,
+        {
+            ATTR_ENTITY_ID: "sensor.ai_tent_controller_status",
+            "include_camera": True,
+            "include_statistics": False,
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(resp_race, dict)
+    assert resp_race["camera_attached"] is False
+    assert resp_race["camera_skipped_reason"] == "dark_period_guard"
+    assert "Respond in German." in str(ai_calls[-1]["instructions"])

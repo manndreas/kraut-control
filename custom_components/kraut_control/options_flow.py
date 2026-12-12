@@ -17,6 +17,7 @@ from .const import (
     CONF_CAMERA_VIEW,
     CONF_CO2_SENSOR,
     CONF_DEHUMIDIFIER_POWER_SENSOR,
+    CONF_GENETICS_TYPE,
     CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_INITIAL_PHASE,
     CONF_IR_LEAF_TEMP_SENSOR,
@@ -32,6 +33,7 @@ from .const import (
     CONF_RUN_NOTES,
     CONF_SAVE_EXPORT,
     CONF_TENT_CAMERA,
+    CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
     CONF_TENT_DOOR_SENSOR,
     DEFAULT_AUTO_EXPORT_ON_FINISH,
     DEFAULT_PHASE_DAY,
@@ -111,7 +113,10 @@ class KrautControlOptionsFlow(OptionsFlow):
 
         return self.async_show_form(
             step_id="tuning",
-            data_schema=build_options_tuning_schema(self.config_entry.options),
+            data_schema=build_options_tuning_schema(
+                self.config_entry.options,
+                genetics_type=str(self.config_entry.data.get(CONF_GENETICS_TYPE, "")),
+            ),
         )
 
     async def async_step_auxiliary_sensors(
@@ -127,6 +132,10 @@ class KrautControlOptionsFlow(OptionsFlow):
                     cleaned[key] = flat[key]
                 else:
                     cleaned.pop(key, None)
+            if CONF_TENT_DOOR_OPEN_DELAY_SECONDS in flat:
+                cleaned[CONF_TENT_DOOR_OPEN_DELAY_SECONDS] = int(
+                    flat[CONF_TENT_DOOR_OPEN_DELAY_SECONDS]
+                )
             if CONF_LUX_TO_PPFD_FACTOR in flat:
                 cleaned[CONF_LUX_TO_PPFD_FACTOR] = float(flat[CONF_LUX_TO_PPFD_FACTOR])
             return self.async_create_entry(title="", data=cleaned)
@@ -141,26 +150,32 @@ class KrautControlOptionsFlow(OptionsFlow):
         user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
         """Configure optional tent camera, WebRTC streaming, snapshots, and timelapse GIFs."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            cleaned = dict(self.config_entry.options)
-            if user_input.get(CONF_TENT_CAMERA):
-                cleaned[CONF_TENT_CAMERA] = user_input[CONF_TENT_CAMERA]
+            per_day = int(user_input[CONF_CAMERA_SNAPSHOTS_PER_DAY])
+            if per_day > 0 and not user_input.get(CONF_TENT_CAMERA):
+                errors[CONF_TENT_CAMERA] = "camera_required_for_snapshots"
             else:
-                cleaned.pop(CONF_TENT_CAMERA, None)
-            cleaned[CONF_CAMERA_VIEW] = str(user_input[CONF_CAMERA_VIEW])
-            cleaned[CONF_CAMERA_CARD_TYPE] = str(user_input[CONF_CAMERA_CARD_TYPE])
-            raw_stream = user_input.get(CONF_CAMERA_STREAM_URL)
-            if isinstance(raw_stream, str) and raw_stream.strip():
-                cleaned[CONF_CAMERA_STREAM_URL] = raw_stream.strip()
-            else:
-                cleaned.pop(CONF_CAMERA_STREAM_URL, None)
-            cleaned[CONF_CAMERA_SNAPSHOTS_PER_DAY] = int(user_input[CONF_CAMERA_SNAPSHOTS_PER_DAY])
-            cleaned[CONF_CAMERA_TIMELAPSE_GIF] = bool(user_input[CONF_CAMERA_TIMELAPSE_GIF])
-            return self.async_create_entry(title="", data=cleaned)
+                cleaned = dict(self.config_entry.options)
+                if user_input.get(CONF_TENT_CAMERA):
+                    cleaned[CONF_TENT_CAMERA] = user_input[CONF_TENT_CAMERA]
+                else:
+                    cleaned.pop(CONF_TENT_CAMERA, None)
+                cleaned[CONF_CAMERA_VIEW] = str(user_input[CONF_CAMERA_VIEW])
+                cleaned[CONF_CAMERA_CARD_TYPE] = str(user_input[CONF_CAMERA_CARD_TYPE])
+                raw_stream = user_input.get(CONF_CAMERA_STREAM_URL)
+                if isinstance(raw_stream, str) and raw_stream.strip():
+                    cleaned[CONF_CAMERA_STREAM_URL] = raw_stream.strip()
+                else:
+                    cleaned.pop(CONF_CAMERA_STREAM_URL, None)
+                cleaned[CONF_CAMERA_SNAPSHOTS_PER_DAY] = per_day
+                cleaned[CONF_CAMERA_TIMELAPSE_GIF] = bool(user_input[CONF_CAMERA_TIMELAPSE_GIF])
+                return self.async_create_entry(title="", data=cleaned)
 
         return self.async_show_form(
             step_id="camera",
-            data_schema=build_options_camera_schema(self.config_entry.options),
+            data_schema=build_options_camera_schema(user_input or self.config_entry.options),
+            errors=errors,
         )
 
     async def async_step_manage_run(

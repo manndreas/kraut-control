@@ -115,7 +115,7 @@
       },
       "reconfigure": {
         "title": "Growbox neu konfigurieren (1/3 — Basisdaten)",
-        "description": "Name, Hauptsoren im Zelt, Genetik oder aktuelle Phase anpassen.",
+        "description": "Name, Hauptsensoren im Zelt, Genetik oder aktuelle Phase anpassen.",
         "data": {
           "name": "Name der Growbox",
           "temp_sensors": "Zelt-Temperatursensor(en)",
@@ -252,19 +252,17 @@
             }
           },
           "expert_offsets": {
-            "name": "Experten-Offsets & Verzögerungen",
-            "description": "Blatttemperatur-Offsets für Tag/Nacht, minimaler LED-Dimmwert und Entprellzeit des Zelttür-Kontakts.",
+            "name": "Experten-Offsets",
+            "description": "Blatttemperatur-Offsets für Tag/Nacht und minimaler LED-Dimmwert.",
             "data": {
               "day_leaf_temp_offset_c": "Blatttemperatur-Offset am Tag",
               "night_leaf_temp_offset_c": "Blatttemperatur-Offset in der Nacht",
-              "min_dim_percent": "Minimale LED-Dimmstufe",
-              "tent_door_open_delay_seconds": "Entprellzeit für Zelttür-Kontakt"
+              "min_dim_percent": "Minimale LED-Dimmstufe"
             },
             "data_description": {
               "day_leaf_temp_offset_c": "Transpirationskühlung unter LED ohne IR-Blattsensor (typisch -1,5 °C).",
               "night_leaf_temp_offset_c": "Blattoffset bei Licht aus mit geschlossenen Stomata (typisch 0,0 °C).",
-              "min_dim_percent": "Kleinster Dimmwert oberhalb der Abschalt-/Flackergrenze des LED-Treibers.",
-              "tent_door_open_delay_seconds": "Sekunden, die die Zelttür offen stehen muss, bevor der Pflegemodus Aktoren umschaltet."
+              "min_dim_percent": "Kleinster Dimmwert oberhalb der Abschalt-/Flackergrenze des LED-Treibers."
             }
           },
           "dashboard_export": {
@@ -291,6 +289,7 @@
         "data": {
           "ir_leaf_temp_sensor": "IR-Blatttemperatursensor",
           "tent_door_sensor": "Zelttür- / Reißverschluss-Kontaktsensor",
+          "tent_door_open_delay_seconds": "Entprellzeit für Zelttür-Kontakt",
           "leak_sensor": "Wasserleck-Sensor am Boden",
           "ppfd_sensor": "PPFD- / Lux-Lichtsensor am Blätterdach",
           "co2_sensor": "Zelt-CO2-Sensor",
@@ -300,6 +299,7 @@
         "data_description": {
           "ir_leaf_temp_sensor": "Direkter Infrarot-Blattsensor (automatisch auf ±5 °C um Lufttemperatur begrenzt).",
           "tent_door_sensor": "Meldet Störlicht in der Blüte-Dunkelphase und aktiviert optional den Pflegemodus.",
+          "tent_door_open_delay_seconds": "Sekunden, die die Zelttür offen stehen muss, bevor der Pflegemodus Aktoren umschaltet.",
           "leak_sensor": "Sperrt bei Feuchteerkennung sofort alle Bewässerungspumpen und Ventile.",
           "ppfd_sensor": "Misst die Lichtintensität (PPFD oder automatisch umgerechnete Lux) für DLI und optionale PPFD-Regelung.",
           "co2_sensor": "Erfasst die CO2-Konzentration im Zelt in ppm.",
@@ -383,6 +383,9 @@
           "save_export": "Speichert sofort einen Backup-Bericht (inkl. Home-Assistant-Langzeitstatistiken) auf der Festplatte."
         }
       }
+    },
+    "error": {
+      "camera_required_for_snapshots": "Bitte zuerst eine Zelt-Kamera auswählen, bevor tägliche Report-Snapshots aktiviert werden."
     }
   },
   "config_subentries": {
@@ -592,6 +595,7 @@
       },
       "error": {
         "invalid_name": "Bitte einen gültigen Zonennamen eingeben.",
+        "name_already_exists": "Eine Bewässerungszone mit diesem Namen existiert für diese Growbox bereits.",
         "moisture_sensor_required": "Bitte einen Bodenfeuchtesensor für den Bodenfeuchte-Autopiloten auswählen.",
         "watchdog_below_pulse": "Der Impuls-Watchdog muss größer oder gleich der Einzelimpulsdauer sein.",
         "daily_cap_below_pulse": "Das Tageslimit muss größer oder gleich der Einzelimpulsdauer sein."
@@ -674,6 +678,7 @@
       },
       "error": {
         "invalid_name": "Bitte einen gültigen Rezeptnamen eingeben.",
+        "name_already_exists": "Ein Phasen-Rezept mit diesem Namen existiert für diese Growbox bereits.",
         "min_above_max": "Der Maximalwert muss größer oder gleich dem Minimalwert sein."
       },
       "abort": {
@@ -721,7 +726,8 @@
         }
       },
       "error": {
-        "invalid_name": "Bitte einen gültigen Behälternamen eingeben."
+        "invalid_name": "Bitte einen gültigen Behälternamen eingeben.",
+        "name_already_exists": "Ein Curing-Behälter mit diesem Namen existiert für diese Growbox bereits."
       },
       "abort": {
         "reconfigure_successful": "Curing-Behälter wurde aktualisiert."
@@ -1275,15 +1281,20 @@
       "fix_flow": {
         "step": {
           "init": {
-            "title": "Fehlende Entität neu zuordnen",
-            "description": "Die Entität `{entity_id}` existiert nicht mehr in Home Assistant. Wähle die Ersatz-Entität aus, um KrautControl automatisch zu aktualisieren.",
+            "title": "Fehlende Entität neu zuordnen oder entfernen",
+            "description": "Die Entität `{entity_id}` existiert nicht mehr in Home Assistant. Wähle eine kompatible Ersatz-Entität aus — oder entferne sie, falls sie optional ist — um KrautControl automatisch zu aktualisieren.",
             "data": {
-              "replacement_entity": "Ersatz-Entität"
+              "replacement_entity": "Ersatz-Entität",
+              "remove_entity": "Optionale Entität stattdessen entfernen"
             },
             "data_description": {
-              "replacement_entity": "Neue Home-Assistant-Entität, die den umbenannten oder ersetzten Sensor bzw. Aktor übernimmt."
+              "replacement_entity": "Neue Home-Assistant-Entität für den umbenannten oder getauschten Sensor bzw. Aktor (kompatible Domains zulässig).",
+              "remove_entity": "Diese optionale Entität ohne Ersatz aus KrautControl lösen."
             }
           }
+        },
+        "error": {
+          "replacement_or_remove_required": "Bitte eine Ersatz-Entität auswählen oder das Entfernen für diese optionale Entität aktivieren."
         },
         "abort": {
           "entry_not_found": "Der Growbox-Konfigurationseintrag wurde nicht gefunden."
@@ -1298,12 +1309,18 @@
             "title": "Controller-Port auf manuelle HA-Steuerung stellen",
             "description": "`{entity_id}` läuft aktuell in einem internen Automatikmodus (Auto/VPD/Schedule). Bestätigen, um auf `On` umzuschalten, damit KrautControl konfliktfrei regeln kann."
           }
+        },
+        "error": {
+          "mode_switch_failed": "Der Controller-Port konnte nicht umgeschaltet werden. Bitte prüfen, ob der Controller erreichbar ist, und erneut versuchen."
+        },
+        "abort": {
+          "entry_not_found": "Der Growbox-Konfigurationseintrag wurde nicht gefunden."
         }
       }
     },
     "empty_appliance_tank": {
-      "title": "{growbox}: Wassertank von Be-/Entfeuchter vermutlich leer",
-      "description": "Ein eingeschalteter Be- oder Entfeuchter nimmt nahezu 0 W Leistung auf. Bitte Wassertank nachfüllen bzw. leeren — diese Meldung verschwindet automatisch, sobald wieder normale Leistung fließt."
+      "title": "{growbox}: Tank von {appliance} vermutlich leer oder voll",
+      "description": "{appliance} ist eingeschaltet, nimmt aber nahezu 0 W Leistung auf. Bitte Wassertank nachfüllen bzw. leeren — diese Meldung verschwindet automatisch, sobald wieder normaler Betrieb erkannt wird."
     },
     "irrigation_zone_lockout": {
       "title": "{growbox}: Bewässerungszone {zone} gesperrt ({reason})",
@@ -1311,7 +1328,7 @@
         "step": {
           "init": {
             "title": "Bewässerungs-Sicherheitssperre zurücksetzen",
-            "description": "Bitte Tropfer, Sitz des Bodenfeuchtesensors, Tankfüllstand und Zeltboden prüfen, bevor die Sperre aufgehoben wird."
+            "description": "Zone `{zone}` ist gesperrt ({reason}). Bitte Tropfer, Sitz des Bodenfeuchtesensors, Tankfüllstand und Zeltboden prüfen, bevor die Sperre aufgehoben wird."
           }
         },
         "abort": {
@@ -1332,6 +1349,9 @@
     },
     "dark_period_inspection_blocked": {
       "message": "Inspektionslicht in {growbox} abgelehnt: Die Dunkelphase der photoperiodischen Blüte muss ununterbrochen bleiben. Nutze stattdessen ein grünes Arbeitslicht."
+    },
+    "advisor_mode_inspection_blocked": {
+      "message": "Inspektionslicht in {growbox} abgelehnt: Der Berater-Modus (Advisor) arbeitet streng im Nur-Lesen-Betrieb und schaltet keine Grow-Lampen. Bitte zuerst auf Autopilot oder Standby wechseln."
     },
     "dark_period_flowering_snapshot_blocked": {
       "message": "Kamera-Snapshot in {growbox} abgelehnt: Die Dunkelphase der photoperiodischen Blüte muss selbst mit allow_dark ununterbrochen bleiben."

@@ -667,8 +667,15 @@ async def test_irrigation_subentry_entities_water_now_and_lockout_reset_in_ha(
 
     # Verify capability-driven sensors on the Bed 1 child device
     assert hass.states.get("sensor.bed_1_irrigation_status") is not None
+    ec_state = hass.states.get("sensor.bed_1_reservoir_ec")
+    assert ec_state is not None
+    assert float(ec_state.state) == pytest.approx(2.1)
+    assert ec_state.attributes.get("device_class") == "conductivity"
+    assert ec_state.attributes.get("unit_of_measurement") == "mS/cm"
+    # Lockout reset button is unavailable while no safety lockout is active
+    reset_btn_idle = hass.states.get("button.bed_1_reset_irrigation_lockout")
+    assert reset_btn_idle is not None and reset_btn_idle.state == "unavailable"
     assert float(hass.states.get("sensor.bed_1_soil_moisture").state) == pytest.approx(54.0)  # type: ignore[union-attr]
-    assert float(hass.states.get("sensor.bed_1_reservoir_ec").state) == pytest.approx(2.1)  # type: ignore[union-attr]
     assert float(hass.states.get("sensor.bed_1_reservoir_ph").state) == pytest.approx(5.9)  # type: ignore[union-attr]
     assert (
         float(hass.states.get("sensor.bed_1_reservoir_water_temperature").state)  # type: ignore[union-attr]

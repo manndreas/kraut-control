@@ -341,11 +341,14 @@ async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssis
         {"next_step_id": "tuning"},
     )
     assert tuning_form.get("step_id") == "tuning"
+    # Photoperiod tents intentionally hide autoflower_hours_on in the Tuning schema
+    tuning_schema = tuning_form.get("data_schema")
+    assert tuning_schema is not None
+    assert CONF_AUTOFLOWER_HOURS_ON not in {k.schema for k in tuning_schema.schema}
     tuning_done = await hass.config_entries.options.async_configure(
         str(tuning_form["flow_id"]),
         {
             CONF_FUSION_STRATEGY: "canopy_priority",
-            CONF_AUTOFLOWER_HOURS_ON: 20.0,
             CONF_PROPAGATION_DOME_USED: True,
             CONF_MANUAL_HOLD_MINUTES: 45,
             CONF_ELECTRICITY_PRICE_PER_KWH: 0.34,
@@ -1315,3 +1318,328 @@ async def test_unloaded_options_lifecycle_and_shared_lung_room_repair_sync(
     assert reloaded.counters.lifetime_energy_kwh == 42.5
     assert reloaded.run_counter >= 2
     assert len(reloaded.run_history) >= 1
+
+
+async def test_subentry_duplicate_names_options_ux_reconfigure_and_flower_days(
+    hass: HomeAssistant,
+) -> None:
+    """Verify subentry duplicate errors, dynamic defaults, options UX, and lifecycle fixes."""
+    from datetime import UTC, datetime, timedelta
+
+    from custom_components.kraut_control.const import (
+        CONF_CAMERA_SNAPSHOTS_PER_DAY,
+        CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
+    )
+    from custom_components.kraut_control.engine import GrowthPhase
+    from custom_components.kraut_control.run_lifecycle import (
+        apply_phase_change,
+        apply_set_phase_day,
+    )
+    from custom_components.kraut_control.store import StoredGrowboxState
+
+    # 1) Autoflower tent exposes autoflower_hours_on in Tuning; camera rejects snapshots w/o cam
+    init_af = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    s2 = await hass.config_entries.flow.async_configure(
+        str(init_af["flow_id"]),
+        {
+            CONF_NAME: "Autoflower Tent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_GENETICS_TYPE: "autoflower",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 1,
+        },
+    )
+    s3 = await hass.config_entries.flow.async_configure(str(s2["flow_id"]), {})
+    await hass.config_entries.flow.async_configure(
+        str(s3["flow_id"]), {CONF_OPERATING_MODE: "autopilot"}
+    )
+    await hass.async_block_till_done()
+    af_entry = hass.config_entries.async_entries(DOMAIN)[-1]
+
+    opt_m = await hass.config_entries.options.async_init(af_entry.entry_id)
+    af_tune = await hass.config_entries.options.async_configure(
+        str(opt_m["flow_id"]), {"next_step_id": "tuning"}
+    )
+    await hass.config_entries.options.async_configure(
+        str(af_tune["flow_id"]),
+        {CONF_AUTOFLOWER_HOURS_ON: 20.0},
+    )
+    await hass.async_block_till_done()
+    assert af_entry.options[CONF_AUTOFLOWER_HOURS_ON] == 20.0
+
+    # Tent door debounce delay saved via auxiliary_sensors
+    opt_m2 = await hass.config_entries.options.async_init(af_entry.entry_id)
+    aux_f = await hass.config_entries.options.async_configure(
+        str(opt_m2["flow_id"]), {"next_step_id": "auxiliary_sensors"}
+    )
+    await hass.config_entries.options.async_configure(
+        str(aux_f["flow_id"]),
+        {CONF_TENT_DOOR_OPEN_DELAY_SECONDS: 25},
+    )
+    await hass.async_block_till_done()
+    assert af_entry.options[CONF_TENT_DOOR_OPEN_DELAY_SECONDS] == 25
+
+    # Camera snapshots > 0 without tent_camera yields form error
+    opt_m3 = await hass.config_entries.options.async_init(af_entry.entry_id)
+    cam_f = await hass.config_entries.options.async_configure(
+        str(opt_m3["flow_id"]), {"next_step_id": "camera"}
+    )
+    cam_err = await hass.config_entries.options.async_configure(
+        str(cam_f["flow_id"]),
+        {CONF_CAMERA_SNAPSHOTS_PER_DAY: "2"},
+    )
+    assert cam_err.get("errors") == {CONF_TENT_CAMERA: "camera_required_for_snapshots"}
+
+    # 2) Subentry duplicate name detection (user + reconfigure) & dynamic default ("Zone 2", "Jar 2")
+    z1_init = await hass.config_entries.subentries.async_init(
+        (af_entry.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(z1_init["flow_id"]),
+        {
+            CONF_ZONE_NAME: "Zone 1",
+            CONF_IRRIGATION_ACTUATOR: "switch.pump1",
+            CONF_SUBSTRATE_TYPE: "standard_soil",
+            CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+            CONF_INTERVAL_HOURS: 24,
+            CONF_PULSE_SECONDS: 15,
+            CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
+            CONF_DAILY_MAX_SECONDS: 180,
+        },
+    )
+    await hass.async_block_till_done()
+
+    z2_init = await hass.config_entries.subentries.async_init(
+        (af_entry.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    z2_schema = z2_init.get("data_schema")
+    assert z2_schema is not None
+    z2_markers = {k.schema: k for k in z2_schema.schema}
+    assert z2_markers[CONF_ZONE_NAME].default() == "Zone 2"
+    z2_dup = await hass.config_entries.subentries.async_configure(
+        str(z2_init["flow_id"]),
+        {
+            CONF_ZONE_NAME: "Zone 1",
+            CONF_IRRIGATION_ACTUATOR: "switch.pump2",
+            CONF_SUBSTRATE_TYPE: "standard_soil",
+            CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+            CONF_INTERVAL_HOURS: 24,
+            CONF_PULSE_SECONDS: 15,
+            CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
+            CONF_DAILY_MAX_SECONDS: 180,
+        },
+    )
+    assert z2_dup.get("errors") == {CONF_ZONE_NAME: "name_already_exists"}
+    await hass.config_entries.subentries.async_configure(
+        str(z2_init["flow_id"]),
+        {
+            CONF_ZONE_NAME: "Zone 2",
+            CONF_IRRIGATION_ACTUATOR: "switch.pump2",
+            CONF_SUBSTRATE_TYPE: "standard_soil",
+            CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+            CONF_INTERVAL_HOURS: 24,
+            CONF_PULSE_SECONDS: 15,
+            CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
+            CONF_DAILY_MAX_SECONDS: 180,
+        },
+    )
+    await hass.async_block_till_done()
+    zones = [
+        s for s in af_entry.subentries.values() if s.subentry_type == SUBENTRY_TYPE_IRRIGATION_ZONE
+    ]
+    z2_rec = await hass.config_entries.subentries.async_init(
+        (af_entry.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
+        context={"source": config_entries.SOURCE_RECONFIGURE, "subentry_id": zones[1].subentry_id},
+    )
+    z2_rec_dup = await hass.config_entries.subentries.async_configure(
+        str(z2_rec["flow_id"]),
+        {**zones[1].data, CONF_ZONE_NAME: "Zone 1"},
+    )
+    assert z2_rec_dup.get("errors") == {CONF_ZONE_NAME: "name_already_exists"}
+
+    # Phase recipe & curing container duplicate checks + cross-type name reuse allowed cleanly!
+    r1 = await hass.config_entries.subentries.async_init(
+        (af_entry.entry_id, SUBENTRY_TYPE_PHASE_RECIPE),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(r1["flow_id"]),
+        {
+            CONF_RECIPE_NAME: "Zone 1",
+            CONF_BASE_PHASE: "early_flower",
+            CONF_PHOTOPERIOD_HOURS_ON: 12.0,
+            CONF_DAY_TEMP_LOW_C: 23.0,
+            CONF_DAY_TEMP_HIGH_C: 25.0,
+            CONF_NIGHT_TEMP_LOW_C: 19.0,
+            CONF_NIGHT_TEMP_HIGH_C: 21.0,
+            CONF_TARGET_RH_LOW_PCT: 48.0,
+            CONF_TARGET_RH_HIGH_PCT: 54.0,
+            CONF_TARGET_VPD_LOW_KPA: 1.1,
+            CONF_TARGET_VPD_HIGH_KPA: 1.4,
+        },
+    )
+    await hass.async_block_till_done()
+    r2 = await hass.config_entries.subentries.async_init(
+        (af_entry.entry_id, SUBENTRY_TYPE_PHASE_RECIPE),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    r2_dup = await hass.config_entries.subentries.async_configure(
+        str(r2["flow_id"]),
+        {
+            CONF_RECIPE_NAME: "Zone 1",
+            CONF_BASE_PHASE: "early_flower",
+            CONF_PHOTOPERIOD_HOURS_ON: 12.0,
+            CONF_DAY_TEMP_LOW_C: 23.0,
+            CONF_DAY_TEMP_HIGH_C: 25.0,
+            CONF_NIGHT_TEMP_LOW_C: 19.0,
+            CONF_NIGHT_TEMP_HIGH_C: 21.0,
+            CONF_TARGET_RH_LOW_PCT: 48.0,
+            CONF_TARGET_RH_HIGH_PCT: 54.0,
+            CONF_TARGET_VPD_LOW_KPA: 1.1,
+            CONF_TARGET_VPD_HIGH_KPA: 1.4,
+        },
+    )
+    assert r2_dup.get("errors") == {CONF_RECIPE_NAME: "name_already_exists"}
+    await hass.config_entries.subentries.async_configure(
+        str(r2["flow_id"]),
+        {
+            CONF_RECIPE_NAME: "Recipe 2",
+            CONF_BASE_PHASE: "early_flower",
+            CONF_PHOTOPERIOD_HOURS_ON: 12.0,
+            CONF_DAY_TEMP_LOW_C: 23.0,
+            CONF_DAY_TEMP_HIGH_C: 25.0,
+            CONF_NIGHT_TEMP_LOW_C: 19.0,
+            CONF_NIGHT_TEMP_HIGH_C: 21.0,
+            CONF_TARGET_RH_LOW_PCT: 48.0,
+            CONF_TARGET_RH_HIGH_PCT: 54.0,
+            CONF_TARGET_VPD_LOW_KPA: 1.1,
+            CONF_TARGET_VPD_HIGH_KPA: 1.4,
+        },
+    )
+    await hass.async_block_till_done()
+    recipes = [
+        s for s in af_entry.subentries.values() if s.subentry_type == SUBENTRY_TYPE_PHASE_RECIPE
+    ]
+    r2_rec = await hass.config_entries.subentries.async_init(
+        (af_entry.entry_id, SUBENTRY_TYPE_PHASE_RECIPE),
+        context={
+            "source": config_entries.SOURCE_RECONFIGURE,
+            "subentry_id": recipes[1].subentry_id,
+        },
+    )
+    r2_rec_dup = await hass.config_entries.subentries.async_configure(
+        str(r2_rec["flow_id"]), {**recipes[1].data, CONF_RECIPE_NAME: "Zone 1"}
+    )
+    assert r2_rec_dup.get("errors") == {CONF_RECIPE_NAME: "name_already_exists"}
+
+    j1 = await hass.config_entries.subentries.async_init(
+        (af_entry.entry_id, SUBENTRY_TYPE_CURING_CONTAINER),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(j1["flow_id"]),
+        {
+            CONF_CONTAINER_NAME: "Jar 1",
+            CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar1",
+            CONF_BURP_ALERT_RH_PCT: 64.0,
+        },
+    )
+    await hass.async_block_till_done()
+    j2 = await hass.config_entries.subentries.async_init(
+        (af_entry.entry_id, SUBENTRY_TYPE_CURING_CONTAINER),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    j2_schema = j2.get("data_schema")
+    assert j2_schema is not None
+    assert {k.schema: k for k in j2_schema.schema}[CONF_CONTAINER_NAME].default() == "Jar 2"
+    j2_dup = await hass.config_entries.subentries.async_configure(
+        str(j2["flow_id"]),
+        {
+            CONF_CONTAINER_NAME: "Jar 1",
+            CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar2",
+            CONF_BURP_ALERT_RH_PCT: 64.0,
+        },
+    )
+    assert j2_dup.get("errors") == {CONF_CONTAINER_NAME: "name_already_exists"}
+    await hass.config_entries.subentries.async_configure(
+        str(j2["flow_id"]),
+        {
+            CONF_CONTAINER_NAME: "Jar 2",
+            CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar2",
+            CONF_BURP_ALERT_RH_PCT: 64.0,
+        },
+    )
+    await hass.async_block_till_done()
+    jars = [
+        s for s in af_entry.subentries.values() if s.subentry_type == SUBENTRY_TYPE_CURING_CONTAINER
+    ]
+    j2_rec = await hass.config_entries.subentries.async_init(
+        (af_entry.entry_id, SUBENTRY_TYPE_CURING_CONTAINER),
+        context={"source": config_entries.SOURCE_RECONFIGURE, "subentry_id": jars[1].subentry_id},
+    )
+    j2_rec_dup = await hass.config_entries.subentries.async_configure(
+        str(j2_rec["flow_id"]),
+        {
+            CONF_CONTAINER_NAME: "Jar 1",
+            CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar2",
+            CONF_BURP_ALERT_RH_PCT: 64.0,
+        },
+    )
+    assert j2_rec_dup.get("errors") == {CONF_CONTAINER_NAME: "name_already_exists"}
+
+    # 3) Reconfigure reverting phase back to original entry.data refreshes live coordinator
+    coord = af_entry.runtime_data.coordinator
+    await coord.async_select_phase_option("late_flower")
+    assert coord.stored_state.active_phase is GrowthPhase.LATE_FLOWER
+    rc1 = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": af_entry.entry_id},
+    )
+    rc2 = await hass.config_entries.flow.async_configure(
+        str(rc1["flow_id"]),
+        {
+            CONF_NAME: "Autoflower Tent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_GENETICS_TYPE: "autoflower",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 1,
+        },
+    )
+    rc3 = await hass.config_entries.flow.async_configure(str(rc2["flow_id"]), {})
+    await hass.config_entries.flow.async_configure(
+        str(rc3["flow_id"]), {CONF_OPERATING_MODE: "autopilot"}
+    )
+    await hass.async_block_till_done()
+    assert coord.data.snapshot.targets.phase is GrowthPhase.EARLY_VEG
+
+    # 4) Flower-day bounce does NOT double-count +1 day, and set_phase_day keeps run_start <= flower_start
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    st = StoredGrowboxState(active_phase=GrowthPhase.EARLY_FLOWER)
+    st.flower_started_at = now - timedelta(days=20, hours=4)
+    st.counters = st.counters.__class__(
+        run_started_at=now - timedelta(days=30),
+        phase_started_at=now - timedelta(days=10),
+    )
+    apply_phase_change(st, now=now, next_phase=GrowthPhase.EARLY_VEG)
+    assert st.completed_flower_days == 20
+    apply_phase_change(st, now=now + timedelta(seconds=10), next_phase=GrowthPhase.EARLY_FLOWER)
+    assert st.completed_flower_days == 20
+    assert st.flower_started_at == now + timedelta(seconds=10)
+
+    # Shifting phase_day earlier than run_started_at clamps run_started_at <= flower_started_at
+    st2 = StoredGrowboxState(active_phase=GrowthPhase.LATE_FLOWER)
+    st2.flower_started_at = now - timedelta(days=25)
+    st2.counters = st2.counters.__class__(
+        run_started_at=now - timedelta(days=28),
+        phase_started_at=now - timedelta(days=5),
+    )
+    apply_set_phase_day(st2, now=now, phase_day=15)
+    assert st2.flower_started_at is not None
+    assert st2.counters.run_started_at is not None
+    assert st2.counters.run_started_at <= st2.flower_started_at

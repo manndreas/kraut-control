@@ -19,6 +19,7 @@ from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import (
     PERCENTAGE,
     EntityCategory,
+    UnitOfConductivity,
     UnitOfEnergy,
     UnitOfPressure,
     UnitOfTemperature,
@@ -785,7 +786,8 @@ IRRIGATION_SOIL_MOISTURE_DESCRIPTION = KrautControlIrrigationSensorDescription(
 IRRIGATION_EC_DESCRIPTION = KrautControlIrrigationSensorDescription(
     key="reservoir_ec",
     translation_key="reservoir_ec",
-    native_unit_of_measurement="mS/cm",
+    device_class=SensorDeviceClass.CONDUCTIVITY,
+    native_unit_of_measurement=UnitOfConductivity.MILLISIEMENS_PER_CM,
     state_class=SensorStateClass.MEASUREMENT,
     suggested_display_precision=2,
     value_fn=lambda rt: rt.telemetry.ec_ms_cm,

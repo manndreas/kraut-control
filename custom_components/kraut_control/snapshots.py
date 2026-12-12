@@ -124,6 +124,9 @@ def _encode_and_write_unique_jpeg(
     return rel_path
 
 
+MAX_TIMELAPSE_FRAMES: int = 120
+
+
 def build_timelapse_gif(
     export_dir: Path,
     snapshot_rel_paths: Sequence[str],
@@ -131,14 +134,26 @@ def build_timelapse_gif(
     *,
     max_width: int = TIMELAPSE_MAX_WIDTH,
     frame_duration_ms: int = TIMELAPSE_FRAME_DURATION_MS,
+    max_frames: int = MAX_TIMELAPSE_FRAMES,
 ) -> str | None:
     """Build an animated timelapse GIF from ``>= 2`` chronological JPEG snapshots."""
+    base_dir = export_dir.resolve()
+    target_path = (base_dir / output_rel_path).resolve()
+    if not target_path.is_relative_to(base_dir):
+        _LOGGER.warning("Refusing timelapse output path outside export dir: %s", output_rel_path)
+        return None
+
+    selected_paths: Sequence[str] = snapshot_rel_paths
+    if max_frames >= 2 and len(snapshot_rel_paths) > max_frames:
+        step = (len(snapshot_rel_paths) - 1) / float(max_frames - 1)
+        selected_paths = [snapshot_rel_paths[round(i * step)] for i in range(max_frames)]
+
     frames: list[Image.Image] = []
     target_size: tuple[int, int] | None = None
 
-    for rel in snapshot_rel_paths:
-        src = (export_dir / rel).resolve()
-        if not src.is_file():
+    for rel in selected_paths:
+        src = (base_dir / rel).resolve()
+        if not src.is_relative_to(base_dir) or not src.is_file():
             continue
         try:
             with Image.open(src) as opened:
@@ -156,13 +171,15 @@ def build_timelapse_gif(
                     else ImageOps.fit(rgb, target_size, method=Image.Resampling.LANCZOS)
                 )
                 frames.append(fitted.convert("P", palette=Image.Palette.ADAPTIVE))
+                if fitted is not rgb:
+                    fitted.close()
+                rgb.close()
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("Skipping unreadable snapshot %s for timelapse: %s", src, err)
 
     if len(frames) < 2:
         return None
 
-    target_path = (export_dir / output_rel_path).resolve()
     target_path.parent.mkdir(parents=True, exist_ok=True)
     frames[0].save(
         target_path,
@@ -173,6 +190,8 @@ def build_timelapse_gif(
         loop=0,
         optimize=True,
     )
+    for frame in frames:
+        frame.close()
     return output_rel_path
 
 

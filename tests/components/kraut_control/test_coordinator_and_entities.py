@@ -1425,3 +1425,79 @@ async def test_service_failure_isolation_priority_order_delayed_save_and_lung_ro
 
     await hass.config_entries.async_unload(entry_b.entry_id)
     assert coord_a._domain_arbiter.has_config_mismatch(coord_a._room_key) is False
+
+
+async def test_climate_advisor_off_single_temp_bounds_and_advisor_inspection_guard(
+    hass: HomeAssistant,
+) -> None:
+    """Verify Climate Advisor=OFF, single-bound temp updates, & Advisor inspection light refusal."""
+    from homeassistant.exceptions import ServiceValidationError
+
+    from custom_components.kraut_control.engine import OperatingMode
+
+    hass.states.async_set("sensor.adv_clim_t", "24.0")
+    hass.states.async_set("sensor.adv_clim_h", "55.0")
+    hass.states.async_set("light.adv_clim_led", "on")
+
+    s1 = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    fid = str(s1["flow_id"])
+    await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_NAME: "Advisor Climate Tent",
+            CONF_TEMP_SENSORS: ["sensor.adv_clim_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.adv_clim_h"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 3,
+        },
+    )
+    await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_GROW_LIGHT: "light.adv_clim_led",
+            CONF_LIGHTS_ON_TIME: "00:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+        },
+    )
+    done = await hass.config_entries.flow.async_configure(
+        fid,
+        {CONF_OPERATING_MODE: "advisor"},
+    )
+    entry = done.get("result")
+    assert entry is not None
+    coord = entry.runtime_data.coordinator
+    clim_id = "climate.advisor_climate_tent_climate"
+
+    # 1) Advisor mode shows OFF / OFF on ClimateEntity (never falsely claims AUTO)
+    st_adv = _require_state(hass, clim_id)
+    assert st_adv.state == HVACMode.OFF
+    assert st_adv.attributes.get("hvac_action") == HVACAction.OFF
+
+    # 2) Inspection light button refuses with translated error in Advisor mode
+    with pytest.raises(ServiceValidationError) as adv_err:
+        await hass.services.async_call(
+            "button",
+            "press",
+            {ATTR_ENTITY_ID: "button.advisor_climate_tent_inspection_light_10_min"},
+            blocking=True,
+        )
+    assert adv_err.value.translation_key == "advisor_mode_inspection_blocked"
+    assert coord.stored_state.inspection_light_until is None
+
+    # 3) Single-bound target_temp_low and target_temp_high adjust offsets instead of being ignored
+    await coord.async_set_operating_mode(OperatingMode.AUTOPILOT)
+    assert _require_state(hass, clim_id).state == HVACMode.AUTO
+    clim_entity = hass.data["entity_components"][CLIMATE_DOMAIN].get_entity(clim_id)
+    assert clim_entity is not None
+    orig_low = float(_require_state(hass, clim_id).attributes["target_temp_low"])
+    await clim_entity.async_set_temperature(**{ATTR_TARGET_TEMP_LOW: orig_low + 1.0})
+    assert float(_require_state(hass, clim_id).attributes["target_temp_low"]) == pytest.approx(
+        orig_low + 1.0
+    )
+    cur_high = float(_require_state(hass, clim_id).attributes["target_temp_high"])
+    await clim_entity.async_set_temperature(**{ATTR_TARGET_TEMP_HIGH: cur_high - 1.5})
+    assert float(_require_state(hass, clim_id).attributes["target_temp_high"]) == pytest.approx(
+        cur_high - 1.5
+    )

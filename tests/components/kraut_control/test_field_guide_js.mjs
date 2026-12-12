@@ -275,4 +275,17 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
   });
   await new Promise((r) => setTimeout(r, 20));
   assert.ok(card._appEl.innerHTML.includes("Kraut-Praxis-Guide"));
+  assert.ok(card._appEl.innerHTML.includes('aria-label="Sprache"'));
+  assert.ok(card._appEl.innerHTML.includes('role="tabpanel"'));
+  assert.ok(card._appEl.innerHTML.includes('aria-controls="panel-chapters"'));
+
+  // Calculators: hide "Load live tent values" when active tent has no readable telemetry (tentB),
+  // and show it when readable telemetry exists (tentA)
+  card._tab = "calculators";
+  card._selectedTentIdx = 1;
+  card._render();
+  assert.ok(!card._appEl.innerHTML.includes('id="btn-load-live"'));
+  card._selectedTentIdx = 0;
+  card._render();
+  assert.ok(card._appEl.innerHTML.includes('id="btn-load-live"'));
 });

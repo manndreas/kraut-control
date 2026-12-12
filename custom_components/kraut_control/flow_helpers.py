@@ -6,7 +6,6 @@ from collections.abc import Mapping
 from typing import Any
 
 import probatio as vol
-from homeassistant.components.binary_sensor import BinarySensorDeviceClass
 from homeassistant.components.fan import FanEntityFeature
 from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.const import CONF_NAME, UnitOfTemperature, UnitOfTime
@@ -434,7 +433,11 @@ def build_step_climate_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     return vol.Schema(fields)
 
 
-def build_options_tuning_schema(defaults: Mapping[str, Any]) -> vol.Schema:
+def build_options_tuning_schema(
+    defaults: Mapping[str, Any],
+    *,
+    genetics_type: str | None = None,
+) -> vol.Schema:
     """Options form 1: Core tuning plus collapsible quiet hours, expert offsets, and dashboard."""
     raw_quiet = defaults.get(SECTION_QUIET_HOURS)
     quiet_defaults: Mapping[str, Any] = raw_quiet if isinstance(raw_quiet, Mapping) else defaults
@@ -451,13 +454,6 @@ def build_options_tuning_schema(defaults: Mapping[str, Any]) -> vol.Schema:
         != DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C
         or float(expert_defaults.get(CONF_MIN_DIM_PERCENT, DEFAULT_MIN_DIM_PERCENT))
         != DEFAULT_MIN_DIM_PERCENT
-        or int(
-            expert_defaults.get(
-                CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
-                DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS,
-            )
-        )
-        != DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS
     )
 
     raw_dash = defaults.get(SECTION_DASHBOARD_EXPORT)
@@ -481,30 +477,35 @@ def build_options_tuning_schema(defaults: Mapping[str, Any]) -> vol.Schema:
         != DEFAULT_AUTO_EXPORT_ON_FINISH
     )
 
-    return vol.Schema(
-        {
-            vol.Required(
-                CONF_FUSION_STRATEGY,
-                default=defaults.get(CONF_FUSION_STRATEGY, FusionStrategy.AVERAGE.value),
-            ): selector.SelectSelector(
-                selector.SelectSelectorConfig(
-                    options=[f.value for f in FusionStrategy],
-                    translation_key="fusion_strategy",
-                    mode=selector.SelectSelectorMode.DROPDOWN,
-                )
-            ),
+    fields: dict[Any, Any] = {
+        vol.Required(
+            CONF_FUSION_STRATEGY,
+            default=defaults.get(CONF_FUSION_STRATEGY, FusionStrategy.AVERAGE.value),
+        ): selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=[f.value for f in FusionStrategy],
+                translation_key="fusion_strategy",
+                mode=selector.SelectSelectorMode.DROPDOWN,
+            )
+        ),
+    }
+    if genetics_type != GeneticsType.PHOTOPERIOD.value:
+        fields[
             vol.Required(
                 CONF_AUTOFLOWER_HOURS_ON,
                 default=float(defaults.get(CONF_AUTOFLOWER_HOURS_ON, DEFAULT_AUTOFLOWER_HOURS_ON)),
-            ): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=12.0,
-                    max=24.0,
-                    step=1.0,
-                    unit_of_measurement=UnitOfTime.HOURS,
-                    mode=selector.NumberSelectorMode.BOX,
-                )
-            ),
+            )
+        ] = selector.NumberSelector(
+            selector.NumberSelectorConfig(
+                min=12.0,
+                max=24.0,
+                step=1.0,
+                unit_of_measurement=UnitOfTime.HOURS,
+                mode=selector.NumberSelectorMode.BOX,
+            )
+        )
+    fields.update(
+        {
             vol.Required(
                 CONF_PROPAGATION_DOME_USED,
                 default=bool(defaults.get(CONF_PROPAGATION_DOME_USED, False)),
@@ -650,23 +651,6 @@ def build_options_tuning_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                                 mode=selector.NumberSelectorMode.BOX,
                             )
                         ),
-                        vol.Required(
-                            CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
-                            default=int(
-                                expert_defaults.get(
-                                    CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
-                                    DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS,
-                                )
-                            ),
-                        ): selector.NumberSelector(
-                            selector.NumberSelectorConfig(
-                                min=0,
-                                max=300,
-                                step=5,
-                                unit_of_measurement=UnitOfTime.SECONDS,
-                                mode=selector.NumberSelectorMode.BOX,
-                            )
-                        ),
                     }
                 ),
                 {"collapsed": not has_custom_expert},
@@ -722,6 +706,7 @@ def build_options_tuning_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             ),
         }
     )
+    return vol.Schema(fields)
 
 
 def build_options_start_new_run_schema(
@@ -803,22 +788,42 @@ def build_options_auxiliary_sensors_schema(defaults: Mapping[str, Any]) -> vol.S
                 device_class=SensorDeviceClass.TEMPERATURE,
             ),
             _opt_entity(CONF_TENT_DOOR_SENSOR, defaults, domain="binary_sensor"),
-            _opt_entity(
-                CONF_LEAK_SENSOR,
-                defaults,
-                domain="binary_sensor",
-                device_class=BinarySensorDeviceClass.MOISTURE,
-            ),
-            _opt_entity(CONF_PPFD_SENSOR, defaults, domain="sensor"),
-            _opt_entity(
-                CONF_CO2_SENSOR,
-                defaults,
-                domain="sensor",
-                device_class=SensorDeviceClass.CO2,
-            ),
-            _opt_entity(CONF_OUTDOOR_WEATHER_ENTITY, defaults, domain=["weather", "sensor"]),
-            _opt_entity(CONF_AI_TASK_ENTITY, defaults, domain="ai_task"),
         ]
+    )
+    fields[
+        vol.Required(
+            CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
+            default=int(
+                defaults.get(
+                    CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
+                    DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS,
+                )
+            ),
+        )
+    ] = selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=0,
+            max=300,
+            step=5,
+            unit_of_measurement=UnitOfTime.SECONDS,
+            mode=selector.NumberSelectorMode.BOX,
+        )
+    )
+    fields.update(
+        dict(
+            [
+                _opt_entity(CONF_LEAK_SENSOR, defaults, domain="binary_sensor"),
+                _opt_entity(CONF_PPFD_SENSOR, defaults, domain="sensor"),
+                _opt_entity(
+                    CONF_CO2_SENSOR,
+                    defaults,
+                    domain="sensor",
+                    device_class=SensorDeviceClass.CO2,
+                ),
+                _opt_entity(CONF_OUTDOOR_WEATHER_ENTITY, defaults, domain=["weather", "sensor"]),
+                _opt_entity(CONF_AI_TASK_ENTITY, defaults, domain="ai_task"),
+            ]
+        )
     )
 
     raw_power = defaults.get(SECTION_POWER_AND_LUX)

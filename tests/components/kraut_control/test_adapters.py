@@ -2608,3 +2608,92 @@ async def test_adapter_catches_home_assistant_error_and_timeout_on_dispatch_and_
     assert rv.last_dispatch_failed is True
     assert await rv.async_apply_standby(StandbyReleasePolicy.APPLY_BASELINE_PRESET) is False
     assert rv.last_dispatch_failed is True
+
+
+async def test_switched_dimmer_relay_off_select_no_off_and_service_not_found(
+    hass: HomeAssistant,
+) -> None:
+    """Verify SwitchedDimmer relay-off resilience, Select no-off safety, and ServiceNotFound."""
+    from homeassistant.exceptions import HomeAssistantError
+
+    from custom_components.kraut_control.adapters import SwitchedDimmerAdapter
+
+    now = datetime(2026, 12, 12, 0, 0, tzinfo=UTC)
+    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
+    relay_calls: list[ServiceCall] = []
+
+    async def _failing_dimmer(_call: ServiceCall) -> None:
+        raise HomeAssistantError("dimmer offline")
+
+    async def _ok_switch(call: ServiceCall) -> None:
+        relay_calls.append(call)
+
+    hass.services.async_register("light", "turn_off", _failing_dimmer)
+    hass.services.async_register("switch", "turn_off", _ok_switch)
+
+    hass.states.async_set(
+        "light.broken_dimmer",
+        "on",
+        {"brightness": 180, "supported_color_modes": ["brightness"]},
+    )
+    hass.states.async_set("switch.light_relay", "on")
+
+    dimmer = LightActuatorAdapter(
+        hass,
+        actuator_id="light.broken_dimmer",
+        role=ActuatorRole.GROW_LIGHT,
+        entity_id="light.broken_dimmer",
+        write_guard=no_guard,
+    )
+    switched = SwitchedDimmerAdapter(
+        hass,
+        actuator_id="light.broken_dimmer",
+        role=ActuatorRole.GROW_LIGHT,
+        power_switch_entity_id="switch.light_relay",
+        dimmer_adapter=dimmer,
+        write_guard=no_guard,
+    )
+    res_off = await switched.async_apply(
+        ActuatorCommand("light.broken_dimmer", ActuatorRole.GROW_LIGHT, False, level_pct=0.0),
+        now_utc=now,
+    )
+    assert res_off.dispatched is True
+    assert len(relay_calls) == 1
+    assert relay_calls[0].data["entity_id"] == "switch.light_relay"
+
+    # Non-light select without an OFF option refuses to select "low" on OFF command
+    hass.states.async_set(
+        "select.fan_no_off",
+        "high",
+        {"options": ["low", "medium", "high"]},
+    )
+    fan_no_off = SelectActuatorAdapter(
+        hass,
+        actuator_id="select.fan_no_off",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="select.fan_no_off",
+        write_guard=no_guard,
+    )
+    res_no_off = await fan_no_off.async_apply(
+        ActuatorCommand("select.fan_no_off", ActuatorRole.EXHAUST_FAN, False),
+        now_utc=now,
+    )
+    assert res_no_off.dispatched is False
+    assert res_no_off.reason == "no_off_option"
+
+    # ServiceNotFound sets last_dispatch_failed=True and failed=True
+    hass.states.async_set("switch.missing_srv", "off")
+    sw_missing = SwitchActuatorAdapter(
+        hass,
+        actuator_id="switch.missing_srv",
+        role=ActuatorRole.HEATER,
+        entity_id="switch.missing_srv",
+        write_guard=no_guard,
+    )
+    res_missing = await sw_missing.async_apply(
+        ActuatorCommand("switch.missing_srv", ActuatorRole.HEATER, True),
+        now_utc=now,
+    )
+    assert res_missing.failed is True
+    assert res_missing.reason == "service_not_ready"
+    assert sw_missing.last_dispatch_failed is True

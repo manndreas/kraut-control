@@ -196,8 +196,10 @@ class HardwareAdapter(ABC):
             async with asyncio.timeout(DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS):
                 result = await self._async_dispatch_command(command)
         except ServiceNotFound:
+            self._last_dispatch_failed = True
             return AdapterWriteResult(
                 dispatched=False,
+                failed=True,
                 reason="service_not_ready",
             )
         except (HomeAssistantError, TimeoutError) as err:

@@ -10,10 +10,11 @@ from typing import Any
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_OUTDOOR_WEATHER_ENTITY
+from .const import CONF_CAMERA_STREAM_URL, CONF_OUTDOOR_WEATHER_ENTITY
 from .models import KrautControlConfigEntry, KrautControlRuntimeData
 
 TO_REDACT: set[str] = {
+    CONF_CAMERA_STREAM_URL,
     CONF_OUTDOOR_WEATHER_ENTITY,
     "latitude",
     "longitude",

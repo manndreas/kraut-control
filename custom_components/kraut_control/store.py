@@ -163,6 +163,7 @@ class StoredGrowboxState:
                 if self.counters.ppfd_target_dim_pct is not None
                 else None
             ),
+            "thermal_shutoff_latched": bool(self.counters.thermal_shutoff_latched),
             "unmet_demand": {
                 "observed_hours": round(self.counters.unmet_demand.observed_hours, 4),
                 "unmet_dehumidify_hours": round(
@@ -253,6 +254,7 @@ class StoredGrowboxState:
             run_stability_sum_hours=_non_negative_float(raw.get("run_stability_sum_hours")),
             run_stability_hours=_non_negative_float(raw.get("run_stability_hours")),
             ppfd_target_dim_pct=ppfd_dim,
+            thermal_shutoff_latched=bool(raw.get("thermal_shutoff_latched", False)),
             unmet_demand=unmet,
         )
 
