@@ -8,11 +8,14 @@ import re
 import shutil
 import subprocess
 import unicodedata
+from datetime import datetime
 from pathlib import Path
 from types import MappingProxyType
 
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
@@ -390,8 +393,10 @@ def test_field_guide_metadata_and_markdown_bilingual_coverage() -> None:
 
 async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify EN/DE dashboard guide rendering, custom recipes, multi-tent context, and toggle."""
+    freezer.move_to(datetime(2026, 6, 15, 12, 0, tzinfo=dt_util.get_default_time_zone()))
     hass.states.async_set("sensor.fg_t", "24.0")
     hass.states.async_set("sensor.fg_h", "55.0")
     hass.states.async_set("sensor.fg_ppfd", "650.0")
