@@ -517,10 +517,11 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     assert guide_card["live_telemetry"]["ppfd"] == 650
     assert guide_card["live_telemetry"]["leaf_offset_c"] == -1.5
 
-    # Setup Advisor markdown card spans full width of the 2-column section
-    setup_md_card = dash_multi["views"][-1]["sections"][1]["cards"][1]
-    assert setup_md_card["type"] == "markdown"
-    assert setup_md_card["grid_options"] == {"columns": "full", "rows": "auto"}
+    # Setup Advisor is embedded directly into the Field Guide card config for bilingual tab rendering
+    assert len(dash_multi["views"][-1]["sections"]) == 1
+    assert len(guide_card["setup_advisor"]) == 2
+    assert set(guide_card["setup_advisor"][0]["i18n"]) == {"en", "de"}
+    assert guide_card["hardware_recipes_url"].endswith("HARDWARE_RECIPES.md")
 
     # Verify night-period leaf offset & is_lights_on=False in tent context and JS card safeguards
     from dataclasses import replace as _dc_replace

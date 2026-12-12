@@ -401,4 +401,54 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
   assert.equal(recreated._ppfd, 920);
   assert.equal(recreated._aiState(tentA).result?.analysis, "Flower Tent OK");
   delete globalThis.window.sessionStorage;
+
+  // Setup Advisor tab: hidden when setup_advisor is absent, rendered in Guide table/badge style when present
+  assert.ok(!card._appEl.innerHTML.includes('id="tab-setup"'));
+  card.setConfig({
+    ...card._config,
+    setup_advisor: [
+      {
+        growbox: "Flower Tent",
+        observed_hours: 12.5,
+        warmup_hours: 72,
+        warmup_complete: false,
+        i18n: {
+          en: {
+            capabilities: [
+              { subsystem: "grow_light", label: "Grow light", tier: "variable", tier_label: "Variable / Dimmable", detail: "PPFD sensor" },
+              { subsystem: "heater", label: "Heating", tier: "none", tier_label: "Not configured", detail: "" },
+            ],
+            recommendations: [
+              { code: "add_leak_sensor", priority: "P0", title: "Floor water-leak sensor", reason: "Flood safety cutoff" },
+            ],
+          },
+          de: {
+            capabilities: [
+              { subsystem: "grow_light", label: "Grow-Licht", tier: "variable", tier_label: "Regelbar / Dimmbar", detail: "PPFD-Sensor" },
+              { subsystem: "heater", label: "Heizung", tier: "none", tier_label: "Nicht konfiguriert", detail: "" },
+            ],
+            recommendations: [
+              { code: "add_leak_sensor", priority: "P0", title: "Boden-Wasserlecksensor", reason: "Flut-Notabschaltung" },
+            ],
+          },
+        },
+      },
+    ],
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(card._appEl.innerHTML.includes('id="tab-setup"'));
+  card._tab = "setup";
+  card._lang = "de";
+  card._render();
+  assert.ok(card._appEl.innerHTML.includes("Mein Setup &amp; Hardware-Empfehlungen"));
+  assert.ok(card._appEl.innerHTML.includes('class="table-wrap"'));
+  assert.ok(card._appEl.innerHTML.includes("badge-ok"));
+  assert.ok(card._appEl.innerHTML.includes("badge-danger"));
+  assert.ok(card._appEl.innerHTML.includes("Boden-Wasserlecksensor"));
+  assert.ok(card._appEl.innerHTML.includes("Markenneutrale Hardware-Rezepte"));
+  card._lang = "en";
+  card._render();
+  assert.ok(card._appEl.innerHTML.includes("My Setup &amp; Hardware Advisor"));
+  assert.ok(card._appEl.innerHTML.includes("Floor water-leak sensor"));
+  assert.ok(card._appEl.innerHTML.includes("Brand-neutral Hardware Recipes"));
 });

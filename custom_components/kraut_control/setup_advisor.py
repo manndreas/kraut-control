@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -574,3 +575,30 @@ def format_setup_advisor_markdown(
         f"[{t(lang, 'advisor.ui.ch00_link')}]({ch00_url})"
     )
     return "\n".join(lines).strip()
+
+
+def serialize_setup_advisor_reports(
+    reports: Sequence[SetupAdvisorReport],
+    *,
+    locales: Sequence[str] = ("en", "de"),
+) -> list[dict[str, Any]]:
+    """Serialize setup advisor reports with per-locale strings for frontend cards."""
+    norm_locales = tuple(dict.fromkeys(normalize_language(loc) for loc in locales)) or ("en",)
+    serialized: list[dict[str, Any]] = []
+    for rep in reports:
+        serialized.append(
+            {
+                "growbox": rep.growbox_name,
+                "observed_hours": round(rep.observed_hours, 1),
+                "warmup_hours": rep.warmup_hours,
+                "warmup_complete": rep.warmup_complete,
+                "i18n": {
+                    loc: {
+                        "capabilities": [cap.to_dict(lang=loc) for cap in rep.capabilities],
+                        "recommendations": [rec.to_dict(lang=loc) for rec in rep.recommendations],
+                    }
+                    for loc in norm_locales
+                },
+            }
+        )
+    return serialized

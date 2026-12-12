@@ -501,4 +501,31 @@ tr.row-active {
   font-size: 0.84rem;
   line-height: 1.45;
 }
+.setup-report + .setup-report {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--divider-color, rgba(127,127,127,0.22));
+}
+.setup-detail-cell {
+  white-space: normal;
+  min-width: 160px;
+}
+.setup-row-muted td:first-child {
+  color: var(--secondary-text-color);
+}
+.setup-rec-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.setup-rec-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
 `;
