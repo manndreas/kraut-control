@@ -228,14 +228,16 @@ class KrautControlFieldGuideCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
-    if (!this._langManual && !this._config.language && hass) {
-      const raw = hass.locale?.language || hass.language || "en";
-      const detected = this._normalizeLang(raw);
-      if (detected !== this._lang) {
-        this._lang = detected;
-        this._ensureLocale(this._lang);
-        this._render();
-        return;
+    if (!this._langManual && hass) {
+      const raw = hass.locale?.language || hass.language;
+      if (raw) {
+        const detected = this._normalizeLang(raw);
+        if (detected !== this._lang) {
+          this._lang = detected;
+          this._ensureLocale(this._lang);
+          this._render();
+          return;
+        }
       }
     }
     this._updateLiveDom();
@@ -746,6 +748,13 @@ class KrautControlFieldGuideCard extends HTMLElement {
       root.getElementById(`tab-${keys[nextIdx]}`)?.focus();
     });
 
+    const renderAndRestoreFocus = (selector) => {
+      this._render();
+      if (selector) {
+        root.querySelector(selector)?.focus?.();
+      }
+    };
+
     root.addEventListener("click", (ev) => {
       const target = ev.target?.closest?.("button");
       if (!target) return;
@@ -755,21 +764,21 @@ class KrautControlFieldGuideCard extends HTMLElement {
         this._lang = lang;
         this._langManual = true;
         this._ensureLocale(lang);
-        this._render();
+        renderAndRestoreFocus(`[data-lang="${lang}"]`);
         return;
       }
 
       const tab = target.getAttribute("data-tab");
       if (tab) {
         this._tab = tab;
-        this._render();
+        renderAndRestoreFocus(`#tab-${tab}`);
         return;
       }
 
       const hbMode = target.getAttribute("data-hbmode");
       if (hbMode === "chapters" || hbMode === "glossary") {
         this._handbookMode = hbMode;
-        this._render();
+        renderAndRestoreFocus(`[data-hbmode="${hbMode}"]`);
         return;
       }
 
@@ -780,7 +789,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
         if (found) {
           this._zoneId = found.id;
           this._symptomId = found.symptoms[0].id;
-          this._render();
+          renderAndRestoreFocus(`[data-zone="${found.id}"]`);
         }
         return;
       }
@@ -788,7 +797,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
       const symId = target.getAttribute("data-symptom");
       if (symId) {
         this._symptomId = symId;
-        this._render();
+        renderAndRestoreFocus(`[data-symptom="${symId}"]`);
         return;
       }
 
@@ -796,14 +805,14 @@ class KrautControlFieldGuideCard extends HTMLElement {
       if (gen === "photoperiod" || gen === "autoflower") {
         this._genetics = gen;
         this._geneticsManual = true;
-        this._render();
+        renderAndRestoreFocus(`[data-genetics="${gen}"]`);
         return;
       }
 
       const dliMode = target.getAttribute("data-dlimode");
       if (dliMode === "ppfd_to_dli" || dliMode === "dli_to_ppfd") {
         this._dliMode = dliMode;
-        this._render();
+        renderAndRestoreFocus(`[data-dlimode="${dliMode}"]`);
         return;
       }
 
@@ -821,6 +830,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
 
       if (target.id === "btn-load-live") {
         this._loadLiveIntoCalculators();
+        root.getElementById("btn-load-live")?.focus?.();
         return;
       }
 

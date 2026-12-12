@@ -534,7 +534,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         if not changed:
             self._suppress_reload_count = max(0, self._suppress_reload_count - 1)
         await self.async_refresh()
-        if key == OPT_VPD_OFFSET_KPA:
+        if key in (OPT_VPD_OFFSET_KPA, OPT_DAY_TEMP_OFFSET_C, OPT_NIGHT_TEMP_OFFSET_C):
             await async_sync_sidebar_dashboard(self.hass)
 
     async def async_update_lung_room_setting(self, key: str, value: float) -> None:

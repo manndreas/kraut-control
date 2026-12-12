@@ -812,9 +812,9 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     await entry.runtime_data.coordinator.async_select_phase_option("recipe:custom_flw")
     await hass.async_block_till_done()
 
-    # 1) Native picture-entity uses camera_view=live in tent detail view + surfaces deviations
+    # 1) Native picture-entity sits at bottom of Cockpit (keeping vitals above the fold) + deviations
     dash = build_dashboard_config(hass)
-    cam_card = dash["views"][0]["sections"][0]["cards"][1]
+    cam_card = dash["views"][0]["sections"][0]["cards"][-1]
     assert cam_card["type"] == "picture-entity"
     assert cam_card["camera_view"] == CAMERA_VIEW_LIVE
 
@@ -834,6 +834,7 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     maint_tile = next(
         c for c in all_tent_cards if str(c.get("entity", "")).endswith("_maintenance_pause_30_min")
     )
+    assert maint_tile["name"] == "Pause (30m)"
     assert maint_tile["hide_state"] is True
     assert maint_tile["tap_action"]["perform_action"] == "button.press"
     assert maint_tile["icon_tap_action"] == maint_tile["tap_action"]
@@ -842,6 +843,7 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     water_tile = next(
         c for c in all_tent_cards if str(c.get("entity", "")).endswith("_water_now_bounded_pulse")
     )
+    assert water_tile["name"] == "Water now"
     assert water_tile["hide_state"] is True
     assert water_tile["tap_action"]["perform_action"] == "button.press"
     assert "Dripper 1" in water_tile["tap_action"]["confirmation"]["text"]
@@ -854,7 +856,7 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     )
     await hass.async_block_till_done()
     dash_webrtc_ent = build_dashboard_config(hass)
-    cam_ent = dash_webrtc_ent["views"][0]["sections"][0]["cards"][1]
+    cam_ent = dash_webrtc_ent["views"][0]["sections"][0]["cards"][-1]
     assert cam_ent == {"type": "custom:webrtc-camera", "entity": "camera.tent_live"}
 
     # 3) Switch to custom:webrtc-camera with explicit RTSP/go2rtc URL
@@ -864,7 +866,7 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     )
     await hass.async_block_till_done()
     dash_webrtc_url = build_dashboard_config(hass)
-    cam_url = dash_webrtc_url["views"][0]["sections"][0]["cards"][1]
+    cam_url = dash_webrtc_url["views"][0]["sections"][0]["cards"][-1]
     assert cam_url == {"type": "custom:webrtc-camera", "url": "rtsp://go2rtc:8554/tent1"}
 
     # 4) custom:webrtc-camera with neither entity nor URL omits the camera card cleanly

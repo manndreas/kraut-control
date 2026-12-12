@@ -10,13 +10,19 @@ All dashboard generation runs in Python via WebSocket
 `/kraut_control_static/kraut-control-strategy.js`:
 
 - **Multi-Tent Overview Tab:** Automatically appears as the first tab whenever
-  `2` or more growboxes are configured, giving a side-by-side status, Leaf-VPD,
-  phase, and canopy overview of your entire perpetual-harvest setup.
+  `2` or more growboxes are configured, giving an aligned side-by-side status,
+  conditional P0/P1 safety alerts, compact 3-up canopy vitals
+  (Temperature / Humidity / Leaf VPD), mode/phase, and optional camera overview
+  of your entire perpetual-harvest setup.
 - **Per-Growbox Capability Tabs:** One tab per growbox using native Home
-  Assistant `heading` (with inline badges), interactive `tile` (dropdowns and
-  sliders), conditional alert `visibility`, `gauge` (with phase-calibrated
-  Leaf-VPD color segments), decoupled 24-hour `sensor` line sparklines,
-  `thermostat`, optional `picture-entity` / WebRTC camera cards, a contextual
+  Assistant `heading` (with focused inline badges), mobile-first Cockpit alerts
+  and 3-up live vitals above the fold, interactive `tile` controls (compact
+  mode/phase selectors, inline numeric tuning boxes, and direct-press action
+  buttons with confirmation on **Water now** / **Reset lockout**), live linked
+  tent actuator status tiles, `gauge` (with phase-calibrated Leaf-VPD color
+  segments and target band in the title, omitted in `Curing`), decoupled
+  24-hour `sensor` line sparklines, compact inline climate temperature-offset
+  tile, optional `picture-entity` / WebRTC camera cards, a contextual
   **Field Guide · Phase Tip** card tailored to the active phase and substrate,
   and a native 24-hour **Activity** `logbook` card showing reason-annotated
   KrautControl decisions. Coupled Lung Rooms appear in each tent as a compact
@@ -29,8 +35,8 @@ All dashboard generation runs in Python via WebSocket
   across sharing growboxes), centralizing arbiter status, participating tents,
   window contacts, 24-hour room climate sparklines, linked room actuators
   (KWL/HRV, extract fan, dehumidifier, humidifier, climate, shading covers),
-  and live room `CONFIG` tuning sliders (mold RH ceiling, min/max room comfort
-  temperatures, and min/max KWL ventilation speeds).
+  and live room `CONFIG` inline numeric tuning controls (mold RH ceiling,
+  min/max room comfort temperatures, and min/max KWL ventilation speeds).
 - **Built-In Bilingual Field Guide Tab (`field-guide`):** Automatically
   appended when enabled (default: on), hosting the zero-dependency interactive
   `custom:kraut-control-field-guide-card` (27-case leaf-symptom & pest triage

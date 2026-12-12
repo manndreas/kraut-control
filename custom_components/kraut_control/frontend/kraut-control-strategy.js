@@ -10,9 +10,12 @@ await import(`./kraut-control-field-guide-card.js${_versionQuery}`);
 
 class KrautControlDashboardStrategy extends HTMLElement {
   static async generate(config, hass) {
-    const dashboard = await hass.callWS({
-      type: "kraut_control/dashboard_config",
-    });
+    const wsMsg = { type: "kraut_control/dashboard_config" };
+    const userLang = hass?.locale?.language || hass?.language;
+    if (typeof userLang === "string" && userLang.trim()) {
+      wsMsg.language = userLang.trim();
+    }
+    const dashboard = await hass.callWS(wsMsg);
     if (config && config.title) {
       return { ...dashboard, title: config.title };
     }

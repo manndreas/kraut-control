@@ -327,6 +327,36 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
   assert.ok(card.shadowRoot._searchResults.innerHTML.includes("Botrytis"));
   assert.ok(card.shadowRoot._searchCount.textContent.includes("/ 54"));
 
+  // Browser user locale (hass.locale.language) overrides server fallback until manual switch
+  card.hass = {
+    ...card._hass,
+    locale: { language: "de-DE" },
+  };
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(card._lang, "de");
+  assert.ok(card._appEl.innerHTML.includes("Kraut-Praxis-Guide"));
+
+  // Delegated language switch back to EN sets manual flag and preserves focus
+  let focusedSelector = null;
+  const origQuerySelector = card.shadowRoot.querySelector.bind(card.shadowRoot);
+  card.shadowRoot.querySelector = (sel) => {
+    if (sel.startsWith("[data-")) {
+      return { focus: () => { focusedSelector = sel; } };
+    }
+    return origQuerySelector(sel);
+  };
+  card.shadowRoot.dispatch("click", {
+    target: {
+      closest: () => ({
+        getAttribute: (attr) => (attr === "data-lang" ? "en" : null),
+      }),
+    },
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(card._lang, "en");
+  assert.equal(focusedSelector, '[data-lang="en"]');
+  assert.ok(card._appEl.innerHTML.includes("Kraut Field Guide"));
+
   // Delegated language switch loads DE catalog cleanly
   card.shadowRoot.dispatch("click", {
     target: {

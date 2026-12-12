@@ -934,7 +934,7 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
     coord1 = t1.runtime_data.coordinator
     assert coord1.data.snapshot.growbox.ppfd_umol == pytest.approx(600.0)
 
-    # Multi-tent dashboard includes picture-entity on overview AND under Cockpit heading
+    # Multi-tent dashboard includes picture-entity at bottom of overview AND Cockpit (vitals above fold)
     dash_cfg = build_dashboard_config(hass)
     assert any(
         c.get("type") == "picture-entity"
@@ -943,7 +943,7 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
     )
     first_section_cards = dash_cfg["views"][1]["sections"][0]["cards"]
     assert first_section_cards[0].get("type") == "heading"
-    assert first_section_cards[1].get("type") == "picture-entity"
+    assert first_section_cards[-1].get("type") == "picture-entity"
 
     # Light intensity mode select: ppfd_target unlocked because CONF_PPFD_SENSOR is set!
     lm_eid = "select.cam_tent_light_intensity_mode"
@@ -1020,7 +1020,7 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
     sparse_dash = build_dashboard_config(hass)
     assert len(sparse_dash["views"]) == 5
     lung_view = next(v for v in sparse_dash["views"] if v["path"] == "lung-rooms")
-    assert lung_view["title"] == "Lung Room · Cam Room"
+    assert lung_view["title"] == "Cam Room"
 
     # Disabling register_sidebar_dashboard on both tents removes the sidebar dashboard cleanly
     for entry in (t1, t2):
@@ -2220,11 +2220,86 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
         "Controller status"
     )
     assert by_entity[("tile", "select.growbox_andi_operating_mode")]["name"] == "Custom Mode"
-    assert by_entity[("gauge", "sensor.growbox_andi_leaf_vpd")]["name"] == "Leaf VPD"
-    assert by_entity[("sensor", "sensor.growbox_andi_canopy_temperature")]["name"] == (
-        "Canopy temperature"
+    assert by_entity[("gauge", "sensor.growbox_andi_leaf_vpd")]["name"] == "Leaf VPD (1.20–1.40)"
+    assert by_entity[("sensor", "sensor.growbox_andi_canopy_temperature")]["name"] == "Temperature"
+    assert by_entity[("tile", "climate.growbox_andi_climate")]["name"] == "Climate"
+    assert by_entity[("tile", "climate.growbox_andi_climate")]["features"] == [
+        {"type": "target-temperature"}
+    ]
+
+    # Per-user language override produces German headings & labels regardless of hass.config.language
+    dash_de_override = build_dashboard_config(hass, language="de")
+    assert dash_de_override["views"][0]["title"] == "Alle Growboxen"
+    assert dash_de_override["views"][-1]["title"] == "Kraut-Guide"
+
+    # Multi-tent overview surfaces conditional safety alerts (condensation_risk, device_fault, sensor_degraded)
+    overview_entities = {
+        c.get("entity")
+        for sec in dash["views"][0]["sections"]
+        for c in sec["cards"]
+        if isinstance(c.get("entity"), str)
+    }
+    assert "binary_sensor.growbox_andi_condensation_mold_risk" in overview_entities
+    assert "binary_sensor.growbox_andi_device_or_sensor_fault" in overview_entities
+    assert "binary_sensor.growbox_andi_sensor_fusion_degraded" in overview_entities
+
+    # Curing phase hides Leaf VPD gauge & sparkline (no target VPD band in curing)
+    await t2.runtime_data.coordinator.async_select_phase_option("curing")
+    await hass.async_block_till_done()
+    dash_curing = build_dashboard_config(hass)
+    t2_canopy_cards = dash_curing["views"][2]["sections"][1]["cards"]
+    assert all(c.get("type") != "gauge" for c in t2_canopy_cards)
+    assert all(
+        not (c.get("type") == "sensor" and "leaf_vpd" in str(c.get("entity")))
+        for c in t2_canopy_cards
     )
-    assert by_entity[("thermostat", "climate.growbox_andi_climate")]["name"] == "Climate"
+
+    # Alert color escalation on green Autopilot status (sensor_degraded -> orange, manual override content)
+    from dataclasses import replace as _dc_replace
+
+    from custom_components.kraut_control.engine.models import ControllerStatus
+
+    orig_t1_data = t1.runtime_data.coordinator.data
+    assert orig_t1_data is not None
+    t1.runtime_data.coordinator.data = _dc_replace(
+        orig_t1_data,
+        sensor_degraded=True,
+        in_startup_grace=False,
+        device_fault_reasons=(),
+        result=_dc_replace(
+            orig_t1_data.result,
+            status=ControllerStatus.OPTIMAL,
+            safety_events=(),
+            growbox_metrics=_dc_replace(
+                orig_t1_data.result.growbox_metrics,
+                condensation_risk=False,
+                relative_humidity_pct=45.0,
+            )
+            if orig_t1_data.result.growbox_metrics is not None
+            else None,
+        ),
+    )
+    dash_deg = build_dashboard_config(hass)
+    st_deg = next(
+        c
+        for c in dash_deg["views"][1]["sections"][0]["cards"]
+        if c.get("entity") == "sensor.growbox_andi_controller_status"
+    )
+    assert st_deg["color"] == "orange"
+
+    t1.runtime_data.coordinator.data = _dc_replace(
+        orig_t1_data,
+        result=_dc_replace(orig_t1_data.result, status=ControllerStatus.MANUAL_OVERRIDE),
+    )
+    dash_ov = build_dashboard_config(hass)
+    st_ov = next(
+        c
+        for c in dash_ov["views"][1]["sections"][0]["cards"]
+        if c.get("entity") == "sensor.growbox_andi_controller_status"
+    )
+    assert st_ov["color"] == "orange"
+    assert st_ov["state_content"] == ["state", "manual_override_actuators"]
+    t1.runtime_data.coordinator.data = orig_t1_data
 
     # No entity card on the tent view should be prefixed with the growbox name
     for (ctype, _eid), card in by_entity.items():

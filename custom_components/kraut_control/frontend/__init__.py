@@ -95,7 +95,10 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
         WS_TYPE_DASHBOARD_CONFIG,
         _ws_handle_dashboard_config,
         websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
-            {vol.Required("type"): WS_TYPE_DASHBOARD_CONFIG}
+            {
+                vol.Required("type"): WS_TYPE_DASHBOARD_CONFIG,
+                vol.Optional("language"): str,
+            }
         ),
     )
 
@@ -218,4 +221,6 @@ def _ws_handle_dashboard_config(
     msg: dict[str, Any],
 ) -> None:
     """Serve the dynamically generated Lovelace ``sections`` configuration."""
-    connection.send_result(msg["id"], build_dashboard_config(hass))
+    raw_lang = msg.get("language")
+    language = raw_lang if isinstance(raw_lang, str) and raw_lang.strip() else None
+    connection.send_result(msg["id"], build_dashboard_config(hass, language=language))
