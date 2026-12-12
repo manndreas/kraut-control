@@ -448,6 +448,11 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
   });
   await new Promise((r) => setTimeout(r, 20));
   assert.ok(card._appEl.innerHTML.includes('id="tab-setup"'));
+  assert.ok(
+    card._appEl.innerHTML.indexOf('id="tab-setup"') <
+      card._appEl.innerHTML.indexOf('id="tab-chapters"'),
+    "Handbook pill should appear last, after My Setup",
+  );
   card._tab = "setup";
   card._lang = "de";
   card._render();

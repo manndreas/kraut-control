@@ -750,9 +750,9 @@ class KrautControlFieldGuideCard extends HTMLElement {
   }
 
   _tabKeys() {
-    const keys = ["diagnostics", "calculators", "targets", "chapters"];
-    if (this._hasSetupAdvisor()) keys.push("setup");
-    return keys;
+    return this._hasSetupAdvisor()
+      ? ["diagnostics", "calculators", "targets", "setup", "chapters"]
+      : ["diagnostics", "calculators", "targets", "chapters"];
   }
 
   _renderSetup(loc, lang) {

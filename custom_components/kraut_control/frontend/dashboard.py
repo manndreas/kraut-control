@@ -1083,12 +1083,12 @@ def _build_lung_rooms_view(
                     hw_cards.append(_external_entity_tile(entity_reg, cov_eid.strip()))
 
         box_feature = [{"type": "numeric-input", "style": "box"}]
-        for tune_key, tune_label in (
-            ("lung_room_max_rh", "tile_mold_ceiling"),
-            ("lung_room_min_temp", "tile_min_temp"),
-            ("lung_room_max_temp", "tile_max_temp"),
-            ("lung_room_min_ventilation", "tile_min_vent"),
-            ("lung_room_max_ventilation", "tile_max_vent"),
+        for tune_key, tune_label, tune_cols in (
+            ("lung_room_max_rh", "tile_mold_ceiling", "full"),
+            ("lung_room_min_temp", "tile_min_temp", 6),
+            ("lung_room_max_temp", "tile_max_temp", 6),
+            ("lung_room_min_ventilation", "tile_min_vent", 6),
+            ("lung_room_max_ventilation", "tile_max_vent", 6),
         ):
             hw_cards.extend(
                 _tile_if_present(
@@ -1096,7 +1096,7 @@ def _build_lung_rooms_view(
                     primary_entry.entry_id,
                     tune_key,
                     subentry_id=psid,
-                    columns=6,
+                    columns=tune_cols,
                     features=box_feature,
                     label_override=labels[tune_label],
                 )
