@@ -237,8 +237,8 @@ its run day, growth phase, and live climate telemetry on the active grow run
 
 - **Target:** Growbox entity, device, area, floor, or label
 - **`allow_dark`** *(optional, default `false`)*: Override the photoperiod
-  lights-on guard and capture even during scheduled lights-off *(not
-  recommended during photoperiod flowering)*.
+  lights-on guard during non-flowering dark periods. Always refused while the
+  photoperiod flowering `dark_period_light_leak_guard` is active.
 
 ### `kraut_control.analyze_growbox`
 

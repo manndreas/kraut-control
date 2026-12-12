@@ -322,4 +322,8 @@ async def test_store_multi_run_history_phase_records_and_legacy_migration(
     empty_state.update_latest_archived_run(trimmed.last_run_summary)
     assert len(empty_state.run_history) == 1
 
+    # async_delay_save schedules debounced persistence without blocking
+    store.async_delay_save(state, delay=60.0)
+    await store.async_save(state)
+
     await store.async_remove()

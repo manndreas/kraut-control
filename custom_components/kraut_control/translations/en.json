@@ -875,6 +875,7 @@
           "soaking": "Soaking pause",
           "manual_pulse": "Manual watering pulse",
           "dark_window_blocked": "Waiting for daytime steering window",
+          "leak_sensor_unavailable": "Paused (Leak sensor unavailable)",
           "locked_leak": "Locked (Water leak)",
           "locked_empty_reservoir": "Locked (Empty reservoir)",
           "locked_daily_cap": "Locked (Daily runtime cap)",
@@ -1105,7 +1106,7 @@
       "fields": {
         "allow_dark": {
           "name": "Allow capture during dark period",
-          "description": "Override the lights-on guard and capture even during scheduled lights-off (not recommended during photoperiod flowering)."
+          "description": "Override the lights-on guard during non-flowering dark periods (always ignored while the photoperiod flowering dark-period light-leak guard is active)."
         }
       }
     },
@@ -1332,8 +1333,11 @@
     "dark_period_inspection_blocked": {
       "message": "Inspection light refused in {growbox}: the photoperiod flowering dark period must stay uninterrupted. Use a green work light instead."
     },
+    "dark_period_flowering_snapshot_blocked": {
+      "message": "Camera snapshot refused in {growbox}: the photoperiod flowering dark period must stay uninterrupted even with allow_dark set."
+    },
     "dark_period_snapshot_blocked": {
-      "message": "Blocked camera snapshot in {growbox} during lights-off. Pass allow_dark: true to override."
+      "message": "Blocked camera snapshot in {growbox} during lights-off. Pass allow_dark: true to override outside guarded flowering nights."
     },
     "snapshot_capture_failed": {
       "message": "Failed to capture a JPEG snapshot from the camera linked to {growbox}."

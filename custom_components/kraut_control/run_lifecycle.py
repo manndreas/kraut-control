@@ -410,6 +410,65 @@ def apply_start_new_run(
     return archived_summary
 
 
+def apply_phase_change(
+    state: StoredGrowboxState,
+    *,
+    now: datetime,
+    next_phase: GrowthPhase,
+    phase_day: int = 1,
+    custom_recipe_subentry_id: str | None = None,
+    custom_recipe_name: str | None = None,
+) -> GrowthPhase:
+    """Transition ``state`` to ``next_phase`` while preserving flower-day & phase history."""
+    prev_phase = state.active_phase
+    was_flowering = prev_phase in FLOWER_PHASES
+    now_flowering = next_phase in FLOWER_PHASES
+    clamped_day = max(1, min(365, int(phase_day)))
+    new_phase_start = now - timedelta(days=clamped_day - 1)
+
+    if was_flowering and not now_flowering:
+        anchor = state.flower_started_at or state.counters.phase_started_at
+        if anchor is not None and (now - anchor).total_seconds() >= 3600.0:
+            elapsed_days = max(1, int((now - anchor).total_seconds() // 86400) + 1)
+            state.completed_flower_days += elapsed_days
+        state.flower_started_at = None
+    elif now_flowering and state.flower_started_at is None:
+        state.flower_started_at = new_phase_start
+
+    closed_history = close_open_phase_record(
+        state.current_run_phase_history,
+        now=now,
+        fallback_phase=prev_phase.value,
+        fallback_started_at=state.counters.phase_started_at,
+    )
+    closed_history.append(
+        PhaseRecord(
+            phase=next_phase.value,
+            started_at=new_phase_start,
+            custom_recipe_name=custom_recipe_name,
+        )
+    )
+    state.current_run_phase_history = closed_history
+    state.active_phase = next_phase
+    state.custom_recipe_subentry_id = custom_recipe_subentry_id
+
+    prev = state.counters
+    run_start = (
+        min(prev.run_started_at, new_phase_start)
+        if prev.run_started_at is not None
+        else new_phase_start
+    )
+    state.counters = replace(
+        prev,
+        run_started_at=run_start,
+        phase_started_at=new_phase_start,
+        pi_integral_error=0.0,
+        drying_equilibrium_hours=0.0,
+        ppfd_target_dim_pct=None,
+    )
+    return prev_phase
+
+
 def apply_set_phase_day(
     state: StoredGrowboxState,
     *,
@@ -449,23 +508,10 @@ def apply_set_phase_day(
         state.current_run_phase_history = [
             PhaseRecord(phase=state.active_phase.value, started_at=new_phase_start)
         ]
-    state.counters = PersistentCounters(
+    state.counters = replace(
+        prev,
         run_started_at=run_start,
         phase_started_at=new_phase_start,
-        accumulated_dli_mol_m2_d=prev.accumulated_dli_mol_m2_d,
-        daily_irrigation_seconds=prev.daily_irrigation_seconds,
-        carbon_filter_wear_hours=prev.carbon_filter_wear_hours,
-        energy_kwh_current_run=prev.energy_kwh_current_run,
-        lifetime_energy_kwh=prev.lifetime_energy_kwh,
-        pi_integral_error=prev.pi_integral_error,
-        drying_equilibrium_hours=prev.drying_equilibrium_hours,
-        last_door_open_utc=prev.last_door_open_utc,
-        last_tick_utc=prev.last_tick_utc,
-        stability_score_ema=prev.stability_score_ema,
-        run_stability_sum_hours=prev.run_stability_sum_hours,
-        run_stability_hours=prev.run_stability_hours,
-        ppfd_target_dim_pct=prev.ppfd_target_dim_pct,
-        unmet_demand=prev.unmet_demand,
     )
 
 

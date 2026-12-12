@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import math
 import time
 from abc import ABC, abstractmethod
@@ -11,11 +13,12 @@ from datetime import datetime
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Context, HomeAssistant, State
-from homeassistant.exceptions import ServiceNotFound
+from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
 
 from ..const import (
     DEFAULT_COMMAND_MIN_INTERVAL_SECONDS,
     DEFAULT_LEVEL_DEADBAND_PCT,
+    DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS,
 )
 from ..engine.models import (
     ActuatorCommand,
@@ -24,6 +27,8 @@ from ..engine.models import (
     PriorityTier,
 )
 from .override import ManualOverrideTracker
+
+_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +50,7 @@ class AdapterWriteResult:
     coalesced: bool = False
     skipped_manual_hold: bool = False
     mode_conflict: bool = False
+    failed: bool = False
     reason: str = "dispatched"
 
 
@@ -73,6 +79,7 @@ class HardwareAdapter(ABC):
         self._monotonic = monotonic_fn
         self._last_write_monotonic: float | None = None
         self._last_applied_command: ActuatorCommand | None = None
+        self._last_dispatch_failed: bool = False
 
         if self._override_tracker is not None:
             self._override_tracker.register_actuator(
@@ -95,6 +102,11 @@ class HardwareAdapter(ABC):
     def power_sensor_entity_id(self) -> str | None:
         """Return the optional power-sensor entity bound to this adapter."""
         return self._power_sensor_entity_id
+
+    @property
+    def last_dispatch_failed(self) -> bool:
+        """Return True if the most recent service dispatch to this actuator failed."""
+        return self._last_dispatch_failed
 
     @property
     @abstractmethod
@@ -151,6 +163,7 @@ class HardwareAdapter(ABC):
 
         if self._is_already_converged(command):
             self._last_applied_command = command
+            self._last_dispatch_failed = False
             return AdapterWriteResult(
                 dispatched=False,
                 coalesced=True,
@@ -180,15 +193,31 @@ class HardwareAdapter(ABC):
             )
 
         try:
-            result = await self._async_dispatch_command(command)
+            async with asyncio.timeout(DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS):
+                result = await self._async_dispatch_command(command)
         except ServiceNotFound:
             return AdapterWriteResult(
                 dispatched=False,
                 reason="service_not_ready",
             )
+        except (HomeAssistantError, TimeoutError) as err:
+            self._last_dispatch_failed = True
+            _LOGGER.warning(
+                "Failed to dispatch %s command to %s (%s): %s",
+                command.role.value,
+                self._actuator_id,
+                command.reason_key,
+                err,
+            )
+            return AdapterWriteResult(
+                dispatched=False,
+                failed=True,
+                reason="service_call_failed",
+            )
         if result.dispatched:
             self._last_write_monotonic = now_mono
             self._last_applied_command = command
+            self._last_dispatch_failed = False
             if is_emergency and self._override_tracker is not None:
                 self._override_tracker.clear_hold(self._actuator_id)
         return result

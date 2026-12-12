@@ -103,6 +103,8 @@
       "emergency_leak_lockout": "water leak detected",
       "water_leak_detected": "water leak detected",
       "irrigation_leak_lockout": "irrigation leak lockout",
+      "irrigation_leak_sensor_unavailable": "leak sensor unavailable — automatic watering paused",
+      "leak_sensor_unavailable": "leak sensor unavailable — automatic watering paused",
       "irrigation_pulse_watchdog": "irrigation max-pulse watchdog cutoff",
       "irrigation_daily_cap": "daily irrigation runtime cap reached",
       "irrigation_no_vwc_response": "no soil-moisture response lockout",

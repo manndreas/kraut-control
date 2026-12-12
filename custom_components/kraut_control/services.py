@@ -323,7 +323,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         captured: list[dict[str, Any]] = []
         for coord in _resolve_target_coordinators(hass, call):
             gb_name = str(coord.entry.data.get(CONF_NAME, coord.entry.title or DEFAULT_NAME))
-            if not coord.entry.options.get("tent_camera"):
+            if not coord.entry.options.get(CONF_TENT_CAMERA):
                 raise ServiceValidationError(
                     translation_domain=DOMAIN,
                     translation_key="no_camera_configured",
@@ -332,9 +332,16 @@ def async_setup_services(hass: HomeAssistant) -> None:
             try:
                 rec = await coord.async_capture_snapshot(allow_dark=allow_dark)
             except PermissionError as err:
+                err_key = str(err)
+                translation_key = (
+                    err_key
+                    if err_key
+                    in ("dark_period_flowering_snapshot_blocked", "dark_period_snapshot_blocked")
+                    else "dark_period_snapshot_blocked"
+                )
                 raise ServiceValidationError(
                     translation_domain=DOMAIN,
-                    translation_key="dark_period_snapshot_blocked",
+                    translation_key=translation_key,
                     translation_placeholders={"growbox": gb_name},
                 ) from err
             if rec is None:

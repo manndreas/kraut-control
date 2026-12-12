@@ -611,7 +611,8 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
         )
     assert fail_err.value.translation_key == "snapshot_capture_failed"
 
-    # 5) Dark period blocks capture_snapshot unless allow_dark=True, and blocks scheduled capture
+    # 5) Guarded photoperiod flowering dark period refuses even allow_dark=True (Invariant 4);
+    #    non-guarded dark periods (e.g. early_veg) still allow explicit allow_dark=True
     freezer.move_to("2026-12-10T22:00:00+00:00")
     with pytest.raises(ServiceValidationError) as dark_err:
         await hass.services.async_call(
@@ -621,7 +622,34 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
             blocking=True,
             return_response=True,
         )
-    assert dark_err.value.translation_key == "dark_period_snapshot_blocked"
+    assert dark_err.value.translation_key == "dark_period_flowering_snapshot_blocked"
+
+    with pytest.raises(ServiceValidationError) as dark_override_err:
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_CAPTURE_SNAPSHOT,
+            {
+                ATTR_ENTITY_ID: "sensor.photo_tent_controller_status",
+                "allow_dark": True,
+            },
+            blocking=True,
+            return_response=True,
+        )
+    assert dark_override_err.value.translation_key == "dark_period_flowering_snapshot_blocked"
+
+    # Switch temporarily to early_veg (no flowering dark-period light-leak guard):
+    # allow_dark=False still blocks, allow_dark=True succeeds, then return to early_flower
+    await coord.async_select_phase_option("early_veg")
+    freezer.move_to("2026-12-11T02:00:00+00:00")
+    with pytest.raises(ServiceValidationError) as veg_dark_err:
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_CAPTURE_SNAPSHOT,
+            {ATTR_ENTITY_ID: "sensor.photo_tent_controller_status"},
+            blocking=True,
+            return_response=True,
+        )
+    assert veg_dark_err.value.translation_key == "dark_period_snapshot_blocked"
 
     with patch(
         "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
@@ -641,6 +669,7 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
     dark_snaps = dark_ok["snapshots"]
     assert isinstance(dark_snaps, list)
     assert len(dark_snaps) == 1
+    await coord.async_select_phase_option("early_flower")
 
     # 6) Failure cooldown prevents hammering an offline camera on every 30s tick
     freezer.move_to("2026-12-11T12:30:00+00:00")

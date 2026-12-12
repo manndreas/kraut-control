@@ -103,6 +103,8 @@
       "emergency_leak_lockout": "Wasserleck erkannt",
       "water_leak_detected": "Wasserleck erkannt",
       "irrigation_leak_lockout": "Bewässerungs-Leckagesperre",
+      "irrigation_leak_sensor_unavailable": "Lecksensor nicht verfügbar — automatisches Gießen pausiert",
+      "leak_sensor_unavailable": "Lecksensor nicht verfügbar — automatisches Gießen pausiert",
       "irrigation_pulse_watchdog": "Bewässerungs-Puls-Watchdog ausgelöst",
       "irrigation_daily_cap": "Tages-Bewässerungslimit erreicht",
       "irrigation_no_vwc_response": "keine Bodenfeuchte-Reaktion (Sperre)",

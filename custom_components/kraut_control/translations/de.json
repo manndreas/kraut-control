@@ -875,6 +875,7 @@
           "soaking": "Einweichpause (Soak)",
           "manual_pulse": "Manueller Gießimpuls",
           "dark_window_blocked": "Wartet auf Tag-Gießfenster",
+          "leak_sensor_unavailable": "Pausiert (Lecksensor nicht verfügbar)",
           "locked_leak": "Gesperrt (Wasserleck)",
           "locked_empty_reservoir": "Gesperrt (Tank leer)",
           "locked_daily_cap": "Gesperrt (Tageslimit erreicht)",
@@ -1105,7 +1106,7 @@
       "fields": {
         "allow_dark": {
           "name": "Aufnahme in der Dunkelphase erlauben",
-          "description": "Umgeht den Lichtphasen-Schutz und nimmt auch bei ausgeschaltetem Licht auf (bei photoperiodischer Blüte nicht empfohlen)."
+          "description": "Umgeht den Lichtphasen-Schutz außerhalb der photoperiodischen Blüte (während geschützter Blüte-Dunkelphasen wird diese Option stets ignoriert)."
         }
       }
     },
@@ -1332,8 +1333,11 @@
     "dark_period_inspection_blocked": {
       "message": "Inspektionslicht in {growbox} abgelehnt: Die Dunkelphase der photoperiodischen Blüte muss ununterbrochen bleiben. Nutze stattdessen ein grünes Arbeitslicht."
     },
+    "dark_period_flowering_snapshot_blocked": {
+      "message": "Kamera-Snapshot in {growbox} abgelehnt: Die Dunkelphase der photoperiodischen Blüte muss selbst mit allow_dark ununterbrochen bleiben."
+    },
     "dark_period_snapshot_blocked": {
-      "message": "Kamera-Snapshot in {growbox} während der Dunkelphase blockiert. Setze allow_dark: true zum Überschreiben."
+      "message": "Kamera-Snapshot in {growbox} während der Dunkelphase blockiert. Setze allow_dark: true zum Überschreiben außerhalb geschützter Blüte-Nächte."
     },
     "snapshot_capture_failed": {
       "message": "JPEG-Snapshot von der Kamera für {growbox} konnte nicht aufgenommen werden."

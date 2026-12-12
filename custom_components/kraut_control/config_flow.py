@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
 from typing import Any
 
 from homeassistant.config_entries import (
@@ -32,7 +31,7 @@ from .const import (
     SUBENTRY_TYPE_LUNG_ROOM,
     SUBENTRY_TYPE_PHASE_RECIPE,
 )
-from .engine.models import GrowthPhase, OperatingMode, PersistentCounters
+from .engine.models import GrowthPhase, OperatingMode
 from .flow_helpers import (
     build_step_actuators_schema,
     build_step_climate_schema,
@@ -40,8 +39,8 @@ from .flow_helpers import (
 )
 from .identifiers import config_entry_unique_id
 from .options_flow import KrautControlOptionsFlow
-from .run_lifecycle import FLOWER_PHASES, apply_set_phase_day, close_open_phase_record
-from .store import KrautControlStore, PhaseRecord, StoredGrowboxState
+from .run_lifecycle import apply_phase_change, apply_set_phase_day
+from .store import KrautControlStore, StoredGrowboxState
 from .subentry_flow import (
     CuringContainerSubentryFlow,
     IrrigationZoneSubentryFlow,
@@ -287,52 +286,11 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
         phase_changed = new_phase.value != base_phase
         day_changed = phase_day != base_day
         if phase_changed:
-            was_flowering = state.active_phase in FLOWER_PHASES
-            now_flowering = new_phase in FLOWER_PHASES
-            if was_flowering and not now_flowering:
-                anchor = state.flower_started_at or state.counters.phase_started_at
-                if anchor is not None and (now - anchor).total_seconds() >= 3600.0:
-                    elapsed_days = max(1, int((now - anchor).total_seconds() // 86400) + 1)
-                    state.completed_flower_days += elapsed_days
-                state.flower_started_at = None
-
-            closed_history = close_open_phase_record(
-                state.current_run_phase_history,
+            apply_phase_change(
+                state,
                 now=now,
-                fallback_phase=state.active_phase.value,
-                fallback_started_at=state.counters.phase_started_at,
-            )
-            new_phase_start = now - timedelta(days=phase_day - 1)
-            closed_history.append(PhaseRecord(phase=new_phase.value, started_at=new_phase_start))
-            state.current_run_phase_history = closed_history
-            state.active_phase = new_phase
-            state.custom_recipe_subentry_id = None
-            if now_flowering and state.flower_started_at is None:
-                state.flower_started_at = new_phase_start
-
-            prev = state.counters
-            run_start = (
-                min(prev.run_started_at, new_phase_start)
-                if prev.run_started_at is not None
-                else new_phase_start
-            )
-            state.counters = PersistentCounters(
-                run_started_at=run_start,
-                phase_started_at=new_phase_start,
-                accumulated_dli_mol_m2_d=prev.accumulated_dli_mol_m2_d,
-                daily_irrigation_seconds=prev.daily_irrigation_seconds,
-                carbon_filter_wear_hours=prev.carbon_filter_wear_hours,
-                energy_kwh_current_run=prev.energy_kwh_current_run,
-                lifetime_energy_kwh=prev.lifetime_energy_kwh,
-                pi_integral_error=0.0,
-                drying_equilibrium_hours=0.0,
-                last_door_open_utc=prev.last_door_open_utc,
-                last_tick_utc=prev.last_tick_utc,
-                stability_score_ema=prev.stability_score_ema,
-                run_stability_sum_hours=prev.run_stability_sum_hours,
-                run_stability_hours=prev.run_stability_hours,
-                ppfd_target_dim_pct=None,
-                unmet_demand=prev.unmet_demand,
+                next_phase=new_phase,
+                phase_day=phase_day,
             )
             changed = True
         elif day_changed:

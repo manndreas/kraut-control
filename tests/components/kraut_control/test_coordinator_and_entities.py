@@ -1197,3 +1197,231 @@ async def test_appliance_and_pump_power_sensors_end_to_end(
         )
         is not None
     )
+
+
+async def test_service_failure_isolation_priority_order_delayed_save_and_lung_room_conflict(
+    hass: HomeAssistant,
+) -> None:
+    """Verify P0 irrigation runs despite light failure, routine ticks delay-save, & room conflicts."""
+    import asyncio
+    from unittest.mock import patch
+
+    from homeassistant.exceptions import HomeAssistantError
+
+    from custom_components.kraut_control.const import (
+        CONF_DAILY_MAX_SECONDS,
+        CONF_INTERVAL_HOURS,
+        CONF_IRRIGATION_ACTUATOR,
+        CONF_IRRIGATION_MODE,
+        CONF_MAX_PULSE_WATCHDOG_SECONDS,
+        CONF_PULSE_SECONDS,
+        CONF_ROOM_DEHUMIDIFIER,
+        CONF_SHARED_LUNG_ROOM_SOURCE,
+        CONF_SUBSTRATE_TYPE,
+        CONF_ZONE_NAME,
+        SHARED_LUNG_ROOM_NEW,
+        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    )
+    from custom_components.kraut_control.engine import IrrigationZonePersistentState
+
+    dispatch_order: list[tuple[str, str]] = []
+    fail_light = {"on": False}
+
+    async def _rec_valve(call: ServiceCall) -> None:
+        dispatch_order.append((call.domain, call.service))
+
+    async def _rec_light(call: ServiceCall) -> None:
+        dispatch_order.append((call.domain, call.service))
+        if fail_light["on"]:
+            raise HomeAssistantError("light offline")
+
+    async def _rec_switch(call: ServiceCall) -> None:
+        dispatch_order.append((call.domain, call.service))
+        if call.data.get("entity_id") == "switch.room_bad_dehum":
+            raise HomeAssistantError("dehum offline")
+
+    for srv in ("open_valve", "close_valve", "set_valve_position"):
+        hass.services.async_register("valve", srv, _rec_valve)
+    for srv in ("turn_on", "turn_off"):
+        hass.services.async_register("light", srv, _rec_light)
+        hass.services.async_register("switch", srv, _rec_switch)
+
+    hass.states.async_set("sensor.iso_t", "24.5")
+    hass.states.async_set("sensor.iso_h", "55.0")
+    hass.states.async_set("light.iso_led", "on")
+    hass.states.async_set("valve.iso_bed", "closed", {"supported_features": 0})
+    hass.states.async_set("sensor.iso_rt", "21.0")
+    hass.states.async_set("sensor.iso_rh", "72.0")
+    hass.states.async_set("switch.room_bad_dehum", "off")
+    hass.states.async_set("switch.room_other_dehum", "off")
+
+    s1 = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    fid = str(s1["flow_id"])
+    await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_NAME: "Iso Tent A",
+            CONF_TEMP_SENSORS: ["sensor.iso_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.iso_h"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 5,
+        },
+    )
+    await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_GROW_LIGHT: "light.iso_led",
+            CONF_LIGHTS_ON_TIME: "00:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+        },
+    )
+    done_a = await hass.config_entries.flow.async_configure(
+        fid,
+        {CONF_OPERATING_MODE: "autopilot"},
+    )
+    entry_a = done_a.get("result")
+    assert entry_a is not None
+
+    irr = await hass.config_entries.subentries.async_init(
+        (entry_a.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(irr["flow_id"]),
+        {
+            CONF_ZONE_NAME: "Iso Bed",
+            CONF_IRRIGATION_ACTUATOR: "valve.iso_bed",
+            CONF_SUBSTRATE_TYPE: "standard_soil",
+            CONF_IRRIGATION_MODE: "interval",
+            CONF_INTERVAL_HOURS: 24,
+            CONF_PULSE_SECONDS: 30,
+            CONF_MAX_PULSE_WATCHDOG_SECONDS: 60,
+            CONF_DAILY_MAX_SECONDS: 120,
+        },
+    )
+    lr_a = await hass.config_entries.subentries.async_init(
+        (entry_a.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(lr_a["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Conflict Room",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.iso_rt"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.iso_rh"],
+            CONF_ROOM_DEHUMIDIFIER: "switch.room_bad_dehum",
+            CONF_MAX_ROOM_RH_PCT: 62.0,
+        },
+    )
+    await hass.async_block_till_done()
+
+    loaded_a = hass.config_entries.async_get_entry(entry_a.entry_id)
+    assert loaded_a is not None
+    coord_a = loaded_a.runtime_data.coordinator
+    coord_a.startup_grace._started_monotonic = -1000.0  # noqa: SLF001
+    sub_id = next(iter(coord_a.irrigation_zone_subentries)).subentry_id
+
+    # 1) P0 watchdog valve close executes BEFORE failing P3 light command, tick stays healthy,
+    #    and actuator_command_failed surfaces in device_fault_reasons (tent + room)!
+    hass.states.async_set("light.iso_led", "off")
+    hass.states.async_set("valve.iso_bed", "open", {"supported_features": 0})
+    coord_a.override_tracker.clear_hold()
+    for adapter in coord_a.adapters.values():
+        adapter._last_write_monotonic = None  # noqa: SLF001
+        adapter._last_applied_command = None  # noqa: SLF001
+    coord_a.stored_state.irrigation_zones[sub_id] = IrrigationZonePersistentState(
+        pulse_started_at=dt_util.utcnow() - timedelta(seconds=120),
+        pulse_target_seconds=30.0,
+    )
+    fail_light["on"] = True
+    hass.services.async_register("switch", "turn_on", _rec_switch)
+    hass.services.async_register("switch", "turn_off", _rec_switch)
+    dispatch_order.clear()
+    await coord_a.async_refresh()
+    assert coord_a.last_update_success is True
+    assert ("valve", "close_valve") in dispatch_order
+    assert ("light", "turn_on") in dispatch_order
+    assert dispatch_order.index(("valve", "close_valve")) < dispatch_order.index(
+        ("light", "turn_on")
+    )
+    assert "actuator_command_failed" in coord_a.data.device_fault_reasons
+    assert "light.iso_led" in coord_a.data.device_fault_entities
+    assert "switch.room_bad_dehum" in coord_a.data.device_fault_entities
+    fail_light["on"] = False
+
+    # 2) Routine idle tick uses async_delay_save (no immediate SD-card write on every 30s tick)
+    hass.states.async_set("light.iso_led", "on")
+    hass.states.async_set("valve.iso_bed", "closed", {"supported_features": 0})
+    await coord_a.async_refresh()
+    with (
+        patch.object(coord_a.store, "async_save", wraps=coord_a.store.async_save) as spy_save,
+        patch.object(
+            coord_a.store,
+            "async_delay_save",
+            wraps=coord_a.store.async_delay_save,
+        ) as spy_delay,
+    ):
+        await asyncio.gather(coord_a.async_refresh(), coord_a.async_refresh())
+        assert spy_save.await_count == 0
+        assert spy_delay.call_count >= 1
+
+    # 3) Second tent registering conflicting hardware under the same room name preserves
+    #    canonical targets and surfaces lung_room_config_mismatch
+    s2 = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    fid2 = str(s2["flow_id"])
+    await hass.config_entries.flow.async_configure(
+        fid2,
+        {
+            CONF_NAME: "Iso Tent B",
+            CONF_TEMP_SENSORS: ["sensor.iso_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.iso_h"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 5,
+        },
+    )
+    await hass.config_entries.flow.async_configure(
+        fid2,
+        {
+            CONF_LIGHTS_ON_TIME: "00:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+        },
+    )
+    done_b = await hass.config_entries.flow.async_configure(
+        fid2,
+        {CONF_OPERATING_MODE: "autopilot"},
+    )
+    entry_b = done_b.get("result")
+    assert entry_b is not None
+
+    lr_b_pick = await hass.config_entries.subentries.async_init(
+        (entry_b.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    lr_b_details = await hass.config_entries.subentries.async_configure(
+        str(lr_b_pick["flow_id"]),
+        {CONF_SHARED_LUNG_ROOM_SOURCE: SHARED_LUNG_ROOM_NEW},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(lr_b_details["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Conflict Room",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.iso_rt"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.iso_rh"],
+            CONF_ROOM_DEHUMIDIFIER: "switch.room_other_dehum",
+            CONF_MAX_ROOM_RH_PCT: 62.0,
+        },
+    )
+    await hass.async_block_till_done()
+
+    room_rt = coord_a._domain_arbiter._rooms[coord_a._room_key]  # type: ignore[index]
+    assert room_rt.targets.dehumidifier_id == "switch.room_bad_dehum"
+    assert coord_a._domain_arbiter.has_config_mismatch(coord_a._room_key) is True
+    await coord_a.async_refresh()
+    assert "lung_room_config_mismatch" in coord_a.data.device_fault_reasons
+
+    await hass.config_entries.async_unload(entry_b.entry_id)
+    assert coord_a._domain_arbiter.has_config_mismatch(coord_a._room_key) is False

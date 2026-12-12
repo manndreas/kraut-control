@@ -804,3 +804,140 @@ def test_soak_reaching_target_vwc_does_not_false_lock_no_moisture_response() -> 
     assert res.status is IrrigationZoneStatus.IDLE
     assert res.state.locked_status is None
     assert res.command.reason_key == "target_vwc_reached"
+
+
+async def test_mid_pulse_mode_switch_closes_valve_and_unavailable_leak_sensor_is_fail_safe(
+    hass: HomeAssistant,
+) -> None:
+    """Mode switch mid-pulse must close valve; unavailable leak sensor pauses auto watering."""
+    valve_calls: list[ServiceCall] = []
+
+    async def _rec(call: ServiceCall) -> None:
+        valve_calls.append(call)
+
+    for srv in ("open_valve", "close_valve", "set_valve_position"):
+        if not hass.services.has_service("valve", srv):
+            hass.services.async_register("valve", srv, _rec)
+    for srv in ("turn_on", "turn_off"):
+        if not hass.services.has_service("light", srv):
+            hass.services.async_register("light", srv, _rec)
+
+    hass.states.async_set("sensor.ms_t", "24.5")
+    hass.states.async_set("sensor.ms_h", "55.0")
+    hass.states.async_set("light.ms_led", "on")
+    hass.states.async_set("valve.ms_bed", "closed", {"supported_features": 0})
+    hass.states.async_set("binary_sensor.ms_leak", "off")
+
+    s1 = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    fid = str(s1.get("flow_id"))
+    await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_NAME: "Safety Tent",
+            CONF_TEMP_SENSORS: ["sensor.ms_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.ms_h"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 7,
+        },
+    )
+    await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_GROW_LIGHT: "light.ms_led",
+            CONF_LIGHTS_ON_TIME: time(0, 0).isoformat(),
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+        },
+    )
+    done = await hass.config_entries.flow.async_configure(
+        fid,
+        {CONF_OPERATING_MODE: "autopilot"},
+    )
+    entry = done.get("result")
+    assert entry is not None
+
+    opt_menu = await hass.config_entries.options.async_init(entry.entry_id)
+    opt_aux = await hass.config_entries.options.async_configure(
+        str(opt_menu.get("flow_id")),
+        {"next_step_id": "auxiliary_sensors"},
+    )
+    await hass.config_entries.options.async_configure(
+        str(opt_aux.get("flow_id")),
+        {CONF_LEAK_SENSOR: "binary_sensor.ms_leak"},
+    )
+    await hass.async_block_till_done()
+
+    irr_init = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(irr_init.get("flow_id")),
+        {
+            CONF_ZONE_NAME: "Safety Bed",
+            CONF_IRRIGATION_ACTUATOR: "valve.ms_bed",
+            CONF_SUBSTRATE_TYPE: "standard_soil",
+            CONF_IRRIGATION_MODE: "interval",
+            CONF_INTERVAL_HOURS: 24,
+            CONF_PULSE_SECONDS: 30,
+            CONF_MAX_PULSE_WATCHDOG_SECONDS: 60,
+            CONF_DAILY_MAX_SECONDS: 120,
+        },
+    )
+    await hass.async_block_till_done()
+    loaded = hass.config_entries.async_get_entry(entry.entry_id)
+    assert loaded is not None
+    coord = loaded.runtime_data.coordinator
+    sub_id = next(iter(coord.irrigation_zone_subentries)).subentry_id
+
+    # 1) Autopilot -> Standby mid-pulse must immediately dispatch close_valve
+    coord.stored_state.irrigation_zones[sub_id] = IrrigationZonePersistentState(
+        pulse_started_at=dt_util.utcnow() - timedelta(seconds=5),
+        pulse_target_seconds=30.0,
+    )
+    hass.states.async_set("valve.ms_bed", "open", {"supported_features": 0})
+    coord.override_tracker.clear_hold()
+    valve_calls.clear()
+    await coord.async_set_operating_mode(OperatingMode.STANDBY)
+    assert any(c.domain == "valve" and c.service == "close_valve" for c in valve_calls)
+    assert coord.stored_state.irrigation_zones[sub_id].pulse_started_at is None
+
+    # 2) Autopilot -> Advisor mid-pulse must also immediately dispatch close_valve
+    await coord.async_set_operating_mode(OperatingMode.AUTOPILOT)
+    coord.stored_state.irrigation_zones[sub_id] = IrrigationZonePersistentState(
+        pulse_started_at=dt_util.utcnow() - timedelta(seconds=5),
+        pulse_target_seconds=30.0,
+    )
+    hass.states.async_set("valve.ms_bed", "open", {"supported_features": 0})
+    coord.override_tracker.clear_hold()
+    valve_calls.clear()
+    await coord.async_set_operating_mode(OperatingMode.ADVISOR)
+    assert any(c.domain == "valve" and c.service == "close_valve" for c in valve_calls)
+    assert coord.stored_state.irrigation_zones[sub_id].pulse_started_at is None
+
+    # 3) Configured leak sensor becoming unavailable pauses automatic watering fail-safe
+    await coord.async_set_operating_mode(OperatingMode.AUTOPILOT)
+    coord.stored_state.irrigation_zones[sub_id] = IrrigationZonePersistentState(
+        pulse_started_at=dt_util.utcnow() - timedelta(seconds=5),
+        pulse_target_seconds=30.0,
+    )
+    hass.states.async_set("valve.ms_bed", "open", {"supported_features": 0})
+    coord.override_tracker.clear_hold()
+    valve_calls.clear()
+    hass.states.async_set("binary_sensor.ms_leak", "unavailable")
+    await hass.async_block_till_done()
+    assert (
+        coord.data.irrigation_zones[sub_id].result.status
+        is IrrigationZoneStatus.LEAK_SENSOR_UNAVAILABLE
+    )
+    assert any(c.domain == "valve" and c.service == "close_valve" for c in valve_calls)
+
+    # Sensor returns to "off" -> failsafe clears automatically without manual lockout reset
+    hass.states.async_set("valve.ms_bed", "closed", {"supported_features": 0})
+    hass.states.async_set("binary_sensor.ms_leak", "off")
+    await hass.async_block_till_done()
+    assert (
+        coord.data.irrigation_zones[sub_id].result.status
+        is not IrrigationZoneStatus.LEAK_SENSOR_UNAVAILABLE
+    )

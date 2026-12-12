@@ -89,6 +89,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   repeating the growbox name, added per-jar headings for multi-container curing
   setups, and displayed both icon and label on every dashboard tab.
 
+### Fixed
+
+- **Irrigation Valve Safety on Mode Switch:** Switching a growbox from
+  **Autopilot** to **Standby** or **Advisor** mid-pulse now immediately aborts
+  the active automatic pulse and dispatches a valve close command, and all
+  safety lockouts (leak, pulse watchdog, daily cap, dry-run, and `ΔVWC`) always
+  dispatch shutoffs regardless of operating mode.
+- **Actuator Fault Isolation & Safety-First Dispatch:** Service-call failures
+  (`HomeAssistantError`) and timeouts (`15 s`) on individual actuators are now
+  isolated per adapter and surfaced via the `device_fault` binary sensor
+  (`actuator_command_failed`) instead of aborting the tick; `P0`/`P1` safety
+  cutoffs (irrigation first) now execute before routine climate commands.
+- **Strict Flowering Dark-Period Snapshot Guard:** `kraut_control.capture_snapshot`
+  now always refuses capture during guarded photoperiod flowering dark periods
+  even when `allow_dark: true` is passed.
+- **Fail-Safe Leak Sensor Supervision:** Automatic irrigation now pauses safely
+  (`leak_sensor_unavailable`) and closes any active automatic pulse if a
+  configured floor leak sensor becomes `unavailable` or `unknown`, resuming
+  automatically once the sensor reports healthy again.
+- **Exact Pulse & Critical-Sensor Wakeups + Serialized Ticks:** Exact watering
+  pulse timers and critical sensor events (leak, door, window, reservoir) now
+  trigger immediate refreshes without the 10-second debouncer delay, while an
+  internal tick lock serializes concurrent refreshes.
+- **Advisor Mode `P0` Emergency Cutoffs:** Advisor shadow mode now keeps `P0`
+  emergency shutoffs (water-leak valve lockouts and `>= 43 °C` thermal light
+  and heater cutoffs) armed consistently with Standby mode.
+- **Shared Lung-Room Conflict Protection:** When multiple growboxes share the
+  same Lung Room name with differing hardware or standby settings, KrautControl
+  now logs a warning, preserves the active room hardware configuration instead
+  of silently overwriting it, and flags `lung_room_config_mismatch` on
+  `device_fault`.
+- **Reduced Flash/SD-Card Writes:** Routine 30-second climate ticks now use
+  Home Assistant's debounced `async_delay_save`, while safety lockouts,
+  irrigation state transitions, snapshots, manual holds, and lifecycle actions
+  continue persisting immediately.
+- **Snapshot Event-Loop Hygiene & Manifest Metadata:** Moved snapshot filename
+  collision checks into the executor job, deduplicated phase-change lifecycle
+  handling into `run_lifecycle.py` using `dataclasses.replace()`, and aligned
+  `manifest.json` `integration_type` to `service`.
+
 ## [0.9.2] - 2026-12-11
 
 ### Changed

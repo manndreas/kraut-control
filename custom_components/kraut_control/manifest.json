@@ -19,7 +19,7 @@
   ],
   "config_flow": true,
   "documentation": "https://github.com/manndreas/kraut-control#readme",
-  "integration_type": "device",
+  "integration_type": "service",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/manndreas/kraut-control/issues",
   "requirements": [],

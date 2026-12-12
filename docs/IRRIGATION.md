@@ -33,8 +33,14 @@ and `daily_max_seconds: 180 s` (`5–3600 s`), both configurable per subentry.
 - **Post-harvest lockout:** Automatic watering is paused (`standby`) during
   **Drying (`60/60`)** and **Curing**.
 - **Advisor & Standby modes:** Automatic schedules and *Pulse & Soak* cycles do
-  not actuate valves in **Advisor** or **Standby** modes — only explicit manual
-  **Water now** pulses and `P0` emergency leak shutoffs are dispatched.
+  not start watering in **Advisor** or **Standby** modes — only explicit manual
+  **Water now** pulses, immediate shutoffs for any KrautControl-started pulse
+  interrupted by a mode switch, and safety lockouts (`P0`/`P1`/locked cutoffs)
+  are dispatched.
+- **Fail-safe leak sensor supervision:** If a floor `leak_sensor` is configured
+  and currently `unavailable` or `unknown`, automatic watering pauses safely
+  (`leak_sensor_unavailable`) and aborts any active automatic pulse until the
+  sensor comes back online.
 
 ## Five-Layer Flood & Hardware Safety Interlocks
 

@@ -106,9 +106,22 @@ def _write_bytes_file(path: Path, payload: bytes) -> None:
     path.write_bytes(payload)
 
 
-def _encode_and_write_jpeg(raw_bytes: bytes, target_path: Path) -> None:
+def _encode_and_write_unique_jpeg(
+    raw_bytes: bytes,
+    export_dir: Path,
+    rel_dir: str,
+    base_name: str,
+) -> str:
     jpeg_bytes = encode_snapshot_jpeg(raw_bytes)
+    rel_path = f"{rel_dir}/{base_name}.jpg"
+    target_path = (export_dir / rel_path).resolve()
+    suffix = 2
+    while target_path.exists():
+        rel_path = f"{rel_dir}/{base_name}_{suffix}.jpg"
+        target_path = (export_dir / rel_path).resolve()
+        suffix += 1
     _write_bytes_file(target_path, jpeg_bytes)
+    return rel_path
 
 
 def build_timelapse_gif(
@@ -208,16 +221,16 @@ async def async_capture_run_snapshot(
     stamp = now_utc.strftime("%Y%m%d_%H%M%S")
     base_name = f"day{max(1, run_day):03d}_{stamp}"
     export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
-    rel_path = f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}/{base_name}.jpg"
-    target_path = (export_dir / rel_path).resolve()
-    suffix = 2
-    while target_path.exists():
-        rel_path = f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}/{base_name}_{suffix}.jpg"
-        target_path = (export_dir / rel_path).resolve()
-        suffix += 1
+    rel_dir = f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}"
 
     try:
-        await hass.async_add_executor_job(_encode_and_write_jpeg, raw_bytes, target_path)
+        rel_path = await hass.async_add_executor_job(
+            _encode_and_write_unique_jpeg,
+            raw_bytes,
+            export_dir,
+            rel_dir,
+            base_name,
+        )
     except Exception as err:  # noqa: BLE001
         _LOGGER.warning("Failed to encode/save JPEG snapshot from %s: %s", camera_entity_id, err)
         return None

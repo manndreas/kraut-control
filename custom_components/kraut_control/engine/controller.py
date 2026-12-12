@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Final
 
@@ -477,11 +478,23 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
 
     if snapshot.operating_mode is OperatingMode.ADVISOR:
         recommendation = _format_advisor_summary(status, reason_key, commands)
+        p0_cutoffs = tuple(
+            c
+            for c in commands
+            if c.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and not c.turn_on
+        )
+        advisor_status = (
+            ControllerStatus.EMERGENCY_LEAK_LOCKOUT
+            if leak_detected
+            else ControllerStatus.EMERGENCY_THERMAL_CUTOFF
+            if light_decision.thermal_shutoff_active
+            else ControllerStatus.ADVISOR_OBSERVING
+        )
         return TickResult(
-            status=ControllerStatus.ADVISOR_OBSERVING,
+            status=advisor_status,
             reason_key=reason_key,
             active_priority=active_priority,
-            commands=(),
+            commands=p0_cutoffs,
             safety_events=tuple(safety_events),
             next_wakeup_utc=next_wakeup,
             counters=updated_counters,
@@ -1702,11 +1715,9 @@ def _update_counters(
             )
 
     return (
-        PersistentCounters(
-            run_started_at=prev.run_started_at,
-            phase_started_at=prev.phase_started_at,
+        replace(
+            prev,
             accumulated_dli_mol_m2_d=dli,
-            daily_irrigation_seconds=prev.daily_irrigation_seconds,
             carbon_filter_wear_hours=akf_wear,
             energy_kwh_current_run=energy_kwh,
             lifetime_energy_kwh=lifetime_kwh,

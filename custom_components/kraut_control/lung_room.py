@@ -59,6 +59,17 @@ def _opt_str(val: Any) -> str | None:
     return None
 
 
+@dataclass(frozen=True, slots=True)
+class _RoomConfigSignature:
+    """Normalized hardware & standby configuration for shared Lung-Room conflict checks."""
+
+    targets: SharedLungRoomTargets
+    extract_id: str | None
+    standby_policy: StandbyReleasePolicy
+    standby_preset: str
+    standby_fan_pct: float | None
+
+
 @dataclass(slots=True)
 class _SharedRoomRuntime:
     """Shared adapters and active per-growbox demands for one Lung Room."""
@@ -74,6 +85,7 @@ class _SharedRoomRuntime:
     demands: dict[str, LungRoomDemand]
     registered_entries: set[str] = field(default_factory=set)
     member_subentries: dict[str, tuple[str, str]] = field(default_factory=dict)
+    member_configs: dict[str, _RoomConfigSignature] = field(default_factory=dict)
     activity_debouncer: ActivityDebouncer = field(default_factory=ActivityDebouncer)
     logged_manual_holds: set[str] = field(default_factory=set)
     was_standby: bool = True
@@ -118,18 +130,6 @@ class LungRoomDomainCoordinator:
         """Register or refresh a shared Lung Room runtime from ``subentry``."""
         room_key = config_entry_unique_id(str(subentry.data.get("room_name", subentry.title)))
         existing = self._rooms.get(room_key)
-        if existing is not None:
-            room_tracker = existing.override_tracker
-        else:
-            room_tracker = ManualOverrideTracker(
-                self._hass,
-                hold_minutes=override_tracker.hold_minutes,
-                settle_seconds=override_tracker.settle_seconds,
-                startup_grace=self._startup_grace,
-            )
-        room_tracker.async_stop()
-        room_tracker.reset_registrations()
-        room_tracker.set_hold_minutes(override_tracker.hold_minutes)
 
         data = subentry.data
         vent_id = _opt_str(data.get(CONF_ROOM_VENTILATION_ENTITY))
@@ -147,6 +147,78 @@ class LungRoomDomainCoordinator:
                 room_key,
             )
         covers = tuple(c for c in data.get(CONF_SHADING_COVERS, ()) if isinstance(c, str) and c)
+
+        policy_raw = str(
+            data.get(CONF_STANDBY_RELEASE_POLICY, StandbyReleasePolicy.RELEASE_ONLY.value)
+        )
+        try:
+            policy = StandbyReleasePolicy(policy_raw)
+        except ValueError:
+            policy = StandbyReleasePolicy.RELEASE_ONLY
+
+        targets = SharedLungRoomTargets(
+            ventilation_id=vent_id,
+            dehumidifier_id=dehum_id,
+            humidifier_id=hum_id,
+            cooler_id=clim_id,
+            heater_id=clim_id,
+            shading_cover_ids=covers,
+        )
+        raw_fan_pct = data.get(CONF_STANDBY_BASELINE_FAN_PCT)
+        standby_fan_pct = (
+            float(raw_fan_pct)
+            if isinstance(raw_fan_pct, (int, float))
+            and not isinstance(raw_fan_pct, bool)
+            and math.isfinite(raw_fan_pct)
+            else None
+        )
+        raw_preset = data.get(CONF_STANDBY_BASELINE_PRESET)
+        standby_preset = (
+            str(raw_preset).strip()
+            if isinstance(raw_preset, str) and raw_preset.strip()
+            else ("" if standby_fan_pct is not None else DEFAULT_STANDBY_BASELINE_PRESET)
+        )
+        new_sig = _RoomConfigSignature(
+            targets=targets,
+            extract_id=extract_id,
+            standby_policy=policy,
+            standby_preset=standby_preset,
+            standby_fan_pct=standby_fan_pct,
+        )
+
+        # Preserve canonical hardware config if another tent shares room_key with mismatched config
+        if existing is not None:
+            other_configs = {
+                eid: cfg for eid, cfg in existing.member_configs.items() if eid != entry_id
+            }
+            if other_configs and any(cfg != new_sig for cfg in other_configs.values()):
+                _LOGGER.warning(
+                    "Shared lung room '%s' has conflicting subentry configurations across "
+                    "growboxes (%s vs %s); preserving active room hardware config until reconciled",
+                    room_key,
+                    ", ".join(sorted(other_configs)),
+                    entry_id,
+                )
+                existing.registered_entries.add(entry_id)
+                existing.member_subentries[entry_id] = (
+                    subentry.subentry_id,
+                    subentry.title or "Lung Room",
+                )
+                existing.member_configs[entry_id] = new_sig
+                return room_key
+
+        if existing is not None:
+            room_tracker = existing.override_tracker
+        else:
+            room_tracker = ManualOverrideTracker(
+                self._hass,
+                hold_minutes=override_tracker.hold_minutes,
+                settle_seconds=override_tracker.settle_seconds,
+                startup_grace=self._startup_grace,
+            )
+        room_tracker.async_stop()
+        room_tracker.reset_registrations()
+        room_tracker.set_hold_minutes(override_tracker.hold_minutes)
 
         existing_adapters = existing.adapters if existing is not None else {}
         adapters: dict[str, HardwareAdapter] = {}
@@ -218,40 +290,12 @@ class LungRoomDomainCoordinator:
 
         room_tracker.async_start()
 
-        policy_raw = str(
-            data.get(CONF_STANDBY_RELEASE_POLICY, StandbyReleasePolicy.RELEASE_ONLY.value)
-        )
-        try:
-            policy = StandbyReleasePolicy(policy_raw)
-        except ValueError:
-            policy = StandbyReleasePolicy.RELEASE_ONLY
-
-        targets = SharedLungRoomTargets(
-            ventilation_id=vent_id,
-            dehumidifier_id=dehum_id,
-            humidifier_id=hum_id,
-            cooler_id=clim_id,
-            heater_id=clim_id,
-            shading_cover_ids=covers,
-        )
-        raw_fan_pct = data.get(CONF_STANDBY_BASELINE_FAN_PCT)
-        standby_fan_pct = (
-            float(raw_fan_pct)
-            if isinstance(raw_fan_pct, (int, float))
-            and not isinstance(raw_fan_pct, bool)
-            and math.isfinite(raw_fan_pct)
-            else None
-        )
-        raw_preset = data.get(CONF_STANDBY_BASELINE_PRESET)
-        standby_preset = (
-            str(raw_preset).strip()
-            if isinstance(raw_preset, str) and raw_preset.strip()
-            else ("" if standby_fan_pct is not None else DEFAULT_STANDBY_BASELINE_PRESET)
-        )
         registered = set(existing.registered_entries) if existing is not None else set()
         registered.add(entry_id)
         member_subs = dict(existing.member_subentries) if existing is not None else {}
         member_subs[entry_id] = (subentry.subentry_id, subentry.title or "Lung Room")
+        member_cfgs = dict(existing.member_configs) if existing is not None else {}
+        member_cfgs[entry_id] = new_sig
         self._rooms[room_key] = _SharedRoomRuntime(
             room_key=room_key,
             targets=targets,
@@ -264,6 +308,7 @@ class LungRoomDomainCoordinator:
             demands=existing.demands if existing is not None else {},
             registered_entries=registered,
             member_subentries=member_subs,
+            member_configs=member_cfgs,
             activity_debouncer=(
                 existing.activity_debouncer if existing is not None else ActivityDebouncer()
             ),
@@ -304,6 +349,24 @@ class LungRoomDomainCoordinator:
                 if st is None or st.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
                     offline.append(eid)
         return tuple(offline)
+
+    def failed_room_entities(self, room_key: str | None) -> tuple[str, ...]:
+        """Return watched entity IDs on shared Lung-Room actuators whose last command failed."""
+        if room_key is None or (room := self._rooms.get(room_key)) is None:
+            return ()
+        failed: list[str] = []
+        for adapter in room.adapters.values():
+            if adapter.last_dispatch_failed:
+                for eid in adapter.watched_entity_ids:
+                    if eid not in failed:
+                        failed.append(eid)
+        return tuple(failed)
+
+    def has_config_mismatch(self, room_key: str | None) -> bool:
+        """Return True if multiple tents registered conflicting configs for ``room_key``."""
+        if room_key is None or (room := self._rooms.get(room_key)) is None:
+            return False
+        return len(set(room.member_configs.values())) > 1
 
     async def async_update_demand(
         self,
@@ -438,6 +501,7 @@ class LungRoomDomainCoordinator:
         room = self._rooms[room_key]
         room.registered_entries.discard(entry_id)
         room.member_subentries.pop(entry_id, None)
+        room.member_configs.pop(entry_id, None)
         await self.async_update_demand(room_key, entry_id, None, now_utc=now_utc)
         if not room.demands and not room.registered_entries:
             room.override_tracker.async_stop()

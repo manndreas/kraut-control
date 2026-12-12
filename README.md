@@ -64,7 +64,8 @@ detects it via `event.context` and places only that device on a timed
 
 - **Autopilot** — actively controls all linked hardware.
 - **Advisor (shadow mode)** — computes everything and shows recommendations
-  without touching a single device. Ideal for onboarding a tent mid-grow.
+  without routine actuator switching (`P0` emergency leak and `>= 43 °C`
+  thermal shutoffs remain armed). Ideal for onboarding a tent mid-grow.
 - **Standby** — passive monitoring, alerts, and DLI/drying tracking only.
 
 ### Built-In Growth Profiles

@@ -165,6 +165,7 @@
         "state": {
           "dark_window_blocked": "mdi:weather-night",
           "idle": "mdi:check-circle-outline",
+          "leak_sensor_unavailable": "mdi:pipe-disconnected",
           "locked_daily_cap": "mdi:water-off",
           "locked_empty_reservoir": "mdi:barrel-outline",
           "locked_leak": "mdi:pipe-leak",

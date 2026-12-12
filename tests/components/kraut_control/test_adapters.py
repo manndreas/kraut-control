@@ -2535,3 +2535,76 @@ async def test_switched_dimmer_adapter_and_factory_wiring(hass: HomeAssistant) -
         now_utc=now,
     )
     assert [(c.domain, c.service) for c in calls] == [("switch", "turn_off")]
+
+
+async def test_adapter_catches_home_assistant_error_and_timeout_on_dispatch_and_standby(
+    hass: HomeAssistant,
+) -> None:
+    """Service-call errors and timeouts must be caught cleanly and tracked as dispatch faults."""
+    from homeassistant.exceptions import HomeAssistantError
+
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
+    mode = {"err": "ha"}
+
+    async def _flaky_switch(_call: ServiceCall) -> None:
+        if mode["err"] == "ha":
+            raise HomeAssistantError("zigbee timeout")
+        if mode["err"] == "timeout":
+            raise TimeoutError
+
+    async def _flaky_select(_call: ServiceCall) -> None:
+        raise HomeAssistantError("bus error")
+
+    hass.services.async_register("switch", "turn_on", _flaky_switch)
+    hass.services.async_register("switch", "turn_off", _flaky_switch)
+    hass.services.async_register("select", "select_option", _flaky_select)
+
+    hass.states.async_set("switch.flaky", "off")
+    sw = SwitchActuatorAdapter(
+        hass,
+        actuator_id="switch.flaky",
+        role=ActuatorRole.HEATER,
+        entity_id="switch.flaky",
+        write_guard=no_guard,
+    )
+    res_ha = await sw.async_apply(
+        ActuatorCommand("switch.flaky", ActuatorRole.HEATER, True),
+        now_utc=now,
+    )
+    assert res_ha.dispatched is False
+    assert res_ha.failed is True
+    assert res_ha.reason == "service_call_failed"
+    assert sw.last_dispatch_failed is True
+
+    mode["err"] = "timeout"
+    res_to = await sw.async_apply(
+        ActuatorCommand("switch.flaky", ActuatorRole.HEATER, True),
+        now_utc=now,
+    )
+    assert res_to.failed is True
+    assert sw.last_dispatch_failed is True
+
+    # Succeeding dispatch clears last_dispatch_failed
+    mode["err"] = "ok"
+    res_ok = await sw.async_apply(
+        ActuatorCommand("switch.flaky", ActuatorRole.HEATER, True),
+        now_utc=now,
+    )
+    assert res_ok.dispatched is True
+    assert sw.last_dispatch_failed is False
+
+    # RoomVentilationAdapter restore & standby also isolate HomeAssistantError
+    hass.states.async_set("select.flaky_hrv", "medium", {"options": ["off", "low", "medium"]})
+    rv = RoomVentilationAdapter(
+        hass,
+        actuator_id="select.flaky_hrv",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="select.flaky_hrv",
+        write_guard=no_guard,
+    )
+    rv.capture_transient_snapshot()
+    assert await rv.async_restore_transient_snapshot() is False
+    assert rv.last_dispatch_failed is True
+    assert await rv.async_apply_standby(StandbyReleasePolicy.APPLY_BASELINE_PRESET) is False
+    assert rv.last_dispatch_failed is True

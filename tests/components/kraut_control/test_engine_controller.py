@@ -2192,3 +2192,48 @@ def test_lung_room_kwl_ventilation_bounds_and_p1_mold_override() -> None:
     )
     vent_p1_cmd = next(c for c in arb_p1.commands if c.role is ActuatorRole.ROOM_VENTILATION)
     assert vent_p1_cmd.level_pct == pytest.approx(100.0)
+
+
+def test_advisor_mode_still_emits_p0_emergency_cutoffs() -> None:
+    """Advisor shadow mode suppresses P1-P4 control yet still emits P0 emergency cutoffs."""
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    targets = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+    acts = (
+        ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 100.0),
+        ActuatorStateSnapshot("heater.tent", ActuatorRole.HEATER, True),
+        ActuatorStateSnapshot("cooler.tent", ActuatorRole.COOLER, False),
+        ActuatorStateSnapshot("valve.bed", ActuatorRole.IRRIGATION_VALVE, True),
+    )
+
+    # 1) Critical over-temperature (>= 43 °C) -> P0 light & heater shutoffs emitted, cooler stays untouched
+    hot_adv = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.ADVISOR,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 44.0, 45.0),
+            actuators=acts,
+        )
+    )
+    assert hot_adv.status is ControllerStatus.EMERGENCY_THERMAL_CUTOFF
+    assert hot_adv.advisor_recommendation is not None
+    assert all(
+        c.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and not c.turn_on
+        for c in hot_adv.commands
+    )
+    assert {c.role for c in hot_adv.commands} >= {ActuatorRole.GROW_LIGHT, ActuatorRole.HEATER}
+
+    # 2) Water leak detected -> P0 irrigation valve lockout emitted in Advisor mode
+    leak_adv = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.ADVISOR,
+            targets=targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 52.0, leak_detected=True),
+            actuators=acts,
+        )
+    )
+    assert leak_adv.status is ControllerStatus.EMERGENCY_LEAK_LOCKOUT
+    assert any(c.role is ActuatorRole.IRRIGATION_VALVE and not c.turn_on for c in leak_adv.commands)

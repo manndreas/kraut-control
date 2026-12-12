@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import math
 from dataclasses import dataclass
 from datetime import datetime
@@ -18,14 +20,17 @@ from homeassistant.const import (
     STATE_UNKNOWN,
 )
 from homeassistant.core import HomeAssistant, State
-from homeassistant.exceptions import ServiceNotFound
+from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
 
 from ..const import (
+    DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS,
     DEFAULT_STANDBY_BASELINE_FAN_PCT,
     DEFAULT_STANDBY_BASELINE_PRESET,
 )
 from ..engine.models import ActuatorCommand, StandbyReleasePolicy
 from .base import AdapterWriteResult, HardwareAdapter
+
+_LOGGER = logging.getLogger(__name__)
 
 _UIS_CONFLICTING_MODES: Final[frozenset[str]] = frozenset(
     {
@@ -315,87 +320,97 @@ class RoomVentilationAdapter(HardwareAdapter):
         ctx = self._new_context()
 
         try:
-            if snap.primary_entity_id.startswith("select."):
-                await self._hass.services.async_call(
-                    "select",
-                    "select_option",
-                    {ATTR_ENTITY_ID: snap.primary_entity_id, "option": snap.primary_state},
-                    blocking=True,
-                    context=ctx,
-                )
-                primary = self._hass.states.get(snap.primary_entity_id)
-                off_opt, _ = self._resolve_select_options(primary)
-                is_on = snap.primary_state not in (off_opt, STATE_OFF)
-                self._last_applied_command = ActuatorCommand(
-                    actuator_id=self._actuator_id,
-                    role=self._role,
-                    turn_on=is_on,
-                    preset_mode=snap.primary_state if is_on else None,
-                    reason_key="restore_transient_snapshot",
-                )
-            elif snap.primary_entity_id.startswith("number."):
-                try:
-                    restored_val = float(snap.primary_state)
-                except ValueError:
-                    return False
-                if not math.isfinite(restored_val):
-                    return False
-                await self._hass.services.async_call(
-                    "number",
-                    "set_value",
-                    {ATTR_ENTITY_ID: snap.primary_entity_id, "value": restored_val},
-                    blocking=True,
-                    context=ctx,
-                )
-                if snap.extract_entity_id is not None and snap.extract_state is not None:
+            async with asyncio.timeout(DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS):
+                if snap.primary_entity_id.startswith("select."):
+                    await self._hass.services.async_call(
+                        "select",
+                        "select_option",
+                        {ATTR_ENTITY_ID: snap.primary_entity_id, "option": snap.primary_state},
+                        blocking=True,
+                        context=ctx,
+                    )
+                    primary = self._hass.states.get(snap.primary_entity_id)
+                    off_opt, _ = self._resolve_select_options(primary)
+                    is_on = snap.primary_state not in (off_opt, STATE_OFF)
+                    self._last_applied_command = ActuatorCommand(
+                        actuator_id=self._actuator_id,
+                        role=self._role,
+                        turn_on=is_on,
+                        preset_mode=snap.primary_state if is_on else None,
+                        reason_key="restore_transient_snapshot",
+                    )
+                elif snap.primary_entity_id.startswith("number."):
+                    try:
+                        restored_val = float(snap.primary_state)
+                    except ValueError:
+                        return False
+                    if not math.isfinite(restored_val):
+                        return False
+                    await self._hass.services.async_call(
+                        "number",
+                        "set_value",
+                        {ATTR_ENTITY_ID: snap.primary_entity_id, "value": restored_val},
+                        blocking=True,
+                        context=ctx,
+                    )
+                    if snap.extract_entity_id is not None and snap.extract_state is not None:
+                        await self._async_restore_single_fan(
+                            snap.extract_entity_id,
+                            snap.extract_state,
+                            snap.extract_percentage,
+                            None,
+                            ctx=ctx,
+                        )
+                    primary = self._hass.states.get(snap.primary_entity_id)
+                    min_v, max_v, _ = _number_bounds(primary)
+                    pct = min(
+                        100.0,
+                        max(0.0, round(((restored_val - min_v) / (max_v - min_v)) * 100.0, 1)),
+                    )
+                    self._last_applied_command = ActuatorCommand(
+                        actuator_id=self._actuator_id,
+                        role=self._role,
+                        turn_on=pct > 0.0,
+                        level_pct=pct,
+                        reason_key="restore_transient_snapshot",
+                    )
+                else:
                     await self._async_restore_single_fan(
-                        snap.extract_entity_id,
-                        snap.extract_state,
-                        snap.extract_percentage,
-                        None,
+                        snap.primary_entity_id,
+                        snap.primary_state,
+                        snap.primary_percentage,
+                        snap.primary_preset,
                         ctx=ctx,
                     )
-                primary = self._hass.states.get(snap.primary_entity_id)
-                min_v, max_v, _ = _number_bounds(primary)
-                pct = min(
-                    100.0,
-                    max(0.0, round(((restored_val - min_v) / (max_v - min_v)) * 100.0, 1)),
-                )
-                self._last_applied_command = ActuatorCommand(
-                    actuator_id=self._actuator_id,
-                    role=self._role,
-                    turn_on=pct > 0.0,
-                    level_pct=pct,
-                    reason_key="restore_transient_snapshot",
-                )
-            else:
-                await self._async_restore_single_fan(
-                    snap.primary_entity_id,
-                    snap.primary_state,
-                    snap.primary_percentage,
-                    snap.primary_preset,
-                    ctx=ctx,
-                )
-                if snap.extract_entity_id is not None and snap.extract_state is not None:
-                    await self._async_restore_single_fan(
-                        snap.extract_entity_id,
-                        snap.extract_state,
-                        snap.extract_percentage,
-                        None,
-                        ctx=ctx,
+                    if snap.extract_entity_id is not None and snap.extract_state is not None:
+                        await self._async_restore_single_fan(
+                            snap.extract_entity_id,
+                            snap.extract_state,
+                            snap.extract_percentage,
+                            None,
+                            ctx=ctx,
+                        )
+                    is_on = snap.primary_state == STATE_ON
+                    self._last_applied_command = ActuatorCommand(
+                        actuator_id=self._actuator_id,
+                        role=self._role,
+                        turn_on=is_on,
+                        level_pct=snap.primary_percentage if is_on else 0.0,
+                        preset_mode=snap.primary_preset if is_on else None,
+                        reason_key="restore_transient_snapshot",
                     )
-                is_on = snap.primary_state == STATE_ON
-                self._last_applied_command = ActuatorCommand(
-                    actuator_id=self._actuator_id,
-                    role=self._role,
-                    turn_on=is_on,
-                    level_pct=snap.primary_percentage if is_on else 0.0,
-                    preset_mode=snap.primary_preset if is_on else None,
-                    reason_key="restore_transient_snapshot",
-                )
         except ServiceNotFound:
             return False
+        except (HomeAssistantError, TimeoutError) as err:
+            self._last_dispatch_failed = True
+            _LOGGER.warning(
+                "Failed to restore room ventilation snapshot on %s: %s",
+                self._actuator_id,
+                err,
+            )
+            return False
 
+        self._last_dispatch_failed = False
         self._transient_snapshot = None
         return True
 
@@ -415,74 +430,86 @@ class RoomVentilationAdapter(HardwareAdapter):
         self._transient_snapshot = None
         ctx = self._new_context()
         try:
-            if self._primary_entity_id.startswith("select."):
-                primary = self._hass.states.get(self._primary_entity_id)
-                resolved = _match_option(primary, "options", baseline_preset)
-                if resolved is None:
-                    return False
-                await self._hass.services.async_call(
-                    "select",
-                    "select_option",
-                    {ATTR_ENTITY_ID: self._primary_entity_id, "option": resolved},
-                    blocking=True,
-                    context=ctx,
-                )
-                off_opt, _ = self._resolve_select_options(primary)
-                is_on = resolved not in (off_opt, STATE_OFF)
-                self._last_applied_command = ActuatorCommand(
-                    actuator_id=self._actuator_id,
-                    role=self._role,
-                    turn_on=is_on,
-                    preset_mode=resolved if is_on else None,
-                    reason_key="standby_baseline",
-                )
-                return True
+            async with asyncio.timeout(DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS):
+                if self._primary_entity_id.startswith("select."):
+                    primary = self._hass.states.get(self._primary_entity_id)
+                    resolved = _match_option(primary, "options", baseline_preset)
+                    if resolved is None:
+                        return False
+                    await self._hass.services.async_call(
+                        "select",
+                        "select_option",
+                        {ATTR_ENTITY_ID: self._primary_entity_id, "option": resolved},
+                        blocking=True,
+                        context=ctx,
+                    )
+                    off_opt, _ = self._resolve_select_options(primary)
+                    is_on = resolved not in (off_opt, STATE_OFF)
+                    self._last_applied_command = ActuatorCommand(
+                        actuator_id=self._actuator_id,
+                        role=self._role,
+                        turn_on=is_on,
+                        preset_mode=resolved if is_on else None,
+                        reason_key="standby_baseline",
+                    )
+                    self._last_dispatch_failed = False
+                    return True
 
-            if self._primary_entity_id.startswith("number."):
-                primary = self._hass.states.get(self._primary_entity_id)
-                pct = (
-                    DEFAULT_STANDBY_BASELINE_FAN_PCT
-                    if baseline_fan_pct is None
-                    else min(100.0, max(0.0, baseline_fan_pct))
-                )
-                target_val = _compute_number_value(primary, pct)
-                await self._hass.services.async_call(
-                    "number",
-                    "set_value",
-                    {ATTR_ENTITY_ID: self._primary_entity_id, "value": target_val},
-                    blocking=True,
-                    context=ctx,
-                )
-                if self._extract_entity_id is not None:
-                    await self._async_apply_standby_fan(
-                        self._extract_entity_id,
+                if self._primary_entity_id.startswith("number."):
+                    primary = self._hass.states.get(self._primary_entity_id)
+                    pct = (
+                        DEFAULT_STANDBY_BASELINE_FAN_PCT
+                        if baseline_fan_pct is None
+                        else min(100.0, max(0.0, baseline_fan_pct))
+                    )
+                    target_val = _compute_number_value(primary, pct)
+                    await self._hass.services.async_call(
+                        "number",
+                        "set_value",
+                        {ATTR_ENTITY_ID: self._primary_entity_id, "value": target_val},
+                        blocking=True,
+                        context=ctx,
+                    )
+                    if self._extract_entity_id is not None:
+                        await self._async_apply_standby_fan(
+                            self._extract_entity_id,
+                            baseline_preset=baseline_preset,
+                            baseline_fan_pct=baseline_fan_pct,
+                            ctx=ctx,
+                        )
+                    self._last_applied_command = ActuatorCommand(
+                        actuator_id=self._actuator_id,
+                        role=self._role,
+                        turn_on=pct > 0.0,
+                        level_pct=pct,
+                        reason_key="standby_baseline",
+                    )
+                    self._last_dispatch_failed = False
+                    return True
+
+                applied_cmd: ActuatorCommand | None = None
+                for fan_id in self.watched_entity_ids:
+                    cmd = await self._async_apply_standby_fan(
+                        fan_id,
                         baseline_preset=baseline_preset,
                         baseline_fan_pct=baseline_fan_pct,
                         ctx=ctx,
                     )
-                self._last_applied_command = ActuatorCommand(
-                    actuator_id=self._actuator_id,
-                    role=self._role,
-                    turn_on=pct > 0.0,
-                    level_pct=pct,
-                    reason_key="standby_baseline",
-                )
-                return True
-
-            applied_cmd: ActuatorCommand | None = None
-            for fan_id in self.watched_entity_ids:
-                cmd = await self._async_apply_standby_fan(
-                    fan_id,
-                    baseline_preset=baseline_preset,
-                    baseline_fan_pct=baseline_fan_pct,
-                    ctx=ctx,
-                )
-                if fan_id == self._primary_entity_id:
-                    applied_cmd = cmd
-            if applied_cmd is not None:
-                self._last_applied_command = applied_cmd
+                    if fan_id == self._primary_entity_id:
+                        applied_cmd = cmd
+                if applied_cmd is not None:
+                    self._last_applied_command = applied_cmd
         except ServiceNotFound:
             return False
+        except (HomeAssistantError, TimeoutError) as err:
+            self._last_dispatch_failed = True
+            _LOGGER.warning(
+                "Failed to apply standby baseline to room ventilation %s: %s",
+                self._actuator_id,
+                err,
+            )
+            return False
+        self._last_dispatch_failed = False
         return True
 
     async def _async_apply_standby_fan(

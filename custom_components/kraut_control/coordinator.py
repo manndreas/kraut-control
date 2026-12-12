@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 from collections.abc import Mapping
@@ -173,7 +174,6 @@ from .engine import (
     LightIntensityMode,
     LungRoomArbitrationResult,
     OperatingMode,
-    PersistentCounters,
     PhaseProfile,
     PhotoperiodWindow,
     PriorityTier,
@@ -204,18 +204,16 @@ from .logbook import (
 from .lung_room import LungRoomDomainCoordinator
 from .repairs import collect_referenced_sensor_entities, sync_coordinator_repairs
 from .run_lifecycle import (
-    FLOWER_PHASES,
     apply_finish_run,
+    apply_phase_change,
     apply_set_phase_day,
     apply_start_new_run,
     async_maybe_auto_export,
-    close_open_phase_record,
 )
 from .snapshots import async_capture_run_snapshot, select_due_snapshot_slot
 from .store import (
     KrautControlStore,
     LastRunSummary,
-    PhaseRecord,
     RunSnapshotRecord,
     StoredGrowboxState,
 )
@@ -288,6 +286,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self._room_key: str | None = None
         self._unsub_critical: CALLBACK_TYPE | None = None
         self._unsub_pulse_timer: CALLBACK_TYPE | None = None
+        self._tick_lock = asyncio.Lock()
         self._suppress_reload_count = 0
         self._last_snapshot_failure_utc: datetime | None = None
         self._activity_debouncer = ActivityDebouncer()
@@ -394,7 +393,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
     @callback
     def _async_on_critical_sensor_event(self, _event: Event[EventStateChangedData]) -> None:
         """Trigger an immediate evaluation tick when door, window, or leak state flips."""
-        self.hass.async_create_task(self.async_request_refresh())
+        self.hass.async_create_task(self.async_refresh())
 
     async def async_set_operating_mode(self, mode: OperatingMode) -> None:
         """Switch between ``Autopilot``, ``Advisor``, and ``Standby`` immediately."""
@@ -406,7 +405,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
     async def async_select_phase_option(self, option: str) -> None:
         """Activate a built-in ``GrowthPhase`` or custom recipe."""
         now = dt_util.utcnow()
-        was_flowering = self.stored_state.active_phase in FLOWER_PHASES
+        recipe_id: str | None = None
         recipe_name: str | None = None
         if option.startswith(_CUSTOM_PHASE_PREFIX):
             sub_id = option.removeprefix(_CUSTOM_PHASE_PREFIX)
@@ -414,60 +413,19 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             if sub is None:
                 msg = f"Unknown custom phase recipe '{option}'"
                 raise ValueError(msg)
-            self.stored_state.custom_recipe_subentry_id = sub_id
+            recipe_id = sub_id
             recipe_name = str(sub.data.get(CONF_RECIPE_NAME, sub.title))
             base_raw = str(sub.data.get(CONF_BASE_PHASE, GrowthPhase.EARLY_FLOWER.value))
             next_phase = GrowthPhase(base_raw)
         else:
-            self.stored_state.custom_recipe_subentry_id = None
             next_phase = GrowthPhase(option)
 
-        now_flowering = next_phase in FLOWER_PHASES
-        if was_flowering and not now_flowering:
-            anchor = (
-                self.stored_state.flower_started_at or self.stored_state.counters.phase_started_at
-            )
-            if anchor is not None and (now - anchor).total_seconds() >= 3600.0:
-                elapsed_days = max(1, int((now - anchor).total_seconds() // 86400) + 1)
-                self.stored_state.completed_flower_days += elapsed_days
-            self.stored_state.flower_started_at = None
-        elif now_flowering and self.stored_state.flower_started_at is None:
-            self.stored_state.flower_started_at = now
-
-        prev = self.stored_state.counters
-        closed_history = close_open_phase_record(
-            self.stored_state.current_run_phase_history,
+        prev_phase = apply_phase_change(
+            self.stored_state,
             now=now,
-            fallback_phase=self.stored_state.active_phase.value,
-            fallback_started_at=prev.phase_started_at,
-        )
-        closed_history.append(
-            PhaseRecord(
-                phase=next_phase.value,
-                started_at=now,
-                custom_recipe_name=recipe_name,
-            )
-        )
-        self.stored_state.current_run_phase_history = closed_history
-
-        prev_phase = self.stored_state.active_phase
-        self.stored_state.active_phase = next_phase
-        self.stored_state.counters = PersistentCounters(
-            run_started_at=prev.run_started_at or now,
-            phase_started_at=now,
-            accumulated_dli_mol_m2_d=prev.accumulated_dli_mol_m2_d,
-            daily_irrigation_seconds=prev.daily_irrigation_seconds,
-            carbon_filter_wear_hours=prev.carbon_filter_wear_hours,
-            energy_kwh_current_run=prev.energy_kwh_current_run,
-            lifetime_energy_kwh=prev.lifetime_energy_kwh,
-            pi_integral_error=0.0,
-            drying_equilibrium_hours=0.0,
-            last_door_open_utc=prev.last_door_open_utc,
-            last_tick_utc=prev.last_tick_utc,
-            stability_score_ema=prev.stability_score_ema,
-            run_stability_sum_hours=prev.run_stability_sum_hours,
-            run_stability_hours=prev.run_stability_hours,
-            unmet_demand=prev.unmet_demand,
+            next_phase=next_phase,
+            custom_recipe_subentry_id=recipe_id,
+            custom_recipe_name=recipe_name,
         )
         if prev_phase is not next_phase:
             self._emit_lifecycle_activity(
@@ -666,16 +624,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             subentry_id,
             IrrigationZonePersistentState(),
         )
-        self.stored_state.irrigation_zones[subentry_id] = IrrigationZonePersistentState(
-            daily_runtime_seconds=prev.daily_runtime_seconds,
-            pulse_started_at=prev.pulse_started_at,
-            pulse_target_seconds=prev.pulse_target_seconds,
-            pulse_is_manual=prev.pulse_is_manual,
-            soak_until=prev.soak_until,
-            last_completed_watering_at=prev.last_completed_watering_at,
-            cycle_baseline_vwc_pct=prev.cycle_baseline_vwc_pct,
-            pulses_in_current_cycle=prev.pulses_in_current_cycle,
-            locked_status=prev.locked_status,
+        self.stored_state.irrigation_zones[subentry_id] = replace(
+            prev,
             manual_pulse_requested=True,
         )
         await self.store.async_save(self.stored_state)
@@ -799,9 +749,13 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             hours_on=targets.hours_on,
             lock_light_off=targets.lock_light_off,
         )
-        if not allow_dark and not photo_win.is_lights_on:
-            msg = "dark_period_snapshot_blocked"
-            raise PermissionError(msg)
+        if not photo_win.is_lights_on:
+            if targets.dark_period_light_leak_guard:
+                msg = "dark_period_flowering_snapshot_blocked"
+                raise PermissionError(msg)
+            if not allow_dark:
+                msg = "dark_period_snapshot_blocked"
+                raise PermissionError(msg)
 
         counters = self.stored_state.counters
         run_day = (
@@ -852,10 +806,10 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         cfg: ControllerConfig,
         growbox_env: ZoneEnvironment,
         result: TickResult,
-    ) -> None:
+    ) -> bool:
         camera_id = _opt_str(self.entry.options.get(CONF_TENT_CAMERA))
         if camera_id is None:
-            return
+            return False
         per_day = int(
             self.entry.options.get(
                 CONF_CAMERA_SNAPSHOTS_PER_DAY,
@@ -877,13 +831,13 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             hours_on=targets.hours_on,
         )
         if due_slot is None:
-            return
+            return False
         if (
             self._last_snapshot_failure_utc is not None
             and (now_utc - self._last_snapshot_failure_utc).total_seconds()
             < SNAPSHOT_FAILURE_COOLDOWN_SECONDS
         ):
-            return
+            return False
 
         counters = self.stored_state.counters
         run_day = (
@@ -914,50 +868,35 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         )
         if record is None:
             self._last_snapshot_failure_utc = now_utc
-            return
+            return False
         self._last_snapshot_failure_utc = None
         self.stored_state.append_run_snapshot(record)
+        return True
 
     async def _async_update_data(self) -> GrowboxCoordinatorData:
         """Gather live HA states, execute pure ``evaluate_tick``, and apply commands."""
+        async with self._tick_lock:
+            return await self._async_execute_tick()
+
+    async def _async_execute_tick(self) -> GrowboxCoordinatorData:
+        """Run one serialized coordinator tick under ``self._tick_lock``."""
         now_utc = dt_util.utcnow()
         local_dt = dt_util.as_local(now_utc)
         today_iso = local_dt.date().isoformat()
+        needs_immediate_save = False
 
         # Midnight rollover for daily irrigation runtime caps (DLI resets at lights_on_time)
         if self.stored_state.daily_budget_date != today_iso:
-            prev = self.stored_state.counters
+            needs_immediate_save = True
             self.stored_state.daily_budget_date = today_iso
-            self.stored_state.counters = PersistentCounters(
-                run_started_at=prev.run_started_at,
-                phase_started_at=prev.phase_started_at,
-                accumulated_dli_mol_m2_d=prev.accumulated_dli_mol_m2_d,
+            self.stored_state.counters = replace(
+                self.stored_state.counters,
                 daily_irrigation_seconds=(),
-                carbon_filter_wear_hours=prev.carbon_filter_wear_hours,
-                energy_kwh_current_run=prev.energy_kwh_current_run,
-                lifetime_energy_kwh=prev.lifetime_energy_kwh,
-                pi_integral_error=prev.pi_integral_error,
-                drying_equilibrium_hours=prev.drying_equilibrium_hours,
-                last_door_open_utc=prev.last_door_open_utc,
-                last_tick_utc=prev.last_tick_utc,
-                stability_score_ema=prev.stability_score_ema,
-                run_stability_sum_hours=prev.run_stability_sum_hours,
-                run_stability_hours=prev.run_stability_hours,
-                ppfd_target_dim_pct=prev.ppfd_target_dim_pct,
-                unmet_demand=prev.unmet_demand,
             )
             for z_id, z_st in list(self.stored_state.irrigation_zones.items()):
-                self.stored_state.irrigation_zones[z_id] = IrrigationZonePersistentState(
+                self.stored_state.irrigation_zones[z_id] = replace(
+                    z_st,
                     daily_runtime_seconds=0.0,
-                    pulse_started_at=z_st.pulse_started_at,
-                    pulse_target_seconds=z_st.pulse_target_seconds,
-                    pulse_is_manual=z_st.pulse_is_manual,
-                    soak_until=z_st.soak_until,
-                    last_completed_watering_at=z_st.last_completed_watering_at,
-                    cycle_baseline_vwc_pct=z_st.cycle_baseline_vwc_pct,
-                    pulses_in_current_cycle=z_st.pulses_in_current_cycle,
-                    locked_status=z_st.locked_status,
-                    manual_pulse_requested=z_st.manual_pulse_requested,
                 )
 
         prev_tick_utc = self.stored_state.counters.last_tick_utc
@@ -1015,6 +954,12 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             photoperiod=photo_win,
             tent_leak_detected=growbox_env.leak_detected,
         )
+        if any(
+            self.stored_state.irrigation_zones.get(z_id) != prev_zone_states.get(z_id)
+            for z_id in irrigation_runtimes
+        ):
+            needs_immediate_save = True
+
         daily_irr_pairs = tuple(
             (z_id, rt.result.state.daily_runtime_seconds)
             for z_id, rt in sorted(irrigation_runtimes.items())
@@ -1022,26 +967,18 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         rc = result.counters
         standalone_watts = self._read_standalone_power_watts()
         extra_kwh = (standalone_watts * (dt_seconds / 3600.0)) / 1000.0 if standalone_watts else 0.0
-        updated_counters = PersistentCounters(
-            run_started_at=rc.run_started_at,
-            phase_started_at=rc.phase_started_at,
-            accumulated_dli_mol_m2_d=rc.accumulated_dli_mol_m2_d,
+        updated_counters = replace(
+            rc,
             daily_irrigation_seconds=daily_irr_pairs,
-            carbon_filter_wear_hours=rc.carbon_filter_wear_hours,
             energy_kwh_current_run=round(rc.energy_kwh_current_run + extra_kwh, 5),
             lifetime_energy_kwh=round(rc.lifetime_energy_kwh + extra_kwh, 5),
-            pi_integral_error=rc.pi_integral_error,
-            drying_equilibrium_hours=rc.drying_equilibrium_hours,
-            last_door_open_utc=rc.last_door_open_utc,
-            last_tick_utc=rc.last_tick_utc,
-            stability_score_ema=rc.stability_score_ema,
-            run_stability_sum_hours=rc.run_stability_sum_hours,
-            run_stability_hours=rc.run_stability_hours,
-            ppfd_target_dim_pct=rc.ppfd_target_dim_pct,
-            unmet_demand=rc.unmet_demand,
         )
         self.stored_state.counters = updated_counters
-        self.stored_state.manual_holds = self.override_tracker.active_holds(now_utc=now_utc)
+        prev_holds = dict(self.stored_state.manual_holds)
+        new_holds = self.override_tracker.active_holds(now_utc=now_utc)
+        self.stored_state.manual_holds = new_holds
+        if new_holds != prev_holds:
+            needs_immediate_save = True
         if updated_counters != result.counters:
             result = replace(result, counters=updated_counters)
 
@@ -1050,13 +987,15 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             and self.stored_state.maintenance_pause_until <= now_utc
         ):
             self.stored_state.maintenance_pause_until = None
+            needs_immediate_save = True
         if (
             self.stored_state.inspection_light_until is not None
             and self.stored_state.inspection_light_until <= now_utc
         ):
             self.stored_state.inspection_light_until = None
+            needs_immediate_save = True
 
-        await self._async_maybe_capture_scheduled_snapshot(
+        if await self._async_maybe_capture_scheduled_snapshot(
             now_utc=now_utc,
             local_dt=local_dt,
             photo_win=photo_win,
@@ -1064,9 +1003,13 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             cfg=cfg,
             growbox_env=growbox_env,
             result=result,
-        )
+        ):
+            needs_immediate_save = True
 
-        await self.store.async_save(self.stored_state)
+        if needs_immediate_save:
+            await self.store.async_save(self.stored_state)
+        else:
+            self.store.async_delay_save(self.stored_state)
 
         # Deduplicate commands sharing an entity (P0/P1 safety outranks; else on beats off)
         winning_by_entity: dict[str, ActuatorCommand] = {}
@@ -1079,13 +1022,41 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 if prev_cmd is None or _command_rank(cmd) < _command_rank(prev_cmd):
                     winning_by_entity[eid] = cmd
 
+        # Collect irrigation commands; outside Autopilot still dispatch manual pulses,
+        # active-pulse shutoffs started by KrautControl, and P0/P1/locked safety cutoffs
+        is_autopilot = self.stored_state.operating_mode is OperatingMode.AUTOPILOT
+        irr_winning: dict[str, tuple[ActuatorCommand, str, str]] = {}
+        for z_id, rt in irrigation_runtimes.items():
+            cmd = rt.result.command
+            prev_z = prev_zone_states.get(z_id)
+            had_active_pulse = bool(
+                prev_z is not None
+                and (prev_z.pulse_is_manual or prev_z.pulse_started_at is not None)
+            )
+            is_safety_cutoff = not cmd.turn_on and (
+                cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+                or rt.result.state.locked_status is not None
+            )
+            should_dispatch = (
+                is_autopilot
+                or rt.result.status is IrrigationZoneStatus.MANUAL_PULSE
+                or had_active_pulse
+                or is_safety_cutoff
+            )
+            if not should_dispatch:
+                continue
+            prev_entry = irr_winning.get(cmd.actuator_id)
+            if prev_entry is None or _command_rank(cmd) < _command_rank(prev_entry[0]):
+                irr_winning[cmd.actuator_id] = (cmd, z_id, rt.config.name)
+
         prev_by_actuator = {a.actuator_id: a for a in snapshot.actuators}
-        for cmd in result.commands:
+
+        async def _dispatch_tent_cmd(cmd: ActuatorCommand) -> None:
             adapter = self.adapters.get(cmd.actuator_id)
             if adapter is None:
-                continue
+                return
             if any(winning_by_entity.get(eid) is not cmd for eid in adapter.watched_entity_ids):
-                continue
+                return
             apply_res = await adapter.async_apply(cmd, now_utc=now_utc)
             if apply_res.dispatched:
                 self._emit_command_activity(cmd, prev_by_actuator.get(cmd.actuator_id))
@@ -1095,36 +1066,35 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                     if other is not adapter and watched_set.intersection(other.watched_entity_ids):
                         other.sync_sibling_command(cmd)
 
-        # Dispatch irrigation commands; in Advisor/Standby only act on manual pulses or P0 safety
-        is_autopilot = self.stored_state.operating_mode is OperatingMode.AUTOPILOT
-        irr_winning: dict[str, tuple[ActuatorCommand, str, str]] = {}
-        for z_id, rt in irrigation_runtimes.items():
-            cmd = rt.result.command
-            prev_z = prev_zone_states.get(z_id)
-            should_dispatch = (
-                is_autopilot
-                or rt.result.status is IrrigationZoneStatus.MANUAL_PULSE
-                or bool(prev_z is not None and prev_z.pulse_is_manual)
-                or cmd.priority.outranks_or_equals(PriorityTier.P0_LIFE_AND_FLOOD_SAFETY)
-            )
-            if not should_dispatch:
-                continue
-            prev_entry = irr_winning.get(cmd.actuator_id)
-            if prev_entry is None or _command_rank(cmd) < _command_rank(prev_entry[0]):
-                irr_winning[cmd.actuator_id] = (cmd, z_id, rt.config.name)
-
-        for cmd, z_id, z_name in irr_winning.values():
+        async def _dispatch_irr_entry(entry_tuple: tuple[ActuatorCommand, str, str]) -> None:
+            cmd, z_id, z_name = entry_tuple
             adapter = self.adapters.get(cmd.actuator_id)
-            if adapter is not None:
-                irr_res = await adapter.async_apply(cmd, now_utc=now_utc)
-                if irr_res.dispatched:
-                    self._emit_command_activity(
-                        cmd,
-                        prev_by_actuator.get(cmd.actuator_id),
-                        subentry_id=z_id,
-                        status_key="irrigation_status",
-                        detail=z_name,
-                    )
+            if adapter is None:
+                return
+            irr_res = await adapter.async_apply(cmd, now_utc=now_utc)
+            if irr_res.dispatched:
+                self._emit_command_activity(
+                    cmd,
+                    prev_by_actuator.get(cmd.actuator_id),
+                    subentry_id=z_id,
+                    status_key="irrigation_status",
+                    detail=z_name,
+                )
+
+        # Dispatch P0/P1 safety commands (irrigation cutoffs first) before P2-P4 climate calls
+        irr_entries = list(irr_winning.values())
+        for item in irr_entries:
+            if item[0].priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
+                await _dispatch_irr_entry(item)
+        for cmd in result.commands:
+            if cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
+                await _dispatch_tent_cmd(cmd)
+        for cmd in result.commands:
+            if not cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
+                await _dispatch_tent_cmd(cmd)
+        for item in irr_entries:
+            if not item[0].priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
+                await _dispatch_irr_entry(item)
 
         self._emit_safety_and_hold_activities(result, irrigation_runtimes, now_utc=now_utc)
 
@@ -1355,6 +1325,10 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 if st is None or st.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
                     _add_reason("actuator_unavailable")
                     _add_entity(eid)
+            if adapter.last_dispatch_failed:
+                _add_reason("actuator_command_failed")
+                for eid in adapter.watched_entity_ids:
+                    _add_entity(eid)
             if isinstance(adapter, AcInfinityUisAdapter) and adapter.has_controller_mode_conflict():
                 _add_reason("controller_mode_conflict")
                 mode_eid = _opt_str(self.entry.data.get(CONF_EXHAUST_MODE_SELECT))
@@ -1372,6 +1346,13 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         for eid in self._domain_arbiter.unavailable_room_entities(self._room_key):
             _add_reason("lung_room_actuator_unavailable")
             _add_entity(eid)
+
+        for eid in self._domain_arbiter.failed_room_entities(self._room_key):
+            _add_reason("actuator_command_failed")
+            _add_entity(eid)
+
+        if self._domain_arbiter.has_config_mismatch(self._room_key):
+            _add_reason("lung_room_config_mismatch")
 
         for eid in sorted(collect_referenced_sensor_entities(self.entry)):
             if eid in affected:
@@ -1407,7 +1388,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         @callback
         def _on_timer(_fired_at: datetime) -> None:
             self._unsub_pulse_timer = None
-            self.hass.async_create_task(self.async_request_refresh())
+            self.hass.async_create_task(self.async_refresh())
 
         self._unsub_pulse_timer = async_track_point_in_utc_time(
             self.hass,
@@ -1459,6 +1440,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                     _opt_str(d.get(CONF_SOIL_MOISTURE_SENSOR))
                 ),
                 leak_detected=tent_leak_detected,
+                leak_sensor_unavailable=self._is_binary_unavailable(
+                    _opt_str(self.entry.options.get(CONF_LEAK_SENSOR))
+                ),
                 reservoir_empty=self._read_binary(_opt_str(d.get(CONF_RESERVOIR_EMPTY_SENSOR))),
                 actuator_is_on=bool(act_snap and act_snap.is_on),
                 pump_power_w=act_snap.power_w if act_snap is not None else None,
@@ -1851,6 +1835,12 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             return False
         state = self.hass.states.get(entity_id)
         return state is not None and state.state == STATE_ON
+
+    def _is_binary_unavailable(self, entity_id: str | None) -> bool:
+        if entity_id is None:
+            return False
+        state = self.hass.states.get(entity_id)
+        return state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE)
 
     def _read_binary_with_since(self, entity_id: str | None) -> tuple[bool, datetime | None]:
         if entity_id is None:

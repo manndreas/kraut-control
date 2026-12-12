@@ -12,6 +12,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    DEFAULT_STORAGE_SAVE_DELAY_SECONDS,
     DOMAIN,
     MAX_RUN_HISTORY,
     MAX_SNAPSHOTS_PER_RUN,
@@ -375,6 +376,15 @@ class KrautControlStore:
     async def async_save(self, state: StoredGrowboxState) -> None:
         """Persist growbox runtime state atomically."""
         await self._store.async_save(state.to_dict())
+
+    def async_delay_save(
+        self,
+        state: StoredGrowboxState,
+        *,
+        delay: float = DEFAULT_STORAGE_SAVE_DELAY_SECONDS,
+    ) -> None:
+        """Schedule a debounced atomic save for routine coordinator ticks."""
+        self._store.async_delay_save(state.to_dict, delay=delay)
 
     async def async_remove(self) -> None:
         """Delete the persisted storage file when the config entry is removed."""
