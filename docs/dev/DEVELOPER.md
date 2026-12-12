@@ -104,11 +104,14 @@ What the workflow does:
    *Drying Tent 60/60*), a *Lung Room* subentry, and an *Irrigation Zone*
    subentry via the Home Assistant REST flow APIs, then nudges sample values for
    Recorder sparklines.
-4. Captures compact PNGs (`1200×760`, dialog `1000×720`) into
-   [docs/images/](../images) via Playwright (`dashboard-overview.png`,
-   `dashboard-tent-light.png`, `dashboard-tent-dark.png`,
-   `integration-overview.png`, `device-growbox.png`,
-   `device-irrigation-zone.png`, and `setup-step1.png`).
+4. Captures 12 compact PNG views in **both** light and dark themes
+   (`*-light.png` and `*-dark.png`, `1200×760` dashboard/config, `1200×1000`
+   Field Guide tabs, `1000×720` setup dialog) into [docs/images/](../images)
+   via Playwright: `dashboard-overview`, `dashboard-tent`,
+   `dashboard-lung-room`, `field-guide-diagnostics`,
+   `field-guide-calculators`, `field-guide-targets`, `field-guide-handbook`,
+   `field-guide-setup`, `integration-overview`, `device-growbox`,
+   `device-irrigation-zone`, and `setup-step1`.
 
 All Home Assistant runtime files generated inside `tools/demo_config/` (such
 as `.storage/`, `home-assistant_v2.db`, and logs) are git-ignored.
