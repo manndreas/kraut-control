@@ -339,9 +339,32 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
         {
             "ir_leaf_temp_sensor": "sensor.tent_1_leaf_temperature",
             "ppfd_sensor": "sensor.tent_1_ppfd",
-            "power_sensor": "sensor.tent_1_power",
             "tent_door_sensor": "binary_sensor.tent_1_door",
             "leak_sensor": "binary_sensor.tent_1_leak",
+            "power_and_lux": {
+                "power_sensor": "sensor.tent_1_power",
+            },
+        },
+        token=token,
+    )
+
+    # Enrich Tent 1 via OptionsFlow -> camera
+    opt1_cam = _http_json(
+        "POST",
+        "/api/config/config_entries/options/flow",
+        {"handler": entry1_id},
+        token=token,
+    )
+    opt1_cam = _http_json(
+        "POST",
+        f"/api/config/config_entries/options/flow/{opt1_cam['flow_id']}",
+        {"next_step_id": "camera"},
+        token=token,
+    )
+    _http_json(
+        "POST",
+        f"/api/config/config_entries/options/flow/{opt1_cam['flow_id']}",
+        {
             "tent_camera": camera_entity_id,
         },
         token=token,
@@ -688,8 +711,11 @@ def _capture_all(tokens: dict[str, Any]) -> None:
         page.goto(f"{BASE_URL}/config/integrations/integration/kraut_control")
         page.locator("ha-config-integration-page").first.wait_for(timeout=20000)
         _settle_ui(page, 1000)
-        add_btn = page.get_by_role("button", name="Add device").or_(
-            page.get_by_role("button", name="Add entry")
+        add_btn = (
+            page.get_by_role("button", name="Add service")
+            .or_(page.get_by_role("button", name="Add device"))
+            .or_(page.get_by_role("button", name="Add entry"))
+            .or_(page.get_by_role("button", name="Add hub"))
         )
         add_btn.first.click()
         page.get_by_text("Temperature sensors").first.wait_for(timeout=15000)
