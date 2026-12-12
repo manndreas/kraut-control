@@ -829,11 +829,15 @@ async def test_floor_label_targets_ulid_path_dedup_repairs_and_none_data_guards(
 
 async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_select(
     hass: HomeAssistant,
+    freezer: Any,
 ) -> None:
     """Verify sidebar Lovelace registration, camera card, Lux->PPFD scaling, & light mode select."""
     from homeassistant.components.lovelace import LovelaceData
     from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_STORAGE
     from homeassistant.const import ATTR_OPTION
+    from homeassistant.util import dt as dt_util
+
+    freezer.move_to(datetime(2026, 6, 15, 12, 0, tzinfo=dt_util.get_default_time_zone()))
 
     from custom_components.kraut_control.const import (
         CONF_LUX_TO_PPFD_FACTOR,
