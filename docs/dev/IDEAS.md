@@ -44,7 +44,7 @@ the remaining open ideas:
 | **O2** | `#7` | Add subtle docs/sponsor link in `options.step.init.description`? | HACS Default PR only *(recommended: cleaner)* vs. adding a subtle link across locales. |
 | **O3** | `#2` | Handle tariff sensors reporting `ct/kWh` instead of `€/kWh`? | Auto-detect `ct`/`cent` unit and divide by `100` *(recommended)* vs. requiring main currency/kWh. |
 | **O7** | `#8` | CO₂ thresholds (Stage 1) & sealed vs. vented room detection (Stage 2)? | Stage 1: depletion boost below **`400 ppm`** *(recommended)*; high-CO₂ living-space boost (`> 1200–1400 ppm`) as opt-in. Stage 2: clarify how to distinguish tent-into-room vs. tent-outdoors exhaust. |
-| **O9** | `#20` | Dashboard language from browser user vs. HA server? | Pass `hass.locale.language` in the dashboard WebSocket request *(recommended)*; define review workflow for community locales. |
+| **O9** | `#20` | Community locale review workflow & RTL polish? | Per-user `hass.locale.language` via the dashboard WebSocket is already implemented in `v0.10.0`; remaining scope is community locale review workflow and `dir="rtl"` styling. |
 | **O11** | `#3`, `#5`, `#8` | Ordering of the three post-`v1.0` `P0` hardware subsystems? | Decide after real `v1.0` community feedback *(recommended)*. |
 
 ---

@@ -1201,8 +1201,11 @@ async def test_appliance_and_pump_power_sensors_end_to_end(
 
 async def test_service_failure_isolation_priority_order_delayed_save_and_lung_room_conflict(
     hass: HomeAssistant,
+    freezer: Any,
 ) -> None:
     """Verify P0 irrigation runs despite light failure, routine ticks delay-save, & room conflicts."""
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-06-15T06:00:00+00:00")
     import asyncio
     from unittest.mock import patch
 

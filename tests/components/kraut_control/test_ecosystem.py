@@ -2219,6 +2219,14 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
     assert by_entity[("tile", "sensor.growbox_andi_controller_status")]["name"] == (
         "Controller status"
     )
+    assert by_entity[("tile", "sensor.growbox_andi_controller_status")]["state_content"] == [
+        "state",
+        "status_reason",
+    ]
+    st_obj = hass.states.get("sensor.growbox_andi_controller_status")
+    assert st_obj is not None
+    assert isinstance(st_obj.attributes.get("status_reason"), str)
+    assert st_obj.attributes["status_reason"] != ""
     assert by_entity[("tile", "select.growbox_andi_operating_mode")]["name"] == "Custom Mode"
     assert by_entity[("gauge", "sensor.growbox_andi_leaf_vpd")]["name"] == "Leaf VPD (1.20–1.40)"
     assert by_entity[("sensor", "sensor.growbox_andi_canopy_temperature")]["name"] == "Temperature"

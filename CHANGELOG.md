@@ -95,13 +95,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     **Sensor fusion degraded** and **Reservoir EC/pH/temp drift** banners) and
     a 3-up **Temperature / Humidity / Leaf VPD** vitals row now sit immediately
     above the fold, status tiles escalate truthfully on active P0/P1 alarms and
-    show held actuators during manual override, linked tent actuators appear
-    live in **Light & Airflow** alongside compact numeric tuning boxes,
-    short contextual tile labels prevent truncation across EN/DE, **Curing**
-    omits irrelevant Leaf-VPD gauges, Lung Room drops duplicate temp/RH tiles
-    and shortens single-room tab titles, logbook cards size cleanly without
-    clipping, and the dashboard WebSocket + Field Guide automatically follow
-    the browser user's Home Assistant language while preserving keyboard focus.
+    display localized `status_reason` in Autopilot (plus held actuators during
+    manual override), linked tent actuators appear live in **Light & Airflow**
+    alongside compact numeric tuning boxes, short contextual tile labels
+    prevent truncation across EN/DE, **Curing** omits irrelevant Leaf-VPD
+    gauges, Lung Room drops duplicate temp/RH tiles and shortens single-room
+    tab titles, logbook cards size cleanly without clipping, and the dashboard
+    WebSocket + Field Guide automatically follow the browser user's Home
+    Assistant language while preserving keyboard focus and `sessionStorage`
+    state across dashboard reloads.
 - **Cleaner Settings Menu:** Moved **Camera, WebRTC & Timelapse** into its own
   menu item under **Configure** and grouped advanced tuning and auxiliary sensor
   settings into collapsible sections so day-to-day adjustments are quicker to

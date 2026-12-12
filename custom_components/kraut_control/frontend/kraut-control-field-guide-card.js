@@ -40,6 +40,7 @@ const [
 
 const _LOCALE_CACHE = new Map();
 const _LOCALE_INFLIGHT = new Map();
+const _SESSION_STATE_KEY = "kraut_control_field_guide_state_v1";
 
 const _CALC_SLIDER_STATE_KEYS = {
   "in-ppfd": "_ppfd",
@@ -94,8 +95,99 @@ class KrautControlFieldGuideCard extends HTMLElement {
     this._lastDiagLiveHtml = null;
     this._appEl = null;
 
+    this._restoreSessionState();
     this._initShadowShell();
     this._bindDelegatedEvents();
+  }
+
+  _restoreSessionState() {
+    try {
+      const storage = typeof window !== "undefined" ? window.sessionStorage : null;
+      const raw = storage?.getItem?.(_SESSION_STATE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (!saved || typeof saved !== "object") return;
+      if (["diagnostics", "calculators", "targets", "chapters"].includes(saved.tab)) {
+        this._tab = saved.tab;
+      }
+      if (saved.handbookMode === "chapters" || saved.handbookMode === "glossary") {
+        this._handbookMode = saved.handbookMode;
+      }
+      if (Number.isInteger(saved.selectedTentIdx) && saved.selectedTentIdx >= 0) {
+        this._selectedTentIdx = saved.selectedTentIdx;
+      }
+      if (typeof saved.zoneId === "string" && saved.zoneId) this._zoneId = saved.zoneId;
+      if (typeof saved.symptomId === "string" && saved.symptomId) {
+        this._symptomId = saved.symptomId;
+      }
+      if (typeof saved.search === "string") this._search = saved.search;
+      if (saved.langManual && typeof saved.lang === "string" && saved.lang) {
+        this._lang = saved.lang;
+        this._langManual = true;
+      }
+      if (
+        saved.geneticsManual &&
+        (saved.genetics === "photoperiod" || saved.genetics === "autoflower")
+      ) {
+        this._genetics = saved.genetics;
+        this._geneticsManual = true;
+      }
+      if (saved.dliMode === "ppfd_to_dli" || saved.dliMode === "dli_to_ppfd") {
+        this._dliMode = saved.dliMode;
+      }
+      for (const prop of Object.values(_CALC_SLIDER_STATE_KEYS)) {
+        if (Number.isFinite(saved[prop])) this[prop] = saved[prop];
+      }
+      if (saved.aiStateByTent && typeof saved.aiStateByTent === "object") {
+        for (const [k, v] of Object.entries(saved.aiStateByTent)) {
+          if (v && typeof v === "object") {
+            this._aiStateByTent[k] = {
+              focus: typeof v.focus === "string" ? v.focus : "",
+              busy: false,
+              result: v.result ?? null,
+              error: typeof v.error === "string" ? v.error : null,
+            };
+          }
+        }
+      }
+    } catch {
+      // Ignore storage access or malformed JSON errors in restricted environments.
+    }
+  }
+
+  _persistSessionState() {
+    try {
+      const storage = typeof window !== "undefined" ? window.sessionStorage : null;
+      if (!storage?.setItem) return;
+      const aiSafe = {};
+      for (const [k, v] of Object.entries(this._aiStateByTent)) {
+        aiSafe[k] = {
+          focus: v.focus || "",
+          result: v.result ?? null,
+          error: v.error ?? null,
+        };
+      }
+      const payload = {
+        tab: this._tab,
+        handbookMode: this._handbookMode,
+        selectedTentIdx: this._selectedTentIdx,
+        zoneId: this._zoneId,
+        symptomId: this._symptomId,
+        search: this._search,
+        lang: this._lang,
+        langManual: this._langManual,
+        genetics: this._genetics,
+        geneticsManual: this._geneticsManual,
+        dliMode: this._dliMode,
+        aiStateByTent: aiSafe,
+      };
+      for (const prop of Object.values(_CALC_SLIDER_STATE_KEYS)) {
+        payload[prop] = this[prop];
+      }
+      storage.setItem(_SESSION_STATE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota or private-browsing exceptions.
+    }
   }
 
   _initShadowShell() {
@@ -693,6 +785,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
     if (Number.isFinite(hoursOn)) this._hours = clamp(hoursOn, 6, 24, 1);
     if (Number.isFinite(roomTemp)) this._roomTemp = clamp(roomTemp, 12, 30, 0.5);
     if (Number.isFinite(roomRh)) this._roomRh = clamp(roomRh, 25, 85, 1);
+    this._persistSessionState();
     this._render();
   }
 
@@ -722,6 +815,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
       ai.error = err?.message || String(err);
     } finally {
       ai.busy = false;
+      this._persistSessionState();
       this._render();
     }
   }
@@ -744,11 +838,13 @@ class KrautControlFieldGuideCard extends HTMLElement {
       if (nextIdx < 0) return;
       ev.preventDefault();
       this._tab = keys[nextIdx];
+      this._persistSessionState();
       this._render();
       root.getElementById(`tab-${keys[nextIdx]}`)?.focus();
     });
 
     const renderAndRestoreFocus = (selector) => {
+      this._persistSessionState();
       this._render();
       if (selector) {
         root.querySelector(selector)?.focus?.();
@@ -823,6 +919,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
           this._hours = hrs;
           const hoursInput = root.getElementById("in-hours");
           if (hoursInput) hoursInput.value = String(hrs);
+          this._persistSessionState();
           this._updateCalcDom();
         }
         return;
@@ -858,6 +955,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
             this._genetics =
               nextCtx.genetics === "autoflower" ? "autoflower" : "photoperiod";
           }
+          this._persistSessionState();
           this._render();
         }
       }
@@ -870,18 +968,23 @@ class KrautControlFieldGuideCard extends HTMLElement {
       const calcProp = _CALC_SLIDER_STATE_KEYS[target.id];
       if (calcProp) {
         this[calcProp] = Number(target.value);
+        this._persistSessionState();
         this._updateCalcDom();
         return;
       }
 
       if (target.id === "in-ai-focus") {
         const ctx = this._activeTent();
-        if (ctx) this._aiState(ctx).focus = target.value;
+        if (ctx) {
+          this._aiState(ctx).focus = target.value;
+          this._persistSessionState();
+        }
         return;
       }
 
       if (target.id === "in-search") {
         this._search = target.value;
+        this._persistSessionState();
         const loc = this._localeData();
         const container = root.querySelector("[data-search-results]");
         if (loc && container) {

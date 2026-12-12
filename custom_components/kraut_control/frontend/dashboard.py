@@ -764,6 +764,8 @@ def _entry_status_color_and_content(
         content: list[str] | None = ["state", "advisor_recommendation"]
     elif cur_status is ControllerStatus.MANUAL_OVERRIDE:
         content = ["state", "manual_override_actuators"]
+    elif cur_status not in (None, ControllerStatus.STANDBY):
+        content = ["state", "status_reason"]
     else:
         content = None
     return color, content

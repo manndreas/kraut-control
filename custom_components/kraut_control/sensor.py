@@ -59,6 +59,7 @@ from .engine import (
     evaluate_ventilation_feasibility,
 )
 from .entity import KrautControlEntity
+from .i18n import normalize_language, t_or
 from .models import KrautControlConfigEntry
 
 PARALLEL_UPDATES = 0
@@ -111,7 +112,8 @@ def _has_power_telemetry(coord: KrautControlCoordinator) -> bool:
     )
 
 
-def _status_extra_attributes(data: GrowboxCoordinatorData) -> Mapping[str, Any]:
+def _status_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
+    data = coord.data
     now = data.snapshot.now_utc
     maint_until = data.snapshot.maintenance_pause_until
     maint_active = maint_until is not None and maint_until > now
@@ -125,8 +127,11 @@ def _status_extra_attributes(data: GrowboxCoordinatorData) -> Mapping[str, Any]:
     for room_act_id, room_until in sorted(data.room_manual_holds.items()):
         if room_until > now and room_act_id not in held_actuators:
             held_actuators.append(room_act_id)
+    lang = normalize_language(getattr(coord.hass.config, "language", "en"))
+    reason_key = data.result.reason_key
     return {
-        "reason_key": data.result.reason_key,
+        "reason_key": reason_key,
+        "status_reason": t_or(lang, f"logbook.reasons.{reason_key}", reason_key),
         "active_priority": data.result.active_priority.name,
         "operating_mode": data.snapshot.operating_mode.value,
         "is_lights_on": data.result.is_lights_on,
@@ -241,7 +246,7 @@ GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
         device_class=SensorDeviceClass.ENUM,
         options=[s.value for s in ControllerStatus],
         value_fn=lambda d: d.result.status.value,
-        extra_attrs_fn=_status_extra_attributes,
+        coord_attrs_fn=_status_extra_attributes,
     ),
     # Primary live Leaf VPD
     KrautControlSensorDescription(

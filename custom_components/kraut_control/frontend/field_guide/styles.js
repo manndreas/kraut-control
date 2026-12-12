@@ -239,8 +239,10 @@ a:focus-visible {
 }
 input[type="range"] {
   width: 100%;
+  min-height: 28px;
   accent-color: var(--primary-color, #03a9f4);
   margin: 4px 0 2px;
+  cursor: pointer;
 }
 .metric-grid {
   display: grid;

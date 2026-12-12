@@ -607,6 +607,10 @@
                   'rows': 'auto',
                 }),
                 'name': 'Controller status',
+                'state_content': list([
+                  'state',
+                  'status_reason',
+                ]),
                 'type': 'tile',
               }),
               dict({
@@ -4878,6 +4882,7 @@
       'reason_key': 'passive_exhaust_cooling',
       'safety_events': list([
       ]),
+      'status_reason': 'passive exhaust cooling',
     }),
     'context': <ANY>,
     'entity_id': 'sensor.snapshot_growbox_controller_status',

@@ -457,8 +457,11 @@ async def test_logbook_platform_and_end_to_end_activity_events(
 
 async def test_logbook_irrigation_safety_and_lung_room_debouncer_resets(
     hass: HomeAssistant,
+    freezer: Any,
 ) -> None:
     """Verify irrigation P0/P1 safety events, Lung-Room holds, and KWL restore debouncer reset."""
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-06-15T12:00:00+00:00")
     from custom_components.kraut_control.const import (
         CONF_DAILY_MAX_SECONDS,
         CONF_INTERVAL_HOURS,

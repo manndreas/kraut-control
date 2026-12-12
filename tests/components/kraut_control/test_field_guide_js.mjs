@@ -385,4 +385,20 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
     card._appEl.innerHTML.indexOf('id="btn-load-live"') <
       card._appEl.innerHTML.indexOf('class="calc-grid"'),
   );
+
+  // Verify sessionStorage persistence survives full element recreation (e.g. Lovelace reload)
+  const fakeStore = new Map();
+  globalThis.window.sessionStorage = {
+    getItem: (k) => (fakeStore.has(k) ? fakeStore.get(k) : null),
+    setItem: (k, v) => fakeStore.set(k, String(v)),
+  };
+  card._tab = "calculators";
+  card._selectedTentIdx = 0;
+  card._ppfd = 920;
+  card._persistSessionState();
+  const recreated = new Card();
+  assert.equal(recreated._tab, "calculators");
+  assert.equal(recreated._ppfd, 920);
+  assert.equal(recreated._aiState(tentA).result?.analysis, "Flower Tent OK");
+  delete globalThis.window.sessionStorage;
 });
