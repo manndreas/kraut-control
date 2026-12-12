@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Interactive Field Guide Charts:** Added four zero-dependency inline SVG
+  visualizations to `custom:kraut-control-field-guide-card` (with live tent
+  markers and EN/DE labels):
+  - **Targets — Phase Target Progression:** Interactive band chart across all
+    growth and drying phases with metric pills for Leaf VPD, Day/Night Temp,
+    RH (including max RH cap), and DLI.
+  - **Targets — Substrate VWC Corridors:** Horizontal dryback corridor chart
+    comparing Veg vs. Flower VWC windows across substrates with live zone dots.
+  - **Calculators — Leaf VPD Map:** Interactive 2D Temperature × RH heatmap
+    at the selected leaf temperature offset with a live slider crosshair.
+  - **Calculators — DLI Band & Night-Spike Bars:** DLI target-band gauge
+    and dual Night-Spike RH / absolute humidity (`g/m³`) comparison bars.
+
 ### Changed
 
 - **My Setup & Hardware Advisor as Field Guide Tab:** Moved **My Setup &

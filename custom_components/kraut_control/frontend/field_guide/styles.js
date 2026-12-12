@@ -528,4 +528,52 @@ tr.row-active {
   font-size: 0.88rem;
   line-height: 1.45;
 }
+.chart-box {
+  margin: 8px 0 12px;
+  padding: 10px 10px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--divider-color, rgba(127,127,127,0.22));
+  background: var(--ha-card-background, var(--card-background-color, #fff));
+}
+.chart-box-compact {
+  margin: 10px 0 6px;
+  padding: 6px 8px;
+}
+.guide-svg-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: 6px;
+  font-size: 0.74rem;
+  color: var(--secondary-text-color);
+  justify-content: center;
+}
+.chart-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.chart-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--swatch);
+}
+.chart-swatch-dot {
+  border-radius: 999px;
+}
+.chart-swatch-dashed {
+  height: 0;
+  width: 14px;
+  background: transparent;
+  border-top: 2px dashed var(--swatch);
+  border-radius: 0;
+}
 `;
