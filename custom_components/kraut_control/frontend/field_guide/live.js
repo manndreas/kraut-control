@@ -34,6 +34,17 @@ export function renderLiveChip(label, valStr, targetStr, cls) {
     `;
 }
 
+function dliLiveBadgeClass(val, band) {
+  if (!Array.isArray(band) || band.length < 2 || !Number.isFinite(val)) {
+    return "badge-soft";
+  }
+  if (val > band[1] + 5) return "badge-danger";
+  if (val > band[1]) return "badge-warn";
+  if (val >= band[0]) return "badge-ok";
+  // DLI accumulates over the light period; values below end-of-day target are normal progress.
+  return "badge-soft";
+}
+
 export function renderTargetsLiveHtml(ctx, live, t, sep) {
   if (!ctx || !live) return "";
   const tgt = ctx.targets || {};
@@ -109,7 +120,7 @@ export function renderTargetsLiveHtml(ctx, live, t, sep) {
         t.col_dli,
         `${fmtNum(live.dli, sep, 1)} mol/m²/d`,
         tStr,
-        bandClass(live.dli, band, 5),
+        dliLiveBadgeClass(live.dli, band),
       ),
     );
   }

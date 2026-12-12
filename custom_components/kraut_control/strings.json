@@ -10,8 +10,8 @@
     "growth_phase": {
       "options": {
         "seedling": "Seedling / Clone",
-        "early_veg": "Early Vegetative",
-        "late_veg": "Late Vegetative",
+        "early_veg": "Early Veg",
+        "late_veg": "Late Veg",
         "stretch": "Stretch / Transition",
         "early_flower": "Early / Mid Flower",
         "late_flower": "Late Flower / Ripening",
@@ -748,8 +748,8 @@
         "name": "Growth phase",
         "state": {
           "seedling": "Seedling / Clone",
-          "early_veg": "Early Vegetative",
-          "late_veg": "Late Vegetative",
+          "early_veg": "Early Veg",
+          "late_veg": "Late Veg",
           "stretch": "Stretch / Transition",
           "early_flower": "Early / Mid Flower",
           "late_flower": "Late Flower / Ripening",

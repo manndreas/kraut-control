@@ -169,7 +169,9 @@
     "btn_finish_curing": "Finish drying (Curing)",
     "confirm_finish_curing": "Record drying duration for {name}, move to Curing, and switch the growbox to Standby?",
     "btn_start_new": "Start new run",
-    "confirm_start_new": "Start a fresh grow run in {name} at Seedling Day 1? Active cultivation telemetry is archived automatically and drying metrics are preserved."
+    "confirm_start_new": "Start a fresh grow run in {name} at Seedling Day 1? Active cultivation telemetry is archived automatically and drying metrics are preserved.",
+    "confirm_water_now": "Run a single watchdog-bounded watering pulse in {zone}?",
+    "confirm_reset_lockout": "Clear the irrigation safety lockout for {zone}? Confirm drippers, probe, and reservoir were inspected first."
   },
   "advisor": {
     "tiers": {
@@ -272,7 +274,6 @@
     "ui": {
       "view_title": "Field Guide",
       "cockpit_heading": "Field Guide · Phase Tip",
-      "interactive_heading": "Interactive Diagnostics, Calculators & Quick Reference",
       "setup_heading": "My Setup & Hardware Advisor",
       "targets_label": "Targets",
       "substrate_label": "Substrate",
@@ -389,8 +390,8 @@
       "drying": [
         "Target slow `60/60` drying (named after the US `60 °F ≈ 15.5 °C` / `60% RH` rule; tuned for home rooms to `18–20 °C`, `55–60% RH`, `0/24` darkness) over `10–14 days` for clean chlorophyll breakdown.",
         "Never aim fans directly at hanging branches — gentle indirect airflow prevents crispy outsides with damp stems (case hardening).",
-        "Watch `drying_equilibrium_ready` (`58–62% RH` steady for `24 h`) and test clean snap on small stems before jarring.",
-        "**When to advance:** Press **Finish drying (Curing)** once small stems snap cleanly and `drying_equilibrium_ready` turns on."
+        "Watch **Drying equilibrium reached** (`58–62% RH` steady for `24 h`) and test clean snap on small stems before jarring.",
+        "**When to advance:** Press **Finish drying (Curing)** once small stems snap cleanly and **Drying equilibrium reached** turns on."
       ],
       "curing": [
         "Fill airtight jars `70–75%` full and keep in darkness at `17–21 °C` inside the golden `58–62% RH` (`aw 0.58–0.62`) zone.",

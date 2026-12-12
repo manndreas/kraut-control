@@ -18,9 +18,10 @@ const _VERSION_QUERY =
 
 const [
   { FALLBACK_PHASES, FALLBACK_SUBSTRATES },
-  { computeCalculatorState, fmtNum },
+  { calcMetrics, computeCalculatorState, fmtNum },
   { esc, renderDiagLiveHtml, renderTargetsLiveHtml },
   {
+    countHandbookMatches,
     renderAiCheckHtml,
     renderCalculatorsTab,
     renderChaptersTab,
@@ -321,6 +322,12 @@ class KrautControlFieldGuideCard extends HTMLElement {
     const leafOffset = Number.isFinite(snap.leaf_offset_c)
       ? snap.leaf_offset_c
       : cfgLeafOffset;
+    const effectiveDpSpread =
+      dpSpread !== null
+        ? dpSpread
+        : temp !== null && rh !== null && rh > 0
+          ? calcMetrics(temp, rh, leafOffset).spreadC
+          : null;
     const zones = (Array.isArray(e.zones) ? e.zones : []).map((z) => ({
       name: z.name,
       substrate: z.substrate,
@@ -338,7 +345,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
       temp,
       rh,
       vpd,
-      dpSpread,
+      dpSpread: effectiveDpSpread,
       condRisk,
       dli,
       ppfd,
@@ -545,10 +552,9 @@ class KrautControlFieldGuideCard extends HTMLElement {
     setText("out-mix-badge", st.mixNote);
 
     root.querySelectorAll("[data-hours]").forEach((btn) => {
-      btn.classList.toggle(
-        "active",
-        Number(btn.getAttribute("data-hours")) === this._hours,
-      );
+      const isActive = Number(btn.getAttribute("data-hours")) === this._hours;
+      btn.classList.toggle("active", isActive);
+      btn.setAttribute("aria-pressed", isActive ? "true" : "false");
     });
   }
 
@@ -645,7 +651,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
               ${this._availableLocales()
                 .map(
                   (code) =>
-                    `<button class="lang-btn ${lang === code ? "active" : ""}" data-lang="${esc(code)}">${esc(code.toUpperCase())}</button>`,
+                    `<button type="button" class="lang-btn ${lang === code ? "active" : ""}" aria-pressed="${lang === code ? "true" : "false"}" data-lang="${esc(code)}">${esc(code.toUpperCase())}</button>`,
                 )
                 .join("")}
             </div>
@@ -819,6 +825,14 @@ class KrautControlFieldGuideCard extends HTMLElement {
       }
 
       if (target.id === "btn-run-ai") {
+        ev.preventDefault();
+        this._runAiCheck();
+      }
+    });
+
+    root.addEventListener("submit", (ev) => {
+      if (ev.target?.id === "form-ai-check") {
+        ev.preventDefault();
         this._runAiCheck();
       }
     });
@@ -862,6 +876,15 @@ class KrautControlFieldGuideCard extends HTMLElement {
         const container = root.querySelector("[data-search-results]");
         if (loc && container) {
           container.innerHTML = this._renderHandbookItemsHtml(loc);
+          const countEl = root.querySelector("[data-search-count]");
+          if (countEl) {
+            const counts = countHandbookMatches({
+              loc,
+              handbookMode: this._handbookMode,
+              search: this._search,
+            });
+            countEl.textContent = `${counts.matched} / ${counts.total}`;
+          }
         }
       }
     });

@@ -43,7 +43,7 @@ GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, .
     KrautControlBinarySensorDescription(
         key="condensation_risk",
         translation_key="condensation_risk",
-        device_class=BinarySensorDeviceClass.MOISTURE,
+        device_class=BinarySensorDeviceClass.PROBLEM,
         entity_category=EntityCategory.DIAGNOSTIC,
         is_on_fn=lambda d: bool(
             d.result.growbox_metrics is not None
@@ -226,7 +226,7 @@ class KrautControlLungRoomMoldRiskBinarySensor(KrautControlEntity, BinarySensorE
     """Alert indicating the Coupled Lung Room exceeded its mold ceiling or dew-point margin."""
 
     _attr_translation_key = "lung_room_mold_risk"
-    _attr_device_class = BinarySensorDeviceClass.MOISTURE
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
 
     def __init__(self, coordinator: KrautControlCoordinator, subentry: ConfigSubentry) -> None:
         super().__init__(

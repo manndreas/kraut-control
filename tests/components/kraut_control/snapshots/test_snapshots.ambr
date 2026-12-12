@@ -622,7 +622,22 @@
                   'columns': 'full',
                   'rows': 'auto',
                 }),
+                'hide_state': True,
+                'icon_tap_action': dict({
+                  'action': 'perform-action',
+                  'perform_action': 'button.press',
+                  'target': dict({
+                    'entity_id': 'button.snapshot_growbox_resume_autopilot',
+                  }),
+                }),
                 'name': 'Resume autopilot',
+                'tap_action': dict({
+                  'action': 'perform-action',
+                  'perform_action': 'button.press',
+                  'target': dict({
+                    'entity_id': 'button.snapshot_growbox_resume_autopilot',
+                  }),
+                }),
                 'type': 'tile',
                 'visibility': list([
                   dict({
@@ -697,7 +712,22 @@
                   'columns': 6,
                   'rows': 'auto',
                 }),
+                'hide_state': True,
+                'icon_tap_action': dict({
+                  'action': 'perform-action',
+                  'perform_action': 'button.press',
+                  'target': dict({
+                    'entity_id': 'button.snapshot_growbox_maintenance_pause_30_min',
+                  }),
+                }),
                 'name': 'Maintenance pause (30 min)',
+                'tap_action': dict({
+                  'action': 'perform-action',
+                  'perform_action': 'button.press',
+                  'target': dict({
+                    'entity_id': 'button.snapshot_growbox_maintenance_pause_30_min',
+                  }),
+                }),
                 'type': 'tile',
               }),
               dict({
@@ -707,7 +737,22 @@
                   'columns': 6,
                   'rows': 'auto',
                 }),
+                'hide_state': True,
+                'icon_tap_action': dict({
+                  'action': 'perform-action',
+                  'perform_action': 'button.press',
+                  'target': dict({
+                    'entity_id': 'button.snapshot_growbox_inspection_light_10_min',
+                  }),
+                }),
                 'name': 'Inspection light (10 min)',
+                'tap_action': dict({
+                  'action': 'perform-action',
+                  'perform_action': 'button.press',
+                  'target': dict({
+                    'entity_id': 'button.snapshot_growbox_inspection_light_10_min',
+                  }),
+                }),
                 'type': 'tile',
               }),
             ]),
@@ -975,7 +1020,28 @@
               dict({
                 'color': 'cyan',
                 'entity': 'button.main_bed_water_now_bounded_pulse',
+                'hide_state': True,
+                'icon_tap_action': dict({
+                  'action': 'perform-action',
+                  'confirmation': dict({
+                    'text': 'Run a single watchdog-bounded watering pulse in Main Bed?',
+                  }),
+                  'perform_action': 'button.press',
+                  'target': dict({
+                    'entity_id': 'button.main_bed_water_now_bounded_pulse',
+                  }),
+                }),
                 'name': 'Water now (bounded pulse)',
+                'tap_action': dict({
+                  'action': 'perform-action',
+                  'confirmation': dict({
+                    'text': 'Run a single watchdog-bounded watering pulse in Main Bed?',
+                  }),
+                  'perform_action': 'button.press',
+                  'target': dict({
+                    'entity_id': 'button.main_bed_water_now_bounded_pulse',
+                  }),
+                }),
                 'type': 'tile',
               }),
               dict({
@@ -1002,7 +1068,28 @@
                   'columns': 'full',
                   'rows': 'auto',
                 }),
+                'hide_state': True,
+                'icon_tap_action': dict({
+                  'action': 'perform-action',
+                  'confirmation': dict({
+                    'text': 'Clear the irrigation safety lockout for Main Bed? Confirm drippers, probe, and reservoir were inspected first.',
+                  }),
+                  'perform_action': 'button.press',
+                  'target': dict({
+                    'entity_id': 'button.main_bed_reset_irrigation_lockout',
+                  }),
+                }),
                 'name': 'Reset irrigation lockout',
+                'tap_action': dict({
+                  'action': 'perform-action',
+                  'confirmation': dict({
+                    'text': 'Clear the irrigation safety lockout for Main Bed? Confirm drippers, probe, and reservoir were inspected first.',
+                  }),
+                  'perform_action': 'button.press',
+                  'target': dict({
+                    'entity_id': 'button.main_bed_reset_irrigation_lockout',
+                  }),
+                }),
                 'type': 'tile',
                 'visibility': list([
                   dict({
@@ -1453,12 +1540,6 @@
         'sections': list([
           dict({
             'cards': list([
-              dict({
-                'heading': 'Interactive Diagnostics, Calculators & Quick Reference',
-                'heading_style': 'title',
-                'icon': 'mdi:sprout-outline',
-                'type': 'heading',
-              }),
               dict({
                 'active_genetics': 'photoperiod',
                 'active_phase': 'early_flower',
@@ -2047,6 +2128,10 @@
                   
                   [Brand-neutral Hardware Recipes](https://github.com/manndreas/kraut-control/blob/main/docs/HARDWARE_RECIPES.md) · [Chapter 00 — Planning & Setup Basics](https://github.com/manndreas/kraut-control/blob/main/docs/guide/en/00-planning-and-setup-basics.md)
                 ''',
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
                 'type': 'markdown',
               }),
             ]),
@@ -2086,7 +2171,7 @@
     'object_id_base': 'Room mold / condensation risk',
     'options': dict({
     }),
-    'original_device_class': <BinarySensorDeviceClass.MOISTURE: 'moisture'>,
+    'original_device_class': <BinarySensorDeviceClass.PROBLEM: 'problem'>,
     'original_icon': None,
     'original_name': 'Room mold / condensation risk',
     'platform': 'kraut_control',
@@ -2101,7 +2186,7 @@
 # name: test_platform_entity_snapshots[binary_sensor][binary_sensor.basement_room_room_mold_condensation_risk-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
-      <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'moisture',
+      <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'problem',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Basement Room Room mold / condensation risk',
     }),
     'context': <ANY>,
@@ -2239,7 +2324,7 @@
     'object_id_base': 'Condensation / mold risk',
     'options': dict({
     }),
-    'original_device_class': <BinarySensorDeviceClass.MOISTURE: 'moisture'>,
+    'original_device_class': <BinarySensorDeviceClass.PROBLEM: 'problem'>,
     'original_icon': None,
     'original_name': 'Condensation / mold risk',
     'platform': 'kraut_control',
@@ -2254,7 +2339,7 @@
 # name: test_platform_entity_snapshots[binary_sensor][binary_sensor.snapshot_growbox_condensation_mold_risk-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
-      <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'moisture',
+      <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'problem',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Condensation / mold risk',
     }),
     'context': <ANY>,

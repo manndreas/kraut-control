@@ -8,7 +8,6 @@ from homeassistant.helpers.trigger import EntityTargetStateTriggerBase, Trigger
 
 from .automation import (
     ANY_BINARY_SENSOR_SPECS,
-    MOISTURE_DOMAIN_SPECS,
     PROBLEM_DOMAIN_SPECS,
     filter_kraut_binary_entities,
 )
@@ -17,7 +16,7 @@ from .automation import (
 class CondensationRiskTrigger(EntityTargetStateTriggerBase):
     """Trigger when a growbox or lung room reports condensation or mold risk."""
 
-    _domain_specs = MOISTURE_DOMAIN_SPECS
+    _domain_specs = PROBLEM_DOMAIN_SPECS
     _to_states = {STATE_ON}
     _primary_entities_only = False
 

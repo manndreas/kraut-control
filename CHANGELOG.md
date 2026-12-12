@@ -68,6 +68,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Dashboard & Field Guide UX Polish:**
+  - Action button tiles (**Maintenance pause**, **Inspection light**, **Resume
+    autopilot**, **Water now**, and **Reset irrigation lockout**) now execute
+    `button.press` directly on tap without showing unpressed `Unknown` or
+    last-pressed timestamps, and irrigation **Water now** / **Reset lockout**
+    buttons require confirmation on both tile and icon taps.
+  - Switched **Condensation / mold risk** and **Room mold / condensation risk**
+    binary sensors from `moisture` (`Wet`/`Dry`) to `problem` (`Problem`/`OK`)
+    so mold warnings never read like floor water leaks.
+  - Expanded the **My Setup & Hardware Advisor** card in the Field Guide tab to
+    full section width, removed the redundant outer Field Guide section header,
+    fixed the calculator grid to a balanced `2×2` layout with a shared top
+    **Load live tent values** bar, and improved Field Guide badge styling,
+    light-mode WCAG contrast, mobile wrapping, keyboard focus rings, and
+    `aria-pressed` semantics.
+  - Stopped flagging accumulating daily **DLI** as out-of-band danger before
+    end-of-day targets are reached and computed live **Dew-Point Spread**
+    automatically in the Field Guide even when the optional diagnostic sensor
+    is disabled.
+  - Aligned English and German growth-phase labels across dropdowns and the
+    Field Guide, replaced raw `drying_equilibrium_ready` references in drying
+    tips, and fixed the German late-flower advance button label.
 - **Cleaner Settings Menu:** Moved **Camera, WebRTC & Timelapse** into its own
   menu item under **Configure** and grouped advanced tuning and auxiliary sensor
   settings into collapsible sections so day-to-day adjustments are quicker to

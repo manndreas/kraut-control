@@ -7,7 +7,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.condition import Condition, EntityStateConditionBase
 
 from .automation import (
-    MOISTURE_DOMAIN_SPECS,
     PROBLEM_DOMAIN_SPECS,
     filter_kraut_binary_entities,
 )
@@ -16,7 +15,7 @@ from .automation import (
 class CondensationRiskCondition(EntityStateConditionBase):
     """Check whether a growbox or lung room currently reports condensation / mold risk."""
 
-    _domain_specs = MOISTURE_DOMAIN_SPECS
+    _domain_specs = PROBLEM_DOMAIN_SPECS
     _states = {STATE_ON}
     _primary_entities_only = False
 

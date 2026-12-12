@@ -14,10 +14,6 @@ from homeassistant.helpers.automation import DomainSpec
 
 from .const import DOMAIN
 
-MOISTURE_DOMAIN_SPECS: dict[str, DomainSpec] = {
-    BINARY_SENSOR_DOMAIN: DomainSpec(device_class=BinarySensorDeviceClass.MOISTURE),
-}
-
 PROBLEM_DOMAIN_SPECS: dict[str, DomainSpec] = {
     BINARY_SENSOR_DOMAIN: DomainSpec(device_class=BinarySensorDeviceClass.PROBLEM),
 }

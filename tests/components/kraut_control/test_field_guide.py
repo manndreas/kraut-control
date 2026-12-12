@@ -503,7 +503,7 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     await hass.async_block_till_done()
 
     dash_multi = build_dashboard_config(hass)
-    guide_card = dash_multi["views"][-1]["sections"][0]["cards"][1]
+    guide_card = dash_multi["views"][-1]["sections"][0]["cards"][0]
     assert len(guide_card["active_entries"]) == 2
     assert len(guide_card["tent_contexts"]) == 2
     assert guide_card["locale_base_url"] == "/kraut_control_static/field_guide_locale"
@@ -516,6 +516,11 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     assert isinstance(guide_card["tent_contexts"][0]["is_lights_on"], bool)
     assert guide_card["live_telemetry"]["ppfd"] == 650
     assert guide_card["live_telemetry"]["leaf_offset_c"] == -1.5
+
+    # Setup Advisor markdown card spans full width of the 2-column section
+    setup_md_card = dash_multi["views"][-1]["sections"][1]["cards"][1]
+    assert setup_md_card["type"] == "markdown"
+    assert setup_md_card["grid_options"] == {"columns": "full", "rows": "auto"}
 
     # Verify night-period leaf offset & is_lights_on=False in tent context and JS card safeguards
     from dataclasses import replace as _dc_replace
@@ -531,7 +536,7 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
         result=_dc_replace(orig_data.result, is_lights_on=False),
     )
     dash_night = build_dashboard_config(hass)
-    night_card = dash_night["views"][-1]["sections"][0]["cards"][1]
+    night_card = dash_night["views"][-1]["sections"][0]["cards"][0]
     assert night_card["tent_contexts"][0]["is_lights_on"] is False
     assert night_card["live_telemetry"]["leaf_offset_c"] == 0.0
     entry.runtime_data.coordinator.data = orig_data
@@ -584,7 +589,7 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     hass.config.language = "en"
     dash_en = build_dashboard_config(hass)
     assert dash_en["views"][-1]["title"] == "Field Guide"
-    card_cfg = dash_en["views"][-1]["sections"][0]["cards"][1]
+    card_cfg = dash_en["views"][-1]["sections"][0]["cards"][0]
     assert "active_substrate" not in card_cfg
     assert "live_telemetry" not in card_cfg
 
@@ -813,7 +818,7 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     assert cam_card["type"] == "picture-entity"
     assert cam_card["camera_view"] == CAMERA_VIEW_LIVE
 
-    guide_card = dash["views"][-1]["sections"][0]["cards"][1]
+    guide_card = dash["views"][-1]["sections"][0]["cards"][0]
     assert len(guide_card["active_entries"]) == 1
     dev_labels = {d["i18n"]["en"]["label"] for d in guide_card["active_entries"][0]["deviations"]}
     assert {
@@ -823,6 +828,24 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
         "Irrigation pulse (Dripper 1)",
         "Curing burp (Jar Alpha)",
     } <= dev_labels
+
+    # Button tiles press directly with hidden Unknown/timestamp state; irrigation buttons confirm
+    all_tent_cards = [c for sec in dash["views"][0]["sections"] for c in sec["cards"]]
+    maint_tile = next(
+        c for c in all_tent_cards if str(c.get("entity", "")).endswith("_maintenance_pause_30_min")
+    )
+    assert maint_tile["hide_state"] is True
+    assert maint_tile["tap_action"]["perform_action"] == "button.press"
+    assert maint_tile["icon_tap_action"] == maint_tile["tap_action"]
+    assert "confirmation" not in maint_tile["tap_action"]
+
+    water_tile = next(
+        c for c in all_tent_cards if str(c.get("entity", "")).endswith("_water_now_bounded_pulse")
+    )
+    assert water_tile["hide_state"] is True
+    assert water_tile["tap_action"]["perform_action"] == "button.press"
+    assert "Dripper 1" in water_tile["tap_action"]["confirmation"]["text"]
+    assert water_tile["icon_tap_action"] == water_tile["tap_action"]
 
     # 2) Switch to custom:webrtc-camera with entity (no URL)
     hass.config_entries.async_update_entry(

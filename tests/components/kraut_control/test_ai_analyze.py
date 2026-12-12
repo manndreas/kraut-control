@@ -82,7 +82,7 @@ async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(
 
     # By default (no ai_task_entity configured), Field Guide card omits ai_task_entity completely!
     dash_default = build_dashboard_config(hass)
-    card_default = dash_default["views"][-1]["sections"][0]["cards"][1]
+    card_default = dash_default["views"][-1]["sections"][0]["cards"][0]
     assert "ai_task_entity" not in card_default["tent_contexts"][0]
 
     # 1) Calling service without return_response=True is rejected (SupportsResponse.ONLY)
@@ -147,7 +147,7 @@ async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(
 
     # Dashboard now exposes ai_task_entity & status entity strictly for this configured tent
     dash_ai = build_dashboard_config(hass)
-    ctx_ai = dash_ai["views"][-1]["sections"][0]["cards"][1]["tent_contexts"][0]
+    ctx_ai = dash_ai["views"][-1]["sections"][0]["cards"][0]["tent_contexts"][0]
     assert ctx_ai["ai_task_entity"] == "ai_task.local_ollama"
     assert ctx_ai["entities"]["status"] == "sensor.ai_tent_controller_status"
 

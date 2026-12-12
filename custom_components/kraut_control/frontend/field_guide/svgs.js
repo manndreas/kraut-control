@@ -41,7 +41,7 @@ export function renderZoneSilhouetteSvg(zoneId) {
       ? `<circle cx="28" cy="36" r="11" fill="none" stroke="#d9534f" stroke-width="1.6" stroke-dasharray="3 2"/><circle cx="33" cy="32" r="1.7" fill="#d9534f"/><circle cx="25" cy="39" r="1.5" fill="#d9534f"/>`
       : "";
   return `
-    <svg class="zone-svg" viewBox="0 0 48 64" width="44" height="58" role="img" aria-hidden="true">
+    <svg class="zone-svg" viewBox="0 0 48 64" width="44" height="58" aria-hidden="true">
       <rect x="13" y="51" width="22" height="10" rx="2" fill="none" stroke="${dim}" stroke-width="1.6"/>
       <path d="M24 51 L24 14" stroke="${zoneId === "whole" ? hi : dim}" stroke-width="2" stroke-linecap="round"/>
       <ellipse cx="24" cy="11" rx="5" ry="7" fill="${budC}" opacity="0.9"/>
@@ -201,5 +201,5 @@ export function renderSymptomSvg(symptomId) {
     default:
       inner = _leafBaseSvg("#4b9453", "#275c2e", "#2e6a36", 1.2);
   }
-  return `<svg class="symptom-svg" viewBox="0 0 120 96" width="120" height="96" role="img" aria-hidden="true"><rect x="2" y="2" width="116" height="92" rx="10" fill="var(--secondary-background-color, rgba(127,127,127,0.08))" stroke="var(--divider-color, rgba(127,127,127,0.28))" stroke-width="1.2"/>${inner}</svg>`;
+  return `<svg class="symptom-svg" viewBox="0 0 120 96" width="120" height="96" aria-hidden="true"><rect x="2" y="2" width="116" height="92" rx="10" fill="var(--secondary-background-color, rgba(127,127,127,0.08))" stroke="var(--divider-color, rgba(127,127,127,0.28))" stroke-width="1.2"/>${inner}</svg>`;
 }

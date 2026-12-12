@@ -40,7 +40,7 @@ export function renderAiCheckHtml(ctx, ai, t) {
   return `
       <div class="panel-card" style="margin-top: 12px;">
         <div class="panel-title">✨ ${esc(t.ai_title)} · ${esc(ctx.name)}</div>
-        <div class="ai-input-row">
+        <form class="ai-input-row" id="form-ai-check">
           <input
             id="in-ai-focus"
             class="search-input"
@@ -50,10 +50,10 @@ export function renderAiCheckHtml(ctx, ai, t) {
             placeholder="${esc(t.ai_focus_placeholder)}"
             value="${esc(ai.focus)}"
           />
-          <button class="pill active" id="btn-run-ai" ${ai.busy ? "disabled" : ""}>
+          <button type="submit" class="pill active" id="btn-run-ai" ${ai.busy ? "disabled" : ""}>
             ${esc(ai.busy ? t.ai_running : t.ai_run_btn)}
           </button>
-        </div>
+        </form>
         ${resultHtml}
       </div>
     `;
@@ -78,13 +78,13 @@ export function renderDiagnosticsTab({
   const zonePills = zones
     .map(
       (z) =>
-        `<button class="pill ${z.id === zone.id ? "active" : ""}" data-zone="${esc(z.id)}">${esc(z.label)}</button>`,
+        `<button type="button" class="pill ${z.id === zone.id ? "active" : ""}" aria-pressed="${z.id === zone.id ? "true" : "false"}" data-zone="${esc(z.id)}">${esc(z.label)}</button>`,
     )
     .join("");
   const symptomPills = zone.symptoms
     .map(
       (s) =>
-        `<button class="pill pill-sub ${s.id === symptom.id ? "active" : ""}" data-symptom="${esc(s.id)}">${esc(s.label)}</button>`,
+        `<button type="button" class="pill pill-sub ${s.id === symptom.id ? "active" : ""}" aria-pressed="${s.id === symptom.id ? "true" : "false"}" data-symptom="${esc(s.id)}">${esc(s.label)}</button>`,
     )
     .join("");
   const checkItems = symptom.check
@@ -142,24 +142,30 @@ export function renderCalculatorsTab({ loc, inputs, activeCtx, hasLive }) {
   const t = loc.ui;
   const st = computeCalculatorState(inputs, loc, activeCtx);
   const { sep, isRev, metrics: m, mix } = st;
-  const liveBtn = hasLive
-    ? `<button class="mini-btn" id="btn-load-live">⚡ ${esc(t.calc_load_live)}</button>`
+  const tentSuffix = activeCtx?.name ? ` (${activeCtx.name})` : "";
+  const liveToolbar = hasLive
+    ? `
+      <div class="calc-toolbar">
+        <button type="button" class="mini-btn active" id="btn-load-live">⚡ ${esc(t.calc_load_live)}${esc(tentSuffix)}</button>
+      </div>
+    `
     : "";
 
   return `
+      ${liveToolbar}
       <div class="calc-grid">
         <div class="panel-card">
           <div class="targets-bar">
             <div class="panel-title" style="margin-bottom: 0;">${esc(t.calc_dli_title)}</div>
             <div class="preset-row" style="margin-bottom: 0;">
-              <button class="mini-btn ${!isRev ? "active" : ""}" data-dlimode="ppfd_to_dli">${esc(t.calc_mode_ppfd)}</button>
-              <button class="mini-btn ${isRev ? "active" : ""}" data-dlimode="dli_to_ppfd">${esc(t.calc_mode_dli)}</button>
+              <button type="button" class="mini-btn ${!isRev ? "active" : ""}" aria-pressed="${!isRev ? "true" : "false"}" data-dlimode="ppfd_to_dli">${esc(t.calc_mode_ppfd)}</button>
+              <button type="button" class="mini-btn ${isRev ? "active" : ""}" aria-pressed="${isRev ? "true" : "false"}" data-dlimode="dli_to_ppfd">${esc(t.calc_mode_dli)}</button>
             </div>
           </div>
           <div class="preset-row">
-            <button class="mini-btn ${inputs.hours === 12 ? "active" : ""}" data-hours="12">${esc(t.calc_preset_12)}</button>
-            <button class="mini-btn ${inputs.hours === 18 ? "active" : ""}" data-hours="18">${esc(t.calc_preset_18)}</button>
-            <button class="mini-btn ${inputs.hours === 20 ? "active" : ""}" data-hours="20">${esc(t.calc_preset_20)}</button>
+            <button type="button" class="mini-btn ${inputs.hours === 12 ? "active" : ""}" aria-pressed="${inputs.hours === 12 ? "true" : "false"}" data-hours="12">${esc(t.calc_preset_12)}</button>
+            <button type="button" class="mini-btn ${inputs.hours === 18 ? "active" : ""}" aria-pressed="${inputs.hours === 18 ? "true" : "false"}" data-hours="18">${esc(t.calc_preset_18)}</button>
+            <button type="button" class="mini-btn ${inputs.hours === 20 ? "active" : ""}" aria-pressed="${inputs.hours === 20 ? "true" : "false"}" data-hours="20">${esc(t.calc_preset_20)}</button>
           </div>
           ${
             isRev
@@ -208,10 +214,7 @@ export function renderCalculatorsTab({ loc, inputs, activeCtx, hasLive }) {
         </div>
 
         <div class="panel-card">
-          <div class="targets-bar">
-            <div class="panel-title" style="margin-bottom: 0;">${esc(t.calc_vpd_title)}</div>
-            ${liveBtn}
-          </div>
+          <div class="panel-title">${esc(t.calc_vpd_title)}</div>
           <label class="slider-row" for="in-air-temp">
             <span>${esc(t.calc_air_temp)}</span>
             <strong id="out-air-temp">${fmtNum(inputs.airTemp, sep, 1)} °C</strong>
@@ -496,8 +499,8 @@ export function renderTargetsTab({
         <div class="targets-bar">
           <div class="panel-title">${esc(t.targets_phases)}</div>
           <div class="preset-row">
-            <button class="mini-btn ${!isAuto ? "active" : ""}" data-genetics="photoperiod">${esc(t.targets_genetics_photo)}</button>
-            <button class="mini-btn ${isAuto ? "active" : ""}" data-genetics="autoflower">${esc(autoBtnLabel)}</button>
+            <button type="button" class="mini-btn ${!isAuto ? "active" : ""}" aria-pressed="${!isAuto ? "true" : "false"}" data-genetics="photoperiod">${esc(t.targets_genetics_photo)}</button>
+            <button type="button" class="mini-btn ${isAuto ? "active" : ""}" aria-pressed="${isAuto ? "true" : "false"}" data-genetics="autoflower">${esc(autoBtnLabel)}</button>
           </div>
         </div>
         <div class="table-wrap">
@@ -545,6 +548,29 @@ export function renderTargetsTab({
     `;
 }
 
+export function countHandbookMatches({ loc, handbookMode, search }) {
+  const q = search.trim().toLowerCase();
+  if (handbookMode === "glossary") {
+    const glossary = Array.isArray(loc.glossary) ? loc.glossary : [];
+    const matched = q
+      ? glossary.filter((item) =>
+          [item.term, item.def, item.cat].join(" ").toLowerCase().includes(q),
+        )
+      : glossary;
+    return { matched: matched.length, total: glossary.length };
+  }
+  const chapters = Array.isArray(loc.chapters) ? loc.chapters : [];
+  const matched = q
+    ? chapters.filter((ch) =>
+        [ch.num, ch.title, ch.keywords, ...(ch.points || [])]
+          .join(" ")
+          .toLowerCase()
+          .includes(q),
+      )
+    : chapters;
+  return { matched: matched.length, total: chapters.length };
+}
+
 export function renderHandbookItemsHtml({ loc, handbookMode, search, docsUrl }) {
   const t = loc.ui;
   const q = search.trim().toLowerCase();
@@ -561,7 +587,7 @@ export function renderHandbookItemsHtml({ loc, handbookMode, search, docsUrl }) 
                 <div class="chapter-card">
                   <div class="chapter-head">
                     <strong>${esc(item.term)}</strong>
-                    <span class="badge-soft">${esc(item.cat)}</span>
+                    <span class="badge badge-soft">${esc(item.cat)}</span>
                   </div>
                   <p class="hint" style="margin: 4px 0 6px;">${esc(item.def)}</p>
                   <a class="link-btn" href="${esc(docsUrl(item.file))}" target="_blank" rel="noopener noreferrer">${esc(t.read_chapter)} ↗</a>
@@ -589,8 +615,10 @@ export function renderHandbookItemsHtml({ loc, handbookMode, search, docsUrl }) 
           return `
               <div class="chapter-card">
                 <div class="chapter-head">
-                  <span class="chapter-num">${esc(ch.num)}</span>
-                  <strong>${esc(ch.title)}</strong>
+                  <span class="chapter-head-title">
+                    <span class="chapter-num">${esc(ch.num)}</span>
+                    <strong>${esc(ch.title)}</strong>
+                  </span>
                 </div>
                 <ul class="clean-list">${points}</ul>
                 <a class="link-btn" href="${esc(docsUrl(ch.file))}" target="_blank" rel="noopener noreferrer">${esc(t.read_chapter)} ↗</a>
@@ -608,21 +636,25 @@ export function renderChaptersTab({ loc, handbookMode, search, docsUrl }) {
     ? t.glossary_search_placeholder
     : t.search_placeholder;
   const glossFile = loc.glossary_file || "glossary.md";
+  const counts = countHandbookMatches({ loc, handbookMode, search });
 
   return `
       <div class="section-block">
         <div class="pill-row" style="margin-bottom: 10px;">
-          <button class="pill ${!isGlossary ? "active" : ""}" data-hbmode="chapters">${esc(t.hb_chapters)}</button>
-          <button class="pill ${isGlossary ? "active" : ""}" data-hbmode="glossary">${esc(t.hb_glossary)}</button>
+          <button type="button" class="pill ${!isGlossary ? "active" : ""}" aria-pressed="${!isGlossary ? "true" : "false"}" data-hbmode="chapters">${esc(t.hb_chapters)}</button>
+          <button type="button" class="pill ${isGlossary ? "active" : ""}" aria-pressed="${isGlossary ? "true" : "false"}" data-hbmode="glossary">${esc(t.hb_glossary)}</button>
         </div>
-        <input
-          id="in-search"
-          class="search-input"
-          type="search"
-          aria-label="${esc(placeholder)}"
-          placeholder="${esc(placeholder)}"
-          value="${esc(search)}"
-        />
+        <div class="search-bar-row">
+          <input
+            id="in-search"
+            class="search-input"
+            type="search"
+            aria-label="${esc(placeholder)}"
+            placeholder="${esc(placeholder)}"
+            value="${esc(search)}"
+          />
+          <span class="search-count" data-search-count aria-live="polite">${counts.matched} / ${counts.total}</span>
+        </div>
         <div class="chapter-grid" data-search-results>${renderHandbookItemsHtml({ loc, handbookMode, search, docsUrl })}</div>
         ${
           isGlossary

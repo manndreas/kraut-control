@@ -689,11 +689,11 @@
     {
       "term": "Dew Point & Dew-Point Spread (°C)",
       "cat": "Climate, Psychrometrics & Airflow",
-      "def": "The temperature where air hits 100% RH and condenses into liquid water. Keeping T_leaf - T_dew_point above 2.5–3.5 °C prevents Botrytis condensation on buds.",
+      "def": "The temperature where air hits 100% RH and condenses into liquid water. Keeping leaf temp − dew point above 2.5–3.5 °C prevents Botrytis condensation on buds.",
       "file": "03-climate-vpd-and-airflow.md"
     },
     {
-      "term": "DIF (T_day - T_night)",
+      "term": "DIF (Day − Night Temp)",
       "cat": "Climate, Psychrometrics & Airflow",
       "def": "Difference between daytime and nighttime canopy temperatures. A smaller or zero DIF during Stretch reduces excessive internode elongation.",
       "file": "03-climate-vpd-and-airflow.md"

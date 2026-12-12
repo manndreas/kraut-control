@@ -592,12 +592,6 @@ def build_field_guide_view(
             "type": "grid",
             "column_span": 2,
             "cards": [
-                {
-                    "type": "heading",
-                    "heading": t(lang, "guide.ui.interactive_heading"),
-                    "heading_style": "title",
-                    "icon": "mdi:sprout-outline",
-                },
                 build_field_guide_card_config(
                     language=lang,
                     active_phase=active_phase,
@@ -628,6 +622,7 @@ def build_field_guide_view(
                     {
                         "type": "markdown",
                         "content": setup_advisor_markdown,
+                        "grid_options": {"columns": "full", "rows": "auto"},
                     },
                 ],
             }

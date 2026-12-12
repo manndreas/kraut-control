@@ -10,11 +10,11 @@
     "growth_phase": {
       "options": {
         "seedling": "Sämling / Steckling",
-        "early_veg": "Frühe Wachstumsphase (Veg)",
-        "late_veg": "Späte Wachstumsphase (Veg)",
-        "stretch": "Stretch / Umstellung",
+        "early_veg": "Frühe Vegi",
+        "late_veg": "Späte Vegi",
+        "stretch": "Stretch / Übergang",
         "early_flower": "Frühe / Mittlere Blüte",
-        "late_flower": "Späte Blüte / Reifung",
+        "late_flower": "Späte Blüte / Reife",
         "drying": "Trocknung (60/60)",
         "curing": "Curing / Standby"
       }
@@ -748,11 +748,11 @@
         "name": "Wachstumsphase",
         "state": {
           "seedling": "Sämling / Steckling",
-          "early_veg": "Frühe Wachstumsphase (Veg)",
-          "late_veg": "Späte Wachstumsphase (Veg)",
-          "stretch": "Stretch / Umstellung",
+          "early_veg": "Frühe Vegi",
+          "late_veg": "Späte Vegi",
+          "stretch": "Stretch / Übergang",
           "early_flower": "Frühe / Mittlere Blüte",
-          "late_flower": "Späte Blüte / Reifung",
+          "late_flower": "Späte Blüte / Reife",
           "drying": "Trocknung (60/60)",
           "curing": "Curing / Standby"
         }

@@ -169,7 +169,9 @@
     "btn_finish_curing": "Trocknung beenden (Curing)",
     "confirm_finish_curing": "Trocknungsdauer für {name} speichern, auf Curing umstellen und die Growbox in Standby schalten?",
     "btn_start_new": "Neuen Durchgang starten",
-    "confirm_start_new": "Neuen Grow-Durchgang in {name} bei Sämling Tag 1 starten? Laufende Anbaudaten werden automatisch archiviert und Trocknungsdaten bleiben erhalten."
+    "confirm_start_new": "Neuen Grow-Durchgang in {name} bei Sämling Tag 1 starten? Laufende Anbaudaten werden automatisch archiviert und Trocknungsdaten bleiben erhalten.",
+    "confirm_water_now": "Einen einzelnen Watchdog-begrenzten Bewässerungspuls in {zone} auslösen?",
+    "confirm_reset_lockout": "Bewässerungs-Sicherheitssperre für {zone} zurücksetzen? Bitte vorher Tropfer, Sensor und Wassertank prüfen."
   },
   "advisor": {
     "tiers": {
@@ -272,7 +274,6 @@
     "ui": {
       "view_title": "Kraut-Guide",
       "cockpit_heading": "Kraut-Guide · Phasen-Tipp",
-      "interactive_heading": "Interaktive Diagnose, Rechner & Schnellreferenz",
       "setup_heading": "Mein Setup & Hardware-Empfehlungen",
       "targets_label": "Zielwerte",
       "substrate_label": "Substrat",
@@ -384,13 +385,13 @@
         "Botrytis-Schutz hat Vorrang: rF bei `42–48%` (hart `<= 52%`), Taupunktabstand `>= 3,5 °C` und dichte Blüten täglich prüfen.",
         "Leicht kühlere Temperaturen (`22–24 °C`) und sanftes DLI-Tapering (`35–45`) verringern plausibel den Verlust flüchtiger Monoterpene.",
         "Drüsentrichome auf den **Brakteen** („Kelchen“, nicht Zuckerblättern) mit `30×–60×` prüfen: milchig + `10–30%` bernstein.",
-        "**Wann weiter:** **Durchgang beenden (Trocknung)** auslösen, sobald Brakteen-Trichome überwiegend milchig + `10–30%` bernstein zeigen."
+        "**Wann weiter:** **Grow abschließen (Trocknung)** auslösen, sobald Brakteen-Trichome überwiegend milchig + `10–30%` bernstein zeigen."
       ],
       "drying": [
         "Langsame `60/60`-Trocknung (benannt nach der US-Faustformel `60 °F ≈ 15,5 °C` / `60% rF`; wohnraumtauglich auf `18–20 °C`, `55–60% rF`, `0/24` dunkel) über `10–14 Tage` für sauberen Chlorophyll-Abbau.",
         "Ventilatoren nie direkt auf Äste richten — nur sanfte indirekte Umluft verhindert Case Hardening.",
-        "`drying_equilibrium_ready` (`58–62% rF` stabil über `24 h`) und sauberes Knacken kleiner Stängel vor dem Einglasen prüfen.",
-        "**Wann weiter:** **Trocknung beenden (Curing)** drücken, sobald kleine Stängel sauber knacken und `drying_equilibrium_ready` aktiv ist."
+        "**Trocknungs-Gleichgewicht erreicht** (`58–62% rF` stabil über `24 h`) und sauberes Knacken kleiner Stängel vor dem Einglasen prüfen.",
+        "**Wann weiter:** **Trocknung beenden (Curing)** drücken, sobald kleine Stängel sauber knacken und **Trocknungs-Gleichgewicht erreicht** aktiv ist."
       ],
       "curing": [
         "Gläser zu `70–75%` füllen und dunkel bei `17–21 °C` in der goldenen `58–62% rF`-Zone (`aw 0,58–0,62`) reifen lassen.",

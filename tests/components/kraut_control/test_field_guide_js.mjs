@@ -148,6 +148,7 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
       this._listeners = new Map();
       this._app = { innerHTML: "" };
       this._searchResults = { innerHTML: "" };
+      this._searchCount = { textContent: "" };
       this._targetsWrites = 0;
       this._targetsHtml = "";
       const self = this;
@@ -173,6 +174,7 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
     }
     querySelector(sel) {
       if (sel === "[data-search-results]") return this._searchResults;
+      if (sel === "[data-search-count]") return this._searchCount;
       if (sel === '[data-live-slot="targets-bar"]') return this._targetsSlot;
       return null;
     }
@@ -229,6 +231,7 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
       rh_pct: [42, 48],
       max_rh_pct: 52,
       vpd_kpa: [1.3, 1.5],
+      dli: [35, 45],
       dp_spread_c: 3.5,
       hours_on: 12,
     },
@@ -236,6 +239,7 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
       status: "sensor.flower_status",
       temp: "sensor.flower_temp",
       rh: "sensor.flower_rh",
+      dli: "sensor.flower_dli",
     },
   };
   const tentB = {
@@ -262,17 +266,27 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
       "sensor.flower_status": { state: "optimal", attributes: { is_lights_on: false } },
       "sensor.flower_temp": { state: "19.0", attributes: {} },
       "sensor.flower_rh": { state: "45", attributes: {} },
+      "sensor.flower_dli": { state: "0.0", attributes: {} },
     },
     callWS: async () => ({
       response: { camera_attached: false, analysis: "Flower Tent OK" },
     }),
   };
 
+  // Styles define .badge-soft, focus-visible, and 2x2 calc-grid
+  assert.ok(card.shadowRoot.innerHTML.includes(".badge-soft"));
+  assert.ok(card.shadowRoot.innerHTML.includes(":focus-visible"));
+  assert.ok(card.shadowRoot.innerHTML.includes("repeat(2, minmax(0, 1fr))"));
+
   // Night temperature 19.0 C matches night_temp_c [18, 20] -> badge-ok (not day_temp_c!)
+  // Accumulating DLI 0.0 stays neutral (badge-soft, never badge-danger), and dew-point spread
+  // is computed automatically even when the optional dp_spread entity is disabled.
   card._tab = "targets";
   card._render();
   assert.ok(card._appEl.innerHTML.includes("18.0–20.0 °C"));
   assert.ok(card._appEl.innerHTML.includes("badge badge-ok"));
+  assert.ok(card._appEl.innerHTML.includes('badge badge-soft">0.0 mol/m²/d'));
+  assert.ok(card._appEl.innerHTML.includes("Dew-Point Spread"));
 
   // Unrelated hass updates must not rewrite [data-live-slot="targets-bar"] (DOM churn guard)
   const writesBefore = card.shadowRoot._targetsWrites;
@@ -304,12 +318,14 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
   assert.equal(card._genetics, "autoflower");
   assert.ok(!card._appEl.innerHTML.includes("Flower Tent OK"));
 
-  // Incremental search updates [data-search-results] without rebuilding the whole card
+  // Incremental search updates [data-search-results] and [data-search-count] without full rebuild
   card._tab = "chapters";
   card._handbookMode = "glossary";
   card._render();
+  assert.ok(card._appEl.innerHTML.includes('class="badge badge-soft"'));
   card.shadowRoot.dispatch("input", { target: { id: "in-search", value: "Botrytis" } });
   assert.ok(card.shadowRoot._searchResults.innerHTML.includes("Botrytis"));
+  assert.ok(card.shadowRoot._searchCount.textContent.includes("/ 54"));
 
   // Delegated language switch loads DE catalog cleanly
   card.shadowRoot.dispatch("click", {
@@ -326,12 +342,17 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
   assert.ok(card._appEl.innerHTML.includes('aria-controls="panel-chapters"'));
 
   // Calculators: hide "Load live tent values" when active tent has no readable telemetry (tentB),
-  // and show it when readable telemetry exists (tentA)
+  // and show it in the top toolbar above the 2x2 grid when readable telemetry exists (tentA)
   card._tab = "calculators";
   card._selectedTentIdx = 1;
   card._render();
   assert.ok(!card._appEl.innerHTML.includes('id="btn-load-live"'));
   card._selectedTentIdx = 0;
   card._render();
+  assert.ok(card._appEl.innerHTML.includes('class="calc-toolbar"'));
   assert.ok(card._appEl.innerHTML.includes('id="btn-load-live"'));
+  assert.ok(
+    card._appEl.innerHTML.indexOf('id="btn-load-live"') <
+      card._appEl.innerHTML.indexOf('class="calc-grid"'),
+  );
 });

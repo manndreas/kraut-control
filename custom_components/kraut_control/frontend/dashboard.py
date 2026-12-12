@@ -612,6 +612,43 @@ def _tile_if_present(
     return [card]
 
 
+def _button_tile_if_present(
+    entity_reg: er.EntityRegistry,
+    entry_id: str,
+    key: str,
+    *,
+    subentry_id: str | None = None,
+    color: str | None = None,
+    columns: int | str | None = None,
+    visibility: list[dict[str, Any]] | None = None,
+    confirmation_text: str | None = None,
+) -> list[dict[str, Any]]:
+    """Build an action-ready ``button.*`` tile without ``Unknown`` / last-pressed clutter."""
+    cards = _tile_if_present(
+        entity_reg,
+        entry_id,
+        key,
+        subentry_id=subentry_id,
+        color=color,
+        columns=columns,
+        visibility=visibility,
+    )
+    if not cards:
+        return []
+    card = cards[0]
+    press_action: dict[str, Any] = {
+        "action": "perform-action",
+        "perform_action": "button.press",
+        "target": {"entity_id": card["entity"]},
+    }
+    if confirmation_text is not None:
+        press_action["confirmation"] = {"text": confirmation_text}
+    card["hide_state"] = True
+    card["tap_action"] = dict(press_action)
+    card["icon_tap_action"] = dict(press_action)
+    return [card]
+
+
 def _heading_badges(
     entity_reg: er.EntityRegistry,
     entry_id: str,
@@ -1099,7 +1136,7 @@ def _build_cockpit_section(
         [{"condition": "or", "conditions": resume_conditions}] if resume_conditions else None
     )
     control_cards.extend(
-        _tile_if_present(
+        _button_tile_if_present(
             entity_reg,
             entry.entry_id,
             "resume_autopilot",
@@ -1129,7 +1166,7 @@ def _build_cockpit_section(
         )
     )
     control_cards.extend(
-        _tile_if_present(
+        _button_tile_if_present(
             entity_reg,
             entry.entry_id,
             "maintenance_pause",
@@ -1138,7 +1175,7 @@ def _build_cockpit_section(
         )
     )
     control_cards.extend(
-        _tile_if_present(
+        _button_tile_if_present(
             entity_reg,
             entry.entry_id,
             "inspection_light",
@@ -1408,13 +1445,15 @@ def _build_irrigation_section(
                 color="blue",
             )
         )
+        zone_label = str(irr_sub.data.get(CONF_ZONE_NAME, irr_sub.title))
         irr_cards.extend(
-            _tile_if_present(
+            _button_tile_if_present(
                 entity_reg,
                 entry.entry_id,
                 "water_now",
                 subentry_id=sid,
                 color="cyan",
+                confirmation_text=labels["confirm_water_now"].format(zone=zone_label),
             )
         )
         if (
@@ -1435,7 +1474,7 @@ def _build_irrigation_section(
                 )
             )
             irr_cards.extend(
-                _tile_if_present(
+                _button_tile_if_present(
                     entity_reg,
                     entry.entry_id,
                     "reset_irrigation_lockout",
@@ -1443,6 +1482,7 @@ def _build_irrigation_section(
                     color="amber",
                     columns="full",
                     visibility=lock_vis,
+                    confirmation_text=labels["confirm_reset_lockout"].format(zone=zone_label),
                 )
             )
         for key in (

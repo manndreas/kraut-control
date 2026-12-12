@@ -689,11 +689,11 @@
     {
       "term": "Taupunkt & Taupunktabstand (°C)",
       "cat": "Klima, Psychrometrie & Luftführung",
-      "def": "Temperatur, bei der Luft 100% rF erreicht und flüssig kondensiert. Ein Abstand T_Blatt - T_Taupunkt über 2,5–3,5 °C verhindert Botrytis-Kondensation an Blüten.",
+      "def": "Temperatur, bei der Luft 100% rF erreicht und flüssig kondensiert. Ein Abstand Blatttemp. − Taupunkt über 2,5–3,5 °C verhindert Botrytis-Kondensation an Blüten.",
       "file": "03-klima-vpd-und-luftfuehrung.md"
     },
     {
-      "term": "DIF (T_Tag - T_Nacht)",
+      "term": "DIF (Tag − Nacht)",
       "cat": "Klima, Psychrometrie & Luftführung",
       "def": "Differenz zwischen Tag- und Nachttemperatur am Blätterdach. Ein geringer oder Null-DIF im Stretch bremst übermäßiges Höhenwachstum.",
       "file": "03-klima-vpd-und-luftfuehrung.md"
