@@ -127,6 +127,10 @@ When you change… update all of these together:
   docs in `docs/` and `docs/dev/` before committing.
 - Keep `docs/dev/plans/MASTER_PLAN.md` checkboxes current and park post-`v1.0`
   ideas in `docs/dev/IDEAS.md`.
+- **Pre-release screenshots:** Before cutting a release (especially when UI,
+  dashboard, or Field Guide changes shipped), regenerate all light/dark
+  screenshots via `make screenshots` and verify the updated images under
+  `docs/images/screenshots/`.
 - **Versioning:** Change the version in `custom_components/kraut_control/manifest.json`,
   `pyproject.toml`, and `CHANGELOG.md` together (including the compare links at
   the bottom of the changelog). Releases are created by pushing

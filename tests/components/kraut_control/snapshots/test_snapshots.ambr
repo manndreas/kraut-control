@@ -1531,7 +1531,7 @@
                   }),
                 ]),
                 'grid_options': dict({
-                  'columns': 6,
+                  'columns': 'full',
                   'rows': 'auto',
                 }),
                 'name': 'Mold ceiling',
