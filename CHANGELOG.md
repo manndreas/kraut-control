@@ -29,6 +29,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dedicated pill tab inside `custom:kraut-control-field-guide-card` with
   bilingual EN/DE switching, unified Field Guide table/badge styling, and
   evidence-based upgrade recommendation cards.
+- **Light & Dark Mode Screenshots:** Expanded `tools/capture_screenshots.py` to
+  generate all 12 views (including the dedicated Lung Room tab and all 5 Field
+  Guide tabs) in both light and dark modes, and updated `README.md` to use
+  `<picture>` elements that adapt automatically to GitHub's color scheme.
+
+### Fixed
+
+- **Dark-Mode Chart Label Contrast:** Updated Field Guide SVG chart markers and
+  labels to fall back to `--card-background-color` when `--ha-card-background`
+  is unset, ensuring crisp dark-mode contrast.
 
 ## [0.10.0] - 2026-12-12
 

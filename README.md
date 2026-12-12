@@ -17,7 +17,11 @@ mother cabinets, greenhouses, `60/60` drying tents, and curing jars. It steers
 keeps multiple tents from fighting over a shared room, and always puts plant,
 mold, and flood safety first.
 
-![KrautControl growbox cockpit (dark mode)](./docs/images/dashboard-tent-dark.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/dashboard-tent-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="./docs/images/dashboard-tent-light.png">
+  <img alt="KrautControl growbox cockpit" src="./docs/images/dashboard-tent-dark.png">
+</picture>
 
 ## At a Glance
 
@@ -141,14 +145,27 @@ sensor, PPFD sensor, CO₂ sensor, or power meters. Details in the
 
 ## Screenshots
 
-| Multi-tent overview | Integration & subentries |
-| --- | --- |
-| ![KrautControl multi-tent overview dashboard](./docs/images/dashboard-overview.png) | ![KrautControl integration overview](./docs/images/integration-overview.png) |
+All screenshots adapt automatically to your GitHub light/dark theme (and both
+variants are available under [docs/images/](./docs/images)).
 
-More views: [Setup wizard](./docs/images/setup-step1.png) ·
-[Growbox device](./docs/images/device-growbox.png) ·
-[Irrigation zone device](./docs/images/device-irrigation-zone.png) ·
-[Growbox cockpit (light mode)](./docs/images/dashboard-tent-light.png)
+| Multi-tent overview | Dedicated Lung Room |
+| --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/dashboard-overview-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/dashboard-overview-light.png"><img alt="KrautControl multi-tent overview dashboard" src="./docs/images/dashboard-overview-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/dashboard-lung-room-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/dashboard-lung-room-light.png"><img alt="KrautControl dedicated Lung Room dashboard" src="./docs/images/dashboard-lung-room-dark.png"></picture> |
+
+| Field Guide — Calculators & VPD Map | Field Guide — Targets & Progression |
+| --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/field-guide-calculators-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/field-guide-calculators-light.png"><img alt="KrautControl Field Guide calculators and VPD map" src="./docs/images/field-guide-calculators-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/field-guide-targets-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/field-guide-targets-light.png"><img alt="KrautControl Field Guide targets and progression chart" src="./docs/images/field-guide-targets-dark.png"></picture> |
+
+| Field Guide — My Setup & Advisor | Integration & subentries |
+| --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/field-guide-setup-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/field-guide-setup-light.png"><img alt="KrautControl My Setup and Hardware Advisor" src="./docs/images/field-guide-setup-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/integration-overview-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/integration-overview-light.png"><img alt="KrautControl integration overview" src="./docs/images/integration-overview-dark.png"></picture> |
+
+More views (light / dark):
+Field Guide [Diagnostics (light)](./docs/images/field-guide-diagnostics-light.png) / [dark](./docs/images/field-guide-diagnostics-dark.png) ·
+[Handbook (light)](./docs/images/field-guide-handbook-light.png) / [dark](./docs/images/field-guide-handbook-dark.png) ·
+[Setup wizard (light)](./docs/images/setup-step1-light.png) / [dark](./docs/images/setup-step1-dark.png) ·
+[Growbox device (light)](./docs/images/device-growbox-light.png) / [dark](./docs/images/device-growbox-dark.png) ·
+[Irrigation zone (light)](./docs/images/device-irrigation-zone-light.png) / [dark](./docs/images/device-irrigation-zone-dark.png)
 
 ## Hardware Compatibility
 

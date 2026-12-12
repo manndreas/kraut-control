@@ -28,6 +28,7 @@ BASE_URL = "http://127.0.0.1:18123"
 CLIENT_ID = f"{BASE_URL}/"
 
 VIEWPORT_MAIN = {"width": 1200, "height": 760}
+VIEWPORT_GUIDE = {"width": 1200, "height": 1000}
 VIEWPORT_DIALOG = {"width": 1000, "height": 720}
 
 
@@ -211,6 +212,18 @@ def _seed_recorder_history() -> None:
         val = 0.74 + 0.02 * math.sin(frac * 6.0 * math.pi)
         return round(0.74 if i == steps - 1 else val, 2)
 
+    def _room_temp_curve(i: int) -> float:
+        frac = i / steps
+        diurnal = math.sin((frac - 0.3) * 2.0 * math.pi)
+        val = 20.3 + 0.7 * diurnal + 0.1 * math.cos(frac * 8.0 * math.pi)
+        return round(20.8 if i == steps - 1 else val, 2)
+
+    def _room_rh_curve(i: int) -> float:
+        frac = i / steps
+        diurnal = -math.sin((frac - 0.3) * 2.0 * math.pi)
+        val = 47.5 + 2.2 * diurnal + 0.4 * math.sin(frac * 6.0 * math.pi)
+        return round(46.5 if i == steps - 1 else val, 1)
+
     curves: dict[str, Any] = {
         "sensor.flower_tent_1_canopy_temperature": _temp_curve,
         "sensor.flower_tent_1_canopy_humidity": _rh_curve,
@@ -218,6 +231,8 @@ def _seed_recorder_history() -> None:
         "sensor.drying_tent_60_60_canopy_temperature": _dry_temp_curve,
         "sensor.drying_tent_60_60_canopy_humidity": _dry_rh_curve,
         "sensor.drying_tent_60_60_leaf_vpd": _dry_vpd_curve,
+        "sensor.lung_room_temperature": _room_temp_curve,
+        "sensor.lung_room_humidity": _room_rh_curve,
     }
 
     conn = sqlite3.connect(str(db_path), timeout=15)
@@ -384,6 +399,8 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
             "room_name": "Grow Room",
             "room_temp_sensors": ["sensor.lung_room_temperature"],
             "room_humidity_sensors": ["sensor.lung_room_humidity"],
+            "window_sensors": ["binary_sensor.lung_room_window"],
+            "room_ventilation_entity": "fan.lung_room_ventilation",
             "room_dehumidifier": "switch.lung_room_dehumidifier",
         },
         token=token,
@@ -635,38 +652,59 @@ def _settle_ui(page: Page, extra_ms: int = 1200) -> None:
     page.wait_for_timeout(extra_ms)
 
 
-def _capture_all(tokens: dict[str, Any]) -> None:
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+def _capture_theme(
+    page: Page,
+    *,
+    mode: str,
+    device_map: dict[str, str],
+) -> dict[str, str]:
+    """Capture the complete set of dashboard, Field Guide, and config screenshots for one theme."""
+    # 1) Dashboard: Multi-Tent Overview
+    page.set_viewport_size(VIEWPORT_MAIN)
+    page.goto(f"{BASE_URL}/kraut-control/overview")
+    page.locator("hui-view, hui-sections-view").first.wait_for(timeout=20000)
+    _dismiss_http_confirm_if_present(page)
+    _settle_ui(page, 1800)
+    page.screenshot(path=str(OUTPUT_DIR / f"dashboard-overview-{mode}.png"))
 
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+    # 2) Dashboard: Flower Tent 1 Cockpit
+    page.goto(f"{BASE_URL}/kraut-control/flower-tent-1")
+    page.locator("hui-view, hui-sections-view").first.wait_for(timeout=20000)
+    _settle_ui(page, 1800)
+    page.screenshot(path=str(OUTPUT_DIR / f"dashboard-tent-{mode}.png"))
 
-        # 1. Light mode context for Dashboard Overview, Integration, Devices & Setup
-        ctx = browser.new_context(viewport=VIEWPORT_MAIN, device_scale_factor=1)
-        page = ctx.new_page()
-        _inject_auth(page, tokens, dark=False)
+    # 3) Dashboard: Dedicated Lung Room Tab
+    page.goto(f"{BASE_URL}/kraut-control/lung-rooms")
+    page.locator("hui-view, hui-sections-view").first.wait_for(timeout=20000)
+    _settle_ui(page, 1800)
+    page.screenshot(path=str(OUTPUT_DIR / f"dashboard-lung-room-{mode}.png"))
 
-        # Dashboard: Multi-Tent Overview
-        page.goto(f"{BASE_URL}/kraut-control/0")
-        page.locator("hui-view, hui-sections-view").first.wait_for(timeout=20000)
-        _dismiss_http_confirm_if_present(page)
-        _settle_ui(page, 1800)
-        page.screenshot(path=str(OUTPUT_DIR / "dashboard-overview.png"))
+    # 4-8) Interactive Field Guide Tabs (with SVG charts & Setup Advisor)
+    page.set_viewport_size(VIEWPORT_GUIDE)
+    page.goto(f"{BASE_URL}/kraut-control/field-guide")
+    page.locator("#tab-diagnostics").first.wait_for(timeout=20000)
+    _settle_ui(page, 1200)
+    for tab_id, shot_name in (
+        ("tab-diagnostics", "field-guide-diagnostics"),
+        ("tab-calculators", "field-guide-calculators"),
+        ("tab-targets", "field-guide-targets"),
+        ("tab-chapters", "field-guide-handbook"),
+        ("tab-setup", "field-guide-setup"),
+    ):
+        page.locator(f"#{tab_id}").first.click()
+        page.wait_for_timeout(500)
+        page.screenshot(path=str(OUTPUT_DIR / f"{shot_name}-{mode}.png"))
 
-        # Dashboard: Flower Tent 1 Detail (Light)
-        page.goto(f"{BASE_URL}/kraut-control/1")
-        page.locator("hui-view, hui-sections-view").first.wait_for(timeout=20000)
-        _settle_ui(page, 1800)
-        page.screenshot(path=str(OUTPUT_DIR / "dashboard-tent-light.png"))
+    # 9) Integration overview page (entries + subentries)
+    page.set_viewport_size(VIEWPORT_MAIN)
+    page.goto(f"{BASE_URL}/config/integrations/integration/kraut_control")
+    page.locator("ha-config-integration-page").first.wait_for(timeout=20000)
+    _settle_ui(page, 1500)
+    page.screenshot(path=str(OUTPUT_DIR / f"integration-overview-{mode}.png"))
 
-        # Integration overview page (shows entries + subentries)
-        page.goto(f"{BASE_URL}/config/integrations/integration/kraut_control")
-        page.locator("ha-config-integration-page").first.wait_for(timeout=20000)
-        _settle_ui(page, 1500)
-        page.screenshot(path=str(OUTPUT_DIR / "integration-overview.png"))
-
-        # Device pages: resolve exact device IDs via HA WebSocket API and assign Area
-        device_map: dict[str, str] = page.evaluate(
+    # Resolve device IDs & assign Area once (on first pass)
+    if not device_map:
+        device_map = page.evaluate(
             """async () => {
                 const ha = document.querySelector('home-assistant');
                 const areas = await ha.hass.callWS({ type: 'config/area_registry/list' });
@@ -695,48 +733,56 @@ def _capture_all(tokens: dict[str, Any]) -> None:
                 return out;
             }"""
         )
-        for dev_name, filename in (
-            ("Flower Tent 1", "device-growbox.png"),
-            ("Coco Drip Zone", "device-irrigation-zone.png"),
-        ):
-            dev_id = device_map.get(dev_name)
-            if dev_id:
-                page.goto(f"{BASE_URL}/config/devices/device/{dev_id}")
-                page.locator("ha-config-device-page").first.wait_for(timeout=20000)
-                _settle_ui(page, 1500)
-                page.screenshot(path=str(OUTPUT_DIR / filename))
 
-        # Setup Wizard Step 1 (cropped cleanly to dialog)
-        page.set_viewport_size(VIEWPORT_DIALOG)
-        page.goto(f"{BASE_URL}/config/integrations/integration/kraut_control")
-        page.locator("ha-config-integration-page").first.wait_for(timeout=20000)
-        _settle_ui(page, 1000)
-        add_btn = (
-            page.get_by_role("button", name="Add service")
-            .or_(page.get_by_role("button", name="Add device"))
-            .or_(page.get_by_role("button", name="Add entry"))
-            .or_(page.get_by_role("button", name="Add hub"))
-        )
-        add_btn.first.click()
-        page.get_by_text("Temperature sensors").first.wait_for(timeout=15000)
-        _settle_ui(page, 1000)
-        page.screenshot(path=str(OUTPUT_DIR / "setup-step1.png"))
+    # 10-11) Device pages (Growbox & Irrigation Zone)
+    for dev_name, prefix in (
+        ("Flower Tent 1", "device-growbox"),
+        ("Coco Drip Zone", "device-irrigation-zone"),
+    ):
+        dev_id = device_map.get(dev_name)
+        if dev_id:
+            page.goto(f"{BASE_URL}/config/devices/device/{dev_id}")
+            page.locator("ha-config-device-page").first.wait_for(timeout=20000)
+            _settle_ui(page, 1500)
+            page.screenshot(path=str(OUTPUT_DIR / f"{prefix}-{mode}.png"))
 
-        ctx.close()
+    # 12) Setup Wizard Step 1 (cropped cleanly to dialog)
+    page.set_viewport_size(VIEWPORT_DIALOG)
+    page.goto(f"{BASE_URL}/config/integrations/integration/kraut_control")
+    page.locator("ha-config-integration-page").first.wait_for(timeout=20000)
+    _settle_ui(page, 1000)
+    add_btn = (
+        page.get_by_role("button", name="Add service")
+        .or_(page.get_by_role("button", name="Add device"))
+        .or_(page.get_by_role("button", name="Add entry"))
+        .or_(page.get_by_role("button", name="Add hub"))
+    )
+    add_btn.first.click()
+    page.get_by_text("Temperature sensors").first.wait_for(timeout=15000)
+    _settle_ui(page, 1000)
+    page.screenshot(path=str(OUTPUT_DIR / f"setup-step1-{mode}.png"))
 
-        # 2. Dark mode context for Dashboard Tent Detail
-        ctx_dark = browser.new_context(
-            viewport=VIEWPORT_MAIN,
-            device_scale_factor=1,
-            color_scheme="dark",
-        )
-        page_dark = ctx_dark.new_page()
-        _inject_auth(page_dark, tokens, dark=True)
-        page_dark.goto(f"{BASE_URL}/kraut-control/1")
-        page_dark.locator("hui-view, hui-sections-view").first.wait_for(timeout=20000)
-        _settle_ui(page_dark, 1800)
-        page_dark.screenshot(path=str(OUTPUT_DIR / "dashboard-tent-dark.png"))
-        ctx_dark.close()
+    return device_map
+
+
+def _capture_all(tokens: dict[str, Any]) -> None:
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        device_map: dict[str, str] = {}
+
+        for mode, dark in (("light", False), ("dark", True)):
+            print(f"Capturing {mode} mode screenshots...")
+            ctx = browser.new_context(
+                viewport=VIEWPORT_MAIN,
+                device_scale_factor=1,
+                color_scheme="dark" if dark else "light",
+            )
+            page = ctx.new_page()
+            _inject_auth(page, tokens, dark=dark)
+            device_map = _capture_theme(page, mode=mode, device_map=device_map)
+            ctx.close()
 
         browser.close()
 
@@ -776,6 +822,8 @@ def main() -> int:
                 "switch.tent_1_dehumidifier",
                 "switch.tent_1_irrigation_pump",
                 "sensor.lung_room_temperature",
+                "binary_sensor.lung_room_window",
+                "fan.lung_room_ventilation",
             ],
         )
         print("Creating demo hops camera...")

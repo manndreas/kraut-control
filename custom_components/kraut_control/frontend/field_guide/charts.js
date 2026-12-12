@@ -199,7 +199,7 @@ export function renderPhaseProfileChartSvg({
     const valStr = `${fmtNum(spec.liveVal, sep, spec.dec)} ${spec.unit}`;
     const labelY = cy < padT + 22 ? cy + 16 : cy - 10;
     liveMarkerSvg = `
-      <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="6" fill="var(--ha-card-background, #fff)" stroke="var(--primary-color, #03a9f4)" stroke-width="2.5" />
+      <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="6" fill="var(--ha-card-background, var(--card-background-color, #fff))" stroke="var(--primary-color, #03a9f4)" stroke-width="2.5" />
       <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="2.6" fill="var(--primary-color, #03a9f4)" />
       <text x="${cx.toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--primary-text-color, #222)">${esc(valStr)}</text>
     `;
@@ -348,8 +348,8 @@ export function renderVpdHeatmapSvg({
         <line x1="${cx.toFixed(1)}" y1="${padT}" x2="${cx.toFixed(1)}" y2="${padT + plotH}" stroke="var(--primary-text-color, #222)" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="3 2" />
         <line x1="${padL}" y1="${cy.toFixed(1)}" x2="${padL + plotW}" y2="${cy.toFixed(1)}" stroke="var(--primary-text-color, #222)" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="3 2" />
         ${liveDot}
-        <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="5" fill="var(--ha-card-background, #fff)" stroke="var(--primary-color, #03a9f4)" stroke-width="2.4" />
-        <rect x="${pillX.toFixed(1)}" y="${pillY.toFixed(1)}" width="${pillW}" height="16" rx="4" fill="var(--ha-card-background, #fff)" fill-opacity="0.92" stroke="var(--divider-color, rgba(127,127,127,0.35))" stroke-width="0.8" />
+        <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="5" fill="var(--ha-card-background, var(--card-background-color, #fff))" stroke="var(--primary-color, #03a9f4)" stroke-width="2.4" />
+        <rect x="${pillX.toFixed(1)}" y="${pillY.toFixed(1)}" width="${pillW}" height="16" rx="4" fill="var(--ha-card-background, var(--card-background-color, #fff))" fill-opacity="0.92" stroke="var(--divider-color, rgba(127,127,127,0.35))" stroke-width="0.8" />
         <text x="${(pillX + pillW / 2).toFixed(1)}" y="${(pillY + 11.5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--primary-text-color, #222)">${esc(tagText)}</text>
         ${xTicks}
         ${yTicks}
@@ -429,7 +429,7 @@ export function renderDliChartSvg({
         ${tentHighlight}
         ${liveMark}
         <line x1="${mx.toFixed(1)}" y1="${barY - 5}" x2="${mx.toFixed(1)}" y2="${barY + barH + 2}" stroke="var(--primary-text-color, #222)" stroke-width="2" />
-        <circle cx="${mx.toFixed(1)}" cy="${barY + barH / 2}" r="4.5" fill="var(--primary-color, #03a9f4)" stroke="var(--ha-card-background, #fff)" stroke-width="1.5" />
+        <circle cx="${mx.toFixed(1)}" cy="${barY + barH / 2}" r="4.5" fill="var(--primary-color, #03a9f4)" stroke="var(--ha-card-background, var(--card-background-color, #fff))" stroke-width="1.5" />
         <text x="${_clamp(mx, padL + 38, W - padR - 38).toFixed(1)}" y="14" text-anchor="middle" font-size="10" font-weight="700" fill="var(--primary-text-color, #222)">${esc(valStr)}</text>
       </svg>
     </div>
@@ -573,7 +573,7 @@ export function renderSubstrateVwcChartSvg({
           anyLiveDot = true;
           const cx = xAt(z.vwc).toFixed(1);
           const cy = (y + rowH / 2).toFixed(1);
-          return `<circle cx="${cx}" cy="${cy}" r="5" fill="var(--ha-card-background, #fff)" stroke="var(--primary-color, #03a9f4)" stroke-width="2.2"><title>${esc(z.name)}: ${esc(fmtNum(z.vwc, sep, 1))}% VWC</title></circle>`;
+          return `<circle cx="${cx}" cy="${cy}" r="5" fill="var(--ha-card-background, var(--card-background-color, #fff))" stroke="var(--primary-color, #03a9f4)" stroke-width="2.2"><title>${esc(z.name)}: ${esc(fmtNum(z.vwc, sep, 1))}% VWC</title></circle>`;
         })
         .join("");
 

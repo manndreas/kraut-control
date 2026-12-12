@@ -104,6 +104,12 @@ input_boolean:
   lung_room_dehumidifier_on:
     name: Lung Room Dehumidifier On
     initial: false
+  lung_room_window_open:
+    name: Lung Room Window Open
+    initial: false
+  lung_room_ventilation_on:
+    name: Lung Room Ventilation On
+    initial: true
 
 template:
   - sensor:
@@ -177,6 +183,10 @@ template:
         unique_id: demo_tent_1_leak
         device_class: moisture
         state: "{{ is_state('input_boolean.tent_1_leak', 'on') }}"
+      - name: "Lung Room Window"
+        unique_id: demo_lung_room_window
+        device_class: window
+        state: "{{ is_state('input_boolean.lung_room_window_open', 'on') }}"
 
   - light:
       - name: "Tent 1 Grow Light"
@@ -245,6 +255,22 @@ template:
           action: input_boolean.turn_on
           target:
             entity_id: input_boolean.tent_2_exhaust_on
+      - name: "Lung Room Ventilation"
+        unique_id: demo_lung_room_ventilation
+        state: "{{ is_state('input_boolean.lung_room_ventilation_on', 'on') }}"
+        percentage: "{{ 40 if is_state('input_boolean.lung_room_ventilation_on', 'on') else 0 }}"
+        turn_on:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.lung_room_ventilation_on
+        turn_off:
+          action: input_boolean.turn_off
+          target:
+            entity_id: input_boolean.lung_room_ventilation_on
+        set_percentage:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.lung_room_ventilation_on
 
   - switch:
       - name: "Tent 1 Humidifier"
