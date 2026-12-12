@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
+import unicodedata
 from pathlib import Path
 from types import MappingProxyType
 
@@ -104,7 +106,11 @@ _LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
 
 def _gfm_slug(heading: str) -> str:
     cleaned = heading.strip().lower().replace("`", "")
+    cleaned = _LINK_RE.sub(r"\1", cleaned)
     cleaned = _GFM_SLUG_STRIP_RE.sub("", cleaned)
+    cleaned = "".join(
+        ch for ch in cleaned if ch in (" ", "-", "_") or unicodedata.category(ch)[0] in ("L", "N")
+    )
     return cleaned.replace(" ", "-")
 
 
@@ -141,8 +147,10 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
 
     frontend_dir = _REPO_ROOT / "custom_components" / "kraut_control" / "frontend"
     js_card = (frontend_dir / "kraut-control-field-guide-card.js").read_text(encoding="utf-8")
+    js_tabs = (frontend_dir / "field_guide" / "tabs.js").read_text(encoding="utf-8")
     js_svgs = (frontend_dir / "field_guide" / "svgs.js").read_text(encoding="utf-8")
     js_physics = (frontend_dir / "field_guide" / "physics.js").read_text(encoding="utf-8")
+    assert "field_guide/tabs.js" in js_card
     fg_locale_dir = _REPO_ROOT / "custom_components" / "kraut_control" / "locale" / "field_guide"
     en_fg = json.loads((fg_locale_dir / "en.json").read_text(encoding="utf-8"))
     de_fg = json.loads((fg_locale_dir / "de.json").read_text(encoding="utf-8"))
@@ -198,7 +206,7 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
     assert "export function absHumidityGm3(" in js_physics
     assert "export function estimateRhAtTemp(" in js_physics
     assert "export function calcRoMix(" in js_physics
-    assert 'data-dlimode="dli_to_ppfd"' in js_card
+    assert 'data-dlimode="dli_to_ppfd"' in js_tabs
     disallowed_term = "ca" + "nna" + "bi" + "s"
     for md_file in md_files:
         text = md_file.read_text(encoding="utf-8")
@@ -535,7 +543,10 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
         / "frontend"
         / "kraut-control-field-guide-card.js"
     ).read_text(encoding="utf-8")
-    assert "tgt.night_temp_c" in js_source
+    live_js_source = (
+        _REPO_ROOT / "custom_components" / "kraut_control" / "frontend" / "field_guide" / "live.js"
+    ).read_text(encoding="utf-8")
+    assert "tgt.night_temp_c" in live_js_source
     assert "_aiStateByTent" in js_source
 
     await hass.config_entries.async_unload(entry2.entry_id)
@@ -597,6 +608,7 @@ def test_field_guide_card_fallback_data_matches_python_profiles() -> None:
     """Keep the JS card's offline fallback tables in sync with PHASE/SUBSTRATE_PROFILES."""
     frontend_dir = _REPO_ROOT / "custom_components/kraut_control/frontend"
     card_js = (frontend_dir / "kraut-control-field-guide-card.js").read_text(encoding="utf-8")
+    tabs_js = (frontend_dir / "field_guide/tabs.js").read_text(encoding="utf-8")
     fallbacks_js = (frontend_dir / "field_guide/fallbacks.js").read_text(encoding="utf-8")
 
     expected_phases = {row["phase"]: row for row in serialize_phase_reference()}
@@ -620,15 +632,17 @@ def test_field_guide_card_fallback_data_matches_python_profiles() -> None:
     en_fg_text = (fg_locale_dir / "en.json").read_text(encoding="utf-8")
     de_fg_text = (fg_locale_dir / "de.json").read_text(encoding="utf-8")
     assert "60 °F" in en_fg_text and "60 °F" in de_fg_text
-    assert "drying_checklist_title" in card_js
-    assert "deviations_title" in card_js
+    assert "drying_checklist_title" in tabs_js
+    assert "deviations_title" in tabs_js
     assert "10-physics-formulas-and-control-theory.md" in en_fg_text
     assert "https://github.com/sponsors/manndreas" in card_js
     assert "https://ko-fi.com/manndreas" in card_js
 
-    # Run native Node.js unit tests for field_guide ES modules when Node is installed
+    # Run native Node.js unit tests for field_guide ES modules (mandatory in CI)
     node_bin = shutil.which("node")
-    if node_bin is not None:
+    if node_bin is None:
+        assert not os.environ.get("CI"), "Node.js must be available in CI to run JS unit tests"
+    else:
         proc = subprocess.run(
             [node_bin, "--test", str(Path(__file__).with_name("test_field_guide_js.mjs"))],
             capture_output=True,
@@ -841,3 +855,53 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
         c.get("type") not in ("picture-entity", "custom:webrtc-camera")
         for c in dash_no_cam["views"][0]["sections"][0]["cards"]
     )
+
+
+def _heading_slugs(md_path: Path) -> set[str]:
+    seen: dict[str, int] = {}
+    slugs: set[str] = set()
+    for match in _HEADING_RE.finditer(md_path.read_text(encoding="utf-8")):
+        base = _gfm_slug(match.group(1))
+        count = seen.get(base, 0)
+        seen[base] = count + 1
+        slugs.add(base if count == 0 else f"{base}-{count}")
+    return slugs
+
+
+def test_all_repository_markdown_links_and_anchors() -> None:
+    """Verify every relative Markdown link and GFM anchor across root and docs/ files."""
+    md_files = sorted(
+        [
+            *(_REPO_ROOT.glob("*.md")),
+            *((_REPO_ROOT / "docs").rglob("*.md")),
+        ]
+    )
+    assert len(md_files) >= 40
+    fenced_re = re.compile(r"```.*?```", re.DOTALL)
+    slug_cache: dict[Path, set[str]] = {}
+
+    def _get_slugs(path: Path) -> set[str]:
+        if path not in slug_cache:
+            slug_cache[path] = _heading_slugs(path)
+        return slug_cache[path]
+
+    for md_file in md_files:
+        cleaned = fenced_re.sub("", md_file.read_text(encoding="utf-8"))
+        for _, raw_target in _LINK_RE.findall(cleaned):
+            target = raw_target.strip()
+            if target.startswith(("http://", "https://", "mailto:", "data:")):
+                continue
+            if target.startswith("#"):
+                assert target[1:] in _get_slugs(md_file), (
+                    f"Broken local anchor {target} in {md_file.relative_to(_REPO_ROOT)}"
+                )
+                continue
+            path_part, _, frag = target.partition("#")
+            if not path_part:
+                continue
+            resolved = (md_file.parent / path_part).resolve()
+            assert resolved.exists(), f"Broken link {target} in {md_file.relative_to(_REPO_ROOT)}"
+            if frag and resolved.is_file() and resolved.suffix == ".md":
+                assert frag in _get_slugs(resolved), (
+                    f"Broken cross-file anchor {target} in {md_file.relative_to(_REPO_ROOT)}"
+                )

@@ -105,7 +105,7 @@ def _wait_for_ha(timeout_s: float = 90.0) -> None:
         try:
             _http_json("GET", "/api/onboarding")
             return
-        except Exception:
+        except OSError, urllib.error.URLError, json.JSONDecodeError, ValueError:
             time.sleep(0.5)
     raise TimeoutError("Home Assistant did not become ready in time")
 
@@ -626,7 +626,7 @@ def _dismiss_http_confirm_if_present(page: Page) -> None:
         confirm_btn.wait_for(timeout=3000)
         confirm_btn.click()
         page.wait_for_timeout(500)
-    except Exception:
+    except Exception:  # noqa: BLE001
         pass
 
 

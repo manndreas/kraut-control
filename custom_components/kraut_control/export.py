@@ -645,8 +645,8 @@ async def _async_query_period_statistics(
 ) -> tuple[bool, dict[str, dict[str, Any]]]:
     """Query Home Assistant Recorder Long-Term Statistics without blocking the event loop."""
     try:
-        from homeassistant.components.recorder import get_instance  # noqa: PLC0415
-        from homeassistant.components.recorder.statistics import (  # noqa: PLC0415
+        from homeassistant.components.recorder import get_instance
+        from homeassistant.components.recorder.statistics import (
             statistics_during_period,
         )
 

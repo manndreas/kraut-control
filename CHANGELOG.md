@@ -165,8 +165,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `OFF` state with read-only Advisor mode and added single-bound temperature
   updates; refused Inspection Light explicitly in read-only Advisor mode;
   omitted disabled entities from generated dashboards; improved Field Guide
-  ARIA tab navigation, live-value button gating, and localized language switch
-  accessibility label; and fixed a typo in the German reconfigure description.
+  ARIA tab navigation, live-value button gating, localized language switch
+  accessibility label, single-quote HTML escaping, and DOM-churn prevention on
+  unrelated Home Assistant state updates; and fixed a typo in the German
+  reconfigure description.
 - **Snapshot Event-Loop Hygiene & Manifest Metadata:** Moved snapshot filename
   collision checks into the executor job, deduplicated phase-change lifecycle
   handling into `run_lifecycle.py` using `dataclasses.replace()`, and aligned

@@ -1979,6 +1979,7 @@ async def test_device_fault_detection_and_critical_safety_alerts_blueprint(
 async def test_v080_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_dashboard(
     hass: HomeAssistant,
     tmp_path: Any,
+    freezer: Any,
 ) -> None:
     """Verify dropdown-drying archive safety, thermostat->offset sync, slider coupling, & DE UI."""
     from homeassistant.components.climate import (
@@ -1992,6 +1993,9 @@ async def test_v080_dropdown_drying_archive_thermostat_sync_slider_coupling_and_
     from homeassistant.components.lovelace import LovelaceData
     from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_STORAGE
     from homeassistant.core import Context
+    from homeassistant.util import dt as dt_util
+
+    freezer.move_to(datetime(2026, 6, 15, 12, 0, tzinfo=dt_util.get_default_time_zone()))
 
     from custom_components.kraut_control.const import (
         CONF_AUTO_EXPORT_ON_FINISH,

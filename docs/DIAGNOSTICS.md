@@ -95,8 +95,9 @@ hold)"*.
 - **Diagnostics:** Open **Settings → Devices & services → KrautControl**, open
   the three-dots menu next to a growbox, and select **Download diagnostics**.
   Location-identifying weather references (`outdoor_weather_entity`,
-  coordinates) are automatically redacted (`**REDACTED**`) before download so
-  the JSON file is safe to attach to GitHub issues.
+  coordinates) and camera stream URLs (`camera_stream_url`, including embedded
+  RTSP credentials) are automatically redacted (`**REDACTED**`) before download
+  so the JSON file is safe to attach to GitHub issues.
 - **System Health:** Open **Settings → System → Repairs → ⋮ → System
   information** to view loaded growboxes, active Autopilot count, shared
   Lung-Room arbiters, irrigation zones, and active safety lockouts at a glance.

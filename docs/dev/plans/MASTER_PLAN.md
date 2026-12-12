@@ -1,6 +1,6 @@
 # KrautControl — Architecture, UX, and Feature Master Plan
 
-> **Status:** Feature-complete release candidate (`v0.8.1`), ready for live hardware burn-in  
+> **Status:** Feature-complete release candidate (`v0.10.0`), ready for live hardware burn-in  
 > **Repository / package slug:** `kraut-control`  
 > **Home Assistant domain:** `kraut_control`  
 > **Target distribution:** HACS & Home Assistant Marketplace
@@ -140,7 +140,7 @@ Optional subsystems are added or reconfigured at any time via
     `paused_door_open`, `paused_window_open`, `paused_maintenance`,
     `inspection_light`, `manual_override`, `advisor_observing`, `standby`,
     `fault_empty_tank`, `emergency_thermal_cutoff`, `emergency_leak_lockout`).
-    This yields clean 24h history bars, full 10-language localization, and zero
+    This yields clean 24h history bars, full bilingual (`en` / `de`) localization, and zero
     Recorder spam from fluctuating decimals.
   - Structured context attributes (`reason_key`, `limiting_factor`,
     `active_priority`, `advisor_recommendation`) explain *why* without churning
@@ -496,8 +496,10 @@ Enabled only when one or more `"irrigation_zone"` subentries exist:
 - [x] Lights-on camera JPEG report snapshots, on-demand `kraut_control.capture_snapshot`, and animated timelapse `.gif` generation embedded in exported grow reports (`snapshots.py`)
 - [x] `v0.8.0` bugfix, UX & reliability hardening: `dark_period_light_leak` binary sensor/trigger/condition/blueprint, full-range `ppfd_target` with occlusion guard, direct thermostat-to-offset sync, localized live-refreshing dashboard, persisted manual holds, shared Lung-Room reconfigure sync, TRV setback fallback, dropdown-drying archive protection, and bilingual 10-chapter **Kraut Field Guide** (`docs/guide/{en,de}/`, `frontend/field_guide.py`, `custom:kraut-control-field-guide-card`)
 - [x] `v0.8.1` Field Guide accuracy review (EN/DE guide, dashboard card & phase tips), inspection-light flowering dark-period guard, and root README overhaul
+- [x] `v0.9.0` Q&A refinement waves ([archive/QA_ACTION_PLAN.md](../archive/plans/QA_ACTION_PLAN.md)): Hardware Recipes guide, WebRTC camera card option, switched-dimmer `0 W` dark-period adapter, Chapter 10 physics & formulas, and active tent target override callouts
+- [x] `v0.10.0` Ideas & safety hardening ([archive/IDEAS_ACTION_PLAN.md](../archive/plans/IDEAS_ACTION_PLAN.md)): dedicated Lung Room dashboard tab & live room controls, native HA Activity Log (`logbook.py`), My Setup & Hardware Advisor (`setup_advisor.py`), live Field Guide tent comparisons, 27 illustrated triage symptoms, 4 live calculators, 54-term bilingual glossary, opt-in read-only `kraut_control.analyze_growbox` + AI Grow Check blueprint, centralized EN/DE `i18n.py` + `locale/` catalogs, zero-build ES-module Field Guide card, and irrigation/dark-period safety hardening
 - [x] Local brand assets (`custom_components/kraut_control/brand/icon.png` & `logo.png`) and `icons.json`
-- [x] Complete UI and entity translations (`en`, `de`, plus additional locales)
+- [x] Complete UI, runtime, and entity translations (`en` and `de`, structured for community locales)
 - [x] User documentation suite (`SETUP.md`, `CONTROLS.md`, `PHASES_AND_VPD.md`, `IRRIGATION.md`, `DRYING_AND_CURING.md`, `DASHBOARD.md`, `AUTOMATION_EXAMPLES.md`, `DIAGNOSTICS.md`, `REMOVE_INTEGRATION.md`)
 - [x] Internal Home Assistant Integration Quality Scale review (`docs/dev/INTEGRATION_QUALITY_SCALE.md`)
 - [ ] Tag `v1.0.0`, build release archive, and publish to HACS / Home Assistant Marketplace

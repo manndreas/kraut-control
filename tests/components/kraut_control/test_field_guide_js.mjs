@@ -4,6 +4,9 @@ import path from "node:path";
 import test from "node:test";
 
 import {
+  esc,
+} from "../../../custom_components/kraut_control/frontend/field_guide/live.js";
+import {
   absHumidityGm3,
   bandClass,
   calcMetrics,
@@ -112,6 +115,14 @@ test("physics helpers match psychrometric, RO-mix, and calculator expectations",
   assert.equal(rev.effPpfd, 1000);
 });
 
+test("esc escapes all five HTML metacharacters including single quotes", () => {
+  assert.equal(
+    esc(`<tag attr="a" single='b'>&`),
+    "&lt;tag attr=&quot;a&quot; single=&#39;b&#39;&gt;&amp;",
+  );
+  assert.equal(esc(null), "");
+});
+
 test("SVG helpers render valid markup for all zones and all 27 symptoms", () => {
   for (const zone of enLocale.triage_zones) {
     const zSvg = renderZoneSilhouetteSvg(zone.id);
@@ -137,6 +148,18 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
       this._listeners = new Map();
       this._app = { innerHTML: "" };
       this._searchResults = { innerHTML: "" };
+      this._targetsWrites = 0;
+      this._targetsHtml = "";
+      const self = this;
+      this._targetsSlot = {
+        get innerHTML() {
+          return self._targetsHtml;
+        },
+        set innerHTML(val) {
+          self._targetsWrites += 1;
+          self._targetsHtml = val;
+        },
+      };
     }
     set innerHTML(val) {
       this._html = val;
@@ -150,6 +173,7 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
     }
     querySelector(sel) {
       if (sel === "[data-search-results]") return this._searchResults;
+      if (sel === '[data-live-slot="targets-bar"]') return this._targetsSlot;
       return null;
     }
     querySelectorAll() {
@@ -249,6 +273,28 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
   card._render();
   assert.ok(card._appEl.innerHTML.includes("18.0–20.0 °C"));
   assert.ok(card._appEl.innerHTML.includes("badge badge-ok"));
+
+  // Unrelated hass updates must not rewrite [data-live-slot="targets-bar"] (DOM churn guard)
+  const writesBefore = card.shadowRoot._targetsWrites;
+  card.hass = {
+    ...card._hass,
+    states: {
+      ...card._hass.states,
+      "sensor.unrelated_clock": { state: "12:01", attributes: {} },
+    },
+  };
+  assert.equal(card.shadowRoot._targetsWrites, writesBefore);
+
+  // Actual tent temperature change updates the live slot once
+  card.hass = {
+    ...card._hass,
+    states: {
+      ...card._hass.states,
+      "sensor.flower_temp": { state: "19.5", attributes: {} },
+    },
+  };
+  assert.equal(card.shadowRoot._targetsWrites, writesBefore + 1);
+  assert.ok(card.shadowRoot._targetsSlot.innerHTML.includes("19.5 °C"));
 
   // Per-tent AI state isolation + genetics sync on tent switch via delegated change event
   card._tab = "diagnostics";

@@ -1,7 +1,8 @@
 {
   "format": {
     "decimal_sep": ",",
-    "rh_unit": "rF"
+    "rh_unit": "rF",
+    "language_name_en": "German"
   },
   "phases": {
     "seedling": "Sämling / Steckling",

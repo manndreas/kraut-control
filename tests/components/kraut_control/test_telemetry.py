@@ -1,0 +1,101 @@
+"""Focused unit tests for stateless Home Assistant telemetry readers."""
+
+from __future__ import annotations
+
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfTemperature
+from homeassistant.core import HomeAssistant
+
+from custom_components.kraut_control.const import (
+    CONF_LUX_TO_PPFD_FACTOR,
+    CONF_OUTDOOR_WEATHER_ENTITY,
+    CONF_POWER_SENSOR,
+)
+from custom_components.kraut_control.engine import GrowthPhase
+from custom_components.kraut_control.telemetry import (
+    convert_to_celsius,
+    is_binary_unavailable,
+    opt_str,
+    read_binary,
+    read_binary_with_since,
+    read_numeric,
+    read_outdoor_zone,
+    read_ppfd_or_lux,
+    read_sensor_list,
+    read_standalone_power_watts,
+    read_temperature_c,
+    safe_enum,
+)
+
+
+def test_opt_str_safe_enum_and_temperature_conversion() -> None:
+    """Verify string normalization, enum fallback, and F/K -> C unit conversions."""
+    assert opt_str("  sensor.a  ") == "sensor.a"
+    assert opt_str("   ") is None
+    assert opt_str(123) is None
+
+    assert safe_enum(GrowthPhase, "early_flower", GrowthPhase.SEEDLING) is GrowthPhase.EARLY_FLOWER
+    assert safe_enum(GrowthPhase, "invalid_phase", GrowthPhase.SEEDLING) is GrowthPhase.SEEDLING
+    assert safe_enum(GrowthPhase, None, GrowthPhase.SEEDLING) is GrowthPhase.SEEDLING
+
+    assert convert_to_celsius(77.0, UnitOfTemperature.FAHRENHEIT) == 25.0
+    assert convert_to_celsius(298.15, UnitOfTemperature.KELVIN) == 25.0
+    assert convert_to_celsius(24.0, UnitOfTemperature.CELSIUS) == 24.0
+
+
+def test_numeric_binary_ppfd_power_and_outdoor_readers(hass: HomeAssistant) -> None:
+    """Verify edge cases across numeric, binary, lux/PPFD, power-unit, and outdoor readers."""
+    hass.states.async_set("sensor.bad_num", "not_a_number")
+    hass.states.async_set("sensor.nan_num", "nan")
+    hass.states.async_set("sensor.unavail_num", STATE_UNAVAILABLE)
+    hass.states.async_set("sensor.ok_temp_k", "298.15", {"unit_of_measurement": "K"})
+    hass.states.async_set(
+        "sensor.lux", "20000", {"device_class": "illuminance", "unit_of_measurement": "lx"}
+    )
+    hass.states.async_set("sensor.ppfd_direct", "650", {"unit_of_measurement": "µmol/m²/s"})
+    hass.states.async_set("sensor.pwr_kw", "0.25", {"unit_of_measurement": "kW"})
+    hass.states.async_set("sensor.pwr_mw", "500", {"unit_of_measurement": "mW"})
+    hass.states.async_set("sensor.pwr_neg", "-5", {"unit_of_measurement": "W"})
+    hass.states.async_set("binary_sensor.door_on", "on")
+    hass.states.async_set("binary_sensor.door_off", "off")
+    hass.states.async_set("binary_sensor.door_unknown", STATE_UNKNOWN)
+    hass.states.async_set("sensor.out_rh", "48.5", {"device_class": "humidity"})
+    hass.states.async_set("sensor.out_temp", "12.0", {"device_class": "temperature"})
+    hass.states.async_set("input_text.unsupported", "hello")
+
+    assert read_numeric(hass, None) is None
+    assert read_numeric(hass, "sensor.missing") is None
+    assert read_numeric(hass, "sensor.bad_num") is None
+    assert read_numeric(hass, "sensor.nan_num") is None
+    assert read_numeric(hass, "sensor.unavail_num") is None
+    assert read_temperature_c(hass, "sensor.ok_temp_k") == 25.0
+    assert read_temperature_c(hass, None) is None
+
+    assert read_ppfd_or_lux(hass, None, {}) is None
+    assert read_ppfd_or_lux(hass, "sensor.lux", {CONF_LUX_TO_PPFD_FACTOR: 0.015}) == 300.0
+    assert read_ppfd_or_lux(hass, "sensor.ppfd_direct", {}) == 650.0
+
+    assert read_binary(hass, None) is False
+    assert read_binary(hass, "binary_sensor.door_on") is True
+    assert read_binary(hass, "binary_sensor.door_off") is False
+    assert is_binary_unavailable(hass, None) is False
+    assert is_binary_unavailable(hass, "binary_sensor.door_unknown") is True
+    assert is_binary_unavailable(hass, "binary_sensor.door_off") is False
+    assert read_binary_with_since(hass, None) == (False, None)
+    assert read_binary_with_since(hass, "binary_sensor.door_off") == (False, None)
+    is_on, since = read_binary_with_since(hass, "binary_sensor.door_on")
+    assert is_on is True and since is not None
+
+    # Non-string / empty entries in sensor lists are skipped cleanly
+    samples = read_sensor_list(hass, ["sensor.ok_temp_k", "", 42], is_temperature=True)
+    assert len(samples) == 1 and samples[0].value == 25.0
+
+    assert read_standalone_power_watts(hass, {}, {}) == 0.0
+    assert read_standalone_power_watts(hass, {CONF_POWER_SENSOR: "sensor.pwr_kw"}, {}) == 250.0
+    assert read_standalone_power_watts(hass, {CONF_POWER_SENSOR: "sensor.pwr_mw"}, {}) == 0.5
+    assert read_standalone_power_watts(hass, {CONF_POWER_SENSOR: "sensor.pwr_neg"}, {}) == 0.0
+
+    out_rh = read_outdoor_zone(hass, {CONF_OUTDOOR_WEATHER_ENTITY: "sensor.out_rh"})
+    assert out_rh is not None and out_rh.relative_humidity_pct == 48.5
+    out_temp = read_outdoor_zone(hass, {CONF_OUTDOOR_WEATHER_ENTITY: "sensor.out_temp"})
+    assert out_temp is not None and out_temp.temperature_c == 12.0
+    assert read_outdoor_zone(hass, {CONF_OUTDOOR_WEATHER_ENTITY: "input_text.unsupported"}) is None

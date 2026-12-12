@@ -199,13 +199,12 @@ async def async_fetch_camera_bytes(hass: HomeAssistant, entity_id: str) -> bytes
     """Fetch raw image bytes from a Home Assistant ``camera.*`` or ``image.*`` entity."""
     try:
         if entity_id.startswith("image."):
-            from homeassistant.components import image as image_comp  # noqa: PLC0415
+            from homeassistant.components import image as image_comp
 
             img = await image_comp.async_get_image(hass, entity_id)
             return bytes(img.content) if img.content else None
-
         if entity_id.startswith("camera."):
-            from homeassistant.components import camera as camera_comp  # noqa: PLC0415
+            from homeassistant.components import camera as camera_comp
 
             cam_img = await camera_comp.async_get_image(hass, entity_id)
             return bytes(cam_img.content) if cam_img.content else None

@@ -1,7 +1,8 @@
 {
   "format": {
     "decimal_sep": ".",
-    "rh_unit": "RH"
+    "rh_unit": "RH",
+    "language_name_en": "English"
   },
   "phases": {
     "seedling": "Seedling / Clone",

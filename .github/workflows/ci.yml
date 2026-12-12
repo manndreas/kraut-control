@@ -76,6 +76,33 @@ jobs:
       - name: Lint Markdown
         run: git ls-files -z -- '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.0
 
+  frontend-js:
+    name: Frontend JS
+    runs-on: ubuntu-26.04
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+
+      - name: Check JavaScript syntax
+        run: |
+          for file in $(git ls-files '*.js' '*.mjs'); do
+            node --check "${file}"
+          done
+
+      - name: Run JavaScript unit tests
+        run: node --test tests/components/kraut_control/test_field_guide_js.mjs
+
+      - name: Verify generated handbook SVGs are in sync
+        run: |
+          node tools/generate_guide_svgs.mjs
+          git diff --exit-code docs/images/guide/
+
   pytest:
     name: Pytest
     runs-on: ubuntu-26.04

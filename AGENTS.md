@@ -23,13 +23,15 @@ python3.14 -m venv .venv && .venv/bin/pip install -r requirements-test.txt  # on
 source .venv/bin/activate
 ```
 
-Full local check (mirrors `.github/workflows/ci.yml`):
+Full local check (mirrors `.github/workflows/ci.yml`; or simply run `make check`):
 
 ```bash
 ruff format --check custom_components tests tools
 ruff check custom_components tests tools
 mypy
 npx --yes pyright@1.1.414 --pythonpath "$(command -v python)" custom_components tests tools
+for f in $(git ls-files '*.js' '*.mjs'); do node --check "$f"; done
+node --test tests/components/kraut_control/test_field_guide_js.mjs
 pytest -n auto --dist worksteal --cov --cov-report=term
 git ls-files -z -- '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.0
 ```
@@ -40,7 +42,7 @@ git ls-files -z -- '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.0
 | --- | --- |
 | `custom_components/kraut_control/engine/` | Pure, clock-free physics: psychrometrics, sensor fusion, phase/substrate profiles (`profiles.py`), 5-tier controller, lung-room arbiter, irrigation state machine |
 | `custom_components/kraut_control/adapters/` | Entity-domain and composite hardware adapters, `event.context` manual-override tracking |
-| `coordinator.py`, `lung_room.py`, `run_lifecycle.py`, `snapshots.py`, `export.py` | Home Assistant runtime glue, run history, camera snapshots, report export |
+| `coordinator.py`, `telemetry.py`, `lung_room.py`, `run_lifecycle.py`, `snapshots.py`, `export.py` | Home Assistant runtime glue, state/zone telemetry readers, run history, camera snapshots, report export |
 | `config_flow.py`, `options_flow.py`, `subentry_flow.py`, `flow_helpers.py` | Setup wizard (`<= 3` steps), options, and subentries (`lung_room`, `irrigation_zone`, `phase_recipe`, `curing_container`) |
 | `store.py`, `migration.py` | Versioned runtime `Store` and config-entry migrations |
 | `services.py` + `services.yaml`, `trigger.py` + `triggers.yaml`, `condition.py` + `conditions.yaml` | Service actions, automation triggers, and conditions |
@@ -48,7 +50,7 @@ git ls-files -z -- '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.0
 | `i18n.py`, `locale/{en,de}.json`, `locale/field_guide/{en,de}.json` | Zero-dependency runtime localization for Logbook, dashboard labels, Setup Advisor, Field Guide metadata, and the interactive Field Guide JS card |
 | `frontend/` | Python-built Lovelace dashboard strategy (`dashboard.py`), Field Guide builders (`field_guide.py`), zero-build JS cards |
 | `docs/` | User docs; `docs/guide/{en,de}/` is the bilingual Kraut Field Guide; `docs/dev/` holds developer docs and plans |
-| `blueprints/automation/kraut_control/` | Importable critical-safety alert blueprint |
+| `blueprints/automation/kraut_control/` | Importable blueprints (`critical_safety_alerts.yaml` and opt-in read-only `ai_grow_check.yaml`) |
 | `tests/components/kraut_control/` | pytest suite with Syrupy snapshots (`snapshots/`) and Windows POSIX shims |
 | `tools/` | Climate simulator and screenshot generator (`capture_screenshots.py`, uses `.venv-screenshots`) |
 

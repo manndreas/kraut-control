@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Any, Final
 
 import probatio as vol
@@ -55,7 +56,7 @@ from .export import (
     format_export_markdown,
 )
 from .frontend import build_dashboard_config, export_dashboard_yaml
-from .i18n import normalize_language
+from .i18n import t
 from .models import KrautControlConfigEntry
 
 ATTR_INITIAL_PHASE: Final = "initial_phase"
@@ -205,336 +206,357 @@ def _as_str_list(raw: Any) -> list[str]:
     return [str(item) for item in (raw or ())]
 
 
+async def _handle_start_new_run(hass: HomeAssistant, call: ServiceCall) -> None:
+    phase = GrowthPhase(str(call.data[ATTR_INITIAL_PHASE]))
+    run_name_raw = call.data.get(ATTR_RUN_NAME)
+    run_name = str(run_name_raw) if run_name_raw is not None else None
+    phase_day = int(call.data.get(ATTR_PHASE_DAY, 1))
+    raw_mode = call.data.get(ATTR_OPERATING_MODE)
+    op_mode = OperatingMode(str(raw_mode)) if raw_mode is not None else None
+    for coord in _resolve_target_coordinators(hass, call):
+        await coord.async_start_new_run(
+            initial_phase=phase,
+            run_name=run_name,
+            phase_day=phase_day,
+            operating_mode=op_mode,
+        )
+
+
+async def _handle_set_phase_day(hass: HomeAssistant, call: ServiceCall) -> None:
+    day = int(call.data[ATTR_PHASE_DAY])
+    for coord in _resolve_target_coordinators(hass, call):
+        await coord.async_set_phase_day(day)
+
+
+async def _handle_finish_run(hass: HomeAssistant, call: ServiceCall) -> None:
+    next_phase = GrowthPhase(str(call.data[ATTR_NEXT_PHASE]))
+    raw_notes = call.data.get(ATTR_NOTES)
+    notes = str(raw_notes) if raw_notes is not None else None
+    save_export: bool | None = (
+        bool(call.data[ATTR_SAVE_EXPORT]) if ATTR_SAVE_EXPORT in call.data else None
+    )
+    for coord in _resolve_target_coordinators(hass, call):
+        await coord.async_finish_run(
+            next_phase=next_phase,
+            notes=notes,
+            save_export=save_export,
+        )
+
+
+async def _handle_export_dashboard(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    fmt = str(call.data.get(ATTR_FORMAT, "yaml"))
+    config: dict[str, Any] = build_dashboard_config(hass)
+    if fmt == "json":
+        return {"format": "json", "dashboard": config}
+    return {
+        "format": "yaml",
+        "yaml": export_dashboard_yaml(hass),
+        "dashboard": config,
+    }
+
+
+async def _handle_export_run_data(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    run_selection = str(call.data.get(ATTR_RUN_SELECTION, RUN_SELECTION_LATEST))
+    fmt = str(call.data.get(ATTR_FORMAT, EXPORT_FORMAT_JSON))
+    include_stats = bool(call.data.get(ATTR_INCLUDE_STATISTICS, True))
+    include_timelapse = bool(call.data.get(ATTR_INCLUDE_TIMELAPSE, True))
+    save_to_file = bool(call.data.get(ATTR_SAVE_TO_FILE, False))
+
+    coords = _resolve_target_coordinators(hass, call)
+    growbox_exports: list[dict[str, Any]] = []
+    saved_paths: list[str] = []
+
+    for coord in coords:
+        try:
+            gb_payload = await async_build_growbox_export(
+                hass,
+                coord.entry,
+                coord.stored_state,
+                run_selection=run_selection,
+                include_statistics=include_stats,
+                include_timelapse=include_timelapse,
+            )
+        except KeyError as err:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="run_not_found",
+                translation_placeholders={"run_id": run_selection},
+            ) from err
+        growbox_exports.append(gb_payload)
+
+        if save_to_file:
+            gb_name = str(coord.entry.data.get(CONF_NAME, coord.entry.title or DEFAULT_NAME))
+            runs = gb_payload.get("runs") or []
+            label = (
+                str(runs[0].get("run_name") or runs[0].get("run_id") or run_selection)
+                if len(runs) == 1
+                else run_selection
+            )
+            saved = await async_save_export_file(
+                hass,
+                growbox_name=gb_name,
+                run_label=label,
+                export_format=fmt,
+                payload=gb_payload,
+            )
+            saved_paths.append(saved)
+
+    response: dict[str, Any] = {
+        "format": fmt,
+        "run_selection": run_selection,
+        "growboxes": growbox_exports,
+    }
+    if fmt == EXPORT_FORMAT_MARKDOWN:
+        md = format_export_markdown(growbox_exports)
+        response["markdown"] = md
+        response["content"] = md
+    elif fmt == EXPORT_FORMAT_CSV:
+        csv_text = format_export_csv(growbox_exports)
+        response["csv"] = csv_text
+        response["content"] = csv_text
+    if save_to_file:
+        response["saved_paths"] = saved_paths
+    return response
+
+
+async def _handle_capture_snapshot(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    allow_dark = bool(call.data.get(ATTR_ALLOW_DARK, False))
+    captured: list[dict[str, Any]] = []
+    for coord in _resolve_target_coordinators(hass, call):
+        gb_name = str(coord.entry.data.get(CONF_NAME, coord.entry.title or DEFAULT_NAME))
+        if not coord.entry.options.get(CONF_TENT_CAMERA):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="no_camera_configured",
+                translation_placeholders={"growbox": gb_name},
+            )
+        try:
+            rec = await coord.async_capture_snapshot(allow_dark=allow_dark)
+        except PermissionError as err:
+            err_key = str(err)
+            translation_key = (
+                err_key
+                if err_key
+                in ("dark_period_flowering_snapshot_blocked", "dark_period_snapshot_blocked")
+                else "dark_period_snapshot_blocked"
+            )
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key=translation_key,
+                translation_placeholders={"growbox": gb_name},
+            ) from err
+        if rec is None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="snapshot_capture_failed",
+                translation_placeholders={"growbox": gb_name},
+            )
+        captured.append(
+            {
+                "growbox": gb_name,
+                "run_id": coord.stored_state.current_run_id,
+                "file_path": rec.file_path,
+                "captured_at": rec.captured_at.isoformat(),
+                "run_day": rec.run_day,
+                "phase": rec.phase,
+                "phase_day": rec.phase_day,
+            }
+        )
+    response: dict[str, Any] = {"snapshots": captured}
+    return response
+
+
+def _build_ai_grow_check_instructions(
+    *,
+    language: str | None,
+    camera_attached: bool,
+    focus: str,
+    report_md: str,
+) -> str:
+    """Build conservative read-only advisory instructions for ``ai_task.generate_data``."""
+    response_lang = t(language, "format.language_name_en")
+    instructions = (
+        "You are a conservative, science-based indoor horticulture advisor "
+        "reviewing a Home Assistant KrautControl growbox report"
+        + (
+            " and a lights-on canopy photo. Note that LED tent photos can distort "
+            "leaf color and cannot detect microscopic pests or trichomes — clearly "
+            "state uncertainty and recommend verifying pH, runoff EC, and leaf "
+            "undersides with a 30x loupe before changing nutrition."
+            if camera_attached
+            else " (no camera photo attached)."
+        )
+        + f" Respond in {response_lang}. Stay strictly advisory (read-only). "
+        "Keep the answer concise "
+        "(max 8 bullet points) covering: (1) climate/VPD/DLI trends, "
+        "(2) potential risks or visible observations, and (3) practical next checks."
+    )
+    if focus:
+        instructions += f"\nExtra user focus: {focus}"
+    return f"{instructions}\n\nCurrent KrautControl Run Report:\n{report_md}"
+
+
+async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    override_ai = call.data.get(ATTR_AI_TASK_ENTITY)
+    raw_focus = call.data.get(ATTR_FOCUS)
+    focus = str(raw_focus).strip() if isinstance(raw_focus, str) else ""
+    include_camera = bool(call.data.get(ATTR_INCLUDE_CAMERA, True))
+    include_stats = bool(call.data.get(ATTR_INCLUDE_STATISTICS, True))
+
+    if not hass.services.has_service("ai_task", "generate_data"):
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="ai_task_unavailable",
+        )
+
+    coords = _resolve_target_coordinators(hass, call)
+    results: list[dict[str, Any]] = []
+
+    for coord in coords:
+        gb_name = str(coord.entry.data.get(CONF_NAME, coord.entry.title or DEFAULT_NAME))
+        ai_entity = (
+            str(override_ai).strip()
+            if isinstance(override_ai, str) and override_ai.strip()
+            else str(coord.entry.options.get(CONF_AI_TASK_ENTITY) or "").strip()
+        )
+        if not ai_entity:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="no_ai_task_configured",
+                translation_placeholders={"growbox": gb_name},
+            )
+
+        gb_payload = await async_build_growbox_export(
+            hass,
+            coord.entry,
+            coord.stored_state,
+            run_selection=RUN_SELECTION_CURRENT,
+            include_statistics=include_stats,
+            include_timelapse=False,
+        )
+        report_md = format_export_markdown([gb_payload])
+
+        # Strict dark-period camera guard: evaluate live photoperiod window (never stale tick)!
+        cam_raw = coord.entry.options.get(CONF_TENT_CAMERA)
+        cam_entity = (
+            cam_raw.strip()
+            if isinstance(cam_raw, str) and cam_raw.strip().startswith("camera.")
+            else None
+        )
+        is_lights_on = coord.is_currently_lights_on() and bool(
+            coord.data is not None and coord.data.result.is_lights_on
+        )
+        camera_attached = False
+        camera_skipped_reason: str | None = None
+        attachments: list[dict[str, str]] = []
+        if not include_camera:
+            camera_skipped_reason = "disabled"
+        elif cam_entity is None:
+            camera_skipped_reason = "no_camera"
+        elif not is_lights_on:
+            camera_skipped_reason = "dark_period_guard"
+        else:
+            camera_attached = True
+            attachments.append(
+                {
+                    "media_content_id": f"media-source://camera/{cam_entity}",
+                    "media_content_type": "image/jpeg",
+                }
+            )
+
+        instructions = _build_ai_grow_check_instructions(
+            language=hass.config.language,
+            camera_attached=camera_attached,
+            focus=focus,
+            report_md=report_md,
+        )
+        svc_data: dict[str, Any] = {
+            "entity_id": ai_entity,
+            "task_name": f"KrautControl Advisory Grow Check — {gb_name}",
+            "instructions": instructions,
+        }
+        if attachments:
+            svc_data["attachments"] = attachments
+
+        ai_resp = await hass.services.async_call(
+            "ai_task",
+            "generate_data",
+            svc_data,
+            blocking=True,
+            return_response=True,
+        )
+        raw_data = ai_resp.get("data") if isinstance(ai_resp, dict) else None
+        analysis_text = (
+            str(raw_data).strip() if raw_data is not None else "No AI response returned."
+        )
+        results.append(
+            {
+                "growbox": gb_name,
+                "ai_task_entity": ai_entity,
+                "camera_attached": camera_attached,
+                "camera_skipped_reason": camera_skipped_reason,
+                "analysis": analysis_text,
+            }
+        )
+
+    if len(results) == 1:
+        return results[0]
+    multi_resp: dict[str, Any] = {
+        "results": results,
+        "analysis": results[0]["analysis"],
+    }
+    return multi_resp
+
+
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
     """Register domain-level KrautControl service actions idempotently."""
     if hass.services.has_service(DOMAIN, SERVICE_START_NEW_RUN):
         return
 
-    async def _handle_start_new_run(call: ServiceCall) -> None:
-        phase = GrowthPhase(str(call.data[ATTR_INITIAL_PHASE]))
-        run_name_raw = call.data.get(ATTR_RUN_NAME)
-        run_name = str(run_name_raw) if run_name_raw is not None else None
-        phase_day = int(call.data.get(ATTR_PHASE_DAY, 1))
-        raw_mode = call.data.get(ATTR_OPERATING_MODE)
-        op_mode = OperatingMode(str(raw_mode)) if raw_mode is not None else None
-        for coord in _resolve_target_coordinators(hass, call):
-            await coord.async_start_new_run(
-                initial_phase=phase,
-                run_name=run_name,
-                phase_day=phase_day,
-                operating_mode=op_mode,
-            )
-
-    async def _handle_set_phase_day(call: ServiceCall) -> None:
-        day = int(call.data[ATTR_PHASE_DAY])
-        for coord in _resolve_target_coordinators(hass, call):
-            await coord.async_set_phase_day(day)
-
-    async def _handle_finish_run(call: ServiceCall) -> None:
-        next_phase = GrowthPhase(str(call.data[ATTR_NEXT_PHASE]))
-        raw_notes = call.data.get(ATTR_NOTES)
-        notes = str(raw_notes) if raw_notes is not None else None
-        save_export: bool | None = (
-            bool(call.data[ATTR_SAVE_EXPORT]) if ATTR_SAVE_EXPORT in call.data else None
-        )
-        for coord in _resolve_target_coordinators(hass, call):
-            await coord.async_finish_run(
-                next_phase=next_phase,
-                notes=notes,
-                save_export=save_export,
-            )
-
-    async def _handle_export_dashboard(call: ServiceCall) -> ServiceResponse:
-        fmt = str(call.data.get(ATTR_FORMAT, "yaml"))
-        config: dict[str, Any] = build_dashboard_config(hass)
-        if fmt == "json":
-            return {"format": "json", "dashboard": config}
-        return {
-            "format": "yaml",
-            "yaml": export_dashboard_yaml(hass),
-            "dashboard": config,
-        }
-
-    async def _handle_export_run_data(call: ServiceCall) -> ServiceResponse:
-        run_selection = str(call.data.get(ATTR_RUN_SELECTION, RUN_SELECTION_LATEST))
-        fmt = str(call.data.get(ATTR_FORMAT, EXPORT_FORMAT_JSON))
-        include_stats = bool(call.data.get(ATTR_INCLUDE_STATISTICS, True))
-        include_timelapse = bool(call.data.get(ATTR_INCLUDE_TIMELAPSE, True))
-        save_to_file = bool(call.data.get(ATTR_SAVE_TO_FILE, False))
-
-        coords = _resolve_target_coordinators(hass, call)
-        growbox_exports: list[dict[str, Any]] = []
-        saved_paths: list[str] = []
-
-        for coord in coords:
-            try:
-                gb_payload = await async_build_growbox_export(
-                    hass,
-                    coord.entry,
-                    coord.stored_state,
-                    run_selection=run_selection,
-                    include_statistics=include_stats,
-                    include_timelapse=include_timelapse,
-                )
-            except KeyError as err:
-                raise ServiceValidationError(
-                    translation_domain=DOMAIN,
-                    translation_key="run_not_found",
-                    translation_placeholders={"run_id": run_selection},
-                ) from err
-            growbox_exports.append(gb_payload)
-
-            if save_to_file:
-                gb_name = str(coord.entry.data.get(CONF_NAME, coord.entry.title or DEFAULT_NAME))
-                runs = gb_payload.get("runs") or []
-                label = (
-                    str(runs[0].get("run_name") or runs[0].get("run_id") or run_selection)
-                    if len(runs) == 1
-                    else run_selection
-                )
-                saved = await async_save_export_file(
-                    hass,
-                    growbox_name=gb_name,
-                    run_label=label,
-                    export_format=fmt,
-                    payload=gb_payload,
-                )
-                saved_paths.append(saved)
-
-        response: dict[str, Any] = {
-            "format": fmt,
-            "run_selection": run_selection,
-            "growboxes": growbox_exports,
-        }
-        if fmt == EXPORT_FORMAT_MARKDOWN:
-            md = format_export_markdown(growbox_exports)
-            response["markdown"] = md
-            response["content"] = md
-        elif fmt == EXPORT_FORMAT_CSV:
-            csv_text = format_export_csv(growbox_exports)
-            response["csv"] = csv_text
-            response["content"] = csv_text
-        if save_to_file:
-            response["saved_paths"] = saved_paths
-        return response
-
-    async def _handle_capture_snapshot(call: ServiceCall) -> ServiceResponse:
-        allow_dark = bool(call.data.get(ATTR_ALLOW_DARK, False))
-        captured: list[dict[str, Any]] = []
-        for coord in _resolve_target_coordinators(hass, call):
-            gb_name = str(coord.entry.data.get(CONF_NAME, coord.entry.title or DEFAULT_NAME))
-            if not coord.entry.options.get(CONF_TENT_CAMERA):
-                raise ServiceValidationError(
-                    translation_domain=DOMAIN,
-                    translation_key="no_camera_configured",
-                    translation_placeholders={"growbox": gb_name},
-                )
-            try:
-                rec = await coord.async_capture_snapshot(allow_dark=allow_dark)
-            except PermissionError as err:
-                err_key = str(err)
-                translation_key = (
-                    err_key
-                    if err_key
-                    in ("dark_period_flowering_snapshot_blocked", "dark_period_snapshot_blocked")
-                    else "dark_period_snapshot_blocked"
-                )
-                raise ServiceValidationError(
-                    translation_domain=DOMAIN,
-                    translation_key=translation_key,
-                    translation_placeholders={"growbox": gb_name},
-                ) from err
-            if rec is None:
-                raise ServiceValidationError(
-                    translation_domain=DOMAIN,
-                    translation_key="snapshot_capture_failed",
-                    translation_placeholders={"growbox": gb_name},
-                )
-            captured.append(
-                {
-                    "growbox": gb_name,
-                    "run_id": coord.stored_state.current_run_id,
-                    "file_path": rec.file_path,
-                    "captured_at": rec.captured_at.isoformat(),
-                    "run_day": rec.run_day,
-                    "phase": rec.phase,
-                    "phase_day": rec.phase_day,
-                }
-            )
-        response: dict[str, Any] = {"snapshots": captured}
-        return response
-
-    async def _handle_analyze_growbox(call: ServiceCall) -> ServiceResponse:
-        override_ai = call.data.get(ATTR_AI_TASK_ENTITY)
-        raw_focus = call.data.get(ATTR_FOCUS)
-        focus = str(raw_focus).strip() if isinstance(raw_focus, str) else ""
-        include_camera = bool(call.data.get(ATTR_INCLUDE_CAMERA, True))
-        include_stats = bool(call.data.get(ATTR_INCLUDE_STATISTICS, True))
-
-        if not hass.services.has_service("ai_task", "generate_data"):
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="ai_task_unavailable",
-            )
-
-        coords = _resolve_target_coordinators(hass, call)
-        results: list[dict[str, Any]] = []
-
-        for coord in coords:
-            gb_name = str(coord.entry.data.get(CONF_NAME, coord.entry.title or DEFAULT_NAME))
-            ai_entity = (
-                str(override_ai).strip()
-                if isinstance(override_ai, str) and override_ai.strip()
-                else str(coord.entry.options.get(CONF_AI_TASK_ENTITY) or "").strip()
-            )
-            if not ai_entity:
-                raise ServiceValidationError(
-                    translation_domain=DOMAIN,
-                    translation_key="no_ai_task_configured",
-                    translation_placeholders={"growbox": gb_name},
-                )
-
-            gb_payload = await async_build_growbox_export(
-                hass,
-                coord.entry,
-                coord.stored_state,
-                run_selection=RUN_SELECTION_CURRENT,
-                include_statistics=include_stats,
-                include_timelapse=False,
-            )
-            report_md = format_export_markdown([gb_payload])
-
-            # Strict dark-period camera guard: evaluate live photoperiod window (never stale tick)!
-            cam_raw = coord.entry.options.get(CONF_TENT_CAMERA)
-            cam_entity = (
-                cam_raw.strip()
-                if isinstance(cam_raw, str) and cam_raw.strip().startswith("camera.")
-                else None
-            )
-            is_lights_on = coord.is_currently_lights_on() and bool(
-                coord.data is not None and coord.data.result.is_lights_on
-            )
-            camera_attached = False
-            camera_skipped_reason: str | None = None
-            attachments: list[dict[str, str]] = []
-            if not include_camera:
-                camera_skipped_reason = "disabled"
-            elif cam_entity is None:
-                camera_skipped_reason = "no_camera"
-            elif not is_lights_on:
-                camera_skipped_reason = "dark_period_guard"
-            else:
-                camera_attached = True
-                attachments.append(
-                    {
-                        "media_content_id": f"media-source://camera/{cam_entity}",
-                        "media_content_type": "image/jpeg",
-                    }
-                )
-
-            lang_code = normalize_language(hass.config.language)
-            response_lang = "German" if lang_code == "de" else "English"
-            instructions = (
-                "You are a conservative, science-based indoor horticulture advisor "
-                "reviewing a Home Assistant KrautControl growbox report"
-                + (
-                    " and a lights-on canopy photo. Note that LED tent photos can distort "
-                    "leaf color and cannot detect microscopic pests or trichomes — clearly "
-                    "state uncertainty and recommend verifying pH, runoff EC, and leaf "
-                    "undersides with a 30x loupe before changing nutrition."
-                    if camera_attached
-                    else " (no camera photo attached)."
-                )
-                + f" Respond in {response_lang}. Stay strictly advisory (read-only). "
-                "Keep the answer concise "
-                "(max 8 bullet points) covering: (1) climate/VPD/DLI trends, "
-                "(2) potential risks or visible observations, and (3) practical next checks."
-            )
-            if focus:
-                instructions += f"\nExtra user focus: {focus}"
-            instructions += f"\n\nCurrent KrautControl Run Report:\n{report_md}"
-
-            svc_data: dict[str, Any] = {
-                "entity_id": ai_entity,
-                "task_name": f"KrautControl Advisory Grow Check — {gb_name}",
-                "instructions": instructions,
-            }
-            if attachments:
-                svc_data["attachments"] = attachments
-
-            ai_resp = await hass.services.async_call(
-                "ai_task",
-                "generate_data",
-                svc_data,
-                blocking=True,
-                return_response=True,
-            )
-            raw_data = ai_resp.get("data") if isinstance(ai_resp, dict) else None
-            analysis_text = (
-                str(raw_data).strip() if raw_data is not None else "No AI response returned."
-            )
-            results.append(
-                {
-                    "growbox": gb_name,
-                    "ai_task_entity": ai_entity,
-                    "camera_attached": camera_attached,
-                    "camera_skipped_reason": camera_skipped_reason,
-                    "analysis": analysis_text,
-                }
-            )
-
-        if len(results) == 1:
-            return results[0]
-        multi_resp: dict[str, Any] = {
-            "results": results,
-            "analysis": results[0]["analysis"],
-        }
-        return multi_resp
-
     hass.services.async_register(
         DOMAIN,
         SERVICE_START_NEW_RUN,
-        _handle_start_new_run,
+        partial(_handle_start_new_run, hass),
         schema=START_NEW_RUN_SCHEMA,
     )
     hass.services.async_register(
         DOMAIN,
         SERVICE_SET_PHASE_DAY,
-        _handle_set_phase_day,
+        partial(_handle_set_phase_day, hass),
         schema=SET_PHASE_DAY_SCHEMA,
     )
     hass.services.async_register(
         DOMAIN,
         SERVICE_FINISH_RUN,
-        _handle_finish_run,
+        partial(_handle_finish_run, hass),
         schema=FINISH_RUN_SCHEMA,
     )
     hass.services.async_register(
         DOMAIN,
         SERVICE_EXPORT_DASHBOARD_CONFIG,
-        _handle_export_dashboard,
+        partial(_handle_export_dashboard, hass),
         schema=EXPORT_DASHBOARD_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
     hass.services.async_register(
         DOMAIN,
         SERVICE_EXPORT_RUN_DATA,
-        _handle_export_run_data,
+        partial(_handle_export_run_data, hass),
         schema=EXPORT_RUN_DATA_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
     hass.services.async_register(
         DOMAIN,
         SERVICE_CAPTURE_SNAPSHOT,
-        _handle_capture_snapshot,
+        partial(_handle_capture_snapshot, hass),
         schema=CAPTURE_SNAPSHOT_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )
     hass.services.async_register(
         DOMAIN,
         SERVICE_ANALYZE_GROWBOX,
-        _handle_analyze_growbox,
+        partial(_handle_analyze_growbox, hass),
         schema=ANALYZE_GROWBOX_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Generate static Light/Dark-safe schematic SVG overview sheets under
- * docs/images/guide/ directly from kraut-control-field-guide-card.js
+ * docs/images/guide/ directly from frontend/field_guide/svgs.js
  * (Single Source of Truth for all symptom illustrations).
  */
 

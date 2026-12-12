@@ -43,6 +43,32 @@ those rules is:
   are generated and snapshot-tested in Python, keeping browser code minimal and
   dependency-free.
 
+## Developer Tooling & Common Commands
+
+The root [Makefile](../../Makefile) wraps the full CI mirror and standalone
+helper scripts:
+
+```bash
+make check       # lint, mypy, pyright, JS syntax + unit tests, markdownlint, pytest (>= 98% branch cov)
+make js-check    # node --check on all .js/.mjs files + node --test Field Guide unit tests
+make svg-gen     # regenerate docs/images/guide/*.svg from frontend/field_guide/svgs.js
+make simulate    # run the standalone 24h coupled Growbox + Lung-Room physics simulator
+```
+
+- **Climate Simulator ([tools/simulate_climate.py](../../tools/simulate_climate.py)):**
+  Exercises the pure `engine/` closed-loop against coupled tent and lung-room
+  thermodynamics without Home Assistant (`python -m tools.simulate_climate
+  --phase late_flower --hours 48`).
+- **Handbook SVG Generator ([tools/generate_guide_svgs.mjs](../../tools/generate_guide_svgs.mjs)):**
+  Renders the static handbook overview sheets in
+  [docs/images/guide/](../images/guide) directly from
+  `custom_components/kraut_control/frontend/field_guide/svgs.js`. CI verifies
+  that generated SVGs stay in sync.
+- **Frontend JS Tests ([test_field_guide_js.mjs](../../tests/components/kraut_control/test_field_guide_js.mjs)):**
+  Zero-dependency Node `node:test` suite covering Field Guide physics
+  calculators, SVG builders, DOM-churn protection, and card rendering
+  (`node --test tests/components/kraut_control/test_field_guide_js.mjs`).
+
 ## Automated Demo & README Screenshots
 
 Because `requirements-test.txt` intentionally omits `home-assistant-frontend`

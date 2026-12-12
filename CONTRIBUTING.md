@@ -24,8 +24,8 @@ source .venv/bin/activate
 pip install -r requirements-test.txt
 ```
 
-Run the full local check described in
-[AGENTS.md → Setup & Quick Check](./AGENTS.md#setup--quick-check) before
+Run `make check` (or the individual commands in
+[AGENTS.md → Setup & Quick Check](./AGENTS.md#setup--quick-check)) before
 opening a pull request. CI runs the same checks plus **Hassfest** and **HACS
 validation** on every pull request and every push to `main`.
 
@@ -41,9 +41,11 @@ validation** on every pull request and every push to `main`.
 - **Changelog:** Add a user-facing entry under `## [Unreleased]` in
   [CHANGELOG.md](./CHANGELOG.md) (`Added` / `Changed` / `Fixed`).
 - **Docs:** Update the affected user docs in `docs/` and the README.
-- **Translations:** Every new string goes into `strings.json` and
-  `translations/en.json` (identical). Please provide German as well; for the
-  other languages, an English placeholder is fine — all translation files must
-  have the same keys.
+- **Translations:** Every new native HA UI string goes into `strings.json`,
+  `translations/en.json` (identical to `strings.json`), and
+  `translations/de.json` (`test_strings.py` enforces exact key and placeholder
+  parity). Runtime Activity Log, dashboard, Setup Advisor, and Field Guide
+  strings live in `locale/{en,de}.json` and `locale/field_guide/{en,de}.json`
+  (`test_i18n.py` / `test_field_guide.py`).
 - **Releases** are handled by the maintainer: versions are bumped in
   `manifest.json`, `pyproject.toml`, and `CHANGELOG.md` together.

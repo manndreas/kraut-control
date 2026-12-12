@@ -1164,7 +1164,7 @@ async def test_appliance_and_pump_power_sensors_end_to_end(
     assert hass.states.get("sensor.power_tent_lifetime_energy") is not None
 
     coord = entry.runtime_data.coordinator
-    coord.startup_grace._started_monotonic = -1000.0  # noqa: SLF001
+    coord.startup_grace._started_monotonic = -1000.0
 
     # Simulate humidifier running > 60s at 0.8 W and pump pulsing > 5s at 1.2 W
     hum_state = hass.states.get("switch.pwr_hum")
@@ -1320,7 +1320,7 @@ async def test_service_failure_isolation_priority_order_delayed_save_and_lung_ro
     loaded_a = hass.config_entries.async_get_entry(entry_a.entry_id)
     assert loaded_a is not None
     coord_a = loaded_a.runtime_data.coordinator
-    coord_a.startup_grace._started_monotonic = -1000.0  # noqa: SLF001
+    coord_a.startup_grace._started_monotonic = -1000.0
     sub_id = next(iter(coord_a.irrigation_zone_subentries)).subentry_id
 
     # 1) P0 watchdog valve close executes BEFORE failing P3 light command, tick stays healthy,
@@ -1329,8 +1329,8 @@ async def test_service_failure_isolation_priority_order_delayed_save_and_lung_ro
     hass.states.async_set("valve.iso_bed", "open", {"supported_features": 0})
     coord_a.override_tracker.clear_hold()
     for adapter in coord_a.adapters.values():
-        adapter._last_write_monotonic = None  # noqa: SLF001
-        adapter._last_applied_command = None  # noqa: SLF001
+        adapter._last_write_monotonic = None
+        adapter._last_applied_command = None
     coord_a.stored_state.irrigation_zones[sub_id] = IrrigationZonePersistentState(
         pulse_started_at=dt_util.utcnow() - timedelta(seconds=120),
         pulse_target_seconds=30.0,

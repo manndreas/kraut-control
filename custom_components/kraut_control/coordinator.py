@@ -4,21 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, time, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
-from homeassistant.const import (
-    CONF_NAME,
-    STATE_ON,
-    STATE_UNAVAILABLE,
-    STATE_UNKNOWN,
-    UnitOfTemperature,
-)
-from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
+from homeassistant.const import CONF_NAME, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.event import (
     EventStateChangedData,
@@ -27,7 +20,6 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
-from homeassistant.util.unit_conversion import TemperatureConverter
 
 from .adapters import (
     AcInfinityUisAdapter,
@@ -38,29 +30,19 @@ from .adapters import (
 from .const import (
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_BASE_PHASE,
-    CONF_BURP_ALERT_RH_PCT,
     CONF_CAMERA_SNAPSHOTS_PER_DAY,
     CONF_CARBON_FILTER_INSTALLED,
-    CONF_CO2_SENSOR,
-    CONF_CONTAINER_HUMIDITY_SENSOR,
-    CONF_CONTAINER_NAME,
-    CONF_CONTAINER_TEMP_SENSOR,
     CONF_DAILY_MAX_SECONDS,
-    CONF_DAY_LEAF_TEMP_OFFSET_C,
     CONF_DAY_TEMP_HIGH_C,
     CONF_DAY_TEMP_LOW_C,
     CONF_EC_SENSOR,
     CONF_EXHAUST_MODE_SELECT,
-    CONF_FUSION_STRATEGY,
     CONF_GENETICS_TYPE,
-    CONF_HUMIDITY_SENSORS,
     CONF_INTERVAL_HOURS,
-    CONF_IR_LEAF_TEMP_SENSOR,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
     CONF_LEAK_SENSOR,
     CONF_LIGHTS_ON_TIME,
-    CONF_LUX_TO_PPFD_FACTOR,
     CONF_MAX_PULSE_WATCHDOG_SECONDS,
     CONF_MAX_ROOM_RH_PCT,
     CONF_MAX_ROOM_TEMP_C,
@@ -68,13 +50,10 @@ from .const import (
     CONF_MIN_DIM_PERCENT,
     CONF_MIN_ROOM_TEMP_C,
     CONF_MIN_ROOM_VENTILATION_PCT,
-    CONF_NIGHT_LEAF_TEMP_OFFSET_C,
     CONF_NIGHT_TEMP_HIGH_C,
     CONF_NIGHT_TEMP_LOW_C,
-    CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_PH_SENSOR,
     CONF_PHOTOPERIOD_HOURS_ON,
-    CONF_POWER_SENSOR,
     CONF_PPFD_SENSOR,
     CONF_PROPAGATION_DOME_USED,
     CONF_PULSE_SECONDS,
@@ -94,7 +73,6 @@ from .const import (
     CONF_TARGET_RH_LOW_PCT,
     CONF_TARGET_VPD_HIGH_KPA,
     CONF_TARGET_VPD_LOW_KPA,
-    CONF_TEMP_SENSORS,
     CONF_TENT_CAMERA,
     CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
     CONF_TENT_DOOR_SENSOR,
@@ -105,15 +83,12 @@ from .const import (
     DEFAULT_AUTOFLOWER_HOURS_ON,
     DEFAULT_CAMERA_SNAPSHOTS_PER_DAY,
     DEFAULT_CARBON_FILTER_INSTALLED,
-    DEFAULT_CURING_JAR_BURP_RH_PCT,
     DEFAULT_DAILY_MAX_SECONDS,
-    DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
     DEFAULT_INTERVAL_HOURS,
     DEFAULT_LIGHTS_ON_TIME,
     DEFAULT_LUNG_ROOM_MAX_RH_PCT,
     DEFAULT_LUNG_ROOM_MAX_TEMP_C,
     DEFAULT_LUNG_ROOM_MIN_TEMP_C,
-    DEFAULT_LUX_TO_PPFD_FACTOR,
     DEFAULT_MAINTENANCE_PAUSE_MINUTES,
     DEFAULT_MAX_CIRCULATION_PCT,
     DEFAULT_MAX_EXHAUST_PCT,
@@ -125,7 +100,6 @@ from .const import (
     DEFAULT_MIN_ODOR_EXHAUST_PCT,
     DEFAULT_MIN_ROOM_VENTILATION_PCT,
     DEFAULT_NAME,
-    DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
     DEFAULT_PULSE_SECONDS,
     DEFAULT_QUIET_HOURS_END,
     DEFAULT_QUIET_HOURS_START,
@@ -159,10 +133,8 @@ from .engine import (
     ActuatorStateSnapshot,
     ControllerConfig,
     ControllerStatus,
-    CuringContainerSnapshot,
     EffectivePhaseTargets,
     FusedChannelResult,
-    FusionStrategy,
     GeneticsType,
     GrowthPhase,
     IrrigationMode,
@@ -178,17 +150,13 @@ from .engine import (
     PhotoperiodWindow,
     PriorityTier,
     RangeBand,
-    SensorPlacement,
-    SensorSample,
     SubstrateType,
     TickResult,
     TickSnapshot,
     ZoneEnvironment,
-    ZoneKind,
     evaluate_irrigation_zone,
     evaluate_photoperiod_window,
     evaluate_tick,
-    fuse_zone_environment,
     get_phase_profile,
     resolve_effective_targets,
 )
@@ -216,6 +184,23 @@ from .store import (
     LastRunSummary,
     RunSnapshotRecord,
     StoredGrowboxState,
+)
+from .telemetry import (
+    is_binary_unavailable,
+    read_binary,
+    read_curing_containers,
+    read_growbox_zone,
+    read_lung_room_zone,
+    read_numeric,
+    read_outdoor_zone,
+    read_standalone_power_watts,
+    read_temperature_c,
+)
+from .telemetry import (
+    opt_str as _opt_str,
+)
+from .telemetry import (
+    safe_enum as _safe_enum,
 )
 
 __all__ = [
@@ -897,26 +882,119 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         async with self._tick_lock:
             return await self._async_execute_tick()
 
+    def _rollover_daily_budget_if_needed(self, today_iso: str) -> bool:
+        """Reset daily irrigation runtime caps on local midnight rollover."""
+        if self.stored_state.daily_budget_date == today_iso:
+            return False
+        self.stored_state.daily_budget_date = today_iso
+        self.stored_state.counters = replace(
+            self.stored_state.counters,
+            daily_irrigation_seconds=(),
+        )
+        for z_id, z_st in list(self.stored_state.irrigation_zones.items()):
+            self.stored_state.irrigation_zones[z_id] = replace(
+                z_st,
+                daily_runtime_seconds=0.0,
+            )
+        return True
+
+    async def _async_dispatch_tick_commands(
+        self,
+        *,
+        now_utc: datetime,
+        snapshot: TickSnapshot,
+        result: TickResult,
+        irrigation_runtimes: Mapping[str, IrrigationZoneRuntime],
+        prev_zone_states: Mapping[str, IrrigationZonePersistentState],
+    ) -> None:
+        """Deduplicate shared-entity commands and dispatch P0/P1 safety cutoffs first."""
+        winning_by_entity: dict[str, ActuatorCommand] = {}
+        for cmd in result.commands:
+            adapter = self.adapters.get(cmd.actuator_id)
+            if adapter is None:
+                continue
+            for eid in adapter.watched_entity_ids:
+                prev_cmd = winning_by_entity.get(eid)
+                if prev_cmd is None or _command_rank(cmd) < _command_rank(prev_cmd):
+                    winning_by_entity[eid] = cmd
+
+        # Outside Autopilot still dispatch manual pulses, active-pulse shutoffs, and P0/P1 cutoffs
+        is_autopilot = self.stored_state.operating_mode is OperatingMode.AUTOPILOT
+        irr_winning: dict[str, tuple[ActuatorCommand, str, str]] = {}
+        for z_id, rt in irrigation_runtimes.items():
+            cmd = rt.result.command
+            prev_z = prev_zone_states.get(z_id)
+            had_active_pulse = bool(
+                prev_z is not None
+                and (prev_z.pulse_is_manual or prev_z.pulse_started_at is not None)
+            )
+            is_safety_cutoff = not cmd.turn_on and (
+                cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+                or rt.result.state.locked_status is not None
+            )
+            if not (
+                is_autopilot
+                or rt.result.status is IrrigationZoneStatus.MANUAL_PULSE
+                or had_active_pulse
+                or is_safety_cutoff
+            ):
+                continue
+            prev_entry = irr_winning.get(cmd.actuator_id)
+            if prev_entry is None or _command_rank(cmd) < _command_rank(prev_entry[0]):
+                irr_winning[cmd.actuator_id] = (cmd, z_id, rt.config.name)
+
+        prev_by_actuator = {a.actuator_id: a for a in snapshot.actuators}
+
+        async def _dispatch_tent_cmd(cmd: ActuatorCommand) -> None:
+            adapter = self.adapters.get(cmd.actuator_id)
+            if adapter is None:
+                return
+            if any(winning_by_entity.get(eid) is not cmd for eid in adapter.watched_entity_ids):
+                return
+            apply_res = await adapter.async_apply(cmd, now_utc=now_utc)
+            if apply_res.dispatched:
+                self._emit_command_activity(cmd, prev_by_actuator.get(cmd.actuator_id))
+            if apply_res.dispatched or apply_res.coalesced:
+                watched_set = set(adapter.watched_entity_ids)
+                for other in self.adapters.values():
+                    if other is not adapter and watched_set.intersection(other.watched_entity_ids):
+                        other.sync_sibling_command(cmd)
+
+        async def _dispatch_irr_entry(entry_tuple: tuple[ActuatorCommand, str, str]) -> None:
+            cmd, z_id, z_name = entry_tuple
+            adapter = self.adapters.get(cmd.actuator_id)
+            if adapter is None:
+                return
+            irr_res = await adapter.async_apply(cmd, now_utc=now_utc)
+            if irr_res.dispatched:
+                self._emit_command_activity(
+                    cmd,
+                    prev_by_actuator.get(cmd.actuator_id),
+                    subentry_id=z_id,
+                    status_key="irrigation_status",
+                    detail=z_name,
+                )
+
+        # Dispatch P0/P1 safety commands (irrigation cutoffs first) before P2-P4 climate calls
+        irr_entries = list(irr_winning.values())
+        for item in irr_entries:
+            if item[0].priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
+                await _dispatch_irr_entry(item)
+        for cmd in result.commands:
+            if cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
+                await _dispatch_tent_cmd(cmd)
+        for cmd in result.commands:
+            if not cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
+                await _dispatch_tent_cmd(cmd)
+        for item in irr_entries:
+            if not item[0].priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
+                await _dispatch_irr_entry(item)
+
     async def _async_execute_tick(self) -> GrowboxCoordinatorData:
         """Run one serialized coordinator tick under ``self._tick_lock``."""
         now_utc = dt_util.utcnow()
         local_dt = dt_util.as_local(now_utc)
-        today_iso = local_dt.date().isoformat()
-        needs_immediate_save = False
-
-        # Midnight rollover for daily irrigation runtime caps (DLI resets at lights_on_time)
-        if self.stored_state.daily_budget_date != today_iso:
-            needs_immediate_save = True
-            self.stored_state.daily_budget_date = today_iso
-            self.stored_state.counters = replace(
-                self.stored_state.counters,
-                daily_irrigation_seconds=(),
-            )
-            for z_id, z_st in list(self.stored_state.irrigation_zones.items()):
-                self.stored_state.irrigation_zones[z_id] = replace(
-                    z_st,
-                    daily_runtime_seconds=0.0,
-                )
+        needs_immediate_save = self._rollover_daily_budget_if_needed(local_dt.date().isoformat())
 
         prev_tick_utc = self.stored_state.counters.last_tick_utc
         dt_seconds = (
@@ -937,14 +1015,16 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             local_dt=local_dt,
         )
 
-        growbox_env, temp_res, rh_res = self._read_growbox_zone(
+        growbox_env, temp_res, rh_res = read_growbox_zone(
+            self.hass,
+            data=self.entry.data,
+            options=self.entry.options,
             is_lights_on=photo_win.is_lights_on,
             minutes_into_period=photo_win.minutes_into_period,
         )
-        lung_env = self._read_lung_room_zone()
-        outdoor_env = self._read_outdoor_zone()
-        jars = self._read_curing_containers()
-
+        lung_env = read_lung_room_zone(self.hass, self.lung_room_subentry)
+        outdoor_env = read_outdoor_zone(self.hass, self.entry.options)
+        jars = read_curing_containers(self.hass, self.curing_container_subentries)
         actuator_snaps = tuple(
             adapter.read_snapshot(now_utc=now_utc) for adapter in self.adapters.values()
         )
@@ -1032,90 +1112,13 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         else:
             self.store.async_delay_save(self.stored_state)
 
-        # Deduplicate commands sharing an entity (P0/P1 safety outranks; else on beats off)
-        winning_by_entity: dict[str, ActuatorCommand] = {}
-        for cmd in result.commands:
-            adapter = self.adapters.get(cmd.actuator_id)
-            if adapter is None:
-                continue
-            for eid in adapter.watched_entity_ids:
-                prev_cmd = winning_by_entity.get(eid)
-                if prev_cmd is None or _command_rank(cmd) < _command_rank(prev_cmd):
-                    winning_by_entity[eid] = cmd
-
-        # Collect irrigation commands; outside Autopilot still dispatch manual pulses,
-        # active-pulse shutoffs started by KrautControl, and P0/P1/locked safety cutoffs
-        is_autopilot = self.stored_state.operating_mode is OperatingMode.AUTOPILOT
-        irr_winning: dict[str, tuple[ActuatorCommand, str, str]] = {}
-        for z_id, rt in irrigation_runtimes.items():
-            cmd = rt.result.command
-            prev_z = prev_zone_states.get(z_id)
-            had_active_pulse = bool(
-                prev_z is not None
-                and (prev_z.pulse_is_manual or prev_z.pulse_started_at is not None)
-            )
-            is_safety_cutoff = not cmd.turn_on and (
-                cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
-                or rt.result.state.locked_status is not None
-            )
-            should_dispatch = (
-                is_autopilot
-                or rt.result.status is IrrigationZoneStatus.MANUAL_PULSE
-                or had_active_pulse
-                or is_safety_cutoff
-            )
-            if not should_dispatch:
-                continue
-            prev_entry = irr_winning.get(cmd.actuator_id)
-            if prev_entry is None or _command_rank(cmd) < _command_rank(prev_entry[0]):
-                irr_winning[cmd.actuator_id] = (cmd, z_id, rt.config.name)
-
-        prev_by_actuator = {a.actuator_id: a for a in snapshot.actuators}
-
-        async def _dispatch_tent_cmd(cmd: ActuatorCommand) -> None:
-            adapter = self.adapters.get(cmd.actuator_id)
-            if adapter is None:
-                return
-            if any(winning_by_entity.get(eid) is not cmd for eid in adapter.watched_entity_ids):
-                return
-            apply_res = await adapter.async_apply(cmd, now_utc=now_utc)
-            if apply_res.dispatched:
-                self._emit_command_activity(cmd, prev_by_actuator.get(cmd.actuator_id))
-            if apply_res.dispatched or apply_res.coalesced:
-                watched_set = set(adapter.watched_entity_ids)
-                for other in self.adapters.values():
-                    if other is not adapter and watched_set.intersection(other.watched_entity_ids):
-                        other.sync_sibling_command(cmd)
-
-        async def _dispatch_irr_entry(entry_tuple: tuple[ActuatorCommand, str, str]) -> None:
-            cmd, z_id, z_name = entry_tuple
-            adapter = self.adapters.get(cmd.actuator_id)
-            if adapter is None:
-                return
-            irr_res = await adapter.async_apply(cmd, now_utc=now_utc)
-            if irr_res.dispatched:
-                self._emit_command_activity(
-                    cmd,
-                    prev_by_actuator.get(cmd.actuator_id),
-                    subentry_id=z_id,
-                    status_key="irrigation_status",
-                    detail=z_name,
-                )
-
-        # Dispatch P0/P1 safety commands (irrigation cutoffs first) before P2-P4 climate calls
-        irr_entries = list(irr_winning.values())
-        for item in irr_entries:
-            if item[0].priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
-                await _dispatch_irr_entry(item)
-        for cmd in result.commands:
-            if cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
-                await _dispatch_tent_cmd(cmd)
-        for cmd in result.commands:
-            if not cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
-                await _dispatch_tent_cmd(cmd)
-        for item in irr_entries:
-            if not item[0].priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
-                await _dispatch_irr_entry(item)
+        await self._async_dispatch_tick_commands(
+            now_utc=now_utc,
+            snapshot=snapshot,
+            result=result,
+            irrigation_runtimes=irrigation_runtimes,
+            prev_zone_states=prev_zone_states,
+        )
 
         self._emit_safety_and_hold_activities(result, irrigation_runtimes, now_utc=now_utc)
 
@@ -1458,19 +1461,21 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             adapter = self.adapters.get(act_id)
             act_snap = adapter.read_snapshot(now_utc=now_utc) if adapter is not None else None
             telemetry = IrrigationZoneTelemetry(
-                soil_moisture_vwc_pct=self._read_numeric(
-                    _opt_str(d.get(CONF_SOIL_MOISTURE_SENSOR))
+                soil_moisture_vwc_pct=read_numeric(
+                    self.hass, _opt_str(d.get(CONF_SOIL_MOISTURE_SENSOR))
                 ),
                 leak_detected=tent_leak_detected,
-                leak_sensor_unavailable=self._is_binary_unavailable(
-                    _opt_str(self.entry.options.get(CONF_LEAK_SENSOR))
+                leak_sensor_unavailable=is_binary_unavailable(
+                    self.hass, _opt_str(self.entry.options.get(CONF_LEAK_SENSOR))
                 ),
-                reservoir_empty=self._read_binary(_opt_str(d.get(CONF_RESERVOIR_EMPTY_SENSOR))),
+                reservoir_empty=read_binary(
+                    self.hass, _opt_str(d.get(CONF_RESERVOIR_EMPTY_SENSOR))
+                ),
                 actuator_is_on=bool(act_snap and act_snap.is_on),
                 pump_power_w=act_snap.power_w if act_snap is not None else None,
-                ec_ms_cm=self._read_numeric(_opt_str(d.get(CONF_EC_SENSOR))),
-                ph=self._read_numeric(_opt_str(d.get(CONF_PH_SENSOR))),
-                water_temp_c=self._read_temperature_c(_opt_str(d.get(CONF_WATER_TEMP_SENSOR))),
+                ec_ms_cm=read_numeric(self.hass, _opt_str(d.get(CONF_EC_SENSOR))),
+                ph=read_numeric(self.hass, _opt_str(d.get(CONF_PH_SENSOR))),
+                water_temp_c=read_temperature_c(self.hass, _opt_str(d.get(CONF_WATER_TEMP_SENSOR))),
             )
 
             prev_state = self.stored_state.irrigation_zones.get(
@@ -1646,231 +1651,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             vpd_offset_kpa=vpd_off,
         )
 
-    def _read_growbox_zone(
-        self,
-        *,
-        is_lights_on: bool,
-        minutes_into_period: float,
-    ) -> tuple[ZoneEnvironment, Any, Any]:
-        data = self.entry.data
-        opts = self.entry.options
-        strategy = _safe_enum(
-            FusionStrategy,
-            opts.get(CONF_FUSION_STRATEGY),
-            FusionStrategy.AVERAGE,
-        )
-
-        temp_samples = self._read_sensor_list(data.get(CONF_TEMP_SENSORS, ()), is_temperature=True)
-        rh_samples = self._read_sensor_list(data.get(CONF_HUMIDITY_SENSORS, ()))
-        ir_id = _opt_str(opts.get(CONF_IR_LEAF_TEMP_SENSOR))
-        ir_samples = self._read_sensor_list((ir_id,) if ir_id else (), is_temperature=True)
-
-        door_open, door_since = self._read_binary_with_since(
-            _opt_str(opts.get(CONF_TENT_DOOR_SENSOR))
-        )
-        return fuse_zone_environment(
-            ZoneKind.GROWBOX,
-            temperature_samples=temp_samples,
-            humidity_samples=rh_samples,
-            strategy=strategy,
-            is_lights_on=is_lights_on,
-            ir_leaf_samples=ir_samples,
-            day_leaf_offset_c=float(
-                opts.get(CONF_DAY_LEAF_TEMP_OFFSET_C, DEFAULT_DAY_LEAF_TEMP_OFFSET_C)
-            ),
-            night_leaf_offset_c=float(
-                opts.get(CONF_NIGHT_LEAF_TEMP_OFFSET_C, DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C)
-            ),
-            minutes_since_light_transition=minutes_into_period,
-            co2_ppm=self._read_numeric(_opt_str(opts.get(CONF_CO2_SENSOR))),
-            ppfd_umol=self._read_ppfd_or_lux(_opt_str(opts.get(CONF_PPFD_SENSOR))),
-            contact_open=door_open,
-            contact_open_since_utc=door_since,
-            leak_detected=self._read_binary(_opt_str(opts.get(CONF_LEAK_SENSOR))),
-        )
-
-    def _read_lung_room_zone(self) -> ZoneEnvironment | None:
-        sub = self.lung_room_subentry
-        if sub is None:
-            return None
-        temp_samples = self._read_sensor_list(
-            sub.data.get(CONF_ROOM_TEMP_SENSORS, ()),
-            is_temperature=True,
-        )
-        rh_samples = self._read_sensor_list(sub.data.get(CONF_ROOM_HUMIDITY_SENSORS, ()))
-        open_sinces: list[datetime] = []
-        win_open = False
-        for wid in sub.data.get(CONF_WINDOW_SENSORS, ()):
-            if not isinstance(wid, str):
-                continue
-            is_open, since = self._read_binary_with_since(wid)
-            if is_open:
-                win_open = True
-                if since is not None:
-                    open_sinces.append(since)
-        win_since = min(open_sinces) if open_sinces else None
-        env, _, _ = fuse_zone_environment(
-            ZoneKind.LUNG_ROOM,
-            temperature_samples=temp_samples,
-            humidity_samples=rh_samples,
-            contact_open=win_open,
-            contact_open_since_utc=win_since,
-        )
-        return env
-
-    def _read_outdoor_zone(self) -> ZoneEnvironment | None:
-        entity_id = _opt_str(self.entry.options.get(CONF_OUTDOOR_WEATHER_ENTITY))
-        if entity_id is None:
-            return None
-        state: State | None = self.hass.states.get(entity_id)
-        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-            return None
-        if entity_id.startswith("weather."):
-            raw_t = state.attributes.get("temperature")
-            raw_h = state.attributes.get("humidity")
-            t_val = (
-                _convert_to_celsius(
-                    float(raw_t),
-                    state.attributes.get("temperature_unit")
-                    or self.hass.config.units.temperature_unit,
-                )
-                if isinstance(raw_t, (int, float))
-                and not isinstance(raw_t, bool)
-                and math.isfinite(raw_t)
-                else None
-            )
-            h_val = (
-                float(raw_h)
-                if isinstance(raw_h, (int, float))
-                and not isinstance(raw_h, bool)
-                and math.isfinite(raw_h)
-                else None
-            )
-            return ZoneEnvironment(ZoneKind.OUTDOOR, t_val, h_val)
-        if entity_id.startswith("sensor."):
-            if state.attributes.get("device_class") == "humidity":
-                val = self._read_numeric(entity_id)
-                return ZoneEnvironment(ZoneKind.OUTDOOR, None, val) if val is not None else None
-            val = self._read_temperature_c(entity_id)
-            return ZoneEnvironment(ZoneKind.OUTDOOR, val, None) if val is not None else None
-        return None
-
-    def _read_curing_containers(self) -> tuple[CuringContainerSnapshot, ...]:
-        items: list[CuringContainerSnapshot] = []
-        for sub in self.curing_container_subentries:
-            rh_id = _opt_str(sub.data.get(CONF_CONTAINER_HUMIDITY_SENSOR))
-            t_id = _opt_str(sub.data.get(CONF_CONTAINER_TEMP_SENSOR))
-            items.append(
-                CuringContainerSnapshot(
-                    container_id=sub.subentry_id,
-                    name=str(sub.data.get(CONF_CONTAINER_NAME, sub.title)),
-                    humidity_pct=self._read_numeric(rh_id),
-                    temperature_c=self._read_temperature_c(t_id),
-                    burp_alert_rh_pct=float(
-                        sub.data.get(CONF_BURP_ALERT_RH_PCT, DEFAULT_CURING_JAR_BURP_RH_PCT)
-                    ),
-                )
-            )
-        return tuple(items)
-
-    def _read_sensor_list(
-        self,
-        entity_ids: Any,
-        *,
-        is_temperature: bool = False,
-    ) -> tuple[SensorSample, ...]:
-        samples: list[SensorSample] = []
-        for idx, entity_id in enumerate(entity_ids or ()):
-            if not isinstance(entity_id, str) or not entity_id:
-                continue
-            placement = SensorPlacement.CANOPY if idx == 0 else SensorPlacement.LOWER
-            val = (
-                self._read_temperature_c(entity_id)
-                if is_temperature
-                else self._read_numeric(entity_id)
-            )
-            samples.append(
-                SensorSample(
-                    sensor_id=entity_id,
-                    value=val,
-                    placement=placement,
-                    is_available=val is not None,
-                )
-            )
-        return tuple(samples)
-
-    def _read_temperature_c(self, entity_id: str | None) -> float | None:
-        val = self._read_numeric(entity_id)
-        if val is None or entity_id is None:
-            return None
-        state = self.hass.states.get(entity_id)
-        unit = state.attributes.get("unit_of_measurement") if state is not None else None
-        return _convert_to_celsius(val, unit)
-
     def _read_standalone_power_watts(self) -> float:
-        """Read CONF_POWER_SENSOR when no configured actuator adapter owns it."""
-        power_eid = _opt_str(self.entry.options.get(CONF_POWER_SENSOR))
-        if power_eid is None or any(
-            adapter.power_sensor_entity_id == power_eid for adapter in self.adapters.values()
-        ):
-            return 0.0
-        val = self._read_numeric(power_eid)
-        if val is None or val < 0.0:
-            return 0.0
-        state = self.hass.states.get(power_eid)
-        unit = str(state.attributes.get("unit_of_measurement", "")).strip().lower() if state else ""
-        if unit == "kw":
-            val *= 1000.0
-        elif unit == "mw":
-            val /= 1000.0
-        return round(val, 2)
-
-    def _read_numeric(self, entity_id: str | None) -> float | None:
-        if entity_id is None:
-            return None
-        state = self.hass.states.get(entity_id)
-        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-            return None
-        try:
-            val = float(state.state)
-        except ValueError:
-            return None
-        return val if math.isfinite(val) else None
-
-    def _read_ppfd_or_lux(self, entity_id: str | None) -> float | None:
-        val = self._read_numeric(entity_id)
-        if val is None or entity_id is None:
-            return None
-        state = self.hass.states.get(entity_id)
-        if state is not None:
-            dev_class = str(state.attributes.get("device_class", "")).strip().lower()
-            unit = str(state.attributes.get("unit_of_measurement", "")).strip().lower()
-            if dev_class == "illuminance" or unit in ("lx", "lux"):
-                factor = float(
-                    self.entry.options.get(CONF_LUX_TO_PPFD_FACTOR, DEFAULT_LUX_TO_PPFD_FACTOR)
-                )
-                return round(max(0.0, val) * max(0.0001, factor), 2)
-        return val
-
-    def _read_binary(self, entity_id: str | None) -> bool:
-        if entity_id is None:
-            return False
-        state = self.hass.states.get(entity_id)
-        return state is not None and state.state == STATE_ON
-
-    def _is_binary_unavailable(self, entity_id: str | None) -> bool:
-        if entity_id is None:
-            return False
-        state = self.hass.states.get(entity_id)
-        return state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE)
-
-    def _read_binary_with_since(self, entity_id: str | None) -> tuple[bool, datetime | None]:
-        if entity_id is None:
-            return False, None
-        state = self.hass.states.get(entity_id)
-        if state is None or state.state != STATE_ON:
-            return False, None
-        return True, state.last_changed
+        """Read ``CONF_POWER_SENSOR`` when no configured actuator adapter owns it."""
+        return read_standalone_power_watts(self.hass, self.entry.options, self.adapters)
 
 
 def _profile_from_recipe_subentry(subentry: ConfigSubentry) -> PhaseProfile:
@@ -1916,30 +1699,6 @@ def custom_recipe_label(subentry: ConfigSubentry) -> str:
     return str(subentry.data.get(CONF_RECIPE_NAME, subentry.title))
 
 
-def _convert_to_celsius(value: float, unit: Any) -> float:
-    if unit == UnitOfTemperature.FAHRENHEIT:
-        return round(
-            TemperatureConverter.convert(
-                value, UnitOfTemperature.FAHRENHEIT, UnitOfTemperature.CELSIUS
-            ),
-            3,
-        )
-    if unit == UnitOfTemperature.KELVIN:
-        return round(
-            TemperatureConverter.convert(
-                value, UnitOfTemperature.KELVIN, UnitOfTemperature.CELSIUS
-            ),
-            3,
-        )
-    return value
-
-
-def _opt_str(val: Any) -> str | None:
-    if isinstance(val, str) and val.strip():
-        return val.strip()
-    return None
-
-
 def _parse_time(raw: Any, *, default_str: str) -> time:
     candidate = raw if isinstance(raw, str) and raw else default_str
     parsed = dt_util.parse_time(candidate)
@@ -1950,12 +1709,3 @@ def _command_rank(cmd: ActuatorCommand) -> tuple[int, int, int]:
     """Return comparison key where lower wins on a shared entity (P0/P1 safety, then ON > OFF)."""
     is_emerg = cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
     return (int(cmd.priority) if is_emerg else 10, 0 if cmd.turn_on else 1, int(cmd.priority))
-
-
-def _safe_enum[EnumT](cls: type[EnumT], raw: Any, fallback: EnumT) -> EnumT:
-    if isinstance(raw, str):
-        try:
-            return cls(raw)  # type: ignore[call-arg]
-        except ValueError:
-            return fallback
-    return fallback
