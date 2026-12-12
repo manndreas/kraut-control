@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-12
+
 ### Added
 
 - **Interactive Field Guide Charts:** Added four zero-dependency inline SVG
@@ -642,7 +644,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `set_phase_day`, `finish_run`), energy and cost tracking, automation
   triggers/conditions, interactive Repair wizards, and 10 UI languages.
 
-[Unreleased]: https://github.com/manndreas/kraut-control/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/manndreas/kraut-control/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/manndreas/kraut-control/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/manndreas/kraut-control/compare/v0.9.2...v0.10.0
 [0.9.2]: https://github.com/manndreas/kraut-control/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/manndreas/kraut-control/compare/v0.9.0...v0.9.1
