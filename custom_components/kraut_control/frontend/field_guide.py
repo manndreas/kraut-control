@@ -18,6 +18,7 @@ from ..const import (
     DEFAULT_CURING_JAR_BURP_RH_PCT,
     DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
     DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
+    DOCS_HARDWARE_RECIPES_URL,
     FIELD_GUIDE_VIEW_PATH,
     FRONTEND_FIELD_GUIDE_LOCALE_URL,
 )
@@ -537,6 +538,7 @@ def build_field_guide_card_config(
     active_entries: Sequence[dict[str, Any]] | None = None,
     live_telemetry: dict[str, float] | None = None,
     tent_contexts: Sequence[dict[str, Any]] | None = None,
+    setup_advisor: Sequence[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build configuration for ``custom:kraut-control-field-guide-card``."""
     lang = normalize_language(language)
@@ -568,6 +570,9 @@ def build_field_guide_card_config(
         card["live_telemetry"] = dict(live_telemetry)
     if tent_contexts:
         card["tent_contexts"] = list(tent_contexts)
+    if setup_advisor:
+        card["setup_advisor"] = list(setup_advisor)
+        card["hardware_recipes_url"] = DOCS_HARDWARE_RECIPES_URL
     return card
 
 
@@ -583,7 +588,7 @@ def build_field_guide_view(
     active_entries: Sequence[dict[str, Any]] | None = None,
     live_telemetry: dict[str, float] | None = None,
     tent_contexts: Sequence[dict[str, Any]] | None = None,
-    setup_advisor_markdown: str | None = None,
+    setup_advisor: Sequence[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build the dedicated ``Field Guide`` Lovelace sections view."""
     lang = normalize_language(language)
@@ -603,30 +608,11 @@ def build_field_guide_view(
                     active_entries=active_entries,
                     live_telemetry=live_telemetry,
                     tent_contexts=tent_contexts,
+                    setup_advisor=setup_advisor,
                 ),
             ],
         },
     ]
-    if setup_advisor_markdown:
-        sections.append(
-            {
-                "type": "grid",
-                "column_span": 2,
-                "cards": [
-                    {
-                        "type": "heading",
-                        "heading": t(lang, "guide.ui.setup_heading"),
-                        "heading_style": "title",
-                        "icon": "mdi:clipboard-check-outline",
-                    },
-                    {
-                        "type": "markdown",
-                        "content": setup_advisor_markdown,
-                        "grid_options": {"columns": "full", "rows": "auto"},
-                    },
-                ],
-            }
-        )
     return {
         "type": "sections",
         "title": t(lang, "guide.ui.view_title"),

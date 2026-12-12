@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **My Setup & Hardware Advisor as Field Guide Tab:** Moved **My Setup &
+  Hardware Advisor** from a separate Markdown card below the Field Guide into a
+  dedicated pill tab inside `custom:kraut-control-field-guide-card` with
+  bilingual EN/DE switching, unified Field Guide table/badge styling, and
+  evidence-based upgrade recommendation cards.
+
 ## [0.10.0] - 2026-12-12
 
 ### Added

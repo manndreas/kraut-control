@@ -10,6 +10,8 @@
 
 const DEFAULT_DOCS_BASE =
   "https://github.com/manndreas/kraut-control/blob/main/docs/guide";
+const DEFAULT_HARDWARE_RECIPES_URL =
+  "https://github.com/manndreas/kraut-control/blob/main/docs/HARDWARE_RECIPES.md";
 const DEFAULT_LOCALE_BASE = "/kraut_control_static/field_guide_locale";
 const _VERSION_QUERY =
   typeof import.meta !== "undefined" && import.meta.url
@@ -27,6 +29,7 @@ const [
     renderChaptersTab,
     renderDiagnosticsTab,
     renderHandbookItemsHtml,
+    renderSetupTab,
     renderTargetsTab,
   },
   { FIELD_GUIDE_STYLES },
@@ -107,7 +110,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
       if (!raw) return;
       const saved = JSON.parse(raw);
       if (!saved || typeof saved !== "object") return;
-      if (["diagnostics", "calculators", "targets", "chapters"].includes(saved.tab)) {
+      if (["diagnostics", "calculators", "targets", "chapters", "setup"].includes(saved.tab)) {
         this._tab = saved.tab;
       }
       if (saved.handbookMode === "chapters" || saved.handbookMode === "glossary") {
@@ -687,6 +690,31 @@ class KrautControlFieldGuideCard extends HTMLElement {
     });
   }
 
+  _hasSetupAdvisor() {
+    return (
+      Array.isArray(this._config.setup_advisor) &&
+      this._config.setup_advisor.length > 0
+    );
+  }
+
+  _tabKeys() {
+    const keys = ["diagnostics", "calculators", "targets", "chapters"];
+    if (this._hasSetupAdvisor()) keys.push("setup");
+    return keys;
+  }
+
+  _renderSetup(loc, lang) {
+    const recipesUrl =
+      this._config.hardware_recipes_url || DEFAULT_HARDWARE_RECIPES_URL;
+    return renderSetupTab({
+      loc,
+      lang,
+      reports: this._config.setup_advisor,
+      recipesUrl,
+      docsUrl: (file) => this._docsUrl(file),
+    });
+  }
+
   _render() {
     if (!this._appEl) return;
     this._lastTargetsLiveHtml = null;
@@ -703,6 +731,10 @@ class KrautControlFieldGuideCard extends HTMLElement {
 
     const lang = this._lang;
     const t = loc.ui;
+    const tabKeys = this._tabKeys();
+    if (!tabKeys.includes(this._tab)) {
+      this._tab = "diagnostics";
+    }
 
     let body = "";
     if (this._tab === "diagnostics") {
@@ -711,11 +743,12 @@ class KrautControlFieldGuideCard extends HTMLElement {
       body = this._renderCalculators(loc);
     } else if (this._tab === "targets") {
       body = this._renderTargets(loc, lang);
+    } else if (this._tab === "setup") {
+      body = this._renderSetup(loc, lang);
     } else {
       body = this._renderChapters(loc);
     }
 
-    const tabKeys = ["diagnostics", "calculators", "targets", "chapters"];
     const tabsHtml = tabKeys
       .map((key) => {
         const active = this._tab === key;
@@ -827,7 +860,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
     root.addEventListener("keydown", (ev) => {
       const tabBtn = ev.target?.closest?.('button[role="tab"]');
       if (!tabBtn) return;
-      const keys = ["diagnostics", "calculators", "targets", "chapters"];
+      const keys = this._tabKeys();
       const idx = keys.indexOf(tabBtn.getAttribute("data-tab") || "");
       if (idx < 0) return;
       let nextIdx = -1;

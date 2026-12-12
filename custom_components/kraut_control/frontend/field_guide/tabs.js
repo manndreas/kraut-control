@@ -664,3 +664,137 @@ export function renderChaptersTab({ loc, handbookMode, search, docsUrl }) {
       </div>
     `;
 }
+
+function _setupTierBadgeClass(tier) {
+  if (tier === "variable") return "badge-ok";
+  if (tier === "stepped" || tier === "on_off") return "badge-info";
+  if (tier === "passive") return "badge-accent";
+  return "badge-soft";
+}
+
+function _setupPriorityBadgeClass(priority) {
+  if (priority === "P0") return "badge-danger";
+  if (priority === "P1") return "badge-warn";
+  if (priority === "P2") return "badge-info";
+  return "badge-soft";
+}
+
+export function renderSetupTab({ loc, lang, reports, recipesUrl, docsUrl }) {
+  const t = loc.ui;
+  const sep = loc.decimal_sep || ".";
+  const list = Array.isArray(reports) ? reports : [];
+  const multi = list.length > 1;
+  const ch00File =
+    (Array.isArray(loc.chapters) && loc.chapters[0]?.file) ||
+    "00-planning-and-setup-basics.md";
+
+  const blocks = list
+    .map((rep) => {
+      const i18nData = rep.i18n?.[lang] || rep.i18n?.en || rep;
+      const caps = Array.isArray(i18nData.capabilities)
+        ? i18nData.capabilities
+        : [];
+      const recs = Array.isArray(i18nData.recommendations)
+        ? i18nData.recommendations
+        : [];
+      const obsStr = fmtNum(Number(rep.observed_hours || 0), sep, 1);
+      const obsIntStr = fmtNum(Number(rep.observed_hours || 0), sep, 0);
+      const warmStr = fmtNum(Number(rep.warmup_hours || 72), sep, 0);
+
+      let statusBadge = "";
+      if (recs.length > 0) {
+        statusBadge = `<span class="badge badge-warn">${esc(t.setup_status_recs.replace("{count}", String(recs.length)))}</span>`;
+      } else if (!rep.warmup_complete) {
+        statusBadge = `<span class="badge badge-soft">${esc(t.setup_status_warmup.replace("{observed}", obsStr).replace("{warmup}", warmStr))}</span>`;
+      } else {
+        statusBadge = `<span class="badge badge-ok">${esc(t.setup_status_ok)}</span>`;
+      }
+
+      const headingText = multi ? rep.growbox : t.setup_title;
+
+      const rows = caps
+        .map((c) => {
+          const isConfigured = c.tier && c.tier !== "none";
+          const detailText = c.detail ? esc(c.detail) : '<span class="hint">—</span>';
+          return `
+            <tr class="${isConfigured ? "" : "setup-row-muted"}">
+              <td><strong>${esc(c.label || c.subsystem || "")}</strong></td>
+              <td><span class="badge ${_setupTierBadgeClass(c.tier)}">${esc(c.tier_label || c.tier || "")}</span></td>
+              <td class="setup-detail-cell">${detailText}</td>
+            </tr>
+          `;
+        })
+        .join("");
+
+      const recsHtml =
+        recs.length > 0
+          ? `
+            <div class="panel-card" style="margin-top: 12px;">
+              <div class="panel-title">${esc(t.setup_rec_heading)}</div>
+              <ul class="setup-rec-list">
+                ${recs
+                  .map(
+                    (r) => `
+                      <li class="setup-rec-item">
+                        <span class="badge ${_setupPriorityBadgeClass(r.priority)}">${esc(r.priority || "")}</span>
+                        <div>
+                          <strong>${esc(r.title || "")}:</strong>
+                          <span>${esc(r.reason || "")}</span>
+                        </div>
+                      </li>
+                    `,
+                  )
+                  .join("")}
+              </ul>
+            </div>
+          `
+          : "";
+
+      let noteHtml = "";
+      if (!rep.warmup_complete) {
+        const msg = t.setup_warmup_note
+          .replace("{observed}", obsStr)
+          .replaceAll("{warmup}", warmStr);
+        noteHtml = `<div class="checklist-box"><span class="hint">${esc(msg)}</span></div>`;
+      } else if (recs.length === 0) {
+        const msg = t.setup_all_good.replace("{observed}", obsIntStr);
+        noteHtml = `<div class="checklist-box"><span class="badge badge-ok">${esc(msg)}</span></div>`;
+      }
+
+      return `
+        <div class="setup-report">
+          <div class="targets-bar">
+            <div class="panel-title" style="margin-bottom: 0;">${esc(headingText)}</div>
+            ${statusBadge}
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>${esc(t.setup_col_subsystem)}</th>
+                  <th>${esc(t.setup_col_tier)}</th>
+                  <th>${esc(t.setup_col_details)}</th>
+                </tr>
+              </thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </div>
+          ${recsHtml}
+          ${noteHtml}
+        </div>
+      `;
+    })
+    .join("");
+
+  return `
+    <div class="section-block">
+      ${multi ? `<div class="panel-title">${esc(t.setup_title)}</div>` : ""}
+      ${blocks}
+      <div class="result-footer">
+        <a class="link-btn" href="${esc(recipesUrl)}" target="_blank" rel="noopener noreferrer">${esc(t.setup_recipes_link)} ↗</a>
+        <a class="link-btn" href="${esc(docsUrl(ch00File))}" target="_blank" rel="noopener noreferrer">${esc(t.setup_ch00_link)} ↗</a>
+      </div>
+    </div>
+  `;
+}
+

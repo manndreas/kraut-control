@@ -67,10 +67,10 @@ from ..const import (
 )
 from ..engine.models import ControllerStatus, GeneticsType, OperatingMode, SubstrateType
 from ..engine.profiles import resolve_effective_targets
-from ..i18n import format_band, normalize_language, t_section
+from ..i18n import available_locales, format_band, normalize_language, t_section
 from ..identifiers import config_entry_unique_id, entity_unique_id
 from ..models import KrautControlConfigEntry, KrautControlRuntimeData
-from ..setup_advisor import evaluate_setup_advisor, format_setup_advisor_markdown
+from ..setup_advisor import evaluate_setup_advisor, serialize_setup_advisor_reports
 from .field_guide import (
     build_field_guide_view,
     build_phase_tip_markdown,
@@ -543,9 +543,9 @@ def build_dashboard_config(
                 active_entries=active_entries,
                 live_telemetry=_entry_live_telemetry(first_entry),
                 tent_contexts=tent_contexts,
-                setup_advisor_markdown=format_setup_advisor_markdown(
+                setup_advisor=serialize_setup_advisor_reports(
                     advisor_reports,
-                    language=resolved_lang,
+                    locales=available_locales(),
                 ),
             )
         )

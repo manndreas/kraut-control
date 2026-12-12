@@ -1617,6 +1617,7 @@
                   'columns': 'full',
                   'rows': 'auto',
                 }),
+                'hardware_recipes_url': 'https://github.com/manndreas/kraut-control/blob/main/docs/HARDWARE_RECIPES.md',
                 'language': 'en',
                 'live_telemetry': dict({
                   'air_temp_c': 24.5,
@@ -1985,6 +1986,180 @@
                     ]),
                   }),
                 ]),
+                'setup_advisor': list([
+                  dict({
+                    'growbox': 'Snapshot Growbox',
+                    'i18n': dict({
+                      'de': dict({
+                        'capabilities': list([
+                          dict({
+                            'detail': '',
+                            'label': 'Beleuchtung',
+                            'subsystem': 'light',
+                            'tier': 'variable',
+                            'tier_label': 'Stufenlos dimmbar',
+                          }),
+                          dict({
+                            'detail': 'AKF-Schutz',
+                            'label': 'Abluft',
+                            'subsystem': 'exhaust',
+                            'tier': 'variable',
+                            'tier_label': 'Stufenlos dimmbar',
+                          }),
+                          dict({
+                            'detail': '',
+                            'label': 'Umluft',
+                            'subsystem': 'circulation',
+                            'tier': 'none',
+                            'tier_label': 'Nicht vorhanden',
+                          }),
+                          dict({
+                            'detail': '',
+                            'label': 'Entfeuchtung',
+                            'subsystem': 'dehumidification',
+                            'tier': 'none',
+                            'tier_label': 'Nicht vorhanden',
+                          }),
+                          dict({
+                            'detail': '',
+                            'label': 'Befeuchtung',
+                            'subsystem': 'humidification',
+                            'tier': 'none',
+                            'tier_label': 'Nicht vorhanden',
+                          }),
+                          dict({
+                            'detail': '',
+                            'label': 'Kühlung',
+                            'subsystem': 'cooling',
+                            'tier': 'none',
+                            'tier_label': 'Nicht vorhanden',
+                          }),
+                          dict({
+                            'detail': '',
+                            'label': 'Heizung',
+                            'subsystem': 'heating',
+                            'tier': 'none',
+                            'tier_label': 'Nicht vorhanden',
+                          }),
+                          dict({
+                            'detail': '1 Zone(n) · Pulse & Soak VWC',
+                            'label': 'Bewässerung',
+                            'subsystem': 'irrigation',
+                            'tier': 'variable',
+                            'tier_label': 'Stufenlos dimmbar',
+                          }),
+                          dict({
+                            'detail': 'Raumsensoren & g/m³-Check',
+                            'label': 'Lung Room',
+                            'subsystem': 'lung_room',
+                            'tier': 'passive',
+                            'tier_label': 'Passiv / Nur Messung',
+                          }),
+                          dict({
+                            'detail': 'Leistung / kWh, Außenwetter',
+                            'label': 'Sicherheit & Sensoren',
+                            'subsystem': 'safety_sensors',
+                            'tier': 'passive',
+                            'tier_label': 'Passiv / Nur Messung',
+                          }),
+                        ]),
+                        'recommendations': list([
+                          dict({
+                            'code': 'add_leak_sensor',
+                            'priority': 'P0',
+                            'reason': 'Aktive Bewässerung läuft ohne verknüpften Wasserlecksensor — ein günstiger Bodensensor schaltet sofortigen P0-Pumpen-/Ventilstopp frei.',
+                            'title': 'Boden-Wasserlecksensor (P0-Flutschutz)',
+                          }),
+                        ]),
+                      }),
+                      'en': dict({
+                        'capabilities': list([
+                          dict({
+                            'detail': '',
+                            'label': 'Grow light',
+                            'subsystem': 'light',
+                            'tier': 'variable',
+                            'tier_label': 'Variable / Dimmable',
+                          }),
+                          dict({
+                            'detail': 'AKF cap',
+                            'label': 'Exhaust',
+                            'subsystem': 'exhaust',
+                            'tier': 'variable',
+                            'tier_label': 'Variable / Dimmable',
+                          }),
+                          dict({
+                            'detail': '',
+                            'label': 'Circulation',
+                            'subsystem': 'circulation',
+                            'tier': 'none',
+                            'tier_label': 'Not configured',
+                          }),
+                          dict({
+                            'detail': '',
+                            'label': 'Dehumidification',
+                            'subsystem': 'dehumidification',
+                            'tier': 'none',
+                            'tier_label': 'Not configured',
+                          }),
+                          dict({
+                            'detail': '',
+                            'label': 'Humidification',
+                            'subsystem': 'humidification',
+                            'tier': 'none',
+                            'tier_label': 'Not configured',
+                          }),
+                          dict({
+                            'detail': '',
+                            'label': 'Cooling',
+                            'subsystem': 'cooling',
+                            'tier': 'none',
+                            'tier_label': 'Not configured',
+                          }),
+                          dict({
+                            'detail': '',
+                            'label': 'Heating',
+                            'subsystem': 'heating',
+                            'tier': 'none',
+                            'tier_label': 'Not configured',
+                          }),
+                          dict({
+                            'detail': '1 zone(s) · Pulse & Soak VWC',
+                            'label': 'Irrigation',
+                            'subsystem': 'irrigation',
+                            'tier': 'variable',
+                            'tier_label': 'Variable / Dimmable',
+                          }),
+                          dict({
+                            'detail': 'Room sensors & g/m³ check',
+                            'label': 'Lung Room',
+                            'subsystem': 'lung_room',
+                            'tier': 'passive',
+                            'tier_label': 'Passive / Monitor only',
+                          }),
+                          dict({
+                            'detail': 'Power / kWh, Outdoor',
+                            'label': 'Safety & Sensors',
+                            'subsystem': 'safety_sensors',
+                            'tier': 'passive',
+                            'tier_label': 'Passive / Monitor only',
+                          }),
+                        ]),
+                        'recommendations': list([
+                          dict({
+                            'code': 'add_leak_sensor',
+                            'priority': 'P0',
+                            'reason': 'Active irrigation is configured without a linked leak sensor — adding an inexpensive floor moisture probe unlocks instant P0 pump/valve cutoffs.',
+                            'title': 'Floor water-leak sensor (P0 flood safety)',
+                          }),
+                        ]),
+                      }),
+                    }),
+                    'observed_hours': 0.0,
+                    'warmup_complete': False,
+                    'warmup_hours': 72.0,
+                  }),
+                ]),
                 'substrates': list([
                   dict({
                     'flower_vwc_pct': list([
@@ -2157,46 +2332,6 @@
                   }),
                 ]),
                 'type': 'custom:kraut-control-field-guide-card',
-              }),
-            ]),
-            'column_span': 2,
-            'type': 'grid',
-          }),
-          dict({
-            'cards': list([
-              dict({
-                'heading': 'My Setup & Hardware Advisor',
-                'heading_style': 'title',
-                'icon': 'mdi:clipboard-check-outline',
-                'type': 'heading',
-              }),
-              dict({
-                'content': '''
-                  | Subsystem | Control tier | Details |
-                  | --- | --- | --- |
-                  | **Grow light** | `Variable / Dimmable` |  |
-                  | **Exhaust** | `Variable / Dimmable` | AKF cap |
-                  | **Circulation** | `Not configured` |  |
-                  | **Dehumidification** | `Not configured` |  |
-                  | **Humidification** | `Not configured` |  |
-                  | **Cooling** | `Not configured` |  |
-                  | **Heating** | `Not configured` |  |
-                  | **Irrigation** | `Variable / Dimmable` | 1 zone(s) · Pulse & Soak VWC |
-                  | **Lung Room** | `Passive / Monitor only` | Room sensors & g/m³ check |
-                  | **Safety & Sensors** | `Passive / Monitor only` | Power / kWh, Outdoor |
-                  
-                  **Evidence-based upgrade recommendations:**
-                  - **[P0] Floor water-leak sensor (P0 flood safety):** Active irrigation is configured without a linked leak sensor — adding an inexpensive floor moisture probe unlocks instant P0 pump/valve cutoffs.
-                  
-                  *Climate analysis warming up: `0.0 / 72 h` observed (excluding tending/door-open periods) — climate-driven hardware recommendations unlock once `72 h` of telemetry are collected.*
-                  
-                  [Brand-neutral Hardware Recipes](https://github.com/manndreas/kraut-control/blob/main/docs/HARDWARE_RECIPES.md) · [Chapter 00 — Planning & Setup Basics](https://github.com/manndreas/kraut-control/blob/main/docs/guide/en/00-planning-and-setup-basics.md)
-                ''',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'type': 'markdown',
               }),
             ]),
             'column_span': 2,
