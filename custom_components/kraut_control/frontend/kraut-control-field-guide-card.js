@@ -32,12 +32,18 @@ const [
     renderSetupTab,
     renderTargetsTab,
   },
+  {
+    renderDliChartSvg,
+    renderNightSpikeChartSvg,
+    renderVpdHeatmapSvg,
+  },
   { FIELD_GUIDE_STYLES },
 ] = await Promise.all([
   import(`./field_guide/fallbacks.js${_VERSION_QUERY}`),
   import(`./field_guide/physics.js${_VERSION_QUERY}`),
   import(`./field_guide/live.js${_VERSION_QUERY}`),
   import(`./field_guide/tabs.js${_VERSION_QUERY}`),
+  import(`./field_guide/charts.js${_VERSION_QUERY}`),
   import(`./field_guide/styles.js${_VERSION_QUERY}`),
 ]);
 
@@ -78,6 +84,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
     this._zoneId = "lower";
     this._symptomId = "n_def";
     this._genetics = "photoperiod";
+    this._phaseChartMetric = "vpd";
     this._search = "";
     this._ppfd = 750;
     this._dliMode = "ppfd_to_dli";
@@ -138,6 +145,9 @@ class KrautControlFieldGuideCard extends HTMLElement {
       if (saved.dliMode === "ppfd_to_dli" || saved.dliMode === "dli_to_ppfd") {
         this._dliMode = saved.dliMode;
       }
+      if (["vpd", "temp", "rh", "dli"].includes(saved.phaseChartMetric)) {
+        this._phaseChartMetric = saved.phaseChartMetric;
+      }
       for (const prop of Object.values(_CALC_SLIDER_STATE_KEYS)) {
         if (Number.isFinite(saved[prop])) this[prop] = saved[prop];
       }
@@ -181,6 +191,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
         langManual: this._langManual,
         genetics: this._genetics,
         geneticsManual: this._geneticsManual,
+        phaseChartMetric: this._phaseChartMetric,
         dliMode: this._dliMode,
         aiStateByTent: aiSafe,
       };
@@ -571,6 +582,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
       inputs: this._calcInputs(),
       activeCtx,
       hasLive: this._hasReadableLiveValues(activeCtx),
+      live: activeCtx ? this._readLive(activeCtx) : null,
     });
   }
 
@@ -578,7 +590,10 @@ class KrautControlFieldGuideCard extends HTMLElement {
     const root = this.shadowRoot;
     const loc = this._localeData();
     if (!root || !loc) return;
-    const st = computeCalculatorState(this._calcInputs(), loc, this._activeTent());
+    const activeCtx = this._activeTent();
+    const inputs = this._calcInputs();
+    const live = activeCtx ? this._readLive(activeCtx) : null;
+    const st = computeCalculatorState(inputs, loc, activeCtx);
     const { sep, isRev, metrics: m, mix } = st;
 
     const setText = (id, text) => {
@@ -653,6 +668,39 @@ class KrautControlFieldGuideCard extends HTMLElement {
       btn.classList.toggle("active", isActive);
       btn.setAttribute("aria-pressed", isActive ? "true" : "false");
     });
+
+    const dliSlot = root.querySelector('[data-chart-slot="dli"]');
+    if (dliSlot) {
+      dliSlot.innerHTML = renderDliChartSvg({
+        dli: st.dli,
+        targetBand: activeCtx?.targets?.dli,
+        liveDli: live?.dli,
+        sep,
+        t: loc.ui,
+      });
+    }
+    const vpdSlot = root.querySelector('[data-chart-slot="vpd"]');
+    if (vpdSlot) {
+      vpdSlot.innerHTML = renderVpdHeatmapSvg({
+        airTemp: inputs.airTemp,
+        rh: inputs.rh,
+        leafOffset: inputs.leafOffset,
+        sep,
+        live,
+        t: loc.ui,
+      });
+    }
+    const nightSlot = root.querySelector('[data-chart-slot="night"]');
+    if (nightSlot) {
+      nightSlot.innerHTML = renderNightSpikeChartSvg({
+        dayRh: inputs.rh,
+        nightRh: st.nightRh,
+        tentAh: st.tentAh,
+        roomAh: st.roomAh,
+        sep,
+        t: loc.ui,
+      });
+    }
   }
 
   _renderTargets(loc, lang) {
@@ -661,13 +709,17 @@ class KrautControlFieldGuideCard extends HTMLElement {
       loc.decimal_sep || ".",
     );
     this._lastTargetsLiveHtml = targetsLiveHtml;
+    const activeCtx = this._activeTent();
     return renderTargetsTab({
       loc,
       lang,
       config: this._config,
       genetics: this._genetics,
+      phaseMetric: this._phaseChartMetric,
       phases: this._phases(),
       substrates: this._substrates(),
+      live: activeCtx ? this._readLive(activeCtx) : null,
+      activePhaseOverride: activeCtx?.phase || null,
       targetsLiveHtml,
     });
   }
@@ -935,6 +987,13 @@ class KrautControlFieldGuideCard extends HTMLElement {
         this._genetics = gen;
         this._geneticsManual = true;
         renderAndRestoreFocus(`[data-genetics="${gen}"]`);
+        return;
+      }
+
+      const chartMetric = target.getAttribute("data-chart-metric");
+      if (["vpd", "temp", "rh", "dli"].includes(chartMetric)) {
+        this._phaseChartMetric = chartMetric;
+        renderAndRestoreFocus(`[data-chart-metric="${chartMetric}"]`);
         return;
       }
 

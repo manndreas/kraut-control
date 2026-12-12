@@ -4,6 +4,17 @@ import path from "node:path";
 import test from "node:test";
 
 import {
+  renderDliChartSvg,
+  renderNightSpikeChartSvg,
+  renderPhaseProfileChartSvg,
+  renderSubstrateVwcChartSvg,
+  renderVpdHeatmapSvg,
+} from "../../../custom_components/kraut_control/frontend/field_guide/charts.js";
+import {
+  FALLBACK_PHASES,
+  FALLBACK_SUBSTRATES,
+} from "../../../custom_components/kraut_control/frontend/field_guide/fallbacks.js";
+import {
   esc,
 } from "../../../custom_components/kraut_control/frontend/field_guide/live.js";
 import {
@@ -451,4 +462,83 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
   assert.ok(card._appEl.innerHTML.includes("My Setup &amp; Hardware Advisor"));
   assert.ok(card._appEl.innerHTML.includes("Floor water-leak sensor"));
   assert.ok(card._appEl.innerHTML.includes("Brand-neutral Hardware Recipes"));
+
+  // Targets tab charts: phase progression + metric switcher + substrate VWC corridors
+  card._tab = "targets";
+  card._render();
+  assert.ok(card._appEl.innerHTML.includes('data-chart-metric="vpd"'));
+  assert.ok(card._appEl.innerHTML.includes('class="guide-svg-chart"'));
+  assert.ok(card._appEl.innerHTML.includes("Substrate VWC Corridors"));
+  card.shadowRoot.dispatch("click", {
+    target: {
+      closest: () => ({
+        getAttribute: (attr) => (attr === "data-chart-metric" ? "temp" : null),
+      }),
+    },
+  });
+  assert.equal(card._phaseChartMetric, "temp");
+  assert.ok(card._appEl.innerHTML.includes("Day °C"));
+  assert.ok(card._appEl.innerHTML.includes("Night °C"));
+
+  // Calculators tab charts: DLI band, VPD heatmap, Night-Spike & g/m³
+  card._tab = "calculators";
+  card._render();
+  assert.ok(card._appEl.innerHTML.includes('data-chart-slot="dli"'));
+  assert.ok(card._appEl.innerHTML.includes('data-chart-slot="vpd"'));
+  assert.ok(card._appEl.innerHTML.includes('data-chart-slot="night"'));
+});
+
+test("SVG chart helpers render valid accessible charts for all 4 visualizations", () => {
+  for (const metric of ["vpd", "temp", "rh", "dli"]) {
+    const svg = renderPhaseProfileChartSvg({
+      phases: FALLBACK_PHASES,
+      metric,
+      lang: "de",
+      sep: ",",
+      activePhase: "early_flower",
+      live: { vpd: 1.32, temp: 24.5, rh: 50, dli: 44 },
+      t: deLocale.ui,
+    });
+    assert.ok(svg.includes("<svg ") && svg.includes("</svg>"), `metric ${metric}`);
+    assert.ok(svg.includes('role="img"'));
+  }
+
+  const vpdMap = renderVpdHeatmapSvg({
+    airTemp: 25,
+    rh: 52,
+    leafOffset: -1.5,
+    sep: ",",
+    live: { temp: 24.5, rh: 50 },
+    t: deLocale.ui,
+  });
+  assert.ok(vpdMap.includes("<svg ") && vpdMap.includes("kPa"));
+
+  const dliBar = renderDliChartSvg({
+    dli: 42.5,
+    targetBand: [40, 50],
+    liveDli: 44,
+    sep: ",",
+    t: deLocale.ui,
+  });
+  assert.ok(dliBar.includes("<svg ") && dliBar.includes("42,5 mol/m²/d"));
+
+  const nightChart = renderNightSpikeChartSvg({
+    dayRh: 52,
+    nightRh: 74,
+    tentAh: 11.8,
+    roomAh: 9.2,
+    sep: ",",
+    t: deLocale.ui,
+  });
+  assert.ok(nightChart.includes("<svg ") && nightChart.includes("70%"));
+
+  const vwcChart = renderSubstrateVwcChartSvg({
+    substrates: FALLBACK_SUBSTRATES,
+    lang: "de",
+    sep: ",",
+    activeSub: "coco_rockwool",
+    liveZones: [{ name: "Zone 1", substrate: "coco_rockwool", vwc: 54.5 }],
+    t: deLocale.ui,
+  });
+  assert.ok(vwcChart.includes("<svg ") && vwcChart.includes("54,5% VWC"));
 });

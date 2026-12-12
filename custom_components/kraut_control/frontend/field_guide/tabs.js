@@ -9,12 +9,23 @@ const _VERSION_QUERY =
     ? new URL(import.meta.url).search
     : "";
 
-const [{ esc }, { computeCalculatorState, fmtNum }, { renderSymptomSvg, renderZoneSilhouetteSvg }] =
-  await Promise.all([
-    import(`./live.js${_VERSION_QUERY}`),
-    import(`./physics.js${_VERSION_QUERY}`),
-    import(`./svgs.js${_VERSION_QUERY}`),
-  ]);
+const [
+  { esc },
+  { computeCalculatorState, fmtNum },
+  { renderSymptomSvg, renderZoneSilhouetteSvg },
+  {
+    renderDliChartSvg,
+    renderNightSpikeChartSvg,
+    renderPhaseProfileChartSvg,
+    renderSubstrateVwcChartSvg,
+    renderVpdHeatmapSvg,
+  },
+] = await Promise.all([
+  import(`./live.js${_VERSION_QUERY}`),
+  import(`./physics.js${_VERSION_QUERY}`),
+  import(`./svgs.js${_VERSION_QUERY}`),
+  import(`./charts.js${_VERSION_QUERY}`),
+]);
 
 export function renderAiCheckHtml(ctx, ai, t) {
   if (!ctx || !ctx.ai_task_entity || !ctx.entities?.status) return "";
@@ -138,10 +149,33 @@ export function renderDiagnosticsTab({
   return { html, zoneId: zone.id, symptomId: symptom.id, diagLiveHtml };
 }
 
-export function renderCalculatorsTab({ loc, inputs, activeCtx, hasLive }) {
+export function renderCalculatorsTab({ loc, inputs, activeCtx, hasLive, live = null }) {
   const t = loc.ui;
   const st = computeCalculatorState(inputs, loc, activeCtx);
   const { sep, isRev, metrics: m, mix } = st;
+  const dliChartHtml = renderDliChartSvg({
+    dli: st.dli,
+    targetBand: activeCtx?.targets?.dli,
+    liveDli: live?.dli,
+    sep,
+    t,
+  });
+  const vpdChartHtml = renderVpdHeatmapSvg({
+    airTemp: inputs.airTemp,
+    rh: inputs.rh,
+    leafOffset: inputs.leafOffset,
+    sep,
+    live,
+    t,
+  });
+  const nightChartHtml = renderNightSpikeChartSvg({
+    dayRh: inputs.rh,
+    nightRh: st.nightRh,
+    tentAh: st.tentAh,
+    roomAh: st.roomAh,
+    sep,
+    t,
+  });
   const tentSuffix = activeCtx?.name ? ` (${activeCtx.name})` : "";
   const liveToolbar = hasLive
     ? `
@@ -211,6 +245,7 @@ export function renderCalculatorsTab({ loc, inputs, activeCtx, hasLive }) {
                 : ""
             }
           </div>
+          <div data-chart-slot="dli">${dliChartHtml}</div>
         </div>
 
         <div class="panel-card">
@@ -257,6 +292,7 @@ export function renderCalculatorsTab({ loc, inputs, activeCtx, hasLive }) {
                 : ""
             }
           </div>
+          <div data-chart-slot="vpd">${vpdChartHtml}</div>
         </div>
 
         <div class="panel-card">
@@ -298,6 +334,7 @@ export function renderCalculatorsTab({ loc, inputs, activeCtx, hasLive }) {
             <span id="out-night-badge" class="badge ${st.nightState.cls}">${esc(st.nightState.text)}</span>
             <span id="out-intake-badge" class="badge ${st.intakeState.cls}">${esc(st.intakeState.text)}</span>
           </div>
+          <div data-chart-slot="night">${nightChartHtml}</div>
         </div>
 
         <div class="panel-card">
@@ -359,13 +396,16 @@ export function renderTargetsTab({
   lang,
   config,
   genetics,
+  phaseMetric = "vpd",
   phases,
   substrates,
+  live = null,
+  activePhaseOverride = null,
   targetsLiveHtml,
 }) {
   const t = loc.ui;
   const sep = loc.decimal_sep || ".";
-  const activePhase = config.active_phase || null;
+  const activePhase = activePhaseOverride || config.active_phase || null;
   const activeSub = config.active_substrate || null;
   const activeEntries = Array.isArray(config.active_entries)
     ? config.active_entries
@@ -492,11 +532,50 @@ export function renderTargetsTab({
     ? `<div class="hint" style="margin-top: 6px;">${esc(t.targets_akf_note)}</div>`
     : "";
 
+  const metricPills = [
+    { key: "vpd", label: t.chart_metric_vpd || "Leaf VPD" },
+    { key: "temp", label: t.chart_metric_temp || "Temp °C" },
+    { key: "rh", label: t.chart_metric_rh || "RH %" },
+    { key: "dli", label: t.chart_metric_dli || "DLI" },
+  ]
+    .map(
+      (m) =>
+        `<button type="button" class="mini-btn ${phaseMetric === m.key ? "active" : ""}" aria-pressed="${phaseMetric === m.key ? "true" : "false"}" data-chart-metric="${m.key}">${esc(m.label)}</button>`,
+    )
+    .join("");
+
+  const phaseChartHtml = renderPhaseProfileChartSvg({
+    phases,
+    metric: phaseMetric,
+    lang,
+    sep,
+    activePhase,
+    activeEntries,
+    live,
+    t,
+  });
+
+  const substrateChartHtml = renderSubstrateVwcChartSvg({
+    substrates,
+    lang,
+    sep,
+    activeSub,
+    activeEntries,
+    liveZones: live?.zones,
+    t,
+  });
+
   return `
       <div class="section-block">
         <div data-live-slot="targets-bar">${targetsLiveHtml}</div>
         ${deviationsHtml}
         <div class="targets-bar">
+          <div class="panel-title" style="margin-bottom: 0;">${esc(t.chart_phase_title || t.targets_phases)}</div>
+          <div class="preset-row" style="margin-bottom: 0;">${metricPills}</div>
+        </div>
+        ${phaseChartHtml}
+
+        <div class="targets-bar" style="margin-top: 14px;">
           <div class="panel-title">${esc(t.targets_phases)}</div>
           <div class="preset-row">
             <button type="button" class="mini-btn ${!isAuto ? "active" : ""}" aria-pressed="${!isAuto ? "true" : "false"}" data-genetics="photoperiod">${esc(t.targets_genetics_photo)}</button>
@@ -522,6 +601,7 @@ export function renderTargetsTab({
         ${akfNoteHtml}
 
         <div class="panel-title" style="margin-top: 16px;">${esc(t.targets_substrates)}</div>
+        ${substrateChartHtml}
         <div class="table-wrap">
           <table>
             <thead>
