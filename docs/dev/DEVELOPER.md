@@ -106,12 +106,13 @@ What the workflow does:
    Recorder sparklines.
 4. Captures 12 compact PNG views in **both** light and dark themes
    (`*-light.png` and `*-dark.png`, `1200×760` dashboard/config, `1200×1000`
-   Field Guide tabs, `1000×720` setup dialog) into [docs/images/](../images)
-   via Playwright: `dashboard-overview`, `dashboard-tent`,
-   `dashboard-lung-room`, `field-guide-diagnostics`,
-   `field-guide-calculators`, `field-guide-targets`, `field-guide-handbook`,
-   `field-guide-setup`, `integration-overview`, `device-growbox`,
-   `device-irrigation-zone`, and `setup-step1`.
+   Field Guide tabs, `1000×720` setup dialog) into
+   [docs/images/screenshots/](../images/screenshots) via Playwright and
+   losslessly optimizes them (`oxipng` / `optipng` if installed, else Pillow):
+   `dashboard-overview`, `dashboard-tent`, `dashboard-lung-room`,
+   `field-guide-diagnostics`, `field-guide-calculators`, `field-guide-targets`,
+   `field-guide-handbook`, `field-guide-setup`, `integration-overview`,
+   `device-growbox`, `device-irrigation-zone`, and `setup-step1`.
 
 All Home Assistant runtime files generated inside `tools/demo_config/` (such
 as `.storage/`, `home-assistant_v2.db`, and logs) are git-ignored.

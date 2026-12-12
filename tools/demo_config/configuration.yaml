@@ -183,13 +183,13 @@ template:
         unique_id: demo_tent_1_leak
         device_class: moisture
         state: "{{ is_state('input_boolean.tent_1_leak', 'on') }}"
-      - name: "Lung Room Window"
+      - name: "Window"
         unique_id: demo_lung_room_window
         device_class: window
         state: "{{ is_state('input_boolean.lung_room_window_open', 'on') }}"
 
   - light:
-      - name: "Tent 1 Grow Light"
+      - name: "Grow Light"
         unique_id: demo_tent_1_grow_light
         state: "{{ is_state('input_boolean.tent_1_light_on', 'on') }}"
         level: "{{ 204 if is_state('input_boolean.tent_1_light_on', 'on') else 0 }}"
@@ -207,7 +207,7 @@ template:
             entity_id: input_boolean.tent_1_light_on
 
   - fan:
-      - name: "Tent 1 Exhaust Fan"
+      - name: "Exhaust Fan"
         unique_id: demo_tent_1_exhaust_fan
         state: "{{ is_state('input_boolean.tent_1_exhaust_on', 'on') }}"
         percentage: "{{ 45 if is_state('input_boolean.tent_1_exhaust_on', 'on') else 0 }}"
@@ -223,7 +223,7 @@ template:
           action: input_boolean.turn_on
           target:
             entity_id: input_boolean.tent_1_exhaust_on
-      - name: "Tent 1 Circulation Fan"
+      - name: "Circulation Fan"
         unique_id: demo_tent_1_circulation_fan
         state: "{{ is_state('input_boolean.tent_1_circ_on', 'on') }}"
         percentage: "{{ 55 if is_state('input_boolean.tent_1_circ_on', 'on') else 0 }}"
@@ -255,7 +255,7 @@ template:
           action: input_boolean.turn_on
           target:
             entity_id: input_boolean.tent_2_exhaust_on
-      - name: "Lung Room Ventilation"
+      - name: "Room Ventilation"
         unique_id: demo_lung_room_ventilation
         state: "{{ is_state('input_boolean.lung_room_ventilation_on', 'on') }}"
         percentage: "{{ 40 if is_state('input_boolean.lung_room_ventilation_on', 'on') else 0 }}"
@@ -273,7 +273,7 @@ template:
             entity_id: input_boolean.lung_room_ventilation_on
 
   - switch:
-      - name: "Tent 1 Humidifier"
+      - name: "Humidifier"
         unique_id: demo_tent_1_humidifier
         state: "{{ is_state('input_boolean.tent_1_humidifier_on', 'on') }}"
         turn_on:
@@ -284,7 +284,7 @@ template:
           action: input_boolean.turn_off
           target:
             entity_id: input_boolean.tent_1_humidifier_on
-      - name: "Tent 1 Dehumidifier"
+      - name: "Dehumidifier"
         unique_id: demo_tent_1_dehumidifier
         state: "{{ is_state('input_boolean.tent_1_dehumidifier_on', 'on') }}"
         turn_on:
@@ -295,7 +295,7 @@ template:
           action: input_boolean.turn_off
           target:
             entity_id: input_boolean.tent_1_dehumidifier_on
-      - name: "Tent 1 Irrigation Pump"
+      - name: "Irrigation Pump"
         unique_id: demo_tent_1_irrigation_pump
         state: "{{ is_state('input_boolean.tent_1_irrigation_on', 'on') }}"
         turn_on:
@@ -306,7 +306,7 @@ template:
           action: input_boolean.turn_off
           target:
             entity_id: input_boolean.tent_1_irrigation_on
-      - name: "Lung Room Dehumidifier"
+      - name: "Room Dehumidifier"
         unique_id: demo_lung_room_dehumidifier
         state: "{{ is_state('input_boolean.lung_room_dehumidifier_on', 'on') }}"
         turn_on:

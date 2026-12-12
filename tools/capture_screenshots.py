@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import math
 import os
@@ -23,7 +24,7 @@ from playwright.sync_api import (  # pyright: ignore[reportMissingImports]
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEMO_CONFIG_DIR = REPO_ROOT / "tools" / "demo_config"
-OUTPUT_DIR = REPO_ROOT / "docs" / "images"
+OUTPUT_DIR = REPO_ROOT / "docs" / "images" / "screenshots"
 BASE_URL = "http://127.0.0.1:18123"
 CLIENT_ID = f"{BASE_URL}/"
 
@@ -312,11 +313,11 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
         "POST",
         f"/api/config/config_entries/flow/{flow1['flow_id']}",
         {
-            "grow_light": "light.tent_1_grow_light",
+            "grow_light": "light.grow_light",
             "lights_on_time": "06:00:00",
-            "exhaust_fan": "fan.tent_1_exhaust_fan",
+            "exhaust_fan": "fan.exhaust_fan",
             "carbon_filter_installed": True,
-            "circulation_fans": ["fan.tent_1_circulation_fan"],
+            "circulation_fans": ["fan.circulation_fan"],
             "advanced_exhaust": {
                 "exhaust_power_sensor": "sensor.tent_1_power",
             },
@@ -327,8 +328,8 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
         "POST",
         f"/api/config/config_entries/flow/{flow1['flow_id']}",
         {
-            "humidifier": "switch.tent_1_humidifier",
-            "dehumidifier": "switch.tent_1_dehumidifier",
+            "humidifier": "switch.humidifier",
+            "dehumidifier": "switch.dehumidifier",
             "operating_mode": "autopilot",
         },
         token=token,
@@ -399,9 +400,9 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
             "room_name": "Grow Room",
             "room_temp_sensors": ["sensor.lung_room_temperature"],
             "room_humidity_sensors": ["sensor.lung_room_humidity"],
-            "window_sensors": ["binary_sensor.lung_room_window"],
-            "room_ventilation_entity": "fan.lung_room_ventilation",
-            "room_dehumidifier": "switch.lung_room_dehumidifier",
+            "window_sensors": ["binary_sensor.window"],
+            "room_ventilation_entity": "fan.room_ventilation",
+            "room_dehumidifier": "switch.room_dehumidifier",
         },
         token=token,
     )
@@ -418,7 +419,7 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
         f"/api/config/config_entries/subentries/flow/{sub_irr['flow_id']}",
         {
             "zone_name": "Coco Drip Zone",
-            "irrigation_actuator": "switch.tent_1_irrigation_pump",
+            "irrigation_actuator": "switch.irrigation_pump",
             "substrate_type": "coco_rockwool",
             "irrigation_mode": "moisture_autopilot",
             "soil_moisture_sensor": "sensor.tent_1_soil_moisture",
@@ -668,7 +669,7 @@ def _capture_theme(
     page.screenshot(path=str(OUTPUT_DIR / f"dashboard-overview-{mode}.png"))
 
     # 2) Dashboard: Flower Tent 1 Cockpit
-    page.goto(f"{BASE_URL}/kraut-control/flower-tent-1")
+    page.goto(f"{BASE_URL}/kraut-control/flower_tent_1")
     page.locator("hui-view, hui-sections-view").first.wait_for(timeout=20000)
     _settle_ui(page, 1800)
     page.screenshot(path=str(OUTPUT_DIR / f"dashboard-tent-{mode}.png"))
@@ -765,6 +766,60 @@ def _capture_theme(
     return device_map
 
 
+def _optimize_png(path: Path) -> tuple[int, int]:
+    """Losslessly shrink a PNG in-place via oxipng/optipng if installed, else Pillow."""
+    before = path.stat().st_size
+
+    oxipng = shutil.which("oxipng")
+    if oxipng:
+        subprocess.run(
+            [oxipng, "-o", "4", "--strip", "safe", "--quiet", str(path)],
+            check=False,
+            capture_output=True,
+        )
+        return before, path.stat().st_size
+
+    optipng = shutil.which("optipng")
+    if optipng:
+        subprocess.run(
+            [optipng, "-o2", "-quiet", str(path)],
+            check=False,
+            capture_output=True,
+        )
+        return before, path.stat().st_size
+
+    from PIL import Image  # pyright: ignore[reportMissingImports]
+
+    with Image.open(path) as img:
+        buf = io.BytesIO()
+        img.save(buf, format="PNG", optimize=True, compress_level=9)
+        data = buf.getvalue()
+    if len(data) < before:
+        path.write_bytes(data)
+
+    return before, path.stat().st_size
+
+
+def _optimize_screenshots(directory: Path = OUTPUT_DIR) -> None:
+    """Optimize all generated light/dark PNG screenshots in ``directory``."""
+    targets = sorted(
+        p for p in directory.glob("*.png") if p.name.endswith(("-light.png", "-dark.png"))
+    )
+    if not targets:
+        return
+    total_before = 0
+    total_after = 0
+    for png in targets:
+        b, a = _optimize_png(png)
+        total_before += b
+        total_after += a
+    saved_pct = (100.0 * (total_before - total_after) / total_before) if total_before else 0.0
+    print(
+        f"Optimized {len(targets)} PNGs: "
+        f"{total_before / 1024:.0f} KB -> {total_after / 1024:.0f} KB (-{saved_pct:.0f}%)"
+    )
+
+
 def _capture_all(tokens: dict[str, Any]) -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -786,8 +841,14 @@ def _capture_all(tokens: dict[str, Any]) -> None:
 
         browser.close()
 
+    _optimize_screenshots(OUTPUT_DIR)
+
 
 def main() -> int:
+    if "--optimize-only" in sys.argv[1:]:
+        _optimize_screenshots(OUTPUT_DIR)
+        return 0
+
     hass_bin = Path(sys.executable).parent / "hass"
     if not hass_bin.exists():
         print(f"ERROR: hass binary not found at {hass_bin}", file=sys.stderr)
@@ -816,14 +877,14 @@ def main() -> int:
             [
                 "sensor.tent_1_temperature",
                 "sensor.tent_1_humidity",
-                "light.tent_1_grow_light",
-                "fan.tent_1_exhaust_fan",
-                "switch.tent_1_humidifier",
-                "switch.tent_1_dehumidifier",
-                "switch.tent_1_irrigation_pump",
+                "light.grow_light",
+                "fan.exhaust_fan",
+                "switch.humidifier",
+                "switch.dehumidifier",
+                "switch.irrigation_pump",
                 "sensor.lung_room_temperature",
-                "binary_sensor.lung_room_window",
-                "fan.lung_room_ventilation",
+                "binary_sensor.window",
+                "fan.room_ventilation",
             ],
         )
         print("Creating demo hops camera...")
