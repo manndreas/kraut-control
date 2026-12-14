@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -665,11 +664,10 @@ def test_field_guide_card_fallback_data_matches_python_profiles() -> None:
     assert "https://github.com/sponsors/manndreas" in card_ts
     assert "https://ko-fi.com/manndreas" in card_ts
 
-    # Run native Node.js unit tests for field_guide ES modules (mandatory in CI)
+    # Run Node.js Lit unit tests when node_modules is installed locally
+    # (the dedicated CI `Frontend JS` job installs dependencies via `npm ci` and enforces this).
     node_bin = shutil.which("node")
-    if node_bin is None:
-        assert not os.environ.get("CI"), "Node.js must be available in CI to run JS unit tests"
-    else:
+    if node_bin is not None and (_REPO_ROOT / "node_modules").is_dir():
         proc = subprocess.run(
             [node_bin, "--test", str(Path(__file__).with_name("test_field_guide_js.mjs"))],
             capture_output=True,
