@@ -69,6 +69,7 @@ _ROLE_ICONS: Final[dict[str, str]] = {
 _KIND_ICONS: Final[dict[str, str]] = {
     "safety": "mdi:alert-octagon-outline",
     "manual_hold": "mdi:hand-back-left-outline",
+    "actuator_exclusion": "mdi:pause-circle-outline",
     "phase_change": "mdi:sprout-outline",
     "maintenance": "mdi:wrench-clock",
     "resume_autopilot": "mdi:play-circle-outline",
@@ -335,6 +336,20 @@ def format_activity_message(data: dict[str, Any], *, language: str | None) -> st
         return t(
             lang, "logbook.templates.manual_hold", target=target, detail=data.get("detail", "")
         )
+    if kind == "actuator_exclusion":
+        target = (
+            _role_label(lang, data.get("role"))
+            if data.get("role")
+            else str(data.get("target_entity_id", "actuator"))
+        )
+        if reason_key == "actuator_resumed":
+            return t(lang, "logbook.templates.actuator_resumed", target=target)
+        detail = str(data.get("detail") or "")
+        if detail and detail != "indefinite":
+            return t(
+                lang, "logbook.templates.actuator_excluded_timed", target=target, detail=detail
+            )
+        return t(lang, "logbook.templates.actuator_excluded_indefinite", target=target)
     if kind == "safety":
         reason_text = _reason_label(lang, reason_key)
         base = t(lang, "logbook.templates.safety", reason=reason_text)

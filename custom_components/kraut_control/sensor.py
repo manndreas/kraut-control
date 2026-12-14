@@ -101,6 +101,26 @@ def _calibrated_nominal_ppfd(coord: KrautControlCoordinator) -> float | None:
     return None
 
 
+def _has_grow_light(coord: KrautControlCoordinator) -> bool:
+    return bool(coord.entry.data.get(CONF_GROW_LIGHT))
+
+
+def _next_light_transition_attributes(data: GrowboxCoordinatorData) -> Mapping[str, Any]:
+    targets = data.snapshot.targets
+    if targets.lock_light_off or targets.hours_on <= 0.0:
+        next_state = "continuous_dark"
+    elif targets.hours_on >= 24.0:
+        next_state = "continuous_light"
+    else:
+        next_state = "off" if data.result.is_lights_on else "on"
+    return {
+        "next_state": next_state,
+        "hours_on": targets.hours_on,
+        "hours_off": targets.hours_off,
+        "dark_period_light_leak_guard": targets.dark_period_light_leak_guard,
+    }
+
+
 def _has_dli_source(coord: KrautControlCoordinator) -> bool:
     if coord.entry.options.get(CONF_PPFD_SENSOR):
         return True
@@ -164,6 +184,10 @@ def _status_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any
     for room_act_id, room_until in sorted(data.room_manual_holds.items()):
         if room_until > now and room_act_id not in held_actuators:
             held_actuators.append(room_act_id)
+    excluded_actuators = [a.actuator_id for a in data.snapshot.actuators if a.excluded]
+    for room_act_id in sorted(data.room_exclusions):
+        if room_act_id not in excluded_actuators:
+            excluded_actuators.append(room_act_id)
     lang = normalize_language(getattr(coord.hass.config, "language", "en"))
     reason_key = data.result.reason_key
     return {
@@ -181,6 +205,11 @@ def _status_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any
         "manual_override_active": bool(held_actuators),
         "manual_override_actuators": held_actuators,
         "manual_override_names": [_friendly_entity_name(coord.hass, eid) for eid in held_actuators],
+        "excluded_actuators_count": len(excluded_actuators),
+        "excluded_actuators": excluded_actuators,
+        "excluded_actuator_names": [
+            _friendly_entity_name(coord.hass, eid) for eid in excluded_actuators
+        ],
         "safety_events": [ev.code for ev in data.result.safety_events],
     }
 
@@ -332,6 +361,15 @@ GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
         device_class=SensorDeviceClass.TIMESTAMP,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=_manual_hold_max_until,
+    ),
+    KrautControlSensorDescription(
+        key="next_light_transition",
+        translation_key="next_light_transition",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        capability_fn=_has_grow_light,
+        value_fn=lambda d: d.result.next_light_transition_utc,
+        extra_attrs_fn=_next_light_transition_attributes,
     ),
     # Run & phase day counters + diagnostics
     KrautControlSensorDescription(

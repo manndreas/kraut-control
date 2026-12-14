@@ -394,6 +394,8 @@ class ActuatorStateSnapshot:
     level_pct: float | None = None
     power_w: float | None = None
     manual_hold_until: datetime | None = None
+    excluded: bool = False
+    excluded_until: datetime | None = None
     last_changed_at: datetime | None = None
     power_sensor_id: str | None = None
     power_sensor_shared: bool = False
@@ -590,6 +592,8 @@ class TickResult:
     lung_room_metrics: PsychrometricMetrics | None = None
     lung_room_demand: LungRoomDemand | None = None
     is_lights_on: bool = False
+    next_light_transition_utc: datetime | None = None
+    planned_commands: tuple[ActuatorCommand, ...] = ()
     drying_equilibrium_reached: bool = False
     curing_burp_container_ids: tuple[str, ...] = ()
     stability_breakdown: StabilityBreakdown | None = None

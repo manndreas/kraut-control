@@ -97,6 +97,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for `custom:kraut-control-field-guide-card`, and registered all three custom
   cards (`field-guide-card`, `phase-tip-card`, `report-download-card`) with
   previews in Home Assistant's Lovelace Card Picker (`window.customCards`).
+- **24-Hour Light Cycle Widget & `next_light_transition` Sensor:** Added the
+  zero-dependency Lit `custom:kraut-control-light-cycle-card` (embedded in each
+  growbox's **Lighting** section, as standalone `section: light_cycle`, and in
+  the Lovelace Card Picker) powered by `kraut_control/light_cycle` and a
+  capability-gated DST-safe `SensorDeviceClass.TIMESTAMP` sensor
+  `next_light_transition` — visualizing day/dark segments (including overnight
+  wrap), a live moving time marker, sunrise/sunset ramps, Pre-Dark Purge, quiet
+  hours, flowering dark-period guard status, `0/24` & `24/0` schedules, and the
+  next switch countdown.
+- **Live Regulated Devices Overview & Per-Device Exclusion:** Added
+  `custom:kraut-control-actuators-card` (dedicated **Regulated Devices** section,
+  `section: actuators`, and Lovelace Card Picker) backed by
+  `kraut_control/actuator_overview` and the new
+  `kraut_control.set_actuator_exclusion` service action — showing every managed
+  growbox, irrigation, and shared Lung-Room actuator (actual → target state,
+  localized reason, `P0`–`P4` priority, active manual holds, tap-for-`more-info`)
+  with 1-click timed (`30 min` / `2 h` / `24 h`) or indefinite (*Until resumed*)
+  exclusion persisted in the versioned `Store` (schema `v1.6`, synced across
+  tents sharing a Lung Room) while keeping `P0` emergency cutoffs (water leak,
+  `>= 43 °C` thermal shutoff, irrigation flood/pulse watchdogs) permanently
+  armed.
 
 ### Changed
 

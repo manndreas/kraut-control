@@ -225,6 +225,9 @@
       "manual_hold_ends_at": {
         "default": "mdi:hand-back-right-outline"
       },
+      "next_light_transition": {
+        "default": "mdi:sun-clock-outline"
+      },
       "phase_day": {
         "default": "mdi:calendar-today"
       },
@@ -306,6 +309,9 @@
     },
     "finish_run": {
       "service": "mdi:flag-checkered"
+    },
+    "set_actuator_exclusion": {
+      "service": "mdi:pause-circle-outline"
     },
     "set_phase_day": {
       "service": "mdi:calendar-edit"

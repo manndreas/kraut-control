@@ -109,6 +109,7 @@ Curing Guide](./DRYING_AND_CURING.md)):
 | `sensor` | **Grow run electricity cost** | Any power sensor linked or auto-discovered | `Grow run energy × electricity_price_per_kwh` in your Home Assistant currency. Attributes (`last_run_*`, `archived_runs_count`) also surface the latest archived run's ID, name, days, drying days, kWh, cost, and stability score after `finish_run` or `start_new_run`. |
 | `sensor` | **Maintenance pause ends** (`TIMESTAMP`) | Always | UTC timestamp when an active 30-minute Maintenance Pause expires (`unknown` when inactive); rendered as a live browser countdown without Recorder spam. |
 | `sensor` | **Manual hold ends** (`TIMESTAMP`) | Always | Latest UTC expiry timestamp across any tent or shared Lung-Room actuators currently in **Manual Hold** (`unknown` when inactive). |
+| `sensor` | **Next light transition** (`TIMESTAMP`) | Grow light linked | Exact DST-safe UTC timestamp of the next scheduled grow-light switch (`unknown` during `0/24` drying/curing or `24/0` continuous light); attributes expose `next_state` (`on`, `off`, `continuous_dark`, `continuous_light`), `hours_on`, `hours_off`, and `dark_period_light_leak_guard`. |
 | `binary_sensor` | **Condensation / mold risk** | Always | Turns `on` when `Leaf dew-point spread` drops below the phase safety margin or RH exceeds the phase hard mold ceiling. |
 | `binary_sensor` | **Flowering dark-period light leak** | Tent door sensor linked | Turns `on` immediately if the tent door opens during a photoperiod flowering dark period without **Maintenance pause** active. |
 | `binary_sensor` | **Sensor fusion degraded** | Always | Turns `on` (after the `90 s` startup grace window) when a primary tent temperature/humidity probe is unavailable or rejected as a physical outlier. |
@@ -129,10 +130,16 @@ context and places **only that actuator** into a timed **Manual Hold** (default
   Zigbee, or Modbus devices do not trigger false overrides.
 - Active manual holds on both tent actuators and shared Lung-Room actuators
   appear in **Manual hold ends** (`manual_hold_ends_at`) and the controller
-  status `manual_override_actuators` attribute.
+  status `manual_override_actuators` / `manual_override_names` attributes;
+  explicitly paused/excluded actuators appear in `excluded_actuators`,
+  `excluded_actuator_names`, and `excluded_actuators_count` (and in the
+  **Regulated Devices** card).
 - Critical `P0` / `P1` safety interlocks (water leak, thermal shutoff, late-flower
-  mold ceiling) always override a manual hold.
-- Press **Resume autopilot** at any time to hand control back immediately.
+  mold ceiling) always override a manual hold; for explicitly excluded devices,
+  `P1`–`P4` routine actions are paused while **`P0` emergency cutoffs** (water
+  leak, `>= 43 °C` thermal shutoff, irrigation flood/pulse watchdogs) stay armed.
+- Press **Resume autopilot** at any time to clear maintenance pauses, manual
+  holds, and explicit exclusions in one click.
 
 ## Grow Run Lifecycle & Multi-Run History
 
@@ -279,6 +286,25 @@ truth.
   `media-source://kraut_control/ai_upload/<token>` and are deleted immediately
   in a `finally:` block as soon as the analysis finishes or fails. User photos
   are independent of the tent camera's flowering dark-period guard.
+
+### `kraut_control.set_actuator_exclusion`
+
+Temporarily or indefinitely excludes one managed growbox, irrigation, or shared
+Lung-Room actuator from routine automation (`P1`–`P4`), or resumes automatic
+control immediately (persisted across Home Assistant restarts in the versioned
+`Store` and synced across tents sharing the same Lung Room). `P0` emergency
+shutoffs (water leak, `>= 43 °C` thermal cutoff, irrigation flood/pulse
+watchdogs) always remain active.
+
+- **Target:** Growbox entity, device, area, floor, or label
+- **`actuator_entity_id`** *(required entity ID)*: Managed growbox, irrigation,
+  or linked Lung-Room actuator entity ID.
+- **`excluded`** *(optional, default `true`)*: `true` to exclude the actuator
+  from routine control; `false` to resume Autopilot immediately (also clears
+  any active manual hold on that actuator).
+- **`duration_minutes`** *(optional number, `1..43200`)*: Optional exclusion
+  duration in minutes. Leave omitted when `excluded: true` to pause until
+  manually re-enabled.
 
 ### `kraut_control.export_dashboard_config`
 

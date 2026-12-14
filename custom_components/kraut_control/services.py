@@ -53,6 +53,7 @@ from .const import (
     SERVICE_EXPORT_DASHBOARD_CONFIG,
     SERVICE_EXPORT_RUN_DATA,
     SERVICE_FINISH_RUN,
+    SERVICE_SET_ACTUATOR_EXCLUSION,
     SERVICE_SET_PHASE_DAY,
     SERVICE_START_NEW_RUN,
 )
@@ -88,6 +89,9 @@ ATTR_FOCUS: Final = "focus"
 ATTR_INCLUDE_CAMERA: Final = "include_camera"
 ATTR_INCLUDE_SECTIONS: Final = "include_sections"
 ATTR_ATTACHMENTS: Final = "attachments"
+ATTR_ACTUATOR_ENTITY_ID: Final = "actuator_entity_id"
+ATTR_EXCLUDED: Final = "excluded"
+ATTR_DURATION_MINUTES: Final = "duration_minutes"
 
 _AI_ATTACHMENT_SCHEMA: Final = vol.Schema(
     {
@@ -163,6 +167,17 @@ _CAPTURE_SNAPSHOT_FIELDS: VolDictType = {
     vol.Optional(ATTR_ALLOW_DARK, default=False): cv.boolean,
 }
 CAPTURE_SNAPSHOT_SCHEMA: Final = vol.Schema(_CAPTURE_SNAPSHOT_FIELDS)
+
+_SET_ACTUATOR_EXCLUSION_FIELDS: VolDictType = {
+    **cv.TARGET_SERVICE_FIELDS,
+    vol.Required(ATTR_ACTUATOR_ENTITY_ID): cv.entity_id,
+    vol.Optional(ATTR_EXCLUDED, default=True): cv.boolean,
+    vol.Optional(ATTR_DURATION_MINUTES): vol.All(
+        vol.Coerce(float),
+        vol.Range(min=1.0, max=43200.0),
+    ),
+}
+SET_ACTUATOR_EXCLUSION_SCHEMA: Final = vol.Schema(_SET_ACTUATOR_EXCLUSION_FIELDS)
 
 
 def _resolve_target_coordinators(
@@ -554,6 +569,19 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
     return multi_resp
 
 
+async def _handle_set_actuator_exclusion(hass: HomeAssistant, call: ServiceCall) -> None:
+    actuator_id = str(call.data[ATTR_ACTUATOR_ENTITY_ID]).strip()
+    excluded = bool(call.data.get(ATTR_EXCLUDED, True))
+    raw_duration = call.data.get(ATTR_DURATION_MINUTES)
+    duration_minutes = float(raw_duration) if raw_duration is not None else None
+    for coord in _resolve_target_coordinators(hass, call):
+        await coord.async_set_actuator_exclusion(
+            actuator_id,
+            excluded=excluded,
+            duration_minutes=duration_minutes,
+        )
+
+
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
     """Register domain-level KrautControl service actions idempotently."""
@@ -605,4 +633,10 @@ def async_setup_services(hass: HomeAssistant) -> None:
         partial(_handle_analyze_growbox, hass),
         schema=ANALYZE_GROWBOX_SCHEMA,
         supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SET_ACTUATOR_EXCLUSION,
+        partial(_handle_set_actuator_exclusion, hass),
+        schema=SET_ACTUATOR_EXCLUSION_SCHEMA,
     )

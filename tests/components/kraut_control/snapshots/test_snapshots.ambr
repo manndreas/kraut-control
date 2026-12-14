@@ -253,7 +253,28 @@
           'relative_humidity_pct': 48.0,
           'saturation_vapor_pressure_air_kpa': 2.4819,
         }),
+        'next_light_transition_utc': '2026-12-09T14:00:00+00:00',
         'next_wakeup_utc': '2026-12-09T12:00:30+00:00',
+        'planned_commands': list([
+          dict({
+            'actuator_id': 'light.snap_led',
+            'level_pct': 0.0,
+            'preset_mode': None,
+            'priority': 3,
+            'reason_key': 'dark_period',
+            'role': 'grow_light',
+            'turn_on': False,
+          }),
+          dict({
+            'actuator_id': 'fan.snap_exhaust',
+            'level_pct': 82.8,
+            'preset_mode': None,
+            'priority': 3,
+            'reason_key': 'passive_exhaust_modulation',
+            'role': 'exhaust_fan',
+            'turn_on': True,
+          }),
+        ]),
         'reason_key': 'passive_exhaust_cooling',
         'safety_events': list([
         ]),
@@ -283,6 +304,8 @@
         'actuators': list([
           dict({
             'actuator_id': 'light.snap_led',
+            'excluded': False,
+            'excluded_until': None,
             'is_on': True,
             'last_changed_at': '2026-12-09T12:00:00+00:00',
             'level_pct': 100.0,
@@ -294,6 +317,8 @@
           }),
           dict({
             'actuator_id': 'fan.snap_exhaust',
+            'excluded': False,
+            'excluded_until': None,
             'is_on': True,
             'last_changed_at': '2026-12-09T12:00:00+00:00',
             'level_pct': 35.0,
@@ -305,6 +330,8 @@
           }),
           dict({
             'actuator_id': 'valve.snap_pot1',
+            'excluded': False,
+            'excluded_until': None,
             'is_on': False,
             'last_changed_at': '2026-12-09T12:00:00+00:00',
             'level_pct': 0.0,
@@ -484,6 +511,8 @@
         }),
         'drying_equilibrium_hours': 0.0,
         'energy_kwh_current_run': 0.0,
+        'excluded_actuators': dict({
+        }),
         'flower_started_at': '2026-11-19T12:00:00+00:00',
         'inspection_light_until': None,
         'irrigation_zones': dict({
@@ -1095,6 +1124,16 @@
                 'type': 'heading',
               }),
               dict({
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
+                'growbox': 'Snapshot Growbox',
+                'language': 'en',
+                'show_header': False,
+                'type': 'custom:kraut-control-light-cycle-card',
+              }),
+              dict({
                 'entity': 'light.snap_led',
                 'grid_options': dict({
                   'columns': 'full',
@@ -1188,6 +1227,27 @@
                 }),
                 'name': 'Quiet hours',
                 'type': 'tile',
+              }),
+            ]),
+            'type': 'grid',
+          }),
+          dict({
+            'cards': list([
+              dict({
+                'heading': 'Regulated Devices',
+                'heading_style': 'title',
+                'icon': 'mdi:devices',
+                'type': 'heading',
+              }),
+              dict({
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
+                'growbox': 'Snapshot Growbox',
+                'language': 'en',
+                'show_header': False,
+                'type': 'custom:kraut-control-actuators-card',
               }),
             ]),
             'type': 'grid',
@@ -5277,6 +5337,11 @@
       'active_priority': 'P3_AGRONOMIC_TARGET',
       'advisor_recommendation': None,
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'enum',
+      'excluded_actuator_names': list([
+      ]),
+      'excluded_actuators': list([
+      ]),
+      'excluded_actuators_count': 0,
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Controller status',
       'inspection_light_active': False,
       'inspection_light_ends_at': None,
@@ -5828,6 +5893,61 @@
     'last_reported': <ANY>,
     'last_updated': <ANY>,
     'state': 'unknown',
+  })
+# ---
+# name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_next_light_transition-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kraut_control', '01KRAUTSNAPSHOTENTRY000000')]>,
+    'disabled_by': None,
+    'domain': 'sensor',
+    'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
+    'entity_id': 'sensor.snapshot_growbox_next_light_transition',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Next light transition',
+    'options': dict({
+    }),
+    'original_device_class': <SensorDeviceClass.TIMESTAMP: 'timestamp'>,
+    'original_icon': None,
+    'original_name': 'Next light transition',
+    'platform': 'kraut_control',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'next_light_transition',
+    'unique_id': '01KRAUTSNAPSHOTENTRY000000_next_light_transition',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_next_light_transition-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      'dark_period_light_leak_guard': True,
+      <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'timestamp',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Next light transition',
+      'hours_off': 12.0,
+      'hours_on': 12.0,
+      'next_state': 'on',
+    }),
+    'context': <ANY>,
+    'entity_id': 'sensor.snapshot_growbox_next_light_transition',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': '2026-12-09T14:00:00+00:00',
   })
 # ---
 # name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_phase_day-entry]

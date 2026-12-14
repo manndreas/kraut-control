@@ -121,6 +121,7 @@ class ManualOverrideTracker:
         self._convergence_checks: dict[str, Callable[[], bool]] = {}
         self._pending_echo_by_entity: dict[str, _PendingEcho] = {}
         self._holds_until_utc: dict[str, datetime] = {}
+        self._excluded_until_utc: dict[str, datetime | None] = {}
         self._started_monotonic: float | None = None
         self._unsub_state: CALLBACK_TYPE | None = None
 
@@ -256,6 +257,67 @@ class ManualOverrideTracker:
         else:
             self._holds_until_utc.pop(actuator_id, None)
 
+    def set_exclusion(self, actuator_id: str, until_utc: datetime | None) -> None:
+        """Exclude ``actuator_id`` from routine control until ``until_utc`` (or indefinitely)."""
+        self._excluded_until_utc[actuator_id] = until_utc
+        self._holds_until_utc.pop(actuator_id, None)
+
+    def clear_exclusion(self, actuator_id: str | None = None) -> None:
+        """Remove explicit exclusion for one actuator or all actuators."""
+        if actuator_id is None:
+            self._excluded_until_utc.clear()
+        else:
+            self._excluded_until_utc.pop(actuator_id, None)
+
+    def exclusion_state(
+        self,
+        actuator_id: str,
+        *,
+        now_utc: datetime | None = None,
+    ) -> tuple[bool, datetime | None]:
+        """Return ``(is_excluded, until_utc_or_none)`` while pruning expired exclusions."""
+        if actuator_id not in self._excluded_until_utc:
+            return False, None
+        until = self._excluded_until_utc[actuator_id]
+        if until is None:
+            return True, None
+        current = dt_util.utcnow() if now_utc is None else now_utc
+        if until <= current:
+            self._excluded_until_utc.pop(actuator_id, None)
+            return False, None
+        return True, until
+
+    def is_excluded(self, actuator_id: str, *, now_utc: datetime | None = None) -> bool:
+        """Return True if ``actuator_id`` is explicitly excluded from routine control."""
+        excluded, _ = self.exclusion_state(actuator_id, now_utc=now_utc)
+        return excluded
+
+    def active_exclusions(
+        self,
+        *,
+        now_utc: datetime | None = None,
+    ) -> dict[str, datetime | None]:
+        """Return all active ``{actuator_id: until_utc | None}`` exclusions, pruning expired ones."""
+        current = dt_util.utcnow() if now_utc is None else now_utc
+        active: dict[str, datetime | None] = {}
+        for actuator_id in list(self._excluded_until_utc):
+            excluded, until = self.exclusion_state(actuator_id, now_utc=current)
+            if excluded:
+                active[actuator_id] = until
+        return active
+
+    def restore_exclusions(
+        self,
+        exclusions: Mapping[str, datetime | None],
+        *,
+        now_utc: datetime | None = None,
+    ) -> None:
+        """Restore indefinite and unexpired timed exclusions from persisted storage."""
+        current = dt_util.utcnow() if now_utc is None else now_utc
+        for actuator_id, until in exclusions.items():
+            if until is None or until > current:
+                self._excluded_until_utc[actuator_id] = until
+
     @callback
     def _async_handle_state_change(self, event: Event[EventStateChangedData]) -> None:
         """Inspect state transitions to detect genuine human or external overrides."""
@@ -301,9 +363,12 @@ class ManualOverrideTracker:
                 if pending.expected_states is None or new_state.state in pending.expected_states:
                     return
 
-        until = dt_util.utcnow() + timedelta(minutes=self._hold_minutes)
+        now_utc = dt_util.utcnow()
+        until = now_utc + timedelta(minutes=self._hold_minutes)
         recorded = False
         for actuator_id in self._entity_to_actuators.get(entity_id, ()):
+            if self.is_excluded(actuator_id, now_utc=now_utc):
+                continue
             if ctx.user_id is None:
                 check_fn = self._convergence_checks.get(actuator_id)
                 if check_fn is not None and check_fn():

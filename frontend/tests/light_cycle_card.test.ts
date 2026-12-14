@@ -1,0 +1,228 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import type { HomeAssistant, LightCyclePayload } from "../src/types.ts";
+import { settle, setupDom } from "./dom_helper.ts";
+
+setupDom();
+
+const {
+  KrautControlLightCycleCard,
+  splitIntervalSegments,
+  splitWindowSegments,
+  computeLightCycleGeometry,
+  formatCountdownMinutes,
+  computeLiveLocalMinutes,
+  computeMinutesUntilTransition,
+} = await import("../src/cards/light-cycle-card.ts");
+
+test("light cycle pure geometry handles normal, overnight wrap, 0/24, 24/0, and countdowns", () => {
+  assert.deepEqual(splitIntervalSegments(600, 720), [
+    { startMin: 600, endMin: 1320 },
+  ]);
+  // Overnight wrap: 20:00 (1200) for 12h (720 min) -> [1200..1440] + [0..480]
+  assert.deepEqual(splitIntervalSegments(1200, 720), [
+    { startMin: 1200, endMin: 1440 },
+    { startMin: 0, endMin: 480 },
+  ]);
+  assert.deepEqual(splitIntervalSegments(0, 1440), [
+    { startMin: 0, endMin: 1440 },
+  ]);
+  assert.deepEqual(splitIntervalSegments(0, 0), []);
+  assert.deepEqual(splitWindowSegments(1320, 420), [
+    { startMin: 1320, endMin: 1440 },
+    { startMin: 0, endMin: 420 },
+  ]);
+
+  const geom = computeLightCycleGeometry({
+    found: true,
+    language: "en",
+    mode: "normal",
+    is_dimmable: true,
+    lights_on_minutes: 1200,
+    hours_on: 12,
+    sunrise_ramp_minutes: 20,
+    sunset_ramp_minutes: 20,
+    pre_dark_purge_minutes: 20,
+    quiet_hours_enabled: true,
+    quiet_hours_start_minutes: 1320,
+    quiet_hours_end_minutes: 420,
+  });
+  assert.equal(geom.litSegments.length, 2);
+  assert.equal(geom.sunriseSegments.length, 1);
+  assert.equal(geom.sunsetSegments.length, 1);
+  assert.equal(geom.purgeSegments.length, 1);
+  assert.equal(geom.quietSegments.length, 2);
+
+  const darkGeom = computeLightCycleGeometry({
+    found: true,
+    language: "en",
+    mode: "continuous_dark",
+  });
+  assert.equal(darkGeom.litSegments.length, 0);
+
+  const contGeom = computeLightCycleGeometry({
+    found: true,
+    language: "en",
+    mode: "continuous_light",
+  });
+  assert.deepEqual(contGeom.litSegments, [{ startMin: 0, endMin: 1440 }]);
+
+  assert.equal(formatCountdownMinutes(18), "18 min");
+  assert.equal(formatCountdownMinutes(120), "2 h");
+  assert.equal(formatCountdownMinutes(635), "10 h 35 min");
+
+  const baseUtc = "2026-06-01T10:00:00+00:00";
+  const nowMs = Date.parse("2026-06-01T10:30:00+00:00");
+  assert.equal(
+    computeLiveLocalMinutes(
+      {
+        found: true,
+        language: "en",
+        server_now_utc: baseUtc,
+        server_local_minutes: 720,
+      },
+      nowMs,
+    ),
+    750,
+  );
+  assert.equal(
+    computeMinutesUntilTransition(
+      {
+        found: true,
+        language: "en",
+        mode: "normal",
+        next_transition_utc: "2026-06-01T12:00:00+00:00",
+      },
+      nowMs,
+    ),
+    90,
+  );
+  assert.equal(
+    computeMinutesUntilTransition(
+      { found: true, language: "en", mode: "continuous_dark" },
+      nowMs,
+    ),
+    null,
+  );
+});
+
+test("Lit Light Cycle card hydrates via WS and renders 24h SVG, flowering guard, 0/24 & 24/0", async () => {
+  assert.ok(customElements.get("kraut-control-light-cycle-card"));
+  assert.ok(
+    (window.customCards ?? []).some(
+      (c) => c.type === "kraut-control-light-cycle-card",
+    ),
+  );
+  assert.equal(
+    KrautControlLightCycleCard.getStubConfig().type,
+    "custom:kraut-control-light-cycle-card",
+  );
+
+  const payloads: LightCyclePayload[] = [
+    {
+      found: true,
+      language: "de",
+      entry_id: "e1",
+      growbox: "Blütezelt",
+      mode: "normal",
+      is_lights_on: false,
+      is_dimmable: true,
+      lights_on_time: "20:00",
+      lights_off_time: "08:00",
+      lights_on_minutes: 1200,
+      lights_off_minutes: 480,
+      hours_on: 12,
+      hours_off: 12,
+      next_transition_local: "20:00",
+      next_transition_action: "on",
+      minutes_until_transition: 252,
+      sunrise_ramp_minutes: 20,
+      sunset_ramp_minutes: 20,
+      pre_dark_purge_minutes: 20,
+      quiet_hours_enabled: true,
+      quiet_hours_start: "22:00",
+      quiet_hours_end: "07:00",
+      quiet_hours_start_minutes: 1320,
+      quiet_hours_end_minutes: 420,
+      dark_period_light_leak_guard: true,
+      phase_entity_id: "select.blutezelt_growth_phase",
+      status_entity_id: "sensor.blutezelt_controller_status",
+      server_local_minutes: 948,
+      labels: {
+        heading: "24h-Lichtzyklus",
+        dark_period_protected: "Dunkelphase geschützt",
+        lights_on_at: "Licht an um {time}",
+        in_duration: "in {duration}",
+        flowering_guard: "Blüte-Dunkelphasen-Schutz",
+        ramp_label: "Sonnenauf-/untergangs-Rampe",
+        purge_label: "Pre-Dark-Purge",
+        quiet_hours_label: "Nachtruhe",
+        continuous_dark: "Dauerhaft dunkel (0/24) — kein Schaltzeitpunkt",
+      },
+    },
+    {
+      found: true,
+      language: "de",
+      entry_id: "e1",
+      growbox: "Blütezelt",
+      mode: "continuous_dark",
+      is_lights_on: false,
+      hours_on: 0,
+      hours_off: 24,
+      phase_entity_id: "select.blutezelt_growth_phase",
+      status_entity_id: "sensor.blutezelt_controller_status",
+      server_local_minutes: 950,
+      labels: {
+        heading: "24h-Lichtzyklus",
+        continuous_dark: "Dauerhaft dunkel (0/24) — kein Schaltzeitpunkt",
+      },
+    },
+  ];
+
+  let callIdx = 0;
+  const hass: HomeAssistant = {
+    language: "de",
+    states: {
+      "select.blutezelt_growth_phase": { state: "early_flower" },
+      "sensor.blutezelt_controller_status": {
+        state: "optimal",
+        attributes: { is_lights_on: false },
+      },
+    },
+    callWS: async <T,>(_msg: Record<string, unknown>): Promise<T> =>
+      payloads[Math.min(callIdx++, payloads.length - 1)] as T,
+  };
+
+  const el = document.createElement(
+    "kraut-control-light-cycle-card",
+  ) as InstanceType<typeof KrautControlLightCycleCard>;
+  document.body.appendChild(el);
+  el.setConfig({ growbox: "Blütezelt", show_header: true });
+  el.hass = hass;
+  await settle(el);
+
+  const root = el.shadowRoot!;
+  assert.ok(root.querySelector("svg.lc-svg"));
+  assert.ok(root.textContent!.includes("Dunkelphase geschützt (12/12)"));
+  assert.ok(root.textContent!.includes("Licht an um 20:00"));
+  assert.ok(root.textContent!.includes("4 h 12 min"));
+  assert.ok(root.textContent!.includes("Blüte-Dunkelphasen-Schutz"));
+  assert.ok(root.textContent!.includes("Nachtruhe"));
+
+  // Phase changes to drying -> card automatically refetches and shows 0/24 message
+  el.hass = {
+    ...hass,
+    states: {
+      "select.blutezelt_growth_phase": { state: "drying" },
+      "sensor.blutezelt_controller_status": {
+        state: "optimal",
+        attributes: { is_lights_on: false },
+      },
+    },
+  };
+  await settle(el);
+  assert.ok(root.textContent!.includes("Dauerhaft dunkel (0/24)"));
+
+  el.remove();
+});

@@ -917,9 +917,15 @@ def build_section_config(
             entity_reg, entry, labels=labels, language=resolved_lang
         )
     elif section_key == "lighting":
-        built = _build_lighting_section(entity_reg, entry, labels=labels)
+        built = _build_lighting_section(
+            entity_reg, entry, name=name, labels=labels, language=resolved_lang
+        )
+    elif section_key == "light_cycle":
+        built = _build_light_cycle_section(entry, name=name, labels=labels, language=resolved_lang)
     elif section_key == "airflow":
         built = _build_airflow_section(entity_reg, entry, labels=labels)
+    elif section_key == "actuators":
+        built = _build_actuators_section(entry, name=name, labels=labels, language=resolved_lang)
     elif section_key == "irrigation":
         built = _build_irrigation_section(entity_reg, entry, labels=labels)
     elif section_key == "drying_curing":
@@ -1875,12 +1881,23 @@ def _build_lighting_section(
     entity_reg: er.EntityRegistry,
     entry: KrautControlConfigEntry,
     *,
+    name: str,
     labels: dict[str, str],
+    language: str,
 ) -> dict[str, Any] | None:
-    """Build capability-gated Lighting section (grow light, mode, max intensity, DLI badge)."""
+    """Build capability-gated Lighting section (24h cycle bar, grow light, mode, intensity, DLI)."""
     light_cards: list[dict[str, Any]] = []
     raw_light = entry.data.get(CONF_GROW_LIGHT)
     if isinstance(raw_light, str) and raw_light.strip():
+        light_cards.append(
+            {
+                "type": "custom:kraut-control-light-cycle-card",
+                "growbox": name,
+                "language": language,
+                "show_header": False,
+                "grid_options": {"columns": "full", "rows": "auto"},
+            }
+        )
         light_cards.append(_external_entity_tile(raw_light.strip(), columns="full"))
     light_cards.extend(
         _tile_if_present(
@@ -1914,6 +1931,68 @@ def _build_lighting_section(
     if dli_badges:
         light_heading["badges"] = dli_badges
     return {"type": "grid", "cards": [light_heading, *light_cards]}
+
+
+def _build_light_cycle_section(
+    entry: KrautControlConfigEntry,
+    *,
+    name: str,
+    labels: dict[str, str],
+    language: str,
+) -> dict[str, Any] | None:
+    """Build a standalone 24-hour Light Cycle section for custom user dashboards."""
+    raw_light = entry.data.get(CONF_GROW_LIGHT)
+    if not (isinstance(raw_light, str) and raw_light.strip()):
+        return None
+    return {
+        "type": "grid",
+        "cards": [
+            {
+                "type": "heading",
+                "heading": labels["light_cycle"],
+                "heading_style": "title",
+                "icon": "mdi:sun-clock-outline",
+            },
+            {
+                "type": "custom:kraut-control-light-cycle-card",
+                "growbox": name,
+                "language": language,
+                "show_header": False,
+                "grid_options": {"columns": "full", "rows": "auto"},
+            },
+        ],
+    }
+
+
+def _build_actuators_section(
+    entry: KrautControlConfigEntry,
+    *,
+    name: str,
+    labels: dict[str, str],
+    language: str,
+) -> dict[str, Any] | None:
+    """Build Live Regulated Devices & Exclusion section when any actuators are managed."""
+    coord = entry.runtime_data.coordinator
+    if not coord.adapters and not coord.room_adapters:
+        return None
+    return {
+        "type": "grid",
+        "cards": [
+            {
+                "type": "heading",
+                "heading": labels["actuators"],
+                "heading_style": "title",
+                "icon": "mdi:devices",
+            },
+            {
+                "type": "custom:kraut-control-actuators-card",
+                "growbox": name,
+                "language": language,
+                "show_header": False,
+                "grid_options": {"columns": "full", "rows": "auto"},
+            },
+        ],
+    }
 
 
 def _build_airflow_section(
@@ -2435,8 +2514,9 @@ def _build_growbox_view(
     candidate_sections = (
         _build_cockpit_section(entity_reg, entry, name=name, labels=labels),
         _build_canopy_physics_section(entity_reg, entry, labels=labels, language=language),
-        _build_lighting_section(entity_reg, entry, labels=labels),
+        _build_lighting_section(entity_reg, entry, name=name, labels=labels, language=language),
         _build_airflow_section(entity_reg, entry, labels=labels),
+        _build_actuators_section(entry, name=name, labels=labels, language=language),
         _build_irrigation_section(entity_reg, entry, labels=labels),
         _build_drying_and_curing_section(entity_reg, entry, labels=labels),
         _build_run_telemetry_section(

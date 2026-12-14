@@ -93,6 +93,7 @@ class StoredGrowboxState:
     maintenance_pause_until: datetime | None = None
     inspection_light_until: datetime | None = None
     manual_holds: dict[str, datetime] = field(default_factory=dict)
+    excluded_actuators: dict[str, datetime | None] = field(default_factory=dict)
     flower_started_at: datetime | None = None
     completed_flower_days: int = 0
     irrigation_zones: dict[str, IrrigationZonePersistentState] = field(default_factory=dict)
@@ -178,6 +179,10 @@ class StoredGrowboxState:
             "inspection_light_until": _dt_to_iso(self.inspection_light_until),
             "manual_holds": {
                 act_id: _dt_to_iso(until) for act_id, until in sorted(self.manual_holds.items())
+            },
+            "excluded_actuators": {
+                act_id: _dt_to_iso(until)
+                for act_id, until in sorted(self.excluded_actuators.items())
             },
             "irrigation_zones": {
                 zone_id: _zone_state_to_dict(z_state)
@@ -322,6 +327,19 @@ class StoredGrowboxState:
                 if isinstance(act_id, str) and act_id and parsed_until is not None:
                     holds_map[act_id] = parsed_until
 
+        excluded_map: dict[str, datetime | None] = {}
+        raw_excluded = raw.get("excluded_actuators")
+        if isinstance(raw_excluded, dict):
+            for act_id, raw_until in raw_excluded.items():
+                if not isinstance(act_id, str) or not act_id:
+                    continue
+                if raw_until is None:
+                    excluded_map[act_id] = None
+                else:
+                    parsed_excl = _iso_to_dt(raw_until)
+                    if parsed_excl is not None:
+                        excluded_map[act_id] = parsed_excl
+
         return cls(
             active_phase=phase,
             custom_recipe_subentry_id=recipe_id,
@@ -331,6 +349,7 @@ class StoredGrowboxState:
             maintenance_pause_until=_iso_to_dt(raw.get("maintenance_pause_until")),
             inspection_light_until=_iso_to_dt(raw.get("inspection_light_until")),
             manual_holds=holds_map,
+            excluded_actuators=excluded_map,
             flower_started_at=_iso_to_dt(raw.get("flower_started_at")),
             completed_flower_days=max(
                 0, int(_non_negative_float(raw.get("completed_flower_days")))

@@ -45,6 +45,7 @@ from .photoperiod import (
     LightScheduleDecision,
     PhotoperiodWindow,
     compute_light_schedule_decision,
+    compute_next_light_transition_utc,
     evaluate_light_and_dark_guards,
     evaluate_photoperiod_window,
     integrate_dli_step,
@@ -96,6 +97,14 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         hours_on=targets.hours_on,
         lock_light_off=targets.lock_light_off,
         pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
+        local_dt=snapshot.local_dt,
+    )
+    next_light_transition_utc = compute_next_light_transition_utc(
+        now_utc=now,
+        local_time=snapshot.local_time,
+        lights_on_time=cfg.lights_on_time,
+        hours_on=targets.hours_on,
+        lock_light_off=targets.lock_light_off,
         local_dt=snapshot.local_dt,
     )
 
@@ -315,6 +324,7 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             leak_detected=leak_detected,
             burp_ids=burp_ids,
             next_wakeup=next_wakeup,
+            next_light_transition_utc=next_light_transition_utc,
             safety_events=safety_events,
         )
 
@@ -419,6 +429,8 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
             lung_room_metrics=lung_metrics,
             lung_room_demand=plan.lung_demand,
             is_lights_on=photo_win.is_lights_on,
+            next_light_transition_utc=next_light_transition_utc,
+            planned_commands=plan.commands,
             drying_equilibrium_reached=drying_eq,
             curing_burp_container_ids=burp_ids,
             stability_breakdown=stability_breakdown,
@@ -436,6 +448,8 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         lung_room_metrics=lung_metrics,
         lung_room_demand=plan.lung_demand,
         is_lights_on=photo_win.is_lights_on,
+        next_light_transition_utc=next_light_transition_utc,
+        planned_commands=plan.commands,
         drying_equilibrium_reached=drying_eq,
         curing_burp_container_ids=burp_ids,
         stability_breakdown=stability_breakdown,
@@ -461,7 +475,7 @@ def _append_light_power_and_dark_guards(
     if light_actuators:
         primary_light = light_actuators[0]
         light_power_shared = primary_light.power_sensor_shared
-        light_held = (
+        light_held = primary_light.excluded or (
             primary_light.manual_hold_until is not None and primary_light.manual_hold_until > now
         )
         just_transitioned = primary_light.is_on != light_decision.turn_on and (
@@ -518,6 +532,7 @@ def _evaluate_standby_tick(
     leak_detected: bool,
     burp_ids: tuple[str, ...],
     next_wakeup: datetime,
+    next_light_transition_utc: datetime | None,
     safety_events: list[SafetyEvent],
 ) -> TickResult:
     """Evaluate a Standby or Curing tick (telemetry, P0 leak lockouts, and inspection light)."""
@@ -643,6 +658,8 @@ def _evaluate_standby_tick(
             window_open=debounced_lung_window_open,
         ),
         is_lights_on=standby_insp_on or photo_win.is_lights_on,
+        next_light_transition_utc=next_light_transition_utc,
+        planned_commands=tuple(standby_cmd_list),
         drying_equilibrium_reached=standby_drying_eq,
         curing_burp_container_ids=burp_ids,
         stability_breakdown=stability_breakdown,
@@ -1691,7 +1708,7 @@ def evaluate_actuator_power_faults(
         policy = _ACTUATOR_POWER_FAULT_POLICIES.get((zone, act.role))
         if policy is None:
             continue
-        if not act.is_on or act.power_sensor_shared or act.power_w is None:
+        if not act.is_on or act.power_sensor_shared or act.power_w is None or act.excluded:
             continue
         if act.manual_hold_until is not None and act.manual_hold_until > now_utc:
             continue
@@ -1726,6 +1743,7 @@ def _check_empty_tank_wattage(
             act.role in (ActuatorRole.HUMIDIFIER, ActuatorRole.DEHUMIDIFIER)
             and act.is_on
             and not act.power_sensor_shared
+            and not act.excluded
             and not (act.manual_hold_until is not None and act.manual_hold_until > now_utc)
             and act.power_w is not None
             and act.power_w < DEFAULT_EMPTY_TANK_MIN_WATTS

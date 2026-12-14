@@ -130,6 +130,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
         override_tracker=override_tracker,
         subentries=entry.subentries.values(),
     )
+    override_tracker.restore_exclusions(
+        {aid: until for aid, until in state.excluded_actuators.items() if aid in adapters}
+    )
 
     coordinator = KrautControlCoordinator(
         hass,
@@ -172,6 +175,14 @@ async def async_unload_entry(hass: HomeAssistant, entry: KrautControlConfigEntry
         if runtime_data is not None:
             runtime_data.override_tracker.set_on_hold_changed(None)
             runtime_data.state.manual_holds = runtime_data.override_tracker.active_holds()
+            now_utc = dt_util.utcnow()
+            merged_exclusions = dict(
+                runtime_data.override_tracker.active_exclusions(now_utc=now_utc)
+            )
+            merged_exclusions.update(
+                runtime_data.coordinator.active_room_exclusions(now_utc=now_utc)
+            )
+            runtime_data.state.excluded_actuators = merged_exclusions
             await runtime_data.store.async_save(runtime_data.state)
             await runtime_data.coordinator.async_shutdown_entry()
             runtime_data.override_tracker.async_stop()

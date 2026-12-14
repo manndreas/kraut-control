@@ -27,9 +27,11 @@ from ..const import (
     FRONTEND_FIELD_GUIDE_LOCALE_URL,
     FRONTEND_FIELD_GUIDE_STATIC_URL,
     FRONTEND_STATIC_URL,
+    WS_TYPE_ACTUATOR_OVERVIEW,
     WS_TYPE_AI_UPLOAD_PHOTO,
     WS_TYPE_DASHBOARD_CONFIG,
     WS_TYPE_FIELD_GUIDE_CONFIG,
+    WS_TYPE_LIGHT_CYCLE,
     WS_TYPE_PHASE_TIP,
 )
 from ..media_source import store_ephemeral_ai_photo
@@ -42,13 +44,19 @@ from .dashboard import (
     export_dashboard_yaml,
     status_tile_color,
 )
+from .widgets import (
+    build_actuator_overview_response,
+    build_light_cycle_response,
+)
 
 __all__ = [
     "KrautControlLovelaceDashboard",
     "async_setup_frontend",
     "async_sync_sidebar_dashboard",
+    "build_actuator_overview_response",
     "build_dashboard_config",
     "build_field_guide_payload",
+    "build_light_cycle_response",
     "build_phase_tip_response",
     "build_section_config",
     "build_view_config",
@@ -154,6 +162,33 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
             {
                 vol.Required("type"): WS_TYPE_AI_UPLOAD_PHOTO,
                 vol.Required("data"): str,
+            }
+        ),
+    )
+    websocket_api.async_register_command(
+        hass,
+        WS_TYPE_LIGHT_CYCLE,
+        _ws_handle_light_cycle,
+        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+            {
+                vol.Required("type"): WS_TYPE_LIGHT_CYCLE,
+                vol.Optional("language"): str,
+                vol.Optional("growbox"): str,
+                vol.Optional("entity_id"): str,
+            }
+        ),
+    )
+    websocket_api.async_register_command(
+        hass,
+        WS_TYPE_ACTUATOR_OVERVIEW,
+        _ws_handle_actuator_overview,
+        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+            {
+                vol.Required("type"): WS_TYPE_ACTUATOR_OVERVIEW,
+                vol.Optional("language"): str,
+                vol.Optional("growbox"): str,
+                vol.Optional("entity_id"): str,
+                vol.Optional("scope"): str,
             }
         ),
     )
@@ -383,4 +418,41 @@ def _ws_handle_ai_upload_photo(
             "media_content_type": mime_type,
             "bytes": len(raw_bytes),
         },
+    )
+
+
+@callback
+def _ws_handle_light_cycle(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Serve live 24-hour photoperiod data for ``custom:kraut-control-light-cycle-card``."""
+    connection.send_result(
+        msg["id"],
+        build_light_cycle_response(
+            hass,
+            language=_clean_opt_str(msg.get("language")),
+            growbox=_clean_opt_str(msg.get("growbox")),
+            entity_id=_clean_opt_str(msg.get("entity_id")),
+        ),
+    )
+
+
+@callback
+def _ws_handle_actuator_overview(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Serve live regulated devices & exclusion state for ``custom:kraut-control-actuators-card``."""
+    connection.send_result(
+        msg["id"],
+        build_actuator_overview_response(
+            hass,
+            language=_clean_opt_str(msg.get("language")),
+            growbox=_clean_opt_str(msg.get("growbox")),
+            entity_id=_clean_opt_str(msg.get("entity_id")),
+            scope=_clean_opt_str(msg.get("scope")) or "all",
+        ),
     )
