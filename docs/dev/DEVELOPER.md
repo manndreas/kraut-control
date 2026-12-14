@@ -72,11 +72,12 @@ make simulate        # run the standalone 24h coupled Growbox + Lung-Room physic
   [docs/images/guide/](../images/guide) directly from
   `frontend/src/field_guide/svgs.ts`. CI verifies that generated SVGs stay in
   sync.
-- **Frontend Unit Tests ([test_field_guide_js.mjs](../../tests/components/kraut_control/test_field_guide_js.mjs)):**
-  Node `node:test` + `happy-dom` suite covering Field Guide physics calculators,
-  SVG builders, real Lit Shadow-DOM rendering, XSS auto-escaping, zero-config WS
-  hydration, and dashboard/view/section strategies
-  (`node --test tests/components/kraut_control/test_field_guide_js.mjs`).
+- **Frontend Unit Tests ([frontend/tests/](../../frontend/tests/)):**
+  Modular, `tsc`-typechecked TypeScript Node `node:test` + `happy-dom` suite
+  covering Field Guide physics calculators, SVG builders, real Lit Shadow-DOM
+  rendering, XSS auto-escaping, zero-config WS hydration, and
+  dashboard/view/section strategies (`npm test` /
+  `node --test "frontend/tests/*.test.ts"`).
 
 ## Automated Demo & README Screenshots
 

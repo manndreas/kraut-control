@@ -48,7 +48,7 @@ js-check:
 	./node_modules/.bin/tsc --noEmit
 	node frontend/build.mjs
 	@for f in $$(find custom_components frontend tests tools -maxdepth 4 -type f \( -name '*.js' -o -name '*.mjs' \)); do node --check "$$f"; done
-	node --test tests/components/kraut_control/test_field_guide_js.mjs
+	node --test "frontend/tests/*.test.ts"
 
 docs-lint:
 	git ls-files -z -- '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.0
