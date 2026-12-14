@@ -1,6 +1,8 @@
 [project]
 name = "kraut-control"
-version = "0.10.1"
+# Single source of truth for the release version:
+# custom_components/kraut_control/manifest.json
+dynamic = ["version"]
 requires-python = ">=3.14"
 
 [tool.pytest.ini_options]
