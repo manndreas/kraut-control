@@ -138,15 +138,15 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   await card.updateComplete;
   await card._runAiCheck();
   await card.updateComplete;
-  const aiPre = mustEl<HTMLElement>(root.querySelector(".ai-pre"), ".ai-pre");
-  assert.equal(aiPre.textContent, "Flower Tent <script>OK</script>");
+  const aiMd = mustEl<HTMLElement>(root.querySelector(".ai-md"), ".ai-md");
+  assert.equal(aiMd.textContent?.trim(), "Flower Tent <script>OK</script>");
   assert.equal(root.querySelector("script"), null);
 
   const tentSel = mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent");
   tentSel.value = "1";
   tentSel.dispatchEvent(new Event("change"));
   await card.updateComplete;
-  assert.equal(root.querySelector(".ai-pre"), null);
+  assert.equal(root.querySelector(".ai-md"), null);
 
   // Autoflower genetics synced from tentB
   mustEl<HTMLButtonElement>(root.getElementById("tab-targets"), "#tab-targets").click();
@@ -468,5 +468,167 @@ test("Field Guide card supports zero-config WebSocket hydration with initial_tab
     "1",
   );
   assert.ok(root.querySelector('[data-chart-slot="dli"]'));
+  card.remove();
+});
+
+test("AI Grow Check 2.0 renders prompt chips, data-source multiselect, photo upload, and safe Markdown", async () => {
+  window.sessionStorage?.clear?.();
+  const wsCalls: Array<Record<string, unknown>> = [];
+  const card = document.createElement(
+    "kraut-control-field-guide-card",
+  ) as InstanceType<typeof KrautControlFieldGuideCard>;
+  document.body.appendChild(card);
+
+  const cfg = {
+    language: "de",
+    available_locales: ["en", "de"],
+    locale_base_url: "/kraut_control_static/field_guide_locale",
+    phases: [...FALLBACK_PHASES],
+    substrates: [...FALLBACK_SUBSTRATES],
+    tent_contexts: [
+      {
+        entry_id: "ai-t1",
+        name: "Flower Tent",
+        phase: "late_flower",
+        genetics: "photoperiod",
+        ai_task_entity: "ai_task.local_ollama",
+        ai_sections: ["live_climate", "statistics", "hardware", "lung_room", "energy", "camera"],
+        entities: { status: "sensor.flower_status" },
+      },
+      {
+        entry_id: "ai-t2",
+        name: "Dry Tent",
+        phase: "drying",
+        genetics: "photoperiod",
+        ai_task_entity: "ai_task.local_ollama",
+        ai_sections: ["live_climate", "statistics", "hardware"],
+        entities: { status: "sensor.dry_status" },
+      },
+    ],
+  };
+
+  let uploadIdx = 0;
+  card.setConfig(cfg);
+  card.hass = {
+    locale: { language: "de" },
+    states: {
+      "sensor.flower_status": { state: "optimal", attributes: { is_lights_on: true } },
+      "sensor.dry_status": { state: "optimal", attributes: { is_lights_on: false } },
+    },
+    callWS: async <T = unknown>(msg: Record<string, unknown>): Promise<T> => {
+      wsCalls.push(msg);
+      if (msg.type === "kraut_control/ai_upload_photo") {
+        uploadIdx += 1;
+        return {
+          media_content_id: `media-source://kraut_control/ai_upload/tok_${uploadIdx}`,
+          media_content_type: "image/jpeg",
+          bytes: 42,
+        } as T;
+      }
+      return {
+        response: {
+          camera_attached: true,
+          user_photos_attached: uploadIdx,
+          analysis:
+            "### Klima-Check\n\n- **VPD:** `1.25 kPa` optimal\n- <script>alert(1)</script> sicher",
+        },
+      } as T;
+    },
+  };
+  await settle(card);
+
+  const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+  const panelHead = mustEl<HTMLElement>(root.querySelector(".ai-panel-head"), ".ai-panel-head");
+  assert.ok(panelHead.textContent?.includes("AI Grow Check"));
+  assert.ok(panelHead.textContent?.includes("Nur Lesen"));
+  assert.ok(!panelHead.textContent?.includes("Optionaler"));
+
+  // Prompt chips include overall, climate, leaf_photo (camera present), phase, energy, and dynamic symptom
+  assert.ok(root.querySelector('[data-ai-chip="overall"]'));
+  assert.ok(root.querySelector('[data-ai-chip="climate"]'));
+  assert.ok(root.querySelector('[data-ai-chip="leaf_photo"]'));
+  assert.ok(root.querySelector('[data-ai-chip="phase"]'));
+  assert.ok(root.querySelector('[data-ai-chip="energy"]'));
+  const symChip = root.querySelector('[data-ai-chip^="symptom_"]') as HTMLButtonElement | null;
+  assert.ok(symChip);
+
+  // Clicking a prompt chip prefills #in-ai-focus without calling the backend!
+  mustEl<HTMLButtonElement>(root.querySelector('[data-ai-chip="climate"]'), "climate chip").click();
+  await card.updateComplete;
+  const focusInput = mustEl<HTMLInputElement>(root.getElementById("in-ai-focus"), "#in-ai-focus");
+  assert.ok(focusInput.value.includes("Blatt-VPD"));
+  assert.equal(wsCalls.length, 0);
+
+  // Data sources dropdown defaults to All (6/6); unchecking camera updates summary to 5/6
+  const summaryEl = mustEl<HTMLElement>(
+    root.querySelector("#ai-sources-dropdown summary"),
+    "sources summary",
+  );
+  assert.ok(summaryEl.textContent?.includes("6/6"));
+  const camBox = mustEl<HTMLInputElement>(
+    root.querySelector('input[data-ai-section="camera"]'),
+    "camera checkbox",
+  );
+  camBox.click();
+  await card.updateComplete;
+  assert.ok(summaryEl.textContent?.includes("5/6"));
+
+  // Attach 2 user photos via file input helper, remove 1, then run AI Grow Check
+  const jpegBlob = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10])], "leaf1.jpg", {
+    type: "image/jpeg",
+  });
+  const jpegBlob2 = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10])], "leaf2.jpg", {
+    type: "image/jpeg",
+  });
+  const fileInput = mustEl<HTMLInputElement>(root.getElementById("in-ai-photos"), "#in-ai-photos");
+  Object.defineProperty(fileInput, "files", { value: [jpegBlob, jpegBlob2], configurable: true });
+  fileInput.dispatchEvent(new Event("change"));
+  await new Promise((r) => setTimeout(r, 30));
+  await card.updateComplete;
+  assert.equal(root.querySelectorAll(".ai-photo-thumb").length, 2);
+
+  mustEl<HTMLButtonElement>(root.querySelector(".ai-photo-remove"), "remove btn").click();
+  await card.updateComplete;
+  assert.equal(root.querySelectorAll(".ai-photo-thumb").length, 1);
+
+  // Submit AI Grow Check -> uploads photo via WS, passes include_sections + attachments, renders Markdown
+  await card._runAiCheck();
+  await card.updateComplete;
+  assert.equal(wsCalls.length, 2);
+  assert.equal(wsCalls[0].type, "kraut_control/ai_upload_photo");
+  const svcCall = wsCalls[1] as { service_data: Record<string, unknown> };
+  assert.deepEqual(svcCall.service_data.include_sections, [
+    "live_climate",
+    "statistics",
+    "hardware",
+    "lung_room",
+    "energy",
+  ]);
+  assert.equal(svcCall.service_data.include_camera, false);
+  assert.deepEqual(svcCall.service_data.attachments, [
+    {
+      media_content_id: "media-source://kraut_control/ai_upload/tok_1",
+      media_content_type: "image/jpeg",
+    },
+  ]);
+
+  // Formatted Markdown rendered, XSS stripped, +1 photo badge shown, and photo draft cleared
+  const aiMd = mustEl<HTMLElement>(root.querySelector(".ai-md"), ".ai-md");
+  assert.ok(aiMd.querySelector("h4")?.textContent?.includes("Klima-Check"));
+  assert.ok(aiMd.querySelector("strong")?.textContent?.includes("VPD:"));
+  assert.equal(aiMd.querySelector("script"), null);
+  assert.ok(root.querySelector(".ai-result-box")?.textContent?.includes("+1 Foto(s)"));
+  assert.equal(root.querySelectorAll(".ai-photo-thumb").length, 0);
+
+  // Switching to Dry Tent shows 60/60 drying chip and hides leaf_photo/energy chips
+  const tentSel = mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent");
+  tentSel.value = "1";
+  tentSel.dispatchEvent(new Event("change"));
+  await card.updateComplete;
+  assert.ok(root.querySelector('[data-ai-chip="drying"]'));
+  assert.equal(root.querySelector('[data-ai-chip="phase"]'), null);
+  assert.equal(root.querySelector('[data-ai-chip="leaf_photo"]'), null);
+  assert.equal(root.querySelector('[data-ai-chip="energy"]'), null);
+
   card.remove();
 });

@@ -62,6 +62,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `airflow`, `irrigation`, `drying_curing`, `telemetry`, `phase_tip`,
   `activity`, `lung_room`, `field_guide`) strategies so any KrautControl tab or
   section can be embedded cleanly into custom user dashboards.
+- **AI Grow Check 2.0 (Structured Context, Prompt Chips, Data-Source Selector,
+  Ephemeral Photo Uploads & Markdown Output):**
+  - Refactored `kraut_control.analyze_growbox` into a dedicated `ai_advisor.py`
+    context builder — removing the rigid 8-bullet limit, prioritizing user
+    `focus` first, and feeding live canopy metrics, active target bands (with
+    AKF cap, dome, custom recipes, and offsets), honest DLI/PPFD source status
+    (`measured` / `estimated` / `not configured`), the installed `T0`–`T4`
+    hardware capability matrix, and optional Lung Room, Irrigation, and Energy
+    telemetry.
+  - Added selectable `include_sections` (`live_climate`, `statistics`,
+    `hardware`, `lung_room`, `irrigation`, `energy`, `camera`) with a compact
+    per-tent multiselect dropdown (`Data: All (N/N) ▾`, persisted in
+    `sessionStorage`) while remaining fully backward-compatible with
+    `include_camera` and `include_statistics`.
+  - Added mobile-friendly user photo attachments (1–3 images, auto-resized on
+    `<canvas>` to max 1600 px JPEG) uploaded via the authenticated
+    `kraut_control/ai_upload_photo` WebSocket into an ephemeral in-memory
+    `media_source.py` (`media-source://kraut_control/ai_upload/<token>`) and
+    deleted immediately in `finally:` after `ai_task.generate_data` returns or
+    raises — keeping the tent camera's flowering dark-period guard completely
+    untouched.
+  - Added bilingual clickable prompt chips (including a context-sensitive chip
+    for the currently selected Diagnostics triage symptom and a 60/60 drying
+    variant) that prefill the focus field without immediately spending tokens,
+    plus a zero-dependency XSS-safe Markdown renderer (`.ai-md`) and an offline
+    `demo_ai_task` in `tools/capture_screenshots.py` generating light/dark
+    screenshots (`field-guide-ai-check-{light,dark}.png`).
 - **Standalone Self-Hydrating Live Phase Tip Card & Zero-Config Card Picker
   Cards:** Added `custom:kraut-control-phase-tip-card` (backed by the new
   `kraut_control/phase_tip` WebSocket and reacting live to `growth_phase`
@@ -73,6 +100,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Unified AI Grow Check Blueprint & Cleaner Card Headline:** Refactored
+  `blueprints/automation/kraut_control/ai_grow_check.yaml` to call
+  `kraut_control.analyze_growbox` directly (eliminating duplicated prompt and
+  export logic as a single source of truth) and streamlined the active Field
+  Guide card heading to **AI Grow Check** with a discreet **Read-Only** /
+  **Nur Lesen** badge.
 - **TypeScript + Lit Frontend Architecture & Single Compact Bundle:** Migrated
   all custom Lovelace cards and strategies from vanilla JS to strict
   **TypeScript + Lit** under `frontend/src/`, compiled via `esbuild` into a

@@ -37,6 +37,10 @@ import type {
   TentContext,
 } from "../types.ts";
 import { FALLBACK_PHASES, FALLBACK_SUBSTRATES } from "../field_guide/fallbacks.ts";
+import {
+  AI_MAX_PHOTOS,
+  resizeImageFileToJpegBase64,
+} from "../field_guide/image_resize.ts";
 import { readLiveTent } from "../field_guide/live.ts";
 import { FIELD_GUIDE_STYLES } from "../field_guide/styles.ts";
 import {
@@ -289,6 +293,12 @@ export class KrautControlFieldGuideCard extends LitElement {
               busy: false,
               result: (v.result as AiAnalysisResult | null) ?? null,
               error: typeof v.error === "string" ? v.error : null,
+              selectedSections: Array.isArray(v.selectedSections)
+                ? v.selectedSections.filter(
+                    (item): item is string => typeof item === "string",
+                  )
+                : null,
+              photos: [],
             };
           }
         }
@@ -305,13 +315,19 @@ export class KrautControlFieldGuideCard extends LitElement {
       if (!storage?.setItem) return;
       const aiSafe: Record<
         string,
-        { focus: string; result: AiAnalysisResult | null; error: string | null }
+        {
+          focus: string;
+          result: AiAnalysisResult | null;
+          error: string | null;
+          selectedSections: string[] | null;
+        }
       > = {};
       for (const [k, v] of Object.entries(this._aiStateByTent)) {
         aiSafe[k] = {
           focus: v.focus || "",
           result: v.result ?? null,
           error: v.error ?? null,
+          selectedSections: v.selectedSections ? [...v.selectedSections] : null,
         };
       }
       const payload = {
@@ -357,9 +373,68 @@ export class KrautControlFieldGuideCard extends LitElement {
         busy: false,
         result: null,
         error: null,
+        selectedSections: null,
+        photos: [],
       };
     }
     return this._aiStateByTent[key];
+  }
+
+  private _availableAiSections(ctx: TentContext): string[] {
+    return Array.isArray(ctx.ai_sections) && ctx.ai_sections.length > 0
+      ? ctx.ai_sections
+      : ["live_climate", "statistics", "hardware"];
+  }
+
+  private _toggleAiSection(ctx: TentContext, sectionKey: string): void {
+    const ai = this._aiState(ctx);
+    const available = this._availableAiSections(ctx);
+    const current = new Set(
+      ai.selectedSections !== null ? ai.selectedSections : available,
+    );
+    if (current.has(sectionKey)) {
+      current.delete(sectionKey);
+    } else {
+      current.add(sectionKey);
+    }
+    const next = available.filter((sec) => current.has(sec));
+    ai.selectedSections = next.length === available.length ? null : next;
+    this._persistSessionState();
+    this._aiRev += 1;
+  }
+
+  private async _addAiPhotos(
+    ctx: TentContext,
+    files: FileList | File[],
+  ): Promise<void> {
+    const ai = this._aiState(ctx);
+    const remaining = Math.max(0, AI_MAX_PHOTOS - ai.photos.length);
+    if (remaining === 0) return;
+    const list = Array.from(files).slice(0, remaining);
+    const t = this._localeData()?.ui;
+    for (const file of list) {
+      try {
+        const prepared = await resizeImageFileToJpegBase64(file);
+        ai.photos.push({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          name: file.name || "photo.jpg",
+          previewUrl: prepared.previewUrl,
+          base64: prepared.base64,
+          mimeType: prepared.mimeType,
+        });
+        ai.error = null;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        ai.error = `${t?.ai_photo_error || "Could not attach photo:"} ${msg}`;
+      }
+    }
+    this._aiRev += 1;
+  }
+
+  private _removeAiPhoto(ctx: TentContext, photoId: string): void {
+    const ai = this._aiState(ctx);
+    ai.photos = ai.photos.filter((p) => p.id !== photoId);
+    this._aiRev += 1;
   }
 
   private _availableLocales(): string[] {
@@ -927,11 +1002,46 @@ export class KrautControlFieldGuideCard extends LitElement {
     ai.error = null;
     this._aiRev += 1;
     try {
-      const svcData: Record<string, string> = {};
+      const uploadedAttachments: Array<{
+        media_content_id: string;
+        media_content_type: string;
+      }> = [];
+      for (const photo of ai.photos) {
+        const up = await this._hass.callWS<{
+          media_content_id: string;
+          media_content_type: string;
+        }>({
+          type: "kraut_control/ai_upload_photo",
+          data: photo.base64,
+        });
+        if (up?.media_content_id) {
+          uploadedAttachments.push({
+            media_content_id: up.media_content_id,
+            media_content_type: up.media_content_type || photo.mimeType,
+          });
+        }
+      }
+
+      const svcData: Record<string, unknown> = {};
       if (ai.focus.trim()) {
         svcData.focus = ai.focus.trim();
       }
-      const resp = await this._hass.callWS<{ response?: AiAnalysisResult } & AiAnalysisResult>({
+      if (ai.selectedSections !== null) {
+        const available = this._availableAiSections(ctx);
+        const picked = new Set(ai.selectedSections);
+        const selected = available.filter((sec) => picked.has(sec));
+        svcData.include_sections = selected;
+        svcData.include_statistics = selected.includes("statistics");
+        if (available.includes("camera")) {
+          svcData.include_camera = selected.includes("camera");
+        }
+      }
+      if (uploadedAttachments.length > 0) {
+        svcData.attachments = uploadedAttachments;
+      }
+      const resp = await this._hass.callWS<
+        { response?: AiAnalysisResult } & AiAnalysisResult
+      >({
         type: "call_service",
         domain: "kraut_control",
         service: "analyze_growbox",
@@ -940,6 +1050,7 @@ export class KrautControlFieldGuideCard extends LitElement {
         return_response: true,
       });
       ai.result = resp?.response || resp || null;
+      ai.photos = [];
     } catch (err) {
       ai.error = err instanceof Error ? err.message : String(err);
     } finally {
@@ -1038,6 +1149,38 @@ export class KrautControlFieldGuideCard extends LitElement {
               this._aiState(ctx).focus = val;
               this._persistSessionState();
               this._aiRev += 1;
+            }
+          },
+          onSelectAiPrompt: (promptText) => {
+            const ctx = this._activeTent();
+            if (ctx) {
+              this._aiState(ctx).focus = promptText;
+              this._persistSessionState();
+              this._aiRev += 1;
+              void this.updateComplete.then(() => {
+                const input = this.shadowRoot?.getElementById("in-ai-focus");
+                if (input && typeof input.focus === "function") {
+                  input.focus();
+                }
+              });
+            }
+          },
+          onToggleAiSection: (sectionKey) => {
+            const ctx = this._activeTent();
+            if (ctx) {
+              this._toggleAiSection(ctx, sectionKey);
+            }
+          },
+          onAddAiPhotos: (files) => {
+            const ctx = this._activeTent();
+            if (ctx) {
+              void this._addAiPhotos(ctx, files);
+            }
+          },
+          onRemoveAiPhoto: (photoId) => {
+            const ctx = this._activeTent();
+            if (ctx) {
+              this._removeAiPhoto(ctx, photoId);
             }
           },
           onRunAiCheck: () => {

@@ -83,6 +83,17 @@
         "auto": "Auto (periodic snapshots — low bandwidth)",
         "live": "Live stream (uses Home Assistant WebRTC / go2rtc)"
       }
+    },
+    "ai_section": {
+      "options": {
+        "live_climate": "Live climate & targets",
+        "statistics": "Historical statistics & run report",
+        "hardware": "Hardware capability matrix",
+        "lung_room": "Coupled Lung Room",
+        "irrigation": "Irrigation & root zone",
+        "energy": "Energy & power",
+        "camera": "Lights-on tent camera"
+      }
     }
   },
   "config": {
@@ -1294,6 +1305,14 @@
         "include_statistics": {
           "name": "Include Long-Term Statistics",
           "description": "Include Home Assistant Recorder daily climate min/mean/max statistics in the prompt telemetry."
+        },
+        "include_sections": {
+          "name": "Context data sources",
+          "description": "Optional list of growbox telemetry sections to include (defaults to all available sources on the growbox)."
+        },
+        "attachments": {
+          "name": "Additional photos (optional)",
+          "description": "Up to 3 user photos (for example close-up leaf or canopy images) attached alongside the growbox context."
         }
       }
     }

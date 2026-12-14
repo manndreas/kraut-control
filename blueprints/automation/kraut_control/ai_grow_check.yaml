@@ -1,12 +1,13 @@
 blueprint:
-  name: "KrautControl: Optional AI Grow Check (Read-Only via HA AI Task)"
+  name: "KrautControl: AI Grow Check (Read-Only via HA AI Task)"
   description: >-
-    Strictly opt-in, read-only growbox review using Home Assistant's native
-    ai_task.generate_data action (works with local Ollama vision models for 100%
-    offline privacy as well as OpenAI, Claude, or Gemini). Combines live run
-    telemetry from kraut_control.export_run_data with an optional lights-on
-    camera image and delivers a concise advisory report — never modifying any
-    growbox controls or safety limits.
+    Strictly opt-in, read-only growbox review using KrautControl's built-in
+    kraut_control.analyze_growbox service and Home Assistant's native AI Task
+    integration (works with local Ollama vision models for 100% offline privacy
+    as well as OpenAI, Claude, or Gemini). Combines live telemetry, active
+    target bands, hardware capability matrix, historical run statistics, and an
+    optional lights-on camera frame (never capturing during dark periods) —
+    never modifying any growbox controls or safety limits.
   domain: automation
   source_url: https://github.com/manndreas/kraut-control/blob/main/blueprints/automation/kraut_control/ai_grow_check.yaml
   author: KrautControl
@@ -17,44 +18,37 @@ blueprint:
       name: KrautControl growbox entity
       description: >-
         Select any entity belonging to the growbox you want to review (for
-        example its Growth phase select entity).
+        example its Controller status or Growth phase entity).
       selector:
         entity:
           filter:
             integration: kraut_control
     ai_task_entity:
-      name: Home Assistant AI Task entity
+      name: Home Assistant AI Task entity (optional override)
       description: >-
-        Select your configured ai_task.* entity (for example a local Ollama
-        model for full offline privacy, or OpenAI / Anthropic / Google Gemini).
+        Optional ai_task.* entity overriding the one configured in Growbox
+        Options (leave empty to use the growbox's linked AI Task entity).
+      default: ""
       selector:
         entity:
           filter:
             domain: ai_task
-    camera_entity:
-      name: Tent camera entity (optional)
+    include_camera:
+      name: Include lights-on tent camera frame
       description: >-
-        Optional camera.* entity attached only while the grow light is on
-        (never during dark periods). Requires an AI Task entity that supports
-        image attachments.
-      default: ""
+        Attach the growbox's linked tent camera while lights are on (strictly
+        skipped automatically during dark periods).
+      default: true
       selector:
-        entity:
-          filter:
-            domain: camera
-    grow_light_entity:
-      name: Grow light entity for dark-period guard (optional)
+        boolean: {}
+    include_statistics:
+      name: Include Long-Term Statistics
       description: >-
-        Optional grow light entity checked before attaching a camera image so no
-        dark-period frames are captured or sent.
-      default: ""
+        Include Home Assistant Recorder daily climate min/mean/max statistics
+        alongside live telemetry.
+      default: true
       selector:
-        entity:
-          filter:
-            - domain: light
-            - domain: switch
-            - domain: number
-            - domain: select
+        boolean: {}
     enable_scheduled_check:
       name: Enable scheduled check
       description: >-
@@ -84,8 +78,8 @@ blueprint:
     create_persistent_notification:
       name: Create Home Assistant sidebar notification
       description: >-
-        Posts the read-only advisory report as a persistent notification in Home
-        Assistant.
+        Posts the read-only AI Grow Check report as a persistent notification
+        in Home Assistant.
       default: true
       selector:
         boolean: {}
@@ -121,8 +115,8 @@ conditions:
 variables:
   growbox_entity: !input growbox_entity
   ai_task_entity: !input ai_task_entity
-  camera_entity: !input camera_entity
-  grow_light_entity: !input grow_light_entity
+  include_camera: !input include_camera
+  include_statistics: !input include_statistics
   enable_scheduled_check: !input enable_scheduled_check
   custom_focus: !input custom_focus
   create_persistent_notification: !input create_persistent_notification
@@ -132,80 +126,34 @@ variables:
        or device_attr(growbox_entity, 'name')
        or state_attr(growbox_entity, 'friendly_name')
        or 'Growbox' }}
-  light_is_on_for_camera: >-
-    {% if not camera_entity %}
-      false
-    {% elif not grow_light_entity %}
-      true
-    {% else %}
-      {% set st = states(grow_light_entity) | lower %}
-      {{ st not in ['off', '0', '0.0', 'inactive', 'unavailable', 'unknown'] }}
-    {% endif %}
-  ai_title: "KrautControl · {{ growbox_name }} — Advisory AI Grow Check"
+  ai_title: "KrautControl · {{ growbox_name }} — AI Grow Check"
 
 actions:
-  - action: kraut_control.export_run_data
-    target:
-      entity_id: "{{ growbox_entity }}"
-    data:
-      run_selection: current
-      format: markdown
-      include_statistics: true
-      include_timelapse: false
-      save_to_file: false
-    response_variable: run_export
-
   - if:
       - condition: template
-        value_template: "{{ light_is_on_for_camera }}"
+        value_template: "{{ (ai_task_entity | default('') | trim) != '' }}"
     then:
-      - action: ai_task.generate_data
+      - action: kraut_control.analyze_growbox
+        target:
+          entity_id: "{{ growbox_entity }}"
         data:
-          entity_id: "{{ ai_task_entity }}"
-          task_name: "KrautControl Advisory Grow Check"
-          instructions: >-
-            You are a conservative, science-based indoor horticulture advisor
-            reviewing a Home Assistant KrautControl growbox report and an
-            optional canopy photo. Stay strictly advisory (read-only). Note that
-            wide-angle LED tent photos can distort leaf color and cannot detect
-            microscopic pests or trichomes — clearly state uncertainty and
-            recommend verifying pH, runoff EC, and leaf undersides with a 30x
-            loupe before changing nutrition. Keep the answer concise (max 8
-            bullet points) covering: (1) climate/VPD/DLI trends, (2) visible
-            canopy observations if a photo is attached, and (3) practical next
-            checks.
-            {% if custom_focus | trim %}
-            Extra user focus: {{ custom_focus | trim }}
-            {% endif %}
-
-            Current KrautControl Run Report:
-            {{ run_export.content | default('No report content available.') }}
-          attachments:
-            - media_content_id: "media-source://camera/{{ camera_entity }}"
-              media_content_type: image/jpeg
+          ai_task_entity: "{{ ai_task_entity | trim }}"
+          focus: "{{ custom_focus | default('') | trim }}"
+          include_camera: "{{ include_camera }}"
+          include_statistics: "{{ include_statistics }}"
         response_variable: ai_response
     else:
-      - action: ai_task.generate_data
+      - action: kraut_control.analyze_growbox
+        target:
+          entity_id: "{{ growbox_entity }}"
         data:
-          entity_id: "{{ ai_task_entity }}"
-          task_name: "KrautControl Advisory Grow Check"
-          instructions: >-
-            You are a conservative, science-based indoor horticulture advisor
-            reviewing a Home Assistant KrautControl growbox report (no camera
-            photo attached). Stay strictly advisory (read-only). Keep the answer
-            concise (max 8 bullet points) covering: (1) climate/VPD/DLI trends,
-            (2) potential risks such as night humidity spikes or stability
-            dips, and (3) practical next checks.
-            {% if custom_focus | trim %}
-            Extra user focus: {{ custom_focus | trim }}
-            {% endif %}
-
-            Current KrautControl Run Report:
-            {{ run_export.content | default('No report content available.') }}
+          focus: "{{ custom_focus | default('') | trim }}"
+          include_camera: "{{ include_camera }}"
+          include_statistics: "{{ include_statistics }}"
         response_variable: ai_response
 
   - variables:
-      ai_report: "{{ ai_response.data | default('No AI response returned.') }}"
+      ai_report: "{{ ai_response.analysis | default('No AI response returned.') }}"
 
   - if:
       - condition: template

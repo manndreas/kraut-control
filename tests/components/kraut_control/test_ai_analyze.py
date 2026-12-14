@@ -284,3 +284,715 @@ async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(
     assert resp_race["camera_attached"] is False
     assert resp_race["camera_skipped_reason"] == "dark_period_guard"
     assert "Respond in German." in str(ai_calls[-1]["instructions"])
+    assert "max 8 bullet points" not in str(ai_calls[-1]["instructions"])
+
+
+async def test_ai_grow_check_v2_context_sections_ephemeral_photos_and_blueprint(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify AI Grow Check 2.0: rich context, section filtering, ephemeral photos, & blueprint."""
+    import base64
+    from pathlib import Path
+
+    from homeassistant.components.media_player import BrowseError
+    from homeassistant.components.media_source import MediaSourceItem, Unresolvable
+    from homeassistant.exceptions import HomeAssistantError
+
+    from custom_components.kraut_control.ai_advisor import (
+        available_ai_sections,
+        build_live_context_markdown,
+    )
+    from custom_components.kraut_control.const import (
+        AI_SECTION_CAMERA,
+        AI_SECTION_ENERGY,
+        AI_SECTION_HARDWARE,
+        AI_SECTION_IRRIGATION,
+        AI_SECTION_LIVE_CLIMATE,
+        AI_SECTION_LUNG_ROOM,
+        AI_SECTION_STATISTICS,
+        AI_UPLOAD_MAX_BYTES,
+        CONF_CONTAINER_HUMIDITY_SENSOR,
+        CONF_CONTAINER_NAME,
+        CONF_EC_SENSOR,
+        CONF_IRRIGATION_ACTUATOR,
+        CONF_IRRIGATION_MODE,
+        CONF_NOMINAL_PPFD_UMOL,
+        CONF_PH_SENSOR,
+        CONF_POWER_SENSOR,
+        CONF_PPFD_SENSOR,
+        CONF_ROOM_HUMIDITY_SENSORS,
+        CONF_ROOM_NAME,
+        CONF_ROOM_TEMP_SENSORS,
+        CONF_SOIL_MOISTURE_SENSOR,
+        CONF_SUBSTRATE_TYPE,
+        CONF_WATER_TEMP_SENSOR,
+        CONF_WINDOW_SENSORS,
+        CONF_ZONE_NAME,
+        OPT_DAY_TEMP_OFFSET_C,
+        SUBENTRY_TYPE_CURING_CONTAINER,
+        SUBENTRY_TYPE_IRRIGATION_ZONE,
+        SUBENTRY_TYPE_LUNG_ROOM,
+        WS_TYPE_AI_UPLOAD_PHOTO,
+    )
+    from custom_components.kraut_control.media_source import (
+        KrautControlMediaSource,
+        async_get_media_source,
+        delete_ephemeral_ai_photo,
+        purge_expired_ephemeral_photos,
+        store_ephemeral_ai_photo,
+        validate_image_magic_bytes,
+    )
+
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-06-15T12:00:00+00:00")
+
+    # 1) MediaSource magic bytes, size limit, TTL, browse/resolve rejections
+    jpeg_bytes = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01"
+    png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+    webp_bytes = b"RIFF\x24\x00\x00\x00WEBPVP8 "
+    assert validate_image_magic_bytes(jpeg_bytes) == "image/jpeg"
+    assert validate_image_magic_bytes(png_bytes) == "image/png"
+    assert validate_image_magic_bytes(webp_bytes) == "image/webp"
+    assert validate_image_magic_bytes(b"short") is None
+    assert validate_image_magic_bytes(b"NOT_AN_IMAGE_PAYLOAD") is None
+
+    with pytest.raises(ValueError, match="photo_size_exceeded"):
+        store_ephemeral_ai_photo(hass, b"")
+    with pytest.raises(ValueError, match="photo_size_exceeded"):
+        store_ephemeral_ai_photo(hass, b"\xff\xd8\xff" + b"0" * AI_UPLOAD_MAX_BYTES)
+    with pytest.raises(ValueError, match="invalid_image_format"):
+        store_ephemeral_ai_photo(hass, b"<html>not an image</html>")
+
+    media_id, mime = store_ephemeral_ai_photo(hass, png_bytes, ttl_seconds=60.0)
+    assert mime == "image/png"
+    source = await async_get_media_source(hass)
+    assert isinstance(source, KrautControlMediaSource)
+    ident = media_id.split("media-source://kraut_control/", 1)[1]
+    img = await source.async_get_media_image(MediaSourceItem(hass, DOMAIN, ident, None))
+    assert img is not None
+    assert img.content == png_bytes
+    assert img.mime_type == "image/png"
+    assert (
+        await source.async_get_media_image(MediaSourceItem(hass, DOMAIN, "bad/path", None)) is None
+    )
+    assert (
+        await source.async_get_media_image(MediaSourceItem(hass, DOMAIN, "ai_upload/missing", None))
+        is None
+    )
+    with pytest.raises(Unresolvable):
+        await source.async_resolve_media(MediaSourceItem(hass, DOMAIN, ident, None))
+    with pytest.raises(BrowseError):
+        await source.async_browse_media(MediaSourceItem(hass, DOMAIN, "", None))
+
+    assert delete_ephemeral_ai_photo(hass, "media-source://other/123") is False
+    assert delete_ephemeral_ai_photo(hass, media_id) is True
+    assert delete_ephemeral_ai_photo(hass, media_id) is False
+    assert await source.async_get_media_image(MediaSourceItem(hass, DOMAIN, ident, None)) is None
+
+    # TTL expiration cleans up stale uploads
+    ttl_id, _ = store_ephemeral_ai_photo(hass, webp_bytes, ttl_seconds=0.01)
+    assert purge_expired_ephemeral_photos(hass, now=1e18) >= 1
+    assert delete_ephemeral_ai_photo(hass, ttl_id) is False
+
+    # 2) Full-featured growbox (Lung Room + Irrigation + Curing + Energy + PPFD + Camera + AI)
+    hass.states.async_set("sensor.ai_t", "25.4")
+    hass.states.async_set("sensor.ai_h", "54.0")
+    hass.states.async_set("sensor.ai_ppfd", "780")
+    hass.states.async_set("sensor.ai_power", "342")
+    hass.states.async_set("sensor.ai_lr_t", "20.8")
+    hass.states.async_set("sensor.ai_lr_h", "46.5")
+    hass.states.async_set("binary_sensor.ai_win", "off")
+    hass.states.async_set("sensor.ai_vwc", "44.0")
+    hass.states.async_set("sensor.ai_ec", "1.6")
+    hass.states.async_set("sensor.ai_ph", "5.9")
+    hass.states.async_set("sensor.ai_wt", "20.0")
+    hass.states.async_set("switch.ai_pump", "off")
+    hass.states.async_set("sensor.ai_jar_rh", "61.0")
+    hass.states.async_set("light.ai_led", "on")
+    hass.states.async_set("camera.ai_cam", "idle")
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        entry_id="01KRAUTAIV20000000000001",
+        unique_id="01krautaiv20000000000001",
+        title="Full AI Tent",
+        data={
+            CONF_NAME: "Full AI Tent",
+            CONF_TEMP_SENSORS: ["sensor.ai_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.ai_h"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_flower",
+            CONF_PHASE_DAY: 21,
+            CONF_GROW_LIGHT: "light.ai_led",
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        options={
+            CONF_AI_TASK_ENTITY: "ai_task.local_ollama",
+            CONF_TENT_CAMERA: "camera.ai_cam",
+            CONF_PPFD_SENSOR: "sensor.ai_ppfd",
+            CONF_POWER_SENSOR: "sensor.ai_power",
+            OPT_DAY_TEMP_OFFSET_C: 0.5,
+        },
+        subentries_data=[
+            {
+                "data": {
+                    CONF_ROOM_NAME: "Grow Room",
+                    CONF_ROOM_TEMP_SENSORS: ["sensor.ai_lr_t"],
+                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.ai_lr_h"],
+                    CONF_WINDOW_SENSORS: ["binary_sensor.ai_win"],
+                },
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Grow Room",
+                "unique_id": "lr-ai-v2",
+            },
+            {
+                "data": {
+                    CONF_ZONE_NAME: "Coco Drip",
+                    CONF_IRRIGATION_ACTUATOR: "switch.ai_pump",
+                    CONF_SUBSTRATE_TYPE: "coco_rockwool",
+                    CONF_IRRIGATION_MODE: "moisture_autopilot",
+                    CONF_SOIL_MOISTURE_SENSOR: "sensor.ai_vwc",
+                    CONF_EC_SENSOR: "sensor.ai_ec",
+                    CONF_PH_SENSOR: "sensor.ai_ph",
+                    CONF_WATER_TEMP_SENSOR: "sensor.ai_wt",
+                },
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Coco Drip",
+                "unique_id": "irr-ai-v2",
+            },
+            {
+                "data": {
+                    CONF_CONTAINER_NAME: "Jar A",
+                    CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.ai_jar_rh",
+                },
+                "subentry_type": SUBENTRY_TYPE_CURING_CONTAINER,
+                "title": "Jar A",
+                "unique_id": "jar-ai-v2",
+            },
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # All 7 AI sections are detected and exposed in dashboard context
+    sections = available_ai_sections(entry)
+    assert sections == [
+        AI_SECTION_LIVE_CLIMATE,
+        AI_SECTION_STATISTICS,
+        AI_SECTION_HARDWARE,
+        AI_SECTION_LUNG_ROOM,
+        AI_SECTION_IRRIGATION,
+        AI_SECTION_ENERGY,
+        AI_SECTION_CAMERA,
+    ]
+    dash = build_dashboard_config(hass)
+    ctx_full = dash["views"][-1]["sections"][0]["cards"][0]["tent_contexts"][0]
+    assert ctx_full["ai_sections"] == sections
+
+    # 3) Authenticated WS upload: valid JPEG + data-URL + error cases
+    ws_upload_handler, ws_upload_schema = hass.data["websocket_api"][WS_TYPE_AI_UPLOAD_PHOTO]
+
+    class _FakeWSConn:
+        def __init__(self) -> None:
+            self.results: list[tuple[int, dict[str, Any]]] = []
+            self.errors: list[tuple[int, str, str]] = []
+
+        def send_result(self, msg_id: int, payload: dict[str, Any]) -> None:
+            self.results.append((msg_id, payload))
+
+        def send_error(self, msg_id: int, code: str, message: str) -> None:
+            self.errors.append((msg_id, code, message))
+
+    conn = _FakeWSConn()
+    ws_upload_handler(
+        hass,
+        conn,
+        ws_upload_schema(
+            {
+                "id": 1,
+                "type": WS_TYPE_AI_UPLOAD_PHOTO,
+                "data": f"data:image/jpeg;base64,{base64.b64encode(jpeg_bytes).decode('ascii')}",
+            }
+        ),
+    )
+    assert len(conn.results) == 1
+    assert conn.results[0][0] == 1
+    uploaded_id = conn.results[0][1]["media_content_id"]
+    assert conn.results[0][1]["media_content_type"] == "image/jpeg"
+
+    ws_upload_handler(
+        hass,
+        conn,
+        ws_upload_schema({"id": 2, "type": WS_TYPE_AI_UPLOAD_PHOTO, "data": "not*base64!"}),
+    )
+    assert conn.errors[-1][:2] == (2, "invalid_base64")
+
+    ws_upload_handler(
+        hass,
+        conn,
+        ws_upload_schema(
+            {
+                "id": 3,
+                "type": WS_TYPE_AI_UPLOAD_PHOTO,
+                "data": base64.b64encode(b"plain text not an image").decode("ascii"),
+            }
+        ),
+    )
+    assert conn.errors[-1][:2] == (3, "invalid_image_format")
+
+    ws_upload_handler(
+        hass,
+        conn,
+        ws_upload_schema({"id": 4, "type": WS_TYPE_AI_UPLOAD_PHOTO, "data": ""}),
+    )
+    assert conn.errors[-1][:2] == (4, "photo_size_exceeded")
+
+    # 4) Register fake ai_task.generate_data and test full context + section filtering + cleanup
+    ai_calls: list[dict[str, Any]] = []
+    should_fail = False
+
+    async def _fake_ai_v2(call: ServiceCall) -> ServiceResponse:
+        ai_calls.append(dict(call.data))
+        if should_fail:
+            raise HomeAssistantError("LLM backend timeout")
+        # While call is executing, ephemeral photo must be readable from MediaSource!
+        for att in call.data.get("attachments", ()):
+            cid = str(att["media_content_id"])
+            if cid.startswith("media-source://kraut_control/ai_upload/"):
+                sub_ident = cid.split("media-source://kraut_control/", 1)[1]
+                found = await source.async_get_media_image(
+                    MediaSourceItem(hass, DOMAIN, sub_ident, None)
+                )
+                assert found is not None
+                assert found.content == jpeg_bytes
+        return {"data": "### Overall Check\n\n- **VPD:** on target."}
+
+    hass.services.async_register(
+        "ai_task",
+        "generate_data",
+        _fake_ai_v2,
+        supports_response=SupportsResponse.ONLY,
+    )
+
+    resp_full = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ANALYZE_GROWBOX,
+        {
+            ATTR_ENTITY_ID: "sensor.full_ai_tent_controller_status",
+            "focus": "Check my leaf photo and night RH",
+            "attachments": [{"media_content_id": uploaded_id, "media_content_type": "image/jpeg"}],
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(resp_full, dict)
+    assert resp_full["camera_attached"] is True
+    assert resp_full["user_photos_attached"] == 1
+    assert resp_full["included_sections"] == sections
+    instr = str(ai_calls[-1]["instructions"])
+    assert "PRIMARY USER FOCUS" in instr
+    assert "Check my leaf photo and night RH" in instr
+    assert "### Live Telemetry & Active Targets" in instr
+    assert "DLI/PPFD source: **measured**" in instr
+    assert "### Installed Hardware Capability Matrix" in instr
+    assert "### Coupled Lung Room (Grow Room)" in instr
+    assert "### Irrigation & Root Zone" in instr
+    assert "Coco Drip" in instr
+    assert "### Energy & Power" in instr
+    assert "342.0 W" in instr
+    assert "Jar A: 61.0% RH" in instr
+    assert "day temp offset +0.5 °C" in instr
+    assert len(ai_calls[-1]["attachments"]) == 2
+
+    # Ephemeral photo was immediately deleted in finally: after service returned!
+    assert delete_ephemeral_ai_photo(hass, uploaded_id) is False
+
+    # 5) Selective include_sections omits unchecked sections cleanly
+    resp_sel = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ANALYZE_GROWBOX,
+        {
+            ATTR_ENTITY_ID: "sensor.full_ai_tent_controller_status",
+            "include_sections": [AI_SECTION_LIVE_CLIMATE],
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(resp_sel, dict)
+    assert resp_sel["included_sections"] == [AI_SECTION_LIVE_CLIMATE]
+    assert resp_sel["camera_attached"] is False
+    assert resp_sel["camera_skipped_reason"] == "disabled"
+    sel_instr = str(ai_calls[-1]["instructions"])
+    assert "### Live Telemetry & Active Targets" in sel_instr
+    assert "### Installed Hardware Capability Matrix" not in sel_instr
+    assert "### Coupled Lung Room" not in sel_instr
+    assert "### Irrigation & Root Zone" not in sel_instr
+    assert "### Energy & Power" not in sel_instr
+    assert "## Historical Run Report & Statistics" not in sel_instr
+
+    # 6) Flowering dark period blocks tent camera, YET still attaches user-uploaded photo,
+    #    AND deletes ephemeral photo even when ai_task raises!
+    freezer.move_to("2026-06-15T23:00:00+00:00")
+    await entry.runtime_data.coordinator.async_refresh()
+    dark_photo_id, _ = store_ephemeral_ai_photo(hass, jpeg_bytes)
+    resp_dark_user = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ANALYZE_GROWBOX,
+        {
+            ATTR_ENTITY_ID: "sensor.full_ai_tent_controller_status",
+            "include_sections": [AI_SECTION_LIVE_CLIMATE, AI_SECTION_CAMERA],
+            "attachments": [
+                {"media_content_id": dark_photo_id, "media_content_type": "image/jpeg"}
+            ],
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(resp_dark_user, dict)
+    assert resp_dark_user["camera_attached"] is False
+    assert resp_dark_user["camera_skipped_reason"] == "dark_period_guard"
+    assert resp_dark_user["user_photos_attached"] == 1
+    assert ai_calls[-1]["attachments"] == [
+        {"media_content_id": dark_photo_id, "media_content_type": "image/jpeg"}
+    ]
+    assert delete_ephemeral_ai_photo(hass, dark_photo_id) is False
+
+    err_photo_id, _ = store_ephemeral_ai_photo(hass, jpeg_bytes)
+    should_fail = True
+    with pytest.raises(HomeAssistantError, match="LLM backend timeout"):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_ANALYZE_GROWBOX,
+            {
+                ATTR_ENTITY_ID: "sensor.full_ai_tent_controller_status",
+                "include_sections": [AI_SECTION_LIVE_CLIMATE],
+                "attachments": [
+                    {"media_content_id": err_photo_id, "media_content_type": "image/jpeg"}
+                ],
+            },
+            blocking=True,
+            return_response=True,
+        )
+    assert delete_ephemeral_ai_photo(hass, err_photo_id) is False
+
+    # 7) DLI status honesty: estimated nominal PPFD vs not configured
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            CONF_AI_TASK_ENTITY: "ai_task.local_ollama",
+            CONF_NOMINAL_PPFD_UMOL: 850.0,
+        },
+    )
+    md_est = build_live_context_markdown(
+        hass, entry.runtime_data.coordinator, selected_sections=[AI_SECTION_LIVE_CLIMATE]
+    )
+    assert "DLI/PPFD source: **estimated**" in md_est
+
+    hass.config_entries.async_update_entry(
+        entry,
+        options={CONF_AI_TASK_ENTITY: "ai_task.local_ollama"},
+    )
+    md_none = build_live_context_markdown(
+        hass, entry.runtime_data.coordinator, selected_sections=[AI_SECTION_LIVE_CLIMATE]
+    )
+    assert "DLI/PPFD source: **not configured**" in md_none
+
+    # 8) Unified blueprint calls kraut_control.analyze_growbox directly (no prompt duplication)
+    bp_path = (
+        Path(__file__).parents[3]
+        / "blueprints"
+        / "automation"
+        / "kraut_control"
+        / "ai_grow_check.yaml"
+    )
+    bp_text = await hass.async_add_executor_job(bp_path.read_text, "utf-8")
+    assert "action: kraut_control.analyze_growbox" in bp_text
+    assert "kraut_control.export_run_data" not in bp_text
+    assert "max 8 bullet points" not in bp_text
+
+
+async def test_ai_advisor_edge_branches_and_fallbacks(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Cover edge telemetry branches in ai_advisor.py (drying, warnings, data=None, standalone W)."""
+    from datetime import UTC, datetime, timedelta
+    from types import SimpleNamespace
+
+    from custom_components.kraut_control.ai_advisor import (
+        _days_since,
+        _render_energy_section,
+        _render_irrigation_section,
+        _render_lung_room_section,
+        build_live_context_markdown,
+    )
+    from custom_components.kraut_control.const import (
+        AI_SECTION_ENERGY,
+        AI_SECTION_HARDWARE,
+        AI_SECTION_IRRIGATION,
+        AI_SECTION_LIVE_CLIMATE,
+        AI_SECTION_LUNG_ROOM,
+        CONF_POWER_SENSOR,
+        CONF_PROPAGATION_DOME_USED,
+        CONF_RECIPE_NAME,
+    )
+    from custom_components.kraut_control.coordinator import (
+        GrowboxCoordinatorData,
+        IrrigationZoneRuntime,
+    )
+    from custom_components.kraut_control.engine.irrigation import (
+        IrrigationMode,
+        IrrigationZoneConfig,
+        IrrigationZonePersistentState,
+        IrrigationZoneResult,
+        IrrigationZoneStatus,
+        IrrigationZoneTelemetry,
+    )
+    from custom_components.kraut_control.engine.models import (
+        ActuatorCommand,
+        ActuatorRole,
+        ActuatorStateSnapshot,
+        ControllerStatus,
+        GrowthPhase,
+        OperatingMode,
+        PersistentCounters,
+        PriorityTier,
+        PsychrometricMetrics,
+        RangeBand,
+        SafetyEvent,
+        SubstrateType,
+        TickResult,
+        TickSnapshot,
+        ZoneEnvironment,
+        ZoneKind,
+    )
+    from custom_components.kraut_control.engine.profiles import resolve_effective_targets
+    from custom_components.kraut_control.store import StoredGrowboxState
+
+    assert _days_since(None, None) == 1
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    freezer.move_to(now)
+
+    # 1) Coordinator with data=None + lung room + irrigation + standalone power
+    hass.states.async_set("sensor.standalone_w", "125.5")
+    dummy_entry = MockConfigEntry(
+        domain=DOMAIN,
+        entry_id="01KRAUTAIEDGE00000000001",
+        title="Edge Tent",
+        data={
+            CONF_NAME: "Edge Tent",
+            CONF_CARBON_FILTER_INSTALLED: False,
+        },
+        options={
+            CONF_POWER_SENSOR: "sensor.standalone_w",
+            CONF_PROPAGATION_DOME_USED: True,
+        },
+    )
+    stored = StoredGrowboxState(active_phase=GrowthPhase.SEEDLING)
+    coord_no_data: Any = SimpleNamespace(
+        entry=dummy_entry,
+        stored_state=stored,
+        data=None,
+        lung_room_subentry=SimpleNamespace(data={"room_name": "Basement"}, title="Basement"),
+        irrigation_zone_subentries=[SimpleNamespace(data={}, title="Z1")],
+        custom_recipe_subentries={},
+        adapters={},
+    )
+    md_none = build_live_context_markdown(
+        hass,
+        coord_no_data,
+        selected_sections=[
+            AI_SECTION_LIVE_CLIMATE,
+            AI_SECTION_HARDWARE,
+            AI_SECTION_LUNG_ROOM,
+            AI_SECTION_IRRIGATION,
+            AI_SECTION_ENERGY,
+        ],
+    )
+    assert "unavailable (controller has not completed a tick yet)" in md_none
+    assert "Lung-room telemetry currently unavailable" in md_none
+    assert "1 zone(s) configured" in md_none
+    assert "125.5 W" in md_none
+
+    # Empty subentry / no energy guards
+    coord_empty: Any = SimpleNamespace(
+        entry=MockConfigEntry(domain=DOMAIN, entry_id="01EMPTY", data={}, options={}),
+        stored_state=StoredGrowboxState(),
+        data=None,
+        lung_room_subentry=None,
+        irrigation_zone_subentries=[],
+        custom_recipe_subentries={},
+        adapters={},
+    )
+    assert _render_lung_room_section(coord_empty) == []
+    assert _render_irrigation_section(coord_empty) == []
+    assert _render_energy_section(hass, coord_empty) == []
+
+    # 2) Rich warning/drying/custom-recipe/CO2/manual-hold/nutrient-drift/shared-power snapshot
+    targets_seed = resolve_effective_targets(
+        GrowthPhase.SEEDLING,
+        carbon_filter_installed=False,
+        propagation_dome_used=True,
+    )
+    snap = TickSnapshot(
+        now_utc=now,
+        local_time=now.time(),
+        operating_mode=OperatingMode.AUTOPILOT,
+        targets=targets_seed,
+        growbox=ZoneEnvironment(
+            zone=ZoneKind.GROWBOX,
+            temperature_c=24.0,
+            relative_humidity_pct=70.0,
+            co2_ppm=950.0,
+        ),
+        lung_room=ZoneEnvironment(
+            zone=ZoneKind.LUNG_ROOM,
+            temperature_c=None,
+            relative_humidity_pct=None,
+        ),
+        actuators=(
+            ActuatorStateSnapshot(
+                actuator_id="fan.exh",
+                role=ActuatorRole.EXHAUST_FAN,
+                is_on=True,
+                power_w=30.0,
+                power_sensor_id="sensor.shared_strip",
+                manual_hold_until=now + timedelta(minutes=20),
+            ),
+            ActuatorStateSnapshot(
+                actuator_id="fan.circ",
+                role=ActuatorRole.CIRCULATION_FAN,
+                is_on=True,
+                power_w=30.0,
+                power_sensor_id="sensor.shared_strip",
+            ),
+            ActuatorStateSnapshot(
+                actuator_id="light.led",
+                role=ActuatorRole.GROW_LIGHT,
+                is_on=True,
+                power_w=None,
+            ),
+        ),
+        counters=PersistentCounters(drying_equilibrium_hours=12.5),
+    )
+    metrics = PsychrometricMetrics(
+        air_temp_c=24.0,
+        relative_humidity_pct=70.0,
+        leaf_temp_c=23.0,
+        saturation_vapor_pressure_air_kpa=2.98,
+        actual_vapor_pressure_kpa=2.09,
+        air_vpd_kpa=0.89,
+        leaf_vpd_kpa=0.72,
+        dew_point_c=18.2,
+        air_dew_point_spread_c=5.8,
+        leaf_dew_point_spread_c=4.8,
+        absolute_humidity_g_m3=15.2,
+        condensation_risk=True,
+    )
+    res = TickResult(
+        status=ControllerStatus.MANUAL_OVERRIDE,
+        reason_key="manual_override",
+        active_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        commands=(),
+        safety_events=(
+            SafetyEvent(
+                code="condensation_risk",
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                message_key="condensation_risk",
+            ),
+            SafetyEvent(
+                code="door_open_guard",
+                priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+                message_key="door_open_guard",
+            ),
+        ),
+        next_wakeup_utc=now + timedelta(seconds=60),
+        counters=PersistentCounters(
+            drying_equilibrium_hours=12.5,
+            energy_kwh_current_run=1.5,
+            lifetime_energy_kwh=10.0,
+        ),
+        growbox_metrics=metrics,
+        lung_room_metrics=None,
+        is_lights_on=True,
+        drying_equilibrium_reached=False,
+    )
+    irr_cfg = IrrigationZoneConfig(
+        zone_id="z1",
+        name="Zone 1",
+        actuator_id="switch.pump",
+        substrate=SubstrateType.COCO_ROCKWOOL,
+        mode=IrrigationMode.INTERVAL,
+    )
+    irr_rt = IrrigationZoneRuntime(
+        config=irr_cfg,
+        telemetry=IrrigationZoneTelemetry(),
+        result=IrrigationZoneResult(
+            zone_id="z1",
+            status=IrrigationZoneStatus.IDLE,
+            command=ActuatorCommand("switch.pump", ActuatorRole.IRRIGATION_VALVE, False),
+            state=IrrigationZonePersistentState(),
+            target_vwc_band=RangeBand(35.0, 62.0),
+            nutrient_drift_detected=True,
+        ),
+    )
+    stored_recipe = StoredGrowboxState(
+        active_phase=GrowthPhase.SEEDLING,
+        custom_recipe_subentry_id="rec-1",
+    )
+    coord_rich: Any = SimpleNamespace(
+        entry=dummy_entry,
+        stored_state=stored_recipe,
+        data=GrowboxCoordinatorData(
+            snapshot=snap,
+            result=res,
+            room_arbitration=None,
+            irrigation_zones={"z1": irr_rt},
+            sensor_degraded=True,
+            in_startup_grace=False,
+            device_fault_reasons=("exhaust_fan_failure",),
+        ),
+        lung_room_subentry=SimpleNamespace(data={"room_name": "Basement"}, title="Basement"),
+        irrigation_zone_subentries=[SimpleNamespace(data={}, title="Zone 1")],
+        custom_recipe_subentries={
+            "rec-1": SimpleNamespace(data={CONF_RECIPE_NAME: "My Recipe"}, title="My Recipe")
+        },
+        adapters={},
+    )
+    md_rich = build_live_context_markdown(
+        hass,
+        coord_rich,
+        selected_sections=[
+            AI_SECTION_LIVE_CLIMATE,
+            AI_SECTION_LUNG_ROOM,
+            AI_SECTION_IRRIGATION,
+            AI_SECTION_ENERGY,
+        ],
+    )
+    assert "CO₂ 950 ppm" in md_rich
+    assert "condensation_risk" in md_rich
+    assert "sensor_fusion_degraded" in md_rich
+    assert "device_fault(exhaust_fan_failure)" in md_rich
+    assert "manual_override(fan.exh)" in md_rich
+    assert "door_open_guard" in md_rich
+    assert "custom recipe `My Recipe`" in md_rich
+    assert "no AKF installed" in md_rich
+    assert "propagation dome active" in md_rich
+    assert "**nutrient_drift_detected**" in md_rich
+    # Standalone 125.5 W + deduplicated shared strip 30.0 W = 155.5 W
+    assert "155.5 W" in md_rich
+
+    # Drying phase branch
+    coord_rich.stored_state = StoredGrowboxState(active_phase=GrowthPhase.DRYING)
+    md_dry = build_live_context_markdown(
+        hass, coord_rich, selected_sections=[AI_SECTION_LIVE_CLIMATE]
+    )
+    assert "Drying equilibrium:" in md_dry
+    assert "12.5 h stable" in md_dry

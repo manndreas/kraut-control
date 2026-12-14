@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 from pathlib import Path
 from typing import Any, override
@@ -17,6 +19,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.json import cached_json_fragment, json_fragment
 
 from ..const import (
+    AI_UPLOAD_MAX_BYTES,
     CONF_REGISTER_SIDEBAR_DASHBOARD,
     DASHBOARD_URL_PATH,
     DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
@@ -24,10 +27,12 @@ from ..const import (
     FRONTEND_FIELD_GUIDE_LOCALE_URL,
     FRONTEND_FIELD_GUIDE_STATIC_URL,
     FRONTEND_STATIC_URL,
+    WS_TYPE_AI_UPLOAD_PHOTO,
     WS_TYPE_DASHBOARD_CONFIG,
     WS_TYPE_FIELD_GUIDE_CONFIG,
     WS_TYPE_PHASE_TIP,
 )
+from ..media_source import store_ephemeral_ai_photo
 from .dashboard import (
     build_dashboard_config,
     build_field_guide_payload,
@@ -138,6 +143,17 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
                 vol.Optional("language"): str,
                 vol.Optional("growbox"): str,
                 vol.Optional("entity_id"): str,
+            }
+        ),
+    )
+    websocket_api.async_register_command(
+        hass,
+        WS_TYPE_AI_UPLOAD_PHOTO,
+        _ws_handle_ai_upload_photo,
+        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+            {
+                vol.Required("type"): WS_TYPE_AI_UPLOAD_PHOTO,
+                vol.Required("data"): str,
             }
         ),
     )
@@ -321,4 +337,50 @@ def _ws_handle_phase_tip(
             growbox=_clean_opt_str(msg.get("growbox")),
             entity_id=_clean_opt_str(msg.get("entity_id")),
         ),
+    )
+
+
+@callback
+def _ws_handle_ai_upload_photo(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Store a temporary user photo in memory for one ``analyze_growbox`` call."""
+    raw_payload = str(msg["data"]).strip()
+    if raw_payload.startswith("data:") and ";base64," in raw_payload:
+        raw_payload = raw_payload.split(";base64,", 1)[1].strip()
+    max_encoded = ((AI_UPLOAD_MAX_BYTES * 4) // 3) + 16
+    if not raw_payload or len(raw_payload) > max_encoded:
+        connection.send_error(
+            msg["id"],
+            "photo_size_exceeded",
+            "Image exceeds the 2 MB upload limit.",
+        )
+        return
+    try:
+        raw_bytes = base64.b64decode(raw_payload, validate=True)
+    except ValueError, binascii.Error:
+        connection.send_error(
+            msg["id"],
+            "invalid_base64",
+            "Invalid base64 image payload.",
+        )
+        return
+    try:
+        media_content_id, mime_type = store_ephemeral_ai_photo(hass, raw_bytes)
+    except ValueError as err:
+        connection.send_error(
+            msg["id"],
+            str(err),
+            "Unsupported or oversized image (must be JPEG, PNG, or WebP <= 2 MB).",
+        )
+        return
+    connection.send_result(
+        msg["id"],
+        {
+            "media_content_id": media_content_id,
+            "media_content_type": mime_type,
+            "bytes": len(raw_bytes),
+        },
     )

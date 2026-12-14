@@ -99,6 +99,115 @@ def _prepare_demo_dir() -> None:
         else:
             shutil.rmtree(link_path)
     link_path.symlink_to(REPO_ROOT / "custom_components" / "kraut_control")
+    _write_demo_ai_task_component(cc_dir / "demo_ai_task")
+
+
+def _write_demo_ai_task_component(target_dir: Path) -> None:
+    """Create a deterministic offline mock ai_task integration for screenshots."""
+    if target_dir.exists():
+        shutil.rmtree(target_dir)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    (target_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "domain": "demo_ai_task",
+                "name": "Demo AI Task (Offline)",
+                "version": "1.0.0",
+                "config_flow": True,
+                "dependencies": ["ai_task"],
+                "iot_class": "calculated",
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (target_dir / "__init__.py").write_text(
+        '"""Deterministic offline AI Task integration for KrautControl demo screenshots."""\n\n'
+        "from __future__ import annotations\n\n"
+        "from homeassistant.config_entries import ConfigEntry\n"
+        "from homeassistant.core import HomeAssistant\n\n"
+        "DOMAIN = 'demo_ai_task'\n\n"
+        "async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:\n"
+        "    await hass.config_entries.async_forward_entry_setups(entry, ['ai_task'])\n"
+        "    return True\n\n"
+        "async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:\n"
+        "    return await hass.config_entries.async_unload_platforms(entry, ['ai_task'])\n",
+        encoding="utf-8",
+    )
+    (target_dir / "config_flow.py").write_text(
+        '"""Single-click config flow for offline Demo AI Task."""\n\n'
+        "from __future__ import annotations\n\n"
+        "from typing import Any\n\n"
+        "from homeassistant.config_entries import ConfigFlow, ConfigFlowResult\n\n"
+        "class DemoAITaskConfigFlow(ConfigFlow, domain='demo_ai_task'):\n"
+        "    VERSION = 1\n\n"
+        "    async def async_step_user(\n"
+        "        self, user_input: dict[str, Any] | None = None\n"
+        "    ) -> ConfigFlowResult:\n"
+        "        del user_input\n"
+        "        return self.async_create_entry(title='Demo Advisor', data={})\n",
+        encoding="utf-8",
+    )
+    (target_dir / "ai_task.py").write_text(
+        '"""Offline mock AITaskEntity returning structured Markdown for screenshots."""\n\n'
+        "from __future__ import annotations\n\n"
+        "from typing import Any\n\n"
+        "from homeassistant.components.ai_task import (\n"
+        "    AITaskEntity,\n"
+        "    AITaskEntityFeature,\n"
+        "    GenDataTask,\n"
+        "    GenDataTaskResult,\n"
+        ")\n"
+        "from homeassistant.components.conversation import ChatLog\n"
+        "from homeassistant.config_entries import ConfigEntry\n"
+        "from homeassistant.core import HomeAssistant\n"
+        "from homeassistant.helpers.entity_platform import AddEntitiesCallback\n\n"
+        "_DEMO_RESPONSE = '''### Climate & Night-RH Assessment\n\n"
+        "- **Canopy climate on target:** **25.4 °C** air, **24.1 °C** leaf (IR sensor), "
+        "**54.0% RH**, and **1.25 kPa Leaf VPD** sit cleanly inside your Late Flower targets "
+        "(**20–26 °C**, **40–50% RH** / **55% max**, **1.2–1.6 kPa VPD**).\n"
+        "- **Dew-point margin is safe:** Leaf dew-point spread stays well above the **2.5 °C** "
+        "Botrytis threshold, and your **Grow Room** intake (**20.8 °C / 46.5% RH**) is drier "
+        "in absolute humidity (`ΔAH > 0`), so passive exhaust drying remains effective.\n"
+        "- **Watch lights-off RH:** At **54% RH** near late-flower upper bounds, keep the "
+        "15-minute **Pre-Dark Purge** enabled so night-time RH stays below **55%**.\n\n"
+        "### Telemetry Snapshot\n\n"
+        "| Metric | Live | Late Flower Target | Status |\n"
+        "| --- | --- | --- | --- |\n"
+        "| Leaf VPD | **1.25 kPa** | 1.20–1.60 kPa | Optimal |\n"
+        "| Canopy RH | **54.0%** | 40–50% (max 55%) | Borderline high |\n"
+        "| Canopy PPFD | **780 µmol/m²/s** | 700–900 µmol/m²/s | Optimal |\n"
+        "| Coco Drip VWC | **46.5%** | 40–55% | Optimal |\n\n"
+        "### Practical Next Checks\n\n"
+        "1. Verify **runoff EC & pH** before lowering late-flower feed strength.\n"
+        "2. Inspect dense top colas with a **30× loupe** for trichome maturity and hidden moisture.\n"
+        "3. Confirm **Grow Room** window stays closed during humid nights to keep intake air dry.\n"
+        "'''\n\n"
+        "class DemoAdvisorAITaskEntity(AITaskEntity):\n"
+        "    _attr_name = 'Demo Advisor'\n"
+        "    _attr_unique_id = 'demo_ai_task_advisor'\n"
+        "    _attr_supported_features = (\n"
+        "        AITaskEntityFeature.GENERATE_DATA | AITaskEntityFeature.SUPPORT_ATTACHMENTS\n"
+        "    )\n\n"
+        "    async def _async_generate_data(\n"
+        "        self,\n"
+        "        task: GenDataTask,\n"
+        "        chat_log: ChatLog,\n"
+        "    ) -> GenDataTaskResult:\n"
+        "        return GenDataTaskResult(\n"
+        "            conversation_id=chat_log.conversation_id,\n"
+        "            data=_DEMO_RESPONSE,\n"
+        "        )\n\n"
+        "async def async_setup_entry(\n"
+        "    hass: HomeAssistant,\n"
+        "    entry: ConfigEntry,\n"
+        "    async_add_entities: AddEntitiesCallback,\n"
+        ") -> None:\n"
+        "    del hass, entry\n"
+        "    async_add_entities([DemoAdvisorAITaskEntity()])\n",
+        encoding="utf-8",
+    )
 
 
 def _wait_for_ha(timeout_s: float = 90.0) -> None:
@@ -287,6 +396,18 @@ def _create_demo_camera(token: str) -> str:
     return "camera.hops_tent"
 
 
+def _create_demo_ai_task(token: str) -> str:
+    """Create the deterministic offline Demo Advisor ai_task entity."""
+    _http_json(
+        "POST",
+        "/api/config/config_entries/flow",
+        {"handler": "demo_ai_task"},
+        token=token,
+    )
+    _wait_for_entities(token, ["ai_task.demo_advisor"])
+    return "ai_task.demo_advisor"
+
+
 def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, str]:
     """Create 2 Growbox entries + Lung Room + Irrigation subentries via REST flow API."""
     # Tent 1: Flower Tent 1 (late_flower, day 35, full actuators + sensors)
@@ -357,6 +478,7 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
             "ppfd_sensor": "sensor.tent_1_ppfd",
             "tent_door_sensor": "binary_sensor.tent_1_door",
             "leak_sensor": "binary_sensor.tent_1_leak",
+            "ai_task_entity": "ai_task.demo_advisor",
             "power_and_lux": {
                 "power_sensor": "sensor.tent_1_power",
             },
@@ -400,9 +522,13 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
             "room_name": "Grow Room",
             "room_temp_sensors": ["sensor.lung_room_temperature"],
             "room_humidity_sensors": ["sensor.lung_room_humidity"],
-            "window_sensors": ["binary_sensor.window"],
-            "room_ventilation_entity": "fan.room_ventilation",
-            "room_dehumidifier": "switch.room_dehumidifier",
+            "lung_room_ventilation": {
+                "window_sensors": ["binary_sensor.window"],
+                "room_ventilation_entity": "fan.room_ventilation",
+            },
+            "lung_room_appliances": {
+                "room_dehumidifier": "switch.room_dehumidifier",
+            },
         },
         token=token,
     )
@@ -423,7 +549,9 @@ def _create_growbox_entries(token: str, *, camera_entity_id: str) -> tuple[str, 
             "substrate_type": "coco_rockwool",
             "irrigation_mode": "moisture_autopilot",
             "soil_moisture_sensor": "sensor.tent_1_soil_moisture",
-            "pulse_seconds": 6,
+            "irrigation_schedule": {
+                "pulse_seconds": 6,
+            },
         },
         token=token,
     )
@@ -696,6 +824,18 @@ def _capture_theme(
         page.wait_for_timeout(500)
         page.screenshot(path=str(OUTPUT_DIR / f"{shot_name}-{mode}.png"))
 
+    # 8b) AI Grow Check 2.0 (Prompt Chip + Offline Demo AI Markdown Response)
+    page.locator("#tab-diagnostics").first.click()
+    page.locator(".ai-panel").first.wait_for(timeout=15000)
+    page.locator('[data-ai-chip="climate"]').first.click()
+    page.wait_for_timeout(200)
+    page.locator("#btn-run-ai").first.click()
+    page.locator(".ai-result-box .ai-md").first.wait_for(timeout=15000)
+    page.wait_for_timeout(400)
+    page.locator(".ai-panel").first.screenshot(
+        path=str(OUTPUT_DIR / f"field-guide-ai-check-{mode}.png")
+    )
+
     # 9) Integration overview page (entries + subentries)
     page.set_viewport_size(VIEWPORT_MAIN)
     page.goto(f"{BASE_URL}/config/integrations/integration/kraut_control")
@@ -887,8 +1027,9 @@ def main() -> int:
                 "fan.room_ventilation",
             ],
         )
-        print("Creating demo hops camera...")
+        print("Creating demo hops camera & offline AI advisor...")
         camera_entity_id = _create_demo_camera(token)
+        _create_demo_ai_task(token)
         print("Configuring KrautControl demo entries & subentries...")
         _create_growbox_entries(token, camera_entity_id=camera_entity_id)
         _wait_for_populated_states(
