@@ -196,7 +196,13 @@ def test_icons_brand_assets_and_version_metadata_parity() -> None:
         (_COMPONENT_DIR.parents[1] / "pyproject.toml").read_text(encoding="utf-8")
     )
 
-    assert manifest["version"] == pyproject["project"]["version"]
+    package_json = _load_json(_COMPONENT_DIR.parents[1] / "package.json")
+
+    # manifest.json is the single source of truth for the release version.
+    assert re.fullmatch(r"\d+\.\d+\.\d+", manifest["version"])
+    assert "version" not in pyproject["project"]
+    assert "version" in pyproject["project"]["dynamic"]
+    assert "version" not in package_json
 
     mdi_re = re.compile(r"^mdi:[a-z0-9-]+$")
     assert set(icons["entity"]) == set(strings["entity"])

@@ -153,10 +153,11 @@ When you change… update all of these together:
   dashboard, or Field Guide changes shipped), regenerate all light/dark
   screenshots via `make screenshots` and verify the updated images under
   `docs/images/screenshots/`.
-- **Versioning & releases:** Change the version in
-  `custom_components/kraut_control/manifest.json`, `pyproject.toml`, and
-  `CHANGELOG.md` together (including the compare links at the bottom of the
+- **Versioning & releases:** `custom_components/kraut_control/manifest.json` is
+  the single source of truth for the version (`pyproject.toml` declares it as
+  `dynamic`, `package.json` has none; `test_strings.py` enforces this). Bump it
+  together with `CHANGELOG.md` (including the compare links at the bottom of the
   changelog) via a release PR (`chore(release): …`). After the release PR is
   merged and the `CI` run on `main` is green (`gh run list --branch main --limit 3`),
   tag and push `vX.Y.Z` on `main`; `release.yml` rejects tags that disagree
-  with both version files or whose `main` CI run has not passed.
+  with `manifest.json` or whose `main` CI run has not passed.
