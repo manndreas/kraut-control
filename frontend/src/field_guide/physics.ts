@@ -5,6 +5,15 @@
  * (Alduchov-Eskridge 1996 Magnus-Tetens formulation).
  */
 
+import type {
+  BadgeState,
+  CalculatorInputs,
+  FieldGuideLocale,
+  FieldGuideUiStrings,
+  NumberBand,
+  TentContext,
+} from "../types.ts";
+
 export const MAGNUS_A = 0.61094;
 export const MAGNUS_B = 17.625;
 export const MAGNUS_C = 243.04;
@@ -12,14 +21,60 @@ export const WATER_VAPOR_DENSITY_FACTOR = 2166.74;
 export const KELVIN_OFFSET = 273.15;
 export const DEFAULT_LUX_FACTOR = 0.0185;
 
-export function svpKpa(tempC) {
+export interface RoMixResult {
+  tapL: number;
+  roL: number;
+  tapPct: number;
+  roPct: number;
+  noRoNeeded: boolean;
+}
+
+export interface PsychrometricMetrics {
+  leafTempC: number;
+  leafVpd: number;
+  dewPointC: number;
+  spreadC: number;
+}
+
+export interface ComputedCalculatorState {
+  sep: string;
+  numLocale: string;
+  isRev: boolean;
+  dli: number;
+  effPpfd: number;
+  luxEst: number;
+  luxStr: string;
+  dliState: BadgeState;
+  dliTentBadge: BadgeState | null;
+  metrics: PsychrometricMetrics;
+  vpdState: BadgeState;
+  moldState: BadgeState;
+  vpdTentBadge: BadgeState | null;
+  nightRh: number;
+  tentAh: number;
+  roomAh: number;
+  deltaAh: number;
+  nightState: BadgeState;
+  intakeState: BadgeState;
+  ppm500: number;
+  ppm640: number;
+  ppm700: number;
+  mix: RoMixResult;
+  mixNote: string;
+}
+
+export function svpKpa(tempC: number): number {
   return MAGNUS_A * Math.exp((MAGNUS_B * tempC) / (tempC + MAGNUS_C));
 }
 
-export function fmtNum(val, decimalSep = ".", decimals = null) {
+export function fmtNum(
+  val: unknown,
+  decimalSep = ".",
+  decimals: number | null = null,
+): string {
   const num = Number(val);
   if (!Number.isFinite(num)) return String(val ?? "");
-  let text;
+  let text: string;
   if (decimals !== null) {
     text = num.toFixed(decimals);
   } else {
@@ -29,19 +84,27 @@ export function fmtNum(val, decimalSep = ".", decimals = null) {
   return decimalSep && decimalSep !== "." ? text.replace(".", decimalSep) : text;
 }
 
-export function absHumidityGm3(tempC, rhPct) {
+export function absHumidityGm3(tempC: number, rhPct: number): number {
   const eaKpa = svpKpa(tempC) * (rhPct / 100);
   return (eaKpa * WATER_VAPOR_DENSITY_FACTOR) / (tempC + KELVIN_OFFSET);
 }
 
-export function estimateRhAtTemp(curTempC, curRhPct, targetTempC) {
+export function estimateRhAtTemp(
+  curTempC: number,
+  curRhPct: number,
+  targetTempC: number,
+): number {
   const ah = absHumidityGm3(curTempC, curRhPct);
   const eaTarget = (ah * (targetTempC + KELVIN_OFFSET)) / WATER_VAPOR_DENSITY_FACTOR;
   const esTarget = svpKpa(targetTempC);
   return Math.min(100, Math.max(1, (eaTarget / esTarget) * 100));
 }
 
-export function calcRoMix(tapEc, targetEc, totalL) {
+export function calcRoMix(
+  tapEc: number,
+  targetEc: number,
+  totalL: number,
+): RoMixResult {
   if (tapEc <= 0 || tapEc <= targetEc) {
     return { tapL: totalL, roL: 0, tapPct: 100, roPct: 0, noRoNeeded: true };
   }
@@ -52,7 +115,11 @@ export function calcRoMix(tapEc, targetEc, totalL) {
   return { tapL, roL, tapPct, roPct: 100 - tapPct, noRoNeeded: false };
 }
 
-export function calcMetrics(airTempC, rhPct, leafOffsetC) {
+export function calcMetrics(
+  airTempC: number,
+  rhPct: number,
+  leafOffsetC: number,
+): PsychrometricMetrics {
   const leafTempC = airTempC + leafOffsetC;
   const avp = svpKpa(airTempC) * (rhPct / 100);
   const leafVpd = Math.max(0, svpKpa(leafTempC) - avp);
@@ -62,7 +129,11 @@ export function calcMetrics(airTempC, rhPct, leafOffsetC) {
   return { leafTempC, leafVpd, dewPointC, spreadC };
 }
 
-export function bandClass(val, band, margin) {
+export function bandClass(
+  val: number,
+  band: NumberBand | null | undefined,
+  margin: number,
+): string {
   if (!Array.isArray(band) || band.length < 2 || !Number.isFinite(val)) {
     return "badge-soft";
   }
@@ -71,7 +142,15 @@ export function bandClass(val, band, margin) {
   return "badge-danger";
 }
 
-export function tentBandCompare(val, band, unit, decimals, t, decimalSep, tentName) {
+export function tentBandCompare(
+  val: number,
+  band: NumberBand | null | undefined,
+  unit: string,
+  decimals: number,
+  t: FieldGuideUiStrings,
+  decimalSep: string,
+  tentName: string | undefined,
+): BadgeState | null {
   if (!tentName || !Array.isArray(band) || band.length < 2 || !Number.isFinite(val)) {
     return null;
   }
@@ -95,7 +174,7 @@ export function tentBandCompare(val, band, unit, decimals, t, decimalSep, tentNa
   };
 }
 
-export function dliStatus(dli, t) {
+export function dliStatus(dli: number, t: FieldGuideUiStrings): BadgeState {
   if (dli < 12) return { cls: "badge-info", text: t.dli_bands.low };
   if (dli <= 18) return { cls: "badge-info", text: t.dli_bands.seedling };
   if (dli <= 40) return { cls: "badge-ok", text: t.dli_bands.veg };
@@ -103,7 +182,7 @@ export function dliStatus(dli, t) {
   return { cls: "badge-warn", text: t.dli_bands.high };
 }
 
-export function vpdStatus(vpd, t) {
+export function vpdStatus(vpd: number, t: FieldGuideUiStrings): BadgeState {
   if (vpd < 0.4) return { cls: "badge-danger", text: t.vpd_bands.low };
   if (vpd <= 0.8) return { cls: "badge-info", text: t.vpd_bands.seedling };
   if (vpd <= 1.2) return { cls: "badge-ok", text: t.vpd_bands.veg };
@@ -111,29 +190,35 @@ export function vpdStatus(vpd, t) {
   return { cls: "badge-warn", text: t.vpd_bands.high };
 }
 
-export function moldStatus(spread, t) {
+export function moldStatus(spread: number, t: FieldGuideUiStrings): BadgeState {
   if (spread >= 3.0) return { cls: "badge-ok", text: t.mold_safe };
   if (spread >= 2.0) return { cls: "badge-warn", text: t.mold_watch };
   return { cls: "badge-danger", text: t.mold_risk };
 }
 
-export function nightSpikeStatus(nightRh, t) {
+export function nightSpikeStatus(
+  nightRh: number,
+  t: FieldGuideUiStrings,
+): BadgeState {
   if (nightRh >= 75) return { text: t.calc_night_risk, cls: "badge-danger" };
   if (nightRh >= 62) return { text: t.calc_night_watch, cls: "badge-warn" };
   return { text: t.calc_night_safe, cls: "badge-ok" };
 }
 
-export function intakeStatus(deltaAh, t) {
+export function intakeStatus(deltaAh: number, t: FieldGuideUiStrings): BadgeState {
   if (deltaAh >= 1.0) return { text: t.calc_intake_dry, cls: "badge-ok" };
   if (deltaAh > 0.2) return { text: t.calc_intake_marginal, cls: "badge-warn" };
   return { text: t.calc_intake_wet, cls: "badge-danger" };
 }
 
 /**
- * Single source of truth for all four interactive calculators (shared by initial
- * render and live slider DOM updates so formulas and badges can never drift).
+ * Single source of truth for all four interactive calculators.
  */
-export function computeCalculatorState(inputs, loc, activeCtx) {
+export function computeCalculatorState(
+  inputs: CalculatorInputs,
+  loc: FieldGuideLocale,
+  activeCtx: TentContext | null,
+): ComputedCalculatorState {
   const t = loc.ui;
   const sep = loc.decimal_sep || ".";
   const numLocale = loc.number_locale || "en-US";

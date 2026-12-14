@@ -231,7 +231,12 @@
     "tile_run_energy": "Energie (Run)",
     "tile_total_energy": "Gesamtenergie",
     "tile_run_cost": "Stromkosten",
-    "tile_water_temp": "Wassertemp."
+    "tile_water_temp": "Wassertemp.",
+    "strategy_growbox_not_found": "Keine KrautControl-Growbox mit dem Namen `{growbox}` gefunden.",
+    "strategy_section_empty": "Die Sektion `{section}` ist für **{growbox}** derzeit nicht konfiguriert.",
+    "strategy_unknown_section": "Unbekannte KrautControl-Sektion `{section}`. Verfügbare Sektionen: `cockpit`, `canopy`, `lighting`, `airflow`, `irrigation`, `drying_curing`, `telemetry`, `phase_tip`, `activity`, `lung_room`, `field_guide`.",
+    "strategy_unknown_view": "Unbekannte KrautControl-Ansicht `{view}`. Verfügbare Ansichten: `growbox`, `overview`, `lung_rooms`, `field_guide`.",
+    "strategy_no_lung_rooms": "Es ist noch kein Lung-Room-Untereintrag konfiguriert."
   },
   "advisor": {
     "tiers": {

@@ -30,6 +30,8 @@ ruff format --check custom_components tests tools
 ruff check custom_components tests tools
 mypy
 npx --yes pyright@1.1.414 --pythonpath "$(command -v python)" custom_components tests tools
+npm run typecheck
+npm run build
 for f in $(git ls-files '*.js' '*.mjs'); do node --check "$f"; done
 node --test tests/components/kraut_control/test_field_guide_js.mjs
 pytest -n auto --dist worksteal --cov --cov-report=term
@@ -48,7 +50,7 @@ git ls-files -z -- '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.0
 | `services.py` + `services.yaml`, `trigger.py` + `triggers.yaml`, `condition.py` + `conditions.yaml` | Service actions, automation triggers, and conditions |
 | `strings.json`, `translations/{en,de}.json`, `icons.json` | Native HA UI strings (English & German) and entity/service icons |
 | `i18n.py`, `locale/{en,de}.json`, `locale/field_guide/{en,de}.json` | Zero-dependency runtime localization for Logbook, dashboard labels, Setup Advisor, Field Guide metadata, and the interactive Field Guide JS card |
-| `frontend/` | Python-built Lovelace dashboard strategy (`dashboard.py`), Field Guide builders (`field_guide.py`), zero-build JS cards |
+| `frontend/` (repo root) & `custom_components/kraut_control/frontend/` | TypeScript + Lit source cards/strategies (`frontend/src/`) bundled via `esbuild` into `kraut-control-strategy.js`, plus Python Lovelace builders (`dashboard.py`, `field_guide.py`) |
 | `docs/` | User docs; `docs/guide/{en,de}/` is the bilingual Kraut Field Guide; `docs/dev/` holds developer docs and plans |
 | `blueprints/automation/kraut_control/` | Importable blueprints (`critical_safety_alerts.yaml` and opt-in read-only `ai_grow_check.yaml`) |
 | `tests/components/kraut_control/` | pytest suite with Syrupy snapshots (`snapshots/`) and Windows POSIX shims |
@@ -98,7 +100,7 @@ When you change… update all of these together:
 | New or changed entity | Capability gating, `strings.json` + translations, `icons.json`, `docs/CONTROLS.md`, dashboard (`frontend/dashboard.py`) if user-visible |
 | New or changed service action | `services.yaml`, `services.py`, strings + translations, `icons.json`, `docs/CONTROLS.md` |
 | Trigger or condition | `trigger.py` / `condition.py`, `triggers.yaml` / `conditions.yaml`, strings + translations, `docs/AUTOMATION_EXAMPLES.md`, blueprint if safety-relevant |
-| Phase or substrate profile (`engine/profiles.py`) | Field Guide tables in `docs/guide/{en,de}/`, `FALLBACK_PHASES` / `FALLBACK_SUBSTRATES` in `frontend/field_guide/fallbacks.js` (`test_field_guide.py` checks sync), `docs/PHASES_AND_VPD.md`, `docs/IRRIGATION.md` |
+| Phase or substrate profile (`engine/profiles.py`) | Field Guide tables in `docs/guide/{en,de}/`, `FALLBACK_PHASES` / `FALLBACK_SUBSTRATES` in `frontend/src/field_guide/fallbacks.ts` (`test_field_guide.py` checks sync) + `npm run build`, `docs/PHASES_AND_VPD.md`, `docs/IRRIGATION.md` |
 | Persisted runtime state (`store.py`) | Bump `STORAGE_MINOR_VERSION` and migrate old data |
 | Config-entry data or options schema | Bump `CONFIG_ENTRY_MINOR_VERSION` and extend `migration.py` |
 | Field Guide content | Keep EN and DE structurally identical (same sections, tables, and references); check `frontend/field_guide.py` tips and `locale/field_guide/{en,de}.json` triage, glossary, and chapter summaries |
@@ -112,7 +114,9 @@ When you change… update all of these together:
   behavior or fixes, preferably in the existing test module for that area.
 - **Typing:** `mypy --strict` on `custom_components/kraut_control` and
   `pyright` on `custom_components`, `tests`, and `tools`.
-- **JavaScript cards:** No build step; run `node --check <file>` after editing.
+- **TypeScript + Lit frontend:** Run `npm run typecheck`, `npm run build`, and
+  `npm test` after editing `frontend/src/`; CI fails if the built bundle
+  `custom_components/kraut_control/frontend/kraut-control-strategy.js` drifts.
 - **Tool versions:** CI pins `ruff==0.17.6`, `pyright@1.1.414`, and
   `markdownlint-cli2@0.24.0`; prefer the same versions locally.
 - **Hassfest:** Run locally only when Docker is available

@@ -1,0 +1,12 @@
+/**
+ * KrautControl Frontend Bundle Entry Point.
+ *
+ * Registers all Lovelace strategies (dashboard, view, section) and custom Lit
+ * cards (`field-guide-card`, `phase-tip-card`, `report-download-card`) in a
+ * single compact ES module.
+ */
+
+import "./strategy.ts";
+import "./report_download.ts";
+import "./cards/field-guide-card.ts";
+import "./cards/phase-tip-card.ts";

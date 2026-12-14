@@ -1,0 +1,527 @@
+/**
+ * Authenticated 1-click Grow Report browser downloads via Home Assistant's
+ * existing WebSocket session (`kraut_control.export_run_data` with
+ * `return_response: true`), plus the Lit `<kraut-control-report-download-card>`
+ * component.
+ */
+
+import { css, html, LitElement, nothing, type TemplateResult } from "lit";
+
+import { defineElementOnce, registerCustomCard } from "./registry.ts";
+import type {
+  HomeAssistant,
+  PhaseTipPayload,
+  ReportFormat,
+  ReportRunSelection,
+} from "./types.ts";
+
+export interface ReportLocaleStrings {
+  title: string;
+  scope_label: string;
+  scope_current: string;
+  scope_latest: string;
+  scope_all: string;
+  btn_markdown: string;
+  btn_json: string;
+  btn_csv: string;
+  busy: string;
+  done: string;
+  error: string;
+}
+
+const _REPORT_I18N: Readonly<Record<string, ReportLocaleStrings>> = {
+  en: {
+    title: "Download Grow Report",
+    scope_label: "Run scope",
+    scope_current: "Current run (interim)",
+    scope_latest: "Latest finished run",
+    scope_all: "All runs (archive + current)",
+    btn_markdown: "Markdown",
+    btn_json: "JSON",
+    btn_csv: "CSV",
+    busy: "Preparing report…",
+    done: "Downloaded {filename}",
+    error: "Download failed:",
+  },
+  de: {
+    title: "Grow-Bericht herunterladen",
+    scope_label: "Zeitraum",
+    scope_current: "Aktueller Durchgang (Zwischenbericht)",
+    scope_latest: "Letzter abgeschlossener Durchgang",
+    scope_all: "Alle Durchgänge (Archiv + aktuell)",
+    btn_markdown: "Markdown",
+    btn_json: "JSON",
+    btn_csv: "CSV",
+    busy: "Bericht wird erstellt…",
+    done: "Heruntergeladen: {filename}",
+    error: "Download fehlgeschlagen:",
+  },
+};
+
+const _FORMAT_META: Readonly<
+  Record<ReportFormat, { ext: string; mimeType: string }>
+> = {
+  markdown: { ext: "md", mimeType: "text/markdown;charset=utf-8" },
+  json: { ext: "json", mimeType: "application/json;charset=utf-8" },
+  csv: { ext: "csv", mimeType: "text/csv;charset=utf-8" },
+};
+
+export function reportI18n(lang: string | null | undefined): ReportLocaleStrings {
+  const base = String(lang || "en")
+    .trim()
+    .toLowerCase()
+    .replace("_", "-")
+    .split("-")[0];
+  return _REPORT_I18N[base] || _REPORT_I18N.en;
+}
+
+function _slugify(value: string): string {
+  return (
+    String(value || "growbox")
+      .toLowerCase()
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "growbox"
+  );
+}
+
+export function buildReportFilename(
+  growboxName: string,
+  runSelection: ReportRunSelection | string = "current",
+  format: ReportFormat | string = "markdown",
+  now: Date = new Date(),
+): string {
+  const safeFmt: ReportFormat =
+    format === "json" || format === "csv" ? format : "markdown";
+  const meta = _FORMAT_META[safeFmt];
+  const dateStr = now.toISOString().slice(0, 10);
+  const boxSlug = _slugify(growboxName);
+  const selSlug = _slugify(runSelection);
+  return `kraut-control-${boxSlug}-${selSlug}-${dateStr}.${meta.ext}`;
+}
+
+export interface SerializedExport {
+  content: string;
+  mimeType: string;
+  ext: string;
+}
+
+export function serializeExportResponse(
+  rawResp: unknown,
+  format: ReportFormat | string = "markdown",
+): SerializedExport {
+  const wrapped = rawResp as Record<string, unknown> | null | undefined;
+  const data = (wrapped?.response ?? wrapped ?? {}) as Record<string, unknown>;
+  const safeFmt: ReportFormat =
+    format === "json" || format === "csv" ? format : "markdown";
+  const meta = _FORMAT_META[safeFmt];
+  let content = "";
+  if (safeFmt === "markdown") {
+    content = String(data.content ?? data.markdown ?? "");
+  } else if (safeFmt === "csv") {
+    content = String(data.content ?? data.csv ?? "");
+  } else {
+    content = `${JSON.stringify(data, null, 2)}\n`;
+  }
+  return { content, mimeType: meta.mimeType, ext: meta.ext };
+}
+
+export function triggerBrowserDownload({
+  content,
+  mimeType,
+  filename,
+}: {
+  content: string;
+  mimeType: string;
+  filename: string;
+}): void {
+  if (
+    typeof Blob === "undefined" ||
+    typeof URL === "undefined" ||
+    typeof URL.createObjectURL !== "function" ||
+    typeof document === "undefined"
+  ) {
+    throw new Error("Browser download API unavailable");
+  }
+  const blob = new Blob([content], { type: mimeType });
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = filename;
+    link.rel = "noopener";
+    link.style.display = "none";
+    document.body?.appendChild?.(link);
+    link.click();
+    link.remove?.();
+  } finally {
+    if (typeof setTimeout === "function") {
+      setTimeout(() => URL.revokeObjectURL?.(objectUrl), 1000);
+    } else {
+      URL.revokeObjectURL?.(objectUrl);
+    }
+  }
+}
+
+export async function downloadGrowReport(
+  hass: HomeAssistant | null | undefined,
+  {
+    entityId,
+    growboxName = "Growbox",
+    runSelection = "current",
+    format = "markdown",
+  }: {
+    entityId: string;
+    growboxName?: string;
+    runSelection?: ReportRunSelection | string;
+    format?: ReportFormat | string;
+  },
+): Promise<{ filename: string; bytes: number }> {
+  if (!hass || typeof hass.callWS !== "function") {
+    throw new Error("Home Assistant WebSocket connection unavailable");
+  }
+  if (!entityId) {
+    throw new Error("Missing growbox status entity");
+  }
+  const safeFormat: ReportFormat =
+    format === "json" || format === "csv" ? format : "markdown";
+  const safeSelection: ReportRunSelection =
+    runSelection === "latest" || runSelection === "all"
+      ? runSelection
+      : "current";
+
+  const resp = await hass.callWS({
+    type: "call_service",
+    domain: "kraut_control",
+    service: "export_run_data",
+    target: { entity_id: entityId },
+    service_data: {
+      run_selection: safeSelection,
+      format: safeFormat,
+      include_statistics: true,
+      include_timelapse: true,
+      save_to_file: false,
+    },
+    return_response: true,
+  });
+  const serialized = serializeExportResponse(resp, safeFormat);
+  const filename = buildReportFilename(growboxName, safeSelection, safeFormat);
+  triggerBrowserDownload({
+    content: serialized.content,
+    mimeType: serialized.mimeType,
+    filename,
+  });
+  return { filename, bytes: serialized.content.length };
+}
+
+export interface ReportDownloadCardConfig {
+  type?: string;
+  entity?: string;
+  growbox?: string;
+  name?: string;
+  language?: string;
+}
+
+export class KrautControlReportDownloadCard extends LitElement {
+  static override styles = css`
+    :host {
+      display: block;
+    }
+    ha-card {
+      padding: 12px 14px;
+    }
+    .dl-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .dl-title {
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: var(--primary-text-color);
+    }
+    .dl-controls {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .dl-select {
+      flex: 1 1 180px;
+      min-height: 36px;
+      padding: 6px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.35));
+      background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
+      color: var(--primary-text-color);
+      font-size: 0.82rem;
+      font-weight: 500;
+    }
+    .dl-btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .dl-btn {
+      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.35));
+      background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
+      color: var(--primary-text-color);
+      border-radius: 999px;
+      padding: 6px 12px;
+      min-height: 36px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .dl-btn:hover:not(:disabled) {
+      border-color: var(--primary-color, #03a9f4);
+      color: var(--primary-color, #03a9f4);
+    }
+    .dl-btn:disabled {
+      opacity: 0.55;
+      cursor: wait;
+    }
+    .dl-btn:focus-visible,
+    .dl-select:focus-visible {
+      outline: 2px solid var(--primary-color, #03a9f4);
+      outline-offset: 2px;
+    }
+    .dl-status {
+      margin-top: 8px;
+      font-size: 0.78rem;
+      color: var(--secondary-text-color);
+    }
+    .dl-status.is-error {
+      color: var(--error-color, #d9534f);
+    }
+    .dl-status.is-ok {
+      color: var(--success-color, #2e7d32);
+    }
+  `;
+
+  static override properties = {
+    _config: { state: true },
+    _scope: { state: true },
+    _busy: { state: true },
+    _statusText: { state: true },
+    _statusKind: { state: true },
+    _resolvedEntity: { state: true },
+    _resolvedName: { state: true },
+    _langKey: { state: true },
+  };
+
+  static getStubConfig(): ReportDownloadCardConfig {
+    return { type: "custom:kraut-control-report-download-card" };
+  }
+
+  private _hass: HomeAssistant | null = null;
+  private _hydrating = false;
+
+  declare private _config: ReportDownloadCardConfig;
+  declare private _scope: ReportRunSelection;
+  declare private _busy: boolean;
+  declare private _statusText: string;
+  declare private _statusKind: "" | "is-ok" | "is-error";
+  declare private _resolvedEntity: string | null;
+  declare private _resolvedName: string | null;
+  declare private _langKey: string;
+
+  constructor() {
+    super();
+    this._config = {};
+    this._scope = "current";
+    this._busy = false;
+    this._statusText = "";
+    this._statusKind = "";
+    this._resolvedEntity = null;
+    this._resolvedName = null;
+    this._langKey = "en";
+  }
+
+  setConfig(config: ReportDownloadCardConfig): void {
+    this._config = config || {};
+    this._resolvedEntity = this._config.entity || null;
+    this._resolvedName = this._config.name || this._config.growbox || null;
+    this._langKey = this._resolvedLang();
+    if (!this._resolvedEntity && this._hass) {
+      void this._hydrateEntity();
+    }
+  }
+
+  set hass(hass: HomeAssistant | null) {
+    const prevLang = this._langKey;
+    this._hass = hass;
+    const nextLang = this._resolvedLang();
+    if (nextLang !== prevLang) {
+      this._langKey = nextLang;
+    }
+    if (!this._resolvedEntity && hass && !this._hydrating) {
+      void this._hydrateEntity();
+    }
+  }
+
+  get hass(): HomeAssistant | null {
+    return this._hass;
+  }
+
+  getCardSize(): number {
+    return 2;
+  }
+
+  getGridOptions(): { columns: string; rows: string; min_columns: number } {
+    return { columns: "full", rows: "auto", min_columns: 6 };
+  }
+
+  private _resolvedLang(): string {
+    return (
+      this._hass?.locale?.language ||
+      this._hass?.language ||
+      this._config.language ||
+      "en"
+    );
+  }
+
+  private async _hydrateEntity(): Promise<void> {
+    if (!this._hass || typeof this._hass.callWS !== "function" || this._hydrating) {
+      return;
+    }
+    this._hydrating = true;
+    try {
+      const msg: Record<string, unknown> = {
+        type: "kraut_control/phase_tip",
+        language: this._resolvedLang(),
+      };
+      if (this._config.growbox) {
+        msg.growbox = this._config.growbox;
+      }
+      const res = await this._hass.callWS<PhaseTipPayload>(msg);
+      if (res?.found && res.status_entity_id) {
+        this._resolvedEntity = res.status_entity_id;
+        if (!this._resolvedName && res.growbox) {
+          this._resolvedName = res.growbox;
+        }
+      }
+    } catch {
+      // Leave card idle when integration is not loaded yet.
+    } finally {
+      this._hydrating = false;
+    }
+  }
+
+  private async _handleDownload(format: ReportFormat): Promise<void> {
+    const entityId = this._config.entity || this._resolvedEntity;
+    if (this._busy || !this._hass || !entityId) return;
+    const t = reportI18n(this._resolvedLang());
+    this._busy = true;
+    this._statusText = t.busy;
+    this._statusKind = "";
+    try {
+      const res = await downloadGrowReport(this._hass, {
+        entityId,
+        growboxName: this._config.name || this._resolvedName || "Growbox",
+        runSelection: this._scope,
+        format,
+      });
+      this._statusText = t.done.replace("{filename}", res.filename);
+      this._statusKind = "is-ok";
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this._statusText = `${t.error} ${message}`;
+      this._statusKind = "is-error";
+    } finally {
+      this._busy = false;
+    }
+  }
+
+  private _onScopeChange(ev: Event): void {
+    const sel = ev.target as HTMLSelectElement | null;
+    const val = sel?.value;
+    if (val === "current" || val === "latest" || val === "all") {
+      this._scope = val;
+    }
+  }
+
+  protected override render(): TemplateResult {
+    const t = reportI18n(this._langKey);
+    const hasEntity = Boolean(this._config.entity || this._resolvedEntity);
+    const disabled = this._busy || !hasEntity;
+    return html`
+      <ha-card>
+        <div class="dl-head">
+          <div class="dl-title">⬇ ${t.title}</div>
+        </div>
+        <div class="dl-controls">
+          <select
+            id="sel-report-scope"
+            class="dl-select"
+            aria-label=${t.scope_label}
+            ?disabled=${disabled}
+            .value=${this._scope}
+            @change=${this._onScopeChange}
+          >
+            <option value="current" ?selected=${this._scope === "current"}>
+              ${t.scope_current}
+            </option>
+            <option value="latest" ?selected=${this._scope === "latest"}>
+              ${t.scope_latest}
+            </option>
+            <option value="all" ?selected=${this._scope === "all"}>
+              ${t.scope_all}
+            </option>
+          </select>
+          <div class="dl-btn-group">
+            <button
+              type="button"
+              class="dl-btn"
+              data-report-format="markdown"
+              ?disabled=${disabled}
+              @click=${() => this._handleDownload("markdown")}
+            >
+              ⬇ ${t.btn_markdown}
+            </button>
+            <button
+              type="button"
+              class="dl-btn"
+              data-report-format="json"
+              ?disabled=${disabled}
+              @click=${() => this._handleDownload("json")}
+            >
+              ⬇ ${t.btn_json}
+            </button>
+            <button
+              type="button"
+              class="dl-btn"
+              data-report-format="csv"
+              ?disabled=${disabled}
+              @click=${() => this._handleDownload("csv")}
+            >
+              ⬇ ${t.btn_csv}
+            </button>
+          </div>
+        </div>
+        ${this._statusText
+          ? html`<div class="dl-status ${this._statusKind}" role="status">
+              ${this._statusText}
+            </div>`
+          : nothing}
+      </ha-card>
+    `;
+  }
+}
+
+defineElementOnce(
+  "kraut-control-report-download-card",
+  KrautControlReportDownloadCard,
+);
+
+registerCustomCard({
+  type: "kraut-control-report-download-card",
+  name: "KrautControl Grow Report Download",
+  description:
+    "Authenticated 1-click browser downloads for interim and finished grow reports (Markdown, JSON, CSV).",
+  preview: true,
+});

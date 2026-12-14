@@ -1,0 +1,1264 @@
+/**
+ * KrautControl Interactive Field Guide Lovelace Card (`custom:kraut-control-field-guide-card`).
+ *
+ * TypeScript + Lit component providing:
+ * 1. Interactive Leaf-Symptom & Pest Triage (27 schematic-illustrated cases + optional AI Grow Check)
+ * 2. Four Auto-Live Calculators (PPFD <-> DLI, Leaf VPD / Dew-Point, Night-Spike / g/m³, EC / PPM / RO Mix)
+ * 3. Phase & Substrate Target Matrix with live Actual-vs.-Target tent comparisons & multi-tent charts
+ * 4. 2-Axis My Setup & Hardware Advisor with authenticated 1-click report downloads
+ * 5. Searchable 11-Chapter Handbook & 54-Term Glossary
+ * 6. Zero-Config WebSocket hydration (`kraut_control/field_guide_config`) for custom user dashboards
+ */
+
+import { html, LitElement, nothing, type TemplateResult } from "lit";
+
+import { defineElementOnce, registerCustomCard } from "../registry.ts";
+import { downloadGrowReport } from "../report_download.ts";
+import type {
+  AiAnalysisResult,
+  CalculatorInputs,
+  DliCalcMode,
+  FieldGuideConfig,
+  FieldGuideLocale,
+  FieldGuideTabKey,
+  GeneticsMode,
+  HandbookMode,
+  HomeAssistant,
+  LiveEntryChartPoint,
+  LiveTentReading,
+  LiveZoneReading,
+  PhaseChartMetric,
+  PhaseReference,
+  ReportDownloadUiState,
+  ReportFormat,
+  ReportRunSelection,
+  SubstrateReference,
+  TentAiState,
+  TentContext,
+} from "../types.ts";
+import { FALLBACK_PHASES, FALLBACK_SUBSTRATES } from "../field_guide/fallbacks.ts";
+import { readLiveTent } from "../field_guide/live.ts";
+import { FIELD_GUIDE_STYLES } from "../field_guide/styles.ts";
+import {
+  renderCalculatorsTab,
+  type CalcSliderKey,
+} from "../field_guide/tabs/calculators.ts";
+import { renderChaptersTab } from "../field_guide/tabs/chapters.ts";
+import { renderDiagnosticsTab } from "../field_guide/tabs/diagnostics.ts";
+import { renderSetupTab } from "../field_guide/tabs/setup.ts";
+import { renderTargetsTab } from "../field_guide/tabs/targets.ts";
+
+const DEFAULT_DOCS_BASE =
+  "https://github.com/manndreas/kraut-control/blob/main/docs/guide";
+const DEFAULT_HARDWARE_RECIPES_URL =
+  "https://github.com/manndreas/kraut-control/blob/main/docs/HARDWARE_RECIPES.md";
+const DEFAULT_LOCALE_BASE = "/kraut_control_static/field_guide_locale";
+const _VERSION_QUERY =
+  typeof import.meta !== "undefined" && import.meta.url
+    ? new URL(import.meta.url).search
+    : "";
+
+const _LOCALE_CACHE = new Map<string, FieldGuideLocale>();
+const _LOCALE_INFLIGHT = new Map<string, Promise<FieldGuideLocale>>();
+const _SESSION_STATE_KEY = "kraut_control_field_guide_state_v1";
+
+const _VALID_TABS: readonly FieldGuideTabKey[] = [
+  "diagnostics",
+  "calculators",
+  "targets",
+  "chapters",
+  "setup",
+];
+
+function _normalizeKey(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
+export class KrautControlFieldGuideCard extends LitElement {
+  static override styles = FIELD_GUIDE_STYLES;
+
+  static override properties = {
+    _config: { state: true },
+    _lang: { state: true },
+    _loadedLang: { state: true },
+    _localeError: { state: true },
+    _tab: { state: true },
+    _handbookMode: { state: true },
+    _selectedTentIdx: { state: true },
+    _zoneId: { state: true },
+    _symptomId: { state: true },
+    _genetics: { state: true },
+    _phaseChartMetric: { state: true },
+    _search: { state: true },
+    _dliMode: { state: true },
+    _ppfd: { state: true },
+    _targetDli: { state: true },
+    _hours: { state: true },
+    _airTemp: { state: true },
+    _rh: { state: true },
+    _leafOffset: { state: true },
+    _nightTemp: { state: true },
+    _roomTemp: { state: true },
+    _roomRh: { state: true },
+    _ecVal: { state: true },
+    _tapEc: { state: true },
+    _baseEc: { state: true },
+    _mixLiters: { state: true },
+    _calcDirty: { state: true },
+    _liveTick: { state: true },
+    _aiRev: { state: true },
+    _reportRev: { state: true },
+  };
+
+  static getStubConfig(): FieldGuideConfig {
+    return {
+      type: "custom:kraut-control-field-guide-card",
+      initial_tab: "diagnostics",
+    };
+  }
+
+  private _rawConfig: FieldGuideConfig = {};
+  private _hass: HomeAssistant | null = null;
+  private _langManual = false;
+  private _geneticsManual = false;
+  private _aiStateByTent: Record<string, TentAiState> = {};
+  private _reportStateByEntity: Record<string, ReportDownloadUiState> = {};
+  private _lastLiveSig = "";
+  private _hydrated = false;
+  private _hydrating = false;
+
+  declare private _config: FieldGuideConfig;
+  declare private _lang: string;
+  declare private _loadedLang: string | null;
+  declare private _localeError: string | null;
+  declare private _tab: FieldGuideTabKey;
+  declare private _handbookMode: HandbookMode;
+  declare private _selectedTentIdx: number;
+  declare private _zoneId: string;
+  declare private _symptomId: string;
+  declare private _genetics: GeneticsMode;
+  declare private _phaseChartMetric: PhaseChartMetric;
+  declare private _search: string;
+  declare private _ppfd: number;
+  declare private _dliMode: DliCalcMode;
+  declare private _targetDli: number;
+  declare private _hours: number;
+  declare private _airTemp: number;
+  declare private _rh: number;
+  declare private _leafOffset: number;
+  declare private _nightTemp: number;
+  declare private _roomTemp: number;
+  declare private _roomRh: number;
+  declare private _ecVal: number;
+  declare private _tapEc: number;
+  declare private _baseEc: number;
+  declare private _mixLiters: number;
+  declare private _calcDirty: boolean;
+  declare private _liveTick: number;
+  declare private _aiRev: number;
+  declare private _reportRev: number;
+
+  constructor() {
+    super();
+    this._config = {};
+    this._lang = "en";
+    this._loadedLang = null;
+    this._localeError = null;
+    this._tab = "diagnostics";
+    this._handbookMode = "chapters";
+    this._selectedTentIdx = 0;
+    this._zoneId = "lower";
+    this._symptomId = "n_def";
+    this._genetics = "photoperiod";
+    this._phaseChartMetric = "vpd";
+    this._search = "";
+    this._ppfd = 750;
+    this._dliMode = "ppfd_to_dli";
+    this._targetDli = 35;
+    this._hours = 12;
+    this._airTemp = 24.5;
+    this._rh = 52;
+    this._leafOffset = -1.5;
+    this._nightTemp = 19.0;
+    this._roomTemp = 21.0;
+    this._roomRh = 48;
+    this._ecVal = 1.4;
+    this._tapEc = 0.75;
+    this._baseEc = 0.35;
+    this._mixLiters = 10;
+    this._calcDirty = false;
+    this._liveTick = 0;
+    this._aiRev = 0;
+    this._reportRev = 0;
+    this._restoreSessionState();
+  }
+
+  private _restoreSessionState(): void {
+    try {
+      const storage =
+        typeof window !== "undefined" ? window.sessionStorage : null;
+      const raw = storage?.getItem?.(_SESSION_STATE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as Record<string, unknown>;
+      if (!saved || typeof saved !== "object") return;
+      if (
+        typeof saved.tab === "string" &&
+        _VALID_TABS.includes(saved.tab as FieldGuideTabKey)
+      ) {
+        this._tab = saved.tab as FieldGuideTabKey;
+      }
+      if (
+        saved.handbookMode === "chapters" ||
+        saved.handbookMode === "glossary"
+      ) {
+        this._handbookMode = saved.handbookMode;
+      }
+      if (
+        typeof saved.selectedTentIdx === "number" &&
+        Number.isInteger(saved.selectedTentIdx) &&
+        saved.selectedTentIdx >= 0
+      ) {
+        this._selectedTentIdx = saved.selectedTentIdx;
+      }
+      if (typeof saved.zoneId === "string" && saved.zoneId) {
+        this._zoneId = saved.zoneId;
+      }
+      if (typeof saved.symptomId === "string" && saved.symptomId) {
+        this._symptomId = saved.symptomId;
+      }
+      if (typeof saved.search === "string") this._search = saved.search;
+      if (saved.langManual && typeof saved.lang === "string" && saved.lang) {
+        this._lang = saved.lang;
+        this._langManual = true;
+      }
+      if (
+        saved.geneticsManual &&
+        (saved.genetics === "photoperiod" || saved.genetics === "autoflower")
+      ) {
+        this._genetics = saved.genetics;
+        this._geneticsManual = true;
+      }
+      if (
+        saved.dliMode === "ppfd_to_dli" ||
+        saved.dliMode === "dli_to_ppfd"
+      ) {
+        this._dliMode = saved.dliMode;
+      }
+      if (
+        saved.phaseChartMetric === "vpd" ||
+        saved.phaseChartMetric === "temp" ||
+        saved.phaseChartMetric === "rh" ||
+        saved.phaseChartMetric === "dli"
+      ) {
+        this._phaseChartMetric = saved.phaseChartMetric;
+      }
+      if (typeof saved.calcDirty === "boolean") {
+        this._calcDirty = saved.calcDirty;
+      }
+      if (this._calcDirty) {
+        const num = (k: string): number | null => {
+          const v = saved[k];
+          return typeof v === "number" && Number.isFinite(v) ? v : null;
+        };
+        this._ppfd = num("_ppfd") ?? this._ppfd;
+        this._targetDli = num("_targetDli") ?? this._targetDli;
+        this._hours = num("_hours") ?? this._hours;
+        this._airTemp = num("_airTemp") ?? this._airTemp;
+        this._rh = num("_rh") ?? this._rh;
+        this._leafOffset = num("_leafOffset") ?? this._leafOffset;
+        this._nightTemp = num("_nightTemp") ?? this._nightTemp;
+        this._roomTemp = num("_roomTemp") ?? this._roomTemp;
+        this._roomRh = num("_roomRh") ?? this._roomRh;
+        this._ecVal = num("_ecVal") ?? this._ecVal;
+        this._tapEc = num("_tapEc") ?? this._tapEc;
+        this._baseEc = num("_baseEc") ?? this._baseEc;
+        this._mixLiters = num("_mixLiters") ?? this._mixLiters;
+      }
+      if (saved.aiStateByTent && typeof saved.aiStateByTent === "object") {
+        for (const [k, rawVal] of Object.entries(
+          saved.aiStateByTent as Record<string, unknown>,
+        )) {
+          if (rawVal && typeof rawVal === "object") {
+            const v = rawVal as Record<string, unknown>;
+            this._aiStateByTent[k] = {
+              focus: typeof v.focus === "string" ? v.focus : "",
+              busy: false,
+              result: (v.result as AiAnalysisResult | null) ?? null,
+              error: typeof v.error === "string" ? v.error : null,
+            };
+          }
+        }
+      }
+    } catch {
+      // Ignore storage access or malformed JSON errors in restricted environments.
+    }
+  }
+
+  private _persistSessionState(): void {
+    try {
+      const storage =
+        typeof window !== "undefined" ? window.sessionStorage : null;
+      if (!storage?.setItem) return;
+      const aiSafe: Record<
+        string,
+        { focus: string; result: AiAnalysisResult | null; error: string | null }
+      > = {};
+      for (const [k, v] of Object.entries(this._aiStateByTent)) {
+        aiSafe[k] = {
+          focus: v.focus || "",
+          result: v.result ?? null,
+          error: v.error ?? null,
+        };
+      }
+      const payload = {
+        tab: this._tab,
+        handbookMode: this._handbookMode,
+        selectedTentIdx: this._selectedTentIdx,
+        zoneId: this._zoneId,
+        symptomId: this._symptomId,
+        search: this._search,
+        lang: this._lang,
+        langManual: this._langManual,
+        genetics: this._genetics,
+        geneticsManual: this._geneticsManual,
+        phaseChartMetric: this._phaseChartMetric,
+        dliMode: this._dliMode,
+        calcDirty: this._calcDirty,
+        aiStateByTent: aiSafe,
+        _ppfd: this._ppfd,
+        _targetDli: this._targetDli,
+        _hours: this._hours,
+        _airTemp: this._airTemp,
+        _rh: this._rh,
+        _leafOffset: this._leafOffset,
+        _nightTemp: this._nightTemp,
+        _roomTemp: this._roomTemp,
+        _roomRh: this._roomRh,
+        _ecVal: this._ecVal,
+        _tapEc: this._tapEc,
+        _baseEc: this._baseEc,
+        _mixLiters: this._mixLiters,
+      };
+      storage.setItem(_SESSION_STATE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota or private-browsing exceptions.
+    }
+  }
+
+  private _aiState(ctx: TentContext | null): TentAiState {
+    const key = ctx?.entry_id || ctx?.name || "default";
+    if (!this._aiStateByTent[key]) {
+      this._aiStateByTent[key] = {
+        focus: "",
+        busy: false,
+        result: null,
+        error: null,
+      };
+    }
+    return this._aiStateByTent[key];
+  }
+
+  private _availableLocales(): string[] {
+    if (
+      Array.isArray(this._config.available_locales) &&
+      this._config.available_locales.length > 0
+    ) {
+      return this._config.available_locales.map((code) =>
+        String(code).trim().toLowerCase(),
+      );
+    }
+    return ["en", "de"];
+  }
+
+  private _normalizeLang(raw: string | null | undefined): string {
+    const avail = this._availableLocales();
+    const base = String(raw || "en")
+      .trim()
+      .toLowerCase()
+      .replace("_", "-")
+      .split("-")[0];
+    return avail.includes(base) ? base : avail[0] || "en";
+  }
+
+  private _localeBaseUrl(): string {
+    return String(
+      this._config.locale_base_url || DEFAULT_LOCALE_BASE,
+    ).replace(/\/+$/, "");
+  }
+
+  private _localeCacheKey(lang: string): string {
+    return `${this._localeBaseUrl()}|${lang}`;
+  }
+
+  private _localeData(): FieldGuideLocale | null {
+    return (
+      _LOCALE_CACHE.get(this._localeCacheKey(this._lang)) ||
+      (this._loadedLang
+        ? _LOCALE_CACHE.get(this._localeCacheKey(this._loadedLang))
+        : null) ||
+      _LOCALE_CACHE.get(this._localeCacheKey("en")) ||
+      null
+    );
+  }
+
+  private _ensureLocale(lang: string): void {
+    const key = this._localeCacheKey(lang);
+    if (_LOCALE_CACHE.has(key)) {
+      this._loadedLang = lang;
+      this._localeError = null;
+      return;
+    }
+    let promise = _LOCALE_INFLIGHT.get(key);
+    if (!promise) {
+      const base = this._localeBaseUrl();
+      const fetchJson = async (code: string): Promise<FieldGuideLocale> => {
+        const url = `${base}/${encodeURIComponent(code)}.json${_VERSION_QUERY}`;
+        const resp = await fetch(url);
+        if (!resp.ok) {
+          throw new Error(`HTTP ${resp.status} (${code}.json)`);
+        }
+        return (await resp.json()) as FieldGuideLocale;
+      };
+      promise = (async () => {
+        try {
+          const data = await fetchJson(lang);
+          _LOCALE_CACHE.set(key, data);
+          return data;
+        } catch (err) {
+          if (lang !== "en") {
+            const fallback = await fetchJson("en");
+            _LOCALE_CACHE.set(this._localeCacheKey("en"), fallback);
+            _LOCALE_CACHE.set(key, fallback);
+            return fallback;
+          }
+          throw err;
+        } finally {
+          _LOCALE_INFLIGHT.delete(key);
+        }
+      })();
+      _LOCALE_INFLIGHT.set(key, promise);
+    }
+    promise
+      .then(() => {
+        this._localeError = null;
+        if (this._lang === lang) {
+          this._loadedLang = lang;
+        }
+        this.requestUpdate();
+      })
+      .catch((err) => {
+        this._localeError = err instanceof Error ? err.message : String(err);
+        this.requestUpdate();
+      });
+  }
+
+  private _needsConfigHydration(config: FieldGuideConfig): boolean {
+    const hasTents =
+      Array.isArray(config.tent_contexts) && config.tent_contexts.length > 0;
+    const hasPhases = Array.isArray(config.phases) && config.phases.length > 0;
+    return !hasTents && !hasPhases;
+  }
+
+  private _applyEffectiveConfig(config: FieldGuideConfig): void {
+    this._config = config;
+    if (!this._langManual && config.language) {
+      this._lang = this._normalizeLang(config.language);
+    }
+    if (
+      config.initial_tab &&
+      _VALID_TABS.includes(config.initial_tab) &&
+      config.initial_tab === this._rawConfig.initial_tab
+    ) {
+      this._tab = config.initial_tab;
+    }
+    if (typeof config.growbox === "string" && config.growbox.trim()) {
+      const target = _normalizeKey(config.growbox);
+      const list = this._tentContexts();
+      const idx = list.findIndex(
+        (c) =>
+          c.entry_id === config.growbox ||
+          _normalizeKey(c.name || "") === target,
+      );
+      if (idx >= 0) {
+        this._selectedTentIdx = idx;
+      }
+    }
+    const activeCtx = this._activeTent();
+    if (!this._geneticsManual) {
+      const rawGen = activeCtx?.genetics || config.active_genetics;
+      if (rawGen) {
+        this._genetics = rawGen === "autoflower" ? "autoflower" : "photoperiod";
+      }
+    }
+    if (!this._calcDirty) {
+      this._syncLiveIntoCalculators();
+    }
+    this._ensureLocale(this._lang);
+  }
+
+  private async _hydrateFromBackend(): Promise<void> {
+    if (
+      !this._hass ||
+      typeof this._hass.callWS !== "function" ||
+      this._hydrating ||
+      this._hydrated
+    ) {
+      return;
+    }
+    this._hydrating = true;
+    try {
+      const wsMsg: Record<string, unknown> = {
+        type: "kraut_control/field_guide_config",
+      };
+      const userLang =
+        this._rawConfig.language ||
+        this._hass.locale?.language ||
+        this._hass.language;
+      if (typeof userLang === "string" && userLang.trim()) {
+        wsMsg.language = userLang.trim();
+      }
+      if (this._rawConfig.growbox) {
+        wsMsg.growbox = this._rawConfig.growbox;
+      }
+      const hydrated = await this._hass.callWS<FieldGuideConfig>(wsMsg);
+      this._hydrated = true;
+      if (hydrated && typeof hydrated === "object") {
+        const merged: FieldGuideConfig = {
+          ...hydrated,
+          ...this._rawConfig,
+          phases: this._rawConfig.phases ?? hydrated.phases,
+          substrates: this._rawConfig.substrates ?? hydrated.substrates,
+          tent_contexts:
+            this._rawConfig.tent_contexts ?? hydrated.tent_contexts,
+          setup_advisor:
+            this._rawConfig.setup_advisor ?? hydrated.setup_advisor,
+          active_entries:
+            this._rawConfig.active_entries ?? hydrated.active_entries,
+          live_telemetry:
+            this._rawConfig.live_telemetry ?? hydrated.live_telemetry,
+        };
+        this._applyEffectiveConfig(merged);
+        this._lastLiveSig = this._computeLiveSignature(this._hass);
+      }
+    } catch {
+      // Fall back cleanly to built-in offline FALLBACK_PHASES/FALLBACK_SUBSTRATES.
+      this._hydrated = true;
+    } finally {
+      this._hydrating = false;
+    }
+  }
+
+  setConfig(config: FieldGuideConfig): void {
+    this._rawConfig = config || {};
+    this._hydrated = !this._needsConfigHydration(this._rawConfig);
+    this._applyEffectiveConfig(this._rawConfig);
+    if (!this._hydrated && this._hass) {
+      void this._hydrateFromBackend();
+    }
+  }
+
+  private _computeLiveSignature(hass: HomeAssistant | null): string {
+    if (!hass?.states) return "";
+    const parts: string[] = [];
+    for (const ctx of this._tentContexts()) {
+      const e = ctx.entities;
+      if (!e) continue;
+      const ids: Array<string | null | undefined> = [
+        e.status,
+        e.phase,
+        e.temp,
+        e.rh,
+        e.vpd,
+        e.dp_spread,
+        e.condensation_risk,
+        e.dli,
+        e.ppfd,
+        e.drying_eq,
+        e.room_temp,
+        e.room_rh,
+      ];
+      for (const z of e.zones || []) {
+        ids.push(z.vwc, z.ec, z.ph, z.water_temp);
+      }
+      for (const j of e.jars || []) {
+        ids.push(j.rh);
+      }
+      for (const eid of ids) {
+        if (!eid) continue;
+        const st = hass.states[eid];
+        const lights =
+          eid === e.status ? String(st?.attributes?.is_lights_on ?? "") : "";
+        parts.push(`${eid}=${st?.state ?? ""}:${lights}`);
+      }
+    }
+    return parts.join("|");
+  }
+
+  set hass(hass: HomeAssistant | null) {
+    this._hass = hass;
+    if (!this._hydrated && hass && !this._hydrating) {
+      void this._hydrateFromBackend();
+    }
+    if (!this._langManual && hass) {
+      const raw = hass.locale?.language || hass.language;
+      if (raw) {
+        const detected = this._normalizeLang(raw);
+        if (detected !== this._lang) {
+          this._lang = detected;
+          if (!this._calcDirty) {
+            this._syncLiveIntoCalculators();
+          }
+          this._ensureLocale(this._lang);
+          this._lastLiveSig = this._computeLiveSignature(hass);
+          return;
+        }
+      }
+    }
+    const nextSig = this._computeLiveSignature(hass);
+    if (nextSig !== this._lastLiveSig) {
+      this._lastLiveSig = nextSig;
+      if (!this._calcDirty) {
+        this._syncLiveIntoCalculators();
+      }
+      this._liveTick += 1;
+    }
+  }
+
+  get hass(): HomeAssistant | null {
+    return this._hass;
+  }
+
+  getCardSize(): number {
+    return 7;
+  }
+
+  getGridOptions(): { columns: string; rows: string; min_columns: number } {
+    return { columns: "full", rows: "auto", min_columns: 6 };
+  }
+
+  private _tentContexts(): TentContext[] {
+    return Array.isArray(this._config.tent_contexts)
+      ? this._config.tent_contexts
+      : [];
+  }
+
+  private _activeTent(): TentContext | null {
+    const list = this._tentContexts();
+    if (!list.length) return null;
+    if (this._selectedTentIdx >= list.length || this._selectedTentIdx < 0) {
+      this._selectedTentIdx = 0;
+    }
+    return list[this._selectedTentIdx];
+  }
+
+  private _readLive(ctx: TentContext | null): LiveTentReading | null {
+    return readLiveTent(ctx, this._hass);
+  }
+
+  private _docsUrl(file: string): string {
+    const loc = this._localeData();
+    const docsLang = loc?.docs_lang || this._lang;
+    const base = String(
+      this._config.docs_base_url || DEFAULT_DOCS_BASE,
+    ).replace(/\/+$/, "");
+    return `${base}/${docsLang}/${file}`;
+  }
+
+  private _phases(): readonly PhaseReference[] {
+    return Array.isArray(this._config.phases) && this._config.phases.length > 0
+      ? this._config.phases
+      : FALLBACK_PHASES;
+  }
+
+  private _substrates(): readonly SubstrateReference[] {
+    return Array.isArray(this._config.substrates) &&
+      this._config.substrates.length > 0
+      ? this._config.substrates
+      : FALLBACK_SUBSTRATES;
+  }
+
+  private _calcInputs(): CalculatorInputs {
+    return {
+      dliMode: this._dliMode,
+      ppfd: this._ppfd,
+      targetDli: this._targetDli,
+      hours: this._hours,
+      airTemp: this._airTemp,
+      rh: this._rh,
+      leafOffset: this._leafOffset,
+      nightTemp: this._nightTemp,
+      roomTemp: this._roomTemp,
+      roomRh: this._roomRh,
+      ecVal: this._ecVal,
+      tapEc: this._tapEc,
+      baseEc: this._baseEc,
+      mixLiters: this._mixLiters,
+    };
+  }
+
+  private _allLiveEntries(): LiveEntryChartPoint[] {
+    return this._tentContexts().map((ctx) => ({
+      name: ctx.name,
+      phase: ctx.phase,
+      live: this._readLive(ctx),
+    }));
+  }
+
+  private _allLiveZones(): LiveZoneReading[] {
+    const contexts = this._tentContexts();
+    const multi = contexts.length >= 2;
+    const out: LiveZoneReading[] = [];
+    for (const ctx of contexts) {
+      const live = this._readLive(ctx);
+      for (const z of live?.zones || []) {
+        out.push({
+          ...z,
+          label: multi && ctx.name ? `${ctx.name} · ${z.name}` : z.name,
+        });
+      }
+    }
+    return out;
+  }
+
+  private _hasReadableLiveValues(activeCtx: TentContext | null): boolean {
+    const live = activeCtx ? this._readLive(activeCtx) : null;
+    const fallback = this._config.live_telemetry || {};
+    const candidates = [
+      live?.temp ?? fallback.air_temp_c,
+      live?.rh ?? fallback.rh_pct,
+      live?.ppfd ?? fallback.ppfd,
+      live?.roomTemp ?? fallback.room_temp_c,
+      live?.roomRh ?? fallback.room_rh_pct,
+    ];
+    return candidates.some((val) => typeof val === "number" && Number.isFinite(val));
+  }
+
+  private _hasSetupAdvisor(): boolean {
+    return (
+      Array.isArray(this._config.setup_advisor) &&
+      this._config.setup_advisor.length > 0
+    );
+  }
+
+  private _tabKeys(): FieldGuideTabKey[] {
+    return this._hasSetupAdvisor()
+      ? ["diagnostics", "calculators", "targets", "setup", "chapters"]
+      : ["diagnostics", "calculators", "targets", "chapters"];
+  }
+
+  private _reportState(entityId: string): ReportDownloadUiState {
+    if (!this._reportStateByEntity[entityId]) {
+      this._reportStateByEntity[entityId] = {
+        scope: "current",
+        busy: false,
+        statusText: "",
+        statusKind: "",
+      };
+    }
+    return this._reportStateByEntity[entityId];
+  }
+
+  private _syncLiveIntoCalculators(): boolean {
+    const ctx = this._activeTent();
+    const live = ctx ? this._readLive(ctx) : null;
+    const fallback = this._config.live_telemetry || {};
+    const clamp = (v: number, lo: number, hi: number, step: number): number => {
+      const snapped = Math.round(v / step) * step;
+      return Math.min(hi, Math.max(lo, Number(snapped.toFixed(2))));
+    };
+    let changed = false;
+    const apply = (
+      current: number,
+      raw: number | null | undefined,
+      lo: number,
+      hi: number,
+      step: number,
+      setter: (v: number) => void,
+    ): void => {
+      if (typeof raw !== "number" || !Number.isFinite(raw)) return;
+      const clamped = clamp(raw, lo, hi, step);
+      if (current !== clamped) {
+        setter(clamped);
+        changed = true;
+      }
+    };
+
+    apply(this._airTemp, live?.temp ?? fallback.air_temp_c, 14, 34, 0.5, (v) => {
+      this._airTemp = v;
+    });
+    apply(this._rh, live?.rh ?? fallback.rh_pct, 30, 85, 1, (v) => {
+      this._rh = v;
+    });
+    apply(
+      this._leafOffset,
+      live?.leafOffset ?? fallback.leaf_offset_c,
+      -3,
+      1,
+      0.5,
+      (v) => {
+        this._leafOffset = v;
+      },
+    );
+    apply(this._ppfd, live?.ppfd ?? fallback.ppfd, 100, 1400, 10, (v) => {
+      this._ppfd = v;
+    });
+    apply(this._hours, live?.hoursOn ?? fallback.hours_on, 6, 24, 1, (v) => {
+      this._hours = v;
+    });
+    apply(
+      this._roomTemp,
+      live?.roomTemp ?? fallback.room_temp_c,
+      12,
+      30,
+      0.5,
+      (v) => {
+        this._roomTemp = v;
+      },
+    );
+    apply(
+      this._roomRh,
+      live?.roomRh ?? fallback.room_rh_pct,
+      25,
+      85,
+      1,
+      (v) => {
+        this._roomRh = v;
+      },
+    );
+    return changed;
+  }
+
+  private _resetCalculatorsToLive(): void {
+    this._calcDirty = false;
+    this._syncLiveIntoCalculators();
+    this._persistSessionState();
+  }
+
+  private _setCalcSliderValue(key: CalcSliderKey, value: number): void {
+    switch (key) {
+      case "ppfd":
+        this._ppfd = value;
+        break;
+      case "targetDli":
+        this._targetDli = value;
+        break;
+      case "hours":
+        this._hours = value;
+        break;
+      case "airTemp":
+        this._airTemp = value;
+        break;
+      case "rh":
+        this._rh = value;
+        break;
+      case "leafOffset":
+        this._leafOffset = value;
+        break;
+      case "nightTemp":
+        this._nightTemp = value;
+        break;
+      case "roomTemp":
+        this._roomTemp = value;
+        break;
+      case "roomRh":
+        this._roomRh = value;
+        break;
+      case "ecVal":
+        this._ecVal = value;
+        break;
+      case "tapEc":
+        this._tapEc = value;
+        break;
+      case "baseEc":
+        this._baseEc = value;
+        break;
+      case "mixLiters":
+        this._mixLiters = value;
+        break;
+    }
+    this._calcDirty = true;
+    this._persistSessionState();
+  }
+
+  private async _downloadSetupReport(
+    entityId: string,
+    growboxName: string,
+    format: ReportFormat,
+  ): Promise<void> {
+    if (!entityId || !this._hass) return;
+    const state = this._reportState(entityId);
+    if (state.busy) return;
+    const t = this._localeData()?.ui;
+    state.busy = true;
+    state.statusText = t?.setup_report_busy || "Preparing report…";
+    state.statusKind = "";
+    this._reportRev += 1;
+    try {
+      const res = await downloadGrowReport(this._hass, {
+        entityId,
+        growboxName: growboxName || "Growbox",
+        runSelection: state.scope || "current",
+        format,
+      });
+      state.statusText = (
+        t?.setup_report_done || "Downloaded {filename}"
+      ).replace("{filename}", res.filename);
+      state.statusKind = "is-ok";
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      state.statusText = `${t?.setup_report_error || "Download failed:"} ${message}`;
+      state.statusKind = "is-error";
+    } finally {
+      state.busy = false;
+      this._reportRev += 1;
+    }
+  }
+
+  async _runAiCheck(): Promise<void> {
+    const ctx = this._activeTent();
+    if (!ctx || !ctx.entities?.status || !this._hass) return;
+    const ai = this._aiState(ctx);
+    if (ai.busy) return;
+    ai.busy = true;
+    ai.error = null;
+    this._aiRev += 1;
+    try {
+      const svcData: Record<string, string> = {};
+      if (ai.focus.trim()) {
+        svcData.focus = ai.focus.trim();
+      }
+      const resp = await this._hass.callWS<{ response?: AiAnalysisResult } & AiAnalysisResult>({
+        type: "call_service",
+        domain: "kraut_control",
+        service: "analyze_growbox",
+        target: { entity_id: ctx.entities.status },
+        service_data: svcData,
+        return_response: true,
+      });
+      ai.result = resp?.response || resp || null;
+    } catch (err) {
+      ai.error = err instanceof Error ? err.message : String(err);
+    } finally {
+      ai.busy = false;
+      this._persistSessionState();
+      this._aiRev += 1;
+    }
+  }
+
+  private _onTabKeydown(ev: KeyboardEvent): void {
+    const target = ev.currentTarget as HTMLButtonElement | null;
+    const keyAttr = target?.getAttribute("data-tab") as FieldGuideTabKey | null;
+    if (!keyAttr) return;
+    const keys = this._tabKeys();
+    const idx = keys.indexOf(keyAttr);
+    if (idx < 0) return;
+    let nextIdx = -1;
+    if (ev.key === "ArrowRight") nextIdx = (idx + 1) % keys.length;
+    else if (ev.key === "ArrowLeft") nextIdx = (idx - 1 + keys.length) % keys.length;
+    else if (ev.key === "Home") nextIdx = 0;
+    else if (ev.key === "End") nextIdx = keys.length - 1;
+    if (nextIdx < 0) return;
+    ev.preventDefault();
+    const nextTab = keys[nextIdx];
+    this._tab = nextTab;
+    this._persistSessionState();
+    void this.updateComplete.then(() => {
+      const btn = this.shadowRoot?.getElementById(`tab-${nextTab}`);
+      if (btn instanceof HTMLElement) btn.focus();
+    });
+  }
+
+  private _onTentSelectChange(ev: Event): void {
+    const sel = ev.target as HTMLSelectElement | null;
+    if (!sel) return;
+    const idx = Number(sel.value);
+    if (!Number.isInteger(idx) || idx < 0) return;
+    this._selectedTentIdx = idx;
+    this._calcDirty = false;
+    const nextCtx = this._activeTent();
+    if (!this._geneticsManual && nextCtx?.genetics) {
+      this._genetics =
+        nextCtx.genetics === "autoflower" ? "autoflower" : "photoperiod";
+    }
+    this._syncLiveIntoCalculators();
+    this._persistSessionState();
+  }
+
+  protected override render(): TemplateResult {
+    // Reference reactive counters so Lit tracks AI/report/live state changes.
+    void this._liveTick;
+    void this._aiRev;
+    void this._reportRev;
+
+    const loc = this._localeData();
+    if (!loc) {
+      this._ensureLocale(this._lang);
+      const msg = this._localeError
+        ? `Failed to load Field Guide translations (${this._localeError}).`
+        : "Loading Kraut Field Guide…";
+      return html`<ha-card><div class="hint">${msg}</div></ha-card>`;
+    }
+
+    const lang = this._lang;
+    const t = loc.ui;
+    const tabKeys = this._tabKeys();
+    const activeTab: FieldGuideTabKey = tabKeys.includes(this._tab)
+      ? this._tab
+      : "diagnostics";
+    const activeCtx = this._activeTent();
+    const live = this._readLive(activeCtx);
+
+    let bodyTpl: TemplateResult | typeof nothing = nothing;
+    if (activeTab === "diagnostics") {
+      const diag = renderDiagnosticsTab({
+        loc,
+        zoneId: this._zoneId,
+        symptomId: this._symptomId,
+        docsUrl: (file) => this._docsUrl(file),
+        activeCtx,
+        live,
+        aiState: activeCtx ? this._aiState(activeCtx) : null,
+        callbacks: {
+          onSelectZone: (zId, firstSym) => {
+            this._zoneId = zId;
+            this._symptomId = firstSym;
+            this._persistSessionState();
+          },
+          onSelectSymptom: (symId) => {
+            this._symptomId = symId;
+            this._persistSessionState();
+          },
+          onAiFocusInput: (val) => {
+            const ctx = this._activeTent();
+            if (ctx) {
+              this._aiState(ctx).focus = val;
+              this._persistSessionState();
+              this._aiRev += 1;
+            }
+          },
+          onRunAiCheck: () => {
+            void this._runAiCheck();
+          },
+        },
+      });
+      this._zoneId = diag.zoneId;
+      this._symptomId = diag.symptomId;
+      bodyTpl = diag.template;
+    } else if (activeTab === "calculators") {
+      if (!this._calcDirty) {
+        this._syncLiveIntoCalculators();
+      }
+      bodyTpl = renderCalculatorsTab({
+        loc,
+        inputs: this._calcInputs(),
+        activeCtx,
+        hasLive: this._hasReadableLiveValues(activeCtx),
+        calcDirty: this._calcDirty,
+        live,
+        callbacks: {
+          onSliderInput: (key, value) => this._setCalcSliderValue(key, value),
+          onSelectDliMode: (mode) => {
+            this._dliMode = mode;
+            this._persistSessionState();
+          },
+          onSelectHoursPreset: (hrs) => {
+            this._hours = hrs;
+            this._calcDirty = true;
+            this._persistSessionState();
+          },
+          onResetLive: () => this._resetCalculatorsToLive(),
+        },
+      });
+    } else if (activeTab === "targets") {
+      bodyTpl = renderTargetsTab({
+        loc,
+        lang,
+        config: this._config,
+        genetics: this._genetics,
+        phaseMetric: this._phaseChartMetric,
+        phases: this._phases(),
+        substrates: this._substrates(),
+        activeCtx,
+        live,
+        liveEntries: this._allLiveEntries(),
+        allLiveZones: this._allLiveZones(),
+        callbacks: {
+          onSelectPhaseMetric: (metric) => {
+            this._phaseChartMetric = metric;
+            this._persistSessionState();
+          },
+          onSelectGenetics: (gen) => {
+            this._genetics = gen;
+            this._geneticsManual = true;
+            this._persistSessionState();
+          },
+        },
+      });
+    } else if (activeTab === "setup") {
+      bodyTpl = renderSetupTab({
+        loc,
+        lang,
+        reports: this._config.setup_advisor || [],
+        recipesUrl:
+          this._config.hardware_recipes_url || DEFAULT_HARDWARE_RECIPES_URL,
+        docsUrl: (file) => this._docsUrl(file),
+        reportStateByEntity: this._reportStateByEntity,
+        callbacks: {
+          onScrollToRecommendation: (elementId) => {
+            this.shadowRoot
+              ?.getElementById(elementId)
+              ?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+          },
+          onChangeReportScope: (entityId, scope: ReportRunSelection) => {
+            this._reportState(entityId).scope = scope;
+            this._reportRev += 1;
+          },
+          onDownloadReport: (entityId, growboxName, format) => {
+            void this._downloadSetupReport(entityId, growboxName, format);
+          },
+        },
+      });
+    } else {
+      bodyTpl = renderChaptersTab({
+        loc,
+        handbookMode: this._handbookMode,
+        search: this._search,
+        docsUrl: (file) => this._docsUrl(file),
+        callbacks: {
+          onSelectHandbookMode: (mode) => {
+            this._handbookMode = mode;
+            this._persistSessionState();
+          },
+          onSearchInput: (value) => {
+            this._search = value;
+            this._persistSessionState();
+          },
+        },
+      });
+    }
+
+    const contexts = this._tentContexts();
+
+    return html`
+      <ha-card>
+        <div class="header">
+          <div>
+            <div class="title">${t.title}</div>
+            <div class="subtitle">${t.subtitle}</div>
+          </div>
+          <div class="header-controls">
+            ${contexts.length >= 2
+              ? html`
+                  <select
+                    id="sel-tent"
+                    class="tent-select"
+                    aria-label=${t.tent_selector_label}
+                    .value=${String(this._selectedTentIdx)}
+                    @change=${this._onTentSelectChange}
+                  >
+                    ${contexts.map(
+                      (c, idx) => html`
+                        <option
+                          value=${idx}
+                          ?selected=${idx === this._selectedTentIdx}
+                        >
+                          ${c.name}
+                        </option>
+                      `,
+                    )}
+                  </select>
+                `
+              : nothing}
+            <div
+              class="lang-switch"
+              role="group"
+              aria-label=${t.lang_selector_label || "Language"}
+            >
+              ${this._availableLocales().map(
+                (code) => html`
+                  <button
+                    type="button"
+                    class="lang-btn ${lang === code ? "active" : ""}"
+                    aria-pressed=${lang === code ? "true" : "false"}
+                    data-lang=${code}
+                    @click=${() => {
+                      this._lang = code;
+                      this._langManual = true;
+                      this._ensureLocale(code);
+                      this._persistSessionState();
+                    }}
+                  >
+                    ${code.toUpperCase()}
+                  </button>
+                `,
+              )}
+            </div>
+          </div>
+        </div>
+        <div class="tab-bar" role="tablist">
+          ${tabKeys.map((key) => {
+            const active = activeTab === key;
+            return html`
+              <button
+                type="button"
+                class="tab-btn ${active ? "active" : ""}"
+                id=${`tab-${key}`}
+                role="tab"
+                aria-selected=${active ? "true" : "false"}
+                aria-controls=${`panel-${key}`}
+                tabindex=${active ? "0" : "-1"}
+                data-tab=${key}
+                @click=${() => {
+                  this._tab = key;
+                  this._persistSessionState();
+                }}
+                @keydown=${this._onTabKeydown}
+              >
+                ${t.tabs[key]}
+              </button>
+            `;
+          })}
+        </div>
+        <div
+          id=${`panel-${activeTab}`}
+          role="tabpanel"
+          aria-labelledby=${`tab-${activeTab}`}
+        >
+          ${bodyTpl}
+        </div>
+        <div class="card-footer">
+          <span>${t.footer_prefix}</span>
+          <a
+            class="footer-link"
+            href="https://github.com/sponsors/manndreas"
+            target="_blank"
+            rel="noopener noreferrer"
+            >${t.footer_sponsors}</a
+          >
+          <span>·</span>
+          <a
+            class="footer-link"
+            href="https://ko-fi.com/manndreas"
+            target="_blank"
+            rel="noopener noreferrer"
+            >${t.footer_kofi}</a
+          >
+        </div>
+      </ha-card>
+    `;
+  }
+}
+
+defineElementOnce("kraut-control-field-guide-card", KrautControlFieldGuideCard);
+
+registerCustomCard({
+  type: "kraut-control-field-guide-card",
+  name: "KrautControl Field Guide",
+  description:
+    "Bilingual (EN/DE) interactive leaf-symptom triage, auto-live PPFD/DLI & Leaf-VPD calculators, setup advisor, and growing reference.",
+  preview: true,
+});

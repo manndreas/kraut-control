@@ -92,6 +92,18 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"
+          cache: "npm"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Typecheck TypeScript frontend
+        run: npm run typecheck
+
+      - name: Verify frontend bundle is up to date
+        run: |
+          npm run build
+          git diff --exit-code custom_components/kraut_control/frontend/kraut-control-strategy.js
 
       - name: Check JavaScript syntax
         run: |
@@ -99,8 +111,8 @@ jobs:
             node --check "${file}"
           done
 
-      - name: Run JavaScript unit tests
-        run: node --test tests/components/kraut_control/test_field_guide_js.mjs
+      - name: Run frontend unit tests
+        run: npm test
 
       - name: Verify generated handbook SVGs are in sync
         run: |

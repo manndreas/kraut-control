@@ -1,0 +1,351 @@
+/**
+ * Standalone self-hydrating Live Phase Tip Lovelace Card
+ * (`custom:kraut-control-phase-tip-card`).
+ *
+ * Fetches contextual phase targets, custom-recipe/offset deviations, and
+ * substrate guidance via WebSocket (`kraut_control/phase_tip`) and refreshes
+ * automatically whenever the growbox's growth phase or user language changes.
+ */
+
+import { css, html, LitElement, nothing, type TemplateResult } from "lit";
+
+import { defineElementOnce, registerCustomCard } from "../registry.ts";
+import type { HomeAssistant, PhaseTipPayload } from "../types.ts";
+
+export interface PhaseTipCardConfig {
+  type?: string;
+  growbox?: string;
+  entity?: string;
+  show_header?: boolean;
+  language?: string;
+}
+
+export class KrautControlPhaseTipCard extends LitElement {
+  static override styles = css`
+    :host {
+      display: block;
+    }
+    ha-card {
+      padding: 14px 16px;
+      color: var(--primary-text-color);
+      background: var(--ha-card-background, var(--card-background-color, #fff));
+    }
+    .pt-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--divider-color, rgba(127, 127, 127, 0.22));
+    }
+    .pt-heading {
+      font-size: 0.98rem;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .pt-tent-badge {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      background: var(--secondary-background-color, rgba(127, 127, 127, 0.14));
+      color: var(--secondary-text-color);
+      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.28));
+    }
+    .pt-summary {
+      font-size: 0.9rem;
+      line-height: 1.45;
+      margin-bottom: 8px;
+    }
+    .pt-targets {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-family: var(--code-font-family, monospace);
+      font-size: 0.82rem;
+      background: var(--secondary-background-color, rgba(127, 127, 127, 0.12));
+    }
+    .pt-deviations {
+      margin: 8px 0 10px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid
+        color-mix(in srgb, var(--warning-color, #ff9800) 45%, transparent);
+      background: color-mix(
+        in srgb,
+        var(--warning-color, #ff9800) 8%,
+        transparent
+      );
+      font-size: 0.82rem;
+      line-height: 1.45;
+    }
+    .pt-list {
+      margin: 6px 0 10px;
+      padding-left: 18px;
+      font-size: 0.88rem;
+      line-height: 1.48;
+    }
+    .pt-list li {
+      margin-bottom: 4px;
+    }
+    .pt-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2));
+      font-size: 0.82rem;
+    }
+    .pt-link {
+      color: var(--primary-color, #03a9f4);
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .pt-link:hover {
+      text-decoration: underline;
+    }
+    .pt-hint {
+      font-size: 0.84rem;
+      color: var(--secondary-text-color);
+    }
+    .pt-error {
+      font-size: 0.84rem;
+      color: var(--error-color, #d9534f);
+    }
+  `;
+
+  static override properties = {
+    _config: { state: true },
+    _data: { state: true },
+    _loading: { state: true },
+    _error: { state: true },
+  };
+
+  static getStubConfig(): PhaseTipCardConfig {
+    return {
+      type: "custom:kraut-control-phase-tip-card",
+      show_header: true,
+    };
+  }
+
+  private _hass: HomeAssistant | null = null;
+  private _lastFetchKey = "";
+  private _fetchSeq = 0;
+
+  declare private _config: PhaseTipCardConfig;
+  declare private _data: PhaseTipPayload | null;
+  declare private _loading: boolean;
+  declare private _error: string | null;
+
+  constructor() {
+    super();
+    this._config = {};
+    this._data = null;
+    this._loading = false;
+    this._error = null;
+  }
+
+  setConfig(config: PhaseTipCardConfig): void {
+    this._config = config || {};
+    this._lastFetchKey = "";
+    if (this._hass) {
+      void this._maybeRefresh();
+    }
+  }
+
+  set hass(hass: HomeAssistant | null) {
+    this._hass = hass;
+    if (hass) {
+      void this._maybeRefresh();
+    }
+  }
+
+  get hass(): HomeAssistant | null {
+    return this._hass;
+  }
+
+  getCardSize(): number {
+    return 4;
+  }
+
+  getGridOptions(): { columns: number | string; rows: string } {
+    return { columns: 12, rows: "auto" };
+  }
+
+  private _resolvedLang(): string {
+    return (
+      this._config.language ||
+      this._hass?.locale?.language ||
+      this._hass?.language ||
+      "en"
+    );
+  }
+
+  private _computeWatchKey(): string {
+    const lang = this._resolvedLang();
+    const growbox = this._config.growbox || "";
+    const cfgEntity = this._config.entity || "";
+    const states = this._hass?.states;
+    const phaseEid = this._data?.phase_entity_id || cfgEntity;
+    const statusEid = this._data?.status_entity_id || "";
+    const phaseState = phaseEid && states ? states[phaseEid]?.state ?? "" : "";
+    const statusPhase =
+      statusEid && states
+        ? String(states[statusEid]?.attributes?.phase ?? "")
+        : "";
+    return `${lang}|${growbox}|${cfgEntity}|${phaseState}|${statusPhase}`;
+  }
+
+  private async _maybeRefresh(): Promise<void> {
+    if (!this._hass || typeof this._hass.callWS !== "function") return;
+    const nextKey = this._computeWatchKey();
+    if (nextKey === this._lastFetchKey && this._data !== null) return;
+    this._lastFetchKey = nextKey;
+
+    const seq = ++this._fetchSeq;
+    this._loading = true;
+    this._error = null;
+    try {
+      const wsMsg: Record<string, unknown> = {
+        type: "kraut_control/phase_tip",
+        language: this._resolvedLang(),
+      };
+      if (this._config.growbox) {
+        wsMsg.growbox = this._config.growbox;
+      }
+      if (this._config.entity) {
+        wsMsg.entity_id = this._config.entity;
+      }
+      const payload = await this._hass.callWS<PhaseTipPayload>(wsMsg);
+      if (seq !== this._fetchSeq) return;
+      this._data = payload;
+      this._lastFetchKey = this._computeWatchKey();
+    } catch (err) {
+      if (seq !== this._fetchSeq) return;
+      this._error = err instanceof Error ? err.message : String(err);
+    } finally {
+      if (seq === this._fetchSeq) {
+        this._loading = false;
+      }
+    }
+  }
+
+  protected override render(): TemplateResult {
+    if (this._error) {
+      return html`
+        <ha-card>
+          <div class="pt-error">${this._error}</div>
+        </ha-card>
+      `;
+    }
+    if (!this._data) {
+      return html`
+        <ha-card>
+          <div class="pt-hint">
+            ${this._loading ? "Loading KrautControl phase tip…" : "Waiting for KrautControl…"}
+          </div>
+        </ha-card>
+      `;
+    }
+    if (!this._data.found) {
+      return html`
+        <ha-card>
+          <div class="pt-hint">
+            ${this._data.empty_message || "No active KrautControl growbox found."}
+          </div>
+        </ha-card>
+      `;
+    }
+
+    const d = this._data;
+    const showHeader = this._config.show_header !== false;
+    const deviations = Array.isArray(d.deviations) ? d.deviations : [];
+    const tips = Array.isArray(d.tips) ? d.tips : [];
+    const subTips = Array.isArray(d.substrate_tips) ? d.substrate_tips : [];
+
+    return html`
+      <ha-card>
+        ${showHeader
+          ? html`
+              <div class="pt-header">
+                <div class="pt-heading">📖 ${d.heading}</div>
+                ${d.growbox
+                  ? html`<span class="pt-tent-badge">${d.growbox}</span>`
+                  : nothing}
+              </div>
+            `
+          : nothing}
+
+        <div class="pt-summary">
+          <strong>${d.phase_title}</strong>
+          ${d.targets_summary
+            ? html` · ${d.targets_label}:
+                <span class="pt-targets">${d.targets_summary}</span>`
+            : nothing}
+        </div>
+
+        ${deviations.length > 0
+          ? html`
+              <div class="pt-deviations">
+                <em>${d.deviates_label}:</em>
+                ${deviations.map(
+                  (dev, idx) => html`
+                    ${idx > 0 ? " · " : " "}
+                    ${dev.label} <code>${dev.configured}</code>
+                    (${d.rec_short} <code>${dev.recommended}</code>,
+                    ${dev.source})
+                  `,
+                )}
+              </div>
+            `
+          : nothing}
+
+        <ul class="pt-list">
+          ${tips.map((tip) => html`<li>${tip}</li>`)}
+          ${subTips.map(
+            (sub) => html`
+              <li>
+                <strong>
+                  ${sub.label} (${sub.name}, VWC <code>${sub.vwc_band}%</code>):
+                </strong>
+                ${sub.tip}
+              </li>
+            `,
+          )}
+        </ul>
+
+        ${d.chapter_url && d.chapter_label
+          ? html`
+              <div class="pt-footer">
+                <a
+                  class="pt-link"
+                  href=${d.chapter_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  ${d.chapter_label} ↗
+                </a>
+              </div>
+            `
+          : nothing}
+      </ha-card>
+    `;
+  }
+}
+
+defineElementOnce("kraut-control-phase-tip-card", KrautControlPhaseTipCard);
+
+registerCustomCard({
+  type: "kraut-control-phase-tip-card",
+  name: "KrautControl Phase Tip",
+  description:
+    "Live contextual phase targets, custom-recipe deviations, and substrate tips that update automatically on phase changes.",
+  preview: true,
+});

@@ -415,7 +415,7 @@ def compute_tent_guide_deviations(
     return items
 
 
-def build_phase_tip_markdown(
+def build_phase_tip_payload(
     phase: GrowthPhase,
     *,
     genetics: GeneticsType,
@@ -430,8 +430,8 @@ def build_phase_tip_markdown(
     night_leaf_offset_c: float = DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
     irrigation_pulses: Sequence[tuple[str, SubstrateType, float]] = (),
     curing_burp_thresholds: Sequence[tuple[str, float]] = (),
-) -> str:
-    """Build concise phase- & substrate-contextual Markdown tips for a growbox cockpit."""
+) -> dict[str, Any]:
+    """Build structured + Markdown phase & substrate tips for cockpit and live cards."""
     lang = normalize_language(language)
     targets = effective_targets or resolve_effective_targets(
         phase,
@@ -466,7 +466,7 @@ def build_phase_tip_markdown(
         ppfd_hi = round(targets.target_ppfd_umol.high)
         target_parts.append(f"DLI {dli_band} ({ppfd_lo}–{ppfd_hi} µmol/m²/s)")
 
-    deviations = compute_tent_guide_deviations(
+    deviations_raw = compute_tent_guide_deviations(
         phase,
         genetics=genetics,
         effective_targets=targets,
@@ -478,29 +478,44 @@ def build_phase_tip_markdown(
         irrigation_pulses=irrigation_pulses,
         curing_burp_thresholds=curing_burp_thresholds,
     )
+    deviations = [
+        {
+            "label": d["i18n"][lang]["label"],
+            "configured": d["i18n"][lang]["configured"],
+            "recommended": d["i18n"][lang]["recommended"],
+            "source": d["i18n"][lang]["source"],
+        }
+        for d in deviations_raw
+    ]
 
-    tips = t_list(lang, f"guide.phase_guidance.{phase.value}")
+    tips = list(t_list(lang, f"guide.phase_guidance.{phase.value}"))
     ch_key = _PHASE_CHAPTER[phase]
     ch_meta = _CHAPTER_MAP[ch_key]
     ch_title = chapter_title(ch_key, lang)
+    ch_url = chapter_url(ch_key, lang)
+    targets_label = t(lang, "guide.ui.targets_label")
+    targets_summary = " · ".join(target_parts)
+    deviates_label = t(lang, "guide.ui.deviates_label")
+    rec_short = t(lang, "guide.ui.rec_short")
+    chapter_label = f"{t(lang, 'guide.ui.read_full')}: {ch_meta.number} — {ch_title}"
 
     lines: list[str] = [
-        f"**{phase_title}** · {t(lang, 'guide.ui.targets_label')}: `{' · '.join(target_parts)}`",
+        f"**{phase_title}** · {targets_label}: `{targets_summary}`",
     ]
     if deviations:
-        rec_short = t(lang, "guide.ui.rec_short")
         dev_summary = " · ".join(
-            f"{d['i18n'][lang]['label']} `{d['i18n'][lang]['configured']}` "
-            f"({rec_short} `{d['i18n'][lang]['recommended']}`, {d['i18n'][lang]['source']})"
+            f"{d['label']} `{d['configured']}` ({rec_short} `{d['recommended']}`, {d['source']})"
             for d in deviations
         )
-        lines.append(f"*{t(lang, 'guide.ui.deviates_label')}:* {dev_summary}")
+        lines.append(f"*{deviates_label}:* {dev_summary}")
     lines.extend(["", *(f"- {tip}" for tip in tips)])
 
     seen_subs: list[SubstrateType] = []
     for sub in substrates:
         if sub not in seen_subs:
             seen_subs.append(sub)
+    substrate_tips: list[dict[str, str]] = []
+    substrate_label = t(lang, "guide.ui.substrate_label")
     for sub in seen_subs:
         sub_prof = SUBSTRATE_PROFILES[sub]
         is_flower = phase in (
@@ -512,18 +527,68 @@ def build_phase_tip_markdown(
         sub_name = t(lang, f"guide.substrates.{sub.value}.name")
         sub_tip = t(lang, f"guide.substrates.{sub.value}.tip")
         vwc_band = format_band(vwc.low, vwc.high, lang)
-        lines.append(
-            f"- **{t(lang, 'guide.ui.substrate_label')} ({sub_name}, VWC `{vwc_band}%`):** {sub_tip}"
+        substrate_tips.append(
+            {
+                "label": substrate_label,
+                "name": sub_name,
+                "vwc_band": vwc_band,
+                "tip": sub_tip,
+            }
         )
+        lines.append(f"- **{substrate_label} ({sub_name}, VWC `{vwc_band}%`):** {sub_tip}")
 
-    lines.extend(
-        [
-            "",
-            f"[{t(lang, 'guide.ui.read_full')}: {ch_meta.number} — {ch_title}]"
-            f"({chapter_url(ch_key, lang)})",
-        ]
+    lines.extend(["", f"[{chapter_label}]({ch_url})"])
+    return {
+        "language": lang,
+        "heading": cockpit_guide_heading(lang),
+        "phase_title": phase_title,
+        "targets_label": targets_label,
+        "targets_summary": targets_summary,
+        "deviates_label": deviates_label,
+        "rec_short": rec_short,
+        "deviations": deviations,
+        "tips": tips,
+        "substrate_tips": substrate_tips,
+        "chapter_label": chapter_label,
+        "chapter_url": ch_url,
+        "field_guide_path": FIELD_GUIDE_VIEW_PATH,
+        "markdown": "\n".join(lines),
+    }
+
+
+def build_phase_tip_markdown(
+    phase: GrowthPhase,
+    *,
+    genetics: GeneticsType,
+    substrates: Sequence[SubstrateType],
+    language: str,
+    effective_targets: EffectivePhaseTargets | None = None,
+    custom_recipe_name: str | None = None,
+    autoflower_hours_on: float = DEFAULT_AUTOFLOWER_HOURS_ON,
+    carbon_filter_installed: bool = DEFAULT_CARBON_FILTER_INSTALLED,
+    propagation_dome_used: bool = False,
+    day_leaf_offset_c: float = DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
+    night_leaf_offset_c: float = DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
+    irrigation_pulses: Sequence[tuple[str, SubstrateType, float]] = (),
+    curing_burp_thresholds: Sequence[tuple[str, float]] = (),
+) -> str:
+    """Build concise phase- & substrate-contextual Markdown tips for a growbox cockpit."""
+    payload = build_phase_tip_payload(
+        phase,
+        genetics=genetics,
+        substrates=substrates,
+        language=language,
+        effective_targets=effective_targets,
+        custom_recipe_name=custom_recipe_name,
+        autoflower_hours_on=autoflower_hours_on,
+        carbon_filter_installed=carbon_filter_installed,
+        propagation_dome_used=propagation_dome_used,
+        day_leaf_offset_c=day_leaf_offset_c,
+        night_leaf_offset_c=night_leaf_offset_c,
+        irrigation_pulses=irrigation_pulses,
+        curing_burp_thresholds=curing_burp_thresholds,
     )
-    return "\n".join(lines)
+    return str(payload["markdown"])
 
 
 def build_field_guide_card_config(

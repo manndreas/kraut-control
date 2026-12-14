@@ -137,9 +137,9 @@ Dieser Plan bündelt alle angenommenen Erkenntnisse, Bugfixes und Feature-Ideen 
 - **Q&A-Bezug:** `#24`, `#6`
 - **Ziel:** Das wachsende Custom-Frontend auf den offiziellen Home-Assistant-Standard (**TypeScript + Lit**) heben und KrautControl-Bausteine sauber in eigenen Dashboards wiederverwendbar machen.
 - **Umfang:**
-  - [ ] **Migration auf TypeScript + Lit + kompakten Build (`#24`):** Field Guide und Strategy in saubere, typgeprüfte Lit-Komponenten überführen (automatisches XSS-Escaping, natives DOM-Diffing, einzelnes kompaktes Bundle + CI-Drift-Check).
-  - [ ] **Section- & View-Strategies (`#6`):** Bestehende Python-Sektionen (*Phasen-Tipp*, *Cockpit*, *Beleuchtung*, *Luftstrom*, *Klima*, *Bewässerung*, *Aktivität*, …) sowie ganze Views per Strategy in beliebigen eigenen HA-Dashboards nutzbar machen.
-  - [ ] **Selbst-hydrierende Einzel-Cards im HA-Karten-Picker (`#6`):** Eigenständige Live-`phase-tip-card` und Zero-Config-Hydrierung für die Field-Guide-Card (inkl. `window.customCards`-Registrierung).
+  - [x] **Migration auf TypeScript + Lit + kompakten Build (`#24`):** Field Guide und Strategy in saubere, typgeprüfte Lit-Komponenten überführen (automatisches XSS-Escaping, natives DOM-Diffing, einzelnes kompaktes Bundle + CI-Drift-Check).
+  - [x] **Section- & View-Strategies (`#6`):** Bestehende Python-Sektionen (*Phasen-Tipp*, *Cockpit*, *Beleuchtung*, *Luftstrom*, *Klima*, *Bewässerung*, *Aktivität*, …) sowie ganze Views per Strategy in beliebigen eigenen HA-Dashboards nutzbar machen.
+  - [x] **Selbst-hydrierende Einzel-Cards im HA-Karten-Picker (`#6`):** Eigenständige Live-`phase-tip-card` und Zero-Config-Hydrierung für die Field-Guide-Card (inkl. `window.customCards`-Registrierung).
 
 ---
 

@@ -1,0 +1,21 @@
+{
+  "name": "kraut-control-frontend",
+  "version": "0.10.1",
+  "private": true,
+  "type": "module",
+  "description": "TypeScript + Lit Lovelace strategies and custom cards for KrautControl",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node frontend/build.mjs",
+    "test": "node --test tests/components/kraut_control/test_field_guide_js.mjs",
+    "svg:gen": "node tools/generate_guide_svgs.mjs"
+  },
+  "dependencies": {
+    "lit": "^3.3.3"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "happy-dom": "^21.0.4",
+    "typescript": "^7.0.2"
+  }
+}

@@ -55,9 +55,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   setup-stage badge (*Basic Monitoring* → *Starter Autopilot* → *Precision
   Autopilot* → *Full Autopilot*), and direct 72-hour feedback per row (*Not
   needed for your room ✓* or jump link to the matching upgrade recommendation).
+- **Modular Dashboard View & Section Strategies (`custom:kraut-control`):**
+  Added native Home Assistant **View** (`ll-strategy-view-kraut-control`:
+  `growbox`, `overview`, `lung_rooms`, `field_guide`) and **Section**
+  (`ll-strategy-section-kraut-control`: `cockpit`, `canopy`, `lighting`,
+  `airflow`, `irrigation`, `drying_curing`, `telemetry`, `phase_tip`,
+  `activity`, `lung_room`, `field_guide`) strategies so any KrautControl tab or
+  section can be embedded cleanly into custom user dashboards.
+- **Standalone Self-Hydrating Live Phase Tip Card & Zero-Config Card Picker
+  Cards:** Added `custom:kraut-control-phase-tip-card` (backed by the new
+  `kraut_control/phase_tip` WebSocket and reacting live to `growth_phase`
+  changes), enabled zero-config WebSocket hydration
+  (`kraut_control/field_guide_config`) with optional `initial_tab` and `growbox`
+  for `custom:kraut-control-field-guide-card`, and registered all three custom
+  cards (`field-guide-card`, `phase-tip-card`, `report-download-card`) with
+  previews in Home Assistant's Lovelace Card Picker (`window.customCards`).
 
 ### Changed
 
+- **TypeScript + Lit Frontend Architecture & Single Compact Bundle:** Migrated
+  all custom Lovelace cards and strategies from vanilla JS to strict
+  **TypeScript + Lit** under `frontend/src/`, compiled via `esbuild` into a
+  single compact ES module (`kraut-control-strategy.js`) with automatic Lit
+  XSS escaping, native Shadow-DOM diffing, `happy-dom` Lit component unit tests,
+  and a CI bundle-drift check.
 - **Home Assistant Marketplace Terminology:** Updated installation, removal,
   documentation, and WebRTC camera UI labels to reference the built-in **Home
   Assistant Marketplace** instead of HACS.

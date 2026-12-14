@@ -4,7 +4,9 @@
  * Kept in sync with Python PHASE_PROFILES / SUBSTRATE_PROFILES (verified by test_field_guide.py).
  */
 
-export const FALLBACK_PHASES = [
+import type { PhaseReference, SubstrateReference } from "../types.ts";
+
+export const FALLBACK_PHASES: readonly PhaseReference[] = [
   {
     phase: "seedling",
     names: {
@@ -155,7 +157,7 @@ export const FALLBACK_PHASES = [
   },
 ];
 
-export const FALLBACK_SUBSTRATES = [
+export const FALLBACK_SUBSTRATES: readonly SubstrateReference[] = [
   {
     substrate: "standard_soil",
     names: {
@@ -233,7 +235,14 @@ export const FALLBACK_SUBSTRATES = [
   },
 ];
 
-export const SYMPTOM_LIVE_GROUPS = {
+export type SymptomLiveGroup =
+  | "light_heat"
+  | "nutrients_vpd"
+  | "mold"
+  | "roots"
+  | "pests";
+
+export const SYMPTOM_LIVE_GROUPS: Readonly<Record<string, SymptomLiveGroup>> = {
   light_stress: "light_heat",
   foxtailing: "light_heat",
   ca_def: "nutrients_vpd",

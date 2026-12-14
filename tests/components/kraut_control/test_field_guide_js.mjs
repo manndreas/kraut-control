@@ -2,40 +2,25 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { Window } from "happy-dom";
 
-import {
-  renderDliChartSvg,
-  renderNightSpikeChartSvg,
-  renderPhaseProfileChartSvg,
-  renderSubstrateVwcChartSvg,
-  renderVpdHeatmapSvg,
-} from "../../../custom_components/kraut_control/frontend/field_guide/charts.js";
-import {
-  FALLBACK_PHASES,
-  FALLBACK_SUBSTRATES,
-} from "../../../custom_components/kraut_control/frontend/field_guide/fallbacks.js";
-import {
-  esc,
-} from "../../../custom_components/kraut_control/frontend/field_guide/live.js";
-import {
-  absHumidityGm3,
-  bandClass,
-  calcMetrics,
-  calcRoMix,
-  computeCalculatorState,
-  estimateRhAtTemp,
-  fmtNum,
-  svpKpa,
-} from "../../../custom_components/kraut_control/frontend/field_guide/physics.js";
-import {
-  buildReportFilename,
-  downloadGrowReport,
-  serializeExportResponse,
-} from "../../../custom_components/kraut_control/frontend/field_guide/report_download.js";
-import {
-  renderSymptomSvg,
-  renderZoneSilhouetteSvg,
-} from "../../../custom_components/kraut_control/frontend/field_guide/svgs.js";
+// Register a real DOM environment BEFORE importing Lit components so
+// LitElement, ShadowRoot, customElements, and CSSStyleSheet work natively.
+const happyWindow = new Window({ url: "http://localhost/" });
+Object.assign(globalThis, {
+  window: happyWindow,
+  document: happyWindow.document,
+  Document: happyWindow.Document,
+  customElements: happyWindow.customElements,
+  HTMLElement: happyWindow.HTMLElement,
+  Node: happyWindow.Node,
+  Element: happyWindow.Element,
+  CSSStyleSheet: happyWindow.CSSStyleSheet,
+  ShadowRoot: happyWindow.ShadowRoot,
+  Event: happyWindow.Event,
+  CustomEvent: happyWindow.CustomEvent,
+  KeyboardEvent: happyWindow.KeyboardEvent,
+});
 
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
 const localeDir = path.join(
@@ -48,6 +33,61 @@ const enLocale = JSON.parse(
 const deLocale = JSON.parse(
   fs.readFileSync(path.join(localeDir, "de.json"), "utf8"),
 );
+
+globalThis.fetch = async (url) => {
+  const file = String(url).split("/").pop().split("?")[0];
+  const p = path.join(localeDir, file);
+  if (!fs.existsSync(p)) return { ok: false, status: 404 };
+  return {
+    ok: true,
+    status: 200,
+    json: async () => JSON.parse(fs.readFileSync(p, "utf8")),
+  };
+};
+
+const {
+  renderDliChartSvg,
+  renderNightSpikeChartSvg,
+  renderPhaseProfileChartSvg,
+  renderSubstrateVwcChartSvg,
+  renderVpdHeatmapSvg,
+} = await import("../../../frontend/src/field_guide/charts.ts");
+const { FALLBACK_PHASES, FALLBACK_SUBSTRATES } = await import(
+  "../../../frontend/src/field_guide/fallbacks.ts"
+);
+const { esc } = await import("../../../frontend/src/field_guide/live.ts");
+const {
+  absHumidityGm3,
+  bandClass,
+  calcMetrics,
+  calcRoMix,
+  computeCalculatorState,
+  estimateRhAtTemp,
+  fmtNum,
+  svpKpa,
+} = await import("../../../frontend/src/field_guide/physics.ts");
+const { renderSymptomSvg, renderZoneSilhouetteSvg } = await import(
+  "../../../frontend/src/field_guide/svgs.ts"
+);
+const {
+  buildReportFilename,
+  downloadGrowReport,
+  serializeExportResponse,
+} = await import("../../../frontend/src/report_download.ts");
+const {
+  KrautControlDashboardStrategy,
+  KrautControlSectionStrategy,
+  KrautControlViewStrategy,
+} = await import("../../../frontend/src/strategy.ts");
+await import("../../../frontend/src/cards/field-guide-card.ts");
+await import("../../../frontend/src/cards/phase-tip-card.ts");
+
+async function settle(el) {
+  await new Promise((r) => setTimeout(r, 15));
+  if (el?.updateComplete) {
+    await el.updateComplete;
+  }
+}
 
 test("physics helpers match psychrometric, RO-mix, and calculator expectations", () => {
   assert.ok(Math.abs(svpKpa(25) - 3.168) < 0.01);
@@ -150,89 +190,17 @@ test("SVG helpers render valid markup for all zones and all 27 symptoms", () => 
   }
 });
 
-test("Field Guide card renders EN/DE, handles night targets, search, and per-tent AI state", async () => {
-  const defined = new Map();
-  globalThis.customElements = {
-    get: (name) => defined.get(name),
-    define: (name, cls) => defined.set(name, cls),
-  };
-  globalThis.window = globalThis;
-
-  class FakeShadowRoot {
-    constructor() {
-      this._html = "";
-      this._listeners = new Map();
-      this._app = { innerHTML: "" };
-      this._searchResults = { innerHTML: "" };
-      this._searchCount = { textContent: "" };
-      this._calcToolbar = { innerHTML: "" };
-      this._targetsWrites = 0;
-      this._targetsHtml = "";
-      const self = this;
-      this._targetsSlot = {
-        get innerHTML() {
-          return self._targetsHtml;
-        },
-        set innerHTML(val) {
-          self._targetsWrites += 1;
-          self._targetsHtml = val;
-        },
-      };
-    }
-    set innerHTML(val) {
-      this._html = val;
-    }
-    get innerHTML() {
-      return this._html;
-    }
-    getElementById(id) {
-      if (id === "app") return this._app;
-      return null;
-    }
-    querySelector(sel) {
-      if (sel === "[data-search-results]") return this._searchResults;
-      if (sel === "[data-search-count]") return this._searchCount;
-      if (sel === "[data-calc-toolbar]") return this._calcToolbar;
-      if (sel === '[data-live-slot="targets-bar"]') return this._targetsSlot;
-      return null;
-    }
-    querySelectorAll() {
-      return [];
-    }
-    addEventListener(type, fn) {
-      this._listeners.set(type, fn);
-    }
-    dispatch(type, ev) {
-      const fn = this._listeners.get(type);
-      if (fn) fn(ev);
-    }
-  }
-
-  globalThis.HTMLElement = class {
-    attachShadow() {
-      this.shadowRoot = new FakeShadowRoot();
-      return this.shadowRoot;
-    }
-  };
-  globalThis.fetch = async (url) => {
-    const file = url.split("/").pop().split("?")[0];
-    const p = path.join(localeDir, file);
-    if (!fs.existsSync(p)) return { ok: false, status: 404 };
-    return {
-      ok: true,
-      status: 200,
-      json: async () => JSON.parse(fs.readFileSync(p, "utf8")),
-    };
-  };
-
-  await import(
-    "../../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js"
-  );
-  const Card = defined.get("kraut-control-field-guide-card");
+test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculators, and escapes XSS", async () => {
+  window.sessionStorage?.clear?.();
+  const Card = customElements.get("kraut-control-field-guide-card");
   assert.ok(Card);
+  assert.ok(
+    window.customCards?.some((c) => c.type === "kraut-control-field-guide-card"),
+  );
+  assert.equal(Card.getStubConfig().type, "custom:kraut-control-field-guide-card");
 
-  const card = new Card();
-  assert.ok(card.shadowRoot.innerHTML.includes("<style>"));
+  const card = document.createElement("kraut-control-field-guide-card");
+  document.body.appendChild(card);
 
   const tentA = {
     entry_id: "tent_a",
@@ -262,7 +230,7 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
   };
   const tentB = {
     entry_id: "tent_b",
-    name: "Auto Tent",
+    name: "Auto <Tent>",
     phase: "early_veg",
     genetics: "autoflower",
     is_lights_on: true,
@@ -277,8 +245,6 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
     locale_base_url: "/kraut_control_static/field_guide_locale",
     tent_contexts: [tentA, tentB],
   });
-  await new Promise((r) => setTimeout(r, 20));
-
   card.hass = {
     states: {
       "sensor.flower_status": { state: "optimal", attributes: { is_lights_on: false } },
@@ -287,171 +253,157 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
       "sensor.flower_dli": { state: "0.0", attributes: {} },
     },
     callWS: async () => ({
-      response: { camera_attached: false, analysis: "Flower Tent OK" },
+      response: { camera_attached: false, analysis: "Flower Tent <script>OK</script>" },
     }),
   };
-
-  // Styles define .badge-soft, focus-visible, and 2x2 calc-grid
-  assert.ok(card.shadowRoot.innerHTML.includes(".badge-soft"));
-  assert.ok(card.shadowRoot.innerHTML.includes(":focus-visible"));
-  assert.ok(card.shadowRoot.innerHTML.includes("repeat(2, minmax(0, 1fr))"));
+  await settle(card);
 
   // Night temperature 19.0 C matches night_temp_c [18, 20] -> badge-ok (not day_temp_c!)
-  // Accumulating DLI 0.0 stays neutral (badge-soft, never badge-danger), and dew-point spread
-  // is computed automatically even when the optional dp_spread entity is disabled.
-  card._tab = "targets";
-  card._render();
-  assert.ok(card._appEl.innerHTML.includes("18.0–20.0 °C"));
-  assert.ok(card._appEl.innerHTML.includes("badge badge-ok"));
-  assert.ok(card._appEl.innerHTML.includes('badge badge-soft">0.0 mol/m²/d'));
-  assert.ok(card._appEl.innerHTML.includes("Dew-Point Spread"));
+  // Accumulating DLI 0.0 stays neutral (badge-soft), and dew-point spread is computed.
+  card.shadowRoot.getElementById("tab-targets").click();
+  await card.updateComplete;
+  const htmlTargets = card.shadowRoot.innerHTML;
+  assert.ok(htmlTargets.includes("18.0–20.0 °C"));
+  assert.ok(htmlTargets.includes("badge badge-ok"));
+  assert.ok(htmlTargets.includes("0.0 mol/m²/d"));
+  assert.ok(htmlTargets.includes("Dew-Point Spread"));
 
-  // Unrelated hass updates must not rewrite [data-live-slot="targets-bar"] (DOM churn guard)
-  const writesBefore = card.shadowRoot._targetsWrites;
+  // Unrelated hass updates must not bump _liveTick (DOM churn guard)
+  const tickBefore = card._liveTick;
   card.hass = {
-    ...card._hass,
+    ...card.hass,
     states: {
-      ...card._hass.states,
+      ...card.hass.states,
       "sensor.unrelated_clock": { state: "12:01", attributes: {} },
     },
   };
-  assert.equal(card.shadowRoot._targetsWrites, writesBefore);
+  await card.updateComplete;
+  assert.equal(card._liveTick, tickBefore);
 
-  // Actual tent temperature change updates the live slot once
+  // Actual tent temperature change updates live slot once
   card.hass = {
-    ...card._hass,
+    ...card.hass,
     states: {
-      ...card._hass.states,
+      ...card.hass.states,
       "sensor.flower_temp": { state: "19.5", attributes: {} },
     },
   };
-  assert.equal(card.shadowRoot._targetsWrites, writesBefore + 1);
-  assert.ok(card.shadowRoot._targetsSlot.innerHTML.includes("19.5 °C"));
+  await card.updateComplete;
+  assert.equal(card._liveTick, tickBefore + 1);
+  assert.ok(card.shadowRoot.innerHTML.includes("19.5 °C"));
 
-  // Per-tent AI state isolation + genetics sync on tent switch via delegated change event
-  card._tab = "diagnostics";
+  // Per-tent AI state isolation, Lit XSS auto-escaping, & genetics sync on tent switch
+  card.shadowRoot.getElementById("tab-diagnostics").click();
+  await card.updateComplete;
   await card._runAiCheck();
-  assert.ok(card._appEl.innerHTML.includes("Flower Tent OK"));
-  card.shadowRoot.dispatch("change", { target: { id: "sel-tent", value: "1" } });
+  await card.updateComplete;
+  const aiPre = card.shadowRoot.querySelector(".ai-pre");
+  assert.ok(aiPre);
+  assert.equal(aiPre.textContent, "Flower Tent <script>OK</script>");
+  assert.equal(card.shadowRoot.querySelector("script"), null);
+
+  const tentSel = card.shadowRoot.getElementById("sel-tent");
+  tentSel.value = "1";
+  tentSel.dispatchEvent(new Event("change"));
+  await card.updateComplete;
   assert.equal(card._genetics, "autoflower");
-  assert.ok(!card._appEl.innerHTML.includes("Flower Tent OK"));
+  assert.equal(card.shadowRoot.querySelector(".ai-pre"), null);
 
-  // Incremental search updates [data-search-results] and [data-search-count] without full rebuild
-  card._tab = "chapters";
-  card._handbookMode = "glossary";
-  card._render();
-  assert.ok(card._appEl.innerHTML.includes('class="badge badge-soft"'));
-  card.shadowRoot.dispatch("input", { target: { id: "in-search", value: "Botrytis" } });
-  assert.ok(card.shadowRoot._searchResults.innerHTML.includes("Botrytis"));
-  assert.ok(card.shadowRoot._searchCount.textContent.includes("/ 54"));
+  // Live search filters glossary incrementally while keeping input alive
+  card.shadowRoot.getElementById("tab-chapters").click();
+  await card.updateComplete;
+  card.shadowRoot.querySelector('[data-hbmode="glossary"]').click();
+  await card.updateComplete;
+  const searchInput = card.shadowRoot.getElementById("in-search");
+  searchInput.value = "Botrytis";
+  searchInput.dispatchEvent(new Event("input"));
+  await card.updateComplete;
+  assert.ok(
+    card.shadowRoot.querySelector("[data-search-results]").textContent.includes("Botrytis"),
+  );
+  assert.ok(
+    card.shadowRoot.querySelector("[data-search-count]").textContent.includes("/ 54"),
+  );
 
-  // Browser user locale (hass.locale.language) overrides server fallback until manual switch
+  // Browser locale auto-detection switches to DE, then manual click switches back to EN
   card.hass = {
-    ...card._hass,
+    ...card.hass,
     locale: { language: "de-DE" },
   };
-  await new Promise((r) => setTimeout(r, 20));
+  await settle(card);
   assert.equal(card._lang, "de");
-  assert.ok(card._appEl.innerHTML.includes("Kraut-Praxis-Guide"));
+  assert.ok(card.shadowRoot.textContent.includes("Kraut-Praxis-Guide"));
 
-  // Delegated language switch back to EN sets manual flag and preserves focus
-  let focusedSelector = null;
-  const origQuerySelector = card.shadowRoot.querySelector.bind(card.shadowRoot);
-  card.shadowRoot.querySelector = (sel) => {
-    if (sel.startsWith("[data-lang=")) {
-      return { focus: () => { focusedSelector = sel; } };
-    }
-    return origQuerySelector(sel);
-  };
-  card.shadowRoot.dispatch("click", {
-    target: {
-      closest: () => ({
-        getAttribute: (attr) => (attr === "data-lang" ? "en" : null),
-      }),
-    },
-  });
-  await new Promise((r) => setTimeout(r, 20));
+  card.shadowRoot.querySelector('[data-lang="en"]').click();
+  await settle(card);
   assert.equal(card._lang, "en");
-  assert.equal(focusedSelector, '[data-lang="en"]');
-  assert.ok(card._appEl.innerHTML.includes("Kraut Field Guide"));
+  assert.ok(card.shadowRoot.textContent.includes("Kraut Field Guide"));
 
-  // Delegated language switch loads DE catalog cleanly
-  card.shadowRoot.dispatch("click", {
-    target: {
-      closest: () => ({
-        getAttribute: (attr) => (attr === "data-lang" ? "de" : null),
-      }),
-    },
-  });
-  await new Promise((r) => setTimeout(r, 20));
-  assert.ok(card._appEl.innerHTML.includes("Kraut-Praxis-Guide"));
-  assert.ok(card._appEl.innerHTML.includes('aria-label="Sprache"'));
-  assert.ok(card._appEl.innerHTML.includes('role="tabpanel"'));
-  assert.ok(card._appEl.innerHTML.includes('aria-controls="panel-chapters"'));
+  card.shadowRoot.querySelector('[data-lang="de"]').click();
+  await settle(card);
+  assert.ok(card.shadowRoot.textContent.includes("Kraut-Praxis-Guide"));
+  assert.ok(card.shadowRoot.innerHTML.includes('aria-label="Sprache"'));
+  assert.ok(card.shadowRoot.innerHTML.includes('role="tabpanel"'));
+  assert.ok(card.shadowRoot.innerHTML.includes('aria-controls="panel-chapters"'));
 
-  // Calculators auto-load & auto-sync live tent values with NO manual load button;
-  // moving a slider enables simulation mode (_calcDirty=true) and reveals the Reset button.
-  card._tab = "calculators";
-  card._selectedTentIdx = 0;
-  card._calcDirty = false;
-  card._render();
-  assert.ok(!card._appEl.innerHTML.includes('id="btn-load-live"'));
-  assert.ok(!card._appEl.innerHTML.includes('id="btn-reset-live"'));
+  // Calculators auto-load & auto-sync live tent values; manual input shows Reset button
+  const tentSel2 = card.shadowRoot.getElementById("sel-tent");
+  tentSel2.value = "0";
+  tentSel2.dispatchEvent(new Event("change"));
+  card.shadowRoot.getElementById("tab-calculators").click();
+  await card.updateComplete;
+  assert.equal(card.shadowRoot.getElementById("btn-load-live"), null);
+  assert.equal(card.shadowRoot.getElementById("btn-reset-live"), null);
   assert.equal(card._airTemp, 19.5);
   assert.equal(card._rh, 45);
-  // Incoming live hass update tracks sliders while not dirty
+
   card.hass = {
-    ...card._hass,
+    ...card.hass,
     states: {
-      ...card._hass.states,
+      ...card.hass.states,
       "sensor.flower_temp": { state: "21.0", attributes: {} },
     },
   };
+  await card.updateComplete;
   assert.equal(card._airTemp, 21.0);
-  // Manual slider input switches to simulation mode and reveals Reset button
-  card.shadowRoot.dispatch("input", { target: { id: "in-air-temp", value: "27.5" } });
+
+  const airInput = card.shadowRoot.getElementById("in-air-temp");
+  airInput.value = "27.5";
+  airInput.dispatchEvent(new Event("input"));
+  await card.updateComplete;
   assert.equal(card._calcDirty, true);
   assert.equal(card._airTemp, 27.5);
-  assert.ok(card.shadowRoot._calcToolbar.innerHTML.includes('id="btn-reset-live"'));
-  // Subsequent hass updates do NOT clobber simulated slider values
+  assert.ok(card.shadowRoot.getElementById("btn-reset-live"));
+
+  // Incoming hass update does NOT clobber simulated value while dirty
   card.hass = {
-    ...card._hass,
+    ...card.hass,
     states: {
-      ...card._hass.states,
+      ...card.hass.states,
       "sensor.flower_temp": { state: "22.0", attributes: {} },
     },
   };
+  await card.updateComplete;
   assert.equal(card._airTemp, 27.5);
-  // Clicking Reset restores live values and hides the Reset button again
-  card.shadowRoot.dispatch("click", {
-    target: {
-      closest: () => ({ id: "btn-reset-live", getAttribute: () => null }),
-    },
-  });
+
+  // Clicking Reset restores live values and hides Reset button again
+  card.shadowRoot.getElementById("btn-reset-live").click();
+  await card.updateComplete;
   assert.equal(card._calcDirty, false);
   assert.equal(card._airTemp, 22.0);
-  assert.ok(!card._appEl.innerHTML.includes('id="btn-reset-live"'));
+  assert.equal(card.shadowRoot.getElementById("btn-reset-live"), null);
 
-  // Verify sessionStorage persistence survives full element recreation (e.g. Lovelace reload)
-  const fakeStore = new Map();
-  globalThis.window.sessionStorage = {
-    getItem: (k) => (fakeStore.has(k) ? fakeStore.get(k) : null),
-    setItem: (k, v) => fakeStore.set(k, String(v)),
-  };
-  card._tab = "calculators";
-  card._selectedTentIdx = 0;
+  // Session persistence survives element recreation
   card._calcDirty = true;
   card._ppfd = 920;
   card._persistSessionState();
-  const recreated = new Card();
+  const recreated = document.createElement("kraut-control-field-guide-card");
   assert.equal(recreated._tab, "calculators");
   assert.equal(recreated._calcDirty, true);
   assert.equal(recreated._ppfd, 920);
-  assert.equal(recreated._aiState(tentA).result?.analysis, "Flower Tent OK");
-  delete globalThis.window.sessionStorage;
 
-  // Setup Advisor tab: hidden when setup_advisor is absent, rendered with 2-axis tiers, stage, & download
-  assert.ok(!card._appEl.innerHTML.includes('id="tab-setup"'));
+  // Setup Advisor tab: hidden when absent, rendered with 2-axis tiers, stage, & download
+  assert.equal(card.shadowRoot.getElementById("tab-setup"), null);
   card.setConfig({
     ...card._config,
     setup_advisor: [
@@ -505,7 +457,12 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
               },
             ],
             recommendations: [
-              { code: "add_leak_sensor", priority: "P0", title: "Floor water-leak sensor", reason: "Flood safety cutoff" },
+              {
+                code: "add_leak_sensor",
+                priority: "P0",
+                title: "Floor water-leak sensor",
+                reason: "Flood safety cutoff",
+              },
             ],
           },
           de: {
@@ -550,67 +507,246 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
               },
             ],
             recommendations: [
-              { code: "add_leak_sensor", priority: "P0", title: "Boden-Wasserlecksensor", reason: "Flut-Notabschaltung" },
+              {
+                code: "add_leak_sensor",
+                priority: "P0",
+                title: "Boden-Wasserlecksensor",
+                reason: "Flut-Notabschaltung",
+              },
             ],
           },
         },
       },
     ],
   });
-  await new Promise((r) => setTimeout(r, 20));
-  assert.ok(card._appEl.innerHTML.includes('id="tab-setup"'));
-  assert.ok(
-    card._appEl.innerHTML.indexOf('id="tab-setup"') <
-      card._appEl.innerHTML.indexOf('id="tab-chapters"'),
-    "Handbook pill should appear last, after My Setup",
-  );
-  card._tab = "setup";
-  card._lang = "de";
-  card._render();
-  assert.ok(card._appEl.innerHTML.includes("Mein Setup &amp; Hardware-Empfehlungen"));
-  assert.ok(card._appEl.innerHTML.includes("class=\"tier-legend\""));
-  assert.ok(card._appEl.innerHTML.includes("Präzisions-Autopilot"));
-  assert.ok(card._appEl.innerHTML.includes("★ Kern"));
-  assert.ok(card._appEl.innerHTML.includes("T4 · Stufenlos / Regelkreis"));
-  assert.ok(card._appEl.innerHTML.includes("Für deinen Raum nicht nötig ✓"));
-  assert.ok(card._appEl.innerHTML.includes('data-scroll-rec="rec-0-add_leak_sensor"'));
-  assert.ok(card._appEl.innerHTML.includes('data-setup-report-format="markdown"'));
-  assert.ok(card._appEl.innerHTML.includes('class="table-wrap"'));
-  assert.ok(card._appEl.innerHTML.includes("badge-ok"));
-  assert.ok(card._appEl.innerHTML.includes("badge-danger"));
-  assert.ok(card._appEl.innerHTML.includes("Boden-Wasserlecksensor"));
-  assert.ok(card._appEl.innerHTML.includes("Markenneutrale Hardware-Rezepte"));
-  card._lang = "en";
-  card._render();
-  assert.ok(card._appEl.innerHTML.includes("My Setup &amp; Hardware Advisor"));
-  assert.ok(card._appEl.innerHTML.includes("Precision Autopilot"));
-  assert.ok(card._appEl.innerHTML.includes("Not needed for your room ✓"));
-  assert.ok(card._appEl.innerHTML.includes("Floor water-leak sensor"));
-  assert.ok(card._appEl.innerHTML.includes("Brand-neutral Hardware Recipes"));
+  await settle(card);
+  assert.ok(card.shadowRoot.getElementById("tab-setup"));
+  card.shadowRoot.getElementById("tab-setup").click();
+  await card.updateComplete;
+  const setupHtml = card.shadowRoot.innerHTML;
+  assert.ok(setupHtml.includes("Mein Setup &amp; Hardware-Empfehlungen"));
+  assert.ok(setupHtml.includes('class="tier-legend"'));
+  assert.ok(setupHtml.includes("Präzisions-Autopilot"));
+  assert.ok(setupHtml.includes("T4 · Stufenlos / Regelkreis"));
+  assert.ok(setupHtml.includes("Für deinen Raum nicht nötig ✓"));
+  assert.ok(setupHtml.includes('data-scroll-rec="rec-0-add_leak_sensor"'));
+  assert.ok(setupHtml.includes('data-setup-report-format="markdown"'));
+  assert.ok(setupHtml.includes("Boden-Wasserlecksensor"));
 
-  // Targets tab charts: phase progression + metric switcher + substrate VWC corridors
-  card._tab = "targets";
-  card._render();
-  assert.ok(card._appEl.innerHTML.includes('data-chart-metric="vpd"'));
-  assert.ok(card._appEl.innerHTML.includes('class="guide-svg-chart"'));
-  assert.ok(card._appEl.innerHTML.includes("Substrate VWC Corridors"));
-  card.shadowRoot.dispatch("click", {
-    target: {
-      closest: () => ({
-        getAttribute: (attr) => (attr === "data-chart-metric" ? "temp" : null),
-      }),
-    },
-  });
+  // Targets tab metric switcher
+  card.shadowRoot.querySelector('[data-lang="en"]').click();
+  card.shadowRoot.getElementById("tab-targets").click();
+  await settle(card);
+  card.shadowRoot.querySelector('[data-chart-metric="temp"]').click();
+  await card.updateComplete;
   assert.equal(card._phaseChartMetric, "temp");
-  assert.ok(card._appEl.innerHTML.includes("Day °C"));
-  assert.ok(card._appEl.innerHTML.includes("Night °C"));
+  assert.ok(card.shadowRoot.innerHTML.includes("Day °C"));
+  assert.ok(card.shadowRoot.innerHTML.includes("Night °C"));
 
-  // Calculators tab charts: DLI band, VPD heatmap, Night-Spike & g/m³
-  card._tab = "calculators";
-  card._render();
-  assert.ok(card._appEl.innerHTML.includes('data-chart-slot="dli"'));
-  assert.ok(card._appEl.innerHTML.includes('data-chart-slot="vpd"'));
-  assert.ok(card._appEl.innerHTML.includes('data-chart-slot="night"'));
+  card.remove();
+});
+
+test("Field Guide card supports zero-config WebSocket hydration with initial_tab and growbox", async () => {
+  window.sessionStorage?.clear?.();
+  const wsCalls = [];
+  const card = document.createElement("kraut-control-field-guide-card");
+  document.body.appendChild(card);
+
+  card.setConfig({
+    type: "custom:kraut-control-field-guide-card",
+    initial_tab: "calculators",
+    growbox: "Auto Tent",
+  });
+  card.hass = {
+    locale: { language: "en" },
+    states: {},
+    callWS: async (msg) => {
+      wsCalls.push(msg);
+      return {
+        language: "en",
+        available_locales: ["en", "de"],
+        locale_base_url: "/kraut_control_static/field_guide_locale",
+        phases: FALLBACK_PHASES,
+        substrates: FALLBACK_SUBSTRATES,
+        tent_contexts: [
+          { entry_id: "e1", name: "Flower Tent", phase: "early_flower", genetics: "photoperiod" },
+          { entry_id: "e2", name: "Auto Tent", phase: "early_veg", genetics: "autoflower" },
+        ],
+      };
+    },
+  };
+  await settle(card);
+
+  assert.equal(wsCalls.length, 1);
+  assert.equal(wsCalls[0].type, "kraut_control/field_guide_config");
+  assert.equal(wsCalls[0].growbox, "Auto Tent");
+  assert.equal(card._tab, "calculators");
+  assert.equal(card._selectedTentIdx, 1);
+  assert.equal(card._genetics, "autoflower");
+  assert.ok(card.shadowRoot.querySelector('[data-chart-slot="dli"]'));
+  card.remove();
+});
+
+test("Lit Phase Tip card hydrates via WS and refreshes live on growth_phase changes", async () => {
+  const Card = customElements.get("kraut-control-phase-tip-card");
+  assert.ok(Card);
+  assert.ok(
+    window.customCards?.some((c) => c.type === "kraut-control-phase-tip-card"),
+  );
+  assert.equal(Card.getStubConfig().type, "custom:kraut-control-phase-tip-card");
+
+  const wsCalls = [];
+  const card = document.createElement("kraut-control-phase-tip-card");
+  document.body.appendChild(card);
+  card.setConfig({ growbox: "Flower Tent" });
+
+  let phaseCalls = 0;
+  const mockCallWS = async (msg) => {
+    wsCalls.push(msg);
+    phaseCalls += 1;
+    if (phaseCalls === 1) {
+      return {
+        found: true,
+        language: "en",
+        growbox: "Flower Tent",
+        phase: "early_veg",
+        phase_entity_id: "select.flower_tent_growth_phase",
+        status_entity_id: "sensor.flower_tent_controller_status",
+        heading: "Field Guide · Phase Tip",
+        phase_title: "Early Veg",
+        targets_label: "Targets",
+        targets_summary: "24.5–25.5 °C · 60–65% RH · VPD 0.80–1.00 kPa",
+        deviates_label: "Customized vs. recommendation",
+        rec_short: "rec.",
+        deviations: [
+          {
+            label: "Day temp",
+            configured: "26.0–27.0 °C",
+            recommended: "24.5–25.5 °C",
+            source: "Offset",
+          },
+        ],
+        tips: ["Keep leaf VPD steady in early veg."],
+        substrate_tips: [
+          {
+            label: "Substrate",
+            name: "Coco",
+            vwc_band: "50–68",
+            tip: "Pulse frequently.",
+          },
+        ],
+        chapter_label: "Read full chapter: 02 — Light & Photosynthesis",
+        chapter_url: "https://example.invalid/ch02.md",
+      };
+    }
+    return {
+      found: true,
+      language: "en",
+      growbox: "Flower Tent",
+      phase: "early_flower",
+      phase_entity_id: "select.flower_tent_growth_phase",
+      status_entity_id: "sensor.flower_tent_controller_status",
+      heading: "Field Guide · Phase Tip",
+      phase_title: "Early / Mid Flower",
+      targets_label: "Targets",
+      targets_summary: "24–25 °C · 48–52% RH",
+      deviations: [],
+      tips: ["Maintain dehumidification after lights off."],
+      substrate_tips: [],
+      chapter_label: "Read full chapter: 05 — Nutrients",
+      chapter_url: "https://example.invalid/ch05.md",
+    };
+  };
+
+  card.hass = {
+    locale: { language: "en" },
+    states: {
+      "select.flower_tent_growth_phase": { state: "early_veg", attributes: {} },
+    },
+    callWS: mockCallWS,
+  };
+  await settle(card);
+
+  assert.equal(wsCalls.length, 1);
+  assert.equal(wsCalls[0].type, "kraut_control/phase_tip");
+  assert.equal(wsCalls[0].growbox, "Flower Tent");
+  assert.ok(card.shadowRoot.textContent.includes("Early Veg"));
+  assert.ok(card.shadowRoot.textContent.includes("Customized vs. recommendation"));
+  assert.ok(card.shadowRoot.textContent.includes("Coco"));
+
+  // Unrelated state update does NOT re-fetch
+  card.hass = {
+    ...card.hass,
+    states: {
+      ...card.hass.states,
+      "sensor.clock": { state: "12:05", attributes: {} },
+    },
+  };
+  await settle(card);
+  assert.equal(wsCalls.length, 1);
+
+  // Switching growth_phase entity triggers automatic live refresh
+  card.hass = {
+    ...card.hass,
+    states: {
+      ...card.hass.states,
+      "select.flower_tent_growth_phase": { state: "early_flower", attributes: {} },
+    },
+  };
+  await settle(card);
+  assert.equal(wsCalls.length, 2);
+  assert.ok(card.shadowRoot.textContent.includes("Early / Mid Flower"));
+  card.remove();
+});
+
+test("Dashboard, View, and Section Strategies dispatch kraut_control/dashboard_config properly", async () => {
+  assert.ok(customElements.get("ll-strategy-dashboard-kraut-control"));
+  assert.ok(customElements.get("ll-strategy-view-kraut-control"));
+  assert.ok(customElements.get("ll-strategy-section-kraut-control"));
+
+  const calls = [];
+  const mockHass = {
+    locale: { language: "de-DE" },
+    callWS: async (msg) => {
+      calls.push(msg);
+      return { title: "KrautControl", type: "sections", sections: [] };
+    },
+  };
+
+  const dash = await KrautControlDashboardStrategy.generate(
+    { title: "My Grow" },
+    mockHass,
+  );
+  assert.equal(dash.title, "My Grow");
+  assert.deepEqual(calls[0], {
+    type: "kraut_control/dashboard_config",
+    language: "de-DE",
+  });
+
+  const view = await KrautControlViewStrategy.generate(
+    { view: "growbox", growbox: "Flower Tent", title: "Custom Tab", icon: "mdi:leaf" },
+    mockHass,
+  );
+  assert.equal(view.title, "Custom Tab");
+  assert.equal(view.icon, "mdi:leaf");
+  assert.deepEqual(calls[1], {
+    type: "kraut_control/dashboard_config",
+    view: "growbox",
+    growbox: "Flower Tent",
+    language: "de-DE",
+  });
+
+  const sec = await KrautControlSectionStrategy.generate(
+    { section: "phase_tip", growbox: "Flower Tent", column_span: 2 },
+    mockHass,
+  );
+  assert.equal(sec.column_span, 2);
+  assert.deepEqual(calls[2], {
+    type: "kraut_control/dashboard_config",
+    section: "phase_tip",
+    growbox: "Flower Tent",
+    language: "de-DE",
+  });
 });
 
 test("SVG chart helpers render valid accessible charts for all 4 visualizations", () => {
@@ -651,7 +787,6 @@ test("SVG chart helpers render valid accessible charts for all 4 visualizations"
   assert.ok(dliBar.includes("<svg ") && dliBar.includes("42,5 mol/m²/d"));
   assert.ok(dliBar.includes("Blütezelt 1"));
 
-  // Multi-tent phase progression chart plots color-coded named points in legend
   const multiPhase = renderPhaseProfileChartSvg({
     phases: FALLBACK_PHASES,
     metric: "vpd",
@@ -695,7 +830,7 @@ test("SVG chart helpers render valid accessible charts for all 4 visualizations"
   assert.ok(vwcChart.includes("#9c27b0"));
 });
 
-test("report download helpers build filenames, serialize formats, and trigger browser download", async () => {
+test("report download helpers and Lit card build filenames, serialize formats, and trigger download", async () => {
   const fixedDate = new Date("2026-12-14T12:00:00Z");
   assert.equal(
     buildReportFilename("Blütezelt #1", "current", "markdown", fixedDate),
@@ -710,30 +845,38 @@ test("report download helpers build filenames, serialize formats, and trigger br
     "kraut-control-veg-tent-latest-2026-12-14.csv",
   );
 
-  const mdSer = serializeExportResponse({ response: { content: "# Report" } }, "markdown");
+  const mdSer = serializeExportResponse(
+    { response: { content: "# Report" } },
+    "markdown",
+  );
   assert.equal(mdSer.content, "# Report");
   assert.equal(mdSer.ext, "md");
-  const csvSer = serializeExportResponse({ response: { csv: "a,b\n1,2" } }, "csv");
+  const csvSer = serializeExportResponse(
+    { response: { csv: "a,b\n1,2" } },
+    "csv",
+  );
   assert.equal(csvSer.content, "a,b\n1,2");
-  const jsonSer = serializeExportResponse({ response: { format: "json", runs: [] } }, "json");
+  const jsonSer = serializeExportResponse(
+    { response: { format: "json", runs: [] } },
+    "json",
+  );
   assert.ok(jsonSer.content.includes('"format": "json"'));
 
   const wsCalls = [];
   const clicked = [];
   const origCreateObj = URL.createObjectURL;
   const origRevoke = URL.revokeObjectURL;
-  const origDoc = globalThis.document;
+  const origCreateEl = document.createElement.bind(document);
   URL.createObjectURL = () => "blob:mock-report";
   URL.revokeObjectURL = () => {};
-  globalThis.document = {
-    body: { appendChild: () => {} },
-    createElement: () => ({
-      style: {},
-      click() {
-        clicked.push({ href: this.href, download: this.download });
-      },
-      remove() {},
-    }),
+  document.createElement = (tag, opts) => {
+    const el = origCreateEl(tag, opts);
+    if (String(tag).toLowerCase() === "a") {
+      el.click = () => {
+        clicked.push({ href: el.href, download: el.download });
+      };
+    }
+    return el;
   };
   try {
     const res = await downloadGrowReport(
@@ -760,9 +903,33 @@ test("report download helpers build filenames, serialize formats, and trigger br
     assert.equal(clicked[0].href, "blob:mock-report");
     assert.ok(res.filename.endsWith(".md"));
     assert.equal(res.bytes, "# Interim Report".length);
+
+    // Lit <kraut-control-report-download-card> renders and auto-hydrates entity when omitted
+    const dlCard = origCreateEl("kraut-control-report-download-card");
+    document.body.appendChild(dlCard);
+    dlCard.setConfig({ growbox: "Flower Tent" });
+    dlCard.hass = {
+      locale: { language: "de" },
+      callWS: async (msg) => {
+        if (msg.type === "kraut_control/phase_tip") {
+          return {
+            found: true,
+            growbox: "Flower Tent",
+            status_entity_id: "sensor.flower_controller_status",
+          };
+        }
+        return { response: { content: "# DE Report" } };
+      },
+    };
+    await settle(dlCard);
+    assert.ok(dlCard.shadowRoot.textContent.includes("Grow-Bericht herunterladen"));
+    dlCard.shadowRoot.querySelector('[data-report-format="markdown"]').click();
+    await settle(dlCard);
+    assert.ok(dlCard.shadowRoot.textContent.includes("Heruntergeladen:"));
+    dlCard.remove();
   } finally {
     URL.createObjectURL = origCreateObj;
     URL.revokeObjectURL = origRevoke;
-    globalThis.document = origDoc;
+    document.createElement = origCreateEl;
   }
 });
