@@ -149,14 +149,34 @@ export function renderDiagnosticsTab({
   return { html, zoneId: zone.id, symptomId: symptom.id, diagLiveHtml };
 }
 
-export function renderCalculatorsTab({ loc, inputs, activeCtx, hasLive, live = null }) {
+export function renderCalcResetToolbarHtml({ loc, activeCtx, hasLive, calcDirty }) {
+  if (!hasLive || !calcDirty) return "";
+  const t = loc.ui;
+  const tentSuffix = activeCtx?.name ? ` (${activeCtx.name})` : "";
+  return `
+      <div class="calc-toolbar">
+        <button type="button" class="mini-btn" id="btn-reset-live">↺ ${esc(t.calc_reset_live || "Reset to live values")}${esc(tentSuffix)}</button>
+      </div>
+    `;
+}
+
+export function renderCalculatorsTab({
+  loc,
+  inputs,
+  activeCtx,
+  hasLive,
+  calcDirty = false,
+  live = null,
+}) {
   const t = loc.ui;
   const st = computeCalculatorState(inputs, loc, activeCtx);
   const { sep, isRev, metrics: m, mix } = st;
+  const tentName = activeCtx?.name || null;
   const dliChartHtml = renderDliChartSvg({
     dli: st.dli,
     targetBand: activeCtx?.targets?.dli,
     liveDli: live?.dli,
+    tentName,
     sep,
     t,
   });
@@ -166,6 +186,7 @@ export function renderCalculatorsTab({ loc, inputs, activeCtx, hasLive, live = n
     leafOffset: inputs.leafOffset,
     sep,
     live,
+    tentName,
     t,
   });
   const nightChartHtml = renderNightSpikeChartSvg({
@@ -176,17 +197,10 @@ export function renderCalculatorsTab({ loc, inputs, activeCtx, hasLive, live = n
     sep,
     t,
   });
-  const tentSuffix = activeCtx?.name ? ` (${activeCtx.name})` : "";
-  const liveToolbar = hasLive
-    ? `
-      <div class="calc-toolbar">
-        <button type="button" class="mini-btn active" id="btn-load-live">⚡ ${esc(t.calc_load_live)}${esc(tentSuffix)}</button>
-      </div>
-    `
-    : "";
+  const liveToolbar = renderCalcResetToolbarHtml({ loc, activeCtx, hasLive, calcDirty });
 
   return `
-      ${liveToolbar}
+      <div data-calc-toolbar>${liveToolbar}</div>
       <div class="calc-grid">
         <div class="panel-card">
           <div class="targets-bar">
@@ -400,6 +414,8 @@ export function renderTargetsTab({
   phases,
   substrates,
   live = null,
+  liveEntries = null,
+  allLiveZones = null,
   activePhaseOverride = null,
   targetsLiveHtml,
 }) {
@@ -552,6 +568,7 @@ export function renderTargetsTab({
     activePhase,
     activeEntries,
     live,
+    liveEntries,
     t,
   });
 
@@ -561,7 +578,7 @@ export function renderTargetsTab({
     sep,
     activeSub,
     activeEntries,
-    liveZones: live?.zones,
+    liveZones: allLiveZones ?? live?.zones,
     t,
   });
 
@@ -573,7 +590,7 @@ export function renderTargetsTab({
           <div class="panel-title" style="margin-bottom: 0;">${esc(t.chart_phase_title || t.targets_phases)}</div>
           <div class="preset-row" style="margin-bottom: 0;">${metricPills}</div>
         </div>
-        ${phaseChartHtml}
+        <div data-chart-slot="phase-profile">${phaseChartHtml}</div>
 
         <div class="targets-bar" style="margin-top: 14px;">
           <div class="panel-title">${esc(t.targets_phases)}</div>
@@ -601,7 +618,7 @@ export function renderTargetsTab({
         ${akfNoteHtml}
 
         <div class="panel-title" style="margin-top: 16px;">${esc(t.targets_substrates)}</div>
-        ${substrateChartHtml}
+        <div data-chart-slot="substrate-vwc">${substrateChartHtml}</div>
         <div class="table-wrap">
           <table>
             <thead>
@@ -759,7 +776,29 @@ function _setupPriorityBadgeClass(priority) {
   return "badge-soft";
 }
 
-export function renderSetupTab({ loc, lang, reports, recipesUrl, docsUrl }) {
+function _setupImportanceClass(importance) {
+  if (importance === "core") return "imp-core";
+  if (importance === "high") return "imp-high";
+  if (importance === "situational") return "imp-situational";
+  if (importance === "not_needed") return "imp-not-needed";
+  return "imp-optional";
+}
+
+function _setupStageBadgeClass(stage) {
+  if (stage === "full") return "badge-ok";
+  if (stage === "precision") return "badge-info";
+  if (stage === "starter") return "badge-accent";
+  return "badge-soft";
+}
+
+export function renderSetupTab({
+  loc,
+  lang,
+  reports,
+  recipesUrl,
+  docsUrl,
+  reportStateByEntity = {},
+}) {
   const t = loc.ui;
   const sep = loc.decimal_sep || ".";
   const list = Array.isArray(reports) ? reports : [];
@@ -768,8 +807,28 @@ export function renderSetupTab({ loc, lang, reports, recipesUrl, docsUrl }) {
     (Array.isArray(loc.chapters) && loc.chapters[0]?.file) ||
     "00-planning-and-setup-basics.md";
 
+  const tierLabels = t.setup_tiers || {};
+  const tierLegendItems = [
+    { code: "T0", tier: "none", label: tierLabels.none || "Not configured" },
+    { code: "T1", tier: "passive", label: tierLabels.passive || "Monitor only" },
+    { code: "T2", tier: "on_off", label: tierLabels.on_off || "On / Off" },
+    { code: "T3", tier: "stepped", label: tierLabels.stepped || "Stepped" },
+    { code: "T4", tier: "variable", label: tierLabels.variable || "Variable / Loop" },
+  ];
+  const legendHtml = `
+    <div class="tier-legend" aria-label="${esc(t.setup_legend_title || "Control tiers")}">
+      <span class="tier-legend-title">${esc(t.setup_legend_title || "Control tiers:")}</span>
+      ${tierLegendItems
+        .map(
+          (item) =>
+            `<span class="tier-legend-item"><span class="badge ${_setupTierBadgeClass(item.tier)}">${esc(item.code)}</span> ${esc(item.label)}</span>`,
+        )
+        .join("")}
+    </div>
+  `;
+
   const blocks = list
-    .map((rep) => {
+    .map((rep, repIdx) => {
       const i18nData = rep.i18n?.[lang] || rep.i18n?.en || rep;
       const caps = Array.isArray(i18nData.capabilities)
         ? i18nData.capabilities
@@ -790,17 +849,47 @@ export function renderSetupTab({ loc, lang, reports, recipesUrl, docsUrl }) {
         statusBadge = `<span class="badge badge-ok">${esc(t.setup_status_ok)}</span>`;
       }
 
+      const stageBadge = i18nData.setup_stage_label
+        ? `<span class="badge ${_setupStageBadgeClass(rep.setup_stage)}">${esc(i18nData.setup_stage_label)}</span>`
+        : "";
+
       const headingText = multi ? rep.growbox : t.setup_title;
 
       const rows = caps
         .map((c) => {
           const isConfigured = c.tier && c.tier !== "none";
-          const detailText = c.detail ? esc(c.detail) : '<span class="hint">—</span>';
+          const isNotNeeded = c.importance === "not_needed" && !isConfigured;
+          const tierPrefix = c.tier_code ? `${c.tier_code} · ` : "";
+          const tierBadge = isNotNeeded
+            ? `<span class="badge badge-soft">${esc(c.importance_label || "—")}</span>`
+            : `<span class="badge ${_setupTierBadgeClass(c.tier)}">${esc(`${tierPrefix}${c.tier_label || c.tier || ""}`)}</span>`;
+
+          let rowStatusHtml = "";
+          if (c.advisor_status === "bottleneck" && c.recommendation_code) {
+            const targetId = `rec-${repIdx}-${c.recommendation_code}`;
+            rowStatusHtml = `<button type="button" class="setup-rec-link" data-scroll-rec="${esc(targetId)}">${esc(t.setup_row_see_rec || "See recommendation ↓")}</button>`;
+          } else if (c.advisor_status === "room_ok" && c.advisor_status_label) {
+            rowStatusHtml = `<span class="setup-row-status setup-row-ok">${esc(c.advisor_status_label)}</span>`;
+          } else if (c.advisor_status === "not_needed" && c.advisor_status_label) {
+            rowStatusHtml = `<span class="hint">${esc(c.advisor_status_label)}</span>`;
+          }
+
+          const detailBase = c.detail ? esc(c.detail) : "";
+          const detailCell =
+            detailBase || rowStatusHtml
+              ? `${detailBase}${rowStatusHtml}`
+              : '<span class="hint">—</span>';
+
+          const impCell = c.importance_label
+            ? `<td class="setup-imp-cell ${_setupImportanceClass(c.importance)}">${esc(c.importance_label)}</td>`
+            : '<td class="setup-imp-cell imp-optional">—</td>';
+
           return `
             <tr class="${isConfigured ? "" : "setup-row-muted"}">
+              ${impCell}
               <td><strong>${esc(c.label || c.subsystem || "")}</strong></td>
-              <td><span class="badge ${_setupTierBadgeClass(c.tier)}">${esc(c.tier_label || c.tier || "")}</span></td>
-              <td class="setup-detail-cell">${detailText}</td>
+              <td>${tierBadge}</td>
+              <td class="setup-detail-cell">${detailCell}</td>
             </tr>
           `;
         })
@@ -815,7 +904,7 @@ export function renderSetupTab({ loc, lang, reports, recipesUrl, docsUrl }) {
                 ${recs
                   .map(
                     (r) => `
-                      <li class="setup-rec-item">
+                      <li class="setup-rec-item" id="rec-${repIdx}-${esc(r.code || "")}">
                         <span class="badge ${_setupPriorityBadgeClass(r.priority)}">${esc(r.priority || "")}</span>
                         <div>
                           <strong>${esc(r.title || "")}:</strong>
@@ -841,16 +930,44 @@ export function renderSetupTab({ loc, lang, reports, recipesUrl, docsUrl }) {
         noteHtml = `<div class="checklist-box"><span class="badge badge-ok">${esc(msg)}</span></div>`;
       }
 
+      let downloadHtml = "";
+      if (rep.status_entity_id) {
+        const dlState = reportStateByEntity[rep.status_entity_id] || {
+          scope: "current",
+          busy: false,
+          statusText: "",
+          statusKind: "",
+        };
+        const dis = dlState.busy ? "disabled" : "";
+        downloadHtml = `
+          <div class="setup-download-bar">
+            <div class="panel-title" style="margin-bottom: 8px;">⬇ ${esc(t.setup_report_title || "Download grow report")}</div>
+            <div class="setup-download-controls">
+              <select class="setup-download-select" data-setup-report-scope="${esc(rep.status_entity_id)}" aria-label="${esc(t.setup_report_scope_label || "Run scope")}" ${dis}>
+                <option value="current" ${dlState.scope === "current" ? "selected" : ""}>${esc(t.setup_report_scope_current || "Current run (interim)")}</option>
+                <option value="latest" ${dlState.scope === "latest" ? "selected" : ""}>${esc(t.setup_report_scope_latest || "Latest finished")}</option>
+                <option value="all" ${dlState.scope === "all" ? "selected" : ""}>${esc(t.setup_report_scope_all || "All runs")}</option>
+              </select>
+              <button type="button" class="mini-btn" data-setup-report-format="markdown" data-setup-report-entity="${esc(rep.status_entity_id)}" data-setup-report-name="${esc(rep.growbox)}" ${dis}>⬇ Markdown</button>
+              <button type="button" class="mini-btn" data-setup-report-format="json" data-setup-report-entity="${esc(rep.status_entity_id)}" data-setup-report-name="${esc(rep.growbox)}" ${dis}>⬇ JSON</button>
+              <button type="button" class="mini-btn" data-setup-report-format="csv" data-setup-report-entity="${esc(rep.status_entity_id)}" data-setup-report-name="${esc(rep.growbox)}" ${dis}>⬇ CSV</button>
+            </div>
+            ${dlState.statusText ? `<div class="setup-download-status ${esc(dlState.statusKind)}" role="status">${esc(dlState.statusText)}</div>` : ""}
+          </div>
+        `;
+      }
+
       return `
         <div class="setup-report">
           <div class="targets-bar">
             <div class="panel-title" style="margin-bottom: 0;">${esc(headingText)}</div>
-            ${statusBadge}
+            <div class="setup-header-badges">${stageBadge}${statusBadge}</div>
           </div>
           <div class="table-wrap">
             <table>
               <thead>
                 <tr>
+                  <th>${esc(t.setup_col_importance || "Importance")}</th>
                   <th>${esc(t.setup_col_subsystem)}</th>
                   <th>${esc(t.setup_col_tier)}</th>
                   <th>${esc(t.setup_col_details)}</th>
@@ -861,6 +978,7 @@ export function renderSetupTab({ loc, lang, reports, recipesUrl, docsUrl }) {
           </div>
           ${recsHtml}
           ${noteHtml}
+          ${downloadHtml}
         </div>
       `;
     })
@@ -869,6 +987,7 @@ export function renderSetupTab({ loc, lang, reports, recipesUrl, docsUrl }) {
   return `
     <div class="section-block">
       ${multi ? `<div class="panel-title">${esc(t.setup_title)}</div>` : ""}
+      ${legendHtml}
       ${blocks}
       <div class="result-footer">
         <a class="link-btn" href="${esc(recipesUrl)}" target="_blank" rel="noopener noreferrer">${esc(t.setup_recipes_link)} ↗</a>

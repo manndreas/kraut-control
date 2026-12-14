@@ -25,6 +25,7 @@ const [
   {
     countHandbookMatches,
     renderAiCheckHtml,
+    renderCalcResetToolbarHtml,
     renderCalculatorsTab,
     renderChaptersTab,
     renderDiagnosticsTab,
@@ -35,8 +36,11 @@ const [
   {
     renderDliChartSvg,
     renderNightSpikeChartSvg,
+    renderPhaseProfileChartSvg,
+    renderSubstrateVwcChartSvg,
     renderVpdHeatmapSvg,
   },
+  { downloadGrowReport },
   { FIELD_GUIDE_STYLES },
 ] = await Promise.all([
   import(`./field_guide/fallbacks.js${_VERSION_QUERY}`),
@@ -44,6 +48,7 @@ const [
   import(`./field_guide/live.js${_VERSION_QUERY}`),
   import(`./field_guide/tabs.js${_VERSION_QUERY}`),
   import(`./field_guide/charts.js${_VERSION_QUERY}`),
+  import(`./field_guide/report_download.js${_VERSION_QUERY}`),
   import(`./field_guide/styles.js${_VERSION_QUERY}`),
 ]);
 
@@ -100,9 +105,13 @@ class KrautControlFieldGuideCard extends HTMLElement {
     this._tapEc = 0.75;
     this._baseEc = 0.35;
     this._mixLiters = 10;
+    this._calcDirty = false;
     this._aiStateByTent = {};
+    this._reportStateByEntity = {};
     this._lastTargetsLiveHtml = null;
     this._lastDiagLiveHtml = null;
+    this._lastPhaseChartHtml = null;
+    this._lastVwcChartHtml = null;
     this._appEl = null;
 
     this._restoreSessionState();
@@ -148,8 +157,13 @@ class KrautControlFieldGuideCard extends HTMLElement {
       if (["vpd", "temp", "rh", "dli"].includes(saved.phaseChartMetric)) {
         this._phaseChartMetric = saved.phaseChartMetric;
       }
-      for (const prop of Object.values(_CALC_SLIDER_STATE_KEYS)) {
-        if (Number.isFinite(saved[prop])) this[prop] = saved[prop];
+      if (typeof saved.calcDirty === "boolean") {
+        this._calcDirty = saved.calcDirty;
+      }
+      if (this._calcDirty) {
+        for (const prop of Object.values(_CALC_SLIDER_STATE_KEYS)) {
+          if (Number.isFinite(saved[prop])) this[prop] = saved[prop];
+        }
       }
       if (saved.aiStateByTent && typeof saved.aiStateByTent === "object") {
         for (const [k, v] of Object.entries(saved.aiStateByTent)) {
@@ -193,6 +207,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
         geneticsManual: this._geneticsManual,
         phaseChartMetric: this._phaseChartMetric,
         dliMode: this._dliMode,
+        calcDirty: this._calcDirty,
         aiStateByTent: aiSafe,
       };
       for (const prop of Object.values(_CALC_SLIDER_STATE_KEYS)) {
@@ -328,6 +343,9 @@ class KrautControlFieldGuideCard extends HTMLElement {
           ? "autoflower"
           : "photoperiod";
     }
+    if (!this._calcDirty) {
+      this._syncLiveIntoCalculators();
+    }
     this._ensureLocale(this._lang);
     this._render();
   }
@@ -340,6 +358,9 @@ class KrautControlFieldGuideCard extends HTMLElement {
         const detected = this._normalizeLang(raw);
         if (detected !== this._lang) {
           this._lang = detected;
+          if (!this._calcDirty) {
+            this._syncLiveIntoCalculators();
+          }
           this._ensureLocale(this._lang);
           this._render();
           return;
@@ -520,9 +541,40 @@ class KrautControlFieldGuideCard extends HTMLElement {
     return renderDiagLiveHtml(ctx, this._readLive(ctx), symptomId, t, sep);
   }
 
+  _allLiveEntries() {
+    return this._tentContexts().map((ctx) => ({
+      name: ctx.name,
+      phase: ctx.phase,
+      live: this._readLive(ctx),
+    }));
+  }
+
+  _allLiveZones() {
+    const contexts = this._tentContexts();
+    const multi = contexts.length >= 2;
+    const out = [];
+    for (const ctx of contexts) {
+      const live = this._readLive(ctx);
+      for (const z of live?.zones || []) {
+        out.push({
+          ...z,
+          label: multi && ctx.name ? `${ctx.name} · ${z.name}` : z.name,
+        });
+      }
+    }
+    return out;
+  }
+
   _updateLiveDom() {
     const root = this.shadowRoot;
     const loc = this._localeData();
+    if (!this._calcDirty) {
+      const changed = this._syncLiveIntoCalculators();
+      if (changed && root && loc && this._tab === "calculators") {
+        this._syncSliderInputsDom();
+        this._updateCalcDom();
+      }
+    }
     if (!root || !loc) return;
     const t = loc.ui;
     const sep = loc.decimal_sep || ".";
@@ -532,6 +584,45 @@ class KrautControlFieldGuideCard extends HTMLElement {
       if (nextHtml !== this._lastTargetsLiveHtml) {
         this._lastTargetsLiveHtml = nextHtml;
         targetSlot.innerHTML = nextHtml;
+      }
+    }
+    const phaseChartSlot = root.querySelector('[data-chart-slot="phase-profile"]');
+    if (phaseChartSlot) {
+      const activeCtx = this._activeTent();
+      const nextPhaseHtml = renderPhaseProfileChartSvg({
+        phases: this._phases(),
+        metric: this._phaseChartMetric,
+        lang: this._lang,
+        sep,
+        activePhase: activeCtx?.phase || this._config.active_phase || null,
+        activeEntries: Array.isArray(this._config.active_entries)
+          ? this._config.active_entries
+          : null,
+        live: activeCtx ? this._readLive(activeCtx) : null,
+        liveEntries: this._allLiveEntries(),
+        t,
+      });
+      if (nextPhaseHtml !== this._lastPhaseChartHtml) {
+        this._lastPhaseChartHtml = nextPhaseHtml;
+        phaseChartSlot.innerHTML = nextPhaseHtml;
+      }
+    }
+    const vwcChartSlot = root.querySelector('[data-chart-slot="substrate-vwc"]');
+    if (vwcChartSlot) {
+      const nextVwcHtml = renderSubstrateVwcChartSvg({
+        substrates: this._substrates(),
+        lang: this._lang,
+        sep,
+        activeSub: this._config.active_substrate || null,
+        activeEntries: Array.isArray(this._config.active_entries)
+          ? this._config.active_entries
+          : null,
+        liveZones: this._allLiveZones(),
+        t,
+      });
+      if (nextVwcHtml !== this._lastVwcChartHtml) {
+        this._lastVwcChartHtml = nextVwcHtml;
+        vwcChartSlot.innerHTML = nextVwcHtml;
       }
     }
     const diagSlot = root.querySelector('[data-live-slot="diag-live"]');
@@ -576,13 +667,43 @@ class KrautControlFieldGuideCard extends HTMLElement {
   }
 
   _renderCalculators(loc) {
+    if (!this._calcDirty) {
+      this._syncLiveIntoCalculators();
+    }
     const activeCtx = this._activeTent();
     return renderCalculatorsTab({
       loc,
       inputs: this._calcInputs(),
       activeCtx,
       hasLive: this._hasReadableLiveValues(activeCtx),
+      calcDirty: this._calcDirty,
       live: activeCtx ? this._readLive(activeCtx) : null,
+    });
+  }
+
+  _syncSliderInputsDom() {
+    const root = this.shadowRoot;
+    if (!root) return;
+    for (const [inputId, prop] of Object.entries(_CALC_SLIDER_STATE_KEYS)) {
+      const input = root.getElementById(inputId);
+      if (input && "value" in input) {
+        input.value = String(this[prop]);
+      }
+    }
+  }
+
+  _updateCalcToolbarDom() {
+    const root = this.shadowRoot;
+    const loc = this._localeData();
+    if (!root || !loc) return;
+    const toolbarSlot = root.querySelector("[data-calc-toolbar]");
+    if (!toolbarSlot) return;
+    const activeCtx = this._activeTent();
+    toolbarSlot.innerHTML = renderCalcResetToolbarHtml({
+      loc,
+      activeCtx,
+      hasLive: this._hasReadableLiveValues(activeCtx),
+      calcDirty: this._calcDirty,
     });
   }
 
@@ -669,12 +790,14 @@ class KrautControlFieldGuideCard extends HTMLElement {
       btn.setAttribute("aria-pressed", isActive ? "true" : "false");
     });
 
+    const tentName = activeCtx?.name || null;
     const dliSlot = root.querySelector('[data-chart-slot="dli"]');
     if (dliSlot) {
       dliSlot.innerHTML = renderDliChartSvg({
         dli: st.dli,
         targetBand: activeCtx?.targets?.dli,
         liveDli: live?.dli,
+        tentName,
         sep,
         t: loc.ui,
       });
@@ -687,6 +810,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
         leafOffset: inputs.leafOffset,
         sep,
         live,
+        tentName,
         t: loc.ui,
       });
     }
@@ -719,6 +843,8 @@ class KrautControlFieldGuideCard extends HTMLElement {
       phases: this._phases(),
       substrates: this._substrates(),
       live: activeCtx ? this._readLive(activeCtx) : null,
+      liveEntries: this._allLiveEntries(),
+      allLiveZones: this._allLiveZones(),
       activePhaseOverride: activeCtx?.phase || null,
       targetsLiveHtml,
     });
@@ -755,6 +881,18 @@ class KrautControlFieldGuideCard extends HTMLElement {
       : ["diagnostics", "calculators", "targets", "chapters"];
   }
 
+  _reportState(entityId) {
+    if (!this._reportStateByEntity[entityId]) {
+      this._reportStateByEntity[entityId] = {
+        scope: "current",
+        busy: false,
+        statusText: "",
+        statusKind: "",
+      };
+    }
+    return this._reportStateByEntity[entityId];
+  }
+
   _renderSetup(loc, lang) {
     const recipesUrl =
       this._config.hardware_recipes_url || DEFAULT_HARDWARE_RECIPES_URL;
@@ -764,6 +902,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
       reports: this._config.setup_advisor,
       recipesUrl,
       docsUrl: (file) => this._docsUrl(file),
+      reportStateByEntity: this._reportStateByEntity,
     });
   }
 
@@ -771,6 +910,8 @@ class KrautControlFieldGuideCard extends HTMLElement {
     if (!this._appEl) return;
     this._lastTargetsLiveHtml = null;
     this._lastDiagLiveHtml = null;
+    this._lastPhaseChartHtml = null;
+    this._lastVwcChartHtml = null;
     const loc = this._localeData();
     if (!loc) {
       this._ensureLocale(this._lang);
@@ -848,7 +989,7 @@ class KrautControlFieldGuideCard extends HTMLElement {
     `;
   }
 
-  _loadLiveIntoCalculators() {
+  _syncLiveIntoCalculators() {
     const ctx = this._activeTent();
     const live = ctx ? this._readLive(ctx) : null;
     const fallback = this._config.live_telemetry || {};
@@ -856,22 +997,72 @@ class KrautControlFieldGuideCard extends HTMLElement {
       const snapped = Math.round(v / step) * step;
       return Math.min(hi, Math.max(lo, Number(snapped.toFixed(2))));
     };
-    const airTemp = live?.temp ?? fallback.air_temp_c;
-    const rhPct = live?.rh ?? fallback.rh_pct;
-    const leafOffset = live?.leafOffset ?? fallback.leaf_offset_c;
-    const ppfd = live?.ppfd ?? fallback.ppfd;
-    const hoursOn = live?.hoursOn ?? fallback.hours_on;
-    const roomTemp = live?.roomTemp ?? fallback.room_temp_c;
-    const roomRh = live?.roomRh ?? fallback.room_rh_pct;
-    if (Number.isFinite(airTemp)) this._airTemp = clamp(airTemp, 14, 34, 0.5);
-    if (Number.isFinite(rhPct)) this._rh = clamp(rhPct, 30, 85, 1);
-    if (Number.isFinite(leafOffset)) this._leafOffset = clamp(leafOffset, -3, 1, 0.5);
-    if (Number.isFinite(ppfd)) this._ppfd = clamp(ppfd, 100, 1400, 10);
-    if (Number.isFinite(hoursOn)) this._hours = clamp(hoursOn, 6, 24, 1);
-    if (Number.isFinite(roomTemp)) this._roomTemp = clamp(roomTemp, 12, 30, 0.5);
-    if (Number.isFinite(roomRh)) this._roomRh = clamp(roomRh, 25, 85, 1);
+    const next = {
+      _airTemp: live?.temp ?? fallback.air_temp_c,
+      _rh: live?.rh ?? fallback.rh_pct,
+      _leafOffset: live?.leafOffset ?? fallback.leaf_offset_c,
+      _ppfd: live?.ppfd ?? fallback.ppfd,
+      _hours: live?.hoursOn ?? fallback.hours_on,
+      _roomTemp: live?.roomTemp ?? fallback.room_temp_c,
+      _roomRh: live?.roomRh ?? fallback.room_rh_pct,
+    };
+    const bounds = {
+      _airTemp: [14, 34, 0.5],
+      _rh: [30, 85, 1],
+      _leafOffset: [-3, 1, 0.5],
+      _ppfd: [100, 1400, 10],
+      _hours: [6, 24, 1],
+      _roomTemp: [12, 30, 0.5],
+      _roomRh: [25, 85, 1],
+    };
+    let changed = false;
+    for (const [prop, rawVal] of Object.entries(next)) {
+      if (!Number.isFinite(rawVal)) continue;
+      const [lo, hi, step] = bounds[prop];
+      const clamped = clamp(rawVal, lo, hi, step);
+      if (this[prop] !== clamped) {
+        this[prop] = clamped;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  _resetCalculatorsToLive() {
+    this._calcDirty = false;
+    this._syncLiveIntoCalculators();
     this._persistSessionState();
     this._render();
+  }
+
+  async _downloadSetupReport(entityId, growboxName, format) {
+    if (!entityId || !this._hass) return;
+    const state = this._reportState(entityId);
+    if (state.busy) return;
+    const t = this._localeData()?.ui || {};
+    state.busy = true;
+    state.statusText = t.setup_report_busy || "Preparing report…";
+    state.statusKind = "";
+    this._render();
+    try {
+      const res = await downloadGrowReport(this._hass, {
+        entityId,
+        growboxName: growboxName || "Growbox",
+        runSelection: state.scope || "current",
+        format,
+      });
+      state.statusText = (t.setup_report_done || "Downloaded {filename}").replace(
+        "{filename}",
+        res.filename,
+      );
+      state.statusKind = "is-ok";
+    } catch (err) {
+      state.statusText = `${t.setup_report_error || "Download failed:"} ${err?.message || String(err)}`;
+      state.statusKind = "is-error";
+    } finally {
+      state.busy = false;
+      this._render();
+    }
   }
 
   async _runAiCheck() {
@@ -1009,17 +1200,35 @@ class KrautControlFieldGuideCard extends HTMLElement {
         const hrs = Number(hrsAttr);
         if (Number.isFinite(hrs)) {
           this._hours = hrs;
+          this._calcDirty = true;
           const hoursInput = root.getElementById("in-hours");
           if (hoursInput) hoursInput.value = String(hrs);
           this._persistSessionState();
+          this._updateCalcToolbarDom();
           this._updateCalcDom();
         }
         return;
       }
 
-      if (target.id === "btn-load-live") {
-        this._loadLiveIntoCalculators();
-        root.getElementById("btn-load-live")?.focus?.();
+      if (target.id === "btn-reset-live") {
+        this._resetCalculatorsToLive();
+        return;
+      }
+
+      const scrollRecId = target.getAttribute("data-scroll-rec");
+      if (scrollRecId) {
+        root.getElementById(scrollRecId)?.scrollIntoView?.({
+          behavior: "smooth",
+          block: "center",
+        });
+        return;
+      }
+
+      const setupRepFmt = target.getAttribute("data-setup-report-format");
+      if (setupRepFmt) {
+        const entId = target.getAttribute("data-setup-report-entity");
+        const gbName = target.getAttribute("data-setup-report-name");
+        this._downloadSetupReport(entId, gbName, setupRepFmt);
         return;
       }
 
@@ -1042,14 +1251,21 @@ class KrautControlFieldGuideCard extends HTMLElement {
         const idx = Number(target.value);
         if (Number.isInteger(idx) && idx >= 0) {
           this._selectedTentIdx = idx;
+          this._calcDirty = false;
           const nextCtx = this._activeTent();
           if (!this._geneticsManual && nextCtx?.genetics) {
             this._genetics =
               nextCtx.genetics === "autoflower" ? "autoflower" : "photoperiod";
           }
+          this._syncLiveIntoCalculators();
           this._persistSessionState();
           this._render();
         }
+        return;
+      }
+      const scopeEntity = target?.getAttribute?.("data-setup-report-scope");
+      if (scopeEntity) {
+        this._reportState(scopeEntity).scope = target.value;
       }
     });
 
@@ -1060,6 +1276,10 @@ class KrautControlFieldGuideCard extends HTMLElement {
       const calcProp = _CALC_SLIDER_STATE_KEYS[target.id];
       if (calcProp) {
         this[calcProp] = Number(target.value);
+        if (!this._calcDirty) {
+          this._calcDirty = true;
+          this._updateCalcToolbarDom();
+        }
         this._persistSessionState();
         this._updateCalcDom();
         return;

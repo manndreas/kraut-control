@@ -109,10 +109,10 @@ Dieser Plan bündelt alle angenommenen Erkenntnisse, Bugfixes und Feature-Ideen 
 - **Q&A-Bezug:** `#12`, `#13`, `#34`, `#11`
 - **Ziel:** Den interaktiven Field Guide alltagstauglicher, klarer und Multi-Tent-fähiger machen sowie Zwischen- und Abschlussberichte direkt per Browser-Download zugänglich machen.
 - **Umfang:**
-  - [ ] **Rechner automatisch live (`#12`):** Schieberegler standardmäßig live mit den aktuellen Zeltwerten vorbefüllen und mitführen; den manuellen Button entfernen und nur noch nach händischer Simulation einen dezenten Reset-Button anzeigen.
-  - [ ] **„Mein Setup“ als 2-Achsen-System (`#13`):** Regelungs-Tier-Liste (`T0`–`T4` + Legende), Wichtigkeits-Bewertung & Sortierung der Subsysteme (phasenbewusst, z. B. Trocknungszelt), ehrliche Setup-Stufe im Header und klare Kopplung an die 72h-Advisor-Daten.
-  - [ ] **Multi-Tent-/Multi-Zone-Charts (`#34`):** Im Phasen-Verlaufschart alle Zelte farbcodiert mit Namen in der Legende ausweisen; in Rechner-Charts Zeltname statt bloßem „Live“ zeigen; im VWC-Chart mehrere Zonen mobil unterscheidbar beschriften.
-  - [ ] **1-Klick-Report-Download (`#11`):** Zwischen- und Abschlussberichte (`Markdown`, `JSON`, `CSV`) direkt authentifiziert aus dem Dashboard im Browser herunterladen können.
+  - [x] **Rechner automatisch live (`#12`):** Schieberegler standardmäßig live mit den aktuellen Zeltwerten vorbefüllen und mitführen; den manuellen Button entfernen und nur noch nach händischer Simulation einen dezenten Reset-Button anzeigen.
+  - [x] **„Mein Setup“ als 2-Achsen-System (`#13`):** Regelungs-Tier-Liste (`T0`–`T4` + Legende), Wichtigkeits-Bewertung & Sortierung der Subsysteme (phasenbewusst, z. B. Trocknungszelt), ehrliche Setup-Stufe im Header und klare Kopplung an die 72h-Advisor-Daten.
+  - [x] **Multi-Tent-/Multi-Zone-Charts (`#34`):** Im Phasen-Verlaufschart alle Zelte farbcodiert mit Namen in der Legende ausweisen; in Rechner-Charts Zeltname statt bloßem „Live“ zeigen; im VWC-Chart mehrere Zonen mobil unterscheidbar beschriften.
+  - [x] **1-Klick-Report-Download (`#11`):** Zwischen- und Abschlussberichte (`Markdown`, `JSON`, `CSV`) direkt authentifiziert aus dem Dashboard im Browser herunterladen können.
 
 ---
 

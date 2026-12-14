@@ -852,6 +852,13 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     assert "Dripper 1" in water_tile["tap_action"]["confirmation"]["text"]
     assert water_tile["icon_tap_action"] == water_tile["tap_action"]
 
+    # 1-click report download card appears full-width in Run Telemetry & Energy
+    dl_card = next(
+        c for c in all_tent_cards if c.get("type") == "custom:kraut-control-report-download-card"
+    )
+    assert dl_card["entity"].endswith("_controller_status")
+    assert dl_card["grid_options"]["columns"] == "full"
+
     # 2) Legacy stored AlexxIT WebRTC options are ignored gracefully; native picture-entity stays
     hass.config_entries.async_update_entry(
         entry,

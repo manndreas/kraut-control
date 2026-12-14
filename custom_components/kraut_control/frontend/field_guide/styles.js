@@ -528,6 +528,98 @@ tr.row-active {
   font-size: 0.88rem;
   line-height: 1.45;
 }
+.tier-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--divider-color, rgba(127,127,127,0.22));
+  background: var(--secondary-background-color, rgba(127,127,127,0.05));
+  font-size: 0.76rem;
+}
+.tier-legend-title {
+  font-weight: 600;
+  color: var(--secondary-text-color);
+}
+.tier-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--primary-text-color);
+}
+.setup-header-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.setup-imp-cell {
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.imp-core { color: var(--primary-color, #03a9f4); }
+.imp-high { color: var(--warning-color, #e68a00); }
+.imp-situational { color: var(--secondary-text-color); }
+.imp-optional { color: var(--secondary-text-color); opacity: 0.85; }
+.imp-not-needed { color: var(--secondary-text-color); opacity: 0.65; }
+.setup-row-status {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 0.76rem;
+}
+.setup-row-ok {
+  color: var(--success-color, #2e7d32);
+  font-weight: 500;
+}
+.setup-rec-link {
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin-left: 6px;
+  color: var(--warning-color, #e68a00);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.setup-download-bar {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--divider-color, rgba(127,127,127,0.22));
+  background: var(--secondary-background-color, rgba(127,127,127,0.05));
+}
+.setup-download-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.setup-download-select {
+  flex: 1 1 180px;
+  min-height: 34px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--divider-color, rgba(127,127,127,0.35));
+  background: var(--ha-card-background, var(--card-background-color, #fff));
+  color: var(--primary-text-color);
+  font-size: 0.8rem;
+}
+.setup-download-status {
+  margin-top: 6px;
+  font-size: 0.76rem;
+  color: var(--secondary-text-color);
+}
+.setup-download-status.is-error {
+  color: var(--error-color, #d9534f);
+}
+.setup-download-status.is-ok {
+  color: var(--success-color, #2e7d32);
+}
 .chart-box {
   margin: 8px 0 12px;
   padding: 10px 10px 8px;

@@ -28,6 +28,11 @@ import {
   svpKpa,
 } from "../../../custom_components/kraut_control/frontend/field_guide/physics.js";
 import {
+  buildReportFilename,
+  downloadGrowReport,
+  serializeExportResponse,
+} from "../../../custom_components/kraut_control/frontend/field_guide/report_download.js";
+import {
   renderSymptomSvg,
   renderZoneSilhouetteSvg,
 } from "../../../custom_components/kraut_control/frontend/field_guide/svgs.js";
@@ -160,6 +165,7 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
       this._app = { innerHTML: "" };
       this._searchResults = { innerHTML: "" };
       this._searchCount = { textContent: "" };
+      this._calcToolbar = { innerHTML: "" };
       this._targetsWrites = 0;
       this._targetsHtml = "";
       const self = this;
@@ -186,6 +192,7 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
     querySelector(sel) {
       if (sel === "[data-search-results]") return this._searchResults;
       if (sel === "[data-search-count]") return this._searchCount;
+      if (sel === "[data-calc-toolbar]") return this._calcToolbar;
       if (sel === '[data-live-slot="targets-bar"]') return this._targetsSlot;
       return null;
     }
@@ -351,7 +358,7 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
   let focusedSelector = null;
   const origQuerySelector = card.shadowRoot.querySelector.bind(card.shadowRoot);
   card.shadowRoot.querySelector = (sel) => {
-    if (sel.startsWith("[data-")) {
+    if (sel.startsWith("[data-lang=")) {
       return { focus: () => { focusedSelector = sel; } };
     }
     return origQuerySelector(sel);
@@ -382,20 +389,48 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
   assert.ok(card._appEl.innerHTML.includes('role="tabpanel"'));
   assert.ok(card._appEl.innerHTML.includes('aria-controls="panel-chapters"'));
 
-  // Calculators: hide "Load live tent values" when active tent has no readable telemetry (tentB),
-  // and show it in the top toolbar above the 2x2 grid when readable telemetry exists (tentA)
+  // Calculators auto-load & auto-sync live tent values with NO manual load button;
+  // moving a slider enables simulation mode (_calcDirty=true) and reveals the Reset button.
   card._tab = "calculators";
-  card._selectedTentIdx = 1;
+  card._selectedTentIdx = 0;
+  card._calcDirty = false;
   card._render();
   assert.ok(!card._appEl.innerHTML.includes('id="btn-load-live"'));
-  card._selectedTentIdx = 0;
-  card._render();
-  assert.ok(card._appEl.innerHTML.includes('class="calc-toolbar"'));
-  assert.ok(card._appEl.innerHTML.includes('id="btn-load-live"'));
-  assert.ok(
-    card._appEl.innerHTML.indexOf('id="btn-load-live"') <
-      card._appEl.innerHTML.indexOf('class="calc-grid"'),
-  );
+  assert.ok(!card._appEl.innerHTML.includes('id="btn-reset-live"'));
+  assert.equal(card._airTemp, 19.5);
+  assert.equal(card._rh, 45);
+  // Incoming live hass update tracks sliders while not dirty
+  card.hass = {
+    ...card._hass,
+    states: {
+      ...card._hass.states,
+      "sensor.flower_temp": { state: "21.0", attributes: {} },
+    },
+  };
+  assert.equal(card._airTemp, 21.0);
+  // Manual slider input switches to simulation mode and reveals Reset button
+  card.shadowRoot.dispatch("input", { target: { id: "in-air-temp", value: "27.5" } });
+  assert.equal(card._calcDirty, true);
+  assert.equal(card._airTemp, 27.5);
+  assert.ok(card.shadowRoot._calcToolbar.innerHTML.includes('id="btn-reset-live"'));
+  // Subsequent hass updates do NOT clobber simulated slider values
+  card.hass = {
+    ...card._hass,
+    states: {
+      ...card._hass.states,
+      "sensor.flower_temp": { state: "22.0", attributes: {} },
+    },
+  };
+  assert.equal(card._airTemp, 27.5);
+  // Clicking Reset restores live values and hides the Reset button again
+  card.shadowRoot.dispatch("click", {
+    target: {
+      closest: () => ({ id: "btn-reset-live", getAttribute: () => null }),
+    },
+  });
+  assert.equal(card._calcDirty, false);
+  assert.equal(card._airTemp, 22.0);
+  assert.ok(!card._appEl.innerHTML.includes('id="btn-reset-live"'));
 
   // Verify sessionStorage persistence survives full element recreation (e.g. Lovelace reload)
   const fakeStore = new Map();
@@ -405,38 +440,114 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
   };
   card._tab = "calculators";
   card._selectedTentIdx = 0;
+  card._calcDirty = true;
   card._ppfd = 920;
   card._persistSessionState();
   const recreated = new Card();
   assert.equal(recreated._tab, "calculators");
+  assert.equal(recreated._calcDirty, true);
   assert.equal(recreated._ppfd, 920);
   assert.equal(recreated._aiState(tentA).result?.analysis, "Flower Tent OK");
   delete globalThis.window.sessionStorage;
 
-  // Setup Advisor tab: hidden when setup_advisor is absent, rendered in Guide table/badge style when present
+  // Setup Advisor tab: hidden when setup_advisor is absent, rendered with 2-axis tiers, stage, & download
   assert.ok(!card._appEl.innerHTML.includes('id="tab-setup"'));
   card.setConfig({
     ...card._config,
     setup_advisor: [
       {
         growbox: "Flower Tent",
+        setup_stage: "precision",
+        status_entity_id: "sensor.flower_status",
         observed_hours: 12.5,
         warmup_hours: 72,
         warmup_complete: false,
         i18n: {
           en: {
+            setup_stage_label: "Precision Autopilot",
             capabilities: [
-              { subsystem: "grow_light", label: "Grow light", tier: "variable", tier_label: "Variable / Dimmable", detail: "PPFD sensor" },
-              { subsystem: "heater", label: "Heating", tier: "none", tier_label: "Not configured", detail: "" },
+              {
+                subsystem: "light",
+                label: "Grow light",
+                tier: "variable",
+                tier_code: "T4",
+                tier_label: "Variable / Loop",
+                importance: "core",
+                importance_label: "★ Core",
+                advisor_status: "",
+                advisor_status_label: "",
+                detail: "PPFD sensor",
+              },
+              {
+                subsystem: "safety_sensors",
+                label: "Safety & Sensors",
+                tier: "passive",
+                tier_code: "T1",
+                tier_label: "Monitor only",
+                importance: "core",
+                importance_label: "★ Core",
+                advisor_status: "bottleneck",
+                advisor_status_label: "Bottleneck detected — see recommendation",
+                recommendation_code: "add_leak_sensor",
+                detail: "Canopy Temp & RH",
+              },
+              {
+                subsystem: "heating",
+                label: "Heating",
+                tier: "none",
+                tier_code: "T0",
+                tier_label: "Not configured",
+                importance: "situational",
+                importance_label: "◐ Situational",
+                advisor_status: "room_ok",
+                advisor_status_label: "Not needed for your room ✓",
+                detail: "",
+              },
             ],
             recommendations: [
               { code: "add_leak_sensor", priority: "P0", title: "Floor water-leak sensor", reason: "Flood safety cutoff" },
             ],
           },
           de: {
+            setup_stage_label: "Präzisions-Autopilot",
             capabilities: [
-              { subsystem: "grow_light", label: "Grow-Licht", tier: "variable", tier_label: "Regelbar / Dimmbar", detail: "PPFD-Sensor" },
-              { subsystem: "heater", label: "Heizung", tier: "none", tier_label: "Nicht konfiguriert", detail: "" },
+              {
+                subsystem: "light",
+                label: "Beleuchtung",
+                tier: "variable",
+                tier_code: "T4",
+                tier_label: "Stufenlos / Regelkreis",
+                importance: "core",
+                importance_label: "★ Kern",
+                advisor_status: "",
+                advisor_status_label: "",
+                detail: "PPFD-Sensor",
+              },
+              {
+                subsystem: "safety_sensors",
+                label: "Sicherheit & Sensoren",
+                tier: "passive",
+                tier_code: "T1",
+                tier_label: "Nur Messung",
+                importance: "core",
+                importance_label: "★ Kern",
+                advisor_status: "bottleneck",
+                advisor_status_label: "Engpass erkannt — siehe Empfehlung",
+                recommendation_code: "add_leak_sensor",
+                detail: "Zelt-Temp. & rF",
+              },
+              {
+                subsystem: "heating",
+                label: "Heizung",
+                tier: "none",
+                tier_code: "T0",
+                tier_label: "Nicht vorhanden",
+                importance: "situational",
+                importance_label: "◐ Bedarf",
+                advisor_status: "room_ok",
+                advisor_status_label: "Für deinen Raum nicht nötig ✓",
+                detail: "",
+              },
             ],
             recommendations: [
               { code: "add_leak_sensor", priority: "P0", title: "Boden-Wasserlecksensor", reason: "Flut-Notabschaltung" },
@@ -457,6 +568,13 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
   card._lang = "de";
   card._render();
   assert.ok(card._appEl.innerHTML.includes("Mein Setup &amp; Hardware-Empfehlungen"));
+  assert.ok(card._appEl.innerHTML.includes("class=\"tier-legend\""));
+  assert.ok(card._appEl.innerHTML.includes("Präzisions-Autopilot"));
+  assert.ok(card._appEl.innerHTML.includes("★ Kern"));
+  assert.ok(card._appEl.innerHTML.includes("T4 · Stufenlos / Regelkreis"));
+  assert.ok(card._appEl.innerHTML.includes("Für deinen Raum nicht nötig ✓"));
+  assert.ok(card._appEl.innerHTML.includes('data-scroll-rec="rec-0-add_leak_sensor"'));
+  assert.ok(card._appEl.innerHTML.includes('data-setup-report-format="markdown"'));
   assert.ok(card._appEl.innerHTML.includes('class="table-wrap"'));
   assert.ok(card._appEl.innerHTML.includes("badge-ok"));
   assert.ok(card._appEl.innerHTML.includes("badge-danger"));
@@ -465,6 +583,8 @@ test("Field Guide card renders EN/DE, handles night targets, search, and per-ten
   card._lang = "en";
   card._render();
   assert.ok(card._appEl.innerHTML.includes("My Setup &amp; Hardware Advisor"));
+  assert.ok(card._appEl.innerHTML.includes("Precision Autopilot"));
+  assert.ok(card._appEl.innerHTML.includes("Not needed for your room ✓"));
   assert.ok(card._appEl.innerHTML.includes("Floor water-leak sensor"));
   assert.ok(card._appEl.innerHTML.includes("Brand-neutral Hardware Recipes"));
 
@@ -514,18 +634,40 @@ test("SVG chart helpers render valid accessible charts for all 4 visualizations"
     leafOffset: -1.5,
     sep: ",",
     live: { temp: 24.5, rh: 50 },
+    tentName: "Blütezelt 1",
     t: deLocale.ui,
   });
   assert.ok(vpdMap.includes("<svg ") && vpdMap.includes("kPa"));
+  assert.ok(vpdMap.includes("Blütezelt 1"));
 
   const dliBar = renderDliChartSvg({
     dli: 42.5,
     targetBand: [40, 50],
     liveDli: 44,
+    tentName: "Blütezelt 1",
     sep: ",",
     t: deLocale.ui,
   });
   assert.ok(dliBar.includes("<svg ") && dliBar.includes("42,5 mol/m²/d"));
+  assert.ok(dliBar.includes("Blütezelt 1"));
+
+  // Multi-tent phase progression chart plots color-coded named points in legend
+  const multiPhase = renderPhaseProfileChartSvg({
+    phases: FALLBACK_PHASES,
+    metric: "vpd",
+    lang: "de",
+    sep: ",",
+    liveEntries: [
+      { name: "Flower Tent A", phase: "early_flower", live: { vpd: 1.25 } },
+      { name: "Flower Tent B", phase: "early_flower", live: { vpd: 1.4 } },
+      { name: "Drying Tent", phase: "drying", live: { vpd: 0.9 } },
+    ],
+    t: deLocale.ui,
+  });
+  assert.ok(multiPhase.includes("Flower Tent A"));
+  assert.ok(multiPhase.includes("Flower Tent B"));
+  assert.ok(multiPhase.includes("Drying Tent"));
+  assert.ok(multiPhase.includes("#9c27b0"));
 
   const nightChart = renderNightSpikeChartSvg({
     dayRh: 52,
@@ -542,8 +684,85 @@ test("SVG chart helpers render valid accessible charts for all 4 visualizations"
     lang: "de",
     sep: ",",
     activeSub: "coco_rockwool",
-    liveZones: [{ name: "Zone 1", substrate: "coco_rockwool", vwc: 54.5 }],
+    liveZones: [
+      { name: "Zone 1", substrate: "coco_rockwool", vwc: 54.5 },
+      { name: "Zone 2", substrate: "coco_rockwool", vwc: 49.0 },
+    ],
     t: deLocale.ui,
   });
   assert.ok(vwcChart.includes("<svg ") && vwcChart.includes("54,5% VWC"));
+  assert.ok(vwcChart.includes("Zone 1") && vwcChart.includes("Zone 2"));
+  assert.ok(vwcChart.includes("#9c27b0"));
+});
+
+test("report download helpers build filenames, serialize formats, and trigger browser download", async () => {
+  const fixedDate = new Date("2026-12-14T12:00:00Z");
+  assert.equal(
+    buildReportFilename("Blütezelt #1", "current", "markdown", fixedDate),
+    "kraut-control-blutezelt-1-current-2026-12-14.md",
+  );
+  assert.equal(
+    buildReportFilename("Veg Tent", "all", "json", fixedDate),
+    "kraut-control-veg-tent-all-2026-12-14.json",
+  );
+  assert.equal(
+    buildReportFilename("Veg Tent", "latest", "csv", fixedDate),
+    "kraut-control-veg-tent-latest-2026-12-14.csv",
+  );
+
+  const mdSer = serializeExportResponse({ response: { content: "# Report" } }, "markdown");
+  assert.equal(mdSer.content, "# Report");
+  assert.equal(mdSer.ext, "md");
+  const csvSer = serializeExportResponse({ response: { csv: "a,b\n1,2" } }, "csv");
+  assert.equal(csvSer.content, "a,b\n1,2");
+  const jsonSer = serializeExportResponse({ response: { format: "json", runs: [] } }, "json");
+  assert.ok(jsonSer.content.includes('"format": "json"'));
+
+  const wsCalls = [];
+  const clicked = [];
+  const origCreateObj = URL.createObjectURL;
+  const origRevoke = URL.revokeObjectURL;
+  const origDoc = globalThis.document;
+  URL.createObjectURL = () => "blob:mock-report";
+  URL.revokeObjectURL = () => {};
+  globalThis.document = {
+    body: { appendChild: () => {} },
+    createElement: () => ({
+      style: {},
+      click() {
+        clicked.push({ href: this.href, download: this.download });
+      },
+      remove() {},
+    }),
+  };
+  try {
+    const res = await downloadGrowReport(
+      {
+        callWS: async (msg) => {
+          wsCalls.push(msg);
+          return { response: { content: "# Interim Report" } };
+        },
+      },
+      {
+        entityId: "sensor.flower_controller_status",
+        growboxName: "Flower Tent",
+        runSelection: "current",
+        format: "markdown",
+      },
+    );
+    assert.equal(wsCalls.length, 1);
+    assert.equal(wsCalls[0].service, "export_run_data");
+    assert.equal(wsCalls[0].target.entity_id, "sensor.flower_controller_status");
+    assert.equal(wsCalls[0].service_data.run_selection, "current");
+    assert.equal(wsCalls[0].service_data.save_to_file, false);
+    assert.equal(wsCalls[0].return_response, true);
+    assert.equal(clicked.length, 1);
+    assert.equal(clicked[0].href, "blob:mock-report");
+    assert.ok(res.filename.endsWith(".md"));
+    assert.equal(res.bytes, "# Interim Report".length);
+  } finally {
+    URL.createObjectURL = origCreateObj;
+    URL.revokeObjectURL = origRevoke;
+    globalThis.document = origDoc;
+  }
 });

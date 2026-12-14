@@ -16,6 +16,19 @@ const [{ esc }, { calcMetrics, fmtNum }] = await Promise.all([
   import(`./physics.js${_VERSION_QUERY}`),
 ]);
 
+const _SERIES_COLORS = [
+  "var(--primary-color, #03a9f4)",
+  "#9c27b0",
+  "#e91e63",
+  "#009688",
+  "#ff5722",
+  "#3f51b5",
+];
+
+function _seriesColor(index) {
+  return _SERIES_COLORS[index % _SERIES_COLORS.length];
+}
+
 function _clamp(val, lo, hi) {
   return Math.min(hi, Math.max(lo, val));
 }
@@ -37,6 +50,7 @@ export function renderPhaseProfileChartSvg({
   activePhase = null,
   activeEntries = null,
   live = null,
+  liveEntries = null,
   t = {},
 }) {
   const list = Array.isArray(phases) ? phases : [];
@@ -53,10 +67,10 @@ export function renderPhaseProfileChartSvg({
   const stepX = plotW / list.length;
 
   const specByMetric = {
-    vpd: { min: 0.2, max: 1.8, ticks: [0.4, 0.8, 1.2, 1.6], unit: "kPa", dec: 2, liveVal: live?.vpd },
-    temp: { min: 15, max: 28, ticks: [16, 20, 24, 28], unit: "°C", dec: 1, liveVal: live?.temp },
-    rh: { min: 35, max: 75, ticks: [40, 50, 60, 70], unit: "%", dec: 0, liveVal: live?.rh },
-    dli: { min: 0, max: 55, ticks: [0, 15, 30, 45], unit: "mol/m²/d", dec: 0, liveVal: live?.dli },
+    vpd: { min: 0.2, max: 1.8, ticks: [0.4, 0.8, 1.2, 1.6], unit: "kPa", dec: 2, key: "vpd" },
+    temp: { min: 15, max: 28, ticks: [16, 20, 24, 28], unit: "°C", dec: 1, key: "temp" },
+    rh: { min: 35, max: 75, ticks: [40, 50, 60, 70], unit: "%", dec: 0, key: "rh" },
+    dli: { min: 0, max: 55, ticks: [0, 15, 30, 45], unit: "mol/m²/d", dec: 0, key: "dli" },
   };
   const spec = specByMetric[metric] || specByMetric.vpd;
 
@@ -190,23 +204,66 @@ export function renderPhaseProfileChartSvg({
   }
 
   let liveMarkerSvg = "";
-  const livePhaseIdx = activePhase
-    ? list.findIndex((p) => p.phase === activePhase)
-    : -1;
-  if (livePhaseIdx >= 0 && Number.isFinite(spec.liveVal)) {
-    const cx = xAt(livePhaseIdx);
-    const cy = yAt(spec.liveVal);
-    const valStr = `${fmtNum(spec.liveVal, sep, spec.dec)} ${spec.unit}`;
-    const labelY = cy < padT + 22 ? cy + 16 : cy - 10;
-    liveMarkerSvg = `
-      <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="6" fill="var(--ha-card-background, var(--card-background-color, #fff))" stroke="var(--primary-color, #03a9f4)" stroke-width="2.5" />
-      <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="2.6" fill="var(--primary-color, #03a9f4)" />
-      <text x="${cx.toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--primary-text-color, #222)">${esc(valStr)}</text>
-    `;
-    legendItems.push({
-      color: "var(--primary-color, #03a9f4)",
-      label: t.chart_live_marker || "Live",
-      dot: true,
+  const livePoints = [];
+  if (Array.isArray(liveEntries) && liveEntries.length > 0) {
+    liveEntries.forEach((entry, idx) => {
+      const phaseIdx = entry?.phase
+        ? list.findIndex((p) => p.phase === entry.phase)
+        : -1;
+      const val = entry?.live?.[spec.key];
+      if (phaseIdx >= 0 && Number.isFinite(val)) {
+        livePoints.push({
+          name: entry.name || t.chart_live_marker || "Live",
+          phaseIdx,
+          val,
+          color: _seriesColor(idx),
+        });
+      }
+    });
+  } else {
+    const livePhaseIdx = activePhase
+      ? list.findIndex((p) => p.phase === activePhase)
+      : -1;
+    const singleVal = live?.[spec.key];
+    if (livePhaseIdx >= 0 && Number.isFinite(singleVal)) {
+      livePoints.push({
+        name: live?.tentName || t.chart_live_marker || "Live",
+        phaseIdx: livePhaseIdx,
+        val: singleVal,
+        color: _seriesColor(0),
+      });
+    }
+  }
+
+  const byPhaseIdx = new Map();
+  for (const pt of livePoints) {
+    if (!byPhaseIdx.has(pt.phaseIdx)) byPhaseIdx.set(pt.phaseIdx, []);
+    byPhaseIdx.get(pt.phaseIdx).push(pt);
+  }
+  for (const group of byPhaseIdx.values()) {
+    const spread = Math.min(16, (stepX - 10) / Math.max(1, group.length));
+    group.forEach((pt, pos) => {
+      const dx = (pos - (group.length - 1) / 2) * spread;
+      const cx = xAt(pt.phaseIdx) + dx;
+      const cy = yAt(pt.val);
+      const valStr = `${fmtNum(pt.val, sep, spec.dec)} ${spec.unit}`;
+      const preferBelow = cy < padT + 22 || (group.length > 1 && pos % 2 === 1);
+      const labelY = preferBelow
+        ? Math.min(padT + plotH - 4, cy + 16)
+        : Math.max(padT + 10, cy - 10);
+      liveMarkerSvg += `
+        <g>
+          <title>${esc(pt.name)}: ${esc(valStr)}</title>
+          <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="6" fill="var(--ha-card-background, var(--card-background-color, #fff))" stroke="${pt.color}" stroke-width="2.5" />
+          <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="2.6" fill="${pt.color}" />
+          <text x="${cx.toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--primary-text-color, #222)">${esc(valStr)}</text>
+        </g>
+      `;
+      legendItems.push({
+        color: pt.color,
+        label: pt.name,
+        dot: true,
+      });
     });
   }
 
@@ -256,6 +313,7 @@ export function renderVpdHeatmapSvg({
   leafOffset,
   sep = ".",
   live = null,
+  tentName = null,
   t = {},
 }) {
   const W = 360;
@@ -312,11 +370,13 @@ export function renderVpdHeatmapSvg({
     )
     .join("");
 
+  const liveLabel = tentName || t.chart_live_marker || "Live";
   let liveDot = "";
-  if (Number.isFinite(live?.temp) && Number.isFinite(live?.rh)) {
+  const hasLivePoint = Number.isFinite(live?.temp) && Number.isFinite(live?.rh);
+  if (hasLivePoint) {
     const lx = xOfT(live.temp).toFixed(1);
     const ly = yOfRh(live.rh).toFixed(1);
-    liveDot = `<circle cx="${lx}" cy="${ly}" r="4.5" fill="none" stroke="var(--primary-text-color, #222)" stroke-width="1.8" stroke-dasharray="2 1.5"><title>${esc(t.chart_live_marker || "Live")}: ${esc(fmtNum(live.temp, sep, 1))} °C / ${esc(fmtNum(live.rh, sep, 0))}%</title></circle>`;
+    liveDot = `<circle cx="${lx}" cy="${ly}" r="4.5" fill="none" stroke="var(--primary-text-color, #222)" stroke-width="1.8" stroke-dasharray="2 1.5"><title>${esc(liveLabel)}: ${esc(fmtNum(live.temp, sep, 1))} °C / ${esc(fmtNum(live.rh, sep, 0))}%</title></circle>`;
   }
 
   const cx = xOfT(airTemp);
@@ -333,10 +393,13 @@ export function renderVpdHeatmapSvg({
     { color: "rgba(76, 175, 80, 0.6)", label: t.chart_vpd_veg || "0.8–1.2" },
     { color: "rgba(0, 150, 136, 0.62)", label: t.chart_vpd_flower || "1.2–1.6" },
     { color: "rgba(255, 152, 0, 0.6)", label: t.chart_vpd_high || ">1.6" },
+    ...(hasLivePoint
+      ? [{ color: "var(--primary-color, #03a9f4)", label: liveLabel, dot: true }]
+      : []),
   ]
     .map(
       (item) =>
-        `<span class="chart-legend-item"><span class="chart-swatch" style="--swatch: ${item.color};"></span>${esc(item.label)}</span>`,
+        `<span class="chart-legend-item"><span class="chart-swatch ${item.dot ? "chart-swatch-dot" : ""}" style="--swatch: ${item.color};"></span>${esc(item.label)}</span>`,
     )
     .join("");
 
@@ -366,6 +429,7 @@ export function renderDliChartSvg({
   dli,
   targetBand = null,
   liveDli = null,
+  tentName = null,
   sep = ".",
   t = {},
 }) {
@@ -406,14 +470,19 @@ export function renderDliChartSvg({
     tentHighlight = `<rect x="${tx1.toFixed(1)}" y="${barY - 2}" width="${Math.max(4, tx2 - tx1).toFixed(1)}" height="${barH + 4}" rx="3" fill="none" stroke="var(--primary-color, #03a9f4)" stroke-width="2" />`;
   }
 
+  const liveLabel = tentName || t.chart_live_marker || "Live";
   let liveMark = "";
-  if (Number.isFinite(liveDli)) {
+  const hasLiveDli = Number.isFinite(liveDli);
+  if (hasLiveDli) {
     const lx = xAt(liveDli);
-    liveMark = `<circle cx="${lx.toFixed(1)}" cy="${barY + barH / 2}" r="4" fill="none" stroke="var(--primary-text-color, #222)" stroke-width="1.6" />`;
+    liveMark = `<circle cx="${lx.toFixed(1)}" cy="${barY + barH / 2}" r="4" fill="none" stroke="var(--primary-text-color, #222)" stroke-width="1.6"><title>${esc(liveLabel)}: ${esc(fmtNum(liveDli, sep, 1))} mol/m²/d</title></circle>`;
   }
 
   const mx = xAt(dli);
   const valStr = `${fmtNum(dli, sep, 1)} mol/m²/d`;
+  const dliLegend = hasLiveDli
+    ? `<div class="chart-legend"><span class="chart-legend-item"><span class="chart-swatch chart-swatch-dot" style="--swatch: var(--primary-color, #03a9f4);"></span>${esc(liveLabel)}</span></div>`
+    : "";
 
   return `
     <div class="chart-box chart-box-compact">
@@ -432,6 +501,7 @@ export function renderDliChartSvg({
         <circle cx="${mx.toFixed(1)}" cy="${barY + barH / 2}" r="4.5" fill="var(--primary-color, #03a9f4)" stroke="var(--ha-card-background, var(--card-background-color, #fff))" stroke-width="1.5" />
         <text x="${_clamp(mx, padL + 38, W - padR - 38).toFixed(1)}" y="14" text-anchor="middle" font-size="10" font-weight="700" fill="var(--primary-text-color, #222)">${esc(valStr)}</text>
       </svg>
+      ${dliLegend}
     </div>
   `;
 }
@@ -552,7 +622,8 @@ export function renderSubstrateVwcChartSvg({
     })
     .join("");
 
-  let anyLiveDot = false;
+  const zoneLegendItems = [];
+  let zoneColorIdx = 0;
   const rowsSvg = list
     .map((s, idx) => {
       const y = padT + idx * rowH;
@@ -569,11 +640,17 @@ export function renderSubstrateVwcChartSvg({
         (z) => z.substrate === s.substrate && Number.isFinite(z.vwc),
       );
       const dots = matchingLive
-        .map((z) => {
-          anyLiveDot = true;
+        .map((z, pos) => {
+          const color = _seriesColor(zoneColorIdx++);
+          const label = z.label || z.name || t.chart_live_marker || "Live";
+          zoneLegendItems.push({ color, label, dot: true });
           const cx = xAt(z.vwc).toFixed(1);
-          const cy = (y + rowH / 2).toFixed(1);
-          return `<circle cx="${cx}" cy="${cy}" r="5" fill="var(--ha-card-background, var(--card-background-color, #fff))" stroke="var(--primary-color, #03a9f4)" stroke-width="2.2"><title>${esc(z.name)}: ${esc(fmtNum(z.vwc, sep, 1))}% VWC</title></circle>`;
+          const dy =
+            matchingLive.length > 1
+              ? (pos - (matchingLive.length - 1) / 2) * 5
+              : 0;
+          const cy = (y + rowH / 2 + dy).toFixed(1);
+          return `<circle cx="${cx}" cy="${cy}" r="5" fill="var(--ha-card-background, var(--card-background-color, #fff))" stroke="${color}" stroke-width="2.2"><title>${esc(label)}: ${esc(fmtNum(z.vwc, sep, 1))}% VWC</title></circle>`;
         })
         .join("");
 
@@ -590,9 +667,7 @@ export function renderSubstrateVwcChartSvg({
   const legend = [
     { color: "rgba(76, 175, 80, 0.72)", label: t.chart_vwc_veg || "Veg VWC" },
     { color: "rgba(255, 152, 0, 0.72)", label: t.chart_vwc_flower || "Flower VWC" },
-    ...(anyLiveDot
-      ? [{ color: "var(--primary-color, #03a9f4)", label: t.chart_live_marker || "Live", dot: true }]
-      : []),
+    ...zoneLegendItems,
   ]
     .map(
       (item) =>

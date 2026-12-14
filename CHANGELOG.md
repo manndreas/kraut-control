@@ -42,6 +42,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dashboard tab — capping `P3` KWL/HRV ventilation speed (default `25%`),
   optionally pausing noisy room appliances, and holding shading covers still
   overnight while `P1` room/crop mold safety always overrides.
+- **Authenticated 1-Click Grow-Report Downloads:** Added
+  `custom:kraut-control-report-download-card` in each growbox's *Run Telemetry
+  & Energy* section as well as inline download controls in the Field Guide's
+  *My Setup* tab — letting you download interim (`current`), latest finished
+  (`latest`), or complete (`all`) grow reports in `Markdown`, `JSON`, or `CSV`
+  directly in the browser via Home Assistant's authenticated WebSocket session.
+- **2-Axis "My Setup" Capability System:** Upgraded the Setup Advisor with a
+  `T0`–`T4` control-tier system and legend (classifying 10-step UIS ports as
+  `T3 Stepped`), phase-aware subsystem importance sorting (marking lighting and
+  irrigation as *Not needed* in Drying/Curing tents), an honest qualitative
+  setup-stage badge (*Basic Monitoring* → *Starter Autopilot* → *Precision
+  Autopilot* → *Full Autopilot*), and direct 72-hour feedback per row (*Not
+  needed for your room ✓* or jump link to the matching upgrade recommendation).
 
 ### Changed
 
@@ -94,6 +107,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `camera_view: live` for built-in HA WebRTC/`go2rtc`), tolerates and cleans up
   legacy stored keys on save, and attaches `camera_required_for_snapshots`
   directly to `camera_snapshots_per_day`.
+- **Auto-Live Field Guide Calculators & Named Multi-Tent/Multi-Zone Charts:**
+  - Field Guide calculators now initialize and live-sync automatically with the
+    active tent (removing the manual *Load live tent values* button) and reveal
+    a discreet *Reset to live values* button only after you drag a slider to
+    simulate a what-if scenario.
+  - The phase progression chart now plots color-coded live markers for every
+    configured growbox with named legend items, calculator charts display the
+    active tent's name instead of a generic *Live* label, and the substrate VWC
+    chart color-codes and labels every irrigation zone in the legend for mobile
+    readability.
 
 ### Fixed
 
