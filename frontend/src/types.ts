@@ -15,6 +15,7 @@ export interface HomeAssistant {
   };
   states?: Record<string, HassEntityState | undefined>;
   callWS<T = unknown>(msg: Record<string, unknown>): Promise<T>;
+  fetchWithAuth?(path: string, init?: RequestInit): Promise<Response>;
   callService?(
     domain: string,
     service: string,
@@ -702,6 +703,98 @@ export interface ActuatorOverviewPayload {
   manual_hold_count?: number;
   server_now_utc?: string;
   devices: ActuatorOverviewDevice[];
+  labels?: Record<string, string>;
+  empty_message?: string;
+}
+
+export interface JournalCategoryMeta {
+  id: string;
+  label: string;
+  icon: string;
+}
+
+export interface JournalRunSummary {
+  run_id: string;
+  run_number: number;
+  run_name: string | null;
+  status: "active" | "completed";
+  active_phase: string | null;
+  active_phase_label: string | null;
+  genetics_type: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  total_days: number;
+  flower_days: number;
+  drying_days?: number | null;
+  total_energy_kwh: number;
+  estimated_cost: number | null;
+  currency: string | null;
+  average_stability_score: number | null;
+  journal_count: number;
+  snapshot_count: number;
+  has_timelapse: boolean;
+  timelapse_url: string | null;
+  notes: string | null;
+}
+
+export interface JournalSnapshotItem {
+  captured_at: string;
+  file_path: string;
+  image_url: string | null;
+  run_day: number;
+  phase: string;
+  phase_label: string;
+  phase_day: number;
+  slot_key: string | null;
+  canopy_temp_c: number | null;
+  canopy_rh_pct: number | null;
+  leaf_vpd_kpa: number | null;
+}
+
+export type JournalTimelineKind = "phase" | "journal" | "snapshot";
+
+export interface JournalTimelineItem {
+  id: string;
+  kind: JournalTimelineKind;
+  timestamp_utc: string;
+  entry_id?: string;
+  run_day?: number;
+  phase: string;
+  phase_label: string;
+  phase_day?: number;
+  duration_days?: number | null;
+  ended_at?: string | null;
+  custom_recipe_name?: string | null;
+  category?: string;
+  category_label?: string;
+  category_icon?: string;
+  text?: string;
+  slot_key?: string | null;
+  canopy_temp_c?: number | null;
+  canopy_rh_pct?: number | null;
+  leaf_vpd_kpa?: number | null;
+  file_path?: string | null;
+  snapshot_path?: string | null;
+  image_url?: string | null;
+}
+
+export interface JournalPayload {
+  found: boolean;
+  language: string;
+  entry_id?: string;
+  growbox?: string;
+  status_entity_id?: string | null;
+  phase_entity_id?: string | null;
+  has_camera?: boolean;
+  is_lights_on?: boolean;
+  dark_period_light_leak_guard?: boolean;
+  can_capture_snapshot_now?: boolean;
+  has_latest_snapshot?: boolean;
+  runs: JournalRunSummary[];
+  selected_run?: JournalRunSummary;
+  snapshots: JournalSnapshotItem[];
+  timeline: JournalTimelineItem[];
+  categories?: JournalCategoryMeta[];
   labels?: Record<string, string>;
   empty_message?: string;
 }

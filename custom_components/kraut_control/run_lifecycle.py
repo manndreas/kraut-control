@@ -22,11 +22,18 @@ from .const import (
     DEFAULT_CAMERA_TIMELAPSE_GIF,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
     DEFAULT_NAME,
+    MAX_JOURNAL_ENTRIES_PER_RUN,
 )
 from .engine import GrowthPhase, OperatingMode, PersistentCounters, UnmetDemandCounters
 from .export import async_build_growbox_export, async_save_export_file
 from .snapshots import async_generate_run_timelapse
-from .store import LastRunSummary, PhaseRecord, RunSnapshotRecord, StoredGrowboxState
+from .store import (
+    LastRunSummary,
+    PhaseRecord,
+    RunJournalEntry,
+    RunSnapshotRecord,
+    StoredGrowboxState,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -105,6 +112,7 @@ def build_run_summary(
     notes: str | None = None,
     snapshots: tuple[RunSnapshotRecord, ...] = (),
     timelapse_path: str | None = None,
+    journal: tuple[RunJournalEntry, ...] = (),
 ) -> LastRunSummary:
     """Build an immutable ``LastRunSummary`` snapshot for archiving."""
     total_days = (
@@ -151,6 +159,7 @@ def build_run_summary(
         notes=notes,
         snapshots=snapshots,
         timelapse_path=timelapse_path,
+        journal=journal,
     )
 
 
@@ -194,6 +203,7 @@ def archive_active_cultivation_run(
         phase_history=tuple(closed_phases),
         notes=clean_optional_text(notes),
         snapshots=tuple(state.current_run_snapshots),
+        journal=tuple(state.current_run_journal),
     )
     state.append_archived_run(summary)
     return summary
@@ -214,12 +224,14 @@ def enrich_latest_run_with_drying(
     drying_days = max(1, int((now - anchor).total_seconds() // 86400) + 1)
     drying_kwh = round(counters.energy_kwh_current_run, 4)
     merged_notes = merge_notes(latest.notes, clean_optional_text(notes))
+    merged_journal = (*latest.journal, *state.current_run_journal)[-MAX_JOURNAL_ENTRIES_PER_RUN:]
     updated = replace(
         latest,
         drying_days=drying_days,
         drying_energy_kwh=drying_kwh,
         drying_finished_at=now,
         notes=merged_notes,
+        journal=merged_journal,
     )
     state.update_latest_archived_run(updated)
     return updated
@@ -387,6 +399,7 @@ def apply_start_new_run(
     state.completed_flower_days = 0
     state.current_run_phase_history = [PhaseRecord(phase=initial_phase.value, started_at=start_ts)]
     state.current_run_snapshots = []
+    state.current_run_journal = []
 
     if operating_mode is not None:
         state.operating_mode = operating_mode
@@ -538,8 +551,15 @@ def apply_finish_run(
     elif state.active_phase is GrowthPhase.CURING and already_archived:
         latest = state.last_run_summary or state.run_history[-1]
         cleaned = clean_optional_text(notes)
-        if cleaned is not None:
-            latest = replace(latest, notes=merge_notes(latest.notes, cleaned))
+        merged_journal = (*latest.journal, *state.current_run_journal)[
+            -MAX_JOURNAL_ENTRIES_PER_RUN:
+        ]
+        if cleaned is not None or state.current_run_journal:
+            latest = replace(
+                latest,
+                notes=merge_notes(latest.notes, cleaned),
+                journal=merged_journal,
+            )
             state.update_latest_archived_run(latest)
         summary = latest
     elif state.active_phase in POST_HARVEST_PHASES and not already_archived:
@@ -559,6 +579,7 @@ def apply_finish_run(
     state.completed_flower_days = 0
     state.current_run_phase_history = [PhaseRecord(phase=next_phase.value, started_at=now)]
     state.current_run_snapshots = []
+    state.current_run_journal = []
     if next_phase is GrowthPhase.CURING:
         state.operating_mode = OperatingMode.STANDBY
     state.counters = PersistentCounters(

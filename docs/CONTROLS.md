@@ -272,8 +272,9 @@ truth.
   humidity spikes"*).
 - **`include_sections`** *(optional list)*: Choose which available context
   sections to send (`live_climate`, `statistics`, `hardware`, `lung_room`,
-  `irrigation`, `energy`, `camera`). When omitted, all sections available on
-  the growbox are included (honoring `include_camera` / `include_statistics`).
+  `irrigation`, `energy`, `camera`, `journal`). When omitted, all sections
+  available on the growbox are included (honoring `include_camera` /
+  `include_statistics`).
 - **`include_camera`** *(optional, default `true`)*: Attaches the linked
   `camera.*` entity **only during `is_lights_on`** — strictly skipped during
   dark periods (`dark_period_guard`).
@@ -305,6 +306,26 @@ watchdogs) always remain active.
 - **`duration_minutes`** *(optional number, `1..43200`)*: Optional exclusion
   duration in minutes. Leave omitted when `excluded: true` to pause until
   manually re-enabled.
+
+### `kraut_control.add_journal_entry`
+
+Records a timestamped note in the active grow run's journal (persisted outside
+the Recorder in the versioned `Store`, archived automatically in
+`LastRunSummary.journal`, included in `Markdown` / `JSON` / `CSV` reports and
+optional AI Grow Check context, and logged in the native Home Assistant
+Logbook; `SupportsResponse.OPTIONAL`).
+
+- **Target:** Growbox entity, device, area, floor, or label
+- **`text`** *(required string, max 1000 chars)*: Observation, feeding/watering
+  note, training step, IPM note, or milestone.
+- **`category`** *(optional, default `note`)*: `note`, `watering_feeding`,
+  `training`, `defoliation`, `transplant`, `ipm`, or `milestone`.
+- **`attach_snapshot`** *(optional, default `false`)*: Capture a new
+  lights-on tent-camera JPEG snapshot and link it to the entry (strictly
+  skipped during dark periods and flowering nights while still saving your
+  note).
+- **`use_latest_snapshot`** *(optional, default `false`)*: Link the most
+  recently captured snapshot of the current run instead of taking a new photo.
 
 ### `kraut_control.export_dashboard_config`
 

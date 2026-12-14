@@ -3,7 +3,8 @@
  *
  * Registers all Lovelace strategies (dashboard, view, section) and custom Lit
  * cards (`field-guide-card`, `phase-tip-card`, `light-cycle-card`,
- * `actuators-card`, `report-download-card`) in a single compact ES module.
+ * `actuators-card`, `journal-card`, `report-download-card`) in a single
+ * compact ES module.
  */
 
 import "./strategy.ts";
@@ -12,3 +13,4 @@ import "./cards/field-guide-card.ts";
 import "./cards/phase-tip-card.ts";
 import "./cards/light-cycle-card.ts";
 import "./cards/actuators-card.ts";
+import "./cards/journal-card.ts";

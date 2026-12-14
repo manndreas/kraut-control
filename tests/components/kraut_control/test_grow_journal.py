@@ -1,0 +1,738 @@
+"""Tests for AP 10: Grow Journal & Photo Timeline (Store, Service, Export, AI, Auth HTTP, WS)."""
+
+from __future__ import annotations
+
+import io
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+from unittest.mock import MagicMock, patch
+
+import pytest
+from homeassistant import config_entries
+from homeassistant.components.http import KEY_HASS
+from homeassistant.const import CONF_NAME
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import entity_registry as er
+from PIL import Image
+from pytest_homeassistant.common import MockConfigEntry
+
+from custom_components.kraut_control.ai_advisor import (
+    available_ai_sections,
+    build_live_context_markdown,
+)
+from custom_components.kraut_control.const import (
+    AI_SECTION_JOURNAL,
+    API_SNAPSHOTS_BASE_URL,
+    CONF_GENETICS_TYPE,
+    CONF_GROW_LIGHT,
+    CONF_HUMIDITY_SENSORS,
+    CONF_INITIAL_PHASE,
+    CONF_LIGHTS_ON_TIME,
+    CONF_OPERATING_MODE,
+    CONF_TEMP_SENSORS,
+    CONF_TENT_CAMERA,
+    DOMAIN,
+    EXPORT_DIR_NAME,
+    JOURNAL_CATEGORY_NOTE,
+    JOURNAL_CATEGORY_TRAINING,
+    JOURNAL_CATEGORY_WATERING_FEEDING,
+    MAX_JOURNAL_ENTRIES_PER_RUN,
+    SERVICE_ADD_JOURNAL_ENTRY,
+    SERVICE_FINISH_RUN,
+    SERVICE_START_NEW_RUN,
+    SNAPSHOTS_SUBDIR_NAME,
+    WS_TYPE_JOURNAL,
+)
+from custom_components.kraut_control.engine import GrowthPhase, OperatingMode
+from custom_components.kraut_control.export import (
+    RUN_SELECTION_CURRENT,
+    async_build_growbox_export,
+    format_export_csv,
+    format_export_markdown,
+)
+from custom_components.kraut_control.frontend import (
+    KrautControlSnapshotView,
+    build_journal_response,
+    build_section_config,
+)
+from custom_components.kraut_control.frontend.snapshots_view import _normalize_relative_path
+from custom_components.kraut_control.identifiers import entity_unique_id
+from custom_components.kraut_control.logbook import format_activity_message
+from custom_components.kraut_control.store import (
+    LastRunSummary,
+    RunJournalEntry,
+    StoredGrowboxState,
+)
+
+
+def _as_dict(value: Any) -> dict[str, Any]:
+    assert isinstance(value, dict)
+    return value
+
+
+def _sample_jpeg_bytes() -> bytes:
+    buf = io.BytesIO()
+    img = Image.new("RGB", (32, 24), color=(34, 139, 34))
+    img.save(buf, format="JPEG", quality=80)
+    return buf.getvalue()
+
+
+def _sample_gif_bytes() -> bytes:
+    buf = io.BytesIO()
+    f1 = Image.new("RGB", (16, 16), color=(10, 100, 10))
+    f2 = Image.new("RGB", (16, 16), color=(20, 150, 20))
+    f1.save(buf, format="GIF", save_all=True, append_images=[f2], duration=200, loop=0)
+    return buf.getvalue()
+
+
+async def _setup_journal_tent(
+    hass: HomeAssistant,
+    *,
+    name: str = "Journal Tent",
+    phase: str = GrowthPhase.EARLY_VEG.value,
+    lights_on_time: str = "06:00:00",
+    with_camera: bool = True,
+) -> MockConfigEntry:
+    hass.states.async_set("sensor.j_temp", "24.5", {"unit_of_measurement": "°C"})
+    hass.states.async_set("sensor.j_rh", "62.0", {"unit_of_measurement": "%"})
+    hass.states.async_set("light.j_lamp", "on", {"brightness": 200})
+    if with_camera:
+        hass.states.async_set("camera.j_cam", "idle")
+
+    options: dict[str, Any] = {}
+    if with_camera:
+        options[CONF_TENT_CAMERA] = "camera.j_cam"
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title=name,
+        data={
+            CONF_NAME: name,
+            CONF_TEMP_SENSORS: ["sensor.j_temp"],
+            CONF_HUMIDITY_SENSORS: ["sensor.j_rh"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: phase,
+            CONF_GROW_LIGHT: "light.j_lamp",
+            CONF_LIGHTS_ON_TIME: lights_on_time,
+            CONF_OPERATING_MODE: OperatingMode.AUTOPILOT.value,
+        },
+        options=options,
+        version=1,
+        minor_version=4,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is config_entries.ConfigEntryState.LOADED
+    return entry
+
+
+def _status_entity(hass: HomeAssistant, entry_id: str) -> str:
+    ent_reg = er.async_get(hass)
+    uid = entity_unique_id(entry_id, "status")
+    eid = ent_reg.async_get_entity_id("sensor", DOMAIN, uid)
+    assert eid is not None
+    return eid
+
+
+def test_store_journal_roundtrip_validation_and_capping() -> None:
+    """StoredGrowboxState persists, validates, caps, and backward-loads journal entries."""
+    now = datetime(2026, 6, 10, 12, 0, tzinfo=UTC)
+    state = StoredGrowboxState()
+    for i in range(MAX_JOURNAL_ENTRIES_PER_RUN + 5):
+        state.append_journal_entry(
+            RunJournalEntry(
+                entry_id=f"e{i:03d}",
+                timestamp_utc=now + timedelta(minutes=i),
+                run_day=10,
+                phase="early_veg",
+                phase_day=4,
+                category=JOURNAL_CATEGORY_TRAINING,
+                text=f"Entry {i}",
+                canopy_temp_c=24.5,
+                canopy_rh_pct=60.0,
+                leaf_vpd_kpa=1.08,
+                snapshot_path="snapshots/tent/run_001/day010.jpg" if i % 2 == 0 else None,
+            )
+        )
+    assert len(state.current_run_journal) == MAX_JOURNAL_ENTRIES_PER_RUN
+    assert state.current_run_journal[0].entry_id == "e005"
+
+    state.append_archived_run(
+        LastRunSummary(
+            finished_at=now,
+            total_days=70,
+            flower_days=56,
+            total_energy_kwh=95.0,
+            run_id="run-001",
+            run_number=1,
+            journal=(state.current_run_journal[-1],),
+        )
+    )
+    raw = state.to_dict()
+    # Inject malformed entries & unknown category to test defensive deserialization
+    raw["current_run_journal"].append({"timestamp_utc": now.isoformat(), "phase": "early_veg"})
+    raw["current_run_journal"].append("not-a-dict")
+    raw["current_run_journal"].append(
+        {
+            "timestamp_utc": now.isoformat(),
+            "phase": "early_veg",
+            "category": "unknown_cat",
+            "text": "Fallback category note",
+            "run_day": 12,
+            "phase_day": 3,
+        }
+    )
+
+    restored = StoredGrowboxState.from_dict(raw)
+    assert len(restored.current_run_journal) == MAX_JOURNAL_ENTRIES_PER_RUN
+    assert restored.current_run_journal[-1].category == JOURNAL_CATEGORY_NOTE
+    assert restored.current_run_journal[-1].text == "Fallback category note"
+    assert len(restored.run_history) == 1
+    assert len(restored.run_history[0].journal) == 1
+    assert restored.run_history[0].journal[0].text == f"Entry {MAX_JOURNAL_ENTRIES_PER_RUN + 4}"
+
+    # Backward compatibility: legacy v1.6 payload without journal keys loads cleanly
+    raw.pop("current_run_journal")
+    raw["run_history"][0].pop("journal")
+    legacy = StoredGrowboxState.from_dict(raw)
+    assert legacy.current_run_journal == []
+    assert legacy.run_history[0].journal == ()
+
+
+async def test_journal_service_climate_context_camera_guards_and_logbook(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify add_journal_entry with climate context, lights-on capture, dark guard, and Logbook."""
+    hass.config.config_dir = str(tmp_path)
+    entry = await _setup_journal_tent(
+        hass,
+        name="Alpha Tent",
+        phase=GrowthPhase.EARLY_FLOWER.value,
+        lights_on_time="06:00:00",
+        with_camera=True,
+    )
+    status_eid = _status_entity(hass, entry.entry_id)
+
+    # Empty note raises translated ServiceValidationError
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_ADD_JOURNAL_ENTRY,
+            {"entity_id": status_eid, "text": "   "},
+            blocking=True,
+        )
+
+    # 1) Lights-ON (12:00 UTC / local) with attach_snapshot=True captures JPEG & records climate
+    day_now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    with (
+        patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=day_now),
+        patch(
+            "custom_components.kraut_control.coordinator.dt_util.as_local",
+            return_value=day_now,
+        ),
+        patch(
+            "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+            return_value=_sample_jpeg_bytes(),
+        ) as mock_cam,
+    ):
+        resp = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_ADD_JOURNAL_ENTRY,
+            {
+                "entity_id": status_eid,
+                "text": "Topped side branches and fed CalMag",
+                "category": JOURNAL_CATEGORY_WATERING_FEEDING,
+                "attach_snapshot": True,
+            },
+            blocking=True,
+            return_response=True,
+        )
+    assert resp is not None
+    assert mock_cam.call_count == 1
+    created = _as_dict(resp["entry"])
+    assert created["category"] == JOURNAL_CATEGORY_WATERING_FEEDING
+    assert created["snapshot_status"] == "captured"
+    assert created["snapshot_path"] is not None
+    assert created["canopy_temp_c"] == pytest.approx(24.5, abs=0.1)
+    assert created["canopy_rh_pct"] == pytest.approx(62.0, abs=0.5)
+    assert created["leaf_vpd_kpa"] is not None
+
+    # 2) Flowering DARK PERIOD (23:00): Invariant #4 strictly blocks live camera capture, saves note!
+    night_now = datetime(2026, 6, 15, 23, 0, tzinfo=UTC)
+    with (
+        patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=night_now),
+        patch(
+            "custom_components.kraut_control.coordinator.dt_util.as_local",
+            return_value=night_now,
+        ),
+        patch(
+            "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+            return_value=_sample_jpeg_bytes(),
+        ) as mock_cam_dark,
+    ):
+        dark_resp = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_ADD_JOURNAL_ENTRY,
+            {
+                "entity_id": status_eid,
+                "text": "Checked humidity at night",
+                "category": "note",
+                "attach_snapshot": True,
+            },
+            blocking=True,
+            return_response=True,
+        )
+    assert dark_resp is not None
+    assert mock_cam_dark.call_count == 0
+    dark_entry = _as_dict(dark_resp["entry"])
+    assert dark_entry["snapshot_status"] == "dark_period_flowering_guard"
+    assert dark_entry["snapshot_path"] is None
+
+    # 3) use_latest_snapshot=True reuses the already captured daytime snapshot
+    reuse_resp = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ADD_JOURNAL_ENTRY,
+        {
+            "entity_id": status_eid,
+            "text": "Referenced morning photo for comparison",
+            "category": "milestone",
+            "use_latest_snapshot": True,
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert reuse_resp is not None
+    reuse_entry = _as_dict(reuse_resp["entry"])
+    assert reuse_entry["snapshot_status"] == "reused_latest"
+    assert reuse_entry["snapshot_path"] == created["snapshot_path"]
+
+    # 4) Non-flowering dark period (veg at 02:00) reports dark_period_guard
+    coord = entry.runtime_data.coordinator
+    coord.stored_state.active_phase = GrowthPhase.EARLY_VEG
+    veg_night = datetime(2026, 6, 16, 2, 0, tzinfo=UTC)
+    with (
+        patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=veg_night),
+        patch(
+            "custom_components.kraut_control.coordinator.dt_util.as_local",
+            return_value=veg_night,
+        ),
+    ):
+        veg_dark_resp = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_ADD_JOURNAL_ENTRY,
+            {
+                "entity_id": status_eid,
+                "text": "Veg night note",
+                "attach_snapshot": True,
+            },
+            blocking=True,
+            return_response=True,
+        )
+    assert veg_dark_resp is not None
+    assert _as_dict(veg_dark_resp["entry"])["snapshot_status"] == "dark_period_guard"
+
+    # 5) Camera capture failure still preserves the journal note cleanly
+    with (
+        patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=day_now),
+        patch(
+            "custom_components.kraut_control.coordinator.dt_util.as_local",
+            return_value=day_now,
+        ),
+        patch(
+            "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+            return_value=None,
+        ),
+    ):
+        fail_resp = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_ADD_JOURNAL_ENTRY,
+            {
+                "entity_id": status_eid,
+                "text": "Camera offline note",
+                "attach_snapshot": True,
+            },
+            blocking=True,
+            return_response=True,
+        )
+    assert fail_resp is not None
+    fail_entry = _as_dict(fail_resp["entry"])
+    assert fail_entry["snapshot_status"] == "capture_failed"
+    assert fail_entry["snapshot_path"] is None
+
+    # Logbook formatting in EN & DE
+    msg_en = format_activity_message(
+        {"kind": "journal_entry", "reason_key": "training", "detail": "LST tie-down"},
+        language="en",
+    )
+    msg_de = format_activity_message(
+        {"kind": "journal_entry", "reason_key": "watering_feeding", "detail": "CalMag 1 ml/L"},
+        language="de",
+    )
+    assert "Training" in msg_en and "LST tie-down" in msg_en
+    assert "Tagebuch" in msg_de and "Gießen / Düngen" in msg_de
+
+
+async def test_journal_no_camera_and_no_snapshot_branches(hass: HomeAssistant) -> None:
+    """Verify no_camera and no_snapshot_available branches on a tent without camera."""
+    entry = await _setup_journal_tent(hass, name="NoCam Tent", with_camera=False)
+    status_eid = _status_entity(hass, entry.entry_id)
+
+    r1 = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ADD_JOURNAL_ENTRY,
+        {"entity_id": status_eid, "text": "No cam", "attach_snapshot": True},
+        blocking=True,
+        return_response=True,
+    )
+    assert r1 is not None
+    assert _as_dict(r1["entry"])["snapshot_status"] == "no_camera"
+
+    r2 = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ADD_JOURNAL_ENTRY,
+        {"entity_id": status_eid, "text": "No snap yet", "use_latest_snapshot": True},
+        blocking=True,
+        return_response=True,
+    )
+    assert r2 is not None
+    assert _as_dict(r2["entry"])["snapshot_status"] == "no_snapshot_available"
+
+
+async def test_journal_export_ai_archiving_and_ws_timeline(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify journal in JSON/MD/CSV reports, AI context, run archiving, WS & dashboard."""
+    hass.config.config_dir = str(tmp_path)
+    entry = await _setup_journal_tent(hass, name="Timeline Tent", with_camera=True)
+    status_eid = _status_entity(hass, entry.entry_id)
+    coord = entry.runtime_data.coordinator
+
+    # Before any journal entries, 'journal' is not listed as an available AI section
+    assert AI_SECTION_JOURNAL not in available_ai_sections(entry)
+
+    day_now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    with (
+        patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=day_now),
+        patch("custom_components.kraut_control.coordinator.dt_util.as_local", return_value=day_now),
+        patch(
+            "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+            return_value=_sample_jpeg_bytes(),
+        ),
+    ):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_ADD_JOURNAL_ENTRY,
+            {
+                "entity_id": status_eid,
+                "text": "First defoliation pass",
+                "category": "defoliation",
+                "attach_snapshot": True,
+            },
+            blocking=True,
+        )
+        # Also capture one standalone snapshot (not attached to a journal entry)
+        await coord.async_capture_snapshot(slot_key="manual")
+
+    # AI Grow Check now exposes & renders the journal section
+    assert AI_SECTION_JOURNAL in available_ai_sections(entry)
+    ai_md = build_live_context_markdown(hass, coord, selected_sections=[AI_SECTION_JOURNAL])
+    assert "Recent Grow Journal Notes" in ai_md
+    assert "First defoliation pass" in ai_md
+
+    # Export (JSON, Markdown, CSV) includes journal entries and photo reference
+    payload = await async_build_growbox_export(
+        hass,
+        entry,
+        coord.stored_state,
+        run_selection=RUN_SELECTION_CURRENT,
+        include_statistics=False,
+        include_timelapse=False,
+    )
+    assert len(payload["runs"][0]["journal"]) == 1
+    md = format_export_markdown([payload])
+    assert "#### Grow Journal (1)" in md
+    assert "First defoliation pass" in md
+    assert "[photo](./snapshots/" in md
+    csv_text = format_export_csv([payload])
+    assert "journal_entry_count" in csv_text.splitlines()[0]
+    assert ",1," in csv_text
+
+    # WS kraut_control/journal returns active run, deduped timeline, and photo strip
+    ws_handler = hass.data["websocket_api"][WS_TYPE_JOURNAL][0]
+    fake_conn = MagicMock()
+    ws_handler(
+        hass,
+        fake_conn,
+        {"id": 1, "type": WS_TYPE_JOURNAL, "language": "de", "growbox": "Timeline Tent"},
+    )
+    ws_result = fake_conn.send_result.call_args[0][1]
+    assert ws_result["found"] is True
+    assert ws_result["selected_run"]["run_id"] == "run-001"
+    assert ws_result["selected_run"]["journal_count"] == 1
+    assert len(ws_result["snapshots"]) == 2
+    kinds = [item["kind"] for item in ws_result["timeline"]]
+    assert "journal" in kinds
+    assert "phase" in kinds
+    # Only the standalone snapshot appears as kind=='snapshot' (linked photo is on journal item)
+    assert kinds.count("snapshot") == 1
+
+    # Finish run -> Drying, add a drying note, finish drying -> Curing, start new run!
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_FINISH_RUN,
+        {"entity_id": status_eid, "next_phase": "drying", "notes": "Clean harvest"},
+        blocking=True,
+    )
+    assert coord.stored_state.current_run_journal == []
+    assert len(coord.stored_state.run_history) == 1
+    assert len(coord.stored_state.run_history[0].journal) == 1
+
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ADD_JOURNAL_ENTRY,
+        {"entity_id": status_eid, "text": "Day 4 dry check — stems still bend"},
+        blocking=True,
+    )
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_FINISH_RUN,
+        {"entity_id": status_eid, "next_phase": "curing"},
+        blocking=True,
+    )
+    # Drying journal note was merged into run-001's archived journal!
+    assert len(coord.stored_state.run_history[0].journal) == 2
+
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_START_NEW_RUN,
+        {"entity_id": status_eid, "initial_phase": "seedling", "run_name": "Batch 2"},
+        blocking=True,
+    )
+    assert coord.stored_state.current_run_id == "run-002"
+    assert coord.stored_state.current_run_journal == []
+
+    # Switching WS to archived run-001 returns archived notes, closing notes & snapshots
+    archived_resp = build_journal_response(
+        hass, language="en", growbox="Timeline Tent", run_id="run-001"
+    )
+    assert archived_resp["selected_run"]["run_id"] == "run-001"
+    assert archived_resp["selected_run"]["status"] == "completed"
+    assert archived_resp["selected_run"]["notes"] == "Clean harvest"
+    assert len(archived_resp["runs"]) == 2
+    assert archived_resp["runs"][0]["run_id"] == "run-002"
+    assert archived_resp["runs"][1]["run_id"] == "run-001"
+
+    # Unknown growbox returns clean found=False
+    missing_resp = build_journal_response(hass, language="en", growbox="Does Not Exist")
+    assert missing_resp["found"] is False
+
+    # Dashboard section strategy supports section='journal'
+    sec = build_section_config(hass, section="journal", growbox="Timeline Tent", language="de")
+    assert sec["cards"][1]["type"] == "custom:kraut-control-journal-card"
+
+
+async def test_authenticated_snapshot_http_view_and_traversal_protection(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """KrautControlSnapshotView enforces auth, exact entry allowlist, and traversal checks."""
+    hass.config.config_dir = str(tmp_path)
+    entry_a = await _setup_journal_tent(hass, name="Vault Tent A", with_camera=True)
+    entry_b = await _setup_journal_tent(hass, name="Vault Tent B", with_camera=True)
+
+    view = KrautControlSnapshotView()
+    assert view.requires_auth is True
+    assert view.url is not None
+    assert view.url.startswith(API_SNAPSHOTS_BASE_URL)
+
+    # Capture a real JPEG on Tent A
+    day_now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    with (
+        patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=day_now),
+        patch("custom_components.kraut_control.coordinator.dt_util.as_local", return_value=day_now),
+        patch(
+            "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+            return_value=_sample_jpeg_bytes(),
+        ),
+    ):
+        rec_a = await entry_a.runtime_data.coordinator.async_capture_snapshot()
+    assert rec_a is not None
+
+    # Create a real timelapse GIF for Tent A
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    tl_rel = f"{SNAPSHOTS_SUBDIR_NAME}/vault_tent_a/run_001/timelapse.gif"
+    tl_file = export_dir / tl_rel
+    await hass.async_add_executor_job(tl_file.write_bytes, _sample_gif_bytes())
+
+    # Create a secret file outside snapshots/ and a symlink inside snapshots/ pointing outside
+    secret_file = export_dir / "secret.jpg"
+    await hass.async_add_executor_job(secret_file.write_bytes, b"TOP_SECRET")
+    symlink_rel = f"{SNAPSHOTS_SUBDIR_NAME}/vault_tent_a/run_001/escape.jpg"
+    symlink_file = export_dir / symlink_rel
+    await hass.async_add_executor_job(symlink_file.symlink_to, secret_file)
+
+    fake_req = MagicMock()
+    fake_req.app = {KEY_HASS: hass}
+
+    # 1) Valid JPEG on Tent A -> 200 image/jpeg + private cache & nosniff
+    resp_jpg = await view.get(fake_req, entry_a.entry_id, rec_a.file_path)
+    assert resp_jpg.status == 200
+    assert resp_jpg.content_type == "image/jpeg"
+    assert resp_jpg.headers["X-Content-Type-Options"] == "nosniff"
+    assert "private" in resp_jpg.headers["Cache-Control"]
+
+    # 2) Valid timelapse GIF on Tent A -> 200 image/gif
+    resp_gif = await view.get(fake_req, entry_a.entry_id, tl_rel)
+    assert resp_gif.status == 200
+    assert resp_gif.content_type == "image/gif"
+
+    # 3) Cross-entry isolation: requesting Tent A's snapshot via Tent B's entry_id -> 404
+    resp_cross = await view.get(fake_req, entry_b.entry_id, rec_a.file_path)
+    assert resp_cross.status == 404
+
+    # 4) Unknown entry_id -> 404
+    resp_unknown = await view.get(fake_req, "nonexistent-entry", rec_a.file_path)
+    assert resp_unknown.status == 404
+
+    # 5) Path traversal, null bytes, backslashes, wrong extensions -> 404
+    for bad_path in (
+        "../secret.jpg",
+        "snapshots/../../secret.jpg",
+        "/etc/passwd.jpg",
+        "snapshots/vault_tent_a/run_001/note.md",
+        "snapshots\\vault_tent_a\\run_001\\a.jpg",
+        "snapshots/vault_tent_a/run_001/a.jpg\x00.png",
+        "",
+        "   ",
+    ):
+        assert _normalize_relative_path(bad_path) is None
+        bad_resp = await view.get(fake_req, entry_a.entry_id, bad_path)
+        assert bad_resp.status == 404
+
+    # 6) Symlink escaping snapshots/ root -> 404 even if injected into state allowlist
+    entry_a.runtime_data.coordinator.stored_state.current_run_journal.append(
+        RunJournalEntry(
+            entry_id="sym1",
+            timestamp_utc=day_now,
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            category="note",
+            text="Symlink test",
+            snapshot_path=symlink_rel,
+        )
+    )
+    resp_sym = await view.get(fake_req, entry_a.entry_id, symlink_rel)
+    assert resp_sym.status == 404
+
+    # 7) Allowlisted path missing on disk -> 404
+    missing_rel = f"{SNAPSHOTS_SUBDIR_NAME}/vault_tent_a/run_001/deleted.jpg"
+    entry_a.runtime_data.coordinator.stored_state.current_run_journal.append(
+        RunJournalEntry(
+            entry_id="miss1",
+            timestamp_utc=day_now,
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            category="note",
+            text="Missing file test",
+            snapshot_path=missing_rel,
+        )
+    )
+    resp_miss = await view.get(fake_req, entry_a.entry_id, missing_rel)
+    assert resp_miss.status == 404
+
+    # 8) Archived run snapshot & timelapse remain accessible via Tent A's entry_id
+    entry_a.runtime_data.coordinator.stored_state.append_archived_run(
+        LastRunSummary(
+            finished_at=day_now,
+            total_days=60,
+            flower_days=45,
+            total_energy_kwh=80.0,
+            run_id="run-001",
+            run_number=1,
+            snapshots=(rec_a,),
+            timelapse_path=tl_rel,
+            journal=(
+                RunJournalEntry(
+                    entry_id="arch1",
+                    timestamp_utc=day_now,
+                    run_day=12,
+                    phase="early_flower",
+                    phase_day=5,
+                    category="milestone",
+                    text="Archived milestone",
+                    snapshot_path=rec_a.file_path,
+                ),
+            ),
+        )
+    )
+    entry_a.runtime_data.coordinator.stored_state.current_run_snapshots = []
+    entry_a.runtime_data.coordinator.stored_state.current_run_journal = []
+    resp_arch = await view.get(fake_req, entry_a.entry_id, rec_a.file_path)
+    assert resp_arch.status == 200
+
+    # Flowering active run & fallback phase_history + active_timelapse_exists coverage
+    coord_a = entry_a.runtime_data.coordinator
+    coord_a.stored_state.active_phase = GrowthPhase.EARLY_FLOWER
+    coord_a.stored_state.flower_started_at = day_now - timedelta(days=5)
+    coord_a.stored_state.current_run_phase_history = []
+    coord_a.stored_state.run_history = []
+    flower_resp = build_journal_response(
+        hass,
+        language="en",
+        growbox="Vault Tent A",
+        active_timelapse_exists=True,
+    )
+    assert flower_resp["found"] is True
+    assert flower_resp["selected_run"]["flower_days"] >= 1
+    assert flower_resp["selected_run"]["has_timelapse"] is True
+    assert len(flower_resp["runs"]) == 2
+
+    # Cover last_run_summary-only allowlist branch + OSError on unreadable snapshot + minimal journal export
+    coord_a.stored_state.last_run_summary = LastRunSummary(
+        finished_at=day_now,
+        total_days=10,
+        flower_days=0,
+        total_energy_kwh=5.0,
+        run_id="run-099",
+        run_number=99,
+        snapshots=(rec_a,),
+    )
+    resp_last_only = await view.get(fake_req, entry_a.entry_id, rec_a.file_path)
+    assert resp_last_only.status == 200
+    with patch.object(Path, "read_bytes", side_effect=OSError("disk error")):
+        resp_ioerr = await view.get(fake_req, entry_a.entry_id, rec_a.file_path)
+        assert resp_ioerr.status == 404
+
+    # Minimal journal entry (no climate context, no photo) in Markdown export & AI context
+    coord_a.stored_state.current_run_journal = [
+        RunJournalEntry(
+            entry_id="bare1",
+            timestamp_utc=day_now,
+            run_day=3,
+            phase="early_veg",
+            phase_day=3,
+            category="note",
+            text="Plain note without climate or photo",
+        )
+    ]
+    ai_bare = build_live_context_markdown(hass, coord_a, selected_sections=[AI_SECTION_JOURNAL])
+    assert "Plain note without climate or photo" in ai_bare
+    bare_export = await async_build_growbox_export(
+        hass,
+        entry_a,
+        coord_a.stored_state,
+        run_selection=RUN_SELECTION_CURRENT,
+        include_statistics=False,
+        include_timelapse=False,
+    )
+    bare_md = format_export_markdown([bare_export])
+    assert "Plain note without climate or photo" in bare_md
+    coord_a.stored_state.current_run_journal = []
+    assert build_live_context_markdown(hass, coord_a, selected_sections=[AI_SECTION_JOURNAL]) == ""

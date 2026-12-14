@@ -1,0 +1,158 @@
+"""Authenticated HTTP endpoint serving saved grow-run snapshots and timelapses."""
+
+from __future__ import annotations
+
+from pathlib import Path, PurePosixPath
+from typing import Final
+
+from aiohttp import web
+from homeassistant.components.http import KEY_HASS, HomeAssistantView
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import CONF_NAME
+from homeassistant.core import HomeAssistant
+from homeassistant.util import slugify
+
+from ..const import (
+    API_SNAPSHOTS_BASE_URL,
+    DEFAULT_NAME,
+    DOMAIN,
+    EXPORT_DIR_NAME,
+    SNAPSHOTS_SUBDIR_NAME,
+)
+from ..models import KrautControlConfigEntry
+
+_ALLOWED_MIME_BY_SUFFIX: Final[dict[str, str]] = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+}
+
+
+def _normalize_relative_path(raw: str) -> str | None:
+    """Normalize a relative snapshot POSIX path and reject traversal or absolute paths."""
+    if not raw or "\x00" in raw or "\\" in raw:
+        return None
+    stripped = raw.strip()
+    if not stripped or stripped.startswith("/"):
+        return None
+    pure = PurePosixPath(stripped)
+    if any(part in ("", ".", "..") for part in pure.parts):
+        return None
+    suffix = pure.suffix.lower()
+    if suffix not in _ALLOWED_MIME_BY_SUFFIX:
+        return None
+    return pure.as_posix()
+
+
+def collect_entry_allowed_snapshot_paths(entry: KrautControlConfigEntry) -> set[str]:
+    """Return exact set of relative media paths persisted for ``entry``."""
+    coord = entry.runtime_data.coordinator
+    state = coord.stored_state
+    allowed: set[str] = set()
+
+    def _add(path: str | None) -> None:
+        if path and (norm := _normalize_relative_path(path)) is not None:
+            allowed.add(norm)
+
+    for snap in state.current_run_snapshots:
+        _add(snap.file_path)
+    for j_entry in state.current_run_journal:
+        _add(j_entry.snapshot_path)
+
+    gb_name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    gb_slug = slugify(gb_name) or "growbox"
+    cur_run_slug = slugify(state.current_run_id) or "run"
+    _add(f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{cur_run_slug}/timelapse.gif")
+
+    archived = list(state.run_history)
+    if state.last_run_summary is not None and state.last_run_summary not in archived:
+        archived.append(state.last_run_summary)
+
+    for run in archived:
+        _add(run.timelapse_path)
+        run_slug = slugify(run.run_id) or "run"
+        _add(f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}/timelapse.gif")
+        for snap in run.snapshots:
+            _add(snap.file_path)
+        for j_entry in run.journal:
+            _add(j_entry.snapshot_path)
+
+    return allowed
+
+
+def _find_loaded_entry(hass: HomeAssistant, entry_id: str) -> KrautControlConfigEntry | None:
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if (
+            entry.entry_id == entry_id
+            and entry.state is ConfigEntryState.LOADED
+            and entry.disabled_by is None
+            and getattr(entry, "runtime_data", None) is not None
+        ):
+            return entry
+    return None
+
+
+def _read_verified_snapshot_file(
+    export_dir: Path,
+    clean_rel: str,
+    mime_type: str,
+) -> tuple[bytes, str] | None:
+    """Resolve ``clean_rel`` strictly inside ``export_dir/snapshots`` and read bytes."""
+    base_dir = export_dir.resolve()
+    snapshots_root = (base_dir / SNAPSHOTS_SUBDIR_NAME).resolve()
+    target = (base_dir / clean_rel).resolve()
+    if not target.is_relative_to(snapshots_root) or not target.is_file():
+        return None
+    try:
+        return target.read_bytes(), mime_type
+    except OSError:
+        return None
+
+
+class KrautControlSnapshotView(HomeAssistantView):
+    """Serve saved grow-run JPEG snapshots and timelapse GIFs behind HA authentication."""
+
+    url = f"{API_SNAPSHOTS_BASE_URL}/{{entry_id}}/{{file_path:.+}}"
+    name = "api:kraut_control:snapshots"
+    requires_auth = True
+
+    async def get(
+        self,
+        request: web.Request,
+        entry_id: str,
+        file_path: str,
+    ) -> web.Response:
+        """Return an authenticated snapshot or timelapse belonging strictly to ``entry_id``."""
+        hass: HomeAssistant = request.app[KEY_HASS]
+        clean_rel = _normalize_relative_path(file_path)
+        if clean_rel is None:
+            return web.Response(status=404, text="Not found")
+
+        entry = _find_loaded_entry(hass, entry_id)
+        if entry is None:
+            return web.Response(status=404, text="Not found")
+
+        allowed = collect_entry_allowed_snapshot_paths(entry)
+        if clean_rel not in allowed:
+            return web.Response(status=404, text="Not found")
+
+        mime_type = _ALLOWED_MIME_BY_SUFFIX[PurePosixPath(clean_rel).suffix.lower()]
+        export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+        loaded = await hass.async_add_executor_job(
+            _read_verified_snapshot_file,
+            export_dir,
+            clean_rel,
+            mime_type,
+        )
+        if loaded is None:
+            return web.Response(status=404, text="Not found")
+
+        data, content_type = loaded
+        return web.Response(
+            body=data,
+            content_type=content_type,
+            headers={
+                "Cache-Control": "private, max-age=300",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )

@@ -234,7 +234,8 @@
       "lung_room": "Coupled Lung Room",
       "irrigation": "Irrigation & root zone",
       "energy": "Energy & power",
-      "camera": "Lights-on tent camera"
+      "camera": "Lights-on tent camera",
+      "journal": "Grow journal notes"
     },
     "ai_photo_btn": "Photo",
     "ai_photo_btn_title": "Attach up to 3 photos (auto-resized, deleted immediately after analysis)",

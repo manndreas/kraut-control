@@ -159,12 +159,12 @@ sections:
   - strategy:
       type: custom:kraut-control
       growbox: Flower Tent 1     # optional when only 1 growbox is configured
-      section: phase_tip         # cockpit | canopy | lighting | light_cycle | airflow | actuators | irrigation | drying_curing | telemetry | phase_tip | activity | lung_room | field_guide
+      section: phase_tip         # cockpit | canopy | lighting | light_cycle | airflow | actuators | irrigation | drying_curing | telemetry | journal | phase_tip | activity | lung_room | field_guide
 ```
 
 ## Option C — Standalone Self-Hydrating Cards (Lovelace Card Picker)
 
-All five Lit custom cards register themselves in Home Assistant's visual **Add
+All six Lit custom cards register themselves in Home Assistant's visual **Add
 Card** picker (`window.customCards`) and hydrate their live configuration
 automatically via WebSocket:
 
@@ -211,6 +211,20 @@ automatically via WebSocket:
   type: custom:kraut-control-field-guide-card
   initial_tab: calculators       # optional: diagnostics | calculators | targets | setup | chapters
   growbox: Flower Tent 1         # optional pre-selected growbox
+  ```
+
+- **KrautControl Grow Journal & Photo Timeline
+  (`custom:kraut-control-journal-card`):** Run switcher across active and
+  archived runs, quick-add grow notes with automatic climate context and
+  lights-on camera snapshot (strictly honoring the flowering dark-period guard),
+  authenticated photo strip & lightbox, timelapse GIF viewer, chronological
+  milestone/note/photo timeline, and 1-click report download for the selected
+  run:
+
+  ```yaml
+  type: custom:kraut-control-journal-card
+  growbox: Flower Tent 1         # optional when only 1 growbox is configured
+  show_header: true              # optional (default: true)
   ```
 
 - **KrautControl Grow Report Download (`custom:kraut-control-report-download-card`):**

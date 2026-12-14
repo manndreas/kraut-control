@@ -14,6 +14,10 @@ from homeassistant.util import dt as dt_util
 from .const import (
     DEFAULT_STORAGE_SAVE_DELAY_SECONDS,
     DOMAIN,
+    JOURNAL_CATEGORIES,
+    JOURNAL_CATEGORY_NOTE,
+    MAX_JOURNAL_ENTRIES_PER_RUN,
+    MAX_JOURNAL_TEXT_LENGTH,
     MAX_RUN_HISTORY,
     MAX_SNAPSHOTS_PER_RUN,
     STORAGE_MINOR_VERSION,
@@ -41,6 +45,23 @@ class RunSnapshotRecord:
     canopy_temp_c: float | None = None
     canopy_rh_pct: float | None = None
     leaf_vpd_kpa: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RunJournalEntry:
+    """Single timestamped grower journal note recorded during a grow run."""
+
+    entry_id: str
+    timestamp_utc: datetime
+    run_day: int
+    phase: str
+    phase_day: int
+    category: str
+    text: str
+    canopy_temp_c: float | None = None
+    canopy_rh_pct: float | None = None
+    leaf_vpd_kpa: float | None = None
+    snapshot_path: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,6 +100,7 @@ class LastRunSummary:
     export_path: str | None = None
     snapshots: tuple[RunSnapshotRecord, ...] = ()
     timelapse_path: str | None = None
+    journal: tuple[RunJournalEntry, ...] = ()
 
 
 @dataclass(slots=True)
@@ -101,6 +123,7 @@ class StoredGrowboxState:
     current_run_name: str | None = None
     current_run_phase_history: list[PhaseRecord] = field(default_factory=list)
     current_run_snapshots: list[RunSnapshotRecord] = field(default_factory=list)
+    current_run_journal: list[RunJournalEntry] = field(default_factory=list)
     run_history: list[LastRunSummary] = field(default_factory=list)
     last_run_summary: LastRunSummary | None = None
 
@@ -114,6 +137,12 @@ class StoredGrowboxState:
         self.current_run_snapshots.append(record)
         if len(self.current_run_snapshots) > MAX_SNAPSHOTS_PER_RUN:
             self.current_run_snapshots = self.current_run_snapshots[-MAX_SNAPSHOTS_PER_RUN:]
+
+    def append_journal_entry(self, entry: RunJournalEntry) -> None:
+        """Append ``entry`` to bounded ``current_run_journal``."""
+        self.current_run_journal.append(entry)
+        if len(self.current_run_journal) > MAX_JOURNAL_ENTRIES_PER_RUN:
+            self.current_run_journal = self.current_run_journal[-MAX_JOURNAL_ENTRIES_PER_RUN:]
 
     def append_archived_run(self, summary: LastRunSummary) -> None:
         """Append ``summary`` to bounded ``run_history`` and sync ``last_run_summary``."""
@@ -196,6 +225,10 @@ class StoredGrowboxState:
             "current_run_snapshots": [
                 _snapshot_record_to_dict(rec)
                 for rec in self.current_run_snapshots[-MAX_SNAPSHOTS_PER_RUN:]
+            ],
+            "current_run_journal": [
+                _journal_entry_to_dict(item)
+                for item in self.current_run_journal[-MAX_JOURNAL_ENTRIES_PER_RUN:]
             ],
             "run_history": [_run_summary_to_dict(item) for item in history_list[-MAX_RUN_HISTORY:]],
             "last_run_summary": (
@@ -297,6 +330,16 @@ class StoredGrowboxState:
             if len(current_snapshots) > MAX_SNAPSHOTS_PER_RUN:
                 current_snapshots = current_snapshots[-MAX_SNAPSHOTS_PER_RUN:]
 
+        current_journal: list[RunJournalEntry] = []
+        raw_journal = raw.get("current_run_journal")
+        if isinstance(raw_journal, list):
+            for idx, item in enumerate(raw_journal, start=1):
+                j_entry = _journal_entry_from_dict(item, fallback_idx=idx)
+                if j_entry is not None:
+                    current_journal.append(j_entry)
+            if len(current_journal) > MAX_JOURNAL_ENTRIES_PER_RUN:
+                current_journal = current_journal[-MAX_JOURNAL_ENTRIES_PER_RUN:]
+
         default_counter = max((r.run_number for r in run_history), default=0) + 1
         raw_counter = raw.get("run_counter")
         run_counter = (
@@ -359,6 +402,7 @@ class StoredGrowboxState:
             current_run_name=_optional_str(raw.get("current_run_name")),
             current_run_phase_history=phase_history,
             current_run_snapshots=current_snapshots,
+            current_run_journal=current_journal,
             run_history=run_history,
             last_run_summary=last_run,
         )
@@ -544,6 +588,52 @@ def _snapshot_record_from_dict(raw: Any) -> RunSnapshotRecord | None:
     )
 
 
+def _journal_entry_to_dict(entry: RunJournalEntry) -> dict[str, Any]:
+    return {
+        "entry_id": entry.entry_id,
+        "timestamp_utc": _dt_to_iso(entry.timestamp_utc),
+        "run_day": max(1, int(entry.run_day)),
+        "phase": entry.phase,
+        "phase_day": max(1, int(entry.phase_day)),
+        "category": entry.category,
+        "text": entry.text,
+        "canopy_temp_c": (
+            round(entry.canopy_temp_c, 2) if entry.canopy_temp_c is not None else None
+        ),
+        "canopy_rh_pct": (
+            round(entry.canopy_rh_pct, 1) if entry.canopy_rh_pct is not None else None
+        ),
+        "leaf_vpd_kpa": (round(entry.leaf_vpd_kpa, 2) if entry.leaf_vpd_kpa is not None else None),
+        "snapshot_path": entry.snapshot_path,
+    }
+
+
+def _journal_entry_from_dict(raw: Any, *, fallback_idx: int) -> RunJournalEntry | None:
+    if not isinstance(raw, dict):
+        return None
+    ts = _iso_to_dt(raw.get("timestamp_utc"))
+    text = _optional_str(raw.get("text"))
+    phase = _optional_str(raw.get("phase"))
+    if ts is None or text is None or phase is None:
+        return None
+    raw_cat = _optional_str(raw.get("category"))
+    category = raw_cat if raw_cat in JOURNAL_CATEGORIES else JOURNAL_CATEGORY_NOTE
+    entry_id = _optional_str(raw.get("entry_id")) or f"j-{int(ts.timestamp())}-{fallback_idx}"
+    return RunJournalEntry(
+        entry_id=entry_id,
+        timestamp_utc=ts,
+        run_day=max(1, _non_negative_int(raw.get("run_day"))),
+        phase=phase,
+        phase_day=max(1, _non_negative_int(raw.get("phase_day"))),
+        category=category,
+        text=text[:MAX_JOURNAL_TEXT_LENGTH],
+        canopy_temp_c=_optional_float(raw.get("canopy_temp_c")),
+        canopy_rh_pct=_optional_float(raw.get("canopy_rh_pct")),
+        leaf_vpd_kpa=_optional_float(raw.get("leaf_vpd_kpa")),
+        snapshot_path=_optional_str(raw.get("snapshot_path")),
+    )
+
+
 def _run_summary_to_dict(summary: LastRunSummary) -> dict[str, Any]:
     return {
         "run_id": summary.run_id,
@@ -577,6 +667,9 @@ def _run_summary_to_dict(summary: LastRunSummary) -> dict[str, Any]:
             _snapshot_record_to_dict(rec) for rec in summary.snapshots[-MAX_SNAPSHOTS_PER_RUN:]
         ],
         "timelapse_path": summary.timelapse_path,
+        "journal": [
+            _journal_entry_to_dict(item) for item in summary.journal[-MAX_JOURNAL_ENTRIES_PER_RUN:]
+        ],
     }
 
 
@@ -605,6 +698,15 @@ def _run_summary_from_dict(raw: Any, *, fallback_number: int) -> LastRunSummary 
                 snapshots.append(snap)
         if len(snapshots) > MAX_SNAPSHOTS_PER_RUN:
             snapshots = snapshots[-MAX_SNAPSHOTS_PER_RUN:]
+    journal_entries: list[RunJournalEntry] = []
+    raw_journal = raw.get("journal")
+    if isinstance(raw_journal, list):
+        for idx, item in enumerate(raw_journal, start=1):
+            j_entry = _journal_entry_from_dict(item, fallback_idx=idx)
+            if j_entry is not None:
+                journal_entries.append(j_entry)
+        if len(journal_entries) > MAX_JOURNAL_ENTRIES_PER_RUN:
+            journal_entries = journal_entries[-MAX_JOURNAL_ENTRIES_PER_RUN:]
     return LastRunSummary(
         finished_at=finished_at,
         total_days=_non_negative_int(raw.get("total_days")),
@@ -629,6 +731,7 @@ def _run_summary_from_dict(raw: Any, *, fallback_number: int) -> LastRunSummary 
         export_path=_optional_str(raw.get("export_path")),
         snapshots=tuple(snapshots),
         timelapse_path=_optional_str(raw.get("timelapse_path")),
+        journal=tuple(journal_entries),
     )
 
 

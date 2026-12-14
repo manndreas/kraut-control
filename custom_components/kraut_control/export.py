@@ -35,7 +35,13 @@ from .identifiers import entity_unique_id
 from .models import KrautControlConfigEntry
 from .setup_advisor import evaluate_setup_advisor
 from .snapshots import async_generate_run_timelapse
-from .store import LastRunSummary, PhaseRecord, RunSnapshotRecord, StoredGrowboxState
+from .store import (
+    LastRunSummary,
+    PhaseRecord,
+    RunJournalEntry,
+    RunSnapshotRecord,
+    StoredGrowboxState,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -272,6 +278,38 @@ def format_export_markdown(growbox_exports: list[dict[str, Any]]) -> str:
                 lines.append(str(run["notes"]))
                 lines.append("")
 
+            journal = run.get("journal") or []
+            if journal:
+                lines.append(f"#### Grow Journal ({len(journal)})")
+                lines.append("")
+                for j_item in journal:
+                    meta_parts = [
+                        f"Day {j_item.get('run_day', 1)}",
+                        f"`{j_item.get('phase', '')}` (day {j_item.get('phase_day', 1)})",
+                        f"`{j_item.get('category', 'note')}`",
+                    ]
+                    j_metrics: list[str] = []
+                    if j_item.get("canopy_temp_c") is not None:
+                        j_metrics.append(f"{j_item['canopy_temp_c']} °C")
+                    if j_item.get("canopy_rh_pct") is not None:
+                        j_metrics.append(f"{j_item['canopy_rh_pct']}% RH")
+                    if j_item.get("leaf_vpd_kpa") is not None:
+                        j_metrics.append(f"{j_item['leaf_vpd_kpa']} kPa VPD")
+                    if j_metrics:
+                        meta_parts.append(" / ".join(j_metrics))
+                    ts_short = str(j_item.get("timestamp_utc") or "")[:16].replace("T", " ")
+                    prefix = f"`{ts_short}` · " if ts_short else ""
+                    text_line = " ".join(str(j_item.get("text") or "").splitlines()).strip()
+                    photo_suffix = (
+                        f" ([photo](./{j_item['snapshot_path']}))"
+                        if j_item.get("snapshot_path")
+                        else ""
+                    )
+                    lines.append(
+                        f"- {prefix}**{' · '.join(meta_parts)}:** {text_line}{photo_suffix}"
+                    )
+                lines.append("")
+
             if run.get("timelapse_path"):
                 lines.append("#### Timelapse")
                 lines.append("")
@@ -363,6 +401,7 @@ def format_export_csv(growbox_exports: list[dict[str, Any]]) -> str:
         "dli_mean",
         "snapshot_count",
         "timelapse_path",
+        "journal_entry_count",
         "notes",
     ]
     buf = io.StringIO()
@@ -416,6 +455,7 @@ def format_export_csv(growbox_exports: list[dict[str, Any]]) -> str:
                     "dli_mean": _csv_opt(dli.get("mean")),
                     "snapshot_count": len(run.get("snapshots") or ()),
                     "timelapse_path": _csv_safe_text(run.get("timelapse_path") or ""),
+                    "journal_entry_count": len(run.get("journal") or ()),
                     "notes": _csv_safe_text(run.get("notes") or ""),
                 }
             )
@@ -517,6 +557,22 @@ def _snapshot_record_to_export_dict(rec: RunSnapshotRecord) -> dict[str, Any]:
     }
 
 
+def _journal_entry_to_export_dict(entry: RunJournalEntry) -> dict[str, Any]:
+    return {
+        "entry_id": entry.entry_id,
+        "timestamp_utc": entry.timestamp_utc.isoformat(),
+        "run_day": entry.run_day,
+        "phase": entry.phase,
+        "phase_day": entry.phase_day,
+        "category": entry.category,
+        "text": entry.text,
+        "canopy_temp_c": entry.canopy_temp_c,
+        "canopy_rh_pct": entry.canopy_rh_pct,
+        "leaf_vpd_kpa": entry.leaf_vpd_kpa,
+        "snapshot_path": entry.snapshot_path,
+    }
+
+
 def _archived_run_to_dict(run: LastRunSummary, *, currency: str) -> dict[str, Any]:
     return {
         "run_id": run.run_id,
@@ -542,6 +598,7 @@ def _archived_run_to_dict(run: LastRunSummary, *, currency: str) -> dict[str, An
             _phase_record_to_export_dict(rec, now=run.finished_at) for rec in run.phase_history
         ],
         "snapshots": [_snapshot_record_to_export_dict(rec) for rec in run.snapshots],
+        "journal": [_journal_entry_to_export_dict(item) for item in run.journal],
         "timelapse_path": run.timelapse_path,
         "notes": run.notes,
         "export_path": run.export_path,
@@ -601,6 +658,7 @@ def _build_current_run_dict(
         "average_stability_score": avg_stability,
         "phase_history": [_phase_record_to_export_dict(rec, now=now) for rec in phases],
         "snapshots": [_snapshot_record_to_export_dict(rec) for rec in state.current_run_snapshots],
+        "journal": [_journal_entry_to_export_dict(item) for item in state.current_run_journal],
         "timelapse_path": None,
         "notes": None,
         "export_path": None,

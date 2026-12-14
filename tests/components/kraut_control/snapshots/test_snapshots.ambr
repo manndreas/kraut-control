@@ -492,6 +492,8 @@
         'active_phase': 'early_flower',
         'carbon_filter_wear_hours': 0.0,
         'completed_flower_days': 0,
+        'current_run_journal': list([
+        ]),
         'current_run_name': None,
         'current_run_phase_history': list([
           dict({
@@ -1576,6 +1578,27 @@
                 'language': 'en',
                 'name': 'Snapshot Growbox',
                 'type': 'custom:kraut-control-report-download-card',
+              }),
+            ]),
+            'type': 'grid',
+          }),
+          dict({
+            'cards': list([
+              dict({
+                'heading': 'Grow Journal & Timeline',
+                'heading_style': 'title',
+                'icon': 'mdi:notebook-edit-outline',
+                'type': 'heading',
+              }),
+              dict({
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
+                'growbox': 'Snapshot Growbox',
+                'language': 'en',
+                'show_header': False,
+                'type': 'custom:kraut-control-journal-card',
               }),
             ]),
             'type': 'grid',

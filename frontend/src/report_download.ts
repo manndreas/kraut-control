@@ -186,9 +186,10 @@ export async function downloadGrowReport(
   }
   const safeFormat: ReportFormat =
     format === "json" || format === "csv" ? format : "markdown";
-  const safeSelection: ReportRunSelection =
-    runSelection === "latest" || runSelection === "all"
-      ? runSelection
+  const rawSel = String(runSelection || "current").trim();
+  const safeSelection: string =
+    rawSel === "latest" || rawSel === "all" || /^run-\d+$/i.test(rawSel)
+      ? rawSel
       : "current";
 
   const resp = await hass.callWS({

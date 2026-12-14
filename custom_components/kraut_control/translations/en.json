@@ -92,7 +92,19 @@
         "lung_room": "Coupled Lung Room",
         "irrigation": "Irrigation & root zone",
         "energy": "Energy & power",
-        "camera": "Lights-on tent camera"
+        "camera": "Lights-on tent camera",
+        "journal": "Grow journal notes"
+      }
+    },
+    "journal_category": {
+      "options": {
+        "note": "Note",
+        "watering_feeding": "Watering / Feeding",
+        "training": "Training (LST / Topping)",
+        "defoliation": "Defoliation / Lollipopping",
+        "transplant": "Transplant",
+        "ipm": "IPM / Pest & Health",
+        "milestone": "Milestone"
       }
     }
   },
@@ -1336,6 +1348,28 @@
           "description": "Optional exclusion duration in minutes (1 to 43200). Leave empty when excluding to pause until manually re-enabled."
         }
       }
+    },
+    "add_journal_entry": {
+      "name": "Add grow journal entry",
+      "description": "Records a timestamped note in the active grow run's journal with automatic canopy climate context (temperature, RH, Leaf VPD) and an optional lights-on camera snapshot.",
+      "fields": {
+        "text": {
+          "name": "Journal note",
+          "description": "Short grower observation, feeding note, training step, or milestone (up to 1000 characters)."
+        },
+        "category": {
+          "name": "Category",
+          "description": "Optional category tag for filtering and reporting."
+        },
+        "attach_snapshot": {
+          "name": "Attach live camera snapshot",
+          "description": "Capture a new tent-camera JPEG snapshot while lights are on (strictly skipped during dark periods and flowering nights)."
+        },
+        "use_latest_snapshot": {
+          "name": "Link latest run snapshot",
+          "description": "Attach a reference to the most recent snapshot already captured in the current run instead of taking a new photo."
+        }
+      }
     }
   },
   "triggers": {
@@ -1573,6 +1607,9 @@
     },
     "actuator_not_managed": {
       "message": "Actuator {actuator} is not managed by growbox {growbox} or its linked Lung Room."
+    },
+    "journal_text_empty": {
+      "message": "Journal entry text must not be empty."
     }
   },
   "system_health": {

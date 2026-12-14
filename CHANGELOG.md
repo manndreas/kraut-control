@@ -118,6 +118,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tents sharing a Lung Room) while keeping `P0` emergency cutoffs (water leak,
   `>= 43 °C` thermal shutoff, irrigation flood/pulse watchdogs) permanently
   armed.
+- **Grow Journal & Photo Timeline (`custom:kraut-control-journal-card`,
+  `kraut_control.add_journal_entry` & Authenticated Snapshot Endpoint):**
+  - Persisted dated `RunJournalEntry` records in the versioned `Store` (schema
+    `v1.7`, up to 200 entries per run, automatically archived in
+    `LastRunSummary.journal` and enriched during drying/curing) capturing
+    category (`note`, `watering_feeding`, `training`, `defoliation`,
+    `transplant`, `ipm`, `milestone`), note text, automatic canopy climate
+    context (`°C`, `% RH`, Leaf VPD), and an optional lights-on camera snapshot
+    (strictly enforcing the flowering dark-period guard) or reference to the
+    latest run snapshot.
+  - Added the `kraut_control.add_journal_entry` service action, localized
+    Logbook entries, automatic journal inclusion in `Markdown` / `JSON` / `CSV`
+    grow reports, and an optional `journal` context data source in AI Grow Check
+    2.0.
+  - Added an authenticated `HomeAssistantView`
+    (`/api/kraut_control/snapshots/<entry_id>/<path>`, `requires_auth = True`,
+    strict per-entry allowlist and path-traversal/symlink protection — zero
+    unauthenticated `/local/` exposure), the `kraut_control/journal` WebSocket,
+    and the self-hydrating Lit card `custom:kraut-control-journal-card` (added
+    to every growbox tab, standalone `section: journal`, and the Lovelace Card
+    Picker) with a run switcher across active and archived runs, quick-add form,
+    authenticated photo strip, inline lightbox, animated timelapse viewer,
+    chronological milestone/note/photo timeline, and 1-click report downloads
+    for any selected run.
 
 ### Changed
 
