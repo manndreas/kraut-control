@@ -39,14 +39,7 @@ mold, and flood safety first.
 
 ## How It Works
 
-```mermaid
-flowchart LR
-    S["Your sensors<br/>temp · RH · CO₂ · PPFD · VWC · power · doors"] --> E
-    W["Weather / Lung Room"] --> E
-    E["KrautControl engine<br/>psychrometrics · phase profiles · 5-tier priorities"] --> A["Your devices<br/>light · fans · (de)humidifiers · heat/AC · valves"]
-    E --> D["Dashboard · alerts · run reports"]
-    L["Lung-Room arbiter"] <--> E
-```
+<picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/how-it-works-dark.svg"><source media="(prefers-color-scheme: light)" srcset="./docs/images/how-it-works-light.svg"><img alt="KrautControl data flow: sensors, weather and the Lung-Room arbiter feed the engine, which drives your devices and the dashboard" src="./docs/images/how-it-works-dark.svg"></picture>
 
 Every tick, KrautControl fuses your sensors, resolves the active phase targets,
 and decides each actuator's state through a fixed safety order — a lower tier
