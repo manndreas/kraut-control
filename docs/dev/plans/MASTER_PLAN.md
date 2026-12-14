@@ -3,7 +3,7 @@
 > **Status:** Feature-complete release candidate (`v0.10.0`), ready for live hardware burn-in  
 > **Repository / package slug:** `kraut-control`  
 > **Home Assistant domain:** `kraut_control`  
-> **Target distribution:** HACS & Home Assistant Marketplace
+> **Target distribution:** Home Assistant Marketplace
 
 This document is the authoritative product vision, horticultural specification,
 UX contract, Home Assistant integration architecture, and implementation
@@ -45,7 +45,7 @@ cabinets, indoor greenhouses, drying tents, and curing setups.
 6. **Marketplace & Core-Grade Engineering Quality:**
    Modeled after `meltem-ha` (Python `>= 3.14`, pure functional control core,
    strict Mypy & Pyright typing, Ruff formatting/linting, `>= 98%` statement and
-   branch coverage, Syrupy snapshots, Hassfest, and HACS validation).
+   branch coverage, Syrupy snapshots, Hassfest, and Marketplace validation).
 
 ---
 
@@ -487,7 +487,7 @@ Enabled only when one or more `"irrigation_zone"` subentries exist:
 - [x] Interactive Repair flows (`repairs.py`) for renamed/missing entities, AC Infinity mode conflicts, and irrigation `ΔVWC`/lockout resets, plus auto-clearing empty-tank warning notices (`is_fixable=False`)
 - [x] Redacted `diagnostics.py`, `system_health.py`, and Syrupy entity/dashboard/diagnostics snapshots (`test_snapshots.py`)
 
-### Phase 6 — Live Burn-In, Documentation & HACS / Marketplace Release (`v1.0.0`)
+### Phase 6 — Live Burn-In, Documentation & Marketplace Release (`v1.0.0`)
 
 - [ ] Multi-week live burn-in validation (single-tent & multi-tent shared lung-room scenarios with external controllers, Meltem, smart plugs, and BLE sensors)
 - [x] First-run dogfooding UX & control refinements ([archive/DOGFOOD_UX_REFINEMENT_PLAN.md](../archive/plans/DOGFOOD_UX_REFINEMENT_PLAN.md)): convergence-aware override tracker, contact open-delay hysteresis, circulation & grow-light modes, smart Lung-Room standby & telemetry suite, tent camera, and auto-registered sidebar dashboard
@@ -502,7 +502,7 @@ Enabled only when one or more `"irrigation_zone"` subentries exist:
 - [x] Complete UI, runtime, and entity translations (`en` and `de`, structured for community locales)
 - [x] User documentation suite (`SETUP.md`, `CONTROLS.md`, `PHASES_AND_VPD.md`, `IRRIGATION.md`, `DRYING_AND_CURING.md`, `DASHBOARD.md`, `AUTOMATION_EXAMPLES.md`, `DIAGNOSTICS.md`, `REMOVE_INTEGRATION.md`)
 - [x] Internal Home Assistant Integration Quality Scale review (`docs/dev/INTEGRATION_QUALITY_SCALE.md`)
-- [ ] Tag `v1.0.0`, build release archive, and publish to HACS / Home Assistant Marketplace
+- [ ] Tag `v1.0.0`, build release archive, and publish to Home Assistant Marketplace
 
 ### Post-`v1.0` Backlog
 

@@ -1,7 +1,7 @@
 # Built-In Multi-Tent Lovelace Dashboard
 
 KrautControl includes a built-in Home Assistant `sections` dashboard strategy
-(`custom:kraut-control`) requiring **zero** third-party HACS frontend cards.
+(`custom:kraut-control`) requiring **zero** third-party Marketplace frontend cards.
 
 ## Architecture
 

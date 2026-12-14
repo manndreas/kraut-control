@@ -87,7 +87,7 @@
     "camera_card_type": {
       "options": {
         "picture_entity": "Standard Home Assistant camera card (picture-entity)",
-        "webrtc_camera": "AlexxIT WebRTC card (custom:webrtc-camera, requires HACS card)"
+        "webrtc_camera": "AlexxIT WebRTC card (custom:webrtc-camera, requires Marketplace card)"
       }
     }
   },
@@ -339,7 +339,7 @@
         "data_description": {
           "tent_camera": "Shown on the KrautControl dashboard. Disable camera IR night-vision LEDs during photoperiod flowering to prevent light stress.",
           "camera_view": "Auto shows periodic snapshots; Live starts Home Assistant's native WebRTC/go2rtc stream in the tent view.",
-          "camera_card_type": "Use the built-in picture-entity card (default) or AlexxIT's custom:webrtc-camera card if installed via HACS.",
+          "camera_card_type": "Use the built-in picture-entity card (default) or AlexxIT's custom:webrtc-camera card if installed via Home Assistant Marketplace.",
           "camera_stream_url": "Optional RTSP URL or go2rtc stream name used when AlexxIT WebRTC card is selected (leave empty to use the linked camera entity).",
           "camera_snapshots_per_day": "Automatically captures JPEG photos during lights-on only (never in the dark period) and links them in grow reports under config/kraut_control_exports/.",
           "camera_timelapse_gif": "Compiles captured JPEG snapshots into an animated timelapse GIF whenever a run report is exported (requires at least 2 photos)."

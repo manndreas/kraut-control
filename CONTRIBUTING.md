@@ -26,11 +26,15 @@ pip install -r requirements-test.txt
 
 Run `make check` (or the individual commands in
 [AGENTS.md → Setup & Quick Check](./AGENTS.md#setup--quick-check)) before
-opening a pull request. CI runs the same checks plus **Hassfest** and **HACS
-validation** on every pull request and every push to `main`.
+opening a pull request. CI runs the same checks plus **Hassfest**,
+**Marketplace validation**, and a final **CI Gate** on every pull request and
+every push to `main`.
 
 ## Pull Request Expectations
 
+- **Never push directly to `main`.** Work on a dedicated topic branch based on
+  the latest `main`, open a pull request, wait for `CI Gate` to turn green, and
+  squash-merge (deleting the branch afterward).
 - **One topic per pull request**, based on the latest `main`.
 - **Conventional Commits** for commit messages, for example
   `feat(irrigation): add pulse cooldown` or `fix(engine): clamp leaf offset`.

@@ -25,12 +25,13 @@ solenoid valves.
 
 ## Installation
 
-### Via HACS (Recommended)
+### Via Home Assistant Marketplace (Recommended)
 
-1. Open **HACS** in Home Assistant.
-2. Add `https://github.com/manndreas/kraut-control` as a custom repository
-   (**Category:** *Integration*) or search for **KrautControl**.
-3. Select **Download**, then **restart Home Assistant**.
+1. Open **Settings → Marketplace** in Home Assistant.
+2. Select **Add from link**, enter
+   `https://github.com/manndreas/kraut-control`, and connect GitHub when
+   prompted for the custom repository.
+3. Install **KrautControl**, then **restart Home Assistant**.
 
 ### Manual Installation
 

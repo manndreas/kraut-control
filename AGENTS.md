@@ -117,26 +117,42 @@ When you change… update all of these together:
   `markdownlint-cli2@0.24.0`; prefer the same versions locally.
 - **Hassfest:** Run locally only when Docker is available
   (`docker run --rm -v "$PWD":/github/workspace ghcr.io/home-assistant/hassfest`);
-  otherwise rely on the CI `Hassfest` and `HACS Validation` jobs.
+  otherwise rely on the CI `Hassfest` and `Marketplace Validation` jobs.
 
-## Docs, Changelog & Release
+## Git, PR & Release Workflow
 
-- For every notable feature, user-facing change, or architectural refactor,
-  update `CHANGELOG.md` under `## [Unreleased]` (Keep a Changelog sections
-  `Added` / `Changed` / `Fixed`, written for users), `README.md`, and affected
-  docs in `docs/` and `docs/dev/` before committing.
+- **Never commit or push directly to `main`.** Always work on a dedicated
+  feature, fix, docs, or chore branch created from up-to-date `main`
+  (e.g. `feat/<topic>`, `fix/<topic>`, `docs/<topic>`, `chore/<topic>`).
+- **Update changelog & docs in the same branch:** For every notable feature,
+  user-facing change, or architectural refactor, update `CHANGELOG.md` under
+  `## [Unreleased]` (Keep a Changelog sections `Added` / `Changed` / `Fixed`,
+  written for users), `README.md`, and affected docs in `docs/` and `docs/dev/`
+  before committing.
 - Keep `docs/dev/plans/MASTER_PLAN.md` checkboxes current and park post-`v1.0`
   ideas in `docs/dev/IDEAS.md`.
+- **Standard PR flow (end-to-end):**
+  1. Ensure `main` is up to date (`git checkout main && git pull --ff-only`)
+     and create a topic branch (`git checkout -b <type>/<topic>`).
+  2. Implement the change, update `CHANGELOG.md` and affected docs, and pass
+     the full local validation suite (`make check`).
+  3. Commit using Conventional Commits (`feat(scope): …`, `fix(scope): …`,
+     `docs: …`, `chore(scope): …`) and push the branch (`git push -u origin <branch>`).
+  4. Open a pull request (`gh pr create`) with a clear summary and validation
+     checklist.
+  5. Wait for all required GitHub Actions checks (including `CI Gate`) to pass
+     (`gh pr checks --watch`) — never merge with red or pending checks.
+  6. Merge cleanly via squash-merge and delete the remote/local branch
+     (`gh pr merge --squash --delete-branch`), then return to `main` and fast-forward
+     (`git checkout main && git pull --ff-only`).
 - **Pre-release screenshots:** Before cutting a release (especially when UI,
   dashboard, or Field Guide changes shipped), regenerate all light/dark
   screenshots via `make screenshots` and verify the updated images under
   `docs/images/screenshots/`.
-- **Versioning:** Change the version in `custom_components/kraut_control/manifest.json`,
-  `pyproject.toml`, and `CHANGELOG.md` together (including the compare links at
-  the bottom of the changelog). Releases are created by pushing
-  a `vX.Y.Z` tag on `main` after CI is green; `release.yml` rejects tags that
-  disagree with both version files.
-- **Commits:** Conventional Commits (`feat(scope): …`, `fix(scope): …`,
-  `docs: …`, `chore(release): …`).
-- After pushing, verify that all GitHub Actions `CI` jobs pass
-  (`gh run list --limit 3` / `gh run watch`) before reporting completion.
+- **Versioning & releases:** Change the version in
+  `custom_components/kraut_control/manifest.json`, `pyproject.toml`, and
+  `CHANGELOG.md` together (including the compare links at the bottom of the
+  changelog) via a release PR (`chore(release): …`). After the release PR is
+  merged and the `CI` run on `main` is green (`gh run list --branch main --limit 3`),
+  tag and push `vX.Y.Z` on `main`; `release.yml` rejects tags that disagree
+  with both version files or whose `main` CI run has not passed.
