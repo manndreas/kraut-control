@@ -33,9 +33,9 @@ remain untouched in Home Assistant.
 
 ## Uninstall the Integration Files
 
-### Via HACS
+### Via Home Assistant Marketplace
 
-1. Open **HACS → KrautControl**.
+1. Open **Settings → Marketplace** and select **KrautControl**.
 2. Open the three-dots menu and select **Remove**.
 3. Restart Home Assistant.
 

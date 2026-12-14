@@ -24,7 +24,7 @@ under [docs/dev/plans/](./plans/) (mandatory for `P0` safety subsystems).
 
 | Prio | Idea # | Topic | Effort | Risk | Notes |
 | --- | --- | --- | --- | --- | --- |
-| **1** | **#7** | HACS Default Repository submission | `S` | `Low` | External PR to `hacs/default`; biggest reach lever for `v1.0` |
+| **1** | **#7** | Home Assistant Marketplace Default Repository submission | `S` | `Low` | External default-catalog PR; biggest reach lever for `v1.0` |
 | **2** | **#2** | Dynamic electricity tariff (`CONF_ELECTRICITY_PRICE_ENTITY`) | `S` | `Medium` | Incremental per-tick cost + `STORAGE_MINOR_VERSION` bump |
 | **3** | **#8 (Stage 1)** | CO₂ visibility & KWL fresh-air boost on CO₂ depletion | `S` | `Low–Medium` | Builds cleanly on `v0.10.0` Lung-Room / KWL controls |
 | **4** | **#5 (Stage 1–2)** | Multi-plant irrigation: docs, duplicate-actuator guard & per-zone VWC overrides | `S`–`M` | `Low–Medium` | Standalone without shared master-pump complexity |
@@ -41,7 +41,7 @@ the remaining open ideas:
 
 | ID | Idea # | Open Question | Options & Recommendation |
 | --- | --- | --- | --- |
-| **O2** | `#7` | Add subtle docs/sponsor link in `options.step.init.description`? | HACS Default PR only *(recommended: cleaner)* vs. adding a subtle link across locales. |
+| **O2** | `#7` | Add subtle docs/sponsor link in `options.step.init.description`? | Marketplace Default PR only *(recommended: cleaner)* vs. adding a subtle link across locales. |
 | **O3** | `#2` | Handle tariff sensors reporting `ct/kWh` instead of `€/kWh`? | Auto-detect `ct`/`cent` unit and divide by `100` *(recommended)* vs. requiring main currency/kWh. |
 | **O7** | `#8` | CO₂ thresholds (Stage 1) & sealed vs. vented room detection (Stage 2)? | Stage 1: depletion boost below **`400 ppm`** *(recommended)*; high-CO₂ living-space boost (`> 1200–1400 ppm`) as opt-in. Stage 2: clarify how to distinguish tent-into-room vs. tent-outdoors exhaust. |
 | **O9** | `#20` | Community locale review workflow & RTL polish? | Per-user `hass.locale.language` via the dashboard WebSocket is already implemented in `v0.10.0`; remaining scope is community locale review workflow and `dir="rtl"` styling. |
@@ -103,12 +103,12 @@ the remaining open ideas:
     `docs/dev/plans/` covering reboot persistence, stuck valves, dry-run
     wattage checks, and `ΔVWC` watchdogs across queued zones.
 
-### 7. HACS Default Repository Submission & Optional Options-Menu Support Link
+### 7. Home Assistant Marketplace Default Repository Submission & Optional Options-Menu Support Link
 
 - **Status:** `Idea` *(migrated from [QA_ACTION_PLAN.md](./archive/plans/QA_ACTION_PLAN.md) #8 & #12)*
 - **Effort:** `S`
-- **Summary:** Submit `manndreas/kraut-control` to the official HACS Default
-  Repository so Home Assistant newcomers can install KrautControl without
+- **Summary:** Submit `manndreas/kraut-control` to the official Home Assistant
+  Marketplace default catalog so newcomers can install KrautControl without
   adding a custom repository URL. Optionally also add a subtle documentation /
   sponsor link to `options.step.init.description` across supported locales.
 

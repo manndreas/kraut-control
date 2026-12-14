@@ -61,7 +61,7 @@ Sammlung aller **offenen Fragen & Entscheidungen** zum schrittweisen Abarbeiten.
 
 ### 1.3 HACS Default Repository Submission (`#7`)
 
-- **Aufwand / Risiko:** `S` / `Niedrig` · **Bezug:** [IDEAS.md #7](../../IDEAS.md#7-hacs-default-repository-submission--optional-options-menu-support-link)
+- **Aufwand / Risiko:** `S` / `Niedrig` · **Bezug:** [IDEAS.md #7](../../IDEAS.md#7-home-assistant-marketplace-default-repository-submission--optional-options-menu-support-link)
 - [ ] Alle HACS-Default-Kriterien (`hacs.json`, Releases, Topics, Beschreibung, Brand-Assets, CI-Checks) final verifizieren und PR bei `hacs/default` einreichen.
 - [ ] Optional (siehe Offene Frage O2): Subtilen Doku-/Sponsor-Link in `options.step.init.description` (alle 10 Sprachen) ergänzen.
 

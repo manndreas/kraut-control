@@ -1,7 +1,7 @@
 # KrautControl
 
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.11%2B-18BCF2.svg?logo=homeassistant&logoColor=white)](https://www.home-assistant.io)
-[![HACS Custom](https://img.shields.io/badge/HA%20Marketplace-Custom-41BDF5.svg)](https://www.home-assistant.io/integrations/marketplace)
+[![HA Marketplace Custom](https://img.shields.io/badge/HA%20Marketplace-Custom-41BDF5.svg)](https://www.home-assistant.io/integrations/marketplace)
 [![Release](https://img.shields.io/github/v/release/manndreas/kraut-control)](https://github.com/manndreas/kraut-control/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/manndreas/kraut-control/ci.yml?branch=main&label=CI)](https://github.com/manndreas/kraut-control/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/manndreas/kraut-control)](https://github.com/manndreas/kraut-control/blob/main/LICENSE)
@@ -113,20 +113,21 @@ KrautControl coordinates devices you have already added to Home Assistant:
 1. Pair at least one tent temperature/humidity sensor (for example a Zigbee,
    Thread, ESPHome, or BLE hygrometer) and any optional smart plugs in Home
    Assistant first so their values appear in your entity list.
-2. Install [HACS](https://hacs.xyz/) once if you have not already, then use the
-   button below to install KrautControl.
+2. Install KrautControl via the built-in **Home Assistant Marketplace** (steps
+   below).
 3. Start in **Advisor (shadow mode)** for your first 24 hours if you want to
    verify readings and schedules before handing over live control.
 
 ### Installation
 
-[![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=manndreas&repository=kraut-control&category=integration)
-
-1. In **HACS**, add `https://github.com/manndreas/kraut-control` as a custom
-   repository (category *Integration*), download **KrautControl**, and restart
-   Home Assistant. For manual installation see the
+1. Open **Settings → Marketplace** in Home Assistant.
+2. Select **Add from link**, enter
+   `https://github.com/manndreas/kraut-control`, and connect GitHub when
+   prompted for the custom repository.
+3. Install **KrautControl**, restart Home Assistant, and continue to setup. For
+   manual installation see the
    [Setup Guide](./docs/SETUP.md#manual-installation).
-2. Go to **Settings → Devices & services → Add integration → KrautControl**.
+4. Go to **Settings → Devices & services → Add integration → KrautControl**.
 
 ### 60-Second Setup
 
