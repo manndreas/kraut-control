@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -11,6 +10,7 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 from types import MappingProxyType
+from unittest.mock import MagicMock
 
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import CONF_NAME
@@ -50,6 +50,9 @@ from custom_components.kraut_control.const import (
     CONF_PROPAGATION_DOME_USED,
     CONF_PULSE_SECONDS,
     CONF_RECIPE_NAME,
+    CONF_ROOM_HUMIDITY_SENSORS,
+    CONF_ROOM_NAME,
+    CONF_ROOM_TEMP_SENSORS,
     CONF_SHOW_FIELD_GUIDE,
     CONF_SUBSTRATE_TYPE,
     CONF_TARGET_RH_HIGH_PCT,
@@ -69,7 +72,11 @@ from custom_components.kraut_control.const import (
     OPT_VPD_OFFSET_KPA,
     SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
+    SUBENTRY_TYPE_LUNG_ROOM,
     SUBENTRY_TYPE_PHASE_RECIPE,
+    WS_TYPE_DASHBOARD_CONFIG,
+    WS_TYPE_FIELD_GUIDE_CONFIG,
+    WS_TYPE_PHASE_TIP,
 )
 from custom_components.kraut_control.engine.models import (
     GeneticsType,
@@ -82,7 +89,14 @@ from custom_components.kraut_control.engine.profiles import (
     ppfd_from_dli,
     resolve_effective_targets,
 )
-from custom_components.kraut_control.frontend import build_dashboard_config
+from custom_components.kraut_control.frontend import (
+    async_setup_frontend,
+    build_dashboard_config,
+    build_field_guide_payload,
+    build_phase_tip_response,
+    build_section_config,
+    build_view_config,
+)
 from custom_components.kraut_control.frontend.field_guide import (
     CHAPTERS,
     build_field_guide_card_config,
@@ -145,12 +159,20 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
     assert "./glossary.md" in (_GUIDE_DIR / "en" / "README.md").read_text(encoding="utf-8")
     assert "./glossar.md" in (_GUIDE_DIR / "de" / "README.md").read_text(encoding="utf-8")
 
-    frontend_dir = _REPO_ROOT / "custom_components" / "kraut_control" / "frontend"
-    js_card = (frontend_dir / "kraut-control-field-guide-card.js").read_text(encoding="utf-8")
-    js_tabs = (frontend_dir / "field_guide" / "tabs.js").read_text(encoding="utf-8")
-    js_svgs = (frontend_dir / "field_guide" / "svgs.js").read_text(encoding="utf-8")
-    js_physics = (frontend_dir / "field_guide" / "physics.js").read_text(encoding="utf-8")
-    assert "field_guide/tabs.js" in js_card
+    frontend_src = _REPO_ROOT / "frontend" / "src"
+    bundle_js = (
+        _REPO_ROOT
+        / "custom_components"
+        / "kraut_control"
+        / "frontend"
+        / "kraut-control-strategy.js"
+    )
+    assert bundle_js.is_file() and bundle_js.stat().st_size > 10_000
+    ts_card = (frontend_src / "cards" / "field-guide-card.ts").read_text(encoding="utf-8")
+    ts_calc = (frontend_src / "field_guide" / "tabs" / "calculators.ts").read_text(encoding="utf-8")
+    ts_svgs = (frontend_src / "field_guide" / "svgs.ts").read_text(encoding="utf-8")
+    ts_physics = (frontend_src / "field_guide" / "physics.ts").read_text(encoding="utf-8")
+    assert "field_guide/tabs/diagnostics.ts" in ts_card
     fg_locale_dir = _REPO_ROOT / "custom_components" / "kraut_control" / "locale" / "field_guide"
     en_fg = json.loads((fg_locale_dir / "en.json").read_text(encoding="utf-8"))
     de_fg = json.loads((fg_locale_dir / "de.json").read_text(encoding="utf-8"))
@@ -162,7 +184,7 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
     for en_sym, de_sym in zip(en_symptoms, de_symptoms, strict=True):
         assert en_sym["id"] == de_sym["id"]
         assert en_sym["confused"] and de_sym["confused"]
-        assert f'case "{en_sym["id"]}":' in js_svgs, f"Missing SVG case for {en_sym['id']}"
+        assert f'case "{en_sym["id"]}":' in ts_svgs, f"Missing SVG case for {en_sym['id']}"
 
     assert (
         _REPO_ROOT / "docs" / "images" / "guide" / "nutrient-deficiencies-overview.svg"
@@ -201,12 +223,12 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
             f"Missing inline cites in DE {chapter.key}"
         )
 
-    # Verify JS Night-Spike / Air-Exchange constants stay synced with engine/psychrometrics.py
-    assert "export const WATER_VAPOR_DENSITY_FACTOR = 2166.74;" in js_physics
-    assert "export function absHumidityGm3(" in js_physics
-    assert "export function estimateRhAtTemp(" in js_physics
-    assert "export function calcRoMix(" in js_physics
-    assert 'data-dlimode="dli_to_ppfd"' in js_tabs
+    # Verify TS Night-Spike / Air-Exchange constants stay synced with engine/psychrometrics.py
+    assert "export const WATER_VAPOR_DENSITY_FACTOR = 2166.74;" in ts_physics
+    assert "export function absHumidityGm3(" in ts_physics
+    assert "export function estimateRhAtTemp(" in ts_physics
+    assert "export function calcRoMix(" in ts_physics
+    assert 'data-dlimode="dli_to_ppfd"' in ts_calc
     disallowed_term = "ca" + "nna" + "bi" + "s"
     for md_file in md_files:
         text = md_file.read_text(encoding="utf-8")
@@ -544,18 +566,14 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     assert night_card["live_telemetry"]["leaf_offset_c"] == 0.0
     entry.runtime_data.coordinator.data = orig_data
 
-    js_source = (
-        _REPO_ROOT
-        / "custom_components"
-        / "kraut_control"
-        / "frontend"
-        / "kraut-control-field-guide-card.js"
-    ).read_text(encoding="utf-8")
-    live_js_source = (
-        _REPO_ROOT / "custom_components" / "kraut_control" / "frontend" / "field_guide" / "live.js"
-    ).read_text(encoding="utf-8")
-    assert "tgt.night_temp_c" in live_js_source
-    assert "_aiStateByTent" in js_source
+    ts_source = (_REPO_ROOT / "frontend" / "src" / "cards" / "field-guide-card.ts").read_text(
+        encoding="utf-8"
+    )
+    live_ts_source = (_REPO_ROOT / "frontend" / "src" / "field_guide" / "live.ts").read_text(
+        encoding="utf-8"
+    )
+    assert "tgt.night_temp_c" in live_ts_source
+    assert "_aiStateByTent" in ts_source
 
     await hass.config_entries.async_unload(entry2.entry_id)
     await hass.config_entries.async_remove(entry2.entry_id)
@@ -598,9 +616,9 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
 
 
 def _parse_js_fallback_array(source: str, const_name: str) -> list[dict[str, object]]:
-    """Parse a plain JS object-literal array constant (``[export ]const NAME = [...];``)."""
+    """Parse a plain JS/TS object-literal array constant (``export const NAME[: ...] = [...];``)."""
     match = re.search(
-        rf"^(?:export )?const {const_name} = (\[.*?^\]);",
+        rf"^(?:export )?const {const_name}(?::[^\n=]+)? = (\[.*?^\]);",
         source,
         re.MULTILINE | re.DOTALL,
     )
@@ -613,14 +631,14 @@ def _parse_js_fallback_array(source: str, const_name: str) -> list[dict[str, obj
 
 
 def test_field_guide_card_fallback_data_matches_python_profiles() -> None:
-    """Keep the JS card's offline fallback tables in sync with PHASE/SUBSTRATE_PROFILES."""
-    frontend_dir = _REPO_ROOT / "custom_components/kraut_control/frontend"
-    card_js = (frontend_dir / "kraut-control-field-guide-card.js").read_text(encoding="utf-8")
-    tabs_js = (frontend_dir / "field_guide/tabs.js").read_text(encoding="utf-8")
-    fallbacks_js = (frontend_dir / "field_guide/fallbacks.js").read_text(encoding="utf-8")
+    """Keep the TS card's offline fallback tables in sync with PHASE/SUBSTRATE_PROFILES."""
+    frontend_src = _REPO_ROOT / "frontend/src"
+    card_ts = (frontend_src / "cards/field-guide-card.ts").read_text(encoding="utf-8")
+    targets_ts = (frontend_src / "field_guide/tabs/targets.ts").read_text(encoding="utf-8")
+    fallbacks_ts = (frontend_src / "field_guide/fallbacks.ts").read_text(encoding="utf-8")
 
     expected_phases = {row["phase"]: row for row in serialize_phase_reference()}
-    fallback_phases = _parse_js_fallback_array(fallbacks_js, "FALLBACK_PHASES")
+    fallback_phases = _parse_js_fallback_array(fallbacks_ts, "FALLBACK_PHASES")
     assert [row["phase"] for row in fallback_phases] == list(expected_phases)
     for row in fallback_phases:
         expected = expected_phases[str(row["phase"])]
@@ -628,29 +646,28 @@ def test_field_guide_card_fallback_data_matches_python_profiles() -> None:
             assert value == expected[key], f"FALLBACK_PHASES[{row['phase']}].{key} drifted"
 
     expected_subs = {row["substrate"]: row for row in serialize_substrate_reference()}
-    fallback_subs = _parse_js_fallback_array(fallbacks_js, "FALLBACK_SUBSTRATES")
+    fallback_subs = _parse_js_fallback_array(fallbacks_ts, "FALLBACK_SUBSTRATES")
     assert [row["substrate"] for row in fallback_subs] == list(expected_subs)
     for row in fallback_subs:
         expected = expected_subs[str(row["substrate"])]
         for key, value in row.items():
             assert value == expected[key], f"FALLBACK_SUBSTRATES[{row['substrate']}].{key} drifted"
 
-    # Verify 60/60 checklist, chapter links (in locale catalogs) & support links (in JS card)
+    # Verify 60/60 checklist, chapter links (in locale catalogs) & support links (in TS card)
     fg_locale_dir = _REPO_ROOT / "custom_components/kraut_control/locale/field_guide"
     en_fg_text = (fg_locale_dir / "en.json").read_text(encoding="utf-8")
     de_fg_text = (fg_locale_dir / "de.json").read_text(encoding="utf-8")
     assert "60 °F" in en_fg_text and "60 °F" in de_fg_text
-    assert "drying_checklist_title" in tabs_js
-    assert "deviations_title" in tabs_js
+    assert "drying_checklist_title" in targets_ts
+    assert "deviations_title" in targets_ts
     assert "10-physics-formulas-and-control-theory.md" in en_fg_text
-    assert "https://github.com/sponsors/manndreas" in card_js
-    assert "https://ko-fi.com/manndreas" in card_js
+    assert "https://github.com/sponsors/manndreas" in card_ts
+    assert "https://ko-fi.com/manndreas" in card_ts
 
-    # Run native Node.js unit tests for field_guide ES modules (mandatory in CI)
+    # Run Node.js Lit unit tests when node_modules is installed locally
+    # (the dedicated CI `Frontend JS` job installs dependencies via `npm ci` and enforces this).
     node_bin = shutil.which("node")
-    if node_bin is None:
-        assert not os.environ.get("CI"), "Node.js must be available in CI to run JS unit tests"
-    else:
+    if node_bin is not None and (_REPO_ROOT / "node_modules").is_dir():
         proc = subprocess.run(
             [node_bin, "--test", str(Path(__file__).with_name("test_field_guide_js.mjs"))],
             capture_output=True,
@@ -934,3 +951,251 @@ def test_all_repository_markdown_links_and_anchors() -> None:
                 assert frag in _get_slugs(resolved), (
                     f"Broken cross-file anchor {target} in {md_file.relative_to(_REPO_ROOT)}"
                 )
+
+
+async def test_modular_view_section_strategies_and_hydration_websockets(
+    hass: HomeAssistant,
+) -> None:
+    """Verify view/section strategies, self-hydrating WS endpoints, and empty/fallback paths."""
+    hass.data.pop("kraut_control_frontend_registered", None)
+    await async_setup_frontend(hass)
+    ws_handlers = hass.data["websocket_api"]
+    dash_ws, _ = ws_handlers[WS_TYPE_DASHBOARD_CONFIG]
+    guide_ws, _ = ws_handlers[WS_TYPE_FIELD_GUIDE_CONFIG]
+    tip_ws, _ = ws_handlers[WS_TYPE_PHASE_TIP]
+
+    # 1) Empty-state fallbacks before any growbox is loaded
+    assert build_field_guide_payload(hass)["type"] == "custom:kraut-control-field-guide-card"
+    empty_tip = build_phase_tip_response(hass)
+    assert empty_tip["found"] is False
+    assert build_view_config(hass, view="field_guide")["path"] == FIELD_GUIDE_VIEW_PATH
+    assert build_view_config(hass, view="growbox")["sections"][0]["cards"][0]["type"] == "markdown"
+    assert build_section_config(hass, section="cockpit")["cards"][0]["type"] == "markdown"
+    assert (
+        build_section_config(hass, section="field_guide")["cards"][0]["type"]
+        == "custom:kraut-control-field-guide-card"
+    )
+
+    # 2) Configure two growboxes: Tent 1 (show_field_guide=False, no lung room/irrigation)
+    #    and Tent 2 (with lung room, irrigation, curing jar)
+    hass.states.async_set("sensor.mod_t", "24.0")
+    hass.states.async_set("sensor.mod_h", "54.0")
+    hass.states.async_set("sensor.mod_rt", "21.0")
+    hass.states.async_set("sensor.mod_rh", "48.0")
+    hass.states.async_set("valve.mod_pump", "closed", {"supported_features": 0})
+    hass.states.async_set("sensor.mod_jar", "60.0")
+
+    entry1 = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="Minimal Tent",
+        unique_id="minimal_mod_tent",
+        data={
+            CONF_NAME: "Minimal Tent",
+            CONF_TEMP_SENSORS: ["sensor.mod_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.mod_h"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 3,
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        options={CONF_SHOW_FIELD_GUIDE: False},
+    )
+    entry1.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry1.entry_id)
+    await hass.async_block_till_done()
+
+    # No lung rooms configured yet -> lung_rooms view & lung_room section return clean fallback
+    no_lr_view = build_view_config(hass, view="lung_rooms", language="de")
+    assert "Lung-Room" in no_lr_view["sections"][0]["cards"][0]["content"]
+    no_lr_sec = build_section_config(hass, section="lung_room", language="de")
+    assert "Lung-Room" in no_lr_sec["cards"][0]["content"]
+
+    # Explicit phase_tip section works even when show_field_guide is False
+    forced_tip_sec = build_section_config(
+        hass, section="phase_tip", growbox="Minimal Tent", language="de"
+    )
+    assert forced_tip_sec["cards"][0]["heading"] == "Kraut-Guide · Phasen-Tipp"
+    # Unconfigured irrigation section returns helpful localized fallback
+    empty_irr = build_section_config(
+        hass, section="irrigation", growbox="Minimal Tent", language="en"
+    )
+    assert "not configured" in empty_irr["cards"][0]["content"]
+
+    entry2 = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="Full Tent",
+        unique_id="full_mod_tent",
+        data={
+            CONF_NAME: "Full Tent",
+            CONF_TEMP_SENSORS: ["sensor.mod_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.mod_h"],
+            CONF_GENETICS_TYPE: "autoflower",
+            CONF_INITIAL_PHASE: "early_flower",
+            CONF_PHASE_DAY: 14,
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        options={CONF_SHOW_FIELD_GUIDE: True},
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Grow Room",
+                "unique_id": "mod_grow_room",
+                "data": MappingProxyType(
+                    {
+                        CONF_ROOM_NAME: "Grow Room",
+                        CONF_ROOM_TEMP_SENSORS: ["sensor.mod_rt"],
+                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.mod_rh"],
+                    }
+                ),
+            },
+            {
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Drip 1",
+                "unique_id": "mod_drip_1",
+                "data": MappingProxyType(
+                    {
+                        CONF_ZONE_NAME: "Drip 1",
+                        CONF_IRRIGATION_ACTUATOR: "valve.mod_pump",
+                        CONF_SUBSTRATE_TYPE: "coco_rockwool",
+                        CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+                        CONF_INTERVAL_HOURS: 24,
+                        CONF_PULSE_SECONDS: 12,
+                        CONF_MAX_PULSE_WATCHDOG_SECONDS: 60,
+                        CONF_DAILY_MAX_SECONDS: 180,
+                    }
+                ),
+            },
+            {
+                "subentry_type": SUBENTRY_TYPE_CURING_CONTAINER,
+                "title": "Jar 1",
+                "unique_id": "mod_jar_1",
+                "data": MappingProxyType(
+                    {
+                        CONF_CONTAINER_NAME: "Jar 1",
+                        CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.mod_jar",
+                        CONF_BURP_ALERT_RH_PCT: 64.0,
+                    }
+                ),
+            },
+        ],
+    )
+    entry2.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry2.entry_id)
+    await hass.async_block_till_done()
+
+    # 3) Exercise View Strategy via WS (`growbox`, `overview`, `lung_rooms`, `field_guide`, unknown, missing)
+    conn = MagicMock()
+    dash_ws(
+        hass,
+        conn,
+        {"id": 1, "type": WS_TYPE_DASHBOARD_CONFIG, "view": "growbox", "growbox": "Full Tent"},
+    )
+    gb_view = conn.send_result.call_args[0][1]
+    assert gb_view["title"] == "Full Tent"
+
+    assert build_view_config(hass, view="overview")["path"] == "overview"
+    assert build_view_config(hass, view="lung_rooms")["path"] == "lung-rooms"
+    fg_view = build_view_config(hass, view="field_guide", growbox="Full Tent", language="de")
+    assert fg_view["path"] == FIELD_GUIDE_VIEW_PATH
+    assert fg_view["sections"][0]["cards"][0]["tent_contexts"][0]["name"] == "Full Tent"
+    assert (
+        "Unknown KrautControl view"
+        in build_view_config(hass, view="does_not_exist")["sections"][0]["cards"][0]["content"]
+    )
+    assert (
+        "No KrautControl growbox"
+        in build_view_config(hass, view="growbox", growbox="Ghost")["sections"][0]["cards"][0][
+            "content"
+        ]
+    )
+
+    # 4) Exercise Section Strategy via WS for all section keys + fallbacks
+    for sec_key in (
+        "cockpit",
+        "canopy",
+        "lighting",
+        "airflow",
+        "irrigation",
+        "drying_curing",
+        "telemetry",
+        "phase_tip",
+        "activity",
+        "field_guide",
+    ):
+        dash_ws(
+            hass,
+            conn,
+            {
+                "id": 2,
+                "type": WS_TYPE_DASHBOARD_CONFIG,
+                "section": sec_key,
+                "growbox": "Full Tent",
+                "language": "en",
+            },
+        )
+        sec = conn.send_result.call_args[0][1]
+        assert sec["type"] == "grid"
+        assert sec["cards"]
+
+    lr_by_room = build_section_config(hass, section="lung_room", room="Grow Room")
+    assert lr_by_room["cards"][0]["heading"] == "Grow Room"
+    lr_by_gb = build_section_config(hass, section="lung_room", growbox="Full Tent")
+    assert lr_by_gb["cards"][0]["heading"] == "Grow Room"
+    assert (
+        "Unknown KrautControl section"
+        in build_section_config(hass, section="bogus", growbox="Full Tent")["cards"][0]["content"]
+    )
+    assert (
+        "No KrautControl growbox"
+        in build_section_config(hass, section="cockpit", growbox="Ghost")["cards"][0]["content"]
+    )
+
+    # 5) Exercise Field Guide & Phase Tip Hydration WebSockets
+    guide_ws(
+        hass,
+        conn,
+        {"id": 3, "type": WS_TYPE_FIELD_GUIDE_CONFIG, "growbox": "Full Tent", "language": "de"},
+    )
+    fg_payload = conn.send_result.call_args[0][1]
+    assert fg_payload["language"] == "de"
+    assert fg_payload["tent_contexts"][0]["name"] == "Full Tent"
+
+    tip_ws(
+        hass,
+        conn,
+        {"id": 4, "type": WS_TYPE_PHASE_TIP, "growbox": "full-tent", "language": "de"},
+    )
+    tip_by_slug = conn.send_result.call_args[0][1]
+    assert tip_by_slug["found"] is True
+    assert tip_by_slug["growbox"] == "Full Tent"
+    assert tip_by_slug["phase_entity_id"].endswith("_growth_phase")
+    assert tip_by_slug["substrate_tips"]
+
+    # Resolve phase_tip by entity_id and verify missing growbox returns found=False
+    tip_ws(
+        hass,
+        conn,
+        {
+            "id": 5,
+            "type": WS_TYPE_PHASE_TIP,
+            "entity_id": tip_by_slug["phase_entity_id"],
+            "language": "en",
+        },
+    )
+    tip_by_ent = conn.send_result.call_args[0][1]
+    assert tip_by_ent["found"] is True
+    assert tip_by_ent["growbox"] == "Full Tent"
+
+    missing_tip = build_phase_tip_response(hass, growbox="Ghost")
+    assert missing_tip["found"] is False
+    assert "Ghost" in missing_tip["empty_message"]

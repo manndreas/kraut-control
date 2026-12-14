@@ -68,8 +68,10 @@ from ..identifiers import config_entry_unique_id, entity_unique_id
 from ..models import KrautControlConfigEntry
 from ..setup_advisor import evaluate_setup_advisor, serialize_setup_advisor_reports
 from .field_guide import (
+    build_field_guide_card_config,
     build_field_guide_view,
     build_phase_tip_markdown,
+    build_phase_tip_payload,
     cockpit_guide_heading,
     compute_tent_guide_deviations,
 )
@@ -374,6 +376,149 @@ def status_tile_color(status: ControllerStatus | None) -> str:
     return "green"
 
 
+def _loaded_entries(hass: HomeAssistant) -> list[KrautControlConfigEntry]:
+    return [
+        entry
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        if entry.state is ConfigEntryState.LOADED
+        and getattr(entry, "runtime_data", None) is not None
+    ]
+
+
+def _resolve_entry(
+    entries: list[KrautControlConfigEntry],
+    growbox: str | None,
+) -> KrautControlConfigEntry | None:
+    """Resolve a growbox ConfigEntry by entry_id, case-insensitive name, or slug."""
+    if not entries:
+        return None
+    if growbox is None or not growbox.strip():
+        return entries[0]
+    needle = growbox.strip()
+    needle_lower = needle.lower()
+    needle_slug = slugify(needle)
+    for entry in entries:
+        name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+        if entry.entry_id == needle or name.lower() == needle_lower or slugify(name) == needle_slug:
+            return entry
+    return None
+
+
+def _build_shared_room_status_eids(
+    entity_reg: er.EntityRegistry,
+    loaded_entries: list[KrautControlConfigEntry],
+) -> dict[str, list[str]]:
+    shared_room_status_eids: dict[str, list[str]] = {}
+    for entry in loaded_entries:
+        if (lung_sub := entry.runtime_data.coordinator.lung_room_subentry) is None:
+            continue
+        room_key = config_entry_unique_id(str(lung_sub.data.get(CONF_ROOM_NAME, lung_sub.title)))
+        if (
+            lr_eid := _lookup_entity_id(
+                entity_reg,
+                entry.entry_id,
+                "lung_room_status",
+                subentry_id=lung_sub.subentry_id,
+            )
+        ) is not None:
+            shared_room_status_eids.setdefault(room_key, []).append(lr_eid)
+    return shared_room_status_eids
+
+
+def _build_entry_paths(
+    loaded_entries: list[KrautControlConfigEntry],
+    *,
+    has_lung_rooms: bool,
+    show_guide_tab: bool,
+) -> dict[str, str]:
+    used_paths: set[str] = set()
+    if len(loaded_entries) >= 2:
+        used_paths.add("overview")
+    if has_lung_rooms:
+        used_paths.add(LUNG_ROOMS_VIEW_PATH)
+    if show_guide_tab:
+        used_paths.add(FIELD_GUIDE_VIEW_PATH)
+
+    entry_paths: dict[str, str] = {}
+    for entry in loaded_entries:
+        name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+        base_path = slugify(name) or entry.entry_id.lower()
+        if base_path not in used_paths:
+            view_path = base_path
+        else:
+            suffix_candidate = f"{base_path}-{entry.entry_id[-6:].lower()}"
+            view_path = (
+                suffix_candidate
+                if suffix_candidate not in used_paths
+                else f"{base_path}-{entry.entry_id.lower()}"
+            )
+        used_paths.add(view_path)
+        entry_paths[entry.entry_id] = view_path
+    return entry_paths
+
+
+def _build_field_guide_kwargs(
+    hass: HomeAssistant,
+    entity_reg: er.EntityRegistry,
+    guide_entries: list[KrautControlConfigEntry],
+    *,
+    language: str,
+) -> dict[str, Any]:
+    first_entry = guide_entries[0]
+    first_subs = _entry_substrates(first_entry)
+    built_entries: list[dict[str, Any]] = []
+    any_deviations = False
+    for e in guide_entries:
+        devs = _entry_guide_deviations(e)
+        if devs:
+            any_deviations = True
+        item: dict[str, Any] = {
+            "name": str(e.data.get(CONF_NAME, e.title or DEFAULT_NAME)),
+            "phase": e.runtime_data.coordinator.stored_state.active_phase.value,
+            "substrates": [s.value for s in _entry_substrates(e)],
+        }
+        if devs:
+            item["deviations"] = devs
+        built_entries.append(item)
+    active_entries: list[dict[str, Any]] | None = (
+        built_entries if (len(guide_entries) >= 2 or any_deviations) else None
+    )
+    advisor_reports = [
+        evaluate_setup_advisor(
+            hass,
+            e,
+            unmet_demand=e.runtime_data.coordinator.stored_state.counters.unmet_demand,
+            active_phase=e.runtime_data.coordinator.stored_state.active_phase,
+            status_entity_id=_lookup_entity_id(entity_reg, e.entry_id, "status"),
+        )
+        for e in guide_entries
+    ]
+    tent_contexts = [_build_tent_guide_context(entity_reg, e) for e in guide_entries]
+    return {
+        "language": language,
+        "active_phase": first_entry.runtime_data.coordinator.stored_state.active_phase,
+        "active_substrate": first_subs[0] if first_subs else None,
+        "active_genetics": _entry_genetics(first_entry),
+        "autoflower_hours_on": float(
+            first_entry.options.get(CONF_AUTOFLOWER_HOURS_ON, DEFAULT_AUTOFLOWER_HOURS_ON)
+        ),
+        "carbon_filter_installed": bool(
+            first_entry.data.get(
+                CONF_CARBON_FILTER_INSTALLED,
+                DEFAULT_CARBON_FILTER_INSTALLED,
+            )
+        ),
+        "propagation_dome_used": bool(first_entry.options.get(CONF_PROPAGATION_DOME_USED, False)),
+        "active_entries": active_entries,
+        "live_telemetry": _entry_live_telemetry(first_entry),
+        "tent_contexts": tent_contexts,
+        "setup_advisor": serialize_setup_advisor_reports(
+            advisor_reports,
+            locales=available_locales(),
+        ),
+    }
+
+
 def build_dashboard_config(
     hass: HomeAssistant,
     *,
@@ -391,12 +536,7 @@ def build_dashboard_config(
     resolved_lang = normalize_language(language) if language else _language_for_hass(hass)
     labels: dict[str, str] = t_section(resolved_lang, "dashboard")
     entity_reg = er.async_get(hass)
-    loaded_entries: list[KrautControlConfigEntry] = [
-        entry
-        for entry in hass.config_entries.async_entries(DOMAIN)
-        if entry.state is ConfigEntryState.LOADED
-        and getattr(entry, "runtime_data", None) is not None
-    ]
+    loaded_entries = _loaded_entries(hass)
 
     if not loaded_entries:
         return {
@@ -426,29 +566,11 @@ def build_dashboard_config(
         entry.runtime_data.coordinator.lung_room_subentry is not None for entry in loaded_entries
     )
     show_guide_tab = any(_show_field_guide_for_entry(entry) for entry in loaded_entries)
-    used_paths: set[str] = set()
-    if len(loaded_entries) >= 2:
-        used_paths.add("overview")
-    if has_lung_rooms:
-        used_paths.add(LUNG_ROOMS_VIEW_PATH)
-    if show_guide_tab:
-        used_paths.add(FIELD_GUIDE_VIEW_PATH)
-
-    entry_paths: dict[str, str] = {}
-    for entry in loaded_entries:
-        name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
-        base_path = slugify(name) or entry.entry_id.lower()
-        if base_path not in used_paths:
-            view_path = base_path
-        else:
-            suffix_candidate = f"{base_path}-{entry.entry_id[-6:].lower()}"
-            view_path = (
-                suffix_candidate
-                if suffix_candidate not in used_paths
-                else f"{base_path}-{entry.entry_id.lower()}"
-            )
-        used_paths.add(view_path)
-        entry_paths[entry.entry_id] = view_path
+    entry_paths = _build_entry_paths(
+        loaded_entries,
+        has_lung_rooms=has_lung_rooms,
+        show_guide_tab=show_guide_tab,
+    )
 
     views: list[dict[str, Any]] = []
     if len(loaded_entries) >= 2:
@@ -461,20 +583,7 @@ def build_dashboard_config(
             )
         )
 
-    shared_room_status_eids: dict[str, list[str]] = {}
-    for entry in loaded_entries:
-        if (lung_sub := entry.runtime_data.coordinator.lung_room_subentry) is None:
-            continue
-        room_key = config_entry_unique_id(str(lung_sub.data.get(CONF_ROOM_NAME, lung_sub.title)))
-        if (
-            lr_eid := _lookup_entity_id(
-                entity_reg,
-                entry.entry_id,
-                "lung_room_status",
-                subentry_id=lung_sub.subentry_id,
-            )
-        ) is not None:
-            shared_room_status_eids.setdefault(room_key, []).append(lr_eid)
+    shared_room_status_eids = _build_shared_room_status_eids(entity_reg, loaded_entries)
 
     for entry in loaded_entries:
         views.append(
@@ -500,61 +609,14 @@ def build_dashboard_config(
 
     if show_guide_tab:
         guide_entries = [e for e in loaded_entries if _show_field_guide_for_entry(e)]
-        first_entry = guide_entries[0]
-        first_subs = _entry_substrates(first_entry)
-        built_entries: list[dict[str, Any]] = []
-        any_deviations = False
-        for e in guide_entries:
-            devs = _entry_guide_deviations(e)
-            if devs:
-                any_deviations = True
-            item: dict[str, Any] = {
-                "name": str(e.data.get(CONF_NAME, e.title or DEFAULT_NAME)),
-                "phase": e.runtime_data.coordinator.stored_state.active_phase.value,
-                "substrates": [s.value for s in _entry_substrates(e)],
-            }
-            if devs:
-                item["deviations"] = devs
-            built_entries.append(item)
-        active_entries: list[dict[str, Any]] | None = (
-            built_entries if (len(guide_entries) >= 2 or any_deviations) else None
-        )
-        advisor_reports = [
-            evaluate_setup_advisor(
-                hass,
-                e,
-                unmet_demand=e.runtime_data.coordinator.stored_state.counters.unmet_demand,
-                active_phase=e.runtime_data.coordinator.stored_state.active_phase,
-                status_entity_id=_lookup_entity_id(entity_reg, e.entry_id, "status"),
-            )
-            for e in guide_entries
-        ]
-        tent_contexts = [_build_tent_guide_context(entity_reg, e) for e in guide_entries]
         views.append(
             build_field_guide_view(
-                language=resolved_lang,
-                active_phase=first_entry.runtime_data.coordinator.stored_state.active_phase,
-                active_substrate=first_subs[0] if first_subs else None,
-                active_genetics=_entry_genetics(first_entry),
-                autoflower_hours_on=float(
-                    first_entry.options.get(CONF_AUTOFLOWER_HOURS_ON, DEFAULT_AUTOFLOWER_HOURS_ON)
-                ),
-                carbon_filter_installed=bool(
-                    first_entry.data.get(
-                        CONF_CARBON_FILTER_INSTALLED,
-                        DEFAULT_CARBON_FILTER_INSTALLED,
-                    )
-                ),
-                propagation_dome_used=bool(
-                    first_entry.options.get(CONF_PROPAGATION_DOME_USED, False)
-                ),
-                active_entries=active_entries,
-                live_telemetry=_entry_live_telemetry(first_entry),
-                tent_contexts=tent_contexts,
-                setup_advisor=serialize_setup_advisor_reports(
-                    advisor_reports,
-                    locales=available_locales(),
-                ),
+                **_build_field_guide_kwargs(
+                    hass,
+                    entity_reg,
+                    guide_entries,
+                    language=resolved_lang,
+                )
             )
         )
 
@@ -562,6 +624,327 @@ def build_dashboard_config(
         "title": "KrautControl",
         "views": views,
     }
+
+
+def _fallback_grid_section(markdown: str) -> dict[str, Any]:
+    return {
+        "type": "grid",
+        "cards": [
+            {
+                "type": "markdown",
+                "content": markdown,
+            }
+        ],
+    }
+
+
+def build_field_guide_payload(
+    hass: HomeAssistant,
+    *,
+    language: str | None = None,
+    growbox: str | None = None,
+) -> dict[str, Any]:
+    """Build live hydration config for standalone ``custom:kraut-control-field-guide-card``."""
+    resolved_lang = normalize_language(language) if language else _language_for_hass(hass)
+    loaded_entries = _loaded_entries(hass)
+    if not loaded_entries:
+        return build_field_guide_card_config(language=resolved_lang)
+    ordered = list(loaded_entries)
+    if growbox and (matched := _resolve_entry(ordered, growbox)) is not None:
+        ordered.remove(matched)
+        ordered.insert(0, matched)
+    entity_reg = er.async_get(hass)
+    return build_field_guide_card_config(
+        **_build_field_guide_kwargs(
+            hass,
+            entity_reg,
+            ordered,
+            language=resolved_lang,
+        )
+    )
+
+
+def build_phase_tip_response(
+    hass: HomeAssistant,
+    *,
+    language: str | None = None,
+    growbox: str | None = None,
+    entity_id: str | None = None,
+) -> dict[str, Any]:
+    """Build structured + Markdown live phase tip response for ``kraut_control/phase_tip``."""
+    resolved_lang = normalize_language(language) if language else _language_for_hass(hass)
+    labels: dict[str, str] = t_section(resolved_lang, "dashboard")
+    loaded_entries = _loaded_entries(hass)
+    entity_reg = er.async_get(hass)
+
+    entry: KrautControlConfigEntry | None = None
+    if entity_id and (ent_entry := entity_reg.async_get(entity_id.strip())) is not None:
+        entry = next(
+            (item for item in loaded_entries if item.entry_id == ent_entry.config_entry_id),
+            None,
+        )
+    if entry is None:
+        entry = _resolve_entry(loaded_entries, growbox)
+
+    if entry is None:
+        empty_msg = (
+            labels["strategy_growbox_not_found"].format(growbox=growbox.strip())
+            if growbox and growbox.strip()
+            else labels["empty_md"]
+        )
+        return {
+            "found": False,
+            "language": resolved_lang,
+            "heading": cockpit_guide_heading(resolved_lang),
+            "empty_message": empty_msg,
+        }
+
+    coord = entry.runtime_data.coordinator
+    eff_targets = coord.data.snapshot.targets if coord.data is not None else None
+    payload = build_phase_tip_payload(
+        coord.stored_state.active_phase,
+        genetics=_entry_genetics(entry),
+        substrates=_entry_substrates(entry),
+        language=resolved_lang,
+        effective_targets=eff_targets,
+        custom_recipe_name=_entry_custom_recipe_name(entry),
+        autoflower_hours_on=float(
+            entry.options.get(CONF_AUTOFLOWER_HOURS_ON, DEFAULT_AUTOFLOWER_HOURS_ON)
+        ),
+        carbon_filter_installed=bool(
+            entry.data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)
+        ),
+        propagation_dome_used=bool(entry.options.get(CONF_PROPAGATION_DOME_USED, False)),
+        day_leaf_offset_c=float(
+            entry.options.get(CONF_DAY_LEAF_TEMP_OFFSET_C, DEFAULT_DAY_LEAF_TEMP_OFFSET_C)
+        ),
+        night_leaf_offset_c=float(
+            entry.options.get(CONF_NIGHT_LEAF_TEMP_OFFSET_C, DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C)
+        ),
+        irrigation_pulses=_entry_irrigation_pulses(entry),
+        curing_burp_thresholds=_entry_curing_burps(entry),
+    )
+    return {
+        "found": True,
+        "entry_id": entry.entry_id,
+        "growbox": str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME)),
+        "phase": coord.stored_state.active_phase.value,
+        "phase_entity_id": _lookup_entity_id(entity_reg, entry.entry_id, "growth_phase"),
+        "status_entity_id": _lookup_entity_id(entity_reg, entry.entry_id, "status"),
+        **payload,
+    }
+
+
+def build_view_config(
+    hass: HomeAssistant,
+    *,
+    view: str = "growbox",
+    growbox: str | None = None,
+    language: str | None = None,
+) -> dict[str, Any]:
+    """Generate a single Lovelace ``sections`` view for ``ll-strategy-view-kraut-control``."""
+    resolved_lang = normalize_language(language) if language else _language_for_hass(hass)
+    labels: dict[str, str] = t_section(resolved_lang, "dashboard")
+    view_key = view.strip().lower().replace("-", "_") if view else "growbox"
+    loaded_entries = _loaded_entries(hass)
+    entity_reg = er.async_get(hass)
+
+    if view_key == "field_guide":
+        if loaded_entries:
+            ordered = list(loaded_entries)
+            if growbox and (matched := _resolve_entry(ordered, growbox)) is not None:
+                ordered.remove(matched)
+                ordered.insert(0, matched)
+            return build_field_guide_view(
+                **_build_field_guide_kwargs(hass, entity_reg, ordered, language=resolved_lang)
+            )
+        return build_field_guide_view(language=resolved_lang)
+
+    if not loaded_entries:
+        return {
+            "type": "sections",
+            "title": "KrautControl",
+            "path": DASHBOARD_URL_PATH,
+            "max_columns": 2,
+            "sections": [_fallback_grid_section(labels["empty_md"])],
+        }
+
+    has_lung_rooms = any(
+        entry.runtime_data.coordinator.lung_room_subentry is not None for entry in loaded_entries
+    )
+    show_guide_tab = any(_show_field_guide_for_entry(entry) for entry in loaded_entries)
+    entry_paths = _build_entry_paths(
+        loaded_entries,
+        has_lung_rooms=has_lung_rooms,
+        show_guide_tab=show_guide_tab,
+    )
+    shared_room_status_eids = _build_shared_room_status_eids(entity_reg, loaded_entries)
+
+    if view_key == "overview":
+        return _build_multi_tent_overview_view(
+            entity_reg,
+            loaded_entries,
+            entry_paths=entry_paths,
+            labels=labels,
+        )
+
+    if view_key == "lung_rooms":
+        if not has_lung_rooms:
+            return {
+                "type": "sections",
+                "title": labels["lung_rooms_tab"],
+                "path": LUNG_ROOMS_VIEW_PATH,
+                "max_columns": 2,
+                "sections": [_fallback_grid_section(labels["strategy_no_lung_rooms"])],
+            }
+        return _build_lung_rooms_view(
+            entity_reg,
+            loaded_entries,
+            labels=labels,
+            shared_room_status_eids=shared_room_status_eids,
+        )
+
+    if view_key == "growbox":
+        entry = _resolve_entry(loaded_entries, growbox)
+        if entry is None:
+            return {
+                "type": "sections",
+                "title": "KrautControl",
+                "path": DASHBOARD_URL_PATH,
+                "max_columns": 2,
+                "sections": [
+                    _fallback_grid_section(
+                        labels["strategy_growbox_not_found"].format(growbox=(growbox or "").strip())
+                    )
+                ],
+            }
+        return _build_growbox_view(
+            entity_reg,
+            entry,
+            view_path=entry_paths[entry.entry_id],
+            labels=labels,
+            language=resolved_lang,
+            shared_room_status_eids=shared_room_status_eids,
+        )
+
+    return {
+        "type": "sections",
+        "title": "KrautControl",
+        "path": DASHBOARD_URL_PATH,
+        "max_columns": 2,
+        "sections": [_fallback_grid_section(labels["strategy_unknown_view"].format(view=view_key))],
+    }
+
+
+def build_section_config(
+    hass: HomeAssistant,
+    *,
+    section: str = "cockpit",
+    growbox: str | None = None,
+    room: str | None = None,
+    language: str | None = None,
+) -> dict[str, Any]:
+    """Generate a single Lovelace ``grid`` section for ``ll-strategy-section-kraut-control``."""
+    resolved_lang = normalize_language(language) if language else _language_for_hass(hass)
+    labels: dict[str, str] = t_section(resolved_lang, "dashboard")
+    section_key = section.strip().lower().replace("-", "_") if section else "cockpit"
+    loaded_entries = _loaded_entries(hass)
+    entity_reg = er.async_get(hass)
+
+    if section_key == "field_guide":
+        return {
+            "type": "grid",
+            "column_span": 2,
+            "cards": [
+                build_field_guide_payload(
+                    hass,
+                    language=resolved_lang,
+                    growbox=growbox,
+                )
+            ],
+        }
+
+    if not loaded_entries:
+        return _fallback_grid_section(labels["empty_md"])
+
+    shared_room_status_eids = _build_shared_room_status_eids(entity_reg, loaded_entries)
+
+    if section_key == "lung_room":
+        lung_entries = [
+            e for e in loaded_entries if e.runtime_data.coordinator.lung_room_subentry is not None
+        ]
+        if not lung_entries:
+            return _fallback_grid_section(labels["strategy_no_lung_rooms"])
+        target_entries = lung_entries
+        if room and room.strip():
+            room_needle = room.strip().lower()
+            room_slug = slugify(room.strip())
+            matched_room = [
+                e
+                for e in lung_entries
+                if (lr := e.runtime_data.coordinator.lung_room_subentry) is not None
+                and (
+                    str(lr.data.get(CONF_ROOM_NAME, lr.title)).lower() == room_needle
+                    or slugify(str(lr.data.get(CONF_ROOM_NAME, lr.title))) == room_slug
+                )
+            ]
+            if matched_room:
+                target_entries = matched_room
+        elif growbox and (gb_entry := _resolve_entry(lung_entries, growbox)) is not None:
+            target_entries = [gb_entry]
+        lung_view = _build_lung_rooms_view(
+            entity_reg,
+            target_entries,
+            labels=labels,
+            shared_room_status_eids=shared_room_status_eids,
+        )
+        return dict(lung_view["sections"][0])
+
+    entry = _resolve_entry(loaded_entries, growbox)
+    if entry is None:
+        return _fallback_grid_section(
+            labels["strategy_growbox_not_found"].format(growbox=(growbox or "").strip())
+        )
+
+    name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    built: dict[str, Any] | None
+    if section_key == "cockpit":
+        built = _build_cockpit_section(entity_reg, entry, name=name, labels=labels)
+    elif section_key == "canopy":
+        built = _build_canopy_physics_section(
+            entity_reg, entry, labels=labels, language=resolved_lang
+        )
+    elif section_key == "lighting":
+        built = _build_lighting_section(entity_reg, entry, labels=labels)
+    elif section_key == "airflow":
+        built = _build_airflow_section(entity_reg, entry, labels=labels)
+    elif section_key == "irrigation":
+        built = _build_irrigation_section(entity_reg, entry, labels=labels)
+    elif section_key == "drying_curing":
+        built = _build_drying_and_curing_section(entity_reg, entry, labels=labels)
+    elif section_key == "telemetry":
+        built = _build_run_telemetry_section(
+            entity_reg, entry, name=name, labels=labels, language=resolved_lang
+        )
+    elif section_key == "phase_tip":
+        built = _build_field_guide_tip_section(entry, language=resolved_lang, force=True)
+    elif section_key == "activity":
+        built = _build_activity_log_section(
+            entity_reg,
+            entry,
+            labels=labels,
+            shared_room_status_eids=shared_room_status_eids,
+        )
+    else:
+        return _fallback_grid_section(
+            labels["strategy_unknown_section"].format(section=section_key)
+        )
+
+    if built is None:
+        return _fallback_grid_section(
+            labels["strategy_section_empty"].format(section=section_key, growbox=name)
+        )
+    return built
 
 
 def export_dashboard_yaml(hass: HomeAssistant) -> str:
@@ -1927,9 +2310,10 @@ def _build_field_guide_tip_section(
     entry: KrautControlConfigEntry,
     *,
     language: str,
+    force: bool = False,
 ) -> dict[str, Any] | None:
-    """Build contextual Field Guide Phase Tip card when enabled."""
-    if not _show_field_guide_for_entry(entry):
+    """Build contextual Field Guide Phase Tip card when enabled or explicitly requested."""
+    if not force and not _show_field_guide_for_entry(entry):
         return None
     coord = entry.runtime_data.coordinator
     eff_targets = coord.data.snapshot.targets if coord.data is not None else None

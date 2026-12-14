@@ -1,7 +1,7 @@
 /**
  * Parametric schematic SVG illustrations for the KrautControl Field Guide.
  *
- * Single Source of Truth shared by the Lovelace card and tools/generate_guide_svgs.mjs.
+ * Single Source of Truth shared by the Lit Lovelace card and tools/generate_guide_svgs.mjs.
  */
 
 const _LEAF_PATHS = [
@@ -20,17 +20,25 @@ const _LEAF_VEINS = [
   "M63 76 L101 54",
 ];
 
-function _leafBaseSvg(fill, stroke, veinColor, veinWidth, extra = "") {
+function _leafBaseSvg(
+  fill: string,
+  stroke: string,
+  veinColor: string,
+  veinWidth: number,
+  extra = "",
+): string {
   const blades = _LEAF_PATHS.map(
-    (d) => `<path d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="1.5" stroke-linejoin="round"/>`,
+    (d) =>
+      `<path d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="1.5" stroke-linejoin="round"/>`,
   ).join("");
   const veins = _LEAF_VEINS.map(
-    (d) => `<path d="${d}" stroke="${veinColor}" stroke-width="${veinWidth}" stroke-linecap="round" fill="none"/>`,
+    (d) =>
+      `<path d="${d}" stroke="${veinColor}" stroke-width="${veinWidth}" stroke-linecap="round" fill="none"/>`,
   ).join("");
   return `${blades}${veins}<path d="M60 76 L60 92" stroke="${stroke}" stroke-width="2.2" stroke-linecap="round"/>${extra}`;
 }
 
-export function renderZoneSilhouetteSvg(zoneId) {
+export function renderZoneSilhouetteSvg(zoneId: string): string {
   const hi = "#2e9e5b";
   const dim = "#7b8d81";
   const lowerC = zoneId === "lower" || zoneId === "whole" ? hi : dim;
@@ -54,7 +62,7 @@ export function renderZoneSilhouetteSvg(zoneId) {
   `;
 }
 
-export function renderSymptomSvg(symptomId) {
+export function renderSymptomSvg(symptomId: string): string {
   let inner = "";
   switch (symptomId) {
     case "n_def":

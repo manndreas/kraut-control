@@ -1,20 +1,24 @@
 /**
- * Pure, zero-dependency inline SVG charts for the KrautControl Field Guide card:
- * 1. Phase target progression bands (Leaf VPD, Day/Night Temp, RH + cap, DLI) with live marker
+ * Pure inline SVG chart renderers for the KrautControl Field Guide card:
+ * 1. Phase target progression bands (Leaf VPD, Day/Night Temp, RH + cap, DLI) with live markers
  * 2. Interactive 2D Leaf-VPD heatmap (Air Temp x RH at selected leaf offset) with crosshair
  * 3. DLI target-zone bar & Night-Spike / Air-Exchange (g/m³) visualizers
  * 4. Substrate VWC dryback corridor chart (Veg vs. Flower) with live zone markers
  */
 
-const _VERSION_QUERY =
-  typeof import.meta !== "undefined" && import.meta.url
-    ? new URL(import.meta.url).search
-    : "";
-
-const [{ esc }, { calcMetrics, fmtNum }] = await Promise.all([
-  import(`./live.js${_VERSION_QUERY}`),
-  import(`./physics.js${_VERSION_QUERY}`),
-]);
+import type {
+  ActiveEntrySummary,
+  FieldGuideUiStrings,
+  LiveEntryChartPoint,
+  LiveTentReading,
+  LiveZoneReading,
+  NumberBand,
+  PhaseChartMetric,
+  PhaseReference,
+  SubstrateReference,
+} from "../types.ts";
+import { esc } from "./live.ts";
+import { calcMetrics, fmtNum } from "./physics.ts";
 
 const _SERIES_COLORS = [
   "var(--primary-color, #03a9f4)",
@@ -23,24 +27,42 @@ const _SERIES_COLORS = [
   "#009688",
   "#ff5722",
   "#3f51b5",
-];
+] as const;
 
-function _seriesColor(index) {
+function _seriesColor(index: number): string {
   return _SERIES_COLORS[index % _SERIES_COLORS.length];
 }
 
-function _clamp(val, lo, hi) {
+function _clamp(val: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, val));
 }
 
-function _shortPhaseLabel(name) {
+function _shortPhaseLabel(name: string): string {
   const base = String(name || "").split("/")[0].split("(")[0].trim();
   return base.length > 13 ? `${base.slice(0, 12)}…` : base;
 }
 
+interface LegendItem {
+  color: string;
+  label: string;
+  dot?: boolean;
+  dashed?: boolean;
+}
+
+export interface PhaseProfileChartArgs {
+  phases: readonly PhaseReference[];
+  metric?: PhaseChartMetric;
+  lang?: string;
+  sep?: string;
+  activePhase?: string | null;
+  activeEntries?: readonly ActiveEntrySummary[] | null;
+  live?: LiveTentReading | null;
+  liveEntries?: readonly LiveEntryChartPoint[] | null;
+  t?: Partial<FieldGuideUiStrings>;
+}
+
 /**
  * 1. Phase Progression Chart (Targets tab)
- * metric: "vpd" | "temp" | "rh" | "dli"
  */
 export function renderPhaseProfileChartSvg({
   phases,
@@ -52,7 +74,7 @@ export function renderPhaseProfileChartSvg({
   live = null,
   liveEntries = null,
   t = {},
-}) {
+}: PhaseProfileChartArgs): string {
   const list = Array.isArray(phases) ? phases : [];
   if (list.length === 0) return "";
 
@@ -66,7 +88,17 @@ export function renderPhaseProfileChartSvg({
   const plotH = H - padT - padB;
   const stepX = plotW / list.length;
 
-  const specByMetric = {
+  const specByMetric: Record<
+    PhaseChartMetric,
+    {
+      min: number;
+      max: number;
+      ticks: number[];
+      unit: string;
+      dec: number;
+      key: "vpd" | "temp" | "rh" | "dli";
+    }
+  > = {
     vpd: { min: 0.2, max: 1.8, ticks: [0.4, 0.8, 1.2, 1.6], unit: "kPa", dec: 2, key: "vpd" },
     temp: { min: 15, max: 28, ticks: [16, 20, 24, 28], unit: "°C", dec: 1, key: "temp" },
     rh: { min: 35, max: 75, ticks: [40, 50, 60, 70], unit: "%", dec: 0, key: "rh" },
@@ -74,8 +106,8 @@ export function renderPhaseProfileChartSvg({
   };
   const spec = specByMetric[metric] || specByMetric.vpd;
 
-  const xAt = (i) => padL + stepX * (i + 0.5);
-  const yAt = (v) =>
+  const xAt = (i: number): number => padL + stepX * (i + 0.5);
+  const yAt = (v: number): number =>
     padT + plotH * (1 - (_clamp(v, spec.min, spec.max) - spec.min) / (spec.max - spec.min));
 
   const gridLines = spec.ticks
@@ -88,7 +120,7 @@ export function renderPhaseProfileChartSvg({
     })
     .join("");
 
-  const activeSet = new Set();
+  const activeSet = new Set<string>();
   if (Array.isArray(activeEntries) && activeEntries.length > 0) {
     for (const e of activeEntries) {
       if (e?.phase) activeSet.add(e.phase);
@@ -106,9 +138,15 @@ export function renderPhaseProfileChartSvg({
     })
     .join("");
 
-  const buildBandSvg = (getRange, fill, stroke, barOffset = 0, barW = 10) => {
-    const pts = [];
-    const bars = [];
+  const buildBandSvg = (
+    getRange: (p: PhaseReference) => NumberBand | null | undefined,
+    fill: string,
+    stroke: string,
+    barOffset = 0,
+    barW = 10,
+  ): string => {
+    const pts: Array<{ x: number; yHi: number; yLo: number }> = [];
+    const bars: string[] = [];
     for (let i = 0; i < list.length; i++) {
       const rng = getRange(list[i]);
       if (!Array.isArray(rng) || rng.length < 2) continue;
@@ -136,7 +174,7 @@ export function renderPhaseProfileChartSvg({
   };
 
   let seriesSvg = "";
-  let legendItems = [];
+  let legendItems: LegendItem[] = [];
 
   if (metric === "temp") {
     seriesSvg += buildBandSvg(
@@ -171,7 +209,7 @@ export function renderPhaseProfileChartSvg({
           ? `${xAt(i).toFixed(1)},${yAt(p.hard_max_rh_pct).toFixed(1)}`
           : null,
       )
-      .filter(Boolean);
+      .filter((v): v is string => Boolean(v));
     if (capPts.length >= 2) {
       seriesSvg += `<polyline points="${capPts.join(" ")}" fill="none" stroke="rgba(244, 67, 54, 0.78)" stroke-width="1.5" stroke-dasharray="4 3" />`;
     }
@@ -204,14 +242,14 @@ export function renderPhaseProfileChartSvg({
   }
 
   let liveMarkerSvg = "";
-  const livePoints = [];
+  const livePoints: Array<{ name: string; phaseIdx: number; val: number; color: string }> = [];
   if (Array.isArray(liveEntries) && liveEntries.length > 0) {
     liveEntries.forEach((entry, idx) => {
       const phaseIdx = entry?.phase
         ? list.findIndex((p) => p.phase === entry.phase)
         : -1;
       const val = entry?.live?.[spec.key];
-      if (phaseIdx >= 0 && Number.isFinite(val)) {
+      if (phaseIdx >= 0 && typeof val === "number" && Number.isFinite(val)) {
         livePoints.push({
           name: entry.name || t.chart_live_marker || "Live",
           phaseIdx,
@@ -225,7 +263,7 @@ export function renderPhaseProfileChartSvg({
       ? list.findIndex((p) => p.phase === activePhase)
       : -1;
     const singleVal = live?.[spec.key];
-    if (livePhaseIdx >= 0 && Number.isFinite(singleVal)) {
+    if (livePhaseIdx >= 0 && typeof singleVal === "number" && Number.isFinite(singleVal)) {
       livePoints.push({
         name: live?.tentName || t.chart_live_marker || "Live",
         phaseIdx: livePhaseIdx,
@@ -235,10 +273,11 @@ export function renderPhaseProfileChartSvg({
     }
   }
 
-  const byPhaseIdx = new Map();
+  const byPhaseIdx = new Map<number, typeof livePoints>();
   for (const pt of livePoints) {
-    if (!byPhaseIdx.has(pt.phaseIdx)) byPhaseIdx.set(pt.phaseIdx, []);
-    byPhaseIdx.get(pt.phaseIdx).push(pt);
+    const grp = byPhaseIdx.get(pt.phaseIdx) || [];
+    grp.push(pt);
+    byPhaseIdx.set(pt.phaseIdx, grp);
   }
   for (const group of byPhaseIdx.values()) {
     const spread = Math.min(16, (stepX - 10) / Math.max(1, group.length));
@@ -304,6 +343,16 @@ export function renderPhaseProfileChartSvg({
   `;
 }
 
+export interface VpdHeatmapChartArgs {
+  airTemp: number;
+  rh: number;
+  leafOffset: number;
+  sep?: string;
+  live?: { temp: number | null; rh: number | null } | null;
+  tentName?: string | null;
+  t?: Partial<FieldGuideUiStrings>;
+}
+
 /**
  * 2. Interactive 2D Leaf-VPD Heatmap (Calculators tab -> VPD card)
  */
@@ -315,7 +364,7 @@ export function renderVpdHeatmapSvg({
   live = null,
   tentName = null,
   t = {},
-}) {
+}: VpdHeatmapChartArgs): string {
   const W = 360;
   const H = 176;
   const padL = 36;
@@ -329,12 +378,12 @@ export function renderVpdHeatmapSvg({
   const tMax = 34;
   const rhMin = 30;
   const rhMax = 85;
-  const cols = 10; // 2°C steps
-  const rows = 11; // 5% steps
+  const cols = 10;
+  const rows = 11;
   const cellW = plotW / cols;
   const cellH = plotH / rows;
 
-  const zoneFill = (vpd, spread) => {
+  const zoneFill = (vpd: number, spread: number): string => {
     if (vpd < 0.4 || spread < 2.0) return "rgba(244, 67, 54, 0.34)";
     if (vpd <= 0.8) return "rgba(33, 150, 243, 0.32)";
     if (vpd <= 1.2) return "rgba(76, 175, 80, 0.36)";
@@ -354,8 +403,10 @@ export function renderVpdHeatmapSvg({
     }
   }
 
-  const xOfT = (val) => padL + ((_clamp(val, tMin, tMax) - tMin) / (tMax - tMin)) * plotW;
-  const yOfRh = (val) => padT + (1 - (_clamp(val, rhMin, rhMax) - rhMin) / (rhMax - rhMin)) * plotH;
+  const xOfT = (val: number): number =>
+    padL + ((_clamp(val, tMin, tMax) - tMin) / (tMax - tMin)) * plotW;
+  const yOfRh = (val: number): number =>
+    padT + (1 - (_clamp(val, rhMin, rhMax) - rhMin) / (rhMax - rhMin)) * plotH;
 
   const xTicks = [14, 18, 22, 26, 30, 34]
     .map(
@@ -372,11 +423,17 @@ export function renderVpdHeatmapSvg({
 
   const liveLabel = tentName || t.chart_live_marker || "Live";
   let liveDot = "";
-  const hasLivePoint = Number.isFinite(live?.temp) && Number.isFinite(live?.rh);
+  const liveTemp = live?.temp;
+  const liveRh = live?.rh;
+  const hasLivePoint =
+    typeof liveTemp === "number" &&
+    Number.isFinite(liveTemp) &&
+    typeof liveRh === "number" &&
+    Number.isFinite(liveRh);
   if (hasLivePoint) {
-    const lx = xOfT(live.temp).toFixed(1);
-    const ly = yOfRh(live.rh).toFixed(1);
-    liveDot = `<circle cx="${lx}" cy="${ly}" r="4.5" fill="none" stroke="var(--primary-text-color, #222)" stroke-width="1.8" stroke-dasharray="2 1.5"><title>${esc(liveLabel)}: ${esc(fmtNum(live.temp, sep, 1))} °C / ${esc(fmtNum(live.rh, sep, 0))}%</title></circle>`;
+    const lx = xOfT(liveTemp).toFixed(1);
+    const ly = yOfRh(liveRh).toFixed(1);
+    liveDot = `<circle cx="${lx}" cy="${ly}" r="4.5" fill="none" stroke="var(--primary-text-color, #222)" stroke-width="1.8" stroke-dasharray="2 1.5"><title>${esc(liveLabel)}: ${esc(fmtNum(liveTemp, sep, 1))} °C / ${esc(fmtNum(liveRh, sep, 0))}%</title></circle>`;
   }
 
   const cx = xOfT(airTemp);
@@ -387,7 +444,7 @@ export function renderVpdHeatmapSvg({
   const pillX = cx + 8 + pillW > W - padR ? cx - 8 - pillW : cx + 8;
   const pillY = _clamp(cy - 9, padT + 2, padT + plotH - 18);
 
-  const legend = [
+  const legendItems: LegendItem[] = [
     { color: "rgba(244, 67, 54, 0.55)", label: t.chart_vpd_low || "<0.4" },
     { color: "rgba(33, 150, 243, 0.55)", label: t.chart_vpd_seedling || "0.4–0.8" },
     { color: "rgba(76, 175, 80, 0.6)", label: t.chart_vpd_veg || "0.8–1.2" },
@@ -396,7 +453,8 @@ export function renderVpdHeatmapSvg({
     ...(hasLivePoint
       ? [{ color: "var(--primary-color, #03a9f4)", label: liveLabel, dot: true }]
       : []),
-  ]
+  ];
+  const legend = legendItems
     .map(
       (item) =>
         `<span class="chart-legend-item"><span class="chart-swatch ${item.dot ? "chart-swatch-dot" : ""}" style="--swatch: ${item.color};"></span>${esc(item.label)}</span>`,
@@ -422,6 +480,15 @@ export function renderVpdHeatmapSvg({
   `;
 }
 
+export interface DliChartArgs {
+  dli: number;
+  targetBand?: NumberBand | null;
+  liveDli?: number | null;
+  tentName?: string | null;
+  sep?: string;
+  t?: Partial<FieldGuideUiStrings>;
+}
+
 /**
  * 3a. DLI Target Band Bar (Calculators tab -> DLI card)
  */
@@ -432,7 +499,7 @@ export function renderDliChartSvg({
   tentName = null,
   sep = ".",
   t = {},
-}) {
+}: DliChartArgs): string {
   const W = 360;
   const H = 68;
   const padL = 10;
@@ -441,7 +508,7 @@ export function renderDliChartSvg({
   const barH = 16;
   const plotW = W - padL - padR;
   const maxDli = 60;
-  const xAt = (v) => padL + (_clamp(v, 0, maxDli) / maxDli) * plotW;
+  const xAt = (v: number): number => padL + (_clamp(v, 0, maxDli) / maxDli) * plotW;
 
   const zones = [
     { from: 0, to: 12, color: "rgba(33, 150, 243, 0.25)", label: "<12" },
@@ -451,15 +518,11 @@ export function renderDliChartSvg({
     { from: 50, to: 60, color: "rgba(255, 152, 0, 0.45)", label: "50+" },
   ];
 
-  const segs = zones
+  const rects = zones
     .map((z) => {
       const x = xAt(z.from);
       const w = xAt(z.to) - x;
-      const cx = x + w / 2;
-      return `
-        <rect x="${x.toFixed(1)}" y="${barY}" width="${w.toFixed(1)}" height="${barH}" fill="${z.color}" />
-        <text x="${cx.toFixed(1)}" y="${barY + barH + 14}" text-anchor="middle" font-size="9" fill="var(--secondary-text-color, #888)">${z.label}</text>
-      `;
+      return `<rect x="${x.toFixed(1)}" y="${barY}" width="${w.toFixed(1)}" height="${barH}" fill="${z.color}" />`;
     })
     .join("");
 
@@ -472,7 +535,7 @@ export function renderDliChartSvg({
 
   const liveLabel = tentName || t.chart_live_marker || "Live";
   let liveMark = "";
-  const hasLiveDli = Number.isFinite(liveDli);
+  const hasLiveDli = typeof liveDli === "number" && Number.isFinite(liveDli);
   if (hasLiveDli) {
     const lx = xAt(liveDli);
     liveMark = `<circle cx="${lx.toFixed(1)}" cy="${barY + barH / 2}" r="4" fill="none" stroke="var(--primary-text-color, #222)" stroke-width="1.6"><title>${esc(liveLabel)}: ${esc(fmtNum(liveDli, sep, 1))} mol/m²/d</title></circle>`;
@@ -488,7 +551,7 @@ export function renderDliChartSvg({
     <div class="chart-box chart-box-compact">
       <svg class="guide-svg-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(t.chart_dli_band_title || "DLI target band")}">
         <clipPath id="dli-bar-clip"><rect x="${padL}" y="${barY}" width="${plotW}" height="${barH}" rx="6" /></clipPath>
-        <g clip-path="url(#dli-bar-clip)">${segs.replace(/<text[\s\S]*?<\/text>/g, "")}</g>
+        <g clip-path="url(#dli-bar-clip)">${rects}</g>
         ${zones
           .map((z) => {
             const cx = (xAt(z.from) + xAt(z.to)) / 2;
@@ -506,6 +569,15 @@ export function renderDliChartSvg({
   `;
 }
 
+export interface NightSpikeChartArgs {
+  dayRh: number;
+  nightRh: number;
+  tentAh: number;
+  roomAh: number;
+  sep?: string;
+  t?: Partial<FieldGuideUiStrings>;
+}
+
 /**
  * 3b. Night-Spike & Air-Exchange Visualizer (Calculators tab -> Night-Spike card)
  */
@@ -516,15 +588,14 @@ export function renderNightSpikeChartSvg({
   roomAh,
   sep = ".",
   t = {},
-}) {
+}: NightSpikeChartArgs): string {
   const W = 360;
   const H = 104;
   const topY = 18;
   const baseY = 82;
   const barAreaH = baseY - topY;
 
-  // Left panel: Day RH -> Night RH vs 70% mold ceiling
-  const yRh = (v) => baseY - (_clamp(v, 0, 100) / 100) * barAreaH;
+  const yRh = (v: number): number => baseY - (_clamp(v, 0, 100) / 100) * barAreaH;
   const nightColor =
     nightRh >= 75
       ? "rgba(244, 67, 54, 0.72)"
@@ -533,9 +604,8 @@ export function renderNightSpikeChartSvg({
         : "rgba(76, 175, 80, 0.72)";
   const y70 = yRh(70);
 
-  // Right panel: Tent g/m³ vs Room g/m³
   const maxAh = Math.max(20, tentAh * 1.15, roomAh * 1.15);
-  const yAh = (v) => baseY - (_clamp(v, 0, maxAh) / maxAh) * barAreaH;
+  const yAh = (v: number): number => baseY - (_clamp(v, 0, maxAh) / maxAh) * barAreaH;
   const deltaAh = tentAh - roomAh;
   const roomColor =
     deltaAh >= 1.0
@@ -575,6 +645,16 @@ export function renderNightSpikeChartSvg({
   `;
 }
 
+export interface SubstrateVwcChartArgs {
+  substrates: readonly SubstrateReference[];
+  lang?: string;
+  sep?: string;
+  activeSub?: string | null;
+  activeEntries?: readonly ActiveEntrySummary[] | null;
+  liveZones?: readonly LiveZoneReading[] | null;
+  t?: Partial<FieldGuideUiStrings>;
+}
+
 /**
  * 4. Substrate VWC Dryback Corridor Chart (Targets tab -> above substrate table)
  */
@@ -586,7 +666,7 @@ export function renderSubstrateVwcChartSvg({
   activeEntries = null,
   liveZones = null,
   t = {},
-}) {
+}: SubstrateVwcChartArgs): string {
   const list = Array.isArray(substrates) ? substrates : [];
   if (list.length === 0) return "";
 
@@ -598,9 +678,9 @@ export function renderSubstrateVwcChartSvg({
   const padB = 24;
   const H = padT + list.length * rowH + padB;
   const plotW = W - padL - padR;
-  const xAt = (v) => padL + (_clamp(v, 0, 100) / 100) * plotW;
+  const xAt = (v: number): number => padL + (_clamp(v, 0, 100) / 100) * plotW;
 
-  const activeSet = new Set();
+  const activeSet = new Set<string>();
   if (Array.isArray(activeEntries) && activeEntries.length > 0) {
     for (const e of activeEntries) {
       if (Array.isArray(e?.substrates)) {
@@ -622,22 +702,23 @@ export function renderSubstrateVwcChartSvg({
     })
     .join("");
 
-  const zoneLegendItems = [];
+  const zoneLegendItems: LegendItem[] = [];
   let zoneColorIdx = 0;
   const rowsSvg = list
     .map((s, idx) => {
       const y = padT + idx * rowH;
       const isAct = activeSet.has(s.substrate);
       const name = s.names?.[lang] || s.names?.en || s.substrate;
-      const veg = Array.isArray(s.veg_vwc_pct) ? s.veg_vwc_pct : [0, 0];
-      const flw = Array.isArray(s.flower_vwc_pct) ? s.flower_vwc_pct : [0, 0];
+      const veg = Array.isArray(s.veg_vwc_pct) ? s.veg_vwc_pct : ([0, 0] as const);
+      const flw = Array.isArray(s.flower_vwc_pct) ? s.flower_vwc_pct : ([0, 0] as const);
       const vegX1 = xAt(veg[0]);
       const vegW = Math.max(4, xAt(veg[1]) - vegX1);
       const flwX1 = xAt(flw[0]);
       const flwW = Math.max(4, xAt(flw[1]) - flwX1);
 
       const matchingLive = zones.filter(
-        (z) => z.substrate === s.substrate && Number.isFinite(z.vwc),
+        (z): z is LiveZoneReading & { vwc: number } =>
+          z.substrate === s.substrate && typeof z.vwc === "number" && Number.isFinite(z.vwc),
       );
       const dots = matchingLive
         .map((z, pos) => {
@@ -664,11 +745,12 @@ export function renderSubstrateVwcChartSvg({
     })
     .join("");
 
-  const legend = [
+  const legend: LegendItem[] = [
     { color: "rgba(76, 175, 80, 0.72)", label: t.chart_vwc_veg || "Veg VWC" },
     { color: "rgba(255, 152, 0, 0.72)", label: t.chart_vwc_flower || "Flower VWC" },
     ...zoneLegendItems,
-  ]
+  ];
+  const legendHtml = legend
     .map(
       (item) =>
         `<span class="chart-legend-item"><span class="chart-swatch ${item.dot ? "chart-swatch-dot" : ""}" style="--swatch: ${item.color};"></span>${esc(item.label)}</span>`,
@@ -681,7 +763,7 @@ export function renderSubstrateVwcChartSvg({
         ${gridTicks}
         ${rowsSvg}
       </svg>
-      <div class="chart-legend">${legend}</div>
+      <div class="chart-legend">${legendHtml}</div>
     </div>
   `;
 }

@@ -39,9 +39,11 @@ those rules is:
   `ConfigEntry`, optional subsystems attach as `ConfigSubentries`
   (`lung_room`, `irrigation_zone`, `phase_recipe`, `curing_container`), and
   cross-tent hardware in a shared room is arbitrated at the domain level.
-- **Thin-JS / Fat-Python frontend:** Dashboard views and Field Guide content
-  are generated and snapshot-tested in Python, keeping browser code minimal and
-  dependency-free.
+- **Thin-JS / Fat-Python frontend with TypeScript + Lit:** Dashboard views,
+  sections, and Field Guide metadata are generated and snapshot-tested in Python,
+  while interactive Lovelace cards and strategies live under `frontend/src/` in
+  strict **TypeScript + Lit** and compile via `esbuild` into a single compact
+  ES module (`custom_components/kraut_control/frontend/kraut-control-strategy.js`).
 
 ## Developer Tooling & Common Commands
 
@@ -49,12 +51,18 @@ The root [Makefile](../../Makefile) wraps the full CI mirror and standalone
 helper scripts:
 
 ```bash
-make check       # lint, mypy, pyright, JS syntax + unit tests, markdownlint, pytest (>= 98% branch cov)
-make js-check    # node --check on all .js/.mjs files + node --test Field Guide unit tests
-make svg-gen     # regenerate docs/images/guide/*.svg from frontend/field_guide/svgs.js
-make simulate    # run the standalone 24h coupled Growbox + Lung-Room physics simulator
+make check           # lint, mypy, pyright, TS typecheck + bundle + Lit unit tests, markdownlint, pytest (>= 98% branch cov)
+make frontend-build  # compile frontend/src/ (TypeScript + Lit) into kraut-control-strategy.js via esbuild
+make js-check        # tsc --noEmit, bundle build, node --check on .js/.mjs files, and Lit unit tests
+make svg-gen         # regenerate docs/images/guide/*.svg from frontend/src/field_guide/svgs.ts
+make simulate        # run the standalone 24h coupled Growbox + Lung-Room physics simulator
 ```
 
+- **Frontend Toolchain (`package.json`, `tsconfig.json`, `frontend/build.mjs`):**
+  Install once with `npm ci`. Run `npm run typecheck` (`tsc --noEmit`),
+  `npm run build` (`esbuild`), and `npm test` (`node --test` + `happy-dom`
+  rendering real Lit components). CI verifies both TypeScript typechecking and
+  that the committed `kraut-control-strategy.js` bundle matches `frontend/src/`.
 - **Climate Simulator ([tools/simulate_climate.py](../../tools/simulate_climate.py)):**
   Exercises the pure `engine/` closed-loop against coupled tent and lung-room
   thermodynamics without Home Assistant (`python -m tools.simulate_climate
@@ -62,11 +70,12 @@ make simulate    # run the standalone 24h coupled Growbox + Lung-Room physics si
 - **Handbook SVG Generator ([tools/generate_guide_svgs.mjs](../../tools/generate_guide_svgs.mjs)):**
   Renders the static handbook overview sheets in
   [docs/images/guide/](../images/guide) directly from
-  `custom_components/kraut_control/frontend/field_guide/svgs.js`. CI verifies
-  that generated SVGs stay in sync.
-- **Frontend JS Tests ([test_field_guide_js.mjs](../../tests/components/kraut_control/test_field_guide_js.mjs)):**
-  Zero-dependency Node `node:test` suite covering Field Guide physics
-  calculators, SVG builders, DOM-churn protection, and card rendering
+  `frontend/src/field_guide/svgs.ts`. CI verifies that generated SVGs stay in
+  sync.
+- **Frontend Unit Tests ([test_field_guide_js.mjs](../../tests/components/kraut_control/test_field_guide_js.mjs)):**
+  Node `node:test` + `happy-dom` suite covering Field Guide physics calculators,
+  SVG builders, real Lit Shadow-DOM rendering, XSS auto-escaping, zero-config WS
+  hydration, and dashboard/view/section strategies
   (`node --test tests/components/kraut_control/test_field_guide_js.mjs`).
 
 ## Automated Demo & README Screenshots

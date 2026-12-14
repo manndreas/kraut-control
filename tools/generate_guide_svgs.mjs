@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
  * Generate static Light/Dark-safe schematic SVG overview sheets under
- * docs/images/guide/ directly from frontend/field_guide/svgs.js
+ * docs/images/guide/ directly from frontend/src/field_guide/svgs.ts
  * (Single Source of Truth for all symptom illustrations).
  */
 
 import fs from "node:fs";
 import path from "node:path";
-import { renderSymptomSvg } from "../custom_components/kraut_control/frontend/field_guide/svgs.js";
+import { renderSymptomSvg } from "../frontend/src/field_guide/svgs.ts";
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const outDir = path.join(repoRoot, "docs/images/guide");

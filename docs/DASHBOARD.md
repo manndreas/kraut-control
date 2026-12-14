@@ -6,7 +6,9 @@ KrautControl includes a built-in Home Assistant `sections` dashboard strategy
 ## Architecture
 
 All dashboard generation runs in Python via WebSocket
-(`kraut_control/dashboard_config`), wrapped by a tiny static ES module served at
+(`kraut_control/dashboard_config`, `kraut_control/field_guide_config`, and
+`kraut_control/phase_tip`), paired with a single compact TypeScript + Lit
+`esbuild` frontend bundle served at
 `/kraut_control_static/kraut-control-strategy.js`:
 
 - **Multi-Tent Overview Tab:** Automatically appears as the first tab whenever
@@ -121,7 +123,64 @@ in any custom dashboard:
 Every time you add a growbox, irrigation zone, lung room, or curing jar, the
 dashboard updates itself automatically.
 
-## Option B — Export Editable YAML / JSON (Zero JS Resource Needed)
+## Option B — Modular View & Section Strategies in Your Own Dashboard
+
+KrautControl also registers native Home Assistant **View** and **Section**
+strategies under `custom:kraut-control`, so you can embed individual KrautControl
+tabs or modular sections directly into your own `sections` dashboards while
+keeping them live and capability-gated:
+
+### Single View Strategy
+
+```yaml
+views:
+  - strategy:
+      type: custom:kraut-control
+      view: growbox              # growbox | overview | lung_rooms | field_guide
+      growbox: Flower Tent 1     # optional when only 1 growbox is configured
+```
+
+### Single Section Strategy
+
+```yaml
+sections:
+  - strategy:
+      type: custom:kraut-control
+      growbox: Flower Tent 1     # optional when only 1 growbox is configured
+      section: phase_tip         # cockpit | canopy | lighting | airflow | irrigation | drying_curing | telemetry | phase_tip | activity | lung_room | field_guide
+```
+
+## Option C — Standalone Self-Hydrating Cards (Lovelace Card Picker)
+
+All three Lit custom cards register themselves in Home Assistant's visual **Add
+Card** picker (`window.customCards`) and hydrate their live configuration
+automatically via WebSocket:
+
+- **KrautControl Phase Tip (`custom:kraut-control-phase-tip-card`):** Displays
+  contextual phase targets, custom-recipe/offset deviations, substrate VWC
+  guidance, and handbook chapter links, refreshing live whenever the growbox
+  switches phases:
+
+  ```yaml
+  type: custom:kraut-control-phase-tip-card
+  growbox: Flower Tent 1         # optional when only 1 growbox is configured
+  show_header: true              # optional (default: true)
+  ```
+
+- **KrautControl Field Guide (`custom:kraut-control-field-guide-card`):**
+  Zero-config hydration for standalone placement on any dashboard:
+
+  ```yaml
+  type: custom:kraut-control-field-guide-card
+  initial_tab: calculators       # optional: diagnostics | calculators | targets | setup | chapters
+  growbox: Flower Tent 1         # optional pre-selected growbox
+  ```
+
+- **KrautControl Grow Report Download (`custom:kraut-control-report-download-card`):**
+  Authenticated 1-click browser downloads (`Markdown`, `JSON`, `CSV`) for any
+  growbox (`growbox` or `entity` optional when only 1 growbox exists).
+
+## Option D — Export Editable YAML / JSON (Zero JS Resource Needed)
 
 If you prefer a standard user-editable dashboard without registering a frontend
 resource:

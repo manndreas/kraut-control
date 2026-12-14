@@ -25,6 +25,7 @@ coverage.xml
 .venv-screenshots
 env/
 venv/
+node_modules/
 
 # Demo / screenshot runtime artifacts
 tools/demo_config/.storage/

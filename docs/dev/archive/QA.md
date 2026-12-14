@@ -20,7 +20,7 @@ Dokumentation der schrittweisen Q&A-Runde zur Home-Assistant-Integration `kraut_
    Wer im Field Guide nachschlägt (z. B. bei Blatt-Symptomen oder beim Prüfen der Zielwerte), will wissen, ob das eigene Zelt überhaupt nach Standard läuft. Wenn vor Wochen ein Temperatur-Offset (`+2 °C`), ein VPD-Offset, ein eigenes Phasen-Rezept (`phase_recipe`), eine andere Autoflower-Photoperiode (`20/4`) oder eigene Bewässerungspulse eingestellt wurden, macht ein direkter Vergleich *Empfehlung vs. aktiv konfiguriert* solche Abweichungen sofort sichtbar.
 2. **Schließt eine reale Lücke im aktuellen Stand:**
    - **Growbox-Cockpit ([`build_phase_tip_markdown`](../../../custom_components/kraut_control/frontend/field_guide.py)):** Zeigt in der Kopfzeile bereits die effektiven Zielwerte (`effective_targets`), kennzeichnet aber nicht, dass/wo sie vom Standardprofil abweichen — während die Bullet-Tipps darunter noch feste Standardzahlen nennen.
-   - **Field-Guide-Tab ([`build_field_guide_view`](../../../custom_components/kraut_control/frontend/field_guide.py) & [`kraut-control-field-guide-card.js`](../../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js)):** Zeigt trotz `Aktiv · <Zelt>`-Badge derzeit nur die eingebauten `PHASE_PROFILES` / `SUBSTRATE_PROFILES` (ohne Offsets, Custom Recipes oder abweichende Bewässerungspulse). Zudem werden `autoflower_hours_on`, `carbon_filter_installed` und `propagation_dome_used` aktuell in [`dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py) nur vom ersten konfigurierten Zelt (`first_entry`) übernommen.
+   - **Field-Guide-Tab ([`build_field_guide_view`](../../../custom_components/kraut_control/frontend/field_guide.py) & [`kraut-control-field-guide-card.js`](../../../frontend/src/cards/field-guide-card.ts)):** Zeigt trotz `Aktiv · <Zelt>`-Badge derzeit nur die eingebauten `PHASE_PROFILES` / `SUBSTRATE_PROFILES` (ohne Offsets, Custom Recipes oder abweichende Bewässerungspulse). Zudem werden `autoflower_hours_on`, `carbon_filter_installed` und `propagation_dome_used` aktuell in [`dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py) nur vom ersten konfigurierten Zelt (`first_entry`) übernommen.
 3. **Kein Rauschen bei Standard-Setups (Progressive Disclosure):**
    Da die Zusatzanzeige nur erscheint, wenn ein Wert wirklich abweicht, bleibt die Ansicht für Standard-Nutzer komplett unverändert und aufgeräumt.
 
@@ -41,7 +41,7 @@ Dokumentation der schrittweisen Q&A-Runde zur Home-Assistant-Integration `kraut_
 ### Empfohlene Umsetzung (Kurzskizze)
 
 - **Cockpit-Tipp ([`build_phase_tip_markdown`](../../../custom_components/kraut_control/frontend/field_guide.py)):** Effektive Ziele mit dem Basis-`PhaseProfile` vergleichen; bei Abweichung kompakt anzeigen (z. B. aktive Werte + Hinweis auf den Standardwert / das aktive Custom Recipe).
-- **Field-Guide-Tab ([`dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py) + [`kraut-control-field-guide-card.js`](../../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js)):** `active_entries` für alle Zelte (auch bei 1 Zelt) um tatsächlich abweichende Zielwerte inkl. Ursache anreichern und im *Targets*-Tab nur dann eine kompakte Gegenüberstellung anzeigen, wenn mindestens eine Abweichung vorliegt.
+- **Field-Guide-Tab ([`dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py) + [`kraut-control-field-guide-card.js`](../../../frontend/src/cards/field-guide-card.ts)):** `active_entries` für alle Zelte (auch bei 1 Zelt) um tatsächlich abweichende Zielwerte inkl. Ursache anreichern und im *Targets*-Tab nur dann eine kompakte Gegenüberstellung anzeigen, wenn mindestens eine Abweichung vorliegt.
 
 ---
 
@@ -117,7 +117,7 @@ Der Grund ist auch in Kapitel 08 ([`docs/guide/de/08-ernte-trocknung-und-curing.
 Aktuell taucht „60/60“ an vielen Stellen direkt in der Home-Assistant-UI auf (`Trocknung (60/60)` in Phasen-Auswahl, Bestätigungsdialogen, Cockpit-Tipp und Field-Guide-Tab), die Erklärung (`60 °F ≈ 15,5 °C / 60 % rF`) steht bisher aber nur im externen GitHub-Handbuch (Kapitel 08). Sinnvolle Stellen für eine kurze Inline-Erklärung direkt in der UI:
 
 1. **Cockpit-Phasen-Tipp ([`frontend/field_guide.py`](../../../custom_components/kraut_control/frontend/field_guide.py), `_PHASE_GUIDANCE[GrowthPhase.DRYING]`):** Im ersten Tipp direkt ein kurzer Klammerzusatz, z. B. *„Langsame `60/60`-Trocknung (US-Faustformel `60 °F ≈ 15,5 °C` / `60 % rF`, wohnraumtauglich auf `18–20 °C` & `55–60 % rF`)“*.
-2. **Field-Guide-Tab — Trocknungs-Checkliste & Kapitel-08-Kurzfassung ([`frontend/field_guide.py`](../../../custom_components/kraut_control/frontend/field_guide.py) & [`frontend/kraut-control-field-guide-card.js`](../../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js)):** Derselbe knappe Hinweis in der Checkliste sowie in der Kurzfassung von Kapitel 08, damit die Bedeutung direkt im Dashboard (und per Kapitel-Suche nach `60/60`) sichtbar ist.
+2. **Field-Guide-Tab — Trocknungs-Checkliste & Kapitel-08-Kurzfassung ([`frontend/field_guide.py`](../../../custom_components/kraut_control/frontend/field_guide.py) & [`frontend/kraut-control-field-guide-card.js`](../../../frontend/src/cards/field-guide-card.ts)):** Derselbe knappe Hinweis in der Checkliste sowie in der Kurzfassung von Kapitel 08, damit die Bedeutung direkt im Dashboard (und per Kapitel-Suche nach `60/60`) sichtbar ist.
 3. **Tech-Doku ([`docs/DRYING_AND_CURING.md`](../../DRYING_AND_CURING.md)):** Kurze Einordnung direkt in der Einleitung (Begriffsherkunft + warum KrautControl `18–20 °C` / `55–60 % rF` als Standard nutzt).
 
 ---
@@ -235,7 +235,7 @@ Der Use Case „Growbox im Schlaf- oder Wohnzimmer“ ist absolut typisch — im
 
 - **Kurze Rechenbeispiele pro Formel:** Zu jeder Gleichung ein 1–2-zeiliges Praxisbeispiel macht den Unterschied zwischen „trockener Formelsammlung“ und echtem „Aha!“-Erlebnis.
 - **GitHub-LaTeX nutzen:** GitHub rendert `$...$` / `$$...$$` nativ sauber; in der HA-Dashboard-Card (`CHAPTERS_QUICK`) reichen wie bei den anderen Kapiteln 3 prägnante Klartext-Bullets + Link zum Vollkapitel.
-- **Sync-Checkliste aus [`AGENTS.md`](../../../AGENTS.md) mitnehmen:** EN + DE strukturgleich (`docs/guide/{en,de}/10-*.md`), Kapitelübersicht in beiden `README.md`, `CHAPTERS` in [`frontend/field_guide.py`](../../../custom_components/kraut_control/frontend/field_guide.py), `CHAPTERS_QUICK` in [`frontend/kraut-control-field-guide-card.js`](../../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js) sowie [`test_field_guide.py`](../../../tests/components/kraut_control/test_field_guide.py) (`len(md_files)` + ggf. Konstanten-Sync-Check) und „Kraut“-Terminologie beachten.
+- **Sync-Checkliste aus [`AGENTS.md`](../../../AGENTS.md) mitnehmen:** EN + DE strukturgleich (`docs/guide/{en,de}/10-*.md`), Kapitelübersicht in beiden `README.md`, `CHAPTERS` in [`frontend/field_guide.py`](../../../custom_components/kraut_control/frontend/field_guide.py), `CHAPTERS_QUICK` in [`frontend/kraut-control-field-guide-card.js`](../../../frontend/src/cards/field-guide-card.ts) sowie [`test_field_guide.py`](../../../tests/components/kraut_control/test_field_guide.py) (`len(md_files)` + ggf. Konstanten-Sync-Check) und „Kraut“-Terminologie beachten.
 
 ---
 
@@ -426,7 +426,7 @@ Pro Growbox lassen sich beliebig viele separate **`irrigation_zone`-Subentries**
 
 ### Die besten (dezenten) Stellen
 
-1. **Kleine Fußzeile in der Field-Guide-Card ([`kraut-control-field-guide-card.js`](../../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js)) — beste Stelle in der UI:**
+1. **Kleine Fußzeile in der Field-Guide-Card ([`kraut-control-field-guide-card.js`](../../../frontend/src/cards/field-guide-card.ts)) — beste Stelle in der UI:**
    Ganz unten in der Card (oder speziell im Tab *Handbuch*) eine unaufdringliche Zeile in `--secondary-text-color` (`~0.78rem`), z. B.:
    *„KrautControl ist Open Source · Projekt freiwillig unterstützen: GitHub Sponsors · Ko-fi“*.
    Der Field Guide ist der redaktionelle Info-/Hilfe-Bereich — das eigentliche Growbox-Cockpit bleibt so zu 100 % ablenkungsfrei.
@@ -539,7 +539,7 @@ Trotz des Namens „Stabilität“ misst `_update_counters` in [`engine/controll
 
 **Antwort:**
 
-**Ja — das hat sogar sehr hohen Praxisnutzen, solange der Guide nicht zum zweiten Cockpit überladen wird.** Gerade weil die interaktive Card ([`kraut-control-field-guide-card.js`](../../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js)) bereits direkten Zugriff auf `this._hass` hat, lässt sich der Vergleich *Ist vs. Optimal* sehr elegant und sogar **echtzeit-live** umsetzen.
+**Ja — das hat sogar sehr hohen Praxisnutzen, solange der Guide nicht zum zweiten Cockpit überladen wird.** Gerade weil die interaktive Card ([`kraut-control-field-guide-card.js`](../../../frontend/src/cards/field-guide-card.ts)) bereits direkten Zugriff auf `this._hass` hat, lässt sich der Vergleich *Ist vs. Optimal* sehr elegant und sogar **echtzeit-live** umsetzen.
 
 ### 1. Was heute schon da ist — und wo die aktuellen Grenzen liegen
 
@@ -708,7 +708,7 @@ Damit das Activity Log ein echtes Highlight bleibt und weder den Benutzer noch d
 In [`docs/guide/en/README.md`](../../guide/en/README.md) und [`docs/guide/de/README.md`](../../guide/de/README.md) stehen aktuell nur **19 knappe Einzeiler** mitten auf der Startseite:
 
 - **Viele wichtige Begriffe aus UI, Handbuch und Tech-Docs fehlen komplett:** u. a. *Taupunkt / Taupunktabstand*, *Absolute Luftfeuchtigkeit (`g/m³`)*, *PAR / ePAR*, *Photoperiodisch vs. Autoflower*, *Genotyp / Phänotyp*, *Stomata*, *Transpiration*, *Apikaldominanz*, *LST / Topping / Mainlining*, *DIF*, *60/60*, *Case Hardening*, *Lockout*, *KAK/CEC*, *Cal-Mag*, *RO-/Osmosewasser*, *IPM*, *Botrytis*, *HLVd*, *Tacoing*, *KWL*, *Pulse & Soak*, *Pre-Dark Purge*, *Advisor-Modus* und *Manual Hold*.
-- **In Home Assistant selbst noch gar nicht durchsuchbar:** In [`kraut-control-field-guide-card.js`](../../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js) gibt es aktuell noch kein Glossar — wer in HA über einen Fachbegriff stolpert, muss erst nach GitHub wechseln.
+- **In Home Assistant selbst noch gar nicht durchsuchbar:** In [`kraut-control-field-guide-card.js`](../../../frontend/src/cards/field-guide-card.ts) gibt es aktuell noch kein Glossar — wer in HA über einen Fachbegriff stolpert, muss erst nach GitHub wechseln.
 
 ### 2. Wie ein richtiges Glossar ideal aufgebaut wird
 
@@ -717,7 +717,7 @@ In [`docs/guide/en/README.md`](../../guide/en/README.md) und [`docs/guide/de/REA
 3. **Prominente Verlinkung ohne Doppelpflege:**
    - Den bisherigen 19-Zeilen-Block in `docs/guide/{en,de}/README.md` durch einen klaren Link auf das eigenständige Glossar ersetzen (Single Source of Truth) und das Glossar in der Kapitel-Fußzeile (`📖 Glossar`) verlinken.
 4. **Direkt im Dashboard durchsuchbar (ohne Tab-Überladung):**
-   - Im bestehenden *Handbuch*-Tab der [`kraut-control-field-guide-card.js`](../../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js) lässt sich das Glossar über einen kleinen Umschalter (*Kapitel | Glossar*) oder direkt über das bestehende Suchfeld durchsuchbar machen — so bleibt die mobile Tab-Leiste bei 4 Tabs und Einsteiger können jeden Begriff direkt in HA nachschlagen.
+   - Im bestehenden *Handbuch*-Tab der [`kraut-control-field-guide-card.js`](../../../frontend/src/cards/field-guide-card.ts) lässt sich das Glossar über einen kleinen Umschalter (*Kapitel | Glossar*) oder direkt über das bestehende Suchfeld durchsuchbar machen — so bleibt die mobile Tab-Leiste bei 4 Tabs und Einsteiger können jeden Begriff direkt in HA nachschlagen.
 5. **Test-Parität:** In [`test_field_guide.py`](../../../tests/components/kraut_control/test_field_guide.py) prüfen, dass EN- und DE-Glossar synchron bleiben und keine unzulässigen Begriffe oder kaputten Links enthalten.
 
 ---
@@ -765,7 +765,7 @@ In [`docs/guide/en/README.md`](../../guide/en/README.md) und [`docs/guide/de/REA
 
 **Antwort:**
 
-**Gezielt 2 (maximal 3) weitere physikalisch saubere Rechner sind sehr sinnvoll — mehr wäre Überladung.** Im *Calculators*-Tab von [`kraut-control-field-guide-card.js`](../../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js) existieren bisher zwei starke Rechner (*PPFD ↔ DLI* und *Leaf VPD & Taupunkt*).
+**Gezielt 2 (maximal 3) weitere physikalisch saubere Rechner sind sehr sinnvoll — mehr wäre Überladung.** Im *Calculators*-Tab von [`kraut-control-field-guide-card.js`](../../../frontend/src/cards/field-guide-card.ts) existieren bisher zwei starke Rechner (*PPFD ↔ DLI* und *Leaf VPD & Taupunkt*).
 
 ### 1. Die sinnvollsten neuen Rechner (hoher Alltagsnutzen, 100 % markenunabhängig)
 
@@ -805,7 +805,7 @@ Maximal `4` Rechner-Karten insgesamt (sauberes `2×2`-Grid auf Desktop oder komp
 
 ### 1. Lücken im aktuellen Stand (Triage-Card vs. Kapitel 07)
 
-Der Abgleich zwischen `TRIAGE_ZONES` ([`kraut-control-field-guide-card.js`](../../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js)) und Kapitel 07 ([`07-diagnose-schaedlinge-und-ipm.md`](../../guide/de/07-diagnose-schaedlinge-und-ipm.md)) zeigt zwei klare Gruppen fehlender Alltagsklassiker:
+Der Abgleich zwischen `TRIAGE_ZONES` ([`kraut-control-field-guide-card.js`](../../../frontend/src/cards/field-guide-card.ts)) und Kapitel 07 ([`07-diagnose-schaedlinge-und-ipm.md`](../../guide/de/07-diagnose-schaedlinge-und-ipm.md)) zeigt zwei klare Gruppen fehlender Alltagsklassiker:
 
 - **Bereits in Kapitel 07 beschrieben, aber in der interaktiven Triage-Card noch fehlend:**
   1. **Wurzelfäule (*Pythium*)** — plötzliches Welken bei Licht trotz feuchtem Substrat, braune/schleimige Wurzeln (besonders wichtig für Coco/Hydro/DWC).
@@ -861,7 +861,7 @@ Zusätzlich zu den ~8–10 fehlenden Klassikern bringt eine knappe 1-Zeilen-Rubr
 1. **Kein falscher Fotorealismus:** Für Blattmuster, Haltung und Oberflächen-Schädlinge sind SVGs top. Bei schwer visualisierbaren Problemen (z. B. *HLVd*, mikroskopische *Weichhautmilben* oder *Botrytis* tief in einer Blüte) lieber eine ehrliche **Schema-/Lupen- bzw. Querschnitts-Grafik** nutzen — plus eine kurze Unterzeile *„Schematische Darstellung — echte Symptome variieren je nach Sorte und Stadium“*.
 2. **Dark- & Light-Mode-Tauglichkeit:** Keine harten schwarzen Linien, die im HA-Dark-Mode verschwinden — entweder neutrale, auf beiden Hintergründen lesbare Farben mit eigener dezenter Kachel-Fläche oder CSS-Variablen (`var(--primary-text-color)`) im Shadow DOM der Card.
 3. **Modularer SVG-Generator statt 25 Einzelzeichnungen (einheitlicher Stil & minimaler Pflegeaufwand):**
-   - Eine gemeinsame stilisierte Grund-Blattform (plus 2–3 kleine Zusatz-Silhouetten für Seitenansicht/Blüte/Pflanzenzonen) kombiniert mit wiederverwendbaren Symptom-Layern (Adern, Randnekrose, Rostpunkte, Spitzenbrand, Belag, Saugpunkte) ergibt einen **100 % konsistenten Lehrbuch-Stil** bei minimaler Dateigröße (`~8–12 KB`) und ohne Build-Step in [`kraut-control-field-guide-card.js`](../../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js).
+   - Eine gemeinsame stilisierte Grund-Blattform (plus 2–3 kleine Zusatz-Silhouetten für Seitenansicht/Blüte/Pflanzenzonen) kombiniert mit wiederverwendbaren Symptom-Layern (Adern, Randnekrose, Rostpunkte, Spitzenbrand, Belag, Saugpunkte) ergibt einen **100 % konsistenten Lehrbuch-Stil** bei minimaler Dateigröße (`~8–12 KB`) und ohne Build-Step in [`kraut-control-field-guide-card.js`](../../../frontend/src/cards/field-guide-card.ts).
    - Optional lassen sich daraus auch statische SVGs unter `docs/images/guide/` für die Markdown-Kapitel `05` und `07` (auf GitHub) erzeugen.
 
 ---
@@ -949,7 +949,7 @@ Zusätzlich zu den ~8–10 fehlenden Klassikern bringt eine knappe 1-Zeilen-Rubr
 ### 1. Warum *lokale* JSON-Assets besser sind als Inline-Text oder Remote-CDNs
 
 - **Warum nicht alles direkt in JS/Python einbetten?**
-  Aktuell sind `en` und `de` hart in [`dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py), [`field_guide.py`](../../../custom_components/kraut_control/frontend/field_guide.py) und [`kraut-control-field-guide-card.js`](../../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js) kodiert. Bei 10 Sprachen (`ar, de, en, es, fr, it, pl, pt, tr, uk`) würde die JS-Card von ~`75 KB` auf `300+ KB` anschwellen — und jeder Browser würde 9 ungenutzte Sprachen mitladen.
+  Aktuell sind `en` und `de` hart in [`dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py), [`field_guide.py`](../../../custom_components/kraut_control/frontend/field_guide.py) und [`kraut-control-field-guide-card.js`](../../../frontend/src/cards/field-guide-card.ts) kodiert. Bei 10 Sprachen (`ar, de, en, es, fr, it, pl, pt, tr, uk`) würde die JS-Card von ~`75 KB` auf `300+ KB` anschwellen — und jeder Browser würde 9 ungenutzte Sprachen mitladen.
 - **Warum keine Remote-Assets (z. B. von GitHub Raw / CDN nachladen)?**
   Das würde das Kernversprechen **„100 % lokal & offline“** brechen und in abgeschotteten Smart-Home-VLANs oder bei GitHub-Störungen fehlschlagen.
 - **Warum nicht in Home Assistants `strings.json` / `translations/*.json` stopfen?**

@@ -113,7 +113,7 @@ Sammlung aller **offenen Fragen & Entscheidungen** zum schrittweisen Abarbeiten.
 
 - **Aufwand / Risiko:** `S` / `Niedrig` · **Bezug:** [QA.md #19](../QA.md#19-ein-richtiges-eigenständiges-glossar-statt-nur-eines-abschnitts-in-der-guide-readme)
 - [x] `docs/guide/en/glossary.md` & `docs/guide/de/glossar.md` (~`45–60` zentrale Begriffe inkl. Kapitel-Links) erstellen; alten 19-Zeilen-Block in `docs/guide/{en,de}/README.md` durch Link ersetzen und Kapitel-Fußzeilen verlinken.
-- [x] Glossar im *Handbuch*-Tab von [`kraut-control-field-guide-card.js`](../../../../custom_components/kraut_control/frontend/kraut-control-field-guide-card.js) durchsuchbar machen (*Kapitel | Glossar*-Umschalter, weiter 4 Top-Level-Tabs) und EN/DE-Parität in `test_field_guide.py` absichern.
+- [x] Glossar im *Handbuch*-Tab von [`kraut-control-field-guide-card.js`](../../../../frontend/src/cards/field-guide-card.ts) durchsuchbar machen (*Kapitel | Glossar*-Umschalter, weiter 4 Top-Level-Tabs) und EN/DE-Parität in `test_field_guide.py` absichern.
 
 ### 3.2 Diagnose-Triage ausbauen (`#16`)
 

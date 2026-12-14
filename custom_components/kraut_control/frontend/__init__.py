@@ -22,26 +22,37 @@ from ..const import (
     DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
     DOMAIN,
     FRONTEND_FIELD_GUIDE_LOCALE_URL,
-    FRONTEND_FIELD_GUIDE_MODULES_URL,
     FRONTEND_FIELD_GUIDE_STATIC_URL,
     FRONTEND_STATIC_URL,
     WS_TYPE_DASHBOARD_CONFIG,
+    WS_TYPE_FIELD_GUIDE_CONFIG,
+    WS_TYPE_PHASE_TIP,
 )
-from .dashboard import build_dashboard_config, export_dashboard_yaml, status_tile_color
+from .dashboard import (
+    build_dashboard_config,
+    build_field_guide_payload,
+    build_phase_tip_response,
+    build_section_config,
+    build_view_config,
+    export_dashboard_yaml,
+    status_tile_color,
+)
 
 __all__ = [
     "KrautControlLovelaceDashboard",
     "async_setup_frontend",
     "async_sync_sidebar_dashboard",
     "build_dashboard_config",
+    "build_field_guide_payload",
+    "build_phase_tip_response",
+    "build_section_config",
+    "build_view_config",
     "export_dashboard_yaml",
     "status_tile_color",
 ]
 
 _FRONTEND_DIR = Path(__file__).resolve().parent
 _JS_FILE = _FRONTEND_DIR / "kraut-control-strategy.js"
-_FIELD_GUIDE_JS_FILE = _FRONTEND_DIR / "kraut-control-field-guide-card.js"
-_FIELD_GUIDE_MODULES_DIR = _FRONTEND_DIR / "field_guide"
 _FIELD_GUIDE_LOCALE_DIR = _FRONTEND_DIR.parent / "locale" / "field_guide"
 _REGISTERED_KEY = "kraut_control_frontend_registered"
 _MANIFEST_VERSION = str(
@@ -98,6 +109,35 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
             {
                 vol.Required("type"): WS_TYPE_DASHBOARD_CONFIG,
                 vol.Optional("language"): str,
+                vol.Optional("view"): str,
+                vol.Optional("section"): str,
+                vol.Optional("growbox"): str,
+                vol.Optional("room"): str,
+            }
+        ),
+    )
+    websocket_api.async_register_command(
+        hass,
+        WS_TYPE_FIELD_GUIDE_CONFIG,
+        _ws_handle_field_guide_config,
+        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+            {
+                vol.Required("type"): WS_TYPE_FIELD_GUIDE_CONFIG,
+                vol.Optional("language"): str,
+                vol.Optional("growbox"): str,
+            }
+        ),
+    )
+    websocket_api.async_register_command(
+        hass,
+        WS_TYPE_PHASE_TIP,
+        _ws_handle_phase_tip,
+        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+            {
+                vol.Required("type"): WS_TYPE_PHASE_TIP,
+                vol.Optional("language"): str,
+                vol.Optional("growbox"): str,
+                vol.Optional("entity_id"): str,
             }
         ),
     )
@@ -112,12 +152,7 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
                 ),
                 StaticPathConfig(
                     FRONTEND_FIELD_GUIDE_STATIC_URL,
-                    str(_FIELD_GUIDE_JS_FILE),
-                    cache_headers=False,
-                ),
-                StaticPathConfig(
-                    FRONTEND_FIELD_GUIDE_MODULES_URL,
-                    str(_FIELD_GUIDE_MODULES_DIR),
+                    str(_JS_FILE),
                     cache_headers=False,
                 ),
                 StaticPathConfig(
@@ -214,13 +249,76 @@ async def async_sync_sidebar_dashboard(
             frontend.async_remove_panel(hass, DASHBOARD_URL_PATH)
 
 
+def _clean_opt_str(value: Any) -> str | None:
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
 @callback
 def _ws_handle_dashboard_config(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Serve the dynamically generated Lovelace ``sections`` configuration."""
-    raw_lang = msg.get("language")
-    language = raw_lang if isinstance(raw_lang, str) and raw_lang.strip() else None
+    """Serve full dashboard, single view, or single section Lovelace configuration."""
+    language = _clean_opt_str(msg.get("language"))
+    growbox = _clean_opt_str(msg.get("growbox"))
+    if (section := _clean_opt_str(msg.get("section"))) is not None:
+        room = _clean_opt_str(msg.get("room"))
+        connection.send_result(
+            msg["id"],
+            build_section_config(
+                hass,
+                section=section,
+                growbox=growbox,
+                room=room,
+                language=language,
+            ),
+        )
+        return
+    if (view := _clean_opt_str(msg.get("view"))) is not None:
+        connection.send_result(
+            msg["id"],
+            build_view_config(
+                hass,
+                view=view,
+                growbox=growbox,
+                language=language,
+            ),
+        )
+        return
     connection.send_result(msg["id"], build_dashboard_config(hass, language=language))
+
+
+@callback
+def _ws_handle_field_guide_config(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Serve live hydration config for standalone ``custom:kraut-control-field-guide-card``."""
+    connection.send_result(
+        msg["id"],
+        build_field_guide_payload(
+            hass,
+            language=_clean_opt_str(msg.get("language")),
+            growbox=_clean_opt_str(msg.get("growbox")),
+        ),
+    )
+
+
+@callback
+def _ws_handle_phase_tip(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Serve live contextual phase tips for ``custom:kraut-control-phase-tip-card``."""
+    connection.send_result(
+        msg["id"],
+        build_phase_tip_response(
+            hass,
+            language=_clean_opt_str(msg.get("language")),
+            growbox=_clean_opt_str(msg.get("growbox")),
+            entity_id=_clean_opt_str(msg.get("entity_id")),
+        ),
+    )
