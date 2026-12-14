@@ -236,10 +236,28 @@
   "advisor": {
     "tiers": {
       "none": "Not configured",
-      "passive": "Passive / Monitor only",
+      "passive": "Monitor only",
       "on_off": "On / Off",
       "stepped": "Stepped",
-      "variable": "Variable / Dimmable"
+      "variable": "Variable / Loop"
+    },
+    "importance": {
+      "core": "★ Core",
+      "high": "● High",
+      "situational": "◐ Situational",
+      "optional": "○ Optional",
+      "not_needed": "— Not needed"
+    },
+    "stages": {
+      "monitoring": "Basic Monitoring",
+      "starter": "Starter Autopilot",
+      "precision": "Precision Autopilot",
+      "full": "Full Autopilot"
+    },
+    "row_status": {
+      "not_needed": "Not needed for this phase",
+      "room_ok": "Not needed for your room ✓",
+      "bottleneck": "Bottleneck detected — see recommendation"
     },
     "subsystems": {
       "light": "Grow light",
@@ -255,6 +273,8 @@
     },
     "ui": {
       "section_heading": "My Setup & Hardware Advisor",
+      "stage_label": "Setup stage",
+      "col_importance": "Importance",
       "col_subsystem": "Subsystem",
       "col_tier": "Control tier",
       "col_details": "Details",

@@ -733,3 +733,168 @@ def test_setup_advisor_uis_circulation_and_auto_power_details(hass: HomeAssistan
     assert caps["circulation"].tier == TIER_VARIABLE
     assert any(d.key == "controller_guard" for d in caps["circulation"].details)
     assert any(d.key == "power_kwh" for d in caps["safety_sensors"].details)
+
+
+def test_setup_advisor_two_axis_tiers_drying_phase_stages_and_72h_coupling(
+    hass: HomeAssistant,
+) -> None:
+    """Verify T0-T4 tiers, 10-step UIS classification, drying-tent importance, stages & 72h status."""
+    from custom_components.kraut_control.setup_advisor import (
+        ADVISOR_STATUS_BOTTLENECK,
+        ADVISOR_STATUS_NOT_NEEDED,
+        ADVISOR_STATUS_ROOM_OK,
+        IMPORTANCE_CORE,
+        IMPORTANCE_HIGH,
+        IMPORTANCE_NOT_NEEDED,
+        IMPORTANCE_OPTIONAL,
+        IMPORTANCE_SITUATIONAL,
+        STAGE_FULL,
+        STAGE_MONITORING,
+        STAGE_PRECISION,
+        STAGE_STARTER,
+        serialize_setup_advisor_reports,
+    )
+
+    # 10-step AC Infinity UIS number entity (0..10 step 1) -> T3 Stepped; 0..100 -> T4 Variable
+    hass.states.async_set("number.uis_exh", "4", {"min": 0, "max": 10, "step": 1})
+    hass.states.async_set("number.pwm_led", "80", {"min": 0, "max": 100, "step": 1})
+    hass.states.async_set("light.onoff_bulb", "on", {"supported_color_modes": ["onoff"]})
+
+    # 1) Monitoring-only tent (sensors only) -> STAGE_MONITORING
+    mon_entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="Monitor Tent",
+        data={
+            CONF_NAME: "Monitor Tent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+        },
+    )
+    rep_mon = evaluate_setup_advisor(
+        hass,
+        mon_entry,
+        unmet_demand=UnmetDemandCounters(observed_hours=10.0),
+        active_phase=GrowthPhase.EARLY_VEG,
+    )
+    assert rep_mon.setup_stage == STAGE_MONITORING
+
+    # 2) Starter tent (on/off light only) -> STAGE_STARTER
+    starter_entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="Starter Tent",
+        data={
+            CONF_NAME: "Starter Tent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_GROW_LIGHT: "light.onoff_bulb",
+        },
+    )
+    rep_starter = evaluate_setup_advisor(
+        hass,
+        starter_entry,
+        unmet_demand=UnmetDemandCounters(observed_hours=10.0),
+        active_phase=GrowthPhase.EARLY_VEG,
+    )
+    assert rep_starter.setup_stage == STAGE_STARTER
+
+    # 3) Precision tent (0-100 PWM LED = T4, 10-step UIS exhaust = T3) after 72h with no cooling/heat
+    #    bottlenecks -> STAGE_PRECISION, sorted by importance, and room_ok on unneeded situational rows
+    prec_entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="Precision Tent",
+        data={
+            CONF_NAME: "Precision Tent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_GROW_LIGHT: "number.pwm_led",
+            CONF_EXHAUST_FAN: "number.uis_exh",
+        },
+    )
+    rep_prec = evaluate_setup_advisor(
+        hass,
+        prec_entry,
+        unmet_demand=UnmetDemandCounters(observed_hours=96.0, unmet_dehumidify_hours=20.0),
+        active_phase=GrowthPhase.LATE_FLOWER,
+        status_entity_id="sensor.precision_tent_controller_status",
+    )
+    assert rep_prec.setup_stage == STAGE_PRECISION
+    by_key = {c.key: c for c in rep_prec.capabilities}
+    assert by_key["light"].tier == TIER_VARIABLE
+    assert by_key["light"].tier_code == "T4"
+    assert by_key["exhaust"].tier == TIER_STEPPED
+    assert by_key["exhaust"].tier_code == "T3"
+    assert by_key["dehumidification"].advisor_status == ADVISOR_STATUS_BOTTLENECK
+    assert by_key["dehumidification"].recommendation_code == "add_dehumidifier"
+    assert by_key["heating"].advisor_status == ADVISOR_STATUS_ROOM_OK
+    assert by_key["cooling"].advisor_status == ADVISOR_STATUS_ROOM_OK
+    # Verify importance ordering: core -> high -> situational -> optional
+    imp_seq = [c.importance for c in rep_prec.capabilities]
+    assert imp_seq == [
+        IMPORTANCE_CORE,
+        IMPORTANCE_CORE,
+        IMPORTANCE_CORE,
+        IMPORTANCE_CORE,
+        IMPORTANCE_HIGH,
+        IMPORTANCE_HIGH,
+        IMPORTANCE_SITUATIONAL,
+        IMPORTANCE_SITUATIONAL,
+        IMPORTANCE_SITUATIONAL,
+        IMPORTANCE_OPTIONAL,
+    ]
+    serialized = serialize_setup_advisor_reports([rep_prec], locales=("en", "de"))
+    assert serialized[0]["setup_stage"] == STAGE_PRECISION
+    assert serialized[0]["status_entity_id"] == "sensor.precision_tent_controller_status"
+    assert serialized[0]["i18n"]["de"]["setup_stage_label"] == "Präzisions-Autopilot"
+    assert serialized[0]["i18n"]["en"]["setup_stage_label"] == "Precision Autopilot"
+    md = format_setup_advisor_markdown([rep_prec], language="de")
+    assert "Präzisions-Autopilot" in md
+    assert "T3 · Mehrstufig" in md
+    assert "Für deinen Raum nicht nötig ✓" in md
+
+    # 4) Drying tent WITHOUT grow light or irrigation -> marked not_needed at bottom, still STAGE_FULL!
+    dry_entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="Drying Tent",
+        data={
+            CONF_NAME: "Drying Tent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_EXHAUST_FAN: "number.uis_exh",
+            CONF_DEHUMIDIFIER: "switch.dehum",
+        },
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Basement",
+                "unique_id": "lung_room:basement",
+                "data": MappingProxyType(
+                    {
+                        CONF_ROOM_NAME: "Basement",
+                        CONF_ROOM_TEMP_SENSORS: ["sensor.rt"],
+                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rh"],
+                    }
+                ),
+            }
+        ],
+    )
+    rep_dry = evaluate_setup_advisor(
+        hass,
+        dry_entry,
+        unmet_demand=UnmetDemandCounters(observed_hours=80.0),
+        active_phase=GrowthPhase.DRYING,
+    )
+    assert rep_dry.setup_stage == STAGE_FULL
+    dry_by_key = {c.key: c for c in rep_dry.capabilities}
+    assert dry_by_key["light"].importance == IMPORTANCE_NOT_NEEDED
+    assert dry_by_key["light"].advisor_status == ADVISOR_STATUS_NOT_NEEDED
+    assert dry_by_key["irrigation"].importance == IMPORTANCE_NOT_NEEDED
+    assert dry_by_key["irrigation"].advisor_status == ADVISOR_STATUS_NOT_NEEDED
+    assert [c.key for c in rep_dry.capabilities[-2:]] == ["light", "irrigation"]

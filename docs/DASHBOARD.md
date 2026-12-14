@@ -47,16 +47,21 @@ All dashboard generation runs in Python via WebSocket
   `ai_task.*` entity is linked in Options,
   2×2 calculator grid covering PPFD↔DLI with reverse-DLI,
   Leaf-VPD/dew-point, Night-Spike & `g/m³` air-exchange feasibility, and
-  EC↔PPM + tap/RO water mixing, live `hass.states`-backed *Actual vs. Target*
-  comparisons across all tents with a multi-tent selector, symptom-matched live
-  diagnostics context, live-highlighted phase/substrate matrices with active
-  tent override callouts and a quick `60/60` drying & curing checklist,
-  searchable 11-chapter summary + 54-term glossary linking to the full
-  [English](./guide/en/README.md) and [German](./guide/de/README.md) handbook,
-  and live `EN | DE` toggle) alongside a **My Setup & Hardware Advisor**
-  section summarizing every growbox's 10-subsystem control tier and
-  telemetry-backed, brand-neutral upgrade recommendations (after a 72-hour
-  warmup window, plus immediate `P0` leak-sensor safety reminders).
+  EC↔PPM + tap/RO water mixing (automatically pre-filled and synced live with
+  the active tent until you drag a slider to simulate, with a discreet reset
+  button back to live values), live `hass.states`-backed *Actual vs. Target*
+  comparisons across all tents with a multi-tent selector, color-coded
+  multi-tent phase progression and multi-zone VWC corridor charts with named
+  legends, symptom-matched live diagnostics context, live-highlighted
+  phase/substrate matrices with active tent override callouts and a quick
+  `60/60` drying & curing checklist, searchable 11-chapter summary + 54-term
+  glossary linking to the full [English](./guide/en/README.md) and
+  [German](./guide/de/README.md) handbook, and live `EN | DE` toggle) alongside
+  a 2-axis **My Setup & Hardware Advisor** tab (compact `T0`–`T4` control-tier
+  legend, phase-aware subsystem importance sorting, honest qualitative setup
+  stage badge, 72-hour room-fit / bottleneck links per row, immediate `P0`
+  leak-sensor reminders, and authenticated 1-click interim/final grow-report
+  downloads in `Markdown`, `JSON`, or `CSV`).
 
 ## Zero-Setup Sidebar Dashboard (Default)
 
@@ -78,8 +83,10 @@ your first growbox is set up — no YAML copy-pasting required.
   conditional `visibility` so your screen stays clean during normal operation.
 - The **Run Telemetry & Energy** section includes confirmation-protected
   **Finish run (Drying)**, **Finish drying (Curing)**, and **Start new run**
-  buttons with phase-aware visibility so you can complete a harvest or start
-  the next cycle directly from the dashboard without accidental resets.
+  buttons with phase-aware visibility plus an authenticated 1-click **Download
+  Grow Report** card (`Markdown`, `JSON`, or `CSV` for the current interim run,
+  latest finished run, or all runs directly in the browser without exposing
+  public files under `www/`).
 - If you prefer to hide the automatic sidebar entry, toggle **Show KrautControl
   dashboard in Home Assistant sidebar** off under **Configure → Control, Leaf
   VPD & Quiet Hours** (with multiple growboxes, disable it on all growboxes to

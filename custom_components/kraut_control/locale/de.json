@@ -236,10 +236,28 @@
   "advisor": {
     "tiers": {
       "none": "Nicht vorhanden",
-      "passive": "Passiv / Nur Messung",
+      "passive": "Nur Messung",
       "on_off": "An / Aus",
-      "stepped": "Stufen",
-      "variable": "Stufenlos dimmbar"
+      "stepped": "Mehrstufig",
+      "variable": "Stufenlos / Regelkreis"
+    },
+    "importance": {
+      "core": "★ Kern",
+      "high": "● Hoch",
+      "situational": "◐ Bedarf",
+      "optional": "○ Komfort",
+      "not_needed": "— Nicht benötigt"
+    },
+    "stages": {
+      "monitoring": "Basis-Monitoring",
+      "starter": "Starter-Autopilot",
+      "precision": "Präzisions-Autopilot",
+      "full": "Voll-Autopilot"
+    },
+    "row_status": {
+      "not_needed": "In dieser Phase nicht benötigt",
+      "room_ok": "Für deinen Raum nicht nötig ✓",
+      "bottleneck": "Engpass erkannt — siehe Empfehlung"
     },
     "subsystems": {
       "light": "Beleuchtung",
@@ -255,6 +273,8 @@
     },
     "ui": {
       "section_heading": "Mein Setup & Hardware-Empfehlungen",
+      "stage_label": "Setup-Stufe",
+      "col_importance": "Wichtigkeit",
       "col_subsystem": "Fähigkeit",
       "col_tier": "Regelungsstufe",
       "col_details": "Details",

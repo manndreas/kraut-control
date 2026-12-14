@@ -525,6 +525,7 @@ def build_dashboard_config(
                 e,
                 unmet_demand=e.runtime_data.coordinator.stored_state.counters.unmet_demand,
                 active_phase=e.runtime_data.coordinator.stored_state.active_phase,
+                status_entity_id=_lookup_entity_id(entity_reg, e.entry_id, "status"),
             )
             for e in guide_entries
         ]
@@ -1784,6 +1785,7 @@ def _build_run_telemetry_section(
     *,
     name: str,
     labels: dict[str, str],
+    language: str,
 ) -> dict[str, Any] | None:
     """Build Run Progress, Energy Telemetry & Confirmation-Protected Lifecycle buttons."""
     telemetry_cards: list[dict[str, Any]] = []
@@ -1894,6 +1896,16 @@ def _build_run_telemetry_section(
                     },
                 },
             ]
+        )
+    if (status_eid := _lookup_entity_id(entity_reg, entry.entry_id, "status")) is not None:
+        telemetry_cards.append(
+            {
+                "type": "custom:kraut-control-report-download-card",
+                "entity": status_eid,
+                "name": name,
+                "language": language,
+                "grid_options": {"columns": "full", "rows": "auto"},
+            }
         )
     if not telemetry_cards:
         return None
@@ -2041,7 +2053,9 @@ def _build_growbox_view(
         _build_airflow_section(entity_reg, entry, labels=labels),
         _build_irrigation_section(entity_reg, entry, labels=labels),
         _build_drying_and_curing_section(entity_reg, entry, labels=labels),
-        _build_run_telemetry_section(entity_reg, entry, name=name, labels=labels),
+        _build_run_telemetry_section(
+            entity_reg, entry, name=name, labels=labels, language=language
+        ),
         _build_field_guide_tip_section(entry, language=language),
         _build_activity_log_section(
             entity_reg,
