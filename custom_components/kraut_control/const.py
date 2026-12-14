@@ -176,12 +176,6 @@ CAMERA_VIEW_AUTO: Final = "auto"
 CAMERA_VIEW_LIVE: Final = "live"
 CAMERA_VIEW_OPTIONS: Final = (CAMERA_VIEW_AUTO, CAMERA_VIEW_LIVE)
 DEFAULT_CAMERA_VIEW: Final = CAMERA_VIEW_AUTO
-CONF_CAMERA_CARD_TYPE: Final = "camera_card_type"
-CAMERA_CARD_PICTURE_ENTITY: Final = "picture_entity"
-CAMERA_CARD_WEBRTC: Final = "webrtc_camera"
-CAMERA_CARD_TYPE_OPTIONS: Final = (CAMERA_CARD_PICTURE_ENTITY, CAMERA_CARD_WEBRTC)
-DEFAULT_CAMERA_CARD_TYPE: Final = CAMERA_CARD_PICTURE_ENTITY
-CONF_CAMERA_STREAM_URL: Final = "camera_stream_url"
 CONF_CAMERA_SNAPSHOTS_PER_DAY: Final = "camera_snapshots_per_day"
 DEFAULT_CAMERA_SNAPSHOTS_PER_DAY: Final = 0
 CAMERA_SNAPSHOTS_PER_DAY_OPTIONS: Final = ("0", "1", "2")
@@ -220,6 +214,9 @@ CONF_MAX_ROOM_VENTILATION_PCT: Final = "max_room_ventilation_pct"
 CONF_STANDBY_RELEASE_POLICY: Final = "standby_release_policy"
 CONF_STANDBY_BASELINE_PRESET: Final = "standby_baseline_preset"
 CONF_STANDBY_BASELINE_FAN_PCT: Final = "standby_baseline_fan_pct"
+SECTION_LUNG_ROOM_VENTILATION: Final = "lung_room_ventilation"
+SECTION_LUNG_ROOM_APPLIANCES: Final = "lung_room_appliances"
+SECTION_LUNG_ROOM_LIMITS: Final = "lung_room_limits"
 SECTION_LUNG_ROOM_QUIET_HOURS: Final = "lung_room_quiet_hours"
 CONF_LUNG_ROOM_QUIET_HOURS_ENABLED: Final = "lung_room_quiet_hours_enabled"
 CONF_LUNG_ROOM_QUIET_HOURS_START: Final = "lung_room_quiet_hours_start"
@@ -232,6 +229,8 @@ DEFAULT_STANDBY_BASELINE_PRESET: Final = "low"
 DEFAULT_STANDBY_BASELINE_FAN_PCT: Final = 25.0
 
 # Subentry: Irrigation Zone
+SECTION_IRRIGATION_SCHEDULE: Final = "irrigation_schedule"
+SECTION_IRRIGATION_SENSORS: Final = "irrigation_sensors"
 CONF_ZONE_NAME: Final = "zone_name"
 CONF_IRRIGATION_ACTUATOR: Final = "irrigation_actuator"
 CONF_SUBSTRATE_TYPE: Final = "substrate_type"
@@ -262,6 +261,8 @@ DEFAULT_MIN_WATER_TEMP_C: Final = 16.0
 DEFAULT_MAX_WATER_TEMP_C: Final = 24.0
 
 # Subentry: Custom Phase Recipe
+SECTION_RECIPE_TEMPERATURES: Final = "recipe_temperatures"
+SECTION_RECIPE_HUMIDITY_VPD: Final = "recipe_humidity_vpd"
 CONF_RECIPE_NAME: Final = "recipe_name"
 CONF_BASE_PHASE: Final = "base_phase"
 CONF_PHOTOPERIOD_HOURS_ON: Final = "photoperiod_hours_on"

@@ -107,19 +107,21 @@ stress during flowering dark periods.
   commands when all tents enter Standby) or **Apply baseline ventilation
   state** (e.g. Meltem `low` or `25%`).
 
-## 6. WebRTC & `go2rtc` Tent Cameras
+## 6. Native Home Assistant & `go2rtc` Tent Cameras
 
-- **Native HA WebRTC:** Select your `camera.*` entity under **Configure →
-  Camera, WebRTC & Timelapse** and switch **Dashboard camera view mode** to
-  **Live stream**.
-- **AlexxIT `custom:webrtc-camera`:** Select **AlexxIT WebRTC card** as
-  **Dashboard camera card type** and optionally provide an RTSP URL or `go2rtc`
-  stream name.
-- **Daily snapshots + timelapse on `go2rtc`:** Add a Home Assistant **Generic
-  Camera** with Still Image URL
-  `http://<go2rtc-host>:1984/api/frame.jpeg?src=<stream_name>` and Stream Source
-  URL `rtsp://<go2rtc-host>:8554/<stream_name>` and select it as **Tent
-  camera**.
+- **Native HA camera + WebRTC live view:** Select any Home Assistant `camera.*`
+  or `image.*` entity under **Configure → Camera & Timelapse**. Switch
+  **Dashboard camera view mode** to **Live stream** to use Home Assistant's
+  built-in WebRTC/`go2rtc` streaming directly inside the native
+  `picture-entity` card — no custom Marketplace camera card required.
+- **RTSP / `go2rtc` cameras (live view + daily snapshots + timelapse + AI Grow
+  Check):** Add a Home Assistant **Generic Camera** integration entry with Still
+  Image URL `http://<go2rtc-host>:1984/api/frame.jpeg?src=<stream_name>` (or
+  your camera's snapshot JPEG endpoint) and Stream Source URL
+  `rtsp://<go2rtc-host>:8554/<stream_name>` (or the camera's RTSP URL), then
+  select that entity as **Tent camera**. Using a native HA camera entity ensures
+  live WebRTC playback, daily lights-on snapshots, timelapse GIFs, and AI Grow
+  Check image capture all work seamlessly from one source.
 
 ## 7. Climate Sensors & Curing Jar Hygrometers
 

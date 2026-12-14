@@ -138,7 +138,7 @@ def test_translations_match_strings_and_enum_options() -> None:
     assert set(selectors["run_selection"]["options"]) == {"latest", "current", "all"}
     assert set(selectors["camera_snapshots_per_day"]["options"]) == {"0", "1", "2"}
     assert set(selectors["camera_view"]["options"]) == {"auto", "live"}
-    assert set(selectors["camera_card_type"]["options"]) == {"picture_entity", "webrtc_camera"}
+    assert "camera_card_type" not in selectors
 
     # Verify every Phase 3, Phase 4 & Lung-Room entity translation_key and ENUM state is translated
     ent = strings["entity"]

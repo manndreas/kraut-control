@@ -14,7 +14,6 @@ from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
 from .const import (
-    CAMERA_CARD_TYPE_OPTIONS,
     CAMERA_SNAPSHOTS_PER_DAY_OPTIONS,
     CAMERA_VIEW_OPTIONS,
     CONF_AI_TASK_ENTITY,
@@ -23,9 +22,7 @@ from .const import (
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_BASE_PHASE,
     CONF_BURP_ALERT_RH_PCT,
-    CONF_CAMERA_CARD_TYPE,
     CONF_CAMERA_SNAPSHOTS_PER_DAY,
-    CONF_CAMERA_STREAM_URL,
     CONF_CAMERA_TIMELAPSE_GIF,
     CONF_CAMERA_VIEW,
     CONF_CARBON_FILTER_INSTALLED,
@@ -132,7 +129,6 @@ from .const import (
     DEFAULT_AUTO_EXPORT_FORMAT,
     DEFAULT_AUTO_EXPORT_ON_FINISH,
     DEFAULT_AUTOFLOWER_HOURS_ON,
-    DEFAULT_CAMERA_CARD_TYPE,
     DEFAULT_CAMERA_SNAPSHOTS_PER_DAY,
     DEFAULT_CAMERA_TIMELAPSE_GIF,
     DEFAULT_CAMERA_VIEW,
@@ -177,9 +173,16 @@ from .const import (
     SECTION_ADVANCED_LIGHT,
     SECTION_DASHBOARD_EXPORT,
     SECTION_EXPERT_OFFSETS,
+    SECTION_IRRIGATION_SCHEDULE,
+    SECTION_IRRIGATION_SENSORS,
+    SECTION_LUNG_ROOM_APPLIANCES,
+    SECTION_LUNG_ROOM_LIMITS,
     SECTION_LUNG_ROOM_QUIET_HOURS,
+    SECTION_LUNG_ROOM_VENTILATION,
     SECTION_POWER_AND_LUX,
     SECTION_QUIET_HOURS,
+    SECTION_RECIPE_HUMIDITY_VPD,
+    SECTION_RECIPE_TEMPERATURES,
 )
 from .engine.models import (
     FusionStrategy,
@@ -189,6 +192,12 @@ from .engine.models import (
     StandbyReleasePolicy,
     SubstrateType,
 )
+
+
+def _section_defaults(defaults: Mapping[str, Any], section_key: str) -> Mapping[str, Any]:
+    """Return nested section defaults when present, otherwise fall back to flat stored data."""
+    raw = defaults.get(section_key)
+    return raw if isinstance(raw, Mapping) else defaults
 
 
 def _opt_entity(
@@ -907,7 +916,7 @@ def build_options_auxiliary_sensors_schema(defaults: Mapping[str, Any]) -> vol.S
 
 
 def build_options_camera_schema(defaults: Mapping[str, Any]) -> vol.Schema:
-    """Options form 3: Dedicated Camera, WebRTC & Timelapse settings."""
+    """Options form 3: Dedicated native Home Assistant Camera & Timelapse settings."""
     fields: dict[Any, Any] = dict(
         [
             _opt_entity(CONF_TENT_CAMERA, defaults, domain=["camera", "image"]),
@@ -925,25 +934,6 @@ def build_options_camera_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             translation_key="camera_view",
         )
     )
-    fields[
-        vol.Required(
-            CONF_CAMERA_CARD_TYPE,
-            default=str(defaults.get(CONF_CAMERA_CARD_TYPE, DEFAULT_CAMERA_CARD_TYPE)),
-        )
-    ] = selector.SelectSelector(
-        selector.SelectSelectorConfig(
-            options=list(CAMERA_CARD_TYPE_OPTIONS),
-            mode=selector.SelectSelectorMode.DROPDOWN,
-            translation_key="camera_card_type",
-        )
-    )
-    current_stream_url = defaults.get(CONF_CAMERA_STREAM_URL)
-    stream_marker = (
-        vol.Optional(CONF_CAMERA_STREAM_URL, description={"suggested_value": current_stream_url})
-        if current_stream_url
-        else vol.Optional(CONF_CAMERA_STREAM_URL)
-    )
-    fields[stream_marker] = selector.TextSelector()
     fields[
         vol.Required(
             CONF_CAMERA_SNAPSHOTS_PER_DAY,
@@ -1001,12 +991,34 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             ]
         )
     )
-    fields.update(dict([_opt_entities(CONF_WINDOW_SENSORS, defaults, domain="binary_sensor")]))
-    fields[
+
+    vent_defaults = _section_defaults(defaults, SECTION_LUNG_ROOM_VENTILATION)
+    has_vent = bool(
+        vent_defaults.get(CONF_ROOM_VENTILATION_ENTITY)
+        or vent_defaults.get(CONF_ROOM_EXTRACT_FAN)
+        or vent_defaults.get(CONF_WINDOW_SENSORS)
+        or int(vent_defaults.get(CONF_WINDOW_OPEN_DELAY_SECONDS, DEFAULT_WINDOW_OPEN_DELAY_SECONDS))
+        != DEFAULT_WINDOW_OPEN_DELAY_SECONDS
+    )
+    vent_fields: dict[Any, Any] = dict(
+        [
+            _opt_entity(
+                CONF_ROOM_VENTILATION_ENTITY,
+                vent_defaults,
+                domain=["select", "fan", "number"],
+            ),
+            _opt_entity(CONF_ROOM_EXTRACT_FAN, vent_defaults, domain="fan"),
+            _opt_entities(CONF_WINDOW_SENSORS, vent_defaults, domain="binary_sensor"),
+        ]
+    )
+    vent_fields[
         vol.Required(
             CONF_WINDOW_OPEN_DELAY_SECONDS,
             default=int(
-                defaults.get(CONF_WINDOW_OPEN_DELAY_SECONDS, DEFAULT_WINDOW_OPEN_DELAY_SECONDS)
+                vent_defaults.get(
+                    CONF_WINDOW_OPEN_DELAY_SECONDS,
+                    DEFAULT_WINDOW_OPEN_DELAY_SECONDS,
+                )
             ),
         )
     ] = selector.NumberSelector(
@@ -1018,129 +1030,121 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             mode=selector.NumberSelectorMode.BOX,
         )
     )
-    fields.update(
-        dict(
-            [
-                _opt_entity(
-                    CONF_ROOM_VENTILATION_ENTITY,
-                    defaults,
-                    domain=["select", "fan", "number"],
-                ),
-                _opt_entity(CONF_ROOM_EXTRACT_FAN, defaults, domain="fan"),
-                _opt_entity(
-                    CONF_ROOM_DEHUMIDIFIER,
-                    defaults,
-                    domain=["humidifier", "switch", "fan", "climate"],
-                ),
-                _opt_entity(
-                    CONF_ROOM_HUMIDIFIER,
-                    defaults,
-                    domain=["humidifier", "switch", "fan"],
-                ),
-                _opt_entity(CONF_ROOM_CLIMATE, defaults, domain="climate"),
-            ]
-        )
+    fields[vol.Optional(SECTION_LUNG_ROOM_VENTILATION)] = section(
+        vol.Schema(vent_fields),
+        {"collapsed": not has_vent},
     )
-    fields.update(dict([_opt_entities(CONF_SHADING_COVERS, defaults, domain="cover")]))
-    fields[
-        vol.Required(
-            CONF_MAX_ROOM_RH_PCT,
-            default=float(defaults.get(CONF_MAX_ROOM_RH_PCT, DEFAULT_LUNG_ROOM_MAX_RH_PCT)),
-        )
-    ] = selector.NumberSelector(
-        selector.NumberSelectorConfig(
-            min=45.0,
-            max=75.0,
-            step=1.0,
-            unit_of_measurement="%",
-            mode=selector.NumberSelectorMode.BOX,
-        )
+
+    appliances_defaults = _section_defaults(defaults, SECTION_LUNG_ROOM_APPLIANCES)
+    has_appliances = bool(
+        appliances_defaults.get(CONF_ROOM_DEHUMIDIFIER)
+        or appliances_defaults.get(CONF_ROOM_HUMIDIFIER)
+        or appliances_defaults.get(CONF_ROOM_CLIMATE)
+        or appliances_defaults.get(CONF_SHADING_COVERS)
     )
-    fields[
-        vol.Required(
-            CONF_MIN_ROOM_TEMP_C,
-            default=float(defaults.get(CONF_MIN_ROOM_TEMP_C, DEFAULT_LUNG_ROOM_MIN_TEMP_C)),
-        )
-    ] = selector.NumberSelector(
-        selector.NumberSelectorConfig(
-            min=12.0,
-            max=26.0,
-            step=0.5,
-            unit_of_measurement=UnitOfTemperature.CELSIUS,
-            mode=selector.NumberSelectorMode.BOX,
-        )
-    )
-    fields[
-        vol.Required(
-            CONF_MAX_ROOM_TEMP_C,
-            default=float(defaults.get(CONF_MAX_ROOM_TEMP_C, DEFAULT_LUNG_ROOM_MAX_TEMP_C)),
-        )
-    ] = selector.NumberSelector(
-        selector.NumberSelectorConfig(
-            min=16.0,
-            max=32.0,
-            step=0.5,
-            unit_of_measurement=UnitOfTemperature.CELSIUS,
-            mode=selector.NumberSelectorMode.BOX,
-        )
-    )
-    fields[
-        vol.Required(
-            CONF_MIN_ROOM_VENTILATION_PCT,
-            default=float(
-                defaults.get(
-                    CONF_MIN_ROOM_VENTILATION_PCT,
-                    DEFAULT_MIN_ROOM_VENTILATION_PCT,
-                )
+    appliances_fields: dict[Any, Any] = dict(
+        [
+            _opt_entity(
+                CONF_ROOM_DEHUMIDIFIER,
+                appliances_defaults,
+                domain=["humidifier", "switch", "fan", "climate"],
             ),
-        )
-    ] = selector.NumberSelector(
-        selector.NumberSelectorConfig(
-            min=0.0,
-            max=100.0,
-            step=5.0,
-            unit_of_measurement="%",
-            mode=selector.NumberSelectorMode.BOX,
-        )
-    )
-    fields[
-        vol.Required(
-            CONF_MAX_ROOM_VENTILATION_PCT,
-            default=float(
-                defaults.get(
-                    CONF_MAX_ROOM_VENTILATION_PCT,
-                    DEFAULT_MAX_ROOM_VENTILATION_PCT,
-                )
+            _opt_entity(
+                CONF_ROOM_HUMIDIFIER,
+                appliances_defaults,
+                domain=["humidifier", "switch", "fan"],
             ),
-        )
-    ] = selector.NumberSelector(
-        selector.NumberSelectorConfig(
-            min=10.0,
-            max=100.0,
-            step=5.0,
-            unit_of_measurement="%",
-            mode=selector.NumberSelectorMode.BOX,
-        )
+            _opt_entity(CONF_ROOM_CLIMATE, appliances_defaults, domain="climate"),
+            _opt_entities(CONF_SHADING_COVERS, appliances_defaults, domain="cover"),
+        ]
     )
-    fields[
-        vol.Required(
-            CONF_STANDBY_RELEASE_POLICY,
-            default=defaults.get(
-                CONF_STANDBY_RELEASE_POLICY,
-                StandbyReleasePolicy.RELEASE_ONLY.value,
-            ),
-        )
-    ] = selector.SelectSelector(
-        selector.SelectSelectorConfig(
-            options=[p.value for p in StandbyReleasePolicy],
-            translation_key="standby_release_policy",
-            mode=selector.SelectSelectorMode.DROPDOWN,
-        )
+    fields[vol.Optional(SECTION_LUNG_ROOM_APPLIANCES)] = section(
+        vol.Schema(appliances_fields),
+        {"collapsed": not has_appliances},
     )
-    raw_room_quiet = defaults.get(SECTION_LUNG_ROOM_QUIET_HOURS)
-    room_quiet_defaults: Mapping[str, Any] = (
-        raw_room_quiet if isinstance(raw_room_quiet, Mapping) else defaults
+
+    limits_defaults = _section_defaults(defaults, SECTION_LUNG_ROOM_LIMITS)
+    max_room_rh = float(limits_defaults.get(CONF_MAX_ROOM_RH_PCT, DEFAULT_LUNG_ROOM_MAX_RH_PCT))
+    min_room_temp = float(limits_defaults.get(CONF_MIN_ROOM_TEMP_C, DEFAULT_LUNG_ROOM_MIN_TEMP_C))
+    max_room_temp = float(limits_defaults.get(CONF_MAX_ROOM_TEMP_C, DEFAULT_LUNG_ROOM_MAX_TEMP_C))
+    min_room_vent = float(
+        limits_defaults.get(CONF_MIN_ROOM_VENTILATION_PCT, DEFAULT_MIN_ROOM_VENTILATION_PCT)
     )
+    max_room_vent = float(
+        limits_defaults.get(CONF_MAX_ROOM_VENTILATION_PCT, DEFAULT_MAX_ROOM_VENTILATION_PCT)
+    )
+    standby_policy = limits_defaults.get(
+        CONF_STANDBY_RELEASE_POLICY,
+        StandbyReleasePolicy.RELEASE_ONLY.value,
+    )
+    has_custom_limits = bool(
+        max_room_rh != DEFAULT_LUNG_ROOM_MAX_RH_PCT
+        or min_room_temp != DEFAULT_LUNG_ROOM_MIN_TEMP_C
+        or max_room_temp != DEFAULT_LUNG_ROOM_MAX_TEMP_C
+        or min_room_vent != DEFAULT_MIN_ROOM_VENTILATION_PCT
+        or max_room_vent != DEFAULT_MAX_ROOM_VENTILATION_PCT
+        or standby_policy != StandbyReleasePolicy.RELEASE_ONLY.value
+    )
+    limits_fields: dict[Any, Any] = {
+        vol.Required(CONF_MAX_ROOM_RH_PCT, default=max_room_rh): selector.NumberSelector(
+            selector.NumberSelectorConfig(
+                min=45.0,
+                max=75.0,
+                step=1.0,
+                unit_of_measurement="%",
+                mode=selector.NumberSelectorMode.BOX,
+            )
+        ),
+        vol.Required(CONF_MIN_ROOM_TEMP_C, default=min_room_temp): selector.NumberSelector(
+            selector.NumberSelectorConfig(
+                min=12.0,
+                max=26.0,
+                step=0.5,
+                unit_of_measurement=UnitOfTemperature.CELSIUS,
+                mode=selector.NumberSelectorMode.BOX,
+            )
+        ),
+        vol.Required(CONF_MAX_ROOM_TEMP_C, default=max_room_temp): selector.NumberSelector(
+            selector.NumberSelectorConfig(
+                min=16.0,
+                max=32.0,
+                step=0.5,
+                unit_of_measurement=UnitOfTemperature.CELSIUS,
+                mode=selector.NumberSelectorMode.BOX,
+            )
+        ),
+        vol.Required(CONF_MIN_ROOM_VENTILATION_PCT, default=min_room_vent): selector.NumberSelector(
+            selector.NumberSelectorConfig(
+                min=0.0,
+                max=100.0,
+                step=5.0,
+                unit_of_measurement="%",
+                mode=selector.NumberSelectorMode.BOX,
+            )
+        ),
+        vol.Required(CONF_MAX_ROOM_VENTILATION_PCT, default=max_room_vent): selector.NumberSelector(
+            selector.NumberSelectorConfig(
+                min=10.0,
+                max=100.0,
+                step=5.0,
+                unit_of_measurement="%",
+                mode=selector.NumberSelectorMode.BOX,
+            )
+        ),
+        vol.Required(CONF_STANDBY_RELEASE_POLICY, default=standby_policy): selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=[p.value for p in StandbyReleasePolicy],
+                translation_key="standby_release_policy",
+                mode=selector.SelectSelectorMode.DROPDOWN,
+            )
+        ),
+    }
+    fields[vol.Optional(SECTION_LUNG_ROOM_LIMITS)] = section(
+        vol.Schema(limits_fields),
+        {"collapsed": not has_custom_limits},
+    )
+
+    room_quiet_defaults = _section_defaults(defaults, SECTION_LUNG_ROOM_QUIET_HOURS)
     room_quiet_enabled = bool(room_quiet_defaults.get(CONF_LUNG_ROOM_QUIET_HOURS_ENABLED, False))
     fields[vol.Optional(SECTION_LUNG_ROOM_QUIET_HOURS)] = section(
         vol.Schema(
@@ -1306,90 +1310,110 @@ def build_irrigation_zone_schema(defaults: Mapping[str, Any]) -> vol.Schema:
         ),
     }
     fields.update(dict([_opt_entity(CONF_SOIL_MOISTURE_SENSOR, defaults, domain="sensor")]))
-    fields[
-        vol.Required(
-            CONF_INTERVAL_HOURS,
-            default=int(defaults.get(CONF_INTERVAL_HOURS, DEFAULT_INTERVAL_HOURS)),
-        )
-    ] = selector.NumberSelector(
-        selector.NumberSelectorConfig(
-            min=1,
-            max=168,
-            step=1,
-            unit_of_measurement=UnitOfTime.HOURS,
-            mode=selector.NumberSelectorMode.BOX,
-        )
+
+    schedule_defaults = _section_defaults(defaults, SECTION_IRRIGATION_SCHEDULE)
+    interval_hours = int(schedule_defaults.get(CONF_INTERVAL_HOURS, DEFAULT_INTERVAL_HOURS))
+    pulse_seconds = int(schedule_defaults.get(CONF_PULSE_SECONDS, DEFAULT_PULSE_SECONDS))
+    max_watchdog_seconds = int(
+        schedule_defaults.get(CONF_MAX_PULSE_WATCHDOG_SECONDS, DEFAULT_MAX_PULSE_WATCHDOG_SECONDS)
     )
-    fields[
-        vol.Required(
-            CONF_PULSE_SECONDS,
-            default=int(defaults.get(CONF_PULSE_SECONDS, DEFAULT_PULSE_SECONDS)),
-        )
-    ] = selector.NumberSelector(
-        selector.NumberSelectorConfig(
-            min=1,
-            max=600,
-            step=1,
-            unit_of_measurement=UnitOfTime.SECONDS,
-            mode=selector.NumberSelectorMode.BOX,
-        )
+    daily_max_seconds = int(
+        schedule_defaults.get(CONF_DAILY_MAX_SECONDS, DEFAULT_DAILY_MAX_SECONDS)
     )
-    fields[
-        vol.Required(
-            CONF_MAX_PULSE_WATCHDOG_SECONDS,
-            default=int(
-                defaults.get(CONF_MAX_PULSE_WATCHDOG_SECONDS, DEFAULT_MAX_PULSE_WATCHDOG_SECONDS)
+    has_custom_schedule = bool(
+        interval_hours != DEFAULT_INTERVAL_HOURS
+        or pulse_seconds != DEFAULT_PULSE_SECONDS
+        or max_watchdog_seconds != DEFAULT_MAX_PULSE_WATCHDOG_SECONDS
+        or daily_max_seconds != DEFAULT_DAILY_MAX_SECONDS
+    )
+    fields[vol.Optional(SECTION_IRRIGATION_SCHEDULE)] = section(
+        vol.Schema(
+            {
+                vol.Required(CONF_INTERVAL_HOURS, default=interval_hours): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=1,
+                        max=168,
+                        step=1,
+                        unit_of_measurement=UnitOfTime.HOURS,
+                        mode=selector.NumberSelectorMode.BOX,
+                    )
+                ),
+                vol.Required(CONF_PULSE_SECONDS, default=pulse_seconds): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=1,
+                        max=600,
+                        step=1,
+                        unit_of_measurement=UnitOfTime.SECONDS,
+                        mode=selector.NumberSelectorMode.BOX,
+                    )
+                ),
+                vol.Required(
+                    CONF_MAX_PULSE_WATCHDOG_SECONDS,
+                    default=max_watchdog_seconds,
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=5,
+                        max=900,
+                        step=1,
+                        unit_of_measurement=UnitOfTime.SECONDS,
+                        mode=selector.NumberSelectorMode.BOX,
+                    )
+                ),
+                vol.Required(
+                    CONF_DAILY_MAX_SECONDS,
+                    default=daily_max_seconds,
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=5,
+                        max=3600,
+                        step=5,
+                        unit_of_measurement=UnitOfTime.SECONDS,
+                        mode=selector.NumberSelectorMode.BOX,
+                    )
+                ),
+            }
+        ),
+        {"collapsed": not has_custom_schedule},
+    )
+
+    sensors_defaults = _section_defaults(defaults, SECTION_IRRIGATION_SENSORS)
+    has_sensors = bool(
+        sensors_defaults.get(CONF_RESERVOIR_EMPTY_SENSOR)
+        or sensors_defaults.get(CONF_PUMP_POWER_SENSOR)
+        or sensors_defaults.get(CONF_EC_SENSOR)
+        or sensors_defaults.get(CONF_PH_SENSOR)
+        or sensors_defaults.get(CONF_WATER_TEMP_SENSOR)
+    )
+    sensor_fields: dict[Any, Any] = dict(
+        [
+            _opt_entity(CONF_RESERVOIR_EMPTY_SENSOR, sensors_defaults, domain="binary_sensor"),
+            _opt_entity(
+                CONF_PUMP_POWER_SENSOR,
+                sensors_defaults,
+                domain="sensor",
+                device_class=SensorDeviceClass.POWER,
             ),
-        )
-    ] = selector.NumberSelector(
-        selector.NumberSelectorConfig(
-            min=5,
-            max=900,
-            step=1,
-            unit_of_measurement=UnitOfTime.SECONDS,
-            mode=selector.NumberSelectorMode.BOX,
-        )
+            _opt_entity(CONF_EC_SENSOR, sensors_defaults, domain="sensor"),
+            _opt_entity(CONF_PH_SENSOR, sensors_defaults, domain="sensor"),
+            _opt_entity(
+                CONF_WATER_TEMP_SENSOR,
+                sensors_defaults,
+                domain="sensor",
+                device_class=SensorDeviceClass.TEMPERATURE,
+            ),
+        ]
     )
-    fields[
-        vol.Required(
-            CONF_DAILY_MAX_SECONDS,
-            default=int(defaults.get(CONF_DAILY_MAX_SECONDS, DEFAULT_DAILY_MAX_SECONDS)),
-        )
-    ] = selector.NumberSelector(
-        selector.NumberSelectorConfig(
-            min=5,
-            max=3600,
-            step=5,
-            unit_of_measurement=UnitOfTime.SECONDS,
-            mode=selector.NumberSelectorMode.BOX,
-        )
-    )
-    fields.update(
-        dict(
-            [
-                _opt_entity(CONF_RESERVOIR_EMPTY_SENSOR, defaults, domain="binary_sensor"),
-                _opt_entity(
-                    CONF_PUMP_POWER_SENSOR,
-                    defaults,
-                    domain="sensor",
-                    device_class=SensorDeviceClass.POWER,
-                ),
-                _opt_entity(CONF_EC_SENSOR, defaults, domain="sensor"),
-                _opt_entity(CONF_PH_SENSOR, defaults, domain="sensor"),
-                _opt_entity(
-                    CONF_WATER_TEMP_SENSOR,
-                    defaults,
-                    domain="sensor",
-                    device_class=SensorDeviceClass.TEMPERATURE,
-                ),
-            ]
-        )
+    fields[vol.Optional(SECTION_IRRIGATION_SENSORS)] = section(
+        vol.Schema(sensor_fields),
+        {"collapsed": not has_sensors},
     )
     return vol.Schema(fields)
 
 
 def build_phase_recipe_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     """Schema for adding or editing a Custom Phase Recipe subentry."""
+    temp_defaults = _section_defaults(defaults, SECTION_RECIPE_TEMPERATURES)
+    rh_vpd_defaults = _section_defaults(defaults, SECTION_RECIPE_HUMIDITY_VPD)
     return vol.Schema(
         {
             vol.Required(
@@ -1419,102 +1443,6 @@ def build_phase_recipe_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                 )
             ),
             vol.Required(
-                CONF_DAY_TEMP_LOW_C,
-                default=float(defaults.get(CONF_DAY_TEMP_LOW_C, 23.0)),
-            ): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=10.0,
-                    max=35.0,
-                    step=0.5,
-                    unit_of_measurement=UnitOfTemperature.CELSIUS,
-                    mode=selector.NumberSelectorMode.BOX,
-                )
-            ),
-            vol.Required(
-                CONF_DAY_TEMP_HIGH_C,
-                default=float(defaults.get(CONF_DAY_TEMP_HIGH_C, 25.0)),
-            ): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=10.0,
-                    max=35.0,
-                    step=0.5,
-                    unit_of_measurement=UnitOfTemperature.CELSIUS,
-                    mode=selector.NumberSelectorMode.BOX,
-                )
-            ),
-            vol.Required(
-                CONF_NIGHT_TEMP_LOW_C,
-                default=float(defaults.get(CONF_NIGHT_TEMP_LOW_C, 19.0)),
-            ): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=10.0,
-                    max=35.0,
-                    step=0.5,
-                    unit_of_measurement=UnitOfTemperature.CELSIUS,
-                    mode=selector.NumberSelectorMode.BOX,
-                )
-            ),
-            vol.Required(
-                CONF_NIGHT_TEMP_HIGH_C,
-                default=float(defaults.get(CONF_NIGHT_TEMP_HIGH_C, 21.0)),
-            ): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=10.0,
-                    max=35.0,
-                    step=0.5,
-                    unit_of_measurement=UnitOfTemperature.CELSIUS,
-                    mode=selector.NumberSelectorMode.BOX,
-                )
-            ),
-            vol.Required(
-                CONF_TARGET_RH_LOW_PCT,
-                default=float(defaults.get(CONF_TARGET_RH_LOW_PCT, 48.0)),
-            ): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=20.0,
-                    max=85.0,
-                    step=1.0,
-                    unit_of_measurement="%",
-                    mode=selector.NumberSelectorMode.BOX,
-                )
-            ),
-            vol.Required(
-                CONF_TARGET_RH_HIGH_PCT,
-                default=float(defaults.get(CONF_TARGET_RH_HIGH_PCT, 54.0)),
-            ): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=20.0,
-                    max=85.0,
-                    step=1.0,
-                    unit_of_measurement="%",
-                    mode=selector.NumberSelectorMode.BOX,
-                )
-            ),
-            vol.Required(
-                CONF_TARGET_VPD_LOW_KPA,
-                default=float(defaults.get(CONF_TARGET_VPD_LOW_KPA, 1.1)),
-            ): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=0.2,
-                    max=2.5,
-                    step=0.05,
-                    unit_of_measurement="kPa",
-                    mode=selector.NumberSelectorMode.BOX,
-                )
-            ),
-            vol.Required(
-                CONF_TARGET_VPD_HIGH_KPA,
-                default=float(defaults.get(CONF_TARGET_VPD_HIGH_KPA, 1.4)),
-            ): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=0.2,
-                    max=2.5,
-                    step=0.05,
-                    unit_of_measurement="kPa",
-                    mode=selector.NumberSelectorMode.BOX,
-                )
-            ),
-            vol.Required(
                 CONF_TARGET_LIGHT_INTENSITY_PCT,
                 default=float(defaults.get(CONF_TARGET_LIGHT_INTENSITY_PCT, 100.0)),
             ): selector.NumberSelector(
@@ -1525,6 +1453,116 @@ def build_phase_recipe_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                     unit_of_measurement="%",
                     mode=selector.NumberSelectorMode.BOX,
                 )
+            ),
+            vol.Optional(SECTION_RECIPE_TEMPERATURES): section(
+                vol.Schema(
+                    {
+                        vol.Required(
+                            CONF_DAY_TEMP_LOW_C,
+                            default=float(temp_defaults.get(CONF_DAY_TEMP_LOW_C, 23.0)),
+                        ): selector.NumberSelector(
+                            selector.NumberSelectorConfig(
+                                min=10.0,
+                                max=35.0,
+                                step=0.5,
+                                unit_of_measurement=UnitOfTemperature.CELSIUS,
+                                mode=selector.NumberSelectorMode.BOX,
+                            )
+                        ),
+                        vol.Required(
+                            CONF_DAY_TEMP_HIGH_C,
+                            default=float(temp_defaults.get(CONF_DAY_TEMP_HIGH_C, 25.0)),
+                        ): selector.NumberSelector(
+                            selector.NumberSelectorConfig(
+                                min=10.0,
+                                max=35.0,
+                                step=0.5,
+                                unit_of_measurement=UnitOfTemperature.CELSIUS,
+                                mode=selector.NumberSelectorMode.BOX,
+                            )
+                        ),
+                        vol.Required(
+                            CONF_NIGHT_TEMP_LOW_C,
+                            default=float(temp_defaults.get(CONF_NIGHT_TEMP_LOW_C, 19.0)),
+                        ): selector.NumberSelector(
+                            selector.NumberSelectorConfig(
+                                min=10.0,
+                                max=35.0,
+                                step=0.5,
+                                unit_of_measurement=UnitOfTemperature.CELSIUS,
+                                mode=selector.NumberSelectorMode.BOX,
+                            )
+                        ),
+                        vol.Required(
+                            CONF_NIGHT_TEMP_HIGH_C,
+                            default=float(temp_defaults.get(CONF_NIGHT_TEMP_HIGH_C, 21.0)),
+                        ): selector.NumberSelector(
+                            selector.NumberSelectorConfig(
+                                min=10.0,
+                                max=35.0,
+                                step=0.5,
+                                unit_of_measurement=UnitOfTemperature.CELSIUS,
+                                mode=selector.NumberSelectorMode.BOX,
+                            )
+                        ),
+                    }
+                ),
+                {"collapsed": False},
+            ),
+            vol.Optional(SECTION_RECIPE_HUMIDITY_VPD): section(
+                vol.Schema(
+                    {
+                        vol.Required(
+                            CONF_TARGET_RH_LOW_PCT,
+                            default=float(rh_vpd_defaults.get(CONF_TARGET_RH_LOW_PCT, 48.0)),
+                        ): selector.NumberSelector(
+                            selector.NumberSelectorConfig(
+                                min=20.0,
+                                max=85.0,
+                                step=1.0,
+                                unit_of_measurement="%",
+                                mode=selector.NumberSelectorMode.BOX,
+                            )
+                        ),
+                        vol.Required(
+                            CONF_TARGET_RH_HIGH_PCT,
+                            default=float(rh_vpd_defaults.get(CONF_TARGET_RH_HIGH_PCT, 54.0)),
+                        ): selector.NumberSelector(
+                            selector.NumberSelectorConfig(
+                                min=20.0,
+                                max=85.0,
+                                step=1.0,
+                                unit_of_measurement="%",
+                                mode=selector.NumberSelectorMode.BOX,
+                            )
+                        ),
+                        vol.Required(
+                            CONF_TARGET_VPD_LOW_KPA,
+                            default=float(rh_vpd_defaults.get(CONF_TARGET_VPD_LOW_KPA, 1.1)),
+                        ): selector.NumberSelector(
+                            selector.NumberSelectorConfig(
+                                min=0.2,
+                                max=2.5,
+                                step=0.05,
+                                unit_of_measurement="kPa",
+                                mode=selector.NumberSelectorMode.BOX,
+                            )
+                        ),
+                        vol.Required(
+                            CONF_TARGET_VPD_HIGH_KPA,
+                            default=float(rh_vpd_defaults.get(CONF_TARGET_VPD_HIGH_KPA, 1.4)),
+                        ): selector.NumberSelector(
+                            selector.NumberSelectorConfig(
+                                min=0.2,
+                                max=2.5,
+                                step=0.05,
+                                unit_of_measurement="kPa",
+                                mode=selector.NumberSelectorMode.BOX,
+                            )
+                        ),
+                    }
+                ),
+                {"collapsed": False},
             ),
         }
     )

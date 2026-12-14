@@ -95,9 +95,8 @@ hold)"*.
 - **Diagnostics:** Open **Settings → Devices & services → KrautControl**, open
   the three-dots menu next to a growbox, and select **Download diagnostics**.
   Location-identifying weather references (`outdoor_weather_entity`,
-  coordinates) and camera stream URLs (`camera_stream_url`, including embedded
-  RTSP credentials) are automatically redacted (`**REDACTED**`) before download
-  so the JSON file is safe to attach to GitHub issues.
+  coordinates) are automatically redacted (`**REDACTED**`) before download so
+  the JSON file is safe to attach to GitHub issues.
 - **System Health:** Open **Settings → System → Repairs → ⋮ → System
   information** to view loaded growboxes, active Autopilot count, shared
   Lung-Room arbiters, irrigation zones, and active safety lockouts at a glance.
@@ -125,4 +124,4 @@ logger:
 | Irrigation status shows **Waiting for daytime steering window** | Normal crop-steering protection: watering is held until `post_lights_on_delay` after sunrise and blocked within `pre_lights_off_cutoff` before lights-off. Use **Water now** if you want an immediate manual pulse. |
 | Seedling RH stops at `68%` | **Activated carbon filter (AKF) installed** is protecting your carbon bed from waterlogging. Enable **Propagation dome used** in Options if seedlings are under a humidity dome or no AKF is attached yet. |
 | A tent temperature or humidity sensor is missing from the setup dropdown | The setup selector filters for standard `device_class: temperature` and `device_class: humidity` sensors. Inspect the entity under **Developer Tools → States** and set the matching `device_class` (via device settings, ESPHome/MQTT config, or `customize`) if it is missing. |
-| WebRTC camera stream does not play live or snapshots fail | Under **Configure → Camera, WebRTC & Timelapse**, set **Dashboard camera view mode** to **Live stream** (for native HA WebRTC) or select **AlexxIT WebRTC card** (`custom:webrtc-camera`, with an optional RTSP/`go2rtc` stream URL). For daily snapshots on stream-only `go2rtc` cameras, link a Home Assistant **Generic Camera** using `http://<go2rtc-host>:1984/api/frame.jpeg?src=<stream_name>` as Still Image URL. |
+| Camera stream does not play live or snapshots fail | Under **Configure → Camera & Timelapse**, link a native Home Assistant `camera.*` (or `image.*`) entity and set **Dashboard camera view mode** to **Live stream** for Home Assistant's built-in WebRTC/`go2rtc` playback. For RTSP or `go2rtc`-only cameras, add a Home Assistant **Generic Camera** with Still Image URL `http://<go2rtc-host>:1984/api/frame.jpeg?src=<stream_name>` and Stream Source URL `rtsp://<go2rtc-host>:8554/<stream_name>` so live WebRTC, daily snapshots, timelapse GIFs, and AI Grow Check all work through native HA camera services. |

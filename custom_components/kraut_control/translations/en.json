@@ -83,12 +83,6 @@
         "auto": "Auto (periodic snapshots — low bandwidth)",
         "live": "Live stream (uses Home Assistant WebRTC / go2rtc)"
       }
-    },
-    "camera_card_type": {
-      "options": {
-        "picture_entity": "Standard Home Assistant camera card (picture-entity)",
-        "webrtc_camera": "AlexxIT WebRTC card (custom:webrtc-camera, requires Marketplace card)"
-      }
     }
   },
   "config": {
@@ -211,7 +205,7 @@
         "menu_options": {
           "tuning": "Control, Leaf VPD & Quiet Hours",
           "auxiliary_sensors": "Optional Auxiliary Sensors",
-          "camera": "Camera, WebRTC & Timelapse",
+          "camera": "Camera & Timelapse",
           "manage_run": "Manage Grow Run (Finish / Start New)"
         }
       },
@@ -328,21 +322,17 @@
         }
       },
       "camera": {
-        "title": "Camera, WebRTC & Timelapse",
-        "description": "Configure an optional tent camera, live WebRTC streaming, daily lights-on snapshots, and timelapse GIFs for grow reports.",
+        "title": "Camera & Timelapse",
+        "description": "Configure an optional native Home Assistant tent camera (including live WebRTC/go2rtc view), daily lights-on snapshots, and timelapse GIFs for grow reports.",
         "data": {
           "tent_camera": "Tent camera or snapshot image",
           "camera_view": "Dashboard camera view mode",
-          "camera_card_type": "Dashboard camera card type",
-          "camera_stream_url": "WebRTC stream URL or go2rtc stream name (optional)",
           "camera_snapshots_per_day": "Daily report snapshots (JPEG)",
           "camera_timelapse_gif": "Generate timelapse GIF for grow reports"
         },
         "data_description": {
-          "tent_camera": "Shown on the KrautControl dashboard. Disable camera IR night-vision LEDs during photoperiod flowering to prevent light stress.",
-          "camera_view": "Auto shows periodic snapshots; Live starts Home Assistant's native WebRTC/go2rtc stream in the tent view.",
-          "camera_card_type": "Use the built-in picture-entity card (default) or AlexxIT's custom:webrtc-camera card if installed via Home Assistant Marketplace.",
-          "camera_stream_url": "Optional RTSP URL or go2rtc stream name used when AlexxIT WebRTC card is selected (leave empty to use the linked camera entity).",
+          "tent_camera": "Shown on the KrautControl dashboard using Home Assistant's native picture-entity card. Disable camera IR night-vision LEDs during photoperiod flowering to prevent light stress.",
+          "camera_view": "Auto shows periodic snapshots; Live starts Home Assistant's built-in WebRTC/go2rtc stream in the tent view.",
           "camera_snapshots_per_day": "Automatically captures JPEG photos during lights-on only (never in the dark period) and links them in grow reports under config/kraut_control_exports/.",
           "camera_timelapse_gif": "Compiles captured JPEG snapshots into an animated timelapse GIF whenever a run report is exported (requires at least 2 photos)."
         }
@@ -414,42 +404,66 @@
           "data": {
             "room_name": "Room name",
             "room_temp_sensors": "Room temperature sensor(s)",
-            "room_humidity_sensors": "Room humidity sensor(s)",
-            "window_sensors": "Room window / door contact sensor(s)",
-            "window_open_delay_seconds": "Door / window open debounce delay",
-            "room_ventilation_entity": "Room ventilation (fan, speed number, or Meltem quick-mode select)",
-            "room_extract_fan": "Secondary room extract fan (optional)",
-            "room_dehumidifier": "Room dehumidifier",
-            "room_humidifier": "Room humidifier",
-            "room_climate": "Room heater / AC",
-            "shading_covers": "Window shading cover(s)",
-            "max_room_rh_pct": "Lung-room mold ceiling (max RH)",
-            "min_room_temp_c": "Minimum room comfort temperature",
-            "max_room_temp_c": "Maximum room comfort temperature",
-            "standby_release_policy": "Standby release behavior",
-            "min_room_ventilation_pct": "Minimum room ventilation speed",
-            "max_room_ventilation_pct": "Maximum room ventilation speed"
+            "room_humidity_sensors": "Room humidity sensor(s)"
           },
           "data_description": {
             "room_name": "Name of the room housing the growbox (e.g. Basement or Office).",
             "room_temp_sensors": "One or more ambient temperature sensors in the lung room.",
-            "room_humidity_sensors": "One or more ambient humidity sensors in the lung room.",
-            "window_sensors": "Pauses active room heating, cooling, and humidification while windows or doors stay open.",
-            "window_open_delay_seconds": "Seconds a room door or window must stay open before pausing room conditioning (prevents switching when walking through).",
-            "room_ventilation_entity": "Primary room ventilation fan, speed number, or Meltem quick-mode select entity.",
-            "room_extract_fan": "Optional paired extract fan for dual-fan HRV setups.",
-            "room_dehumidifier": "Standalone smart-plug or native dehumidifier conditioning the lung room.",
-            "room_humidifier": "Room humidifier conditioning intake air.",
-            "room_climate": "Room radiator TRV, heater, or split AC.",
-            "shading_covers": "Window shutters closed automatically against summer solar heat gain.",
-            "max_room_rh_pct": "Hard room humidity limit protecting walls and furniture from condensation.",
-            "min_room_temp_c": "Comfort floor (e.g. 20 °C for a bedroom): KrautControl will not cool or pull colder outdoor air below this limit unless P1 mold safety requires it.",
-            "max_room_temp_c": "Comfort ceiling (e.g. 22 °C for a bedroom): KrautControl will not actively heat the room above this limit.",
-            "standby_release_policy": "What happens to shared room hardware once all growboxes in this room enter Standby.",
-            "min_room_ventilation_pct": "Hygienic baseline KWL/HRV airflow floor kept even when throttling ventilation for humidification (0% allows full shutoff).",
-            "max_room_ventilation_pct": "Comfort/noise ceiling for P3 room ventilation boosts (P1 room mold alerts can still override up to 100%)."
+            "room_humidity_sensors": "One or more ambient humidity sensors in the lung room."
           },
           "sections": {
+            "lung_room_ventilation": {
+              "name": "Room ventilation (HRV) & window contacts",
+              "description": "Optional central ventilation / HRV unit, secondary extract fan, and window/door contacts that pause active room conditioning.",
+              "data": {
+                "room_ventilation_entity": "Room ventilation (fan, speed number, or Meltem quick-mode select)",
+                "room_extract_fan": "Secondary room extract fan (optional)",
+                "window_sensors": "Room window / door contact sensor(s)",
+                "window_open_delay_seconds": "Door / window open debounce delay"
+              },
+              "data_description": {
+                "room_ventilation_entity": "Primary room ventilation fan, speed number, or Meltem quick-mode select entity.",
+                "room_extract_fan": "Optional paired extract fan for dual-fan HRV setups.",
+                "window_sensors": "Pauses active room heating, cooling, and humidification while windows or doors stay open.",
+                "window_open_delay_seconds": "Seconds a room door or window must stay open before pausing room conditioning (prevents switching when walking through)."
+              }
+            },
+            "lung_room_appliances": {
+              "name": "Room climate appliances & shading",
+              "description": "Optional dehumidifier, humidifier, heater/AC, and window shading covers conditioning the lung room.",
+              "data": {
+                "room_dehumidifier": "Room dehumidifier",
+                "room_humidifier": "Room humidifier",
+                "room_climate": "Room heater / AC",
+                "shading_covers": "Window shading cover(s)"
+              },
+              "data_description": {
+                "room_dehumidifier": "Standalone smart-plug or native dehumidifier conditioning the lung room.",
+                "room_humidifier": "Room humidifier conditioning intake air.",
+                "room_climate": "Room radiator TRV, heater, or split AC.",
+                "shading_covers": "Window shutters closed automatically against summer solar heat gain."
+              }
+            },
+            "lung_room_limits": {
+              "name": "Comfort, mold & ventilation limits",
+              "description": "Guardrails for room mold protection, living comfort temperature, HRV speed bounds, and Standby release behavior.",
+              "data": {
+                "max_room_rh_pct": "Lung-room mold ceiling (max RH)",
+                "min_room_temp_c": "Minimum room comfort temperature",
+                "max_room_temp_c": "Maximum room comfort temperature",
+                "min_room_ventilation_pct": "Minimum room ventilation speed",
+                "max_room_ventilation_pct": "Maximum room ventilation speed",
+                "standby_release_policy": "Standby release behavior"
+              },
+              "data_description": {
+                "max_room_rh_pct": "Hard room humidity limit protecting walls and furniture from condensation.",
+                "min_room_temp_c": "Comfort floor (e.g. 20 °C for a bedroom): KrautControl will not cool or pull colder outdoor air below this limit unless P1 mold safety requires it.",
+                "max_room_temp_c": "Comfort ceiling (e.g. 22 °C for a bedroom): KrautControl will not actively heat the room above this limit.",
+                "min_room_ventilation_pct": "Hygienic baseline KWL/HRV airflow floor kept even when throttling ventilation for humidification (0% allows full shutoff).",
+                "max_room_ventilation_pct": "Comfort/noise ceiling for P3 room ventilation boosts (P1 room mold alerts can still override up to 100%).",
+                "standby_release_policy": "What happens to shared room hardware once all growboxes in this room enter Standby."
+              }
+            },
             "lung_room_quiet_hours": {
               "name": "Lung-Room quiet hours",
               "description": "Optional night schedule capping P3 room ventilation speed, pausing noisy room appliances, and holding shading covers still (P1 mold safety always overrides).",
@@ -476,42 +490,66 @@
           "data": {
             "room_name": "Room name",
             "room_temp_sensors": "Room temperature sensor(s)",
-            "room_humidity_sensors": "Room humidity sensor(s)",
-            "window_sensors": "Room window / door contact sensor(s)",
-            "window_open_delay_seconds": "Door / window open debounce delay",
-            "room_ventilation_entity": "Room ventilation (fan, speed number, or Meltem quick-mode select)",
-            "room_extract_fan": "Secondary room extract fan (optional)",
-            "room_dehumidifier": "Room dehumidifier",
-            "room_humidifier": "Room humidifier",
-            "room_climate": "Room heater / AC",
-            "shading_covers": "Window shading cover(s)",
-            "max_room_rh_pct": "Lung-room mold ceiling (max RH)",
-            "min_room_temp_c": "Minimum room comfort temperature",
-            "max_room_temp_c": "Maximum room comfort temperature",
-            "standby_release_policy": "Standby release behavior",
-            "min_room_ventilation_pct": "Minimum room ventilation speed",
-            "max_room_ventilation_pct": "Maximum room ventilation speed"
+            "room_humidity_sensors": "Room humidity sensor(s)"
           },
           "data_description": {
             "room_name": "Name of the room housing the growbox (e.g. Basement or Office).",
             "room_temp_sensors": "One or more ambient temperature sensors in the lung room.",
-            "room_humidity_sensors": "One or more ambient humidity sensors in the lung room.",
-            "window_sensors": "Pauses active room heating, cooling, and humidification while windows or doors stay open.",
-            "window_open_delay_seconds": "Seconds a room door or window must stay open before pausing room conditioning (prevents switching when walking through).",
-            "room_ventilation_entity": "Primary room ventilation fan, speed number, or Meltem quick-mode select entity.",
-            "room_extract_fan": "Optional paired extract fan for dual-fan HRV setups.",
-            "room_dehumidifier": "Standalone smart-plug or native dehumidifier conditioning the lung room.",
-            "room_humidifier": "Room humidifier conditioning intake air.",
-            "room_climate": "Room radiator TRV, heater, or split AC.",
-            "shading_covers": "Window shutters closed automatically against summer solar heat gain.",
-            "max_room_rh_pct": "Hard room humidity limit protecting walls and furniture from condensation.",
-            "min_room_temp_c": "Comfort floor (e.g. 20 °C for a bedroom): KrautControl will not cool or pull colder outdoor air below this limit unless P1 mold safety requires it.",
-            "max_room_temp_c": "Comfort ceiling (e.g. 22 °C for a bedroom): KrautControl will not actively heat the room above this limit.",
-            "standby_release_policy": "What happens to shared room hardware once all growboxes in this room enter Standby.",
-            "min_room_ventilation_pct": "Hygienic baseline KWL/HRV airflow floor kept even when throttling ventilation for humidification (0% allows full shutoff).",
-            "max_room_ventilation_pct": "Comfort/noise ceiling for P3 room ventilation boosts (P1 room mold alerts can still override up to 100%)."
+            "room_humidity_sensors": "One or more ambient humidity sensors in the lung room."
           },
           "sections": {
+            "lung_room_ventilation": {
+              "name": "Room ventilation (HRV) & window contacts",
+              "description": "Optional central ventilation / HRV unit, secondary extract fan, and window/door contacts that pause active room conditioning.",
+              "data": {
+                "room_ventilation_entity": "Room ventilation (fan, speed number, or Meltem quick-mode select)",
+                "room_extract_fan": "Secondary room extract fan (optional)",
+                "window_sensors": "Room window / door contact sensor(s)",
+                "window_open_delay_seconds": "Door / window open debounce delay"
+              },
+              "data_description": {
+                "room_ventilation_entity": "Primary room ventilation fan, speed number, or Meltem quick-mode select entity.",
+                "room_extract_fan": "Optional paired extract fan for dual-fan HRV setups.",
+                "window_sensors": "Pauses active room heating, cooling, and humidification while windows or doors stay open.",
+                "window_open_delay_seconds": "Seconds a room door or window must stay open before pausing room conditioning (prevents switching when walking through)."
+              }
+            },
+            "lung_room_appliances": {
+              "name": "Room climate appliances & shading",
+              "description": "Optional dehumidifier, humidifier, heater/AC, and window shading covers conditioning the lung room.",
+              "data": {
+                "room_dehumidifier": "Room dehumidifier",
+                "room_humidifier": "Room humidifier",
+                "room_climate": "Room heater / AC",
+                "shading_covers": "Window shading cover(s)"
+              },
+              "data_description": {
+                "room_dehumidifier": "Standalone smart-plug or native dehumidifier conditioning the lung room.",
+                "room_humidifier": "Room humidifier conditioning intake air.",
+                "room_climate": "Room radiator TRV, heater, or split AC.",
+                "shading_covers": "Window shutters closed automatically against summer solar heat gain."
+              }
+            },
+            "lung_room_limits": {
+              "name": "Comfort, mold & ventilation limits",
+              "description": "Guardrails for room mold protection, living comfort temperature, HRV speed bounds, and Standby release behavior.",
+              "data": {
+                "max_room_rh_pct": "Lung-room mold ceiling (max RH)",
+                "min_room_temp_c": "Minimum room comfort temperature",
+                "max_room_temp_c": "Maximum room comfort temperature",
+                "min_room_ventilation_pct": "Minimum room ventilation speed",
+                "max_room_ventilation_pct": "Maximum room ventilation speed",
+                "standby_release_policy": "Standby release behavior"
+              },
+              "data_description": {
+                "max_room_rh_pct": "Hard room humidity limit protecting walls and furniture from condensation.",
+                "min_room_temp_c": "Comfort floor (e.g. 20 °C for a bedroom): KrautControl will not cool or pull colder outdoor air below this limit unless P1 mold safety requires it.",
+                "max_room_temp_c": "Comfort ceiling (e.g. 22 °C for a bedroom): KrautControl will not actively heat the room above this limit.",
+                "min_room_ventilation_pct": "Hygienic baseline KWL/HRV airflow floor kept even when throttling ventilation for humidification (0% allows full shutoff).",
+                "max_room_ventilation_pct": "Comfort/noise ceiling for P3 room ventilation boosts (P1 room mold alerts can still override up to 100%).",
+                "standby_release_policy": "What happens to shared room hardware once all growboxes in this room enter Standby."
+              }
+            },
             "lung_room_quiet_hours": {
               "name": "Lung-Room quiet hours",
               "description": "Optional night schedule capping P3 room ventilation speed, pausing noisy room appliances, and holding shading covers still (P1 mold safety always overrides).",
@@ -570,32 +608,50 @@
             "irrigation_actuator": "Pump switch or solenoid valve",
             "substrate_type": "Substrate preset",
             "irrigation_mode": "Irrigation mode",
-            "soil_moisture_sensor": "Soil moisture sensor (VWC %)",
-            "interval_hours": "Schedule interval",
-            "pulse_seconds": "Single pulse duration",
-            "max_pulse_watchdog_seconds": "Max-pulse runtime watchdog",
-            "daily_max_seconds": "Daily maximum runtime cap",
-            "reservoir_empty_sensor": "Reservoir empty float sensor",
-            "pump_power_sensor": "Pump power sensor",
-            "ec_sensor": "Reservoir / substrate EC sensor",
-            "ph_sensor": "Reservoir pH sensor",
-            "water_temp_sensor": "Reservoir water temperature sensor"
+            "soil_moisture_sensor": "Soil moisture sensor (VWC %)"
           },
           "data_description": {
             "zone_name": "Display name for this irrigation zone (e.g. Main Bed or Pot 1).",
             "irrigation_actuator": "Switch or valve entity controlling water flow.",
             "substrate_type": "Selects dryback bounds and soak timing for Soil, Living Soil, or Coco/Rockwool.",
             "irrigation_mode": "Interval waters on a daytime schedule; Moisture Autopilot uses Pulse & Soak cycles.",
-            "soil_moisture_sensor": "Required for Moisture Autopilot and closed-loop ΔVWC response verification.",
-            "interval_hours": "Hours between daytime waterings in Schedule / Interval mode.",
-            "pulse_seconds": "Duration of a single watering shot before soaking.",
-            "max_pulse_watchdog_seconds": "Hard safety cutoff per pulse (must be >= pulse duration).",
-            "daily_max_seconds": "Reboot-persisted maximum pump runtime per day preventing floods.",
-            "reservoir_empty_sensor": "Optional float switch locking out dry-run pump operation.",
-            "pump_power_sensor": "Optional smart-plug wattage sensor locking out dry-run pump operation (< 3 W after 5 s) and tracking run energy.",
-            "ec_sensor": "Optional read-only EC sensor for nutrient monitoring.",
-            "ph_sensor": "Optional read-only pH sensor for reservoir drift alerts.",
-            "water_temp_sensor": "Optional read-only water temperature sensor protecting root-zone dissolved oxygen."
+            "soil_moisture_sensor": "Required for Moisture Autopilot and closed-loop ΔVWC response verification."
+          },
+          "sections": {
+            "irrigation_schedule": {
+              "name": "Schedule & flood watchdogs",
+              "description": "Pulse timing and mandatory hard runtime caps protecting against stuck valves or flooded tents.",
+              "data": {
+                "interval_hours": "Schedule interval",
+                "pulse_seconds": "Single pulse duration",
+                "max_pulse_watchdog_seconds": "Max-pulse runtime watchdog",
+                "daily_max_seconds": "Daily maximum runtime cap"
+              },
+              "data_description": {
+                "interval_hours": "Hours between daytime waterings in Schedule / Interval mode.",
+                "pulse_seconds": "Duration of a single watering shot before soaking.",
+                "max_pulse_watchdog_seconds": "Hard safety cutoff per pulse (must be >= pulse duration).",
+                "daily_max_seconds": "Reboot-persisted maximum pump runtime per day preventing floods."
+              }
+            },
+            "irrigation_sensors": {
+              "name": "Reservoir, pump & nutrient sensors",
+              "description": "Optional dry-run lockout probes and read-only nutrient solution sensors.",
+              "data": {
+                "reservoir_empty_sensor": "Reservoir empty float sensor",
+                "pump_power_sensor": "Pump power sensor",
+                "ec_sensor": "Reservoir / substrate EC sensor",
+                "ph_sensor": "Reservoir pH sensor",
+                "water_temp_sensor": "Reservoir water temperature sensor"
+              },
+              "data_description": {
+                "reservoir_empty_sensor": "Optional float switch locking out dry-run pump operation.",
+                "pump_power_sensor": "Optional smart-plug wattage sensor locking out dry-run pump operation (< 3 W after 5 s) and tracking run energy.",
+                "ec_sensor": "Optional read-only EC sensor for nutrient monitoring.",
+                "ph_sensor": "Optional read-only pH sensor for reservoir drift alerts.",
+                "water_temp_sensor": "Optional read-only water temperature sensor protecting root-zone dissolved oxygen."
+              }
+            }
           }
         },
         "reconfigure": {
@@ -606,32 +662,50 @@
             "irrigation_actuator": "Pump switch or solenoid valve",
             "substrate_type": "Substrate preset",
             "irrigation_mode": "Irrigation mode",
-            "soil_moisture_sensor": "Soil moisture sensor (VWC %)",
-            "interval_hours": "Schedule interval",
-            "pulse_seconds": "Single pulse duration",
-            "max_pulse_watchdog_seconds": "Max-pulse runtime watchdog",
-            "daily_max_seconds": "Daily maximum runtime cap",
-            "reservoir_empty_sensor": "Reservoir empty float sensor",
-            "pump_power_sensor": "Pump power sensor",
-            "ec_sensor": "Reservoir / substrate EC sensor",
-            "ph_sensor": "Reservoir pH sensor",
-            "water_temp_sensor": "Reservoir water temperature sensor"
+            "soil_moisture_sensor": "Soil moisture sensor (VWC %)"
           },
           "data_description": {
             "zone_name": "Display name for this irrigation zone (e.g. Main Bed or Pot 1).",
             "irrigation_actuator": "Switch or valve entity controlling water flow.",
             "substrate_type": "Selects dryback bounds and soak timing for Soil, Living Soil, or Coco/Rockwool.",
             "irrigation_mode": "Interval waters on a daytime schedule; Moisture Autopilot uses Pulse & Soak cycles.",
-            "soil_moisture_sensor": "Required for Moisture Autopilot and closed-loop ΔVWC response verification.",
-            "interval_hours": "Hours between daytime waterings in Schedule / Interval mode.",
-            "pulse_seconds": "Duration of a single watering shot before soaking.",
-            "max_pulse_watchdog_seconds": "Hard safety cutoff per pulse (must be >= pulse duration).",
-            "daily_max_seconds": "Reboot-persisted maximum pump runtime per day preventing floods.",
-            "reservoir_empty_sensor": "Optional float switch locking out dry-run pump operation.",
-            "pump_power_sensor": "Optional smart-plug wattage sensor locking out dry-run pump operation (< 3 W after 5 s) and tracking run energy.",
-            "ec_sensor": "Optional read-only EC sensor for nutrient monitoring.",
-            "ph_sensor": "Optional read-only pH sensor for reservoir drift alerts.",
-            "water_temp_sensor": "Optional read-only water temperature sensor protecting root-zone dissolved oxygen."
+            "soil_moisture_sensor": "Required for Moisture Autopilot and closed-loop ΔVWC response verification."
+          },
+          "sections": {
+            "irrigation_schedule": {
+              "name": "Schedule & flood watchdogs",
+              "description": "Pulse timing and mandatory hard runtime caps protecting against stuck valves or flooded tents.",
+              "data": {
+                "interval_hours": "Schedule interval",
+                "pulse_seconds": "Single pulse duration",
+                "max_pulse_watchdog_seconds": "Max-pulse runtime watchdog",
+                "daily_max_seconds": "Daily maximum runtime cap"
+              },
+              "data_description": {
+                "interval_hours": "Hours between daytime waterings in Schedule / Interval mode.",
+                "pulse_seconds": "Duration of a single watering shot before soaking.",
+                "max_pulse_watchdog_seconds": "Hard safety cutoff per pulse (must be >= pulse duration).",
+                "daily_max_seconds": "Reboot-persisted maximum pump runtime per day preventing floods."
+              }
+            },
+            "irrigation_sensors": {
+              "name": "Reservoir, pump & nutrient sensors",
+              "description": "Optional dry-run lockout probes and read-only nutrient solution sensors.",
+              "data": {
+                "reservoir_empty_sensor": "Reservoir empty float sensor",
+                "pump_power_sensor": "Pump power sensor",
+                "ec_sensor": "Reservoir / substrate EC sensor",
+                "ph_sensor": "Reservoir pH sensor",
+                "water_temp_sensor": "Reservoir water temperature sensor"
+              },
+              "data_description": {
+                "reservoir_empty_sensor": "Optional float switch locking out dry-run pump operation.",
+                "pump_power_sensor": "Optional smart-plug wattage sensor locking out dry-run pump operation (< 3 W after 5 s) and tracking run energy.",
+                "ec_sensor": "Optional read-only EC sensor for nutrient monitoring.",
+                "ph_sensor": "Optional read-only pH sensor for reservoir drift alerts.",
+                "water_temp_sensor": "Optional read-only water temperature sensor protecting root-zone dissolved oxygen."
+              }
+            }
           }
         }
       },
@@ -660,29 +734,47 @@
             "recipe_name": "Recipe name",
             "base_phase": "Base phase behavior",
             "photoperiod_hours_on": "Photoperiod hours on",
-            "day_temp_low_c": "Day temperature minimum",
-            "day_temp_high_c": "Day temperature maximum",
-            "night_temp_low_c": "Night temperature minimum",
-            "night_temp_high_c": "Night temperature maximum",
-            "target_rh_low_pct": "Target RH minimum",
-            "target_rh_high_pct": "Target RH maximum",
-            "target_vpd_low_kpa": "Target Leaf VPD minimum",
-            "target_vpd_high_kpa": "Target Leaf VPD maximum",
             "target_light_intensity_pct": "Target grow-light intensity"
           },
           "data_description": {
             "recipe_name": "Unique name shown in the growbox phase selector.",
             "base_phase": "Inherits safety guards (such as mold priority or drying light lockout) from this stage.",
             "photoperiod_hours_on": "Daily light hours for photoperiod genetics (0 for dark drying).",
-            "day_temp_low_c": "Lower bound of the lights-on temperature corridor.",
-            "day_temp_high_c": "Upper bound of the lights-on temperature corridor.",
-            "night_temp_low_c": "Lower bound of the lights-off temperature corridor.",
-            "night_temp_high_c": "Upper bound of the lights-off temperature corridor.",
-            "target_rh_low_pct": "Lower bound of the relative humidity corridor.",
-            "target_rh_high_pct": "Upper bound of the relative humidity corridor.",
-            "target_vpd_low_kpa": "Lower bound of the Leaf VPD target band.",
-            "target_vpd_high_kpa": "Upper bound of the Leaf VPD target band.",
             "target_light_intensity_pct": "Nominal dimmer percentage used when Light Intensity Mode is set to Phase Preset."
+          },
+          "sections": {
+            "recipe_temperatures": {
+              "name": "Temperatures (day & night)",
+              "description": "Target canopy temperature corridors during lights-on and lights-off periods.",
+              "data": {
+                "day_temp_low_c": "Day temperature minimum",
+                "day_temp_high_c": "Day temperature maximum",
+                "night_temp_low_c": "Night temperature minimum",
+                "night_temp_high_c": "Night temperature maximum"
+              },
+              "data_description": {
+                "day_temp_low_c": "Lower bound of the lights-on temperature corridor.",
+                "day_temp_high_c": "Upper bound of the lights-on temperature corridor.",
+                "night_temp_low_c": "Lower bound of the lights-off temperature corridor.",
+                "night_temp_high_c": "Upper bound of the lights-off temperature corridor."
+              }
+            },
+            "recipe_humidity_vpd": {
+              "name": "Humidity & Leaf VPD",
+              "description": "Target relative humidity and Leaf-VPD corridors.",
+              "data": {
+                "target_rh_low_pct": "Target RH minimum",
+                "target_rh_high_pct": "Target RH maximum",
+                "target_vpd_low_kpa": "Target Leaf VPD minimum",
+                "target_vpd_high_kpa": "Target Leaf VPD maximum"
+              },
+              "data_description": {
+                "target_rh_low_pct": "Lower bound of the relative humidity corridor.",
+                "target_rh_high_pct": "Upper bound of the relative humidity corridor.",
+                "target_vpd_low_kpa": "Lower bound of the Leaf VPD target band.",
+                "target_vpd_high_kpa": "Upper bound of the Leaf VPD target band."
+              }
+            }
           }
         },
         "reconfigure": {
@@ -692,29 +784,47 @@
             "recipe_name": "Recipe name",
             "base_phase": "Base phase behavior",
             "photoperiod_hours_on": "Photoperiod hours on",
-            "day_temp_low_c": "Day temperature minimum",
-            "day_temp_high_c": "Day temperature maximum",
-            "night_temp_low_c": "Night temperature minimum",
-            "night_temp_high_c": "Night temperature maximum",
-            "target_rh_low_pct": "Target RH minimum",
-            "target_rh_high_pct": "Target RH maximum",
-            "target_vpd_low_kpa": "Target Leaf VPD minimum",
-            "target_vpd_high_kpa": "Target Leaf VPD maximum",
             "target_light_intensity_pct": "Target grow-light intensity"
           },
           "data_description": {
             "recipe_name": "Unique name shown in the growbox phase selector.",
             "base_phase": "Inherits safety guards (such as mold priority or drying light lockout) from this stage.",
             "photoperiod_hours_on": "Daily light hours for photoperiod genetics (0 for dark drying).",
-            "day_temp_low_c": "Lower bound of the lights-on temperature corridor.",
-            "day_temp_high_c": "Upper bound of the lights-on temperature corridor.",
-            "night_temp_low_c": "Lower bound of the lights-off temperature corridor.",
-            "night_temp_high_c": "Upper bound of the lights-off temperature corridor.",
-            "target_rh_low_pct": "Lower bound of the relative humidity corridor.",
-            "target_rh_high_pct": "Upper bound of the relative humidity corridor.",
-            "target_vpd_low_kpa": "Lower bound of the Leaf VPD target band.",
-            "target_vpd_high_kpa": "Upper bound of the Leaf VPD target band.",
             "target_light_intensity_pct": "Nominal dimmer percentage used when Light Intensity Mode is set to Phase Preset."
+          },
+          "sections": {
+            "recipe_temperatures": {
+              "name": "Temperatures (day & night)",
+              "description": "Target canopy temperature corridors during lights-on and lights-off periods.",
+              "data": {
+                "day_temp_low_c": "Day temperature minimum",
+                "day_temp_high_c": "Day temperature maximum",
+                "night_temp_low_c": "Night temperature minimum",
+                "night_temp_high_c": "Night temperature maximum"
+              },
+              "data_description": {
+                "day_temp_low_c": "Lower bound of the lights-on temperature corridor.",
+                "day_temp_high_c": "Upper bound of the lights-on temperature corridor.",
+                "night_temp_low_c": "Lower bound of the lights-off temperature corridor.",
+                "night_temp_high_c": "Upper bound of the lights-off temperature corridor."
+              }
+            },
+            "recipe_humidity_vpd": {
+              "name": "Humidity & Leaf VPD",
+              "description": "Target relative humidity and Leaf-VPD corridors.",
+              "data": {
+                "target_rh_low_pct": "Target RH minimum",
+                "target_rh_high_pct": "Target RH maximum",
+                "target_vpd_low_kpa": "Target Leaf VPD minimum",
+                "target_vpd_high_kpa": "Target Leaf VPD maximum"
+              },
+              "data_description": {
+                "target_rh_low_pct": "Lower bound of the relative humidity corridor.",
+                "target_rh_high_pct": "Upper bound of the relative humidity corridor.",
+                "target_vpd_low_kpa": "Lower bound of the Leaf VPD target band.",
+                "target_vpd_high_kpa": "Upper bound of the Leaf VPD target band."
+              }
+            }
           }
         }
       },

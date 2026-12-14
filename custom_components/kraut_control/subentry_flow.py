@@ -20,6 +20,7 @@ from .const import (
     CONF_DAILY_MAX_SECONDS,
     CONF_DAY_TEMP_HIGH_C,
     CONF_DAY_TEMP_LOW_C,
+    CONF_INTERVAL_HOURS,
     CONF_IRRIGATION_MODE,
     CONF_MAX_PULSE_WATCHDOG_SECONDS,
     CONF_MAX_ROOM_TEMP_C,
@@ -44,9 +45,20 @@ from .const import (
     CONF_TARGET_VPD_HIGH_KPA,
     CONF_TARGET_VPD_LOW_KPA,
     CONF_ZONE_NAME,
+    DEFAULT_DAILY_MAX_SECONDS,
+    DEFAULT_INTERVAL_HOURS,
+    DEFAULT_MAX_PULSE_WATCHDOG_SECONDS,
+    DEFAULT_PULSE_SECONDS,
     DOMAIN,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+    SECTION_IRRIGATION_SCHEDULE,
+    SECTION_IRRIGATION_SENSORS,
+    SECTION_LUNG_ROOM_APPLIANCES,
+    SECTION_LUNG_ROOM_LIMITS,
     SECTION_LUNG_ROOM_QUIET_HOURS,
+    SECTION_LUNG_ROOM_VENTILATION,
+    SECTION_RECIPE_HUMIDITY_VPD,
+    SECTION_RECIPE_TEMPERATURES,
     SHARED_LUNG_ROOM_NEW,
     SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
@@ -91,6 +103,54 @@ _LUNG_ROOM_OPTIONAL_ENTITIES = (
     "room_climate",
     "shading_covers",
 )
+
+_LUNG_ROOM_SECTIONS = (
+    SECTION_LUNG_ROOM_VENTILATION,
+    SECTION_LUNG_ROOM_APPLIANCES,
+    SECTION_LUNG_ROOM_LIMITS,
+    SECTION_LUNG_ROOM_QUIET_HOURS,
+)
+
+_IRRIGATION_ZONE_SECTIONS = (
+    SECTION_IRRIGATION_SCHEDULE,
+    SECTION_IRRIGATION_SENSORS,
+)
+
+_PHASE_RECIPE_SECTIONS = (
+    SECTION_RECIPE_TEMPERATURES,
+    SECTION_RECIPE_HUMIDITY_VPD,
+)
+
+_IRRIGATION_SCHEDULE_DEFAULTS: dict[str, int] = {
+    CONF_INTERVAL_HOURS: DEFAULT_INTERVAL_HOURS,
+    CONF_PULSE_SECONDS: DEFAULT_PULSE_SECONDS,
+    CONF_MAX_PULSE_WATCHDOG_SECONDS: DEFAULT_MAX_PULSE_WATCHDOG_SECONDS,
+    CONF_DAILY_MAX_SECONDS: DEFAULT_DAILY_MAX_SECONDS,
+}
+
+_PHASE_RECIPE_NUMERIC_DEFAULTS: dict[str, float] = {
+    CONF_DAY_TEMP_LOW_C: 23.0,
+    CONF_DAY_TEMP_HIGH_C: 25.0,
+    CONF_NIGHT_TEMP_LOW_C: 19.0,
+    CONF_NIGHT_TEMP_HIGH_C: 21.0,
+    CONF_TARGET_RH_LOW_PCT: 48.0,
+    CONF_TARGET_RH_HIGH_PCT: 54.0,
+    CONF_TARGET_VPD_LOW_KPA: 1.1,
+    CONF_TARGET_VPD_HIGH_KPA: 1.4,
+}
+
+
+def _flatten_subentry_sections(
+    user_input: Mapping[str, Any],
+    section_keys: tuple[str, ...],
+) -> dict[str, Any]:
+    """Flatten collapsible HA section dicts into flat subentry.data keys."""
+    flat = {k: v for k, v in user_input.items() if k not in section_keys}
+    for sec_key in section_keys:
+        sec_val = user_input.get(sec_key)
+        if isinstance(sec_val, Mapping):
+            flat.update(sec_val)
+    return flat
 
 
 class LungRoomSubentryFlow(ConfigSubentryFlow):
@@ -170,24 +230,25 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
         self._is_reconfigure = False
         errors: dict[str, str] = {}
         if user_input is not None:
-            room_name = str(user_input.get(CONF_ROOM_NAME, "")).strip()
+            flat_input = _flatten_subentry_sections(user_input, _LUNG_ROOM_SECTIONS)
+            room_name = str(flat_input.get(CONF_ROOM_NAME, "")).strip()
             if not room_name:
                 errors[CONF_ROOM_NAME] = "invalid_name"
-            if not user_input.get(CONF_ROOM_TEMP_SENSORS):
+            if not flat_input.get(CONF_ROOM_TEMP_SENSORS):
                 errors[CONF_ROOM_TEMP_SENSORS] = "sensors_required"
-            if not user_input.get(CONF_ROOM_HUMIDITY_SENSORS):
+            if not flat_input.get(CONF_ROOM_HUMIDITY_SENSORS):
                 errors[CONF_ROOM_HUMIDITY_SENSORS] = "sensors_required"
-            if float(user_input.get(CONF_MIN_ROOM_TEMP_C, 16.0)) >= float(
-                user_input.get(CONF_MAX_ROOM_TEMP_C, 26.0)
+            if float(flat_input.get(CONF_MIN_ROOM_TEMP_C, 16.0)) >= float(
+                flat_input.get(CONF_MAX_ROOM_TEMP_C, 26.0)
             ):
                 errors[CONF_MAX_ROOM_TEMP_C] = "invalid_range"
-            if float(user_input.get(CONF_MIN_ROOM_VENTILATION_PCT, 0.0)) > float(
-                user_input.get(CONF_MAX_ROOM_VENTILATION_PCT, 75.0)
+            if float(flat_input.get(CONF_MIN_ROOM_VENTILATION_PCT, 0.0)) > float(
+                flat_input.get(CONF_MAX_ROOM_VENTILATION_PCT, 75.0)
             ):
                 errors[CONF_MAX_ROOM_VENTILATION_PCT] = "invalid_range"
 
             if not errors:
-                cleaned = self._merge_lung_room_input({}, user_input, room_name)
+                cleaned = self._merge_lung_room_input({}, flat_input, room_name)
                 self._draft = cleaned
                 if self._needs_standby_baseline_step(cleaned):
                     return await self.async_step_standby_baseline()
@@ -214,19 +275,20 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
         errors: dict[str, str] = {}
 
         if user_input is not None:
-            room_name = str(user_input.get(CONF_ROOM_NAME, "")).strip()
+            flat_input = _flatten_subentry_sections(user_input, _LUNG_ROOM_SECTIONS)
+            room_name = str(flat_input.get(CONF_ROOM_NAME, "")).strip()
             if not room_name:
                 errors[CONF_ROOM_NAME] = "invalid_name"
-            if not user_input.get(CONF_ROOM_TEMP_SENSORS):
+            if not flat_input.get(CONF_ROOM_TEMP_SENSORS):
                 errors[CONF_ROOM_TEMP_SENSORS] = "sensors_required"
-            if not user_input.get(CONF_ROOM_HUMIDITY_SENSORS):
+            if not flat_input.get(CONF_ROOM_HUMIDITY_SENSORS):
                 errors[CONF_ROOM_HUMIDITY_SENSORS] = "sensors_required"
-            if float(user_input.get(CONF_MIN_ROOM_TEMP_C, 16.0)) >= float(
-                user_input.get(CONF_MAX_ROOM_TEMP_C, 26.0)
+            if float(flat_input.get(CONF_MIN_ROOM_TEMP_C, 16.0)) >= float(
+                flat_input.get(CONF_MAX_ROOM_TEMP_C, 26.0)
             ):
                 errors[CONF_MAX_ROOM_TEMP_C] = "invalid_range"
-            if float(user_input.get(CONF_MIN_ROOM_VENTILATION_PCT, 0.0)) > float(
-                user_input.get(CONF_MAX_ROOM_VENTILATION_PCT, 75.0)
+            if float(flat_input.get(CONF_MIN_ROOM_VENTILATION_PCT, 0.0)) > float(
+                flat_input.get(CONF_MAX_ROOM_VENTILATION_PCT, 75.0)
             ):
                 errors[CONF_MAX_ROOM_VENTILATION_PCT] = "invalid_range"
 
@@ -234,7 +296,7 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
                 old_room_key = config_entry_unique_id(
                     str(subentry.data.get(CONF_ROOM_NAME, subentry.title))
                 )
-                cleaned = self._merge_lung_room_input(subentry.data, user_input, room_name)
+                cleaned = self._merge_lung_room_input(subentry.data, flat_input, room_name)
                 self._draft = cleaned
                 if self._needs_standby_baseline_step(cleaned):
                     return await self.async_step_standby_baseline()
@@ -323,18 +385,12 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
     @staticmethod
     def _merge_lung_room_input(
         existing: Mapping[str, Any],
-        user_input: Mapping[str, Any],
+        flat_input: Mapping[str, Any],
         room_name: str,
     ) -> dict[str, Any]:
         cleaned = dict(existing)
         for key in _LUNG_ROOM_OPTIONAL_ENTITIES:
             cleaned.pop(key, None)
-        flat_input: dict[str, Any] = {}
-        for key, val in user_input.items():
-            if key == SECTION_LUNG_ROOM_QUIET_HOURS and isinstance(val, Mapping):
-                flat_input.update(val)
-            else:
-                flat_input[key] = val
         cleaned.update({k: v for k, v in flat_input.items() if v not in ("", None)})
         cleaned[CONF_ROOM_NAME] = room_name
         return cleaned
@@ -346,14 +402,17 @@ class IrrigationZoneSubentryFlow(ConfigSubentryFlow):
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Configure a new Irrigation Zone with mandatory flood watchdogs."""
         entry = self._get_entry()
-        errors = _validate_irrigation_zone(user_input) if user_input is not None else {}
-        if user_input is not None and not errors:
-            zone_name = str(user_input[CONF_ZONE_NAME]).strip()
+        flat_input = (
+            _merge_irrigation_zone_input({}, user_input) if user_input is not None else None
+        )
+        errors = _validate_irrigation_zone(flat_input) if flat_input is not None else {}
+        if flat_input is not None and not errors:
+            zone_name = str(flat_input[CONF_ZONE_NAME]).strip()
             if _has_duplicate_subentry_name(entry, SUBENTRY_TYPE_IRRIGATION_ZONE, zone_name):
                 errors[CONF_ZONE_NAME] = "name_already_exists"
-        if user_input is not None and not errors:
-            zone_name = str(user_input[CONF_ZONE_NAME]).strip()
-            cleaned = {k: v for k, v in user_input.items() if v not in ("", None)}
+        if flat_input is not None and not errors:
+            zone_name = str(flat_input[CONF_ZONE_NAME]).strip()
+            cleaned = {k: v for k, v in flat_input.items() if v not in ("", None)}
             cleaned[CONF_ZONE_NAME] = zone_name
             return self.async_create_entry(
                 title=zone_name,
@@ -383,9 +442,14 @@ class IrrigationZoneSubentryFlow(ConfigSubentryFlow):
         """Edit an existing Irrigation Zone."""
         entry = self._get_entry()
         subentry = self._get_reconfigure_subentry()
-        errors = _validate_irrigation_zone(user_input) if user_input is not None else {}
-        if user_input is not None and not errors:
-            zone_name = str(user_input[CONF_ZONE_NAME]).strip()
+        flat_input = (
+            _merge_irrigation_zone_input(subentry.data, user_input)
+            if user_input is not None
+            else None
+        )
+        errors = _validate_irrigation_zone(flat_input) if flat_input is not None else {}
+        if flat_input is not None and not errors:
+            zone_name = str(flat_input[CONF_ZONE_NAME]).strip()
             if _has_duplicate_subentry_name(
                 entry,
                 SUBENTRY_TYPE_IRRIGATION_ZONE,
@@ -394,9 +458,9 @@ class IrrigationZoneSubentryFlow(ConfigSubentryFlow):
             ):
                 errors[CONF_ZONE_NAME] = "name_already_exists"
 
-        if user_input is not None and not errors:
-            zone_name = str(user_input[CONF_ZONE_NAME]).strip()
-            cleaned = {k: v for k, v in user_input.items() if v not in ("", None)}
+        if flat_input is not None and not errors:
+            zone_name = str(flat_input[CONF_ZONE_NAME]).strip()
+            cleaned = {k: v for k, v in flat_input.items() if v not in ("", None)}
             cleaned[CONF_ZONE_NAME] = zone_name
             return _finish_subentry_reconfigure(
                 self,
@@ -421,14 +485,15 @@ class PhaseRecipeSubentryFlow(ConfigSubentryFlow):
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Create a custom lifecycle phase recipe."""
         entry = self._get_entry()
-        errors = _validate_phase_recipe(user_input) if user_input is not None else {}
-        if user_input is not None and not errors:
-            name = str(user_input[CONF_RECIPE_NAME]).strip()
+        flat_input = _merge_phase_recipe_input({}, user_input) if user_input is not None else None
+        errors = _validate_phase_recipe(flat_input) if flat_input is not None else {}
+        if flat_input is not None and not errors:
+            name = str(flat_input[CONF_RECIPE_NAME]).strip()
             if _has_duplicate_subentry_name(entry, SUBENTRY_TYPE_PHASE_RECIPE, name):
                 errors[CONF_RECIPE_NAME] = "name_already_exists"
-        if user_input is not None and not errors:
-            name = str(user_input[CONF_RECIPE_NAME]).strip()
-            cleaned = {**user_input, CONF_RECIPE_NAME: name}
+        if flat_input is not None and not errors:
+            name = str(flat_input[CONF_RECIPE_NAME]).strip()
+            cleaned = {**flat_input, CONF_RECIPE_NAME: name}
             return self.async_create_entry(
                 title=name,
                 data=cleaned,
@@ -448,9 +513,12 @@ class PhaseRecipeSubentryFlow(ConfigSubentryFlow):
         """Edit an existing custom phase recipe."""
         entry = self._get_entry()
         subentry = self._get_reconfigure_subentry()
-        errors = _validate_phase_recipe(user_input) if user_input is not None else {}
-        if user_input is not None and not errors:
-            name = str(user_input[CONF_RECIPE_NAME]).strip()
+        flat_input = (
+            _merge_phase_recipe_input(subentry.data, user_input) if user_input is not None else None
+        )
+        errors = _validate_phase_recipe(flat_input) if flat_input is not None else {}
+        if flat_input is not None and not errors:
+            name = str(flat_input[CONF_RECIPE_NAME]).strip()
             if _has_duplicate_subentry_name(
                 entry,
                 SUBENTRY_TYPE_PHASE_RECIPE,
@@ -459,9 +527,9 @@ class PhaseRecipeSubentryFlow(ConfigSubentryFlow):
             ):
                 errors[CONF_RECIPE_NAME] = "name_already_exists"
 
-        if user_input is not None and not errors:
-            name = str(user_input[CONF_RECIPE_NAME]).strip()
-            cleaned = {**user_input, CONF_RECIPE_NAME: name}
+        if flat_input is not None and not errors:
+            name = str(flat_input[CONF_RECIPE_NAME]).strip()
+            cleaned = {**flat_input, CONF_RECIPE_NAME: name}
             return _finish_subentry_reconfigure(
                 self,
                 entry,
@@ -643,6 +711,34 @@ def _finish_subentry_reconfigure(
         **kwargs,
         reload_even_if_entry_is_unchanged=False,
     )
+
+
+def _merge_irrigation_zone_input(
+    existing: Mapping[str, Any],
+    user_input: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Flatten irrigation zone sections while preserving schedule defaults when omitted."""
+    flat = _flatten_subentry_sections(user_input, _IRRIGATION_ZONE_SECTIONS)
+    merged: dict[str, Any] = {
+        key: int(existing.get(key, default))
+        for key, default in _IRRIGATION_SCHEDULE_DEFAULTS.items()
+    }
+    merged.update(flat)
+    return merged
+
+
+def _merge_phase_recipe_input(
+    existing: Mapping[str, Any],
+    user_input: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Flatten phase recipe sections while preserving target defaults when omitted."""
+    flat = _flatten_subentry_sections(user_input, _PHASE_RECIPE_SECTIONS)
+    merged: dict[str, Any] = {
+        key: float(existing.get(key, default))
+        for key, default in _PHASE_RECIPE_NUMERIC_DEFAULTS.items()
+    }
+    merged.update(flat)
+    return merged
 
 
 def _validate_irrigation_zone(user_input: dict[str, Any]) -> dict[str, str]:

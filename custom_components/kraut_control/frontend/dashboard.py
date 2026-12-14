@@ -12,13 +12,10 @@ from homeassistant.util import slugify
 from homeassistant.util.yaml import dump as yaml_dump
 
 from ..const import (
-    CAMERA_CARD_WEBRTC,
     CAMERA_VIEW_AUTO,
     CONF_AI_TASK_ENTITY,
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_BURP_ALERT_RH_PCT,
-    CONF_CAMERA_CARD_TYPE,
-    CONF_CAMERA_STREAM_URL,
     CONF_CAMERA_VIEW,
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CIRCULATION_FANS,
@@ -50,7 +47,6 @@ from ..const import (
     CONF_ZONE_NAME,
     DASHBOARD_URL_PATH,
     DEFAULT_AUTOFLOWER_HOURS_ON,
-    DEFAULT_CAMERA_CARD_TYPE,
     DEFAULT_CAMERA_VIEW,
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_CURING_JAR_BURP_RH_PCT,
@@ -748,19 +744,8 @@ def _build_camera_card(
     *,
     is_overview: bool,
 ) -> dict[str, Any] | None:
-    """Build either a native ``picture-entity`` or ``custom:webrtc-camera`` card."""
+    """Build a native Home Assistant ``picture-entity`` camera card."""
     cam_id = _camera_entity_id(entry)
-    card_type = str(entry.options.get(CONF_CAMERA_CARD_TYPE, DEFAULT_CAMERA_CARD_TYPE))
-    raw_stream = entry.options.get(CONF_CAMERA_STREAM_URL)
-    stream_url = raw_stream.strip() if isinstance(raw_stream, str) and raw_stream.strip() else None
-
-    if card_type == CAMERA_CARD_WEBRTC:
-        if stream_url is not None:
-            return {"type": "custom:webrtc-camera", "url": stream_url}
-        if cam_id is not None:
-            return {"type": "custom:webrtc-camera", "entity": cam_id}
-        return None
-
     if cam_id is None:
         return None
     cam_view = (

@@ -25,8 +25,8 @@ All dashboard generation runs in Python via WebSocket
   Home Assistant `friendly_name`s on external hardware, `gauge` (with
   phase-calibrated Leaf-VPD color segments and target band in the title, omitted
   in `Curing`), decoupled 24-hour `sensor` line sparklines, compact inline
-  climate temperature-offset tile, optional `picture-entity` / WebRTC camera
-  cards, a contextual **Field Guide · Phase Tip** card tailored to the active
+  climate temperature-offset tile, optional native `picture-entity` camera
+  cards (supporting Home Assistant's built-in WebRTC/`go2rtc` live view), a contextual **Field Guide · Phase Tip** card tailored to the active
   phase and substrate, and a taller native 24-hour **Activity** `logbook` card
   (`rows: 8`) showing reason-annotated KrautControl decisions. Unconfigured
   capabilities (such as Lighting in a drying tent, Irrigation, Camera, or Curing

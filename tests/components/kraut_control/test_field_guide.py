@@ -19,13 +19,10 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
-    CAMERA_CARD_WEBRTC,
     CAMERA_VIEW_LIVE,
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_BASE_PHASE,
     CONF_BURP_ALERT_RH_PCT,
-    CONF_CAMERA_CARD_TYPE,
-    CONF_CAMERA_STREAM_URL,
     CONF_CAMERA_VIEW,
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CIRCULATION_FANS,
@@ -855,36 +852,30 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     assert "Dripper 1" in water_tile["tap_action"]["confirmation"]["text"]
     assert water_tile["icon_tap_action"] == water_tile["tap_action"]
 
-    # 2) Switch to custom:webrtc-camera with entity (no URL)
+    # 2) Legacy stored AlexxIT WebRTC options are ignored gracefully; native picture-entity stays
     hass.config_entries.async_update_entry(
         entry,
-        options={**entry.options, CONF_CAMERA_CARD_TYPE: CAMERA_CARD_WEBRTC},
+        options={
+            **entry.options,
+            "camera_card_type": "webrtc_camera",
+            "camera_stream_url": "rtsp://go2rtc:8554/tent1",
+        },
     )
     await hass.async_block_till_done()
-    dash_webrtc_ent = build_dashboard_config(hass)
-    cam_ent = dash_webrtc_ent["views"][0]["sections"][0]["cards"][-1]
-    assert cam_ent == {"type": "custom:webrtc-camera", "entity": "camera.tent_live"}
+    dash_legacy = build_dashboard_config(hass)
+    cam_legacy = dash_legacy["views"][0]["sections"][0]["cards"][-1]
+    assert cam_legacy["type"] == "picture-entity"
+    assert cam_legacy["entity"] == "camera.tent_live"
+    assert cam_legacy["camera_view"] == CAMERA_VIEW_LIVE
 
-    # 3) Switch to custom:webrtc-camera with explicit RTSP/go2rtc URL
-    hass.config_entries.async_update_entry(
-        entry,
-        options={**entry.options, CONF_CAMERA_STREAM_URL: "rtsp://go2rtc:8554/tent1"},
-    )
-    await hass.async_block_till_done()
-    dash_webrtc_url = build_dashboard_config(hass)
-    cam_url = dash_webrtc_url["views"][0]["sections"][0]["cards"][-1]
-    assert cam_url == {"type": "custom:webrtc-camera", "url": "rtsp://go2rtc:8554/tent1"}
-
-    # 4) custom:webrtc-camera with neither entity nor URL omits the camera card cleanly
+    # 3) Without tent_camera entity, camera card is omitted cleanly even if legacy keys remain
     opts_none = dict(entry.options)
     opts_none.pop(CONF_TENT_CAMERA, None)
-    opts_none.pop(CONF_CAMERA_STREAM_URL, None)
     hass.config_entries.async_update_entry(entry, options=opts_none)
     await hass.async_block_till_done()
     dash_no_cam = build_dashboard_config(hass)
     assert all(
-        c.get("type") not in ("picture-entity", "custom:webrtc-camera")
-        for c in dash_no_cam["views"][0]["sections"][0]["cards"]
+        c.get("type") != "picture-entity" for c in dash_no_cam["views"][0]["sections"][0]["cards"]
     )
 
 
