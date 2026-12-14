@@ -15,6 +15,12 @@ export interface HomeAssistant {
   };
   states?: Record<string, HassEntityState | undefined>;
   callWS<T = unknown>(msg: Record<string, unknown>): Promise<T>;
+  callService?(
+    domain: string,
+    service: string,
+    serviceData?: Record<string, unknown>,
+    target?: Record<string, unknown>,
+  ): Promise<unknown>;
 }
 
 export interface CustomCardRegistration {
@@ -594,5 +600,108 @@ export interface PhaseTipPayload {
   chapter_url?: string;
   field_guide_path?: string;
   markdown?: string;
+  empty_message?: string;
+}
+
+export type LightCycleMode = "normal" | "continuous_dark" | "continuous_light";
+
+export interface LightCyclePayload {
+  found: boolean;
+  language: string;
+  entry_id?: string;
+  growbox?: string;
+  phase?: string;
+  phase_label?: string;
+  has_grow_light?: boolean;
+  grow_light_entity_id?: string | null;
+  is_dimmable?: boolean;
+  status_entity_id?: string | null;
+  phase_entity_id?: string | null;
+  next_transition_entity_id?: string | null;
+  quiet_hours_entity_id?: string | null;
+  mode?: LightCycleMode;
+  is_lights_on?: boolean;
+  current_light_pct?: number | null;
+  lights_on_time?: string;
+  lights_off_time?: string | null;
+  lights_on_minutes?: number;
+  lights_off_minutes?: number | null;
+  hours_on?: number;
+  hours_off?: number;
+  lock_light_off?: boolean;
+  next_transition_utc?: string | null;
+  next_transition_local?: string | null;
+  next_transition_action?: "on" | "off" | null;
+  minutes_until_transition?: number | null;
+  sunrise_ramp_minutes?: number;
+  sunset_ramp_minutes?: number;
+  pre_dark_purge_minutes?: number;
+  in_pre_dark_purge?: boolean;
+  quiet_hours_enabled?: boolean;
+  quiet_hours_start?: string;
+  quiet_hours_end?: string;
+  quiet_hours_start_minutes?: number;
+  quiet_hours_end_minutes?: number;
+  dark_period_light_leak_guard?: boolean;
+  inspection_light_active?: boolean;
+  thermal_dimming_active?: boolean;
+  thermal_shutoff_active?: boolean;
+  server_now_utc?: string;
+  server_local_minutes?: number;
+  labels?: Record<string, string>;
+  empty_message?: string;
+}
+
+export type ActuatorControlState =
+  | "active"
+  | "excluded"
+  | "manual_hold"
+  | "advisor"
+  | "standby"
+  | "unavailable"
+  | "mode_conflict";
+
+export interface ActuatorOverviewDevice {
+  actuator_id: string;
+  name: string;
+  scope: "tent" | "irrigation" | "lung_room";
+  scope_label: string;
+  role: string;
+  role_label: string;
+  icon: string;
+  actual_is_on: boolean;
+  actual_level_pct: number | null;
+  actual_label: string;
+  is_unavailable: boolean;
+  has_command: boolean;
+  target_turn_on: boolean | null;
+  target_level_pct: number | null;
+  target_preset_mode: string | null;
+  target_label: string;
+  priority: string | null;
+  reason_key: string | null;
+  reason_label: string;
+  control_state: ActuatorControlState;
+  control_state_label: string;
+  excluded: boolean;
+  excluded_until: string | null;
+  manual_hold_until: string | null;
+  power_w: number | null;
+}
+
+export interface ActuatorOverviewPayload {
+  found: boolean;
+  language: string;
+  entry_id?: string;
+  growbox?: string;
+  operating_mode?: string;
+  status_entity_id?: string | null;
+  lung_room_name?: string | null;
+  lung_room_status_entity_id?: string | null;
+  excluded_count?: number;
+  manual_hold_count?: number;
+  server_now_utc?: string;
+  devices: ActuatorOverviewDevice[];
+  labels?: Record<string, string>;
   empty_message?: string;
 }

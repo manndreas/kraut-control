@@ -188,3 +188,26 @@ analyze_growbox:
           accept:
             - "image/*"
           multiple: true
+
+set_actuator_exclusion:
+  target:
+    entity:
+      - integration: kraut_control
+  fields:
+    actuator_entity_id:
+      required: true
+      selector:
+        entity:
+    excluded:
+      required: false
+      default: true
+      selector:
+        boolean:
+    duration_minutes:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 43200
+          step: 1
+          unit_of_measurement: min

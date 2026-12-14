@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -350,9 +351,10 @@ class LungRoomDomainCoordinator:
         return room_key
 
     def clear_room_holds(self, room_key: str | None) -> None:
-        """Clear manual override holds on shared Lung-Room actuators."""
+        """Clear manual override holds and exclusions on shared Lung-Room actuators."""
         if room_key is not None and (room := self._rooms.get(room_key)) is not None:
             room.override_tracker.clear_hold()
+            room.override_tracker.clear_exclusion()
             room.logged_manual_holds.clear()
             room.pending_hold_release_log.clear()
             room.activity_debouncer.clear()
@@ -367,6 +369,72 @@ class LungRoomDomainCoordinator:
         if room_key is not None and (room := self._rooms.get(room_key)) is not None:
             return room.override_tracker.active_holds(now_utc=now_utc)
         return {}
+
+    def room_adapters(self, room_key: str | None) -> Mapping[str, HardwareAdapter]:
+        """Return registered hardware adapters for ``room_key``."""
+        if room_key is not None and (room := self._rooms.get(room_key)) is not None:
+            return room.adapters
+        return {}
+
+    def active_room_exclusions(
+        self,
+        room_key: str | None,
+        *,
+        now_utc: datetime,
+    ) -> dict[str, datetime | None]:
+        """Return active explicit exclusions on shared Lung-Room actuators."""
+        if room_key is not None and (room := self._rooms.get(room_key)) is not None:
+            return room.override_tracker.active_exclusions(now_utc=now_utc)
+        return {}
+
+    def set_room_exclusion(
+        self,
+        room_key: str | None,
+        actuator_id: str,
+        until_utc: datetime | None,
+    ) -> bool:
+        """Exclude a shared Lung-Room actuator until ``until_utc`` (or indefinitely)."""
+        if room_key is None or (room := self._rooms.get(room_key)) is None:
+            return False
+        if actuator_id not in room.adapters:
+            return False
+        room.override_tracker.set_exclusion(actuator_id, until_utc)
+        room.activity_debouncer.forget(actuator_id)
+        return True
+
+    def clear_room_exclusion(
+        self,
+        room_key: str | None,
+        actuator_id: str | None = None,
+    ) -> bool:
+        """Clear exclusion and manual hold on a shared Lung-Room actuator (or all)."""
+        if room_key is None or (room := self._rooms.get(room_key)) is None:
+            return False
+        if actuator_id is not None and actuator_id not in room.adapters:
+            return False
+        room.override_tracker.clear_exclusion(actuator_id)
+        room.override_tracker.clear_hold(actuator_id)
+        if actuator_id is not None:
+            room.activity_debouncer.forget(actuator_id)
+            room.logged_manual_holds.discard(actuator_id)
+        else:
+            room.activity_debouncer.clear()
+            room.logged_manual_holds.clear()
+        return True
+
+    def restore_room_exclusions(
+        self,
+        room_key: str | None,
+        exclusions: Mapping[str, datetime | None],
+        *,
+        now_utc: datetime,
+    ) -> None:
+        """Restore persisted exclusions for actuators belonging to ``room_key``."""
+        if room_key is None or (room := self._rooms.get(room_key)) is None:
+            return
+        scoped = {aid: until for aid, until in exclusions.items() if aid in room.adapters}
+        if scoped:
+            room.override_tracker.restore_exclusions(scoped, now_utc=now_utc)
 
     def unavailable_room_entities(self, room_key: str | None) -> tuple[str, ...]:
         """Return watched entity IDs on shared Lung-Room actuators that are unavailable."""
@@ -463,7 +531,9 @@ class LungRoomDomainCoordinator:
         if room.ventilation_adapter is not None and room.targets.ventilation_id is not None:
             vent_id = room.targets.ventilation_id
             vent_cmd = next((c for c in result.commands if c.actuator_id == vent_id), None)
-            vent_held = room.override_tracker.is_on_hold(vent_id, now_utc=now_utc)
+            vent_held = room.override_tracker.is_on_hold(
+                vent_id, now_utc=now_utc
+            ) or room.override_tracker.is_excluded(vent_id, now_utc=now_utc)
             if vent_cmd is not None:
                 is_vent_emergency = vent_cmd.priority.outranks_or_equals(
                     PriorityTier.P1_CROP_AND_MOLD_GUARD

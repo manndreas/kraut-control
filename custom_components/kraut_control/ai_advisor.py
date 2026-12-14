@@ -249,6 +249,11 @@ def _render_live_climate_section(coord: KrautControlCoordinator) -> list[str]:
     ]
     if held:
         warnings.append(f"manual_override({', '.join(held)})")
+    excluded = sorted(
+        {a.actuator_id for a in snap.actuators if a.excluded} | set(data.room_exclusions)
+    )
+    if excluded:
+        warnings.append(f"excluded_actuators({', '.join(excluded)})")
     for ev in res.safety_events:
         if ev.code not in warnings:
             warnings.append(ev.code)

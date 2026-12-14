@@ -968,6 +968,9 @@
       "manual_hold_ends_at": {
         "name": "Manual hold ends"
       },
+      "next_light_transition": {
+        "name": "Next light transition"
+      },
       "phase_day": {
         "name": "Phase day"
       },
@@ -1315,6 +1318,24 @@
           "description": "Up to 3 user photos (for example close-up leaf or canopy images) attached alongside the growbox context."
         }
       }
+    },
+    "set_actuator_exclusion": {
+      "name": "Exclude or resume actuator",
+      "description": "Temporarily or indefinitely excludes one managed actuator from routine automation (P1-P4) while keeping P0 emergency safety cutoffs active, or resumes automatic control immediately.",
+      "fields": {
+        "actuator_entity_id": {
+          "name": "Actuator entity",
+          "description": "Entity ID of the growbox, irrigation, or linked Lung-Room actuator to pause or resume."
+        },
+        "excluded": {
+          "name": "Exclude from automation",
+          "description": "Enable to pause routine automation for this actuator; disable to resume Autopilot immediately (also clears any active manual hold)."
+        },
+        "duration_minutes": {
+          "name": "Duration (minutes, optional)",
+          "description": "Optional exclusion duration in minutes (1 to 43200). Leave empty when excluding to pause until manually re-enabled."
+        }
+      }
     }
   },
   "triggers": {
@@ -1549,6 +1570,9 @@
     },
     "ai_task_unavailable": {
       "message": "Home Assistant's ai_task.generate_data service is not available. Configure an AI Task integration first."
+    },
+    "actuator_not_managed": {
+      "message": "Actuator {actuator} is not managed by growbox {growbox} or its linked Lung Room."
     }
   },
   "system_health": {

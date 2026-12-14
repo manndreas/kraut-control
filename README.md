@@ -29,12 +29,12 @@ mold, and flood safety first.
 | --- | --- |
 | 🌡️ **Leaf-VPD climate control** | Day/night Leaf VPD, dew-point spread, and absolute humidity across **Growbox ↔ Lung Room ↔ Outdoor** air — fans only ramp when the incoming air can actually cool or dry the tent. |
 | 🔒 **100% local, offline & deterministic** | Runs completely offline with zero cloud dependencies, zero subscriptions, and **no AI in the control loop** — every climate and safety decision is reproducible physics and deterministic priority rules. |
-| 💡 **Light & photoperiod** | Photoperiod and Autoflower schedules, sunrise/sunset ramps, phase presets or closed-loop target PPFD, live DLI, thermal dimming, and a flowering dark-period light-leak guard. |
+| 💡 **Light & photoperiod** | Photoperiod and Autoflower schedules, 24h graphical light-cycle bar with DST-safe switch countdown, sunrise/sunset ramps, phase presets or closed-loop target PPFD, live DLI, thermal dimming, and a flowering dark-period light-leak guard. |
 | 💧 **Safe irrigation** | Substrate-aware *Interval* or *Pulse & Soak* crop steering, guarded by five independent flood, dry-run, and sensor-plausibility layers. |
 | 🏠 **Multi-tent & shared rooms** | `1..N` independent growboxes; tents sharing a Lung Room are arbitrated automatically so devices never work against each other. |
 | 🛡️ **Safety first** | A strict 5-tier priority stack, device-fault detection, Repair wizards, and an importable critical-alert blueprint. |
 | 🫙 **Drying & curing** | Dedicated `60/60` drying profile, 24 h equilibrium detection, and BLE jar hygrometers with burp alerts. |
-| 📊 **Dashboard, runs & reports** | Auto-generated sidebar dashboard with dedicated Lung-Room tab and native Home Assistant Activity Log, grow-run history, daily camera snapshots with timelapse GIFs, and `JSON` / `Markdown` / `CSV` exports. |
+| 📊 **Dashboard, runs & reports** | Auto-generated sidebar dashboard with live regulated-device overview (actual → target, reason, `P0`–`P4`, 1-click pause/exclusion), dedicated Lung-Room tab, native Home Assistant Activity Log, grow-run history, daily camera snapshots with timelapse GIFs, and `JSON` / `Markdown` / `CSV` exports. |
 | 📖 **Kraut Field Guide** | A bilingual (EN / DE), science-backed growing handbook — built into the dashboard with live tent comparisons, illustrated symptom triage, calculators, glossary, and a data-driven Hardware Advisor. |
 
 ## How It Works
@@ -62,7 +62,10 @@ can never override a higher one:
 
 Manual changes are respected: when you adjust a device yourself, KrautControl
 detects it via `event.context` and places only that device on a timed
-**Manual Hold** instead of fighting you.
+**Manual Hold** instead of fighting you — and you can explicitly pause any
+individual growbox, irrigation, or Lung-Room device (`30 min`, `2 h`, `24 h`,
+or *Until resumed*) from the **Regulated Devices** card or
+`kraut_control.set_actuator_exclusion` while `P0` emergency cutoffs stay armed.
 
 ### Three Operating Modes
 

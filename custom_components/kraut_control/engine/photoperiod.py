@@ -161,6 +161,50 @@ def evaluate_photoperiod_window(
     )
 
 
+def compute_next_light_transition_utc(
+    *,
+    now_utc: datetime,
+    local_time: time,
+    lights_on_time: time,
+    hours_on: float,
+    lock_light_off: bool = False,
+    local_dt: datetime | None = None,
+) -> datetime | None:
+    """Return the exact, DST-safe UTC timestamp of the next light switch, or ``None`` for 0/24 & 24/0."""
+    if lock_light_off or hours_on <= 0.0 or hours_on >= 24.0:
+        return None
+
+    on_duration_m = hours_on * 60.0
+    if local_dt is not None and local_dt.tzinfo is not None and local_dt.utcoffset() is not None:
+        tz = local_dt.tzinfo
+        cur_utc = local_dt.astimezone(UTC)
+        today_on_utc = datetime.combine(local_dt.date(), lights_on_time, tzinfo=tz).astimezone(UTC)
+        if cur_utc >= today_on_utc:
+            anchor_utc = today_on_utc
+            next_on_utc = datetime.combine(
+                local_dt.date() + timedelta(days=1),
+                lights_on_time,
+                tzinfo=tz,
+            ).astimezone(UTC)
+        else:
+            anchor_utc = datetime.combine(
+                local_dt.date() - timedelta(days=1),
+                lights_on_time,
+                tzinfo=tz,
+            ).astimezone(UTC)
+            next_on_utc = today_on_utc
+        off_utc = anchor_utc + timedelta(minutes=on_duration_m)
+        return off_utc if cur_utc < off_utc else next_on_utc
+
+    window = evaluate_photoperiod_window(
+        local_time,
+        lights_on_time=lights_on_time,
+        hours_on=hours_on,
+        lock_light_off=lock_light_off,
+    )
+    return (now_utc + timedelta(minutes=window.minutes_until_transition)).replace(microsecond=0)
+
+
 def compute_light_schedule_decision(
     window: PhotoperiodWindow,
     *,

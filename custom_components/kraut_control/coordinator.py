@@ -242,6 +242,7 @@ class GrowboxCoordinatorData:
     sensor_degraded: bool
     in_startup_grace: bool
     room_manual_holds: Mapping[str, datetime] = field(default_factory=dict)
+    room_exclusions: Mapping[str, datetime | None] = field(default_factory=dict)
     device_fault_reasons: tuple[str, ...] = ()
     device_fault_entities: tuple[str, ...] = ()
     room_power_fault_entities: tuple[str, ...] = ()
@@ -295,6 +296,30 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 lung_sub,
                 override_tracker,
             )
+            self._domain_arbiter.restore_room_exclusions(
+                self._room_key,
+                state.excluded_actuators,
+                now_utc=dt_util.utcnow(),
+            )
+
+    @property
+    def room_key(self) -> str | None:
+        """Return the shared Lung-Room arbitration key for this growbox, if any."""
+        return self._room_key
+
+    @property
+    def room_adapters(self) -> Mapping[str, HardwareAdapter]:
+        """Return registered shared Lung-Room hardware adapters, if any."""
+        return self._domain_arbiter.room_adapters(self._room_key)
+
+    def active_room_exclusions(
+        self,
+        *,
+        now_utc: datetime | None = None,
+    ) -> dict[str, datetime | None]:
+        """Return active explicit exclusions on linked shared Lung-Room actuators."""
+        current = dt_util.utcnow() if now_utc is None else now_utc
+        return self._domain_arbiter.active_room_exclusions(self._room_key, now_utc=current)
 
     @property
     def lung_room_subentry(self) -> ConfigSubentry | None:
@@ -449,21 +474,153 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         await self.async_refresh()
 
     async def async_resume_autopilot(self) -> None:
-        """Clear Maintenance Pause, Inspection Light, and all Manual Override holds."""
+        """Clear Maintenance Pause, Inspection Light, Manual Holds, and Actuator Exclusions."""
         self.stored_state.maintenance_pause_until = None
         self.stored_state.inspection_light_until = None
         self.stored_state.manual_holds.clear()
+        self.stored_state.excluded_actuators.clear()
         self._logged_manual_holds.clear()
         self._pending_hold_release_log.clear()
         self._activity_debouncer.clear()
         self.override_tracker.clear_hold()
+        self.override_tracker.clear_exclusion()
         self._domain_arbiter.clear_room_holds(self._room_key)
+        siblings_to_refresh = await self._async_sync_room_exclusions_to_siblings(
+            cleared_all_room=True
+        )
         self._emit_lifecycle_activity(
             kind="resume_autopilot",
             reason_key="optimal",
         )
         await self.store.async_save(self.stored_state)
         await self.async_refresh()
+        for sibling_coord in siblings_to_refresh:
+            await sibling_coord.async_refresh()
+
+    async def async_set_actuator_exclusion(
+        self,
+        actuator_entity_id: str,
+        *,
+        excluded: bool = True,
+        duration_minutes: float | None = None,
+    ) -> None:
+        """Temporarily or indefinitely exclude one managed actuator (P0 cutoffs remain active)."""
+        target_id = actuator_entity_id.strip()
+        is_tent_act = target_id in self.adapters
+        room_adapters = self.room_adapters
+        is_room_act = not is_tent_act and target_id in room_adapters
+        if not is_tent_act and not is_room_act:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="actuator_not_managed",
+                translation_placeholders={
+                    "actuator": target_id,
+                    "growbox": self._growbox_display_name(),
+                },
+            )
+
+        now_utc = dt_util.utcnow()
+        adapter = self.adapters[target_id] if is_tent_act else room_adapters[target_id]
+        until_utc: datetime | None = (
+            now_utc + timedelta(minutes=max(1.0, float(duration_minutes)))
+            if (excluded and duration_minutes is not None)
+            else None
+        )
+        siblings_to_refresh: list[KrautControlCoordinator] = []
+
+        if is_tent_act:
+            if excluded:
+                self.override_tracker.set_exclusion(target_id, until_utc)
+                self.stored_state.excluded_actuators[target_id] = until_utc
+                self.stored_state.manual_holds.pop(target_id, None)
+                self._logged_manual_holds.discard(target_id)
+            else:
+                self.override_tracker.clear_exclusion(target_id)
+                self.override_tracker.clear_hold(target_id)
+                self.stored_state.excluded_actuators.pop(target_id, None)
+                self.stored_state.manual_holds.pop(target_id, None)
+                self._logged_manual_holds.discard(target_id)
+            self._activity_debouncer.forget(target_id)
+        else:
+            if excluded:
+                self._domain_arbiter.set_room_exclusion(self._room_key, target_id, until_utc)
+                self.stored_state.excluded_actuators[target_id] = until_utc
+            else:
+                self._domain_arbiter.clear_room_exclusion(self._room_key, target_id)
+                self.stored_state.excluded_actuators.pop(target_id, None)
+            siblings_to_refresh = await self._async_sync_room_exclusions_to_siblings(
+                actuator_id=target_id,
+                excluded=excluded,
+                until_utc=until_utc,
+            )
+
+        detail: str | None = None
+        if excluded:
+            detail = (
+                str(max(1, round(float(duration_minutes))))
+                if duration_minutes is not None
+                else "indefinite"
+            )
+        device_id, status_eid = resolve_device_and_status_entity(
+            self.hass,
+            entry_id=self.entry.entry_id,
+            status_key="status",
+        )
+        async_fire_activity_event(
+            self.hass,
+            name=self._growbox_display_name(),
+            kind="actuator_exclusion",
+            reason_key="actuator_excluded" if excluded else "actuator_resumed",
+            entity_id=status_eid,
+            device_id=device_id,
+            role=adapter.role.value,
+            target_entity_id=target_id,
+            detail=detail,
+        )
+        await self.store.async_save(self.stored_state)
+        await self.async_refresh()
+        for sibling_coord in siblings_to_refresh:
+            await sibling_coord.async_refresh()
+
+    async def _async_sync_room_exclusions_to_siblings(
+        self,
+        *,
+        actuator_id: str | None = None,
+        excluded: bool = False,
+        until_utc: datetime | None = None,
+        cleared_all_room: bool = False,
+    ) -> list[KrautControlCoordinator]:
+        """Mirror shared Lung-Room actuator exclusions into sibling growbox stores."""
+        if self._room_key is None:
+            return []
+        room_adapter_ids = set(self.room_adapters)
+        siblings: list[KrautControlCoordinator] = []
+        for other_entry in self.hass.config_entries.async_entries(DOMAIN):
+            if other_entry.entry_id == self.entry.entry_id:
+                continue
+            other_runtime = getattr(other_entry, "runtime_data", None)
+            other_coord: KrautControlCoordinator | None = (
+                other_runtime.coordinator if other_runtime is not None else None
+            )
+            if other_coord is None or other_coord.room_key != self._room_key:
+                continue
+            changed = False
+            if cleared_all_room:
+                for rid in room_adapter_ids:
+                    if rid in other_coord.stored_state.excluded_actuators:
+                        other_coord.stored_state.excluded_actuators.pop(rid, None)
+                        changed = True
+            elif actuator_id is not None:
+                if excluded:
+                    other_coord.stored_state.excluded_actuators[actuator_id] = until_utc
+                    changed = True
+                elif actuator_id in other_coord.stored_state.excluded_actuators:
+                    other_coord.stored_state.excluded_actuators.pop(actuator_id, None)
+                    changed = True
+            if changed:
+                await other_coord.store.async_save(other_coord.stored_state)
+                siblings.append(other_coord)
+        return siblings
 
     def is_currently_lights_on(self) -> bool:
         """Evaluate the live photoperiod window right now (never relies on cached ticks)."""
@@ -1096,6 +1253,17 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             self._pending_hold_release_log.discard(held_id)
         if new_holds != prev_holds:
             needs_immediate_save = True
+        prev_exclusions = dict(self.stored_state.excluded_actuators)
+        active_tent_excl = self.override_tracker.active_exclusions(now_utc=now_utc)
+        active_room_excl = self._domain_arbiter.active_room_exclusions(
+            self._room_key, now_utc=now_utc
+        )
+        merged_exclusions: dict[str, datetime | None] = {**active_tent_excl, **active_room_excl}
+        for expired_excl_id in set(prev_exclusions) - set(merged_exclusions):
+            self._activity_debouncer.forget(expired_excl_id)
+        self.stored_state.excluded_actuators = merged_exclusions
+        if merged_exclusions != prev_exclusions:
+            needs_immediate_save = True
         if updated_counters != result.counters:
             result = replace(result, counters=updated_counters)
 
@@ -1180,6 +1348,10 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             sensor_degraded=temp_res.degraded or rh_res.degraded,
             in_startup_grace=in_grace,
             room_manual_holds=self._domain_arbiter.active_room_holds(
+                self._room_key,
+                now_utc=now_utc,
+            ),
+            room_exclusions=self._domain_arbiter.active_room_exclusions(
                 self._room_key,
                 now_utc=now_utc,
             ),

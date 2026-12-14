@@ -6,9 +6,10 @@ KrautControl includes a built-in Home Assistant `sections` dashboard strategy
 ## Architecture
 
 All dashboard generation runs in Python via WebSocket
-(`kraut_control/dashboard_config`, `kraut_control/field_guide_config`, and
-`kraut_control/phase_tip`), paired with a single compact TypeScript + Lit
-`esbuild` frontend bundle served at
+(`kraut_control/dashboard_config`, `kraut_control/field_guide_config`,
+`kraut_control/phase_tip`, `kraut_control/light_cycle`, and
+`kraut_control/actuator_overview`), paired with a single compact TypeScript +
+Lit `esbuild` frontend bundle served at
 `/kraut_control_static/kraut-control-strategy.js`:
 
 - **Multi-Tent Overview Tab:** Automatically appears as the first tab whenever
@@ -23,7 +24,13 @@ All dashboard generation runs in Python via WebSocket
   status tiles, interactive `tile` controls (compact mode/phase selectors,
   aligned `6+6` inline numeric button pairs, and direct-press action buttons
   with confirmation on **Water now** / **Reset lockout**), separate
-  capability-gated **Lighting** and **Airflow & Climate** sections with full
+  capability-gated **Lighting** (including the 24-hour graphical Light Cycle
+  timeline bar with live marker, ramps, Pre-Dark Purge, quiet hours, flowering
+  dark-period guard, and DST-safe next switch countdown), **Airflow & Climate**,
+  and **Regulated Devices** (live glass-box overview of every tent, irrigation,
+  and shared Lung-Room actuator with actual → target state, localized reason,
+  `P0`–`P4` priority, and 1-click temporary or indefinite exclusion while `P0`
+  cutoffs stay active) sections with full
   Home Assistant `friendly_name`s on external hardware, `gauge` (with
   phase-calibrated Leaf-VPD color segments and target band in the title, omitted
   in `Curing`), decoupled 24-hour `sensor` line sparklines, compact inline
@@ -152,14 +159,39 @@ sections:
   - strategy:
       type: custom:kraut-control
       growbox: Flower Tent 1     # optional when only 1 growbox is configured
-      section: phase_tip         # cockpit | canopy | lighting | airflow | irrigation | drying_curing | telemetry | phase_tip | activity | lung_room | field_guide
+      section: phase_tip         # cockpit | canopy | lighting | light_cycle | airflow | actuators | irrigation | drying_curing | telemetry | phase_tip | activity | lung_room | field_guide
 ```
 
 ## Option C — Standalone Self-Hydrating Cards (Lovelace Card Picker)
 
-All three Lit custom cards register themselves in Home Assistant's visual **Add
+All five Lit custom cards register themselves in Home Assistant's visual **Add
 Card** picker (`window.customCards`) and hydrate their live configuration
 automatically via WebSocket:
+
+- **KrautControl 24h Light Cycle (`custom:kraut-control-light-cycle-card`):**
+  Compact 24-hour SVG photoperiod bar with overnight wrap support, moving live
+  time marker, sunrise/sunset ramps, Pre-Dark Purge, quiet hours, flowering
+  dark-period guard badge, `0/24` & `24/0` handling, and DST-safe next switch
+  countdown:
+
+  ```yaml
+  type: custom:kraut-control-light-cycle-card
+  growbox: Flower Tent 1         # optional when only 1 growbox is configured
+  show_header: true              # optional (default: true)
+  ```
+
+- **KrautControl Regulated Devices (`custom:kraut-control-actuators-card`):**
+  Live overview of all regulated growbox, irrigation, and linked Lung-Room
+  actuators (actual → target, localized reason, `P0`–`P4` priority, tap for
+  `more-info`, and 1-click timed or indefinite exclusion with `P0` safety
+  preserved):
+
+  ```yaml
+  type: custom:kraut-control-actuators-card
+  growbox: Flower Tent 1         # optional when only 1 growbox is configured
+  scope: all                     # optional: all | tent | lung_room (default: all)
+  show_header: true              # optional (default: true)
+  ```
 
 - **KrautControl Phase Tip (`custom:kraut-control-phase-tip-card`):** Displays
   contextual phase targets, custom-recipe/offset deviations, substrate VWC

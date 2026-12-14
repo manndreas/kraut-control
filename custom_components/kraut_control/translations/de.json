@@ -968,6 +968,9 @@
       "manual_hold_ends_at": {
         "name": "Ende der manuellen Übersteuerung"
       },
+      "next_light_transition": {
+        "name": "Nächster Lichtwechsel"
+      },
       "phase_day": {
         "name": "Phasentag"
       },
@@ -1315,6 +1318,24 @@
           "description": "Bis zu 3 eigene Fotos (z. B. Nahaufnahmen von Blättern oder Blüten), die zusätzlich zum Growbox-Kontext angehängt werden."
         }
       }
+    },
+    "set_actuator_exclusion": {
+      "name": "Gerät exkludieren oder wieder aktivieren",
+      "description": "Pausiert ein einzelnes geregeltes Gerät zeitbegrenzt oder bis auf Widerruf aus der Routine-Automatik (P1-P4), während P0-Notabschaltungen aktiv bleiben, oder gibt die Regelung sofort wieder frei.",
+      "fields": {
+        "actuator_entity_id": {
+          "name": "Aktor-Entität",
+          "description": "Entitäts-ID des zu pausierenden oder wieder zu aktivierenden Growbox-, Bewässerungs- oder Lung-Room-Geräts."
+        },
+        "excluded": {
+          "name": "Aus Steuerung exkludieren",
+          "description": "Aktivieren, um die Routine-Automatik für dieses Gerät zu pausieren; deaktivieren, um den Autopiloten sofort wieder zu aktivieren (hebt auch einen Manual Hold auf)."
+        },
+        "duration_minutes": {
+          "name": "Dauer (Minuten, optional)",
+          "description": "Optionale Exklusionsdauer in Minuten (1 bis 43200). Beim Exkludieren leer lassen, um bis auf Widerruf zu pausieren."
+        }
+      }
     }
   },
   "triggers": {
@@ -1549,6 +1570,9 @@
     },
     "ai_task_unavailable": {
       "message": "Der Home-Assistant-Dienst ai_task.generate_data ist nicht verfügbar. Bitte zuerst eine AI-Task-Integration einrichten."
+    },
+    "actuator_not_managed": {
+      "message": "Das Gerät {actuator} wird nicht von Growbox {growbox} oder ihrem verknüpften Lung Room geregelt."
     }
   },
   "system_health": {

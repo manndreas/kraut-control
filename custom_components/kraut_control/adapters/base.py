@@ -49,6 +49,7 @@ class AdapterWriteResult:
     dispatched: bool
     coalesced: bool = False
     skipped_manual_hold: bool = False
+    skipped_excluded: bool = False
     mode_conflict: bool = False
     failed: bool = False
     reason: str = "dispatched"
@@ -129,6 +130,11 @@ class HardwareAdapter(ABC):
             if self._override_tracker is not None
             else None
         )
+        excluded, excluded_until = (
+            self._override_tracker.exclusion_state(self._actuator_id, now_utc=now_utc)
+            if self._override_tracker is not None
+            else (False, None)
+        )
         return ActuatorStateSnapshot(
             actuator_id=self._actuator_id,
             role=self._role,
@@ -136,6 +142,8 @@ class HardwareAdapter(ABC):
             level_pct=level_pct,
             power_w=self._read_power_watts(),
             manual_hold_until=hold_until,
+            excluded=excluded,
+            excluded_until=excluded_until,
             last_changed_at=last_changed,
             power_sensor_id=self._power_sensor_entity_id,
             power_sensor_shared=self._power_sensor_shared,
@@ -147,7 +155,21 @@ class HardwareAdapter(ABC):
         *,
         now_utc: datetime,
     ) -> AdapterWriteResult:
-        """Apply ``command`` while enforcing manual holds, safety overrides, and coalescing."""
+        """Apply ``command`` while enforcing exclusions, manual holds, safety overrides, and coalescing."""
+        is_p0_cutoff = (
+            command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and not command.turn_on
+        )
+        if (
+            not is_p0_cutoff
+            and self._override_tracker is not None
+            and self._override_tracker.is_excluded(self._actuator_id, now_utc=now_utc)
+        ):
+            return AdapterWriteResult(
+                dispatched=False,
+                skipped_excluded=True,
+                reason="actuator_excluded",
+            )
+
         is_emergency = command.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
 
         if (

@@ -382,7 +382,7 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     assert len(single_dash["views"]) == 3
     assert single_dash["views"][1]["path"] == "lung-rooms"
     assert single_dash["views"][2]["path"] == "field-guide"
-    assert len(single_dash["views"][0]["sections"]) == 9
+    assert len(single_dash["views"][0]["sections"]) == 10
 
     # Redacted diagnostics hides outdoor_weather_entity!
     diag = await async_get_config_entry_diagnostics(hass, entry)

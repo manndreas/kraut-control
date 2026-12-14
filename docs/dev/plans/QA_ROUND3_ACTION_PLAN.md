@@ -149,8 +149,8 @@ Dieser Plan bündelt alle angenommenen Erkenntnisse, Bugfixes und Feature-Ideen 
 - **Q&A-Bezug:** `#9`, `#10`
 - **Ziel:** Zwei zentrale „Glaskasten“-Widgets für den Alltag: sofortige Orientierung im Lichtzyklus und volle Transparenz inkl. gezielter Pause-Kontrolle über jedes geregelte Gerät.
 - **Umfang:**
-  - [ ] **24h-Lichtzyklus-Anzeige (`#9`):** Kompakte grafische Zeitleiste (inkl. Über-Mitternacht-Zyklen, Live-Marker, Rampen, Pre-Dark-Purge, Nachtruhe-Markierung, Blüte-Schutz-Hinweis, `0/24` & `24/0`) + DST-sicherer nächster Schaltzeitpunkt.
-  - [ ] **Live-Geräteübersicht & temporäre Exklusion (`#10`):** Kompakte Übersicht aller geregelten Geräte (Ist → Soll, übersetzter Grund, `P0`–`P4`-Priorität, laufende Manual Holds) mit 1-Klick-Exklusion pro Gerät (zeitbegrenzt oder bis auf Widerruf, neustartfest im `Store` + Service-Action; `P0`-Notabschaltungen bleiben scharf).
+  - [x] **24h-Lichtzyklus-Anzeige (`#9`):** Kompakte grafische Zeitleiste (inkl. Über-Mitternacht-Zyklen, Live-Marker, Rampen, Pre-Dark-Purge, Nachtruhe-Markierung, Blüte-Schutz-Hinweis, `0/24` & `24/0`) + DST-sicherer nächster Schaltzeitpunkt.
+  - [x] **Live-Geräteübersicht & temporäre Exklusion (`#10`):** Kompakte Übersicht aller geregelten Geräte (Ist → Soll, übersetzter Grund, `P0`–`P4`-Priorität, laufende Manual Holds) mit 1-Klick-Exklusion pro Gerät (zeitbegrenzt oder bis auf Widerruf, neustartfest im `Store` + Service-Action; `P0`-Notabschaltungen bleiben scharf).
 
 ---
 
