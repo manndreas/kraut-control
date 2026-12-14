@@ -33,7 +33,7 @@ npx --yes pyright@1.1.414 --pythonpath "$(command -v python)" custom_components 
 npm run typecheck
 npm run build
 for f in $(git ls-files '*.js' '*.mjs'); do node --check "$f"; done
-node --test tests/components/kraut_control/test_field_guide_js.mjs
+node --test "frontend/tests/*.test.ts"
 pytest -n auto --dist worksteal --cov --cov-report=term
 git ls-files -z -- '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.0
 ```

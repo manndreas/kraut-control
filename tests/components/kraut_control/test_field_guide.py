@@ -664,17 +664,19 @@ def test_field_guide_card_fallback_data_matches_python_profiles() -> None:
     assert "https://github.com/sponsors/manndreas" in card_ts
     assert "https://ko-fi.com/manndreas" in card_ts
 
-    # Run Node.js Lit unit tests when node_modules is installed locally
+    # Run Node.js TypeScript + Lit unit tests when node_modules is installed locally
     # (the dedicated CI `Frontend JS` job installs dependencies via `npm ci` and enforces this).
     node_bin = shutil.which("node")
     if node_bin is not None and (_REPO_ROOT / "node_modules").is_dir():
+        test_files = sorted(str(p) for p in (_REPO_ROOT / "frontend/tests").glob("*.test.ts"))
+        assert test_files, "Expected modular frontend/tests/*.test.ts files"
         proc = subprocess.run(
-            [node_bin, "--test", str(Path(__file__).with_name("test_field_guide_js.mjs"))],
+            [node_bin, "--test", *test_files],
             capture_output=True,
             text=True,
             check=False,
         )
-        assert proc.returncode == 0, f"JS unit tests failed:\n{proc.stdout}\n{proc.stderr}"
+        assert proc.returncode == 0, f"Frontend TS unit tests failed:\n{proc.stdout}\n{proc.stderr}"
 
 
 def test_tent_guide_deviations_and_cockpit_comparison() -> None:

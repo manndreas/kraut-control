@@ -7,13 +7,14 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "node frontend/build.mjs",
-    "test": "node --test tests/components/kraut_control/test_field_guide_js.mjs",
+    "test": "node --test \"frontend/tests/*.test.ts\"",
     "svg:gen": "node tools/generate_guide_svgs.mjs"
   },
   "dependencies": {
     "lit": "^3.3.3"
   },
   "devDependencies": {
+    "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
     "happy-dom": "^21.0.4",
     "typescript": "^7.0.2"

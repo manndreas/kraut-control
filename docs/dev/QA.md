@@ -645,7 +645,7 @@ In [`frontend/src/field_guide/tabs/diagnostics.ts`](../../frontend/src/field_gui
 - **Kleiner, strikt escapender Markdown-Renderer (~`50 Zeilen` JS in `frontend/field_guide/`):**
   1. **Sicherheit zuerst:** Der gesamte LLM-Text wird *zuerst* vollständig mit `esc()` HTML-escaped — kein rohes HTML oder `<script>` aus einer KI-Antwort kann jemals ausgeführt werden.
   2. **Saubere Markdown-Teilmenge:** Erst auf dem escapten Text werden Überschriften (`#`–`###`), Listen (`-`/`*`/`1.`), Fett (`**…**`), Kursiv (`*…*`), Inline-Code (`` `…` ``), Absätze und einfache Markdown-Tabellen in typografisch sauberes HTML (passend zu `styles.js` in Light & Dark Mode) umgewandelt.
-  3. **Vorteil gegenüber `<ha-markdown>`:** Funktioniert unabhängig von HA-Frontend-Interna, passt optisch exakt in die Field-Guide-Card und ist direkt in `tests/components/kraut_control/test_field_guide_js.mjs` inkl. XSS-Edge-Cases unit-testbar.
+  3. **Vorteil gegenüber `<ha-markdown>`:** Funktioniert unabhängig von HA-Frontend-Interna, passt optisch exakt in die Field-Guide-Card und ist direkt in `frontend/tests/` inkl. XSS-Edge-Cases unit-testbar.
 
 ---
 

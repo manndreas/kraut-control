@@ -77,8 +77,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   all custom Lovelace cards and strategies from vanilla JS to strict
   **TypeScript + Lit** under `frontend/src/`, compiled via `esbuild` into a
   single compact ES module (`kraut-control-strategy.js`) with automatic Lit
-  XSS escaping, native Shadow-DOM diffing, `happy-dom` Lit component unit tests,
-  and a CI bundle-drift check.
+  XSS escaping, native Shadow-DOM diffing, modular typechecked TypeScript
+  `happy-dom` Lit component unit tests (`frontend/tests/*.test.ts`), and a CI
+  bundle-drift check.
 - **Home Assistant Marketplace Terminology:** Updated installation, removal,
   documentation, and WebRTC camera UI labels to reference the built-in **Home
   Assistant Marketplace** instead of HACS.
