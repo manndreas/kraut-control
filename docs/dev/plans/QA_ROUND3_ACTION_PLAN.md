@@ -160,8 +160,8 @@ Dieser Plan bündelt alle angenommenen Erkenntnisse, Bugfixes und Feature-Ideen 
 - **Q&A-Bezug:** `#14`
 - **Ziel:** Ein schlankes, datengetriebenes Grow-Tagebuch auf Basis der bereits vorhandenen Run-Historie und Kamera-Snapshots — sowohl für schnelle Notizen im laufenden Durchgang als auch für den späteren Rückblick.
 - **Umfang (gut in 2 Teil-Slices umsetzbar):**
-  - [ ] **Stufe 1 — Notizen, Service & Report-Anbindung:** Datierte Tagebuch-Einträge (Kategorie, Text, automatischer Klima-Kontext, optionaler lichtphasenkonformer Kamera-Snapshot) im versionierten `Store`, Service-Action zum Hinzufügen sowie Übernahme in Reports und AI Grow Check.
-  - [ ] **Stufe 2 — Visuelle Timeline & Foto-Galerie:** Geschützter, authentifizierter Zugriff auf gespeicherte Snapshots/Timelapses + übersichtliche Tagebuch-Card mit Run-Switcher (aktueller & archivierte Durchgänge), Quick-Add und chronologischer Zeitleiste.
+  - [x] **Stufe 1 — Notizen, Service & Report-Anbindung:** Datierte Tagebuch-Einträge (Kategorie, Text, automatischer Klima-Kontext, optionaler lichtphasenkonformer Kamera-Snapshot) im versionierten `Store`, Service-Action zum Hinzufügen sowie Übernahme in Reports und AI Grow Check.
+  - [x] **Stufe 2 — Visuelle Timeline & Foto-Galerie:** Geschützter, authentifizierter Zugriff auf gespeicherte Snapshots/Timelapses + übersichtliche Tagebuch-Card mit Run-Switcher (aktueller & archivierte Durchgänge), Quick-Add und chronologischer Zeitleiste.
 
 ---
 

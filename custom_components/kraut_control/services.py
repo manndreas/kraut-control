@@ -48,6 +48,9 @@ from .const import (
     EXPORT_FORMAT_JSON,
     EXPORT_FORMAT_MARKDOWN,
     EXPORT_FORMATS,
+    JOURNAL_CATEGORIES,
+    JOURNAL_CATEGORY_NOTE,
+    SERVICE_ADD_JOURNAL_ENTRY,
     SERVICE_ANALYZE_GROWBOX,
     SERVICE_CAPTURE_SNAPSHOT,
     SERVICE_EXPORT_DASHBOARD_CONFIG,
@@ -92,6 +95,10 @@ ATTR_ATTACHMENTS: Final = "attachments"
 ATTR_ACTUATOR_ENTITY_ID: Final = "actuator_entity_id"
 ATTR_EXCLUDED: Final = "excluded"
 ATTR_DURATION_MINUTES: Final = "duration_minutes"
+ATTR_JOURNAL_TEXT: Final = "text"
+ATTR_JOURNAL_CATEGORY: Final = "category"
+ATTR_ATTACH_SNAPSHOT: Final = "attach_snapshot"
+ATTR_USE_LATEST_SNAPSHOT: Final = "use_latest_snapshot"
 
 _AI_ATTACHMENT_SCHEMA: Final = vol.Schema(
     {
@@ -178,6 +185,17 @@ _SET_ACTUATOR_EXCLUSION_FIELDS: VolDictType = {
     ),
 }
 SET_ACTUATOR_EXCLUSION_SCHEMA: Final = vol.Schema(_SET_ACTUATOR_EXCLUSION_FIELDS)
+
+_ADD_JOURNAL_ENTRY_FIELDS: VolDictType = {
+    **cv.TARGET_SERVICE_FIELDS,
+    vol.Required(ATTR_JOURNAL_TEXT): cv.string,
+    vol.Optional(ATTR_JOURNAL_CATEGORY, default=JOURNAL_CATEGORY_NOTE): vol.In(
+        list(JOURNAL_CATEGORIES)
+    ),
+    vol.Optional(ATTR_ATTACH_SNAPSHOT, default=False): cv.boolean,
+    vol.Optional(ATTR_USE_LATEST_SNAPSHOT, default=False): cv.boolean,
+}
+ADD_JOURNAL_ENTRY_SCHEMA: Final = vol.Schema(_ADD_JOURNAL_ENTRY_FIELDS)
 
 
 def _resolve_target_coordinators(
@@ -582,6 +600,45 @@ async def _handle_set_actuator_exclusion(hass: HomeAssistant, call: ServiceCall)
         )
 
 
+async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    text = str(call.data[ATTR_JOURNAL_TEXT])
+    category = str(call.data.get(ATTR_JOURNAL_CATEGORY, JOURNAL_CATEGORY_NOTE))
+    attach_snapshot = bool(call.data.get(ATTR_ATTACH_SNAPSHOT, False))
+    use_latest_snapshot = bool(call.data.get(ATTR_USE_LATEST_SNAPSHOT, False))
+
+    created: list[dict[str, Any]] = []
+    for coord in _resolve_target_coordinators(hass, call):
+        gb_name = str(coord.entry.data.get(CONF_NAME, coord.entry.title or DEFAULT_NAME))
+        entry, snap_status = await coord.async_add_journal_entry(
+            text=text,
+            category=category,
+            attach_snapshot=attach_snapshot,
+            use_latest_snapshot=use_latest_snapshot,
+        )
+        created.append(
+            {
+                "growbox": gb_name,
+                "run_id": coord.stored_state.current_run_id,
+                "entry_id": entry.entry_id,
+                "timestamp_utc": entry.timestamp_utc.isoformat(),
+                "run_day": entry.run_day,
+                "phase": entry.phase,
+                "phase_day": entry.phase_day,
+                "category": entry.category,
+                "text": entry.text,
+                "canopy_temp_c": entry.canopy_temp_c,
+                "canopy_rh_pct": entry.canopy_rh_pct,
+                "leaf_vpd_kpa": entry.leaf_vpd_kpa,
+                "snapshot_path": entry.snapshot_path,
+                "snapshot_status": snap_status,
+            }
+        )
+    response: dict[str, Any] = {"entries": created}
+    if len(created) == 1:
+        response["entry"] = created[0]
+    return response
+
+
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
     """Register domain-level KrautControl service actions idempotently."""
@@ -639,4 +696,11 @@ def async_setup_services(hass: HomeAssistant) -> None:
         SERVICE_SET_ACTUATOR_EXCLUSION,
         partial(_handle_set_actuator_exclusion, hass),
         schema=SET_ACTUATOR_EXCLUSION_SCHEMA,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_ADD_JOURNAL_ENTRY,
+        partial(_handle_add_journal_entry, hass),
+        schema=ADD_JOURNAL_ENTRY_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
     )

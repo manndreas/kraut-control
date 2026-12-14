@@ -110,8 +110,28 @@ DEFAULT_STORAGE_SAVE_DELAY_SECONDS: Final = 300.0
 CONFIG_ENTRY_VERSION: Final = 1
 CONFIG_ENTRY_MINOR_VERSION: Final = 4
 STORAGE_VERSION: Final = 1
-STORAGE_MINOR_VERSION: Final = 6
+STORAGE_MINOR_VERSION: Final = 7
 MAX_RUN_HISTORY: Final = 25
+MAX_JOURNAL_ENTRIES_PER_RUN: Final = 200
+MAX_JOURNAL_TEXT_LENGTH: Final = 1000
+
+# Grow journal categories
+JOURNAL_CATEGORY_NOTE: Final = "note"
+JOURNAL_CATEGORY_WATERING_FEEDING: Final = "watering_feeding"
+JOURNAL_CATEGORY_TRAINING: Final = "training"
+JOURNAL_CATEGORY_DEFOLIATION: Final = "defoliation"
+JOURNAL_CATEGORY_TRANSPLANT: Final = "transplant"
+JOURNAL_CATEGORY_IPM: Final = "ipm"
+JOURNAL_CATEGORY_MILESTONE: Final = "milestone"
+JOURNAL_CATEGORIES: Final[tuple[str, ...]] = (
+    JOURNAL_CATEGORY_NOTE,
+    JOURNAL_CATEGORY_WATERING_FEEDING,
+    JOURNAL_CATEGORY_TRAINING,
+    JOURNAL_CATEGORY_DEFOLIATION,
+    JOURNAL_CATEGORY_TRANSPLANT,
+    JOURNAL_CATEGORY_IPM,
+    JOURNAL_CATEGORY_MILESTONE,
+)
 SETUP_ADVISOR_WARMUP_HOURS: Final = 72.0
 DOCS_GUIDE_BASE_URL: Final = "https://github.com/manndreas/kraut-control/blob/main/docs/guide"
 DOCS_HARDWARE_RECIPES_URL: Final = (
@@ -323,6 +343,7 @@ SERVICE_EXPORT_RUN_DATA: Final = "export_run_data"
 SERVICE_CAPTURE_SNAPSHOT: Final = "capture_snapshot"
 SERVICE_ANALYZE_GROWBOX: Final = "analyze_growbox"
 SERVICE_SET_ACTUATOR_EXCLUSION: Final = "set_actuator_exclusion"
+SERVICE_ADD_JOURNAL_ENTRY: Final = "add_journal_entry"
 
 # Frontend & WebSocket constants
 WS_TYPE_DASHBOARD_CONFIG: Final = "kraut_control/dashboard_config"
@@ -331,6 +352,8 @@ WS_TYPE_PHASE_TIP: Final = "kraut_control/phase_tip"
 WS_TYPE_AI_UPLOAD_PHOTO: Final = "kraut_control/ai_upload_photo"
 WS_TYPE_LIGHT_CYCLE: Final = "kraut_control/light_cycle"
 WS_TYPE_ACTUATOR_OVERVIEW: Final = "kraut_control/actuator_overview"
+WS_TYPE_JOURNAL: Final = "kraut_control/journal"
+API_SNAPSHOTS_BASE_URL: Final = "/api/kraut_control/snapshots"
 FRONTEND_STATIC_URL: Final = "/kraut_control_static/kraut-control-strategy.js"
 FRONTEND_FIELD_GUIDE_STATIC_URL: Final = "/kraut_control_static/kraut-control-field-guide-card.js"
 FRONTEND_FIELD_GUIDE_LOCALE_URL: Final = "/kraut_control_static/field_guide_locale"
@@ -346,6 +369,7 @@ AI_SECTION_LUNG_ROOM: Final = "lung_room"
 AI_SECTION_IRRIGATION: Final = "irrigation"
 AI_SECTION_ENERGY: Final = "energy"
 AI_SECTION_CAMERA: Final = "camera"
+AI_SECTION_JOURNAL: Final = "journal"
 ALL_AI_SECTIONS: Final[tuple[str, ...]] = (
     AI_SECTION_LIVE_CLIMATE,
     AI_SECTION_STATISTICS,
@@ -354,6 +378,7 @@ ALL_AI_SECTIONS: Final[tuple[str, ...]] = (
     AI_SECTION_IRRIGATION,
     AI_SECTION_ENERGY,
     AI_SECTION_CAMERA,
+    AI_SECTION_JOURNAL,
 )
 AI_UPLOAD_MAX_BYTES: Final = 2 * 1024 * 1024
 AI_UPLOAD_MAX_PHOTOS: Final = 3

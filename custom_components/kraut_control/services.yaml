@@ -180,6 +180,7 @@ analyze_growbox:
             - irrigation
             - energy
             - camera
+            - journal
           translation_key: ai_section
     attachments:
       required: false
@@ -211,3 +212,38 @@ set_actuator_exclusion:
           max: 43200
           step: 1
           unit_of_measurement: min
+
+add_journal_entry:
+  target:
+    entity:
+      - integration: kraut_control
+  fields:
+    text:
+      required: true
+      selector:
+        text:
+          multiline: true
+    category:
+      required: false
+      default: note
+      selector:
+        select:
+          options:
+            - note
+            - watering_feeding
+            - training
+            - defoliation
+            - transplant
+            - ipm
+            - milestone
+          translation_key: journal_category
+    attach_snapshot:
+      required: false
+      default: false
+      selector:
+        boolean:
+    use_latest_snapshot:
+      required: false
+      default: false
+      selector:
+        boolean:

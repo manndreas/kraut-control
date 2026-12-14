@@ -295,6 +295,9 @@
     }
   },
   "services": {
+    "add_journal_entry": {
+      "service": "mdi:notebook-edit-outline"
+    },
     "analyze_growbox": {
       "service": "mdi:auto-fix"
     },

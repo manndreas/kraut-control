@@ -92,7 +92,19 @@
         "lung_room": "Gekoppelter Lungenraum",
         "irrigation": "Bewässerung & Wurzelzone",
         "energy": "Energie & Leistung",
-        "camera": "Lichtphasen-Zeltkamera"
+        "camera": "Lichtphasen-Zeltkamera",
+        "journal": "Grow-Tagebuch-Notizen"
+      }
+    },
+    "journal_category": {
+      "options": {
+        "note": "Notiz",
+        "watering_feeding": "Gießen / Düngen",
+        "training": "Training (LST / Topping)",
+        "defoliation": "Entlauben / Lollipopping",
+        "transplant": "Umtopfen",
+        "ipm": "IPM / Pflanzenschutz",
+        "milestone": "Meilenstein"
       }
     }
   },
@@ -1336,6 +1348,28 @@
           "description": "Optionale Exklusionsdauer in Minuten (1 bis 43200). Beim Exkludieren leer lassen, um bis auf Widerruf zu pausieren."
         }
       }
+    },
+    "add_journal_entry": {
+      "name": "Grow-Tagebuch-Eintrag hinzufügen",
+      "description": "Speichert eine datierte Notiz im Tagebuch des laufenden Durchgangs inkl. automatischem Klima-Kontext (Temperatur, rF, Blatt-VPD) und optionalem Lichtphasen-Kamera-Snapshot.",
+      "fields": {
+        "text": {
+          "name": "Tagebuch-Notiz",
+          "description": "Kurze Beobachtung, Dünge-/Gießnotiz, Trainingsschritt oder Meilenstein (bis 1000 Zeichen)."
+        },
+        "category": {
+          "name": "Kategorie",
+          "description": "Optionale Kategorie zum Filtern in der Timeline und in Reports."
+        },
+        "attach_snapshot": {
+          "name": "Live-Kamera-Foto anhängen",
+          "description": "Nimmt bei eingeschaltetem Licht einen neuen Zeltkamera-Snapshot auf (wird in Dunkelphasen und Blüte-Nächten strikt übersprungen)."
+        },
+        "use_latest_snapshot": {
+          "name": "Letzten Tages-Snapshot verknüpfen",
+          "description": "Verweist auf den zuletzt im aktuellen Durchgang aufgenommenen Snapshot, statt ein neues Foto auszulösen."
+        }
+      }
     }
   },
   "triggers": {
@@ -1573,6 +1607,9 @@
     },
     "actuator_not_managed": {
       "message": "Das Gerät {actuator} wird nicht von Growbox {growbox} oder ihrem verknüpften Lung Room geregelt."
+    },
+    "journal_text_empty": {
+      "message": "Der Text eines Tagebuch-Eintrags darf nicht leer sein."
     }
   },
   "system_health": {

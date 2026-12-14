@@ -14,6 +14,7 @@ from .const import (
     AI_SECTION_ENERGY,
     AI_SECTION_HARDWARE,
     AI_SECTION_IRRIGATION,
+    AI_SECTION_JOURNAL,
     AI_SECTION_LIVE_CLIMATE,
     AI_SECTION_LUNG_ROOM,
     AI_SECTION_STATISTICS,
@@ -103,6 +104,8 @@ def available_ai_sections(entry: KrautControlConfigEntry) -> list[str]:
         sections.append(AI_SECTION_ENERGY)
     if has_tent_camera(entry):
         sections.append(AI_SECTION_CAMERA)
+    if coord.stored_state.current_run_journal:
+        sections.append(AI_SECTION_JOURNAL)
     return sections
 
 
@@ -491,6 +494,28 @@ def _render_energy_section(
     return lines
 
 
+def _render_journal_section(coord: KrautControlCoordinator) -> list[str]:
+    entries = coord.stored_state.current_run_journal
+    if not entries:
+        return []
+    recent = entries[-12:]
+    lines = [f"### Recent Grow Journal Notes ({len(recent)} of {len(entries)})", ""]
+    for item in recent:
+        meta = [f"Day {item.run_day}", f"`{item.phase}`", f"`{item.category}`"]
+        climate: list[str] = []
+        if item.canopy_temp_c is not None:
+            climate.append(f"{item.canopy_temp_c:.1f} °C")
+        if item.canopy_rh_pct is not None:
+            climate.append(f"{item.canopy_rh_pct:.0f}% RH")
+        if item.leaf_vpd_kpa is not None:
+            climate.append(f"{item.leaf_vpd_kpa:.2f} kPa VPD")
+        if climate:
+            meta.append(" / ".join(climate))
+        clean_text = " ".join(item.text.splitlines()).strip()
+        lines.append(f"- **{' · '.join(meta)}:** {clean_text}")
+    return lines
+
+
 def build_live_context_markdown(
     hass: HomeAssistant,
     coord: KrautControlCoordinator,
@@ -511,6 +536,8 @@ def build_live_context_markdown(
         blocks.append("\n".join(irr))
     if AI_SECTION_ENERGY in sec_set and (eng := _render_energy_section(hass, coord)):
         blocks.append("\n".join(eng))
+    if AI_SECTION_JOURNAL in sec_set and (jrn := _render_journal_section(coord)):
+        blocks.append("\n".join(jrn))
 
     return "\n\n".join(blocks).strip()
 

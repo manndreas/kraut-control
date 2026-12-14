@@ -234,7 +234,8 @@
       "lung_room": "Gekoppelter Lungenraum",
       "irrigation": "Bewässerung & Wurzelzone",
       "energy": "Energie & Leistung",
-      "camera": "Lichtphasen-Zeltkamera"
+      "camera": "Lichtphasen-Zeltkamera",
+      "journal": "Grow-Tagebuch-Notizen"
     },
     "ai_photo_btn": "Foto",
     "ai_photo_btn_title": "Bis zu 3 eigene Fotos anhängen (automatisch verkleinert, sofort nach Analyse gelöscht)",

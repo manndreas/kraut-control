@@ -185,9 +185,13 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
 
     # Static HTTP path registration branch when hass.http is present
     hass.data.pop("kraut_control_frontend_registered", None)
-    mock_http = SimpleNamespace(async_register_static_paths=AsyncMock())
+    mock_http = SimpleNamespace(
+        async_register_static_paths=AsyncMock(),
+        register_view=MagicMock(),
+    )
     hass.http = mock_http  # type: ignore[assignment]
     await async_setup_frontend(hass)
+    mock_http.register_view.assert_called_once()
     mock_http.async_register_static_paths.assert_awaited_once()
 
     tent1 = await _create_tent(hass, "Bloom Tent")
@@ -382,7 +386,7 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     assert len(single_dash["views"]) == 3
     assert single_dash["views"][1]["path"] == "lung-rooms"
     assert single_dash["views"][2]["path"] == "field-guide"
-    assert len(single_dash["views"][0]["sections"]) == 10
+    assert len(single_dash["views"][0]["sections"]) == 11
 
     # Redacted diagnostics hides outdoor_weather_entity!
     diag = await async_get_config_entry_diagnostics(hass, entry)

@@ -934,6 +934,8 @@ def build_section_config(
         built = _build_run_telemetry_section(
             entity_reg, entry, name=name, labels=labels, language=resolved_lang
         )
+    elif section_key == "journal":
+        built = _build_journal_section(name=name, labels=labels, language=resolved_lang)
     elif section_key == "phase_tip":
         built = _build_field_guide_tip_section(entry, language=resolved_lang, force=True)
     elif section_key == "activity":
@@ -2387,6 +2389,33 @@ def _build_run_telemetry_section(
     }
 
 
+def _build_journal_section(
+    *,
+    name: str,
+    labels: dict[str, str],
+    language: str,
+) -> dict[str, Any]:
+    """Build Grow Journal & Photo Timeline section."""
+    return {
+        "type": "grid",
+        "cards": [
+            {
+                "type": "heading",
+                "heading": labels["journal"],
+                "heading_style": "title",
+                "icon": "mdi:notebook-edit-outline",
+            },
+            {
+                "type": "custom:kraut-control-journal-card",
+                "growbox": name,
+                "language": language,
+                "show_header": False,
+                "grid_options": {"columns": "full", "rows": "auto"},
+            },
+        ],
+    }
+
+
 def _build_field_guide_tip_section(
     entry: KrautControlConfigEntry,
     *,
@@ -2522,6 +2551,7 @@ def _build_growbox_view(
         _build_run_telemetry_section(
             entity_reg, entry, name=name, labels=labels, language=language
         ),
+        _build_journal_section(name=name, labels=labels, language=language),
         _build_field_guide_tip_section(entry, language=language),
         _build_activity_log_section(
             entity_reg,

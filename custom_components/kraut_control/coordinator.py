@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, time, timedelta
@@ -117,6 +118,9 @@ from .const import (
     DEFAULT_TICK_INTERVAL_SECONDS,
     DEFAULT_WINDOW_OPEN_DELAY_SECONDS,
     DOMAIN,
+    JOURNAL_CATEGORIES,
+    JOURNAL_CATEGORY_NOTE,
+    MAX_JOURNAL_TEXT_LENGTH,
     OPT_AUTO_TENDING_ENABLED,
     OPT_DAY_TEMP_OFFSET_C,
     OPT_INSPECTION_DIM_ENABLED,
@@ -189,6 +193,7 @@ from .snapshots import async_capture_run_snapshot, select_due_snapshot_slot
 from .store import (
     KrautControlStore,
     LastRunSummary,
+    RunJournalEntry,
     RunSnapshotRecord,
     StoredGrowboxState,
 )
@@ -967,6 +972,125 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self.stored_state.append_run_snapshot(record)
         await self.store.async_save(self.stored_state)
         return record
+
+    async def async_add_journal_entry(
+        self,
+        *,
+        text: str,
+        category: str = JOURNAL_CATEGORY_NOTE,
+        attach_snapshot: bool = False,
+        use_latest_snapshot: bool = False,
+    ) -> tuple[RunJournalEntry, str | None]:
+        """Record a dated grow-journal note with automatic climate context & optional snapshot."""
+        clean_text = text.strip()[:MAX_JOURNAL_TEXT_LENGTH] if isinstance(text, str) else ""
+        if not clean_text:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="journal_text_empty",
+            )
+        safe_category = (
+            category.strip().lower()
+            if isinstance(category, str) and category.strip().lower() in JOURNAL_CATEGORIES
+            else JOURNAL_CATEGORY_NOTE
+        )
+
+        now_utc = dt_util.utcnow()
+        counters = self.stored_state.counters
+        run_day = (
+            max(1, int((now_utc - counters.run_started_at).total_seconds() // 86400) + 1)
+            if counters.run_started_at is not None
+            else 1
+        )
+        phase_day = (
+            max(1, int((now_utc - counters.phase_started_at).total_seconds() // 86400) + 1)
+            if counters.phase_started_at is not None
+            else 1
+        )
+        cur_data = self.data
+        temp_c = cur_data.snapshot.growbox.temperature_c if cur_data is not None else None
+        rh_pct = cur_data.snapshot.growbox.relative_humidity_pct if cur_data is not None else None
+        vpd_kpa = (
+            cur_data.result.growbox_metrics.leaf_vpd_kpa
+            if cur_data is not None and cur_data.result.growbox_metrics is not None
+            else None
+        )
+
+        snapshot_path: str | None = None
+        snapshot_status: str | None = None
+
+        if attach_snapshot:
+            camera_id = _opt_str(self.entry.options.get(CONF_TENT_CAMERA))
+            if camera_id is None:
+                snapshot_status = "no_camera"
+            else:
+                local_dt = dt_util.as_local(now_utc)
+                targets = self._build_effective_targets()
+                cfg = self._build_controller_config()
+                photo_win = evaluate_photoperiod_window(
+                    local_dt.time(),
+                    lights_on_time=cfg.lights_on_time,
+                    hours_on=targets.hours_on,
+                    lock_light_off=targets.lock_light_off,
+                    local_dt=local_dt,
+                )
+                if not photo_win.is_lights_on:
+                    snapshot_status = (
+                        "dark_period_flowering_guard"
+                        if targets.dark_period_light_leak_guard
+                        else "dark_period_guard"
+                    )
+                else:
+                    rec = await async_capture_run_snapshot(
+                        self.hass,
+                        camera_entity_id=camera_id,
+                        growbox_name=str(
+                            self.entry.data.get(CONF_NAME, self.entry.title or DEFAULT_NAME)
+                        ),
+                        run_id=self.stored_state.current_run_id,
+                        run_day=run_day,
+                        phase=self.stored_state.active_phase.value,
+                        phase_day=phase_day,
+                        now_utc=now_utc,
+                        slot_key="journal",
+                        canopy_temp_c=temp_c,
+                        canopy_rh_pct=rh_pct,
+                        leaf_vpd_kpa=vpd_kpa,
+                    )
+                    if rec is not None:
+                        self.stored_state.append_run_snapshot(rec)
+                        snapshot_path = rec.file_path
+                        snapshot_status = "captured"
+                    else:
+                        snapshot_status = "capture_failed"
+        elif use_latest_snapshot:
+            if self.stored_state.current_run_snapshots:
+                snapshot_path = self.stored_state.current_run_snapshots[-1].file_path
+                snapshot_status = "reused_latest"
+            else:
+                snapshot_status = "no_snapshot_available"
+
+        entry = RunJournalEntry(
+            entry_id=secrets.token_hex(6),
+            timestamp_utc=now_utc,
+            run_day=run_day,
+            phase=self.stored_state.active_phase.value,
+            phase_day=phase_day,
+            category=safe_category,
+            text=clean_text,
+            canopy_temp_c=round(temp_c, 2) if temp_c is not None else None,
+            canopy_rh_pct=round(rh_pct, 1) if rh_pct is not None else None,
+            leaf_vpd_kpa=round(vpd_kpa, 2) if vpd_kpa is not None else None,
+            snapshot_path=snapshot_path,
+        )
+        self.stored_state.append_journal_entry(entry)
+        await self.store.async_save(self.stored_state)
+        self._emit_lifecycle_activity(
+            kind="journal_entry",
+            reason_key=safe_category,
+            detail=clean_text[:120],
+        )
+        self.async_update_listeners()
+        return entry, snapshot_status
 
     async def _async_maybe_capture_scheduled_snapshot(
         self,
