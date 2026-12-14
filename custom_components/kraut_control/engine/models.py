@@ -25,7 +25,6 @@ from ..const import (
     DEFAULT_MIN_DIM_PERCENT,
     DEFAULT_MIN_ODOR_EXHAUST_PCT,
     DEFAULT_MIN_ROOM_VENTILATION_PCT,
-    DEFAULT_NOMINAL_PPFD_UMOL,
     DEFAULT_PRE_DARK_PURGE_MINUTES,
     DEFAULT_QUIET_MAX_CIRCULATION_PCT,
     DEFAULT_QUIET_MAX_FAN_PCT,
@@ -118,6 +117,7 @@ class ControllerStatus(StrEnum):
     """Discrete, Recorder-friendly ENUM states for ``sensor.<name>_status``."""
 
     OPTIMAL = "optimal"
+    OUT_OF_RANGE = "out_of_range"
     COOLING_PASSIVE = "cooling_passive"
     COOLING_ACTIVE = "cooling_active"
     HEATING = "heating"
@@ -432,7 +432,7 @@ class ControllerConfig:
     min_dim_percent: float = DEFAULT_MIN_DIM_PERCENT
     max_light_intensity_pct: float = DEFAULT_MAX_LIGHT_INTENSITY_PCT
     light_intensity_mode: LightIntensityMode = LightIntensityMode.MANUAL_PERCENT
-    nominal_ppfd_umol: float = DEFAULT_NOMINAL_PPFD_UMOL
+    nominal_ppfd_umol: float | None = None
     thermal_dim_start_c: float = DEFAULT_THERMAL_DIM_START_TEMP_C
     thermal_critical_shutoff_c: float = DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C
     thermal_shutoff_recovery_hysteresis_c: float = DEFAULT_THERMAL_SHUTOFF_RECOVERY_HYSTERESIS_C

@@ -52,6 +52,7 @@ from .const import (
     CONF_MIN_ROOM_VENTILATION_PCT,
     CONF_NIGHT_TEMP_HIGH_C,
     CONF_NIGHT_TEMP_LOW_C,
+    CONF_NOMINAL_PPFD_UMOL,
     CONF_PH_SENSOR,
     CONF_PHOTOPERIOD_HOURS_ON,
     CONF_PPFD_SENSOR,
@@ -160,7 +161,7 @@ from .engine import (
     get_phase_profile,
     resolve_effective_targets,
 )
-from .frontend import async_sync_sidebar_dashboard, status_tile_color
+from .frontend import async_sync_sidebar_dashboard
 from .identifiers import config_entry_unique_id
 from .logbook import (
     ActivityDebouncer,
@@ -278,6 +279,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self._logged_safety_codes: set[str] = set()
         self._logged_irrigation_safety_codes: set[tuple[str, str]] = set()
         self._logged_manual_holds: set[str] = set(state.manual_holds)
+        self._pending_hold_release_log: set[str] = set()
 
         lung_sub = self.lung_room_subentry
         if lung_sub is not None:
@@ -445,6 +447,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self.stored_state.inspection_light_until = None
         self.stored_state.manual_holds.clear()
         self._logged_manual_holds.clear()
+        self._pending_hold_release_log.clear()
         self._activity_debouncer.clear()
         self.override_tracker.clear_hold()
         self._domain_arbiter.clear_room_holds(self._room_key)
@@ -1078,6 +1081,11 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         prev_holds = dict(self.stored_state.manual_holds)
         new_holds = self.override_tracker.active_holds(now_utc=now_utc)
         self.stored_state.manual_holds = new_holds
+        for expired_id in self._logged_manual_holds - set(new_holds):
+            self._activity_debouncer.forget(expired_id)
+            self._pending_hold_release_log.add(expired_id)
+        for held_id in new_holds:
+            self._pending_hold_release_log.discard(held_id)
         if new_holds != prev_holds:
             needs_immediate_save = True
         if updated_counters != result.counters:
@@ -1147,9 +1155,6 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             result=result,
             in_startup_grace=in_grace,
         )
-        prev_status_color = (
-            status_tile_color(self.data.result.status) if self.data is not None else None
-        )
         coord_data = GrowboxCoordinatorData(
             snapshot=snapshot,
             result=result,
@@ -1165,8 +1170,6 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             device_fault_entities=fault_entities,
         )
         sync_coordinator_repairs(self, coord_data)
-        if prev_status_color is not None and prev_status_color != status_tile_color(result.status):
-            await async_sync_sidebar_dashboard(self.hass)
         return coord_data
 
     def _growbox_display_name(self) -> str:
@@ -1216,6 +1219,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             subentry_id=subentry_id,
         )
         from_st, to_st = command_state_transition(cmd, prev_snap)
+        resumed_from_hold = cmd.actuator_id in self._pending_hold_release_log
+        self._pending_hold_release_log.discard(cmd.actuator_id)
         async_fire_activity_event(
             self.hass,
             name=self._growbox_display_name(),
@@ -1229,6 +1234,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             to_state=to_st,
             priority=priority_code(cmd.priority),
             detail=detail,
+            from_manual_hold=resumed_from_hold,
         )
 
     def _emit_safety_and_hold_activities(
@@ -1554,6 +1560,14 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             if lung_sub is not None
             else DEFAULT_WINDOW_OPEN_DELAY_SECONDS
         )
+        raw_nominal = opts.get(CONF_NOMINAL_PPFD_UMOL)
+        nominal_ppfd = (
+            float(raw_nominal)
+            if isinstance(raw_nominal, (int, float))
+            and not isinstance(raw_nominal, bool)
+            and float(raw_nominal) > 0.0
+            else None
+        )
         return ControllerConfig(
             lights_on_time=_parse_time(
                 data.get(CONF_LIGHTS_ON_TIME),
@@ -1574,6 +1588,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 opts.get(OPT_LIGHT_INTENSITY_MODE),
                 LightIntensityMode.MANUAL_PERCENT,
             ),
+            nominal_ppfd_umol=nominal_ppfd,
             min_exhaust_pct=float(opts.get(OPT_MIN_EXHAUST_PCT, DEFAULT_MIN_ODOR_EXHAUST_PCT)),
             max_exhaust_pct=float(opts.get(OPT_MAX_EXHAUST_PCT, DEFAULT_MAX_EXHAUST_PCT)),
             carbon_filter_installed=bool(

@@ -88,6 +88,7 @@ class _SharedRoomRuntime:
     member_configs: dict[str, _RoomConfigSignature] = field(default_factory=dict)
     activity_debouncer: ActivityDebouncer = field(default_factory=ActivityDebouncer)
     logged_manual_holds: set[str] = field(default_factory=set)
+    pending_hold_release_log: set[str] = field(default_factory=set)
     was_standby: bool = True
     last_result: LungRoomArbitrationResult | None = None
 
@@ -315,6 +316,9 @@ class LungRoomDomainCoordinator:
             logged_manual_holds=(
                 set(existing.logged_manual_holds) if existing is not None else set()
             ),
+            pending_hold_release_log=(
+                set(existing.pending_hold_release_log) if existing is not None else set()
+            ),
             was_standby=existing.was_standby if existing is not None else True,
             last_result=existing.last_result if existing is not None else None,
         )
@@ -325,6 +329,7 @@ class LungRoomDomainCoordinator:
         if room_key is not None and (room := self._rooms.get(room_key)) is not None:
             room.override_tracker.clear_hold()
             room.logged_manual_holds.clear()
+            room.pending_hold_release_log.clear()
             room.activity_debouncer.clear()
 
     def active_room_holds(
@@ -421,6 +426,13 @@ class LungRoomDomainCoordinator:
                     await room.ventilation_adapter.async_restore_transient_snapshot()
                     room.activity_debouncer.forget(vent_id)
 
+        active_holds = room.override_tracker.active_holds(now_utc=now_utc)
+        for expired_id in room.logged_manual_holds - set(active_holds):
+            room.activity_debouncer.forget(expired_id)
+            room.pending_hold_release_log.add(expired_id)
+        for held_id in active_holds:
+            room.pending_hold_release_log.discard(held_id)
+
         primary_entry_id = (
             result.winning_growbox_id
             if result.winning_growbox_id in room.member_subentries
@@ -444,6 +456,8 @@ class LungRoomDomainCoordinator:
                         subentry_id=sub_id,
                     )
                     from_st, to_st = command_state_transition(cmd, prev_snap)
+                    resumed_from_hold = cmd.actuator_id in room.pending_hold_release_log
+                    room.pending_hold_release_log.discard(cmd.actuator_id)
                     async_fire_activity_event(
                         self._hass,
                         name=room_title,
@@ -456,6 +470,7 @@ class LungRoomDomainCoordinator:
                         from_state=from_st,
                         to_state=to_st,
                         priority=priority_code(cmd.priority),
+                        from_manual_hold=resumed_from_hold,
                     )
 
         active_holds = room.override_tracker.active_holds(now_utc=now_utc)

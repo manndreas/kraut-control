@@ -314,13 +314,15 @@
               "power_sensor": "Grow light / tent power sensor",
               "humidifier_power_sensor": "Humidifier power sensor",
               "dehumidifier_power_sensor": "Dehumidifier power sensor",
-              "lux_to_ppfd_factor": "Lux-to-PPFD conversion factor"
+              "lux_to_ppfd_factor": "Lux-to-PPFD conversion factor",
+              "nominal_ppfd_umol": "Calibrated 100% canopy PPFD (optional)"
             },
             "data_description": {
               "power_sensor": "Verifies grow light wattage plausibility and tracks run energy consumption.",
               "humidifier_power_sensor": "Optional smart-plug wattage sensor detecting an empty humidifier tank (< 2.5 W while active) and tracking run energy.",
               "dehumidifier_power_sensor": "Optional smart-plug wattage sensor detecting a full or idle dehumidifier tank (< 2.5 W while active) and tracking run energy.",
-              "lux_to_ppfd_factor": "Applied only when the selected light sensor reports Lux (lx); ~0.0185 matches white full-spectrum LEDs."
+              "lux_to_ppfd_factor": "Applied only when the selected light sensor reports Lux (lx); ~0.0185 matches white full-spectrum LEDs.",
+              "nominal_ppfd_umol": "Leave empty unless you measured your light's 100% PPFD at canopy height (e.g. with a PAR meter or Photone app). Enables an estimated DLI sensor without a dedicated PPFD/Lux sensor."
             }
           }
         }
@@ -771,6 +773,7 @@
         "name": "Controller status",
         "state": {
           "optimal": "Optimal",
+          "out_of_range": "Out of target",
           "cooling_passive": "Cooling (passive exhaust)",
           "cooling_active": "Cooling (active)",
           "heating": "Heating",

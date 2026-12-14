@@ -2157,19 +2157,26 @@ async def test_v080_dropdown_drying_archive_thermostat_sync_slider_coupling_and_
             if sec["cards"]
         ]
         assert "Blätterdach & Blatt-VPD" in headings
-        status_card = next(
+        status_cards = [
             c
             for c in de_dash["views"][0]["sections"][0]["cards"]
             if c.get("type") == "tile" and "controller_status" in str(c.get("entity"))
+        ]
+        advisor_card = next(
+            c for c in status_cards if c["visibility"][0]["state"] == "advisor_observing"
         )
-        assert status_card["color"] == "cyan"
-        assert status_card["state_content"] == ["state", "advisor_recommendation"]
+        assert advisor_card["color"] == "cyan"
+        assert advisor_card["state_content"] == ["state", "advisor_recommendation"]
     finally:
         hass.config.language = orig_lang
 
     assert status_tile_color(ControllerStatus.EMERGENCY_LEAK_LOCKOUT) == "red"
+    assert status_tile_color(ControllerStatus.FAULT_EMPTY_TANK) == "red"
     assert status_tile_color(ControllerStatus.MANUAL_OVERRIDE) == "orange"
+    assert status_tile_color(ControllerStatus.OUT_OF_RANGE) == "amber"
     assert status_tile_color(ControllerStatus.PAUSED_MAINTENANCE) == "amber"
+    assert status_tile_color(ControllerStatus.COOLING_PASSIVE) == "blue"
+    assert status_tile_color(ControllerStatus.ADVISOR_OBSERVING) == "cyan"
     assert status_tile_color(ControllerStatus.STANDBY) == "grey"
     assert status_tile_color(ControllerStatus.OPTIMAL) == "green"
 
@@ -2223,7 +2230,13 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
     assert by_entity[("tile", "sensor.growbox_andi_controller_status")]["name"] == (
         "Controller status"
     )
-    assert by_entity[("tile", "sensor.growbox_andi_controller_status")]["state_content"] == [
+    optimal_tile = next(
+        c
+        for c in all_cards
+        if c.get("entity") == "sensor.growbox_andi_controller_status"
+        and c.get("visibility", [{}])[0].get("state") == "optimal"
+    )
+    assert optimal_tile["state_content"] == [
         "state",
         "status_reason",
     ]
@@ -2266,52 +2279,37 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
         for c in t2_canopy_cards
     )
 
-    # Alert color escalation on green Autopilot status (sensor_degraded -> orange, manual override content)
-    from dataclasses import replace as _dc_replace
-
+    # Reactive visibility-gated status tiles cover every ControllerStatus without static freezing
     from custom_components.kraut_control.engine.models import ControllerStatus
 
-    orig_t1_data = t1.runtime_data.coordinator.data
-    assert orig_t1_data is not None
-    t1.runtime_data.coordinator.data = _dc_replace(
-        orig_t1_data,
-        sensor_degraded=True,
-        in_startup_grace=False,
-        device_fault_reasons=(),
-        result=_dc_replace(
-            orig_t1_data.result,
-            status=ControllerStatus.OPTIMAL,
-            safety_events=(),
-            growbox_metrics=_dc_replace(
-                orig_t1_data.result.growbox_metrics,
-                condensation_risk=False,
-                relative_humidity_pct=45.0,
-            )
-            if orig_t1_data.result.growbox_metrics is not None
-            else None,
-        ),
-    )
-    dash_deg = build_dashboard_config(hass)
-    st_deg = next(
+    status_tiles = [
         c
-        for c in dash_deg["views"][1]["sections"][0]["cards"]
+        for c in dash["views"][1]["sections"][0]["cards"]
         if c.get("entity") == "sensor.growbox_andi_controller_status"
-    )
-    assert st_deg["color"] == "orange"
+    ]
+    covered_states: list[str] = []
+    for tile in status_tiles:
+        cond = tile["visibility"][0]
+        raw_st = cond["state"]
+        states_list = raw_st if isinstance(raw_st, list) else [raw_st]
+        covered_states.extend(states_list)
+    for st_val in ControllerStatus:
+        assert covered_states.count(st_val.value) == 1
 
-    t1.runtime_data.coordinator.data = _dc_replace(
-        orig_t1_data,
-        result=_dc_replace(orig_t1_data.result, status=ControllerStatus.MANUAL_OVERRIDE),
-    )
-    dash_ov = build_dashboard_config(hass)
-    st_ov = next(
-        c
-        for c in dash_ov["views"][1]["sections"][0]["cards"]
-        if c.get("entity") == "sensor.growbox_andi_controller_status"
-    )
+    st_opt = next(t for t in status_tiles if t["visibility"][0]["state"] == "optimal")
+    assert st_opt["color"] == "green"
+    assert st_opt["state_content"] == ["state", "status_reason"]
+
+    st_ov = next(t for t in status_tiles if t["visibility"][0]["state"] == "manual_override")
     assert st_ov["color"] == "orange"
-    assert st_ov["state_content"] == ["state", "manual_override_actuators"]
-    t1.runtime_data.coordinator.data = orig_t1_data
+    assert st_ov["state_content"] == ["state", "manual_override_names"]
+
+    fault_tile = next(
+        c
+        for c in dash["views"][1]["sections"][0]["cards"]
+        if c.get("entity") == "binary_sensor.growbox_andi_device_or_sensor_fault"
+    )
+    assert fault_tile["state_content"] == ["state", "fault_summary"]
 
     # No entity card on the tent view should be prefixed with the growbox name
     for (ctype, _eid), card in by_entity.items():

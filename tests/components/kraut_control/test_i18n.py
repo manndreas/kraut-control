@@ -101,11 +101,20 @@ def test_locale_files_parity_placeholders_enums_and_terminology() -> None:
                                 base = first.value.split(":", 1)[0]
                                 if base and base not in known_reasons:
                                     missing_reasons.add(base)
-            if isinstance(node, ast.keyword) and node.arg == "reason_key":
+            if isinstance(node, ast.keyword) and node.arg in ("reason_key", "headline_reason"):
                 for sub in ast.walk(node.value):
                     if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
                         if sub.value not in known_reasons:
                             missing_reasons.add(sub.value)
+            if (
+                isinstance(node, ast.Return)
+                and isinstance(node.value, ast.Tuple)
+                and len(node.value.elts) == 3
+                and isinstance(node.value.elts[1], ast.Constant)
+                and isinstance(node.value.elts[1].value, str)
+            ):
+                if node.value.elts[1].value not in known_reasons:
+                    missing_reasons.add(node.value.elts[1].value)
             if isinstance(node, ast.Assign):
                 for target in node.targets:
                     if isinstance(target, ast.Name) and "reason" in target.id:
@@ -113,7 +122,22 @@ def test_locale_files_parity_placeholders_enums_and_terminology() -> None:
                             if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
                                 if sub.value not in known_reasons:
                                     missing_reasons.add(sub.value)
-    assert not missing_reasons, f"Unlocalized engine logbook reasons: {sorted(missing_reasons)}"
+
+    # Every device_fault_reasons literal added in coordinator.py must also be localized
+    coord_tree = ast.parse((_LOCALE_DIR.parent / "coordinator.py").read_text(encoding="utf-8"))
+    for node in ast.walk(coord_tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "_add_reason"
+            and node.args
+            and isinstance(node.args[0], ast.Constant)
+            and isinstance(node.args[0].value, str)
+            and node.args[0].value not in known_reasons
+        ):
+            missing_reasons.add(node.args[0].value)
+
+    assert not missing_reasons, f"Unlocalized engine/fault reasons: {sorted(missing_reasons)}"
 
 
 def test_i18n_helpers_normalization_fallbacks_and_formatting() -> None:

@@ -1322,12 +1322,16 @@ def _compute_climate_and_fan_plan(
         lung_window_open=lung_window_open,
         in_pre_dark_purge=photo_win.in_pre_dark_purge and can_vent_dry,
         want_cooler=has_cooler and (want_cooler or actual_cooler_on),
-        need_cooling=need_cooling and has_exhaust,
-        can_vent_cool=can_vent_cool,
+        need_cooling=need_cooling,
+        can_vent_cool=can_vent_cool and has_exhaust,
         want_heater=has_heater and (want_heater or actual_heater_on),
+        need_heating=need_heating,
         want_dehum=has_dehum and (want_dehum or actual_dehum_on),
+        need_drying=need_drying,
+        can_vent_dry=can_vent_dry and has_exhaust,
         mold_risk=mold_risk,
         want_hum=has_hum and (want_hum or actual_hum_on),
+        need_humidifying=need_humidifying,
     )
     return _ClimatePlanResult(
         commands=tuple(commands),
@@ -1648,9 +1652,13 @@ def _resolve_headline_status(
     need_cooling: bool,
     can_vent_cool: bool,
     want_heater: bool,
+    need_heating: bool,
     want_dehum: bool,
+    need_drying: bool,
+    can_vent_dry: bool,
     mold_risk: bool,
     want_hum: bool,
+    need_humidifying: bool,
 ) -> tuple[ControllerStatus, str, PriorityTier]:
     if leak_detected:
         return (
@@ -1721,6 +1729,12 @@ def _resolve_headline_status(
             "vpd_humidifying",
             PriorityTier.P3_AGRONOMIC_TARGET,
         )
+    if need_drying and can_vent_dry:
+        return (
+            ControllerStatus.DEHUMIDIFYING,
+            "passive_exhaust_dehumidifying",
+            PriorityTier.P3_AGRONOMIC_TARGET,
+        )
     if in_pre_dark_purge:
         return (
             ControllerStatus.PRE_DARK_PURGE,
@@ -1731,6 +1745,30 @@ def _resolve_headline_status(
         return (
             ControllerStatus.PAUSED_WINDOW_OPEN,
             "lung_room_window_open",
+            PriorityTier.P3_AGRONOMIC_TARGET,
+        )
+    if need_drying:
+        return (
+            ControllerStatus.OUT_OF_RANGE,
+            "out_of_range_too_humid",
+            PriorityTier.P3_AGRONOMIC_TARGET,
+        )
+    if need_cooling:
+        return (
+            ControllerStatus.OUT_OF_RANGE,
+            "out_of_range_too_warm",
+            PriorityTier.P3_AGRONOMIC_TARGET,
+        )
+    if need_heating:
+        return (
+            ControllerStatus.OUT_OF_RANGE,
+            "out_of_range_too_cold",
+            PriorityTier.P3_AGRONOMIC_TARGET,
+        )
+    if need_humidifying:
+        return (
+            ControllerStatus.OUT_OF_RANGE,
+            "out_of_range_too_dry",
             PriorityTier.P3_AGRONOMIC_TARGET,
         )
     return (

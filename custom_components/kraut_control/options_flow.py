@@ -24,6 +24,7 @@ from .const import (
     CONF_LEAK_SENSOR,
     CONF_LUX_TO_PPFD_FACTOR,
     CONF_NEXT_PHASE,
+    CONF_NOMINAL_PPFD_UMOL,
     CONF_OPERATING_MODE,
     CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_PHASE_DAY,
@@ -138,6 +139,15 @@ class KrautControlOptionsFlow(OptionsFlow):
                 )
             if CONF_LUX_TO_PPFD_FACTOR in flat:
                 cleaned[CONF_LUX_TO_PPFD_FACTOR] = float(flat[CONF_LUX_TO_PPFD_FACTOR])
+            raw_nominal = flat.get(CONF_NOMINAL_PPFD_UMOL)
+            if (
+                isinstance(raw_nominal, (int, float))
+                and not isinstance(raw_nominal, bool)
+                and float(raw_nominal) > 0.0
+            ):
+                cleaned[CONF_NOMINAL_PPFD_UMOL] = float(raw_nominal)
+            else:
+                cleaned.pop(CONF_NOMINAL_PPFD_UMOL, None)
             return self.async_create_entry(title="", data=cleaned)
 
         return self.async_show_form(

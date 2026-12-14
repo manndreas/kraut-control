@@ -163,11 +163,7 @@ def command_state_transition(
 
     if cmd.role in _CONTINUOUS_ROLES and cmd.level_pct is not None:
         to_st = round(cmd.level_pct) if cmd.turn_on else 0
-        if prev_snap is None:
-            from_st = None
-        elif not prev_snap.is_on:
-            from_st = 0
-        elif prev_snap.level_pct is not None:
+        if prev_snap is not None and prev_snap.level_pct is not None:
             from_st = round(prev_snap.level_pct)
         else:
             from_st = None
@@ -216,6 +212,7 @@ def async_fire_activity_event(
     to_state: str | int | float | None = None,
     priority: str | None = None,
     detail: str | None = None,
+    from_manual_hold: bool = False,
 ) -> None:
     """Fire a compact ``kraut_control_activity`` event for the native HA Logbook."""
     payload: dict[str, Any] = {
@@ -239,6 +236,8 @@ def async_fire_activity_event(
         payload["priority"] = priority
     if detail is not None:
         payload["detail"] = detail
+    if from_manual_hold:
+        payload["from_manual_hold"] = True
     hass.bus.async_fire(EVENT_KRAUT_CONTROL_ACTIVITY, payload)
 
 
@@ -268,6 +267,8 @@ def _format_actuator_message(data: dict[str, Any], *, lang: str) -> str:
     subject = f"{role_text} {detail}" if detail else role_text
     from_state = data.get("from_state")
     to_state = data.get("to_state")
+    from_manual_hold = bool(data.get("from_manual_hold"))
+    annotate_after_hold = from_manual_hold
 
     if role == ActuatorRole.SHADING_COVER.value:
         action = t(
@@ -288,6 +289,10 @@ def _format_actuator_message(data: dict[str, Any], *, lang: str) -> str:
     elif isinstance(to_state, (int, float)) and not isinstance(to_state, bool):
         if isinstance(from_state, (int, float)) and not isinstance(from_state, bool):
             base = f"{subject} {_format_level(from_state)} → {_format_level(to_state)}"
+        elif from_manual_hold:
+            held_label = t(lang, "logbook.templates.manually_held")
+            base = f"{subject} ({held_label}) → {_format_level(to_state)}"
+            annotate_after_hold = False
         else:
             base = f"{subject} → {_format_level(to_state)}"
     else:
@@ -300,10 +305,15 @@ def _format_actuator_message(data: dict[str, Any], *, lang: str) -> str:
     reason_key = str(data.get("reason_key", ""))
     priority = data.get("priority")
     reason_text = _reason_label(lang, reason_key) if reason_key else ""
-    if reason_text and priority:
-        return f"{base} ({reason_text} · {priority})"
+    parts: list[str] = []
+    if annotate_after_hold:
+        parts.append(t(lang, "logbook.templates.after_manual_hold"))
     if reason_text:
-        return f"{base} ({reason_text})"
+        parts.append(reason_text)
+    if priority:
+        parts.append(str(priority))
+    if parts:
+        return f"{base} ({' · '.join(parts)})"
     return base
 
 

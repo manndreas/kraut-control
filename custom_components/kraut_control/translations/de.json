@@ -314,13 +314,15 @@
               "power_sensor": "Leistungssensor (Grow-Lampe / Zelt)",
               "humidifier_power_sensor": "Leistungssensor (Luftbefeuchter)",
               "dehumidifier_power_sensor": "Leistungssensor (Luftentfeuchter)",
-              "lux_to_ppfd_factor": "Umrechnungsfaktor Lux zu PPFD"
+              "lux_to_ppfd_factor": "Umrechnungsfaktor Lux zu PPFD",
+              "nominal_ppfd_umol": "Kalibrierter 100%-Blätterdach-PPFD (optional)"
             },
             "data_description": {
               "power_sensor": "Prüft die Leistungsaufnahme der Lampe auf Plausibilität und zählt kWh pro Run.",
               "humidifier_power_sensor": "Optionaler Zwischenstecker-Leistungssensor zur Erkennung eines leeren Befeuchter-Tanks (< 2,5 W im Betrieb) und zur kWh-Zählung.",
               "dehumidifier_power_sensor": "Optionaler Zwischenstecker-Leistungssensor zur Erkennung eines vollen oder pausierenden Entfeuchter-Tanks (< 2,5 W im Betrieb) und zur kWh-Zählung.",
-              "lux_to_ppfd_factor": "Wird nur bei Lux-Sensoren (lx) angewendet; ~0,0185 entspricht weißen Vollspektrum-LEDs."
+              "lux_to_ppfd_factor": "Wird nur bei Lux-Sensoren (lx) angewendet; ~0,0185 entspricht weißen Vollspektrum-LEDs.",
+              "nominal_ppfd_umol": "Leer lassen, sofern du den 100%-PPFD auf Blätterdachhöhe nicht selbst gemessen hast (z. B. per PAR-Meter oder Photone-App). Aktiviert einen geschätzten DLI-Sensor ohne eigenen PPFD-/Lux-Sensor."
             }
           }
         }
@@ -771,6 +773,7 @@
         "name": "Regler-Status",
         "state": {
           "optimal": "Optimal",
+          "out_of_range": "Außerhalb Zielband",
           "cooling_passive": "Kühlung (Passive Abluft)",
           "cooling_active": "Kühlung (Aktiv)",
           "heating": "Heizen",

@@ -2446,3 +2446,104 @@ def test_thermal_hysteresis_empty_tank_cutoff_pi_freeze_dli_clipping_and_dst() -
     )
     assert win_fb_evening.is_lights_on is True
     assert win_fb_evening.minutes_into_period == pytest.approx(60.0)
+
+
+def test_honest_out_of_range_status_and_uncalibrated_dli_gating() -> None:
+    """Verify OUT_OF_RANGE replaces false OPTIMAL and uncalibrated DLI stays zero."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    seedling = resolve_effective_targets(GrowthPhase.SEEDLING)
+    veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
+
+    # 1) Seedling at 46% RH without humidifier -> OUT_OF_RANGE (too dry), never OPTIMAL
+    dry_res = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=seedling,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 46.0),
+            actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 20.0),),
+        )
+    )
+    assert dry_res.status is ControllerStatus.OUT_OF_RANGE
+    assert dry_res.reason_key == "out_of_range_too_dry"
+
+    # 2) Too cold without heater (VPD in band) -> OUT_OF_RANGE (too cold)
+    cold_res = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=veg,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.0, 48.0),
+            actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 20.0),),
+        )
+    )
+    assert cold_res.status is ControllerStatus.OUT_OF_RANGE
+    assert cold_res.reason_key == "out_of_range_too_cold"
+
+    # 3) Too warm with saturated lung-room cooling and no cooler -> OUT_OF_RANGE (too warm)
+    warm_res = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=veg,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 29.5, 65.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 30.0, 65.0),
+            actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),),
+        )
+    )
+    assert warm_res.status is ControllerStatus.OUT_OF_RANGE
+    assert warm_res.reason_key == "out_of_range_too_warm"
+
+    # 4) Too humid below mold ceiling with saturated lung room and no dehumidifier -> OUT_OF_RANGE
+    humid_res = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=veg,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 67.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 24.5, 67.0),
+            actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),),
+        )
+    )
+    assert humid_res.status is ControllerStatus.OUT_OF_RANGE
+    assert humid_res.reason_key == "out_of_range_too_humid"
+
+    # 5) Too humid with drier lung room and exhaust -> passive exhaust dehumidifying
+    passive_dry_res = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=veg,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 67.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 40.0),
+            actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 50.0),),
+        )
+    )
+    assert passive_dry_res.status is ControllerStatus.DEHUMIDIFYING
+    assert passive_dry_res.reason_key == "passive_exhaust_dehumidifying"
+
+    # 6) Uncalibrated DLI stays 0.0 without PPFD sensor and without calibrated nominal_ppfd_umol
+    assert (
+        integrate_dli_step(
+            0.0,
+            dt_seconds=3600.0,
+            is_lights_on=True,
+            measured_ppfd_umol=None,
+            nominal_ppfd_umol=None,
+            dim_level_pct=100.0,
+        )
+        == 0.0
+    )
+    assert integrate_dli_step(
+        0.0,
+        dt_seconds=3600.0,
+        is_lights_on=True,
+        measured_ppfd_umol=None,
+        nominal_ppfd_umol=500.0,
+        dim_level_pct=50.0,
+    ) == pytest.approx(0.9, abs=1e-4)
