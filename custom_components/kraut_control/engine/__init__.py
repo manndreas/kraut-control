@@ -7,7 +7,7 @@ from .arbiter import (
     SharedLungRoomTargets,
     arbitrate_lung_room,
 )
-from .controller import evaluate_tick
+from .controller import evaluate_actuator_power_faults, evaluate_tick
 from .fusion import fuse_sensor_samples, fuse_zone_environment
 from .irrigation import (
     IrrigationMode,
@@ -155,6 +155,7 @@ __all__ = [
     "dli_from_ppfd",
     "effective_leaf_temperature_c",
     "estimate_rh_at_temperature_pct",
+    "evaluate_actuator_power_faults",
     "evaluate_irrigation_zone",
     "evaluate_light_and_dark_guards",
     "evaluate_photoperiod_window",

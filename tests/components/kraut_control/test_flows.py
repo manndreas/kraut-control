@@ -1643,3 +1643,93 @@ async def test_subentry_duplicate_names_options_ux_reconfigure_and_flower_days(
     assert st2.flower_started_at is not None
     assert st2.counters.run_started_at is not None
     assert st2.counters.run_started_at <= st2.flower_started_at
+
+
+async def test_lung_room_subentry_quiet_hours_section_flattens_and_reconfigures(
+    hass: HomeAssistant,
+) -> None:
+    """Verify collapsible Lung-Room quiet hours section flattens into subentry.data cleanly."""
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.const import (
+        CONF_LUNG_ROOM_QUIET_HOURS_ENABLED,
+        CONF_LUNG_ROOM_QUIET_HOURS_END,
+        CONF_LUNG_ROOM_QUIET_HOURS_START,
+        CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
+        CONF_LUNG_ROOM_QUIET_PAUSE_APPLIANCES,
+        CONFIG_ENTRY_MINOR_VERSION,
+        CONFIG_ENTRY_VERSION,
+        SECTION_LUNG_ROOM_QUIET_HOURS,
+    )
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="Bedroom Tent",
+        data={
+            CONF_NAME: "Bedroom Tent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+        },
+    )
+    entry.add_to_hass(hass)
+
+    res = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    assert res.get("type") is FlowResultType.FORM
+    assert res.get("step_id") == "details"
+
+    created = await hass.config_entries.subentries.async_configure(
+        res["flow_id"],
+        {
+            CONF_ROOM_NAME: "Bedroom",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.rt"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rh"],
+            CONF_ROOM_VENTILATION_ENTITY: "select.meltem_mode",
+            SECTION_LUNG_ROOM_QUIET_HOURS: {
+                CONF_LUNG_ROOM_QUIET_HOURS_ENABLED: True,
+                CONF_LUNG_ROOM_QUIET_HOURS_START: "22:30:00",
+                CONF_LUNG_ROOM_QUIET_HOURS_END: "06:30:00",
+                CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT: 25.0,
+                CONF_LUNG_ROOM_QUIET_PAUSE_APPLIANCES: True,
+            },
+        },
+    )
+    assert created.get("type") is FlowResultType.CREATE_ENTRY
+    sub = next(iter(entry.subentries.values()))
+    assert SECTION_LUNG_ROOM_QUIET_HOURS not in sub.data
+    assert sub.data[CONF_LUNG_ROOM_QUIET_HOURS_ENABLED] is True
+    assert sub.data[CONF_LUNG_ROOM_QUIET_HOURS_START] == "22:30:00"
+    assert sub.data[CONF_LUNG_ROOM_QUIET_HOURS_END] == "06:30:00"
+    assert sub.data[CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT] == 25.0
+    assert sub.data[CONF_LUNG_ROOM_QUIET_PAUSE_APPLIANCES] is True
+
+    # Reconfigure preserves flat storage and updates quiet hours cleanly
+    reconf = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_RECONFIGURE, "subentry_id": sub.subentry_id},
+    )
+    assert reconf.get("type") is FlowResultType.FORM
+    updated = await hass.config_entries.subentries.async_configure(
+        reconf["flow_id"],
+        {
+            CONF_ROOM_NAME: "Bedroom",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.rt"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rh"],
+            CONF_ROOM_VENTILATION_ENTITY: "select.meltem_mode",
+            SECTION_LUNG_ROOM_QUIET_HOURS: {
+                CONF_LUNG_ROOM_QUIET_HOURS_ENABLED: False,
+                CONF_LUNG_ROOM_QUIET_HOURS_START: "23:00:00",
+                CONF_LUNG_ROOM_QUIET_HOURS_END: "07:00:00",
+                CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT: 20.0,
+                CONF_LUNG_ROOM_QUIET_PAUSE_APPLIANCES: False,
+            },
+        },
+    )
+    assert updated.get("type") is FlowResultType.ABORT
+    refreshed = entry.subentries[sub.subentry_id]
+    assert refreshed.data[CONF_LUNG_ROOM_QUIET_HOURS_ENABLED] is False
+    assert refreshed.data[CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT] == 20.0

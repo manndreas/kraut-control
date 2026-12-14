@@ -634,3 +634,99 @@ async def test_diagnostics_redaction_csv_formula_safety_and_trv_hvac_modes(
     )
     assert p1 != p2
     assert p2.endswith("_2.csv")
+
+
+def test_setup_advisor_uis_circulation_and_auto_power_details(hass: HomeAssistant) -> None:
+    """Verify Setup Advisor detects auto-discovered UIS controller guard and smart-plug power."""
+    from homeassistant.components.sensor import SensorDeviceClass
+    from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import entity_registry as er
+
+    ac_entry = MockConfigEntry(domain="ac_infinity", title="AC Infinity")
+    ac_entry.add_to_hass(hass)
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+
+    dev_exh = dev_reg.async_get_or_create(
+        config_entry_id=ac_entry.entry_id,
+        identifiers={("ac_infinity", "adv_exh")},
+        name="Exhaust",
+    )
+    ent_reg.async_get_or_create(
+        "number",
+        "ac_infinity",
+        "adv_exh_spd",
+        suggested_object_id="adv_exh_on_power_level",
+        device_id=dev_exh.id,
+    )
+    ent_reg.async_get_or_create(
+        "select",
+        "ac_infinity",
+        "adv_exh_mode",
+        suggested_object_id="adv_exh_mode",
+        device_id=dev_exh.id,
+    )
+
+    dev_circ = dev_reg.async_get_or_create(
+        config_entry_id=ac_entry.entry_id,
+        identifiers={("ac_infinity", "adv_circ")},
+        name="Circ",
+    )
+    ent_reg.async_get_or_create(
+        "number",
+        "ac_infinity",
+        "adv_circ_spd",
+        suggested_object_id="adv_circ_on_power_level",
+        device_id=dev_circ.id,
+    )
+    ent_reg.async_get_or_create(
+        "select",
+        "ac_infinity",
+        "adv_circ_mode",
+        suggested_object_id="adv_circ_mode",
+        device_id=dev_circ.id,
+    )
+
+    dev_plug = dev_reg.async_get_or_create(
+        config_entry_id=ac_entry.entry_id,
+        identifiers={("shelly", "adv_light_plug")},
+        name="Light Plug",
+    )
+    ent_reg.async_get_or_create(
+        "light",
+        "shelly",
+        "adv_light",
+        suggested_object_id="adv_growlight",
+        device_id=dev_plug.id,
+    )
+    ent_reg.async_get_or_create(
+        "sensor",
+        "shelly",
+        "adv_light_pw",
+        suggested_object_id="adv_growlight_power",
+        device_id=dev_plug.id,
+        original_device_class=SensorDeviceClass.POWER,
+    )
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="UIS Tent",
+        data={
+            CONF_NAME: "UIS Tent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_GROW_LIGHT: "light.adv_growlight",
+            CONF_EXHAUST_FAN: "number.adv_exh_on_power_level",
+            CONF_CIRCULATION_FANS: ["number.adv_circ_on_power_level"],
+        },
+    )
+    entry.add_to_hass(hass)
+
+    caps = {c.key: c for c in build_capability_matrix(hass, entry)}
+    assert caps["exhaust"].tier == TIER_VARIABLE
+    assert any(d.key == "controller_guard" for d in caps["exhaust"].details)
+    assert caps["circulation"].tier == TIER_VARIABLE
+    assert any(d.key == "controller_guard" for d in caps["circulation"].details)
+    assert any(d.key == "power_kwh" for d in caps["safety_sensors"].details)

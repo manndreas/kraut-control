@@ -32,7 +32,7 @@ from .base import AdapterWriteResult, HardwareAdapter
 
 _LOGGER = logging.getLogger(__name__)
 
-_UIS_CONFLICTING_MODES: Final[frozenset[str]] = frozenset(
+UIS_CONFLICTING_MODES: Final[frozenset[str]] = frozenset(
     {
         "auto",
         "vpd",
@@ -83,6 +83,11 @@ class AcInfinityUisAdapter(HardwareAdapter):
         super().__init__(hass, **kwargs)
 
     @property
+    def mode_entity_id(self) -> str | None:
+        """Return the optional external UIS controller mode select entity ID."""
+        return self._mode_entity_id
+
+    @property
     def watched_entity_ids(self) -> tuple[str, ...]:
         if self._mode_entity_id is not None:
             return (self._speed_entity_id, self._mode_entity_id)
@@ -95,7 +100,7 @@ class AcInfinityUisAdapter(HardwareAdapter):
         mode_state = self._hass.states.get(self._mode_entity_id)
         if mode_state is None or mode_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
             return False
-        return mode_state.state.strip().lower() in _UIS_CONFLICTING_MODES
+        return mode_state.state.strip().lower() in UIS_CONFLICTING_MODES
 
     def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
         speed_state = self._hass.states.get(self._speed_entity_id)

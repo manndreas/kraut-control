@@ -11,6 +11,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_ENTITY_ID, CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers import selector
 
@@ -76,6 +77,7 @@ ISSUE_MISSING_ENTITY_PREFIX = "missing_entity_"
 ISSUE_UIS_CONFLICT_PREFIX = "ac_infinity_mode_conflict_"
 ISSUE_IRRIGATION_LOCKOUT_PREFIX = "irrigation_lockout_"
 ISSUE_EMPTY_TANK_PREFIX = "empty_tank_"
+ISSUE_ACTUATOR_POWER_FAULT_PREFIX = "actuator_power_fault_"
 
 CONF_REPLACEMENT_ENTITY = "replacement_entity"
 CONF_REMOVE_ENTITY = "remove_entity"
@@ -222,6 +224,7 @@ def _belongs_to_entry(issue_id: str, entry_id: str) -> bool:
             ISSUE_MISSING_ENTITY_PREFIX,
             ISSUE_UIS_CONFLICT_PREFIX,
             ISSUE_IRRIGATION_LOCKOUT_PREFIX,
+            ISSUE_ACTUATOR_POWER_FAULT_PREFIX,
         )
     )
 
@@ -276,12 +279,12 @@ def sync_coordinator_repairs(
                 },
             )
 
-    # 2) AC Infinity UIS autonomous mode conflict
+    # 2) AC Infinity UIS autonomous mode conflict (exhaust, circulation, or any UIS port)
     for act_id, adapter in coordinator.adapters.items():
         if isinstance(adapter, AcInfinityUisAdapter) and adapter.has_controller_mode_conflict():
             issue_id = f"{ISSUE_UIS_CONFLICT_PREFIX}{entry.entry_id}_{act_id}"
             active_issue_ids.add(issue_id)
-            mode_entity = str(entry.data.get(CONF_EXHAUST_MODE_SELECT, ""))
+            mode_entity = adapter.mode_entity_id or ""
             ir.async_create_issue(
                 hass,
                 DOMAIN,
@@ -359,6 +362,47 @@ def sync_coordinator_repairs(
                 },
             )
 
+    # 4b) Actuator power-loss faults (auto-clears once normal power draw resumes)
+    power_fault_eids: list[str] = []
+    for ev in data.result.safety_events:
+        if ev.code == "grow_light_no_power":
+            light_eid = str(entry.data.get(CONF_GROW_LIGHT, "")).strip()
+            if light_eid and light_eid not in power_fault_eids:
+                power_fault_eids.append(light_eid)
+        else:
+            base_code, _, target_id = ev.code.partition(":")
+            if (
+                base_code
+                in (
+                    "exhaust_fan_failure",
+                    "circulation_fan_failure",
+                    "heater_no_power",
+                    "cooler_no_power",
+                )
+                and target_id
+                and target_id not in power_fault_eids
+            ):
+                power_fault_eids.append(target_id)
+    for room_eid in data.room_power_fault_entities:
+        if room_eid not in power_fault_eids:
+            power_fault_eids.append(room_eid)
+    for act_eid in power_fault_eids:
+        pf_issue_id = f"{ISSUE_ACTUATOR_POWER_FAULT_PREFIX}{entry.entry_id}_{act_eid}"
+        active_issue_ids.add(pf_issue_id)
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            pf_issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="actuator_no_power",
+            translation_placeholders={
+                "growbox": growbox_name,
+                "actuator": _friendly_entity_label(hass, act_eid),
+            },
+            data={"entry_id": entry.entry_id, "entity_id": act_eid},
+        )
+
     # 5) Auto-resolve cleared issues and sweep stale issues for rebound/deleted configs
     issue_reg = ir.async_get(hass)
     for domain, issue_id in list(issue_reg.issues):
@@ -368,6 +412,20 @@ def sync_coordinator_repairs(
             and issue_id not in active_issue_ids
         ):
             ir.async_delete_issue(hass, DOMAIN, issue_id)
+
+
+def _friendly_entity_label(hass: HomeAssistant, entity_id: str) -> str:
+    state = hass.states.get(entity_id)
+    if state is not None:
+        friendly = state.attributes.get("friendly_name")
+        if isinstance(friendly, str) and friendly.strip():
+            return friendly.strip()
+    reg_entry = er.async_get(hass).async_get(entity_id)
+    if reg_entry is not None:
+        label = reg_entry.name or reg_entry.original_name
+        if isinstance(label, str) and label.strip():
+            return label.strip()
+    return entity_id
 
 
 def _localize_lockout_reason(language: str | None, raw_reason: str) -> str:

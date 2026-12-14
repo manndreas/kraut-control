@@ -61,6 +61,11 @@ from .const import (
     CONF_IRRIGATION_MODE,
     CONF_LEAK_SENSOR,
     CONF_LIGHTS_ON_TIME,
+    CONF_LUNG_ROOM_QUIET_HOURS_ENABLED,
+    CONF_LUNG_ROOM_QUIET_HOURS_END,
+    CONF_LUNG_ROOM_QUIET_HOURS_START,
+    CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
+    CONF_LUNG_ROOM_QUIET_PAUSE_APPLIANCES,
     CONF_LUX_TO_PPFD_FACTOR,
     CONF_MANUAL_HOLD_MINUTES,
     CONF_MAX_PULSE_WATCHDOG_SECONDS,
@@ -144,6 +149,7 @@ from .const import (
     DEFAULT_LUNG_ROOM_MAX_TEMP_C,
     DEFAULT_LUNG_ROOM_MIN_TEMP_C,
     DEFAULT_LUNG_ROOM_NAME,
+    DEFAULT_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
     DEFAULT_LUX_TO_PPFD_FACTOR,
     DEFAULT_MANUAL_HOLD_MINUTES,
     DEFAULT_MAX_PULSE_WATCHDOG_SECONDS,
@@ -171,6 +177,7 @@ from .const import (
     SECTION_ADVANCED_LIGHT,
     SECTION_DASHBOARD_EXPORT,
     SECTION_EXPERT_OFFSETS,
+    SECTION_LUNG_ROOM_QUIET_HOURS,
     SECTION_POWER_AND_LUX,
     SECTION_QUIET_HOURS,
 )
@@ -1129,6 +1136,59 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             translation_key="standby_release_policy",
             mode=selector.SelectSelectorMode.DROPDOWN,
         )
+    )
+    raw_room_quiet = defaults.get(SECTION_LUNG_ROOM_QUIET_HOURS)
+    room_quiet_defaults: Mapping[str, Any] = (
+        raw_room_quiet if isinstance(raw_room_quiet, Mapping) else defaults
+    )
+    room_quiet_enabled = bool(room_quiet_defaults.get(CONF_LUNG_ROOM_QUIET_HOURS_ENABLED, False))
+    fields[vol.Optional(SECTION_LUNG_ROOM_QUIET_HOURS)] = section(
+        vol.Schema(
+            {
+                vol.Required(
+                    CONF_LUNG_ROOM_QUIET_HOURS_ENABLED,
+                    default=room_quiet_enabled,
+                ): selector.BooleanSelector(),
+                vol.Required(
+                    CONF_LUNG_ROOM_QUIET_HOURS_START,
+                    default=room_quiet_defaults.get(
+                        CONF_LUNG_ROOM_QUIET_HOURS_START,
+                        DEFAULT_QUIET_HOURS_START,
+                    ),
+                ): selector.TimeSelector(),
+                vol.Required(
+                    CONF_LUNG_ROOM_QUIET_HOURS_END,
+                    default=room_quiet_defaults.get(
+                        CONF_LUNG_ROOM_QUIET_HOURS_END,
+                        DEFAULT_QUIET_HOURS_END,
+                    ),
+                ): selector.TimeSelector(),
+                vol.Required(
+                    CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
+                    default=float(
+                        room_quiet_defaults.get(
+                            CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
+                            DEFAULT_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
+                        )
+                    ),
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=0.0,
+                        max=100.0,
+                        step=5.0,
+                        unit_of_measurement="%",
+                        mode=selector.NumberSelectorMode.BOX,
+                    )
+                ),
+                vol.Required(
+                    CONF_LUNG_ROOM_QUIET_PAUSE_APPLIANCES,
+                    default=bool(
+                        room_quiet_defaults.get(CONF_LUNG_ROOM_QUIET_PAUSE_APPLIANCES, False)
+                    ),
+                ): selector.BooleanSelector(),
+            }
+        ),
+        {"collapsed": not room_quiet_enabled},
     )
     return vol.Schema(fields)
 

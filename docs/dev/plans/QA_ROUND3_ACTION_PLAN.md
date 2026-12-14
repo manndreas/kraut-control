@@ -83,9 +83,9 @@ Dieser Plan bündelt alle angenommenen Erkenntnisse, Bugfixes und Feature-Ideen 
 - **Q&A-Bezug:** `#3`, `#30`, `#28`
 - **Ziel:** Die Hardware-Steuerung und -Überwachung im Live-Betrieb spürbar verbessern — insbesondere für AC-Infinity-Umluft, Smart-Plug-Leistungssensoren und Schlafzimmer-/Wohnraum-Lung-Rooms.
 - **Umfang:**
-  - [ ] **AC Infinity 10-Stufen-Umluft & UIS-Auto-Discovery (`#3`):** UIS-Stufen- und Modus-Support auf `1..N` Umluftlüfter (und weitere UIS-Ports) ausweiten — idealerweise über automatische Erkennung der Geschwister-Modus-Entity am selben HA-Device inkl. allgemeiner Konflikterkennung und Advisor-Anzeige.
-  - [ ] **Stromausfall-Warnung für Aktoren (`#30`):** Ausfallerkennung für die Abluft aktivieren sowie weitere Aktoren (Umluft, Heizung, Kühlung, Raumgeräte) über zugehörige Smart-Plug-Power-Sensoren überwachen — mit rollengerechten, fehlalarmfreien Watt-Schwellen und Settle-Zeiten.
-  - [ ] **Nachtruhe im Lung Room (`#28`):** Eigene konfigurierbare Ruhezeit für Lung-Room-Geräte (KWL-Obergrenze, optionales Pausieren lauter Raum-Klimageräte, keine automatischen Rollo-Fahrten), wobei `P1`-Schimmelschutz der `P4`-Nachtruhe stets übergeordnet bleibt.
+  - [x] **AC Infinity 10-Stufen-Umluft & UIS-Auto-Discovery (`#3`):** UIS-Stufen- und Modus-Support auf `1..N` Umluftlüfter (und weitere UIS-Ports) ausweiten — idealerweise über automatische Erkennung der Geschwister-Modus-Entity am selben HA-Device inkl. allgemeiner Konflikterkennung und Advisor-Anzeige.
+  - [x] **Stromausfall-Warnung für Aktoren (`#30`):** Ausfallerkennung für die Abluft aktivieren sowie weitere Aktoren (Umluft, Heizung, Kühlung, Raumgeräte) über zugehörige Smart-Plug-Power-Sensoren überwachen — mit rollengerechten, fehlalarmfreien Watt-Schwellen und Settle-Zeiten.
+  - [x] **Nachtruhe im Lung Room (`#28`):** Eigene konfigurierbare Ruhezeit für Lung-Room-Geräte (KWL-Obergrenze, optionales Pausieren lauter Raum-Klimageräte, keine automatischen Rollo-Fahrten), wobei `P1`-Schimmelschutz der `P4`-Nachtruhe stets übergeordnet bleibt.
 
 ---
 

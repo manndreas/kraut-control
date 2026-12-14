@@ -18,6 +18,7 @@ from .adapters import (
     RoomVentilationAdapter,
     StartupGraceTracker,
     create_entity_adapter,
+    discover_device_power_sensor,
 )
 from .const import (
     CONF_ROOM_CLIMATE,
@@ -39,7 +40,9 @@ from .engine import (
     PriorityTier,
     SharedLungRoomTargets,
     StandbyReleasePolicy,
+    ZoneKind,
     arbitrate_lung_room,
+    evaluate_actuator_power_faults,
 )
 from .identifiers import config_entry_unique_id
 from .logbook import (
@@ -223,13 +226,26 @@ class LungRoomDomainCoordinator:
 
         existing_adapters = existing.adapters if existing is not None else {}
         adapters: dict[str, HardwareAdapter] = {}
+        room_power_map: dict[str, str | None] = {
+            eid: discover_device_power_sensor(self._hass, eid)
+            for eid in (vent_id, dehum_id, hum_id, clim_id)
+            if eid is not None
+        }
+        room_power_owners: dict[str, set[str]] = {}
+        for owner_eid, pid in room_power_map.items():
+            if pid is not None:
+                room_power_owners.setdefault(pid, set()).add(owner_eid)
+        shared_room_powers = {pid for pid, owners in room_power_owners.items() if len(owners) >= 2}
+
         vent_adapter: RoomVentilationAdapter | None = None
         if vent_id is not None:
+            vent_power = room_power_map.get(vent_id)
             prev_vent = existing.ventilation_adapter if existing is not None else None
             if (
                 prev_vent is not None
                 and prev_vent.primary_entity_id == vent_id
                 and prev_vent.extract_entity_id == extract_id
+                and prev_vent.power_sensor_entity_id == vent_power
             ):
                 vent_adapter = prev_vent
                 room_tracker.register_actuator(
@@ -245,6 +261,8 @@ class LungRoomDomainCoordinator:
                     primary_entity_id=vent_id,
                     extract_fan_entity_id=extract_id,
                     override_tracker=room_tracker,
+                    power_sensor_entity_id=vent_power,
+                    power_sensor_shared=bool(vent_power in shared_room_powers),
                 )
                 if prev_vent is not None and prev_vent._transient_snapshot is not None:
                     vent_adapter._transient_snapshot = prev_vent._transient_snapshot
@@ -256,8 +274,13 @@ class LungRoomDomainCoordinator:
             (clim_id, ActuatorRole.COOLER),
         ):
             if entity_id is not None and entity_id not in adapters:
+                act_power = room_power_map.get(entity_id)
                 reused = existing_adapters.get(entity_id)
-                if reused is not None and reused.role is role:
+                if (
+                    reused is not None
+                    and reused.role is role
+                    and reused.power_sensor_entity_id == act_power
+                ):
                     room_tracker.register_actuator(
                         reused.actuator_id,
                         reused.watched_entity_ids,
@@ -270,6 +293,8 @@ class LungRoomDomainCoordinator:
                         entity_id=entity_id,
                         role=role,
                         override_tracker=room_tracker,
+                        power_sensor_entity_id=act_power,
+                        power_sensor_shared=bool(act_power in shared_room_powers),
                     )
         for cov_id in covers:
             if cov_id not in adapters:
@@ -366,6 +391,34 @@ class LungRoomDomainCoordinator:
                     if eid not in failed:
                         failed.append(eid)
         return tuple(failed)
+
+    def power_fault_room_entities(
+        self,
+        room_key: str | None,
+        *,
+        now_utc: datetime,
+    ) -> tuple[str, ...]:
+        """Return shared Lung-Room actuator entity IDs commanded on but drawing near-zero watts."""
+        if room_key is None or (room := self._rooms.get(room_key)) is None:
+            return ()
+        last_res = room.last_result
+        if last_res is None or last_res.all_standby or last_res.window_open_paused:
+            return ()
+        snapshots = tuple(
+            adapter.read_snapshot(now_utc=now_utc) for adapter in room.adapters.values()
+        )
+        events = evaluate_actuator_power_faults(
+            snapshots,
+            last_res.commands,
+            now_utc,
+            zone=ZoneKind.LUNG_ROOM,
+        )
+        faulted: list[str] = []
+        for ev in events:
+            _, _, act_id = ev.code.partition(":")
+            if act_id and act_id not in faulted:
+                faulted.append(act_id)
+        return tuple(faulted)
 
     def has_config_mismatch(self, room_key: str | None) -> bool:
         """Return True if multiple tents registered conflicting configs for ``room_key``."""

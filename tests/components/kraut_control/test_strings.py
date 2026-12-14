@@ -35,7 +35,10 @@ from custom_components.kraut_control.sensor import (
     IRRIGATION_SENSOR_DESCRIPTIONS,
     LUNG_ROOM_SENSOR_DESCRIPTIONS,
 )
-from custom_components.kraut_control.switch import SWITCH_DESCRIPTIONS
+from custom_components.kraut_control.switch import (
+    LUNG_ROOM_SWITCH_DESCRIPTIONS,
+    SWITCH_DESCRIPTIONS,
+)
 from custom_components.kraut_control.trigger import TRIGGERS
 
 _COMPONENT_DIR = Path(__file__).resolve().parents[3] / "custom_components" / "kraut_control"
@@ -166,7 +169,10 @@ def test_translations_match_strings_and_enum_options() -> None:
         *(d.key for d in NUMBER_DESCRIPTIONS),
         *(d.key for d in LUNG_ROOM_NUMBER_DESCRIPTIONS),
     }
-    assert set(ent["switch"]) == {d.key for d in SWITCH_DESCRIPTIONS}
+    assert set(ent["switch"]) == {
+        *(d.key for d in SWITCH_DESCRIPTIONS),
+        *(d.key for d in LUNG_ROOM_SWITCH_DESCRIPTIONS),
+    }
     assert set(ent["button"]) == {
         *(d.key for d in BUTTON_DESCRIPTIONS),
         "water_now",

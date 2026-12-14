@@ -20,6 +20,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on `sensor.<name>_controller_status` and localized `fault_summary` on
   `binary_sensor.<name>_device_or_sensor_fault` while preserving raw
   `manual_override_actuators` and `fault_reasons` for automations.
+- **AC Infinity 10-Step Circulation & UIS Auto-Discovery:** Extended
+  `AcInfinityUisAdapter` support across `1..N` circulation fans and other
+  `number.*` UIS ports via automatic `EntityRegistry` sibling `select.*` mode
+  discovery (while keeping explicit `exhaust_mode_select` authoritative),
+  generalized mode-conflict detection & Repairs across all UIS ports via
+  `adapter.mode_entity_id`, and surfaced `controller_guard` in the Setup Advisor
+  for auto-discovered UIS circulation and exhaust fans.
+- **Actuator Power-Loss Protection & Smart-Plug Power Auto-Discovery:**
+  Activated `exhaust_fan_failure` wattage monitoring on configured exhaust power
+  sensors and extended power-loss detection to circulation fans, heaters,
+  coolers, and Lung-Room actuators via automatic same-device `device_class: power`
+  sensor discovery — with false-alarm-safe thresholds (`< 0.5 W` / `60 s` for
+  EC fans, `< 0.3 W` / `90 s` for thermostatic appliances), startup-grace /
+  manual-hold / shared-strip exclusions, `device_fault` reporting, and
+  auto-clearing `actuator_no_power` Repair notices.
+- **Lung-Room Quiet Hours:** Added a collapsible **Lung-Room quiet hours**
+  schedule to the Lung Room subentry (synced across sharing tents) with live
+  `switch.<room>_room_quiet_hours` and
+  `number.<room>_maximum_room_ventilation_quiet_hours` controls on the Lung Room
+  dashboard tab — capping `P3` KWL/HRV ventilation speed (default `25%`),
+  optionally pausing noisy room appliances, and holding shading covers still
+  overnight while `P1` room/crop mold safety always overrides.
 
 ### Changed
 

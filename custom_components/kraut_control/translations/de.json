@@ -448,6 +448,26 @@
             "standby_release_policy": "Aktion für geteilte Raumgeräte, sobald alle Zelte im Raum im Standby sind.",
             "min_room_ventilation_pct": "Hygienische KWL-Grundlüftung, die selbst beim Drosseln für Befeuchtung erhalten bleibt (0 % erlaubt komplettes Abschalten).",
             "max_room_ventilation_pct": "Komfort-/Geräuschgrenze für P3-Raumlüftungs-Schübe (P1-Schimmelalarme dürfen weiterhin bis 100 % übersteuern)."
+          },
+          "sections": {
+            "lung_room_quiet_hours": {
+              "name": "Lung-Room-Nachtruhe",
+              "description": "Optionale Nacht-Ruhezeit: begrenzt P3-Raumlüftung, pausiert optional laute Raum-Klimageräte und unterdrückt automatische Rollo-Fahrten (P1-Schimmelschutz übersteuert stets).",
+              "data": {
+                "lung_room_quiet_hours_enabled": "Lung-Room-Nachtruhe aktivieren",
+                "lung_room_quiet_hours_start": "Beginn der Nachtruhe",
+                "lung_room_quiet_hours_end": "Ende der Nachtruhe",
+                "lung_room_quiet_max_ventilation_pct": "Maximale Raumlüftung während Nachtruhe",
+                "lung_room_quiet_pause_appliances": "Laute Raum-Klimageräte während Nachtruhe pausieren"
+              },
+              "data_description": {
+                "lung_room_quiet_hours_enabled": "Begrenzt P3-Raumlüftung und unterdrückt automatische Sonnenschutz-Rollo-Fahrten während der Schlaf- oder Ruhezeit.",
+                "lung_room_quiet_hours_start": "Lokale Startzeit der Lung-Room-Nachtruhe.",
+                "lung_room_quiet_hours_end": "Lokale Endzeit der Lung-Room-Nachtruhe.",
+                "lung_room_quiet_max_ventilation_pct": "Obergrenze der KWL-/Raumlüftung während der Nachtruhe bei normalem P3-Bedarf (P1-Schimmelalarme übersteuern weiterhin bis 100 %).",
+                "lung_room_quiet_pause_appliances": "Pausiert P3-Befehle für Raum-Entfeuchter, -Befeuchter, -Heizung und -Kühlung während der Nachtruhe (P1-Schimmelschutz bleibt aktiv)."
+              }
+            }
           }
         },
         "reconfigure": {
@@ -490,6 +510,26 @@
             "standby_release_policy": "Aktion für geteilte Raumgeräte, sobald alle Zelte im Raum im Standby sind.",
             "min_room_ventilation_pct": "Hygienische KWL-Grundlüftung, die selbst beim Drosseln für Befeuchtung erhalten bleibt (0 % erlaubt komplettes Abschalten).",
             "max_room_ventilation_pct": "Komfort-/Geräuschgrenze für P3-Raumlüftungs-Schübe (P1-Schimmelalarme dürfen weiterhin bis 100 % übersteuern)."
+          },
+          "sections": {
+            "lung_room_quiet_hours": {
+              "name": "Lung-Room-Nachtruhe",
+              "description": "Optionale Nacht-Ruhezeit: begrenzt P3-Raumlüftung, pausiert optional laute Raum-Klimageräte und unterdrückt automatische Rollo-Fahrten (P1-Schimmelschutz übersteuert stets).",
+              "data": {
+                "lung_room_quiet_hours_enabled": "Lung-Room-Nachtruhe aktivieren",
+                "lung_room_quiet_hours_start": "Beginn der Nachtruhe",
+                "lung_room_quiet_hours_end": "Ende der Nachtruhe",
+                "lung_room_quiet_max_ventilation_pct": "Maximale Raumlüftung während Nachtruhe",
+                "lung_room_quiet_pause_appliances": "Laute Raum-Klimageräte während Nachtruhe pausieren"
+              },
+              "data_description": {
+                "lung_room_quiet_hours_enabled": "Begrenzt P3-Raumlüftung und unterdrückt automatische Sonnenschutz-Rollo-Fahrten während der Schlaf- oder Ruhezeit.",
+                "lung_room_quiet_hours_start": "Lokale Startzeit der Lung-Room-Nachtruhe.",
+                "lung_room_quiet_hours_end": "Lokale Endzeit der Lung-Room-Nachtruhe.",
+                "lung_room_quiet_max_ventilation_pct": "Obergrenze der KWL-/Raumlüftung während der Nachtruhe bei normalem P3-Bedarf (P1-Schimmelalarme übersteuern weiterhin bis 100 %).",
+                "lung_room_quiet_pause_appliances": "Pausiert P3-Befehle für Raum-Entfeuchter, -Befeuchter, -Heizung und -Kühlung während der Nachtruhe (P1-Schimmelschutz bleibt aktiv)."
+              }
+            }
           }
         },
         "standby_baseline": {
@@ -986,11 +1026,17 @@
       },
       "lung_room_max_ventilation": {
         "name": "Maximale Raumlüftungs-Geschwindigkeit"
+      },
+      "lung_room_quiet_max_ventilation": {
+        "name": "Maximale Raumlüftung (Nachtruhe)"
       }
     },
     "switch": {
       "quiet_hours_enabled": {
         "name": "Nachtruhe"
+      },
+      "lung_room_quiet_hours_enabled": {
+        "name": "Raum-Nachtruhe"
       },
       "auto_tending_enabled": {
         "name": "Tür-gesteuerter Pflegemodus"
@@ -1324,6 +1370,10 @@
     "empty_appliance_tank": {
       "title": "{growbox}: Tank von {appliance} vermutlich leer oder voll",
       "description": "{appliance} ist eingeschaltet, nimmt aber nahezu 0 W Leistung auf. Bitte Wassertank nachfüllen bzw. leeren — diese Meldung verschwindet automatisch, sobald wieder normaler Betrieb erkannt wird."
+    },
+    "actuator_no_power": {
+      "title": "{growbox}: {actuator} zieht keinen Strom",
+      "description": "{actuator} soll eingeschaltet sein, zieht aber nahezu 0 W Leistung. Bitte Stecker, Sicherung, Smart Plug oder Gerät prüfen — diese Meldung verschwindet automatisch, sobald wieder normaler Stromfluss gemessen wird."
     },
     "irrigation_zone_lockout": {
       "title": "{growbox}: Bewässerungszone {zone} gesperrt ({reason})",

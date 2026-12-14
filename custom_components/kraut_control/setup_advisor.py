@@ -11,6 +11,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 
+from .adapters import discover_device_power_sensor, discover_uis_mode_select
 from .const import (
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CIRCULATION_FANS,
@@ -268,7 +269,9 @@ def build_capability_matrix(
     exh_details: list[DetailSpec] = []
     if exh_eid and bool(data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)):
         exh_details.append(DetailSpec("akf_cap"))
-    if _opt_str(data.get(CONF_EXHAUST_MODE_SELECT)):
+    if _opt_str(data.get(CONF_EXHAUST_MODE_SELECT)) or (
+        exh_eid is not None and discover_uis_mode_select(hass, exh_eid) is not None
+    ):
         exh_details.append(DetailSpec("controller_guard"))
 
     # 3. Circulation
@@ -279,9 +282,12 @@ def build_capability_matrix(
         else []
     )
     circ_tier = _best_tier([_entity_control_tier(hass, e) for e in circ_eids])
-    circ_details = (
-        (DetailSpec("fans_count", params=(("count", len(circ_eids)),)),) if circ_eids else ()
-    )
+    circ_details_list: list[DetailSpec] = []
+    if circ_eids:
+        circ_details_list.append(DetailSpec("fans_count", params=(("count", len(circ_eids)),)))
+        if any(discover_uis_mode_select(hass, e) is not None for e in circ_eids):
+            circ_details_list.append(DetailSpec("controller_guard"))
+    circ_details = tuple(circ_details_list)
 
     # 4. Dehumidification (tent + Lung Room)
     tent_dehum = _opt_str(data.get(CONF_DEHUMIDIFIER))
@@ -376,11 +382,26 @@ def build_capability_matrix(
         sec_details.append(DetailSpec("door_guard"))
     if _opt_str(opts.get(CONF_IR_LEAF_TEMP_SENSOR)):
         sec_details.append(DetailSpec("ir_leaf"))
+    tent_power_candidates = [
+        eid
+        for eid in (
+            light_eid,
+            _opt_str(data.get(CONF_GROW_LIGHT_POWER_SWITCH)),
+            exh_eid,
+            *circ_eids,
+            tent_hum,
+            tent_dehum,
+            tent_heat,
+            tent_cool,
+        )
+        if eid is not None
+    ]
     if (
         _opt_str(opts.get(CONF_POWER_SENSOR))
         or _opt_str(data.get(CONF_EXHAUST_POWER_SENSOR))
         or _opt_str(opts.get(CONF_HUMIDIFIER_POWER_SENSOR))
         or _opt_str(opts.get(CONF_DEHUMIDIFIER_POWER_SENSOR))
+        or any(discover_device_power_sensor(hass, eid) is not None for eid in tent_power_candidates)
     ):
         sec_details.append(DetailSpec("power_kwh"))
     if _opt_str(opts.get(CONF_CO2_SENSOR)):

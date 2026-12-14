@@ -448,6 +448,26 @@
             "standby_release_policy": "What happens to shared room hardware once all growboxes in this room enter Standby.",
             "min_room_ventilation_pct": "Hygienic baseline KWL/HRV airflow floor kept even when throttling ventilation for humidification (0% allows full shutoff).",
             "max_room_ventilation_pct": "Comfort/noise ceiling for P3 room ventilation boosts (P1 room mold alerts can still override up to 100%)."
+          },
+          "sections": {
+            "lung_room_quiet_hours": {
+              "name": "Lung-Room quiet hours",
+              "description": "Optional night schedule capping P3 room ventilation speed, pausing noisy room appliances, and holding shading covers still (P1 mold safety always overrides).",
+              "data": {
+                "lung_room_quiet_hours_enabled": "Enable Lung-Room quiet hours",
+                "lung_room_quiet_hours_start": "Quiet hours start",
+                "lung_room_quiet_hours_end": "Quiet hours end",
+                "lung_room_quiet_max_ventilation_pct": "Maximum room ventilation during quiet hours",
+                "lung_room_quiet_pause_appliances": "Pause noisy room climate appliances during quiet hours"
+              },
+              "data_description": {
+                "lung_room_quiet_hours_enabled": "Caps P3 room ventilation speed and suppresses automated shading cover movement during sleep or quiet hours.",
+                "lung_room_quiet_hours_start": "Local start time of Lung-Room quiet hours.",
+                "lung_room_quiet_hours_end": "Local end time of Lung-Room quiet hours.",
+                "lung_room_quiet_max_ventilation_pct": "Upper KWL/HRV ventilation speed during quiet hours for normal P3 demand (P1 mold alerts still override up to 100%).",
+                "lung_room_quiet_pause_appliances": "Temporarily pauses P3 room dehumidifier, humidifier, heater, and cooler commands during quiet hours (P1 mold safety still overrides)."
+              }
+            }
           }
         },
         "reconfigure": {
@@ -490,6 +510,26 @@
             "standby_release_policy": "What happens to shared room hardware once all growboxes in this room enter Standby.",
             "min_room_ventilation_pct": "Hygienic baseline KWL/HRV airflow floor kept even when throttling ventilation for humidification (0% allows full shutoff).",
             "max_room_ventilation_pct": "Comfort/noise ceiling for P3 room ventilation boosts (P1 room mold alerts can still override up to 100%)."
+          },
+          "sections": {
+            "lung_room_quiet_hours": {
+              "name": "Lung-Room quiet hours",
+              "description": "Optional night schedule capping P3 room ventilation speed, pausing noisy room appliances, and holding shading covers still (P1 mold safety always overrides).",
+              "data": {
+                "lung_room_quiet_hours_enabled": "Enable Lung-Room quiet hours",
+                "lung_room_quiet_hours_start": "Quiet hours start",
+                "lung_room_quiet_hours_end": "Quiet hours end",
+                "lung_room_quiet_max_ventilation_pct": "Maximum room ventilation during quiet hours",
+                "lung_room_quiet_pause_appliances": "Pause noisy room climate appliances during quiet hours"
+              },
+              "data_description": {
+                "lung_room_quiet_hours_enabled": "Caps P3 room ventilation speed and suppresses automated shading cover movement during sleep or quiet hours.",
+                "lung_room_quiet_hours_start": "Local start time of Lung-Room quiet hours.",
+                "lung_room_quiet_hours_end": "Local end time of Lung-Room quiet hours.",
+                "lung_room_quiet_max_ventilation_pct": "Upper KWL/HRV ventilation speed during quiet hours for normal P3 demand (P1 mold alerts still override up to 100%).",
+                "lung_room_quiet_pause_appliances": "Temporarily pauses P3 room dehumidifier, humidifier, heater, and cooler commands during quiet hours (P1 mold safety still overrides)."
+              }
+            }
           }
         },
         "standby_baseline": {
@@ -986,11 +1026,17 @@
       },
       "lung_room_max_ventilation": {
         "name": "Maximum room ventilation speed"
+      },
+      "lung_room_quiet_max_ventilation": {
+        "name": "Maximum room ventilation (quiet hours)"
       }
     },
     "switch": {
       "quiet_hours_enabled": {
         "name": "Quiet hours"
+      },
+      "lung_room_quiet_hours_enabled": {
+        "name": "Room quiet hours"
       },
       "auto_tending_enabled": {
         "name": "Door-triggered auto-tending"
@@ -1324,6 +1370,10 @@
     "empty_appliance_tank": {
       "title": "{growbox}: {appliance} tank likely empty or full",
       "description": "{appliance} is active but drawing near-zero wattage. Check and refill or empty the water tank; this notice clears automatically once normal operation resumes."
+    },
+    "actuator_no_power": {
+      "title": "{growbox}: {actuator} drawing no power",
+      "description": "{actuator} is commanded on but drawing near-zero wattage. Check the power plug, circuit breaker, smart plug, or device; this notice clears automatically once normal power draw resumes."
     },
     "irrigation_zone_lockout": {
       "title": "{growbox}: Irrigation zone {zone} locked ({reason})",

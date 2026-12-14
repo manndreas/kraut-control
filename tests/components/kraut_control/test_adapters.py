@@ -2697,3 +2697,335 @@ async def test_switched_dimmer_relay_off_select_no_off_and_service_not_found(
     assert res_missing.failed is True
     assert res_missing.reason == "service_not_ready"
     assert sw_missing.last_dispatch_failed is True
+
+
+async def test_ap4_uis_and_power_sensor_auto_discovery(hass: HomeAssistant) -> None:
+    """Verify EntityRegistry auto-discovery for UIS mode selects and smart-plug power sensors."""
+    from homeassistant.components.sensor import SensorDeviceClass
+    from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.adapters import (
+        discover_device_power_sensor,
+        discover_uis_mode_select,
+    )
+    from custom_components.kraut_control.const import (
+        CONF_CIRCULATION_FANS,
+        CONF_COOLER,
+        CONF_EXHAUST_FAN,
+        CONF_EXHAUST_MODE_SELECT,
+        CONF_GROW_LIGHT,
+        CONF_GROW_LIGHT_POWER_SWITCH,
+        CONF_HEATER,
+        CONF_IRRIGATION_ACTUATOR,
+        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    )
+
+    entry = MockConfigEntry(domain="ac_infinity", title="AC Infinity Mock")
+    entry.add_to_hass(hass)
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+
+    # 1) Non-number or unregistered entity returns None
+    assert discover_uis_mode_select(hass, "fan.circ_1") is None
+    assert discover_uis_mode_select(hass, "number.unregistered") is None
+    assert discover_device_power_sensor(hass, "switch.unregistered") is None
+
+    # 2) Single UIS circulation fan device with live UIS mode options
+    dev_circ1 = dev_reg.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={("ac_infinity", "port_circ_1")},
+        name="Umluft Unten",
+    )
+    ent_reg.async_get_or_create(
+        "number",
+        "ac_infinity",
+        "circ1_speed",
+        suggested_object_id="lower_fan_on_power_level",
+        device_id=dev_circ1.id,
+    )
+    ent_reg.async_get_or_create(
+        "select",
+        "ac_infinity",
+        "circ1_mode",
+        suggested_object_id="lower_fan_mode",
+        device_id=dev_circ1.id,
+    )
+    # Non-UIS sibling select on same device is ignored
+    ent_reg.async_get_or_create(
+        "select",
+        "ac_infinity",
+        "circ1_unit",
+        suggested_object_id="lower_fan_temp_unit",
+        device_id=dev_circ1.id,
+    )
+    hass.states.async_set(
+        "select.lower_fan_mode",
+        "On",
+        {"options": ["Off", "On", "Auto", "VPD", "Cycle", "Schedule"]},
+    )
+    hass.states.async_set(
+        "select.lower_fan_temp_unit",
+        "C",
+        {"options": ["C", "F"]},
+    )
+    assert discover_uis_mode_select(hass, "number.lower_fan_on_power_level") == (
+        "select.lower_fan_mode"
+    )
+
+    # 3) Second UIS circulation fan with unloaded state -> platform ac_infinity *_mode fallback
+    dev_circ2 = dev_reg.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={("ac_infinity", "port_circ_2")},
+        name="Umluft Oben",
+    )
+    ent_reg.async_get_or_create(
+        "number",
+        "ac_infinity",
+        "circ2_speed",
+        suggested_object_id="upper_fan_on_power_level",
+        device_id=dev_circ2.id,
+    )
+    ent_reg.async_get_or_create(
+        "select",
+        "ac_infinity",
+        "circ2_mode",
+        suggested_object_id="upper_fan_mode",
+        device_id=dev_circ2.id,
+    )
+    assert discover_uis_mode_select(hass, "number.upper_fan_on_power_level") == (
+        "select.upper_fan_mode"
+    )
+
+    # 4) Multi-port hub device with two UIS mode selects -> prefix match resolves unambiguously
+    dev_hub = dev_reg.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={("ac_infinity", "multi_hub")},
+        name="UIS Hub",
+    )
+    ent_reg.async_get_or_create(
+        "number",
+        "ac_infinity",
+        "hub_p1_speed",
+        suggested_object_id="hub_p1_on_power_level",
+        device_id=dev_hub.id,
+    )
+    ent_reg.async_get_or_create(
+        "number",
+        "ac_infinity",
+        "hub_ambig",
+        suggested_object_id="hub_other",
+        device_id=dev_hub.id,
+    )
+    ent_reg.async_get_or_create(
+        "select",
+        "ac_infinity",
+        "hub_p1_mode",
+        suggested_object_id="hub_p1_mode",
+        device_id=dev_hub.id,
+    )
+    ent_reg.async_get_or_create(
+        "select",
+        "ac_infinity",
+        "hub_p2_mode",
+        suggested_object_id="hub_p2_mode",
+        device_id=dev_hub.id,
+    )
+    for mid in ("select.hub_p1_mode", "select.hub_p2_mode"):
+        hass.states.async_set(mid, "On", {"options": ["Off", "On", "Auto", "VPD"]})
+    assert discover_uis_mode_select(hass, "number.hub_p1_on_power_level") == "select.hub_p1_mode"
+    assert discover_uis_mode_select(hass, "number.hub_other") is None
+
+    # 5) Exhaust UIS device without matching select returns None when only non-UIS select exists
+    dev_plain = dev_reg.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={("esphome", "plain_pwm")},
+        name="Plain PWM",
+    )
+    ent_reg.async_get_or_create(
+        "number",
+        "esphome",
+        "plain_speed",
+        suggested_object_id="plain_fan_speed",
+        device_id=dev_plain.id,
+    )
+    ent_reg.async_get_or_create(
+        "sensor",
+        "esphome",
+        "plain_temp",
+        suggested_object_id="plain_temp",
+        device_id=dev_plain.id,
+        original_device_class=SensorDeviceClass.TEMPERATURE,
+    )
+    assert discover_uis_mode_select(hass, "number.plain_fan_speed") is None
+
+    # 6) Smart-plug power sensor discovery (unique match via original_device_class & state fallback)
+    dev_plug_relay = dev_reg.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={("shelly", "plug_light")},
+        name="Light Relay Plug",
+    )
+    ent_reg.async_get_or_create(
+        "switch",
+        "shelly",
+        "light_relay_sw",
+        suggested_object_id="light_relay",
+        device_id=dev_plug_relay.id,
+    )
+    ent_reg.async_get_or_create(
+        "sensor",
+        "shelly",
+        "light_relay_pw",
+        suggested_object_id="light_relay_power",
+        device_id=dev_plug_relay.id,
+        original_device_class=SensorDeviceClass.POWER,
+    )
+    assert discover_device_power_sensor(hass, "switch.light_relay") == "sensor.light_relay_power"
+
+    # State-attribute fallback when entity registry has no device_class
+    dev_plug_heat = dev_reg.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={("zigbee", "plug_heater")},
+        name="Heater Plug",
+    )
+    ent_reg.async_get_or_create(
+        "climate",
+        "zigbee",
+        "heater_clim",
+        suggested_object_id="tent_ac_shared",
+        device_id=dev_plug_heat.id,
+    )
+    ent_reg.async_get_or_create(
+        "sensor",
+        "zigbee",
+        "heater_pw",
+        suggested_object_id="tent_ac_power",
+        device_id=dev_plug_heat.id,
+    )
+    hass.states.async_set("sensor.tent_ac_power", "0.0", {"device_class": "power"})
+    assert discover_device_power_sensor(hass, "climate.tent_ac_shared") == "sensor.tent_ac_power"
+
+    # Ambiguous multi-power-sensor device returns None
+    dev_strip = dev_reg.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={("shelly", "multi_strip")},
+        name="Multi Strip",
+    )
+    ent_reg.async_get_or_create(
+        "switch",
+        "shelly",
+        "strip_sw1",
+        suggested_object_id="strip_out1",
+        device_id=dev_strip.id,
+    )
+    ent_reg.async_get_or_create(
+        "sensor",
+        "shelly",
+        "strip_pw1",
+        suggested_object_id="strip_pw1",
+        device_id=dev_strip.id,
+        original_device_class=SensorDeviceClass.POWER,
+    )
+    ent_reg.async_get_or_create(
+        "sensor",
+        "shelly",
+        "strip_pw2",
+        suggested_object_id="strip_pw2",
+        device_id=dev_strip.id,
+        original_device_class=SensorDeviceClass.POWER,
+    )
+    assert discover_device_power_sensor(hass, "switch.strip_out1") is None
+
+    # Shared single power sensor on a 2-outlet device marks power_sensor_shared=True
+    dev_shared_strip = dev_reg.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={("shelly", "shared_strip")},
+        name="Shared Strip",
+    )
+    ent_reg.async_get_or_create(
+        "switch",
+        "shelly",
+        "shared_a",
+        suggested_object_id="shared_circ_a",
+        device_id=dev_shared_strip.id,
+    )
+    ent_reg.async_get_or_create(
+        "switch",
+        "shelly",
+        "shared_b",
+        suggested_object_id="shared_circ_b",
+        device_id=dev_shared_strip.id,
+    )
+    ent_reg.async_get_or_create(
+        "sensor",
+        "shelly",
+        "shared_total_pw",
+        suggested_object_id="shared_strip_power",
+        device_id=dev_shared_strip.id,
+        original_device_class=SensorDeviceClass.POWER,
+    )
+
+    # 7) build_tent_adapters wires UIS circulation fans, explicit override priority, & power sensors
+    from types import MappingProxyType
+
+    from homeassistant.config_entries import ConfigSubentry
+
+    irr_sub = ConfigSubentry(
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+        subentry_id="sub_irr_1",
+        title="Zone 1",
+        unique_id="irrigation_zone:zone_1",
+        data=MappingProxyType({CONF_IRRIGATION_ACTUATOR: "switch.strip_out1"}),
+    )
+    built = build_tent_adapters(
+        hass,
+        data={
+            CONF_GROW_LIGHT: "light.dimmer_bar",
+            CONF_GROW_LIGHT_POWER_SWITCH: "switch.light_relay",
+            CONF_EXHAUST_FAN: "number.hub_p1_on_power_level",
+            CONF_EXHAUST_MODE_SELECT: "select.manual_override_mode",
+            CONF_CIRCULATION_FANS: [
+                "number.lower_fan_on_power_level",
+                "number.upper_fan_on_power_level",
+                "switch.shared_circ_a",
+                "switch.shared_circ_b",
+            ],
+            CONF_HEATER: "climate.tent_ac_shared",
+            CONF_COOLER: "climate.tent_ac_shared",
+        },
+        options={},
+        override_tracker=ManualOverrideTracker(hass),
+        subentries=(irr_sub,),
+    )
+
+    # Explicit exhaust_mode_select wins over auto-discovered hub mode
+    exh_adapter = built["number.hub_p1_on_power_level"]
+    assert isinstance(exh_adapter, AcInfinityUisAdapter)
+    assert exh_adapter.mode_entity_id == "select.manual_override_mode"
+
+    # Both AC Infinity circulation fans automatically become AcInfinityUisAdapter!
+    circ1 = built["number.lower_fan_on_power_level"]
+    circ2 = built["number.upper_fan_on_power_level"]
+    assert isinstance(circ1, AcInfinityUisAdapter)
+    assert circ1.mode_entity_id == "select.lower_fan_mode"
+    assert isinstance(circ2, AcInfinityUisAdapter)
+    assert circ2.mode_entity_id == "select.upper_fan_mode"
+
+    # SwitchedDimmerAdapter discovers power sensor from upstream relay switch
+    assert built["light.dimmer_bar"].power_sensor_entity_id == "sensor.light_relay_power"
+
+    # Same physical climate entity bound to heater + cooler is NOT marked shared
+    assert built["climate.tent_ac_shared"].power_sensor_entity_id == "sensor.tent_ac_power"
+    assert (
+        built["climate.tent_ac_shared"]
+        .read_snapshot(now_utc=datetime(2026, 6, 1, 12, 0, tzinfo=UTC))
+        .power_sensor_shared
+        is False
+    )
+    assert built["cooler:climate.tent_ac_shared"].power_sensor_entity_id == "sensor.tent_ac_power"
+
+    # Two distinct actuators sharing 1 power sensor ARE marked power_sensor_shared=True
+    now_snap = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
+    assert built["switch.shared_circ_a"].read_snapshot(now_utc=now_snap).power_sensor_shared is True
+    assert built["switch.shared_circ_b"].read_snapshot(now_utc=now_snap).power_sensor_shared is True

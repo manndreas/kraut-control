@@ -36,8 +36,9 @@ All dashboard generation runs in Python via WebSocket
   across sharing growboxes), centralizing arbiter status, participating tents,
   window contacts, 24-hour room climate sparklines, linked room actuators
   (KWL/HRV, extract fan, dehumidifier, humidifier, climate, shading covers),
-  and live room `CONFIG` inline numeric tuning controls (mold RH ceiling,
-  min/max room comfort temperatures, and min/max KWL ventilation speeds).
+  and live room `CONFIG` inline tuning controls (mold RH ceiling,
+  min/max room comfort temperatures, min/max KWL ventilation speeds, and room
+  quiet-hours toggle + quiet ventilation ceiling).
 - **Built-In Bilingual Field Guide Tab (`field-guide`):** Automatically
   appended when enabled (default: on), hosting the zero-dependency interactive
   `custom:kraut-control-field-guide-card` (27-case leaf-symptom & pest triage
