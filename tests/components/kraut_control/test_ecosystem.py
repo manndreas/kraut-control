@@ -2605,3 +2605,332 @@ async def test_dashboard_omits_disabled_entities(hass: HomeAssistant) -> None:
     ent_reg.async_update_entity(target_eid, disabled_by=er.RegistryEntryDisabler.USER)
     assert target_eid not in str(build_dashboard_config(hass))
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_dashboard_grid_alignment_external_names_split_sections_and_dedup(
+    hass: HomeAssistant,
+) -> None:
+    """Verify AP 3: external friendly names, split lighting/airflow, 12-col grid pairs, & dedup."""
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.const import (
+        CONF_CIRCULATION_FANS,
+        CONF_EC_SENSOR,
+        CONF_EXHAUST_FAN,
+        CONF_HUMIDIFIER,
+        CONF_IRRIGATION_ACTUATOR,
+        CONF_IRRIGATION_MODE,
+        CONF_MAX_ROOM_RH_PCT,
+        CONF_PH_SENSOR,
+        CONF_POWER_SENSOR,
+        CONF_PPFD_SENSOR,
+        CONF_ROOM_DEHUMIDIFIER,
+        CONF_ROOM_HUMIDITY_SENSORS,
+        CONF_ROOM_NAME,
+        CONF_ROOM_TEMP_SENSORS,
+        CONF_ROOM_VENTILATION_ENTITY,
+        CONF_SOIL_MOISTURE_SENSOR,
+        CONF_SUBSTRATE_TYPE,
+        CONF_WATER_TEMP_SENSOR,
+        CONF_WINDOW_SENSORS,
+        CONF_ZONE_NAME,
+        IRRIGATION_MODE_INTERVAL,
+        SUBENTRY_TYPE_IRRIGATION_ZONE,
+        SUBENTRY_TYPE_LUNG_ROOM,
+    )
+    from custom_components.kraut_control.frontend import build_dashboard_config
+
+    def _simulate_section_rows(cards: list[dict[str, Any]]) -> dict[str, tuple[int, int, int]]:
+        """Map entity_id -> (row_idx, col_offset, col_span) for non-visibility-gated cards."""
+        positions: dict[str, tuple[int, int, int]] = {}
+        row = 0
+        col = 0
+        for card in cards:
+            if card.get("visibility") is not None:
+                continue
+            ctype = card.get("type")
+            if ctype in ("heading", "markdown", "gauge", "logbook", "picture-entity"):
+                span = 12
+            else:
+                raw_cols = card.get("grid_options", {}).get("columns", 6)
+                span = 12 if raw_cols == "full" else int(raw_cols)
+            if col + span > 12:
+                row += 1
+                col = 0
+            eid = card.get("entity")
+            if isinstance(eid, str):
+                positions[eid] = (row, col, span)
+            col += span
+            if col >= 12:
+                row += 1
+                col = 0
+        return positions
+
+    # Register external entities in entity registry with generic sub-names to verify no stripping
+    ent_reg = er.async_get(hass)
+    ent_reg.async_get_or_create(
+        "number",
+        "ac_infinity",
+        "exh_lvl",
+        suggested_object_id="exhaust_lvl",
+        original_name="On power level",
+    )
+    ent_reg.async_get_or_create(
+        "binary_sensor", "zigbee", "win_1", suggested_object_id="win_left", original_name="Contact"
+    )
+    ent_reg.async_get_or_create(
+        "binary_sensor", "zigbee", "win_2", suggested_object_id="win_right", original_name="Contact"
+    )
+    ent_reg.async_get_or_create(
+        "binary_sensor",
+        "zigbee",
+        "win_3",
+        suggested_object_id="balcony_door",
+        original_name="Contact",
+    )
+
+    hass.states.async_set("sensor.ap3_t", "24.0")
+    hass.states.async_set("sensor.ap3_h", "55.0")
+    hass.states.async_set("light.ap3_led", "on", {"supported_color_modes": ["brightness"]})
+    hass.states.async_set("number.exhaust_lvl", "4", {"min": 0, "max": 10})
+    hass.states.async_set("fan.ap3_circ_1", "on", {"percentage": 40, "supported_features": 1})
+    hass.states.async_set("fan.ap3_circ_2", "on", {"percentage": 40, "supported_features": 1})
+    hass.states.async_set("switch.ap3_hum", "off")
+    hass.states.async_set("sensor.ap3_ppfd", "500.0")
+    hass.states.async_set("sensor.ap3_power", "220.0")
+    hass.states.async_set("sensor.ap3_room_t", "21.0")
+    hass.states.async_set("sensor.ap3_room_h", "48.0")
+    hass.states.async_set("select.ap3_kwl", "inactive", {"options": ["inactive", "low", "high"]})
+    hass.states.async_set("switch.ap3_room_dehum", "off")
+    hass.states.async_set("binary_sensor.win_left", "off")
+    hass.states.async_set("binary_sensor.win_right", "off")
+    hass.states.async_set("binary_sensor.balcony_door", "off")
+    hass.states.async_set("valve.ap3_irr", "closed")
+    hass.states.async_set("sensor.ap3_vwc", "45.0")
+    hass.states.async_set("sensor.ap3_ec", "1.4")
+    hass.states.async_set("sensor.ap3_ph", "6.1")
+    hass.states.async_set("sensor.ap3_wtemp", "20.0")
+
+    # Tent 1: Full setup with odd counts of external actuators (4 airflow/climate -> even; 3 windows -> odd)
+    # Plus Tent 2: Drying tent with NO grow light (tests omitted Lighting section & full-width Pause button)
+    t1 = MockConfigEntry(
+        domain=DOMAIN,
+        title="Flower Box",
+        data={
+            CONF_NAME: "Flower Box",
+            CONF_TEMP_SENSORS: ["sensor.ap3_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.ap3_h"],
+            CONF_INITIAL_PHASE: "early_flower",
+            CONF_OPERATING_MODE: "autopilot",
+            CONF_GROW_LIGHT: "light.ap3_led",
+            CONF_EXHAUST_FAN: "number.exhaust_lvl",
+            CONF_CIRCULATION_FANS: ["fan.ap3_circ_1", "fan.ap3_circ_2"],
+            CONF_HUMIDIFIER: "switch.ap3_hum",
+        },
+        options={
+            CONF_PPFD_SENSOR: "sensor.ap3_ppfd",
+            CONF_POWER_SENSOR: "sensor.ap3_power",
+        },
+        subentries_data=[
+            {
+                "subentry_id": "01KRAUTAP3LR0000000001",
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Andis Room",
+                "unique_id": "andis_room",
+                "data": {
+                    CONF_ROOM_NAME: "Andis Room",
+                    CONF_ROOM_TEMP_SENSORS: ["sensor.ap3_room_t"],
+                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.ap3_room_h"],
+                    CONF_ROOM_VENTILATION_ENTITY: "select.ap3_kwl",
+                    CONF_ROOM_DEHUMIDIFIER: "switch.ap3_room_dehum",
+                    CONF_WINDOW_SENSORS: [
+                        "binary_sensor.win_left",
+                        "binary_sensor.win_right",
+                        "binary_sensor.balcony_door",
+                    ],
+                    CONF_MAX_ROOM_RH_PCT: 62.0,
+                },
+            },
+            {
+                "subentry_id": "01KRAUTAP3IRR000000001",
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Bed A",
+                "unique_id": "bed_a",
+                "data": {
+                    CONF_ZONE_NAME: "Bed A",
+                    CONF_IRRIGATION_ACTUATOR: "valve.ap3_irr",
+                    CONF_SUBSTRATE_TYPE: "coco_rockwool",
+                    CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+                    CONF_SOIL_MOISTURE_SENSOR: "sensor.ap3_vwc",
+                    CONF_EC_SENSOR: "sensor.ap3_ec",
+                    CONF_PH_SENSOR: "sensor.ap3_ph",
+                    CONF_WATER_TEMP_SENSOR: "sensor.ap3_wtemp",
+                },
+            },
+        ],
+    )
+    t2 = MockConfigEntry(
+        domain=DOMAIN,
+        title="Dry Box",
+        data={
+            CONF_NAME: "Dry Box",
+            CONF_TEMP_SENSORS: ["sensor.ap3_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.ap3_h"],
+            CONF_INITIAL_PHASE: "drying",
+            CONF_OPERATING_MODE: "autopilot",
+            CONF_EXHAUST_FAN: "number.exhaust_lvl",
+        },
+    )
+    t1.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(t1.entry_id)
+    t2.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(t2.entry_id)
+    await hass.async_block_till_done()
+
+    dash = build_dashboard_config(hass, language="de")
+    views_by_title = {v["title"]: v for v in dash["views"]}
+    t1_view = views_by_title["Flower Box"]
+    t2_view = views_by_title["Dry Box"]
+    room_view = next(v for v in dash["views"] if v["path"] == "lung-rooms")
+
+    # 1) External tiles MUST NOT override `name` (HA displays full friendly_name)
+    all_dash_cards = [card for v in dash["views"] for sec in v["sections"] for card in sec["cards"]]
+    for ext_eid in (
+        "light.ap3_led",
+        "number.exhaust_lvl",
+        "fan.ap3_circ_1",
+        "switch.ap3_hum",
+        "select.ap3_kwl",
+        "switch.ap3_room_dehum",
+        "binary_sensor.win_left",
+        "binary_sensor.win_right",
+        "binary_sensor.balcony_door",
+    ):
+        ext_cards = [c for c in all_dash_cards if c.get("entity") == ext_eid]
+        assert ext_cards, f"Missing external tile for {ext_eid}"
+        for c in ext_cards:
+            assert "name" not in c, f"External tile {ext_eid} must not strip device name"
+
+    # 2) No invalid numeric-input style: "box" anywhere in dashboard
+    for card in all_dash_cards:
+        for feat in card.get("features", ()):
+            if feat.get("type") == "numeric-input":
+                assert feat.get("style") == "buttons"
+
+    # 3) Split Lighting & Airflow sections on Flower Box; Lighting omitted on Dry Box
+    t1_headings = [sec["cards"][0].get("heading") for sec in t1_view["sections"]]
+    assert "Beleuchtung" in t1_headings
+    assert "Luftstrom & Klima" in t1_headings
+    assert all("Lung Room" not in str(h) for h in t1_headings)
+
+    t2_headings = [sec["cards"][0].get("heading") for sec in t2_view["sections"]]
+    assert "Beleuchtung" not in t2_headings
+    assert "Luftstrom & Klima" in t2_headings
+    # Pause button expands to full width when no inspection_light exists on Dry Box
+    t2_cockpit_pos = _simulate_section_rows(t2_view["sections"][0]["cards"])
+    assert t2_cockpit_pos["button.dry_box_maintenance_pause_30_min"][2] == 12
+
+    # 4) Conditional Lung Room mold alert moved into Cockpit with navigation to lung-rooms
+    t1_cockpit_cards = t1_view["sections"][0]["cards"]
+    room_mold_alert = next(
+        c
+        for c in t1_cockpit_cards
+        if c.get("entity") == "binary_sensor.andis_room_room_mold_condensation_risk"
+    )
+    assert room_mold_alert["visibility"] == [
+        {
+            "condition": "state",
+            "entity": "binary_sensor.andis_room_room_mold_condensation_risk",
+            "state": "on",
+        }
+    ]
+    assert room_mold_alert["tap_action"] == {"action": "navigate", "navigation_path": "lung-rooms"}
+
+    # 5) Zero duplicates: DLI & dew point appear at most once on Flower Box; moisture delta once on Lung Room
+    t1_json = str(t1_view)
+    assert t1_json.count("sensor.flower_box_daily_light_integral_dli") == 1
+    assert t1_json.count("sensor.flower_box_dew_point") == 1
+    room_json = str(room_view)
+    assert room_json.count("sensor.andis_room_tent_to_room_moisture_delta") == 1
+
+    # 6) Taller Activity logbook cards (rows == 8) on both Growbox and Lung Room tabs
+    logbook_cards = [c for c in all_dash_cards if c.get("type") == "logbook"]
+    assert len(logbook_cards) >= 3
+    assert all(c["grid_options"]["rows"] == 8 for c in logbook_cards)
+
+    # 7) Systemic 12-column grid alignment: every semantic pair sits side-by-side at col 0 & 6
+    def _assert_pair_aligned(
+        sec_cards: list[dict[str, Any]], left_eid: str, right_eid: str
+    ) -> None:
+        pos = _simulate_section_rows(sec_cards)
+        l_row, l_col, l_span = pos[left_eid]
+        r_row, r_col, r_span = pos[right_eid]
+        assert l_row == r_row, f"{left_eid} (row {l_row}) and {right_eid} (row {r_row}) split!"
+        assert (l_col, l_span) == (0, 6)
+        assert (r_col, r_span) == (6, 6)
+
+    t1_by_heading = {sec["cards"][0]["heading"]: sec["cards"] for sec in t1_view["sections"]}
+    _assert_pair_aligned(
+        t1_by_heading["Flower Box · Cockpit"],
+        "select.flower_box_operating_mode",
+        "select.flower_box_growth_phase",
+    )
+    _assert_pair_aligned(
+        t1_by_heading["Flower Box · Cockpit"],
+        "button.flower_box_maintenance_pause_30_min",
+        "button.flower_box_inspection_light_10_min",
+    )
+    _assert_pair_aligned(
+        t1_by_heading["Luftstrom & Klima"],
+        "number.flower_box_minimum_exhaust_speed",
+        "number.flower_box_maximum_exhaust_speed",
+    )
+    _assert_pair_aligned(
+        t1_by_heading["Luftstrom & Klima"],
+        "number.flower_box_minimum_circulation_speed",
+        "number.flower_box_maximum_circulation_speed",
+    )
+    _assert_pair_aligned(
+        t1_by_heading["Bewässerung & Substrat"],
+        "sensor.bed_a_irrigation_status",
+        "button.bed_a_water_now_bounded_pulse",
+    )
+    _assert_pair_aligned(
+        t1_by_heading["Bewässerung & Substrat"],
+        "sensor.bed_a_soil_moisture",
+        "sensor.bed_a_daily_irrigation_runtime",
+    )
+    _assert_pair_aligned(
+        t1_by_heading["Bewässerung & Substrat"],
+        "sensor.bed_a_reservoir_ec",
+        "sensor.bed_a_reservoir_ph",
+    )
+    _assert_pair_aligned(
+        t1_by_heading["Durchgang & Energie"],
+        "sensor.flower_box_phase_day",
+        "sensor.flower_box_grow_run_day",
+    )
+    _assert_pair_aligned(
+        t1_by_heading["Durchgang & Energie"],
+        "sensor.flower_box_grow_run_energy",
+        "sensor.flower_box_lifetime_energy",
+    )
+
+    # Lung Room: 3 window contacts pack cleanly (2 on row + 1 full-width) & tuning pairs align
+    room_by_heading = {sec["cards"][0]["heading"]: sec["cards"] for sec in room_view["sections"]}
+    room_status_pos = _simulate_section_rows(room_by_heading["Andis Room"])
+    assert room_status_pos["binary_sensor.balcony_door"][2] == 12
+    _assert_pair_aligned(
+        room_by_heading["Raum-Hardware & Feintuning"],
+        "number.andis_room_minimum_room_comfort_temperature",
+        "number.andis_room_maximum_room_comfort_temperature",
+    )
+    _assert_pair_aligned(
+        room_by_heading["Raum-Hardware & Feintuning"],
+        "number.andis_room_minimum_room_ventilation_speed",
+        "number.andis_room_maximum_room_ventilation_speed",
+    )
+
+    assert await hass.config_entries.async_unload(t1.entry_id)
+    assert await hass.config_entries.async_unload(t2.entry_id)

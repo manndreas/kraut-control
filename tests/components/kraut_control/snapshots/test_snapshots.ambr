@@ -600,6 +600,27 @@
                 ]),
               }),
               dict({
+                'color': 'red',
+                'entity': 'binary_sensor.basement_room_room_mold_condensation_risk',
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
+                'name': 'Room mold / condensation risk',
+                'tap_action': dict({
+                  'action': 'navigate',
+                  'navigation_path': 'lung-rooms',
+                }),
+                'type': 'tile',
+                'visibility': list([
+                  dict({
+                    'condition': 'state',
+                    'entity': 'binary_sensor.basement_room_room_mold_condensation_risk',
+                    'state': 'on',
+                  }),
+                ]),
+              }),
+              dict({
                 'color': 'green',
                 'entity': 'sensor.snapshot_growbox_controller_status',
                 'grid_options': dict({
@@ -1059,17 +1080,17 @@
           dict({
             'cards': list([
               dict({
-                'heading': 'Light & Airflow',
+                'heading': 'Lighting',
                 'heading_style': 'title',
-                'icon': 'mdi:fan',
+                'icon': 'mdi:white-balance-sunny',
                 'type': 'heading',
               }),
               dict({
                 'entity': 'light.snap_led',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'fan.snap_exhaust',
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
                 'type': 'tile',
               }),
               dict({
@@ -1087,15 +1108,34 @@
                 'entity': 'number.snapshot_growbox_maximum_grow_light_intensity',
                 'features': list([
                   dict({
-                    'style': 'box',
+                    'style': 'buttons',
                     'type': 'numeric-input',
                   }),
                 ]),
                 'grid_options': dict({
-                  'columns': 6,
+                  'columns': 'full',
                   'rows': 'auto',
                 }),
                 'name': 'Max light',
+                'type': 'tile',
+              }),
+            ]),
+            'type': 'grid',
+          }),
+          dict({
+            'cards': list([
+              dict({
+                'heading': 'Airflow & Climate',
+                'heading_style': 'title',
+                'icon': 'mdi:fan',
+                'type': 'heading',
+              }),
+              dict({
+                'entity': 'fan.snap_exhaust',
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
                 'type': 'tile',
               }),
               dict({
@@ -1103,7 +1143,7 @@
                 'entity': 'number.snapshot_growbox_minimum_exhaust_speed',
                 'features': list([
                   dict({
-                    'style': 'box',
+                    'style': 'buttons',
                     'type': 'numeric-input',
                   }),
                 ]),
@@ -1119,7 +1159,7 @@
                 'entity': 'number.snapshot_growbox_maximum_exhaust_speed',
                 'features': list([
                   dict({
-                    'style': 'box',
+                    'style': 'buttons',
                     'type': 'numeric-input',
                   }),
                 ]),
@@ -1134,62 +1174,11 @@
                 'color': 'indigo',
                 'entity': 'switch.snapshot_growbox_quiet_hours',
                 'grid_options': dict({
-                  'columns': 6,
+                  'columns': 'full',
                   'rows': 'auto',
                 }),
                 'name': 'Quiet hours',
                 'type': 'tile',
-              }),
-            ]),
-            'type': 'grid',
-          }),
-          dict({
-            'cards': list([
-              dict({
-                'heading': 'Lung Room · Basement Room',
-                'heading_style': 'title',
-                'icon': 'mdi:home-thermometer-outline',
-                'tap_action': dict({
-                  'action': 'navigate',
-                  'navigation_path': 'lung-rooms',
-                }),
-                'type': 'heading',
-              }),
-              dict({
-                'color': 'blue',
-                'entity': 'sensor.basement_room_room_status',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Room status',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'sensor.basement_room_tent_to_room_moisture_delta',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Δ Moisture',
-                'type': 'tile',
-              }),
-              dict({
-                'color': 'red',
-                'entity': 'binary_sensor.basement_room_room_mold_condensation_risk',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'name': 'Room mold / condensation risk',
-                'type': 'tile',
-                'visibility': list([
-                  dict({
-                    'condition': 'state',
-                    'entity': 'binary_sensor.basement_room_room_mold_condensation_risk',
-                    'state': 'on',
-                  }),
-                ]),
               }),
             ]),
             'type': 'grid',
@@ -1205,12 +1194,20 @@
               dict({
                 'color': 'blue',
                 'entity': 'sensor.main_bed_irrigation_status',
+                'grid_options': dict({
+                  'columns': 6,
+                  'rows': 'auto',
+                }),
                 'name': 'Irrigation status',
                 'type': 'tile',
               }),
               dict({
                 'color': 'cyan',
                 'entity': 'button.main_bed_water_now_bounded_pulse',
+                'grid_options': dict({
+                  'columns': 6,
+                  'rows': 'auto',
+                }),
                 'hide_state': True,
                 'icon_tap_action': dict({
                   'action': 'perform-action',
@@ -1292,11 +1289,19 @@
               }),
               dict({
                 'entity': 'sensor.main_bed_soil_moisture',
+                'grid_options': dict({
+                  'columns': 6,
+                  'rows': 'auto',
+                }),
                 'name': 'Soil moisture',
                 'type': 'tile',
               }),
               dict({
                 'entity': 'sensor.main_bed_daily_irrigation_runtime',
+                'grid_options': dict({
+                  'columns': 6,
+                  'rows': 'auto',
+                }),
                 'name': 'Today runtime',
                 'type': 'tile',
               }),
@@ -1352,36 +1357,55 @@
               }),
               dict({
                 'entity': 'sensor.snapshot_growbox_phase_day',
+                'grid_options': dict({
+                  'columns': 6,
+                  'rows': 'auto',
+                }),
                 'name': 'Phase day',
                 'type': 'tile',
               }),
               dict({
                 'entity': 'sensor.snapshot_growbox_grow_run_day',
+                'grid_options': dict({
+                  'columns': 6,
+                  'rows': 'auto',
+                }),
                 'name': 'Grow run day',
                 'type': 'tile',
               }),
               dict({
-                'entity': 'sensor.snapshot_growbox_dew_point',
-                'name': 'Dew point',
-                'type': 'tile',
-              }),
-              dict({
                 'entity': 'sensor.snapshot_growbox_climate_stability_score',
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
                 'name': 'Stability',
                 'type': 'tile',
               }),
               dict({
                 'entity': 'sensor.snapshot_growbox_grow_run_energy',
+                'grid_options': dict({
+                  'columns': 6,
+                  'rows': 'auto',
+                }),
                 'name': 'Run energy',
                 'type': 'tile',
               }),
               dict({
                 'entity': 'sensor.snapshot_growbox_lifetime_energy',
+                'grid_options': dict({
+                  'columns': 6,
+                  'rows': 'auto',
+                }),
                 'name': 'Total energy',
                 'type': 'tile',
               }),
               dict({
                 'entity': 'sensor.snapshot_growbox_grow_run_electricity_cost',
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
                 'name': 'Run cost',
                 'type': 'tile',
               }),
@@ -1522,7 +1546,7 @@
                 ]),
                 'grid_options': dict({
                   'columns': 'full',
-                  'rows': 4,
+                  'rows': 8,
                 }),
                 'hours_to_show': 24,
                 'type': 'logbook',
@@ -1543,12 +1567,6 @@
           dict({
             'cards': list([
               dict({
-                'badges': list([
-                  dict({
-                    'entity': 'sensor.basement_room_tent_to_room_moisture_delta',
-                    'type': 'entity',
-                  }),
-                ]),
                 'heading': 'Basement Room',
                 'heading_style': 'title',
                 'icon': 'mdi:home-thermometer-outline',
@@ -1622,21 +1640,37 @@
               }),
               dict({
                 'entity': 'sensor.basement_room_room_vpd',
+                'grid_options': dict({
+                  'columns': 6,
+                  'rows': 'auto',
+                }),
                 'name': 'Room VPD',
                 'type': 'tile',
               }),
               dict({
                 'entity': 'sensor.basement_room_room_dew_point',
+                'grid_options': dict({
+                  'columns': 6,
+                  'rows': 'auto',
+                }),
                 'name': 'Room dew point',
                 'type': 'tile',
               }),
               dict({
                 'entity': 'sensor.basement_room_room_absolute_humidity',
+                'grid_options': dict({
+                  'columns': 6,
+                  'rows': 'auto',
+                }),
                 'name': 'Abs. humidity',
                 'type': 'tile',
               }),
               dict({
                 'entity': 'sensor.basement_room_tent_to_room_moisture_delta',
+                'grid_options': dict({
+                  'columns': 6,
+                  'rows': 'auto',
+                }),
                 'name': 'Δ Moisture',
                 'type': 'tile',
               }),
@@ -1655,7 +1689,7 @@
                 'entity': 'number.basement_room_room_mold_ceiling_max_rh',
                 'features': list([
                   dict({
-                    'style': 'box',
+                    'style': 'buttons',
                     'type': 'numeric-input',
                   }),
                 ]),
@@ -1670,7 +1704,7 @@
                 'entity': 'number.basement_room_minimum_room_comfort_temperature',
                 'features': list([
                   dict({
-                    'style': 'box',
+                    'style': 'buttons',
                     'type': 'numeric-input',
                   }),
                 ]),
@@ -1685,7 +1719,7 @@
                 'entity': 'number.basement_room_maximum_room_comfort_temperature',
                 'features': list([
                   dict({
-                    'style': 'box',
+                    'style': 'buttons',
                     'type': 'numeric-input',
                   }),
                 ]),
@@ -1713,7 +1747,7 @@
                 ]),
                 'grid_options': dict({
                   'columns': 'full',
-                  'rows': 4,
+                  'rows': 8,
                 }),
                 'hours_to_show': 24,
                 'type': 'logbook',
