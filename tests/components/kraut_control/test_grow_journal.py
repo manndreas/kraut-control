@@ -67,6 +67,11 @@ from custom_components.kraut_control.store import (
 )
 
 
+def _as_dict(value: Any) -> dict[str, Any]:
+    assert isinstance(value, dict)
+    return value
+
+
 def _sample_jpeg_bytes() -> bytes:
     buf = io.BytesIO()
     img = Image.new("RGB", (32, 24), color=(34, 139, 34))
@@ -248,7 +253,7 @@ async def test_journal_service_climate_context_camera_guards_and_logbook(
         )
     assert resp is not None
     assert mock_cam.call_count == 1
-    created = resp["entry"]
+    created = _as_dict(resp["entry"])
     assert created["category"] == JOURNAL_CATEGORY_WATERING_FEEDING
     assert created["snapshot_status"] == "captured"
     assert created["snapshot_path"] is not None
@@ -283,8 +288,9 @@ async def test_journal_service_climate_context_camera_guards_and_logbook(
         )
     assert dark_resp is not None
     assert mock_cam_dark.call_count == 0
-    assert dark_resp["entry"]["snapshot_status"] == "dark_period_flowering_guard"
-    assert dark_resp["entry"]["snapshot_path"] is None
+    dark_entry = _as_dict(dark_resp["entry"])
+    assert dark_entry["snapshot_status"] == "dark_period_flowering_guard"
+    assert dark_entry["snapshot_path"] is None
 
     # 3) use_latest_snapshot=True reuses the already captured daytime snapshot
     reuse_resp = await hass.services.async_call(
@@ -300,8 +306,9 @@ async def test_journal_service_climate_context_camera_guards_and_logbook(
         return_response=True,
     )
     assert reuse_resp is not None
-    assert reuse_resp["entry"]["snapshot_status"] == "reused_latest"
-    assert reuse_resp["entry"]["snapshot_path"] == created["snapshot_path"]
+    reuse_entry = _as_dict(reuse_resp["entry"])
+    assert reuse_entry["snapshot_status"] == "reused_latest"
+    assert reuse_entry["snapshot_path"] == created["snapshot_path"]
 
     # 4) Non-flowering dark period (veg at 02:00) reports dark_period_guard
     coord = entry.runtime_data.coordinator
@@ -326,7 +333,7 @@ async def test_journal_service_climate_context_camera_guards_and_logbook(
             return_response=True,
         )
     assert veg_dark_resp is not None
-    assert veg_dark_resp["entry"]["snapshot_status"] == "dark_period_guard"
+    assert _as_dict(veg_dark_resp["entry"])["snapshot_status"] == "dark_period_guard"
 
     # 5) Camera capture failure still preserves the journal note cleanly
     with (
@@ -352,8 +359,9 @@ async def test_journal_service_climate_context_camera_guards_and_logbook(
             return_response=True,
         )
     assert fail_resp is not None
-    assert fail_resp["entry"]["snapshot_status"] == "capture_failed"
-    assert fail_resp["entry"]["snapshot_path"] is None
+    fail_entry = _as_dict(fail_resp["entry"])
+    assert fail_entry["snapshot_status"] == "capture_failed"
+    assert fail_entry["snapshot_path"] is None
 
     # Logbook formatting in EN & DE
     msg_en = format_activity_message(
@@ -381,7 +389,7 @@ async def test_journal_no_camera_and_no_snapshot_branches(hass: HomeAssistant) -
         return_response=True,
     )
     assert r1 is not None
-    assert r1["entry"]["snapshot_status"] == "no_camera"
+    assert _as_dict(r1["entry"])["snapshot_status"] == "no_camera"
 
     r2 = await hass.services.async_call(
         DOMAIN,
@@ -391,7 +399,7 @@ async def test_journal_no_camera_and_no_snapshot_branches(hass: HomeAssistant) -
         return_response=True,
     )
     assert r2 is not None
-    assert r2["entry"]["snapshot_status"] == "no_snapshot_available"
+    assert _as_dict(r2["entry"])["snapshot_status"] == "no_snapshot_available"
 
 
 async def test_journal_export_ai_archiving_and_ws_timeline(
@@ -539,6 +547,7 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
 
     view = KrautControlSnapshotView()
     assert view.requires_auth is True
+    assert view.url is not None
     assert view.url.startswith(API_SNAPSHOTS_BASE_URL)
 
     # Capture a real JPEG on Tent A
