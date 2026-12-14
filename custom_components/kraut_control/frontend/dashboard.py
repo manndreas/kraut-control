@@ -11,6 +11,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import slugify
 from homeassistant.util.yaml import dump as yaml_dump
 
+from ..ai_advisor import available_ai_sections
 from ..const import (
     CAMERA_VIEW_AUTO,
     CONF_AI_TASK_ENTITY,
@@ -337,6 +338,7 @@ def _build_tent_guide_context(
     raw_ai = entry.options.get(CONF_AI_TASK_ENTITY)
     if isinstance(raw_ai, str) and raw_ai.strip():
         ctx["ai_task_entity"] = raw_ai.strip()
+        ctx["ai_sections"] = available_ai_sections(entry)
     if (snap := _entry_live_telemetry(entry)) is not None:
         ctx["snapshot"] = snap
     return ctx

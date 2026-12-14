@@ -148,6 +148,7 @@ export interface TentContext {
   day_leaf_offset_c?: number;
   night_leaf_offset_c?: number;
   ai_task_entity?: string | null;
+  ai_sections?: string[];
   targets?: TentTargets;
   entities?: TentEntities;
   snapshot?: LiveTelemetrySnapshot;
@@ -286,6 +287,7 @@ export interface FieldGuideUiStrings {
   diag_confused: string;
   diag_note: string;
   ai_title: string;
+  ai_readonly_badge?: string;
   ai_focus_placeholder: string;
   ai_run_btn: string;
   ai_running: string;
@@ -293,6 +295,18 @@ export interface FieldGuideUiStrings {
   ai_cam_yes: string;
   ai_cam_dark: string;
   ai_cam_no: string;
+  ai_cam_disabled?: string;
+  ai_photo_badge?: string;
+  ai_prompts?: Record<string, string>;
+  ai_sources_btn?: string;
+  ai_sources_all?: string;
+  ai_sources_title?: string;
+  ai_sources?: Record<string, string>;
+  ai_photo_btn?: string;
+  ai_photo_btn_title?: string;
+  ai_photo_remove?: string;
+  ai_photo_limit?: string;
+  ai_photo_error?: string;
   calc_reset_live?: string;
   calc_dli_title: string;
   calc_mode_ppfd: string;
@@ -494,7 +508,17 @@ export interface LiveEntryChartPoint {
 export interface AiAnalysisResult {
   camera_attached?: boolean;
   camera_skipped_reason?: string;
+  user_photos_attached?: number;
+  included_sections?: string[];
   analysis?: string;
+}
+
+export interface AiPhotoDraft {
+  id: string;
+  name: string;
+  previewUrl: string;
+  base64: string;
+  mimeType: string;
 }
 
 export interface TentAiState {
@@ -502,6 +526,8 @@ export interface TentAiState {
   busy: boolean;
   result: AiAnalysisResult | null;
   error: string | null;
+  selectedSections: string[] | null;
+  photos: AiPhotoDraft[];
 }
 
 export interface ReportDownloadUiState {

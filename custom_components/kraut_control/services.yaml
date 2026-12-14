@@ -167,3 +167,24 @@ analyze_growbox:
       default: true
       selector:
         boolean:
+    include_sections:
+      required: false
+      selector:
+        select:
+          multiple: true
+          options:
+            - live_climate
+            - statistics
+            - hardware
+            - lung_room
+            - irrigation
+            - energy
+            - camera
+          translation_key: ai_section
+    attachments:
+      required: false
+      selector:
+        media:
+          accept:
+            - "image/*"
+          multiple: true

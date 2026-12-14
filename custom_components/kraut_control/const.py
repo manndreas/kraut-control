@@ -327,9 +327,32 @@ SERVICE_ANALYZE_GROWBOX: Final = "analyze_growbox"
 WS_TYPE_DASHBOARD_CONFIG: Final = "kraut_control/dashboard_config"
 WS_TYPE_FIELD_GUIDE_CONFIG: Final = "kraut_control/field_guide_config"
 WS_TYPE_PHASE_TIP: Final = "kraut_control/phase_tip"
+WS_TYPE_AI_UPLOAD_PHOTO: Final = "kraut_control/ai_upload_photo"
 FRONTEND_STATIC_URL: Final = "/kraut_control_static/kraut-control-strategy.js"
 FRONTEND_FIELD_GUIDE_STATIC_URL: Final = "/kraut_control_static/kraut-control-field-guide-card.js"
 FRONTEND_FIELD_GUIDE_LOCALE_URL: Final = "/kraut_control_static/field_guide_locale"
 DASHBOARD_URL_PATH: Final = "kraut-control"
 LUNG_ROOMS_VIEW_PATH: Final = "lung-rooms"
 FIELD_GUIDE_VIEW_PATH: Final = "field-guide"
+
+# AI Grow Check data-source sections & ephemeral photo uploads
+AI_SECTION_LIVE_CLIMATE: Final = "live_climate"
+AI_SECTION_STATISTICS: Final = "statistics"
+AI_SECTION_HARDWARE: Final = "hardware"
+AI_SECTION_LUNG_ROOM: Final = "lung_room"
+AI_SECTION_IRRIGATION: Final = "irrigation"
+AI_SECTION_ENERGY: Final = "energy"
+AI_SECTION_CAMERA: Final = "camera"
+ALL_AI_SECTIONS: Final[tuple[str, ...]] = (
+    AI_SECTION_LIVE_CLIMATE,
+    AI_SECTION_STATISTICS,
+    AI_SECTION_HARDWARE,
+    AI_SECTION_LUNG_ROOM,
+    AI_SECTION_IRRIGATION,
+    AI_SECTION_ENERGY,
+    AI_SECTION_CAMERA,
+)
+AI_UPLOAD_MAX_BYTES: Final = 2 * 1024 * 1024
+AI_UPLOAD_MAX_PHOTOS: Final = 3
+AI_UPLOAD_TTL_SECONDS: Final = 300.0
+AI_UPLOAD_MEDIA_SOURCE_PREFIX: Final = f"media-source://{DOMAIN}/ai_upload/"

@@ -90,8 +90,10 @@ target value matches KrautControl's built-in profiles.
 - 📗 [Kraut-Praxis-Handbuch (Deutsch)](./docs/guide/de/README.md)
 
 Inside Home Assistant, the **Field Guide** dashboard tab adds interactive
-leaf-symptom and pest triage (27 cases with schematic illustrations), live
-*Actual vs. Target* tent comparisons, four live calculators (PPFD ↔ DLI, Leaf
+leaf-symptom and pest triage (27 cases with schematic illustrations), an
+optional read-only **AI Grow Check** (with bilingual prompt chips, selectable
+telemetry sources, ephemeral user photo uploads, and formatted Markdown output),
+live *Actual vs. Target* tent comparisons, four live calculators (PPFD ↔ DLI, Leaf
 VPD / dew-point, Night-Spike & `g/m³` air-exchange, and EC ↔ PPM / RO water
 mix), a searchable glossary, phase-specific cockpit tips, and a data-driven
 **My Setup & Hardware Advisor** that suggests brand-neutral upgrades only when
@@ -163,6 +165,7 @@ variants are available under [docs/images/screenshots/](./docs/images/screenshot
 
 More views (light / dark):
 Field Guide [Diagnostics (light)](./docs/images/screenshots/field-guide-diagnostics-light.png) / [dark](./docs/images/screenshots/field-guide-diagnostics-dark.png) ·
+[AI Grow Check (light)](./docs/images/screenshots/field-guide-ai-check-light.png) / [dark](./docs/images/screenshots/field-guide-ai-check-dark.png) ·
 [Handbook (light)](./docs/images/screenshots/field-guide-handbook-light.png) / [dark](./docs/images/screenshots/field-guide-handbook-dark.png) ·
 [Setup wizard (light)](./docs/images/screenshots/setup-step1-light.png) / [dark](./docs/images/screenshots/setup-step1-dark.png) ·
 [Growbox device (light)](./docs/images/screenshots/device-growbox-light.png) / [dark](./docs/images/screenshots/device-growbox-dark.png) ·

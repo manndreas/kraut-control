@@ -246,21 +246,39 @@ its run day, growth phase, and live climate telemetry on the active grow run
 
 Runs a strictly opt-in, **read-only** advisory growbox review via Home
 Assistant's native `ai_task.generate_data` action (supporting local Ollama
-models for 100% offline privacy as well as cloud providers), combining current
-run telemetry with an optional lights-on camera frame (`SupportsResponse.ONLY`,
-zero AI in the control loop, zero Recorder state bloat).
+models for 100% offline privacy as well as cloud providers), combining live
+telemetry, active effective target bands, honest DLI/PPFD sensor status, the
+installed hardware capability matrix (`T0`–`T4`), optional Lung Room /
+Irrigation / Energy / Long-Term Statistics sections, an optional lights-on tent
+camera frame, and optional user-uploaded photos (`SupportsResponse.ONLY`, zero
+AI in the control loop, zero Recorder state bloat). The bundled
+[`ai_grow_check.yaml`](../blueprints/automation/kraut_control/ai_grow_check.yaml)
+automation blueprint calls this same service directly as a single source of
+truth.
 
 - **Target:** Growbox entity, device, area, floor, or label
 - **`ai_task_entity`** *(optional)*: Override the growbox's configured
   `ai_task.*` entity (configured under **Configure → Optional Auxiliary
   Sensors**).
-- **`focus`** *(optional string)*: Short optional question or focus area (e.g.
-  *"Check leaf tips or night humidity spikes"*).
+- **`focus`** *(optional string)*: Short optional question or focus area —
+  prioritized at the top of the analysis (e.g. *"Check leaf tips or night
+  humidity spikes"*).
+- **`include_sections`** *(optional list)*: Choose which available context
+  sections to send (`live_climate`, `statistics`, `hardware`, `lung_room`,
+  `irrigation`, `energy`, `camera`). When omitted, all sections available on
+  the growbox are included (honoring `include_camera` / `include_statistics`).
 - **`include_camera`** *(optional, default `true`)*: Attaches the linked
   `camera.*` entity **only during `is_lights_on`** — strictly skipped during
   dark periods (`dark_period_guard`).
 - **`include_statistics`** *(optional, default `true`)*: Include Home Assistant
   Recorder daily Long-Term Statistics in the prompt telemetry.
+- **`attachments`** *(optional list, max `3`)*: Additional user images (for
+  example close-up leaf or trichome photos) passed via Home Assistant's
+  `MediaSelector` or the Field Guide's authenticated `kraut_control/ai_upload_photo`
+  WebSocket. Ephemeral uploads live strictly in memory under
+  `media-source://kraut_control/ai_upload/<token>` and are deleted immediately
+  in a `finally:` block as soon as the analysis finishes or fails. User photos
+  are independent of the tent camera's flowering dark-period guard.
 
 ### `kraut_control.export_dashboard_config`
 

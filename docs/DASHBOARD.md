@@ -45,8 +45,13 @@ All dashboard generation runs in Python via WebSocket
   appended when enabled (default: on), hosting the zero-dependency interactive
   `custom:kraut-control-field-guide-card` (27-case leaf-symptom & pest triage
   with schematic SVG illustrations, plant-zone indicator, confusion pairs, and
-  an optional read-only **AI Grow Check** trigger shown strictly when an
-  `ai_task.*` entity is linked in Options,
+  an optional read-only **AI Grow Check** panel shown strictly when an
+  `ai_task.*` entity is linked in Options — featuring bilingual prompt chips
+  (including a dynamic chip for the selected triage symptom), a per-tent data
+  source selector, client-resized ephemeral user photo uploads (1–3 photos,
+  deleted immediately after analysis), and XSS-safe Markdown output
+  ([light](./images/screenshots/field-guide-ai-check-light.png) /
+  [dark](./images/screenshots/field-guide-ai-check-dark.png)),
   2×2 calculator grid covering PPFD↔DLI with reverse-DLI,
   Leaf-VPD/dew-point, Night-Spike & `g/m³` air-exchange feasibility, and
   EC↔PPM + tap/RO water mixing (automatically pre-filled and synced live with

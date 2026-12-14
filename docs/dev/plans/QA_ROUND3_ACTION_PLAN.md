@@ -122,12 +122,12 @@ Dieser Plan bündelt alle angenommenen Erkenntnisse, Bugfixes und Feature-Ideen 
 - **Q&A-Bezug:** `#19`, `#18`, `#17`, `#32`, `#21`, `#20`, `#22`
 - **Ziel:** Den optionalen, strikt beratenden AI Grow Check qualitativ und ergonomisch auf ein rundes Niveau heben — mit besserem Kontext, lesbarer Formatierung, Schnell-Prompts, Datenkontrolle und eigenem Foto-Upload.
 - **Umfang:**
-  - [ ] **System-Prompt & Kontext refactoren (`#19`):** Starres 8-Bullet-Limit abschaffen; Live-Snapshot, aktive Zielbänder, Hardware-Matrix und DLI-Status mitgeben; Nutzerfrage (`focus`) priorisieren; Blueprint auf dieselbe Service-Action vereinheitlichen.
-  - [ ] **Markdown-Rendering & Headline-Polish (`#18`, `#32`):** KI-Antworten XSS-sicher als formatiertes Markdown darstellen und das überflüssige „Optionaler“ aus der aktiven Card-Überschrift entfernen.
-  - [ ] **Standard-Prompt-Chips (`#17`):** Anklickbare, zweisprachige Fokus-Vorschläge (inkl. kontextsensitivem Chip für das gerade gewählte Diagnose-Symptom), die das Fokus-Feld vorbefüllen ohne versehentlich sofort Tokens zu verbrauchen.
-  - [ ] **Auswählbare Datenquellen (`#21`):** Kompaktes Multiselect (Standard: alles Verfügbare aktiv, Auswahl gemerkt) für Privatsphäre, Fokus und lokale Modelle.
-  - [ ] **Eigene Fotos anhängen (`#20`):** Mobilfreundlicher Upload (1–3 Fotos mit clientseitiger Verkleinerung) über temporäre, authentifizierte Bereitstellung mit sofortiger Löschung nach der Analyse (Zeltkamera-Dunkelphasen-Guard bleibt unberührt).
-  - [ ] **Demo-Screenshot (`#22`):** Offline-fähigen Mock-`ai_task` im Screenshot-Generator ergänzen und Light-/Dark-Screenshots des AI Grow Checks mit Beispielfrage und formatierter Antwort erzeugen.
+  - [x] **System-Prompt & Kontext refactoren (`#19`):** Starres 8-Bullet-Limit abschaffen; Live-Snapshot, aktive Zielbänder, Hardware-Matrix und DLI-Status mitgeben; Nutzerfrage (`focus`) priorisieren; Blueprint auf dieselbe Service-Action vereinheitlichen.
+  - [x] **Markdown-Rendering & Headline-Polish (`#18`, `#32`):** KI-Antworten XSS-sicher als formatiertes Markdown darstellen und das überflüssige „Optionaler“ aus der aktiven Card-Überschrift entfernen.
+  - [x] **Standard-Prompt-Chips (`#17`):** Anklickbare, zweisprachige Fokus-Vorschläge (inkl. kontextsensitivem Chip für das gerade gewählte Diagnose-Symptom), die das Fokus-Feld vorbefüllen ohne versehentlich sofort Tokens zu verbrauchen.
+  - [x] **Auswählbare Datenquellen (`#21`):** Kompaktes Multiselect (Standard: alles Verfügbare aktiv, Auswahl gemerkt) für Privatsphäre, Fokus und lokale Modelle.
+  - [x] **Eigene Fotos anhängen (`#20`):** Mobilfreundlicher Upload (1–3 Fotos mit clientseitiger Verkleinerung) über temporäre, authentifizierte Bereitstellung mit sofortiger Löschung nach der Analyse (Zeltkamera-Dunkelphasen-Guard bleibt unberührt).
+  - [x] **Demo-Screenshot (`#22`):** Offline-fähigen Mock-`ai_task` im Screenshot-Generator ergänzen und Light-/Dark-Screenshots des AI Grow Checks mit Beispielfrage und formatierter Antwort erzeugen.
 
 ---
 

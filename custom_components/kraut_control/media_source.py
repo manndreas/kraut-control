@@ -1,0 +1,151 @@
+"""Ephemeral in-memory MediaSource for user-uploaded AI Grow Check photos."""
+
+from __future__ import annotations
+
+import secrets
+import time
+from dataclasses import dataclass
+from typing import Final, override
+
+from homeassistant.components.media_player import BrowseError
+from homeassistant.components.media_source import (
+    BrowseMediaSource,
+    MediaImage,
+    MediaSource,
+    MediaSourceItem,
+    PlayMedia,
+    Unresolvable,
+)
+from homeassistant.core import HomeAssistant
+
+from .const import (
+    AI_UPLOAD_MAX_BYTES,
+    AI_UPLOAD_MEDIA_SOURCE_PREFIX,
+    AI_UPLOAD_TTL_SECONDS,
+    DOMAIN,
+)
+
+_STORE_KEY: Final = f"{DOMAIN}_ephemeral_ai_photos"
+_UPLOAD_PREFIX: Final = "ai_upload/"
+
+
+@dataclass(slots=True)
+class EphemeralAIPhoto:
+    """Single in-memory photo attachment awaiting ``ai_task.generate_data``."""
+
+    data: bytes
+    mime_type: str
+    expires_at: float
+
+
+def validate_image_magic_bytes(data: bytes) -> str | None:
+    """Return canonical image MIME type if ``data`` starts with valid JPEG/PNG/WebP bytes."""
+    if len(data) < 12:
+        return None
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def _photo_store(hass: HomeAssistant) -> dict[str, EphemeralAIPhoto]:
+    store: dict[str, EphemeralAIPhoto] | None = hass.data.get(_STORE_KEY)
+    if store is None:
+        store = {}
+        hass.data[_STORE_KEY] = store
+    return store
+
+
+def purge_expired_ephemeral_photos(hass: HomeAssistant, *, now: float | None = None) -> int:
+    """Remove expired ephemeral AI photo uploads from memory and return purged count."""
+    store = _photo_store(hass)
+    ts = time.monotonic() if now is None else now
+    expired = [tok for tok, item in store.items() if item.expires_at <= ts]
+    for tok in expired:
+        store.pop(tok, None)
+    return len(expired)
+
+
+def store_ephemeral_ai_photo(
+    hass: HomeAssistant,
+    data: bytes,
+    *,
+    ttl_seconds: float = AI_UPLOAD_TTL_SECONDS,
+) -> tuple[str, str]:
+    """Validate and store ``data`` in memory, returning ``(media_content_id, mime_type)``."""
+    if not data or len(data) > AI_UPLOAD_MAX_BYTES:
+        raise ValueError("photo_size_exceeded")
+    mime_type = validate_image_magic_bytes(data)
+    if mime_type is None:
+        raise ValueError("invalid_image_format")
+
+    purge_expired_ephemeral_photos(hass)
+    token = secrets.token_urlsafe(24)
+    _photo_store(hass)[token] = EphemeralAIPhoto(
+        data=data,
+        mime_type=mime_type,
+        expires_at=time.monotonic() + ttl_seconds,
+    )
+    return (f"{AI_UPLOAD_MEDIA_SOURCE_PREFIX}{token}", mime_type)
+
+
+def _extract_upload_token(identifier: str) -> str | None:
+    raw = identifier
+    if raw.startswith(AI_UPLOAD_MEDIA_SOURCE_PREFIX):
+        raw = raw[len(AI_UPLOAD_MEDIA_SOURCE_PREFIX) :]
+    elif raw.startswith(_UPLOAD_PREFIX):
+        raw = raw[len(_UPLOAD_PREFIX) :]
+    else:
+        return None
+    return raw if raw and "/" not in raw else None
+
+
+def delete_ephemeral_ai_photo(hass: HomeAssistant, media_content_id: str) -> bool:
+    """Immediately delete an ephemeral AI photo by ``media_content_id`` or identifier."""
+    token = _extract_upload_token(media_content_id)
+    if token is None:
+        return False
+    return _photo_store(hass).pop(token, None) is not None
+
+
+async def async_get_media_source(hass: HomeAssistant) -> KrautControlMediaSource:
+    """Set up the KrautControl ephemeral media source."""
+    return KrautControlMediaSource(hass)
+
+
+class KrautControlMediaSource(MediaSource):
+    """In-memory media source serving temporary AI Grow Check photo attachments."""
+
+    name: str | None = "KrautControl"
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        """Initialize the KrautControl media source."""
+        super().__init__(DOMAIN)
+        self.hass = hass
+
+    @override
+    async def async_get_media_image(self, item: MediaSourceItem) -> MediaImage | None:
+        """Return raw bytes and MIME type for an active ephemeral AI photo token."""
+        purge_expired_ephemeral_photos(self.hass)
+        token = _extract_upload_token(item.identifier)
+        if token is None:
+            return None
+        photo = _photo_store(self.hass).get(token)
+        if photo is None:
+            return None
+        return MediaImage(content=photo.data, mime_type=photo.mime_type)
+
+    @override
+    async def async_resolve_media(self, item: MediaSourceItem) -> PlayMedia:
+        """Reject direct playback URLs — ephemeral AI photos are image-only attachments."""
+        raise Unresolvable(
+            f"KrautControl ephemeral attachment '{item.identifier}' is not directly playable"
+        )
+
+    @override
+    async def async_browse_media(self, item: MediaSourceItem) -> BrowseMediaSource:
+        """Reject public media browsing — ephemeral uploads are private per-request tokens."""
+        raise BrowseError("KrautControl ephemeral AI uploads are not browsable")
