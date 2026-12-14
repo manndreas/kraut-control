@@ -95,11 +95,11 @@ Dieser Plan bündelt alle angenommenen Erkenntnisse, Bugfixes und Feature-Ideen 
 - **Q&A-Bezug:** `#8`, *Live-Fund (Kamera-OptionsFlow)*
 - **Ziel:** Die drei langen, ungruppierten Subentry-Formulare genauso übersichtlich gestalten wie den OptionsFlow, ohne die bestehende Datenstruktur zu brechen — und den Sonderpfad für AlexxIT `custom:webrtc-camera` vollständig zurückbauen, sodass ausschließlich HA-native Kameras unterstützt werden und Live-Ansicht, Snapshots, Timelapse & AI Grow Check einheitlich funktionieren.
 - **Umfang:**
-  - [ ] **Lung Room** (inkl. der neuen Nachtruhe-Felder aus AP 4) in wenige Kernfelder + thematische einklappbare Sections gliedern.
-  - [ ] **Bewässerungszone** in Kernfelder + *Zeitplan/Watchdogs* + *Tank-/Nährlösungssensoren* gliedern.
-  - [ ] **Phasen-Rezept** optisch klar in Basisdaten, *Temperaturen* und *Luftfeuchte/VPD* unterteilen.
-  - [ ] 100 % flache, rückwärtskompatible Speicherung in `subentry.data` sicherstellen.
-  - [ ] **AlexxIT-WebRTC-Sonderpfad komplett entfernen (*Live-Fund*):** `camera_card_type` (`custom:webrtc-camera`) und `camera_stream_url` aus OptionsFlow, Dashboard-Builder, Konstanten, Diagnostics, Übersetzungen, Tests und Doku entfernen; nur noch HA-native `camera.*`-/`image.*`-Entitäten über `picture-entity` (inkl. `camera_view: live` für natives HA-WebRTC via eingebautem `go2rtc`) unterstützen. Bestehende Altkonfigurationen mit gespeicherten `camera_card_type`/`camera_stream_url`-Keys fehlertolerant ignorieren bzw. beim Speichern bereinigen; Fehler `camera_required_for_snapshots` an `camera_snapshots_per_day` statt `tent_camera` hängen; in `HARDWARE_RECIPES.md` / `DIAGNOSTICS.md` auf HA-Bordmittel (**Generic Camera** + natives WebRTC) verweisen.
+  - [x] **Lung Room** (inkl. der neuen Nachtruhe-Felder aus AP 4) in wenige Kernfelder + thematische einklappbare Sections gliedern.
+  - [x] **Bewässerungszone** in Kernfelder + *Zeitplan/Watchdogs* + *Tank-/Nährlösungssensoren* gliedern.
+  - [x] **Phasen-Rezept** optisch klar in Basisdaten, *Temperaturen* und *Luftfeuchte/VPD* unterteilen.
+  - [x] 100 % flache, rückwärtskompatible Speicherung in `subentry.data` sicherstellen.
+  - [x] **AlexxIT-WebRTC-Sonderpfad komplett entfernen (*Live-Fund*):** `camera_card_type` (`custom:webrtc-camera`) und `camera_stream_url` aus OptionsFlow, Dashboard-Builder, Konstanten, Diagnostics, Übersetzungen, Tests und Doku entfernen; nur noch HA-native `camera.*`-/`image.*`-Entitäten über `picture-entity` (inkl. `camera_view: live` für natives HA-WebRTC via eingebautem `go2rtc`) unterstützen. Bestehende Altkonfigurationen mit gespeicherten `camera_card_type`/`camera_stream_url`-Keys fehlertolerant ignorieren bzw. beim Speichern bereinigen; Fehler `camera_required_for_snapshots` an `camera_snapshots_per_day` statt `tent_camera` hängen; in `HARDWARE_RECIPES.md` / `DIAGNOSTICS.md` auf HA-Bordmittel (**Generic Camera** + natives WebRTC) verweisen.
 
 ---
 

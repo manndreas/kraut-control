@@ -116,36 +116,41 @@ Under each growbox entry, you can attach optional modular building blocks at any
 time:
 
 1. **Add Lung Room (`0..1` per growbox):**
-   Links room sensors, window/door contacts (with configurable open-delay
-   debounce, default `30 s`), room ventilation (`fan.*`, `number.*`, or Meltem
-   quick-mode `select.*`), optional secondary **room extract fan** (`fan.*` for
-   dual-fan HRV units), room dehumidifier/humidifier, room AC/heating, window
-   shading covers, a configurable **lung-room mold ceiling** (`45–75% RH`,
-   default `62%`), and optional **room comfort temperature guardrails**
-   (**Minimum room comfort temperature**, default `16.0 °C`; **Maximum room
-   comfort temperature**, default `26.0 °C` — ideal for bedrooms where you want
-   e.g. `20–22 °C` without KrautControl chilling or overheating the room), and
-   configurable **KWL / room ventilation speed bounds** (**Minimum room
-   ventilation speed**, default `0%`, hygienic floor kept even during
-   humidification throttling; **Maximum room ventilation speed**, default `75%`,
-   comfort/noise ceiling for `P3` boosts while `P1` mold alerts can override up
-   to `100%`). When *Apply baseline ventilation state* is chosen for
-   Standby, a context-aware follow-up step lets you pick either a real device
-   preset or a `0–100%` standby fan speed.
+   Starts with three core fields (room name, room temperature sensors, room
+   humidity sensors) plus four collapsible sections:
+   - **Room ventilation (HRV) & window contacts:** Room ventilation (`fan.*`,
+     `number.*`, or Meltem quick-mode `select.*`), optional secondary **room
+     extract fan** (`fan.*` for dual-fan HRV units), and window/door contacts
+     with configurable open-delay debounce (default `30 s`).
+   - **Room climate appliances & shading:** Room dehumidifier, room humidifier,
+     room AC/heating, and window shading covers.
+   - **Comfort, mold & ventilation limits:** Configurable **lung-room mold
+     ceiling** (`45–75% RH`, default `62%`), **room comfort temperature
+     guardrails** (`16.0–26.0 °C` default — ideal for bedrooms where you want
+     e.g. `20–22 °C`), **KWL / room ventilation speed bounds** (`0–75%` default
+     for `P3` boosts while `P1` mold alerts can override up to `100%`), and
+     Standby release policy (when *Apply baseline ventilation state* is chosen,
+     a context-aware follow-up step lets you pick a real device preset or a
+     `0–100%` standby fan speed).
+   - **Lung-Room quiet hours:** Optional overnight schedule capping `P3` room
+     ventilation, pausing noisy room appliances, and holding shading covers
+     still while `P1` mold safety overrides.
    - **1-Click Room Sharing:** If another growbox already configured a Lung
      Room, KrautControl offers to share it in one click, arbitrates shared room
      hardware across all tents in that room, and automatically syncs sibling
      growboxes whenever the shared Lung Room is reconfigured.
 2. **Add Irrigation Zone (`0..N` per growbox):**
-   Configures a shared tent pump or per-pot solenoid valves (`switch.*` /
-   `valve.*`) with substrate presets, schedule/pulse/watchdog/daily-cap bounds,
-   optional soil moisture probe, reservoir float sensor, **pump power sensor**
-   (for `< 3 W` dry-run lockout), and read-only EC/pH/water-temperature probes.
-   See [Irrigation Guide](./IRRIGATION.md).
+   Starts with five core fields (zone name, shared tent pump or per-pot
+   solenoid valve `switch.*`/`valve.*`, substrate preset, watering mode, and
+   optional soil moisture probe) plus collapsible sections for **Schedule &
+   flood watchdogs** (interval, pulse duration, max-pulse watchdog, daily
+   runtime cap) and **Reservoir, pump & nutrient sensors** (float sensor,
+   **pump power sensor** for `< 3 W` dry-run lockout, and read-only
+   EC/pH/water-temperature probes). See [Irrigation Guide](./IRRIGATION.md).
 3. **Add Custom Phase Recipe (`0..N` per growbox):**
-   Adds custom temperature, RH, Leaf-VPD, photoperiod, and nominal
-   **target grow-light intensity (`%`)** profiles to the growbox's phase
-   selector.
+   Organizes custom phase profiles into core metadata (name, base phase,
+   photoperiod, and nominal **target grow-light intensity (`%`)**) plus
+   grouped **Temperatures (day & night)** and **Humidity & Leaf VPD** sections.
 4. **Add Curing Jar / Bag (`0..N` per growbox):**
    Monitors wireless/BLE hygrometers (plus an optional jar temperature probe)
    inside curing jars or Grove Bags with a configurable burp threshold (default
@@ -173,22 +178,18 @@ time:
     strip sensor is shared across multiple slots, KrautControl deduplicates
     `kWh` automatically and suppresses single-appliance wattage fault checks on
     that shared sensor.
-  - **Camera, WebRTC & Timelapse:** Optional tent `camera.*` / `image.*`
-    entity, **Dashboard camera view mode** (`auto` snapshots vs. `live` native
-    HA WebRTC/go2rtc), **Dashboard camera card type** (`picture-entity` or
-    AlexxIT's `custom:webrtc-camera` with an optional **WebRTC stream URL /
-    go2rtc stream name**), daily lights-on JPEG report snapshots (`0` / `1` /
-    `2` per day), and automatic timelapse GIF generation for grow reports.
+  - **Camera & Timelapse:** Optional native Home Assistant tent `camera.*` /
+    `image.*` entity (rendered via `picture-entity`), **Dashboard camera view
+    mode** (`auto` snapshots vs. `live` native HA WebRTC/`go2rtc`), daily
+    lights-on JPEG report snapshots (`0` / `1` / `2` per day), and automatic
+    timelapse GIF generation for grow reports.
 
-    > **Tip for `go2rtc` / WebRTC setups:** To use both low-latency WebRTC live
-    > video *and* daily KrautControl report snapshots, either switch **Dashboard
-    > camera view mode** to `live` (using Home Assistant Core's built-in WebRTC)
-    > or choose **AlexxIT WebRTC card** (`custom:webrtc-camera`). If your camera
-    > is only exposed via `go2rtc`, add a Home Assistant **Generic Camera**
-    > entity with Still Image URL
-    > `http://<go2rtc-host>:1984/api/frame.jpeg?src=<stream_name>` and Stream
-    > Source URL `rtsp://<go2rtc-host>:8554/<stream_name>` and link it as **Tent
-    > camera** so snapshots and timelapse GIFs work reliably.
+    > **Tip for RTSP / `go2rtc` setups:** To use low-latency live WebRTC
+    > playback *and* daily KrautControl snapshots, timelapse GIFs, and AI Grow
+    > Check together, link a native Home Assistant **Generic Camera** entity
+    > (Still Image URL `http://<go2rtc-host>:1984/api/frame.jpeg?src=<stream_name>`,
+    > Stream Source URL `rtsp://<go2rtc-host>:8554/<stream_name>`) as **Tent
+    > camera** and switch **Dashboard camera view mode** to `live`.
   - **Manage Grow Run (Finish / Start New):** Guided dialogs to finish the
     active run into Drying/Curing (with optional harvest notes and immediate
     report export) or start a new grow run with an optional run/strain name,

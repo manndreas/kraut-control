@@ -10,9 +10,7 @@ from homeassistant.util import dt as dt_util
 from .const import (
     CONF_AI_TASK_ENTITY,
     CONF_AUTO_EXPORT_ON_FINISH,
-    CONF_CAMERA_CARD_TYPE,
     CONF_CAMERA_SNAPSHOTS_PER_DAY,
-    CONF_CAMERA_STREAM_URL,
     CONF_CAMERA_TIMELAPSE_GIF,
     CONF_CAMERA_VIEW,
     CONF_CO2_SENSOR,
@@ -75,6 +73,11 @@ _AUX_POWER_ENTITY_KEYS = (
     CONF_POWER_SENSOR,
     CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_DEHUMIDIFIER_POWER_SENSOR,
+)
+
+_LEGACY_CAMERA_OPTION_KEYS = (
+    "camera_card_type",
+    "camera_stream_url",
 )
 
 
@@ -159,25 +162,21 @@ class KrautControlOptionsFlow(OptionsFlow):
         self,
         user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
-        """Configure optional tent camera, WebRTC streaming, snapshots, and timelapse GIFs."""
+        """Configure optional native HA tent camera, live view, snapshots, and timelapse GIFs."""
         errors: dict[str, str] = {}
         if user_input is not None:
             per_day = int(user_input[CONF_CAMERA_SNAPSHOTS_PER_DAY])
             if per_day > 0 and not user_input.get(CONF_TENT_CAMERA):
-                errors[CONF_TENT_CAMERA] = "camera_required_for_snapshots"
+                errors[CONF_CAMERA_SNAPSHOTS_PER_DAY] = "camera_required_for_snapshots"
             else:
                 cleaned = dict(self.config_entry.options)
+                for legacy_key in _LEGACY_CAMERA_OPTION_KEYS:
+                    cleaned.pop(legacy_key, None)
                 if user_input.get(CONF_TENT_CAMERA):
                     cleaned[CONF_TENT_CAMERA] = user_input[CONF_TENT_CAMERA]
                 else:
                     cleaned.pop(CONF_TENT_CAMERA, None)
                 cleaned[CONF_CAMERA_VIEW] = str(user_input[CONF_CAMERA_VIEW])
-                cleaned[CONF_CAMERA_CARD_TYPE] = str(user_input[CONF_CAMERA_CARD_TYPE])
-                raw_stream = user_input.get(CONF_CAMERA_STREAM_URL)
-                if isinstance(raw_stream, str) and raw_stream.strip():
-                    cleaned[CONF_CAMERA_STREAM_URL] = raw_stream.strip()
-                else:
-                    cleaned.pop(CONF_CAMERA_STREAM_URL, None)
                 cleaned[CONF_CAMERA_SNAPSHOTS_PER_DAY] = per_day
                 cleaned[CONF_CAMERA_TIMELAPSE_GIF] = bool(user_input[CONF_CAMERA_TIMELAPSE_GIF])
                 return self.async_create_entry(title="", data=cleaned)

@@ -78,6 +78,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     only the conditional `lung_room_mold_risk` alert into the Cockpit with
     1-click navigation to the Lung-Room tab), and doubled **Activity** logbook
     card height (`rows: 8`).
+- **Collapsible Subentry Form Sections:** Grouped the **Lung Room** (`3` core
+  fields + `4` collapsible sections for ventilation/windows, appliances/shading,
+  comfort/mold/ventilation limits, and quiet hours), **Irrigation Zone** (`5`
+  core fields + *Schedule & flood watchdogs* and *Reservoir, pump & nutrient
+  sensors*), and **Custom Phase Recipe** (`4` core fields + *Temperatures* and
+  *Humidity & Leaf VPD*) subentry forms into collapsible Home Assistant
+  `section(...)` blocks while preserving 100% flat, backward-compatible storage
+  in `subentry.data`.
+- **Native Home Assistant Camera-Only Setup:** Removed the third-party AlexxIT
+  `custom:webrtc-camera` path (`camera_card_type` and `camera_stream_url`) from
+  the camera OptionsFlow, dashboard builder, constants, diagnostics,
+  translations, and docs. KrautControl now exclusively renders native Home
+  Assistant `camera.*`/`image.*` entities via `picture-entity` (including
+  `camera_view: live` for built-in HA WebRTC/`go2rtc`), tolerates and cleans up
+  legacy stored keys on save, and attaches `camera_required_for_snapshots`
+  directly to `camera_snapshots_per_day`.
 
 ### Fixed
 

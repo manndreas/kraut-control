@@ -10,15 +10,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
 from custom_components.kraut_control.const import (
-    CAMERA_CARD_WEBRTC,
     CAMERA_VIEW_LIVE,
     CONF_AUTO_EXPORT_FORMAT,
     CONF_AUTO_EXPORT_ON_FINISH,
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_BASE_PHASE,
     CONF_BURP_ALERT_RH_PCT,
-    CONF_CAMERA_CARD_TYPE,
-    CONF_CAMERA_STREAM_URL,
     CONF_CAMERA_VIEW,
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CIRCULATION_FANS,
@@ -96,8 +93,15 @@ from custom_components.kraut_control.const import (
     SECTION_ADVANCED_LIGHT,
     SECTION_DASHBOARD_EXPORT,
     SECTION_EXPERT_OFFSETS,
+    SECTION_IRRIGATION_SCHEDULE,
+    SECTION_IRRIGATION_SENSORS,
+    SECTION_LUNG_ROOM_APPLIANCES,
+    SECTION_LUNG_ROOM_LIMITS,
+    SECTION_LUNG_ROOM_VENTILATION,
     SECTION_POWER_AND_LUX,
     SECTION_QUIET_HOURS,
+    SECTION_RECIPE_HUMIDITY_VPD,
+    SECTION_RECIPE_TEMPERATURES,
     SHARED_LUNG_ROOM_NEW,
     SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
@@ -374,7 +378,15 @@ async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssis
     assert SECTION_EXPERT_OFFSETS not in entry.options
     assert SECTION_DASHBOARD_EXPORT not in entry.options
 
-    # Dedicated camera step: set WebRTC camera options without touching auxiliary sensors
+    # Dedicated camera step: native HA camera options & cleanup of legacy WebRTC keys
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            **entry.options,
+            "camera_card_type": "webrtc_camera",
+            "camera_stream_url": "rtsp://go2rtc:8554/tent",
+        },
+    )
     menu_cam = await hass.config_entries.options.async_init(entry.entry_id)
     cam_form = await hass.config_entries.options.async_configure(
         str(menu_cam["flow_id"]),
@@ -386,15 +398,13 @@ async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssis
         {
             CONF_TENT_CAMERA: "camera.tent_cam",
             CONF_CAMERA_VIEW: CAMERA_VIEW_LIVE,
-            CONF_CAMERA_CARD_TYPE: CAMERA_CARD_WEBRTC,
-            CONF_CAMERA_STREAM_URL: "  rtsp://go2rtc:8554/tent  ",
         },
     )
     await hass.async_block_till_done()
     assert entry.options[CONF_TENT_CAMERA] == "camera.tent_cam"
     assert entry.options[CONF_CAMERA_VIEW] == CAMERA_VIEW_LIVE
-    assert entry.options[CONF_CAMERA_CARD_TYPE] == CAMERA_CARD_WEBRTC
-    assert entry.options[CONF_CAMERA_STREAM_URL] == "rtsp://go2rtc:8554/tent"
+    assert "camera_card_type" not in entry.options
+    assert "camera_stream_url" not in entry.options
 
     # Auxiliary sensors: set then clear — camera options remain intact
     menu2 = await hass.config_entries.options.async_init(entry.entry_id)
@@ -424,7 +434,7 @@ async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssis
     assert CONF_LEAK_SENSOR not in entry.options
     assert entry.options[CONF_TENT_CAMERA] == "camera.tent_cam"
 
-    # Clearing camera step removes camera entity and stream URL
+    # Clearing camera step removes camera entity cleanly
     menu_cam_clear = await hass.config_entries.options.async_init(entry.entry_id)
     cam_form2 = await hass.config_entries.options.async_configure(
         str(menu_cam_clear["flow_id"]),
@@ -432,11 +442,10 @@ async def test_options_flow_tuning_and_auxiliary_sensor_clearing(hass: HomeAssis
     )
     await hass.config_entries.options.async_configure(
         str(cam_form2["flow_id"]),
-        {CONF_CAMERA_STREAM_URL: "   "},
+        {},
     )
     await hass.async_block_till_done()
     assert CONF_TENT_CAMERA not in entry.options
-    assert CONF_CAMERA_STREAM_URL not in entry.options
 
     # Step 2 collapsed advanced_exhaust section flattens into entry.data cleanly
     init_adv = await hass.config_entries.flow.async_init(
@@ -661,12 +670,14 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
             CONF_ROOM_NAME: " ",
             CONF_ROOM_TEMP_SENSORS: [],
             CONF_ROOM_HUMIDITY_SENSORS: [],
-            CONF_MAX_ROOM_RH_PCT: 62.0,
-            CONF_MIN_ROOM_TEMP_C: 24.0,
-            CONF_MAX_ROOM_TEMP_C: 20.0,
-            CONF_MIN_ROOM_VENTILATION_PCT: 80.0,
-            CONF_MAX_ROOM_VENTILATION_PCT: 50.0,
-            CONF_STANDBY_RELEASE_POLICY: "release_only",
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MAX_ROOM_RH_PCT: 62.0,
+                CONF_MIN_ROOM_TEMP_C: 24.0,
+                CONF_MAX_ROOM_TEMP_C: 20.0,
+                CONF_MIN_ROOM_VENTILATION_PCT: 80.0,
+                CONF_MAX_ROOM_VENTILATION_PCT: 50.0,
+                CONF_STANDBY_RELEASE_POLICY: "release_only",
+            },
         },
     )
     assert bad.get("errors") == {
@@ -683,13 +694,17 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
             CONF_ROOM_NAME: "Basement Lung Room",
             CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
             CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
-            CONF_ROOM_VENTILATION_ENTITY: "select.meltem_basement",
-            CONF_MAX_ROOM_RH_PCT: 60.0,
-            CONF_MIN_ROOM_TEMP_C: 18.0,
-            CONF_MAX_ROOM_TEMP_C: 24.0,
-            CONF_MIN_ROOM_VENTILATION_PCT: 10.0,
-            CONF_MAX_ROOM_VENTILATION_PCT: 70.0,
-            CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
+            SECTION_LUNG_ROOM_VENTILATION: {
+                CONF_ROOM_VENTILATION_ENTITY: "select.meltem_basement",
+            },
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MAX_ROOM_RH_PCT: 60.0,
+                CONF_MIN_ROOM_TEMP_C: 18.0,
+                CONF_MAX_ROOM_TEMP_C: 24.0,
+                CONF_MIN_ROOM_VENTILATION_PCT: 10.0,
+                CONF_MAX_ROOM_VENTILATION_PCT: 70.0,
+                CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
+            },
         },
     )
     assert sb_step.get("step_id") == "standby_baseline"
@@ -741,9 +756,13 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
             CONF_ROOM_NAME: "Attic Room",
             CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
             CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
-            CONF_ROOM_VENTILATION_ENTITY: "fan.attic_fan",
-            CONF_MAX_ROOM_RH_PCT: 62.0,
-            CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
+            SECTION_LUNG_ROOM_VENTILATION: {
+                CONF_ROOM_VENTILATION_ENTITY: "fan.attic_fan",
+            },
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MAX_ROOM_RH_PCT: 62.0,
+                CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
+            },
         },
     )
     assert step_sb_pct.get("step_id") == "standby_baseline"
@@ -775,9 +794,13 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
             CONF_ROOM_NAME: "Attic Room",
             CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
             CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
-            CONF_ROOM_VENTILATION_ENTITY: "fan.attic_preset_fan",
-            CONF_MAX_ROOM_RH_PCT: 62.0,
-            CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
+            SECTION_LUNG_ROOM_VENTILATION: {
+                CONF_ROOM_VENTILATION_ENTITY: "fan.attic_preset_fan",
+            },
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MAX_ROOM_RH_PCT: 62.0,
+                CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
+            },
         },
     )
     assert rec_c_sb.get("step_id") == "standby_baseline"
@@ -804,12 +827,14 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
             CONF_ROOM_NAME: "",
             CONF_ROOM_TEMP_SENSORS: [],
             CONF_ROOM_HUMIDITY_SENSORS: [],
-            CONF_MAX_ROOM_RH_PCT: 60.0,
-            CONF_MIN_ROOM_TEMP_C: 24.0,
-            CONF_MAX_ROOM_TEMP_C: 20.0,
-            CONF_MIN_ROOM_VENTILATION_PCT: 80.0,
-            CONF_MAX_ROOM_VENTILATION_PCT: 50.0,
-            CONF_STANDBY_RELEASE_POLICY: "release_only",
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MAX_ROOM_RH_PCT: 60.0,
+                CONF_MIN_ROOM_TEMP_C: 24.0,
+                CONF_MAX_ROOM_TEMP_C: 20.0,
+                CONF_MIN_ROOM_VENTILATION_PCT: 80.0,
+                CONF_MAX_ROOM_VENTILATION_PCT: 50.0,
+                CONF_STANDBY_RELEASE_POLICY: "release_only",
+            },
         },
     )
     bad_rec_errors = bad_rec.get("errors")
@@ -823,13 +848,17 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
             CONF_ROOM_NAME: "Basement Lung Room",
             CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
             CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
-            CONF_ROOM_VENTILATION_ENTITY: "select.meltem_basement",
-            CONF_MAX_ROOM_RH_PCT: 58.0,
-            CONF_MIN_ROOM_TEMP_C: 20.0,
-            CONF_MAX_ROOM_TEMP_C: 22.0,
-            CONF_MIN_ROOM_VENTILATION_PCT: 15.0,
-            CONF_MAX_ROOM_VENTILATION_PCT: 65.0,
-            CONF_STANDBY_RELEASE_POLICY: "release_only",
+            SECTION_LUNG_ROOM_VENTILATION: {
+                CONF_ROOM_VENTILATION_ENTITY: "select.meltem_basement",
+            },
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MAX_ROOM_RH_PCT: 58.0,
+                CONF_MIN_ROOM_TEMP_C: 20.0,
+                CONF_MAX_ROOM_TEMP_C: 22.0,
+                CONF_MIN_ROOM_VENTILATION_PCT: 15.0,
+                CONF_MAX_ROOM_VENTILATION_PCT: 65.0,
+                CONF_STANDBY_RELEASE_POLICY: "release_only",
+            },
         },
     )
     assert ok_rec.get("type") is FlowResultType.ABORT
@@ -926,10 +955,12 @@ async def test_irrigation_recipe_and_curing_subentries(hass: HomeAssistant) -> N
             CONF_IRRIGATION_ACTUATOR: "valve.pot1",
             CONF_SUBSTRATE_TYPE: "coco_rockwool",
             CONF_IRRIGATION_MODE: IRRIGATION_MODE_MOISTURE_AUTOPILOT,
-            CONF_INTERVAL_HOURS: 24,
-            CONF_PULSE_SECONDS: 40,
-            CONF_MAX_PULSE_WATCHDOG_SECONDS: 20,
-            CONF_DAILY_MAX_SECONDS: 30,
+            SECTION_IRRIGATION_SCHEDULE: {
+                CONF_INTERVAL_HOURS: 24,
+                CONF_PULSE_SECONDS: 40,
+                CONF_MAX_PULSE_WATCHDOG_SECONDS: 20,
+                CONF_DAILY_MAX_SECONDS: 30,
+            },
         },
     )
     assert irr_bad.get("errors") == {
@@ -947,10 +978,12 @@ async def test_irrigation_recipe_and_curing_subentries(hass: HomeAssistant) -> N
             CONF_SUBSTRATE_TYPE: "coco_rockwool",
             CONF_IRRIGATION_MODE: IRRIGATION_MODE_MOISTURE_AUTOPILOT,
             CONF_SOIL_MOISTURE_SENSOR: "sensor.pot1_vwc",
-            CONF_INTERVAL_HOURS: 24,
-            CONF_PULSE_SECONDS: 15,
-            CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
-            CONF_DAILY_MAX_SECONDS: 180,
+            SECTION_IRRIGATION_SCHEDULE: {
+                CONF_INTERVAL_HOURS: 24,
+                CONF_PULSE_SECONDS: 15,
+                CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
+                CONF_DAILY_MAX_SECONDS: 180,
+            },
         },
     )
     assert irr_ok.get("type") is FlowResultType.CREATE_ENTRY
@@ -958,6 +991,8 @@ async def test_irrigation_recipe_and_curing_subentries(hass: HomeAssistant) -> N
     irr_sub = next(
         s for s in tent.subentries.values() if s.subentry_type == SUBENTRY_TYPE_IRRIGATION_ZONE
     )
+    assert SECTION_IRRIGATION_SCHEDULE not in irr_sub.data
+    assert SECTION_IRRIGATION_SENSORS not in irr_sub.data
 
     irr_rec = await hass.config_entries.subentries.async_init(
         (tent.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
@@ -973,13 +1008,17 @@ async def test_irrigation_recipe_and_curing_subentries(hass: HomeAssistant) -> N
             CONF_IRRIGATION_ACTUATOR: "valve.pot1",
             CONF_SUBSTRATE_TYPE: "living_soil",
             CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
-            CONF_INTERVAL_HOURS: 48,
-            CONF_PULSE_SECONDS: 20,
-            CONF_MAX_PULSE_WATCHDOG_SECONDS: 60,
-            CONF_DAILY_MAX_SECONDS: 120,
+            SECTION_IRRIGATION_SCHEDULE: {
+                CONF_INTERVAL_HOURS: 48,
+                CONF_PULSE_SECONDS: 20,
+                CONF_MAX_PULSE_WATCHDOG_SECONDS: 60,
+                CONF_DAILY_MAX_SECONDS: 120,
+            },
         },
     )
     assert irr_rec_done.get("reason") == "reconfigure_successful"
+    assert SECTION_IRRIGATION_SCHEDULE not in irr_sub.data
+    assert SECTION_IRRIGATION_SENSORS not in irr_sub.data
 
     # 2) Custom Phase Recipe: test min > max validation, create, and reconfigure
     rec_init = await hass.config_entries.subentries.async_init(
@@ -992,14 +1031,18 @@ async def test_irrigation_recipe_and_curing_subentries(hass: HomeAssistant) -> N
             CONF_RECIPE_NAME: " ",
             CONF_BASE_PHASE: "late_flower",
             CONF_PHOTOPERIOD_HOURS_ON: 12.0,
-            CONF_DAY_TEMP_LOW_C: 25.0,
-            CONF_DAY_TEMP_HIGH_C: 22.0,
-            CONF_NIGHT_TEMP_LOW_C: 21.0,
-            CONF_NIGHT_TEMP_HIGH_C: 18.0,
-            CONF_TARGET_RH_LOW_PCT: 55.0,
-            CONF_TARGET_RH_HIGH_PCT: 45.0,
-            CONF_TARGET_VPD_LOW_KPA: 1.6,
-            CONF_TARGET_VPD_HIGH_KPA: 1.2,
+            SECTION_RECIPE_TEMPERATURES: {
+                CONF_DAY_TEMP_LOW_C: 25.0,
+                CONF_DAY_TEMP_HIGH_C: 22.0,
+                CONF_NIGHT_TEMP_LOW_C: 21.0,
+                CONF_NIGHT_TEMP_HIGH_C: 18.0,
+            },
+            SECTION_RECIPE_HUMIDITY_VPD: {
+                CONF_TARGET_RH_LOW_PCT: 55.0,
+                CONF_TARGET_RH_HIGH_PCT: 45.0,
+                CONF_TARGET_VPD_LOW_KPA: 1.6,
+                CONF_TARGET_VPD_HIGH_KPA: 1.2,
+            },
         },
     )
     assert rec_bad.get("errors") == {
@@ -1016,14 +1059,18 @@ async def test_irrigation_recipe_and_curing_subentries(hass: HomeAssistant) -> N
             CONF_RECIPE_NAME: "Autumn Terp Finish",
             CONF_BASE_PHASE: "late_flower",
             CONF_PHOTOPERIOD_HOURS_ON: 11.5,
-            CONF_DAY_TEMP_LOW_C: 21.0,
-            CONF_DAY_TEMP_HIGH_C: 23.0,
-            CONF_NIGHT_TEMP_LOW_C: 17.0,
-            CONF_NIGHT_TEMP_HIGH_C: 19.0,
-            CONF_TARGET_RH_LOW_PCT: 42.0,
-            CONF_TARGET_RH_HIGH_PCT: 47.0,
-            CONF_TARGET_VPD_LOW_KPA: 1.35,
-            CONF_TARGET_VPD_HIGH_KPA: 1.55,
+            SECTION_RECIPE_TEMPERATURES: {
+                CONF_DAY_TEMP_LOW_C: 21.0,
+                CONF_DAY_TEMP_HIGH_C: 23.0,
+                CONF_NIGHT_TEMP_LOW_C: 17.0,
+                CONF_NIGHT_TEMP_HIGH_C: 19.0,
+            },
+            SECTION_RECIPE_HUMIDITY_VPD: {
+                CONF_TARGET_RH_LOW_PCT: 42.0,
+                CONF_TARGET_RH_HIGH_PCT: 47.0,
+                CONF_TARGET_VPD_LOW_KPA: 1.35,
+                CONF_TARGET_VPD_HIGH_KPA: 1.55,
+            },
         },
     )
     assert rec_ok.get("type") is FlowResultType.CREATE_ENTRY
@@ -1031,6 +1078,8 @@ async def test_irrigation_recipe_and_curing_subentries(hass: HomeAssistant) -> N
     recipe_sub = next(
         s for s in tent.subentries.values() if s.subentry_type == SUBENTRY_TYPE_PHASE_RECIPE
     )
+    assert SECTION_RECIPE_TEMPERATURES not in recipe_sub.data
+    assert SECTION_RECIPE_HUMIDITY_VPD not in recipe_sub.data
     rec_edit = await hass.config_entries.subentries.async_init(
         (tent.entry_id, SUBENTRY_TYPE_PHASE_RECIPE),
         context={
@@ -1040,9 +1089,27 @@ async def test_irrigation_recipe_and_curing_subentries(hass: HomeAssistant) -> N
     )
     rec_edit_done = await hass.config_entries.subentries.async_configure(
         str(rec_edit["flow_id"]),
-        {**recipe_sub.data, CONF_RECIPE_NAME: "Autumn Terp Finish v2"},
+        {
+            CONF_RECIPE_NAME: "Autumn Terp Finish v2",
+            CONF_BASE_PHASE: recipe_sub.data[CONF_BASE_PHASE],
+            CONF_PHOTOPERIOD_HOURS_ON: recipe_sub.data[CONF_PHOTOPERIOD_HOURS_ON],
+            SECTION_RECIPE_TEMPERATURES: {
+                CONF_DAY_TEMP_LOW_C: recipe_sub.data[CONF_DAY_TEMP_LOW_C],
+                CONF_DAY_TEMP_HIGH_C: recipe_sub.data[CONF_DAY_TEMP_HIGH_C],
+                CONF_NIGHT_TEMP_LOW_C: recipe_sub.data[CONF_NIGHT_TEMP_LOW_C],
+                CONF_NIGHT_TEMP_HIGH_C: recipe_sub.data[CONF_NIGHT_TEMP_HIGH_C],
+            },
+            SECTION_RECIPE_HUMIDITY_VPD: {
+                CONF_TARGET_RH_LOW_PCT: recipe_sub.data[CONF_TARGET_RH_LOW_PCT],
+                CONF_TARGET_RH_HIGH_PCT: recipe_sub.data[CONF_TARGET_RH_HIGH_PCT],
+                CONF_TARGET_VPD_LOW_KPA: recipe_sub.data[CONF_TARGET_VPD_LOW_KPA],
+                CONF_TARGET_VPD_HIGH_KPA: recipe_sub.data[CONF_TARGET_VPD_HIGH_KPA],
+            },
+        },
     )
     assert rec_edit_done.get("reason") == "reconfigure_successful"
+    assert SECTION_RECIPE_TEMPERATURES not in recipe_sub.data
+    assert SECTION_RECIPE_HUMIDITY_VPD not in recipe_sub.data
 
     # 3) Curing Container: test empty name, create, and reconfigure
     jar_init = await hass.config_entries.subentries.async_init(
@@ -1135,20 +1202,26 @@ async def test_optional_entity_lists_cleared_without_placeholder_default(
             CONF_ROOM_NAME: "Living Room",
             CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
             CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
-            CONF_WINDOW_SENSORS: ["binary_sensor.win_1"],
-            CONF_SHADING_COVERS: [
-                "cover.andi_room_shutter_east_window",
-                "cover.andi_room_shutter_south_window",
-            ],
-            CONF_MAX_ROOM_RH_PCT: 60.0,
-            CONF_STANDBY_RELEASE_POLICY: "release_only",
+            SECTION_LUNG_ROOM_VENTILATION: {
+                CONF_WINDOW_SENSORS: ["binary_sensor.win_1"],
+            },
+            SECTION_LUNG_ROOM_APPLIANCES: {
+                CONF_SHADING_COVERS: [
+                    "cover.andi_room_shutter_east_window",
+                    "cover.andi_room_shutter_south_window",
+                ],
+            },
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MAX_ROOM_RH_PCT: 60.0,
+                CONF_STANDBY_RELEASE_POLICY: "release_only",
+            },
         },
     )
     assert lung_created.get("type") is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     sub = next(iter(tent.subentries.values()))
 
-    # 2) Reconfigure: schema markers must use suggested_value, NOT default (which becomes placeholder)
+    # 2) Reconfigure: section markers must use suggested_value, NOT default (and auto-expand)
     reconf = await hass.config_entries.subentries.async_init(
         (tent.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
         context={
@@ -1158,18 +1231,23 @@ async def test_optional_entity_lists_cleared_without_placeholder_default(
     )
     schema = reconf.get("data_schema")
     assert schema is not None
-    markers = {k.schema: k for k in schema.schema}
-    for key, expected in (
+    sections_by_key = {k.schema: v for k, v in schema.schema.items()}
+    vent_sec = sections_by_key[SECTION_LUNG_ROOM_VENTILATION]
+    app_sec = sections_by_key[SECTION_LUNG_ROOM_APPLIANCES]
+    assert vent_sec.options["collapsed"] is False
+    assert app_sec.options["collapsed"] is False
+    vent_markers = {k.schema: k for k in vent_sec.schema.schema}
+    app_markers = {k.schema: k for k in app_sec.schema.schema}
+    for marker, expected in (
         (
-            CONF_SHADING_COVERS,
+            app_markers[CONF_SHADING_COVERS],
             [
                 "cover.andi_room_shutter_east_window",
                 "cover.andi_room_shutter_south_window",
             ],
         ),
-        (CONF_WINDOW_SENSORS, ["binary_sensor.win_1"]),
+        (vent_markers[CONF_WINDOW_SENSORS], ["binary_sensor.win_1"]),
     ):
-        marker = markers[key]
         assert marker.default is vol.UNDEFINED
         assert marker.description == {"suggested_value": expected}
 
@@ -1180,8 +1258,10 @@ async def test_optional_entity_lists_cleared_without_placeholder_default(
             CONF_ROOM_NAME: "Living Room",
             CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
             CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
-            CONF_MAX_ROOM_RH_PCT: 60.0,
-            CONF_STANDBY_RELEASE_POLICY: "release_only",
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MAX_ROOM_RH_PCT: 60.0,
+                CONF_STANDBY_RELEASE_POLICY: "release_only",
+            },
         },
     )
     assert reconf_done.get("reason") == "reconfigure_successful"
@@ -1247,8 +1327,10 @@ async def test_unloaded_options_lifecycle_and_shared_lung_room_repair_sync(
             CONF_ROOM_NAME: "Shared Room",
             CONF_ROOM_TEMP_SENSORS: ["sensor.room_t_old"],
             CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
-            CONF_MAX_ROOM_RH_PCT: 60.0,
-            CONF_STANDBY_RELEASE_POLICY: "release_only",
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MAX_ROOM_RH_PCT: 60.0,
+                CONF_STANDBY_RELEASE_POLICY: "release_only",
+            },
         },
     )
     await hass.async_block_till_done()
@@ -1391,7 +1473,7 @@ async def test_subentry_duplicate_names_options_ux_reconfigure_and_flower_days(
         str(cam_f["flow_id"]),
         {CONF_CAMERA_SNAPSHOTS_PER_DAY: "2"},
     )
-    assert cam_err.get("errors") == {CONF_TENT_CAMERA: "camera_required_for_snapshots"}
+    assert cam_err.get("errors") == {CONF_CAMERA_SNAPSHOTS_PER_DAY: "camera_required_for_snapshots"}
 
     # 2) Subentry duplicate name detection (user + reconfigure) & dynamic default ("Zone 2", "Jar 2")
     z1_init = await hass.config_entries.subentries.async_init(
@@ -1405,10 +1487,12 @@ async def test_subentry_duplicate_names_options_ux_reconfigure_and_flower_days(
             CONF_IRRIGATION_ACTUATOR: "switch.pump1",
             CONF_SUBSTRATE_TYPE: "standard_soil",
             CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
-            CONF_INTERVAL_HOURS: 24,
-            CONF_PULSE_SECONDS: 15,
-            CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
-            CONF_DAILY_MAX_SECONDS: 180,
+            SECTION_IRRIGATION_SCHEDULE: {
+                CONF_INTERVAL_HOURS: 24,
+                CONF_PULSE_SECONDS: 15,
+                CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
+                CONF_DAILY_MAX_SECONDS: 180,
+            },
         },
     )
     await hass.async_block_till_done()
@@ -1428,10 +1512,12 @@ async def test_subentry_duplicate_names_options_ux_reconfigure_and_flower_days(
             CONF_IRRIGATION_ACTUATOR: "switch.pump2",
             CONF_SUBSTRATE_TYPE: "standard_soil",
             CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
-            CONF_INTERVAL_HOURS: 24,
-            CONF_PULSE_SECONDS: 15,
-            CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
-            CONF_DAILY_MAX_SECONDS: 180,
+            SECTION_IRRIGATION_SCHEDULE: {
+                CONF_INTERVAL_HOURS: 24,
+                CONF_PULSE_SECONDS: 15,
+                CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
+                CONF_DAILY_MAX_SECONDS: 180,
+            },
         },
     )
     assert z2_dup.get("errors") == {CONF_ZONE_NAME: "name_already_exists"}
@@ -1442,10 +1528,12 @@ async def test_subentry_duplicate_names_options_ux_reconfigure_and_flower_days(
             CONF_IRRIGATION_ACTUATOR: "switch.pump2",
             CONF_SUBSTRATE_TYPE: "standard_soil",
             CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
-            CONF_INTERVAL_HOURS: 24,
-            CONF_PULSE_SECONDS: 15,
-            CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
-            CONF_DAILY_MAX_SECONDS: 180,
+            SECTION_IRRIGATION_SCHEDULE: {
+                CONF_INTERVAL_HOURS: 24,
+                CONF_PULSE_SECONDS: 15,
+                CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
+                CONF_DAILY_MAX_SECONDS: 180,
+            },
         },
     )
     await hass.async_block_till_done()
@@ -1458,7 +1546,18 @@ async def test_subentry_duplicate_names_options_ux_reconfigure_and_flower_days(
     )
     z2_rec_dup = await hass.config_entries.subentries.async_configure(
         str(z2_rec["flow_id"]),
-        {**zones[1].data, CONF_ZONE_NAME: "Zone 1"},
+        {
+            CONF_ZONE_NAME: "Zone 1",
+            CONF_IRRIGATION_ACTUATOR: zones[1].data[CONF_IRRIGATION_ACTUATOR],
+            CONF_SUBSTRATE_TYPE: zones[1].data[CONF_SUBSTRATE_TYPE],
+            CONF_IRRIGATION_MODE: zones[1].data[CONF_IRRIGATION_MODE],
+            SECTION_IRRIGATION_SCHEDULE: {
+                CONF_INTERVAL_HOURS: zones[1].data[CONF_INTERVAL_HOURS],
+                CONF_PULSE_SECONDS: zones[1].data[CONF_PULSE_SECONDS],
+                CONF_MAX_PULSE_WATCHDOG_SECONDS: zones[1].data[CONF_MAX_PULSE_WATCHDOG_SECONDS],
+                CONF_DAILY_MAX_SECONDS: zones[1].data[CONF_DAILY_MAX_SECONDS],
+            },
+        },
     )
     assert z2_rec_dup.get("errors") == {CONF_ZONE_NAME: "name_already_exists"}
 
@@ -1473,14 +1572,18 @@ async def test_subentry_duplicate_names_options_ux_reconfigure_and_flower_days(
             CONF_RECIPE_NAME: "Zone 1",
             CONF_BASE_PHASE: "early_flower",
             CONF_PHOTOPERIOD_HOURS_ON: 12.0,
-            CONF_DAY_TEMP_LOW_C: 23.0,
-            CONF_DAY_TEMP_HIGH_C: 25.0,
-            CONF_NIGHT_TEMP_LOW_C: 19.0,
-            CONF_NIGHT_TEMP_HIGH_C: 21.0,
-            CONF_TARGET_RH_LOW_PCT: 48.0,
-            CONF_TARGET_RH_HIGH_PCT: 54.0,
-            CONF_TARGET_VPD_LOW_KPA: 1.1,
-            CONF_TARGET_VPD_HIGH_KPA: 1.4,
+            SECTION_RECIPE_TEMPERATURES: {
+                CONF_DAY_TEMP_LOW_C: 23.0,
+                CONF_DAY_TEMP_HIGH_C: 25.0,
+                CONF_NIGHT_TEMP_LOW_C: 19.0,
+                CONF_NIGHT_TEMP_HIGH_C: 21.0,
+            },
+            SECTION_RECIPE_HUMIDITY_VPD: {
+                CONF_TARGET_RH_LOW_PCT: 48.0,
+                CONF_TARGET_RH_HIGH_PCT: 54.0,
+                CONF_TARGET_VPD_LOW_KPA: 1.1,
+                CONF_TARGET_VPD_HIGH_KPA: 1.4,
+            },
         },
     )
     await hass.async_block_till_done()
@@ -1494,14 +1597,18 @@ async def test_subentry_duplicate_names_options_ux_reconfigure_and_flower_days(
             CONF_RECIPE_NAME: "Zone 1",
             CONF_BASE_PHASE: "early_flower",
             CONF_PHOTOPERIOD_HOURS_ON: 12.0,
-            CONF_DAY_TEMP_LOW_C: 23.0,
-            CONF_DAY_TEMP_HIGH_C: 25.0,
-            CONF_NIGHT_TEMP_LOW_C: 19.0,
-            CONF_NIGHT_TEMP_HIGH_C: 21.0,
-            CONF_TARGET_RH_LOW_PCT: 48.0,
-            CONF_TARGET_RH_HIGH_PCT: 54.0,
-            CONF_TARGET_VPD_LOW_KPA: 1.1,
-            CONF_TARGET_VPD_HIGH_KPA: 1.4,
+            SECTION_RECIPE_TEMPERATURES: {
+                CONF_DAY_TEMP_LOW_C: 23.0,
+                CONF_DAY_TEMP_HIGH_C: 25.0,
+                CONF_NIGHT_TEMP_LOW_C: 19.0,
+                CONF_NIGHT_TEMP_HIGH_C: 21.0,
+            },
+            SECTION_RECIPE_HUMIDITY_VPD: {
+                CONF_TARGET_RH_LOW_PCT: 48.0,
+                CONF_TARGET_RH_HIGH_PCT: 54.0,
+                CONF_TARGET_VPD_LOW_KPA: 1.1,
+                CONF_TARGET_VPD_HIGH_KPA: 1.4,
+            },
         },
     )
     assert r2_dup.get("errors") == {CONF_RECIPE_NAME: "name_already_exists"}
@@ -1511,14 +1618,18 @@ async def test_subentry_duplicate_names_options_ux_reconfigure_and_flower_days(
             CONF_RECIPE_NAME: "Recipe 2",
             CONF_BASE_PHASE: "early_flower",
             CONF_PHOTOPERIOD_HOURS_ON: 12.0,
-            CONF_DAY_TEMP_LOW_C: 23.0,
-            CONF_DAY_TEMP_HIGH_C: 25.0,
-            CONF_NIGHT_TEMP_LOW_C: 19.0,
-            CONF_NIGHT_TEMP_HIGH_C: 21.0,
-            CONF_TARGET_RH_LOW_PCT: 48.0,
-            CONF_TARGET_RH_HIGH_PCT: 54.0,
-            CONF_TARGET_VPD_LOW_KPA: 1.1,
-            CONF_TARGET_VPD_HIGH_KPA: 1.4,
+            SECTION_RECIPE_TEMPERATURES: {
+                CONF_DAY_TEMP_LOW_C: 23.0,
+                CONF_DAY_TEMP_HIGH_C: 25.0,
+                CONF_NIGHT_TEMP_LOW_C: 19.0,
+                CONF_NIGHT_TEMP_HIGH_C: 21.0,
+            },
+            SECTION_RECIPE_HUMIDITY_VPD: {
+                CONF_TARGET_RH_LOW_PCT: 48.0,
+                CONF_TARGET_RH_HIGH_PCT: 54.0,
+                CONF_TARGET_VPD_LOW_KPA: 1.1,
+                CONF_TARGET_VPD_HIGH_KPA: 1.4,
+            },
         },
     )
     await hass.async_block_till_done()
@@ -1533,7 +1644,24 @@ async def test_subentry_duplicate_names_options_ux_reconfigure_and_flower_days(
         },
     )
     r2_rec_dup = await hass.config_entries.subentries.async_configure(
-        str(r2_rec["flow_id"]), {**recipes[1].data, CONF_RECIPE_NAME: "Zone 1"}
+        str(r2_rec["flow_id"]),
+        {
+            CONF_RECIPE_NAME: "Zone 1",
+            CONF_BASE_PHASE: recipes[1].data[CONF_BASE_PHASE],
+            CONF_PHOTOPERIOD_HOURS_ON: recipes[1].data[CONF_PHOTOPERIOD_HOURS_ON],
+            SECTION_RECIPE_TEMPERATURES: {
+                CONF_DAY_TEMP_LOW_C: recipes[1].data[CONF_DAY_TEMP_LOW_C],
+                CONF_DAY_TEMP_HIGH_C: recipes[1].data[CONF_DAY_TEMP_HIGH_C],
+                CONF_NIGHT_TEMP_LOW_C: recipes[1].data[CONF_NIGHT_TEMP_LOW_C],
+                CONF_NIGHT_TEMP_HIGH_C: recipes[1].data[CONF_NIGHT_TEMP_HIGH_C],
+            },
+            SECTION_RECIPE_HUMIDITY_VPD: {
+                CONF_TARGET_RH_LOW_PCT: recipes[1].data[CONF_TARGET_RH_LOW_PCT],
+                CONF_TARGET_RH_HIGH_PCT: recipes[1].data[CONF_TARGET_RH_HIGH_PCT],
+                CONF_TARGET_VPD_LOW_KPA: recipes[1].data[CONF_TARGET_VPD_LOW_KPA],
+                CONF_TARGET_VPD_HIGH_KPA: recipes[1].data[CONF_TARGET_VPD_HIGH_KPA],
+            },
+        },
     )
     assert r2_rec_dup.get("errors") == {CONF_RECIPE_NAME: "name_already_exists"}
 
@@ -1688,7 +1816,9 @@ async def test_lung_room_subentry_quiet_hours_section_flattens_and_reconfigures(
             CONF_ROOM_NAME: "Bedroom",
             CONF_ROOM_TEMP_SENSORS: ["sensor.rt"],
             CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rh"],
-            CONF_ROOM_VENTILATION_ENTITY: "select.meltem_mode",
+            SECTION_LUNG_ROOM_VENTILATION: {
+                CONF_ROOM_VENTILATION_ENTITY: "select.meltem_mode",
+            },
             SECTION_LUNG_ROOM_QUIET_HOURS: {
                 CONF_LUNG_ROOM_QUIET_HOURS_ENABLED: True,
                 CONF_LUNG_ROOM_QUIET_HOURS_START: "22:30:00",
@@ -1700,7 +1830,11 @@ async def test_lung_room_subentry_quiet_hours_section_flattens_and_reconfigures(
     )
     assert created.get("type") is FlowResultType.CREATE_ENTRY
     sub = next(iter(entry.subentries.values()))
+    assert SECTION_LUNG_ROOM_VENTILATION not in sub.data
+    assert SECTION_LUNG_ROOM_APPLIANCES not in sub.data
+    assert SECTION_LUNG_ROOM_LIMITS not in sub.data
     assert SECTION_LUNG_ROOM_QUIET_HOURS not in sub.data
+    assert sub.data[CONF_ROOM_VENTILATION_ENTITY] == "select.meltem_mode"
     assert sub.data[CONF_LUNG_ROOM_QUIET_HOURS_ENABLED] is True
     assert sub.data[CONF_LUNG_ROOM_QUIET_HOURS_START] == "22:30:00"
     assert sub.data[CONF_LUNG_ROOM_QUIET_HOURS_END] == "06:30:00"
@@ -1719,7 +1853,9 @@ async def test_lung_room_subentry_quiet_hours_section_flattens_and_reconfigures(
             CONF_ROOM_NAME: "Bedroom",
             CONF_ROOM_TEMP_SENSORS: ["sensor.rt"],
             CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rh"],
-            CONF_ROOM_VENTILATION_ENTITY: "select.meltem_mode",
+            SECTION_LUNG_ROOM_VENTILATION: {
+                CONF_ROOM_VENTILATION_ENTITY: "select.meltem_mode",
+            },
             SECTION_LUNG_ROOM_QUIET_HOURS: {
                 CONF_LUNG_ROOM_QUIET_HOURS_ENABLED: False,
                 CONF_LUNG_ROOM_QUIET_HOURS_START: "23:00:00",
@@ -1733,3 +1869,86 @@ async def test_lung_room_subentry_quiet_hours_section_flattens_and_reconfigures(
     refreshed = entry.subentries[sub.subentry_id]
     assert refreshed.data[CONF_LUNG_ROOM_QUIET_HOURS_ENABLED] is False
     assert refreshed.data[CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT] == 20.0
+
+
+def test_subentry_sections_collapse_defaults_and_flat_storage() -> None:
+    """Verify collapse defaults and legacy flat-data expansion for all 3 grouped subentry forms."""
+    from custom_components.kraut_control.const import (
+        CONF_EC_SENSOR,
+        CONF_TARGET_LIGHT_INTENSITY_PCT,
+        SECTION_LUNG_ROOM_QUIET_HOURS,
+    )
+    from custom_components.kraut_control.flow_helpers import (
+        build_irrigation_zone_schema,
+        build_lung_room_schema,
+        build_phase_recipe_schema,
+    )
+
+    # 1) Lung Room: defaults collapse all 4 sections; flat legacy data expands matching sections
+    lr_default = {k.schema: v for k, v in build_lung_room_schema({}).schema.items()}
+    assert list(lr_default) == [
+        CONF_ROOM_NAME,
+        CONF_ROOM_TEMP_SENSORS,
+        CONF_ROOM_HUMIDITY_SENSORS,
+        SECTION_LUNG_ROOM_VENTILATION,
+        SECTION_LUNG_ROOM_APPLIANCES,
+        SECTION_LUNG_ROOM_LIMITS,
+        SECTION_LUNG_ROOM_QUIET_HOURS,
+    ]
+    for sec_key in (
+        SECTION_LUNG_ROOM_VENTILATION,
+        SECTION_LUNG_ROOM_APPLIANCES,
+        SECTION_LUNG_ROOM_LIMITS,
+        SECTION_LUNG_ROOM_QUIET_HOURS,
+    ):
+        assert lr_default[sec_key].options["collapsed"] is True
+
+    lr_custom = {
+        k.schema: v
+        for k, v in build_lung_room_schema(
+            {
+                CONF_ROOM_VENTILATION_ENTITY: "select.meltem",
+                CONF_MAX_ROOM_RH_PCT: 58.0,
+            }
+        ).schema.items()
+    }
+    assert lr_custom[SECTION_LUNG_ROOM_VENTILATION].options["collapsed"] is False
+    assert lr_custom[SECTION_LUNG_ROOM_APPLIANCES].options["collapsed"] is True
+    assert lr_custom[SECTION_LUNG_ROOM_LIMITS].options["collapsed"] is False
+    assert lr_custom[SECTION_LUNG_ROOM_QUIET_HOURS].options["collapsed"] is True
+
+    # 2) Irrigation Zone: defaults collapse both sections; custom schedule / sensors expand them
+    irr_default = {k.schema: v for k, v in build_irrigation_zone_schema({}).schema.items()}
+    assert list(irr_default) == [
+        CONF_ZONE_NAME,
+        CONF_IRRIGATION_ACTUATOR,
+        CONF_SUBSTRATE_TYPE,
+        CONF_IRRIGATION_MODE,
+        CONF_SOIL_MOISTURE_SENSOR,
+        SECTION_IRRIGATION_SCHEDULE,
+        SECTION_IRRIGATION_SENSORS,
+    ]
+    assert irr_default[SECTION_IRRIGATION_SCHEDULE].options["collapsed"] is True
+    assert irr_default[SECTION_IRRIGATION_SENSORS].options["collapsed"] is True
+
+    irr_custom = {
+        k.schema: v
+        for k, v in build_irrigation_zone_schema(
+            {CONF_PULSE_SECONDS: 25, CONF_EC_SENSOR: "sensor.ec"}
+        ).schema.items()
+    }
+    assert irr_custom[SECTION_IRRIGATION_SCHEDULE].options["collapsed"] is False
+    assert irr_custom[SECTION_IRRIGATION_SENSORS].options["collapsed"] is False
+
+    # 3) Phase Recipe: 4 core fields on top + 2 always-open visual sections
+    rec_default = {k.schema: v for k, v in build_phase_recipe_schema({}).schema.items()}
+    assert list(rec_default) == [
+        CONF_RECIPE_NAME,
+        CONF_BASE_PHASE,
+        CONF_PHOTOPERIOD_HOURS_ON,
+        CONF_TARGET_LIGHT_INTENSITY_PCT,
+        SECTION_RECIPE_TEMPERATURES,
+        SECTION_RECIPE_HUMIDITY_VPD,
+    ]
+    assert rec_default[SECTION_RECIPE_TEMPERATURES].options["collapsed"] is False
+    assert rec_default[SECTION_RECIPE_HUMIDITY_VPD].options["collapsed"] is False

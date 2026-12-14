@@ -38,6 +38,8 @@ from custom_components.kraut_control.const import (
     CONF_ZONE_NAME,
     DOMAIN,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+    SECTION_IRRIGATION_SCHEDULE,
+    SECTION_IRRIGATION_SENSORS,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
 )
 from custom_components.kraut_control.engine import (
@@ -653,14 +655,18 @@ async def test_irrigation_subentry_entities_water_now_and_lockout_reset_in_ha(
             CONF_SUBSTRATE_TYPE: "coco_rockwool",
             CONF_IRRIGATION_MODE: IRRIGATION_MODE_MOISTURE_AUTOPILOT,
             CONF_SOIL_MOISTURE_SENSOR: "sensor.bed_1_vwc",
-            CONF_INTERVAL_HOURS: 24,
-            CONF_PULSE_SECONDS: 12,
-            CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
-            CONF_DAILY_MAX_SECONDS: 180,
-            CONF_RESERVOIR_EMPTY_SENSOR: "binary_sensor.res_empty",
-            CONF_EC_SENSOR: "sensor.res_ec",
-            CONF_PH_SENSOR: "sensor.res_ph",
-            CONF_WATER_TEMP_SENSOR: "sensor.res_temp",
+            SECTION_IRRIGATION_SCHEDULE: {
+                CONF_INTERVAL_HOURS: 24,
+                CONF_PULSE_SECONDS: 12,
+                CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
+                CONF_DAILY_MAX_SECONDS: 180,
+            },
+            SECTION_IRRIGATION_SENSORS: {
+                CONF_RESERVOIR_EMPTY_SENSOR: "binary_sensor.res_empty",
+                CONF_EC_SENSOR: "sensor.res_ec",
+                CONF_PH_SENSOR: "sensor.res_ph",
+                CONF_WATER_TEMP_SENSOR: "sensor.res_temp",
+            },
         },
     )
     await hass.async_block_till_done()
@@ -886,10 +892,12 @@ async def test_mid_pulse_mode_switch_closes_valve_and_unavailable_leak_sensor_is
             CONF_IRRIGATION_ACTUATOR: "valve.ms_bed",
             CONF_SUBSTRATE_TYPE: "standard_soil",
             CONF_IRRIGATION_MODE: "interval",
-            CONF_INTERVAL_HOURS: 24,
-            CONF_PULSE_SECONDS: 30,
-            CONF_MAX_PULSE_WATCHDOG_SECONDS: 60,
-            CONF_DAILY_MAX_SECONDS: 120,
+            SECTION_IRRIGATION_SCHEDULE: {
+                CONF_INTERVAL_HOURS: 24,
+                CONF_PULSE_SECONDS: 30,
+                CONF_MAX_PULSE_WATCHDOG_SECONDS: 60,
+                CONF_DAILY_MAX_SECONDS: 120,
+            },
         },
     )
     await hass.async_block_till_done()

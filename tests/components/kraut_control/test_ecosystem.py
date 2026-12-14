@@ -64,6 +64,10 @@ from custom_components.kraut_control.const import (
     DOMAIN,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
     SECTION_ADVANCED_EXHAUST,
+    SECTION_IRRIGATION_SCHEDULE,
+    SECTION_LUNG_ROOM_APPLIANCES,
+    SECTION_LUNG_ROOM_LIMITS,
+    SECTION_LUNG_ROOM_VENTILATION,
     SECTION_POWER_AND_LUX,
     SERVICE_EXPORT_DASHBOARD_CONFIG,
     SERVICE_EXPORT_RUN_DATA,
@@ -326,9 +330,13 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
             CONF_ROOM_NAME: "Cellar",
             CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
             CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
-            CONF_SHADING_COVERS: ["cover.cellar_shade"],
-            CONF_MAX_ROOM_RH_PCT: 62.0,
-            CONF_STANDBY_RELEASE_POLICY: "release_only",
+            SECTION_LUNG_ROOM_APPLIANCES: {
+                CONF_SHADING_COVERS: ["cover.cellar_shade"],
+            },
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MAX_ROOM_RH_PCT: 62.0,
+                CONF_STANDBY_RELEASE_POLICY: "release_only",
+            },
         },
     )
     await hass.async_block_till_done()
@@ -345,10 +353,12 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
             CONF_SUBSTRATE_TYPE: "coco_rockwool",
             CONF_IRRIGATION_MODE: IRRIGATION_MODE_MOISTURE_AUTOPILOT,
             CONF_SOIL_MOISTURE_SENSOR: "sensor.z1_vwc",
-            CONF_INTERVAL_HOURS: 24,
-            CONF_PULSE_SECONDS: 12,
-            CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
-            CONF_DAILY_MAX_SECONDS: 180,
+            SECTION_IRRIGATION_SCHEDULE: {
+                CONF_INTERVAL_HOURS: 24,
+                CONF_PULSE_SECONDS: 12,
+                CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
+                CONF_DAILY_MAX_SECONDS: 180,
+            },
         },
     )
     await hass.async_block_till_done()
@@ -926,10 +936,12 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
                 CONF_IRRIGATION_ACTUATOR: z_act,
                 CONF_SUBSTRATE_TYPE: "standard_soil",
                 CONF_IRRIGATION_MODE: "interval",
-                CONF_INTERVAL_HOURS: 24,
-                CONF_PULSE_SECONDS: 15,
-                CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
-                CONF_DAILY_MAX_SECONDS: 120,
+                SECTION_IRRIGATION_SCHEDULE: {
+                    CONF_INTERVAL_HOURS: 24,
+                    CONF_PULSE_SECONDS: 15,
+                    CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
+                    CONF_DAILY_MAX_SECONDS: 120,
+                },
             },
         )
     await hass.async_block_till_done()
@@ -1005,9 +1017,13 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
             CONF_ROOM_NAME: "Cam Room",
             CONF_ROOM_TEMP_SENSORS: ["sensor.t1"],
             CONF_ROOM_HUMIDITY_SENSORS: ["sensor.h1"],
-            CONF_WINDOW_SENSORS: ["binary_sensor.cam_win"],
-            CONF_MAX_ROOM_RH_PCT: 62.0,
-            CONF_STANDBY_RELEASE_POLICY: "release_only",
+            SECTION_LUNG_ROOM_VENTILATION: {
+                CONF_WINDOW_SENSORS: ["binary_sensor.cam_win"],
+            },
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MAX_ROOM_RH_PCT: 62.0,
+                CONF_STANDBY_RELEASE_POLICY: "release_only",
+            },
         },
     )
     await hass.async_block_till_done()
@@ -1283,8 +1299,10 @@ async def test_drying_safe_run_lifecycle_and_export_run_data_service(
             CONF_ROOM_NAME: "Exp Room",
             CONF_ROOM_TEMP_SENSORS: ["sensor.exp_room_t"],
             CONF_ROOM_HUMIDITY_SENSORS: ["sensor.exp_room_h"],
-            CONF_MAX_ROOM_RH_PCT: 62.0,
-            CONF_STANDBY_RELEASE_POLICY: "release_only",
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MAX_ROOM_RH_PCT: 62.0,
+                CONF_STANDBY_RELEASE_POLICY: "release_only",
+            },
         },
     )
     irr_exp = await hass.config_entries.subentries.async_init(
@@ -1299,10 +1317,12 @@ async def test_drying_safe_run_lifecycle_and_export_run_data_service(
             CONF_SUBSTRATE_TYPE: "coco_rockwool",
             CONF_IRRIGATION_MODE: IRRIGATION_MODE_MOISTURE_AUTOPILOT,
             CONF_SOIL_MOISTURE_SENSOR: "sensor.exp_vwc",
-            CONF_INTERVAL_HOURS: 24,
-            CONF_PULSE_SECONDS: 10,
-            CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
-            CONF_DAILY_MAX_SECONDS: 180,
+            SECTION_IRRIGATION_SCHEDULE: {
+                CONF_INTERVAL_HOURS: 24,
+                CONF_PULSE_SECONDS: 10,
+                CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
+                CONF_DAILY_MAX_SECONDS: 180,
+            },
         },
     )
     await hass.async_block_till_done()

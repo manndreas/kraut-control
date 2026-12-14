@@ -528,14 +528,17 @@ async def test_diagnostics_redaction_csv_formula_safety_and_trv_hvac_modes(
     hass: HomeAssistant,
     tmp_path: Path,
 ) -> None:
-    """Verify camera_stream_url redaction, CSV formula escaping, unique filenames, & TRV hvac_modes."""
-    from custom_components.kraut_control.const import CONF_CAMERA_STREAM_URL, EXPORT_FORMAT_CSV
+    """Verify outdoor weather redaction, CSV formula escaping, unique filenames, & TRV hvac_modes."""
+    from custom_components.kraut_control.const import (
+        CONF_OUTDOOR_WEATHER_ENTITY,
+        EXPORT_FORMAT_CSV,
+    )
     from custom_components.kraut_control.diagnostics import async_get_config_entry_diagnostics
     from custom_components.kraut_control.export import async_save_export_file, format_export_csv
 
     hass.config.config_dir = str(tmp_path)
 
-    # 1) Diagnostics redacts camera_stream_url (e.g. RTSP credentials)
+    # 1) Diagnostics redacts outdoor_weather_entity (location-identifying reference)
     entry = MockConfigEntry(
         domain=DOMAIN,
         version=CONFIG_ENTRY_VERSION,
@@ -547,7 +550,7 @@ async def test_diagnostics_redaction_csv_formula_safety_and_trv_hvac_modes(
             CONF_HUMIDITY_SENSORS: ["sensor.h1"],
         },
         options={
-            CONF_CAMERA_STREAM_URL: "rtsp://admin:s3cr3t@192.168.1.50:554/stream1",
+            CONF_OUTDOOR_WEATHER_ENTITY: "weather.s3cr3t_hometown",
         },
         subentries_data=[
             {
@@ -568,7 +571,7 @@ async def test_diagnostics_redaction_csv_formula_safety_and_trv_hvac_modes(
     entry.add_to_hass(hass)
     diag = await async_get_config_entry_diagnostics(hass, entry)
     assert "s3cr3t" not in str(diag)
-    assert diag["entry"]["options"][CONF_CAMERA_STREAM_URL] == "**REDACTED**"
+    assert diag["entry"]["options"][CONF_OUTDOOR_WEATHER_ENTITY] == "**REDACTED**"
 
     # 2) Setup Advisor inspects room_climate hvac_modes: heat-only TRV does NOT count as cooling
     hass.states.async_set(

@@ -86,7 +86,13 @@ from custom_components.kraut_control.const import (
     CONF_TENT_DOOR_SENSOR,
     CONF_WINDOW_SENSORS,
     DOMAIN,
+    SECTION_IRRIGATION_SCHEDULE,
+    SECTION_LUNG_ROOM_APPLIANCES,
+    SECTION_LUNG_ROOM_LIMITS,
+    SECTION_LUNG_ROOM_VENTILATION,
     SECTION_POWER_AND_LUX,
+    SECTION_RECIPE_HUMIDITY_VPD,
+    SECTION_RECIPE_TEMPERATURES,
     SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_LUNG_ROOM,
     SUBENTRY_TYPE_PHASE_RECIPE,
@@ -483,14 +489,20 @@ async def test_multi_tent_shared_lung_room_custom_recipe_and_curing_jar_entities
             CONF_ROOM_NAME: "Shared Cellar",
             CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
             CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
-            CONF_WINDOW_SENSORS: ["binary_sensor.room_win"],
-            CONF_ROOM_VENTILATION_ENTITY: "fan.room_hrv",
-            CONF_ROOM_DEHUMIDIFIER: "humidifier.room_dehum",
-            CONF_ROOM_HUMIDIFIER: "humidifier.room_hum",
-            CONF_ROOM_CLIMATE: "climate.room_ac",
-            CONF_SHADING_COVERS: ["cover.room_shade"],
-            CONF_MAX_ROOM_RH_PCT: 60.0,
-            CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
+            SECTION_LUNG_ROOM_VENTILATION: {
+                CONF_WINDOW_SENSORS: ["binary_sensor.room_win"],
+                CONF_ROOM_VENTILATION_ENTITY: "fan.room_hrv",
+            },
+            SECTION_LUNG_ROOM_APPLIANCES: {
+                CONF_ROOM_DEHUMIDIFIER: "humidifier.room_dehum",
+                CONF_ROOM_HUMIDIFIER: "humidifier.room_hum",
+                CONF_ROOM_CLIMATE: "climate.room_ac",
+                CONF_SHADING_COVERS: ["cover.room_shade"],
+            },
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MAX_ROOM_RH_PCT: 60.0,
+                CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
+            },
         },
     )
     await hass.config_entries.subentries.async_configure(
@@ -530,14 +542,18 @@ async def test_multi_tent_shared_lung_room_custom_recipe_and_curing_jar_entities
             CONF_RECIPE_NAME: "Lotus Cool Finish",
             CONF_BASE_PHASE: "late_flower",
             CONF_PHOTOPERIOD_HOURS_ON: 11.5,
-            CONF_DAY_TEMP_LOW_C: 20.0,
-            CONF_DAY_TEMP_HIGH_C: 22.5,
-            CONF_NIGHT_TEMP_LOW_C: 17.0,
-            CONF_NIGHT_TEMP_HIGH_C: 19.0,
-            CONF_TARGET_RH_LOW_PCT: 42.0,
-            CONF_TARGET_RH_HIGH_PCT: 48.0,
-            CONF_TARGET_VPD_LOW_KPA: 1.3,
-            CONF_TARGET_VPD_HIGH_KPA: 1.55,
+            SECTION_RECIPE_TEMPERATURES: {
+                CONF_DAY_TEMP_LOW_C: 20.0,
+                CONF_DAY_TEMP_HIGH_C: 22.5,
+                CONF_NIGHT_TEMP_LOW_C: 17.0,
+                CONF_NIGHT_TEMP_HIGH_C: 19.0,
+            },
+            SECTION_RECIPE_HUMIDITY_VPD: {
+                CONF_TARGET_RH_LOW_PCT: 42.0,
+                CONF_TARGET_RH_HIGH_PCT: 48.0,
+                CONF_TARGET_VPD_LOW_KPA: 1.3,
+                CONF_TARGET_VPD_HIGH_KPA: 1.55,
+            },
         },
     )
     await hass.async_block_till_done()
@@ -699,14 +715,18 @@ async def test_autoflower_recipe_hours_multi_phase_flower_days_and_shared_climat
             CONF_RECIPE_NAME: "Auto 20h Boost",
             CONF_BASE_PHASE: "early_flower",
             CONF_PHOTOPERIOD_HOURS_ON: 20.0,
-            CONF_DAY_TEMP_LOW_C: 24.0,
-            CONF_DAY_TEMP_HIGH_C: 26.0,
-            CONF_NIGHT_TEMP_LOW_C: 20.0,
-            CONF_NIGHT_TEMP_HIGH_C: 22.0,
-            CONF_TARGET_RH_LOW_PCT: 48.0,
-            CONF_TARGET_RH_HIGH_PCT: 54.0,
-            CONF_TARGET_VPD_LOW_KPA: 1.1,
-            CONF_TARGET_VPD_HIGH_KPA: 1.4,
+            SECTION_RECIPE_TEMPERATURES: {
+                CONF_DAY_TEMP_LOW_C: 24.0,
+                CONF_DAY_TEMP_HIGH_C: 26.0,
+                CONF_NIGHT_TEMP_LOW_C: 20.0,
+                CONF_NIGHT_TEMP_HIGH_C: 22.0,
+            },
+            SECTION_RECIPE_HUMIDITY_VPD: {
+                CONF_TARGET_RH_LOW_PCT: 48.0,
+                CONF_TARGET_RH_HIGH_PCT: 54.0,
+                CONF_TARGET_VPD_LOW_KPA: 1.1,
+                CONF_TARGET_VPD_HIGH_KPA: 1.4,
+            },
         },
     )
     await hass.async_block_till_done()
@@ -821,9 +841,13 @@ async def test_fahrenheit_sensors_standalone_power_resume_room_holds_and_flower_
             CONF_ROOM_NAME: "Imperial Room",
             CONF_ROOM_TEMP_SENSORS: ["sensor.k_room_t"],
             CONF_ROOM_HUMIDITY_SENSORS: ["sensor.k_room_h"],
-            CONF_ROOM_DEHUMIDIFIER: "humidifier.room_dehum_f",
-            CONF_MAX_ROOM_RH_PCT: 60.0,
-            CONF_STANDBY_RELEASE_POLICY: "release_only",
+            SECTION_LUNG_ROOM_APPLIANCES: {
+                CONF_ROOM_DEHUMIDIFIER: "humidifier.room_dehum_f",
+            },
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MAX_ROOM_RH_PCT: 60.0,
+                CONF_STANDBY_RELEASE_POLICY: "release_only",
+            },
         },
     )
     await hass.async_block_till_done()
@@ -981,10 +1005,12 @@ async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hol
                 CONF_IRRIGATION_ACTUATOR: "switch.ext_pump",
                 CONF_SUBSTRATE_TYPE: "standard_soil",
                 CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
-                CONF_INTERVAL_HOURS: 24,
-                CONF_PULSE_SECONDS: 20,
-                CONF_MAX_PULSE_WATCHDOG_SECONDS: 60,
-                CONF_DAILY_MAX_SECONDS: 180,
+                SECTION_IRRIGATION_SCHEDULE: {
+                    CONF_INTERVAL_HOURS: 24,
+                    CONF_PULSE_SECONDS: 20,
+                    CONF_MAX_PULSE_WATCHDOG_SECONDS: 60,
+                    CONF_DAILY_MAX_SECONDS: 180,
+                },
             },
         )
         await hass.async_block_till_done()
@@ -999,9 +1025,13 @@ async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hol
             CONF_ROOM_NAME: "Shadow Room",
             CONF_ROOM_TEMP_SENSORS: ["sensor.adv_rt"],
             CONF_ROOM_HUMIDITY_SENSORS: ["sensor.adv_rh"],
-            CONF_ROOM_VENTILATION_ENTITY: "select.adv_hrv",
-            CONF_MAX_ROOM_RH_PCT: 62.0,
-            CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
+            SECTION_LUNG_ROOM_VENTILATION: {
+                CONF_ROOM_VENTILATION_ENTITY: "select.adv_hrv",
+            },
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MAX_ROOM_RH_PCT: 62.0,
+                CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
+            },
         },
     )
     await hass.config_entries.subentries.async_configure(
@@ -1300,10 +1330,12 @@ async def test_service_failure_isolation_priority_order_delayed_save_and_lung_ro
             CONF_IRRIGATION_ACTUATOR: "valve.iso_bed",
             CONF_SUBSTRATE_TYPE: "standard_soil",
             CONF_IRRIGATION_MODE: "interval",
-            CONF_INTERVAL_HOURS: 24,
-            CONF_PULSE_SECONDS: 30,
-            CONF_MAX_PULSE_WATCHDOG_SECONDS: 60,
-            CONF_DAILY_MAX_SECONDS: 120,
+            SECTION_IRRIGATION_SCHEDULE: {
+                CONF_INTERVAL_HOURS: 24,
+                CONF_PULSE_SECONDS: 30,
+                CONF_MAX_PULSE_WATCHDOG_SECONDS: 60,
+                CONF_DAILY_MAX_SECONDS: 120,
+            },
         },
     )
     lr_a = await hass.config_entries.subentries.async_init(
@@ -1316,8 +1348,12 @@ async def test_service_failure_isolation_priority_order_delayed_save_and_lung_ro
             CONF_ROOM_NAME: "Conflict Room",
             CONF_ROOM_TEMP_SENSORS: ["sensor.iso_rt"],
             CONF_ROOM_HUMIDITY_SENSORS: ["sensor.iso_rh"],
-            CONF_ROOM_DEHUMIDIFIER: "switch.room_bad_dehum",
-            CONF_MAX_ROOM_RH_PCT: 62.0,
+            SECTION_LUNG_ROOM_APPLIANCES: {
+                CONF_ROOM_DEHUMIDIFIER: "switch.room_bad_dehum",
+            },
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MAX_ROOM_RH_PCT: 62.0,
+            },
         },
     )
     await hass.async_block_till_done()
@@ -1416,8 +1452,12 @@ async def test_service_failure_isolation_priority_order_delayed_save_and_lung_ro
             CONF_ROOM_NAME: "Conflict Room",
             CONF_ROOM_TEMP_SENSORS: ["sensor.iso_rt"],
             CONF_ROOM_HUMIDITY_SENSORS: ["sensor.iso_rh"],
-            CONF_ROOM_DEHUMIDIFIER: "switch.room_other_dehum",
-            CONF_MAX_ROOM_RH_PCT: 62.0,
+            SECTION_LUNG_ROOM_APPLIANCES: {
+                CONF_ROOM_DEHUMIDIFIER: "switch.room_other_dehum",
+            },
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MAX_ROOM_RH_PCT: 62.0,
+            },
         },
     )
     await hass.async_block_till_done()

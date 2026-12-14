@@ -83,12 +83,6 @@
         "auto": "Automatisch (periodische Standbilder — geringe Bandbreite)",
         "live": "Live-Stream (nutzt Home Assistant WebRTC / go2rtc)"
       }
-    },
-    "camera_card_type": {
-      "options": {
-        "picture_entity": "Standard-Kamera-Karte von Home Assistant (picture-entity)",
-        "webrtc_camera": "AlexxIT WebRTC-Karte (custom:webrtc-camera, erfordert Marketplace-Karte)"
-      }
     }
   },
   "config": {
@@ -211,7 +205,7 @@
         "menu_options": {
           "tuning": "Regelung, Blatt-VPD & Nachtruhe",
           "auxiliary_sensors": "Optionale Zusatzsensoren",
-          "camera": "Kamera, WebRTC & Zeitraffer",
+          "camera": "Kamera & Zeitraffer",
           "manage_run": "Grow-Durchgang verwalten (Abschließen / Neu starten)"
         }
       },
@@ -328,21 +322,17 @@
         }
       },
       "camera": {
-        "title": "Kamera, WebRTC & Zeitraffer",
-        "description": "Optionale Zelt-Kamera, Live-WebRTC-Stream, tägliche Lichtphasen-Snapshots und Zeitraffer-GIFs für Grow-Reports einrichten.",
+        "title": "Kamera & Zeitraffer",
+        "description": "Optionale native Home-Assistant-Zeltkamera (inkl. Live-WebRTC/go2rtc-Ansicht), tägliche Lichtphasen-Snapshots und Zeitraffer-GIFs für Grow-Reports einrichten.",
         "data": {
           "tent_camera": "Zelt-Kamera oder Snapshot-Bild",
           "camera_view": "Dashboard-Kameraansicht",
-          "camera_card_type": "Dashboard-Kamerakarten-Typ",
-          "camera_stream_url": "WebRTC-Stream-URL oder go2rtc-Streamname (optional)",
           "camera_snapshots_per_day": "Tägliche Report-Snapshots (JPEG)",
           "camera_timelapse_gif": "Zeitraffer-GIF für Grow-Reports erstellen"
         },
         "data_description": {
-          "tent_camera": "Erscheint direkt im KrautControl-Dashboard. Wichtig: IR-Nachtsicht-LEDs der Kamera bei photoperiodischer Blüte deaktivieren (Störlichtschutz)!",
-          "camera_view": "Automatisch zeigt periodische Standbilder; Live startet Home Assistants nativen WebRTC/go2rtc-Stream in der Zeltansicht.",
-          "camera_card_type": "Nutzt standardmäßig die eingebaute picture-entity-Karte oder optional AlexxITs custom:webrtc-camera (falls über den Home Assistant Marketplace installiert).",
-          "camera_stream_url": "Optionale RTSP-URL oder go2rtc-Streamname für die AlexxIT-WebRTC-Karte (leer lassen, um die verknüpfte Kamera-Entität zu nutzen).",
+          "tent_camera": "Erscheint direkt im KrautControl-Dashboard als native picture-entity-Karte. Wichtig: IR-Nachtsicht-LEDs der Kamera bei photoperiodischer Blüte deaktivieren (Störlichtschutz)!",
+          "camera_view": "Automatisch zeigt periodische Standbilder; Live startet Home Assistants eingebauten WebRTC/go2rtc-Stream in der Zeltansicht.",
           "camera_snapshots_per_day": "Nimmt automatisch JPEG-Fotos ausschließlich während der Lichtphase auf (nie in der Dunkelphase) und bindet sie in Grow-Reports unter config/kraut_control_exports/ ein.",
           "camera_timelapse_gif": "Erstellt beim Export eines Grow-Reports automatisch ein animiertes Zeitraffer-GIF aus den gesammelten JPEG-Snapshots (ab mindestens 2 Fotos)."
         }
@@ -414,42 +404,66 @@
           "data": {
             "room_name": "Raumname",
             "room_temp_sensors": "Raum-Temperatursensor(en)",
-            "room_humidity_sensors": "Raum-Luftfeuchtesensor(en)",
-            "window_sensors": "Fenster- / Türkontaktsensor(en)",
-            "window_open_delay_seconds": "Entprellzeit für Fenster- / Türkontakt",
-            "room_ventilation_entity": "Raumlüftung (Lüfter, Drehzahl-Entität oder Meltem-Schnellmodus)",
-            "room_extract_fan": "Zweiter Abluftventilator im Raum (optional)",
-            "room_dehumidifier": "Raum-Luftentfeuchter",
-            "room_humidifier": "Raum-Luftbefeuchter",
-            "room_climate": "Raumheizung / Klimaanlage",
-            "shading_covers": "Fenster-Beschattung / Rollläden",
-            "max_room_rh_pct": "Raum-Schimmelschutzgrenze (max. RLF)",
-            "min_room_temp_c": "Minimale Raum-Komforttemperatur",
-            "max_room_temp_c": "Maximale Raum-Komforttemperatur",
-            "standby_release_policy": "Verhalten im Standby",
-            "min_room_ventilation_pct": "Minimale Raumlüftungs-Geschwindigkeit",
-            "max_room_ventilation_pct": "Maximale Raumlüftungs-Geschwindigkeit"
+            "room_humidity_sensors": "Raum-Luftfeuchtesensor(en)"
           },
           "data_description": {
             "room_name": "Name des Aufstellraums (z. B. Keller oder Arbeitszimmer).",
             "room_temp_sensors": "Ein oder mehrere Temperatursensoren im Aufstellraum.",
-            "room_humidity_sensors": "Ein oder mehrere Luftfeuchtesensoren im Aufstellraum.",
-            "window_sensors": "Pausiert Raumheizung, Klimaanlage und Befeuchtung bei dauerhaft geöffnetem Fenster oder geöffneter Tür.",
-            "window_open_delay_seconds": "Sekunden, die ein Fenster oder eine Zimmertür offen bleiben muss, bevor Raumgeräte pausieren (verhindert Schalten beim kurzen Durchgehen).",
-            "room_ventilation_entity": "Primärer Raumlüfter, Drehzahl-Entität oder Meltem-Schnellmodus-Auswahl.",
-            "room_extract_fan": "Optionaler zweiter Lüfter für getrennte Zu-/Abluftgeräte.",
-            "room_dehumidifier": "Schaltsteckdose oder Entfeuchter-Entität im Aufstellraum.",
-            "room_humidifier": "Luftbefeuchter zur Konditionierung der Ansaugluft.",
-            "room_climate": "Heizkörperthermostat, Raumheizung oder Split-Klimagerät.",
-            "shading_covers": "Rollläden zum automatischen Hitzeschutz bei starker Sommersonne.",
-            "max_room_rh_pct": "Strikte Feuchteobergrenze zum Schutz von Wänden und Bausubstanz vor Schimmel.",
-            "min_room_temp_c": "Komfort-Untergrenze (z. B. 20 °C im Schlafzimmer): KrautControl kühlt nicht darunter und zieht keine kältere Außenluft für P3-Kühlung/Entfeuchtung an.",
-            "max_room_temp_c": "Komfort-Obergrenze (z. B. 22 °C im Schlafzimmer): KrautControl heizt den Raum nicht aktiv über diese Grenze auf.",
-            "standby_release_policy": "Aktion für geteilte Raumgeräte, sobald alle Zelte im Raum im Standby sind.",
-            "min_room_ventilation_pct": "Hygienische KWL-Grundlüftung, die selbst beim Drosseln für Befeuchtung erhalten bleibt (0 % erlaubt komplettes Abschalten).",
-            "max_room_ventilation_pct": "Komfort-/Geräuschgrenze für P3-Raumlüftungs-Schübe (P1-Schimmelalarme dürfen weiterhin bis 100 % übersteuern)."
+            "room_humidity_sensors": "Ein oder mehrere Luftfeuchtesensoren im Aufstellraum."
           },
           "sections": {
+            "lung_room_ventilation": {
+              "name": "Raumlüftung (KWL) & Fensterkontakte",
+              "description": "Optionale Wohnraumlüftung/KWL, zweiter Abluftventilator und Fenster-/Türkontakte zum Pausieren aktiver Raumklimatisierung.",
+              "data": {
+                "room_ventilation_entity": "Raumlüftung (Lüfter, Drehzahl-Entität oder Meltem-Schnellmodus)",
+                "room_extract_fan": "Zweiter Abluftventilator im Raum (optional)",
+                "window_sensors": "Fenster- / Türkontaktsensor(en)",
+                "window_open_delay_seconds": "Entprellzeit für Fenster- / Türkontakt"
+              },
+              "data_description": {
+                "room_ventilation_entity": "Primärer Raumlüfter, Drehzahl-Entität oder Meltem-Schnellmodus-Auswahl.",
+                "room_extract_fan": "Optionaler zweiter Lüfter für getrennte Zu-/Abluftgeräte.",
+                "window_sensors": "Pausiert Raumheizung, Klimaanlage und Befeuchtung bei dauerhaft geöffnetem Fenster oder geöffneter Tür.",
+                "window_open_delay_seconds": "Sekunden, die ein Fenster oder eine Zimmertür offen bleiben muss, bevor Raumgeräte pausieren (verhindert Schalten beim kurzen Durchgehen)."
+              }
+            },
+            "lung_room_appliances": {
+              "name": "Raum-Klimageräte & Beschattung",
+              "description": "Optionaler Raum-Entfeuchter, -Befeuchter, Heizung/Klimaanlage und Rollläden zur Vorkonditionierung des Aufstellraums.",
+              "data": {
+                "room_dehumidifier": "Raum-Luftentfeuchter",
+                "room_humidifier": "Raum-Luftbefeuchter",
+                "room_climate": "Raumheizung / Klimaanlage",
+                "shading_covers": "Fenster-Beschattung / Rollläden"
+              },
+              "data_description": {
+                "room_dehumidifier": "Schaltsteckdose oder Entfeuchter-Entität im Aufstellraum.",
+                "room_humidifier": "Luftbefeuchter zur Konditionierung der Ansaugluft.",
+                "room_climate": "Heizkörperthermostat, Raumheizung oder Split-Klimagerät.",
+                "shading_covers": "Rollläden zum automatischen Hitzeschutz bei starker Sommersonne."
+              }
+            },
+            "lung_room_limits": {
+              "name": "Komfort-, Schimmel- & Lüftungsgrenzen",
+              "description": "Grenzwerte für Raum-Schimmelschutz, Wohnkomfort-Temperatur, KWL-Drehzahlbereich und Standby-Verhalten.",
+              "data": {
+                "max_room_rh_pct": "Raum-Schimmelschutzgrenze (max. RLF)",
+                "min_room_temp_c": "Minimale Raum-Komforttemperatur",
+                "max_room_temp_c": "Maximale Raum-Komforttemperatur",
+                "min_room_ventilation_pct": "Minimale Raumlüftungs-Geschwindigkeit",
+                "max_room_ventilation_pct": "Maximale Raumlüftungs-Geschwindigkeit",
+                "standby_release_policy": "Verhalten im Standby"
+              },
+              "data_description": {
+                "max_room_rh_pct": "Strikte Feuchteobergrenze zum Schutz von Wänden und Bausubstanz vor Schimmel.",
+                "min_room_temp_c": "Komfort-Untergrenze (z. B. 20 °C im Schlafzimmer): KrautControl kühlt nicht darunter und zieht keine kältere Außenluft für P3-Kühlung/Entfeuchtung an.",
+                "max_room_temp_c": "Komfort-Obergrenze (z. B. 22 °C im Schlafzimmer): KrautControl heizt den Raum nicht aktiv über diese Grenze auf.",
+                "min_room_ventilation_pct": "Hygienische KWL-Grundlüftung, die selbst beim Drosseln für Befeuchtung erhalten bleibt (0 % erlaubt komplettes Abschalten).",
+                "max_room_ventilation_pct": "Komfort-/Geräuschgrenze für P3-Raumlüftungs-Schübe (P1-Schimmelalarme dürfen weiterhin bis 100 % übersteuern).",
+                "standby_release_policy": "Aktion für geteilte Raumgeräte, sobald alle Zelte im Raum im Standby sind."
+              }
+            },
             "lung_room_quiet_hours": {
               "name": "Lung-Room-Nachtruhe",
               "description": "Optionale Nacht-Ruhezeit: begrenzt P3-Raumlüftung, pausiert optional laute Raum-Klimageräte und unterdrückt automatische Rollo-Fahrten (P1-Schimmelschutz übersteuert stets).",
@@ -476,42 +490,66 @@
           "data": {
             "room_name": "Raumname",
             "room_temp_sensors": "Raum-Temperatursensor(en)",
-            "room_humidity_sensors": "Raum-Luftfeuchtesensor(en)",
-            "window_sensors": "Fenster- / Türkontaktsensor(en)",
-            "window_open_delay_seconds": "Entprellzeit für Fenster- / Türkontakt",
-            "room_ventilation_entity": "Raumlüftung (Lüfter, Drehzahl-Entität oder Meltem-Schnellmodus)",
-            "room_extract_fan": "Zweiter Abluftventilator im Raum (optional)",
-            "room_dehumidifier": "Raum-Luftentfeuchter",
-            "room_humidifier": "Raum-Luftbefeuchter",
-            "room_climate": "Raumheizung / Klimaanlage",
-            "shading_covers": "Fenster-Beschattung / Rollläden",
-            "max_room_rh_pct": "Raum-Schimmelschutzgrenze (max. RLF)",
-            "min_room_temp_c": "Minimale Raum-Komforttemperatur",
-            "max_room_temp_c": "Maximale Raum-Komforttemperatur",
-            "standby_release_policy": "Verhalten im Standby",
-            "min_room_ventilation_pct": "Minimale Raumlüftungs-Geschwindigkeit",
-            "max_room_ventilation_pct": "Maximale Raumlüftungs-Geschwindigkeit"
+            "room_humidity_sensors": "Raum-Luftfeuchtesensor(en)"
           },
           "data_description": {
             "room_name": "Name des Aufstellraums (z. B. Keller oder Arbeitszimmer).",
             "room_temp_sensors": "Ein oder mehrere Temperatursensoren im Aufstellraum.",
-            "room_humidity_sensors": "Ein oder mehrere Luftfeuchtesensoren im Aufstellraum.",
-            "window_sensors": "Pausiert Raumheizung, Klimaanlage und Befeuchtung bei dauerhaft geöffnetem Fenster oder geöffneter Tür.",
-            "window_open_delay_seconds": "Sekunden, die ein Fenster oder eine Zimmertür offen bleiben muss, bevor Raumgeräte pausieren (verhindert Schalten beim kurzen Durchgehen).",
-            "room_ventilation_entity": "Primärer Raumlüfter, Drehzahl-Entität oder Meltem-Schnellmodus-Auswahl.",
-            "room_extract_fan": "Optionaler zweiter Lüfter für getrennte Zu-/Abluftgeräte.",
-            "room_dehumidifier": "Schaltsteckdose oder Entfeuchter-Entität im Aufstellraum.",
-            "room_humidifier": "Luftbefeuchter zur Konditionierung der Ansaugluft.",
-            "room_climate": "Heizkörperthermostat, Raumheizung oder Split-Klimagerät.",
-            "shading_covers": "Rollläden zum automatischen Hitzeschutz bei starker Sommersonne.",
-            "max_room_rh_pct": "Strikte Feuchteobergrenze zum Schutz von Wänden und Bausubstanz vor Schimmel.",
-            "min_room_temp_c": "Komfort-Untergrenze (z. B. 20 °C im Schlafzimmer): KrautControl kühlt nicht darunter und zieht keine kältere Außenluft für P3-Kühlung/Entfeuchtung an.",
-            "max_room_temp_c": "Komfort-Obergrenze (z. B. 22 °C im Schlafzimmer): KrautControl heizt den Raum nicht aktiv über diese Grenze auf.",
-            "standby_release_policy": "Aktion für geteilte Raumgeräte, sobald alle Zelte im Raum im Standby sind.",
-            "min_room_ventilation_pct": "Hygienische KWL-Grundlüftung, die selbst beim Drosseln für Befeuchtung erhalten bleibt (0 % erlaubt komplettes Abschalten).",
-            "max_room_ventilation_pct": "Komfort-/Geräuschgrenze für P3-Raumlüftungs-Schübe (P1-Schimmelalarme dürfen weiterhin bis 100 % übersteuern)."
+            "room_humidity_sensors": "Ein oder mehrere Luftfeuchtesensoren im Aufstellraum."
           },
           "sections": {
+            "lung_room_ventilation": {
+              "name": "Raumlüftung (KWL) & Fensterkontakte",
+              "description": "Optionale Wohnraumlüftung/KWL, zweiter Abluftventilator und Fenster-/Türkontakte zum Pausieren aktiver Raumklimatisierung.",
+              "data": {
+                "room_ventilation_entity": "Raumlüftung (Lüfter, Drehzahl-Entität oder Meltem-Schnellmodus)",
+                "room_extract_fan": "Zweiter Abluftventilator im Raum (optional)",
+                "window_sensors": "Fenster- / Türkontaktsensor(en)",
+                "window_open_delay_seconds": "Entprellzeit für Fenster- / Türkontakt"
+              },
+              "data_description": {
+                "room_ventilation_entity": "Primärer Raumlüfter, Drehzahl-Entität oder Meltem-Schnellmodus-Auswahl.",
+                "room_extract_fan": "Optionaler zweiter Lüfter für getrennte Zu-/Abluftgeräte.",
+                "window_sensors": "Pausiert Raumheizung, Klimaanlage und Befeuchtung bei dauerhaft geöffnetem Fenster oder geöffneter Tür.",
+                "window_open_delay_seconds": "Sekunden, die ein Fenster oder eine Zimmertür offen bleiben muss, bevor Raumgeräte pausieren (verhindert Schalten beim kurzen Durchgehen)."
+              }
+            },
+            "lung_room_appliances": {
+              "name": "Raum-Klimageräte & Beschattung",
+              "description": "Optionaler Raum-Entfeuchter, -Befeuchter, Heizung/Klimaanlage und Rollläden zur Vorkonditionierung des Aufstellraums.",
+              "data": {
+                "room_dehumidifier": "Raum-Luftentfeuchter",
+                "room_humidifier": "Raum-Luftbefeuchter",
+                "room_climate": "Raumheizung / Klimaanlage",
+                "shading_covers": "Fenster-Beschattung / Rollläden"
+              },
+              "data_description": {
+                "room_dehumidifier": "Schaltsteckdose oder Entfeuchter-Entität im Aufstellraum.",
+                "room_humidifier": "Luftbefeuchter zur Konditionierung der Ansaugluft.",
+                "room_climate": "Heizkörperthermostat, Raumheizung oder Split-Klimagerät.",
+                "shading_covers": "Rollläden zum automatischen Hitzeschutz bei starker Sommersonne."
+              }
+            },
+            "lung_room_limits": {
+              "name": "Komfort-, Schimmel- & Lüftungsgrenzen",
+              "description": "Grenzwerte für Raum-Schimmelschutz, Wohnkomfort-Temperatur, KWL-Drehzahlbereich und Standby-Verhalten.",
+              "data": {
+                "max_room_rh_pct": "Raum-Schimmelschutzgrenze (max. RLF)",
+                "min_room_temp_c": "Minimale Raum-Komforttemperatur",
+                "max_room_temp_c": "Maximale Raum-Komforttemperatur",
+                "min_room_ventilation_pct": "Minimale Raumlüftungs-Geschwindigkeit",
+                "max_room_ventilation_pct": "Maximale Raumlüftungs-Geschwindigkeit",
+                "standby_release_policy": "Verhalten im Standby"
+              },
+              "data_description": {
+                "max_room_rh_pct": "Strikte Feuchteobergrenze zum Schutz von Wänden und Bausubstanz vor Schimmel.",
+                "min_room_temp_c": "Komfort-Untergrenze (z. B. 20 °C im Schlafzimmer): KrautControl kühlt nicht darunter und zieht keine kältere Außenluft für P3-Kühlung/Entfeuchtung an.",
+                "max_room_temp_c": "Komfort-Obergrenze (z. B. 22 °C im Schlafzimmer): KrautControl heizt den Raum nicht aktiv über diese Grenze auf.",
+                "min_room_ventilation_pct": "Hygienische KWL-Grundlüftung, die selbst beim Drosseln für Befeuchtung erhalten bleibt (0 % erlaubt komplettes Abschalten).",
+                "max_room_ventilation_pct": "Komfort-/Geräuschgrenze für P3-Raumlüftungs-Schübe (P1-Schimmelalarme dürfen weiterhin bis 100 % übersteuern).",
+                "standby_release_policy": "Aktion für geteilte Raumgeräte, sobald alle Zelte im Raum im Standby sind."
+              }
+            },
             "lung_room_quiet_hours": {
               "name": "Lung-Room-Nachtruhe",
               "description": "Optionale Nacht-Ruhezeit: begrenzt P3-Raumlüftung, pausiert optional laute Raum-Klimageräte und unterdrückt automatische Rollo-Fahrten (P1-Schimmelschutz übersteuert stets).",
@@ -570,32 +608,50 @@
             "irrigation_actuator": "Pumpenschalter oder Magnetventil",
             "substrate_type": "Substrat-Profil",
             "irrigation_mode": "Bewässerungsmodus",
-            "soil_moisture_sensor": "Bodenfeuchtesensor (VWC %)",
-            "interval_hours": "Bewässerungsintervall",
-            "pulse_seconds": "Dauer pro Einzelimpuls",
-            "max_pulse_watchdog_seconds": "Maximaler Impuls-Watchdog",
-            "daily_max_seconds": "Tägliches Maximal-Zeitlimit",
-            "reservoir_empty_sensor": "Füllstandssensor / Schwimmerschalter",
-            "pump_power_sensor": "Leistungssensor (Pumpe)",
-            "ec_sensor": "Tank- / Substrat-EC-Sensor",
-            "ph_sensor": "Tank-pH-Sensor",
-            "water_temp_sensor": "Tank-Wassertemperatursensor"
+            "soil_moisture_sensor": "Bodenfeuchtesensor (VWC %)"
           },
           "data_description": {
             "zone_name": "Anzeigename dieser Bewässerungszone (z. B. Hauptbeet oder Topf 1).",
             "irrigation_actuator": "Schalter- oder Ventil-Entität für die Wasserzufuhr.",
             "substrate_type": "Wählt passende Dryback-Grenzen und Einweichpausen für Erde, Living Soil oder Kokos.",
             "irrigation_mode": "Intervall gießt zeitgesteuert am Pflanzentag; Bodenfeuchte-Autopilot nutzt Pulse & Soak.",
-            "soil_moisture_sensor": "Pflichtfeld für Bodenfeuchte-Autopilot und die geschlossene ΔVWC-Plausibilitätsprüfung.",
-            "interval_hours": "Stunden zwischen zwei Bewässerungen im Intervall-Modus.",
-            "pulse_seconds": "Laufzeit eines einzelnen Gießimpulses vor der Einweichpause.",
-            "max_pulse_watchdog_seconds": "Harte Sicherheitsabschaltung pro Impuls (muss >= Impulsdauer sein).",
-            "daily_max_seconds": "Neustartsicheres Tageslimit der Pumpenlaufzeit gegen Überflutung.",
-            "reservoir_empty_sensor": "Optionaler Schwimmerschalter zum Trockenlaufschutz der Pumpe.",
-            "pump_power_sensor": "Optionaler Zwischenstecker-Leistungssensor zum Trockenlaufschutz der Pumpe (< 3 W nach 5 s) und zur kWh-Zählung.",
-            "ec_sensor": "Optionaler EC-Sensor zur Überwachung der Nährlösung.",
-            "ph_sensor": "Optionaler pH-Sensor für Drift-Warnungen im Tank.",
-            "water_temp_sensor": "Optionaler Wassertemperatursensor zum Schutz des Sauerstoffgehalts an den Wurzeln."
+            "soil_moisture_sensor": "Pflichtfeld für Bodenfeuchte-Autopilot und die geschlossene ΔVWC-Plausibilitätsprüfung."
+          },
+          "sections": {
+            "irrigation_schedule": {
+              "name": "Zeitplan & Flutschutz-Watchdogs",
+              "description": "Impulsdauer sowie verbindliche Sicherheitslimits gegen hängende Ventile und Überflutung.",
+              "data": {
+                "interval_hours": "Bewässerungsintervall",
+                "pulse_seconds": "Dauer pro Einzelimpuls",
+                "max_pulse_watchdog_seconds": "Maximaler Impuls-Watchdog",
+                "daily_max_seconds": "Tägliches Maximal-Zeitlimit"
+              },
+              "data_description": {
+                "interval_hours": "Stunden zwischen zwei Bewässerungen im Intervall-Modus.",
+                "pulse_seconds": "Laufzeit eines einzelnen Gießimpulses vor der Einweichpause.",
+                "max_pulse_watchdog_seconds": "Harte Sicherheitsabschaltung pro Impuls (muss >= Impulsdauer sein).",
+                "daily_max_seconds": "Neustartsicheres Tageslimit der Pumpenlaufzeit gegen Überflutung."
+              }
+            },
+            "irrigation_sensors": {
+              "name": "Tank-, Pumpen- & Nährlösungs-Sensoren",
+              "description": "Optionale Trockenlaufschutz-Sonden sowie EC-, pH- und Wassertemperatursensoren.",
+              "data": {
+                "reservoir_empty_sensor": "Füllstandssensor / Schwimmerschalter",
+                "pump_power_sensor": "Leistungssensor (Pumpe)",
+                "ec_sensor": "Tank- / Substrat-EC-Sensor",
+                "ph_sensor": "Tank-pH-Sensor",
+                "water_temp_sensor": "Tank-Wassertemperatursensor"
+              },
+              "data_description": {
+                "reservoir_empty_sensor": "Optionaler Schwimmerschalter zum Trockenlaufschutz der Pumpe.",
+                "pump_power_sensor": "Optionaler Zwischenstecker-Leistungssensor zum Trockenlaufschutz der Pumpe (< 3 W nach 5 s) und zur kWh-Zählung.",
+                "ec_sensor": "Optionaler EC-Sensor zur Überwachung der Nährlösung.",
+                "ph_sensor": "Optionaler pH-Sensor für Drift-Warnungen im Tank.",
+                "water_temp_sensor": "Optionaler Wassertemperatursensor zum Schutz des Sauerstoffgehalts an den Wurzeln."
+              }
+            }
           }
         },
         "reconfigure": {
@@ -606,32 +662,50 @@
             "irrigation_actuator": "Pumpenschalter oder Magnetventil",
             "substrate_type": "Substrat-Profil",
             "irrigation_mode": "Bewässerungsmodus",
-            "soil_moisture_sensor": "Bodenfeuchtesensor (VWC %)",
-            "interval_hours": "Bewässerungsintervall",
-            "pulse_seconds": "Dauer pro Einzelimpuls",
-            "max_pulse_watchdog_seconds": "Maximaler Impuls-Watchdog",
-            "daily_max_seconds": "Tägliches Maximal-Zeitlimit",
-            "reservoir_empty_sensor": "Füllstandssensor / Schwimmerschalter",
-            "pump_power_sensor": "Leistungssensor (Pumpe)",
-            "ec_sensor": "Tank- / Substrat-EC-Sensor",
-            "ph_sensor": "Tank-pH-Sensor",
-            "water_temp_sensor": "Tank-Wassertemperatursensor"
+            "soil_moisture_sensor": "Bodenfeuchtesensor (VWC %)"
           },
           "data_description": {
             "zone_name": "Anzeigename dieser Bewässerungszone (z. B. Hauptbeet oder Topf 1).",
             "irrigation_actuator": "Schalter- oder Ventil-Entität für die Wasserzufuhr.",
             "substrate_type": "Wählt passende Dryback-Grenzen und Einweichpausen für Erde, Living Soil oder Kokos.",
             "irrigation_mode": "Intervall gießt zeitgesteuert am Pflanzentag; Bodenfeuchte-Autopilot nutzt Pulse & Soak.",
-            "soil_moisture_sensor": "Pflichtfeld für Bodenfeuchte-Autopilot und die geschlossene ΔVWC-Plausibilitätsprüfung.",
-            "interval_hours": "Stunden zwischen zwei Bewässerungen im Intervall-Modus.",
-            "pulse_seconds": "Laufzeit eines einzelnen Gießimpulses vor der Einweichpause.",
-            "max_pulse_watchdog_seconds": "Harte Sicherheitsabschaltung pro Impuls (muss >= Impulsdauer sein).",
-            "daily_max_seconds": "Neustartsicheres Tageslimit der Pumpenlaufzeit gegen Überflutung.",
-            "reservoir_empty_sensor": "Optionaler Schwimmerschalter zum Trockenlaufschutz der Pumpe.",
-            "pump_power_sensor": "Optionaler Zwischenstecker-Leistungssensor zum Trockenlaufschutz der Pumpe (< 3 W nach 5 s) und zur kWh-Zählung.",
-            "ec_sensor": "Optionaler EC-Sensor zur Überwachung der Nährlösung.",
-            "ph_sensor": "Optionaler pH-Sensor für Drift-Warnungen im Tank.",
-            "water_temp_sensor": "Optionaler Wassertemperatursensor zum Schutz des Sauerstoffgehalts an den Wurzeln."
+            "soil_moisture_sensor": "Pflichtfeld für Bodenfeuchte-Autopilot und die geschlossene ΔVWC-Plausibilitätsprüfung."
+          },
+          "sections": {
+            "irrigation_schedule": {
+              "name": "Zeitplan & Flutschutz-Watchdogs",
+              "description": "Impulsdauer sowie verbindliche Sicherheitslimits gegen hängende Ventile und Überflutung.",
+              "data": {
+                "interval_hours": "Bewässerungsintervall",
+                "pulse_seconds": "Dauer pro Einzelimpuls",
+                "max_pulse_watchdog_seconds": "Maximaler Impuls-Watchdog",
+                "daily_max_seconds": "Tägliches Maximal-Zeitlimit"
+              },
+              "data_description": {
+                "interval_hours": "Stunden zwischen zwei Bewässerungen im Intervall-Modus.",
+                "pulse_seconds": "Laufzeit eines einzelnen Gießimpulses vor der Einweichpause.",
+                "max_pulse_watchdog_seconds": "Harte Sicherheitsabschaltung pro Impuls (muss >= Impulsdauer sein).",
+                "daily_max_seconds": "Neustartsicheres Tageslimit der Pumpenlaufzeit gegen Überflutung."
+              }
+            },
+            "irrigation_sensors": {
+              "name": "Tank-, Pumpen- & Nährlösungs-Sensoren",
+              "description": "Optionale Trockenlaufschutz-Sonden sowie EC-, pH- und Wassertemperatursensoren.",
+              "data": {
+                "reservoir_empty_sensor": "Füllstandssensor / Schwimmerschalter",
+                "pump_power_sensor": "Leistungssensor (Pumpe)",
+                "ec_sensor": "Tank- / Substrat-EC-Sensor",
+                "ph_sensor": "Tank-pH-Sensor",
+                "water_temp_sensor": "Tank-Wassertemperatursensor"
+              },
+              "data_description": {
+                "reservoir_empty_sensor": "Optionaler Schwimmerschalter zum Trockenlaufschutz der Pumpe.",
+                "pump_power_sensor": "Optionaler Zwischenstecker-Leistungssensor zum Trockenlaufschutz der Pumpe (< 3 W nach 5 s) und zur kWh-Zählung.",
+                "ec_sensor": "Optionaler EC-Sensor zur Überwachung der Nährlösung.",
+                "ph_sensor": "Optionaler pH-Sensor für Drift-Warnungen im Tank.",
+                "water_temp_sensor": "Optionaler Wassertemperatursensor zum Schutz des Sauerstoffgehalts an den Wurzeln."
+              }
+            }
           }
         }
       },
@@ -660,29 +734,47 @@
             "recipe_name": "Rezeptname",
             "base_phase": "Basis-Phasenverhalten",
             "photoperiod_hours_on": "Lichtstunden pro Tag",
-            "day_temp_low_c": "Tagtemperatur Minimum",
-            "day_temp_high_c": "Tagtemperatur Maximum",
-            "night_temp_low_c": "Nachttemperatur Minimum",
-            "night_temp_high_c": "Nachttemperatur Maximum",
-            "target_rh_low_pct": "Ziel-Luftfeuchte Minimum",
-            "target_rh_high_pct": "Ziel-Luftfeuchte Maximum",
-            "target_vpd_low_kpa": "Ziel-Blatt-VPD Minimum",
-            "target_vpd_high_kpa": "Ziel-Blatt-VPD Maximum",
             "target_light_intensity_pct": "Ziel-Lichtintensität"
           },
           "data_description": {
             "recipe_name": "Eindeutiger Name in der Phasenauswahl der Growbox.",
             "base_phase": "Übernimmt Schutzregeln (z. B. Schimmelpriorität oder Lichtsperre beim Trocknen) dieser Phase.",
             "photoperiod_hours_on": "Tägliche Beleuchtungsdauer für photoperiodische Genetik (0 für Dunkeltrocknung).",
-            "day_temp_low_c": "Untergrenze des Temperaturkorridors bei eingeschaltetem Licht.",
-            "day_temp_high_c": "Obergrenze des Temperaturkorridors bei eingeschaltetem Licht.",
-            "night_temp_low_c": "Untergrenze des Temperaturkorridors in der Dunkelphase.",
-            "night_temp_high_c": "Obergrenze des Temperaturkorridors in der Dunkelphase.",
-            "target_rh_low_pct": "Untergrenze des relativen Luftfeuchtekorridors.",
-            "target_rh_high_pct": "Obergrenze des relativen Luftfeuchtekorridors.",
-            "target_vpd_low_kpa": "Untergrenze des Blatt-VPD-Zielbands.",
-            "target_vpd_high_kpa": "Obergrenze des Blatt-VPD-Zielbands.",
             "target_light_intensity_pct": "Standard-Dimmstufe in % für dieses Rezept im Modus 'Phasen-Automatik'."
+          },
+          "sections": {
+            "recipe_temperatures": {
+              "name": "Temperaturen (Tag & Nacht)",
+              "description": "Zielkorridore für die Blätterdachtemperatur in der Licht- und Dunkelphase.",
+              "data": {
+                "day_temp_low_c": "Tagtemperatur Minimum",
+                "day_temp_high_c": "Tagtemperatur Maximum",
+                "night_temp_low_c": "Nachttemperatur Minimum",
+                "night_temp_high_c": "Nachttemperatur Maximum"
+              },
+              "data_description": {
+                "day_temp_low_c": "Untergrenze des Temperaturkorridors bei eingeschaltetem Licht.",
+                "day_temp_high_c": "Obergrenze des Temperaturkorridors bei eingeschaltetem Licht.",
+                "night_temp_low_c": "Untergrenze des Temperaturkorridors in der Dunkelphase.",
+                "night_temp_high_c": "Obergrenze des Temperaturkorridors in der Dunkelphase."
+              }
+            },
+            "recipe_humidity_vpd": {
+              "name": "Luftfeuchte & Blatt-VPD",
+              "description": "Zielkorridore für relative Luftfeuchte und Blatt-VPD.",
+              "data": {
+                "target_rh_low_pct": "Ziel-Luftfeuchte Minimum",
+                "target_rh_high_pct": "Ziel-Luftfeuchte Maximum",
+                "target_vpd_low_kpa": "Ziel-Blatt-VPD Minimum",
+                "target_vpd_high_kpa": "Ziel-Blatt-VPD Maximum"
+              },
+              "data_description": {
+                "target_rh_low_pct": "Untergrenze des relativen Luftfeuchtekorridors.",
+                "target_rh_high_pct": "Obergrenze des relativen Luftfeuchtekorridors.",
+                "target_vpd_low_kpa": "Untergrenze des Blatt-VPD-Zielbands.",
+                "target_vpd_high_kpa": "Obergrenze des Blatt-VPD-Zielbands."
+              }
+            }
           }
         },
         "reconfigure": {
@@ -692,29 +784,47 @@
             "recipe_name": "Rezeptname",
             "base_phase": "Basis-Phasenverhalten",
             "photoperiod_hours_on": "Lichtstunden pro Tag",
-            "day_temp_low_c": "Tagtemperatur Minimum",
-            "day_temp_high_c": "Tagtemperatur Maximum",
-            "night_temp_low_c": "Nachttemperatur Minimum",
-            "night_temp_high_c": "Nachttemperatur Maximum",
-            "target_rh_low_pct": "Ziel-Luftfeuchte Minimum",
-            "target_rh_high_pct": "Ziel-Luftfeuchte Maximum",
-            "target_vpd_low_kpa": "Ziel-Blatt-VPD Minimum",
-            "target_vpd_high_kpa": "Ziel-Blatt-VPD Maximum",
             "target_light_intensity_pct": "Ziel-Lichtintensität"
           },
           "data_description": {
             "recipe_name": "Eindeutiger Name in der Phasenauswahl der Growbox.",
             "base_phase": "Übernimmt Schutzregeln (z. B. Schimmelpriorität oder Lichtsperre beim Trocknen) dieser Phase.",
             "photoperiod_hours_on": "Tägliche Beleuchtungsdauer für photoperiodische Genetik (0 für Dunkeltrocknung).",
-            "day_temp_low_c": "Untergrenze des Temperaturkorridors bei eingeschaltetem Licht.",
-            "day_temp_high_c": "Obergrenze des Temperaturkorridors bei eingeschaltetem Licht.",
-            "night_temp_low_c": "Untergrenze des Temperaturkorridors in der Dunkelphase.",
-            "night_temp_high_c": "Obergrenze des Temperaturkorridors in der Dunkelphase.",
-            "target_rh_low_pct": "Untergrenze des relativen Luftfeuchtekorridors.",
-            "target_rh_high_pct": "Obergrenze des relativen Luftfeuchtekorridors.",
-            "target_vpd_low_kpa": "Untergrenze des Blatt-VPD-Zielbands.",
-            "target_vpd_high_kpa": "Obergrenze des Blatt-VPD-Zielbands.",
             "target_light_intensity_pct": "Standard-Dimmstufe in % für dieses Rezept im Modus 'Phasen-Automatik'."
+          },
+          "sections": {
+            "recipe_temperatures": {
+              "name": "Temperaturen (Tag & Nacht)",
+              "description": "Zielkorridore für die Blätterdachtemperatur in der Licht- und Dunkelphase.",
+              "data": {
+                "day_temp_low_c": "Tagtemperatur Minimum",
+                "day_temp_high_c": "Tagtemperatur Maximum",
+                "night_temp_low_c": "Nachttemperatur Minimum",
+                "night_temp_high_c": "Nachttemperatur Maximum"
+              },
+              "data_description": {
+                "day_temp_low_c": "Untergrenze des Temperaturkorridors bei eingeschaltetem Licht.",
+                "day_temp_high_c": "Obergrenze des Temperaturkorridors bei eingeschaltetem Licht.",
+                "night_temp_low_c": "Untergrenze des Temperaturkorridors in der Dunkelphase.",
+                "night_temp_high_c": "Obergrenze des Temperaturkorridors in der Dunkelphase."
+              }
+            },
+            "recipe_humidity_vpd": {
+              "name": "Luftfeuchte & Blatt-VPD",
+              "description": "Zielkorridore für relative Luftfeuchte und Blatt-VPD.",
+              "data": {
+                "target_rh_low_pct": "Ziel-Luftfeuchte Minimum",
+                "target_rh_high_pct": "Ziel-Luftfeuchte Maximum",
+                "target_vpd_low_kpa": "Ziel-Blatt-VPD Minimum",
+                "target_vpd_high_kpa": "Ziel-Blatt-VPD Maximum"
+              },
+              "data_description": {
+                "target_rh_low_pct": "Untergrenze des relativen Luftfeuchtekorridors.",
+                "target_rh_high_pct": "Obergrenze des relativen Luftfeuchtekorridors.",
+                "target_vpd_low_kpa": "Untergrenze des Blatt-VPD-Zielbands.",
+                "target_vpd_high_kpa": "Obergrenze des Blatt-VPD-Zielbands."
+              }
+            }
           }
         }
       },
