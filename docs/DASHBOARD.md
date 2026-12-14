@@ -16,20 +16,21 @@ All dashboard generation runs in Python via WebSocket
   of your entire perpetual-harvest setup.
 - **Per-Growbox Capability Tabs:** One tab per growbox using native Home
   Assistant `heading` (with focused inline badges), mobile-first Cockpit alerts
-  and 3-up live vitals above the fold, interactive `tile` controls (compact
-  mode/phase selectors, inline numeric tuning boxes, and direct-press action
-  buttons with confirmation on **Water now** / **Reset lockout**), live linked
-  tent actuator status tiles, `gauge` (with phase-calibrated Leaf-VPD color
-  segments and target band in the title, omitted in `Curing`), decoupled
-  24-hour `sensor` line sparklines, compact inline climate temperature-offset
-  tile, optional `picture-entity` / WebRTC camera cards, a contextual
-  **Field Guide · Phase Tip** card tailored to the active phase and substrate,
-  and a native 24-hour **Activity** `logbook` card showing reason-annotated
-  KrautControl decisions. Coupled Lung Rooms appear in each tent as a compact
-  status + `g/m³` moisture-delta summary (plus conditional mold alert) linking
-  directly to the dedicated **Lung Room(s)** tab. Unconfigured capabilities
-  (such as Lung Room, Irrigation, Camera, or Curing Jars) are omitted
-  automatically.
+  (including a conditional Lung-Room mold alert linking to the **Lung Room(s)**
+  tab) and 3-up live vitals above the fold, live-reactive visibility-gated
+  status tiles, interactive `tile` controls (compact mode/phase selectors,
+  aligned `6+6` inline numeric button pairs, and direct-press action buttons
+  with confirmation on **Water now** / **Reset lockout**), separate
+  capability-gated **Lighting** and **Airflow & Climate** sections with full
+  Home Assistant `friendly_name`s on external hardware, `gauge` (with
+  phase-calibrated Leaf-VPD color segments and target band in the title, omitted
+  in `Curing`), decoupled 24-hour `sensor` line sparklines, compact inline
+  climate temperature-offset tile, optional `picture-entity` / WebRTC camera
+  cards, a contextual **Field Guide · Phase Tip** card tailored to the active
+  phase and substrate, and a taller native 24-hour **Activity** `logbook` card
+  (`rows: 8`) showing reason-annotated KrautControl decisions. Unconfigured
+  capabilities (such as Lighting in a drying tent, Irrigation, Camera, or Curing
+  Jars) are omitted automatically.
 - **Dedicated Lung Room(s) Tab (`lung-rooms`):** Automatically appears whenever
   at least one `lung_room` subentry is configured (deduplicated by `room_key`
   across sharing growboxes), centralizing arbiter status, participating tents,

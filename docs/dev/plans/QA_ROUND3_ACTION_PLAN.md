@@ -23,7 +23,7 @@ Dieser Plan bündelt alle angenommenen Erkenntnisse, Bugfixes und Feature-Ideen 
 | **2** | **AP 2** | Ehrliche Telemetrie, Status-Logik & Capability-Gating | `#7`, `#2`, `#27`, `#33` | `M` | `Mittel` | Behebt die zentralen Live-Betriebs-Bugs (Status, DLI, Dimmlicht, Logbook) |
 | **3** | **AP 3** | Dashboard-Aufräumen, Gerätenamen & Grid-Alignment | `#1`, `#25`, `#5`, `#15`, `#16`, `#26`, `#31` | `S`–`M` | `Niedrig` | Baut auf AP 2 auf; räumt Growbox- & Lung-Room-Views komplett auf |
 | **4** | **AP 4** | Hardware-Adapter, Stromausfall-Schutz & Lung-Room-Nachtruhe | `#3`, `#30`, `#28` | `M` | `Mittel` | Hoher Praxisnutzen für Live-Hardware (UIS-Umluft, Power-Guard, KWL-Ruhe) |
-| **5** | **AP 5** | Subentry-Konfiguration mit einklappbaren Sections | `#8` | `S` | `Niedrig` | Ideal direkt nach oder zusammen mit AP 4 (nimmt neue Lung-Room-Felder auf) |
+| **5** | **AP 5** | Subentry-Sections & Kamera-Vereinfachung (nur HA-native Kameras) | `#8`, *Live-Fund* | `S` | `Niedrig` | Ideal direkt nach oder zusammen mit AP 4 (nimmt neue Lung-Room-Felder & Kamera-Rückbau auf) |
 | **6** | **AP 6** | Field Guide, Setup-Advisor & 1-Klick-Report-Download | `#12`, `#13`, `#34`, `#11` | `M` | `Niedrig` | Eigenständige UX-Aufwertung ohne Eingriff in die Regelung |
 | **7** | **AP 7** | AI Grow Check 2.0 (Prompt, Markdown, Chips, Auswahl, Upload) | `#19`, `#18`, `#17`, `#32`, `#21`, `#20`, `#22` | `M` | `Mittel` | Optional nach AP 8 umsetzen, falls Frontend-Anteil direkt in Lit/TS entstehen soll |
 | **8** | **AP 8** | Frontend-Fundament (TypeScript + Lit) & Dashboard-Modularisierung | `#24`, `#6` | `M`–`L` | `Mittel` | Strategische Basis vor den großen neuen interaktiven Custom Cards |
@@ -69,11 +69,11 @@ Dieser Plan bündelt alle angenommenen Erkenntnisse, Bugfixes und Feature-Ideen 
 - **Q&A-Bezug:** `#1`, `#25`, `#5`, `#15`, `#16`, `#26`, `#31`
 - **Ziel:** Das bestehende Growbox- und Lung-Room-Dashboard strukturell aufräumen, alle externen Geräte eindeutig lesbar machen und dauerhaft saubere Zeilen-Paarungen garantieren.
 - **Umfang:**
-  - [ ] **Externe Gerätenamen wiederherstellen (`#1`, `#25`):** Bei verknüpften Fremd-Entities (Abluft, Umluft, Fenster-/Türkontakte, Raum-Hardware) den vollständigen HA-`friendly_name` anzeigen, während eigene KrautControl-Kacheln kompakt bleiben.
-  - [ ] **Licht & Luftstrom trennen (`#31`):** Growbox-Sektion sauber in *Beleuchtung* (capability-gated) und *Luftstrom & Klima-Aktoren* aufteilen.
-  - [ ] **Systemisches Grid-Alignment (`#5`):** Zusammengehörige Paare (*Min/Max Abluft*, *Min/Max Umluft*, *Min/Max Temp*, *Min/Max Lüftung*, *EC/pH*, *Phasen-/Grow-Tag*, *Energie*, *Buttons*) garantiert nebeneinander ausrichten und per Test absichern; nebenbei ungültiges `numeric-input`-Styling bereinigen.
-  - [ ] **Doppelungen & Ballast entfernen (`#15`, `#16`):** DLI und Taupunkt aus *Durchgang & Energie* sowie doppeltes `Δ Feuchte`-Badge im Lung-Room-Tab entfernen; Lung-Room-Summary-Sektion vom Growbox-Tab streichen und nur den bedingten Raum-Schimmel-Alarm ins Cockpit umziehen.
-  - [ ] **Höhere Aktivitäts-Karten (`#26`):** Logbook-Karten auf Growbox- und Lung-Room-Tab höher ansetzen (`rows: 7–8`), damit mehr Einträge ohne Scrollen sichtbar sind.
+  - [x] **Externe Gerätenamen wiederherstellen (`#1`, `#25`):** Bei verknüpften Fremd-Entities (Abluft, Umluft, Fenster-/Türkontakte, Raum-Hardware) den vollständigen HA-`friendly_name` anzeigen, während eigene KrautControl-Kacheln kompakt bleiben.
+  - [x] **Licht & Luftstrom trennen (`#31`):** Growbox-Sektion sauber in *Beleuchtung* (capability-gated) und *Luftstrom & Klima-Aktoren* aufteilen.
+  - [x] **Systemisches Grid-Alignment (`#5`):** Zusammengehörige Paare (*Min/Max Abluft*, *Min/Max Umluft*, *Min/Max Temp*, *Min/Max Lüftung*, *EC/pH*, *Phasen-/Grow-Tag*, *Energie*, *Buttons*) garantiert nebeneinander ausrichten und per Test absichern; nebenbei ungültiges `numeric-input`-Styling bereinigen.
+  - [x] **Doppelungen & Ballast entfernen (`#15`, `#16`):** DLI und Taupunkt aus *Durchgang & Energie* sowie doppeltes `Δ Feuchte`-Badge im Lung-Room-Tab entfernen; Lung-Room-Summary-Sektion vom Growbox-Tab streichen und nur den bedingten Raum-Schimmel-Alarm ins Cockpit umziehen.
+  - [x] **Höhere Aktivitäts-Karten (`#26`):** Logbook-Karten auf Growbox- und Lung-Room-Tab höher ansetzen (`rows: 7–8`), damit mehr Einträge ohne Scrollen sichtbar sind.
 
 ---
 
@@ -89,16 +89,17 @@ Dieser Plan bündelt alle angenommenen Erkenntnisse, Bugfixes und Feature-Ideen 
 
 ---
 
-### AP 5 — Subentry-Konfiguration mit einklappbaren Sections
+### AP 5 — Subentry-Sections & Kamera-Vereinfachung (nur HA-native Kameras)
 
 - **Priorität:** `5` · **Aufwand:** `S` · **Risiko:** `Niedrig`
-- **Q&A-Bezug:** `#8`
-- **Ziel:** Die drei langen, ungruppierten Subentry-Formulare genauso übersichtlich gestalten wie den OptionsFlow, ohne die bestehende Datenstruktur zu brechen.
+- **Q&A-Bezug:** `#8`, *Live-Fund (Kamera-OptionsFlow)*
+- **Ziel:** Die drei langen, ungruppierten Subentry-Formulare genauso übersichtlich gestalten wie den OptionsFlow, ohne die bestehende Datenstruktur zu brechen — und den Sonderpfad für AlexxIT `custom:webrtc-camera` vollständig zurückbauen, sodass ausschließlich HA-native Kameras unterstützt werden und Live-Ansicht, Snapshots, Timelapse & AI Grow Check einheitlich funktionieren.
 - **Umfang:**
   - [ ] **Lung Room** (inkl. der neuen Nachtruhe-Felder aus AP 4) in wenige Kernfelder + thematische einklappbare Sections gliedern.
   - [ ] **Bewässerungszone** in Kernfelder + *Zeitplan/Watchdogs* + *Tank-/Nährlösungssensoren* gliedern.
   - [ ] **Phasen-Rezept** optisch klar in Basisdaten, *Temperaturen* und *Luftfeuchte/VPD* unterteilen.
   - [ ] 100 % flache, rückwärtskompatible Speicherung in `subentry.data` sicherstellen.
+  - [ ] **AlexxIT-WebRTC-Sonderpfad komplett entfernen (*Live-Fund*):** `camera_card_type` (`custom:webrtc-camera`) und `camera_stream_url` aus OptionsFlow, Dashboard-Builder, Konstanten, Diagnostics, Übersetzungen, Tests und Doku entfernen; nur noch HA-native `camera.*`-/`image.*`-Entitäten über `picture-entity` (inkl. `camera_view: live` für natives HA-WebRTC via eingebautem `go2rtc`) unterstützen. Bestehende Altkonfigurationen mit gespeicherten `camera_card_type`/`camera_stream_url`-Keys fehlertolerant ignorieren bzw. beim Speichern bereinigen; Fehler `camera_required_for_snapshots` an `camera_snapshots_per_day` statt `tent_camera` hängen; in `HARDWARE_RECIPES.md` / `DIAGNOSTICS.md` auf HA-Bordmittel (**Generic Camera** + natives WebRTC) verweisen.
 
 ---
 

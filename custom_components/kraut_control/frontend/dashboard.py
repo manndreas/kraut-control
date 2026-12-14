@@ -614,6 +614,36 @@ def _short_entity_name(
     )
 
 
+_NUMERIC_INPUT_FEATURE: list[dict[str, Any]] = [{"type": "numeric-input", "style": "buttons"}]
+_LOGBOOK_ROWS = 8
+
+
+def _set_tile_columns(card: dict[str, Any], columns: int | str) -> None:
+    """Assign explicit 12-column grid width while preserving existing ``rows``."""
+    raw_opts = card.get("grid_options")
+    rows = raw_opts.get("rows", "auto") if isinstance(raw_opts, dict) else "auto"
+    card["grid_options"] = {"columns": columns, "rows": rows}
+
+
+def _pack_tile_pair(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep a semantic pair side-by-side (6+6), or full-width when only one side exists."""
+    if len(cards) == 2:
+        _set_tile_columns(cards[0], 6)
+        _set_tile_columns(cards[1], 6)
+    elif len(cards) == 1:
+        _set_tile_columns(cards[0], "full")
+    return cards
+
+
+def _pack_variable_tiles(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Pack a variable-length tile list so the trailing row always ends at column offset 0."""
+    for card in cards:
+        _set_tile_columns(card, 6)
+    if len(cards) % 2 == 1:
+        _set_tile_columns(cards[-1], "full")
+    return cards
+
+
 def _tile_if_present(
     entity_reg: er.EntityRegistry,
     entry_id: str,
@@ -627,6 +657,7 @@ def _tile_if_present(
     state_content: list[str] | None = None,
     label_override: str | None = None,
     vertical: bool = False,
+    tap_action: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     item = _lookup_entity_entry(entity_reg, entry_id, key, subentry_id=subentry_id)
     if item is None:
@@ -646,6 +677,8 @@ def _tile_if_present(
         card["grid_options"] = {"columns": columns, "rows": "auto"}
     if visibility is not None:
         card["visibility"] = visibility
+    if tap_action is not None:
+        card["tap_action"] = tap_action
     return [card]
 
 
@@ -835,6 +868,29 @@ def _build_tent_alert_tiles(
                     visibility=[{"condition": "state", "entity": eid, "state": "on"}],
                 )
             )
+    if (lung_sub := entry.runtime_data.coordinator.lung_room_subentry) is not None and (
+        room_mold_eid := _lookup_entity_id(
+            entity_reg,
+            entry.entry_id,
+            "lung_room_mold_risk",
+            subentry_id=lung_sub.subentry_id,
+        )
+    ) is not None:
+        alerts.extend(
+            _tile_if_present(
+                entity_reg,
+                entry.entry_id,
+                "lung_room_mold_risk",
+                subentry_id=lung_sub.subentry_id,
+                color="red",
+                columns="full",
+                visibility=[{"condition": "state", "entity": room_mold_eid, "state": "on"}],
+                tap_action={
+                    "action": "navigate",
+                    "navigation_path": LUNG_ROOMS_VIEW_PATH,
+                },
+            )
+        )
     if include_irrigation:
         for irr_sub in entry.runtime_data.coordinator.irrigation_zone_subentries:
             sid = irr_sub.subentry_id
@@ -904,21 +960,11 @@ def _build_multi_tent_overview_view(
                 )
             )
         cards.extend(
-            _tile_if_present(
-                entity_reg,
-                entry.entry_id,
-                "operating_mode",
-                color="teal",
-                columns=6,
-            )
-        )
-        cards.extend(
-            _tile_if_present(
-                entity_reg,
-                entry.entry_id,
-                "growth_phase",
-                color="green",
-                columns=6,
+            _pack_tile_pair(
+                [
+                    *_tile_if_present(entity_reg, entry.entry_id, "operating_mode", color="teal"),
+                    *_tile_if_present(entity_reg, entry.entry_id, "growth_phase", color="green"),
+                ]
             )
         )
         if (cam_card := _build_camera_card(entry, is_overview=True)) is not None:
@@ -937,18 +983,17 @@ def _build_multi_tent_overview_view(
 
 
 def _external_entity_tile(
-    entity_reg: er.EntityRegistry,
     entity_id: str,
     *,
     color: str | None = None,
+    columns: int | str | None = None,
 ) -> dict[str, Any]:
+    """Build a native tile for an external hardware/contact entity using HA's full friendly_name."""
     card: dict[str, Any] = {"type": "tile", "entity": entity_id}
-    if (reg_entry := entity_reg.async_get(entity_id)) is not None and (
-        short_name := _short_entity_name(reg_entry)
-    ) is not None:
-        card["name"] = short_name
     if color is not None:
         card["color"] = color
+    if columns is not None:
+        card["grid_options"] = {"columns": columns, "rows": "auto"}
     return card
 
 
@@ -986,13 +1031,6 @@ def _build_lung_rooms_view(
             "heading_style": "title",
             "icon": "mdi:home-thermometer-outline",
         }
-        if room_badges := _heading_badges(
-            entity_reg,
-            primary_entry.entry_id,
-            ("lung_room_moisture_delta",),
-            subentry_id=psid,
-        ):
-            status_heading["badges"] = room_badges
 
         status_cards: list[dict[str, Any]] = [status_heading]
         status_cards.extend(
@@ -1027,11 +1065,13 @@ def _build_lung_rooms_view(
                 "content": labels["lung_room_tents"].format(tents=tent_names),
             }
         )
+        window_cards: list[dict[str, Any]] = []
         raw_windows = primary_sub.data.get(CONF_WINDOW_SENSORS)
         if isinstance(raw_windows, (list, tuple)):
             for win_eid in raw_windows:
                 if isinstance(win_eid, str) and win_eid.strip():
-                    status_cards.append(_external_entity_tile(entity_reg, win_eid.strip()))
+                    window_cards.append(_external_entity_tile(win_eid.strip()))
+        status_cards.extend(_pack_variable_tiles(window_cards))
         sections.append({"type": "grid", "cards": status_cards})
 
         # 2) Room Climate Telemetry & 24 h History (no duplicate temp/RH tiles)
@@ -1065,13 +1105,14 @@ def _build_lung_rooms_view(
                 ) is not None:
                     spark_card["name"] = short_name
                 climate_cards.append(spark_card)
+        diag_tiles: list[dict[str, Any]] = []
         for lkey, llabel in (
             ("lung_room_vpd", None),
             ("lung_room_dew_point", None),
             ("lung_room_absolute_humidity", "tile_abs_humidity"),
             ("lung_room_moisture_delta", "tile_moisture_delta"),
         ):
-            climate_cards.extend(
+            diag_tiles.extend(
                 _tile_if_present(
                     entity_reg,
                     primary_entry.entry_id,
@@ -1080,6 +1121,7 @@ def _build_lung_rooms_view(
                     label_override=labels[llabel] if llabel is not None else None,
                 )
             )
+        climate_cards.extend(_pack_variable_tiles(diag_tiles))
         sections.append({"type": "grid", "cards": climate_cards})
 
         # 3) Linked Room Hardware & Live CONFIG Tuning Controls
@@ -1091,6 +1133,7 @@ def _build_lung_rooms_view(
                 "icon": "mdi:tune-vertical",
             }
         ]
+        ext_hw_cards: list[dict[str, Any]] = []
         seen_hw: set[str] = set()
         for hw_key in (
             CONF_ROOM_VENTILATION_ENTITY,
@@ -1102,33 +1145,49 @@ def _build_lung_rooms_view(
             raw_eid = primary_sub.data.get(hw_key)
             if isinstance(raw_eid, str) and raw_eid.strip() and raw_eid.strip() not in seen_hw:
                 seen_hw.add(raw_eid.strip())
-                hw_cards.append(_external_entity_tile(entity_reg, raw_eid.strip()))
+                ext_hw_cards.append(_external_entity_tile(raw_eid.strip()))
         raw_covers = primary_sub.data.get(CONF_SHADING_COVERS)
         if isinstance(raw_covers, (list, tuple)):
             for cov_eid in raw_covers:
                 if isinstance(cov_eid, str) and cov_eid.strip() and cov_eid.strip() not in seen_hw:
                     seen_hw.add(cov_eid.strip())
-                    hw_cards.append(_external_entity_tile(entity_reg, cov_eid.strip()))
+                    ext_hw_cards.append(_external_entity_tile(cov_eid.strip()))
+        hw_cards.extend(_pack_variable_tiles(ext_hw_cards))
 
-        box_feature = [{"type": "numeric-input", "style": "box"}]
-        for tune_key, tune_label, tune_cols in (
-            ("lung_room_max_rh", "tile_mold_ceiling", "full"),
-            ("lung_room_min_temp", "tile_min_temp", 6),
-            ("lung_room_max_temp", "tile_max_temp", 6),
-            ("lung_room_min_ventilation", "tile_min_vent", 6),
-            ("lung_room_max_ventilation", "tile_max_vent", 6),
-        ):
-            hw_cards.extend(
-                _tile_if_present(
-                    entity_reg,
-                    primary_entry.entry_id,
-                    tune_key,
-                    subentry_id=psid,
-                    columns=tune_cols,
-                    features=box_feature,
-                    label_override=labels[tune_label],
-                )
+        hw_cards.extend(
+            _tile_if_present(
+                entity_reg,
+                primary_entry.entry_id,
+                "lung_room_max_rh",
+                subentry_id=psid,
+                columns="full",
+                features=_NUMERIC_INPUT_FEATURE,
+                label_override=labels["tile_mold_ceiling"],
             )
+        )
+        for pair_specs in (
+            (
+                ("lung_room_min_temp", "tile_min_temp"),
+                ("lung_room_max_temp", "tile_max_temp"),
+            ),
+            (
+                ("lung_room_min_ventilation", "tile_min_vent"),
+                ("lung_room_max_ventilation", "tile_max_vent"),
+            ),
+        ):
+            pair_cards: list[dict[str, Any]] = []
+            for tune_key, tune_label in pair_specs:
+                pair_cards.extend(
+                    _tile_if_present(
+                        entity_reg,
+                        primary_entry.entry_id,
+                        tune_key,
+                        subentry_id=psid,
+                        features=_NUMERIC_INPUT_FEATURE,
+                        label_override=labels[tune_label],
+                    )
+                )
+            hw_cards.extend(_pack_tile_pair(pair_cards))
         sections.append({"type": "grid", "cards": hw_cards})
 
         if room_logbook_eids := shared_room_status_eids.get(room_key):
@@ -1146,7 +1205,7 @@ def _build_lung_rooms_view(
                             "type": "logbook",
                             "entities": list(room_logbook_eids),
                             "hours_to_show": 24,
-                            "grid_options": {"columns": "full", "rows": 4},
+                            "grid_options": {"columns": "full", "rows": _LOGBOOK_ROWS},
                         },
                     ],
                 }
@@ -1279,41 +1338,31 @@ def _build_cockpit_section(
             )
         )
     control_cards.extend(
-        _tile_if_present(
-            entity_reg,
-            entry.entry_id,
-            "operating_mode",
-            color="teal",
-            columns=6,
+        _pack_tile_pair(
+            [
+                *_tile_if_present(entity_reg, entry.entry_id, "operating_mode", color="teal"),
+                *_tile_if_present(entity_reg, entry.entry_id, "growth_phase", color="green"),
+            ]
         )
     )
     control_cards.extend(
-        _tile_if_present(
-            entity_reg,
-            entry.entry_id,
-            "growth_phase",
-            color="green",
-            columns=6,
-        )
-    )
-    control_cards.extend(
-        _button_tile_if_present(
-            entity_reg,
-            entry.entry_id,
-            "maintenance_pause",
-            color="amber",
-            columns=6,
-            label_override=labels["tile_pause"],
-        )
-    )
-    control_cards.extend(
-        _button_tile_if_present(
-            entity_reg,
-            entry.entry_id,
-            "inspection_light",
-            color="yellow",
-            columns=6,
-            label_override=labels["tile_inspect"],
+        _pack_tile_pair(
+            [
+                *_button_tile_if_present(
+                    entity_reg,
+                    entry.entry_id,
+                    "maintenance_pause",
+                    color="amber",
+                    label_override=labels["tile_pause"],
+                ),
+                *_button_tile_if_present(
+                    entity_reg,
+                    entry.entry_id,
+                    "inspection_light",
+                    color="yellow",
+                    label_override=labels["tile_inspect"],
+                ),
+            ]
         )
     )
     if (cam_card := _build_camera_card(entry, is_overview=False)) is not None:
@@ -1406,15 +1455,13 @@ def _build_canopy_physics_section(
     return {"type": "grid", "cards": canopy_cards}
 
 
-def _linked_tent_actuator_tiles(
-    entity_reg: er.EntityRegistry,
+def _linked_airflow_and_climate_tiles(
     entry: KrautControlConfigEntry,
 ) -> list[dict[str, Any]]:
-    """Build live status tiles for all configured growbox hardware actuators."""
+    """Build live status tiles for non-lighting growbox hardware actuators."""
     tiles: list[dict[str, Any]] = []
     seen: set[str] = set()
     for single_key in (
-        CONF_GROW_LIGHT,
         CONF_EXHAUST_FAN,
         CONF_HUMIDIFIER,
         CONF_DEHUMIDIFIER,
@@ -1424,26 +1471,28 @@ def _linked_tent_actuator_tiles(
         raw_eid = entry.data.get(single_key)
         if isinstance(raw_eid, str) and raw_eid.strip() and raw_eid.strip() not in seen:
             seen.add(raw_eid.strip())
-            tiles.append(_external_entity_tile(entity_reg, raw_eid.strip()))
+            tiles.append(_external_entity_tile(raw_eid.strip()))
     raw_circ = entry.data.get(CONF_CIRCULATION_FANS)
     if isinstance(raw_circ, (list, tuple)):
         for circ_eid in raw_circ:
             if isinstance(circ_eid, str) and circ_eid.strip() and circ_eid.strip() not in seen:
                 seen.add(circ_eid.strip())
-                tiles.append(_external_entity_tile(entity_reg, circ_eid.strip()))
+                tiles.append(_external_entity_tile(circ_eid.strip()))
     return tiles
 
 
-def _build_lighting_and_airflow_section(
+def _build_lighting_section(
     entity_reg: er.EntityRegistry,
     entry: KrautControlConfigEntry,
     *,
     labels: dict[str, str],
 ) -> dict[str, Any] | None:
-    """Build Section 3: Live Tent Actuators & Compact Lighting/Airflow Tuning Controls."""
-    box_feature = [{"type": "numeric-input", "style": "box"}]
-    hw_cards: list[dict[str, Any]] = _linked_tent_actuator_tiles(entity_reg, entry)
-    hw_cards.extend(
+    """Build capability-gated Lighting section (grow light, mode, max intensity, DLI badge)."""
+    light_cards: list[dict[str, Any]] = []
+    raw_light = entry.data.get(CONF_GROW_LIGHT)
+    if isinstance(raw_light, str) and raw_light.strip():
+        light_cards.append(_external_entity_tile(raw_light.strip(), columns="full"))
+    light_cards.extend(
         _tile_if_present(
             entity_reg,
             entry.entry_id,
@@ -1452,54 +1501,72 @@ def _build_lighting_and_airflow_section(
             columns="full",
         )
     )
-    hw_cards.extend(
+    light_cards.extend(
         _tile_if_present(
             entity_reg,
             entry.entry_id,
             "max_light_intensity",
             color="amber",
-            columns=6,
-            features=box_feature,
+            columns="full",
+            features=_NUMERIC_INPUT_FEATURE,
             label_override=labels["tile_max_light"],
         )
     )
-    for exh_key, exh_label in (
-        ("min_exhaust_speed", "tile_min_exhaust"),
-        ("max_exhaust_speed", "tile_max_exhaust"),
+    dli_badges = _heading_badges(entity_reg, entry.entry_id, ("daily_light_integral",))
+    if not light_cards and not dli_badges:
+        return None
+    light_heading: dict[str, Any] = {
+        "type": "heading",
+        "heading": labels["lighting"],
+        "heading_style": "title",
+        "icon": "mdi:white-balance-sunny",
+    }
+    if dli_badges:
+        light_heading["badges"] = dli_badges
+    return {"type": "grid", "cards": [light_heading, *light_cards]}
+
+
+def _build_airflow_section(
+    entity_reg: er.EntityRegistry,
+    entry: KrautControlConfigEntry,
+    *,
+    labels: dict[str, str],
+) -> dict[str, Any] | None:
+    """Build Airflow & Climate Actuators section with strictly aligned min/max tuning pairs."""
+    hw_cards: list[dict[str, Any]] = _pack_variable_tiles(_linked_airflow_and_climate_tiles(entry))
+    for pair_specs, color in (
+        (
+            (("min_exhaust_speed", "tile_min_exhaust"), ("max_exhaust_speed", "tile_max_exhaust")),
+            "cyan",
+        ),
+        (
+            (
+                ("min_circulation_speed", "tile_min_circ"),
+                ("max_circulation_speed", "tile_max_circ"),
+            ),
+            "teal",
+        ),
     ):
-        hw_cards.extend(
-            _tile_if_present(
-                entity_reg,
-                entry.entry_id,
-                exh_key,
-                color="cyan",
-                columns=6,
-                features=box_feature,
-                label_override=labels[exh_label],
+        pair_cards: list[dict[str, Any]] = []
+        for tune_key, tune_label in pair_specs:
+            pair_cards.extend(
+                _tile_if_present(
+                    entity_reg,
+                    entry.entry_id,
+                    tune_key,
+                    color=color,
+                    features=_NUMERIC_INPUT_FEATURE,
+                    label_override=labels[tune_label],
+                )
             )
-        )
-    for circ_key, circ_label in (
-        ("min_circulation_speed", "tile_min_circ"),
-        ("max_circulation_speed", "tile_max_circ"),
-    ):
-        hw_cards.extend(
-            _tile_if_present(
-                entity_reg,
-                entry.entry_id,
-                circ_key,
-                color="teal",
-                columns=6,
-                features=box_feature,
-                label_override=labels[circ_label],
-            )
-        )
+        hw_cards.extend(_pack_tile_pair(pair_cards))
     hw_cards.extend(
         _tile_if_present(
             entity_reg,
             entry.entry_id,
             "quiet_hours_enabled",
             color="indigo",
-            columns=6,
+            columns="full",
         )
     )
 
@@ -1507,71 +1574,11 @@ def _build_lighting_and_airflow_section(
         return None
     hw_heading: dict[str, Any] = {
         "type": "heading",
-        "heading": labels["light_airflow"],
+        "heading": labels["airflow_climate"],
         "heading_style": "title",
         "icon": "mdi:fan",
     }
-    if dli_badges := _heading_badges(entity_reg, entry.entry_id, ("daily_light_integral",)):
-        hw_heading["badges"] = dli_badges
     return {"type": "grid", "cards": [hw_heading, *hw_cards]}
-
-
-def _build_lung_room_summary_section(
-    entity_reg: er.EntityRegistry,
-    entry: KrautControlConfigEntry,
-    *,
-    labels: dict[str, str],
-) -> dict[str, Any] | None:
-    """Build compact Lung Room summary linking to the dedicated Lung Room(s) tab."""
-    lung_sub = entry.runtime_data.coordinator.lung_room_subentry
-    if lung_sub is None:
-        return None
-    lsid = lung_sub.subentry_id
-    lung_cards: list[dict[str, Any]] = [
-        {
-            "type": "heading",
-            "heading": labels["lung_room"].format(title=lung_sub.title),
-            "heading_style": "title",
-            "icon": "mdi:home-thermometer-outline",
-            "tap_action": {
-                "action": "navigate",
-                "navigation_path": LUNG_ROOMS_VIEW_PATH,
-            },
-        },
-        *_tile_if_present(
-            entity_reg,
-            entry.entry_id,
-            "lung_room_status",
-            subentry_id=lsid,
-            color="blue",
-            columns=6,
-        ),
-        *_tile_if_present(
-            entity_reg,
-            entry.entry_id,
-            "lung_room_moisture_delta",
-            subentry_id=lsid,
-            columns=6,
-            label_override=labels["tile_moisture_delta"],
-        ),
-    ]
-    if (
-        mold_eid := _lookup_entity_id(
-            entity_reg, entry.entry_id, "lung_room_mold_risk", subentry_id=lsid
-        )
-    ) is not None:
-        lung_cards.extend(
-            _tile_if_present(
-                entity_reg,
-                entry.entry_id,
-                "lung_room_mold_risk",
-                subentry_id=lsid,
-                color="red",
-                columns="full",
-                visibility=[{"condition": "state", "entity": mold_eid, "state": "on"}],
-            )
-        )
-    return {"type": "grid", "cards": lung_cards}
 
 
 def _build_irrigation_section(
@@ -1602,25 +1609,27 @@ def _build_irrigation_section(
                     "heading_style": "subtitle",
                 }
             )
-        irr_cards.extend(
-            _tile_if_present(
-                entity_reg,
-                entry.entry_id,
-                "irrigation_status",
-                subentry_id=sid,
-                color="blue",
-            )
-        )
         zone_label = str(irr_sub.data.get(CONF_ZONE_NAME, irr_sub.title))
         irr_cards.extend(
-            _button_tile_if_present(
-                entity_reg,
-                entry.entry_id,
-                "water_now",
-                subentry_id=sid,
-                color="cyan",
-                confirmation_text=labels["confirm_water_now"].format(zone=zone_label),
-                label_override=labels["tile_water_now"],
+            _pack_tile_pair(
+                [
+                    *_tile_if_present(
+                        entity_reg,
+                        entry.entry_id,
+                        "irrigation_status",
+                        subentry_id=sid,
+                        color="blue",
+                    ),
+                    *_button_tile_if_present(
+                        entity_reg,
+                        entry.entry_id,
+                        "water_now",
+                        subentry_id=sid,
+                        color="cyan",
+                        confirmation_text=labels["confirm_water_now"].format(zone=zone_label),
+                        label_override=labels["tile_water_now"],
+                    ),
+                ]
             )
         )
         if (
@@ -1668,22 +1677,43 @@ def _build_irrigation_section(
                     visibility=[{"condition": "state", "entity": drift_eid, "state": "on"}],
                 )
             )
-        for key, lkey in (
-            ("soil_moisture", None),
-            ("irrigation_daily_runtime", "tile_today_runtime"),
-            ("reservoir_ec", None),
-            ("reservoir_ph", None),
-            ("reservoir_water_temperature", "tile_water_temp"),
-        ):
-            irr_cards.extend(
-                _tile_if_present(
-                    entity_reg,
-                    entry.entry_id,
-                    key,
-                    subentry_id=sid,
-                    label_override=labels[lkey] if lkey is not None else None,
-                )
+        irr_cards.extend(
+            _pack_tile_pair(
+                [
+                    *_tile_if_present(
+                        entity_reg,
+                        entry.entry_id,
+                        "soil_moisture",
+                        subentry_id=sid,
+                    ),
+                    *_tile_if_present(
+                        entity_reg,
+                        entry.entry_id,
+                        "irrigation_daily_runtime",
+                        subentry_id=sid,
+                        label_override=labels["tile_today_runtime"],
+                    ),
+                ]
             )
+        )
+        irr_cards.extend(
+            _pack_tile_pair(
+                [
+                    *_tile_if_present(entity_reg, entry.entry_id, "reservoir_ec", subentry_id=sid),
+                    *_tile_if_present(entity_reg, entry.entry_id, "reservoir_ph", subentry_id=sid),
+                ]
+            )
+        )
+        irr_cards.extend(
+            _tile_if_present(
+                entity_reg,
+                entry.entry_id,
+                "reservoir_water_temperature",
+                subentry_id=sid,
+                columns="full",
+                label_override=labels["tile_water_temp"],
+            )
+        )
     return {"type": "grid", "cards": irr_cards}
 
 
@@ -1751,26 +1781,52 @@ def _build_run_telemetry_section(
     name: str,
     labels: dict[str, str],
 ) -> dict[str, Any] | None:
-    """Build Run Progress, DLI, Energy Telemetry & Confirmation-Protected Lifecycle buttons."""
+    """Build Run Progress, Energy Telemetry & Confirmation-Protected Lifecycle buttons."""
     telemetry_cards: list[dict[str, Any]] = []
-    for tkey, tlabel in (
-        ("phase_day", None),
-        ("run_day", None),
-        ("daily_light_integral", "tile_dli"),
-        ("dew_point", None),
-        ("stability_score", "tile_stability"),
-        ("run_energy", "tile_run_energy"),
-        ("lifetime_energy", "tile_total_energy"),
-        ("run_electricity_cost", "tile_run_cost"),
-    ):
-        telemetry_cards.extend(
-            _tile_if_present(
-                entity_reg,
-                entry.entry_id,
-                tkey,
-                label_override=labels[tlabel] if tlabel is not None else None,
-            )
+    telemetry_cards.extend(
+        _pack_tile_pair(
+            [
+                *_tile_if_present(entity_reg, entry.entry_id, "phase_day"),
+                *_tile_if_present(entity_reg, entry.entry_id, "run_day"),
+            ]
         )
+    )
+    telemetry_cards.extend(
+        _tile_if_present(
+            entity_reg,
+            entry.entry_id,
+            "stability_score",
+            columns="full",
+            label_override=labels["tile_stability"],
+        )
+    )
+    telemetry_cards.extend(
+        _pack_tile_pair(
+            [
+                *_tile_if_present(
+                    entity_reg,
+                    entry.entry_id,
+                    "run_energy",
+                    label_override=labels["tile_run_energy"],
+                ),
+                *_tile_if_present(
+                    entity_reg,
+                    entry.entry_id,
+                    "lifetime_energy",
+                    label_override=labels["tile_total_energy"],
+                ),
+            ]
+        )
+    )
+    telemetry_cards.extend(
+        _tile_if_present(
+            entity_reg,
+            entry.entry_id,
+            "run_electricity_cost",
+            columns="full",
+            label_override=labels["tile_run_cost"],
+        )
+    )
     if (phase_eid := _lookup_entity_id(entity_reg, entry.entry_id, "growth_phase")) is not None:
         telemetry_cards.extend(
             [
@@ -1958,7 +2014,7 @@ def _build_activity_log_section(
                 "type": "logbook",
                 "entities": logbook_entities,
                 "hours_to_show": 24,
-                "grid_options": {"columns": "full", "rows": 4},
+                "grid_options": {"columns": "full", "rows": _LOGBOOK_ROWS},
             },
         ],
     }
@@ -1977,8 +2033,8 @@ def _build_growbox_view(
     candidate_sections = (
         _build_cockpit_section(entity_reg, entry, name=name, labels=labels),
         _build_canopy_physics_section(entity_reg, entry, labels=labels, language=language),
-        _build_lighting_and_airflow_section(entity_reg, entry, labels=labels),
-        _build_lung_room_summary_section(entity_reg, entry, labels=labels),
+        _build_lighting_section(entity_reg, entry, labels=labels),
+        _build_airflow_section(entity_reg, entry, labels=labels),
         _build_irrigation_section(entity_reg, entry, labels=labels),
         _build_drying_and_curing_section(entity_reg, entry, labels=labels),
         _build_run_telemetry_section(entity_reg, entry, name=name, labels=labels),

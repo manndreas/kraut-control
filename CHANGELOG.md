@@ -39,6 +39,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   created only when a PPFD/Lux sensor is linked (`source: measured`) or a
   calibrated 100% canopy PPFD is explicitly configured (`source: estimated`),
   eliminating uncalibrated `750 µmol/m²/s` estimates.
+- **Dashboard Cleanup, Split Lighting/Airflow & Grid Alignment:**
+  - Restored Home Assistant's full `friendly_name` on external hardware and
+    window/door contact tiles (so devices like AC Infinity exhaust/circulation
+    fans and individual room contacts keep their device names while KrautControl
+    tiles stay compact).
+  - Split the growbox *Light & Airflow* section into separate capability-gated
+    **Lighting** and **Airflow & Climate** sections.
+  - Added systemic 12-column pair and trailing-tile alignment across growbox and
+    Lung-Room sections (keeping *Min/Max Exhaust*, *Min/Max Circ.*, *Min/Max
+    Temp*, *Min/Max Vent.*, *EC/pH*, *Phase/Run Day*, and *Energy* pairs side by
+    side) and switched tile `numeric-input` features to valid `style: "buttons"`.
+  - Removed duplicate DLI/dew-point tiles from *Run Telemetry & Energy*,
+    removed the duplicate `Δ Moisture` heading badge from the Lung-Room tab,
+    removed the redundant Lung-Room summary section from growbox tabs (moving
+    only the conditional `lung_room_mold_risk` alert into the Cockpit with
+    1-click navigation to the Lung-Room tab), and doubled **Activity** logbook
+    card height (`rows: 8`).
 
 ### Fixed
 
