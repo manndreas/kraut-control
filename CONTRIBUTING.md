@@ -51,5 +51,6 @@ every push to `main`.
   parity). Runtime Activity Log, dashboard, Setup Advisor, and Field Guide
   strings live in `locale/{en,de}.json` and `locale/field_guide/{en,de}.json`
   (`test_i18n.py` / `test_field_guide.py`).
-- **Releases** are handled by the maintainer: versions are bumped in
-  `manifest.json`, `pyproject.toml`, and `CHANGELOG.md` together.
+- **Releases** are handled by the maintainer: the version lives only in
+  `manifest.json` (single source of truth) and is bumped together with
+  `CHANGELOG.md`.
