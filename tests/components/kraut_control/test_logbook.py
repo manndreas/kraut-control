@@ -641,3 +641,219 @@ async def test_logbook_irrigation_safety_and_lung_room_debouncer_resets(
         await hass.async_block_till_done()
     finally:
         unsub()
+
+
+async def test_meltem_inactive_and_manual_hold_release_logbook_wording(
+    hass: HomeAssistant,
+) -> None:
+    """Verify Meltem inactive avoids false 0% and expired holds annotate resumed commands."""
+    from custom_components.kraut_control.adapters.composite import RoomVentilationAdapter
+    from custom_components.kraut_control.adapters.override import ManualOverrideTracker
+    from custom_components.kraut_control.const import (
+        CONF_MAX_ROOM_RH_PCT,
+        CONF_ROOM_VENTILATION_ENTITY,
+    )
+
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    tracker = ManualOverrideTracker(hass)
+
+    # 1) Meltem "inactive" reports level_pct=None (not 0.0) while explicit "off" still reports 0.0
+    hass.states.async_set(
+        "select.meltem_vent",
+        "inactive",
+        {"options": ["inactive", "low", "medium", "high", "intensive"]},
+    )
+    vent_adapter = RoomVentilationAdapter(
+        hass,
+        actuator_id="select.meltem_vent",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="select.meltem_vent",
+        override_tracker=tracker,
+    )
+    snap_inactive = vent_adapter.read_snapshot(now_utc=now)
+    assert snap_inactive.is_on is False
+    assert snap_inactive.level_pct is None
+
+    cmd_vent = ActuatorCommand(
+        actuator_id="select.meltem_vent",
+        role=ActuatorRole.ROOM_VENTILATION,
+        turn_on=True,
+        level_pct=20.0,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        reason_key="arbiter_room_ventilation_boost",
+    )
+    from_st, to_st = command_state_transition(cmd_vent, snap_inactive)
+    assert from_st is None
+    assert to_st == 20
+
+    # Explicit "off" option still preserves numeric 0%
+    hass.states.async_set("select.std_vent", "off", {"options": ["off", "low", "high"]})
+    std_adapter = RoomVentilationAdapter(
+        hass,
+        actuator_id="select.std_vent",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="select.std_vent",
+        override_tracker=tracker,
+    )
+    snap_off = std_adapter.read_snapshot(now_utc=now)
+    assert snap_off.level_pct == 0.0
+    assert command_state_transition(cmd_vent, snap_off) == (0, 20)
+
+    # 2) Logbook formatting for resumed commands after expired manual hold (DE & EN)
+    msg_de_unknown = format_activity_message(
+        {
+            "kind": "actuator",
+            "role": ActuatorRole.ROOM_VENTILATION.value,
+            "to_state": 20,
+            "reason_key": "arbiter_room_ventilation_boost",
+            "priority": "P3",
+            "from_manual_hold": True,
+        },
+        language="de",
+    )
+    assert msg_de_unknown == "Raumlüftung (manuell gehalten) → 20% (Raumlüftungs-Schub · P3)"
+
+    msg_en_unknown = format_activity_message(
+        {
+            "kind": "actuator",
+            "role": ActuatorRole.ROOM_VENTILATION.value,
+            "to_state": 20,
+            "reason_key": "arbiter_room_ventilation_boost",
+            "priority": "P3",
+            "from_manual_hold": True,
+        },
+        language="en",
+    )
+    assert msg_en_unknown == (
+        "Room ventilation (manually held) → 20% (Lung-Room ventilation boost · P3)"
+    )
+
+    msg_de_known = format_activity_message(
+        {
+            "kind": "actuator",
+            "role": ActuatorRole.ROOM_VENTILATION.value,
+            "from_state": 100,
+            "to_state": 20,
+            "reason_key": "arbiter_room_ventilation_boost",
+            "priority": "P3",
+            "from_manual_hold": True,
+        },
+        language="de",
+    )
+    assert msg_de_known == (
+        "Raumlüftung 100% → 20% (nach manueller Haltezeit · Raumlüftungs-Schub · P3)"
+    )
+
+    msg_en_onoff = format_activity_message(
+        {
+            "kind": "actuator",
+            "role": ActuatorRole.HUMIDIFIER.value,
+            "to_state": "on",
+            "reason_key": "vpd_humidifying",
+            "priority": "P3",
+            "from_manual_hold": True,
+        },
+        language="en",
+    )
+    assert msg_en_onoff == "Humidifier turned on (after manual hold · VPD humidification · P3)"
+
+    # 3) End-to-end hold expiry sets from_manual_hold=True on the first resumed command
+    async def _noop(_call: ServiceCall) -> None:
+        return None
+
+    hass.services.async_register("fan", "set_percentage", _noop)
+    hass.services.async_register("fan", "turn_on", _noop)
+    hass.services.async_register("fan", "turn_off", _noop)
+    hass.services.async_register("select", "select_option", _noop)
+    hass.states.async_set("sensor.mh_t", "24.0")
+    hass.states.async_set("sensor.mh_h", "55.0")
+    hass.states.async_set("fan.mh_exh", "on", {"percentage": 20, "supported_features": 1})
+    hass.states.async_set("sensor.mh_room_t", "21.0")
+    hass.states.async_set("sensor.mh_room_h", "50.0")
+    hass.states.async_set(
+        "select.mh_kwl",
+        "inactive",
+        {"options": ["inactive", "low", "medium", "high", "intensive"]},
+    )
+
+    captured: list[Event] = []
+    unsub = hass.bus.async_listen(EVENT_KRAUT_CONTROL_ACTIVITY, captured.append)
+    try:
+        entry = MockConfigEntry(
+            domain=DOMAIN,
+            version=CONFIG_ENTRY_VERSION,
+            minor_version=CONFIG_ENTRY_MINOR_VERSION,
+            title="Hold Release Tent",
+            data={
+                CONF_NAME: "Hold Release Tent",
+                CONF_TEMP_SENSORS: ["sensor.mh_t"],
+                CONF_HUMIDITY_SENSORS: ["sensor.mh_h"],
+                CONF_GENETICS_TYPE: "photoperiod",
+                CONF_INITIAL_PHASE: "early_veg",
+                CONF_PHASE_DAY: 1,
+                CONF_EXHAUST_FAN: "fan.mh_exh",
+                CONF_CARBON_FILTER_INSTALLED: True,
+                CONF_OPERATING_MODE: "autopilot",
+            },
+            subentries_data=[
+                {
+                    "subentry_id": "01KRAUTMHRELEASELR00001",
+                    "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                    "title": "Hold Room",
+                    "unique_id": "hold_room",
+                    "data": {
+                        CONF_ROOM_NAME: "Hold Room",
+                        CONF_ROOM_TEMP_SENSORS: ["sensor.mh_room_t"],
+                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.mh_room_h"],
+                        CONF_ROOM_VENTILATION_ENTITY: "select.mh_kwl",
+                        CONF_MAX_ROOM_RH_PCT: 62.0,
+                    },
+                },
+            ],
+        )
+        entry.add_to_hass(hass)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+        coord = entry.runtime_data.coordinator
+        room_key = coord._room_key
+        assert room_key is not None
+        room_rt = coord._domain_arbiter._rooms[room_key]
+
+        # Latch active holds on both tent exhaust (manually set to 30%) and room ventilation
+        hass.states.async_set("fan.mh_exh", "on", {"percentage": 30, "supported_features": 1})
+        future_hold = datetime(2099, 1, 1, 0, 0, tzinfo=UTC)
+        coord.override_tracker._holds_until_utc["fan.mh_exh"] = future_hold
+        room_rt.override_tracker._holds_until_utc["select.mh_kwl"] = future_hold
+        await coord.async_refresh()
+        await hass.async_block_till_done()
+
+        # Expire both holds naturally (without pressing Resume Autopilot) and trigger control
+        past_hold = datetime(2020, 1, 1, 0, 0, tzinfo=UTC)
+        coord.override_tracker._holds_until_utc["fan.mh_exh"] = past_hold
+        room_rt.override_tracker._holds_until_utc["select.mh_kwl"] = past_hold
+        coord.adapters["fan.mh_exh"]._last_write_monotonic = -1000.0
+        room_rt.adapters["select.mh_kwl"]._last_write_monotonic = -1000.0
+        hass.states.async_set("sensor.mh_t", "30.5")
+        hass.states.async_set("sensor.mh_room_h", "68.0")
+        captured.clear()
+        await coord.async_refresh()
+        await hass.async_block_till_done()
+
+        tent_resumed = [
+            e
+            for e in captured
+            if e.data.get("kind") == "actuator" and e.data.get("target_entity_id") == "fan.mh_exh"
+        ]
+        room_resumed = [
+            e
+            for e in captured
+            if e.data.get("kind") == "actuator"
+            and e.data.get("target_entity_id") == "select.mh_kwl"
+        ]
+        assert tent_resumed and tent_resumed[0].data.get("from_manual_hold") is True
+        assert tent_resumed[0].data.get("from_state") == 30
+        assert room_resumed and room_resumed[0].data.get("from_manual_hold") is True
+        assert "from_state" not in room_resumed[0].data
+    finally:
+        unsub()

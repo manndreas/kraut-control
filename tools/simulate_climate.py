@@ -6,6 +6,7 @@ import argparse
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 
+from custom_components.kraut_control.const import DEFAULT_NOMINAL_PPFD_UMOL
 from custom_components.kraut_control.engine import (
     ActuatorRole,
     ActuatorStateSnapshot,
@@ -61,7 +62,11 @@ def run_simulation(
 ) -> SimulationSummary:
     """Simulate coupled tent thermodynamics driven by ``evaluate_tick`` over ``hours``."""
     targets = resolve_effective_targets(phase, genetics=genetics)
-    cfg = ControllerConfig(lights_on_time=time(6, 0), min_cycle_on_seconds=120.0)
+    cfg = ControllerConfig(
+        lights_on_time=time(6, 0),
+        min_cycle_on_seconds=120.0,
+        nominal_ppfd_umol=DEFAULT_NOMINAL_PPFD_UMOL,
+    )
 
     now = datetime(2026, 12, 10, 6, 0, tzinfo=UTC)
     tent_temp = 22.0

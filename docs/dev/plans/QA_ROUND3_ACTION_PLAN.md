@@ -54,12 +54,12 @@ Dieser Plan bündelt alle angenommenen Erkenntnisse, Bugfixes und Feature-Ideen 
 - **Q&A-Bezug:** `#7`, `#2`, `#27`, `#33`
 - **Ziel:** Alle funktionalen und fachlichen Ungenauigkeiten aus dem Live-Betrieb beheben, sodass Statusmeldungen, Sensoren, Schalter und Logbook-Einträge jederzeit verlässlich und wahrheitsgetreu sind.
 - **Umfang:**
-  - [ ] **Regler-Status korrigieren (`#7`):** „Optimal“ nur noch bei tatsächlich erfülltem Zielband melden; bei fehlender/unwirksamer Hardware ehrlichen Status (z. B. *Außerhalb Zielband*) ausweisen.
-  - [ ] **Übersetzungen & lesbare Namen (`#7`):** Alle Status-/Fehler-Gründe vollständig in EN/DE übersetzen (inkl. Test-Absicherung gegen künftige rohe Keys) und bei Manual Override menschenlesbare Gerätenamen statt roher Entity-IDs anzeigen.
-  - [ ] **Live-Statusfarbe ohne Einfrieren (`#7`):** Widersprüchliche stille Rot-Übersteuerung auf „Optimal“ entfernen und Status-Farbe/Untertitel reaktiv im Browser umschalten lassen.
-  - [ ] **Ehrlicher DLI (`#2`):** Keine unkalibrierte `750 µmol/m²/s`-Schätzung mehr ohne Lichtsensor; DLI nur bei echtem PPFD-/Lux-Sensor oder bewusst kalibriertem Referenz-PPFD anlegen (inkl. Mess-/Schätz-Kennzeichnung).
-  - [ ] **Dimmer-Gating & klare Pflege-Labels (`#27`):** `inspection_dim_enabled` nur bei tatsächlich dimmbarer Lampe anlegen; unklare Kurz-Labels (*Licht (10m)*, *Dimmlicht*) eindeutig benennen und selten genutzte Config-Schalter sinnvoll einordnen.
-  - [ ] **Logbook nach Manual Hold (`#33`):** Meltem-`inactive` nicht mehr fälschlich als `0%` interpretieren und die Wiederübernahme nach Ablauf einer manuellen Haltezeit verständlich formulieren.
+  - [x] **Regler-Status korrigieren (`#7`):** „Optimal“ nur noch bei tatsächlich erfülltem Zielband melden; bei fehlender/unwirksamer Hardware ehrlichen Status (z. B. *Außerhalb Zielband*) ausweisen.
+  - [x] **Übersetzungen & lesbare Namen (`#7`):** Alle Status-/Fehler-Gründe vollständig in EN/DE übersetzen (inkl. Test-Absicherung gegen künftige rohe Keys) und bei Manual Override menschenlesbare Gerätenamen statt roher Entity-IDs anzeigen.
+  - [x] **Live-Statusfarbe ohne Einfrieren (`#7`):** Widersprüchliche stille Rot-Übersteuerung auf „Optimal“ entfernen und Status-Farbe/Untertitel reaktiv im Browser umschalten lassen.
+  - [x] **Ehrlicher DLI (`#2`):** Keine unkalibrierte `750 µmol/m²/s`-Schätzung mehr ohne Lichtsensor; DLI nur bei echtem PPFD-/Lux-Sensor oder bewusst kalibriertem Referenz-PPFD anlegen (inkl. Mess-/Schätz-Kennzeichnung).
+  - [x] **Dimmer-Gating & klare Pflege-Labels (`#27`):** `inspection_dim_enabled` nur bei tatsächlich dimmbarer Lampe anlegen; unklare Kurz-Labels (*Licht (10m)*, *Dimmlicht*) eindeutig benennen und selten genutzte Config-Schalter sinnvoll einordnen.
+  - [x] **Logbook nach Manual Hold (`#33`):** Meltem-`inactive` nicht mehr fälschlich als `0%` interpretieren und die Wiederübernahme nach Ablauf einer manuellen Haltezeit verständlich formulieren.
 
 ---
 

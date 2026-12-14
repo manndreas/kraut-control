@@ -65,11 +65,11 @@ from ..const import (
     SERVICE_FINISH_RUN,
     SERVICE_START_NEW_RUN,
 )
-from ..engine.models import ControllerStatus, GeneticsType, OperatingMode, SubstrateType
+from ..engine.models import ControllerStatus, GeneticsType, SubstrateType
 from ..engine.profiles import resolve_effective_targets
 from ..i18n import available_locales, format_band, normalize_language, t_section
 from ..identifiers import config_entry_unique_id, entity_unique_id
-from ..models import KrautControlConfigEntry, KrautControlRuntimeData
+from ..models import KrautControlConfigEntry
 from ..setup_advisor import evaluate_setup_advisor, serialize_setup_advisor_reports
 from .field_guide import (
     build_field_guide_view,
@@ -349,17 +349,28 @@ def status_tile_color(status: ControllerStatus | None) -> str:
     if status in (
         ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
         ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
+        ControllerStatus.FAULT_EMPTY_TANK,
     ):
         return "red"
-    if status in (ControllerStatus.FAULT_EMPTY_TANK, ControllerStatus.MANUAL_OVERRIDE):
+    if status is ControllerStatus.MANUAL_OVERRIDE:
         return "orange"
     if status in (
+        ControllerStatus.OUT_OF_RANGE,
         ControllerStatus.PAUSED_MAINTENANCE,
         ControllerStatus.PAUSED_DOOR_OPEN,
         ControllerStatus.PAUSED_WINDOW_OPEN,
         ControllerStatus.INSPECTION_LIGHT,
     ):
         return "amber"
+    if status in (
+        ControllerStatus.COOLING_PASSIVE,
+        ControllerStatus.COOLING_ACTIVE,
+        ControllerStatus.HEATING,
+        ControllerStatus.HUMIDIFYING,
+        ControllerStatus.DEHUMIDIFYING,
+        ControllerStatus.PRE_DARK_PURGE,
+    ):
+        return "blue"
     if status is ControllerStatus.ADVISOR_OBSERVING:
         return "cyan"
     if status is ControllerStatus.STANDBY:
@@ -734,41 +745,68 @@ def _build_camera_card(
     }
 
 
-def _entry_status_color_and_content(
-    entry: KrautControlConfigEntry,
-) -> tuple[str, list[str] | None]:
-    runtime_data: KrautControlRuntimeData | None = getattr(entry, "runtime_data", None)
-    coord = runtime_data.coordinator if runtime_data is not None else None
-    data = coord.data if coord is not None else None
-    cur_status = data.result.status if data is not None else None
-    color = status_tile_color(cur_status)
-    if data is not None and color == "green":
-        gm = data.result.growbox_metrics
-        has_red_alert = (
-            (not data.in_startup_grace and bool(data.device_fault_reasons))
-            or any(ev.code == "flowering_dark_period_door_open" for ev in data.result.safety_events)
-            or (
-                gm is not None
-                and (
-                    gm.condensation_risk
-                    or gm.relative_humidity_pct > data.snapshot.targets.effective_max_rh_pct
-                )
+_STATUS_TILE_VARIANTS: tuple[tuple[str, str | list[str], list[str] | None], ...] = (
+    ("green", ControllerStatus.OPTIMAL.value, ["state", "status_reason"]),
+    (
+        "blue",
+        [
+            ControllerStatus.COOLING_PASSIVE.value,
+            ControllerStatus.COOLING_ACTIVE.value,
+            ControllerStatus.HEATING.value,
+            ControllerStatus.HUMIDIFYING.value,
+            ControllerStatus.DEHUMIDIFYING.value,
+            ControllerStatus.PRE_DARK_PURGE.value,
+        ],
+        ["state", "status_reason"],
+    ),
+    (
+        "amber",
+        [
+            ControllerStatus.OUT_OF_RANGE.value,
+            ControllerStatus.PAUSED_DOOR_OPEN.value,
+            ControllerStatus.PAUSED_WINDOW_OPEN.value,
+            ControllerStatus.PAUSED_MAINTENANCE.value,
+            ControllerStatus.INSPECTION_LIGHT.value,
+        ],
+        ["state", "status_reason"],
+    ),
+    ("orange", ControllerStatus.MANUAL_OVERRIDE.value, ["state", "manual_override_names"]),
+    (
+        "red",
+        [
+            ControllerStatus.EMERGENCY_LEAK_LOCKOUT.value,
+            ControllerStatus.EMERGENCY_THERMAL_CUTOFF.value,
+            ControllerStatus.FAULT_EMPTY_TANK.value,
+        ],
+        ["state", "status_reason"],
+    ),
+    ("cyan", ControllerStatus.ADVISOR_OBSERVING.value, ["state", "advisor_recommendation"]),
+    ("grey", [ControllerStatus.STANDBY.value, "unknown", "unavailable"], None),
+)
+
+
+def _build_status_tiles(
+    entity_reg: er.EntityRegistry,
+    entry_id: str,
+) -> list[dict[str, Any]]:
+    """Build live-reactive visibility-gated status tiles so color & subtitle never freeze."""
+    status_eid = _lookup_entity_id(entity_reg, entry_id, "status")
+    if status_eid is None:
+        return []
+    cards: list[dict[str, Any]] = []
+    for color, state_match, state_content in _STATUS_TILE_VARIANTS:
+        cards.extend(
+            _tile_if_present(
+                entity_reg,
+                entry_id,
+                "status",
+                color=color,
+                columns="full",
+                state_content=state_content,
+                visibility=[{"condition": "state", "entity": status_eid, "state": state_match}],
             )
         )
-        if has_red_alert:
-            color = "red"
-        elif data.sensor_degraded and not data.in_startup_grace:
-            color = "orange"
-    is_advisor = coord is not None and coord.stored_state.operating_mode is OperatingMode.ADVISOR
-    if is_advisor:
-        content: list[str] | None = ["state", "advisor_recommendation"]
-    elif cur_status is ControllerStatus.MANUAL_OVERRIDE:
-        content = ["state", "manual_override_actuators"]
-    elif cur_status not in (None, ControllerStatus.STANDBY):
-        content = ["state", "status_reason"]
-    else:
-        content = None
-    return color, content
+    return cards
 
 
 def _build_tent_alert_tiles(
@@ -781,7 +819,7 @@ def _build_tent_alert_tiles(
     alerts: list[dict[str, Any]] = []
     for key, color, st_content in (
         ("dark_period_light_leak", "red", None),
-        ("device_fault", "red", ["state", "fault_reasons"]),
+        ("device_fault", "red", ["state", "fault_summary"]),
         ("sensor_degraded", "orange", None),
         ("condensation_risk", "red", None),
     ):
@@ -829,7 +867,6 @@ def _build_multi_tent_overview_view(
     sections: list[dict[str, Any]] = []
     for entry in entries:
         name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
-        st_color, st_content = _entry_status_color_and_content(entry)
         heading_card: dict[str, Any] = {
             "type": "heading",
             "heading": name,
@@ -849,16 +886,7 @@ def _build_multi_tent_overview_view(
             heading_card["badges"] = badges
 
         cards: list[dict[str, Any]] = [heading_card]
-        cards.extend(
-            _tile_if_present(
-                entity_reg,
-                entry.entry_id,
-                "status",
-                color=st_color,
-                columns="full",
-                state_content=st_content,
-            )
-        )
+        cards.extend(_build_status_tiles(entity_reg, entry.entry_id))
         cards.extend(_build_tent_alert_tiles(entity_reg, entry, include_irrigation=True))
         for key, label_key in (
             ("canopy_temperature", "tile_temp"),
@@ -1148,7 +1176,6 @@ def _build_cockpit_section(
     labels: dict[str, str],
 ) -> dict[str, Any]:
     """Build Section 1: Mobile-first Cockpit (Alerts, Status, Vitals, Mode/Phase, Tending, Camera)."""
-    st_color, st_content = _entry_status_color_and_content(entry)
     cockpit_heading: dict[str, Any] = {
         "type": "heading",
         "heading": labels["cockpit"].format(name=name),
@@ -1160,16 +1187,7 @@ def _build_cockpit_section(
 
     control_cards: list[dict[str, Any]] = [cockpit_heading]
     control_cards.extend(_build_tent_alert_tiles(entity_reg, entry))
-    control_cards.extend(
-        _tile_if_present(
-            entity_reg,
-            entry.entry_id,
-            "status",
-            color=st_color,
-            columns="full",
-            state_content=st_content,
-        )
-    )
+    control_cards.extend(_build_status_tiles(entity_reg, entry.entry_id))
 
     # Conditional alert timers & Resume Autopilot (hidden during clean normal operation)
     if (
@@ -1475,21 +1493,15 @@ def _build_lighting_and_airflow_section(
                 label_override=labels[circ_label],
             )
         )
-    for sw_key, sw_label in (
-        ("quiet_hours_enabled", None),
-        ("auto_tending_enabled", "tile_auto_tending"),
-        ("inspection_dim_enabled", "tile_tending_dim"),
-    ):
-        hw_cards.extend(
-            _tile_if_present(
-                entity_reg,
-                entry.entry_id,
-                sw_key,
-                color="indigo",
-                columns=6,
-                label_override=labels[sw_label] if sw_label is not None else None,
-            )
+    hw_cards.extend(
+        _tile_if_present(
+            entity_reg,
+            entry.entry_id,
+            "quiet_hours_enabled",
+            color="indigo",
+            columns=6,
         )
+    )
 
     if not hw_cards:
         return None

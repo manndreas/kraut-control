@@ -15,7 +15,6 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .const import (
     CONF_CIRCULATION_FANS,
     CONF_EXHAUST_FAN,
-    CONF_GROW_LIGHT,
     CONF_QUIET_HOURS_ENABLED,
     CONF_TENT_DOOR_SENSOR,
     OPT_AUTO_TENDING_ENABLED,
@@ -24,6 +23,7 @@ from .const import (
 from .coordinator import KrautControlCoordinator
 from .entity import KrautControlEntity
 from .models import KrautControlConfigEntry
+from .number import has_dimmable_grow_light
 
 PARALLEL_UPDATES = 0
 
@@ -62,7 +62,7 @@ SWITCH_DESCRIPTIONS: tuple[KrautControlSwitchDescription, ...] = (
         option_key=OPT_INSPECTION_DIM_ENABLED,
         default_value=True,
         entity_category=EntityCategory.CONFIG,
-        capability_fn=lambda c: bool(c.entry.data.get(CONF_GROW_LIGHT)),
+        capability_fn=has_dimmable_grow_light,
     ),
 )
 

@@ -613,6 +613,8 @@ class RoomVentilationAdapter(HardwareAdapter):
         if self._primary_entity_id.startswith("select."):
             off_opt, active = self._resolve_select_options(primary)
             if primary.state in (off_opt, STATE_OFF):
+                if primary.state == off_opt and off_opt.strip().lower() == "inactive":
+                    return False, None, primary.last_changed
                 return False, 0.0, primary.last_changed
             if primary.state in active and active:
                 idx = active.index(primary.state) + 1

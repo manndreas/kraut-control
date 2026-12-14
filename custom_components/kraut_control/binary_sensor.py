@@ -25,9 +25,22 @@ from .const import (
 )
 from .coordinator import GrowboxCoordinatorData, KrautControlCoordinator
 from .entity import KrautControlEntity
+from .i18n import normalize_language, t_or
 from .models import KrautControlConfigEntry
 
 PARALLEL_UPDATES = 0
+
+
+def _device_fault_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
+    data = coord.data
+    lang = normalize_language(getattr(coord.hass.config, "language", "en"))
+    reasons = list(data.device_fault_reasons)
+    summary = ", ".join(t_or(lang, f"logbook.reasons.{reason}", reason) for reason in reasons)
+    return {
+        "fault_reasons": reasons,
+        "fault_summary": summary,
+        "affected_entities": list(data.device_fault_entities),
+    }
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -36,7 +49,7 @@ class KrautControlBinarySensorDescription(BinarySensorEntityDescription):
 
     is_on_fn: Callable[[GrowboxCoordinatorData], bool]
     capability_fn: Callable[[KrautControlCoordinator], bool] = lambda _c: True
-    extra_attrs_fn: Callable[[GrowboxCoordinatorData], Mapping[str, Any]] | None = None
+    extra_attrs_fn: Callable[[KrautControlCoordinator], Mapping[str, Any]] | None = None
 
 
 GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, ...] = (
@@ -77,10 +90,7 @@ GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, .
         device_class=BinarySensorDeviceClass.PROBLEM,
         entity_category=EntityCategory.DIAGNOSTIC,
         is_on_fn=lambda d: not d.in_startup_grace and bool(d.device_fault_reasons),
-        extra_attrs_fn=lambda d: {
-            "fault_reasons": list(d.device_fault_reasons),
-            "affected_entities": list(d.device_fault_entities),
-        },
+        extra_attrs_fn=_device_fault_attributes,
     ),
     KrautControlBinarySensorDescription(
         key="drying_equilibrium_ready",
@@ -153,7 +163,7 @@ class KrautControlBinarySensor(KrautControlEntity, BinarySensorEntity):
         """Return optional diagnostic attributes."""
         if self.entity_description.extra_attrs_fn is None:
             return None
-        return self.entity_description.extra_attrs_fn(self.coordinator.data)
+        return self.entity_description.extra_attrs_fn(self.coordinator)
 
 
 class KrautControlCuringBurpBinarySensor(KrautControlEntity, BinarySensorEntity):

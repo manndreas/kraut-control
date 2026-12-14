@@ -352,7 +352,7 @@ def integrate_dli_step(
     dt_seconds: float,
     is_lights_on: bool,
     measured_ppfd_umol: float | None,
-    nominal_ppfd_umol: float,
+    nominal_ppfd_umol: float | None,
     dim_level_pct: float | None,
 ) -> float:
     """Integrate Daily Light Integral (``mol/m²/d``) over ``dt_seconds``."""
@@ -361,9 +361,11 @@ def integrate_dli_step(
 
     if measured_ppfd_umol is not None and measured_ppfd_umol >= 0.0:
         effective_ppfd = measured_ppfd_umol
-    else:
+    elif nominal_ppfd_umol is not None and nominal_ppfd_umol > 0.0:
         scale = 1.0 if dim_level_pct is None else min(1.0, max(0.0, dim_level_pct / 100.0))
-        effective_ppfd = max(0.0, nominal_ppfd_umol) * scale
+        effective_ppfd = nominal_ppfd_umol * scale
+    else:
+        return round(max(0.0, accumulated_dli_mol_m2_d), 4)
 
     delta_mol = (effective_ppfd * dt_seconds) / _UMOL_PER_MOL
     return round(max(0.0, accumulated_dli_mol_m2_d) + delta_mol, 4)

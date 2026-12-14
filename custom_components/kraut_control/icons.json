@@ -264,6 +264,7 @@
           "inspection_light": "mdi:flashlight",
           "manual_override": "mdi:hand-back-right-outline",
           "optimal": "mdi:check-circle-outline",
+          "out_of_range": "mdi:alert-circle-outline",
           "paused_door_open": "mdi:door-open",
           "paused_maintenance": "mdi:account-wrench-outline",
           "paused_window_open": "mdi:window-open-variant",

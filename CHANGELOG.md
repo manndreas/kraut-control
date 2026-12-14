@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Honest `Out of target` Controller Status (`out_of_range`):** Reports when
+  canopy temperature, humidity, or Leaf VPD sits outside the phase target band
+  without active or effective hardware instead of falsely claiming `Optimal`.
+- **Calibrated 100% Canopy PPFD Option (`nominal_ppfd_umol`):** Optional
+  calibrated 100% PPFD setting under *Options → Auxiliary Sensors → Power
+  monitoring & Lux conversion* to enable an explicitly labeled estimated DLI
+  sensor (`source: estimated`) without a physical PPFD/Lux sensor.
+- **Human-Readable Override & Fault Attributes:** Added `manual_override_names`
+  on `sensor.<name>_controller_status` and localized `fault_summary` on
+  `binary_sensor.<name>_device_or_sensor_fault` while preserving raw
+  `manual_override_actuators` and `fault_reasons` for automations.
+
 ### Changed
 
 - **Home Assistant Marketplace Terminology:** Updated installation, removal,
@@ -15,6 +29,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CI & PR Workflow:** Added a unified `CI Gate` check and PR concurrency
   cancellation in GitHub Actions, renamed the marketplace validation job, and
   documented the branch-and-PR workflow in `AGENTS.md` and `CONTRIBUTING.md`.
+- **Live-Reactive Status Tile & Cleaner Lighting Controls:** Replaced the
+  statically colored status tile with live Home Assistant `visibility`-gated
+  variants (color and subtitle update immediately in the browser and never paint
+  red on `Optimal`), gated `switch.<name>_tending_inspection_dim` strictly to
+  dimmable grow lights, clarified German tending labels (`Inspektion (10m)`,
+  `Pflege-Dimmen`), and kept rare config switches on the device page.
+- **Honest DLI Sensor Gating:** `sensor.<name>_daily_light_integral_dli` is now
+  created only when a PPFD/Lux sensor is linked (`source: measured`) or a
+  calibrated 100% canopy PPFD is explicitly configured (`source: estimated`),
+  eliminating uncalibrated `750 µmol/m²/s` estimates.
+
+### Fixed
+
+- **Complete Status & Fault Localization:** Localized all controller headline
+  status reasons and device-fault reasons in English and German, protected by an
+  AST check in `test_i18n.py`.
+- **Manual-Hold Release & Meltem `inactive` Logbook Wording:** Stopped treating
+  Meltem M-WRG-II `inactive` baseline mode as `0%` and clearly annotated the
+  first automatic command resuming after an expired manual hold (*manually held
+  → 20%* / *after manual hold*).
 
 ## [0.10.1] - 2026-12-12
 

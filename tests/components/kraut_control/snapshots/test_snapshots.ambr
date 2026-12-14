@@ -333,7 +333,7 @@
           'min_dim_percent': 10.0,
           'min_exhaust_pct': 25.0,
           'min_room_ventilation_pct': 0.0,
-          'nominal_ppfd_umol': 750.0,
+          'nominal_ppfd_umol': None,
           'pre_dark_purge_minutes': 20.0,
           'quiet_hours_enabled': False,
           'quiet_hours_end': '07:00:00',
@@ -554,7 +554,7 @@
                 'name': 'Device or sensor fault',
                 'state_content': list([
                   'state',
-                  'fault_reasons',
+                  'fault_summary',
                 ]),
                 'type': 'tile',
                 'visibility': list([
@@ -612,6 +612,156 @@
                   'status_reason',
                 ]),
                 'type': 'tile',
+                'visibility': list([
+                  dict({
+                    'condition': 'state',
+                    'entity': 'sensor.snapshot_growbox_controller_status',
+                    'state': 'optimal',
+                  }),
+                ]),
+              }),
+              dict({
+                'color': 'blue',
+                'entity': 'sensor.snapshot_growbox_controller_status',
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
+                'name': 'Controller status',
+                'state_content': list([
+                  'state',
+                  'status_reason',
+                ]),
+                'type': 'tile',
+                'visibility': list([
+                  dict({
+                    'condition': 'state',
+                    'entity': 'sensor.snapshot_growbox_controller_status',
+                    'state': list([
+                      'cooling_passive',
+                      'cooling_active',
+                      'heating',
+                      'humidifying',
+                      'dehumidifying',
+                      'pre_dark_purge',
+                    ]),
+                  }),
+                ]),
+              }),
+              dict({
+                'color': 'amber',
+                'entity': 'sensor.snapshot_growbox_controller_status',
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
+                'name': 'Controller status',
+                'state_content': list([
+                  'state',
+                  'status_reason',
+                ]),
+                'type': 'tile',
+                'visibility': list([
+                  dict({
+                    'condition': 'state',
+                    'entity': 'sensor.snapshot_growbox_controller_status',
+                    'state': list([
+                      'out_of_range',
+                      'paused_door_open',
+                      'paused_window_open',
+                      'paused_maintenance',
+                      'inspection_light',
+                    ]),
+                  }),
+                ]),
+              }),
+              dict({
+                'color': 'orange',
+                'entity': 'sensor.snapshot_growbox_controller_status',
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
+                'name': 'Controller status',
+                'state_content': list([
+                  'state',
+                  'manual_override_names',
+                ]),
+                'type': 'tile',
+                'visibility': list([
+                  dict({
+                    'condition': 'state',
+                    'entity': 'sensor.snapshot_growbox_controller_status',
+                    'state': 'manual_override',
+                  }),
+                ]),
+              }),
+              dict({
+                'color': 'red',
+                'entity': 'sensor.snapshot_growbox_controller_status',
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
+                'name': 'Controller status',
+                'state_content': list([
+                  'state',
+                  'status_reason',
+                ]),
+                'type': 'tile',
+                'visibility': list([
+                  dict({
+                    'condition': 'state',
+                    'entity': 'sensor.snapshot_growbox_controller_status',
+                    'state': list([
+                      'emergency_leak_lockout',
+                      'emergency_thermal_cutoff',
+                      'fault_empty_tank',
+                    ]),
+                  }),
+                ]),
+              }),
+              dict({
+                'color': 'cyan',
+                'entity': 'sensor.snapshot_growbox_controller_status',
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
+                'name': 'Controller status',
+                'state_content': list([
+                  'state',
+                  'advisor_recommendation',
+                ]),
+                'type': 'tile',
+                'visibility': list([
+                  dict({
+                    'condition': 'state',
+                    'entity': 'sensor.snapshot_growbox_controller_status',
+                    'state': 'advisor_observing',
+                  }),
+                ]),
+              }),
+              dict({
+                'color': 'grey',
+                'entity': 'sensor.snapshot_growbox_controller_status',
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
+                'name': 'Controller status',
+                'type': 'tile',
+                'visibility': list([
+                  dict({
+                    'condition': 'state',
+                    'entity': 'sensor.snapshot_growbox_controller_status',
+                    'state': list([
+                      'standby',
+                      'unknown',
+                      'unavailable',
+                    ]),
+                  }),
+                ]),
               }),
               dict({
                 'color': 'amber',
@@ -909,12 +1059,6 @@
           dict({
             'cards': list([
               dict({
-                'badges': list([
-                  dict({
-                    'entity': 'sensor.snapshot_growbox_daily_light_integral_dli',
-                    'type': 'entity',
-                  }),
-                ]),
                 'heading': 'Light & Airflow',
                 'heading_style': 'title',
                 'icon': 'mdi:fan',
@@ -994,16 +1138,6 @@
                   'rows': 'auto',
                 }),
                 'name': 'Quiet hours',
-                'type': 'tile',
-              }),
-              dict({
-                'color': 'indigo',
-                'entity': 'switch.snapshot_growbox_tending_inspection_dim',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Tending dim',
                 'type': 'tile',
               }),
             ]),
@@ -1224,11 +1358,6 @@
               dict({
                 'entity': 'sensor.snapshot_growbox_grow_run_day',
                 'name': 'Grow run day',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'sensor.snapshot_growbox_daily_light_integral_dli',
-                'name': 'DLI',
                 'type': 'tile',
               }),
               dict({
@@ -2260,7 +2389,6 @@
                     'day_leaf_offset_c': -1.5,
                     'entities': dict({
                       'condensation_risk': 'binary_sensor.snapshot_growbox_condensation_mold_risk',
-                      'dli': 'sensor.snapshot_growbox_daily_light_integral_dli',
                       'drying_eq': 'binary_sensor.snapshot_growbox_drying_equilibrium_reached',
                       'jars': list([
                         dict({
@@ -2594,6 +2722,7 @@
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'problem',
       'fault_reasons': list([
       ]),
+      'fault_summary': '',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Device or sensor fault',
     }),
     'context': <ANY>,
@@ -4932,6 +5061,7 @@
     'capabilities': dict({
       <SensorEntityCapabilityAttribute.OPTIONS: 'options'>: list([
         'optimal',
+        'out_of_range',
         'cooling_passive',
         'cooling_active',
         'heating',
@@ -4994,9 +5124,12 @@
       'manual_override_active': False,
       'manual_override_actuators': list([
       ]),
+      'manual_override_names': list([
+      ]),
       'operating_mode': 'autopilot',
       <SensorEntityCapabilityAttribute.OPTIONS: 'options'>: list([
         'optimal',
+        'out_of_range',
         'cooling_passive',
         'cooling_active',
         'heating',
@@ -5025,63 +5158,6 @@
     'last_reported': <ANY>,
     'last_updated': <ANY>,
     'state': 'cooling_passive',
-  })
-# ---
-# name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_daily_light_integral_dli-entry]
-  EntityRegistryEntrySnapshot({
-    'aliases': list([
-      None,
-    ]),
-    'area_id': None,
-    'capabilities': dict({
-      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL: 'total'>,
-    }),
-    'config_entry_id': <ANY>,
-    'config_subentry_id': None,
-    'device_class': None,
-    'device_id': <DeviceEntry identifiers=[('kraut_control', '01KRAUTSNAPSHOTENTRY000000')]>,
-    'disabled_by': None,
-    'domain': 'sensor',
-    'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
-    'entity_id': 'sensor.snapshot_growbox_daily_light_integral_dli',
-    'has_entity_name': True,
-    'hidden_by': None,
-    'icon': None,
-    'id': <ANY>,
-    'labels': set({
-    }),
-    'name': None,
-    'object_id_base': 'Daily light integral (DLI)',
-    'options': dict({
-      'sensor': dict({
-        'suggested_display_precision': 2,
-      }),
-    }),
-    'original_device_class': None,
-    'original_icon': None,
-    'original_name': 'Daily light integral (DLI)',
-    'platform': 'kraut_control',
-    'previous_unique_id': None,
-    'suggested_object_id': None,
-    'supported_features': 0,
-    'translation_key': 'daily_light_integral',
-    'unique_id': '01KRAUTSNAPSHOTENTRY000000_daily_light_integral',
-    'unit_of_measurement': 'mol/m²/d',
-  })
-# ---
-# name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_daily_light_integral_dli-state]
-  StateSnapshot({
-    'attributes': ReadOnlyDict({
-      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Daily light integral (DLI)',
-      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL: 'total'>,
-      <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: 'mol/m²/d',
-    }),
-    'context': <ANY>,
-    'entity_id': 'sensor.snapshot_growbox_daily_light_integral_dli',
-    'last_changed': <ANY>,
-    'last_reported': <ANY>,
-    'last_updated': <ANY>,
-    'state': '0.0',
   })
 # ---
 # name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_dew_point-entry]

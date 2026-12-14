@@ -26,6 +26,7 @@ from homeassistant.const import (
     UnitOfTime,
 )
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import (
@@ -37,6 +38,7 @@ from .const import (
     CONF_EXHAUST_POWER_SENSOR,
     CONF_GROW_LIGHT,
     CONF_HUMIDIFIER_POWER_SENSOR,
+    CONF_NOMINAL_PPFD_UMOL,
     CONF_PH_SENSOR,
     CONF_POWER_SENSOR,
     CONF_PPFD_SENSOR,
@@ -92,8 +94,42 @@ def _days_since(start: datetime | None, now: datetime) -> int:
     return max(1, int((now - start).total_seconds() // 86400) + 1)
 
 
-def _has_light_or_ppfd(coord: KrautControlCoordinator) -> bool:
-    return bool(coord.entry.data.get(CONF_GROW_LIGHT) or coord.entry.options.get(CONF_PPFD_SENSOR))
+def _calibrated_nominal_ppfd(coord: KrautControlCoordinator) -> float | None:
+    raw = coord.entry.options.get(CONF_NOMINAL_PPFD_UMOL)
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool) and float(raw) > 0.0:
+        return float(raw)
+    return None
+
+
+def _has_dli_source(coord: KrautControlCoordinator) -> bool:
+    if coord.entry.options.get(CONF_PPFD_SENSOR):
+        return True
+    return (
+        bool(coord.entry.data.get(CONF_GROW_LIGHT)) and _calibrated_nominal_ppfd(coord) is not None
+    )
+
+
+def _dli_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
+    if coord.entry.options.get(CONF_PPFD_SENSOR):
+        return {"source": "measured"}
+    return {
+        "source": "estimated",
+        "nominal_ppfd_umol": _calibrated_nominal_ppfd(coord),
+    }
+
+
+def _friendly_entity_name(hass: HomeAssistant, entity_id: str) -> str:
+    state = hass.states.get(entity_id)
+    if state is not None:
+        friendly = state.attributes.get("friendly_name")
+        if isinstance(friendly, str) and friendly.strip():
+            return friendly.strip()
+    reg_entry = er.async_get(hass).async_get(entity_id)
+    if reg_entry is not None:
+        label = reg_entry.name or reg_entry.original_name
+        if isinstance(label, str) and label.strip():
+            return label.strip()
+    return entity_id
 
 
 def _has_akf(coord: KrautControlCoordinator) -> bool:
@@ -143,6 +179,7 @@ def _status_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any
         ),
         "manual_override_active": bool(held_actuators),
         "manual_override_actuators": held_actuators,
+        "manual_override_names": [_friendly_entity_name(coord.hass, eid) for eid in held_actuators],
         "safety_events": [ev.code for ev in data.result.safety_events],
     }
 
@@ -370,8 +407,9 @@ GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
         state_class=SensorStateClass.TOTAL,
         entity_category=EntityCategory.DIAGNOSTIC,
         suggested_display_precision=2,
-        capability_fn=_has_light_or_ppfd,
+        capability_fn=_has_dli_source,
         value_fn=lambda d: d.result.counters.accumulated_dli_mol_m2_d,
+        coord_attrs_fn=_dli_extra_attributes,
     ),
     KrautControlSensorDescription(
         key="carbon_filter_wear_hours",

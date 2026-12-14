@@ -74,6 +74,7 @@ from .const import (
     CONF_NIGHT_LEAF_TEMP_OFFSET_C,
     CONF_NIGHT_TEMP_HIGH_C,
     CONF_NIGHT_TEMP_LOW_C,
+    CONF_NOMINAL_PPFD_UMOL,
     CONF_OPERATING_MODE,
     CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_PH_SENSOR,
@@ -832,6 +833,7 @@ def build_options_auxiliary_sensors_schema(defaults: Mapping[str, Any]) -> vol.S
         power_defaults.get(CONF_POWER_SENSOR)
         or power_defaults.get(CONF_HUMIDIFIER_POWER_SENSOR)
         or power_defaults.get(CONF_DEHUMIDIFIER_POWER_SENSOR)
+        or power_defaults.get(CONF_NOMINAL_PPFD_UMOL)
         or float(power_defaults.get(CONF_LUX_TO_PPFD_FACTOR, DEFAULT_LUX_TO_PPFD_FACTOR))
         != DEFAULT_LUX_TO_PPFD_FACTOR
     )
@@ -867,6 +869,26 @@ def build_options_auxiliary_sensors_schema(defaults: Mapping[str, Any]) -> vol.S
             min=0.005,
             max=0.05,
             step="any",
+            mode=selector.NumberSelectorMode.BOX,
+        )
+    )
+    raw_nominal = power_defaults.get(CONF_NOMINAL_PPFD_UMOL)
+    nom_key = (
+        vol.Optional(
+            CONF_NOMINAL_PPFD_UMOL,
+            description={"suggested_value": float(raw_nominal)},
+        )
+        if isinstance(raw_nominal, (int, float))
+        and not isinstance(raw_nominal, bool)
+        and float(raw_nominal) > 0.0
+        else vol.Optional(CONF_NOMINAL_PPFD_UMOL)
+    )
+    power_fields[nom_key] = selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=50,
+            max=2500,
+            step=10,
+            unit_of_measurement="µmol/m²/s",
             mode=selector.NumberSelectorMode.BOX,
         )
     )
