@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Final
 
 from ..const import (
+    DEFAULT_ACTUATOR_POWER_SETTLE_SECONDS,
+    DEFAULT_APPLIANCE_POWER_SETTLE_SECONDS,
     DEFAULT_DRYING_EQUILIBRIUM_HOURS,
     DEFAULT_DRYING_EQUILIBRIUM_MAX_RH_PCT,
     DEFAULT_DRYING_EQUILIBRIUM_MIN_RH_PCT,
     DEFAULT_EMPTY_TANK_MIN_WATTS,
+    DEFAULT_FAN_FAULT_MIN_WATTS,
     DEFAULT_FLOWER_MIN_SAFE_CIRCULATION_PCT,
     DEFAULT_LIGHT_POWER_SETTLE_SECONDS,
     DEFAULT_MIN_DEW_POINT_SPREAD_C,
+    DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
     DEFAULT_TICK_INTERVAL_SECONDS,
 )
 from .models import (
@@ -329,6 +334,14 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         empty_tank_detected=empty_tank_detected,
         empty_tank_actuator_ids=empty_tank_actuator_ids,
         safety_events=safety_events,
+    )
+    safety_events.extend(
+        evaluate_actuator_power_faults(
+            snapshot.actuators,
+            plan.commands,
+            now,
+            zone=ZoneKind.GROWBOX,
+        )
     )
 
     if snapshot.operating_mode is OperatingMode.ADVISOR:
@@ -1442,6 +1455,15 @@ def _build_lung_room_demand(
     throttle_vent = req_hum and (outdoor_feas is None or outdoor_feas.can_dehumidify_target)
     min_vent = max(0.0, min(100.0, cfg.min_room_ventilation_pct))
     max_vent = max(min_vent, min(100.0, cfg.max_room_ventilation_pct))
+    in_room_quiet = cfg.lung_room_quiet_hours_enabled and is_time_in_window(
+        snapshot.local_time,
+        cfg.lung_room_quiet_hours_start,
+        cfg.lung_room_quiet_hours_end,
+    )
+    quiet_max_vent = max(
+        min_vent,
+        min(max_vent, max(0.0, min(100.0, cfg.lung_room_quiet_max_ventilation_pct))),
+    )
 
     desired_vent_pct: float | None = None
     if room_mold_breach and (outdoor_feas is None or outdoor_feas.can_dehumidify_target):
@@ -1513,6 +1535,9 @@ def _build_lung_room_demand(
         max_room_temp_c=cfg.lung_room_max_temp_c,
         min_room_ventilation_pct=min_vent,
         max_room_ventilation_pct=max_vent,
+        quiet_hours_active=in_room_quiet,
+        quiet_max_room_ventilation_pct=quiet_max_vent,
+        quiet_pause_appliances=cfg.lung_room_quiet_pause_appliances,
         target_room_temp_c=target_room_temp_c,
         target_room_rh_pct=target_room_rh_pct,
         reason_key="window_open_pause" if window_open else "coupled_room_assist",
@@ -1592,6 +1617,104 @@ def _guarded_binary_command(
     )
 
 
+_ACTUATOR_POWER_FAULT_POLICIES: Final[
+    dict[tuple[ZoneKind, ActuatorRole], tuple[float, float, str, str]]
+] = {
+    (ZoneKind.GROWBOX, ActuatorRole.EXHAUST_FAN): (
+        DEFAULT_FAN_FAULT_MIN_WATTS,
+        DEFAULT_ACTUATOR_POWER_SETTLE_SECONDS,
+        "exhaust_fan_failure",
+        "exhaust_fan_zero_wattage_while_active",
+    ),
+    (ZoneKind.GROWBOX, ActuatorRole.CIRCULATION_FAN): (
+        DEFAULT_FAN_FAULT_MIN_WATTS,
+        DEFAULT_ACTUATOR_POWER_SETTLE_SECONDS,
+        "circulation_fan_failure",
+        "circulation_fan_zero_wattage_while_active",
+    ),
+    (ZoneKind.GROWBOX, ActuatorRole.HEATER): (
+        DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
+        DEFAULT_APPLIANCE_POWER_SETTLE_SECONDS,
+        "heater_no_power",
+        "heater_zero_wattage_while_active",
+    ),
+    (ZoneKind.GROWBOX, ActuatorRole.COOLER): (
+        DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
+        DEFAULT_APPLIANCE_POWER_SETTLE_SECONDS,
+        "cooler_no_power",
+        "cooler_zero_wattage_while_active",
+    ),
+    (ZoneKind.LUNG_ROOM, ActuatorRole.ROOM_VENTILATION): (
+        DEFAULT_FAN_FAULT_MIN_WATTS,
+        DEFAULT_ACTUATOR_POWER_SETTLE_SECONDS,
+        "lung_room_actuator_no_power",
+        "lung_room_actuator_zero_wattage_while_active",
+    ),
+    (ZoneKind.LUNG_ROOM, ActuatorRole.DEHUMIDIFIER): (
+        DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
+        DEFAULT_APPLIANCE_POWER_SETTLE_SECONDS,
+        "lung_room_actuator_no_power",
+        "lung_room_actuator_zero_wattage_while_active",
+    ),
+    (ZoneKind.LUNG_ROOM, ActuatorRole.HUMIDIFIER): (
+        DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
+        DEFAULT_APPLIANCE_POWER_SETTLE_SECONDS,
+        "lung_room_actuator_no_power",
+        "lung_room_actuator_zero_wattage_while_active",
+    ),
+    (ZoneKind.LUNG_ROOM, ActuatorRole.COOLER): (
+        DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
+        DEFAULT_APPLIANCE_POWER_SETTLE_SECONDS,
+        "lung_room_actuator_no_power",
+        "lung_room_actuator_zero_wattage_while_active",
+    ),
+    (ZoneKind.LUNG_ROOM, ActuatorRole.HEATER): (
+        DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
+        DEFAULT_APPLIANCE_POWER_SETTLE_SECONDS,
+        "lung_room_actuator_no_power",
+        "lung_room_actuator_zero_wattage_while_active",
+    ),
+}
+
+
+def evaluate_actuator_power_faults(
+    actuators: Sequence[ActuatorStateSnapshot],
+    commands: Sequence[ActuatorCommand],
+    now_utc: datetime,
+    *,
+    zone: ZoneKind = ZoneKind.GROWBOX,
+) -> tuple[SafetyEvent, ...]:
+    """Check commanded-on actuators for near-zero wattage using role-safe thresholds."""
+    cmd_by_id = {cmd.actuator_id: cmd for cmd in commands}
+    events: list[SafetyEvent] = []
+    for act in actuators:
+        policy = _ACTUATOR_POWER_FAULT_POLICIES.get((zone, act.role))
+        if policy is None:
+            continue
+        if not act.is_on or act.power_sensor_shared or act.power_w is None:
+            continue
+        if act.manual_hold_until is not None and act.manual_hold_until > now_utc:
+            continue
+        cmd = cmd_by_id.get(act.actuator_id)
+        if cmd is None or not cmd.turn_on or (cmd.level_pct is not None and cmd.level_pct <= 0.0):
+            continue
+        min_watts, settle_seconds, code_base, message_key = policy
+        if act.last_changed_at is not None and (
+            (now_utc - act.last_changed_at).total_seconds() < settle_seconds
+        ):
+            continue
+        if act.power_w < min_watts:
+            events.append(
+                SafetyEvent(
+                    code=f"{code_base}:{act.actuator_id}",
+                    priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+                    message_key=message_key,
+                    zone=zone,
+                )
+            )
+    return tuple(events)
+
+
 def _check_empty_tank_wattage(
     actuators: tuple[ActuatorStateSnapshot, ...],
     now_utc: datetime,
@@ -1603,6 +1726,7 @@ def _check_empty_tank_wattage(
             act.role in (ActuatorRole.HUMIDIFIER, ActuatorRole.DEHUMIDIFIER)
             and act.is_on
             and not act.power_sensor_shared
+            and not (act.manual_hold_until is not None and act.manual_hold_until > now_utc)
             and act.power_w is not None
             and act.power_w < DEFAULT_EMPTY_TANK_MIN_WATTS
             and (

@@ -54,6 +54,7 @@ class LungRoomArbitrationResult:
     transient_ventilation_throttled: bool
     commands: tuple[ActuatorCommand, ...]
     status: LungRoomStatus = LungRoomStatus.STANDBY
+    quiet_hours_active: bool = False
 
 
 def _demand_rank(demand: LungRoomDemand) -> tuple[int, int]:
@@ -109,6 +110,8 @@ def _build_thermal_commands(
     *,
     run_cool: bool,
     run_heat: bool,
+    cool_quiet_paused: bool = False,
+    heat_quiet_paused: bool = False,
 ) -> list[ActuatorCommand]:
     """Build mutually exclusive room cooler/heater (or shared climate) commands."""
     commands: list[ActuatorCommand] = []
@@ -147,13 +150,18 @@ def _build_thermal_commands(
                 )
             )
         else:
+            quiet_paused = cool_quiet_paused or heat_quiet_paused
             commands.append(
                 ActuatorCommand(
                     actuator_id=targets.cooler_id,
                     role=ActuatorRole.COOLER,
                     turn_on=False,
-                    priority=PriorityTier.P3_AGRONOMIC_TARGET,
-                    reason_key="idle",
+                    priority=(
+                        PriorityTier.P4_COMFORT_AND_EFFICIENCY
+                        if quiet_paused
+                        else PriorityTier.P3_AGRONOMIC_TARGET
+                    ),
+                    reason_key="arbiter_quiet_hours_paused" if quiet_paused else "idle",
                 )
             )
         return commands
@@ -165,8 +173,20 @@ def _build_thermal_commands(
                 role=ActuatorRole.COOLER,
                 turn_on=run_cool,
                 level_pct=cool_target_temp,
-                priority=cool_demands[0].priority if run_cool else PriorityTier.P3_AGRONOMIC_TARGET,
-                reason_key="arbiter_room_cool" if run_cool else "idle",
+                priority=(
+                    cool_demands[0].priority
+                    if run_cool
+                    else (
+                        PriorityTier.P4_COMFORT_AND_EFFICIENCY
+                        if cool_quiet_paused
+                        else PriorityTier.P3_AGRONOMIC_TARGET
+                    )
+                ),
+                reason_key=(
+                    "arbiter_room_cool"
+                    if run_cool
+                    else ("arbiter_quiet_hours_paused" if cool_quiet_paused else "idle")
+                ),
             )
         )
     if targets.heater_id is not None:
@@ -176,8 +196,20 @@ def _build_thermal_commands(
                 role=ActuatorRole.HEATER,
                 turn_on=run_heat,
                 level_pct=heat_target_temp,
-                priority=heat_demands[0].priority if run_heat else PriorityTier.P3_AGRONOMIC_TARGET,
-                reason_key="arbiter_room_heat" if run_heat else "idle",
+                priority=(
+                    heat_demands[0].priority
+                    if run_heat
+                    else (
+                        PriorityTier.P4_COMFORT_AND_EFFICIENCY
+                        if heat_quiet_paused
+                        else PriorityTier.P3_AGRONOMIC_TARGET
+                    )
+                ),
+                reason_key=(
+                    "arbiter_room_heat"
+                    if run_heat
+                    else ("arbiter_quiet_hours_paused" if heat_quiet_paused else "idle")
+                ),
             )
         )
     return commands
@@ -191,8 +223,10 @@ def _build_ventilation_commands(
     *,
     run_hum: bool,
     moisture_prio: PriorityTier,
+    quiet_active: bool = False,
+    effective_quiet_max_vent: float | None = None,
 ) -> tuple[list[ActuatorCommand], bool, bool]:
-    """Arbitrate KWL/HRV boost vs humidification throttling within comfort/mold bounds."""
+    """Arbitrate KWL/HRV boost vs humidification throttling within comfort/mold/quiet bounds."""
     if targets.ventilation_id is None:
         return [], False, False
 
@@ -217,21 +251,38 @@ def _build_ventilation_commands(
             if d.desired_ventilation_pct is not None
         )
         has_p1_mold = any(d.room_mold_breach for d in boost_demands)
-        ceiling = 100.0 if has_p1_mold else effective_max_vent
+        has_p1_override = has_p1_mold or any(
+            d.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+            for d in boost_demands
+        )
+        if has_p1_mold:
+            ceiling = 100.0
+            reason_key = "arbiter_room_ventilation_boost"
+        elif has_p1_override or not quiet_active or effective_quiet_max_vent is None:
+            ceiling = effective_max_vent
+            reason_key = "arbiter_room_ventilation_boost"
+        else:
+            ceiling = max(effective_min_vent, min(effective_max_vent, effective_quiet_max_vent))
+            unclamped = min(effective_max_vent, raw_vent_pct)
+            reason_key = (
+                "arbiter_quiet_hours_cap"
+                if ceiling < unclamped
+                else "arbiter_room_ventilation_boost"
+            )
         vent_pct = round(max(effective_min_vent, min(ceiling, raw_vent_pct)), 1)
         return (
             [
                 ActuatorCommand(
                     actuator_id=targets.ventilation_id,
                     role=ActuatorRole.ROOM_VENTILATION,
-                    turn_on=True,
+                    turn_on=vent_pct > 0.0,
                     level_pct=vent_pct,
                     priority=boost_demands[0].priority,
-                    reason_key="arbiter_room_ventilation_boost",
+                    reason_key=reason_key,
                 )
             ],
             False,
-            True,
+            vent_pct > 0.0,
         )
     if run_hum and throttle_demands:
         throttle_pct = round(effective_min_vent, 1)
@@ -342,6 +393,38 @@ def arbitrate_lung_room(
     heat_demands = [d for d in ranked if d.request_heat]
     run_cool, run_heat, _ = _resolve_opposing_demands(cool_demands, heat_demands, leader.priority)
 
+    quiet_demands = [d for d in active if d.quiet_hours_active]
+    quiet_active = bool(quiet_demands)
+    quiet_pause_appliances = any(d.quiet_pause_appliances for d in quiet_demands)
+    effective_quiet_max_vent = (
+        min(d.quiet_max_room_ventilation_pct for d in quiet_demands) if quiet_demands else None
+    )
+
+    dehum_quiet_paused = False
+    hum_quiet_paused = False
+    cool_quiet_paused = False
+    heat_quiet_paused = False
+    if quiet_pause_appliances:
+        if run_dehum and not any(
+            d.room_mold_breach or d.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+            for d in dehum_demands
+        ):
+            run_dehum = False
+            dehum_quiet_paused = True
+        if run_hum:
+            run_hum = False
+            hum_quiet_paused = True
+        if run_cool and not any(
+            d.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD) for d in cool_demands
+        ):
+            run_cool = False
+            cool_quiet_paused = True
+        if run_heat and not any(
+            d.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD) for d in heat_demands
+        ):
+            run_heat = False
+            heat_quiet_paused = True
+
     commands: list[ActuatorCommand] = []
     if targets.dehumidifier_id is not None:
         commands.append(
@@ -350,8 +433,14 @@ def arbitrate_lung_room(
                 role=ActuatorRole.DEHUMIDIFIER,
                 turn_on=run_dehum,
                 level_pct=effective_max_rh - 5.0 if run_dehum else None,
-                priority=moisture_prio,
-                reason_key="arbiter_room_dehumidify" if run_dehum else "idle",
+                priority=(
+                    PriorityTier.P4_COMFORT_AND_EFFICIENCY if dehum_quiet_paused else moisture_prio
+                ),
+                reason_key=(
+                    "arbiter_room_dehumidify"
+                    if run_dehum
+                    else ("arbiter_quiet_hours_paused" if dehum_quiet_paused else "idle")
+                ),
             )
         )
     if targets.humidifier_id is not None:
@@ -368,8 +457,14 @@ def arbitrate_lung_room(
                 role=ActuatorRole.HUMIDIFIER,
                 turn_on=run_hum,
                 level_pct=hum_level,
-                priority=moisture_prio,
-                reason_key="arbiter_room_humidify" if run_hum else "idle",
+                priority=(
+                    PriorityTier.P4_COMFORT_AND_EFFICIENCY if hum_quiet_paused else moisture_prio
+                ),
+                reason_key=(
+                    "arbiter_room_humidify"
+                    if run_hum
+                    else ("arbiter_quiet_hours_paused" if hum_quiet_paused else "idle")
+                ),
             )
         )
 
@@ -381,6 +476,8 @@ def arbitrate_lung_room(
             heat_demands,
             run_cool=run_cool,
             run_heat=run_heat,
+            cool_quiet_paused=cool_quiet_paused,
+            heat_quiet_paused=heat_quiet_paused,
         )
     )
     vent_cmds, throttled, vent_boost_active = _build_ventilation_commands(
@@ -390,21 +487,25 @@ def arbitrate_lung_room(
         hum_demands,
         run_hum=run_hum,
         moisture_prio=moisture_prio,
+        quiet_active=quiet_active,
+        effective_quiet_max_vent=effective_quiet_max_vent,
     )
     commands.extend(vent_cmds)
 
-    close_shades = run_cool and any(d.close_shading for d in cool_demands)
-    commands.extend(
-        ActuatorCommand(
-            actuator_id=cover_id,
-            role=ActuatorRole.SHADING_COVER,
-            turn_on=close_shades,
-            level_pct=85.0 if close_shades else 0.0,
-            priority=PriorityTier.P3_AGRONOMIC_TARGET,
-            reason_key="solar_heat_gain_shading" if close_shades else "shading_open",
+    # Suppress automated shading cover movement during Lung-Room quiet hours
+    if not quiet_active:
+        close_shades = run_cool and any(d.close_shading for d in cool_demands)
+        commands.extend(
+            ActuatorCommand(
+                actuator_id=cover_id,
+                role=ActuatorRole.SHADING_COVER,
+                turn_on=close_shades,
+                level_pct=85.0 if close_shades else 0.0,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                reason_key="solar_heat_gain_shading" if close_shades else "shading_open",
+            )
+            for cover_id in targets.shading_cover_ids
         )
-        for cover_id in targets.shading_cover_ids
-    )
 
     room_status = _resolve_lung_room_status(
         targets,
@@ -425,6 +526,7 @@ def arbitrate_lung_room(
         transient_ventilation_throttled=throttled,
         commands=_deduplicate_commands(commands),
         status=room_status,
+        quiet_hours_active=quiet_active,
     )
 
 

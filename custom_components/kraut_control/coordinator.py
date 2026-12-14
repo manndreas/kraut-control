@@ -36,13 +36,18 @@ from .const import (
     CONF_DAY_TEMP_HIGH_C,
     CONF_DAY_TEMP_LOW_C,
     CONF_EC_SENSOR,
-    CONF_EXHAUST_MODE_SELECT,
     CONF_GENETICS_TYPE,
+    CONF_GROW_LIGHT,
     CONF_INTERVAL_HOURS,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
     CONF_LEAK_SENSOR,
     CONF_LIGHTS_ON_TIME,
+    CONF_LUNG_ROOM_QUIET_HOURS_ENABLED,
+    CONF_LUNG_ROOM_QUIET_HOURS_END,
+    CONF_LUNG_ROOM_QUIET_HOURS_START,
+    CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
+    CONF_LUNG_ROOM_QUIET_PAUSE_APPLIANCES,
     CONF_MAX_PULSE_WATCHDOG_SECONDS,
     CONF_MAX_ROOM_RH_PCT,
     CONF_MAX_ROOM_TEMP_C,
@@ -90,6 +95,7 @@ from .const import (
     DEFAULT_LUNG_ROOM_MAX_RH_PCT,
     DEFAULT_LUNG_ROOM_MAX_TEMP_C,
     DEFAULT_LUNG_ROOM_MIN_TEMP_C,
+    DEFAULT_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
     DEFAULT_MAINTENANCE_PAUSE_MINUTES,
     DEFAULT_MAX_CIRCULATION_PCT,
     DEFAULT_MAX_EXHAUST_PCT,
@@ -238,6 +244,7 @@ class GrowboxCoordinatorData:
     room_manual_holds: Mapping[str, datetime] = field(default_factory=dict)
     device_fault_reasons: tuple[str, ...] = ()
     device_fault_entities: tuple[str, ...] = ()
+    room_power_fault_entities: tuple[str, ...] = ()
 
 
 class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
@@ -540,26 +547,27 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         if key in (OPT_VPD_OFFSET_KPA, OPT_DAY_TEMP_OFFSET_C, OPT_NIGHT_TEMP_OFFSET_C):
             await async_sync_sidebar_dashboard(self.hass)
 
-    async def async_update_lung_room_setting(self, key: str, value: float) -> None:
-        """Persist a Lung-Room ``CONFIG`` number setting and sync shared sibling growboxes."""
+    async def async_update_lung_room_setting(self, key: str, value: float | bool) -> None:
+        """Persist a Lung-Room ``CONFIG`` number/switch setting and sync shared sibling growboxes."""
         lung_sub = self.lung_room_subentry
         if lung_sub is None:
             return
-        new_data: dict[str, Any] = {**lung_sub.data, key: float(value)}
-        changed_keys: dict[str, float] = {key: float(value)}
-        if key == CONF_MIN_ROOM_TEMP_C:
+        stored_val: float | bool = value if isinstance(value, bool) else float(value)
+        new_data: dict[str, Any] = {**lung_sub.data, key: stored_val}
+        changed_keys: dict[str, float | bool] = {key: stored_val}
+        if key == CONF_MIN_ROOM_TEMP_C and not isinstance(value, bool):
             cur_max = float(new_data.get(CONF_MAX_ROOM_TEMP_C, DEFAULT_LUNG_ROOM_MAX_TEMP_C))
             if float(value) >= cur_max:
                 clamped_max = min(32.0, round(float(value) + 0.5, 1))
                 new_data[CONF_MAX_ROOM_TEMP_C] = clamped_max
                 changed_keys[CONF_MAX_ROOM_TEMP_C] = clamped_max
-        elif key == CONF_MAX_ROOM_TEMP_C:
+        elif key == CONF_MAX_ROOM_TEMP_C and not isinstance(value, bool):
             cur_min = float(new_data.get(CONF_MIN_ROOM_TEMP_C, DEFAULT_LUNG_ROOM_MIN_TEMP_C))
             if float(value) <= cur_min:
                 clamped_min = max(12.0, round(float(value) - 0.5, 1))
                 new_data[CONF_MIN_ROOM_TEMP_C] = clamped_min
                 changed_keys[CONF_MIN_ROOM_TEMP_C] = clamped_min
-        elif key == CONF_MIN_ROOM_VENTILATION_PCT:
+        elif key == CONF_MIN_ROOM_VENTILATION_PCT and not isinstance(value, bool):
             cur_max_v = float(
                 new_data.get(CONF_MAX_ROOM_VENTILATION_PCT, DEFAULT_MAX_ROOM_VENTILATION_PCT)
             )
@@ -567,7 +575,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 clamped_max_v = max(10.0, float(value))
                 new_data[CONF_MAX_ROOM_VENTILATION_PCT] = clamped_max_v
                 changed_keys[CONF_MAX_ROOM_VENTILATION_PCT] = clamped_max_v
-        elif key == CONF_MAX_ROOM_VENTILATION_PCT:
+        elif key == CONF_MAX_ROOM_VENTILATION_PCT and not isinstance(value, bool):
             cur_min_v = float(
                 new_data.get(CONF_MIN_ROOM_VENTILATION_PCT, DEFAULT_MIN_ROOM_VENTILATION_PCT)
             )
@@ -1149,11 +1157,20 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             )
 
         in_grace = self.startup_grace.in_grace_period()
+        room_power_faults = (
+            ()
+            if in_grace
+            else self._domain_arbiter.power_fault_room_entities(
+                self._room_key,
+                now_utc=now_utc,
+            )
+        )
         fault_reasons, fault_entities = self._collect_device_faults(
             temp_res=temp_res,
             rh_res=rh_res,
             result=result,
             in_startup_grace=in_grace,
+            room_power_fault_entities=room_power_faults,
         )
         coord_data = GrowboxCoordinatorData(
             snapshot=snapshot,
@@ -1168,6 +1185,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             ),
             device_fault_reasons=fault_reasons,
             device_fault_entities=fault_entities,
+            room_power_fault_entities=room_power_faults,
         )
         sync_coordinator_repairs(self, coord_data)
         return coord_data
@@ -1324,6 +1342,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         rh_res: FusedChannelResult,
         result: TickResult,
         in_startup_grace: bool,
+        room_power_fault_entities: tuple[str, ...] = (),
     ) -> tuple[tuple[str, ...], tuple[str, ...]]:
         """Collect active device/sensor outage reasons and affected entity IDs."""
         if in_startup_grace:
@@ -1362,8 +1381,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                     _add_entity(eid)
             if isinstance(adapter, AcInfinityUisAdapter) and adapter.has_controller_mode_conflict():
                 _add_reason("controller_mode_conflict")
-                mode_eid = _opt_str(self.entry.data.get(CONF_EXHAUST_MODE_SELECT))
-                _add_entity(mode_eid or act_id)
+                _add_entity(adapter.mode_entity_id or act_id)
 
         if (lung_sub := self.lung_room_subentry) is not None:
             for list_key in (CONF_ROOM_TEMP_SENSORS, CONF_ROOM_HUMIDITY_SENSORS):
@@ -1399,8 +1417,31 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             _add_reason("empty_tank")
         if any(ev.code == "grow_light_no_power" for ev in result.safety_events):
             _add_reason("grow_light_no_power")
+            if (light_eid := _opt_str(self.entry.data.get(CONF_GROW_LIGHT))) is not None:
+                _add_entity(light_eid)
         if any(ev.code == "grow_light_stuck_on" for ev in result.safety_events):
             _add_reason("grow_light_stuck_on")
+        for ev in result.safety_events:
+            base_code, _, target_id = ev.code.partition(":")
+            if base_code == "exhaust_fan_failure":
+                _add_reason("exhaust_fan_failure")
+                if target_id:
+                    _add_entity(target_id)
+            elif base_code == "circulation_fan_failure":
+                _add_reason("circulation_fan_failure")
+                if target_id:
+                    _add_entity(target_id)
+            elif base_code == "heater_no_power":
+                _add_reason("heater_no_power")
+                if target_id:
+                    _add_entity(target_id)
+            elif base_code == "cooler_no_power":
+                _add_reason("cooler_no_power")
+                if target_id:
+                    _add_entity(target_id)
+        for eid in room_power_fault_entities:
+            _add_reason("lung_room_actuator_no_power")
+            _add_entity(eid)
         if any(ev.code == "ppfd_sensor_occluded" for ev in result.safety_events):
             _add_reason("ppfd_sensor_occluded")
             if (ppfd_eid := _opt_str(self.entry.options.get(CONF_PPFD_SENSOR))) is not None:
@@ -1560,6 +1601,34 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             if lung_sub is not None
             else DEFAULT_WINDOW_OPEN_DELAY_SECONDS
         )
+        room_quiet_enabled = (
+            bool(lung_sub.data.get(CONF_LUNG_ROOM_QUIET_HOURS_ENABLED, False))
+            if lung_sub is not None
+            else False
+        )
+        room_quiet_start = _parse_time(
+            lung_sub.data.get(CONF_LUNG_ROOM_QUIET_HOURS_START) if lung_sub is not None else None,
+            default_str=DEFAULT_QUIET_HOURS_START,
+        )
+        room_quiet_end = _parse_time(
+            lung_sub.data.get(CONF_LUNG_ROOM_QUIET_HOURS_END) if lung_sub is not None else None,
+            default_str=DEFAULT_QUIET_HOURS_END,
+        )
+        room_quiet_max_vent = (
+            float(
+                lung_sub.data.get(
+                    CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
+                    DEFAULT_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
+                )
+            )
+            if lung_sub is not None
+            else DEFAULT_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT
+        )
+        room_quiet_pause_appliances = (
+            bool(lung_sub.data.get(CONF_LUNG_ROOM_QUIET_PAUSE_APPLIANCES, False))
+            if lung_sub is not None
+            else False
+        )
         raw_nominal = opts.get(CONF_NOMINAL_PPFD_UMOL)
         nominal_ppfd = (
             float(raw_nominal)
@@ -1618,6 +1687,11 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             lung_room_max_temp_c=max_room_temp,
             min_room_ventilation_pct=min_room_vent,
             max_room_ventilation_pct=max_room_vent,
+            lung_room_quiet_hours_enabled=room_quiet_enabled,
+            lung_room_quiet_hours_start=room_quiet_start,
+            lung_room_quiet_hours_end=room_quiet_end,
+            lung_room_quiet_max_ventilation_pct=room_quiet_max_vent,
+            lung_room_quiet_pause_appliances=room_quiet_pause_appliances,
             window_open_delay_seconds=win_delay,
             auto_tending_enabled=bool(opts.get(OPT_AUTO_TENDING_ENABLED, False)),
             tent_door_open_delay_seconds=float(

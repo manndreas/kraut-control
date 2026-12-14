@@ -1188,6 +1188,25 @@ def _build_lung_rooms_view(
                     )
                 )
             hw_cards.extend(_pack_tile_pair(pair_cards))
+        quiet_pair: list[dict[str, Any]] = [
+            *_tile_if_present(
+                entity_reg,
+                primary_entry.entry_id,
+                "lung_room_quiet_hours_enabled",
+                subentry_id=psid,
+                color="indigo",
+                label_override=labels["tile_quiet_hours"],
+            ),
+            *_tile_if_present(
+                entity_reg,
+                primary_entry.entry_id,
+                "lung_room_quiet_max_ventilation",
+                subentry_id=psid,
+                features=_NUMERIC_INPUT_FEATURE,
+                label_override=labels["tile_quiet_max_vent"],
+            ),
+        ]
+        hw_cards.extend(_pack_tile_pair(quiet_pair))
         sections.append({"type": "grid", "cards": hw_cards})
 
         if room_logbook_eids := shared_room_status_eids.get(room_key):

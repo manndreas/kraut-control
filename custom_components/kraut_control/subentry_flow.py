@@ -46,6 +46,7 @@ from .const import (
     CONF_ZONE_NAME,
     DOMAIN,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+    SECTION_LUNG_ROOM_QUIET_HOURS,
     SHARED_LUNG_ROOM_NEW,
     SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
@@ -328,7 +329,13 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
         cleaned = dict(existing)
         for key in _LUNG_ROOM_OPTIONAL_ENTITIES:
             cleaned.pop(key, None)
-        cleaned.update({k: v for k, v in user_input.items() if v not in ("", None)})
+        flat_input: dict[str, Any] = {}
+        for key, val in user_input.items():
+            if key == SECTION_LUNG_ROOM_QUIET_HOURS and isinstance(val, Mapping):
+                flat_input.update(val)
+            else:
+                flat_input[key] = val
+        cleaned.update({k: v for k, v in flat_input.items() if v not in ("", None)})
         cleaned[CONF_ROOM_NAME] = room_name
         return cleaned
 

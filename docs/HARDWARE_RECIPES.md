@@ -40,23 +40,37 @@ stress during flowering dark periods.
 ## 2. AC Infinity UIS Controllers (Controller 69 Pro / AI+)
 
 - **Setup (Step 2):**
-  1. Select the port's `0–10` level entity (`number.*`) as **Exhaust fan or
-     speed entity**.
-  2. Expand **Advanced exhaust monitoring & external controller** and select
-     the port's mode `select.*` entity (`On` / `Off` / `Auto` / `VPD` /
-     `Schedule`) as **Controller mode select**.
-- **Conflict guard:** KrautControl automatically activates its composite
-  `AcInfinityUisAdapter`. If the UIS port is still running an autonomous
-  `Auto` / `VPD` / `Schedule` loop, KrautControl flags a mode conflict and
-  provides a 1-click Repair wizard to switch the port cleanly to `On`.
+  1. Select the exhaust port's `0–10` level entity (`number.*_on_power_level`) as
+     **Exhaust fan or speed entity** and any `1..N` Cloudray circulation fan
+     `number.*_on_power_level` entities under **Canopy circulation fan(s)**.
+  2. **Automatic UIS mode discovery:** KrautControl automatically discovers each
+     port's sibling mode `select.*` entity (`On` / `Off` / `Auto` / `VPD` /
+     `Cycle` / `Schedule`) on the same Home Assistant device and wraps exhaust,
+     circulation fans, and other `number.*` UIS ports in `AcInfinityUisAdapter`
+     automatically (no extra dropdown needed per fan). An explicitly configured
+     **Controller mode select** under **Advanced exhaust monitoring & external
+     controller** continues to take priority when set.
+- **Conflict guard:** If any UIS port (exhaust or circulation) is running an
+  autonomous `Auto` / `VPD` / `Cycle` / `Schedule` loop, KrautControl flags a
+  mode conflict on that exact mode entity and provides a 1-click Repair wizard
+  to switch the port cleanly to `On`.
 
-## 3. EC Inline Exhaust Fans (Prima Klima, Systemair, Ruck, S&P, Vevor)
+## 3. EC Inline Exhaust Fans & Smart-Plug Power Protection
 
 - **ESPHome / Shelly `0–10 V` or PWM:** Expose the fan as a `fan.*` (preferred,
   with `percentage`) or `number.*` (`0–100%` or `0–10 V`) and select it as
   **Exhaust fan** in Step 2.
 - **On/Off AC fan on a smart plug:** Works via `switch.*`, though continuous EC
   speed modulation gives much smoother Leaf-VPD stability and lower noise.
+- **Automatic power-loss protection:** If an actuator is controlled by a smart
+  plug that exposes a unique `device_class: power` sensor on the same Home
+  Assistant device (or if **Exhaust power sensor** is explicitly linked in Step
+  2), KrautControl automatically monitors commanded-on wattage with role-safe
+  thresholds (`< 0.5 W` after `60 s` for EC exhaust/circulation/room fans so
+  low-speed `1–3 W` fans never false-alarm; `< 0.3 W` after `90 s` for
+  thermostatic heaters/coolers/room appliances) and raises `device_fault` plus
+  an auto-clearing Repair notice on power loss (respecting startup grace, manual
+  holds, and shared power strips).
 - **Bedroom setups:** Enable **Quiet hours** under **Configure → Control, Leaf
   VPD & Quiet Hours** to cap exhaust and circulation noise overnight while
   preserving `P0`/`P1` thermal and mold overrides.
@@ -81,10 +95,14 @@ stress during flowering dark periods.
   quick-mode presets), `fan.*`, or `number.*` entity as **Room ventilation**.
   For dual-fan units with an independent extract channel, also link **Secondary
   room extract fan**.
-- **Bedroom comfort guardrails:** Set **Minimum room temperature** (e.g.
+- **Bedroom comfort & quiet hours:** Set **Minimum room temperature** (e.g.
   `20 °C`) and **Maximum room temperature** (e.g. `22 °C`) in the Lung Room
   subentry so KrautControl never chills or overheats your bedroom during `P3`
-  cooling, heating, or ventilation boosts.
+  cooling, heating, or ventilation boosts. Expand **Lung-Room quiet hours** to
+  cap overnight KWL/HRV speed (default `25%`, mapping to `low` on 4-step Meltem
+  units), optionally pause noisy room dehumidifiers/ACs, and keep shading covers
+  stationary overnight — while `P1` room mold alerts still override up to
+  `100%`.
 - **Standby behavior:** Choose **Release control** (default — stops sending
   commands when all tents enter Standby) or **Apply baseline ventilation
   state** (e.g. Meltem `low` or `25%`).

@@ -21,7 +21,12 @@ from .entities import (
     ValveActuatorAdapter,
     apply_min_dim_floor,
 )
-from .factory import build_tent_adapters, create_entity_adapter
+from .factory import (
+    build_tent_adapters,
+    create_entity_adapter,
+    discover_device_power_sensor,
+    discover_uis_mode_select,
+)
 from .override import ManualOverrideTracker, StartupGraceTracker
 
 __all__ = [
@@ -46,4 +51,6 @@ __all__ = [
     "apply_min_dim_floor",
     "build_tent_adapters",
     "create_entity_adapter",
+    "discover_device_power_sensor",
+    "discover_uis_mode_select",
 ]

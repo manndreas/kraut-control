@@ -145,6 +145,7 @@ def _has_power_telemetry(coord: KrautControlCoordinator) -> bool:
         or coord.entry.options.get(CONF_DEHUMIDIFIER_POWER_SENSOR)
         or coord.entry.data.get(CONF_EXHAUST_POWER_SENSOR)
         or any(sub.data.get(CONF_PUMP_POWER_SENSOR) for sub in coord.irrigation_zone_subentries)
+        or any(adapter.power_sensor_entity_id is not None for adapter in coord.adapters.values())
     )
 
 
@@ -210,6 +211,7 @@ def _lung_room_status_attributes(data: GrowboxCoordinatorData) -> Mapping[str, A
         ),
         "window_open_paused": bool(arb and arb.window_open_paused),
         "ventilation_throttled": bool(arb and arb.transient_ventilation_throttled),
+        "quiet_hours_active": bool(arb and arb.quiet_hours_active),
         "cooling_feasible": feas.can_cool_target if feas is not None else None,
         "drying_feasible": feas.can_dehumidify_target if feas is not None else None,
     }

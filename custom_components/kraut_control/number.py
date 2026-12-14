@@ -29,6 +29,7 @@ from .const import (
     CONF_DAY_LEAF_TEMP_OFFSET_C,
     CONF_EXHAUST_FAN,
     CONF_GROW_LIGHT,
+    CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
     CONF_MAX_ROOM_RH_PCT,
     CONF_MAX_ROOM_TEMP_C,
     CONF_MAX_ROOM_VENTILATION_PCT,
@@ -40,6 +41,7 @@ from .const import (
     DEFAULT_LUNG_ROOM_MAX_RH_PCT,
     DEFAULT_LUNG_ROOM_MAX_TEMP_C,
     DEFAULT_LUNG_ROOM_MIN_TEMP_C,
+    DEFAULT_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
     DEFAULT_MAX_CIRCULATION_PCT,
     DEFAULT_MAX_EXHAUST_PCT,
     DEFAULT_MAX_LIGHT_INTENSITY_PCT,
@@ -329,6 +331,22 @@ LUNG_ROOM_NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         default_value=DEFAULT_MAX_ROOM_VENTILATION_PCT,
         native_unit_of_measurement=PERCENTAGE,
         native_min_value=10.0,
+        native_max_value=100.0,
+        native_step=5.0,
+        mode=NumberMode.SLIDER,
+        entity_category=EntityCategory.CONFIG,
+        capability_fn=lambda c: bool(
+            c.lung_room_subentry is not None
+            and c.lung_room_subentry.data.get(CONF_ROOM_VENTILATION_ENTITY)
+        ),
+    ),
+    KrautControlNumberDescription(
+        key="lung_room_quiet_max_ventilation",
+        translation_key="lung_room_quiet_max_ventilation",
+        option_key=CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
+        default_value=DEFAULT_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
+        native_unit_of_measurement=PERCENTAGE,
+        native_min_value=0.0,
         native_max_value=100.0,
         native_step=5.0,
         mode=NumberMode.SLIDER,

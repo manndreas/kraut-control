@@ -94,11 +94,15 @@ deterministically:
    Lung-Room mold ceiling (`<= 62% RH`), Late-Flower & Drying *Botrytis*
    dew-point guard, linear thermal light dimming (`>= 31 °C`).
 3. **`P2` — Equipment & Filter Protection:** Compressor min on/off cycle guards,
-   irrigation `ΔVWC` & dry-run lockouts, odor negative-pressure floor, AKF `68%`
-   humidity cap, LED `min_dim_percent` dead-zone floor.
+   irrigation `ΔVWC` & dry-run lockouts, actuator power-loss watchdogs (lights,
+   exhaust/circulation fans, heaters, coolers, appliances, and Lung-Room
+   hardware), odor negative-pressure floor, AKF `68%` humidity cap, LED
+   `min_dim_percent` dead-zone floor.
 4. **`P3` — Agronomic Optimization:** Leaf VPD band → Day/Night temperature →
    DLI curve → substrate dryback.
-5. **`P4` — Comfort & Energy Cascade:** Bedroom quiet hours, Lung-Room
+5. **`P4` — Comfort & Energy Cascade:** Bedroom quiet hours (both tent fans and
+   independent Lung-Room quiet hours capping KWL speed, optionally pausing noisy
+   room appliances, and suppressing automated shading cover movement), Lung-Room
    comfort temperature guardrails (`min_room_temp_c` / `max_room_temp_c`),
    and passive air exchange before active appliances.
 

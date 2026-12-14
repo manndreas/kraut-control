@@ -15,6 +15,7 @@ from ..const import (
     DEFAULT_LUNG_ROOM_MAX_RH_PCT,
     DEFAULT_LUNG_ROOM_MAX_TEMP_C,
     DEFAULT_LUNG_ROOM_MIN_TEMP_C,
+    DEFAULT_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
     DEFAULT_MAX_CIRCULATION_PCT,
     DEFAULT_MAX_EXHAUST_PCT,
     DEFAULT_MAX_LIGHT_INTENSITY_PCT,
@@ -454,6 +455,11 @@ class ControllerConfig:
     lung_room_max_temp_c: float = DEFAULT_LUNG_ROOM_MAX_TEMP_C
     min_room_ventilation_pct: float = DEFAULT_MIN_ROOM_VENTILATION_PCT
     max_room_ventilation_pct: float = DEFAULT_MAX_ROOM_VENTILATION_PCT
+    lung_room_quiet_hours_enabled: bool = False
+    lung_room_quiet_hours_start: time = time(22, 0)
+    lung_room_quiet_hours_end: time = time(7, 0)
+    lung_room_quiet_max_ventilation_pct: float = DEFAULT_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT
+    lung_room_quiet_pause_appliances: bool = False
     window_open_delay_seconds: float = DEFAULT_WINDOW_OPEN_DELAY_SECONDS
     auto_tending_enabled: bool = False
     tent_door_open_delay_seconds: float = DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS
@@ -495,6 +501,9 @@ class LungRoomDemand:
     max_room_temp_c: float = DEFAULT_LUNG_ROOM_MAX_TEMP_C
     min_room_ventilation_pct: float = DEFAULT_MIN_ROOM_VENTILATION_PCT
     max_room_ventilation_pct: float = DEFAULT_MAX_ROOM_VENTILATION_PCT
+    quiet_hours_active: bool = False
+    quiet_max_room_ventilation_pct: float = DEFAULT_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT
+    quiet_pause_appliances: bool = False
     target_room_temp_c: float | None = None
     target_room_rh_pct: float | None = None
     reason_key: str = "optimal"

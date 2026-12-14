@@ -5,8 +5,10 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 
 from ..const import (
     CONF_CIRCULATION_FANS,
@@ -30,7 +32,7 @@ from ..const import (
 )
 from ..engine.models import ActuatorRole
 from .base import DEFAULT_WRITE_GUARD, HardwareAdapter, WriteGuardConfig
-from .composite import AcInfinityUisAdapter, SwitchedDimmerAdapter
+from .composite import UIS_CONFLICTING_MODES, AcInfinityUisAdapter, SwitchedDimmerAdapter
 from .entities import (
     ClimateActuatorAdapter,
     CoverActuatorAdapter,
@@ -103,6 +105,118 @@ def create_entity_adapter(
     raise ValueError(msg)
 
 
+_SPEED_SUFFIXES = ("_on_power_level", "_power_level", "_speed", "_level")
+
+
+def discover_uis_mode_select(hass: HomeAssistant, speed_entity_id: str) -> str | None:
+    """Auto-discover a sibling UIS mode ``select.*`` entity on the same Home Assistant device."""
+    if not speed_entity_id.startswith("number."):
+        return None
+    ent_reg = er.async_get(hass)
+    reg_entry = ent_reg.async_get(speed_entity_id)
+    if reg_entry is None or reg_entry.device_id is None:
+        return None
+
+    candidates: list[str] = []
+    for sibling in er.async_entries_for_device(
+        ent_reg,
+        reg_entry.device_id,
+        include_disabled_entities=False,
+    ):
+        if sibling.domain != "select":
+            continue
+        state = hass.states.get(sibling.entity_id)
+        raw_opts = state.attributes.get("options") if state is not None else None
+        if isinstance(raw_opts, (list, tuple)) and raw_opts:
+            norm_opts = {str(opt).strip().lower() for opt in raw_opts}
+            if "on" in norm_opts and "off" in norm_opts and norm_opts & UIS_CONFLICTING_MODES:
+                candidates.append(sibling.entity_id)
+        elif sibling.platform == "ac_infinity" and sibling.entity_id.endswith("_mode"):
+            candidates.append(sibling.entity_id)
+
+    if not candidates:
+        return None
+    if len(candidates) == 1:
+        return candidates[0]
+
+    speed_obj = speed_entity_id.split(".", maxsplit=1)[1]
+    prefix = speed_obj
+    for suffix in _SPEED_SUFFIXES:
+        if speed_obj.endswith(suffix):
+            prefix = speed_obj.removesuffix(suffix)
+            break
+    matched = [
+        eid
+        for eid in candidates
+        if eid.split(".", maxsplit=1)[1] == f"{prefix}_mode"
+        or eid.split(".", maxsplit=1)[1].startswith(f"{prefix}_")
+    ]
+    return matched[0] if len(matched) == 1 else None
+
+
+def discover_device_power_sensor(hass: HomeAssistant, entity_id: str) -> str | None:
+    """Auto-discover a unique enabled ``device_class=power`` sibling sensor on the same device."""
+    ent_reg = er.async_get(hass)
+    reg_entry = ent_reg.async_get(entity_id)
+    if reg_entry is None or reg_entry.device_id is None:
+        return None
+
+    candidates: list[str] = []
+    for sibling in er.async_entries_for_device(
+        ent_reg,
+        reg_entry.device_id,
+        include_disabled_entities=False,
+    ):
+        if sibling.domain != "sensor" or sibling.entity_id == entity_id:
+            continue
+        dev_cls = sibling.device_class or sibling.original_device_class
+        if dev_cls is None:
+            state = hass.states.get(sibling.entity_id)
+            dev_cls = state.attributes.get("device_class") if state is not None else None
+        if dev_cls == SensorDeviceClass.POWER:
+            candidates.append(sibling.entity_id)
+
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def _create_tent_actuator_adapter(
+    hass: HomeAssistant,
+    *,
+    entity_id: str,
+    role: ActuatorRole,
+    actuator_id: str | None = None,
+    override_tracker: ManualOverrideTracker | None = None,
+    explicit_mode_select: str | None = None,
+    power_sensor_entity_id: str | None = None,
+    power_sensor_shared: bool = False,
+    min_dim_percent: float = DEFAULT_MIN_DIM_PERCENT,
+) -> HardwareAdapter:
+    """Create a UIS composite adapter when a sibling mode select exists, else a domain adapter."""
+    resolved_id = actuator_id or entity_id
+    mode_select = explicit_mode_select or discover_uis_mode_select(hass, entity_id)
+    if entity_id.startswith("number.") and mode_select is not None:
+        return AcInfinityUisAdapter(
+            hass,
+            actuator_id=resolved_id,
+            role=role,
+            speed_number_entity_id=entity_id,
+            mode_select_entity_id=mode_select,
+            override_tracker=override_tracker,
+            power_sensor_entity_id=power_sensor_entity_id,
+            power_sensor_shared=power_sensor_shared,
+        )
+    return create_entity_adapter(
+        hass,
+        entity_id=entity_id,
+        role=role,
+        actuator_id=resolved_id,
+        override_tracker=override_tracker,
+        power_sensor_entity_id=power_sensor_entity_id,
+        power_sensor_shared=power_sensor_shared,
+        min_dim_percent=min_dim_percent,
+    )
+
+
 def build_tent_adapters(
     hass: HomeAssistant,
     *,
@@ -115,24 +229,73 @@ def build_tent_adapters(
     adapters: dict[str, HardwareAdapter] = {}
     subentry_list = tuple(subentries)
     min_dim = float(options.get(CONF_MIN_DIM_PERCENT, DEFAULT_MIN_DIM_PERCENT))
-    light_power = _optional_str(options.get(CONF_POWER_SENSOR))
-    raw_exhaust_power = _optional_str(data.get(CONF_EXHAUST_POWER_SENSOR))
-    hum_power = _optional_str(options.get(CONF_HUMIDIFIER_POWER_SENSOR))
-    dehum_power = _optional_str(options.get(CONF_DEHUMIDIFIER_POWER_SENSOR))
-    pump_powers = [
-        _optional_str(sub.data.get(CONF_PUMP_POWER_SENSOR))
-        for sub in subentry_list
-        if sub.subentry_type == SUBENTRY_TYPE_IRRIGATION_ZONE
+
+    light_id = _optional_str(data.get(CONF_GROW_LIGHT))
+    light_power_switch = _optional_str(data.get(CONF_GROW_LIGHT_POWER_SWITCH))
+    exhaust_id = _optional_str(data.get(CONF_EXHAUST_FAN))
+    circ_ids = [
+        fan_id.strip()
+        for fan_id in data.get(CONF_CIRCULATION_FANS, ())
+        if isinstance(fan_id, str) and fan_id.strip()
     ]
+    hum_id = _optional_str(data.get(CONF_HUMIDIFIER))
+    dehum_id = _optional_str(data.get(CONF_DEHUMIDIFIER))
+    heater_id = _optional_str(data.get(CONF_HEATER))
+    cooler_id = _optional_str(data.get(CONF_COOLER))
 
-    power_counts: dict[str, int] = {}
-    for pid in (light_power, raw_exhaust_power, hum_power, dehum_power, *pump_powers):
+    light_power = _optional_str(options.get(CONF_POWER_SENSOR)) or (
+        (
+            discover_device_power_sensor(hass, light_power_switch)
+            if light_power_switch is not None
+            else None
+        )
+        or (discover_device_power_sensor(hass, light_id) if light_id is not None else None)
+    )
+    raw_exhaust_power = _optional_str(data.get(CONF_EXHAUST_POWER_SENSOR)) or (
+        discover_device_power_sensor(hass, exhaust_id) if exhaust_id is not None else None
+    )
+    circ_powers: dict[str, str | None] = {
+        fid: discover_device_power_sensor(hass, fid) for fid in circ_ids
+    }
+    hum_power = _optional_str(options.get(CONF_HUMIDIFIER_POWER_SENSOR)) or (
+        discover_device_power_sensor(hass, hum_id) if hum_id is not None else None
+    )
+    dehum_power = _optional_str(options.get(CONF_DEHUMIDIFIER_POWER_SENSOR)) or (
+        discover_device_power_sensor(hass, dehum_id) if dehum_id is not None else None
+    )
+    heater_power = discover_device_power_sensor(hass, heater_id) if heater_id is not None else None
+    cooler_power = discover_device_power_sensor(hass, cooler_id) if cooler_id is not None else None
+    irr_entries: list[tuple[str, str | None]] = []
+    for sub in subentry_list:
+        if sub.subentry_type != SUBENTRY_TYPE_IRRIGATION_ZONE:
+            continue
+        if (irr_act_id := _optional_str(sub.data.get(CONF_IRRIGATION_ACTUATOR))) is not None:
+            pump_power = _optional_str(
+                sub.data.get(CONF_PUMP_POWER_SENSOR)
+            ) or discover_device_power_sensor(hass, irr_act_id)
+            irr_entries.append((irr_act_id, pump_power))
+
+    # Count distinct physical actuator entities referencing each power sensor
+    power_owners: dict[str, set[str]] = {}
+
+    def _record_power(owner_key: str, pid: str | None) -> None:
         if pid is not None:
-            power_counts[pid] = power_counts.get(pid, 0) + 1
-    shared_power_ids = {pid for pid, count in power_counts.items() if count >= 2}
+            power_owners.setdefault(pid, set()).add(owner_key)
 
-    if (light_id := _optional_str(data.get(CONF_GROW_LIGHT))) is not None:
-        light_power_switch = _optional_str(data.get(CONF_GROW_LIGHT_POWER_SWITCH))
+    _record_power(light_id or "__light__", light_power)
+    _record_power(exhaust_id or "__exhaust__", raw_exhaust_power)
+    for fid, cpid in circ_powers.items():
+        _record_power(fid, cpid)
+    _record_power(hum_id or "__humidifier__", hum_power)
+    _record_power(dehum_id or "__dehumidifier__", dehum_power)
+    _record_power(heater_id or "__heater__", heater_power)
+    _record_power(cooler_id or "__cooler__", cooler_power)
+    for irr_act_id, pump_power in irr_entries:
+        _record_power(irr_act_id, pump_power)
+
+    shared_power_ids = {pid for pid, owners in power_owners.items() if len(owners) >= 2}
+
+    if light_id is not None:
         if (
             light_power_switch is not None
             and light_power_switch != light_id
@@ -157,7 +320,7 @@ def build_tent_adapters(
                 power_sensor_shared=bool(light_power in shared_power_ids),
             )
         else:
-            adapters[light_id] = create_entity_adapter(
+            adapters[light_id] = _create_tent_actuator_adapter(
                 hass,
                 entity_id=light_id,
                 role=ActuatorRole.GROW_LIGHT,
@@ -167,59 +330,42 @@ def build_tent_adapters(
                 min_dim_percent=min_dim,
             )
 
-    if (exhaust_id := _optional_str(data.get(CONF_EXHAUST_FAN))) is not None:
+    if exhaust_id is not None:
         exhaust_mode = _optional_str(data.get(CONF_EXHAUST_MODE_SELECT))
         exhaust_power = raw_exhaust_power
         if light_id is not None and exhaust_power == light_power:
             exhaust_power = None
-        if exhaust_id.startswith("number.") and exhaust_mode is not None:
-            adapters[exhaust_id] = AcInfinityUisAdapter(
-                hass,
-                actuator_id=exhaust_id,
-                role=ActuatorRole.EXHAUST_FAN,
-                speed_number_entity_id=exhaust_id,
-                mode_select_entity_id=exhaust_mode,
-                override_tracker=override_tracker,
-                power_sensor_entity_id=exhaust_power,
-                power_sensor_shared=bool(exhaust_power in shared_power_ids),
-            )
-        else:
-            adapters[exhaust_id] = create_entity_adapter(
-                hass,
-                entity_id=exhaust_id,
-                role=ActuatorRole.EXHAUST_FAN,
-                override_tracker=override_tracker,
-                power_sensor_entity_id=exhaust_power,
-                power_sensor_shared=bool(exhaust_power in shared_power_ids),
-            )
+        adapters[exhaust_id] = _create_tent_actuator_adapter(
+            hass,
+            entity_id=exhaust_id,
+            role=ActuatorRole.EXHAUST_FAN,
+            override_tracker=override_tracker,
+            explicit_mode_select=exhaust_mode,
+            power_sensor_entity_id=exhaust_power,
+            power_sensor_shared=bool(exhaust_power in shared_power_ids),
+        )
 
-    for fan_id in data.get(CONF_CIRCULATION_FANS, ()):
-        if isinstance(fan_id, str) and fan_id:
-            adapters[fan_id] = create_entity_adapter(
-                hass,
-                entity_id=fan_id,
-                role=ActuatorRole.CIRCULATION_FAN,
-                override_tracker=override_tracker,
-            )
+    for fan_id in circ_ids:
+        fan_power = circ_powers[fan_id]
+        adapters[fan_id] = _create_tent_actuator_adapter(
+            hass,
+            entity_id=fan_id,
+            role=ActuatorRole.CIRCULATION_FAN,
+            override_tracker=override_tracker,
+            power_sensor_entity_id=fan_power,
+            power_sensor_shared=bool(fan_power in shared_power_ids),
+        )
 
-    role_keys: tuple[tuple[str, ActuatorRole, str | None], ...] = (
-        (
-            CONF_HUMIDIFIER,
-            ActuatorRole.HUMIDIFIER,
-            hum_power,
-        ),
-        (
-            CONF_DEHUMIDIFIER,
-            ActuatorRole.DEHUMIDIFIER,
-            dehum_power,
-        ),
-        (CONF_HEATER, ActuatorRole.HEATER, None),
-        (CONF_COOLER, ActuatorRole.COOLER, None),
+    role_bindings: tuple[tuple[str | None, ActuatorRole, str | None], ...] = (
+        (hum_id, ActuatorRole.HUMIDIFIER, hum_power),
+        (dehum_id, ActuatorRole.DEHUMIDIFIER, dehum_power),
+        (heater_id, ActuatorRole.HEATER, heater_power),
+        (cooler_id, ActuatorRole.COOLER, cooler_power),
     )
-    for conf_key, role, appliance_power in role_keys:
-        if (entity_id := _optional_str(data.get(conf_key))) is not None:
+    for entity_id, role, appliance_power in role_bindings:
+        if entity_id is not None:
             act_id = entity_id if entity_id not in adapters else f"{role.value}:{entity_id}"
-            adapters[act_id] = create_entity_adapter(
+            adapters[act_id] = _create_tent_actuator_adapter(
                 hass,
                 entity_id=entity_id,
                 actuator_id=act_id,
@@ -231,22 +377,18 @@ def build_tent_adapters(
 
     # Irrigation actuators execute crisp short pulses -> 0s rate-limit guard
     pulse_guard = WriteGuardConfig(min_command_interval_s=0.0)
-    for sub in subentry_list:
-        if sub.subentry_type != SUBENTRY_TYPE_IRRIGATION_ZONE:
+    for irr_act_id, pump_power in irr_entries:
+        if irr_act_id in adapters and pump_power is None:
             continue
-        if (irr_act_id := _optional_str(sub.data.get(CONF_IRRIGATION_ACTUATOR))) is not None:
-            pump_power = _optional_str(sub.data.get(CONF_PUMP_POWER_SENSOR))
-            if irr_act_id in adapters and pump_power is None:
-                continue
-            adapters[irr_act_id] = create_entity_adapter(
-                hass,
-                entity_id=irr_act_id,
-                role=ActuatorRole.IRRIGATION_VALVE,
-                override_tracker=override_tracker,
-                power_sensor_entity_id=pump_power,
-                power_sensor_shared=bool(pump_power in shared_power_ids),
-                write_guard=pulse_guard,
-            )
+        adapters[irr_act_id] = create_entity_adapter(
+            hass,
+            entity_id=irr_act_id,
+            role=ActuatorRole.IRRIGATION_VALVE,
+            override_tracker=override_tracker,
+            power_sensor_entity_id=pump_power,
+            power_sensor_shared=bool(pump_power in shared_power_ids),
+            write_guard=pulse_guard,
+        )
 
     return adapters
 

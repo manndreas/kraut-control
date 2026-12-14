@@ -2547,3 +2547,342 @@ def test_honest_out_of_range_status_and_uncalibrated_dli_gating() -> None:
         nominal_ppfd_umol=500.0,
         dim_level_pct=50.0,
     ) == pytest.approx(0.9, abs=1e-4)
+
+
+def test_ap4_actuator_power_loss_watchdogs() -> None:
+    """Verify role-appropriate power-loss thresholds, settle times, and false-alarm guards."""
+    from custom_components.kraut_control.engine import (
+        ActuatorCommand,
+        evaluate_actuator_power_faults,
+    )
+
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    old_change = now - timedelta(seconds=120)
+    recent_change = now - timedelta(seconds=30)
+    veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
+
+    # 1) Low-speed EC circulation fan drawing 1.2 W must NOT false-alarm; 0.2 W exhaust DOES fault
+    res_fans = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=veg,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 62.0),
+            actuators=(
+                ActuatorStateSnapshot(
+                    "fan.exh",
+                    ActuatorRole.EXHAUST_FAN,
+                    is_on=True,
+                    level_pct=30.0,
+                    power_w=0.1,
+                    last_changed_at=old_change,
+                    power_sensor_id="sensor.exh_w",
+                ),
+                ActuatorStateSnapshot(
+                    "fan.circ_ok",
+                    ActuatorRole.CIRCULATION_FAN,
+                    is_on=True,
+                    level_pct=10.0,
+                    power_w=1.2,
+                    last_changed_at=old_change,
+                    power_sensor_id="sensor.circ_ok_w",
+                ),
+                ActuatorStateSnapshot(
+                    "fan.circ_dead",
+                    ActuatorRole.CIRCULATION_FAN,
+                    is_on=True,
+                    level_pct=30.0,
+                    power_w=0.0,
+                    last_changed_at=old_change,
+                    power_sensor_id="sensor.circ_dead_w",
+                ),
+                ActuatorStateSnapshot(
+                    "fan.circ_settling",
+                    ActuatorRole.CIRCULATION_FAN,
+                    is_on=True,
+                    level_pct=30.0,
+                    power_w=0.0,
+                    last_changed_at=recent_change,
+                    power_sensor_id="sensor.circ_settle_w",
+                ),
+                ActuatorStateSnapshot(
+                    "fan.circ_held",
+                    ActuatorRole.CIRCULATION_FAN,
+                    is_on=True,
+                    level_pct=30.0,
+                    power_w=0.0,
+                    manual_hold_until=now + timedelta(minutes=10),
+                    last_changed_at=old_change,
+                    power_sensor_id="sensor.circ_held_w",
+                ),
+                ActuatorStateSnapshot(
+                    "fan.circ_shared",
+                    ActuatorRole.CIRCULATION_FAN,
+                    is_on=True,
+                    level_pct=30.0,
+                    power_w=0.0,
+                    last_changed_at=old_change,
+                    power_sensor_id="sensor.shared_w",
+                    power_sensor_shared=True,
+                ),
+            ),
+        )
+    )
+    codes = {ev.code for ev in res_fans.safety_events}
+    assert "exhaust_fan_failure:fan.exh" in codes
+    assert "circulation_fan_failure:fan.circ_dead" in codes
+    assert "circulation_fan_failure:fan.circ_ok" not in codes
+    assert "circulation_fan_failure:fan.circ_settling" not in codes
+    assert "circulation_fan_failure:fan.circ_held" not in codes
+    assert "circulation_fan_failure:fan.circ_shared" not in codes
+
+    # 2) Thermostatic heater/cooler: 1.5 W standby does NOT fault; 0.1 W after 90 s DOES fault
+    res_heat = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=veg,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.0, 62.0),
+            actuators=(
+                ActuatorStateSnapshot(
+                    "switch.heater_standby",
+                    ActuatorRole.HEATER,
+                    is_on=True,
+                    power_w=1.5,
+                    last_changed_at=old_change,
+                    power_sensor_id="sensor.h1_w",
+                ),
+                ActuatorStateSnapshot(
+                    "switch.heater_dead",
+                    ActuatorRole.HEATER,
+                    is_on=True,
+                    power_w=0.1,
+                    last_changed_at=old_change,
+                    power_sensor_id="sensor.h2_w",
+                ),
+            ),
+        )
+    )
+    heat_codes = {ev.code for ev in res_heat.safety_events}
+    assert "heater_no_power:switch.heater_dead" in heat_codes
+    assert "heater_no_power:switch.heater_standby" not in heat_codes
+
+    # 3) Cooler + Lung-Room power faults (covers excluded, commanded-off excluded)
+    room_events = evaluate_actuator_power_faults(
+        (
+            ActuatorStateSnapshot(
+                "select.kwl",
+                ActuatorRole.ROOM_VENTILATION,
+                is_on=True,
+                level_pct=50.0,
+                power_w=0.2,
+                last_changed_at=old_change,
+            ),
+            ActuatorStateSnapshot(
+                "switch.room_dehum",
+                ActuatorRole.DEHUMIDIFIER,
+                is_on=True,
+                power_w=0.0,
+                last_changed_at=old_change,
+            ),
+            ActuatorStateSnapshot(
+                "cover.shade",
+                ActuatorRole.SHADING_COVER,
+                is_on=True,
+                power_w=0.0,
+                last_changed_at=old_change,
+            ),
+            ActuatorStateSnapshot(
+                "switch.room_off",
+                ActuatorRole.HUMIDIFIER,
+                is_on=True,
+                power_w=0.0,
+                last_changed_at=old_change,
+            ),
+        ),
+        (
+            ActuatorCommand("select.kwl", ActuatorRole.ROOM_VENTILATION, True, level_pct=50.0),
+            ActuatorCommand("switch.room_dehum", ActuatorRole.DEHUMIDIFIER, True),
+            ActuatorCommand("cover.shade", ActuatorRole.SHADING_COVER, True, level_pct=85.0),
+            ActuatorCommand("switch.room_off", ActuatorRole.HUMIDIFIER, False),
+        ),
+        now,
+        zone=ZoneKind.LUNG_ROOM,
+    )
+    assert {ev.code for ev in room_events} == {
+        "lung_room_actuator_no_power:select.kwl",
+        "lung_room_actuator_no_power:switch.room_dehum",
+    }
+
+    # 4) Cooler dead-power fault in growbox
+    cool_events = evaluate_actuator_power_faults(
+        (
+            ActuatorStateSnapshot(
+                "climate.tent_ac",
+                ActuatorRole.COOLER,
+                is_on=True,
+                power_w=0.0,
+                last_changed_at=old_change,
+            ),
+        ),
+        (ActuatorCommand("climate.tent_ac", ActuatorRole.COOLER, True),),
+        now,
+        zone=ZoneKind.GROWBOX,
+    )
+    assert [ev.code for ev in cool_events] == ["cooler_no_power:climate.tent_ac"]
+
+
+def test_ap4_lung_room_quiet_hours_and_p1_mold_override() -> None:
+    """Verify Lung-Room quiet hours cap KWL, pause noisy appliances, hold covers, and yield to P1."""
+    now = datetime(2026, 7, 15, 23, 30, tzinfo=UTC)
+    veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
+
+    # 1) Controller emits quiet-hours metadata inside window (22:00-07:00)
+    quiet_cfg = ControllerConfig(
+        lung_room_quiet_hours_enabled=True,
+        lung_room_quiet_hours_start=time(22, 0),
+        lung_room_quiet_hours_end=time(7, 0),
+        lung_room_quiet_max_ventilation_pct=25.0,
+        lung_room_quiet_pause_appliances=True,
+        max_room_ventilation_pct=75.0,
+    )
+    tick_res = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(23, 30),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=veg,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 28.0, 62.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 27.5, 55.0),
+            outdoor=ZoneEnvironment(ZoneKind.OUTDOOR, 25.0, 45.0),
+            config=quiet_cfg,
+        )
+    )
+    assert tick_res.lung_room_demand is not None
+    assert tick_res.lung_room_demand.quiet_hours_active is True
+    assert tick_res.lung_room_demand.quiet_max_room_ventilation_pct == 25.0
+    assert tick_res.lung_room_demand.quiet_pause_appliances is True
+
+    # 2) Arbiter caps P3 KWL boost to 25%, pauses P3 dehumidifier/climate, and holds shading covers
+    targets_all = SharedLungRoomTargets(
+        ventilation_id="select.meltem",
+        dehumidifier_id="switch.room_dehum",
+        humidifier_id="switch.room_hum",
+        cooler_id="climate.room_ac",
+        heater_id="climate.room_ac",
+        shading_cover_ids=("cover.bedroom_blind",),
+    )
+    p3_quiet_demand = LungRoomDemand(
+        growbox_id="tent_a",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_dehumidify=True,
+        request_cool=True,
+        close_shading=True,
+        desired_ventilation_pct=75.0,
+        max_room_ventilation_pct=75.0,
+        quiet_hours_active=True,
+        quiet_max_room_ventilation_pct=25.0,
+        quiet_pause_appliances=True,
+    )
+    arb_quiet = arbitrate_lung_room((p3_quiet_demand,), targets_all)
+    assert arb_quiet.quiet_hours_active is True
+    cmds_q = {c.actuator_id: c for c in arb_quiet.commands}
+    assert cmds_q["select.meltem"].turn_on is True
+    assert cmds_q["select.meltem"].level_pct == 25.0
+    assert cmds_q["select.meltem"].reason_key == "arbiter_quiet_hours_cap"
+    assert cmds_q["switch.room_dehum"].turn_on is False
+    assert cmds_q["switch.room_dehum"].reason_key == "arbiter_quiet_hours_paused"
+    assert cmds_q["climate.room_ac"].turn_on is False
+    assert cmds_q["climate.room_ac"].reason_key == "arbiter_quiet_hours_paused"
+    # Shading covers receive NO command during quiet hours (stays stationary & silent)
+    assert "cover.bedroom_blind" not in cmds_q
+
+    # 3) Separate cooler/heater/humidifier quiet pause paths
+    targets_sep = SharedLungRoomTargets(
+        humidifier_id="switch.room_hum",
+        cooler_id="switch.room_cool",
+        heater_id="switch.room_heat",
+    )
+    arb_hum_heat = arbitrate_lung_room(
+        (
+            LungRoomDemand(
+                growbox_id="tent_a",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.EARLY_VEG,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                request_humidify=True,
+                request_heat=True,
+                quiet_hours_active=True,
+                quiet_pause_appliances=True,
+            ),
+        ),
+        targets_sep,
+    )
+    cmds_sep = {c.actuator_id: c for c in arb_hum_heat.commands}
+    assert cmds_sep["switch.room_hum"].turn_on is False
+    assert cmds_sep["switch.room_hum"].reason_key == "arbiter_quiet_hours_paused"
+    assert cmds_sep["switch.room_heat"].turn_on is False
+    assert cmds_sep["switch.room_heat"].reason_key == "arbiter_quiet_hours_paused"
+    assert cmds_sep["switch.room_cool"].reason_key == "idle"
+
+    arb_cool_sep = arbitrate_lung_room(
+        (
+            LungRoomDemand(
+                growbox_id="tent_a",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.EARLY_VEG,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                request_cool=True,
+                quiet_hours_active=True,
+                quiet_pause_appliances=True,
+            ),
+        ),
+        targets_sep,
+    )
+    cmds_cool = {c.actuator_id: c for c in arb_cool_sep.commands}
+    assert cmds_cool["switch.room_cool"].turn_on is False
+    assert cmds_cool["switch.room_cool"].reason_key == "arbiter_quiet_hours_paused"
+
+    # 4) P1 room mold breach OVERRIDES P4 quiet hours (KWL 100% + dehumidifier ON)
+    p1_mold_demand = LungRoomDemand(
+        growbox_id="tent_a",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.LATE_FLOWER,
+        priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        request_dehumidify=True,
+        room_mold_breach=True,
+        desired_ventilation_pct=100.0,
+        max_room_ventilation_pct=75.0,
+        quiet_hours_active=True,
+        quiet_max_room_ventilation_pct=25.0,
+        quiet_pause_appliances=True,
+    )
+    arb_p1 = arbitrate_lung_room((p1_mold_demand,), targets_all)
+    cmds_p1 = {c.actuator_id: c for c in arb_p1.commands}
+    assert cmds_p1["select.meltem"].level_pct == 100.0
+    assert cmds_p1["select.meltem"].reason_key == "arbiter_room_ventilation_boost"
+    assert cmds_p1["switch.room_dehum"].turn_on is True
+    assert cmds_p1["switch.room_dehum"].reason_key == "arbiter_room_dehumidify"
+
+    # 5) P1 crop mold guard (without room_mold_breach) still overrides P4 quiet cap up to max_vent
+    p1_crop_demand = LungRoomDemand(
+        growbox_id="tent_a",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.LATE_FLOWER,
+        priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        request_dehumidify=True,
+        desired_ventilation_pct=75.0,
+        max_room_ventilation_pct=75.0,
+        quiet_hours_active=True,
+        quiet_max_room_ventilation_pct=25.0,
+        quiet_pause_appliances=True,
+    )
+    arb_crop = arbitrate_lung_room((p1_crop_demand,), targets_all)
+    cmds_crop = {c.actuator_id: c for c in arb_crop.commands}
+    assert cmds_crop["select.meltem"].level_pct == 75.0
+    assert cmds_crop["select.meltem"].reason_key == "arbiter_room_ventilation_boost"
+    assert cmds_crop["switch.room_dehum"].turn_on is True

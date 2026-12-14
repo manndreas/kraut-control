@@ -79,6 +79,9 @@
       "lung_room_min_ventilation": {
         "default": "mdi:fan-minus"
       },
+      "lung_room_quiet_max_ventilation": {
+        "default": "mdi:fan-chevron-down"
+      },
       "max_light_intensity": {
         "default": "mdi:brightness-percent"
       },
@@ -279,6 +282,9 @@
       },
       "inspection_dim_enabled": {
         "default": "mdi:brightness-6"
+      },
+      "lung_room_quiet_hours_enabled": {
+        "default": "mdi:volume-off"
       },
       "quiet_hours_enabled": {
         "default": "mdi:volume-off"
