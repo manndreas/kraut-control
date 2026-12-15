@@ -56,6 +56,8 @@ Neuere Forschung ergänzt eine wichtige Nuance: Der erste Auslöser ist vor alle
 
 ## Trainingsmethoden im Vergleich
 
+![Grafische Übersicht zu LST, Topping, SCROG und Lollipopping](../../images/guide/ch06-canopy-training-methods.svg)
+
 | Methode | Stresslevel | Bester Zeitpunkt | Wirkung | Ideal für |
 | --- | --- | --- | --- | --- |
 | **LST (Low-Stress Training)** | Sehr niedrig | Frühe Vegi → Früher Stretch | Biegt und fixiert Triebe sanft waagerecht mit weichem Draht oder Biegeclips | **Alle Grower** — ideal für Autoflowers und niedrigere Zelte |

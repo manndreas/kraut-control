@@ -35,6 +35,8 @@ Bereite Trocknungsraum und Werkzeug **ein paar Tage vor dem Schnitt** vor, damit
 
 ## Erntereife bestimmen (Trichom-Wissenschaft)
 
+![Trichom-Reifegrade (klar, milchig, bernstein) und 60/60-Trocknungs- sowie Curing-Fenster](../../images/guide/ch08-trichomes-and-6060-drying.svg)
+
 Gestielte Drüsentrichome verändern ihre Struktur und reichern bis zur Vollreife maximale Harz-Metaboliten an (Livingston et al., 2020).
 
 Züchter-Angaben zur „Blütewoche“ sind nur grobe Richtwerte — die echte Reife hängt von Phänotyp, DLI und Temperatur ab. Prüfe **geschwollene Brakteen** (umgangssprachlich „Kelche“) an mehreren oberen und mittleren Blüten (niemals an äußeren Zuckerblättern, die 1–2 Wochen früher reifen!) mit `30×–60×`-Lupe oder Makro-Linse:

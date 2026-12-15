@@ -56,6 +56,8 @@ Newer research adds an important nuance: the initial trigger is largely **sugar 
 
 ## Comparing Training Techniques
 
+![Visual overview of LST, Topping, SCROG, and Lollipopping canopy training](../../images/guide/ch06-canopy-training-methods.svg)
+
 | Technique | Stress Level | Best Timing | How It Works | Best For |
 | --- | --- | --- | --- | --- |
 | **LST (Low-Stress Training)** | Very Low | Early Veg → Early Stretch | Gently bends and ties stems horizontally using soft garden wire or bend clips | **All growers** — ideal for Autoflowers and shorter tents |

@@ -23,6 +23,8 @@ Indoor growing has a rich DIY culture, and for decades most advice traveled by w
 
 ## Evidence-Based Reality Check
 
+![Horticultural evidence hierarchy and myth-check overview](../../images/guide/ch09-evidence-hierarchy.svg)
+
 | Popular Claim ("Bro-Science") | Verdict | Evidence Level | Why People Believed It & What Science Shows |
 | --- | --- | --- | --- |
 | **"48–72 hours of total darkness before harvest boosts resin"** | **Myth** | No peer-reviewed evidence | Terpenes volatilize slightly during warm lights-on hours, so harvesting right *before* lights come on makes minor intuitive sense. Yet there is no published controlled evidence of a consistent potency or terpene gain from 48–72 h dark periods — while leaving wet, dense colas cold and dark spikes *Botrytis* mold risk. |

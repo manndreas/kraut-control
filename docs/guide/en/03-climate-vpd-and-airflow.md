@@ -37,6 +37,8 @@ When air cools down at lights-off, the exact same amount of water (`g/m³`) sudd
 
 ## What Is Leaf VPD and Why Does It Matter
 
+![Leaf VPD map and coupled three-zone g/m³ air exchange diagram](../../images/guide/ch03-vpd-coupled-climate.svg)
+
 **Vapor Pressure Deficit (VPD)** is the pressure difference between the saturated air inside a leaf's stomatal cavities (`100% RH` at leaf temperature) and the water vapor in the tent air outside. It acts as the **suction engine** pulling water and dissolved minerals from roots to canopy:
 
 - **Too low VPD (`< 0.4 kPa` veg / `< 0.8 kPa` flower):** Air is nearly saturated. Transpiration stalls, calcium transport stops (causing rusty spots and twisted new growth), and moist surfaces invite powdery mildew and *Botrytis* (bud rot).

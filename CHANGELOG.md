@@ -142,6 +142,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     authenticated photo strip, inline lightbox, animated timelapse viewer,
     chronological milestone/note/photo timeline, and 1-click report downloads
     for any selected run.
+- **Illustrated Botanical Field Guide & Full Handbook Visuals (Ch. 00–10):**
+  - Upgraded all 27 Field-Guide diagnostic illustrations and the plant-zone
+    silhouette in `frontend/src/field_guide/svgs.ts` to detailed botanical
+    vector art (serrated palmate leaflets, primary and lateral feather veins,
+    organic chlorosis/necrosis gradients, and macro pest/loupe details) and
+    regenerated the Chapter 05 & 07 overview posters from the same Single Source
+    of Truth.
+  - Added 10 new language-neutral, royalty-free scientific diagrams under
+    `docs/images/guide/` covering every handbook chapter `00–10` in both English
+    and German (growbox/Lung-Room airflow, lifecycle schedules, PPFD/DLI curves,
+    Leaf VPD & `g/m³` exchange, substrate dryback curves, pH nutrient
+    availability, canopy training methods, trichome maturity & `60/60` drying,
+    scientific evidence hierarchy, and `P0`–`P4` safety priorities & dew-point
+    control).
+  - Refreshed all 26 Light/Dark documentation screenshots via
+    `tools/capture_screenshots.py` (including seeded Grow Journal entries, 24h
+    Light Cycle, Regulated Devices, AI Grow Check 2.0, and the upgraded
+    botanical Field Guide illustrations).
 
 ### Changed
 

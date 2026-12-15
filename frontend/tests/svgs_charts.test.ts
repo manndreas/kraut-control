@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
 
 import {
@@ -38,13 +40,41 @@ function makeLive(overrides: Partial<LiveTentReading>): LiveTentReading {
 }
 
 test("SVG helpers render valid markup for all zones and all 27 symptoms", () => {
+  const seenGradIds = new Set<string>();
   for (const zone of enLocale.triage_zones) {
     const zSvg = renderZoneSilhouetteSvg(zone.id);
     assert.ok(zSvg.includes("<svg") && zSvg.includes("</svg>"));
     for (const sym of zone.symptoms) {
       const sSvg = renderSymptomSvg(sym.id);
       assert.ok(sSvg.includes("<svg") && sSvg.includes("</svg>"));
+      for (const m of sSvg.matchAll(/id="([^"]+)"/g)) {
+        assert.ok(!seenGradIds.has(m[1]), `Duplicate SVG gradient ID: ${m[1]}`);
+        seenGradIds.add(m[1]);
+      }
     }
+  }
+});
+
+test("Generated handbook SVG diagrams exist for all chapters 00-10", () => {
+  const guideDir = path.resolve(import.meta.dirname, "../../docs/images/guide");
+  const expectedFiles = [
+    "ch00-tent-airflow-setup.svg",
+    "ch01-lifecycle-photoperiod.svg",
+    "ch02-ppfd-dli-distance.svg",
+    "ch03-vpd-coupled-climate.svg",
+    "ch04-substrate-dryback-curves.svg",
+    "ch05-ph-nutrient-availability.svg",
+    "nutrient-deficiencies-overview.svg",
+    "ch06-canopy-training-methods.svg",
+    "diagnostics-patterns-overview.svg",
+    "ch08-trichomes-and-6060-drying.svg",
+    "ch09-evidence-hierarchy.svg",
+    "ch10-priority-stack-and-dewpoint.svg",
+  ];
+  for (const name of expectedFiles) {
+    const content = fs.readFileSync(path.join(guideDir, name), "utf8");
+    assert.ok(content.trimStart().startsWith("<svg "), `${name} starts with <svg`);
+    assert.ok(content.trimEnd().endsWith("</svg>"), `${name} ends with </svg>`);
   }
 });
 

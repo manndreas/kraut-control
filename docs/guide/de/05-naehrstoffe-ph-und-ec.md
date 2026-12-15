@@ -77,6 +77,8 @@ Die Unterscheidung zwischen **mobilen** (die Pflanze verlagert sie aus alten Bl�
 
 ## pH-Verfügbarkeitsfenster nach Substrat
 
+![pH-Nährstoffverfügbarkeits-Chart für Erde sowie Kokos und Hydro](../../images/guide/ch05-ph-nutrient-availability.svg)
+
 `pH` ist logarithmisch — eine Änderung um `1,0` entspricht der **10-fachen** Säurestärke! Außerhalb des passenden Fensters fallen Mineralien chemisch aus, obwohl genug Dünger im Topf steckt:
 
 | Substrat | Idealer Gieß-/Wurzel-pH | Warum dieses Fenster funktioniert |

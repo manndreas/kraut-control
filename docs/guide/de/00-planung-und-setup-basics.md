@@ -66,6 +66,8 @@ Bedenke dabei, dass Kraut in den ersten drei Blütewochen meist um das **`1,5×�
 
 ## Den passenden Stellplatz wählen (Lung Room)
 
+![Growbox-Aufbau und gekoppelter Luftstrom-Querschnitt mit Lung Room](../../images/guide/ch00-tent-airflow-setup.svg)
+
 Der Raum rund um deine Growbox — dein **Lung Room** — liefert jeden Liter Zuluft und nimmt die gesamte Wärme und Feuchtigkeit der Abluft auf:
 
 - **Wohn- oder Arbeitszimmer (`19–23 °C`, `45–55% rF`):** Ganzjährig das dankbarste Klima. Fokus liegt hier auf leisen EC-Lüftern und zuverlässiger Geruchsfilterung.

@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 404" width="840" height="404" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="Substrate VWC Dryback &amp; Pulse-and-Soak Profiles (Ch. 04)">
+  
+  <rect x="0.75" y="0.75" width="838.5" height="402.5" rx="14" fill="#ffffff" stroke="#c7d8ca" stroke-width="1.5"/>
+  <path d="M14 1.5 H826 Q838.5 1.5 838.5 14 V58 H1.5 V14 Q1.5 1.5 14 1.5 Z" fill="#eef5f0"/>
+  <line x1="1.5" y1="58" x2="838.5" y2="58" stroke="#dce7de" stroke-width="1"/>
+  <text x="20" y="28" font-size="16" font-weight="700" fill="#1a2d1f">Substrate VWC Dryback &amp; Pulse-and-Soak Profiles (Ch. 04)</text>
+  <text x="20" y="47" font-size="11.5" fill="#4d6352">48-hour moisture steering comparison — pulses run only inside the daytime window (post lights-on delay to pre lights-off cutoff).</text>
+
+  <!-- Lights-on / dark background shading across 48h (two 12/12 cycles) -->
+  <rect x="66.0" y="100" width="182.5" height="216" fill="#fffbea"/>
+  <rect x="248.5" y="100" width="182.5" height="216" fill="#f1f4f9"/>
+  <rect x="431.0" y="100" width="182.5" height="216" fill="#fffbea"/>
+  <rect x="613.5" y="100" width="182.5" height="216" fill="#f1f4f9"/>
+
+  <text x="157.3" y="116" text-anchor="middle" font-size="10" font-weight="700" fill="#c98212">☀ Day 1 (Steering Window)</text>
+  <text x="339.8" y="116" text-anchor="middle" font-size="10" font-weight="600" fill="#6d8272">🌙 Night 1 (Overnight Dryback)</text>
+  <text x="522.3" y="116" text-anchor="middle" font-size="10" font-weight="700" fill="#c98212">☀ Day 2 (Steering Window)</text>
+  <text x="704.8" y="116" text-anchor="middle" font-size="10" font-weight="600" fill="#6d8272">🌙 Night 2 (Overnight Dryback)</text>
+
+  <!-- Gridlines -->
+  <line x1="66" y1="296.4" x2="796" y2="296.4" stroke="#dce7de" stroke-width="1"/>
+         <text x="58" y="299.9" text-anchor="end" font-size="10" fill="#4d6352">25%</text><line x1="66" y1="257.1" x2="796" y2="257.1" stroke="#dce7de" stroke-width="1"/>
+         <text x="58" y="260.6" text-anchor="end" font-size="10" fill="#4d6352">35%</text><line x1="66" y1="217.8" x2="796" y2="217.8" stroke="#dce7de" stroke-width="1"/>
+         <text x="58" y="221.3" text-anchor="end" font-size="10" fill="#4d6352">45%</text><line x1="66" y1="178.5" x2="796" y2="178.5" stroke="#dce7de" stroke-width="1"/>
+         <text x="58" y="182.0" text-anchor="end" font-size="10" fill="#4d6352">55%</text><line x1="66" y1="139.3" x2="796" y2="139.3" stroke="#dce7de" stroke-width="1"/>
+         <text x="58" y="142.8" text-anchor="end" font-size="10" fill="#4d6352">65%</text>
+  <line x1="66" y1="100" x2="66" y2="316" stroke="#1a2d1f" stroke-width="1.3"/>
+  <line x1="66" y1="316" x2="796" y2="316" stroke="#1a2d1f" stroke-width="1.3"/>
+
+  <line x1="66.0" y1="316" x2="66.0" y2="320" stroke="#1a2d1f" stroke-width="1"/>
+         <text x="66.0" y="332" text-anchor="middle" font-size="10" fill="#4d6352">0 h</text><line x1="157.3" y1="316" x2="157.3" y2="320" stroke="#1a2d1f" stroke-width="1"/>
+         <text x="157.3" y="332" text-anchor="middle" font-size="10" fill="#4d6352">6 h</text><line x1="248.5" y1="316" x2="248.5" y2="320" stroke="#1a2d1f" stroke-width="1"/>
+         <text x="248.5" y="332" text-anchor="middle" font-size="10" fill="#4d6352">12 h</text><line x1="339.8" y1="316" x2="339.8" y2="320" stroke="#1a2d1f" stroke-width="1"/>
+         <text x="339.8" y="332" text-anchor="middle" font-size="10" fill="#4d6352">18 h</text><line x1="431.0" y1="316" x2="431.0" y2="320" stroke="#1a2d1f" stroke-width="1"/>
+         <text x="431.0" y="332" text-anchor="middle" font-size="10" fill="#4d6352">24 h</text><line x1="522.3" y1="316" x2="522.3" y2="320" stroke="#1a2d1f" stroke-width="1"/>
+         <text x="522.3" y="332" text-anchor="middle" font-size="10" fill="#4d6352">30 h</text><line x1="613.5" y1="316" x2="613.5" y2="320" stroke="#1a2d1f" stroke-width="1"/>
+         <text x="613.5" y="332" text-anchor="middle" font-size="10" fill="#4d6352">36 h</text><line x1="704.8" y1="316" x2="704.8" y2="320" stroke="#1a2d1f" stroke-width="1"/>
+         <text x="704.8" y="332" text-anchor="middle" font-size="10" fill="#4d6352">42 h</text><line x1="796.0" y1="316" x2="796.0" y2="320" stroke="#1a2d1f" stroke-width="1"/>
+         <text x="796.0" y="332" text-anchor="middle" font-size="10" fill="#4d6352">48 h</text>
+  <text x="24" y="208" text-anchor="middle" font-size="11" font-weight="700" fill="#1a2d1f" transform="rotate(-90 24 208)">Substrate VWC (%)</text>
+
+  <!-- Curve 1: Coco / Rockwool (Pulse & Soak Crop Steering, 45–65%) -->
+  <path d="M66.0 206.0 L88.8 213.9 L96.4 182.5 L111.6 186.4 L119.2 158.9 L134.4 162.8 L142.0 143.2 L210.5 170.7 L218.1 155.0 L431.0 206.0 L453.8 213.9 L461.4 178.5 L484.2 151.1 L575.5 166.8 L583.1 151.1 L796.0 210.0"
+        stroke="#2274b5" stroke-width="2.6" fill="none" stroke-linejoin="round"/>
+
+  <!-- Curve 2: Living Soil (Narrow Gentle Band, 38–50%) -->
+  <path d="M66.0 217.8 Q248.5 233.5 431.0 241.4 L461.4 206.0 Q613.5 221.7 796.0 233.5"
+        stroke="#257a40" stroke-width="2.6" fill="none"/>
+
+  <!-- Curve 3: Standard Soil (Wide Wet/Dry Cycle, 30–54%) -->
+  <path d="M66.0 186.4 Q278.9 229.6 476.6 272.8 L499.4 190.3 Q659.1 225.7 796.0 253.2"
+        stroke="#d45d1e" stroke-width="2.6" stroke-dasharray="7 4" fill="none"/>
+
+  <!-- Legend Strip -->
+  <g transform="translate(66, 344)">
+    <line x1="0" y1="8" x2="22" y2="8" stroke="#2274b5" stroke-width="3"/>
+    <text x="28" y="12" font-size="11" font-weight="700" fill="#1a2d1f">Coco / Rockwool</text>
+    <text x="130" y="12" font-size="10" fill="#4d6352">45–65% · P1/P2 daytime pulses + night dryback</text>
+
+    <line x1="376" y1="8" x2="398" y2="8" stroke="#257a40" stroke-width="3"/>
+    <text x="404" y="12" font-size="11" font-weight="700" fill="#1a2d1f">Living Soil</text>
+    <text x="470" y="12" font-size="10" fill="#4d6352">38–52% · steady microbial moisture</text>
+
+    <line x1="0" y1="28" x2="22" y2="28" stroke="#d45d1e" stroke-width="3" stroke-dasharray="6 3"/>
+    <text x="28" y="32" font-size="11" font-weight="700" fill="#1a2d1f">Standard Soil</text>
+    <text x="116" y="32" font-size="10" fill="#4d6352">30–55% · deeper oxygenating dryback · no pulses in dark period</text>
+  </g>
+  
+  <text x="20" y="393" font-size="10" fill="#6d8272">KrautControl Field Guide · Open botanical &amp; physics reference (100% local deterministic targets).</text>
+</svg>

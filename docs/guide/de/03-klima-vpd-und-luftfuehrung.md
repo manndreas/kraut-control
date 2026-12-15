@@ -37,6 +37,8 @@ Kühlt die Luft bei Licht-Aus ab, füllt exakt dieselbe Wassermenge (`g/m³`) pl
 
 ## Was ist Blatt-VPD und warum ist er entscheidend
 
+![Blatt-VPD-Karte und gekoppelter 3-Zonen-Luftaustausch (g/m³)](../../images/guide/ch03-vpd-coupled-climate.svg)
+
 Steigender VPD erhöht den Verdunstungszug an den Stomata, bis diese sich zum Schutz vor hydraulischem Stress schließen (Grossiord et al., 2020).
 
 Das **Dampfdruckdefizit (VPD — Vapor Pressure Deficit)** beschreibt den Druckunterschied zwischen der wassergesättigten Luft im Blattinneren (`100% rF` bei Blatttemperatur) und der Feuchte der umgebenden Zeltluft. Es wirkt als **Sog-Motor** für Wasser und gelöste Mineralien von den Wurzeln ins Blätterdach:

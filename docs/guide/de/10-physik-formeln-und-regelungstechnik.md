@@ -156,6 +156,8 @@ Implementiert in [`engine/fusion.py`](../../../custom_components/kraut_control/e
 
 ## PI-Abluftregler, Anti-Windup & Deterministische Prioritäten
 
+![Deterministisches P0-P4-Prioritätenschema und Taupunktschutz mit Pre-Dark-Purge](../../images/guide/ch10-priority-stack-and-dewpoint.svg)
+
 Der PI-Abluftregler von KrautControl nutzt bedingte Integration / Anti-Windup (Åström & Hägglund, 2006), sobald das Zelt den physischen Lung-Room-Boden erreicht; die Lichtumrechnungen folgen gartenbaulichen PPFD/DLI-Standards (Bugbee, 2016).
 
 Implementiert in [`engine/controller.py`](../../../custom_components/kraut_control/engine/controller.py) und [`engine/arbiter.py`](../../../custom_components/kraut_control/engine/arbiter.py).
