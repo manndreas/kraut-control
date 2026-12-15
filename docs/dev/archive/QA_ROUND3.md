@@ -929,11 +929,11 @@ Das Frontend liegt aktuell bei **`4.288 Zeilen`** Vanilla-JS über 9 Dateien (`k
 
 1. **Nutzer-Doku & README (auf *Home Assistant Marketplace* umstellen — inkl. Wegfall des „erst HACS installieren“-Schritts, da Marketplace in HA `2026.11+` eingebaut ist, analog zu `meltem-ha/README.md`):**
    - [`README.md`](../../../README.md) (Badge-Alt-Text, *New to Home Assistant?*, *Installation* → *Settings → Marketplace → Add from link*)
-   - [`docs/SETUP.md`](../SETUP.md), [`docs/REMOVE_INTEGRATION.md`](../REMOVE_INTEGRATION.md), [`docs/DASHBOARD.md`](../DASHBOARD.md)
+   - [`docs/SETUP.md`](../../SETUP.md), [`docs/REMOVE_INTEGRATION.md`](../../REMOVE_INTEGRATION.md), [`docs/DASHBOARD.md`](../../DASHBOARD.md)
 2. **UI-Strings (EN & DE):**
    - [`strings.json`](../../../custom_components/kraut_control/strings.json) & [`translations/{en,de}.json`](../../../custom_components/kraut_control/translations/de.json) (Zeilen 90 & 342: `webrtc_camera` / `camera_card_type`)
 3. **Entwickler-Doku:**
-   - [`docs/dev/IDEAS.md`](./IDEAS.md) (#7 → *Marketplace Default Repository*), [`docs/dev/INTEGRATION_QUALITY_SCALE.md`](./INTEGRATION_QUALITY_SCALE.md), [`docs/dev/plans/MASTER_PLAN.md`](./plans/MASTER_PLAN.md), [`CONTRIBUTING.md`](../../../CONTRIBUTING.md), [`AGENTS.md`](../../../AGENTS.md)
+   - [`docs/dev/IDEAS.md`](../IDEAS.md) (#7 → *Marketplace Default Repository*), [`docs/dev/INTEGRATION_QUALITY_SCALE.md`](../INTEGRATION_QUALITY_SCALE.md), [`docs/dev/plans/MASTER_PLAN.md`](../plans/MASTER_PLAN.md), [`CONTRIBUTING.md`](../../../CONTRIBUTING.md), [`AGENTS.md`](../../../AGENTS.md)
 4. **Technisch bewusst beibehalten (nicht per blindem Replace kaputtmachen):**
    - [`hacs.json`](../../../hacs.json) (Metadaten-Dateiname + `release.yml`) und die Action-URI `hacs/action@...` in [`.github/workflows/ci.yml`](../../../.github/workflows/ci.yml) (Job-Name kann auf *Marketplace Validation* aktualisiert werden).
    - *(Hinweis: In den Literaturverzeichnissen von Kapitel 00 & 03 nicht versehentlich den Autor `Hacskaylo, J. J. (1992)` erwischen.)*
@@ -1134,7 +1134,7 @@ Lovelace `sections` als stabiles, snapshot-getestetes Grundgerüst behalten und 
 ### Bestandsaufnahme
 
 - **Interaktiver Field Guide ([`frontend/src/field_guide/svgs.ts`](../../../frontend/src/field_guide/svgs.ts)):** Die aktuellen parametrischen SVGs sind zwar winzig und offline-fähig, wirken optisch aber noch sehr schlicht/technisch (glatte Grundformen ohne Blattzähnung, feine Blattadern oder klare Makro-Details).
-- **Großes Handbuch ([`docs/guide/{de,en}/`](../guide/README.md)):** Von **11 Kapiteln** haben aktuell nur **2 Kapitel** (Kapitel 05 & 07) je ein Übersichts-SVG — die übrigen 9 Kapitel sind weitgehend unbebildert.
+- **Großes Handbuch ([`docs/guide/{de,en}/`](../../guide/README.md)):** Von **11 Kapiteln** haben aktuell nur **2 Kapitel** (Kapitel 05 & 07) je ein Übersichts-SVG — die übrigen 9 Kapitel sind weitgehend unbebildert.
 
 ### Empfohlene Gestaltung & Architektur
 
