@@ -245,54 +245,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Meltem M-WRG-II `inactive` baseline mode as `0%` and clearly annotated the
   first automatic command resuming after an expired manual hold (*manually held
   → 20%* / *after manual hold*).
-- **Safety, Adapter & Multi-Tent Hardening:**
-  - Ensured `P0` emergency cutoffs on AC Infinity UIS ports (such as grow-light
-    or heater thermal shutoffs) override autonomous `mode_conflict` locks and
-    passed `min_dim_percent` through to UIS grow lights; added `_on_power` /
-    `_active_mode` UIS discovery support and guarded multi-port hubs against
-    false single-candidate matches.
-  - Fixed dual-role actuators (e.g. a single `climate.*` unit bound as both
-    heater and cooler) so exclusions apply to both roles and fault/repair
-    reports always display clean entity IDs without internal `role:` prefixes.
-  - Guarded shared Lung-Room standby transitions and transient ventilation
-    snapshots against excluded or manually held room actuators, deduplicated
-    shared-room power-fault Repairs, skipped power-loss watchdogs in read-only
-    Advisor mode, kept `quiet_hours_active` consistent during Standby and open
-    windows, and fixed `next_light_transition` `next_state` during Standby
-    inspection lighting as well as DST spring-forward days with `hours_on > 23`.
-- **AI Grow Check Privacy, Security & Ephemeral Upload Protection:**
-  - Enforced strict `include_sections` isolation so unchecking `journal` or
-    `energy` never leaks notes, snapshot paths, or electricity totals via
-    `statistics`, blocked `media-source://camera/` caller attachments during
-    dark periods, propagated caller `context` to `ai_task.generate_data`, and
-    hardened prompts against injection with bounded `<user_question>` and
-    `<journal_notes>` delimiters.
-  - Added per-user and global RAM caps, automatic `async_call_later` TTL
-    cleanup, unload cleanup, and async Base64 decoding for ephemeral AI photo
-    uploads.
-- **Grow Journal, Export, Flows & Dashboard Reliability:**
-  - Preserved Curing-phase journal notes when starting a new run, serialized
-    journal persistence against concurrent run rollovers, exposed active-run
-    timelapse GIFs via `kraut_control/journal` with `ETag`/`304` caching on the
-    authenticated snapshot endpoint, and skipped expensive Pillow GIF
-    re-encoding on read-only browser report downloads.
-  - Hardened CSV exports against leading-newline formula injection, restored
-    permanent `camera_stream_url` redaction in Diagnostics for upgraded entries,
-    mapped section-nested subentry validation errors cleanly to `"base"` so they
-    render in Home Assistant's UI, merged the `lung_room` section strategy to
-    include climate and controls, indexed dashboard Entity Registry lookups, and
-    moved `manifest.json` version reading off the import path.
-- **Frontend Stability, Auth Lifecycle & Accessibility:**
-  - Eliminated the Field Guide locale 404 retry loop and `render()` state
-    mutations, removed per-state-change `_nowMs` re-render churn in the Light
-    Cycle and Regulated Devices cards, guarded all five Lit cards against
-    in-flight and error WebSocket storms, and replaced single-device busy state
-    with per-device double-submit protection.
-  - Extended signed media URL TTLs (`300 s`) with automatic re-signing on error,
-    lazy timelapse signing, and clean `blob:` URL revocation/re-hydration across
-    tab switches in `kraut-control-journal-card`, plus Markdown URL protection
-    (`__`/`*`), strict client-side image validation, keyboard/focus-visible
-    accessibility, and dark-theme WCAG-AA contrast improvements.
+- **AC Infinity UIS Emergency Shutoffs & Dimming:** Safety shutoffs (such as
+  overheating protection) now always switch off AC Infinity UIS devices even
+  when the controller is locked in an autonomous mode, and dimmable UIS grow
+  lights now respect the configured minimum dimming level.
+- **Shared Lung-Room Standby & Combined Heater/Cooler Devices:** Entering
+  Standby no longer overrides manually held Lung-Room devices, and fault or
+  repair notices for combined heating/cooling units now show clean device names.
+- **Daylight-Saving Light Schedules:** Fixed light-schedule calculations on
+  spring-forward days with more than 23 hours of light.
+- **Grow-Report Exports (CSV & Markdown):** Improved CSV and Markdown grow
+  reports so notes with line breaks, special characters, or leading formula
+  symbols always export cleanly and safely.
+- **Accessibility & Dark-Mode Contrast:** Improved keyboard focus visibility,
+  screen-reader labels, and dark-theme contrast across KrautControl cards and
+  the Field Guide.
 
 ## [0.10.1] - 2026-12-12
 
