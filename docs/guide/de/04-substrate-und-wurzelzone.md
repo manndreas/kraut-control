@@ -72,6 +72,8 @@ Die **Kationenaustauschkapazität (KAK / CEC)** beschreibt, wie gut ein Substrat
 
 ## Dryback & Crop-Steering-Grundlagen
 
+![48-Stunden-Dryback-Kurven und Pulse-and-Soak-Vergleich für Erde, Living Soil und Kokos](../../images/guide/ch04-substrate-dryback-curves.svg)
+
 Kontrolliertes Dryback in der Blüte verbessert die Wurzeldurchlüftung und steigerte in kontrollierten Studien Blütentrockengewicht sowie Harzkonzentration gegenüber dauerhaft nassem Substrat (Caplan et al., 2019; Raviv et al., 2019).
 
 > [!NOTE]

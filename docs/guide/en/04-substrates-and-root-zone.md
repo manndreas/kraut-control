@@ -72,6 +72,8 @@ When a pot stays waterlogged, oxygen diffuses `~10,000×` slower through water t
 
 ## Dryback & Crop Steering Basics
 
+![48-hour substrate VWC dryback and Pulse-and-Soak comparison curves](../../images/guide/ch04-substrate-dryback-curves.svg)
+
 Controlled flowering dryback improves root oxygenation and has been shown in controlled trials to increase inflorescence dry weight and resin concentration compared with continuously saturated media (Caplan et al., 2019; Raviv et al., 2019).
 
 > [!NOTE]

@@ -79,6 +79,7 @@ def _prepare_demo_dir() -> None:
         "tts",
         "www",
         ".cloud",
+        "kraut_control_exports",
     ):
         target = DEMO_CONFIG_DIR / name
         if target.exists():
@@ -1094,6 +1095,21 @@ def main() -> int:
                 "sensor.drying_tent_60_60_leaf_vpd",
             ],
         )
+        # Seed two concise Grow Journal entries so the Journal & Timeline card looks realistic.
+        for category, text in (
+            ("defoliation", "Cleaned shaded lower leaves below trellis for smooth airflow."),
+            ("watering_feeding", "Runoff EC 1.8 mS/cm, pH 6.0 — canopy praying nicely."),
+        ):
+            _http_json(
+                "POST",
+                "/api/services/kraut_control/add_journal_entry",
+                {
+                    "entity_id": "sensor.flower_tent_1_controller_status",
+                    "category": category,
+                    "text": text,
+                },
+                token=token,
+            )
         time.sleep(2.0)
         print("Seeding 24h Recorder history for sparkline graphs...")
         _seed_recorder_history()

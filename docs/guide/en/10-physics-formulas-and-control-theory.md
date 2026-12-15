@@ -156,6 +156,8 @@ Implemented in [`engine/fusion.py`](../../../custom_components/kraut_control/eng
 
 ## PI Exhaust Control, Anti-Windup & Deterministic Priorities
 
+![Deterministic P0-P4 safety priority stack and lights-off dew-point spread control](../../images/guide/ch10-priority-stack-and-dewpoint.svg)
+
 KrautControl's proportional-integral exhaust loop uses conditional integration / anti-windup (Åström & Hägglund, 2006) whenever the tent reaches the physical Lung-Room floor, while lighting conversions follow horticultural PPFD/DLI standards (Bugbee, 2016).
 
 Implemented in [`engine/controller.py`](../../../custom_components/kraut_control/engine/controller.py) and [`engine/arbiter.py`](../../../custom_components/kraut_control/engine/arbiter.py).

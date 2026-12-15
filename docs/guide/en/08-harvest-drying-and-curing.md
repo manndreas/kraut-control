@@ -35,6 +35,8 @@ Get your drying space and tools ready **a few days before chopping** so flowers 
 
 ## Judging Harvest Readiness (Trichome Science)
 
+![Trichome maturity stages (clear, cloudy, amber) and 60/60 drying and curing window](../../images/guide/ch08-trichomes-and-6060-drying.svg)
+
 Capitate-stalked glandular trichomes shift structurally and accumulate peak secondary metabolites as flowers mature (Livingston et al., 2020).
 
 Breeder "flowering week" estimates are only rough averages — actual maturity depends on phenotype, DLI, and temperature. Inspect **swollen bracts** (often called "calyxes") across several mid- and upper-canopy buds (never judge by outer sugar leaves, which ripen 1–2 weeks earlier!) using a `30×–60×` loupe or macro lens:

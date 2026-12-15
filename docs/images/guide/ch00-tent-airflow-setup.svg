@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 416" width="840" height="416" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="Growbox Architecture &amp; Coupled Lung-Room Airflow (Ch. 00)">
+  <defs>
+    <marker id="arr-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1 L9 5 L0 9 Z" fill="#2274b5"/></marker>
+    <marker id="arr-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1 L9 5 L0 9 Z" fill="#257a40"/></marker>
+    <marker id="arr-o" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1 L9 5 L0 9 Z" fill="#d45d1e"/></marker>
+    <linearGradient id="led-beam" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f7d154" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#f7d154" stop-opacity="0.02"/>
+    </linearGradient>
+  </defs>
+  <rect x="0.75" y="0.75" width="838.5" height="414.5" rx="14" fill="#ffffff" stroke="#c7d8ca" stroke-width="1.5"/>
+  <path d="M14 1.5 H826 Q838.5 1.5 838.5 14 V58 H1.5 V14 Q1.5 1.5 14 1.5 Z" fill="#eef5f0"/>
+  <line x1="1.5" y1="58" x2="838.5" y2="58" stroke="#dce7de" stroke-width="1"/>
+  <text x="20" y="28" font-size="16" font-weight="700" fill="#1a2d1f">Growbox Architecture &amp; Coupled Lung-Room Airflow (Ch. 00)</text>
+  <text x="20" y="47" font-size="11.5" fill="#4d6352">Passive bottom intake, shaded canopy probes, oscillating air mixing, and top-mounted AKF + EC exhaust.</text>
+
+  <!-- Lung Room Left -->
+  <rect x="20" y="76" width="196" height="314" rx="12" fill="#e1f0fb" stroke="#9ec5e3" stroke-width="1.4" stroke-dasharray="5 3"/>
+  <text x="118" y="99" text-anchor="middle" font-size="13" font-weight="700" fill="#2274b5">Lung Room (Intake)</text>
+  <text x="118" y="116" text-anchor="middle" font-size="10.5" fill="#4d6352">T_room · RH_room · AH (g/m³)</text>
+
+  <rect x="38" y="138" width="160" height="58" rx="8" fill="#ffffff" stroke="#b5d3eb" stroke-width="1.1"/>
+  <text x="118" y="158" text-anchor="middle" font-size="11" font-weight="700" fill="#1a2d1f">Dehumidifier / KWL</text>
+  <text x="118" y="174" text-anchor="middle" font-size="10" fill="#4d6352">RH ≤ 62% mold ceiling</text>
+  <text x="118" y="188" text-anchor="middle" font-size="10" fill="#2274b5">Pre-conditions intake air</text>
+
+  <rect x="38" y="214" width="160" height="46" rx="8" fill="#ffffff" stroke="#b5d3eb" stroke-width="1.1"/>
+  <text x="118" y="233" text-anchor="middle" font-size="11" font-weight="700" fill="#1a2d1f">Room Sensor + Window</text>
+  <text x="118" y="249" text-anchor="middle" font-size="10" fill="#4d6352">ΔAH = AH_tent − AH_room</text>
+
+  <!-- Passive Intake Arrow -->
+  <path d="M134 344 H270" stroke="#2274b5" stroke-width="2.8" fill="none" marker-end="url(#arr-b)"/>
+  <text x="118" y="330" text-anchor="middle" font-size="10.5" font-weight="700" fill="#2274b5">Passive Intake</text>
+  <text x="118" y="346" text-anchor="middle" font-size="9.5" fill="#4d6352">Light-trapped bottom vent</text>
+  <text x="118" y="362" text-anchor="middle" font-size="9.5" fill="#4d6352">Negative pressure (−ΔP)</text>
+
+  <!-- Growbox Cross-Section Center -->
+  <rect x="252" y="76" width="330" height="314" rx="10" fill="#fafcfa" stroke="#2d4433" stroke-width="2.6"/>
+  <text x="417" y="96" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1a2d1f">Growbox (Negative Pressure)</text>
+
+  <!-- Top AKF + Inline EC Fan -->
+  <rect x="274" y="108" width="104" height="34" rx="8" fill="#44524a" stroke="#243029" stroke-width="1.3"/>
+  <text x="326" y="129" text-anchor="middle" font-size="11" font-weight="700" fill="#ffffff">AKF (Carbon)</text>
+  <rect x="394" y="106" width="84" height="38" rx="8" fill="#dff0e4" stroke="#257a40" stroke-width="1.5"/>
+  <text x="436" y="123" text-anchor="middle" font-size="10.5" font-weight="700" fill="#257a40">EC Exhaust</text>
+  <text x="436" y="137" text-anchor="middle" font-size="9.5" fill="#4d6352">25–100% PWM</text>
+  <line x1="378" y1="125" x2="392" y2="125" stroke="#2d4433" stroke-width="3"/>
+
+  <!-- Exhaust Duct Out Right -->
+  <path d="M478 125 H626" stroke="#d45d1e" stroke-width="3" fill="none" marker-end="url(#arr-o)"/>
+  <rect x="634" y="96" width="186" height="60" rx="10" fill="#fef4de" stroke="#e3b768" stroke-width="1.3"/>
+  <text x="727" y="118" text-anchor="middle" font-size="12" font-weight="700" fill="#d45d1e">Warm / Humid Exhaust</text>
+  <text x="727" y="134" text-anchor="middle" font-size="10" fill="#4d6352">Vented outside or to</text>
+  <text x="727" y="147" text-anchor="middle" font-size="10" fill="#4d6352">filtered room extraction</text>
+
+  <!-- LED Light Bar + Cone -->
+  <polygon points="312,174 522,174 560,290 274,290" fill="url(#led-beam)"/>
+  <rect x="308" y="162" width="218" height="13" rx="4" fill="#3a454d" stroke="#1e272e" stroke-width="1.2"/>
+  <rect x="318" y="172" width="198" height="3" fill="#f5c43d"/>
+  <text x="417" y="156" text-anchor="middle" font-size="10" font-weight="700" fill="#c98212">Dimmable LED · 30–50 cm · PPFD / DLI</text>
+
+  <!-- Circulation Fans (2 levels) -->
+  <circle cx="278" cy="240" r="13" fill="#def2f1" stroke="#1a807d" stroke-width="1.4"/>
+  <text x="278" y="243.5" text-anchor="middle" font-size="8.5" font-weight="700" fill="#1a807d">FAN</text>
+  <path d="M294 240 Q355 228 410 242" stroke="#1a807d" stroke-width="1.8" stroke-dasharray="4 3" fill="none" marker-end="url(#arr-g)"/>
+
+  <circle cx="554" cy="282" r="13" fill="#def2f1" stroke="#1a807d" stroke-width="1.4"/>
+  <text x="554" y="285.5" text-anchor="middle" font-size="8.5" font-weight="700" fill="#1a807d">FAN</text>
+  <path d="M538 282 Q475 294 420 282" stroke="#1a807d" stroke-width="1.8" stroke-dasharray="4 3" fill="none" marker-end="url(#arr-g)"/>
+
+  <!-- Canopy Plant Silhouette -->
+  <path d="M352 332 L360 384 H474 L482 332 Z" fill="#6b513e" stroke="#423023" stroke-width="1.5"/>
+  <text x="417" y="363" text-anchor="middle" font-size="10.5" font-weight="700" fill="#f5efe9">Root Zone · VWC / Drip</text>
+  <path d="M417 332 L417 260 M417 310 L368 272 M417 310 L466 272" stroke="#225e2c" stroke-width="3" stroke-linecap="round"/>
+  <g fill="#398c4a" stroke="#1e5428" stroke-width="1.2">
+    <ellipse cx="417" cy="248" rx="22" ry="18"/>
+    <ellipse cx="364" cy="264" rx="24" ry="15"/>
+    <ellipse cx="470" cy="264" rx="24" ry="15"/>
+    <ellipse cx="390" cy="286" rx="24" ry="13"/>
+    <ellipse cx="444" cy="286" rx="24" ry="13"/>
+  </g>
+
+  <!-- Shaded Canopy Sensor Badge -->
+  <rect x="488" y="206" width="84" height="32" rx="6" fill="#ffffff" stroke="#257a40" stroke-width="1.3"/>
+  <text x="530" y="220" text-anchor="middle" font-size="9.5" font-weight="700" fill="#257a40">Canopy Sensor</text>
+  <text x="530" y="232" text-anchor="middle" font-size="8.5" fill="#4d6352">Shaded · Leaf VPD</text>
+
+  <!-- Upward Thermal/Moisture Convection Arrows -->
+  <path d="M336 226 Q332 186 326 150" stroke="#d45d1e" stroke-width="1.9" stroke-dasharray="3 2.5" fill="none" marker-end="url(#arr-o)"/>
+  <path d="M492 226 Q470 186 446 150" stroke="#d45d1e" stroke-width="1.9" stroke-dasharray="3 2.5" fill="none" marker-end="url(#arr-o)"/>
+
+  <!-- Right Side Safety & Sensor Legend Card -->
+  <rect x="634" y="178" width="186" height="212" rx="10" fill="#f5f9f6" stroke="#c7d8ca" stroke-width="1.2"/>
+  <text x="648" y="201" font-size="12" font-weight="700" fill="#1a2d1f">Key Setup Principles</text>
+  <text x="648" y="223" font-size="10.5" fill="#4d6352">1. Bottom intake → top AKF</text>
+  <text x="648" y="237" font-size="9.5" fill="#6d8272">   follows natural warm air rise</text>
+  <text x="648" y="259" font-size="10.5" fill="#4d6352">2. Gentle oscillating airflow</text>
+  <text x="648" y="273" font-size="9.5" fill="#6d8272">   breaks humid leaf micro-layer</text>
+  <text x="648" y="295" font-size="10.5" fill="#4d6352">3. Shaded canopy sensor</text>
+  <text x="648" y="309" font-size="9.5" fill="#6d8272">   no direct LED radiation bias</text>
+  <text x="648" y="331" font-size="10.5" fill="#4d6352">4. AKF cap ≤ 68% RH</text>
+  <text x="648" y="345" font-size="9.5" fill="#6d8272">   preserves activated carbon</text>
+  <text x="648" y="367" font-size="10.5" fill="#4d6352">5. Floor leak sensor (P0)</text>
+  <text x="648" y="381" font-size="9.5" fill="#6d8272">   instant pump cutoff on spill</text>
+  
+  <text x="20" y="405" font-size="10" fill="#6d8272">KrautControl Field Guide · Open botanical &amp; physics reference (100% local deterministic targets).</text>
+</svg>

@@ -171,9 +171,9 @@ Dieser Plan bündelt alle angenommenen Erkenntnisse, Bugfixes und Feature-Ideen 
 - **Q&A-Bezug:** `#37`
 - **Ziel:** Die schlichten parametrischen Diagnose-SVGs optisch deutlich aufwerten und die 9 bislang unbebilderten Handbuch-Kapitel mit einheitlichen, klaren Grafiken anreichern.
 - **Umfang:**
-  - [ ] Fein ausgearbeitete botanische Vektor-Illustrationen für die Diagnose-Triage und Übersichts-Poster (Kapitel 05 & 07) in Light/Dark-Qualität.
-  - [ ] Möglichst sprachneutrale, lizenzfreie Grafiken für die Handbuch-Kapitel `00–10` (u. a. Zelt-Luftstrom, Lebenszyklus, PPFD/DLI, VPD & `g/m³`, Dryback-Kurven, pH-Verfügbarkeit, Training, Trichom-Reifegrade, `P0`–`P4`-Schema).
-  - [ ] Abschließende Aktualisierung aller Light-/Dark-Screenshots vor dem Release.
+  - [x] Fein ausgearbeitete botanische Vektor-Illustrationen für die Diagnose-Triage und Übersichts-Poster (Kapitel 05 & 07) in Light/Dark-Qualität.
+  - [x] Möglichst sprachneutrale, lizenzfreie Grafiken für die Handbuch-Kapitel `00–10` (u. a. Zelt-Luftstrom, Lebenszyklus, PPFD/DLI, VPD & `g/m³`, Dryback-Kurven, pH-Verfügbarkeit, Training, Trichom-Reifegrade, `P0`–`P4`-Schema).
+  - [x] Abschließende Aktualisierung aller Light-/Dark-Screenshots vor dem Release.
 
 ---
 

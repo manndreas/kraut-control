@@ -66,6 +66,8 @@ Remember that kraut typically stretches **`1.5×–2.5×`** during the first thr
 
 ## Choosing the Location (Your Lung Room)
 
+![Growbox architecture and coupled Lung-Room airflow cross-section](../../images/guide/ch00-tent-airflow-setup.svg)
+
 The room surrounding your tent — your **Lung Room** — supplies every liter of intake air and receives all heat and moisture your tent exhausts.
 
 - **Living space / spare room (`19–23 °C`, `45–55% RH`):** Easiest climate year-round. Focus on quiet EC fans and reliable odor filtration.

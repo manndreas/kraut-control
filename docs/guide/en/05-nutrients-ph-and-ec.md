@@ -77,6 +77,8 @@ Knowing whether an element is **mobile** (the plant relocates it from old leaves
 
 ## pH Availability Windows by Substrate
 
+![Root-zone pH nutrient availability chart comparing Soil and Coco/Hydro corridors](../../images/guide/ch05-ph-nutrient-availability.svg)
+
 `pH` is logarithmic — a shift of `1.0` equals a **`10×`** change in acidity! Outside the right range, minerals precipitate chemically even if the pot is full of fertilizer:
 
 | Substrate | Ideal Feed / Root-Zone pH | Why This Window Works |

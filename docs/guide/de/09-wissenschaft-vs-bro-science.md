@@ -23,6 +23,8 @@ Die Indoor-Grow-Szene hat eine lange DIY-Tradition, in der Wissen jahrzehntelang
 
 ## Faktencheck beliebter Mythen
 
+![Wissenschaftliche Evidenz-Pyramide und Faktencheck gängiger Grow-Mythen](../../images/guide/ch09-evidence-hierarchy.svg)
+
 | Beliebte Behauptung („Bro-Science“) | Urteil | Evidenzstufe | Warum sie entstand & was die Wissenschaft zeigt |
 | --- | --- | --- | --- |
 | **„48–72 Stunden totale Dunkelheit vor der Ernte steigern das Harz“** | **Mythos** | Kein peer-reviewed Nachweis | Da Terpene bei warmem Licht leicht ausgasen, ist Ernten kurz *vor* Licht-An durchaus sinnvoll. Es gibt jedoch keine veröffentlichten kontrollierten Belege für einen belastbaren Harz- oder Terpengewinn durch 48–72 h Dunkelheit — während kalte, feuchte Dunkelheit in dichten Blüten das *Botrytis*-Risiko drastisch erhöht. |
