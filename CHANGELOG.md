@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-15
+
 ### Added
 
 - **Grow Journal & Photo Timeline:** Log dated run notes, milestones,
@@ -744,7 +746,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `set_phase_day`, `finish_run`), energy and cost tracking, automation
   triggers/conditions, interactive Repair wizards, and 10 UI languages.
 
-[Unreleased]: https://github.com/manndreas/kraut-control/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/manndreas/kraut-control/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/manndreas/kraut-control/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/manndreas/kraut-control/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/manndreas/kraut-control/compare/v0.9.2...v0.10.0
 [0.9.2]: https://github.com/manndreas/kraut-control/compare/v0.9.1...v0.9.2
