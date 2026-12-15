@@ -768,9 +768,10 @@ export class KrautControlFieldGuideCard extends LitElement {
   private _docsUrl(file: string): string {
     const loc = this._localeData();
     const docsLang = loc?.docs_lang || this._lang;
-    const base = String(
+    const rawBase = String(
       this._config.docs_base_url || DEFAULT_DOCS_BASE,
     ).replace(/\/+$/, "");
+    const base = /^https?:\/\//i.test(rawBase) ? rawBase : DEFAULT_DOCS_BASE;
     return `${base}/${docsLang}/${file}`;
   }
 

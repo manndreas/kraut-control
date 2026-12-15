@@ -268,10 +268,14 @@ export class KrautControlLightCycleCard extends LitElement {
       font-weight: 600;
     }
     .lc-phase-pill.is-day {
-      color: var(--warning-color, #d97706);
+      color: color-mix(in srgb, var(--warning-color, #d97706) 72%, var(--primary-text-color));
     }
     .lc-phase-pill.is-dark {
-      color: var(--info-color, #5c6bc0);
+      color: color-mix(in srgb, var(--info-color, #5c6bc0) 68%, var(--primary-text-color));
+    }
+    :focus-visible {
+      outline: 2px solid var(--primary-color, #03a9f4);
+      outline-offset: 2px;
     }
     .lc-countdown {
       color: var(--secondary-text-color);

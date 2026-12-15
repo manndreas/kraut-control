@@ -534,6 +534,12 @@ export class KrautControlJournalCard extends LitElement {
       padding: 8px 14px;
       gap: 8px;
     }
+    button:focus-visible,
+    select:focus-visible,
+    textarea:focus-visible {
+      outline: 2px solid var(--primary-color, #03a9f4);
+      outline-offset: 2px;
+    }
   `;
 
   static override properties = {
@@ -567,12 +573,16 @@ export class KrautControlJournalCard extends LitElement {
   private _mediaExpiry = new Map<string, number>();
   private _retriedPaths = new Set<string>();
   private _pendingAuthPaths = new Set<string>();
+  private _lightboxTrigger: HTMLElement | null = null;
   private _onKeyDownBound = (ev: KeyboardEvent): void => {
     if (ev.key === "Escape" && this._lightbox) {
-      this._lightbox = null;
+      ev.preventDefault();
+      this._closeLightbox();
     } else if (ev.key === "ArrowLeft" && this._lightbox?.snapshotIndex != null) {
+      ev.preventDefault();
       this._stepLightbox(-1);
     } else if (ev.key === "ArrowRight" && this._lightbox?.snapshotIndex != null) {
+      ev.preventDefault();
       this._stepLightbox(1);
     }
   };
@@ -946,6 +956,33 @@ export class KrautControlJournalCard extends LitElement {
     }
   }
 
+  private _setLightbox(media: LightboxMedia): void {
+    if (!this._lightbox) {
+      const active =
+        (this.shadowRoot?.activeElement as HTMLElement | null) ||
+        (typeof document !== "undefined"
+          ? (document.activeElement as HTMLElement | null)
+          : null);
+      this._lightboxTrigger = active;
+    }
+    this._lightbox = media;
+    void this.updateComplete.then(() => {
+      const closeBtn = this.shadowRoot?.querySelector(
+        '[data-close-lightbox="true"]',
+      ) as HTMLElement | null;
+      closeBtn?.focus?.();
+    });
+  }
+
+  private _closeLightbox(): void {
+    this._lightbox = null;
+    const prev = this._lightboxTrigger;
+    this._lightboxTrigger = null;
+    if (prev && typeof prev.focus === "function") {
+      void this.updateComplete.then(() => prev.focus());
+    }
+  }
+
   private _openSnapshotLightbox(index: number): void {
     const snaps = this._payload?.snapshots || [];
     const snap = snaps[index];
@@ -957,12 +994,12 @@ export class KrautControlJournalCard extends LitElement {
     const dayPrefix = L.day_prefix || "Day";
     const climate = formatClimateContext(snap);
     const ts = formatJournalTimestamp(snap.captured_at, this._resolvedLang());
-    this._lightbox = {
+    this._setLightbox({
       path: snap.image_url,
       title: `${dayPrefix} ${snap.run_day} · ${snap.phase_label}`,
       subtitle: [ts, climate].filter(Boolean).join(" · "),
       snapshotIndex: index,
-    };
+    });
   }
 
   private _openPhotoUrlLightbox(item: JournalTimelineItem): void {
@@ -980,12 +1017,12 @@ export class KrautControlJournalCard extends LitElement {
     const dayPrefix = L.day_prefix || "Day";
     const climate = formatClimateContext(item);
     const ts = formatJournalTimestamp(item.timestamp_utc, this._resolvedLang());
-    this._lightbox = {
+    this._setLightbox({
       path: item.image_url,
       title: `${dayPrefix} ${item.run_day ?? 1} · ${item.phase_label}`,
       subtitle: [ts, climate].filter(Boolean).join(" · "),
       snapshotIndex: null,
-    };
+    });
   }
 
   private _openTimelapseLightbox(run: JournalRunSummary): void {
@@ -994,12 +1031,12 @@ export class KrautControlJournalCard extends LitElement {
       void this._resolveAuthUrl(run.timelapse_url, true);
     }
     const L = this._payload?.labels || {};
-    this._lightbox = {
+    this._setLightbox({
       path: run.timelapse_url,
       title: `${L.timelapse_title || "Run Timelapse"} · ${run.run_id}`,
       subtitle: `${run.snapshot_count} ${L.photos_unit || "photos"}`,
       snapshotIndex: null,
-    };
+    });
   }
 
   private _stepLightbox(delta: number): void {
@@ -1029,7 +1066,7 @@ export class KrautControlJournalCard extends LitElement {
 
     return html`
       <form class="jr-composer" @submit=${this._onSubmitEntry}>
-        <div class="jr-cat-pills" role="radiogroup" aria-label=${L.category_label || "Category"}>
+        <div class="jr-cat-pills" role="group" aria-label=${L.category_label || "Category"}>
           ${categories.map((cat) => {
             const color = _CAT_COLORS[cat.id] || "#607d8b";
             const selected = this._category === cat.id;
@@ -1054,6 +1091,7 @@ export class KrautControlJournalCard extends LitElement {
         <textarea
           class="jr-textarea"
           id="jr-note-input"
+          aria-label=${L.note_placeholder || "Grow journal note"}
           maxlength="1000"
           placeholder=${L.note_placeholder || "Add a quick grow note (feeding, training, observation)…"}
           .value=${this._noteText}
@@ -1288,14 +1326,15 @@ export class KrautControlJournalCard extends LitElement {
         class="jr-lightbox-backdrop"
         role="dialog"
         aria-modal="true"
+        aria-labelledby="jr-lb-title"
         @click=${(ev: Event) => {
-          if (ev.target === ev.currentTarget) this._lightbox = null;
+          if (ev.target === ev.currentTarget) this._closeLightbox();
         }}
       >
         <div class="jr-lightbox-dialog">
           <div class="jr-lightbox-head">
             <div>
-              <div class="jr-lightbox-title">${lb.title}</div>
+              <div class="jr-lightbox-title" id="jr-lb-title">${lb.title}</div>
               ${lb.subtitle ? html`<div class="jr-lightbox-sub">${lb.subtitle}</div>` : nothing}
             </div>
             <button
@@ -1303,7 +1342,7 @@ export class KrautControlJournalCard extends LitElement {
               class="jr-chip-btn"
               data-close-lightbox="true"
               @click=${() => {
-                this._lightbox = null;
+                this._closeLightbox();
               }}
             >
               ✕ ${L.close || "Close"}
@@ -1352,7 +1391,7 @@ export class KrautControlJournalCard extends LitElement {
     const showHeader = this._config.show_header !== false;
 
     if (this._error) {
-      return html`<ha-card><div class="jr-empty">${this._error}</div></ha-card>`;
+      return html`<ha-card><div class="jr-empty" role="alert">${this._error}</div></ha-card>`;
     }
     if (!payload) {
       return html`<ha-card><div class="jr-empty">${L.loading || "Loading journal…"}</div></ha-card>`;
@@ -1487,6 +1526,7 @@ export class KrautControlJournalCard extends LitElement {
                   type="button"
                   class="jr-chip-btn ${this._filter === key ? "is-active" : ""}"
                   data-filter=${key}
+                  aria-pressed=${this._filter === key ? "true" : "false"}
                   @click=${() => {
                     this._filter = key;
                   }}
@@ -1500,6 +1540,7 @@ export class KrautControlJournalCard extends LitElement {
             type="button"
             class="jr-chip-btn"
             data-toggle-sort="true"
+            aria-pressed=${this._newestFirst ? "true" : "false"}
             @click=${() => {
               this._newestFirst = !this._newestFirst;
             }}

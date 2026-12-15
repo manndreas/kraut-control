@@ -41,3 +41,18 @@ test("resizeImageFileToJpegBase64 reads image blobs and returns base64 payload",
   assert.ok(prepared.base64.length > 0);
   assert.ok(prepared.previewUrl.startsWith("data:image/jpeg;base64,"));
 });
+
+test("resizeImageFileToJpegBase64 rejects empty, non-image, and oversized fallback blobs", async () => {
+  await assert.rejects(
+    () => resizeImageFileToJpegBase64(new Blob([], { type: "image/jpeg" })),
+    /empty/i,
+  );
+  await assert.rejects(
+    () => resizeImageFileToJpegBase64(new Blob(["hello"], { type: "text/plain" })),
+    /unsupported file type/i,
+  );
+  const oversized = new Blob([new Uint8Array(2 * 1024 * 1024 + 64)], {
+    type: "image/jpeg",
+  });
+  await assert.rejects(() => resizeImageFileToJpegBase64(oversized), /2 MB/i);
+});

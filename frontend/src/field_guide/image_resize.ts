@@ -5,6 +5,7 @@
 export const AI_MAX_PHOTOS = 3;
 export const AI_MAX_IMAGE_EDGE_PX = 1600;
 export const AI_JPEG_QUALITY = 0.84;
+export const AI_MAX_FALLBACK_BYTES = 2 * 1024 * 1024;
 
 export interface ScaledDimensions {
   width: number;
@@ -75,11 +76,14 @@ function extractBase64FromDataUrl(dataUrl: string): {
   base64: string;
   mimeType: string;
 } {
-  const match = /^data:([^;]+);base64,(.+)$/i.exec(dataUrl);
+  const match = /^data:([^;]*);base64,(.*)$/i.exec(dataUrl);
   if (match) {
-    return { mimeType: match[1].toLowerCase(), base64: match[2] };
+    return {
+      mimeType: (match[1] || "image/jpeg").toLowerCase(),
+      base64: match[2],
+    };
   }
-  return { mimeType: "image/jpeg", base64: dataUrl };
+  return { mimeType: "image/jpeg", base64: "" };
 }
 
 function loadImageElement(src: string): Promise<HTMLImageElement> {
@@ -96,8 +100,17 @@ export async function resizeImageFileToJpegBase64(
   maxEdge = AI_MAX_IMAGE_EDGE_PX,
   quality = AI_JPEG_QUALITY,
 ): Promise<PreparedPhotoPayload> {
+  if (!file || file.size <= 0) {
+    throw new Error("Image file is empty.");
+  }
+  if (file.type && !file.type.toLowerCase().startsWith("image/")) {
+    throw new Error(`Unsupported file type (${file.type}).`);
+  }
   const rawDataUrl = await readBlobAsDataUrl(file);
   const rawParsed = extractBase64FromDataUrl(rawDataUrl);
+  if (!rawParsed.base64) {
+    throw new Error("Image file could not be encoded.");
+  }
 
   // Attempt browser <canvas> downscaling to keep mobile uploads ~150-300 KB.
   if (typeof document !== "undefined" && typeof Image !== "undefined") {
@@ -125,8 +138,12 @@ export async function resizeImageFileToJpegBase64(
         }
       }
     } catch {
-      // Fall back to original encoded bytes when canvas/Image decoding is unavailable.
+      // Fall back to original encoded bytes below when canvas/Image decoding is unavailable.
     }
+  }
+
+  if (file.size > AI_MAX_FALLBACK_BYTES) {
+    throw new Error("Image exceeds the 2 MB upload limit.");
   }
 
   return {

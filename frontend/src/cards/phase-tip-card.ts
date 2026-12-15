@@ -111,6 +111,11 @@ export class KrautControlPhaseTipCard extends LitElement {
     .pt-link:hover {
       text-decoration: underline;
     }
+    .pt-link:focus-visible {
+      outline: 2px solid var(--primary-color, #03a9f4);
+      outline-offset: 2px;
+      border-radius: 3px;
+    }
     .pt-hint {
       font-size: 0.84rem;
       color: var(--secondary-text-color);
@@ -250,7 +255,7 @@ export class KrautControlPhaseTipCard extends LitElement {
     if (this._error) {
       return html`
         <ha-card>
-          <div class="pt-error">${this._error}</div>
+          <div class="pt-error" role="alert">${this._error}</div>
         </ha-card>
       `;
     }
@@ -330,7 +335,7 @@ export class KrautControlPhaseTipCard extends LitElement {
           )}
         </ul>
 
-        ${d.chapter_url && d.chapter_label
+        ${d.chapter_url && d.chapter_label && /^https?:\/\//i.test(d.chapter_url)
           ? html`
               <div class="pt-footer">
                 <a

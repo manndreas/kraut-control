@@ -147,7 +147,7 @@ function renderAiCheckSection(
   let resultTpl: TemplateResult | typeof nothing = nothing;
   if (ai.error) {
     resultTpl = html`
-      <p class="hint" style="color: var(--error-color, #d9534f); margin-top: 8px;">
+      <p class="hint" role="alert" style="color: var(--error-color, #d9534f); margin-top: 8px;">
         ${t.ai_error} ${ai.error}
       </p>
     `;
@@ -347,8 +347,11 @@ export function renderDiagnosticsTab({
   if (!zone) {
     return { template: nothing, zoneId, symptomId };
   }
-  const symptom =
-    zone.symptoms.find((s) => s.id === symptomId) || zone.symptoms[0];
+  const symptoms = Array.isArray(zone.symptoms) ? zone.symptoms : [];
+  const symptom = symptoms.find((s) => s.id === symptomId) || symptoms[0];
+  if (!symptom) {
+    return { template: nothing, zoneId: zone.id, symptomId: "" };
+  }
 
   const template = html`
     <div class="section-block">
@@ -363,7 +366,7 @@ export function renderDiagnosticsTab({
                 class="pill ${z.id === zone.id ? "active" : ""}"
                 aria-pressed=${z.id === zone.id ? "true" : "false"}
                 data-zone=${z.id}
-                @click=${() => callbacks.onSelectZone(z.id, z.symptoms[0].id)}
+                @click=${() => callbacks.onSelectZone(z.id, z.symptoms[0]?.id ?? "")}
               >
                 ${z.label}
               </button>
@@ -373,7 +376,7 @@ export function renderDiagnosticsTab({
       </div>
       <div class="step-label">${t.diag_step2}</div>
       <div class="pill-row">
-        ${zone.symptoms.map(
+        ${symptoms.map(
           (s) => html`
             <button
               type="button"

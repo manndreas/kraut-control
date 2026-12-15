@@ -388,3 +388,82 @@ test("Lit Journal card enforces flowering dark-period guard in composer UI", asy
 
   card.remove();
 });
+
+test("Lit Journal card handles fetchWithAuth disconnect/reconnect, config.language, and Escape lightbox", async () => {
+  const revoked: string[] = [];
+  let blobSeq = 0;
+  const origCreate = URL.createObjectURL;
+  const origRevoke = URL.revokeObjectURL;
+  URL.createObjectURL = () => `blob:journal-${++blobSeq}`;
+  URL.revokeObjectURL = (u: string) => {
+    revoked.push(u);
+  };
+
+  try {
+    const requestedLangs: string[] = [];
+    const payload = makeJournalPayload();
+    const hass: HomeAssistant = {
+      locale: { language: "de" },
+      states: { "sensor.main_tent_controller_status": { state: "optimal" } },
+      async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
+        if (msg.type === "kraut_control/journal") {
+          requestedLangs.push(String(msg.language || ""));
+          return payload as T;
+        }
+        if (msg.type === "auth/sign_path") {
+          throw new Error("sign_path unavailable");
+        }
+        return {} as T;
+      },
+      fetchWithAuth: async () =>
+        ({
+          ok: true,
+          blob: async () => new Blob([new Uint8Array([0xff, 0xd8, 0xff])]),
+        }) as unknown as Response,
+    };
+
+    const card = new KrautControlJournalCard();
+    card.setConfig({ growbox: "Main Tent", language: "en" });
+    document.body.appendChild(card);
+    card.hass = hass;
+    await settle(card);
+
+    // Explicit config.language wins over hass.locale.language
+    assert.equal(requestedLangs[0], "en");
+    // Unrelated hass update does NOT trigger redundant second journal WS call
+    card.hass = { ...hass, states: { ...hass.states, "sensor.other": { state: "1" } } };
+    await settle(card);
+    assert.equal(requestedLangs.length, 1);
+
+    // Blob URLs created via fetchWithAuth are revoked on disconnect AND re-hydrated on reconnect
+    assert.ok(card.shadowRoot!.querySelector('img[src^="blob:journal-"]'));
+    card.remove();
+    assert.ok(revoked.length >= 1);
+
+    document.body.appendChild(card);
+    await settle(card);
+    const rehydratedImg = card.shadowRoot!.querySelector<HTMLImageElement>(
+      'img[src^="blob:journal-"]',
+    );
+    assert.ok(rehydratedImg);
+    assert.ok(!revoked.includes(rehydratedImg.getAttribute("src") || ""));
+
+    // Opening lightbox + Escape closes cleanly with preventDefault
+    const thumbBtn = card.shadowRoot!.querySelector<HTMLButtonElement>("[data-snap-idx='0']")!;
+    thumbBtn.click();
+    await settle(card);
+    const dialog = card.shadowRoot!.querySelector('[role="dialog"]');
+    assert.ok(dialog);
+    assert.equal(dialog.getAttribute("aria-labelledby"), "jr-lb-title");
+    const escEv = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+    window.dispatchEvent(escEv);
+    await settle(card);
+    assert.equal(escEv.defaultPrevented, true);
+    assert.equal(card.shadowRoot!.querySelector('[role="dialog"]'), null);
+
+    card.remove();
+  } finally {
+    URL.createObjectURL = origCreate;
+    URL.revokeObjectURL = origRevoke;
+  }
+});

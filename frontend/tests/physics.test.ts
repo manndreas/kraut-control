@@ -107,3 +107,10 @@ test("esc escapes all five HTML metacharacters including single quotes", () => {
   );
   assert.equal(esc(null), "");
 });
+
+test("calcMetrics clamps non-positive RH cleanly without NaN or Infinity", () => {
+  const m = calcMetrics(24, 0, -1.5);
+  assert.ok(Number.isFinite(m.dewPointC));
+  assert.ok(Number.isFinite(m.leafVpd));
+  assert.ok(Number.isFinite(m.spreadC));
+});

@@ -226,3 +226,79 @@ test("Lit Light Cycle card hydrates via WS and renders 24h SVG, flowering guard,
 
   el.remove();
 });
+
+test("Lit Light Cycle card avoids hass churn re-renders, handles asymmetric ramps and WS error backoff", async () => {
+  let wsCalls = 0;
+  let shouldFail = true;
+  const hass: HomeAssistant = {
+    language: "en",
+    states: {
+      "sensor.t_status": { state: "optimal", attributes: { is_lights_on: true } },
+    },
+    callWS: async <T,>(_msg: Record<string, unknown>): Promise<T> => {
+      wsCalls += 1;
+      if (shouldFail) throw new Error("backend offline");
+      return {
+        found: true,
+        entry_id: "e1",
+        growbox: "Ramp Tent",
+        language: "en",
+        mode: "normal",
+        is_lights_on: true,
+        is_dimmable: true,
+        status_entity_id: "sensor.t_status",
+        lights_on_time: "06:00",
+        lights_off_time: "18:00",
+        lights_on_minutes: 360,
+        lights_off_minutes: 1080,
+        hours_on: 12,
+        hours_off: 12,
+        sunrise_ramp_minutes: 0,
+        sunset_ramp_minutes: 30,
+        server_now_utc: "2026-07-15T12:00:00+00:00",
+        server_local_minutes: 720,
+        labels: { ramp_label: "Sunrise/Sunset ramp" },
+      } as T;
+    },
+  };
+
+  const el = document.createElement(
+    "kraut-control-light-cycle-card",
+  ) as InstanceType<typeof KrautControlLightCycleCard>;
+  document.body.appendChild(el);
+  try {
+    el.setConfig({ growbox: "Ramp Tent" });
+    el.hass = hass;
+    await settle(el);
+    assert.equal(wsCalls, 1);
+
+    // Rapid unrelated hass updates during error backoff must NOT storm WS
+    el.hass = { ...hass, states: { ...hass.states, "sensor.unrelated": { state: "1" } } };
+    el.hass = { ...hass, states: { ...hass.states, "sensor.unrelated": { state: "2" } } };
+    await settle(el);
+    assert.equal(wsCalls, 1);
+
+    // Explicit config change resets backoff & renders sunset-only 30 min ramp (not 0 min!)
+    shouldFail = false;
+    el.setConfig({ growbox: "Ramp Tent", show_header: false });
+    await settle(el);
+    assert.equal(wsCalls, 2);
+    const txt = el.shadowRoot!.textContent || "";
+    assert.match(txt, /Sunrise\/Sunset ramp:\s*30 min/);
+    assert.doesNotMatch(txt, /Sunrise\/Sunset ramp:\s*0 min/);
+
+    // Unrelated hass update after load must NOT trigger WS or re-render
+    let updates = 0;
+    const origUpdate = el.requestUpdate.bind(el);
+    el.requestUpdate = (...args: Parameters<typeof origUpdate>) => {
+      updates += 1;
+      return origUpdate(...args);
+    };
+    el.hass = { ...hass, states: { ...hass.states, "sensor.unrelated": { state: "3" } } };
+    await settle(el);
+    assert.equal(wsCalls, 2);
+    assert.equal(updates, 0);
+  } finally {
+    el.remove();
+  }
+});

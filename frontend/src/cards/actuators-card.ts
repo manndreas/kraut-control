@@ -317,11 +317,15 @@ export class KrautControlActuatorsCard extends LitElement {
     }
     .prio-p3 {
       background: color-mix(in srgb, #26a69a 18%, transparent);
-      color: #00897b;
+      color: color-mix(in srgb, #00897b 65%, var(--primary-text-color));
     }
     .prio-p4 {
       background: color-mix(in srgb, #5c6bc0 18%, transparent);
-      color: #5c6bc0;
+      color: color-mix(in srgb, #5c6bc0 65%, var(--primary-text-color));
+    }
+    button:focus-visible {
+      outline: 2px solid var(--primary-color, #03a9f4);
+      outline-offset: 2px;
     }
     .prio-none {
       background: var(--secondary-background-color, rgba(127, 127, 127, 0.14));
@@ -691,6 +695,7 @@ export class KrautControlActuatorsCard extends LitElement {
                     type="button"
                     class="ac-btn"
                     ?disabled=${busy}
+                    aria-expanded=${menuOpen ? "true" : "false"}
                     @click=${() => {
                       this._openMenuId = menuOpen ? null : dev.actuator_id;
                     }}
@@ -863,7 +868,7 @@ export class KrautControlActuatorsCard extends LitElement {
           : nothing}
 
         ${this._actionError
-          ? html`<div class="ac-error">${this._actionError}</div>`
+          ? html`<div class="ac-error" role="alert">${this._actionError}</div>`
           : nothing}
 
         ${devices.length === 0

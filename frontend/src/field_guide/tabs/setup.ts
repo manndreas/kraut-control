@@ -363,13 +363,15 @@ export function renderSetupTab({
       })}
 
       <div class="result-footer">
-        <a
-          class="link-btn"
-          href=${recipesUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          >${t.setup_recipes_link} ↗</a
-        >
+        ${/^https?:\/\//i.test(recipesUrl)
+          ? html`<a
+              class="link-btn"
+              href=${recipesUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              >${t.setup_recipes_link} ↗</a
+            >`
+          : nothing}
         <a
           class="link-btn"
           href=${docsUrl(ch00File)}
