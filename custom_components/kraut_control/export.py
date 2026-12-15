@@ -235,7 +235,8 @@ def format_export_markdown(growbox_exports: list[dict[str, Any]]) -> str:
                 dry_kwh = run.get("drying_energy_kwh")
                 dry_extra = f" ({dry_kwh} kWh)" if dry_kwh is not None else ""
                 lines.append(f"| Drying | {run['drying_days']} days{dry_extra} |")
-            lines.append(f"| Energy | {run.get('total_energy_kwh', 0.0)} kWh |")
+            if run.get("total_energy_kwh") is not None:
+                lines.append(f"| Energy | {run['total_energy_kwh']} kWh |")
             if run.get("estimated_cost") is not None:
                 curr = run.get("currency") or ""
                 lines.append(f"| Estimated cost | {run['estimated_cost']} {curr}".rstrip() + " |")

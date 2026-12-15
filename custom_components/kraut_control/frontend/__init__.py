@@ -395,17 +395,29 @@ def _ws_handle_phase_tip(
     )
 
 
-@callback
-def _ws_handle_ai_upload_photo(
+def _decode_base64_payload(raw_payload: str) -> bytes:
+    return base64.b64decode(raw_payload, validate=True)
+
+
+@websocket_api.async_response
+async def _ws_handle_ai_upload_photo(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
     """Store a temporary user photo in memory for one ``analyze_growbox`` call."""
-    raw_payload = str(msg["data"]).strip()
+    max_encoded = ((AI_UPLOAD_MAX_BYTES * 4) // 3) + 16
+    raw_in = msg.get("data")
+    if not isinstance(raw_in, str) or len(raw_in) > max_encoded + 128:
+        connection.send_error(
+            msg["id"],
+            "photo_size_exceeded",
+            "Image exceeds the 2 MB upload limit.",
+        )
+        return
+    raw_payload = raw_in.strip()
     if raw_payload.startswith("data:") and ";base64," in raw_payload:
         raw_payload = raw_payload.split(";base64,", 1)[1].strip()
-    max_encoded = ((AI_UPLOAD_MAX_BYTES * 4) // 3) + 16
     if not raw_payload or len(raw_payload) > max_encoded:
         connection.send_error(
             msg["id"],
@@ -414,7 +426,7 @@ def _ws_handle_ai_upload_photo(
         )
         return
     try:
-        raw_bytes = base64.b64decode(raw_payload, validate=True)
+        raw_bytes = await hass.async_add_executor_job(_decode_base64_payload, raw_payload)
     except ValueError, binascii.Error:
         connection.send_error(
             msg["id"],
@@ -422,8 +434,14 @@ def _ws_handle_ai_upload_photo(
             "Invalid base64 image payload.",
         )
         return
+    ws_user = getattr(connection, "user", None)
+    owner_id = str(ws_user.id) if ws_user is not None and getattr(ws_user, "id", None) else None
     try:
-        media_content_id, mime_type = store_ephemeral_ai_photo(hass, raw_bytes)
+        media_content_id, mime_type = store_ephemeral_ai_photo(
+            hass,
+            raw_bytes,
+            owner_id=owner_id,
+        )
     except ValueError as err:
         connection.send_error(
             msg["id"],

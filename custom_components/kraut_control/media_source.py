@@ -16,10 +16,14 @@ from homeassistant.components.media_source import (
     PlayMedia,
     Unresolvable,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.helpers.event import async_call_later
 
 from .const import (
     AI_UPLOAD_MAX_BYTES,
+    AI_UPLOAD_MAX_PER_USER,
+    AI_UPLOAD_MAX_TOTAL_BYTES,
+    AI_UPLOAD_MAX_TOTAL_PHOTOS,
     AI_UPLOAD_MEDIA_SOURCE_PREFIX,
     AI_UPLOAD_TTL_SECONDS,
     DOMAIN,
@@ -36,6 +40,8 @@ class EphemeralAIPhoto:
     data: bytes
     mime_type: str
     expires_at: float
+    owner_id: str | None = None
+    cancel_expiry: CALLBACK_TYPE | None = None
 
 
 def validate_image_magic_bytes(data: bytes) -> str | None:
@@ -59,14 +65,31 @@ def _photo_store(hass: HomeAssistant) -> dict[str, EphemeralAIPhoto]:
     return store
 
 
+def _pop_and_cancel(store: dict[str, EphemeralAIPhoto], token: str) -> EphemeralAIPhoto | None:
+    item = store.pop(token, None)
+    if item is not None and item.cancel_expiry is not None:
+        item.cancel_expiry()
+        item.cancel_expiry = None
+    return item
+
+
 def purge_expired_ephemeral_photos(hass: HomeAssistant, *, now: float | None = None) -> int:
     """Remove expired ephemeral AI photo uploads from memory and return purged count."""
     store = _photo_store(hass)
     ts = time.monotonic() if now is None else now
     expired = [tok for tok, item in store.items() if item.expires_at <= ts]
     for tok in expired:
-        store.pop(tok, None)
+        _pop_and_cancel(store, tok)
     return len(expired)
+
+
+def clear_ephemeral_ai_photos(hass: HomeAssistant) -> int:
+    """Cancel all expiry timers and clear every ephemeral AI photo from memory."""
+    store = _photo_store(hass)
+    count = len(store)
+    for tok in list(store):
+        _pop_and_cancel(store, tok)
+    return count
 
 
 def store_ephemeral_ai_photo(
@@ -74,6 +97,7 @@ def store_ephemeral_ai_photo(
     data: bytes,
     *,
     ttl_seconds: float = AI_UPLOAD_TTL_SECONDS,
+    owner_id: str | None = None,
 ) -> tuple[str, str]:
     """Validate and store ``data`` in memory, returning ``(media_content_id, mime_type)``."""
     if not data or len(data) > AI_UPLOAD_MAX_BYTES:
@@ -83,11 +107,41 @@ def store_ephemeral_ai_photo(
         raise ValueError("invalid_image_format")
 
     purge_expired_ephemeral_photos(hass)
+    store = _photo_store(hass)
+
+    # Enforce per-user quota (evict oldest entry for the same user first)
+    if owner_id is not None:
+        user_tokens = [tok for tok, item in store.items() if item.owner_id == owner_id]
+        while len(user_tokens) >= AI_UPLOAD_MAX_PER_USER:
+            oldest_user_tok = user_tokens.pop(0)
+            _pop_and_cancel(store, oldest_user_tok)
+
+    # Enforce global entry-count and total-RAM caps (LRU eviction)
+    total_bytes = sum(len(item.data) for item in store.values())
+    while store and (
+        len(store) >= AI_UPLOAD_MAX_TOTAL_PHOTOS
+        or total_bytes + len(data) > AI_UPLOAD_MAX_TOTAL_BYTES
+    ):
+        oldest_tok = next(iter(store))
+        removed = _pop_and_cancel(store, oldest_tok)
+        if removed is not None:
+            total_bytes -= len(removed.data)
+
     token = secrets.token_urlsafe(24)
-    _photo_store(hass)[token] = EphemeralAIPhoto(
+
+    @callback
+    def _on_expire(_now: object) -> None:
+        item = store.pop(token, None)
+        if item is not None:
+            item.cancel_expiry = None
+
+    cancel_cb = async_call_later(hass, ttl_seconds, _on_expire) if ttl_seconds > 0 else None
+    store[token] = EphemeralAIPhoto(
         data=data,
         mime_type=mime_type,
         expires_at=time.monotonic() + ttl_seconds,
+        owner_id=owner_id,
+        cancel_expiry=cancel_cb,
     )
     return (f"{AI_UPLOAD_MEDIA_SOURCE_PREFIX}{token}", mime_type)
 
@@ -108,7 +162,7 @@ def delete_ephemeral_ai_photo(hass: HomeAssistant, media_content_id: str) -> boo
     token = _extract_upload_token(media_content_id)
     if token is None:
         return False
-    return _photo_store(hass).pop(token, None) is not None
+    return _pop_and_cancel(_photo_store(hass), token) is not None
 
 
 async def async_get_media_source(hass: HomeAssistant) -> KrautControlMediaSource:

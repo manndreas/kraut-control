@@ -6,7 +6,7 @@ from dataclasses import replace
 from datetime import timedelta
 from typing import Any, Final
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
@@ -31,6 +31,7 @@ from .coordinator import KrautControlCoordinator
 from .engine.models import GrowthPhase, OperatingMode
 from .frontend import async_setup_frontend, async_sync_sidebar_dashboard
 from .lung_room import LungRoomDomainCoordinator
+from .media_source import clear_ephemeral_ai_photos
 from .migration import async_migrate_entry
 from .models import KrautControlConfigEntry, KrautControlRuntimeData
 from .repairs import delete_entry_repair_issues
@@ -187,6 +188,12 @@ async def async_unload_entry(hass: HomeAssistant, entry: KrautControlConfigEntry
             await runtime_data.coordinator.async_shutdown_entry()
             runtime_data.override_tracker.async_stop()
         await async_sync_sidebar_dashboard(hass, unloading_entry_id=entry.entry_id)
+        remaining_loaded = any(
+            other.entry_id != entry.entry_id and other.state is ConfigEntryState.LOADED
+            for other in hass.config_entries.async_entries(DOMAIN)
+        )
+        if not remaining_loaded:
+            clear_ephemeral_ai_photos(hass)
     return unload_ok
 
 
