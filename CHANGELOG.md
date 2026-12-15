@@ -9,246 +9,92 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Honest `Out of target` Controller Status (`out_of_range`):** Reports when
-  canopy temperature, humidity, or Leaf VPD sits outside the phase target band
-  without active or effective hardware instead of falsely claiming `Optimal`.
-- **Calibrated 100% Canopy PPFD Option (`nominal_ppfd_umol`):** Optional
-  calibrated 100% PPFD setting under *Options → Auxiliary Sensors → Power
-  monitoring & Lux conversion* to enable an explicitly labeled estimated DLI
-  sensor (`source: estimated`) without a physical PPFD/Lux sensor.
-- **Human-Readable Override & Fault Attributes:** Added `manual_override_names`
-  on `sensor.<name>_controller_status` and localized `fault_summary` on
-  `binary_sensor.<name>_device_or_sensor_fault` while preserving raw
-  `manual_override_actuators` and `fault_reasons` for automations.
-- **AC Infinity 10-Step Circulation & UIS Auto-Discovery:** Extended
-  `AcInfinityUisAdapter` support across `1..N` circulation fans and other
-  `number.*` UIS ports via automatic `EntityRegistry` sibling `select.*` mode
-  discovery (while keeping explicit `exhaust_mode_select` authoritative),
-  generalized mode-conflict detection & Repairs across all UIS ports via
-  `adapter.mode_entity_id`, and surfaced `controller_guard` in the Setup Advisor
-  for auto-discovered UIS circulation and exhaust fans.
-- **Actuator Power-Loss Protection & Smart-Plug Power Auto-Discovery:**
-  Activated `exhaust_fan_failure` wattage monitoring on configured exhaust power
-  sensors and extended power-loss detection to circulation fans, heaters,
-  coolers, and Lung-Room actuators via automatic same-device `device_class: power`
-  sensor discovery — with false-alarm-safe thresholds (`< 0.5 W` / `60 s` for
-  EC fans, `< 0.3 W` / `90 s` for thermostatic appliances), startup-grace /
-  manual-hold / shared-strip exclusions, `device_fault` reporting, and
-  auto-clearing `actuator_no_power` Repair notices.
-- **Lung-Room Quiet Hours:** Added a collapsible **Lung-Room quiet hours**
-  schedule to the Lung Room subentry (synced across sharing tents) with live
-  `switch.<room>_room_quiet_hours` and
-  `number.<room>_maximum_room_ventilation_quiet_hours` controls on the Lung Room
-  dashboard tab — capping `P3` KWL/HRV ventilation speed (default `25%`),
-  optionally pausing noisy room appliances, and holding shading covers still
-  overnight while `P1` room/crop mold safety always overrides.
-- **Authenticated 1-Click Grow-Report Downloads:** Added
-  `custom:kraut-control-report-download-card` in each growbox's *Run Telemetry
-  & Energy* section as well as inline download controls in the Field Guide's
-  *My Setup* tab — letting you download interim (`current`), latest finished
-  (`latest`), or complete (`all`) grow reports in `Markdown`, `JSON`, or `CSV`
-  directly in the browser via Home Assistant's authenticated WebSocket session.
-- **2-Axis "My Setup" Capability System:** Upgraded the Setup Advisor with a
-  `T0`–`T4` control-tier system and legend (classifying 10-step UIS ports as
-  `T3 Stepped`), phase-aware subsystem importance sorting (marking lighting and
-  irrigation as *Not needed* in Drying/Curing tents), an honest qualitative
-  setup-stage badge (*Basic Monitoring* → *Starter Autopilot* → *Precision
-  Autopilot* → *Full Autopilot*), and direct 72-hour feedback per row (*Not
-  needed for your room ✓* or jump link to the matching upgrade recommendation).
-- **Modular Dashboard View & Section Strategies (`custom:kraut-control`):**
-  Added native Home Assistant **View** (`ll-strategy-view-kraut-control`:
-  `growbox`, `overview`, `lung_rooms`, `field_guide`) and **Section**
-  (`ll-strategy-section-kraut-control`: `cockpit`, `canopy`, `lighting`,
-  `airflow`, `irrigation`, `drying_curing`, `telemetry`, `phase_tip`,
-  `activity`, `lung_room`, `field_guide`) strategies so any KrautControl tab or
-  section can be embedded cleanly into custom user dashboards.
-- **AI Grow Check 2.0 (Structured Context, Prompt Chips, Data-Source Selector,
-  Ephemeral Photo Uploads & Markdown Output):**
-  - Refactored `kraut_control.analyze_growbox` into a dedicated `ai_advisor.py`
-    context builder — removing the rigid 8-bullet limit, prioritizing user
-    `focus` first, and feeding live canopy metrics, active target bands (with
-    AKF cap, dome, custom recipes, and offsets), honest DLI/PPFD source status
-    (`measured` / `estimated` / `not configured`), the installed `T0`–`T4`
-    hardware capability matrix, and optional Lung Room, Irrigation, and Energy
-    telemetry.
-  - Added selectable `include_sections` (`live_climate`, `statistics`,
-    `hardware`, `lung_room`, `irrigation`, `energy`, `camera`) with a compact
-    per-tent multiselect dropdown (`Data: All (N/N) ▾`, persisted in
-    `sessionStorage`) while remaining fully backward-compatible with
-    `include_camera` and `include_statistics`.
-  - Added mobile-friendly user photo attachments (1–3 images, auto-resized on
-    `<canvas>` to max 1600 px JPEG) uploaded via the authenticated
-    `kraut_control/ai_upload_photo` WebSocket into an ephemeral in-memory
-    `media_source.py` (`media-source://kraut_control/ai_upload/<token>`) and
-    deleted immediately in `finally:` after `ai_task.generate_data` returns or
-    raises — keeping the tent camera's flowering dark-period guard completely
-    untouched.
-  - Added bilingual clickable prompt chips (including a context-sensitive chip
-    for the currently selected Diagnostics triage symptom and a 60/60 drying
-    variant) that prefill the focus field without immediately spending tokens,
-    plus a zero-dependency XSS-safe Markdown renderer (`.ai-md`) and an offline
-    `demo_ai_task` in `tools/capture_screenshots.py` generating light/dark
-    screenshots (`field-guide-ai-check-{light,dark}.png`).
-- **Standalone Self-Hydrating Live Phase Tip Card & Zero-Config Card Picker
-  Cards:** Added `custom:kraut-control-phase-tip-card` (backed by the new
-  `kraut_control/phase_tip` WebSocket and reacting live to `growth_phase`
-  changes), enabled zero-config WebSocket hydration
-  (`kraut_control/field_guide_config`) with optional `initial_tab` and `growbox`
-  for `custom:kraut-control-field-guide-card`, and registered all three custom
-  cards (`field-guide-card`, `phase-tip-card`, `report-download-card`) with
-  previews in Home Assistant's Lovelace Card Picker (`window.customCards`).
-- **24-Hour Light Cycle Widget & `next_light_transition` Sensor:** Added the
-  zero-dependency Lit `custom:kraut-control-light-cycle-card` (embedded in each
-  growbox's **Lighting** section, as standalone `section: light_cycle`, and in
-  the Lovelace Card Picker) powered by `kraut_control/light_cycle` and a
-  capability-gated DST-safe `SensorDeviceClass.TIMESTAMP` sensor
-  `next_light_transition` — visualizing day/dark segments (including overnight
-  wrap), a live moving time marker, sunrise/sunset ramps, Pre-Dark Purge, quiet
-  hours, flowering dark-period guard status, `0/24` & `24/0` schedules, and the
-  next switch countdown.
-- **Live Regulated Devices Overview & Per-Device Exclusion:** Added
-  `custom:kraut-control-actuators-card` (dedicated **Regulated Devices** section,
-  `section: actuators`, and Lovelace Card Picker) backed by
-  `kraut_control/actuator_overview` and the new
-  `kraut_control.set_actuator_exclusion` service action — showing every managed
-  growbox, irrigation, and shared Lung-Room actuator (actual → target state,
-  localized reason, `P0`–`P4` priority, active manual holds, tap-for-`more-info`)
-  with 1-click timed (`30 min` / `2 h` / `24 h`) or indefinite (*Until resumed*)
-  exclusion persisted in the versioned `Store` (schema `v1.6`, synced across
-  tents sharing a Lung Room) while keeping `P0` emergency cutoffs (water leak,
-  `>= 43 °C` thermal shutoff, irrigation flood/pulse watchdogs) permanently
-  armed.
-- **Grow Journal & Photo Timeline (`custom:kraut-control-journal-card`,
-  `kraut_control.add_journal_entry` & Authenticated Snapshot Endpoint):**
-  - Persisted dated `RunJournalEntry` records in the versioned `Store` (schema
-    `v1.7`, up to 200 entries per run, automatically archived in
-    `LastRunSummary.journal` and enriched during drying/curing) capturing
-    category (`note`, `watering_feeding`, `training`, `defoliation`,
-    `transplant`, `ipm`, `milestone`), note text, automatic canopy climate
-    context (`°C`, `% RH`, Leaf VPD), and an optional lights-on camera snapshot
-    (strictly enforcing the flowering dark-period guard) or reference to the
-    latest run snapshot.
-  - Added the `kraut_control.add_journal_entry` service action, localized
-    Logbook entries, automatic journal inclusion in `Markdown` / `JSON` / `CSV`
-    grow reports, and an optional `journal` context data source in AI Grow Check
-    2.0.
-  - Added an authenticated `HomeAssistantView`
-    (`/api/kraut_control/snapshots/<entry_id>/<path>`, `requires_auth = True`,
-    strict per-entry allowlist and path-traversal/symlink protection — zero
-    unauthenticated `/local/` exposure), the `kraut_control/journal` WebSocket,
-    and the self-hydrating Lit card `custom:kraut-control-journal-card` (added
-    to every growbox tab, standalone `section: journal`, and the Lovelace Card
-    Picker) with a run switcher across active and archived runs, quick-add form,
-    authenticated photo strip, inline lightbox, animated timelapse viewer,
-    chronological milestone/note/photo timeline, and 1-click report downloads
-    for any selected run.
-- **Illustrated Botanical Field Guide & Full Handbook Visuals (Ch. 00–10):**
-  - Upgraded all 27 Field-Guide diagnostic illustrations and the plant-zone
-    silhouette in `frontend/src/field_guide/svgs.ts` to detailed botanical
-    vector art (serrated palmate leaflets, primary and lateral feather veins,
-    organic chlorosis/necrosis gradients, and macro pest/loupe details) and
-    regenerated the Chapter 05 & 07 overview posters from the same Single Source
-    of Truth.
-  - Added 10 new language-neutral, royalty-free scientific diagrams under
-    `docs/images/guide/` covering every handbook chapter `00–10` in both English
-    and German (growbox/Lung-Room airflow, lifecycle schedules, PPFD/DLI curves,
-    Leaf VPD & `g/m³` exchange, substrate dryback curves, pH nutrient
-    availability, canopy training methods, trichome maturity & `60/60` drying,
-    scientific evidence hierarchy, and `P0`–`P4` safety priorities & dew-point
-    control).
-  - Refreshed all 26 Light/Dark documentation screenshots via
-    `tools/capture_screenshots.py` (including seeded Grow Journal entries, 24h
-    Light Cycle, Regulated Devices, AI Grow Check 2.0, and the upgraded
-    botanical Field Guide illustrations).
+- **Grow Journal & Photo Timeline:** Log dated run notes, milestones,
+  watering/training events, and optional lights-on camera snapshots directly in
+  the new **Grow Journal** card (or via `kraut_control.add_journal_entry`),
+  browse active and archived runs in a photo strip, lightbox, or timelapse view,
+  and include journal entries in grow reports and AI Grow Checks.
+- **24-Hour Light Cycle Card:** New visual light-schedule card in the
+  **Lighting** section (and Lovelace Card Picker) showing day/dark periods,
+  sunrise/sunset ramps, Pre-Dark Purge, quiet hours, flowering dark-period
+  guard status, and a countdown to the next light transition.
+- **Regulated Devices Overview & Temporary Exclusion:** New **Regulated
+  Devices** card showing every managed growbox, irrigation, and Lung-Room device
+  with its current target, reason, and priority — plus 1-click timed (`30 min` /
+  `2 h` / `24 h`) or indefinite exclusion while keeping emergency safety
+  shutoffs permanently armed.
+- **AI Grow Check 2.0:** Richer growbox analysis with selectable data sources
+  (live climate, statistics, hardware, Lung Room, irrigation, energy, journal,
+  camera), bilingual quick-prompt chips, formatted Markdown answers, and
+  optional mobile-friendly photo uploads (deleted immediately after analysis).
+- **1-Click Grow-Report Downloads:** Download current, latest finished, or
+  complete grow reports in Markdown, JSON, or CSV directly from each growbox
+  dashboard or the Field Guide's *My Setup* tab.
+- **Lung-Room Quiet Hours:** Schedule quiet hours for shared Lung Rooms to limit
+  ventilation noise, optionally pause noisy room appliances, and hold shading
+  covers overnight while mold protection always takes priority.
+- **Actuator Power-Loss Protection:** Automatically detects power sensors on
+  smart plugs and alerts you via Repairs and the fault sensor when an active
+  exhaust fan, circulation fan, heater, cooler, or Lung-Room device stops
+  drawing power.
+- **AC Infinity UIS Auto-Discovery:** Extended 10-step AC Infinity UIS support
+  to circulation fans and other UIS ports with automatic mode-select discovery
+  and controller-conflict detection.
+- **Modular Dashboard Strategies & Card Picker Cards:** Embed any KrautControl
+  tab, section, or standalone card (**Field Guide**, **Phase Tip**, **Light
+  Cycle**, **Regulated Devices**, **Grow Journal**, **Report Download**) into
+  custom Home Assistant dashboards via the Card Picker or view/section
+  strategies.
+- **Upgraded Setup Advisor ("My Setup"):** Introduced a `T0`–`T4` hardware
+  capability scale, phase-aware priorities, a qualitative setup-stage badge, and
+  direct 72-hour feedback per subsystem.
+- **Honest "Out of Target" Status & Optional Calibrated DLI:** Reports `Out of
+  target` when climate leaves the target band without effective hardware instead
+  of claiming `Optimal`, adds human-readable override and fault summaries, and
+  lets you enter a calibrated 100% canopy PPFD value to enable an estimated DLI
+  sensor without a physical light sensor.
+- **Illustrated Botanical Field Guide & Handbook Diagrams:** Upgraded all 27
+  Field-Guide diagnostic illustrations to detailed botanical vector art and
+  added 10 new scientific diagrams covering all handbook chapters.
 
 ### Changed
 
-- **Unified AI Grow Check Blueprint & Cleaner Card Headline:** Refactored
-  `blueprints/automation/kraut_control/ai_grow_check.yaml` to call
-  `kraut_control.analyze_growbox` directly (eliminating duplicated prompt and
-  export logic as a single source of truth) and streamlined the active Field
-  Guide card heading to **AI Grow Check** with a discreet **Read-Only** /
-  **Nur Lesen** badge.
-- **TypeScript + Lit Frontend Architecture & Single Compact Bundle:** Migrated
-  all custom Lovelace cards and strategies from vanilla JS to strict
-  **TypeScript + Lit** under `frontend/src/`, compiled via `esbuild` into a
-  single compact ES module (`kraut-control-strategy.js`) with automatic Lit
-  XSS escaping, native Shadow-DOM diffing, modular typechecked TypeScript
-  `happy-dom` Lit component unit tests (`frontend/tests/*.test.ts`), and a CI
-  bundle-drift check.
-- **Home Assistant Marketplace Terminology:** Updated installation, removal,
-  documentation, and WebRTC camera UI labels to reference the built-in **Home
-  Assistant Marketplace** instead of HACS.
-- **CI & PR Workflow:** Added a unified `CI Gate` check and PR concurrency
-  cancellation in GitHub Actions, renamed the marketplace validation job, and
-  documented the branch-and-PR workflow in `AGENTS.md` and `CONTRIBUTING.md`.
-- **Live-Reactive Status Tile & Cleaner Lighting Controls:** Replaced the
-  statically colored status tile with live Home Assistant `visibility`-gated
-  variants (color and subtitle update immediately in the browser and never paint
-  red on `Optimal`), gated `switch.<name>_tending_inspection_dim` strictly to
-  dimmable grow lights, clarified German tending labels (`Inspektion (10m)`,
-  `Pflege-Dimmen`), and kept rare config switches on the device page.
-- **Honest DLI Sensor Gating:** `sensor.<name>_daily_light_integral_dli` is now
-  created only when a PPFD/Lux sensor is linked (`source: measured`) or a
-  calibrated 100% canopy PPFD is explicitly configured (`source: estimated`),
-  eliminating uncalibrated `750 µmol/m²/s` estimates.
-- **Dashboard Cleanup, Split Lighting/Airflow & Grid Alignment:**
-  - Restored Home Assistant's full `friendly_name` on external hardware and
-    window/door contact tiles (so devices like AC Infinity exhaust/circulation
-    fans and individual room contacts keep their device names while KrautControl
-    tiles stay compact).
-  - Split the growbox *Light & Airflow* section into separate capability-gated
-    **Lighting** and **Airflow & Climate** sections.
-  - Added systemic 12-column pair and trailing-tile alignment across growbox and
-    Lung-Room sections (keeping *Min/Max Exhaust*, *Min/Max Circ.*, *Min/Max
-    Temp*, *Min/Max Vent.*, *EC/pH*, *Phase/Run Day*, and *Energy* pairs side by
-    side) and switched tile `numeric-input` features to valid `style: "buttons"`.
-  - Removed duplicate DLI/dew-point tiles from *Run Telemetry & Energy*,
-    removed the duplicate `Δ Moisture` heading badge from the Lung-Room tab,
-    removed the redundant Lung-Room summary section from growbox tabs (moving
-    only the conditional `lung_room_mold_risk` alert into the Cockpit with
-    1-click navigation to the Lung-Room tab), and doubled **Activity** logbook
-    card height (`rows: 8`).
-- **Collapsible Subentry Form Sections:** Grouped the **Lung Room** (`3` core
-  fields + `4` collapsible sections for ventilation/windows, appliances/shading,
-  comfort/mold/ventilation limits, and quiet hours), **Irrigation Zone** (`5`
-  core fields + *Schedule & flood watchdogs* and *Reservoir, pump & nutrient
-  sensors*), and **Custom Phase Recipe** (`4` core fields + *Temperatures* and
-  *Humidity & Leaf VPD*) subentry forms into collapsible Home Assistant
-  `section(...)` blocks while preserving 100% flat, backward-compatible storage
-  in `subentry.data`.
-- **Native Home Assistant Camera-Only Setup:** Removed the third-party AlexxIT
-  `custom:webrtc-camera` path (`camera_card_type` and `camera_stream_url`) from
-  the camera OptionsFlow, dashboard builder, constants, diagnostics,
-  translations, and docs. KrautControl now exclusively renders native Home
-  Assistant `camera.*`/`image.*` entities via `picture-entity` (including
-  `camera_view: live` for built-in HA WebRTC/`go2rtc`), tolerates and cleans up
-  legacy stored keys on save, and attaches `camera_required_for_snapshots`
-  directly to `camera_snapshots_per_day`.
-- **Auto-Live Field Guide Calculators & Named Multi-Tent/Multi-Zone Charts:**
-  - Field Guide calculators now initialize and live-sync automatically with the
-    active tent (removing the manual *Load live tent values* button) and reveal
-    a discreet *Reset to live values* button only after you drag a slider to
-    simulate a what-if scenario.
-  - The phase progression chart now plots color-coded live markers for every
-    configured growbox with named legend items, calculator charts display the
-    active tent's name instead of a generic *Live* label, and the substrate VWC
-    chart color-codes and labels every irrigation zone in the legend for mobile
-    readability.
+- **Cleaner Dashboard Layout:** Split *Light & Airflow* into dedicated
+  **Lighting** and **Airflow & Climate** sections, aligned paired controls
+  across columns, restored full device names on external hardware tiles, made
+  the status tile color update live, and removed duplicate tiles.
+- **Honest DLI & Dimmer Controls:** Only creates the DLI sensor when a light
+  sensor or calibrated PPFD value is configured, and shows the *Inspection Dim*
+  switch only for dimmable grow lights.
+- **Native Home Assistant Cameras Only:** Removed the third-party
+  `webrtc-camera` setup option in favor of native Home Assistant `camera` and
+  `image` entities (including built-in live WebRTC/`go2rtc` streams); existing
+  configurations are cleaned up automatically on save.
+- **Collapsible Setup Sections:** Organized the Lung Room, Irrigation Zone, and
+  Custom Phase Recipe forms into collapsible sections for a cleaner setup
+  experience.
+- **Auto-Live Field Guide Calculators & Charts:** Calculators now sync
+  automatically with the active tent (showing a *Reset to live values* button
+  only after you drag a slider), and charts label each growbox and irrigation
+  zone by name.
+- **Unified AI Grow Check Blueprint:** The included AI Grow Check automation
+  blueprint now calls `kraut_control.analyze_growbox` directly so dashboard and
+  automation checks stay in sync.
+- **Modernized Frontend & Marketplace Naming:** Rebuilt all custom cards in
+  TypeScript + Lit into a single compact bundle and updated installation docs
+  and labels from HACS to the **Home Assistant Marketplace**.
 
 ### Fixed
 
-- **Complete Status & Fault Localization:** Localized all controller headline
-  status reasons and device-fault reasons in English and German, protected by an
-  AST check in `test_i18n.py`.
-- **Manual-Hold Release & Meltem `inactive` Logbook Wording:** Stopped treating
-  Meltem M-WRG-II `inactive` baseline mode as `0%` and clearly annotated the
-  first automatic command resuming after an expired manual hold (*manually held
-  → 20%* / *after manual hold*).
+- **Complete Status & Fault Localization:** Localized all controller status and
+  device-fault messages in English and German.
+- **Manual-Hold & Meltem Ventilation Logbook Entries:** Stopped reporting Meltem
+  M-WRG-II `inactive` baseline mode as `0%` and clearly labeled automatic
+  commands resuming after a manual hold.
 - **AC Infinity UIS Emergency Shutoffs & Dimming:** Safety shutoffs (such as
   overheating protection) now always switch off AC Infinity UIS devices even
   when the controller is locked in an autonomous mode, and dimmable UIS grow
-  lights now respect the configured minimum dimming level.
+  lights respect the configured minimum dimming level.
 - **Shared Lung-Room Standby & Combined Heater/Cooler Devices:** Entering
   Standby no longer overrides manually held Lung-Room devices, and fault or
   repair notices for combined heating/cooling units now show clean device names.
@@ -256,7 +102,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   spring-forward days with more than 23 hours of light.
 - **Grow-Report Exports (CSV & Markdown):** Improved CSV and Markdown grow
   reports so notes with line breaks, special characters, or leading formula
-  symbols always export cleanly and safely.
+  symbols export cleanly and safely.
 - **Accessibility & Dark-Mode Contrast:** Improved keyboard focus visibility,
   screen-reader labels, and dark-theme contrast across KrautControl cards and
   the Field Guide.
