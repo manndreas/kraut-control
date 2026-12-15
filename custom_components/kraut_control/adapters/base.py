@@ -105,6 +105,11 @@ class HardwareAdapter(ABC):
         return self._power_sensor_entity_id
 
     @property
+    def power_sensor_shared(self) -> bool:
+        """Return True when the bound power sensor is shared with another actuator."""
+        return self._power_sensor_shared
+
+    @property
     def last_dispatch_failed(self) -> bool:
         """Return True if the most recent service dispatch to this actuator failed."""
         return self._last_dispatch_failed

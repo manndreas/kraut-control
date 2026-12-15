@@ -345,14 +345,15 @@ def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> Tic
         empty_tank_actuator_ids=empty_tank_actuator_ids,
         safety_events=safety_events,
     )
-    safety_events.extend(
-        evaluate_actuator_power_faults(
-            snapshot.actuators,
-            plan.commands,
-            now,
-            zone=ZoneKind.GROWBOX,
+    if snapshot.operating_mode is not OperatingMode.ADVISOR:
+        safety_events.extend(
+            evaluate_actuator_power_faults(
+                snapshot.actuators,
+                plan.commands,
+                now,
+                zone=ZoneKind.GROWBOX,
+            )
         )
-    )
 
     if snapshot.operating_mode is OperatingMode.ADVISOR:
         observed_light_on = (

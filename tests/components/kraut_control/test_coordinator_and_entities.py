@@ -1609,7 +1609,7 @@ async def test_honest_dli_dimmer_gating_friendly_overrides_and_fault_summary(
         assert st.attributes["status_reason"] == "zu trocken (kein aktiver Befeuchter)"
 
         # 3) Manual override reports human-readable friendly_name alongside raw entity_id
-        from custom_components.kraut_control.sensor import _friendly_entity_name
+        from custom_components.kraut_control.identifiers import friendly_entity_name
 
         coord.override_tracker._holds_until_utc["light.ap2_onoff"] = datetime(
             2099, 1, 1, 0, 0, tzinfo=UTC
@@ -1621,13 +1621,14 @@ async def test_honest_dli_dimmer_gating_friendly_overrides_and_fault_summary(
         assert "light.ap2_onoff" in st_ov.attributes["manual_override_actuators"]
         assert st_ov.attributes["manual_override_names"] == ["Steckdose Growlight"]
         # Exercise fallback to entity registry & raw entity_id when state has no friendly_name
-        assert _friendly_entity_name(hass, "fan.missing_entity") == "fan.missing_entity"
+        assert friendly_entity_name(hass, "fan.missing_entity") == "fan.missing_entity"
+        assert friendly_entity_name(hass, "cooler:light.ap2_onoff") == "Steckdose Growlight"
         assert (
-            _friendly_entity_name(hass, "sensor.ap2_tent_controller_status")
+            friendly_entity_name(hass, "sensor.ap2_tent_controller_status")
             == "AP2 Tent Controller status"
         )
         hass.states.async_remove("sensor.ap2_tent_controller_status")
-        assert _friendly_entity_name(hass, "sensor.ap2_tent_controller_status") == (
+        assert friendly_entity_name(hass, "sensor.ap2_tent_controller_status") == (
             "Controller status"
         )
 
@@ -2055,3 +2056,198 @@ async def test_ap4_end_to_end_uis_conflict_power_faults_and_lung_room_quiet_hour
     assert _require_state(hass, sw_eid).state == "off"
     assert coord_b.lung_room_subentry is not None
     assert coord_b.lung_room_subentry.data[CONF_LUNG_ROOM_QUIET_HOURS_ENABLED] is False
+
+
+async def test_ap_r1_dual_role_exclusion_and_shared_room_standby_guards(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify dual-role exclusion/faults, standby exclusion guard, partial reload, and _parse_time."""
+    from datetime import time as dt_time
+
+    from homeassistant.components.sensor import SensorDeviceClass
+    from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import issue_registry as ir
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.const import (
+        CONF_COOLER,
+        CONF_HEATER,
+        CONF_ROOM_VENTILATION_ENTITY,
+        CONF_STANDBY_RELEASE_POLICY,
+        CONFIG_ENTRY_MINOR_VERSION,
+        CONFIG_ENTRY_VERSION,
+    )
+    from custom_components.kraut_control.coordinator import _parse_time
+    from custom_components.kraut_control.engine import OperatingMode
+    from custom_components.kraut_control.repairs import ISSUE_ACTUATOR_POWER_FAULT_PREFIX
+
+    assert _parse_time("not-a-time", default_str="22:30:00") == dt_time(22, 30)
+    assert _parse_time("not-a-time", default_str="also-bad") == dt_time(6, 0)
+
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-07-15T12:00:00+00:00")
+
+    ext = MockConfigEntry(domain="test_hw", title="Dual HW")
+    ext.add_to_hass(hass)
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+    dev_dual = dev_reg.async_get_or_create(
+        config_entry_id=ext.entry_id,
+        identifiers={("test_hw", "dual_unit")},
+        name="Dual Split",
+    )
+    ent_reg.async_get_or_create(
+        "climate",
+        "test_hw",
+        "dual_clim",
+        suggested_object_id="dual_split",
+        device_id=dev_dual.id,
+    )
+    ent_reg.async_get_or_create(
+        "sensor",
+        "test_hw",
+        "dual_pw",
+        suggested_object_id="dual_split_power",
+        device_id=dev_dual.id,
+        original_device_class=SensorDeviceClass.POWER,
+    )
+
+    hass.states.async_set("sensor.r1_t", "32.0")
+    hass.states.async_set("sensor.r1_h", "55.0")
+    hass.states.async_set("sensor.r1_room_t", "22.0")
+    hass.states.async_set("sensor.r1_room_h", "70.0")
+    hass.states.async_set(
+        "climate.dual_split",
+        "cool",
+        {"hvac_modes": ["off", "heat", "cool"], "friendly_name": "Dual Mini Split"},
+    )
+    hass.states.async_set("sensor.dual_split_power", "0.0", {"unit_of_measurement": "W"})
+    hass.states.async_set(
+        "select.r1_kwl",
+        "medium",
+        {"options": ["inactive", "low", "medium", "high", "intensive"]},
+    )
+
+    select_calls: list[dict[str, Any]] = []
+
+    async def _rec_select(call: Any) -> None:
+        select_calls.append(dict(call.data))
+
+    hass.services.async_register("select", "select_option", _rec_select)
+    hass.services.async_register("climate", "set_hvac_mode", lambda _c: None)
+    hass.services.async_register("climate", "set_temperature", lambda _c: None)
+
+    lung_sub = {
+        "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+        "title": "R1 Room",
+        "unique_id": "lung_room:r1_room",
+        "data": {
+            CONF_ROOM_TEMP_SENSORS: ["sensor.r1_room_t"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.r1_room_h"],
+            CONF_ROOM_VENTILATION_ENTITY: "select.r1_kwl",
+            CONF_STANDBY_RELEASE_POLICY: "restore_baseline",
+        },
+    }
+    entry_a = MockConfigEntry(
+        domain=DOMAIN,
+        title="R1 Tent A",
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        data={
+            CONF_NAME: "R1 Tent A",
+            CONF_TEMP_SENSORS: ["sensor.r1_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.r1_h"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 5,
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_HEATER: "climate.dual_split",
+            CONF_COOLER: "climate.dual_split",
+            CONF_CARBON_FILTER_INSTALLED: False,
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        options={},
+        subentries_data=[lung_sub],
+    )
+    entry_b = MockConfigEntry(
+        domain=DOMAIN,
+        title="R1 Tent B",
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        data={
+            CONF_NAME: "R1 Tent B",
+            CONF_TEMP_SENSORS: ["sensor.r1_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.r1_h"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 5,
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_CARBON_FILTER_INSTALLED: False,
+            CONF_OPERATING_MODE: "standby",
+        },
+        options={},
+        subentries_data=[lung_sub],
+    )
+    entry_a.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry_a.entry_id)
+    entry_b.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry_b.entry_id)
+    await hass.async_block_till_done()
+
+    coord_a = entry_a.runtime_data.coordinator
+    coord_b = entry_b.runtime_data.coordinator
+    coord_a.startup_grace._started_monotonic = -9999.0
+    coord_b.startup_grace._started_monotonic = -9999.0
+
+    # 1) Dual-role cooler power fault strips "cooler:" prefix in faults & Repairs
+    freezer.tick(timedelta(seconds=120))
+    await coord_a.async_refresh()
+    await hass.async_block_till_done()
+    fault_st = _require_state(hass, "binary_sensor.r1_tent_a_device_or_sensor_fault")
+    assert "climate.dual_split" in fault_st.attributes["affected_entities"]
+    assert "cooler:climate.dual_split" not in fault_st.attributes["affected_entities"]
+    issue_reg = ir.async_get(hass)
+    assert (
+        issue_reg.async_get_issue(
+            DOMAIN,
+            f"{ISSUE_ACTUATOR_POWER_FAULT_PREFIX}{entry_a.entry_id}_climate.dual_split",
+        )
+        is not None
+    )
+
+    # 2) Excluding dual-role entity excludes BOTH heater & cooler adapters and deduplicates attrs
+    await coord_a.async_set_actuator_exclusion("climate.dual_split", excluded=True)
+    assert coord_a.override_tracker.is_excluded("climate.dual_split") is True
+    assert coord_a.override_tracker.is_excluded("cooler:climate.dual_split") is True
+    st_a = _require_state(hass, "sensor.r1_tent_a_controller_status")
+    assert st_a.attributes["excluded_actuators"] == ["climate.dual_split"]
+    assert st_a.attributes["excluded_actuator_names"] == ["Dual Mini Split"]
+    await coord_a.async_set_actuator_exclusion("climate.dual_split", excluded=False)
+    assert coord_a.override_tracker.is_excluded("cooler:climate.dual_split") is False
+
+    # 3) Excluding Lung-Room ventilation prevents transient snapshot capture on P1 & blocks standby write
+    await coord_a.async_set_actuator_exclusion("select.r1_kwl", excluded=True)
+    select_calls.clear()
+    # P1 room mold breach while excluded -> no transient snapshot captured!
+    hass.states.async_set("sensor.r1_room_h", "78.0")
+    await coord_a.async_refresh()
+    await hass.async_block_till_done()
+    room_rt = coord_a._domain_arbiter._rooms[coord_a.room_key]
+    assert room_rt.ventilation_adapter is not None
+    assert room_rt.ventilation_adapter.has_transient_snapshot is False
+
+    # Switching Tent A to Standby while select.r1_kwl is excluded must NOT invoke async_apply_standby
+    coord_a.stored_state.operating_mode = OperatingMode.STANDBY
+    await coord_a.async_refresh()
+    await hass.async_block_till_done()
+    assert not select_calls
+
+    # 4) Unload Tent B while excluded, clear exclusion on Tent A, reload Tent B -> must NOT resurrect!
+    assert await hass.config_entries.async_unload(entry_b.entry_id)
+    await coord_a.async_set_actuator_exclusion("select.r1_kwl", excluded=False)
+    assert not coord_a.active_room_exclusions()
+    assert await hass.config_entries.async_setup(entry_b.entry_id)
+    await hass.async_block_till_done()
+    assert not coord_a.active_room_exclusions()
+    assert "select.r1_kwl" not in entry_b.runtime_data.coordinator.stored_state.excluded_actuators

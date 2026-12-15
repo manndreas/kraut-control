@@ -105,7 +105,7 @@ def create_entity_adapter(
     raise ValueError(msg)
 
 
-_SPEED_SUFFIXES = ("_on_power_level", "_power_level", "_speed", "_level")
+_SPEED_SUFFIXES = ("_on_power_level", "_on_power", "_power_level", "_speed", "_level")
 
 
 def discover_uis_mode_select(hass: HomeAssistant, speed_entity_id: str) -> str | None:
@@ -118,11 +118,15 @@ def discover_uis_mode_select(hass: HomeAssistant, speed_entity_id: str) -> str |
         return None
 
     candidates: list[str] = []
+    number_siblings = 0
     for sibling in er.async_entries_for_device(
         ent_reg,
         reg_entry.device_id,
         include_disabled_entities=False,
     ):
+        if sibling.domain == "number":
+            number_siblings += 1
+            continue
         if sibling.domain != "select":
             continue
         state = hass.states.get(sibling.entity_id)
@@ -131,13 +135,13 @@ def discover_uis_mode_select(hass: HomeAssistant, speed_entity_id: str) -> str |
             norm_opts = {str(opt).strip().lower() for opt in raw_opts}
             if "on" in norm_opts and "off" in norm_opts and norm_opts & UIS_CONFLICTING_MODES:
                 candidates.append(sibling.entity_id)
-        elif sibling.platform == "ac_infinity" and sibling.entity_id.endswith("_mode"):
+        elif sibling.platform == "ac_infinity" and sibling.entity_id.endswith(
+            ("_mode", "_active_mode")
+        ):
             candidates.append(sibling.entity_id)
 
     if not candidates:
         return None
-    if len(candidates) == 1:
-        return candidates[0]
 
     speed_obj = speed_entity_id.split(".", maxsplit=1)[1]
     prefix = speed_obj
@@ -148,10 +152,14 @@ def discover_uis_mode_select(hass: HomeAssistant, speed_entity_id: str) -> str |
     matched = [
         eid
         for eid in candidates
-        if eid.split(".", maxsplit=1)[1] == f"{prefix}_mode"
+        if eid.split(".", maxsplit=1)[1] in (f"{prefix}_mode", f"{prefix}_active_mode")
         or eid.split(".", maxsplit=1)[1].startswith(f"{prefix}_")
     ]
-    return matched[0] if len(matched) == 1 else None
+    if len(matched) == 1:
+        return matched[0]
+    if len(candidates) == 1 and number_siblings <= 1:
+        return candidates[0]
+    return None
 
 
 def discover_device_power_sensor(hass: HomeAssistant, entity_id: str) -> str | None:
@@ -195,6 +203,7 @@ def _create_tent_actuator_adapter(
     resolved_id = actuator_id or entity_id
     mode_select = explicit_mode_select or discover_uis_mode_select(hass, entity_id)
     if entity_id.startswith("number.") and mode_select is not None:
+        dim_floor = min_dim_percent if role is ActuatorRole.GROW_LIGHT else 0.0
         return AcInfinityUisAdapter(
             hass,
             actuator_id=resolved_id,
@@ -204,6 +213,7 @@ def _create_tent_actuator_adapter(
             override_tracker=override_tracker,
             power_sensor_entity_id=power_sensor_entity_id,
             power_sensor_shared=power_sensor_shared,
+            min_dim_percent=dim_floor,
         )
     return create_entity_adapter(
         hass,

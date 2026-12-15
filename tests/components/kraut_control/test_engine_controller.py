@@ -2886,3 +2886,117 @@ def test_ap4_lung_room_quiet_hours_and_p1_mold_override() -> None:
     assert cmds_crop["select.meltem"].level_pct == 75.0
     assert cmds_crop["select.meltem"].reason_key == "arbiter_room_ventilation_boost"
     assert cmds_crop["switch.room_dehum"].turn_on is True
+
+
+def test_ap_r1_advisor_power_faults_standby_photo_quiet_early_returns_and_dst() -> None:
+    """Verify AP R1 engine fixes: advisor power faults, photo_is_lights_on, quiet returns, DST."""
+    from zoneinfo import ZoneInfo
+
+    from custom_components.kraut_control.engine import SharedLungRoomTargets
+    from custom_components.kraut_control.engine.photoperiod import compute_next_light_transition_utc
+
+    now = datetime(2026, 7, 15, 12, 0, tzinfo=UTC)
+
+    # 1) Advisor mode skips power-loss watchdog against un-dispatched advisory commands
+    adv_res = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.ADVISOR,
+            targets=resolve_effective_targets(GrowthPhase.EARLY_VEG),
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 17.0, 55.0),
+            actuators=(
+                ActuatorStateSnapshot(
+                    actuator_id="switch.heater",
+                    role=ActuatorRole.HEATER,
+                    is_on=True,
+                    power_w=0.0,
+                    last_changed_at=now - timedelta(minutes=10),
+                ),
+            ),
+        )
+    )
+    assert not any(ev.code.startswith("heater_no_power") for ev in adv_res.safety_events)
+
+    # 2) Standby dark-period inspection light sets is_lights_on=True while photoperiod window stays dark
+    stby_snap = TickSnapshot(
+        now_utc=now,
+        local_time=time(2, 0),
+        operating_mode=OperatingMode.STANDBY,
+        targets=resolve_effective_targets(GrowthPhase.EARLY_VEG),
+        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 23.0, 55.0),
+        inspection_light_until=now + timedelta(minutes=5),
+        actuators=(
+            ActuatorStateSnapshot(
+                actuator_id="light.grow",
+                role=ActuatorRole.GROW_LIGHT,
+                is_on=False,
+            ),
+        ),
+    )
+    stby_res = evaluate_tick(stby_snap)
+    assert stby_res.is_lights_on is True
+    from custom_components.kraut_control.coordinator import GrowboxCoordinatorData
+    from custom_components.kraut_control.sensor import _next_light_transition_attributes
+
+    trans_attrs = _next_light_transition_attributes(
+        GrowboxCoordinatorData(
+            snapshot=stby_snap,
+            result=stby_res,
+            room_arbitration=None,
+            irrigation_zones={},
+            sensor_degraded=False,
+            in_startup_grace=False,
+        )
+    )
+    assert trans_attrs["next_state"] == "on"
+
+    # 3) Quiet hours preserved on all_standby & window_open returns; P1 run_hum overrides quiet
+    targets_room = SharedLungRoomTargets(
+        ventilation_id="select.meltem",
+        humidifier_id="switch.room_hum",
+    )
+    stby_demand = LungRoomDemand(
+        growbox_id="tent_a",
+        operating_mode=OperatingMode.STANDBY,
+        phase=GrowthPhase.EARLY_VEG,
+        priority=PriorityTier.P4_COMFORT_AND_EFFICIENCY,
+        quiet_hours_active=True,
+    )
+    assert arbitrate_lung_room((stby_demand,), targets_room).quiet_hours_active is True
+
+    win_demand = LungRoomDemand(
+        growbox_id="tent_a",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_VEG,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        window_open=True,
+        quiet_hours_active=True,
+    )
+    assert arbitrate_lung_room((win_demand,), targets_room).quiet_hours_active is True
+
+    p1_hum_demand = LungRoomDemand(
+        growbox_id="tent_a",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.SEEDLING,
+        priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        request_humidify=True,
+        quiet_hours_active=True,
+        quiet_pause_appliances=True,
+    )
+    arb_hum = arbitrate_lung_room((p1_hum_demand,), targets_room)
+    hum_cmds = {c.actuator_id: c for c in arb_hum.commands}
+    assert hum_cmds["switch.room_hum"].turn_on is True
+
+    # 4) DST spring-forward 23h day with hours_on=23.5 skips overlapping off_utc
+    tz = ZoneInfo("Europe/Berlin")
+    spring_local = datetime(2026, 3, 29, 10, 0, tzinfo=tz)
+    next_sw = compute_next_light_transition_utc(
+        now_utc=spring_local.astimezone(UTC),
+        local_time=spring_local.time(),
+        lights_on_time=time(0, 0),
+        hours_on=23.5,
+        local_dt=spring_local,
+    )
+    expected_next_on = datetime(2026, 3, 30, 0, 0, tzinfo=tz).astimezone(UTC)
+    assert next_sw == expected_next_on + timedelta(hours=23.5)

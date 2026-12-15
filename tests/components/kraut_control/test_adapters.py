@@ -3029,3 +3029,175 @@ async def test_ap4_uis_and_power_sensor_auto_discovery(hass: HomeAssistant) -> N
     now_snap = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
     assert built["switch.shared_circ_a"].read_snapshot(now_utc=now_snap).power_sensor_shared is True
     assert built["switch.shared_circ_b"].read_snapshot(now_utc=now_snap).power_sensor_shared is True
+
+
+async def test_ap_r1_uis_p0_cutoff_min_dim_and_discovery_guards(hass: HomeAssistant) -> None:
+    """Verify UIS P0 cutoff bypasses mode_conflict, UIS lights respect min_dim, and discovery guards."""
+    from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.adapters.factory import discover_uis_mode_select
+    from custom_components.kraut_control.const import CONF_MIN_DIM_PERCENT
+
+    calls = _register_recording_services(
+        hass,
+        {"select": ("select_option",), "number": ("set_value",)},
+    )
+
+    # 1) UIS grow light in autonomous Schedule mode: P3 command aborts, P0 cutoff forces Off
+    hass.states.async_set("number.uis_light_on_power", "8", {"min": 0, "max": 10})
+    hass.states.async_set(
+        "select.uis_light_active_mode",
+        "Schedule",
+        {"options": ["Off", "On", "Auto", "VPD", "Schedule"]},
+    )
+    uis_light = AcInfinityUisAdapter(
+        hass,
+        actuator_id="number.uis_light_on_power",
+        role=ActuatorRole.GROW_LIGHT,
+        speed_number_entity_id="number.uis_light_on_power",
+        mode_select_entity_id="select.uis_light_active_mode",
+        min_dim_percent=20.0,
+        write_guard=WriteGuardConfig(min_command_interval_s=0.0),
+    )
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    p3_res = await uis_light.async_apply(
+        ActuatorCommand(
+            actuator_id="number.uis_light_on_power",
+            role=ActuatorRole.GROW_LIGHT,
+            priority=PriorityTier.P3_AGRONOMIC_TARGET,
+            turn_on=False,
+            level_pct=0.0,
+            reason_key="photoperiod_dark",
+        ),
+        now_utc=now,
+    )
+    assert p3_res.dispatched is False
+    assert p3_res.mode_conflict is True
+    assert not calls
+
+    p0_res = await uis_light.async_apply(
+        ActuatorCommand(
+            actuator_id="number.uis_light_on_power",
+            role=ActuatorRole.GROW_LIGHT,
+            priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+            turn_on=False,
+            level_pct=0.0,
+            reason_key="critical_over_temperature",
+        ),
+        now_utc=now,
+    )
+    assert p0_res.dispatched is True
+    assert p0_res.mode_conflict is False
+    assert [(c.domain, c.service, c.data) for c in calls] == [
+        (
+            "select",
+            "select_option",
+            {"entity_id": "select.uis_light_active_mode", "option": "Off"},
+        ),
+        (
+            "number",
+            "set_value",
+            {"entity_id": "number.uis_light_on_power", "value": 0},
+        ),
+    ]
+
+    # 2) UIS grow light enforces min_dim_percent floor when turning on
+    calls.clear()
+    hass.states.async_set(
+        "select.uis_light_active_mode",
+        "On",
+        {"options": ["Off", "On", "Auto", "VPD", "Schedule"]},
+    )
+    hass.states.async_set("number.uis_light_on_power", "0", {"min": 0, "max": 10})
+    dim_res = await uis_light.async_apply(
+        ActuatorCommand(
+            actuator_id="number.uis_light_on_power",
+            role=ActuatorRole.GROW_LIGHT,
+            priority=PriorityTier.P3_AGRONOMIC_TARGET,
+            turn_on=True,
+            level_pct=5.0,
+            reason_key="sunrise_ramp",
+        ),
+        now_utc=now + timedelta(seconds=10),
+    )
+    assert dim_res.dispatched is True
+    assert calls[-1].data == {"entity_id": "number.uis_light_on_power", "value": 2}
+
+    # 3) _on_power + _active_mode discovery and multi-number device single-candidate guard
+    ext_entry = MockConfigEntry(domain="ac_infinity", title="UIS Dalinicus")
+    ext_entry.add_to_hass(hass)
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+
+    dev_dal = dev_reg.async_get_or_create(
+        config_entry_id=ext_entry.entry_id,
+        identifiers={("ac_infinity", "dalinicus_hub")},
+        name="Dalinicus Hub",
+    )
+    ent_reg.async_get_or_create(
+        "number",
+        "ac_infinity",
+        "dal_p1",
+        suggested_object_id="controller_port_1_on_power",
+        device_id=dev_dal.id,
+    )
+    ent_reg.async_get_or_create(
+        "number",
+        "ac_infinity",
+        "dal_p2",
+        suggested_object_id="controller_port_2_on_power",
+        device_id=dev_dal.id,
+    )
+    ent_reg.async_get_or_create(
+        "select",
+        "ac_infinity",
+        "dal_p1_mode",
+        suggested_object_id="controller_port_1_active_mode",
+        device_id=dev_dal.id,
+    )
+    # Port 2 has no active_mode select enabled -> must NOT false-match port 1's select!
+    assert (
+        discover_uis_mode_select(hass, "number.controller_port_1_on_power")
+        == "select.controller_port_1_active_mode"
+    )
+    assert discover_uis_mode_select(hass, "number.controller_port_2_on_power") is None
+
+    # Single-port device with non-prefix-matching names still matches when only 1 number exists
+    dev_single = dev_reg.async_get_or_create(
+        config_entry_id=ext_entry.entry_id,
+        identifiers={("ac_infinity", "single_port")},
+        name="Single Port",
+    )
+    ent_reg.async_get_or_create(
+        "number",
+        "ac_infinity",
+        "sp_dim",
+        suggested_object_id="grow_bar_dimmer",
+        device_id=dev_single.id,
+    )
+    ent_reg.async_get_or_create(
+        "select",
+        "ac_infinity",
+        "sp_mode",
+        suggested_object_id="controller_port_mode",
+        device_id=dev_single.id,
+    )
+    hass.states.async_set(
+        "select.controller_port_mode",
+        "On",
+        {"options": ["Off", "On", "Auto", "VPD"]},
+    )
+    assert discover_uis_mode_select(hass, "number.grow_bar_dimmer") == "select.controller_port_mode"
+
+    # build_tent_adapters passes min_dim_percent to UIS grow light
+    built = build_tent_adapters(
+        hass,
+        data={CONF_GROW_LIGHT: "number.grow_bar_dimmer"},
+        options={CONF_MIN_DIM_PERCENT: 25.0},
+        override_tracker=ManualOverrideTracker(hass),
+    )
+    built_light = built["number.grow_bar_dimmer"]
+    assert isinstance(built_light, AcInfinityUisAdapter)
+    assert built_light._min_dim_percent == 25.0
