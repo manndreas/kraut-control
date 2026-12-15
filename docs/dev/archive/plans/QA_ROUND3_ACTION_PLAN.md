@@ -1,9 +1,9 @@
 # KrautControl — Umsetzungsplan aus Q&A-Runde 3
 
-> **Status:** Aktiv · Abgeleitet aus [QA.md](../QA.md) (Fragen `#1–#38`, Stand `v0.10.1`)  
+> **Status:** Abgeschlossen (`v0.11.0`) · Abgeleitet aus [QA_ROUND3.md](../QA_ROUND3.md) (Fragen `#1–#38`, Stand `v0.10.1`)  
 > **Arbeitsweise:** Schrittweise Umsetzung nach Arbeitspaketen; konkrete Implementierungsdetails werden jeweils beim Start eines Pakets ausgearbeitet.
 
-Dieser Plan bündelt alle angenommenen Erkenntnisse, Bugfixes und Feature-Ideen aus [QA.md](../QA.md) in **11 priorisierte Arbeitspakete** — geordnet nach Alltagsnutzen, Fehlerbehebung, technischen Abhängigkeiten und Risiko. Bewusst abgelehnte Vorschläge sind am Ende dokumentiert, damit alle 38 Punkte nachvollziehbar abgedeckt sind.
+Dieser Plan bündelt alle angenommenen Erkenntnisse, Bugfixes und Feature-Ideen aus [QA_ROUND3.md](../QA_ROUND3.md) in **11 priorisierte Arbeitspakete** — geordnet nach Alltagsnutzen, Fehlerbehebung, technischen Abhängigkeiten und Risiko. Bewusst abgelehnte Vorschläge sind am Ende dokumentiert, damit alle 38 Punkte nachvollziehbar abgedeckt sind.
 
 ## Legende
 
@@ -192,4 +192,4 @@ Dieser Plan bündelt alle angenommenen Erkenntnisse, Bugfixes und Feature-Ideen 
 
 - **AP 4 & AP 5:** Können bei Bedarf getauscht oder direkt hintereinander geschnitten werden (AP 5 räumt das Lung-Room-Formular auf, in dem AP 4 die Raum-Nachtruhe ergänzt).
 - **AP 7 vs. AP 8:** Falls du den Frontend-Teil von *AI Grow Check 2.0* (Prompt-Chips, Markdown, Multiselect, Foto-Upload) nicht erst in Vanilla-JS und später noch einmal in Lit anfassen willst, lässt sich **AP 8** problemlos **vor AP 7** ziehen — oder AP 7 zuerst beim Backend (Prompt-Refactor & Blueprint) starten.
-- **Zusammenspiel mit [IDEAS.md](../IDEAS.md):** Bestehende offene Ideen aus früheren Runden (insbesondere `#7` Marketplace Default Submission, `#2` dynamischer Stromtarif, `#8` CO₂-Sichtbarkeit & KWL-Boost, `#5` Multi-Plant-Bewässerung, `#20` weitere Sprachen) bleiben unverändert im Backlog und lassen sich nach Bedarf zwischen den Paketen einplanen.
+- **Zusammenspiel mit [IDEAS.md](../../IDEAS.md):** Bestehende offene Ideen aus früheren Runden (insbesondere `#7` Marketplace Default Submission, `#2` dynamischer Stromtarif, `#8` CO₂-Sichtbarkeit & KWL-Boost, `#5` Multi-Plant-Bewässerung, `#20` weitere Sprachen) bleiben unverändert im Backlog und lassen sich nach Bedarf zwischen den Paketen einplanen.

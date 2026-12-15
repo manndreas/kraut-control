@@ -18,11 +18,13 @@ under `archive/`):
 - [Contributing & Validation Commands](../../CONTRIBUTING.md)
 - [Developer Archive](./archive/README.md) —
   [Implemented Ideas](./archive/IDEAS_ARCHIVE.md),
-  [Q&A Log](./archive/QA.md), and completed plans
+  [Q&A Log](./archive/QA.md),
+  [Q&A Round 3](./archive/QA_ROUND3.md), and completed plans
   ([Dogfooding & UX](./archive/plans/DOGFOOD_UX_REFINEMENT_PLAN.md) `v0.6.0` ·
   [Run Lifecycle & Export](./archive/plans/RUN_LIFECYCLE_AND_EXPORT_PLAN.md) `v0.8.0` ·
   [Q&A Action Plan](./archive/plans/QA_ACTION_PLAN.md) `v0.9.0` ·
-  [Ideas Action Plan](./archive/plans/IDEAS_ACTION_PLAN.md) `v0.10.0`)
+  [Ideas Action Plan](./archive/plans/IDEAS_ACTION_PLAN.md) `v0.10.0` ·
+  [Q&A Round 3 Plan](./archive/plans/QA_ROUND3_ACTION_PLAN.md) `v0.11.0`)
 
 ## Architectural Principles
 
