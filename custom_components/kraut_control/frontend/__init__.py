@@ -75,11 +75,15 @@ _FRONTEND_DIR = Path(__file__).resolve().parent
 _JS_FILE = _FRONTEND_DIR / "kraut-control-strategy.js"
 _FIELD_GUIDE_LOCALE_DIR = _FRONTEND_DIR.parent / "locale" / "field_guide"
 _REGISTERED_KEY = "kraut_control_frontend_registered"
-_MANIFEST_VERSION = str(
-    json.loads((_FRONTEND_DIR.parent / "manifest.json").read_text(encoding="utf-8")).get(
-        "version", "0"
+
+
+def _read_manifest_version() -> str:
+    """Read integration version from ``manifest.json`` inside an executor thread."""
+    return str(
+        json.loads((_FRONTEND_DIR.parent / "manifest.json").read_text(encoding="utf-8")).get(
+            "version", "0"
+        )
     )
-)
 
 
 class KrautControlLovelaceDashboard(LovelaceConfig):
@@ -237,7 +241,8 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
         )
 
     if DATA_EXTRA_MODULE_URL in hass.data:
-        add_extra_js_url(hass, f"{FRONTEND_STATIC_URL}?v={_MANIFEST_VERSION}")
+        manifest_version = await hass.async_add_executor_job(_read_manifest_version)
+        add_extra_js_url(hass, f"{FRONTEND_STATIC_URL}?v={manifest_version}")
 
 
 async def async_sync_sidebar_dashboard(

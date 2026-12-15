@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, Final
 
@@ -37,7 +38,7 @@ from ..engine import (
     time_to_minutes,
 )
 from ..i18n import normalize_language, t_or, t_section
-from ..identifiers import entity_unique_id
+from ..identifiers import entity_unique_id, friendly_entity_name
 from ..logbook import priority_code
 from ..models import KrautControlConfigEntry
 from ..store import LastRunSummary, PhaseRecord, RunJournalEntry, RunSnapshotRecord
@@ -114,14 +115,28 @@ def _resolve_entry_for_widget(
     return None
 
 
+def _build_entry_entity_map(
+    entity_reg: er.EntityRegistry,
+    entry_id: str,
+) -> dict[str, str]:
+    return {
+        item.unique_id: item.entity_id
+        for item in er.async_entries_for_config_entry(entity_reg, entry_id)
+        if item.disabled_by is None
+    }
+
+
 def _lookup_entity_id(
     entity_reg: er.EntityRegistry,
     entry_id: str,
     key: str,
     *,
     subentry_id: str | None = None,
+    entity_map: Mapping[str, str] | None = None,
 ) -> str | None:
     uid = entity_unique_id(entry_id, key, subentry_id=subentry_id)
+    if entity_map is not None:
+        return entity_map.get(uid)
     for item in er.async_entries_for_config_entry(entity_reg, entry_id):
         if item.unique_id == uid and item.disabled_by is None:
             return item.entity_id
@@ -129,17 +144,7 @@ def _lookup_entity_id(
 
 
 def _friendly_name(hass: HomeAssistant, entity_id: str) -> str:
-    state = hass.states.get(entity_id)
-    if state is not None:
-        friendly = state.attributes.get("friendly_name")
-        if isinstance(friendly, str) and friendly.strip():
-            return friendly.strip()
-    reg_entry = er.async_get(hass).async_get(entity_id)
-    if reg_entry is not None:
-        label = reg_entry.name or reg_entry.original_name
-        if isinstance(label, str) and label.strip():
-            return label.strip()
-    return entity_id
+    return friendly_entity_name(hass, entity_id)
 
 
 def _is_grow_light_dimmable(hass: HomeAssistant, entity_id: str | None) -> bool:
@@ -198,8 +203,8 @@ def build_light_cycle_response(
     local_dt = dt_util.as_local(now_utc)
 
     data = coord.data
-    targets = data.snapshot.targets if data is not None else coord._build_effective_targets()
-    cfg = data.snapshot.config if data is not None else coord._build_controller_config()
+    targets = coord.effective_targets()
+    cfg = coord.controller_config()
 
     photo_win = evaluate_photoperiod_window(
         local_dt.time(),
@@ -259,6 +264,7 @@ def build_light_cycle_response(
     phase_val = coord.stored_state.active_phase.value
     phase_label = t_or(resolved_lang, f"phases.{phase_val}", phase_val)
 
+    entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
     return {
         "found": True,
         "entry_id": entry.entry_id,
@@ -269,13 +275,17 @@ def build_light_cycle_response(
         "has_grow_light": grow_light_eid is not None,
         "grow_light_entity_id": grow_light_eid,
         "is_dimmable": is_dimmable,
-        "status_entity_id": _lookup_entity_id(entity_reg, entry.entry_id, "status"),
-        "phase_entity_id": _lookup_entity_id(entity_reg, entry.entry_id, "growth_phase"),
+        "status_entity_id": _lookup_entity_id(
+            entity_reg, entry.entry_id, "status", entity_map=entity_map
+        ),
+        "phase_entity_id": _lookup_entity_id(
+            entity_reg, entry.entry_id, "growth_phase", entity_map=entity_map
+        ),
         "next_transition_entity_id": _lookup_entity_id(
-            entity_reg, entry.entry_id, "next_light_transition"
+            entity_reg, entry.entry_id, "next_light_transition", entity_map=entity_map
         ),
         "quiet_hours_entity_id": _lookup_entity_id(
-            entity_reg, entry.entry_id, "quiet_hours_enabled"
+            entity_reg, entry.entry_id, "quiet_hours_enabled", entity_map=entity_map
         ),
         "mode": mode,
         "is_lights_on": photo_win.is_lights_on,
@@ -564,13 +574,18 @@ def build_actuator_overview_response(
                 )
             )
 
+    entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
     lung_sub = coord.lung_room_subentry
     lung_room_name = (
         str(lung_sub.data.get(CONF_ROOM_NAME, lung_sub.title)) if lung_sub is not None else None
     )
     lung_room_status_eid = (
         _lookup_entity_id(
-            entity_reg, entry.entry_id, "lung_room_status", subentry_id=lung_sub.subentry_id
+            entity_reg,
+            entry.entry_id,
+            "lung_room_status",
+            subentry_id=lung_sub.subentry_id,
+            entity_map=entity_map,
         )
         if lung_sub is not None
         else None
@@ -601,7 +616,9 @@ def build_actuator_overview_response(
         "growbox": str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME)),
         "language": resolved_lang,
         "operating_mode": operating_mode,
-        "status_entity_id": _lookup_entity_id(entity_reg, entry.entry_id, "status"),
+        "status_entity_id": _lookup_entity_id(
+            entity_reg, entry.entry_id, "status", entity_map=entity_map
+        ),
         "lung_room_name": lung_room_name,
         "lung_room_status_entity_id": lung_room_status_eid,
         "excluded_count": excluded_count,
@@ -903,9 +920,8 @@ def build_journal_response(
 
     raw_cam = entry.options.get(CONF_TENT_CAMERA)
     has_camera = isinstance(raw_cam, str) and bool(raw_cam.strip())
-    data = coord.data
-    targets = data.snapshot.targets if data is not None else coord._build_effective_targets()
-    cfg = data.snapshot.config if data is not None else coord._build_controller_config()
+    targets = coord.effective_targets()
+    cfg = coord.controller_config()
     photo_win = evaluate_photoperiod_window(
         local_dt.time(),
         lights_on_time=cfg.lights_on_time,
@@ -923,13 +939,18 @@ def build_journal_response(
         for cat in JOURNAL_CATEGORIES
     ]
 
+    entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
     return {
         "found": True,
         "entry_id": entry.entry_id,
         "growbox": gb_name,
         "language": resolved_lang,
-        "status_entity_id": _lookup_entity_id(entity_reg, entry.entry_id, "status"),
-        "phase_entity_id": _lookup_entity_id(entity_reg, entry.entry_id, "growth_phase"),
+        "status_entity_id": _lookup_entity_id(
+            entity_reg, entry.entry_id, "status", entity_map=entity_map
+        ),
+        "phase_entity_id": _lookup_entity_id(
+            entity_reg, entry.entry_id, "growth_phase", entity_map=entity_map
+        ),
         "has_camera": has_camera,
         "is_lights_on": photo_win.is_lights_on,
         "dark_period_light_leak_guard": targets.dark_period_light_leak_guard,

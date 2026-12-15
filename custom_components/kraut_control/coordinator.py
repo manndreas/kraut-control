@@ -1902,6 +1902,18 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
         return runtimes, earliest_wakeup
 
+    def effective_targets(self) -> EffectivePhaseTargets:
+        """Return active phase targets (using latest tick snapshot when available)."""
+        if self.data is not None:
+            return self.data.snapshot.targets
+        return self._build_effective_targets()
+
+    def controller_config(self) -> ControllerConfig:
+        """Return active controller config (using latest tick snapshot when available)."""
+        if self.data is not None:
+            return self.data.snapshot.config
+        return self._build_controller_config()
+
     def _build_controller_config(self) -> ControllerConfig:
         data = self.entry.data
         opts = self.entry.options

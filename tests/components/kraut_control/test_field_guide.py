@@ -1151,8 +1151,15 @@ async def test_modular_view_section_strategies_and_hydration_websockets(
 
     lr_by_room = build_section_config(hass, section="lung_room", room="Grow Room")
     assert lr_by_room["cards"][0]["heading"] == "Grow Room"
+    # Merged lung_room section includes Climate & Controls cards (not just Status), excluding logbook
+    assert not any(c.get("type") == "logbook" for c in lr_by_room["cards"])
+    assert len(lr_by_room["cards"]) > 3
     lr_by_gb = build_section_config(hass, section="lung_room", growbox="Full Tent")
     assert lr_by_gb["cards"][0]["heading"] == "Grow Room"
+    lr_default = build_section_config(hass, section="lung_room")
+    assert lr_default["cards"][0]["heading"] == "Grow Room"
+    lr_missing = build_section_config(hass, section="lung_room", room="Unknown Room")
+    assert "No KrautControl growbox" in lr_missing["cards"][0]["content"]
     assert (
         "Unknown KrautControl section"
         in build_section_config(hass, section="bogus", growbox="Full Tent")["cards"][0]["content"]

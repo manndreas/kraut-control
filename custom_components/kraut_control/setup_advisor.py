@@ -640,7 +640,7 @@ def evaluate_setup_advisor(
         recs.append(HardwareRecommendation(code="add_leak_sensor", priority="P0"))
 
     observed = max(0.0, unmet_demand.observed_hours)
-    if observed >= warmup_hours:
+    if observed >= warmup_hours and observed > 0.0:
         dehum_pct = round((unmet_demand.unmet_dehumidify_hours / observed) * 100.0, 1)
         hum_pct = round((unmet_demand.unmet_humidify_hours / observed) * 100.0, 1)
         heat_pct = round((unmet_demand.unmet_heating_hours / observed) * 100.0, 1)
