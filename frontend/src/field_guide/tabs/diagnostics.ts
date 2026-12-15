@@ -309,6 +309,7 @@ function renderAiCheckSection(
                     <button
                       type="button"
                       class="ai-photo-remove"
+                      ?disabled=${ai.busy}
                       aria-label=${t.ai_photo_remove || "Remove photo"}
                       @click=${() => callbacks.onRemoveAiPhoto(photo.id)}
                     >

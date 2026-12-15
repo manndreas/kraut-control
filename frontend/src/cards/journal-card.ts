@@ -35,11 +35,14 @@ export type TimelineFilter = "all" | "journal" | "phase" | "snapshot";
 export type PhotoAttachMode = "none" | "capture" | "latest";
 
 interface LightboxMedia {
-  url: string;
+  path: string;
   title: string;
   subtitle: string;
   snapshotIndex: number | null;
 }
+
+const _SIGNED_URL_TTL_SECONDS = 300;
+const _SIGNED_URL_REFRESH_BUFFER_MS = 20_000;
 
 const _CAT_COLORS: Readonly<Record<string, string>> = {
   note: "#607d8b",
@@ -557,8 +560,12 @@ export class KrautControlJournalCard extends LitElement {
 
   private _hass: HomeAssistant | null = null;
   private _loading = false;
+  private _fetchSeq = 0;
   private _lastSignature = "";
-  private _objectUrls: string[] = [];
+  private _retryAfterMs = 0;
+  private _objectUrls = new Map<string, string>();
+  private _mediaExpiry = new Map<string, number>();
+  private _retriedPaths = new Set<string>();
   private _pendingAuthPaths = new Set<string>();
   private _onKeyDownBound = (ev: KeyboardEvent): void => {
     if (ev.key === "Escape" && this._lightbox) {
@@ -610,6 +617,9 @@ export class KrautControlJournalCard extends LitElement {
     if (typeof window !== "undefined") {
       window.addEventListener("keydown", this._onKeyDownBound);
     }
+    if (this._payload?.found) {
+      this._hydrateMediaUrls(this._payload);
+    }
   }
 
   override disconnectedCallback(): void {
@@ -621,19 +631,27 @@ export class KrautControlJournalCard extends LitElement {
   }
 
   private _revokeObjectUrls(): void {
-    if (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
-      for (const blobUrl of this._objectUrls) {
+    if (this._objectUrls.size === 0) return;
+    const nextMedia = { ...this._mediaUrls };
+    for (const [path, blobUrl] of this._objectUrls.entries()) {
+      if (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
         URL.revokeObjectURL(blobUrl);
       }
+      if (nextMedia[path] === blobUrl) {
+        delete nextMedia[path];
+      }
+      this._mediaExpiry.delete(path);
     }
-    this._objectUrls = [];
+    this._objectUrls.clear();
+    this._mediaUrls = nextMedia;
   }
 
   setConfig(config: JournalCardConfig): void {
     this._config = config || {};
     this._lastSignature = "";
+    this._retryAfterMs = 0;
     if (this._hass) {
-      void this._loadJournal();
+      void this._loadJournal(undefined, true);
     }
   }
 
@@ -641,7 +659,10 @@ export class KrautControlJournalCard extends LitElement {
     this._hass = hass;
     if (!hass) return;
     const sig = this._stateSignature(hass);
-    if (!this._payload || sig !== this._lastSignature) {
+    if (
+      sig !== this._lastSignature ||
+      (!this._payload && !this._loading && Date.now() >= this._retryAfterMs)
+    ) {
       this._lastSignature = sig;
       void this._loadJournal();
     }
@@ -661,9 +682,9 @@ export class KrautControlJournalCard extends LitElement {
 
   private _resolvedLang(): string {
     return (
+      this._config.language ||
       this._hass?.locale?.language ||
       this._hass?.language ||
-      this._config.language ||
       "en"
     );
   }
@@ -677,10 +698,17 @@ export class KrautControlJournalCard extends LitElement {
     return `${lang}|${this._selectedRunId || ""}|${st}|${ph}`;
   }
 
-  private async _loadJournal(runIdOverride?: string | null): Promise<void> {
-    if (!this._hass || typeof this._hass.callWS !== "function" || this._loading) {
+  private async _loadJournal(
+    runIdOverride?: string | null,
+    force = false,
+  ): Promise<void> {
+    if (!this._hass || typeof this._hass.callWS !== "function") {
       return;
     }
+    if (!force && this._loading && runIdOverride === undefined) {
+      return;
+    }
+    const seq = ++this._fetchSeq;
     this._loading = true;
     try {
       const msg: Record<string, unknown> = {
@@ -694,8 +722,15 @@ export class KrautControlJournalCard extends LitElement {
       if (targetRunId) msg.run_id = targetRunId;
 
       const payload = await this._hass.callWS<JournalPayload>(msg);
+      if (seq !== this._fetchSeq) return;
+      const prevRunId = this._payload?.selected_run?.run_id || null;
+      const nextRunId = payload.selected_run?.run_id || null;
+      if (prevRunId && nextRunId && prevRunId !== nextRunId) {
+        this._revokeObjectUrls();
+      }
       this._payload = payload;
       this._error = null;
+      this._retryAfterMs = 0;
       if (payload.found && payload.selected_run) {
         this._selectedRunId = payload.selected_run.run_id;
         if (!payload.can_capture_snapshot_now && this._photoMode === "capture") {
@@ -706,11 +741,24 @@ export class KrautControlJournalCard extends LitElement {
         }
         this._hydrateMediaUrls(payload);
       }
+      if (this._hass) {
+        this._lastSignature = this._stateSignature(this._hass);
+      }
     } catch (err) {
+      if (seq !== this._fetchSeq) return;
       this._error = err instanceof Error ? err.message : String(err);
+      this._retryAfterMs = Date.now() + 15000;
     } finally {
-      this._loading = false;
+      if (seq === this._fetchSeq) {
+        this._loading = false;
+      }
     }
+  }
+
+  private _isMediaFresh(path: string): boolean {
+    if (!this._mediaUrls[path]) return false;
+    const exp = this._mediaExpiry.get(path);
+    return exp === undefined || Date.now() < exp - _SIGNED_URL_REFRESH_BUFFER_MS;
   }
 
   private _hydrateMediaUrls(payload: JournalPayload): void {
@@ -721,30 +769,33 @@ export class KrautControlJournalCard extends LitElement {
     for (const item of payload.timeline || []) {
       if (item.image_url) paths.add(item.image_url);
     }
-    if (payload.selected_run?.timelapse_url) {
-      paths.add(payload.selected_run.timelapse_url);
-    }
     for (const path of paths) {
-      if (!this._mediaUrls[path] && !this._pendingAuthPaths.has(path)) {
+      if (!this._isMediaFresh(path) && !this._pendingAuthPaths.has(path)) {
         void this._resolveAuthUrl(path);
       }
     }
   }
 
-  private async _resolveAuthUrl(path: string): Promise<string | null> {
-    if (this._mediaUrls[path]) return this._mediaUrls[path];
+  private async _resolveAuthUrl(
+    path: string,
+    forceRefresh = false,
+  ): Promise<string | null> {
+    if (!forceRefresh && this._isMediaFresh(path)) return this._mediaUrls[path];
     if (!this._hass || this._pendingAuthPaths.has(path)) return null;
     this._pendingAuthPaths.add(path);
     try {
       let resolved: string | null = null;
+      let expiresAt: number | undefined;
       if (typeof this._hass.callWS === "function") {
         try {
           const signed = await this._hass.callWS<{ path?: string }>({
             type: "auth/sign_path",
             path,
+            expires: _SIGNED_URL_TTL_SECONDS,
           });
           if (signed && typeof signed.path === "string" && signed.path) {
             resolved = signed.path;
+            expiresAt = Date.now() + _SIGNED_URL_TTL_SECONDS * 1000;
           }
         } catch {
           // Fallback to fetchWithAuth below when auth/sign_path is unavailable.
@@ -755,11 +806,27 @@ export class KrautControlJournalCard extends LitElement {
         if (resp.ok && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
           const blob = await resp.blob();
           const objUrl = URL.createObjectURL(blob);
-          this._objectUrls.push(objUrl);
+          if (!this.isConnected) {
+            if (typeof URL.revokeObjectURL === "function") {
+              URL.revokeObjectURL(objUrl);
+            }
+            return null;
+          }
+          const prevBlob = this._objectUrls.get(path);
+          if (prevBlob && typeof URL.revokeObjectURL === "function") {
+            URL.revokeObjectURL(prevBlob);
+          }
+          this._objectUrls.set(path, objUrl);
           resolved = objUrl;
         }
       }
       if (resolved) {
+        if (expiresAt !== undefined) {
+          this._mediaExpiry.set(path, expiresAt);
+        } else {
+          this._mediaExpiry.delete(path);
+        }
+        this._retriedPaths.delete(path);
         this._mediaUrls = { ...this._mediaUrls, [path]: resolved };
       }
       return resolved;
@@ -770,13 +837,20 @@ export class KrautControlJournalCard extends LitElement {
     }
   }
 
+  private _onImageError(path: string | null | undefined): void {
+    if (!path || this._retriedPaths.has(path)) return;
+    this._retriedPaths.add(path);
+    void this._resolveAuthUrl(path, true);
+  }
+
   private _onRunSwitch(ev: Event): void {
     const sel = ev.target as HTMLSelectElement | null;
     const nextRun = sel?.value || null;
     this._selectedRunId = nextRun;
     this._feedbackText = "";
     this._feedbackKind = "";
-    void this._loadJournal(nextRun);
+    this._revokeObjectUrls();
+    void this._loadJournal(nextRun, true);
   }
 
   private async _onSubmitEntry(ev: Event): Promise<void> {
@@ -830,7 +904,7 @@ export class KrautControlJournalCard extends LitElement {
         this._feedbackKind = "is-ok";
       }
 
-      await this._loadJournal(payload?.runs?.[0]?.run_id || null);
+      await this._loadJournal(payload?.runs?.[0]?.run_id || null, true);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       this._feedbackText = `${L.save_error || "Could not save entry:"} ${msg}`;
@@ -876,13 +950,15 @@ export class KrautControlJournalCard extends LitElement {
     const snaps = this._payload?.snapshots || [];
     const snap = snaps[index];
     if (!snap || !snap.image_url) return;
-    const resolved = this._mediaUrls[snap.image_url] || snap.image_url;
+    if (!this._isMediaFresh(snap.image_url)) {
+      void this._resolveAuthUrl(snap.image_url, true);
+    }
     const L = this._payload?.labels || {};
     const dayPrefix = L.day_prefix || "Day";
     const climate = formatClimateContext(snap);
     const ts = formatJournalTimestamp(snap.captured_at, this._resolvedLang());
     this._lightbox = {
-      url: resolved,
+      path: snap.image_url,
       title: `${dayPrefix} ${snap.run_day} · ${snap.phase_label}`,
       subtitle: [ts, climate].filter(Boolean).join(" · "),
       snapshotIndex: index,
@@ -897,13 +973,15 @@ export class KrautControlJournalCard extends LitElement {
       this._openSnapshotLightbox(matchIdx);
       return;
     }
-    const resolved = this._mediaUrls[item.image_url] || item.image_url;
+    if (!this._isMediaFresh(item.image_url)) {
+      void this._resolveAuthUrl(item.image_url, true);
+    }
     const L = this._payload?.labels || {};
     const dayPrefix = L.day_prefix || "Day";
     const climate = formatClimateContext(item);
     const ts = formatJournalTimestamp(item.timestamp_utc, this._resolvedLang());
     this._lightbox = {
-      url: resolved,
+      path: item.image_url,
       title: `${dayPrefix} ${item.run_day ?? 1} · ${item.phase_label}`,
       subtitle: [ts, climate].filter(Boolean).join(" · "),
       snapshotIndex: null,
@@ -912,10 +990,12 @@ export class KrautControlJournalCard extends LitElement {
 
   private _openTimelapseLightbox(run: JournalRunSummary): void {
     if (!run.timelapse_url) return;
-    const resolved = this._mediaUrls[run.timelapse_url] || run.timelapse_url;
+    if (!this._isMediaFresh(run.timelapse_url)) {
+      void this._resolveAuthUrl(run.timelapse_url, true);
+    }
     const L = this._payload?.labels || {};
     this._lightbox = {
-      url: resolved,
+      path: run.timelapse_url,
       title: `${L.timelapse_title || "Run Timelapse"} · ${run.run_id}`,
       subtitle: `${run.snapshot_count} ${L.photos_unit || "photos"}`,
       snapshotIndex: null,
@@ -944,7 +1024,8 @@ export class KrautControlJournalCard extends LitElement {
     const canCapture = Boolean(payload.can_capture_snapshot_now);
     const hasCamera = Boolean(payload.has_camera);
     const hasLatest = Boolean(payload.has_latest_snapshot);
-    const submitDisabled = this._submitting || !this._noteText.trim() || !payload.status_entity_id;
+    const entityId = payload.status_entity_id || this._config.entity;
+    const submitDisabled = this._submitting || !this._noteText.trim() || !entityId;
 
     return html`
       <form class="jr-composer" @submit=${this._onSubmitEntry}>
@@ -1076,6 +1157,7 @@ export class KrautControlJournalCard extends LitElement {
                             src=${src}
                             alt=${`${dayPrefix} ${snap.run_day} ${snap.phase_label}`}
                             loading="lazy"
+                            @error=${() => this._onImageError(snap.image_url)}
                           />`
                         : html`<div class="jr-thumb-placeholder">📷 …</div>`}
                       <div class="jr-thumb-meta">
@@ -1145,7 +1227,12 @@ export class KrautControlJournalCard extends LitElement {
                   @click=${() => this._openPhotoUrlLightbox(item)}
                 >
                   ${thumbSrc
-                    ? html`<img src=${thumbSrc} alt=${item.phase_label} loading="lazy" />`
+                    ? html`<img
+                        src=${thumbSrc}
+                        alt=${item.phase_label}
+                        loading="lazy"
+                        @error=${() => this._onImageError(item.image_url)}
+                      />`
                     : html`<span>📷</span>`}
                 </button>
               `
@@ -1223,7 +1310,13 @@ export class KrautControlJournalCard extends LitElement {
             </button>
           </div>
           <div class="jr-lightbox-stage">
-            <img src=${lb.url} alt=${lb.title} />
+            ${this._mediaUrls[lb.path]
+              ? html`<img
+                  src=${this._mediaUrls[lb.path]}
+                  alt=${lb.title}
+                  @error=${() => this._onImageError(lb.path)}
+                />`
+              : html`<div class="jr-thumb-placeholder">📷 …</div>`}
           </div>
           ${canNav
             ? html`
@@ -1283,6 +1376,8 @@ export class KrautControlJournalCard extends LitElement {
         : allItems.filter((item) => item.kind === this._filter);
     const ordered = this._newestFirst ? filtered : [...filtered].reverse();
 
+    const exportDisabled = this._downloading || !(payload.status_entity_id || this._config.entity);
+
     return html`
       <ha-card>
         ${showHeader
@@ -1317,7 +1412,7 @@ export class KrautControlJournalCard extends LitElement {
               type="button"
               class="jr-chip-btn"
               data-journal-export="markdown"
-              ?disabled=${this._downloading || !payload.status_entity_id}
+              ?disabled=${exportDisabled}
               @click=${() => this._onDownloadReport("markdown")}
             >
               ⬇ MD
@@ -1326,7 +1421,7 @@ export class KrautControlJournalCard extends LitElement {
               type="button"
               class="jr-chip-btn"
               data-journal-export="json"
-              ?disabled=${this._downloading || !payload.status_entity_id}
+              ?disabled=${exportDisabled}
               @click=${() => this._onDownloadReport("json")}
             >
               ⬇ JSON
@@ -1335,7 +1430,7 @@ export class KrautControlJournalCard extends LitElement {
               type="button"
               class="jr-chip-btn"
               data-journal-export="csv"
-              ?disabled=${this._downloading || !payload.status_entity_id}
+              ?disabled=${exportDisabled}
               @click=${() => this._onDownloadReport("csv")}
             >
               ⬇ CSV
