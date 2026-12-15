@@ -96,15 +96,17 @@ def _read_verified_snapshot_file(
     export_dir: Path,
     clean_rel: str,
     mime_type: str,
-) -> tuple[bytes, str] | None:
-    """Resolve ``clean_rel`` strictly inside ``export_dir/snapshots`` and read bytes."""
+) -> tuple[bytes, str, str] | None:
+    """Resolve ``clean_rel`` strictly inside ``export_dir/snapshots`` and read bytes + ETag."""
     base_dir = export_dir.resolve()
     snapshots_root = (base_dir / SNAPSHOTS_SUBDIR_NAME).resolve()
     target = (base_dir / clean_rel).resolve()
     if not target.is_relative_to(snapshots_root) or not target.is_file():
         return None
     try:
-        return target.read_bytes(), mime_type
+        st = target.stat()
+        etag = f'"{st.st_mtime_ns:x}-{st.st_size:x}"'
+        return target.read_bytes(), mime_type, etag
     except OSError:
         return None
 
@@ -147,12 +149,16 @@ class KrautControlSnapshotView(HomeAssistantView):
         if loaded is None:
             return web.Response(status=404, text="Not found")
 
-        data, content_type = loaded
+        data, content_type, etag = loaded
+        headers = {
+            "Cache-Control": "private, max-age=300",
+            "ETag": etag,
+            "X-Content-Type-Options": "nosniff",
+        }
+        if request.headers.get("If-None-Match") == etag:
+            return web.Response(status=304, headers=headers)
         return web.Response(
             body=data,
             content_type=content_type,
-            headers={
-                "Cache-Control": "private, max-age=300",
-                "X-Content-Type-Options": "nosniff",
-            },
+            headers=headers,
         )

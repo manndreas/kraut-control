@@ -713,8 +713,33 @@ def _serialize_timeline_items(
             }
         )
 
-    items.sort(key=lambda item: str(item.get("timestamp_utc") or ""), reverse=True)
+    items.sort(key=_timeline_sort_key, reverse=True)
     return items
+
+
+def _timeline_sort_key(item: dict[str, Any]) -> float:
+    raw_ts = item.get("timestamp_utc")
+    if isinstance(raw_ts, str) and raw_ts:
+        parsed = dt_util.parse_datetime(raw_ts)
+        if parsed is not None:
+            return parsed.timestamp()
+    return 0.0
+
+
+def resolve_active_timelapse_rel_path(
+    hass: HomeAssistant,
+    *,
+    growbox: str | None = None,
+    entity_id: str | None = None,
+) -> str | None:
+    """Return the relative export path of the active run's ``timelapse.gif``, if resolved."""
+    entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
+    if entry is None:
+        return None
+    gb_name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    gb_slug = slugify(gb_name) or "growbox"
+    cur_run_slug = slugify(entry.runtime_data.coordinator.stored_state.current_run_id) or "run"
+    return f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{cur_run_slug}/timelapse.gif"
 
 
 def build_journal_response(

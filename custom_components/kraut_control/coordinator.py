@@ -1042,6 +1042,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
         snapshot_path: str | None = None
         snapshot_status: str | None = None
+        captured_record: RunSnapshotRecord | None = None
+        expected_run_id = self.stored_state.current_run_id
 
         if attach_snapshot:
             camera_id = _opt_str(self.entry.options.get(CONF_TENT_CAMERA))
@@ -1071,7 +1073,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                         growbox_name=str(
                             self.entry.data.get(CONF_NAME, self.entry.title or DEFAULT_NAME)
                         ),
-                        run_id=self.stored_state.current_run_id,
+                        run_id=expected_run_id,
                         run_day=run_day,
                         phase=self.stored_state.active_phase.value,
                         phase_day=phase_day,
@@ -1082,33 +1084,57 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                         leaf_vpd_kpa=vpd_kpa,
                     )
                     if rec is not None:
-                        self.stored_state.append_run_snapshot(rec)
+                        captured_record = rec
                         snapshot_path = rec.file_path
                         snapshot_status = "captured"
                     else:
                         snapshot_status = "capture_failed"
-        elif use_latest_snapshot:
-            if self.stored_state.current_run_snapshots:
-                snapshot_path = self.stored_state.current_run_snapshots[-1].file_path
-                snapshot_status = "reused_latest"
-            else:
-                snapshot_status = "no_snapshot_available"
 
-        entry = RunJournalEntry(
-            entry_id=secrets.token_hex(6),
-            timestamp_utc=now_utc,
-            run_day=run_day,
-            phase=self.stored_state.active_phase.value,
-            phase_day=phase_day,
-            category=safe_category,
-            text=clean_text,
-            canopy_temp_c=round(temp_c, 2) if temp_c is not None else None,
-            canopy_rh_pct=round(rh_pct, 1) if rh_pct is not None else None,
-            leaf_vpd_kpa=round(vpd_kpa, 2) if vpd_kpa is not None else None,
-            snapshot_path=snapshot_path,
-        )
-        self.stored_state.append_journal_entry(entry)
-        await self.store.async_save(self.stored_state)
+        async with self._tick_lock:
+            run_changed = self.stored_state.current_run_id != expected_run_id
+            if run_changed:
+                cur_counters = self.stored_state.counters
+                run_day = (
+                    max(
+                        1, int((now_utc - cur_counters.run_started_at).total_seconds() // 86400) + 1
+                    )
+                    if cur_counters.run_started_at is not None
+                    else 1
+                )
+                phase_day = (
+                    max(
+                        1,
+                        int((now_utc - cur_counters.phase_started_at).total_seconds() // 86400) + 1,
+                    )
+                    if cur_counters.phase_started_at is not None
+                    else 1
+                )
+                snapshot_path = None
+                captured_record = None
+            elif captured_record is not None:
+                self.stored_state.append_run_snapshot(captured_record)
+            elif use_latest_snapshot:
+                if self.stored_state.current_run_snapshots:
+                    snapshot_path = self.stored_state.current_run_snapshots[-1].file_path
+                    snapshot_status = "reused_latest"
+                else:
+                    snapshot_status = "no_snapshot_available"
+
+            entry = RunJournalEntry(
+                entry_id=secrets.token_hex(6),
+                timestamp_utc=now_utc,
+                run_day=run_day,
+                phase=self.stored_state.active_phase.value,
+                phase_day=phase_day,
+                category=safe_category,
+                text=clean_text,
+                canopy_temp_c=round(temp_c, 2) if temp_c is not None else None,
+                canopy_rh_pct=round(rh_pct, 1) if rh_pct is not None else None,
+                leaf_vpd_kpa=round(vpd_kpa, 2) if vpd_kpa is not None else None,
+                snapshot_path=snapshot_path,
+            )
+            self.stored_state.append_journal_entry(entry)
+            await self.store.async_save(self.stored_state)
         self._emit_lifecycle_activity(
             kind="journal_entry",
             reason_key=safe_category,

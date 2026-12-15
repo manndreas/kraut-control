@@ -24,6 +24,7 @@ from ..const import (
     DASHBOARD_URL_PATH,
     DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
     DOMAIN,
+    EXPORT_DIR_NAME,
     FRONTEND_FIELD_GUIDE_LOCALE_URL,
     FRONTEND_FIELD_GUIDE_STATIC_URL,
     FRONTEND_STATIC_URL,
@@ -50,6 +51,7 @@ from .widgets import (
     build_actuator_overview_response,
     build_journal_response,
     build_light_cycle_response,
+    resolve_active_timelapse_rel_path,
 )
 
 __all__ = [
@@ -496,20 +498,36 @@ def _ws_handle_actuator_overview(
     )
 
 
-@callback
-def _ws_handle_journal(
+def _file_exists(path: Path) -> bool:
+    return path.is_file()
+
+
+@websocket_api.async_response
+async def _ws_handle_journal(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
     """Serve grow-journal entries, phase milestones, and authenticated photo URLs."""
+    growbox = _clean_opt_str(msg.get("growbox"))
+    entity_id = _clean_opt_str(msg.get("entity_id"))
+    active_tl_exists = False
+    rel_path = resolve_active_timelapse_rel_path(
+        hass,
+        growbox=growbox,
+        entity_id=entity_id,
+    )
+    if rel_path is not None:
+        tl_file = Path(hass.config.path(EXPORT_DIR_NAME, rel_path))
+        active_tl_exists = await hass.async_add_executor_job(_file_exists, tl_file)
     connection.send_result(
         msg["id"],
         build_journal_response(
             hass,
             language=_clean_opt_str(msg.get("language")),
-            growbox=_clean_opt_str(msg.get("growbox")),
-            entity_id=_clean_opt_str(msg.get("entity_id")),
+            growbox=growbox,
+            entity_id=entity_id,
             run_id=_clean_opt_str(msg.get("run_id")),
+            active_timelapse_exists=active_tl_exists,
         ),
     )

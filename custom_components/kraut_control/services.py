@@ -338,7 +338,7 @@ async def _handle_export_run_data(hass: HomeAssistant, call: ServiceCall) -> Ser
                 coord.stored_state,
                 run_selection=run_selection,
                 include_statistics=include_stats,
-                include_timelapse=include_timelapse,
+                include_timelapse=include_timelapse and save_to_file,
             )
         except KeyError as err:
             raise ServiceValidationError(
