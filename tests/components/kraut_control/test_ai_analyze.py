@@ -1150,7 +1150,9 @@ async def test_ap_r2_ai_privacy_dark_attachment_guard_caps_and_prompt_hardening(
         return_response=True,
     )
     assert isinstance(resp_dark, dict)
-    assert "camera" not in resp_dark["included_sections"]
+    included = resp_dark["included_sections"]
+    assert isinstance(included, list)
+    assert "camera" not in included
 
     # 4) Ephemeral MediaSource enforces per-user cap, global cap, TTL timer, and unload cleanup
     clear_ephemeral_ai_photos(hass)

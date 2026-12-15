@@ -1550,6 +1550,7 @@ async def test_climate_advisor_off_single_temp_bounds_and_advisor_inspection_gua
 
 async def test_honest_dli_dimmer_gating_friendly_overrides_and_fault_summary(
     hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify DLI & dimmer gating, calibrated nominal PPFD, friendly override names, and fault summary."""
     from datetime import UTC, datetime
@@ -1563,6 +1564,9 @@ async def test_honest_dli_dimmer_gating_friendly_overrides_and_fault_summary(
         CONF_PPFD_SENSOR,
         SECTION_POWER_AND_LUX,
     )
+
+    # Freeze during the 00:00-18:00 local photoperiod window (US/Pacific in HA test harness)
+    freezer.move_to("2026-06-15T18:00:00Z")
 
     hass.states.async_set("sensor.ap2_t", "24.5")
     hass.states.async_set("sensor.ap2_h", "46.0")
