@@ -235,7 +235,8 @@ def format_export_markdown(growbox_exports: list[dict[str, Any]]) -> str:
                 dry_kwh = run.get("drying_energy_kwh")
                 dry_extra = f" ({dry_kwh} kWh)" if dry_kwh is not None else ""
                 lines.append(f"| Drying | {run['drying_days']} days{dry_extra} |")
-            lines.append(f"| Energy | {run.get('total_energy_kwh', 0.0)} kWh |")
+            if run.get("total_energy_kwh") is not None:
+                lines.append(f"| Energy | {run['total_energy_kwh']} kWh |")
             if run.get("estimated_cost") is not None:
                 curr = run.get("currency") or ""
                 lines.append(f"| Estimated cost | {run['estimated_cost']} {curr}".rstrip() + " |")
@@ -250,11 +251,12 @@ def format_export_markdown(growbox_exports: list[dict[str, Any]]) -> str:
                 lines.append("| Phase | Started | Ended | Days | Recipe |")
                 lines.append("| --- | --- | --- | --- | --- |")
                 for ph in phases:
+                    recipe_cell = _md_table_cell(ph.get("custom_recipe_name"))
                     lines.append(
                         f"| `{ph['phase']}` | `{ph.get('started_at') or ''}` | "
                         f"`{ph.get('ended_at') or 'active'}` | "
                         f"{ph.get('duration_days') if ph.get('duration_days') is not None else ''} | "
-                        f"{ph.get('custom_recipe_name') or ''} |"
+                        f"{recipe_cell} |"
                     )
                 lines.append("")
 
@@ -462,11 +464,20 @@ def format_export_csv(growbox_exports: list[dict[str, Any]]) -> str:
     return buf.getvalue()
 
 
+def _md_table_cell(value: Any) -> str:
+    """Escape pipes and line breaks for safe Markdown table cells."""
+    if not value:
+        return ""
+    return " ".join(str(value).splitlines()).replace("|", "\\|").strip()
+
+
 def _csv_safe_text(value: Any) -> str:
     """Neutralize leading spreadsheet formula characters (CSV formula injection)."""
     text = str(value) if value is not None else ""
-    stripped = text.lstrip(" ")
-    if stripped and stripped[0] in ("=", "+", "-", "@", "\t", "\r"):
+    if not text:
+        return text
+    stripped = text.lstrip()
+    if text[0] in ("\t", "\r", "\n") or (stripped and stripped[0] in ("=", "+", "-", "@", "|")):
         return f"'{text}"
     return text
 

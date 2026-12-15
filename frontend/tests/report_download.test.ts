@@ -128,6 +128,29 @@ test("report download helpers and Lit card build filenames, serialize formats, a
     await settle(dlCard);
     assert.ok(dlCard.shadowRoot?.textContent?.includes("Heruntergeladen:"));
     dlCard.remove();
+
+    // Verify config.language overrides hass.locale.language & found:false does not WS-storm
+    let phaseTipCalls = 0;
+    const dlEn = origCreateEl(
+      "kraut-control-report-download-card",
+    ) as InstanceType<typeof KrautControlReportDownloadCard>;
+    document.body.appendChild(dlEn);
+    dlEn.setConfig({ growbox: "Missing Tent", language: "en" });
+    const missingHass = {
+      locale: { language: "de" },
+      callWS: async <T = unknown>(): Promise<T> => {
+        phaseTipCalls += 1;
+        return { found: false } as T;
+      },
+    };
+    dlEn.hass = missingHass;
+    await settle(dlEn);
+    dlEn.hass = { ...missingHass };
+    dlEn.hass = { ...missingHass };
+    await settle(dlEn);
+    assert.equal(phaseTipCalls, 1);
+    assert.ok(dlEn.shadowRoot?.textContent?.includes("Download Grow Report"));
+    dlEn.remove();
   } finally {
     URL.createObjectURL = origCreateObj;
     URL.revokeObjectURL = origRevoke;

@@ -161,16 +161,19 @@ export function formatCountdownMinutes(totalMinutes: number): string {
 export function computeLiveLocalMinutes(
   data: LightCyclePayload,
   nowMs: number,
+  fetchedAtMs?: number | null,
 ): number {
   const baseMin = data.server_local_minutes ?? 0;
-  if (!data.server_now_utc) {
+  const anchorMs =
+    typeof fetchedAtMs === "number" && Number.isFinite(fetchedAtMs)
+      ? fetchedAtMs
+      : data.server_now_utc
+        ? Date.parse(data.server_now_utc)
+        : Number.NaN;
+  if (!Number.isFinite(anchorMs)) {
     return ((baseMin % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
   }
-  const serverMs = Date.parse(data.server_now_utc);
-  if (!Number.isFinite(serverMs)) {
-    return ((baseMin % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
-  }
-  const elapsedMin = Math.max(0, (nowMs - serverMs) / 60000);
+  const elapsedMin = Math.max(0, (nowMs - anchorMs) / 60000);
   return (
     (((baseMin + elapsedMin) % MINUTES_PER_DAY) + MINUTES_PER_DAY) %
     MINUTES_PER_DAY
@@ -265,10 +268,14 @@ export class KrautControlLightCycleCard extends LitElement {
       font-weight: 600;
     }
     .lc-phase-pill.is-day {
-      color: var(--warning-color, #d97706);
+      color: color-mix(in srgb, var(--warning-color, #d97706) 72%, var(--primary-text-color));
     }
     .lc-phase-pill.is-dark {
-      color: var(--info-color, #5c6bc0);
+      color: color-mix(in srgb, var(--info-color, #5c6bc0) 68%, var(--primary-text-color));
+    }
+    :focus-visible {
+      outline: 2px solid var(--primary-color, #03a9f4);
+      outline-offset: 2px;
     }
     .lc-countdown {
       color: var(--secondary-text-color);
@@ -386,6 +393,8 @@ export class KrautControlLightCycleCard extends LitElement {
   private _hass: HomeAssistant | null = null;
   private _lastFetchKey = "";
   private _fetchSeq = 0;
+  private _retryAfterMs = 0;
+  private _fetchedAtMs: number | null = null;
   private _timerId: ReturnType<typeof setInterval> | null = null;
 
   declare private _config: LightCycleCardConfig;
@@ -431,6 +440,7 @@ export class KrautControlLightCycleCard extends LitElement {
   setConfig(config: LightCycleCardConfig): void {
     this._config = config || {};
     this._lastFetchKey = "";
+    this._retryAfterMs = 0;
     if (this._hass) {
       void this._maybeRefresh();
     }
@@ -438,7 +448,6 @@ export class KrautControlLightCycleCard extends LitElement {
 
   set hass(hass: HomeAssistant | null) {
     this._hass = hass;
-    this._nowMs = Date.now();
     if (hass) {
       void this._maybeRefresh();
     }
@@ -490,7 +499,12 @@ export class KrautControlLightCycleCard extends LitElement {
   private async _maybeRefresh(): Promise<void> {
     if (!this._hass || typeof this._hass.callWS !== "function") return;
     const nextKey = this._computeWatchKey();
-    if (nextKey === this._lastFetchKey && this._data !== null) return;
+    if (
+      nextKey === this._lastFetchKey &&
+      (this._data !== null || this._loading || Date.now() < this._retryAfterMs)
+    ) {
+      return;
+    }
     this._lastFetchKey = nextKey;
 
     const seq = ++this._fetchSeq;
@@ -510,11 +524,15 @@ export class KrautControlLightCycleCard extends LitElement {
       const payload = await this._hass.callWS<LightCyclePayload>(wsMsg);
       if (seq !== this._fetchSeq) return;
       this._data = payload;
-      this._nowMs = Date.now();
+      const arrivedMs = Date.now();
+      this._fetchedAtMs = arrivedMs;
+      this._nowMs = arrivedMs;
+      this._retryAfterMs = 0;
       this._lastFetchKey = this._computeWatchKey();
     } catch (err) {
       if (seq !== this._fetchSeq) return;
       this._error = err instanceof Error ? err.message : String(err);
+      this._retryAfterMs = Date.now() + 15000;
     } finally {
       if (seq === this._fetchSeq) {
         this._loading = false;
@@ -701,7 +719,7 @@ export class KrautControlLightCycleCard extends LitElement {
     const showHeader = this._config.show_header !== false;
     const mode = d.mode ?? "normal";
     const geom = computeLightCycleGeometry(d);
-    const liveMin = computeLiveLocalMinutes(d, this._nowMs);
+    const liveMin = computeLiveLocalMinutes(d, this._nowMs, this._fetchedAtMs);
     const ratio = formatRatio(d.hours_on ?? 0, d.hours_off ?? 24);
     const remainMin = computeMinutesUntilTransition(d, this._nowMs);
 
@@ -754,10 +772,16 @@ export class KrautControlLightCycleCard extends LitElement {
       }
     }
 
+    const sunriseMin = Math.round(d.sunrise_ramp_minutes ?? 0);
+    const sunsetMin = Math.round(d.sunset_ramp_minutes ?? 0);
     const hasRamps =
       mode === "normal" &&
       Boolean(d.is_dimmable) &&
-      ((d.sunrise_ramp_minutes ?? 0) > 0 || (d.sunset_ramp_minutes ?? 0) > 0);
+      (sunriseMin > 0 || sunsetMin > 0);
+    const rampDurationText =
+      sunriseMin > 0 && sunsetMin > 0 && sunriseMin !== sunsetMin
+        ? `${sunriseMin} / ${sunsetMin} min`
+        : `${sunriseMin > 0 ? sunriseMin : sunsetMin} min`;
     const hasPurge = mode === "normal" && (d.pre_dark_purge_minutes ?? 0) > 0;
 
     return html`
@@ -808,7 +832,7 @@ export class KrautControlLightCycleCard extends LitElement {
             ? html`
                 <span class="lc-chip">
                   ${this._lbl("ramp_label", "Sunrise/Sunset ramp")}:
-                  ${Math.round(d.sunrise_ramp_minutes ?? 0)} min
+                  ${rampDurationText}
                 </span>
               `
             : nothing}

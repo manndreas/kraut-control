@@ -684,8 +684,7 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
         CONF_ROOM_NAME: "invalid_name",
         CONF_ROOM_TEMP_SENSORS: "sensors_required",
         CONF_ROOM_HUMIDITY_SENSORS: "sensors_required",
-        CONF_MAX_ROOM_TEMP_C: "invalid_range",
-        CONF_MAX_ROOM_VENTILATION_PCT: "invalid_range",
+        "base": "invalid_range",
     }
 
     sb_step = await hass.config_entries.subentries.async_configure(
@@ -839,8 +838,7 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
     )
     bad_rec_errors = bad_rec.get("errors")
     assert bad_rec_errors is not None
-    assert bad_rec_errors[CONF_MAX_ROOM_TEMP_C] == "invalid_range"
-    assert bad_rec_errors[CONF_MAX_ROOM_VENTILATION_PCT] == "invalid_range"
+    assert bad_rec_errors["base"] == "invalid_range"
 
     ok_rec = await hass.config_entries.subentries.async_configure(
         str(reconf["flow_id"]),
@@ -966,9 +964,25 @@ async def test_irrigation_recipe_and_curing_subentries(hass: HomeAssistant) -> N
     assert irr_bad.get("errors") == {
         CONF_ZONE_NAME: "invalid_name",
         CONF_SOIL_MOISTURE_SENSOR: "moisture_sensor_required",
-        CONF_MAX_PULSE_WATCHDOG_SECONDS: "watchdog_below_pulse",
-        CONF_DAILY_MAX_SECONDS: "daily_cap_below_pulse",
+        "base": "watchdog_below_pulse",
     }
+    irr_bad_daily = await hass.config_entries.subentries.async_configure(
+        str(irr_init["flow_id"]),
+        {
+            CONF_ZONE_NAME: "Pot 1",
+            CONF_IRRIGATION_ACTUATOR: "valve.pot1",
+            CONF_SUBSTRATE_TYPE: "coco_rockwool",
+            CONF_IRRIGATION_MODE: IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+            CONF_SOIL_MOISTURE_SENSOR: "sensor.pot1_vwc",
+            SECTION_IRRIGATION_SCHEDULE: {
+                CONF_INTERVAL_HOURS: 24,
+                CONF_PULSE_SECONDS: 40,
+                CONF_MAX_PULSE_WATCHDOG_SECONDS: 60,
+                CONF_DAILY_MAX_SECONDS: 30,
+            },
+        },
+    )
+    assert irr_bad_daily.get("errors") == {"base": "daily_cap_below_pulse"}
 
     irr_ok = await hass.config_entries.subentries.async_configure(
         str(irr_init["flow_id"]),
@@ -1047,10 +1061,7 @@ async def test_irrigation_recipe_and_curing_subentries(hass: HomeAssistant) -> N
     )
     assert rec_bad.get("errors") == {
         CONF_RECIPE_NAME: "invalid_name",
-        CONF_DAY_TEMP_HIGH_C: "min_above_max",
-        CONF_NIGHT_TEMP_HIGH_C: "min_above_max",
-        CONF_TARGET_RH_HIGH_PCT: "min_above_max",
-        CONF_TARGET_VPD_HIGH_KPA: "min_above_max",
+        "base": "min_above_max",
     }
 
     rec_ok = await hass.config_entries.subentries.async_configure(

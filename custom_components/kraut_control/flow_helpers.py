@@ -492,6 +492,13 @@ def build_options_tuning_schema(
             )
         )
         != DEFAULT_AUTO_EXPORT_ON_FINISH
+        or str(
+            dash_defaults.get(
+                CONF_AUTO_EXPORT_FORMAT,
+                DEFAULT_AUTO_EXPORT_FORMAT,
+            )
+        )
+        != DEFAULT_AUTO_EXPORT_FORMAT
     )
 
     fields: dict[Any, Any] = {

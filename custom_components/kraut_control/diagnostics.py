@@ -15,6 +15,7 @@ from .models import KrautControlConfigEntry, KrautControlRuntimeData
 
 TO_REDACT: set[str] = {
     CONF_OUTDOOR_WEATHER_ENTITY,
+    "camera_stream_url",
     "latitude",
     "longitude",
 }

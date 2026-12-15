@@ -26,7 +26,6 @@ from homeassistant.const import (
     UnitOfTime,
 )
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import (
@@ -58,10 +57,12 @@ from .engine import (
     IrrigationZoneStatus,
     LungRoomStatus,
     ZoneKind,
+    evaluate_photoperiod_window,
     evaluate_ventilation_feasibility,
 )
 from .entity import KrautControlEntity
 from .i18n import normalize_language, t_or
+from .identifiers import friendly_entity_name, strip_actuator_role_prefix
 from .models import KrautControlConfigEntry
 
 PARALLEL_UPDATES = 0
@@ -112,7 +113,13 @@ def _next_light_transition_attributes(data: GrowboxCoordinatorData) -> Mapping[s
     elif targets.hours_on >= 24.0:
         next_state = "continuous_light"
     else:
-        next_state = "off" if data.result.is_lights_on else "on"
+        photo_win = evaluate_photoperiod_window(
+            data.snapshot.local_time,
+            lights_on_time=data.snapshot.config.lights_on_time,
+            hours_on=targets.hours_on,
+            lock_light_off=targets.lock_light_off,
+        )
+        next_state = "off" if photo_win.is_lights_on else "on"
     return {
         "next_state": next_state,
         "hours_on": targets.hours_on,
@@ -136,20 +143,6 @@ def _dli_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
         "source": "estimated",
         "nominal_ppfd_umol": _calibrated_nominal_ppfd(coord),
     }
-
-
-def _friendly_entity_name(hass: HomeAssistant, entity_id: str) -> str:
-    state = hass.states.get(entity_id)
-    if state is not None:
-        friendly = state.attributes.get("friendly_name")
-        if isinstance(friendly, str) and friendly.strip():
-            return friendly.strip()
-    reg_entry = er.async_get(hass).async_get(entity_id)
-    if reg_entry is not None:
-        label = reg_entry.name or reg_entry.original_name
-        if isinstance(label, str) and label.strip():
-            return label.strip()
-    return entity_id
 
 
 def _has_akf(coord: KrautControlCoordinator) -> bool:
@@ -176,15 +169,21 @@ def _status_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any
     maint_active = maint_until is not None and maint_until > now
     insp_until = data.snapshot.inspection_light_until
     insp_active = insp_until is not None and insp_until > now
-    held_actuators = [
-        a.actuator_id
-        for a in data.snapshot.actuators
-        if a.manual_hold_until is not None and a.manual_hold_until > now
-    ]
+    held_actuators: list[str] = []
+    for a in data.snapshot.actuators:
+        if a.manual_hold_until is not None and a.manual_hold_until > now:
+            eid = strip_actuator_role_prefix(a.actuator_id)
+            if eid not in held_actuators:
+                held_actuators.append(eid)
     for room_act_id, room_until in sorted(data.room_manual_holds.items()):
         if room_until > now and room_act_id not in held_actuators:
             held_actuators.append(room_act_id)
-    excluded_actuators = [a.actuator_id for a in data.snapshot.actuators if a.excluded]
+    excluded_actuators: list[str] = []
+    for a in data.snapshot.actuators:
+        if a.excluded:
+            eid = strip_actuator_role_prefix(a.actuator_id)
+            if eid not in excluded_actuators:
+                excluded_actuators.append(eid)
     for room_act_id in sorted(data.room_exclusions):
         if room_act_id not in excluded_actuators:
             excluded_actuators.append(room_act_id)
@@ -204,11 +203,11 @@ def _status_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any
         ),
         "manual_override_active": bool(held_actuators),
         "manual_override_actuators": held_actuators,
-        "manual_override_names": [_friendly_entity_name(coord.hass, eid) for eid in held_actuators],
+        "manual_override_names": [friendly_entity_name(coord.hass, eid) for eid in held_actuators],
         "excluded_actuators_count": len(excluded_actuators),
         "excluded_actuators": excluded_actuators,
         "excluded_actuator_names": [
-            _friendly_entity_name(coord.hass, eid) for eid in excluded_actuators
+            friendly_entity_name(coord.hass, eid) for eid in excluded_actuators
         ],
         "safety_events": [ev.code for ev in data.result.safety_events],
     }

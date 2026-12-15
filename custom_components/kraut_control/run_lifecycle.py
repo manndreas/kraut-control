@@ -364,6 +364,14 @@ def apply_start_new_run(
         archived_summary = enrich_latest_run_with_drying(state, now=now)
         should_increment_counter = True
     elif state.active_phase is GrowthPhase.CURING and already_archived:
+        latest = state.last_run_summary or state.run_history[-1]
+        if state.current_run_journal:
+            merged_journal = (*latest.journal, *state.current_run_journal)[
+                -MAX_JOURNAL_ENTRIES_PER_RUN:
+            ]
+            latest = replace(latest, journal=merged_journal)
+            state.update_latest_archived_run(latest)
+        archived_summary = latest
         should_increment_counter = True
     elif (
         was_post_harvest

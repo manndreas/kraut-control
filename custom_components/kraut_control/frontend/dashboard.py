@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, Final
 
 from homeassistant.config_entries import ConfigEntryState
@@ -63,7 +66,6 @@ from ..const import (
     SERVICE_START_NEW_RUN,
 )
 from ..engine.models import ControllerStatus, GeneticsType, SubstrateType
-from ..engine.profiles import resolve_effective_targets
 from ..i18n import available_locales, format_band, normalize_language, t_section
 from ..identifiers import config_entry_unique_id, entity_unique_id
 from ..models import KrautControlConfigEntry
@@ -138,20 +140,7 @@ def _entry_curing_burps(entry: KrautControlConfigEntry) -> list[tuple[str, float
 
 
 def _entry_effective_targets(entry: KrautControlConfigEntry) -> Any:
-    coord = entry.runtime_data.coordinator
-    if coord.data is not None:
-        return coord.data.snapshot.targets
-    return resolve_effective_targets(
-        coord.stored_state.active_phase,
-        genetics=_entry_genetics(entry),
-        autoflower_hours_on=float(
-            entry.options.get(CONF_AUTOFLOWER_HOURS_ON, DEFAULT_AUTOFLOWER_HOURS_ON)
-        ),
-        carbon_filter_installed=bool(
-            entry.data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)
-        ),
-        propagation_dome_used=bool(entry.options.get(CONF_PROPAGATION_DOME_USED, False)),
-    )
+    return entry.runtime_data.coordinator.effective_targets()
 
 
 def _entry_guide_deviations(entry: KrautControlConfigEntry) -> list[dict[str, str]]:
@@ -575,52 +564,53 @@ def build_dashboard_config(
     )
 
     views: list[dict[str, Any]] = []
-    if len(loaded_entries) >= 2:
-        views.append(
-            _build_multi_tent_overview_view(
-                entity_reg,
-                loaded_entries,
-                entry_paths=entry_paths,
-                labels=labels,
-            )
-        )
-
-    shared_room_status_eids = _build_shared_room_status_eids(entity_reg, loaded_entries)
-
-    for entry in loaded_entries:
-        views.append(
-            _build_growbox_view(
-                entity_reg,
-                entry,
-                view_path=entry_paths[entry.entry_id],
-                labels=labels,
-                language=resolved_lang,
-                shared_room_status_eids=shared_room_status_eids,
-            )
-        )
-
-    if has_lung_rooms:
-        views.append(
-            _build_lung_rooms_view(
-                entity_reg,
-                loaded_entries,
-                labels=labels,
-                shared_room_status_eids=shared_room_status_eids,
-            )
-        )
-
-    if show_guide_tab:
-        guide_entries = [e for e in loaded_entries if _show_field_guide_for_entry(e)]
-        views.append(
-            build_field_guide_view(
-                **_build_field_guide_kwargs(
-                    hass,
+    with _scoped_entity_registry_cache():
+        if len(loaded_entries) >= 2:
+            views.append(
+                _build_multi_tent_overview_view(
                     entity_reg,
-                    guide_entries,
-                    language=resolved_lang,
+                    loaded_entries,
+                    entry_paths=entry_paths,
+                    labels=labels,
                 )
             )
-        )
+
+        shared_room_status_eids = _build_shared_room_status_eids(entity_reg, loaded_entries)
+
+        for entry in loaded_entries:
+            views.append(
+                _build_growbox_view(
+                    entity_reg,
+                    entry,
+                    view_path=entry_paths[entry.entry_id],
+                    labels=labels,
+                    language=resolved_lang,
+                    shared_room_status_eids=shared_room_status_eids,
+                )
+            )
+
+        if has_lung_rooms:
+            views.append(
+                _build_lung_rooms_view(
+                    entity_reg,
+                    loaded_entries,
+                    labels=labels,
+                    shared_room_status_eids=shared_room_status_eids,
+                )
+            )
+
+        if show_guide_tab:
+            guide_entries = [e for e in loaded_entries if _show_field_guide_for_entry(e)]
+            views.append(
+                build_field_guide_view(
+                    **_build_field_guide_kwargs(
+                        hass,
+                        entity_reg,
+                        guide_entries,
+                        language=resolved_lang,
+                    )
+                )
+            )
 
     return {
         "title": "KrautControl",
@@ -656,14 +646,15 @@ def build_field_guide_payload(
         ordered.remove(matched)
         ordered.insert(0, matched)
     entity_reg = er.async_get(hass)
-    return build_field_guide_card_config(
-        **_build_field_guide_kwargs(
-            hass,
-            entity_reg,
-            ordered,
-            language=resolved_lang,
+    with _scoped_entity_registry_cache():
+        return build_field_guide_card_config(
+            **_build_field_guide_kwargs(
+                hass,
+                entity_reg,
+                ordered,
+                language=resolved_lang,
+            )
         )
-    )
 
 
 def build_phase_tip_response(
@@ -890,17 +881,39 @@ def build_section_config(
                     or slugify(str(lr.data.get(CONF_ROOM_NAME, lr.title))) == room_slug
                 )
             ]
-            if matched_room:
-                target_entries = matched_room
+            if not matched_room:
+                return _fallback_grid_section(
+                    labels["strategy_growbox_not_found"].format(growbox=room.strip())
+                )
+            target_entries = matched_room
         elif growbox and (gb_entry := _resolve_entry(lung_entries, growbox)) is not None:
-            target_entries = [gb_entry]
-        lung_view = _build_lung_rooms_view(
-            entity_reg,
-            target_entries,
-            labels=labels,
-            shared_room_status_eids=shared_room_status_eids,
-        )
-        return dict(lung_view["sections"][0])
+            gb_room_key = gb_entry.runtime_data.coordinator.room_key
+            target_entries = [
+                e
+                for e in lung_entries
+                if gb_room_key is None or e.runtime_data.coordinator.room_key == gb_room_key
+            ]
+        else:
+            first_room_key = lung_entries[0].runtime_data.coordinator.room_key
+            target_entries = [
+                e
+                for e in lung_entries
+                if first_room_key is None or e.runtime_data.coordinator.room_key == first_room_key
+            ]
+        with _scoped_entity_registry_cache():
+            lung_view = _build_lung_rooms_view(
+                entity_reg,
+                target_entries,
+                labels=labels,
+                shared_room_status_eids=shared_room_status_eids,
+            )
+        merged_cards: list[dict[str, Any]] = []
+        for sec in lung_view["sections"]:
+            cards = list(sec.get("cards") or ())
+            if any(c.get("type") == "logbook" for c in cards):
+                continue
+            merged_cards.extend(cards)
+        return {"type": "grid", "cards": merged_cards}
 
     entry = _resolve_entry(loaded_entries, growbox)
     if entry is None:
@@ -963,6 +976,20 @@ def export_dashboard_yaml(hass: HomeAssistant) -> str:
     return yaml_dump(config)
 
 
+_ENTITY_REG_CACHE: ContextVar[dict[tuple[int, str], dict[str, er.RegistryEntry]] | None] = (
+    ContextVar("kraut_control_dashboard_er_cache", default=None)
+)
+
+
+@contextmanager
+def _scoped_entity_registry_cache() -> Iterator[None]:
+    token = _ENTITY_REG_CACHE.set({})
+    try:
+        yield
+    finally:
+        _ENTITY_REG_CACHE.reset(token)
+
+
 def _lookup_entity_entry(
     entity_reg: er.EntityRegistry,
     entry_id: str,
@@ -971,6 +998,18 @@ def _lookup_entity_entry(
     subentry_id: str | None = None,
 ) -> er.RegistryEntry | None:
     uid = entity_unique_id(entry_id, key, subentry_id=subentry_id)
+    cache = _ENTITY_REG_CACHE.get()
+    if cache is not None:
+        cache_key = (id(entity_reg), entry_id)
+        by_uid = cache.get(cache_key)
+        if by_uid is None:
+            by_uid = {
+                item.unique_id: item
+                for item in er.async_entries_for_config_entry(entity_reg, entry_id)
+                if item.disabled_by is None
+            }
+            cache[cache_key] = by_uid
+        return by_uid.get(uid)
     for item in er.async_entries_for_config_entry(entity_reg, entry_id):
         if item.unique_id == uid and item.disabled_by is None:
             return item

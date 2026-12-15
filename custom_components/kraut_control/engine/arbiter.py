@@ -355,6 +355,7 @@ def arbitrate_lung_room(
         min(d.max_room_rh_pct for d in rh_source) if rh_source else DEFAULT_LUNG_ROOM_MAX_RH_PCT
     )
     window_open = any(d.window_open for d in demands)
+    quiet_any_active = any(d.quiet_hours_active for d in rh_source)
 
     if not active:
         return LungRoomArbitrationResult(
@@ -364,6 +365,7 @@ def arbitrate_lung_room(
             effective_max_room_rh_pct=effective_max_rh,
             window_open_paused=window_open,
             transient_ventilation_throttled=False,
+            quiet_hours_active=quiet_any_active,
             commands=(),
             status=(LungRoomStatus.PAUSED_WINDOW_OPEN if window_open else LungRoomStatus.STANDBY),
         )
@@ -379,6 +381,7 @@ def arbitrate_lung_room(
             effective_max_room_rh_pct=effective_max_rh,
             window_open_paused=True,
             transient_ventilation_throttled=False,
+            quiet_hours_active=quiet_any_active,
             commands=_build_window_open_commands(targets),
             status=LungRoomStatus.PAUSED_WINDOW_OPEN,
         )
@@ -411,7 +414,9 @@ def arbitrate_lung_room(
         ):
             run_dehum = False
             dehum_quiet_paused = True
-        if run_hum:
+        if run_hum and not any(
+            d.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD) for d in hum_demands
+        ):
             run_hum = False
             hum_quiet_paused = True
         if run_cool and not any(

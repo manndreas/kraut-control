@@ -30,6 +30,7 @@ from .ai_advisor import (
 )
 from .const import (
     AI_SECTION_CAMERA,
+    AI_SECTION_ENERGY,
     AI_SECTION_STATISTICS,
     AI_UPLOAD_MAX_PHOTOS,
     AI_UPLOAD_MEDIA_SOURCE_PREFIX,
@@ -337,7 +338,7 @@ async def _handle_export_run_data(hass: HomeAssistant, call: ServiceCall) -> Ser
                 coord.stored_state,
                 run_selection=run_selection,
                 include_statistics=include_stats,
-                include_timelapse=include_timelapse,
+                include_timelapse=include_timelapse and save_to_file,
             )
         except KeyError as err:
             raise ServiceValidationError(
@@ -498,8 +499,19 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
                     include_statistics=True,
                     include_timelapse=False,
                 )
-                # Hardware capabilities are rendered via the selectable `hardware` section.
+                # Keep section opt-outs airtight: hardware, journal, snapshots, notes & energy
+                # are only sent when explicitly enabled via their dedicated AI sections.
                 gb_payload.pop("setup_advisor", None)
+                for run_item in gb_payload.get("runs") or ():
+                    if isinstance(run_item, dict):
+                        run_item.pop("journal", None)
+                        run_item.pop("snapshots", None)
+                        run_item.pop("timelapse_path", None)
+                        run_item.pop("notes", None)
+                        if AI_SECTION_ENERGY not in selected:
+                            run_item.pop("total_energy_kwh", None)
+                            run_item.pop("estimated_cost", None)
+                            run_item.pop("drying_energy_kwh", None)
                 statistics_md = format_export_markdown([gb_payload])
 
             # Strict dark-period camera guard: evaluate live photoperiod window (never stale tick)!
@@ -515,6 +527,15 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
             is_lights_on = coord.is_currently_lights_on() and bool(
                 coord.data is not None and coord.data.result.is_lights_on
             )
+            if not is_lights_on and any(
+                att["media_content_id"].lower().startswith("media-source://camera/")
+                for att in user_attachments
+            ):
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="dark_period_flowering_snapshot_blocked",
+                    translation_placeholders={"growbox": gb_name},
+                )
             camera_attached = False
             camera_skipped_reason: str | None = None
             attachments: list[dict[str, str]] = []
@@ -558,11 +579,15 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
                 svc_data,
                 blocking=True,
                 return_response=True,
+                context=call.context,
             )
             raw_data = ai_resp.get("data") if isinstance(ai_resp, dict) else None
             analysis_text = (
                 str(raw_data).strip() if raw_data is not None else "No AI response returned."
             )
+            effective_sections = [
+                sec for sec in selected if sec != AI_SECTION_CAMERA or camera_attached
+            ]
             results.append(
                 {
                     "growbox": gb_name,
@@ -570,7 +595,7 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
                     "camera_attached": camera_attached,
                     "camera_skipped_reason": camera_skipped_reason,
                     "user_photos_attached": len(user_attachments),
-                    "included_sections": selected,
+                    "included_sections": effective_sections,
                     "analysis": analysis_text,
                 }
             )

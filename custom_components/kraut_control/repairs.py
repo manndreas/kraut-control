@@ -11,7 +11,6 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_ENTITY_ID, CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers import selector
 
@@ -67,7 +66,11 @@ from .const import (
 )
 from .engine import ControllerStatus, IrrigationZonePersistentState
 from .i18n import t
-from .identifiers import config_entry_unique_id
+from .identifiers import (
+    config_entry_unique_id,
+    friendly_entity_name,
+    strip_actuator_role_prefix,
+)
 from .store import KrautControlStore
 
 if TYPE_CHECKING:
@@ -371,6 +374,7 @@ def sync_coordinator_repairs(
                 power_fault_eids.append(light_eid)
         else:
             base_code, _, target_id = ev.code.partition(":")
+            resolved_target = strip_actuator_role_prefix(target_id) if target_id else ""
             if (
                 base_code
                 in (
@@ -379,13 +383,15 @@ def sync_coordinator_repairs(
                     "heater_no_power",
                     "cooler_no_power",
                 )
-                and target_id
-                and target_id not in power_fault_eids
+                and resolved_target
+                and resolved_target not in power_fault_eids
             ):
-                power_fault_eids.append(target_id)
-    for room_eid in data.room_power_fault_entities:
-        if room_eid not in power_fault_eids:
-            power_fault_eids.append(room_eid)
+                power_fault_eids.append(resolved_target)
+    if coordinator.is_primary_room_entry:
+        for room_eid in data.room_power_fault_entities:
+            resolved_room_eid = strip_actuator_role_prefix(room_eid)
+            if resolved_room_eid not in power_fault_eids:
+                power_fault_eids.append(resolved_room_eid)
     for act_eid in power_fault_eids:
         pf_issue_id = f"{ISSUE_ACTUATOR_POWER_FAULT_PREFIX}{entry.entry_id}_{act_eid}"
         active_issue_ids.add(pf_issue_id)
@@ -398,7 +404,7 @@ def sync_coordinator_repairs(
             translation_key="actuator_no_power",
             translation_placeholders={
                 "growbox": growbox_name,
-                "actuator": _friendly_entity_label(hass, act_eid),
+                "actuator": friendly_entity_name(hass, act_eid),
             },
             data={"entry_id": entry.entry_id, "entity_id": act_eid},
         )
@@ -412,20 +418,6 @@ def sync_coordinator_repairs(
             and issue_id not in active_issue_ids
         ):
             ir.async_delete_issue(hass, DOMAIN, issue_id)
-
-
-def _friendly_entity_label(hass: HomeAssistant, entity_id: str) -> str:
-    state = hass.states.get(entity_id)
-    if state is not None:
-        friendly = state.attributes.get("friendly_name")
-        if isinstance(friendly, str) and friendly.strip():
-            return friendly.strip()
-    reg_entry = er.async_get(hass).async_get(entity_id)
-    if reg_entry is not None:
-        label = reg_entry.name or reg_entry.original_name
-        if isinstance(label, str) and label.strip():
-            return label.strip()
-    return entity_id
 
 
 def _localize_lockout_reason(language: str | None, raw_reason: str) -> str:

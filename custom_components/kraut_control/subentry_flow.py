@@ -240,12 +240,10 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
                 errors[CONF_ROOM_HUMIDITY_SENSORS] = "sensors_required"
             if float(flat_input.get(CONF_MIN_ROOM_TEMP_C, 16.0)) >= float(
                 flat_input.get(CONF_MAX_ROOM_TEMP_C, 26.0)
-            ):
-                errors[CONF_MAX_ROOM_TEMP_C] = "invalid_range"
-            if float(flat_input.get(CONF_MIN_ROOM_VENTILATION_PCT, 0.0)) > float(
+            ) or float(flat_input.get(CONF_MIN_ROOM_VENTILATION_PCT, 0.0)) > float(
                 flat_input.get(CONF_MAX_ROOM_VENTILATION_PCT, 75.0)
             ):
-                errors[CONF_MAX_ROOM_VENTILATION_PCT] = "invalid_range"
+                errors["base"] = "invalid_range"
 
             if not errors:
                 cleaned = self._merge_lung_room_input({}, flat_input, room_name)
@@ -274,23 +272,23 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
         self._is_reconfigure = True
         errors: dict[str, str] = {}
 
+        merged_defaults: dict[str, Any] | None = None
         if user_input is not None:
             flat_input = _flatten_subentry_sections(user_input, _LUNG_ROOM_SECTIONS)
-            room_name = str(flat_input.get(CONF_ROOM_NAME, "")).strip()
+            merged_defaults = {**dict(subentry.data), **flat_input}
+            room_name = str(merged_defaults.get(CONF_ROOM_NAME, "")).strip()
             if not room_name:
                 errors[CONF_ROOM_NAME] = "invalid_name"
-            if not flat_input.get(CONF_ROOM_TEMP_SENSORS):
+            if not merged_defaults.get(CONF_ROOM_TEMP_SENSORS):
                 errors[CONF_ROOM_TEMP_SENSORS] = "sensors_required"
-            if not flat_input.get(CONF_ROOM_HUMIDITY_SENSORS):
+            if not merged_defaults.get(CONF_ROOM_HUMIDITY_SENSORS):
                 errors[CONF_ROOM_HUMIDITY_SENSORS] = "sensors_required"
-            if float(flat_input.get(CONF_MIN_ROOM_TEMP_C, 16.0)) >= float(
-                flat_input.get(CONF_MAX_ROOM_TEMP_C, 26.0)
+            if float(merged_defaults.get(CONF_MIN_ROOM_TEMP_C, 16.0)) >= float(
+                merged_defaults.get(CONF_MAX_ROOM_TEMP_C, 26.0)
+            ) or float(merged_defaults.get(CONF_MIN_ROOM_VENTILATION_PCT, 0.0)) > float(
+                merged_defaults.get(CONF_MAX_ROOM_VENTILATION_PCT, 75.0)
             ):
-                errors[CONF_MAX_ROOM_TEMP_C] = "invalid_range"
-            if float(flat_input.get(CONF_MIN_ROOM_VENTILATION_PCT, 0.0)) > float(
-                flat_input.get(CONF_MAX_ROOM_VENTILATION_PCT, 75.0)
-            ):
-                errors[CONF_MAX_ROOM_VENTILATION_PCT] = "invalid_range"
+                errors["base"] = "invalid_range"
 
             if not errors:
                 old_room_key = config_entry_unique_id(
@@ -316,7 +314,7 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
                     unique_id=_subentry_unique_id(SUBENTRY_TYPE_LUNG_ROOM, room_name),
                 )
 
-        defaults = user_input if user_input is not None else subentry.data
+        defaults = merged_defaults if merged_defaults is not None else subentry.data
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=build_lung_room_schema(defaults),
@@ -471,7 +469,9 @@ class IrrigationZoneSubentryFlow(ConfigSubentryFlow):
                 unique_id=_subentry_unique_id(SUBENTRY_TYPE_IRRIGATION_ZONE, zone_name),
             )
 
-        defaults = user_input if user_input is not None else subentry.data
+        defaults = (
+            {**dict(subentry.data), **flat_input} if flat_input is not None else subentry.data
+        )
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=build_irrigation_zone_schema(defaults),
@@ -539,7 +539,7 @@ class PhaseRecipeSubentryFlow(ConfigSubentryFlow):
                 unique_id=_subentry_unique_id(SUBENTRY_TYPE_PHASE_RECIPE, name),
             )
 
-        defaults = user_input if user_input is not None else subentry.data
+        defaults = flat_input if flat_input is not None else subentry.data
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=build_phase_recipe_schema(defaults),
@@ -755,9 +755,9 @@ def _validate_irrigation_zone(user_input: dict[str, Any]) -> dict[str, str]:
     watchdog = int(user_input.get(CONF_MAX_PULSE_WATCHDOG_SECONDS, 1))
     daily_cap = int(user_input.get(CONF_DAILY_MAX_SECONDS, 1))
     if watchdog < pulse:
-        errors[CONF_MAX_PULSE_WATCHDOG_SECONDS] = "watchdog_below_pulse"
-    if daily_cap < pulse:
-        errors[CONF_DAILY_MAX_SECONDS] = "daily_cap_below_pulse"
+        errors["base"] = "watchdog_below_pulse"
+    elif daily_cap < pulse:
+        errors["base"] = "daily_cap_below_pulse"
     return errors
 
 
@@ -765,12 +765,11 @@ def _validate_phase_recipe(user_input: dict[str, Any]) -> dict[str, str]:
     errors: dict[str, str] = {}
     if not str(user_input.get(CONF_RECIPE_NAME, "")).strip():
         errors[CONF_RECIPE_NAME] = "invalid_name"
-    if float(user_input[CONF_DAY_TEMP_LOW_C]) > float(user_input[CONF_DAY_TEMP_HIGH_C]):
-        errors[CONF_DAY_TEMP_HIGH_C] = "min_above_max"
-    if float(user_input[CONF_NIGHT_TEMP_LOW_C]) > float(user_input[CONF_NIGHT_TEMP_HIGH_C]):
-        errors[CONF_NIGHT_TEMP_HIGH_C] = "min_above_max"
-    if float(user_input[CONF_TARGET_RH_LOW_PCT]) > float(user_input[CONF_TARGET_RH_HIGH_PCT]):
-        errors[CONF_TARGET_RH_HIGH_PCT] = "min_above_max"
-    if float(user_input[CONF_TARGET_VPD_LOW_KPA]) > float(user_input[CONF_TARGET_VPD_HIGH_KPA]):
-        errors[CONF_TARGET_VPD_HIGH_KPA] = "min_above_max"
+    if (
+        float(user_input[CONF_DAY_TEMP_LOW_C]) > float(user_input[CONF_DAY_TEMP_HIGH_C])
+        or float(user_input[CONF_NIGHT_TEMP_LOW_C]) > float(user_input[CONF_NIGHT_TEMP_HIGH_C])
+        or float(user_input[CONF_TARGET_RH_LOW_PCT]) > float(user_input[CONF_TARGET_RH_HIGH_PCT])
+        or float(user_input[CONF_TARGET_VPD_LOW_KPA]) > float(user_input[CONF_TARGET_VPD_HIGH_KPA])
+    ):
+        errors["base"] = "min_above_max"
     return errors

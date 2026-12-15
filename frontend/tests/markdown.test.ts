@@ -73,3 +73,14 @@ test("renderSafeMarkdownHtml neutralizes raw HTML and unsafe URL schemes against
   assert.ok(html.includes("<code>&lt;b&gt;escaped&lt;/b&gt;</code>"));
   assert.equal(renderSafeMarkdownHtml("   "), "");
 });
+
+test("renderSafeMarkdownHtml preserves URLs containing __ and * inside href", () => {
+  const md = "[API Docs](https://example.com/a__b__c/*star*/path?x=1&y=2)";
+  const html = renderSafeMarkdownHtml(md);
+  assert.ok(
+    html.includes('href="https://example.com/a__b__c/*star*/path?x=1&amp;y=2"'),
+    `Unexpected href in: ${html}`,
+  );
+  assert.ok(!html.includes("<strong>b</strong>"));
+  assert.ok(!html.includes("<em>star</em>"));
+});

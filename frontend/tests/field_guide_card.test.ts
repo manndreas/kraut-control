@@ -632,3 +632,44 @@ test("AI Grow Check 2.0 renders prompt chips, data-source multiselect, photo upl
 
   card.remove();
 });
+
+test("Field Guide card stops locale fetch loop on 404 and allows explicit retry", async () => {
+  let fetchCount = 0;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async () => {
+    fetchCount += 1;
+    return {
+      ok: false,
+      status: 404,
+      json: async () => ({}),
+    } as unknown as Response;
+  }) as unknown as typeof fetch;
+
+  try {
+    const card = new KrautControlFieldGuideCard();
+    card.setConfig({
+      language: "en",
+      locale_base_url: "/kraut_control_missing_locale_test",
+      tent_contexts: [],
+      phases: [],
+    });
+    document.body.appendChild(card);
+    await card.updateComplete;
+    await new Promise((r) => setTimeout(r, 20));
+    await card.updateComplete;
+    // Must stop after 1 failed attempt instead of infinite render->fetch loop!
+    assert.equal(fetchCount, 1);
+    const alertEl = card.shadowRoot?.querySelector('[role="alert"]');
+    assert.ok(alertEl);
+    assert.ok(alertEl.textContent?.includes("HTTP 404"));
+    const retryBtn = alertEl.querySelector<HTMLButtonElement>("button");
+    assert.ok(retryBtn);
+    retryBtn.click();
+    await new Promise((r) => setTimeout(r, 20));
+    await card.updateComplete;
+    assert.equal(fetchCount, 2);
+    card.remove();
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

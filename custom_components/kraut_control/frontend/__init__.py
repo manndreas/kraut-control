@@ -24,6 +24,7 @@ from ..const import (
     DASHBOARD_URL_PATH,
     DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
     DOMAIN,
+    EXPORT_DIR_NAME,
     FRONTEND_FIELD_GUIDE_LOCALE_URL,
     FRONTEND_FIELD_GUIDE_STATIC_URL,
     FRONTEND_STATIC_URL,
@@ -50,6 +51,7 @@ from .widgets import (
     build_actuator_overview_response,
     build_journal_response,
     build_light_cycle_response,
+    resolve_active_timelapse_rel_path,
 )
 
 __all__ = [
@@ -73,11 +75,15 @@ _FRONTEND_DIR = Path(__file__).resolve().parent
 _JS_FILE = _FRONTEND_DIR / "kraut-control-strategy.js"
 _FIELD_GUIDE_LOCALE_DIR = _FRONTEND_DIR.parent / "locale" / "field_guide"
 _REGISTERED_KEY = "kraut_control_frontend_registered"
-_MANIFEST_VERSION = str(
-    json.loads((_FRONTEND_DIR.parent / "manifest.json").read_text(encoding="utf-8")).get(
-        "version", "0"
+
+
+def _read_manifest_version() -> str:
+    """Read integration version from ``manifest.json`` inside an executor thread."""
+    return str(
+        json.loads((_FRONTEND_DIR.parent / "manifest.json").read_text(encoding="utf-8")).get(
+            "version", "0"
+        )
     )
-)
 
 
 class KrautControlLovelaceDashboard(LovelaceConfig):
@@ -235,7 +241,8 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
         )
 
     if DATA_EXTRA_MODULE_URL in hass.data:
-        add_extra_js_url(hass, f"{FRONTEND_STATIC_URL}?v={_MANIFEST_VERSION}")
+        manifest_version = await hass.async_add_executor_job(_read_manifest_version)
+        add_extra_js_url(hass, f"{FRONTEND_STATIC_URL}?v={manifest_version}")
 
 
 async def async_sync_sidebar_dashboard(
@@ -395,17 +402,29 @@ def _ws_handle_phase_tip(
     )
 
 
-@callback
-def _ws_handle_ai_upload_photo(
+def _decode_base64_payload(raw_payload: str) -> bytes:
+    return base64.b64decode(raw_payload, validate=True)
+
+
+@websocket_api.async_response
+async def _ws_handle_ai_upload_photo(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
     """Store a temporary user photo in memory for one ``analyze_growbox`` call."""
-    raw_payload = str(msg["data"]).strip()
+    max_encoded = ((AI_UPLOAD_MAX_BYTES * 4) // 3) + 16
+    raw_in = msg.get("data")
+    if not isinstance(raw_in, str) or len(raw_in) > max_encoded + 128:
+        connection.send_error(
+            msg["id"],
+            "photo_size_exceeded",
+            "Image exceeds the 2 MB upload limit.",
+        )
+        return
+    raw_payload = raw_in.strip()
     if raw_payload.startswith("data:") and ";base64," in raw_payload:
         raw_payload = raw_payload.split(";base64,", 1)[1].strip()
-    max_encoded = ((AI_UPLOAD_MAX_BYTES * 4) // 3) + 16
     if not raw_payload or len(raw_payload) > max_encoded:
         connection.send_error(
             msg["id"],
@@ -414,7 +433,7 @@ def _ws_handle_ai_upload_photo(
         )
         return
     try:
-        raw_bytes = base64.b64decode(raw_payload, validate=True)
+        raw_bytes = await hass.async_add_executor_job(_decode_base64_payload, raw_payload)
     except ValueError, binascii.Error:
         connection.send_error(
             msg["id"],
@@ -422,8 +441,14 @@ def _ws_handle_ai_upload_photo(
             "Invalid base64 image payload.",
         )
         return
+    ws_user = getattr(connection, "user", None)
+    owner_id = str(ws_user.id) if ws_user is not None and getattr(ws_user, "id", None) else None
     try:
-        media_content_id, mime_type = store_ephemeral_ai_photo(hass, raw_bytes)
+        media_content_id, mime_type = store_ephemeral_ai_photo(
+            hass,
+            raw_bytes,
+            owner_id=owner_id,
+        )
     except ValueError as err:
         connection.send_error(
             msg["id"],
@@ -478,20 +503,36 @@ def _ws_handle_actuator_overview(
     )
 
 
-@callback
-def _ws_handle_journal(
+def _file_exists(path: Path) -> bool:
+    return path.is_file()
+
+
+@websocket_api.async_response
+async def _ws_handle_journal(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
     """Serve grow-journal entries, phase milestones, and authenticated photo URLs."""
+    growbox = _clean_opt_str(msg.get("growbox"))
+    entity_id = _clean_opt_str(msg.get("entity_id"))
+    active_tl_exists = False
+    rel_path = resolve_active_timelapse_rel_path(
+        hass,
+        growbox=growbox,
+        entity_id=entity_id,
+    )
+    if rel_path is not None:
+        tl_file = Path(hass.config.path(EXPORT_DIR_NAME, rel_path))
+        active_tl_exists = await hass.async_add_executor_job(_file_exists, tl_file)
     connection.send_result(
         msg["id"],
         build_journal_response(
             hass,
             language=_clean_opt_str(msg.get("language")),
-            growbox=_clean_opt_str(msg.get("growbox")),
-            entity_id=_clean_opt_str(msg.get("entity_id")),
+            growbox=growbox,
+            entity_id=entity_id,
             run_id=_clean_opt_str(msg.get("run_id")),
+            active_timelapse_exists=active_tl_exists,
         ),
     )

@@ -317,11 +317,15 @@ export class KrautControlActuatorsCard extends LitElement {
     }
     .prio-p3 {
       background: color-mix(in srgb, #26a69a 18%, transparent);
-      color: #00897b;
+      color: color-mix(in srgb, #00897b 65%, var(--primary-text-color));
     }
     .prio-p4 {
       background: color-mix(in srgb, #5c6bc0 18%, transparent);
-      color: #5c6bc0;
+      color: color-mix(in srgb, #5c6bc0 65%, var(--primary-text-color));
+    }
+    button:focus-visible {
+      outline: 2px solid var(--primary-color, #03a9f4);
+      outline-offset: 2px;
     }
     .prio-none {
       background: var(--secondary-background-color, rgba(127, 127, 127, 0.14));
@@ -384,7 +388,7 @@ export class KrautControlActuatorsCard extends LitElement {
     _error: { state: true },
     _actionError: { state: true },
     _openMenuId: { state: true },
-    _busyId: { state: true },
+    _busyIds: { state: true },
     _nowMs: { state: true },
   };
 
@@ -398,6 +402,7 @@ export class KrautControlActuatorsCard extends LitElement {
   private _hass: HomeAssistant | null = null;
   private _lastFetchKey = "";
   private _fetchSeq = 0;
+  private _retryAfterMs = 0;
   private _timerId: ReturnType<typeof setInterval> | null = null;
 
   declare private _config: ActuatorsCardConfig;
@@ -406,7 +411,7 @@ export class KrautControlActuatorsCard extends LitElement {
   declare private _error: string | null;
   declare private _actionError: string | null;
   declare private _openMenuId: string | null;
-  declare private _busyId: string | null;
+  declare private _busyIds: Set<string>;
   declare private _nowMs: number;
 
   constructor() {
@@ -417,7 +422,7 @@ export class KrautControlActuatorsCard extends LitElement {
     this._error = null;
     this._actionError = null;
     this._openMenuId = null;
-    this._busyId = null;
+    this._busyIds = new Set();
     this._nowMs = Date.now();
   }
 
@@ -441,6 +446,7 @@ export class KrautControlActuatorsCard extends LitElement {
   setConfig(config: ActuatorsCardConfig): void {
     this._config = config || {};
     this._lastFetchKey = "";
+    this._retryAfterMs = 0;
     if (this._hass) {
       void this._maybeRefresh();
     }
@@ -448,7 +454,6 @@ export class KrautControlActuatorsCard extends LitElement {
 
   set hass(hass: HomeAssistant | null) {
     this._hass = hass;
-    this._nowMs = Date.now();
     if (hass) {
       void this._maybeRefresh();
     }
@@ -513,7 +518,13 @@ export class KrautControlActuatorsCard extends LitElement {
   private async _maybeRefresh(force = false): Promise<void> {
     if (!this._hass || typeof this._hass.callWS !== "function") return;
     const nextKey = this._computeWatchKey();
-    if (!force && nextKey === this._lastFetchKey && this._data !== null) return;
+    if (
+      !force &&
+      nextKey === this._lastFetchKey &&
+      (this._data !== null || this._loading || Date.now() < this._retryAfterMs)
+    ) {
+      return;
+    }
     this._lastFetchKey = nextKey;
 
     const seq = ++this._fetchSeq;
@@ -537,10 +548,12 @@ export class KrautControlActuatorsCard extends LitElement {
       if (seq !== this._fetchSeq) return;
       this._data = payload;
       this._nowMs = Date.now();
+      this._retryAfterMs = 0;
       this._lastFetchKey = this._computeWatchKey();
     } catch (err) {
       if (seq !== this._fetchSeq) return;
       this._error = err instanceof Error ? err.message : String(err);
+      this._retryAfterMs = Date.now() + 15000;
     } finally {
       if (seq === this._fetchSeq) {
         this._loading = false;
@@ -568,8 +581,10 @@ export class KrautControlActuatorsCard extends LitElement {
     durationMinutes?: number,
   ): Promise<void> {
     const statusEid = this._data?.status_entity_id || this._config.entity;
-    if (!this._hass || !statusEid) return;
-    this._busyId = actuatorId;
+    if (!this._hass || !statusEid || this._busyIds.has(actuatorId)) return;
+    const nextBusy = new Set(this._busyIds);
+    nextBusy.add(actuatorId);
+    this._busyIds = nextBusy;
     this._actionError = null;
     this._openMenuId = null;
     const serviceData: Record<string, unknown> = {
@@ -600,7 +615,9 @@ export class KrautControlActuatorsCard extends LitElement {
     } catch (err) {
       this._actionError = err instanceof Error ? err.message : String(err);
     } finally {
-      this._busyId = null;
+      const doneBusy = new Set(this._busyIds);
+      doneBusy.delete(actuatorId);
+      this._busyIds = doneBusy;
     }
   }
 
@@ -617,7 +634,7 @@ export class KrautControlActuatorsCard extends LitElement {
         : isFault
           ? "ac-row is-fault"
           : "ac-row";
-    const busy = this._busyId === dev.actuator_id;
+    const busy = this._busyIds.has(dev.actuator_id);
     const menuOpen = this._openMenuId === dev.actuator_id;
 
     let ctrlBadge: TemplateResult | typeof nothing = nothing;
@@ -678,6 +695,7 @@ export class KrautControlActuatorsCard extends LitElement {
                     type="button"
                     class="ac-btn"
                     ?disabled=${busy}
+                    aria-expanded=${menuOpen ? "true" : "false"}
                     @click=${() => {
                       this._openMenuId = menuOpen ? null : dev.actuator_id;
                     }}
@@ -850,7 +868,7 @@ export class KrautControlActuatorsCard extends LitElement {
           : nothing}
 
         ${this._actionError
-          ? html`<div class="ac-error">${this._actionError}</div>`
+          ? html`<div class="ac-error" role="alert">${this._actionError}</div>`
           : nothing}
 
         ${devices.length === 0

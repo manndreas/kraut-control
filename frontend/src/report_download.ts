@@ -201,7 +201,7 @@ export async function downloadGrowReport(
       run_selection: safeSelection,
       format: safeFormat,
       include_statistics: true,
-      include_timelapse: true,
+      include_timelapse: false,
       save_to_file: false,
     },
     return_response: true,
@@ -321,6 +321,9 @@ export class KrautControlReportDownloadCard extends LitElement {
 
   private _hass: HomeAssistant | null = null;
   private _hydrating = false;
+  private _hydrateSeq = 0;
+  private _hydrateAttemptedKey = "";
+  private _hydrateRetryAfterMs = 0;
 
   declare private _config: ReportDownloadCardConfig;
   declare private _scope: ReportRunSelection;
@@ -348,6 +351,10 @@ export class KrautControlReportDownloadCard extends LitElement {
     this._resolvedEntity = this._config.entity || null;
     this._resolvedName = this._config.name || this._config.growbox || null;
     this._langKey = this._resolvedLang();
+    this._hydrateSeq += 1;
+    this._hydrating = false;
+    this._hydrateAttemptedKey = "";
+    this._hydrateRetryAfterMs = 0;
     if (!this._resolvedEntity && this._hass) {
       void this._hydrateEntity();
     }
@@ -361,7 +368,13 @@ export class KrautControlReportDownloadCard extends LitElement {
       this._langKey = nextLang;
     }
     if (!this._resolvedEntity && hass && !this._hydrating) {
-      void this._hydrateEntity();
+      const attemptKey = `${this._config.growbox || ""}|${this._resolvedLang()}`;
+      if (
+        attemptKey !== this._hydrateAttemptedKey ||
+        Date.now() >= this._hydrateRetryAfterMs
+      ) {
+        void this._hydrateEntity();
+      }
     }
   }
 
@@ -379,9 +392,9 @@ export class KrautControlReportDownloadCard extends LitElement {
 
   private _resolvedLang(): string {
     return (
+      this._config.language ||
       this._hass?.locale?.language ||
       this._hass?.language ||
-      this._config.language ||
       "en"
     );
   }
@@ -390,7 +403,9 @@ export class KrautControlReportDownloadCard extends LitElement {
     if (!this._hass || typeof this._hass.callWS !== "function" || this._hydrating) {
       return;
     }
+    const seq = ++this._hydrateSeq;
     this._hydrating = true;
+    this._hydrateAttemptedKey = `${this._config.growbox || ""}|${this._resolvedLang()}`;
     try {
       const msg: Record<string, unknown> = {
         type: "kraut_control/phase_tip",
@@ -400,16 +415,24 @@ export class KrautControlReportDownloadCard extends LitElement {
         msg.growbox = this._config.growbox;
       }
       const res = await this._hass.callWS<PhaseTipPayload>(msg);
+      if (seq !== this._hydrateSeq) return;
       if (res?.found && res.status_entity_id) {
         this._resolvedEntity = res.status_entity_id;
+        this._hydrateRetryAfterMs = 0;
         if (!this._resolvedName && res.growbox) {
           this._resolvedName = res.growbox;
         }
+      } else {
+        this._hydrateRetryAfterMs = Date.now() + 15000;
       }
     } catch {
-      // Leave card idle when integration is not loaded yet.
+      if (seq !== this._hydrateSeq) return;
+      // Leave card idle when integration is not loaded yet; back off before retrying.
+      this._hydrateRetryAfterMs = Date.now() + 15000;
     } finally {
-      this._hydrating = false;
+      if (seq === this._hydrateSeq) {
+        this._hydrating = false;
+      }
     }
   }
 

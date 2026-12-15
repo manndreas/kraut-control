@@ -13,27 +13,41 @@ const SAFE_URL_RE = /^https?:\/\/[^\s<>"']+$/i;
 
 function renderInline(raw: string): string {
   const escaped = esc(raw);
-  const codeTokens: string[] = [];
+  const protectedTokens: string[] = [];
+  const protect = (markup: string): string => {
+    const idx = protectedTokens.length;
+    protectedTokens.push(markup);
+    return `\u0000TOK${idx}\u0000`;
+  };
 
   // 1) Extract inline code spans first so markdown delimiters inside code stay literal.
   const withCodePlaceholders = escaped.replace(
     /`([^`\n]+)`/g,
-    (_m: string, inner: string) => {
-      const idx = codeTokens.length;
-      codeTokens.push(`<code>${inner}</code>`);
-      return `\u0000CODE${idx}\u0000`;
-    },
+    (_m: string, inner: string) => protect(`<code>${inner}</code>`),
   );
 
-  // 2) Safe Markdown links [label](https://...) — reject javascript:/data: schemes.
+  // 2) Safe Markdown links [label](https://...) — reject javascript:/data: schemes
+  //    and placeholder-protect href attributes before bold/italic regexes run.
   let out = withCodePlaceholders.replace(
     /\[([^\]]+)\]\(([^)\s]+)\)/g,
     (_m: string, label: string, rawUrl: string) => {
-      const unescapedUrl = rawUrl.replace(/&amp;/g, "&");
+      const unescapedUrl = rawUrl
+        .replace(/&amp;/g, "&")
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">");
       if (!SAFE_URL_RE.test(unescapedUrl)) {
         return label;
       }
-      return `<a href="${esc(unescapedUrl)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+      const safeHref = esc(unescapedUrl);
+      const formattedLabel = label
+        .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+        .replace(/__([^_\n]+)__/g, "<strong>$1</strong>")
+        .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
+      return protect(
+        `<a href="${safeHref}" target="_blank" rel="noopener noreferrer">${formattedLabel}</a>`,
+      );
     },
   );
 
@@ -42,11 +56,14 @@ function renderInline(raw: string): string {
   out = out.replace(/__([^_\n]+)__/g, "<strong>$1</strong>");
   out = out.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
 
-  // 4) Restore protected inline code spans.
-  return out.replace(/\u0000CODE(\d+)\u0000/g, (_m: string, idxStr: string) => {
-    const idx = Number(idxStr);
-    return codeTokens[idx] ?? "";
-  });
+  // 4) Restore protected code and link tokens (links may contain code placeholders).
+  for (let pass = 0; pass < 2; pass += 1) {
+    out = out.replace(/\u0000TOK(\d+)\u0000/g, (_m: string, idxStr: string) => {
+      const idx = Number(idxStr);
+      return protectedTokens[idx] ?? "";
+    });
+  }
+  return out;
 }
 
 function splitTableRow(line: string): string[] {

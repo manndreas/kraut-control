@@ -38,6 +38,7 @@ from .engine import (
     ActuatorRole,
     LungRoomArbitrationResult,
     LungRoomDemand,
+    OperatingMode,
     PriorityTier,
     SharedLungRoomTargets,
     StandbyReleasePolicy,
@@ -242,11 +243,13 @@ class LungRoomDomainCoordinator:
         if vent_id is not None:
             vent_power = room_power_map.get(vent_id)
             prev_vent = existing.ventilation_adapter if existing is not None else None
+            vent_power_shared = bool(vent_power in shared_room_powers)
             if (
                 prev_vent is not None
                 and prev_vent.primary_entity_id == vent_id
                 and prev_vent.extract_entity_id == extract_id
                 and prev_vent.power_sensor_entity_id == vent_power
+                and prev_vent.power_sensor_shared == vent_power_shared
             ):
                 vent_adapter = prev_vent
                 room_tracker.register_actuator(
@@ -277,10 +280,12 @@ class LungRoomDomainCoordinator:
             if entity_id is not None and entity_id not in adapters:
                 act_power = room_power_map.get(entity_id)
                 reused = existing_adapters.get(entity_id)
+                act_power_shared = bool(act_power in shared_room_powers)
                 if (
                     reused is not None
                     and reused.role is role
                     and reused.power_sensor_entity_id == act_power
+                    and reused.power_sensor_shared == act_power_shared
                 ):
                     room_tracker.register_actuator(
                         reused.actuator_id,
@@ -400,6 +405,10 @@ class LungRoomDomainCoordinator:
             return False
         room.override_tracker.set_exclusion(actuator_id, until_utc)
         room.activity_debouncer.forget(actuator_id)
+        room.logged_manual_holds.discard(actuator_id)
+        room.pending_hold_release_log.discard(actuator_id)
+        if room.ventilation_adapter is not None and room.targets.ventilation_id == actuator_id:
+            room.ventilation_adapter.clear_transient_snapshot()
         return True
 
     def clear_room_exclusion(
@@ -417,10 +426,28 @@ class LungRoomDomainCoordinator:
         if actuator_id is not None:
             room.activity_debouncer.forget(actuator_id)
             room.logged_manual_holds.discard(actuator_id)
+            room.pending_hold_release_log.discard(actuator_id)
         else:
             room.activity_debouncer.clear()
             room.logged_manual_holds.clear()
+            room.pending_hold_release_log.clear()
         return True
+
+    def has_other_registered_entries(self, room_key: str | None, entry_id: str) -> bool:
+        """Return True when another loaded growbox entry is already registered on ``room_key``."""
+        if room_key is None or (room := self._rooms.get(room_key)) is None:
+            return False
+        return bool(room.registered_entries - {entry_id})
+
+    def is_primary_room_entry(self, room_key: str | None, entry_id: str) -> bool:
+        """Return True when ``entry_id`` owns shared Lung-Room repair issues."""
+        if room_key is None or (room := self._rooms.get(room_key)) is None:
+            return True
+        for eid in room.member_subentries:
+            demand = room.demands.get(eid)
+            if demand is not None and demand.operating_mode is OperatingMode.AUTOPILOT:
+                return eid == entry_id
+        return next(iter(room.member_subentries), entry_id) == entry_id
 
     def restore_room_exclusions(
         self,
@@ -520,26 +547,35 @@ class LungRoomDomainCoordinator:
                 room.was_standby = True
                 room.activity_debouncer.clear()
                 if room.ventilation_adapter is not None:
-                    await room.ventilation_adapter.async_apply_standby(
-                        room.standby_policy,
-                        baseline_preset=room.standby_preset,
-                        baseline_fan_pct=room.standby_fan_pct,
+                    vent_id = room.targets.ventilation_id
+                    vent_blocked = vent_id is not None and (
+                        room.override_tracker.is_excluded(vent_id, now_utc=now_utc)
+                        or room.override_tracker.is_on_hold(vent_id, now_utc=now_utc)
                     )
+                    if vent_blocked:
+                        room.ventilation_adapter.clear_transient_snapshot()
+                    else:
+                        await room.ventilation_adapter.async_apply_standby(
+                            room.standby_policy,
+                            baseline_preset=room.standby_preset,
+                            baseline_fan_pct=room.standby_fan_pct,
+                        )
             return result
 
         room.was_standby = False
         if room.ventilation_adapter is not None and room.targets.ventilation_id is not None:
             vent_id = room.targets.ventilation_id
             vent_cmd = next((c for c in result.commands if c.actuator_id == vent_id), None)
-            vent_held = room.override_tracker.is_on_hold(
-                vent_id, now_utc=now_utc
-            ) or room.override_tracker.is_excluded(vent_id, now_utc=now_utc)
+            vent_excluded = room.override_tracker.is_excluded(vent_id, now_utc=now_utc)
+            vent_held = vent_excluded or room.override_tracker.is_on_hold(vent_id, now_utc=now_utc)
             if vent_cmd is not None:
                 is_vent_emergency = vent_cmd.priority.outranks_or_equals(
                     PriorityTier.P1_CROP_AND_MOLD_GUARD
                 )
-                if not room.ventilation_adapter.has_transient_snapshot and (
-                    is_vent_emergency or not vent_held
+                if (
+                    not room.ventilation_adapter.has_transient_snapshot
+                    and not vent_excluded
+                    and (is_vent_emergency or not vent_held)
                 ):
                     room.ventilation_adapter.capture_transient_snapshot()
             elif room.ventilation_adapter.has_transient_snapshot:
@@ -566,6 +602,8 @@ class LungRoomDomainCoordinator:
             if adapter is not None:
                 prev_snap = adapter.read_snapshot(now_utc=now_utc)
                 apply_res = await adapter.async_apply(cmd, now_utc=now_utc)
+                if apply_res.coalesced:
+                    room.pending_hold_release_log.discard(cmd.actuator_id)
                 if (
                     apply_res.dispatched
                     and primary_entry_id is not None

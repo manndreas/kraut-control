@@ -2,9 +2,36 @@
 
 from __future__ import annotations
 
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import slugify
 
 from .const import DOMAIN
+
+
+def strip_actuator_role_prefix(actuator_id: str) -> str:
+    """Return the underlying HA ``entity_id`` from a possibly ``role:entity_id`` actuator key."""
+    if ":" in actuator_id:
+        _, _, remainder = actuator_id.partition(":")
+        if "." in remainder:
+            return remainder
+    return actuator_id
+
+
+def friendly_entity_name(hass: HomeAssistant, entity_id: str) -> str:
+    """Resolve a human-readable label for an entity or ``role:entity_id`` actuator key."""
+    resolved = strip_actuator_role_prefix(entity_id)
+    state = hass.states.get(resolved)
+    if state is not None:
+        friendly = state.attributes.get("friendly_name")
+        if isinstance(friendly, str) and friendly.strip():
+            return friendly.strip()
+    reg_entry = er.async_get(hass).async_get(resolved)
+    if reg_entry is not None:
+        label = reg_entry.name or reg_entry.original_name
+        if isinstance(label, str) and label.strip():
+            return label.strip()
+    return resolved
 
 
 def config_entry_unique_id(name: str) -> str:

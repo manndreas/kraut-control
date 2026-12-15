@@ -202,3 +202,92 @@ test("Lit Actuators card renders devices, opens more-info, and calls exclusion s
 
   el.remove();
 });
+
+test("Lit Actuators card guards unrelated hass churn, exposes aria-expanded, and prevents double-submit", async () => {
+  let wsCalls = 0;
+  let resolveSvc: () => void = () => {};
+  let svcCalls = 0;
+  const hass: HomeAssistant = {
+    language: "en",
+    states: {
+      "sensor.t_status": { state: "optimal", attributes: {} },
+    },
+    callWS: async <T,>(_msg: Record<string, unknown>): Promise<T> => {
+      wsCalls += 1;
+      return {
+        found: true,
+        entry_id: "e1",
+        growbox: "Tent",
+        language: "en",
+        operating_mode: "autopilot",
+        status_entity_id: "sensor.t_status",
+        excluded_count: 0,
+        manual_hold_count: 0,
+        server_now_utc: "2026-07-15T12:00:00+00:00",
+        devices: [
+          {
+            actuator_id: "fan.exh",
+            name: "Exhaust",
+            role: "exhaust_fan",
+            role_label: "Exhaust",
+            scope: "growbox",
+            scope_label: "Tent",
+            icon: "mdi:fan",
+            control_state: "auto",
+            actual_label: "50%",
+            target_label: "50%",
+            reason_label: "VPD",
+            priority: "P3",
+            excluded: false,
+          },
+        ],
+        labels: { pause_btn: "Pause", dur_30m: "30 min" },
+      } as T;
+    },
+    callService: async () => {
+      svcCalls += 1;
+      await new Promise<void>((resolve) => {
+        resolveSvc = resolve;
+      });
+    },
+  };
+
+  const el = document.createElement(
+    "kraut-control-actuators-card",
+  ) as InstanceType<typeof KrautControlActuatorsCard>;
+  document.body.appendChild(el);
+  try {
+    el.setConfig({ growbox: "Tent" });
+    el.hass = hass;
+    await settle(el);
+    assert.equal(wsCalls, 1);
+
+    // Unrelated hass update does not trigger re-render
+    let updates = 0;
+    const origUpdate = el.requestUpdate.bind(el);
+    el.requestUpdate = (...args: Parameters<typeof origUpdate>) => {
+      updates += 1;
+      return origUpdate(...args);
+    };
+    el.hass = { ...hass, states: { ...hass.states, "sensor.other": { state: "on" } } };
+    await settle(el);
+    assert.equal(updates, 0);
+
+    // Pause button reflects aria-expanded and prevents concurrent double-submit
+    const root = el.shadowRoot!;
+    const pauseBtn = root.querySelector<HTMLButtonElement>(".ac-btn")!;
+    assert.equal(pauseBtn.getAttribute("aria-expanded"), "false");
+    pauseBtn.click();
+    await settle(el);
+    assert.equal(pauseBtn.getAttribute("aria-expanded"), "true");
+
+    const btn30m = root.querySelector<HTMLButtonElement>(".ac-menu-btn")!;
+    btn30m.click();
+    btn30m.click();
+    assert.equal(svcCalls, 1);
+    resolveSvc();
+    await settle(el);
+  } finally {
+    el.remove();
+  }
+});

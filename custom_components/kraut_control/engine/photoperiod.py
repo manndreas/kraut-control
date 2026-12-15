@@ -194,6 +194,8 @@ def compute_next_light_transition_utc(
             ).astimezone(UTC)
             next_on_utc = today_on_utc
         off_utc = anchor_utc + timedelta(minutes=on_duration_m)
+        if off_utc >= next_on_utc:
+            return next_on_utc + timedelta(minutes=on_duration_m)
         return off_utc if cur_utc < off_utc else next_on_utc
 
     window = evaluate_photoperiod_window(

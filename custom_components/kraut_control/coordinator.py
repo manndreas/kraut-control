@@ -172,7 +172,7 @@ from .engine import (
     resolve_effective_targets,
 )
 from .frontend import async_sync_sidebar_dashboard
-from .identifiers import config_entry_unique_id
+from .identifiers import config_entry_unique_id, strip_actuator_role_prefix
 from .logbook import (
     ActivityDebouncer,
     async_fire_activity_event,
@@ -301,11 +301,28 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 lung_sub,
                 override_tracker,
             )
-            self._domain_arbiter.restore_room_exclusions(
-                self._room_key,
-                state.excluded_actuators,
-                now_utc=dt_util.utcnow(),
-            )
+            now_init = dt_util.utcnow()
+            if self._domain_arbiter.has_other_registered_entries(self._room_key, entry.entry_id):
+                room_ad = self._domain_arbiter.room_adapters(self._room_key)
+                live_room_excl = self._domain_arbiter.active_room_exclusions(
+                    self._room_key,
+                    now_utc=now_init,
+                )
+                for aid in list(state.excluded_actuators):
+                    if aid in room_ad and aid not in live_room_excl:
+                        state.excluded_actuators.pop(aid, None)
+                state.excluded_actuators.update(live_room_excl)
+            else:
+                self._domain_arbiter.restore_room_exclusions(
+                    self._room_key,
+                    state.excluded_actuators,
+                    now_utc=now_init,
+                )
+
+    @property
+    def is_primary_room_entry(self) -> bool:
+        """Return True when this entry owns shared Lung-Room repair issues."""
+        return self._domain_arbiter.is_primary_room_entry(self._room_key, self.entry.entry_id)
 
     @property
     def room_key(self) -> str | None:
@@ -511,7 +528,12 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
     ) -> None:
         """Temporarily or indefinitely exclude one managed actuator (P0 cutoffs remain active)."""
         target_id = actuator_entity_id.strip()
-        is_tent_act = target_id in self.adapters
+        matching_tent_ids = [
+            aid
+            for aid in self.adapters
+            if aid == target_id or strip_actuator_role_prefix(aid) == target_id
+        ]
+        is_tent_act = bool(matching_tent_ids)
         room_adapters = self.room_adapters
         is_room_act = not is_tent_act and target_id in room_adapters
         if not is_tent_act and not is_room_act:
@@ -525,7 +547,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             )
 
         now_utc = dt_util.utcnow()
-        adapter = self.adapters[target_id] if is_tent_act else room_adapters[target_id]
+        adapter = self.adapters[matching_tent_ids[0]] if is_tent_act else room_adapters[target_id]
         until_utc: datetime | None = (
             now_utc + timedelta(minutes=max(1.0, float(duration_minutes)))
             if (excluded and duration_minutes is not None)
@@ -534,18 +556,21 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         siblings_to_refresh: list[KrautControlCoordinator] = []
 
         if is_tent_act:
-            if excluded:
-                self.override_tracker.set_exclusion(target_id, until_utc)
-                self.stored_state.excluded_actuators[target_id] = until_utc
-                self.stored_state.manual_holds.pop(target_id, None)
-                self._logged_manual_holds.discard(target_id)
-            else:
-                self.override_tracker.clear_exclusion(target_id)
-                self.override_tracker.clear_hold(target_id)
-                self.stored_state.excluded_actuators.pop(target_id, None)
-                self.stored_state.manual_holds.pop(target_id, None)
-                self._logged_manual_holds.discard(target_id)
-            self._activity_debouncer.forget(target_id)
+            for act_id in matching_tent_ids:
+                if excluded:
+                    self.override_tracker.set_exclusion(act_id, until_utc)
+                    self.stored_state.excluded_actuators[act_id] = until_utc
+                    self.stored_state.manual_holds.pop(act_id, None)
+                    self._logged_manual_holds.discard(act_id)
+                    self._pending_hold_release_log.discard(act_id)
+                else:
+                    self.override_tracker.clear_exclusion(act_id)
+                    self.override_tracker.clear_hold(act_id)
+                    self.stored_state.excluded_actuators.pop(act_id, None)
+                    self.stored_state.manual_holds.pop(act_id, None)
+                    self._logged_manual_holds.discard(act_id)
+                    self._pending_hold_release_log.discard(act_id)
+                self._activity_debouncer.forget(act_id)
         else:
             if excluded:
                 self._domain_arbiter.set_room_exclusion(self._room_key, target_id, until_utc)
@@ -1017,6 +1042,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
         snapshot_path: str | None = None
         snapshot_status: str | None = None
+        captured_record: RunSnapshotRecord | None = None
+        expected_run_id = self.stored_state.current_run_id
 
         if attach_snapshot:
             camera_id = _opt_str(self.entry.options.get(CONF_TENT_CAMERA))
@@ -1046,7 +1073,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                         growbox_name=str(
                             self.entry.data.get(CONF_NAME, self.entry.title or DEFAULT_NAME)
                         ),
-                        run_id=self.stored_state.current_run_id,
+                        run_id=expected_run_id,
                         run_day=run_day,
                         phase=self.stored_state.active_phase.value,
                         phase_day=phase_day,
@@ -1057,33 +1084,57 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                         leaf_vpd_kpa=vpd_kpa,
                     )
                     if rec is not None:
-                        self.stored_state.append_run_snapshot(rec)
+                        captured_record = rec
                         snapshot_path = rec.file_path
                         snapshot_status = "captured"
                     else:
                         snapshot_status = "capture_failed"
-        elif use_latest_snapshot:
-            if self.stored_state.current_run_snapshots:
-                snapshot_path = self.stored_state.current_run_snapshots[-1].file_path
-                snapshot_status = "reused_latest"
-            else:
-                snapshot_status = "no_snapshot_available"
 
-        entry = RunJournalEntry(
-            entry_id=secrets.token_hex(6),
-            timestamp_utc=now_utc,
-            run_day=run_day,
-            phase=self.stored_state.active_phase.value,
-            phase_day=phase_day,
-            category=safe_category,
-            text=clean_text,
-            canopy_temp_c=round(temp_c, 2) if temp_c is not None else None,
-            canopy_rh_pct=round(rh_pct, 1) if rh_pct is not None else None,
-            leaf_vpd_kpa=round(vpd_kpa, 2) if vpd_kpa is not None else None,
-            snapshot_path=snapshot_path,
-        )
-        self.stored_state.append_journal_entry(entry)
-        await self.store.async_save(self.stored_state)
+        async with self._tick_lock:
+            run_changed = self.stored_state.current_run_id != expected_run_id
+            if run_changed:
+                cur_counters = self.stored_state.counters
+                run_day = (
+                    max(
+                        1, int((now_utc - cur_counters.run_started_at).total_seconds() // 86400) + 1
+                    )
+                    if cur_counters.run_started_at is not None
+                    else 1
+                )
+                phase_day = (
+                    max(
+                        1,
+                        int((now_utc - cur_counters.phase_started_at).total_seconds() // 86400) + 1,
+                    )
+                    if cur_counters.phase_started_at is not None
+                    else 1
+                )
+                snapshot_path = None
+                captured_record = None
+            elif captured_record is not None:
+                self.stored_state.append_run_snapshot(captured_record)
+            elif use_latest_snapshot:
+                if self.stored_state.current_run_snapshots:
+                    snapshot_path = self.stored_state.current_run_snapshots[-1].file_path
+                    snapshot_status = "reused_latest"
+                else:
+                    snapshot_status = "no_snapshot_available"
+
+            entry = RunJournalEntry(
+                entry_id=secrets.token_hex(6),
+                timestamp_utc=now_utc,
+                run_day=run_day,
+                phase=self.stored_state.active_phase.value,
+                phase_day=phase_day,
+                category=safe_category,
+                text=clean_text,
+                canopy_temp_c=round(temp_c, 2) if temp_c is not None else None,
+                canopy_rh_pct=round(rh_pct, 1) if rh_pct is not None else None,
+                leaf_vpd_kpa=round(vpd_kpa, 2) if vpd_kpa is not None else None,
+                snapshot_path=snapshot_path,
+            )
+            self.stored_state.append_journal_entry(entry)
+            await self.store.async_save(self.stored_state)
         self._emit_lifecycle_activity(
             kind="journal_entry",
             reason_key=safe_category,
@@ -1244,6 +1295,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             if any(winning_by_entity.get(eid) is not cmd for eid in adapter.watched_entity_ids):
                 return
             apply_res = await adapter.async_apply(cmd, now_utc=now_utc)
+            if apply_res.coalesced:
+                self._pending_hold_release_log.discard(cmd.actuator_id)
             if apply_res.dispatched:
                 self._emit_command_activity(cmd, prev_by_actuator.get(cmd.actuator_id))
             if apply_res.dispatched or apply_res.coalesced:
@@ -1719,22 +1772,23 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             _add_reason("grow_light_stuck_on")
         for ev in result.safety_events:
             base_code, _, target_id = ev.code.partition(":")
+            resolved_target = strip_actuator_role_prefix(target_id) if target_id else ""
             if base_code == "exhaust_fan_failure":
                 _add_reason("exhaust_fan_failure")
-                if target_id:
-                    _add_entity(target_id)
+                if resolved_target:
+                    _add_entity(resolved_target)
             elif base_code == "circulation_fan_failure":
                 _add_reason("circulation_fan_failure")
-                if target_id:
-                    _add_entity(target_id)
+                if resolved_target:
+                    _add_entity(resolved_target)
             elif base_code == "heater_no_power":
                 _add_reason("heater_no_power")
-                if target_id:
-                    _add_entity(target_id)
+                if resolved_target:
+                    _add_entity(resolved_target)
             elif base_code == "cooler_no_power":
                 _add_reason("cooler_no_power")
-                if target_id:
-                    _add_entity(target_id)
+                if resolved_target:
+                    _add_entity(resolved_target)
         for eid in room_power_fault_entities:
             _add_reason("lung_room_actuator_no_power")
             _add_entity(eid)
@@ -1847,6 +1901,18 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 earliest_wakeup = irr_res.next_transition_utc
 
         return runtimes, earliest_wakeup
+
+    def effective_targets(self) -> EffectivePhaseTargets:
+        """Return active phase targets (using latest tick snapshot when available)."""
+        if self.data is not None:
+            return self.data.snapshot.targets
+        return self._build_effective_targets()
+
+    def controller_config(self) -> ControllerConfig:
+        """Return active controller config (using latest tick snapshot when available)."""
+        if self.data is not None:
+            return self.data.snapshot.config
+        return self._build_controller_config()
 
     def _build_controller_config(self) -> ControllerConfig:
         data = self.entry.data
@@ -2085,9 +2151,12 @@ def custom_recipe_label(subentry: ConfigSubentry) -> str:
 
 
 def _parse_time(raw: Any, *, default_str: str) -> time:
-    candidate = raw if isinstance(raw, str) and raw else default_str
-    parsed = dt_util.parse_time(candidate)
-    return parsed if parsed is not None else time(6, 0)
+    if isinstance(raw, str) and raw:
+        parsed = dt_util.parse_time(raw)
+        if parsed is not None:
+            return parsed
+    fallback = dt_util.parse_time(default_str)
+    return fallback if fallback is not None else time(6, 0)
 
 
 def _command_rank(cmd: ActuatorCommand) -> tuple[int, int, int]:

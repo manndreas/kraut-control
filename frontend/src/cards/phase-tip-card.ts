@@ -111,6 +111,11 @@ export class KrautControlPhaseTipCard extends LitElement {
     .pt-link:hover {
       text-decoration: underline;
     }
+    .pt-link:focus-visible {
+      outline: 2px solid var(--primary-color, #03a9f4);
+      outline-offset: 2px;
+      border-radius: 3px;
+    }
     .pt-hint {
       font-size: 0.84rem;
       color: var(--secondary-text-color);
@@ -138,6 +143,7 @@ export class KrautControlPhaseTipCard extends LitElement {
   private _hass: HomeAssistant | null = null;
   private _lastFetchKey = "";
   private _fetchSeq = 0;
+  private _retryAfterMs = 0;
 
   declare private _config: PhaseTipCardConfig;
   declare private _data: PhaseTipPayload | null;
@@ -155,6 +161,7 @@ export class KrautControlPhaseTipCard extends LitElement {
   setConfig(config: PhaseTipCardConfig): void {
     this._config = config || {};
     this._lastFetchKey = "";
+    this._retryAfterMs = 0;
     if (this._hass) {
       void this._maybeRefresh();
     }
@@ -206,7 +213,12 @@ export class KrautControlPhaseTipCard extends LitElement {
   private async _maybeRefresh(): Promise<void> {
     if (!this._hass || typeof this._hass.callWS !== "function") return;
     const nextKey = this._computeWatchKey();
-    if (nextKey === this._lastFetchKey && this._data !== null) return;
+    if (
+      nextKey === this._lastFetchKey &&
+      (this._data !== null || this._loading || Date.now() < this._retryAfterMs)
+    ) {
+      return;
+    }
     this._lastFetchKey = nextKey;
 
     const seq = ++this._fetchSeq;
@@ -226,10 +238,12 @@ export class KrautControlPhaseTipCard extends LitElement {
       const payload = await this._hass.callWS<PhaseTipPayload>(wsMsg);
       if (seq !== this._fetchSeq) return;
       this._data = payload;
+      this._retryAfterMs = 0;
       this._lastFetchKey = this._computeWatchKey();
     } catch (err) {
       if (seq !== this._fetchSeq) return;
       this._error = err instanceof Error ? err.message : String(err);
+      this._retryAfterMs = Date.now() + 15000;
     } finally {
       if (seq === this._fetchSeq) {
         this._loading = false;
@@ -241,7 +255,7 @@ export class KrautControlPhaseTipCard extends LitElement {
     if (this._error) {
       return html`
         <ha-card>
-          <div class="pt-error">${this._error}</div>
+          <div class="pt-error" role="alert">${this._error}</div>
         </ha-card>
       `;
     }
@@ -321,7 +335,7 @@ export class KrautControlPhaseTipCard extends LitElement {
           )}
         </ul>
 
-        ${d.chapter_url && d.chapter_label
+        ${d.chapter_url && d.chapter_label && /^https?:\/\//i.test(d.chapter_url)
           ? html`
               <div class="pt-footer">
                 <a

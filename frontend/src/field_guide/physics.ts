@@ -120,10 +120,11 @@ export function calcMetrics(
   rhPct: number,
   leafOffsetC: number,
 ): PsychrometricMetrics {
+  const safeRh = Math.min(100, Math.max(0.1, rhPct));
   const leafTempC = airTempC + leafOffsetC;
-  const avp = svpKpa(airTempC) * (rhPct / 100);
+  const avp = svpKpa(airTempC) * (safeRh / 100);
   const leafVpd = Math.max(0, svpKpa(leafTempC) - avp);
-  const gamma = Math.log(rhPct / 100) + (MAGNUS_B * airTempC) / (MAGNUS_C + airTempC);
+  const gamma = Math.log(safeRh / 100) + (MAGNUS_B * airTempC) / (MAGNUS_C + airTempC);
   const dewPointC = (MAGNUS_C * gamma) / (MAGNUS_B - gamma);
   const spreadC = leafTempC - dewPointC;
   return { leafTempC, leafVpd, dewPointC, spreadC };

@@ -27,7 +27,7 @@ from ..const import (
     DEFAULT_STANDBY_BASELINE_FAN_PCT,
     DEFAULT_STANDBY_BASELINE_PRESET,
 )
-from ..engine.models import ActuatorCommand, StandbyReleasePolicy
+from ..engine.models import ActuatorCommand, PriorityTier, StandbyReleasePolicy
 from .base import AdapterWriteResult, HardwareAdapter
 
 _LOGGER = logging.getLogger(__name__)
@@ -73,6 +73,7 @@ class AcInfinityUisAdapter(HardwareAdapter):
         on_mode_option: str = "On",
         off_mode_option: str = "Off",
         auto_takeover_mode: bool = False,
+        min_dim_percent: float = 0.0,
         **kwargs: Any,
     ) -> None:
         self._speed_entity_id = speed_number_entity_id
@@ -80,6 +81,7 @@ class AcInfinityUisAdapter(HardwareAdapter):
         self._on_mode_option = on_mode_option
         self._off_mode_option = off_mode_option
         self._auto_takeover_mode = auto_takeover_mode
+        self._min_dim_percent = max(0.0, min(95.0, float(min_dim_percent)))
         super().__init__(hass, **kwargs)
 
     @property
@@ -166,7 +168,8 @@ class AcInfinityUisAdapter(HardwareAdapter):
             )
             return mode_ok and round(raw_level) == round(min_level)
 
-        pct = 100.0 if command.level_pct is None else min(100.0, max(1.0, command.level_pct))
+        raw_pct = 100.0 if command.level_pct is None else min(100.0, max(1.0, command.level_pct))
+        pct = max(self._min_dim_percent, raw_pct)
         step_level = max(1, min(round(max_level), round((pct / 100.0) * max_level)))
         mode_ok = mode_state is None or (
             mode_state.state.strip().lower() == self._on_mode_option.lower()
@@ -174,7 +177,14 @@ class AcInfinityUisAdapter(HardwareAdapter):
         return mode_ok and round(raw_level) == step_level
 
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
-        if self.has_controller_mode_conflict() and not self._auto_takeover_mode:
+        is_p0_cutoff = (
+            command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and not command.turn_on
+        )
+        if (
+            self.has_controller_mode_conflict()
+            and not self._auto_takeover_mode
+            and not is_p0_cutoff
+        ):
             return AdapterWriteResult(
                 dispatched=False,
                 mode_conflict=True,
@@ -206,7 +216,8 @@ class AcInfinityUisAdapter(HardwareAdapter):
             )
             return AdapterWriteResult(dispatched=True)
 
-        pct = 100.0 if command.level_pct is None else min(100.0, max(1.0, command.level_pct))
+        raw_pct = 100.0 if command.level_pct is None else min(100.0, max(1.0, command.level_pct))
+        pct = max(self._min_dim_percent, raw_pct)
         step_level = max(1, min(round(max_level), round((pct / 100.0) * max_level)))
         ctx = self._new_context()
 

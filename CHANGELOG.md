@@ -245,6 +245,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Meltem M-WRG-II `inactive` baseline mode as `0%` and clearly annotated the
   first automatic command resuming after an expired manual hold (*manually held
   → 20%* / *after manual hold*).
+- **AC Infinity UIS Emergency Shutoffs & Dimming:** Safety shutoffs (such as
+  overheating protection) now always switch off AC Infinity UIS devices even
+  when the controller is locked in an autonomous mode, and dimmable UIS grow
+  lights now respect the configured minimum dimming level.
+- **Shared Lung-Room Standby & Combined Heater/Cooler Devices:** Entering
+  Standby no longer overrides manually held Lung-Room devices, and fault or
+  repair notices for combined heating/cooling units now show clean device names.
+- **Daylight-Saving Light Schedules:** Fixed light-schedule calculations on
+  spring-forward days with more than 23 hours of light.
+- **Grow-Report Exports (CSV & Markdown):** Improved CSV and Markdown grow
+  reports so notes with line breaks, special characters, or leading formula
+  symbols always export cleanly and safely.
+- **Accessibility & Dark-Mode Contrast:** Improved keyboard focus visibility,
+  screen-reader labels, and dark-theme contrast across KrautControl cards and
+  the Field Guide.
 
 ## [0.10.1] - 2026-12-12
 

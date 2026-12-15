@@ -463,6 +463,23 @@ async def test_journal_export_ai_archiving_and_ws_timeline(
     assert ",1," in csv_text
 
     # WS kraut_control/journal returns active run, deduped timeline, and photo strip
+    # Also create an active timelapse.gif on disk to verify active_timelapse_exists is exposed!
+    active_tl_path = Path(
+        hass.config.path(
+            EXPORT_DIR_NAME,
+            SNAPSHOTS_SUBDIR_NAME,
+            "timeline_tent",
+            "run_001",
+            "timelapse.gif",
+        )
+    )
+
+    def _write_tl(path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"GIF89a" + b"\x00" * 16)
+
+    await hass.async_add_executor_job(_write_tl, active_tl_path)
+
     ws_handler = hass.data["websocket_api"][WS_TYPE_JOURNAL][0]
     fake_conn = MagicMock()
     ws_handler(
@@ -470,10 +487,13 @@ async def test_journal_export_ai_archiving_and_ws_timeline(
         fake_conn,
         {"id": 1, "type": WS_TYPE_JOURNAL, "language": "de", "growbox": "Timeline Tent"},
     )
+    await hass.async_block_till_done(wait_background_tasks=True)
     ws_result = fake_conn.send_result.call_args[0][1]
     assert ws_result["found"] is True
     assert ws_result["selected_run"]["run_id"] == "run-001"
     assert ws_result["selected_run"]["journal_count"] == 1
+    assert ws_result["selected_run"]["has_timelapse"] is True
+    assert ws_result["selected_run"]["timelapse_url"] is not None
     assert len(ws_result["snapshots"]) == 2
     kinds = [item["kind"] for item in ws_result["timeline"]]
     assert "journal" in kinds
@@ -507,6 +527,13 @@ async def test_journal_export_ai_archiving_and_ws_timeline(
     # Drying journal note was merged into run-001's archived journal!
     assert len(coord.stored_state.run_history[0].journal) == 2
 
+    # Add a Curing-phase note -> starting a new run MUST preserve it in run-001's archive!
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ADD_JOURNAL_ENTRY,
+        {"entity_id": status_eid, "text": "Day 7 cure burp — 62% RH stable"},
+        blocking=True,
+    )
     await hass.services.async_call(
         DOMAIN,
         SERVICE_START_NEW_RUN,
@@ -515,6 +542,8 @@ async def test_journal_export_ai_archiving_and_ws_timeline(
     )
     assert coord.stored_state.current_run_id == "run-002"
     assert coord.stored_state.current_run_journal == []
+    assert len(coord.stored_state.run_history[0].journal) == 3
+    assert any("Day 7 cure burp" in j.text for j in coord.stored_state.run_history[0].journal)
 
     # Switching WS to archived run-001 returns archived notes, closing notes & snapshots
     archived_resp = build_journal_response(
@@ -736,3 +765,136 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
     assert "Plain note without climate or photo" in bare_md
     coord_a.stored_state.current_run_journal = []
     assert build_live_context_markdown(hass, coord_a, selected_sections=[AI_SECTION_JOURNAL]) == ""
+
+    # AP R3: ETag & 304 Not Modified on authenticated snapshots view
+    etag = resp_last_only.headers.get("ETag")
+    assert etag is not None
+    req_304 = MagicMock()
+    req_304.app = {KEY_HASS: hass}
+    req_304.headers = {"If-None-Match": etag}
+    resp_304 = await view.get(req_304, entry_a.entry_id, rec_a.file_path)
+    assert resp_304.status == 304
+
+
+async def test_ap_r3_export_csv_md_hardening_no_gif_reencode_and_diagnostics_redaction(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify AP R3: CSV newline injection, MD table escaping, read-only export, & legacy URL redaction."""
+    from custom_components.kraut_control.const import SERVICE_EXPORT_RUN_DATA
+    from custom_components.kraut_control.diagnostics import async_get_config_entry_diagnostics
+    from custom_components.kraut_control.export import _csv_safe_text, _md_table_cell
+    from custom_components.kraut_control.frontend.widgets import _timeline_sort_key
+    from custom_components.kraut_control.store import RunSnapshotRecord
+
+    # 1) CSV formula injection hardening (leading newline, tab, pipe, spaces + =)
+    assert _csv_safe_text("") == ""
+    assert _csv_safe_text("\n=1+1") == "'\n=1+1"
+    assert _csv_safe_text("  \n+CMD") == "'  \n+CMD"
+    assert _csv_safe_text("|SUM(A1:A2)") == "'|SUM(A1:A2)"
+    assert _csv_safe_text("normal note") == "normal note"
+    assert _md_table_cell("Recipe | A\nLine 2") == "Recipe \\| A Line 2"
+    assert _md_table_cell(None) == ""
+    assert _timeline_sort_key({"timestamp_utc": "invalid"}) == 0.0
+    assert _timeline_sort_key({"timestamp_utc": "2026-06-15T10:00:00Z"}) < _timeline_sort_key(
+        {"timestamp_utc": "2026-06-15T10:00:01+00:00"}
+    )
+
+    # 2) Legacy camera_stream_url stays redacted in Diagnostics export
+    hass.config.config_dir = str(tmp_path)
+    entry = await _setup_journal_tent(hass, name="Legacy Cam Tent")
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            **dict(entry.options),
+            "camera_stream_url": "rtsp://admin:supersecret@192.168.1.50/stream1",
+        },
+    )
+    await hass.async_block_till_done()
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    assert diag["entry"]["options"]["camera_stream_url"] == "**REDACTED**"
+
+    # 3) Read-only export_run_data (save_to_file=False) does NOT invoke Pillow GIF generation,
+    #    whereas save_to_file=True with include_timelapse=True DOES.
+    coord = entry.runtime_data.coordinator
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    coord.stored_state.current_run_snapshots = [
+        RunSnapshotRecord(
+            captured_at=now,
+            file_path="snapshots/legacy_cam_tent/run_001/d1.jpg",
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+        ),
+        RunSnapshotRecord(
+            captured_at=now,
+            file_path="snapshots/legacy_cam_tent/run_001/d2.jpg",
+            run_day=2,
+            phase="early_veg",
+            phase_day=2,
+        ),
+    ]
+    with patch(
+        "custom_components.kraut_control.export.async_generate_run_timelapse",
+        return_value="snapshots/legacy_cam_tent/run_001/timelapse.gif",
+    ) as mock_gen_tl:
+        resp = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_EXPORT_RUN_DATA,
+            {
+                "entity_id": "sensor.legacy_cam_tent_controller_status",
+                "run_selection": "current",
+                "format": "csv",
+                "include_statistics": False,
+                "include_timelapse": True,
+                "save_to_file": False,
+            },
+            blocking=True,
+            return_response=True,
+        )
+        assert isinstance(resp, dict)
+        mock_gen_tl.assert_not_called()
+
+        resp_save = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_EXPORT_RUN_DATA,
+            {
+                "entity_id": "sensor.legacy_cam_tent_controller_status",
+                "run_selection": "current",
+                "format": "json",
+                "include_statistics": False,
+                "include_timelapse": True,
+                "save_to_file": True,
+            },
+            blocking=True,
+            return_response=True,
+        )
+        assert isinstance(resp_save, dict)
+        mock_gen_tl.assert_called_once()
+
+    # 4) Concurrent run change during snapshot capture drops stale snapshot path cleanly
+    async def _snap_while_run_switches(*_args: Any, **_kwargs: Any) -> RunSnapshotRecord:
+        coord.stored_state.run_counter += 1
+        return RunSnapshotRecord(
+            captured_at=now,
+            file_path="snapshots/legacy_cam_tent/run_001/stale.jpg",
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+        )
+
+    with (
+        patch(
+            "custom_components.kraut_control.coordinator.async_capture_run_snapshot",
+            side_effect=_snap_while_run_switches,
+        ),
+        patch(
+            "custom_components.kraut_control.coordinator.evaluate_photoperiod_window",
+            return_value=MagicMock(is_lights_on=True),
+        ),
+    ):
+        j_entry, _ = await coord.async_add_journal_entry(
+            text="Added during run rollover",
+            attach_snapshot=True,
+        )
+        assert j_entry.snapshot_path is None
