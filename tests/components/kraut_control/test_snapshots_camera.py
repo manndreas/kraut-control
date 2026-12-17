@@ -958,3 +958,239 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
         await coord.async_finish_run(next_phase=GrowthPhase.DRYING, save_export=True)
     assert coord.stored_state.last_run_summary is not None
     assert coord.stored_state.last_run_summary.export_path is not None
+
+
+async def test_r8_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify R8-03 and R8-07 snapshot safety, size/symlink guards, and timelapse cleanup."""
+    from custom_components.kraut_control.engine.models import (
+        ControllerConfig,
+        ControllerStatus,
+        OperatingMode,
+        PersistentCounters,
+        TickResult,
+        ZoneEnvironment,
+        ZoneKind,
+    )
+    from custom_components.kraut_control.journal_service import (
+        _async_sync_timelapse_after_delete,
+        async_capture_snapshot,
+        async_maybe_capture_scheduled_snapshot,
+    )
+    from custom_components.kraut_control.snapshots import (
+        MAX_CAMERA_SNAPSHOT_BYTES,
+        _encode_and_write_unique_jpeg,
+        delete_snapshot_file_safe,
+    )
+
+    hass.config.config_dir = str(tmp_path)
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+
+    # R8-07 (a): Oversized and empty camera payloads rejected before Pillow decode
+    with pytest.raises(ValueError, match="maximum allowed size"):
+        encode_snapshot_jpeg(b"")
+    with pytest.raises(ValueError, match="maximum allowed size"):
+        encode_snapshot_jpeg(b"\xff\xd8\xff" + b"0" * MAX_CAMERA_SNAPSHOT_BYTES)
+
+    # R8-07 (b): _encode_and_write_unique_jpeg rejects outside snapshots_root & handles collisions
+    valid_png = _make_image_bytes(mode="RGBA", size=(24, 24), fmt="PNG")
+    with pytest.raises(ValueError, match="outside snapshots root"):
+        _encode_and_write_unique_jpeg(valid_png, export_dir, "escape", "day001")
+    first_rel = _encode_and_write_unique_jpeg(valid_png, export_dir, "snapshots/t/run_001", "d1")
+    second_rel = _encode_and_write_unique_jpeg(valid_png, export_dir, "snapshots/t/run_001", "d1")
+    assert first_rel == "snapshots/t/run_001/d1.jpg"
+    assert second_rel == "snapshots/t/run_001/d1_2.jpg"
+
+    # R8-07 (c): build_timelapse_gif enforces snapshots_root, rejects symlinks, cleans tmp on error
+    assert build_timelapse_gif(export_dir, [first_rel, second_rel], "outside_snapshots.gif") is None
+    sym_snap = export_dir / "snapshots/t/run_001/sym.jpg"
+    sym_snap.symlink_to(export_dir / first_rel)
+    assert (
+        build_timelapse_gif(
+            export_dir,
+            ["snapshots/t/run_001/sym.jpg", first_rel],
+            "snapshots/t/run_001/timelapse.gif",
+        )
+        is None
+    )
+    # R8-07 (d): delete_snapshot_file_safe rejects symlinks without deleting target
+    assert delete_snapshot_file_safe(export_dir, "snapshots/t/run_001/sym.jpg") is False
+    assert (export_dir / first_rel).is_file()
+    sym_snap.unlink()
+
+    with (
+        patch("PIL.Image.Image.save", side_effect=OSError("disk full")),
+        pytest.raises(OSError, match="disk full"),
+    ):
+        build_timelapse_gif(
+            export_dir,
+            [first_rel, second_rel],
+            "snapshots/t/run_001/timelapse.gif",
+        )
+    assert not list((export_dir / "snapshots/t/run_001").glob(".timelapse_*.tmp"))
+    assert not (export_dir / "snapshots/t/run_001/timelapse.gif").exists()
+
+    # R8-03: Scheduled snapshots blocked in STANDBY, thermal_shutoff_latched & P0 emergencies
+    hass.states.async_set("sensor.r8_cam_t", "24.0")
+    hass.states.async_set("sensor.r8_cam_h", "55.0")
+    hass.states.async_set("light.r8_cam_l", "on")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="R8 Cam Tent",
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        data={
+            CONF_NAME: "R8 Cam Tent",
+            CONF_TEMP_SENSORS: ["sensor.r8_cam_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.r8_cam_h"],
+            CONF_GROW_LIGHT: "light.r8_cam_l",
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: GrowthPhase.EARLY_VEG.value,
+            CONF_PHASE_DAY: 1,
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        options={
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_TENT_CAMERA: "camera.r8_cam",
+            CONF_CAMERA_SNAPSHOTS_PER_DAY: 2,
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coord = entry.runtime_data.coordinator
+
+    now_utc = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    photo_on = PhotoperiodWindow(True, 360.0, 360.0, False)
+    targets = coord.build_effective_targets()
+    cfg = ControllerConfig()
+    env = ZoneEnvironment(
+        zone=ZoneKind.GROWBOX,
+        temperature_c=24.0,
+        relative_humidity_pct=55.0,
+    )
+
+    def _tick_res(status: ControllerStatus, *, thermal_latched: bool = False) -> TickResult:
+        return TickResult(
+            status=status,
+            reason_key="test",
+            active_priority=coord.data.result.active_priority,
+            commands=(),
+            safety_events=(),
+            next_wakeup_utc=now_utc + timedelta(seconds=30),
+            counters=PersistentCounters(thermal_shutoff_latched=thermal_latched),
+            is_lights_on=True,
+        )
+
+    coord.stored_state.operating_mode = OperatingMode.STANDBY
+    assert (
+        await async_maybe_capture_scheduled_snapshot(
+            coord,
+            now_utc=now_utc,
+            local_dt=now_utc,
+            photo_win=photo_on,
+            targets=targets,
+            cfg=cfg,
+            growbox_env=env,
+            result=_tick_res(ControllerStatus.STANDBY),
+        )
+        is False
+    )
+    coord.stored_state.operating_mode = OperatingMode.AUTOPILOT
+    for blocked_res in (
+        _tick_res(ControllerStatus.EMERGENCY_THERMAL_CUTOFF, thermal_latched=True),
+        _tick_res(ControllerStatus.EMERGENCY_LEAK_LOCKOUT),
+        _tick_res(ControllerStatus.OPTIMAL, thermal_latched=True),
+    ):
+        assert (
+            await async_maybe_capture_scheduled_snapshot(
+                coord,
+                now_utc=now_utc,
+                local_dt=now_utc,
+                photo_win=photo_on,
+                targets=targets,
+                cfg=cfg,
+                growbox_env=env,
+                result=blocked_res,
+            )
+            is False
+        )
+
+    # R8-03 (b): Manual capture notifies listeners and cleans up if run changed mid-capture
+    notified = 0
+
+    def _on_update() -> None:
+        nonlocal notified
+        notified += 1
+
+    unsub = coord.async_add_listener(_on_update)
+    try:
+        with (
+            patch(
+                "custom_components.kraut_control.journal_service.evaluate_photoperiod_window",
+                return_value=photo_on,
+            ),
+            patch(
+                "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+                new=AsyncMock(return_value=valid_png),
+            ),
+        ):
+            rec_ok = await async_capture_snapshot(coord)
+        assert rec_ok is not None
+        assert notified >= 1
+
+        # Simulate run change during camera fetch -> discarded & deleted from disk
+        async def _capture_during_run_change(
+            *_args: object, **_kwargs: object
+        ) -> RunSnapshotRecord:
+            r = await async_capture_run_snapshot(
+                hass,
+                camera_entity_id="camera.r8_cam",
+                growbox_name="R8 Cam Tent",
+                run_id="run-001",
+                run_day=1,
+                phase=GrowthPhase.EARLY_VEG.value,
+                phase_day=1,
+                now_utc=now_utc + timedelta(seconds=5),
+            )
+            assert r is not None
+            coord.stored_state.run_counter += 1
+            return r
+
+        with (
+            patch(
+                "custom_components.kraut_control.journal_service.evaluate_photoperiod_window",
+                return_value=photo_on,
+            ),
+            patch(
+                "custom_components.kraut_control.snapshots.async_fetch_camera_bytes",
+                new=AsyncMock(return_value=valid_png),
+            ),
+            patch(
+                "custom_components.kraut_control.journal_service.async_capture_run_snapshot",
+                side_effect=_capture_during_run_change,
+            ),
+        ):
+            rec_raced = await async_capture_snapshot(coord)
+        assert rec_raced is None
+    finally:
+        unsub()
+
+    # R8-07 (e): _async_sync_timelapse_after_delete removes old timelapse after growbox rename
+    old_tl_rel = "snapshots/old_box/run_001/timelapse.gif"
+    old_tl_file = export_dir / old_tl_rel
+    old_tl_file.parent.mkdir(parents=True, exist_ok=True)
+    old_tl_file.write_bytes(b"GIF89a")
+    new_tl = await _async_sync_timelapse_after_delete(
+        coord,
+        target_is_active=True,
+        target_run_id="run-001",
+        gb_name="Renamed Box",
+        remaining_paths=[first_rel, second_rel],
+        existing_tl_path=old_tl_rel,
+    )
+    assert new_tl == "snapshots/renamed_box/run_001/timelapse.gif"
+    assert (export_dir / new_tl).is_file()
+    assert not old_tl_file.exists()

@@ -99,7 +99,11 @@ def _pick_closest_history_value(states: list[Any], target_utc: datetime) -> floa
             st_ts = (
                 dt_util.as_utc(raw_ts) if raw_ts.tzinfo is not None else raw_ts.replace(tzinfo=UTC)
             )
-        elif isinstance(raw_ts, (int, float)):
+        elif (
+            isinstance(raw_ts, (int, float))
+            and not isinstance(raw_ts, bool)
+            and math.isfinite(raw_ts)
+        ):
             st_ts = datetime.fromtimestamp(float(raw_ts), tz=UTC)
         elif isinstance(raw_ts, str):
             parsed = dt_util.parse_datetime(raw_ts)
@@ -134,7 +138,11 @@ def _pick_closest_stat_mean(
         if num is None:
             continue
         raw_start = row.get("start")
-        if isinstance(raw_start, (int, float)):
+        if (
+            isinstance(raw_start, (int, float))
+            and not isinstance(raw_start, bool)
+            and math.isfinite(raw_start)
+        ):
             row_epoch = float(raw_start)
         elif isinstance(raw_start, datetime):
             aware = raw_start.replace(tzinfo=UTC) if raw_start.tzinfo is None else raw_start

@@ -215,6 +215,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Run Lifecycle, Grow Journal, Camera Snapshots & Export Security Hardening (`R8` Review):**
+  - Validated `snapshot_path` in `kraut_control.update_journal_entry` strictly
+    against the target run's persisted snapshots (blocking cross-growbox HTTP
+    whitelist injection, path traversal, and Markdown link injection while
+    keeping unlinking via `""`/`None` intact).
+  - Fixed post-harvest (`DRYING`/`CURING`) Grow Journal & Snapshot CRUD when
+    targeting the already-archived `run_id`: `locate_journal_entry`,
+    `_delete_snapshot_from_state`, and backdated `add_journal_entry` now fall
+    through to the matching archived run instead of failing against the reset
+    post-harvest counters/lists, and `coordinator.async_update_run_metadata`
+    computes `yield_grams_per_kwh` against the archived run's
+    `total_energy_kwh` rather than the reset drying energy counter.
+  - Preserved post-harvest `current_run_snapshots` and chronologically sorted
+    merged `journal` entries across `enrich_latest_run_with_drying`,
+    `apply_finish_run`, and `apply_start_new_run`, and deduplicated
+    `run_selection="all"` exports during `DRYING`/`CURING` (folding unmerged
+    post-harvest media into the archived run export copy).
+  - Blocked scheduled camera snapshots during `OperatingMode.STANDBY`, active
+    `thermal_shutoff_latched`, and `P0` emergency cutoffs, serialized manual
+    `async_capture_snapshot` writes under `coordinator.tick_lock` with
+    immediate listener notifications, eliminated the lost-update race in
+    `async_update_journal_entry` by merging updates onto fresh state under the
+    lock, and cleaned up orphaned snapshot JPEGs when a run advances mid-capture.
+  - Hardened snapshot/timelapse disk I/O and HTTP endpoints: enforced a 20 MiB
+    camera payload cap, deterministic Pillow image cleanup, `snapshots_root`
+    containment, symlink rejection, atomic exclusive JPEG writes (`open("xb")`),
+    atomic timelapse GIF writes (tempfile + `os.replace`), stale timelapse
+    cleanup after growbox rename, zero-read HTTP `304 Not Modified` responses
+    with RFC 9110 weak/multi-ETag matching in `KrautControlSnapshotView`, and
+    `asyncio.shield`-backed cancellation cleanup, `asyncio.Semaphore(2)` build
+    throttling, and vanished-file tolerance in `KrautControlExportZipView`.
+  - Added `math.isfinite` and non-`bool` guards across run metadata cleaners,
+    Recorder backfill pickers, and Long-Term Statistics queries, wrapped
+    export timelapse generation in a non-fatal warning handler, enforced
+    `export_dir` containment in `_write_unique_text_file`, escaped Setup Advisor
+    Markdown cells and multiline headings, and disambiguated duplicate
+    irrigation zone names in export metrics.
+
 - **Services, Repairs, Blueprints, Logbook, Diagnostics & System Health Hardening (`R7` Review — Milestone 2):**
   - Hardened `IrrigationLockoutRepairFlow` to catch `ServiceValidationError`
     from `async_clear_zone_lockout` and render a localized form error

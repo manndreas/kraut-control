@@ -962,11 +962,11 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         else:
             self.async_update_listeners()
 
-        if is_active:
+        matched_archived = self._find_archived_run(target_run_id)
+        if is_active and matched_archived is None:
             total_kwh = self.stored_state.counters.energy_kwh_current_run
         else:
-            matched = self._find_archived_run(target_run_id)
-            total_kwh = matched.total_energy_kwh if matched is not None else 0.0
+            total_kwh = matched_archived.total_energy_kwh if matched_archived is not None else 0.0
         from ..store import compute_yield_grams_per_kwh
 
         g_per_kwh = compute_yield_grams_per_kwh(updated_meta.dry_yield_grams, total_kwh)

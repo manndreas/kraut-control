@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -1467,3 +1468,282 @@ async def test_r7_ai_blueprint_execution_and_service_validation_hardening(
             return_response=True,
         )
     assert dark_err.value.translation_key == "dark_period_snapshot_blocked"
+
+
+async def test_r8_post_harvest_merge_yield_efficiency_and_export_hardening(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify R8-06, R8-09, and R8-10 post-harvest merging, g/kWh, and export hardening."""
+    from dataclasses import replace as dc_replace
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.const import (
+        CONF_GENETICS_TYPE,
+        CONF_GROW_LIGHT,
+        CONF_HUMIDITY_SENSORS,
+        CONF_INITIAL_PHASE,
+        CONF_IRRIGATION_ACTUATOR,
+        CONF_OPERATING_MODE,
+        CONF_PHASE_DAY,
+        CONF_SOIL_MOISTURE_SENSOR,
+        CONF_TEMP_SENSORS,
+        CONF_ZONE_NAME,
+        CONFIG_ENTRY_MINOR_VERSION,
+        CONFIG_ENTRY_VERSION,
+        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    )
+    from custom_components.kraut_control.engine import GrowthPhase
+    from custom_components.kraut_control.export import (
+        _async_query_period_statistics,
+        _discover_metric_entities,
+        _write_unique_text_file,
+        async_build_growbox_export,
+        format_export_markdown,
+    )
+    from custom_components.kraut_control.run_lifecycle import (
+        clean_optional_positive_float,
+        clean_optional_positive_int,
+    )
+    from custom_components.kraut_control.store import RunJournalEntry, RunSnapshotRecord
+
+    hass.config.config_dir = str(tmp_path)
+    hass.states.async_set("sensor.r8_lc_t", "24.0")
+    hass.states.async_set("sensor.r8_lc_h", "55.0")
+    hass.states.async_set("light.r8_lc_l", "on")
+    hass.states.async_set("switch.r8_pump_1", "off")
+    hass.states.async_set("switch.r8_pump_2", "off")
+    hass.states.async_set("sensor.r8_soil_1", "45.0")
+    hass.states.async_set("sensor.r8_soil_2", "48.0")
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="R8 Life Tent",
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        data={
+            CONF_NAME: "R8 Life Tent",
+            CONF_TEMP_SENSORS: ["sensor.r8_lc_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.r8_lc_h"],
+            CONF_GROW_LIGHT: "light.r8_lc_l",
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: GrowthPhase.LATE_FLOWER.value,
+            CONF_PHASE_DAY: 40,
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        subentries_data=[
+            {
+                "data": {
+                    CONF_ZONE_NAME: "Zone 1",
+                    CONF_IRRIGATION_ACTUATOR: "switch.r8_pump_1",
+                    CONF_SOIL_MOISTURE_SENSOR: "sensor.r8_soil_1",
+                },
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Zone 1",
+                "unique_id": None,
+            },
+            {
+                "data": {
+                    CONF_ZONE_NAME: "Zone 1",
+                    CONF_IRRIGATION_ACTUATOR: "switch.r8_pump_2",
+                    CONF_SOIL_MOISTURE_SENSOR: "sensor.r8_soil_2",
+                },
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Zone 1",
+                "unique_id": None,
+            },
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coord = entry.runtime_data.coordinator
+
+    # R8-09: clean_optional_positive_int/float safely reject NaN, Inf, and bool
+    for bad_num in (float("nan"), float("inf"), float("-inf"), True, False, 0, -5):
+        assert clean_optional_positive_int(bad_num) is None
+        assert clean_optional_positive_float(bad_num) is None
+
+    # R8-06: Finish run -> DRYING with 200 kWh archived, then update dry_yield_grams during DRYING
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    coord.stored_state.counters = dc_replace(
+        coord.stored_state.counters,
+        run_started_at=now - timedelta(days=70),
+        phase_started_at=now - timedelta(days=40),
+        energy_kwh_current_run=200.0,
+    )
+    with patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=now):
+        await coord.async_finish_run(next_phase=GrowthPhase.DRYING, save_export=False)
+    assert coord.stored_state.counters.energy_kwh_current_run == 0.0
+
+    # Updating dry_yield_grams during DRYING must compute g/kWh from archived 200 kWh, NOT 0 kWh!
+    rid, meta, g_per_kwh = await coord.async_update_run_metadata(dry_yield_grams=150.0)
+    assert rid == "run-001"
+    assert meta.dry_yield_grams == 150.0
+    assert g_per_kwh == pytest.approx(0.75, abs=0.001)
+
+    # Add post-harvest snapshot & backdated journal entry during DRYING
+    dry_snap = RunSnapshotRecord(
+        captured_at=now + timedelta(days=2),
+        file_path="snapshots/r8_life_tent/run_001/dry_snap.jpg",
+        run_day=2,
+        phase=GrowthPhase.DRYING.value,
+        phase_day=2,
+    )
+    early_j = RunJournalEntry(
+        entry_id="early1",
+        timestamp_utc=now - timedelta(days=10),
+        run_day=60,
+        phase=GrowthPhase.LATE_FLOWER.value,
+        phase_day=30,
+        category="note",
+        text="Earlier flower note",
+    )
+    late_j = RunJournalEntry(
+        entry_id="late1",
+        timestamp_utc=now + timedelta(days=2),
+        run_day=2,
+        phase=GrowthPhase.DRYING.value,
+        phase_day=2,
+        category="note",
+        text="Drying check",
+    )
+    coord.stored_state.current_run_snapshots = [dry_snap]
+    coord.stored_state.current_run_journal = [late_j, early_j]
+
+    # R8-09: export(all) during DRYING deduplicates run-001 and folds post-harvest media
+    all_payload = await async_build_growbox_export(
+        hass,
+        entry,
+        coord.stored_state,
+        run_selection="all",
+        include_statistics=False,
+        include_timelapse=False,
+        now_utc=now + timedelta(days=3),
+    )
+    assert [r["run_id"] for r in all_payload["runs"]] == ["run-001"]
+    assert len(all_payload["runs"][0]["snapshots"]) == 1
+    assert [j["entry_id"] for j in all_payload["runs"][0]["journal"]] == ["early1", "late1"]
+
+    # Finish DRYING -> CURING merges snapshots & sorts journal
+    with patch(
+        "custom_components.kraut_control.coordinator.dt_util.utcnow",
+        return_value=now + timedelta(days=7),
+    ):
+        await coord.async_finish_run(next_phase=GrowthPhase.CURING, save_export=False)
+    assert coord.stored_state.last_run_summary is not None
+    assert len(coord.stored_state.last_run_summary.snapshots) == 1
+    assert [j.entry_id for j in coord.stored_state.last_run_summary.journal] == ["early1", "late1"]
+
+    # Add snapshot during CURING, finish_run -> CURING and start_new_run both preserve snapshots
+    cure_snap = RunSnapshotRecord(
+        captured_at=now + timedelta(days=10),
+        file_path="snapshots/r8_life_tent/run_001/cure_snap.jpg",
+        run_day=3,
+        phase=GrowthPhase.CURING.value,
+        phase_day=3,
+    )
+    coord.stored_state.current_run_snapshots = [cure_snap]
+    with patch(
+        "custom_components.kraut_control.coordinator.dt_util.utcnow",
+        return_value=now + timedelta(days=11),
+    ):
+        await coord.async_finish_run(next_phase=GrowthPhase.CURING, save_export=False)
+    assert len(coord.stored_state.last_run_summary.snapshots) == 2
+
+    cure_snap_2 = RunSnapshotRecord(
+        captured_at=now + timedelta(days=12),
+        file_path="snapshots/r8_life_tent/run_001/cure_snap2.jpg",
+        run_day=4,
+        phase=GrowthPhase.CURING.value,
+        phase_day=4,
+    )
+    coord.stored_state.current_run_snapshots = [cure_snap_2]
+    with patch(
+        "custom_components.kraut_control.coordinator.dt_util.utcnow",
+        return_value=now + timedelta(days=13),
+    ):
+        await coord.async_start_new_run(initial_phase=GrowthPhase.SEEDLING)
+    assert len(coord.stored_state.last_run_summary.snapshots) == 3
+
+    # R8-09: Timelapse failure during export_run_data is logged and non-fatal
+    with patch(
+        "custom_components.kraut_control.export.async_generate_run_timelapse",
+        new=AsyncMock(side_effect=RuntimeError("pil boom")),
+    ):
+        tl_payload = await async_build_growbox_export(
+            hass,
+            entry,
+            coord.stored_state,
+            run_selection="run-001",
+            include_statistics=False,
+            include_timelapse=True,
+        )
+    assert tl_payload["runs"][0]["timelapse_path"] is None
+
+    # R8-09: _write_unique_text_file rejects path traversal and _async_query_period_statistics ignores NaN/Inf/bool
+    with pytest.raises(ValueError, match="outside export directory"):
+        _write_unique_text_file(tmp_path / "exports", "../escape", "json", "{}")
+
+    fake_rec = MagicMock()
+    fake_rec.async_add_executor_job = AsyncMock(
+        return_value={
+            "sensor.test_temp": [
+                {"start": True, "min": True, "mean": float("nan"), "max": float("inf")},
+                {"start": now.timestamp(), "min": 21.0, "mean": 23.0, "max": 25.0},
+            ]
+        }
+    )
+    with patch("homeassistant.components.recorder.get_instance", return_value=fake_rec):
+        avail, stats = await _async_query_period_statistics(
+            hass,
+            start_time=now - timedelta(days=2),
+            end_time=now,
+            metric_entities={"canopy_temperature": "sensor.test_temp"},
+        )
+    assert avail is True
+    assert stats["canopy_temperature"]["samples"] == 1
+    assert stats["canopy_temperature"]["mean"] == 23.0
+
+    # R8-10: Duplicate irrigation zone names are disambiguated & Markdown cells/headings escaped
+    discovered = _discover_metric_entities(hass, entry)
+    soil_keys = [k for k in discovered if k.startswith("soil_moisture_zone_1")]
+    assert len(soil_keys) == 2
+
+    md = format_export_markdown(
+        [
+            {
+                "exported_at": now.isoformat(),
+                "growbox": {
+                    "name": "Box\nInjected",
+                    "genetics_type": "photoperiod",
+                    "active_phase": "seedling",
+                },
+                "runs": [
+                    {
+                        "run_id": "run-001",
+                        "run_name": "Summer\nRun",
+                        "status": "completed",
+                        "total_days": 70,
+                        "flower_days": 40,
+                    }
+                ],
+                "setup_advisor": {
+                    "capabilities": [
+                        {
+                            "label": "Heating | A",
+                            "tier_label": "full",
+                            "detail": "Pipe | and\nnewline",
+                        }
+                    ],
+                    "recommendations": [],
+                    "warmup_complete": False,
+                },
+            }
+        ]
+    )
+    assert "## Box Injected" in md
+    assert "### run-001 — Summer Run (completed)" in md
+    assert "| **Heating \\| A** | `full` | Pipe \\| and newline |" in md

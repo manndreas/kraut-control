@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import secrets
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import ServiceValidationError
@@ -22,8 +22,10 @@ from .const import (
 )
 from .engine import (
     ControllerConfig,
+    ControllerStatus,
     EffectivePhaseTargets,
     GrowthPhase,
+    OperatingMode,
     PhotoperiodWindow,
     TickResult,
     ZoneEnvironment,
@@ -152,13 +154,14 @@ async def async_capture_snapshot(
             msg = "dark_period_snapshot_blocked"
             raise PermissionError(msg)
 
+    expected_run_id = coordinator.stored_state.current_run_id
     run_day, phase_day = _current_run_and_phase_days(coordinator.stored_state, now_utc)
     temp_c, rh_pct, vpd_kpa = _live_climate_context(coordinator)
     record = await async_capture_run_snapshot(
         coordinator.hass,
         camera_entity_id=camera_id,
         growbox_name=coordinator.growbox_display_name(),
-        run_id=coordinator.stored_state.current_run_id,
+        run_id=expected_run_id,
         run_day=run_day,
         phase=coordinator.stored_state.active_phase.value,
         phase_day=phase_day,
@@ -170,8 +173,17 @@ async def async_capture_snapshot(
     )
     if record is None:
         return None
-    coordinator.stored_state.append_run_snapshot(record)
-    await coordinator.store.async_save(coordinator.stored_state)
+    orphan_path: str | None = None
+    async with coordinator.tick_lock:
+        if coordinator.stored_state.current_run_id != expected_run_id:
+            orphan_path = record.file_path
+        else:
+            coordinator.stored_state.append_run_snapshot(record)
+            await coordinator.store.async_save(coordinator.stored_state)
+    if orphan_path is not None:
+        await async_delete_snapshot_file(coordinator.hass, orphan_path)
+        return None
+    coordinator.async_update_listeners()
     return record
 
 
@@ -187,6 +199,16 @@ async def async_maybe_capture_scheduled_snapshot(
     result: TickResult,
 ) -> bool:
     """Capture a scheduled snapshot slot when due and outside cooldown."""
+    if (
+        coordinator.stored_state.operating_mode is OperatingMode.STANDBY
+        or result.counters.thermal_shutoff_latched
+        or result.status
+        in (
+            ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
+            ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
+        )
+    ):
+        return False
     camera_id = _opt_str(coordinator.entry.options.get(CONF_TENT_CAMERA))
     if camera_id is None:
         return False
@@ -253,11 +275,14 @@ def locate_journal_entry(
 ) -> tuple[bool, LastRunSummary | None, int, RunJournalEntry]:
     """Locate ``entry_id`` in the active run or archived runs."""
     req_run = run_id.strip().lower() if isinstance(run_id, str) and run_id.strip() else None
-    if req_run is None or req_run in ("current", coordinator.stored_state.current_run_id.lower()):
+    cur_run_lower = coordinator.stored_state.current_run_id.lower()
+    if req_run is None or req_run in ("current", cur_run_lower):
         for idx, item in enumerate(coordinator.stored_state.current_run_journal):
             if item.entry_id == entry_id:
                 return True, None, idx, item
-        if req_run is not None:
+        if req_run == "current" or (
+            req_run == cur_run_lower and coordinator.find_archived_run(req_run) is None
+        ):
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="journal_entry_not_found",
@@ -446,11 +471,23 @@ async def async_add_journal_entry(
     now_utc = dt_util.utcnow()
     parsed_ts = parse_journal_timestamp(timestamp)
     req_run_id = run_id.strip() if isinstance(run_id, str) and run_id.strip() else None
-    is_active_target = req_run_id is None or req_run_id.lower() in (
+    cur_run_lower = coordinator.stored_state.current_run_id.lower()
+    counters = coordinator.stored_state.counters
+    route_to_archived = req_run_id is not None and req_run_id.lower() not in (
         "current",
-        coordinator.stored_state.current_run_id.lower(),
+        cur_run_lower,
     )
-    if not is_active_target:
+    if (
+        not route_to_archived
+        and req_run_id is not None
+        and req_run_id.lower() == cur_run_lower
+        and parsed_ts is not None
+        and counters.run_started_at is not None
+        and parsed_ts < counters.run_started_at - timedelta(seconds=60)
+        and coordinator.find_archived_run(req_run_id) is not None
+    ):
+        route_to_archived = True
+    if route_to_archived:
         assert req_run_id is not None
         return await _async_add_archived_journal_entry(
             coordinator,
@@ -462,7 +499,6 @@ async def async_add_journal_entry(
             use_latest_snapshot=use_latest_snapshot,
         )
 
-    counters = coordinator.stored_state.counters
     is_backdated = parsed_ts is not None and abs((now_utc - parsed_ts).total_seconds()) > 120.0
     entry_ts = parsed_ts if parsed_ts is not None else now_utc
     if parsed_ts is not None:
@@ -511,6 +547,7 @@ async def async_add_journal_entry(
             vpd_kpa=vpd_kpa,
         )
 
+    discarded_snap_path: str | None = None
     async with coordinator.tick_lock:
         if coordinator.stored_state.current_run_id != expected_run_id:
             cur_counters = coordinator.stored_state.counters
@@ -521,6 +558,9 @@ async def async_add_journal_entry(
                 fallback_phase=coordinator.stored_state.active_phase.value,
                 fallback_phase_started_at=cur_counters.phase_started_at,
             )
+            if captured_record is not None:
+                discarded_snap_path = captured_record.file_path
+                snapshot_status = "discarded_run_changed"
             snapshot_path = None
             captured_record = None
         elif captured_record is not None:
@@ -550,6 +590,9 @@ async def async_add_journal_entry(
         )
         resolved_run_id = coordinator.stored_state.current_run_id
         await coordinator.store.async_save(coordinator.stored_state)
+
+    if discarded_snap_path is not None:
+        await async_delete_snapshot_file(coordinator.hass, discarded_snap_path)
 
     coordinator.emit_lifecycle_activity(
         kind="journal_entry",
@@ -604,6 +647,34 @@ async def _async_resolve_updated_timestamp(
     return run_day, phase, phase_day, temp_c, rh_pct, vpd_kpa
 
 
+def _validate_updated_snapshot_path(
+    raw_snapshot_path: Any,
+    *,
+    run_snapshots: list[RunSnapshotRecord] | tuple[RunSnapshotRecord, ...],
+    existing_snapshot_path: str | None,
+) -> str | None:
+    """Normalize and verify ``snapshot_path`` against the target run's persisted snapshots."""
+    if not isinstance(raw_snapshot_path, str) or not raw_snapshot_path.strip():
+        return None
+    clean = raw_snapshot_path.strip().lstrip("/")
+    if not clean or "\x00" in clean or "\\" in clean or ".." in clean.split("/"):
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="snapshot_not_found",
+            translation_placeholders={"file_path": clean or raw_snapshot_path.strip()},
+        )
+    allowed = {s.file_path for s in run_snapshots}
+    if existing_snapshot_path is not None:
+        allowed.add(existing_snapshot_path)
+    if clean not in allowed:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="snapshot_not_found",
+            translation_placeholders={"file_path": clean},
+        )
+    return clean
+
+
 async def async_update_journal_entry(
     coordinator: KrautControlCoordinator,
     *,
@@ -616,80 +687,70 @@ async def async_update_journal_entry(
 ) -> tuple[RunJournalEntry, str]:
     """Edit an existing grow journal entry on an active or archived run."""
     is_active, arch_run, _idx, existing = locate_journal_entry(coordinator, entry_id, run_id=run_id)
-    next_text = existing.text
+    cleaned_text: str | None = None
     if text is not UNSET:
-        cleaned = str(text).strip()[:MAX_JOURNAL_TEXT_LENGTH] if isinstance(text, str) else ""
-        if not cleaned:
+        cleaned_text = str(text).strip()[:MAX_JOURNAL_TEXT_LENGTH] if isinstance(text, str) else ""
+        if not cleaned_text:
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="journal_text_empty",
             )
-        next_text = cleaned
 
-    next_category = existing.category
+    validated_category: str | None = None
     if category is not UNSET and isinstance(category, str):
         cand_cat = category.strip().lower()
         if cand_cat in JOURNAL_CATEGORIES:
-            next_category = cand_cat
+            validated_category = cand_cat
 
-    next_ts = existing.timestamp_utc
-    next_run_day, next_phase, next_phase_day = (
-        existing.run_day,
-        existing.phase,
-        existing.phase_day,
+    ts_update: tuple[datetime, int, str, int, float | None, float | None, float | None] | None = (
+        None
     )
-    next_temp, next_rh, next_vpd = (
-        existing.canopy_temp_c,
-        existing.canopy_rh_pct,
-        existing.leaf_vpd_kpa,
-    )
-
     if timestamp is not UNSET and timestamp is not None:
         parsed_ts = parse_journal_timestamp(timestamp)
         if parsed_ts is not None and parsed_ts != existing.timestamp_utc:
-            next_ts = parsed_ts
-            (
-                next_run_day,
-                next_phase,
-                next_phase_day,
-                next_temp,
-                next_rh,
-                next_vpd,
-            ) = await _async_resolve_updated_timestamp(
+            resolved_ts_ctx = await _async_resolve_updated_timestamp(
                 coordinator,
                 is_active=is_active,
                 arch_run=arch_run,
                 existing=existing,
                 parsed_ts=parsed_ts,
             )
-
-    next_snap = existing.snapshot_path
-    if snapshot_path is not UNSET:
-        next_snap = (
-            str(snapshot_path).strip()
-            if isinstance(snapshot_path, str) and snapshot_path.strip()
-            else None
-        )
-
-    updated = replace(
-        existing,
-        timestamp_utc=next_ts,
-        run_day=next_run_day,
-        phase=next_phase,
-        phase_day=next_phase_day,
-        category=next_category,
-        text=next_text,
-        canopy_temp_c=next_temp,
-        canopy_rh_pct=next_rh,
-        leaf_vpd_kpa=next_vpd,
-        snapshot_path=next_snap,
-    )
+            ts_update = (parsed_ts, *resolved_ts_ctx)
 
     async with coordinator.tick_lock:
-        cur_is_active, cur_arch, cur_idx, _ = locate_journal_entry(
+        cur_is_active, cur_arch, cur_idx, cur_existing = locate_journal_entry(
             coordinator,
             entry_id,
             run_id=run_id,
+        )
+        run_snapshots: list[RunSnapshotRecord] | tuple[RunSnapshotRecord, ...] = (
+            coordinator.stored_state.current_run_snapshots
+            if cur_is_active
+            else (cur_arch.snapshots if cur_arch is not None else ())
+        )
+        next_snap = (
+            _validate_updated_snapshot_path(
+                snapshot_path,
+                run_snapshots=run_snapshots,
+                existing_snapshot_path=cur_existing.snapshot_path,
+            )
+            if snapshot_path is not UNSET
+            else cur_existing.snapshot_path
+        )
+        updated = replace(
+            cur_existing,
+            timestamp_utc=ts_update[0] if ts_update is not None else cur_existing.timestamp_utc,
+            run_day=ts_update[1] if ts_update is not None else cur_existing.run_day,
+            phase=ts_update[2] if ts_update is not None else cur_existing.phase,
+            phase_day=ts_update[3] if ts_update is not None else cur_existing.phase_day,
+            category=(
+                validated_category if validated_category is not None else cur_existing.category
+            ),
+            text=cleaned_text if cleaned_text is not None else cur_existing.text,
+            canopy_temp_c=ts_update[4] if ts_update is not None else cur_existing.canopy_temp_c,
+            canopy_rh_pct=ts_update[5] if ts_update is not None else cur_existing.canopy_rh_pct,
+            leaf_vpd_kpa=ts_update[6] if ts_update is not None else cur_existing.leaf_vpd_kpa,
+            snapshot_path=next_snap,
         )
         if cur_is_active:
             items = list(coordinator.stored_state.current_run_journal)
@@ -744,7 +805,8 @@ def _delete_snapshot_from_state(
 ) -> tuple[bool, str, list[str], str | None, int]:
     """Mutate stored active/archived run state to remove ``clean_path``."""
     stored = coordinator.stored_state
-    if req_run is None or req_run in ("current", stored.current_run_id.lower()):
+    cur_run_lower = stored.current_run_id.lower()
+    if req_run is None or req_run in ("current", cur_run_lower):
         kept_snaps = [s for s in stored.current_run_snapshots if s.file_path != clean_path]
         if len(kept_snaps) != len(stored.current_run_snapshots):
             stored.current_run_snapshots = kept_snaps
@@ -759,7 +821,9 @@ def _delete_snapshot_from_state(
                 timelapse_rel_path_for_run(gb_name, stored.current_run_id),
                 unlinked,
             )
-        if req_run is not None:
+        if req_run == "current" or (
+            req_run == cur_run_lower and coordinator.find_archived_run(req_run) is None
+        ):
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="snapshot_not_found",
@@ -823,6 +887,8 @@ async def _async_sync_timelapse_after_delete(
         run_id=target_run_id,
         snapshot_rel_paths=remaining_paths,
     )
+    if final_tl_path is not None and final_tl_path != existing_tl_path:
+        await async_delete_snapshot_file(coordinator.hass, existing_tl_path)
     if not target_is_active:
         async with coordinator.tick_lock:
             refreshed_arch = coordinator.find_archived_run(target_run_id)

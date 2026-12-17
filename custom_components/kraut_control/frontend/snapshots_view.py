@@ -92,20 +92,45 @@ def _find_loaded_entry(hass: HomeAssistant, entry_id: str) -> KrautControlConfig
     return None
 
 
+def _etag_matches(if_none_match: str | None, etag: str) -> bool:
+    """Return True if an RFC 9110 ``If-None-Match`` header matches ``etag``."""
+    if not if_none_match:
+        return False
+    for raw_candidate in if_none_match.split(","):
+        candidate = raw_candidate.strip()
+        if candidate == "*":
+            return True
+        if candidate.startswith("W/"):
+            candidate = candidate[2:].strip()
+        if candidate == etag:
+            return True
+    return False
+
+
 def _read_verified_snapshot_file(
     export_dir: Path,
     clean_rel: str,
     mime_type: str,
-) -> tuple[bytes, str, str] | None:
-    """Resolve ``clean_rel`` strictly inside ``export_dir/snapshots`` and read bytes + ETag."""
+    if_none_match: str | None = None,
+) -> tuple[bytes | None, str, str] | None:
+    """Resolve ``clean_rel`` strictly inside ``export_dir/snapshots`` and read bytes + ETag.
+
+    When ``if_none_match`` matches the current file ``ETag``, returns ``(None, mime_type, etag)``
+    without reading the file contents from disk.
+    """
     base_dir = export_dir.resolve()
     snapshots_root = (base_dir / SNAPSHOTS_SUBDIR_NAME).resolve()
-    target = (base_dir / clean_rel).resolve()
+    raw_target = base_dir / clean_rel
+    if raw_target.is_symlink():
+        return None
+    target = raw_target.resolve()
     if not target.is_relative_to(snapshots_root) or not target.is_file():
         return None
     try:
         st = target.stat()
         etag = f'"{st.st_mtime_ns:x}-{st.st_size:x}"'
+        if _etag_matches(if_none_match, etag):
+            return None, mime_type, etag
         return target.read_bytes(), mime_type, etag
     except OSError:
         return None
@@ -140,11 +165,13 @@ class KrautControlSnapshotView(HomeAssistantView):
 
         mime_type = _ALLOWED_MIME_BY_SUFFIX[PurePosixPath(clean_rel).suffix.lower()]
         export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+        if_none_match = request.headers.get("If-None-Match")
         loaded = await hass.async_add_executor_job(
             _read_verified_snapshot_file,
             export_dir,
             clean_rel,
             mime_type,
+            if_none_match,
         )
         if loaded is None:
             return web.Response(status=404, text="Not found")
@@ -155,7 +182,7 @@ class KrautControlSnapshotView(HomeAssistantView):
             "ETag": etag,
             "X-Content-Type-Options": "nosniff",
         }
-        if request.headers.get("If-None-Match") == etag:
+        if data is None:
             return web.Response(status=304, headers=headers)
         return web.Response(
             body=data,

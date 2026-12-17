@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -23,7 +24,7 @@ from .const import (
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
     DEFAULT_NAME,
     EXPORT_FORMATS,
-    MAX_JOURNAL_ENTRIES_PER_RUN,
+    MAX_SNAPSHOTS_PER_RUN,
 )
 from .engine import (
     GeneticsType,
@@ -33,6 +34,7 @@ from .engine import (
     UnmetDemandCounters,
 )
 from .export import async_build_growbox_export, async_save_export_file
+from .journal import sort_and_bound_journal
 from .snapshots import async_generate_run_timelapse
 from .store import (
     LastRunSummary,
@@ -106,7 +108,7 @@ def close_open_phase_record(
 
 def clean_optional_positive_int(raw: Any) -> int | None:
     """Normalize an optional positive integer count (returns ``None`` for ``<= 0`` or empty)."""
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool) and math.isfinite(raw):
         val = int(raw)
         return val if val > 0 else None
     return None
@@ -114,10 +116,34 @@ def clean_optional_positive_int(raw: Any) -> int | None:
 
 def clean_optional_positive_float(raw: Any) -> float | None:
     """Normalize an optional positive float (returns ``None`` for ``<= 0`` or empty)."""
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool) and math.isfinite(raw):
         val = float(raw)
         return round(val, 2) if val > 0.0 else None
     return None
+
+
+def _merge_run_snapshots(
+    existing: tuple[RunSnapshotRecord, ...],
+    extra: list[RunSnapshotRecord],
+) -> tuple[RunSnapshotRecord, ...]:
+    if not extra:
+        return existing
+    seen = {rec.file_path for rec in existing}
+    merged = list(existing)
+    for rec in extra:
+        if rec.file_path not in seen:
+            seen.add(rec.file_path)
+            merged.append(rec)
+    return tuple(merged[-MAX_SNAPSHOTS_PER_RUN:])
+
+
+def _merge_run_journal(
+    existing: tuple[RunJournalEntry, ...],
+    extra: list[RunJournalEntry],
+) -> tuple[RunJournalEntry, ...]:
+    if not extra:
+        return existing
+    return tuple(sort_and_bound_journal([*existing, *extra]))
 
 
 def clean_optional_genetics(raw: Any) -> str | None:
@@ -281,7 +307,8 @@ def enrich_latest_run_with_drying(
     drying_days = max(1, int((now - anchor).total_seconds() // 86400) + 1)
     drying_kwh = round(counters.energy_kwh_current_run, 4)
     merged_notes = merge_notes(latest.notes, clean_optional_text(notes))
-    merged_journal = (*latest.journal, *state.current_run_journal)[-MAX_JOURNAL_ENTRIES_PER_RUN:]
+    merged_journal = _merge_run_journal(latest.journal, state.current_run_journal)
+    merged_snapshots = _merge_run_snapshots(latest.snapshots, state.current_run_snapshots)
     resolved_yield = (
         clean_optional_positive_float(dry_yield_grams)
         if dry_yield_grams is not None
@@ -294,6 +321,7 @@ def enrich_latest_run_with_drying(
         drying_finished_at=now,
         notes=merged_notes,
         dry_yield_grams=resolved_yield,
+        snapshots=merged_snapshots,
         journal=merged_journal,
     )
     state.update_latest_archived_run(updated)
@@ -443,11 +471,12 @@ def apply_start_new_run(
         should_increment_counter = True
     elif state.active_phase is GrowthPhase.CURING and already_archived:
         latest = state.last_run_summary or state.run_history[-1]
-        if state.current_run_journal:
-            merged_journal = (*latest.journal, *state.current_run_journal)[
-                -MAX_JOURNAL_ENTRIES_PER_RUN:
-            ]
-            latest = replace(latest, journal=merged_journal)
+        if state.current_run_journal or state.current_run_snapshots:
+            latest = replace(
+                latest,
+                snapshots=_merge_run_snapshots(latest.snapshots, state.current_run_snapshots),
+                journal=_merge_run_journal(latest.journal, state.current_run_journal),
+            )
             state.update_latest_archived_run(latest)
         archived_summary = latest
         should_increment_counter = True
@@ -708,19 +737,18 @@ def apply_finish_run(
             if dry_yield_grams is not None
             else latest.dry_yield_grams
         )
-        merged_journal = (*latest.journal, *state.current_run_journal)[
-            -MAX_JOURNAL_ENTRIES_PER_RUN:
-        ]
         if (
             cleaned is not None
             or state.current_run_journal
+            or state.current_run_snapshots
             or cleaned_yield != latest.dry_yield_grams
         ):
             latest = replace(
                 latest,
                 notes=merge_notes(latest.notes, cleaned),
                 dry_yield_grams=cleaned_yield,
-                journal=merged_journal,
+                snapshots=_merge_run_snapshots(latest.snapshots, state.current_run_snapshots),
+                journal=_merge_run_journal(latest.journal, state.current_run_journal),
             )
             state.update_latest_archived_run(latest)
         summary = latest

@@ -1578,3 +1578,336 @@ async def test_journal_category_only_edit_breeder_markdown_and_light_cycle_genet
     assert lc_after["found"] is True
     assert lc_after["genetics_type"] == "autoflower"
     assert lc_after["labels"]["genetics_autoflower"] == "Autoflower"
+
+
+async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_caching(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify R8-01, R8-02, R8-04, R8-05, R8-08, and R8-09 journal/HTTP hardening."""
+    import asyncio
+    from dataclasses import replace as dc_replace
+    from types import SimpleNamespace
+
+    from custom_components.kraut_control.frontend.export_zip_view import (
+        KrautControlExportZipView,
+    )
+    from custom_components.kraut_control.frontend.snapshots_view import _etag_matches
+    from custom_components.kraut_control.store import RunSnapshotRecord
+
+    hass.config.config_dir = str(tmp_path)
+    entry = await _setup_journal_tent(hass, name="R8 Sec Tent", with_camera=True)
+    coord = entry.runtime_data.coordinator
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+
+    # Prepare two valid snapshots on disk for run-001
+    run_start = datetime(2026, 6, 1, 10, 0, tzinfo=UTC)
+    now = datetime(2026, 6, 20, 12, 0, tzinfo=UTC)
+    coord.stored_state.counters = dc_replace(
+        coord.stored_state.counters,
+        run_started_at=run_start,
+        phase_started_at=run_start,
+        energy_kwh_current_run=120.0,
+    )
+    coord.stored_state.current_run_phase_history = [
+        PhaseRecord(phase=GrowthPhase.EARLY_FLOWER.value, started_at=run_start),
+    ]
+    coord.stored_state.active_phase = GrowthPhase.EARLY_FLOWER
+
+    from PIL import Image
+
+    def _jpeg(color: tuple[int, int, int]) -> bytes:
+        buf = io.BytesIO()
+        Image.new("RGB", (16, 16), color).save(buf, format="JPEG")
+        return buf.getvalue()
+
+    snap_rel_1 = "snapshots/r8_sec_tent/run_001/day010_s1.jpg"
+    snap_rel_2 = "snapshots/r8_sec_tent/run_001/day012_s2.jpg"
+    (export_dir / snap_rel_1).parent.mkdir(parents=True, exist_ok=True)
+    (export_dir / snap_rel_1).write_bytes(_jpeg((20, 140, 40)))
+    (export_dir / snap_rel_2).write_bytes(_jpeg((40, 160, 60)))
+    snap1 = RunSnapshotRecord(
+        captured_at=run_start + timedelta(days=9),
+        file_path=snap_rel_1,
+        run_day=10,
+        phase=GrowthPhase.EARLY_FLOWER.value,
+        phase_day=10,
+    )
+    snap2 = RunSnapshotRecord(
+        captured_at=run_start + timedelta(days=11),
+        file_path=snap_rel_2,
+        run_day=12,
+        phase=GrowthPhase.EARLY_FLOWER.value,
+        phase_day=12,
+    )
+    coord.stored_state.current_run_snapshots = [snap1, snap2]
+
+    # R8-01: update_journal_entry rejects cross-growbox, traversal & markdown-injection paths
+    with patch("custom_components.kraut_control.journal_service.dt_util.utcnow", return_value=now):
+        j1, _, _ = await coord.async_add_journal_entry(
+            text="Flower note",
+            use_latest_snapshot=True,
+        )
+    assert j1.snapshot_path == snap_rel_2
+
+    for bad_path in (
+        "snapshots/other_tent/run_001/stolen.jpg",
+        "../outside.jpg",
+        "snapshots/r8_sec_tent/run_001/foo.jpg) [evil](https://example.invalid",
+        "snapshots/r8_sec_tent\\run_001/day010_s1.jpg",
+    ):
+        with pytest.raises(ServiceValidationError) as err_info:
+            await coord.async_update_journal_entry(
+                entry_id=j1.entry_id,
+                snapshot_path=bad_path,
+            )
+        assert err_info.value.translation_key == "snapshot_not_found"
+
+    # Legitimate snapshot from same run and clearing to "" are allowed
+    upd_ok, _ = await coord.async_update_journal_entry(
+        entry_id=j1.entry_id,
+        snapshot_path=snap_rel_1,
+    )
+    assert upd_ok.snapshot_path == snap_rel_1
+
+    # R8-04 (a): Lost-update protection during async_update_journal_entry timestamp backfill
+    moved_ts = run_start + timedelta(days=5)
+
+    async def _backfill_with_concurrent_unlink(
+        _hass: HomeAssistant, _entry_id: str, _target: datetime
+    ) -> tuple[float | None, float | None, float | None]:
+        # Simulate concurrent delete_snapshot unlinking snapshot_path while backfill awaits
+        coord.stored_state.current_run_journal[0] = dc_replace(
+            coord.stored_state.current_run_journal[0],
+            snapshot_path=None,
+        )
+        return 24.5, 52.0, 1.15
+
+    with (
+        patch("custom_components.kraut_control.journal_service.dt_util.utcnow", return_value=now),
+        patch(
+            "custom_components.kraut_control.journal_service.async_backfill_climate_context",
+            side_effect=_backfill_with_concurrent_unlink,
+        ),
+    ):
+        upd_race, _ = await coord.async_update_journal_entry(
+            entry_id=j1.entry_id,
+            text="Concurrent edit",
+            timestamp=moved_ts.isoformat(),
+        )
+    assert upd_race.text == "Concurrent edit"
+    assert upd_race.snapshot_path is None  # Concurrent unlink was preserved, not clobbered!
+
+    # R8-04 (b): Run change during journal snapshot capture cleans up orphan JPEG & marks status
+    orphan_rel = "snapshots/r8_sec_tent/run_001/day019_orphan.jpg"
+    orphan_disk = export_dir / orphan_rel
+    orphan_disk.write_bytes(_jpeg((90, 90, 90)))
+    orphan_rec = RunSnapshotRecord(
+        captured_at=now,
+        file_path=orphan_rel,
+        run_day=20,
+        phase=GrowthPhase.EARLY_FLOWER.value,
+        phase_day=20,
+    )
+
+    async def _capture_and_advance_run(*_args: Any, **_kwargs: Any) -> RunSnapshotRecord:
+        coord.stored_state.run_counter += 1
+        return orphan_rec
+
+    with (
+        patch("custom_components.kraut_control.journal_service.dt_util.utcnow", return_value=now),
+        patch(
+            "custom_components.kraut_control.journal_service.evaluate_photoperiod_window",
+            return_value=SimpleNamespace(is_lights_on=True),
+        ),
+        patch(
+            "custom_components.kraut_control.journal_service.async_capture_run_snapshot",
+            side_effect=_capture_and_advance_run,
+        ),
+    ):
+        raced_entry, snap_status, resolved_rid = await coord.async_add_journal_entry(
+            text="Race capture note",
+            attach_snapshot=True,
+        )
+    assert resolved_rid == "run-002"
+    assert raced_entry.snapshot_path is None
+    assert snap_status == "discarded_run_changed"
+    assert not orphan_disk.exists()
+
+    # Reset run_counter back to 1 and finish_run -> DRYING so run-001 is archived while active ID is run-001
+    coord.stored_state.run_counter = 1
+    coord.stored_state.current_run_journal = [upd_race]
+    coord.stored_state.current_run_snapshots = [snap1, snap2]
+    with patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=now):
+        await coord.async_finish_run(next_phase=GrowthPhase.DRYING, save_export=False)
+    assert coord.stored_state.current_run_id == "run-001"
+    assert coord.stored_state.last_run_summary is not None
+    assert coord.stored_state.last_run_summary.run_id == "run-001"
+
+    # R8-02: Edit, backdated add, snapshot delete & journal delete on run_id="run-001" during DRYING
+    upd_post, upd_rid = await coord.async_update_journal_entry(
+        entry_id=j1.entry_id,
+        text="Edited during drying",
+        run_id="run-001",
+    )
+    assert upd_rid == "run-001"
+    assert upd_post.text == "Edited during drying"
+
+    back_ts = run_start + timedelta(days=3)
+    with (
+        patch(
+            "custom_components.kraut_control.journal_service.dt_util.utcnow",
+            return_value=now + timedelta(days=1),
+        ),
+        patch(
+            "custom_components.kraut_control.journal_service.async_backfill_climate_context",
+            new=AsyncMock(return_value=(None, None, None)),
+        ),
+    ):
+        back_added, _, back_rid = await coord.async_add_journal_entry(
+            text="Backdated flowering note during drying",
+            timestamp=back_ts.isoformat(),
+            run_id="run-001",
+        )
+    assert back_rid == "run-001"
+    assert any(
+        e.entry_id == back_added.entry_id for e in coord.stored_state.last_run_summary.journal
+    )
+
+    del_snap_res = await coord.async_delete_snapshot(file_path=snap_rel_1, run_id="run-001")
+    assert del_snap_res["run_id"] == "run-001"
+    assert del_snap_res["deleted_file"] is True
+    assert not (export_dir / snap_rel_1).exists()
+
+    del_j_rid = await coord.async_delete_journal_entry(
+        entry_id=back_added.entry_id, run_id="run-001"
+    )
+    assert del_j_rid == "run-001"
+
+    # R8-08: SnapshotView 304 skips read_bytes(), supports weak/multi ETags, rejects symlinks
+    assert _etag_matches(None, '"abc"') is False
+    assert _etag_matches("*", '"abc"') is True
+    assert _etag_matches('W/"abc"', '"abc"') is True
+    assert _etag_matches('"other", W/"abc"', '"abc"') is True
+    assert _etag_matches('"other"', '"abc"') is False
+
+    snap_view = KrautControlSnapshotView()
+    req_200 = _CaptureStreamRequest(hass)
+    resp_200 = await snap_view.get(req_200, entry.entry_id, snap_rel_2)  # type: ignore[arg-type]
+    assert resp_200.status == 200
+    etag = resp_200.headers["ETag"]
+
+    req_304 = _CaptureStreamRequest(hass)
+    req_304.headers["If-None-Match"] = f'"old", W/{etag}'
+    with patch.object(Path, "read_bytes", side_effect=AssertionError("should not read on 304")):
+        resp_304 = await snap_view.get(req_304, entry.entry_id, snap_rel_2)  # type: ignore[arg-type]
+    assert resp_304.status == 304
+
+    symlink_rel = "snapshots/r8_sec_tent/run_001/sym_link.jpg"
+    symlink_path = export_dir / symlink_rel
+    symlink_path.symlink_to(export_dir / snap_rel_2)
+    coord.stored_state.current_run_snapshots = [
+        RunSnapshotRecord(
+            captured_at=now,
+            file_path=symlink_rel,
+            run_day=1,
+            phase=GrowthPhase.DRYING.value,
+            phase_day=1,
+        )
+    ]
+    resp_sym = await snap_view.get(_CaptureStreamRequest(hass), entry.entry_id, symlink_rel)  # type: ignore[arg-type]
+    assert resp_sym.status == 404
+    symlink_path.unlink()
+
+    # R8-05 (a): _write_export_zip_to_tempfile skips vanished/unreadable files gracefully
+    orig_write = zipfile.ZipFile.write
+
+    def _flaky_write(
+        self: zipfile.ZipFile,
+        filename: Any,
+        arcname: Any = None,
+        compress_type: Any = None,
+        compresslevel: Any = None,
+    ) -> None:
+        if str(filename).endswith("day012_s2.jpg"):
+            raise FileNotFoundError("vanished during zip")
+        orig_write(self, filename, arcname, compress_type, compresslevel)
+
+    with patch.object(zipfile.ZipFile, "write", new=_flaky_write):
+        zip_tmp, zip_size = _write_export_zip_to_tempfile(
+            export_dir=export_dir,
+            growbox_name="R8 Sec Tent",
+            payload={
+                "exported_at": now.isoformat(),
+                "growbox": {
+                    "name": "R8 Sec Tent",
+                    "genetics_type": "photoperiod",
+                    "active_phase": "drying",
+                },
+                "runs": [
+                    {
+                        "run_id": "run-001",
+                        "status": "completed",
+                        "total_days": 20,
+                        "flower_days": 20,
+                        "snapshots": [{"file_path": snap_rel_2}],
+                    }
+                ],
+            },
+            file_entries=[(snap_rel_2, "photos/day012_s2.jpg")],
+        )
+    try:
+        assert zip_size > 0
+        with zipfile.ZipFile(zip_tmp, "r") as zf:
+            assert "report.md" in zf.namelist()
+            assert "photos/day012_s2.jpg" not in zf.namelist()
+    finally:
+        zip_tmp.unlink(missing_ok=True)
+
+    # R8-05 (b): CancelledError during executor ZIP build cleans up the orphaned temp file
+    orphan_zip = tmp_path / "cancelled_export.zip"
+    orphan_zip.write_bytes(b"PK\x05\x06" + b"\x00" * 18)
+    cancelled_fut: asyncio.Future[tuple[Path, int]] = hass.loop.create_future()
+
+    def _fake_exec(fn: Any, *args: Any) -> Any:
+        if getattr(fn, "func", fn) is _write_export_zip_to_tempfile:
+            return cancelled_fut
+        return hass.loop.run_in_executor(None, fn, *args)
+
+    zip_view = KrautControlExportZipView()
+    with patch.object(hass, "async_add_executor_job", side_effect=_fake_exec):
+        task = hass.async_create_task(
+            zip_view.get(_CaptureStreamRequest(hass), entry.entry_id, "run-001")  # type: ignore[arg-type]
+        )
+        await asyncio.sleep(0)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    # Now resolve the background future as if the executor thread just finished
+    cancelled_fut.set_result((orphan_zip, orphan_zip.stat().st_size))
+    await hass.async_block_till_done()
+    assert not orphan_zip.exists()
+
+    # R8-09: journal._pick_closest_* ignore bool and non-finite numeric timestamps
+    assert (
+        _pick_closest_history_value(
+            [
+                {"state": "22.5", "last_updated": True},
+                {"state": "23.0", "last_updated": float("nan")},
+                {"state": "24.0", "last_updated": float("inf")},
+            ],
+            now,
+        )
+        is None
+    )
+    assert (
+        _pick_closest_stat_mean(
+            [
+                {"start": True, "mean": 22.0},
+                {"start": float("nan"), "mean": 23.0},
+                {"start": float("inf"), "mean": 24.0},
+            ],
+            now,
+        )
+        is None
+    )

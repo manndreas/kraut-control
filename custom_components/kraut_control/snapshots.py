@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import io
 import logging
+import os
+import tempfile
 from collections.abc import Iterable, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path, PurePosixPath
+from typing import Final
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import slugify
@@ -174,14 +177,27 @@ def select_due_snapshot_slot(
     return None
 
 
+MAX_CAMERA_SNAPSHOT_BYTES: Final = 20 * 1024 * 1024
+
+
 def encode_snapshot_jpeg(raw_bytes: bytes, *, quality: int = SNAPSHOT_JPEG_QUALITY) -> bytes:
     """Normalize arbitrary camera/image bytes into an EXIF-oriented RGB JPEG."""
+    if not raw_bytes or len(raw_bytes) > MAX_CAMERA_SNAPSHOT_BYTES:
+        msg = "Camera snapshot payload exceeds maximum allowed size"
+        raise ValueError(msg)
     with Image.open(io.BytesIO(raw_bytes)) as opened:
         oriented = ImageOps.exif_transpose(opened)
-        rgb = _to_rgb_image(oriented)
-        out = io.BytesIO()
-        rgb.save(out, format="JPEG", quality=quality, optimize=True)
-        return out.getvalue()
+        rgb: Image.Image | None = None
+        try:
+            rgb = _to_rgb_image(oriented)
+            out = io.BytesIO()
+            rgb.save(out, format="JPEG", quality=quality, optimize=True)
+            return out.getvalue()
+        finally:
+            if rgb is not None and rgb is not oriented and rgb is not opened:
+                rgb.close()
+            if oriented is not opened:
+                oriented.close()
 
 
 def _to_rgb_image(img: Image.Image) -> Image.Image:
@@ -189,15 +205,13 @@ def _to_rgb_image(img: Image.Image) -> Image.Image:
         return img
     if "A" in img.getbands():
         rgba = img.convert("RGBA")
-        background = Image.new("RGB", rgba.size, (0, 0, 0))
-        background.paste(rgba, mask=rgba.getchannel("A"))
-        return background
+        try:
+            background = Image.new("RGB", rgba.size, (0, 0, 0))
+            background.paste(rgba, mask=rgba.getchannel("A"))
+            return background
+        finally:
+            rgba.close()
     return img.convert("RGB")
-
-
-def _write_bytes_file(path: Path, payload: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(payload)
 
 
 def _encode_and_write_unique_jpeg(
@@ -207,18 +221,93 @@ def _encode_and_write_unique_jpeg(
     base_name: str,
 ) -> str:
     jpeg_bytes = encode_snapshot_jpeg(raw_bytes)
-    rel_path = f"{rel_dir}/{base_name}.jpg"
-    target_path = (export_dir / rel_path).resolve()
-    suffix = 2
-    while target_path.exists():
-        rel_path = f"{rel_dir}/{base_name}_{suffix}.jpg"
-        target_path = (export_dir / rel_path).resolve()
-        suffix += 1
-    _write_bytes_file(target_path, jpeg_bytes)
-    return rel_path
+    base_dir = export_dir.resolve()
+    snapshots_root = (base_dir / SNAPSHOTS_SUBDIR_NAME).resolve()
+    suffix = 1
+    while True:
+        rel_path = (
+            f"{rel_dir}/{base_name}.jpg" if suffix == 1 else f"{rel_dir}/{base_name}_{suffix}.jpg"
+        )
+        raw_target = base_dir / rel_path
+        target_path = raw_target.resolve()
+        if raw_target.is_symlink() or not target_path.is_relative_to(snapshots_root):
+            msg = f"Refusing snapshot write outside snapshots root: {rel_path}"
+            raise ValueError(msg)
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with target_path.open("xb") as fh:
+                fh.write(jpeg_bytes)
+            return rel_path
+        except FileExistsError:
+            suffix += 1
 
 
 MAX_TIMELAPSE_FRAMES: int = 120
+
+
+def _load_timelapse_frame(
+    src: Path,
+    *,
+    target_size: tuple[int, int] | None,
+    max_width: int,
+) -> tuple[Image.Image, tuple[int, int]]:
+    with Image.open(src) as opened:
+        oriented = ImageOps.exif_transpose(opened)
+        rgb: Image.Image | None = None
+        fitted: Image.Image | None = None
+        try:
+            rgb = _to_rgb_image(oriented)
+            resolved_size = target_size
+            if resolved_size is None:
+                w, h = rgb.size
+                if w > max_width:
+                    scale = max_width / float(w)
+                    resolved_size = (max_width, max(1, round(h * scale)))
+                else:
+                    resolved_size = (w, h)
+            fitted = (
+                rgb
+                if rgb.size == resolved_size
+                else ImageOps.fit(rgb, resolved_size, method=Image.Resampling.LANCZOS)
+            )
+            return fitted.convert("P", palette=Image.Palette.ADAPTIVE), resolved_size
+        finally:
+            if fitted is not None and fitted is not rgb and fitted is not oriented:
+                fitted.close()
+            if rgb is not None and rgb is not oriented and rgb is not opened:
+                rgb.close()
+            if oriented is not opened:
+                oriented.close()
+
+
+def _save_gif_atomically(
+    target_path: Path,
+    frames: Sequence[Image.Image],
+    *,
+    frame_duration_ms: int,
+) -> None:
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        dir=target_path.parent,
+        prefix=".timelapse_",
+        suffix=".gif.tmp",
+        delete=False,
+    ) as tmp:
+        tmp_path = Path(tmp.name)
+    try:
+        frames[0].save(
+            tmp_path,
+            format="GIF",
+            save_all=True,
+            append_images=list(frames[1:]),
+            duration=frame_duration_ms,
+            loop=0,
+            optimize=True,
+        )
+        os.replace(tmp_path, target_path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
 
 def build_timelapse_gif(
@@ -232,9 +321,11 @@ def build_timelapse_gif(
 ) -> str | None:
     """Build an animated timelapse GIF from ``>= 2`` chronological JPEG snapshots."""
     base_dir = export_dir.resolve()
-    target_path = (base_dir / output_rel_path).resolve()
-    if not target_path.is_relative_to(base_dir):
-        _LOGGER.warning("Refusing timelapse output path outside export dir: %s", output_rel_path)
+    snapshots_root = (base_dir / SNAPSHOTS_SUBDIR_NAME).resolve()
+    raw_target = base_dir / output_rel_path
+    target_path = raw_target.resolve()
+    if raw_target.is_symlink() or not target_path.is_relative_to(snapshots_root):
+        _LOGGER.warning("Refusing timelapse output path outside snapshots dir: %s", output_rel_path)
         return None
 
     selected_paths: Sequence[str] = snapshot_rel_paths
@@ -245,48 +336,34 @@ def build_timelapse_gif(
     frames: list[Image.Image] = []
     target_size: tuple[int, int] | None = None
 
-    for rel in selected_paths:
-        src = (base_dir / rel).resolve()
-        if not src.is_relative_to(base_dir) or not src.is_file():
-            continue
-        try:
-            with Image.open(src) as opened:
-                rgb = _to_rgb_image(ImageOps.exif_transpose(opened))
-                if target_size is None:
-                    w, h = rgb.size
-                    if w > max_width:
-                        scale = max_width / float(w)
-                        target_size = (max_width, max(1, round(h * scale)))
-                    else:
-                        target_size = (w, h)
-                fitted = (
-                    rgb
-                    if rgb.size == target_size
-                    else ImageOps.fit(rgb, target_size, method=Image.Resampling.LANCZOS)
+    try:
+        for rel in selected_paths:
+            raw_src = base_dir / rel
+            src = raw_src.resolve()
+            if raw_src.is_symlink() or not src.is_relative_to(snapshots_root) or not src.is_file():
+                continue
+            try:
+                frame, target_size = _load_timelapse_frame(
+                    src,
+                    target_size=target_size,
+                    max_width=max_width,
                 )
-                frames.append(fitted.convert("P", palette=Image.Palette.ADAPTIVE))
-                if fitted is not rgb:
-                    fitted.close()
-                rgb.close()
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.debug("Skipping unreadable snapshot %s for timelapse: %s", src, err)
+                frames.append(frame)
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.debug("Skipping unreadable snapshot %s for timelapse: %s", src, err)
 
-    if len(frames) < 2:
-        return None
+        if len(frames) < 2:
+            return None
 
-    target_path.parent.mkdir(parents=True, exist_ok=True)
-    frames[0].save(
-        target_path,
-        format="GIF",
-        save_all=True,
-        append_images=frames[1:],
-        duration=frame_duration_ms,
-        loop=0,
-        optimize=True,
-    )
-    for frame in frames:
-        frame.close()
-    return output_rel_path
+        _save_gif_atomically(
+            target_path,
+            frames,
+            frame_duration_ms=frame_duration_ms,
+        )
+        return output_rel_path
+    finally:
+        for frame in frames:
+            frame.close()
 
 
 async def async_fetch_camera_bytes(hass: HomeAssistant, entity_id: str) -> bytes | None:
@@ -403,7 +480,10 @@ def _resolve_verified_snapshot_target(export_dir: Path, rel_path: str) -> Path |
         return None
     base_dir = export_dir.resolve()
     snapshots_root = (base_dir / SNAPSHOTS_SUBDIR_NAME).resolve()
-    target = (base_dir / pure.as_posix()).resolve()
+    raw_target = base_dir / pure.as_posix()
+    if raw_target.is_symlink():
+        return None
+    target = raw_target.resolve()
     if not target.is_relative_to(snapshots_root):
         return None
     return target

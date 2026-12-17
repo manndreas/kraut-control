@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import functools
 import json
+import logging
 import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -18,6 +21,7 @@ from homeassistant.util import slugify
 from ..const import (
     API_EXPORT_ZIP_BASE_URL,
     DEFAULT_NAME,
+    DOMAIN,
     EXPORT_DIR_NAME,
     SNAPSHOTS_SUBDIR_NAME,
 )
@@ -29,7 +33,18 @@ from .snapshots_view import (
     collect_entry_allowed_snapshot_paths,
 )
 
+_LOGGER = logging.getLogger(__name__)
 _STREAM_CHUNK_BYTES: Final = 64 * 1024
+_MAX_CONCURRENT_ZIP_BUILDS: Final = 2
+_ZIP_SEMAPHORE_KEY: Final = f"{DOMAIN}_export_zip_semaphore"
+
+
+def _zip_build_semaphore(hass: HomeAssistant) -> asyncio.Semaphore:
+    sem = hass.data.get(_ZIP_SEMAPHORE_KEY)
+    if not isinstance(sem, asyncio.Semaphore):
+        sem = asyncio.Semaphore(_MAX_CONCURRENT_ZIP_BUILDS)
+        hass.data[_ZIP_SEMAPHORE_KEY] = sem
+    return sem
 
 
 def _build_media_archive_plan(
@@ -101,28 +116,6 @@ def _write_export_zip_to_tempfile(
     base_dir = export_dir.resolve()
     snapshots_root = (base_dir / SNAPSHOTS_SUBDIR_NAME).resolve()
 
-    verified_files: list[tuple[Path, str]] = []
-    existing_map: dict[str, str] = {}
-    for clean_rel, arcname in file_entries:
-        target = (base_dir / clean_rel).resolve()
-        if target.is_relative_to(snapshots_root) and target.is_file():
-            verified_files.append((target, arcname))
-            existing_map[clean_rel] = arcname
-
-    # Sync timelapse links in Markdown strictly to GIFs actually packed into the ZIP
-    filtered_runs: list[dict[str, Any]] = []
-    for run in payload.get("runs") or ():
-        run_copy = dict(run)
-        tl = run_copy.get("timelapse_path") or timelapse_rel_path_for_run(
-            growbox_name,
-            str(run_copy.get("run_id") or "run"),
-        )
-        run_copy["timelapse_path"] = tl if tl in existing_map else None
-        filtered_runs.append(run_copy)
-    md_payload = {**payload, "runs": filtered_runs}
-    markdown_text = format_export_markdown([md_payload], photo_path_map=existing_map)
-    json_text = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
-
     with tempfile.NamedTemporaryFile(
         prefix="kraut_control_export_",
         suffix=".zip",
@@ -131,15 +124,45 @@ def _write_export_zip_to_tempfile(
         tmp_path = Path(tmp.name)
 
     try:
+        existing_map: dict[str, str] = {}
         with zipfile.ZipFile(tmp_path, mode="w", allowZip64=True) as zf:
+            for clean_rel, arcname in file_entries:
+                raw_target = base_dir / clean_rel
+                if raw_target.is_symlink():
+                    continue
+                target = raw_target.resolve()
+                if not target.is_relative_to(snapshots_root) or not target.is_file():
+                    continue
+                try:
+                    zf.write(target, arcname=arcname, compress_type=zipfile.ZIP_STORED)
+                except OSError as err:
+                    _LOGGER.debug("Skipping vanished/unreadable export file %s: %s", target, err)
+                    continue
+                existing_map[clean_rel] = arcname
+
+            # Sync timelapse links in Markdown strictly to GIFs actually packed into the ZIP
+            filtered_runs: list[dict[str, Any]] = []
+            for run in payload.get("runs") or ():
+                run_copy = dict(run)
+                tl = run_copy.get("timelapse_path") or timelapse_rel_path_for_run(
+                    growbox_name,
+                    str(run_copy.get("run_id") or "run"),
+                )
+                tl_norm = _normalize_relative_path(str(tl)) if tl else None
+                run_copy["timelapse_path"] = (
+                    tl_norm if (tl_norm is not None and tl_norm in existing_map) else None
+                )
+                filtered_runs.append(run_copy)
+            md_payload = {**payload, "runs": filtered_runs}
+            markdown_text = format_export_markdown([md_payload], photo_path_map=existing_map)
+            json_text = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+
             zf.writestr(
                 "report.md", markdown_text.encode("utf-8"), compress_type=zipfile.ZIP_DEFLATED
             )
             zf.writestr(
                 "report.json", json_text.encode("utf-8"), compress_type=zipfile.ZIP_DEFLATED
             )
-            for target, arcname in verified_files:
-                zf.write(target, arcname=arcname, compress_type=zipfile.ZIP_STORED)
         return tmp_path, tmp_path.stat().st_size
     except Exception:
         tmp_path.unlink(missing_ok=True)
@@ -202,14 +225,28 @@ class KrautControlExportZipView(HomeAssistantView):
         )
 
         export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
-        tmp_path, total_size = await hass.async_add_executor_job(
-            lambda: _write_export_zip_to_tempfile(
-                export_dir=export_dir,
-                growbox_name=gb_name,
-                payload=payload,
-                file_entries=file_entries,
+        sem = _zip_build_semaphore(hass)
+        async with sem:
+            build_future = hass.async_add_executor_job(
+                functools.partial(
+                    _write_export_zip_to_tempfile,
+                    export_dir=export_dir,
+                    growbox_name=gb_name,
+                    payload=payload,
+                    file_entries=file_entries,
+                )
             )
-        )
+            try:
+                tmp_path, total_size = await asyncio.shield(build_future)
+            except BaseException:
+
+                def _cleanup_orphaned_zip(fut: asyncio.Future[tuple[Path, int]]) -> None:
+                    if not fut.cancelled() and fut.exception() is None:
+                        orphan_path, _ = fut.result()
+                        hass.async_add_executor_job(_unlink_file, orphan_path)
+
+                build_future.add_done_callback(_cleanup_orphaned_zip)
+                raise
 
         gb_slug = slugify(gb_name) or "growbox"
         sel_slug = slugify(clean_sel) or "run"

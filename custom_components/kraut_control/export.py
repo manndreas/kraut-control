@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
@@ -73,6 +74,77 @@ _FORMAT_EXTENSIONS: Final[dict[str, str]] = {
 }
 
 
+def _select_runs_for_export(
+    *,
+    selection: str,
+    raw_selection: str,
+    growbox_name: str,
+    state: StoredGrowboxState,
+    archived_runs: list[LastRunSummary],
+    current_run_dict: dict[str, Any],
+    currency: str,
+) -> list[dict[str, Any]]:
+    if selection == RUN_SELECTION_CURRENT:
+        return [current_run_dict]
+    if selection == RUN_SELECTION_LATEST:
+        if archived_runs:
+            return [_archived_run_to_dict(archived_runs[-1], currency=currency)]
+        return [current_run_dict]
+    if selection == RUN_SELECTION_ALL:
+        cur_id_lower = state.current_run_id.lower()
+        archived_dicts = [_archived_run_to_dict(run, currency=currency) for run in archived_runs]
+        matching_idx = next(
+            (
+                idx
+                for idx, item in enumerate(archived_dicts)
+                if str(item.get("run_id") or "").lower() == cur_id_lower
+            ),
+            None,
+        )
+        if matching_idx is not None:
+            _merge_post_harvest_export_media(archived_dicts[matching_idx], current_run_dict)
+            return archived_dicts
+        return [*archived_dicts, current_run_dict]
+
+    matched = [
+        _archived_run_to_dict(run, currency=currency)
+        for run in archived_runs
+        if run.run_id.lower() == selection
+    ]
+    if not matched and state.current_run_id.lower() == selection:
+        matched = [current_run_dict]
+    if not matched:
+        msg = f"Unknown run_id '{raw_selection}' for growbox '{growbox_name}'"
+        raise KeyError(msg)
+    return matched
+
+
+async def _async_attach_export_timelapses(
+    hass: HomeAssistant,
+    *,
+    growbox_name: str,
+    selected_runs: list[dict[str, Any]],
+) -> None:
+    for run_dict in selected_runs:
+        snaps = run_dict.get("snapshots") or []
+        if len(snaps) < 2:
+            continue
+        rel_paths = [str(s["file_path"]) for s in snaps if s.get("file_path")]
+        run_id_str = str(run_dict.get("run_id") or "run")
+        try:
+            timelapse_rel = await async_generate_run_timelapse(
+                hass,
+                growbox_name=growbox_name,
+                run_id=run_id_str,
+                snapshot_rel_paths=rel_paths,
+            )
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Timelapse GIF generation failed for %s: %s", run_id_str, err)
+            timelapse_rel = None
+        if timelapse_rel is not None:
+            run_dict["timelapse_path"] = timelapse_rel
+
+
 async def async_build_growbox_export(
     hass: HomeAssistant,
     entry: KrautControlConfigEntry,
@@ -106,31 +178,15 @@ async def async_build_growbox_export(
     )
 
     selection = run_selection.strip().lower() if run_selection else RUN_SELECTION_LATEST
-    selected_runs: list[dict[str, Any]] = []
-    if selection == RUN_SELECTION_CURRENT:
-        selected_runs = [current_run_dict]
-    elif selection == RUN_SELECTION_LATEST:
-        if archived_runs:
-            selected_runs = [_archived_run_to_dict(archived_runs[-1], currency=currency)]
-        else:
-            selected_runs = [current_run_dict]
-    elif selection == RUN_SELECTION_ALL:
-        selected_runs = [
-            *(_archived_run_to_dict(run, currency=currency) for run in archived_runs),
-            current_run_dict,
-        ]
-    else:
-        matched = [
-            _archived_run_to_dict(run, currency=currency)
-            for run in archived_runs
-            if run.run_id.lower() == selection
-        ]
-        if not matched and state.current_run_id.lower() == selection:
-            matched = [current_run_dict]
-        if not matched:
-            msg = f"Unknown run_id '{run_selection}' for growbox '{growbox_name}'"
-            raise KeyError(msg)
-        selected_runs = matched
+    selected_runs = _select_runs_for_export(
+        selection=selection,
+        raw_selection=run_selection,
+        growbox_name=growbox_name,
+        state=state,
+        archived_runs=archived_runs,
+        current_run_dict=current_run_dict,
+        currency=currency,
+    )
 
     metric_entities = _discover_metric_entities(hass, entry)
     statistics_available = False
@@ -160,18 +216,11 @@ async def async_build_growbox_export(
         else bool(entry.options.get(CONF_CAMERA_TIMELAPSE_GIF, DEFAULT_CAMERA_TIMELAPSE_GIF))
     )
     if want_timelapse:
-        for run_dict in selected_runs:
-            snaps = run_dict.get("snapshots") or []
-            if len(snaps) >= 2:
-                rel_paths = [str(s["file_path"]) for s in snaps if s.get("file_path")]
-                timelapse_rel = await async_generate_run_timelapse(
-                    hass,
-                    growbox_name=growbox_name,
-                    run_id=str(run_dict.get("run_id") or "run"),
-                    snapshot_rel_paths=rel_paths,
-                )
-                if timelapse_rel is not None:
-                    run_dict["timelapse_path"] = timelapse_rel
+        await _async_attach_export_timelapses(
+            hass,
+            growbox_name=growbox_name,
+            selected_runs=selected_runs,
+        )
 
     advisor_report = evaluate_setup_advisor(
         hass,
@@ -361,8 +410,8 @@ def _append_setup_advisor_markdown(lines: list[str], advisor: dict[str, Any]) ->
     )
     for cap in advisor.get("capabilities", ()):
         lines.append(
-            f"| **{cap.get('label', '')}** | `{cap.get('tier_label', '')}` | "
-            f"{cap.get('detail', '')} |"
+            f"| **{_md_table_cell(cap.get('label', ''))}** | `{cap.get('tier_label', '')}` | "
+            f"{_md_table_cell(cap.get('detail', ''))} |"
         )
     lines.append("")
     recs = advisor.get("recommendations") or []
@@ -393,7 +442,7 @@ def format_export_markdown(
         gb = gb_export["growbox"]
         lines.extend(
             [
-                f"## {gb['name']}",
+                f"## {_md_inline(gb['name'])}",
                 "",
                 f"- **Exported at:** `{gb_export['exported_at']}`"
                 f" | **Genetics:** `{gb['genetics_type']}`"
@@ -403,7 +452,7 @@ def format_export_markdown(
         )
 
         for run in gb_export.get("runs", ()):
-            title_suffix = f" — {run['run_name']}" if run.get("run_name") else ""
+            title_suffix = f" — {_md_inline(run['run_name'])}" if run.get("run_name") else ""
             lines.extend([f"### {run['run_id']}{title_suffix} ({run['status']})", ""])
             _append_run_summary_table(lines, run)
             _append_run_phases_and_stats(lines, run)
@@ -416,11 +465,50 @@ def format_export_markdown(
     return "\n".join(lines).rstrip() + "\n"
 
 
+def _md_inline(value: Any) -> str:
+    """Normalize a Markdown heading/inline string to a single trimmed line."""
+    if not value:
+        return ""
+    return " ".join(str(value).splitlines()).strip()
+
+
 def _md_table_cell(value: Any) -> str:
     """Escape pipes and line breaks for safe Markdown table cells."""
     if not value:
         return ""
     return " ".join(str(value).splitlines()).replace("|", "\\|").strip()
+
+
+def _merge_post_harvest_export_media(
+    archived_dict: dict[str, Any],
+    current_run_dict: dict[str, Any],
+) -> None:
+    """Fold unmerged post-harvest snapshots & journal entries into the archived export copy."""
+    extra_snaps = current_run_dict.get("snapshots") or []
+    if extra_snaps:
+        existing_snaps: list[dict[str, Any]] = list(archived_dict.get("snapshots") or ())
+        seen_paths = {str(s.get("file_path") or "") for s in existing_snaps}
+        for snap in extra_snaps:
+            fp = str(snap.get("file_path") or "")
+            if fp and fp not in seen_paths:
+                seen_paths.add(fp)
+                existing_snaps.append(snap)
+        archived_dict["snapshots"] = existing_snaps
+
+    extra_journal = current_run_dict.get("journal") or []
+    if extra_journal:
+        existing_journal: list[dict[str, Any]] = list(archived_dict.get("journal") or ())
+        seen_ids = {str(item.get("entry_id") or "") for item in existing_journal}
+        for item in extra_journal:
+            eid = str(item.get("entry_id") or "")
+            if not eid or eid not in seen_ids:
+                if eid:
+                    seen_ids.add(eid)
+                existing_journal.append(item)
+        existing_journal.sort(
+            key=lambda item: (str(item.get("timestamp_utc") or ""), str(item.get("entry_id") or ""))
+        )
+        archived_dict["journal"] = existing_journal
 
 
 async def async_save_export_file(
@@ -459,10 +547,14 @@ async def async_save_export_file(
 
 def _write_unique_text_file(export_dir: Path, base_name: str, ext: str, content: str) -> Path:
     export_dir.mkdir(parents=True, exist_ok=True)
+    base_dir = export_dir.resolve()
     suffix = 1
     while True:
         filename = f"{base_name}.{ext}" if suffix == 1 else f"{base_name}_{suffix}.{ext}"
-        candidate = (export_dir / filename).resolve()
+        candidate = (base_dir / filename).resolve()
+        if not candidate.is_relative_to(base_dir):
+            msg = f"Refusing export write outside export directory: {filename}"
+            raise ValueError(msg)
         try:
             with candidate.open("x", encoding="utf-8") as fh:
                 fh.write(content)
@@ -654,7 +746,10 @@ def _discover_metric_entities(
             uid = entity_unique_id(entry.entry_id, "soil_moisture", subentry_id=sub.subentry_id)
             if uid in by_uid:
                 zone_slug = slugify(sub.title) or sub.subentry_id.lower()
-                metrics[f"soil_moisture_{zone_slug}"] = by_uid[uid]
+                metric_key = f"soil_moisture_{zone_slug}"
+                if metric_key in metrics:
+                    metric_key = f"soil_moisture_{zone_slug}_{sub.subentry_id.lower()}"
+                metrics[metric_key] = by_uid[uid]
 
     return metrics
 
@@ -706,7 +801,11 @@ async def _async_query_period_statistics(
         for row in rows:
             entry_row: dict[str, Any] = {}
             raw_start = row.get("start")
-            if isinstance(raw_start, (int, float)):
+            if (
+                isinstance(raw_start, (int, float))
+                and not isinstance(raw_start, bool)
+                and math.isfinite(raw_start)
+            ):
                 entry_row["date"] = (
                     dt_util.as_local(datetime.fromtimestamp(raw_start, tz=UTC)).date().isoformat()
                 )
@@ -722,7 +821,11 @@ async def _async_query_period_statistics(
                 ("change", changes),
             ):
                 val = row.get(col)
-                if isinstance(val, (int, float)) and not isinstance(val, bool):
+                if (
+                    isinstance(val, (int, float))
+                    and not isinstance(val, bool)
+                    and math.isfinite(val)
+                ):
                     fval = float(val)
                     bucket.append(fval)
                     entry_row[col] = round(fval, 3)
