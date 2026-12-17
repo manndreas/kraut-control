@@ -16,11 +16,13 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import selector, translation
 
 from ..const import (
+    CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_NAME,
     CONF_DAILY_MAX_SECONDS,
     CONF_DAY_TEMP_HIGH_C,
     CONF_DAY_TEMP_LOW_C,
     CONF_INTERVAL_HOURS,
+    CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
     CONF_MAX_PULSE_WATCHDOG_SECONDS,
     CONF_MAX_ROOM_TEMP_C,
@@ -49,7 +51,11 @@ from ..const import (
     CONF_ZONE_NAME,
     DEFAULT_DAILY_MAX_SECONDS,
     DEFAULT_INTERVAL_HOURS,
+    DEFAULT_LUNG_ROOM_MAX_TEMP_C,
+    DEFAULT_LUNG_ROOM_MIN_TEMP_C,
     DEFAULT_MAX_PULSE_WATCHDOG_SECONDS,
+    DEFAULT_MAX_ROOM_VENTILATION_PCT,
+    DEFAULT_MIN_ROOM_VENTILATION_PCT,
     DEFAULT_PULSE_SECONDS,
     DOMAIN,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
@@ -76,6 +82,7 @@ from .helpers import (
     build_lung_room_standby_schema,
     build_phase_recipe_schema,
 )
+from .selectors import _safe_float, _safe_int
 
 
 def _discover_shareable_lung_rooms(
@@ -175,17 +182,16 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
 
         if user_input is not None:
             choice = str(user_input[CONF_SHARED_LUNG_ROOM_SOURCE])
-            if choice == SHARED_LUNG_ROOM_NEW:
+            if choice == SHARED_LUNG_ROOM_NEW or choice not in shareable:
                 return await self.async_step_details()
-            if choice in shareable:
-                _, source_sub = shareable[choice]
-                data = dict(source_sub.data)
-                room_name = str(data.get(CONF_ROOM_NAME, source_sub.title)).strip()
-                return self.async_create_entry(
-                    title=room_name,
-                    data=data,
-                    unique_id=_subentry_unique_id(SUBENTRY_TYPE_LUNG_ROOM, room_name),
-                )
+            _, source_sub = shareable[choice]
+            data = dict(source_sub.data)
+            room_name = str(data.get(CONF_ROOM_NAME, source_sub.title)).strip()
+            return self.async_create_entry(
+                title=room_name,
+                data=data,
+                unique_id=_subentry_unique_id(SUBENTRY_TYPE_LUNG_ROOM, room_name),
+            )
 
         translations = await translation.async_get_translations(
             self.hass,
@@ -229,31 +235,23 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
         user_input: dict[str, Any] | None = None,
     ) -> SubentryFlowResult:
         """Configure sensors, actuators, mold ceiling, and standby policy of a Lung Room."""
+        entry = self._get_entry()
         self._is_reconfigure = False
         errors: dict[str, str] = {}
+        form_defaults: Mapping[str, Any] = self._draft
         if user_input is not None:
             flat_input = _flatten_subentry_sections(user_input, _LUNG_ROOM_SECTIONS)
-            room_name = str(flat_input.get(CONF_ROOM_NAME, "")).strip()
-            if not room_name:
-                errors[CONF_ROOM_NAME] = "invalid_name"
-            if not flat_input.get(CONF_ROOM_TEMP_SENSORS):
-                errors[CONF_ROOM_TEMP_SENSORS] = "sensors_required"
-            if not flat_input.get(CONF_ROOM_HUMIDITY_SENSORS):
-                errors[CONF_ROOM_HUMIDITY_SENSORS] = "sensors_required"
-            if float(flat_input.get(CONF_MIN_ROOM_TEMP_C, 16.0)) >= float(
-                flat_input.get(CONF_MAX_ROOM_TEMP_C, 26.0)
-            ) or float(flat_input.get(CONF_MIN_ROOM_VENTILATION_PCT, 0.0)) > float(
-                flat_input.get(CONF_MAX_ROOM_VENTILATION_PCT, 75.0)
-            ):
-                errors["base"] = "invalid_range"
-            if flat_input.get(CONF_ODOR_NEGATIVE_PRESSURE_ENABLED) and (
-                not flat_input.get(CONF_ROOM_VENTILATION_ENTITY)
-                or not flat_input.get(CONF_ROOM_EXTRACT_FAN)
-            ):
-                errors[CONF_ODOR_NEGATIVE_PRESSURE_ENABLED] = "extract_fan_required"
-
+            room_name, errors = _validate_lung_room_input(
+                self.hass,
+                flat_input,
+                exclude_entry_id=entry.entry_id,
+            )
+            form_defaults = flat_input
             if not errors:
                 cleaned = self._merge_lung_room_input({}, flat_input, room_name)
+                if not self._needs_standby_baseline_step(cleaned):
+                    cleaned.pop(CONF_STANDBY_BASELINE_PRESET, None)
+                    cleaned.pop(CONF_STANDBY_BASELINE_FAN_PCT, None)
                 self._draft = cleaned
                 if self._needs_standby_baseline_step(cleaned):
                     return await self.async_step_standby_baseline()
@@ -265,7 +263,7 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
 
         return self.async_show_form(
             step_id="details",
-            data_schema=build_lung_room_schema(user_input or self._draft),
+            data_schema=build_lung_room_schema(form_defaults),
             errors=errors,
         )
 
@@ -279,34 +277,27 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
         self._is_reconfigure = True
         errors: dict[str, str] = {}
 
-        merged_defaults: dict[str, Any] | None = None
+        form_defaults: Mapping[str, Any] = subentry.data
         if user_input is not None:
             flat_input = _flatten_subentry_sections(user_input, _LUNG_ROOM_SECTIONS)
-            merged_defaults = {**dict(subentry.data), **flat_input}
-            room_name = str(merged_defaults.get(CONF_ROOM_NAME, "")).strip()
-            if not room_name:
-                errors[CONF_ROOM_NAME] = "invalid_name"
-            if not merged_defaults.get(CONF_ROOM_TEMP_SENSORS):
-                errors[CONF_ROOM_TEMP_SENSORS] = "sensors_required"
-            if not merged_defaults.get(CONF_ROOM_HUMIDITY_SENSORS):
-                errors[CONF_ROOM_HUMIDITY_SENSORS] = "sensors_required"
-            if float(merged_defaults.get(CONF_MIN_ROOM_TEMP_C, 16.0)) >= float(
-                merged_defaults.get(CONF_MAX_ROOM_TEMP_C, 26.0)
-            ) or float(merged_defaults.get(CONF_MIN_ROOM_VENTILATION_PCT, 0.0)) > float(
-                merged_defaults.get(CONF_MAX_ROOM_VENTILATION_PCT, 75.0)
-            ):
-                errors["base"] = "invalid_range"
-            if merged_defaults.get(CONF_ODOR_NEGATIVE_PRESSURE_ENABLED) and (
-                not flat_input.get(CONF_ROOM_VENTILATION_ENTITY)
-                or not flat_input.get(CONF_ROOM_EXTRACT_FAN)
-            ):
-                errors[CONF_ODOR_NEGATIVE_PRESSURE_ENABLED] = "extract_fan_required"
+            raw_room_name = str(flat_input.get(CONF_ROOM_NAME, "")).strip()
+            candidate = self._merge_lung_room_input(subentry.data, flat_input, raw_room_name)
+            old_room_key = config_entry_unique_id(
+                str(subentry.data.get(CONF_ROOM_NAME, subentry.title))
+            )
+            room_name, errors = _validate_lung_room_input(
+                self.hass,
+                candidate,
+                exclude_entry_id=entry.entry_id,
+                ignore_room_key=old_room_key,
+            )
+            form_defaults = candidate
 
             if not errors:
-                old_room_key = config_entry_unique_id(
-                    str(subentry.data.get(CONF_ROOM_NAME, subentry.title))
-                )
-                cleaned = self._merge_lung_room_input(subentry.data, flat_input, room_name)
+                cleaned = dict(candidate)
+                if not self._needs_standby_baseline_step(cleaned):
+                    cleaned.pop(CONF_STANDBY_BASELINE_PRESET, None)
+                    cleaned.pop(CONF_STANDBY_BASELINE_FAN_PCT, None)
                 self._draft = cleaned
                 if self._needs_standby_baseline_step(cleaned):
                     return await self.async_step_standby_baseline()
@@ -326,10 +317,9 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
                     unique_id=_subentry_unique_id(SUBENTRY_TYPE_LUNG_ROOM, room_name),
                 )
 
-        defaults = merged_defaults if merged_defaults is not None else subentry.data
         return self.async_show_form(
             step_id="reconfigure",
-            data_schema=build_lung_room_schema(defaults),
+            data_schema=build_lung_room_schema(form_defaults),
             errors=errors,
         )
 
@@ -338,50 +328,56 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
         user_input: dict[str, Any] | None = None,
     ) -> SubentryFlowResult:
         """Ask for standby preset or fan percentage only when 'apply_baseline_preset' is chosen."""
+        errors: dict[str, str] = {}
         if user_input is not None:
             merged = dict(self._draft)
             if CONF_STANDBY_BASELINE_FAN_PCT in user_input:
                 merged.pop(CONF_STANDBY_BASELINE_PRESET, None)
-                merged[CONF_STANDBY_BASELINE_FAN_PCT] = float(
-                    user_input[CONF_STANDBY_BASELINE_FAN_PCT]
+                merged[CONF_STANDBY_BASELINE_FAN_PCT] = _safe_float(
+                    user_input[CONF_STANDBY_BASELINE_FAN_PCT],
+                    0.0,
                 )
             elif CONF_STANDBY_BASELINE_PRESET in user_input:
-                merged.pop(CONF_STANDBY_BASELINE_FAN_PCT, None)
-                merged[CONF_STANDBY_BASELINE_PRESET] = str(
-                    user_input[CONF_STANDBY_BASELINE_PRESET]
-                ).strip()
+                preset_val = str(user_input[CONF_STANDBY_BASELINE_PRESET]).strip()
+                if not preset_val:
+                    errors[CONF_STANDBY_BASELINE_PRESET] = "invalid_preset"
+                else:
+                    merged.pop(CONF_STANDBY_BASELINE_FAN_PCT, None)
+                    merged[CONF_STANDBY_BASELINE_PRESET] = preset_val
 
-            room_name = str(merged[CONF_ROOM_NAME])
-            if self._is_reconfigure:
-                entry = self._get_entry()
-                subentry = self._get_reconfigure_subentry()
-                old_room_key = config_entry_unique_id(
-                    str(subentry.data.get(CONF_ROOM_NAME, subentry.title))
-                )
-                _sync_shared_lung_room_siblings(
-                    self.hass,
-                    source_entry_id=entry.entry_id,
-                    old_room_key=old_room_key,
-                    room_name=room_name,
-                    data=merged,
-                )
-                return _finish_subentry_reconfigure(
-                    self,
-                    entry,
-                    subentry,
+            if not errors:
+                room_name = str(merged[CONF_ROOM_NAME])
+                if self._is_reconfigure:
+                    entry = self._get_entry()
+                    subentry = self._get_reconfigure_subentry()
+                    old_room_key = config_entry_unique_id(
+                        str(subentry.data.get(CONF_ROOM_NAME, subentry.title))
+                    )
+                    _sync_shared_lung_room_siblings(
+                        self.hass,
+                        source_entry_id=entry.entry_id,
+                        old_room_key=old_room_key,
+                        room_name=room_name,
+                        data=merged,
+                    )
+                    return _finish_subentry_reconfigure(
+                        self,
+                        entry,
+                        subentry,
+                        title=room_name,
+                        data=merged,
+                        unique_id=_subentry_unique_id(SUBENTRY_TYPE_LUNG_ROOM, room_name),
+                    )
+                return self.async_create_entry(
                     title=room_name,
                     data=merged,
                     unique_id=_subentry_unique_id(SUBENTRY_TYPE_LUNG_ROOM, room_name),
                 )
-            return self.async_create_entry(
-                title=room_name,
-                data=merged,
-                unique_id=_subentry_unique_id(SUBENTRY_TYPE_LUNG_ROOM, room_name),
-            )
 
         return self.async_show_form(
             step_id="standby_baseline",
             data_schema=build_lung_room_standby_schema(self.hass, self._draft),
+            errors=errors,
         )
 
     @staticmethod
@@ -481,9 +477,7 @@ class IrrigationZoneSubentryFlow(ConfigSubentryFlow):
                 unique_id=_subentry_unique_id(SUBENTRY_TYPE_IRRIGATION_ZONE, zone_name),
             )
 
-        defaults = (
-            {**dict(subentry.data), **flat_input} if flat_input is not None else subentry.data
-        )
+        defaults = flat_input if flat_input is not None else subentry.data
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=build_irrigation_zone_schema(defaults),
@@ -572,7 +566,9 @@ class CuringContainerSubentryFlow(ConfigSubentryFlow):
                 errors[CONF_CONTAINER_NAME] = "invalid_name"
             elif _has_duplicate_subentry_name(entry, SUBENTRY_TYPE_CURING_CONTAINER, name):
                 errors[CONF_CONTAINER_NAME] = "name_already_exists"
-            else:
+            if not str(user_input.get(CONF_CONTAINER_HUMIDITY_SENSOR, "")).strip():
+                errors[CONF_CONTAINER_HUMIDITY_SENSOR] = "sensor_required"
+            if not errors:
                 cleaned = {k: v for k, v in user_input.items() if v not in ("", None)}
                 cleaned[CONF_CONTAINER_NAME] = name
                 return self.async_create_entry(
@@ -616,7 +612,9 @@ class CuringContainerSubentryFlow(ConfigSubentryFlow):
                 exclude_subentry_id=subentry.subentry_id,
             ):
                 errors[CONF_CONTAINER_NAME] = "name_already_exists"
-            else:
+            if not str(user_input.get(CONF_CONTAINER_HUMIDITY_SENSOR, "")).strip():
+                errors[CONF_CONTAINER_HUMIDITY_SENSOR] = "sensor_required"
+            if not errors:
                 cleaned = {k: v for k, v in user_input.items() if v not in ("", None)}
                 cleaned[CONF_CONTAINER_NAME] = name
                 return _finish_subentry_reconfigure(
@@ -725,6 +723,78 @@ def _finish_subentry_reconfigure(
     )
 
 
+def _has_conflicting_lung_room_name(
+    hass: HomeAssistant,
+    *,
+    exclude_entry_id: str,
+    room_name: str,
+    ignore_room_key: str | None = None,
+) -> bool:
+    """Return True if another growbox owns a distinct Lung Room with the same normalized key."""
+    new_key = config_entry_unique_id(room_name)
+    for other_entry in hass.config_entries.async_entries(DOMAIN):
+        if other_entry.entry_id == exclude_entry_id:
+            continue
+        for other_sub in other_entry.subentries.values():
+            if other_sub.subentry_type != SUBENTRY_TYPE_LUNG_ROOM:
+                continue
+            other_key = config_entry_unique_id(
+                str(other_sub.data.get(CONF_ROOM_NAME, other_sub.title))
+            )
+            if ignore_room_key is not None and other_key == ignore_room_key:
+                continue
+            if other_key == new_key:
+                return True
+    return False
+
+
+def _validate_lung_room_input(
+    hass: HomeAssistant,
+    flat_input: Mapping[str, Any],
+    *,
+    exclude_entry_id: str,
+    ignore_room_key: str | None = None,
+) -> tuple[str, dict[str, str]]:
+    """Validate flattened Lung Room inputs and return ``(trimmed_name, errors)``."""
+    errors: dict[str, str] = {}
+    room_name = str(flat_input.get(CONF_ROOM_NAME, "")).strip()
+    if not room_name:
+        errors[CONF_ROOM_NAME] = "invalid_name"
+    elif _has_conflicting_lung_room_name(
+        hass,
+        exclude_entry_id=exclude_entry_id,
+        room_name=room_name,
+        ignore_room_key=ignore_room_key,
+    ):
+        errors[CONF_ROOM_NAME] = "name_already_exists"
+
+    if not flat_input.get(CONF_ROOM_TEMP_SENSORS):
+        errors[CONF_ROOM_TEMP_SENSORS] = "sensors_required"
+    if not flat_input.get(CONF_ROOM_HUMIDITY_SENSORS):
+        errors[CONF_ROOM_HUMIDITY_SENSORS] = "sensors_required"
+
+    min_temp = _safe_float(flat_input.get(CONF_MIN_ROOM_TEMP_C), DEFAULT_LUNG_ROOM_MIN_TEMP_C)
+    max_temp = _safe_float(flat_input.get(CONF_MAX_ROOM_TEMP_C), DEFAULT_LUNG_ROOM_MAX_TEMP_C)
+    min_vent = _safe_float(
+        flat_input.get(CONF_MIN_ROOM_VENTILATION_PCT), DEFAULT_MIN_ROOM_VENTILATION_PCT
+    )
+    max_vent = _safe_float(
+        flat_input.get(CONF_MAX_ROOM_VENTILATION_PCT), DEFAULT_MAX_ROOM_VENTILATION_PCT
+    )
+    if min_temp >= max_temp:
+        errors["base"] = "invalid_range"
+    elif min_vent > max_vent:
+        errors["base"] = "invalid_ventilation_range"
+
+    if flat_input.get(CONF_ODOR_NEGATIVE_PRESSURE_ENABLED):
+        vent_id = str(flat_input.get(CONF_ROOM_VENTILATION_ENTITY) or "").strip()
+        extract_id = str(flat_input.get(CONF_ROOM_EXTRACT_FAN) or "").strip()
+        if not vent_id or not extract_id or vent_id == extract_id:
+            errors.setdefault("base", "extract_fan_required")
+
+    return room_name, errors
+
+
 def _merge_irrigation_zone_input(
     existing: Mapping[str, Any],
     user_input: Mapping[str, Any],
@@ -732,7 +802,7 @@ def _merge_irrigation_zone_input(
     """Flatten irrigation zone sections while preserving schedule defaults when omitted."""
     flat = _flatten_subentry_sections(user_input, _IRRIGATION_ZONE_SECTIONS)
     merged: dict[str, Any] = {
-        key: int(existing.get(key, default))
+        key: _safe_int(existing.get(key), default)
         for key, default in _IRRIGATION_SCHEDULE_DEFAULTS.items()
     }
     merged.update(flat)
@@ -746,7 +816,7 @@ def _merge_phase_recipe_input(
     """Flatten phase recipe sections while preserving target defaults when omitted."""
     flat = _flatten_subentry_sections(user_input, _PHASE_RECIPE_SECTIONS)
     merged: dict[str, Any] = {
-        key: float(existing.get(key, default))
+        key: _safe_float(existing.get(key), default)
         for key, default in _PHASE_RECIPE_NUMERIC_DEFAULTS.items()
     }
     merged.update(flat)
@@ -757,15 +827,17 @@ def _validate_irrigation_zone(user_input: dict[str, Any]) -> dict[str, str]:
     errors: dict[str, str] = {}
     if not str(user_input.get(CONF_ZONE_NAME, "")).strip():
         errors[CONF_ZONE_NAME] = "invalid_name"
+    if not str(user_input.get(CONF_IRRIGATION_ACTUATOR, "")).strip():
+        errors[CONF_IRRIGATION_ACTUATOR] = "actuator_required"
 
     if user_input.get(
         CONF_IRRIGATION_MODE
     ) == IRRIGATION_MODE_MOISTURE_AUTOPILOT and not user_input.get(CONF_SOIL_MOISTURE_SENSOR):
         errors[CONF_SOIL_MOISTURE_SENSOR] = "moisture_sensor_required"
 
-    pulse = int(user_input.get(CONF_PULSE_SECONDS, 1))
-    watchdog = int(user_input.get(CONF_MAX_PULSE_WATCHDOG_SECONDS, 1))
-    daily_cap = int(user_input.get(CONF_DAILY_MAX_SECONDS, 1))
+    pulse = _safe_int(user_input.get(CONF_PULSE_SECONDS), 1)
+    watchdog = _safe_int(user_input.get(CONF_MAX_PULSE_WATCHDOG_SECONDS), 1)
+    daily_cap = _safe_int(user_input.get(CONF_DAILY_MAX_SECONDS), 1)
     if watchdog < pulse:
         errors["base"] = "watchdog_below_pulse"
     elif daily_cap < pulse:
@@ -778,10 +850,14 @@ def _validate_phase_recipe(user_input: dict[str, Any]) -> dict[str, str]:
     if not str(user_input.get(CONF_RECIPE_NAME, "")).strip():
         errors[CONF_RECIPE_NAME] = "invalid_name"
     if (
-        float(user_input[CONF_DAY_TEMP_LOW_C]) > float(user_input[CONF_DAY_TEMP_HIGH_C])
-        or float(user_input[CONF_NIGHT_TEMP_LOW_C]) > float(user_input[CONF_NIGHT_TEMP_HIGH_C])
-        or float(user_input[CONF_TARGET_RH_LOW_PCT]) > float(user_input[CONF_TARGET_RH_HIGH_PCT])
-        or float(user_input[CONF_TARGET_VPD_LOW_KPA]) > float(user_input[CONF_TARGET_VPD_HIGH_KPA])
+        _safe_float(user_input.get(CONF_DAY_TEMP_LOW_C), 23.0)
+        > _safe_float(user_input.get(CONF_DAY_TEMP_HIGH_C), 25.0)
+        or _safe_float(user_input.get(CONF_NIGHT_TEMP_LOW_C), 19.0)
+        > _safe_float(user_input.get(CONF_NIGHT_TEMP_HIGH_C), 21.0)
+        or _safe_float(user_input.get(CONF_TARGET_RH_LOW_PCT), 48.0)
+        > _safe_float(user_input.get(CONF_TARGET_RH_HIGH_PCT), 54.0)
+        or _safe_float(user_input.get(CONF_TARGET_VPD_LOW_KPA), 1.1)
+        > _safe_float(user_input.get(CONF_TARGET_VPD_HIGH_KPA), 1.4)
     ):
         errors["base"] = "min_above_max"
     return errors

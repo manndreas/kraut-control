@@ -1200,3 +1200,314 @@ def test_subentry_sections_collapse_defaults_and_flat_storage() -> None:
     ]
     assert rec_default[SECTION_RECIPE_TEMPERATURES].options["collapsed"] is False
     assert rec_default[SECTION_RECIPE_HUMIDITY_VPD].options["collapsed"] is False
+
+
+async def test_lung_room_collision_vent_range_standby_cleanup_and_reconfigure_errors(
+    hass: HomeAssistant,
+) -> None:
+    """Verify R5-02/03/04/06 Lung Room, Irrigation, and Curing validation & schema resilience."""
+    from custom_components.kraut_control.const import (
+        CONF_ODOR_NEGATIVE_PRESSURE_ENABLED,
+        CONF_ROOM_EXTRACT_FAN,
+        CONF_SHADING_COVERS,
+    )
+    from custom_components.kraut_control.flows import (
+        build_curing_container_schema,
+        build_irrigation_zone_schema,
+        build_lung_room_schema,
+        build_lung_room_standby_schema,
+        build_phase_recipe_schema,
+    )
+    from custom_components.kraut_control.lung_room import LungRoomDomainCoordinator
+
+    tent_a = await create_growbox_entry(hass, "Room Tent A")
+    tent_b = await create_growbox_entry(hass, "Room Tent B")
+
+    # 1) Create Lung Room "Basement" on Tent A with apply_baseline_preset
+    hass.states.async_set(
+        "select.kwl_mode",
+        "low",
+        {"options": ["low", "medium", "high"]},
+    )
+    lr_a = await hass.config_entries.subentries.async_init(
+        (tent_a.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    # Test distinct ventilation range error & identical supply/extract fan rejection
+    vent_err = await hass.config_entries.subentries.async_configure(
+        str(lr_a["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Basement",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.rt"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rh"],
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MIN_ROOM_TEMP_C: 18.0,
+                CONF_MAX_ROOM_TEMP_C: 24.0,
+                CONF_MIN_ROOM_VENTILATION_PCT: 70.0,
+                CONF_MAX_ROOM_VENTILATION_PCT: 40.0,
+                CONF_STANDBY_RELEASE_POLICY: "release_only",
+            },
+        },
+    )
+    assert vent_err.get("errors") == {"base": "invalid_ventilation_range"}
+
+    same_fan_err = await hass.config_entries.subentries.async_configure(
+        str(lr_a["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Basement",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.rt"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rh"],
+            SECTION_LUNG_ROOM_VENTILATION: {
+                CONF_ROOM_VENTILATION_ENTITY: "fan.kwl_same",
+                CONF_ROOM_EXTRACT_FAN: "fan.kwl_same",
+                CONF_ODOR_NEGATIVE_PRESSURE_ENABLED: True,
+            },
+        },
+    )
+    assert same_fan_err.get("errors") == {"base": "extract_fan_required"}
+
+    sb_a = await hass.config_entries.subentries.async_configure(
+        str(lr_a["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Basement",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.rt"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rh"],
+            SECTION_LUNG_ROOM_VENTILATION: {
+                CONF_ROOM_VENTILATION_ENTITY: "select.kwl_mode",
+                CONF_ODOR_NEGATIVE_PRESSURE_ENABLED: False,
+            },
+            SECTION_LUNG_ROOM_APPLIANCES: {
+                CONF_SHADING_COVERS: ["cover.east"],
+            },
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
+            },
+        },
+    )
+    assert sb_a.get("step_id") == "standby_baseline"
+    # Blank custom standby preset is rejected
+    blank_preset = await hass.config_entries.subentries.async_configure(
+        str(lr_a["flow_id"]),
+        {CONF_STANDBY_BASELINE_PRESET: "   "},
+    )
+    assert blank_preset.get("errors") == {CONF_STANDBY_BASELINE_PRESET: "invalid_preset"}
+    await hass.config_entries.subentries.async_configure(
+        str(lr_a["flow_id"]),
+        {CONF_STANDBY_BASELINE_PRESET: "medium"},
+    )
+    await hass.async_block_till_done()
+    sub_a = next(iter(tent_a.subentries.values()))
+    assert sub_a.data[CONF_STANDBY_BASELINE_PRESET] == "medium"
+
+    # 2) Tent B chooses "new room" -> colliding name "Basement" is rejected!
+    lr_b = await hass.config_entries.subentries.async_init(
+        (tent_b.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    lr_b_det = await hass.config_entries.subentries.async_configure(
+        str(lr_b["flow_id"]),
+        {CONF_SHARED_LUNG_ROOM_SOURCE: SHARED_LUNG_ROOM_NEW},
+    )
+    assert lr_b_det.get("step_id") == "details"
+    dup_room = await hass.config_entries.subentries.async_configure(
+        str(lr_b["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Basement",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.rt2"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rh2"],
+        },
+    )
+    assert dup_room.get("errors") == {CONF_ROOM_NAME: "name_already_exists"}
+
+    # Tent B creates distinct room "Office" cleanly
+    await hass.config_entries.subentries.async_configure(
+        str(lr_b["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Office",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.rt2"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rh2"],
+        },
+    )
+    await hass.async_block_till_done()
+    sub_b = next(iter(tent_b.subentries.values()))
+
+    # 3) Tent B reconfigure cannot rename "Office" into existing "Basement"
+    rec_b = await hass.config_entries.subentries.async_init(
+        (tent_b.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_RECONFIGURE, "subentry_id": sub_b.subentry_id},
+    )
+    rec_b_dup = await hass.config_entries.subentries.async_configure(
+        str(rec_b["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Basement",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.rt2"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rh2"],
+        },
+    )
+    assert rec_b_dup.get("errors") == {CONF_ROOM_NAME: "name_already_exists"}
+
+    # 4) Tent A reconfigure: clearing shading_covers stays cleared on validation error,
+    #    and switching to release_only strips stale standby_baseline_preset
+    rec_a = await hass.config_entries.subentries.async_init(
+        (tent_a.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_RECONFIGURE, "subentry_id": sub_a.subentry_id},
+    )
+    rec_a_err = await hass.config_entries.subentries.async_configure(
+        str(rec_a["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Basement",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.rt"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rh"],
+            SECTION_LUNG_ROOM_APPLIANCES: {},
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MIN_ROOM_TEMP_C: 25.0,
+                CONF_MAX_ROOM_TEMP_C: 20.0,
+                CONF_STANDBY_RELEASE_POLICY: "release_only",
+            },
+        },
+    )
+    assert rec_a_err.get("errors") == {"base": "invalid_range"}
+    err_schema = rec_a_err.get("data_schema")
+    assert err_schema is not None
+    app_sec = {k.schema: v for k, v in err_schema.schema.items()}[SECTION_LUNG_ROOM_APPLIANCES]
+    app_markers = {k.schema: k for k in app_sec.schema.schema}
+    assert app_markers[CONF_SHADING_COVERS].description is None
+
+    rec_a_ok = await hass.config_entries.subentries.async_configure(
+        str(rec_a["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Basement",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.rt"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rh"],
+            SECTION_LUNG_ROOM_VENTILATION: {
+                CONF_ROOM_VENTILATION_ENTITY: "select.kwl_mode",
+            },
+            SECTION_LUNG_ROOM_APPLIANCES: {},
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MIN_ROOM_TEMP_C: 18.0,
+                CONF_MAX_ROOM_TEMP_C: 24.0,
+                CONF_STANDBY_RELEASE_POLICY: "release_only",
+            },
+        },
+    )
+    assert rec_a_ok.get("reason") == "reconfigure_successful"
+    await hass.async_block_till_done()
+    assert CONF_STANDBY_BASELINE_PRESET not in sub_a.data
+    assert CONF_STANDBY_BASELINE_FAN_PCT not in sub_a.data
+    # Verify _RoomConfigSignature neutralizes stale standby preset for release_only too
+    from types import MappingProxyType
+
+    arbiter = LungRoomDomainCoordinator.async_get(hass)
+    legacy_sub = config_entries.ConfigSubentry(
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+        title="Basement",
+        unique_id="lung_room:basement",
+        data=MappingProxyType(
+            {
+                CONF_ROOM_NAME: "Basement",
+                CONF_ROOM_VENTILATION_ENTITY: "select.kwl_mode",
+                CONF_STANDBY_RELEASE_POLICY: "release_only",
+                CONF_STANDBY_BASELINE_PRESET: "stale_eco",
+            }
+        ),
+    )
+    sig_legacy, *_ = arbiter._parse_room_config_signature("basement", legacy_sub)
+    sig_clean, *_ = arbiter._parse_room_config_signature("basement", sub_a)
+    assert sig_legacy == sig_clean
+
+    # 5) Irrigation reconfigure keeps cleared soil_moisture_sensor cleared on error & rejects empty actuator
+    from custom_components.kraut_control.flows.subentry import _validate_irrigation_zone
+
+    assert _validate_irrigation_zone(
+        {
+            CONF_ZONE_NAME: "Zone Empty",
+            CONF_IRRIGATION_ACTUATOR: "",
+            CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+            CONF_PULSE_SECONDS: 15,
+            CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
+            CONF_DAILY_MAX_SECONDS: 180,
+        }
+    ) == {CONF_IRRIGATION_ACTUATOR: "actuator_required"}
+
+    irr_i = await hass.config_entries.subentries.async_init(
+        (tent_a.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(irr_i["flow_id"]),
+        {
+            CONF_ZONE_NAME: "Zone Clear",
+            CONF_IRRIGATION_ACTUATOR: "switch.pump_clear",
+            CONF_SUBSTRATE_TYPE: "coco_rockwool",
+            CONF_IRRIGATION_MODE: IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+            CONF_SOIL_MOISTURE_SENSOR: "sensor.vwc_1",
+        },
+    )
+    await hass.async_block_till_done()
+    irr_sub = next(
+        s for s in tent_a.subentries.values() if s.subentry_type == SUBENTRY_TYPE_IRRIGATION_ZONE
+    )
+    irr_rec = await hass.config_entries.subentries.async_init(
+        (tent_a.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
+        context={"source": config_entries.SOURCE_RECONFIGURE, "subentry_id": irr_sub.subentry_id},
+    )
+    irr_rec_err = await hass.config_entries.subentries.async_configure(
+        str(irr_rec["flow_id"]),
+        {
+            CONF_ZONE_NAME: "Zone Clear",
+            CONF_IRRIGATION_ACTUATOR: "switch.pump_clear",
+            CONF_SUBSTRATE_TYPE: "coco_rockwool",
+            CONF_IRRIGATION_MODE: IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+        },
+    )
+    assert irr_rec_err.get("errors") == {CONF_SOIL_MOISTURE_SENSOR: "moisture_sensor_required"}
+    irr_err_schema = irr_rec_err.get("data_schema")
+    assert irr_err_schema is not None
+    irr_markers = {k.schema: k for k in irr_err_schema.schema}
+    assert irr_markers[CONF_SOIL_MOISTURE_SENSOR].description is None
+
+    # 6) Curing container rejects empty humidity sensor (defensive handler validation)
+    from custom_components.kraut_control.flows.subentry import CuringContainerSubentryFlow
+
+    jar_flow = CuringContainerSubentryFlow()
+    jar_flow.hass = hass
+    jar_flow.handler = (tent_a.entry_id, SUBENTRY_TYPE_CURING_CONTAINER)
+    jar_err = await jar_flow.async_step_user(
+        {
+            CONF_CONTAINER_NAME: "Jar Empty",
+            CONF_CONTAINER_HUMIDITY_SENSOR: "   ",
+            CONF_BURP_ALERT_RH_PCT: 64.0,
+        }
+    )
+    assert jar_err.get("errors") == {CONF_CONTAINER_HUMIDITY_SENSOR: "sensor_required"}
+
+    # 7) Subentry schemas survive None / corrupt attributes without crashing
+    hass.states.async_set("fan.none_features", "on", {"supported_features": None})
+    assert (
+        build_lung_room_standby_schema(
+            hass,
+            {
+                CONF_ROOM_VENTILATION_ENTITY: "fan.none_features",
+                CONF_STANDBY_BASELINE_FAN_PCT: None,
+            },
+        )
+        is not None
+    )
+    assert (
+        build_lung_room_schema({CONF_MAX_ROOM_RH_PCT: None, CONF_MIN_ROOM_TEMP_C: "bad"})
+        is not None
+    )
+    assert (
+        build_irrigation_zone_schema({CONF_IRRIGATION_ACTUATOR: "", CONF_PULSE_SECONDS: None})
+        is not None
+    )
+    assert (
+        build_phase_recipe_schema({CONF_DAY_TEMP_LOW_C: None, CONF_PHOTOPERIOD_HOURS_ON: "bad"})
+        is not None
+    )
+    assert (
+        build_curing_container_schema(
+            {CONF_CONTAINER_HUMIDITY_SENSOR: "", CONF_BURP_ALERT_RH_PCT: None}
+        )
+        is not None
+    )

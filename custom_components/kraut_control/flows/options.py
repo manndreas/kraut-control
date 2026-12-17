@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from homeassistant.config_entries import ConfigFlowResult, OptionsFlow
@@ -46,6 +47,7 @@ from ..engine.models import GrowthPhase, OperatingMode
 from ..models import KrautControlRuntimeData
 from ..run_lifecycle import apply_finish_run, apply_start_new_run, async_maybe_auto_export
 from ..store import KrautControlStore
+from ..telemetry import safe_enum as _safe_enum
 from .helpers import (
     build_options_auxiliary_sensors_schema,
     build_options_camera_schema,
@@ -53,6 +55,7 @@ from .helpers import (
     build_options_start_new_run_schema,
     build_options_tuning_schema,
 )
+from .selectors import _safe_int
 
 _TUNING_SECTIONS = (
     SECTION_QUIET_HOURS,
@@ -147,6 +150,7 @@ class KrautControlOptionsFlow(OptionsFlow):
             if (
                 isinstance(raw_nominal, (int, float))
                 and not isinstance(raw_nominal, bool)
+                and math.isfinite(raw_nominal)
                 and float(raw_nominal) > 0.0
             ):
                 cleaned[CONF_NOMINAL_PPFD_UMOL] = float(raw_nominal)
@@ -205,12 +209,28 @@ class KrautControlOptionsFlow(OptionsFlow):
     ) -> ConfigFlowResult:
         """Archive the active run and start a fresh grow run with optional name & phase day."""
         runtime: KrautControlRuntimeData | None = getattr(self.config_entry, "runtime_data", None)
+        entry_default_phase = _safe_enum(
+            GrowthPhase,
+            self.config_entry.data.get(CONF_INITIAL_PHASE),
+            GrowthPhase.EARLY_VEG,
+        )
+        entry_default_mode = _safe_enum(
+            OperatingMode,
+            self.config_entry.data.get(CONF_OPERATING_MODE),
+            OperatingMode.AUTOPILOT,
+        )
         if user_input is not None:
-            phase = GrowthPhase(str(user_input[CONF_INITIAL_PHASE]))
+            phase = _safe_enum(
+                GrowthPhase, user_input.get(CONF_INITIAL_PHASE), GrowthPhase.SEEDLING
+            )
             run_name_raw = user_input.get(CONF_RUN_NAME)
             run_name = str(run_name_raw).strip() if isinstance(run_name_raw, str) else None
-            phase_day = int(user_input.get(CONF_PHASE_DAY, DEFAULT_PHASE_DAY))
-            mode = OperatingMode(str(user_input[CONF_OPERATING_MODE]))
+            phase_day = max(
+                1, min(365, _safe_int(user_input.get(CONF_PHASE_DAY), DEFAULT_PHASE_DAY))
+            )
+            mode = _safe_enum(
+                OperatingMode, user_input.get(CONF_OPERATING_MODE), OperatingMode.AUTOPILOT
+            )
             raw_genetics = user_input.get(CONF_GENETICS_TYPE)
             genetics_type = (
                 str(raw_genetics).strip().lower()
@@ -228,7 +248,10 @@ class KrautControlOptionsFlow(OptionsFlow):
                 )
             else:
                 store = KrautControlStore(self.hass, self.config_entry.entry_id)
-                state = await store.async_load()
+                state = await store.async_load(
+                    default_phase=entry_default_phase,
+                    default_mode=entry_default_mode,
+                )
                 now = dt_util.utcnow()
                 prev_unmet_demand = state.counters.unmet_demand
                 prev_phase = state.active_phase
@@ -266,11 +289,18 @@ class KrautControlOptionsFlow(OptionsFlow):
             return self.async_create_entry(title="", data=dict(self.config_entry.options))
 
         default_mode = OperatingMode.AUTOPILOT.value
-        if (
-            runtime is not None
-            and runtime.coordinator.stored_state.operating_mode is OperatingMode.ADVISOR
-        ):
-            default_mode = OperatingMode.ADVISOR.value
+        if runtime is not None:
+            if runtime.coordinator.stored_state.operating_mode is OperatingMode.ADVISOR:
+                default_mode = OperatingMode.ADVISOR.value
+        else:
+            loaded_state = await KrautControlStore(
+                self.hass, self.config_entry.entry_id
+            ).async_load(
+                default_phase=entry_default_phase,
+                default_mode=entry_default_mode,
+            )
+            if loaded_state.operating_mode is OperatingMode.ADVISOR:
+                default_mode = OperatingMode.ADVISOR.value
 
         return self.async_show_form(
             step_id="start_new_run",
@@ -287,7 +317,9 @@ class KrautControlOptionsFlow(OptionsFlow):
         """Archive the active grow run and transition into Drying or Curing / Standby."""
         runtime: KrautControlRuntimeData | None = getattr(self.config_entry, "runtime_data", None)
         if user_input is not None:
-            next_phase = GrowthPhase(str(user_input[CONF_NEXT_PHASE]))
+            next_phase = _safe_enum(
+                GrowthPhase, user_input.get(CONF_NEXT_PHASE), GrowthPhase.DRYING
+            )
             raw_notes = user_input.get(CONF_RUN_NOTES)
             notes = str(raw_notes).strip() if isinstance(raw_notes, str) else None
             raw_yield = user_input.get(CONF_DRY_YIELD_GRAMS)
@@ -295,6 +327,7 @@ class KrautControlOptionsFlow(OptionsFlow):
                 float(raw_yield)
                 if isinstance(raw_yield, (int, float))
                 and not isinstance(raw_yield, bool)
+                and math.isfinite(raw_yield)
                 and float(raw_yield) > 0.0
                 else None
             )
@@ -309,8 +342,21 @@ class KrautControlOptionsFlow(OptionsFlow):
                 )
             else:
                 store = KrautControlStore(self.hass, self.config_entry.entry_id)
-                state = await store.async_load()
+                state = await store.async_load(
+                    default_phase=_safe_enum(
+                        GrowthPhase,
+                        self.config_entry.data.get(CONF_INITIAL_PHASE),
+                        GrowthPhase.EARLY_VEG,
+                    ),
+                    default_mode=_safe_enum(
+                        OperatingMode,
+                        self.config_entry.data.get(CONF_OPERATING_MODE),
+                        OperatingMode.AUTOPILOT,
+                    ),
+                )
                 now = dt_util.utcnow()
+                prev_unmet_demand = state.counters.unmet_demand
+                prev_phase = state.active_phase
                 summary = apply_finish_run(
                     self.hass,
                     self.config_entry,
@@ -328,6 +374,8 @@ class KrautControlOptionsFlow(OptionsFlow):
                         summary,
                         save_export=save_export,
                         now=now,
+                        unmet_demand_override=prev_unmet_demand,
+                        advisor_phase_override=prev_phase,
                     )
                 await store.async_save(state)
 

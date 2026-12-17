@@ -631,6 +631,53 @@ def apply_set_phase_day(
     )
 
 
+def apply_reconfigured_state(
+    state: StoredGrowboxState,
+    *,
+    now: datetime,
+    new_mode: OperatingMode,
+    new_phase: GrowthPhase,
+    phase_day: int,
+    fallback_day: int = 1,
+    baseline: tuple[str, str, int] | None = None,
+) -> bool:
+    """Apply reconfigured mode, phase, or phase_day edits to ``state``; return True if changed."""
+    current_day = (
+        max(
+            1,
+            min(
+                365,
+                int((now - state.counters.phase_started_at).total_seconds() // 86400) + 1,
+            ),
+        )
+        if state.counters.phase_started_at is not None
+        else max(1, min(365, fallback_day))
+    )
+    base_mode, base_phase, base_day = baseline or (
+        state.operating_mode.value,
+        state.active_phase.value,
+        current_day,
+    )
+    changed = False
+    if new_mode.value != base_mode:
+        state.operating_mode = new_mode
+        changed = True
+    clamped_day = max(1, min(365, phase_day))
+    if new_phase.value != base_phase:
+        apply_phase_change(
+            state,
+            now=now,
+            next_phase=new_phase,
+            phase_day=clamped_day,
+        )
+        state.inspection_light_until = None
+        changed = True
+    elif clamped_day != base_day:
+        apply_set_phase_day(state, now=now, phase_day=clamped_day)
+        changed = True
+    return changed
+
+
 def apply_finish_run(
     hass: HomeAssistant,
     entry: ConfigEntry[Any],

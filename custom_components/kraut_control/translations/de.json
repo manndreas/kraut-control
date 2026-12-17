@@ -631,9 +631,12 @@
       },
       "error": {
         "invalid_name": "Bitte einen gültigen Raumnamen eingeben.",
+        "name_already_exists": "Ein Lung Room mit diesem Namen existiert bereits bei einer anderen Growbox. Wähle einen anderen Namen oder nutze das 1-Klick-Teilen.",
         "sensors_required": "Bitte mindestens einen Sensor auswählen.",
         "invalid_range": "Die minimale Raumtemperatur muss unter der maximalen Raumtemperatur liegen.",
-        "extract_fan_required": "Geruchsschutz-Unterdruck erfordert sowohl eine primäre Raumlüftung als auch einen getrennten zweiten Abluftventilator."
+        "invalid_ventilation_range": "Die minimale Raumlüftung darf die maximale Raumlüftung nicht überschreiten.",
+        "extract_fan_required": "Geruchsschutz-Unterdruck erfordert sowohl eine primäre Raumlüftung als auch einen getrennten zweiten Abluftventilator.",
+        "invalid_preset": "Bitte ein nicht-leeres Standby-Lüftungs-Preset auswählen oder eingeben."
       },
       "abort": {
         "already_configured": "Für diese Growbox ist bereits ein Lung Room eingerichtet.",
@@ -759,6 +762,7 @@
       "error": {
         "invalid_name": "Bitte einen gültigen Zonennamen eingeben.",
         "name_already_exists": "Eine Bewässerungszone mit diesem Namen existiert für diese Growbox bereits.",
+        "actuator_required": "Bitte einen Pumpenschalter oder ein Magnetventil auswählen.",
         "moisture_sensor_required": "Bitte einen Bodenfeuchtesensor für den Bodenfeuchte-Autopiloten auswählen.",
         "watchdog_below_pulse": "Der Impuls-Watchdog muss größer oder gleich der Einzelimpulsdauer sein.",
         "daily_cap_below_pulse": "Das Tageslimit muss größer oder gleich der Einzelimpulsdauer sein."
@@ -926,7 +930,8 @@
       },
       "error": {
         "invalid_name": "Bitte einen gültigen Behälternamen eingeben.",
-        "name_already_exists": "Ein Curing-Behälter mit diesem Namen existiert für diese Growbox bereits."
+        "name_already_exists": "Ein Curing-Behälter mit diesem Namen existiert für diese Growbox bereits.",
+        "sensor_required": "Bitte einen Feuchtigkeitssensor für das Glas auswählen."
       },
       "abort": {
         "reconfigure_successful": "Curing-Behälter wurde aktualisiert."

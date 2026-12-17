@@ -468,3 +468,89 @@ async def test_unloaded_options_lifecycle_and_shared_lung_room_repair_sync(
     assert reloaded.counters.lifetime_energy_kwh == 42.5
     assert reloaded.run_counter >= 2
     assert len(reloaded.run_history) >= 1
+
+
+async def test_options_flow_unloaded_advisor_default_finish_export_and_corrupt_defaults(
+    hass: HomeAssistant,
+    tmp_path: object,
+) -> None:
+    """Verify unloaded start_new_run preserves Advisor default, finish_run keeps phase context, and schemas survive None."""
+    from unittest.mock import AsyncMock, patch
+
+    from custom_components.kraut_control.const import (
+        CONF_CAMERA_SNAPSHOTS_PER_DAY,
+        CONF_LUX_TO_PPFD_FACTOR,
+        CONF_NOMINAL_PPFD_UMOL,
+        CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
+    )
+    from custom_components.kraut_control.engine.models import GrowthPhase, OperatingMode
+    from custom_components.kraut_control.flows.options_schemas import (
+        build_options_auxiliary_sensors_schema,
+        build_options_camera_schema,
+        build_options_tuning_schema,
+    )
+    from custom_components.kraut_control.store import KrautControlStore
+
+    hass.config.config_dir = str(tmp_path)
+    entry = await create_growbox_entry(hass, "Unloaded Advisor Tent")
+    coord = entry.runtime_data.coordinator  # type: ignore[attr-defined]
+    await coord.async_select_phase_option("late_flower")
+    await coord.async_set_operating_mode(OperatingMode.ADVISOR)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    entry.runtime_data = None
+
+    # 1) Unloaded start_new_run form defaults to Advisor mode from persisted store
+    m1 = await hass.config_entries.options.async_init(entry.entry_id)
+    m2 = await hass.config_entries.options.async_configure(
+        str(m1["flow_id"]), {"next_step_id": "manage_run"}
+    )
+    s_form = await hass.config_entries.options.async_configure(
+        str(m2["flow_id"]), {"next_step_id": "start_new_run"}
+    )
+    schema = s_form.get("data_schema")
+    assert schema is not None
+    markers = {k.schema: k for k in schema.schema}
+    assert markers[CONF_OPERATING_MODE].default() == OperatingMode.ADVISOR.value
+
+    # 2) Unloaded finish_run passes pre-finish active_phase to async_maybe_auto_export
+    m3 = await hass.config_entries.options.async_init(entry.entry_id)
+    m4 = await hass.config_entries.options.async_configure(
+        str(m3["flow_id"]), {"next_step_id": "manage_run"}
+    )
+    f_form = await hass.config_entries.options.async_configure(
+        str(m4["flow_id"]), {"next_step_id": "finish_run"}
+    )
+    with patch(
+        "custom_components.kraut_control.flows.options.async_maybe_auto_export",
+        new_callable=AsyncMock,
+    ) as mock_export:
+        await hass.config_entries.options.async_configure(
+            str(f_form["flow_id"]),
+            {CONF_NEXT_PHASE: "drying", CONF_SAVE_EXPORT: True},
+        )
+    assert mock_export.await_count == 1
+    assert mock_export.await_args is not None
+    assert mock_export.await_args.kwargs["advisor_phase_override"] is GrowthPhase.LATE_FLOWER
+
+    # 3) Option schemas tolerate None / non-numeric corrupt stored values without crashing
+    corrupt_opts = {
+        CONF_DAY_LEAF_TEMP_OFFSET_C: None,
+        CONF_NIGHT_LEAF_TEMP_OFFSET_C: "bad",
+        CONF_MIN_DIM_PERCENT: float("nan"),
+        CONF_MANUAL_HOLD_MINUTES: None,
+        CONF_ELECTRICITY_PRICE_PER_KWH: "oops",
+        CONF_AUTOFLOWER_HOURS_ON: None,
+        CONF_QUIET_MAX_FAN_PCT: None,
+        CONF_TENT_DOOR_OPEN_DELAY_SECONDS: None,
+        CONF_LUX_TO_PPFD_FACTOR: None,
+        CONF_NOMINAL_PPFD_UMOL: float("inf"),
+        CONF_CAMERA_VIEW: "invalid_view",
+        CONF_CAMERA_SNAPSHOTS_PER_DAY: None,
+    }
+    assert build_options_tuning_schema(corrupt_opts, genetics_type="autoflower") is not None
+    assert build_options_auxiliary_sensors_schema(corrupt_opts) is not None
+    assert build_options_camera_schema(corrupt_opts) is not None
+
+    # Verify stored state still intact after unloaded finish_run
+    st = await KrautControlStore(hass, entry.entry_id).async_load()
+    assert st.active_phase is GrowthPhase.DRYING

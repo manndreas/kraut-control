@@ -45,7 +45,7 @@ from .options_schemas import (
     build_options_start_new_run_schema,
     build_options_tuning_schema,
 )
-from .selectors import _opt_entities, _opt_entity, _req_entities
+from .selectors import _opt_entities, _opt_entity, _req_entities, _safe_int
 from .subentry_schemas import (
     build_curing_container_schema,
     build_irrigation_zone_schema,
@@ -120,7 +120,9 @@ def build_step_user_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             ),
             vol.Required(
                 CONF_PHASE_DAY,
-                default=int(defaults.get(CONF_PHASE_DAY, DEFAULT_PHASE_DAY)),
+                default=max(
+                    1, min(365, _safe_int(defaults.get(CONF_PHASE_DAY), DEFAULT_PHASE_DAY))
+                ),
             ): selector.NumberSelector(
                 selector.NumberSelectorConfig(
                     min=1,

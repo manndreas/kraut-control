@@ -112,7 +112,14 @@ from ..engine.models import (
     SubstrateType,
     VentilationRecoveryType,
 )
-from .selectors import _opt_entities, _opt_entity, _req_entities, _section_defaults
+from .selectors import (
+    _opt_entities,
+    _opt_entity,
+    _req_entities,
+    _safe_float,
+    _safe_int,
+    _section_defaults,
+)
 
 
 def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
@@ -144,7 +151,7 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
 
     vent_defaults = _section_defaults(defaults, SECTION_LUNG_ROOM_VENTILATION)
     vent_recovery = str(
-        vent_defaults.get(CONF_VENTILATION_RECOVERY_TYPE, DEFAULT_VENTILATION_RECOVERY_TYPE)
+        vent_defaults.get(CONF_VENTILATION_RECOVERY_TYPE) or DEFAULT_VENTILATION_RECOVERY_TYPE
     )
     odor_neg_enabled = bool(
         vent_defaults.get(
@@ -152,11 +159,13 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             DEFAULT_ODOR_NEGATIVE_PRESSURE_ENABLED,
         )
     )
-    odor_neg_offset = float(
-        vent_defaults.get(
-            CONF_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
-            DEFAULT_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
-        )
+    odor_neg_offset = _safe_float(
+        vent_defaults.get(CONF_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT),
+        DEFAULT_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
+    )
+    window_open_delay = _safe_int(
+        vent_defaults.get(CONF_WINDOW_OPEN_DELAY_SECONDS),
+        int(DEFAULT_WINDOW_OPEN_DELAY_SECONDS),
     )
     has_vent = bool(
         vent_defaults.get(CONF_ROOM_VENTILATION_ENTITY)
@@ -164,8 +173,7 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
         or vent_defaults.get(CONF_WINDOW_SENSORS)
         or vent_recovery != DEFAULT_VENTILATION_RECOVERY_TYPE
         or odor_neg_enabled
-        or int(vent_defaults.get(CONF_WINDOW_OPEN_DELAY_SECONDS, DEFAULT_WINDOW_OPEN_DELAY_SECONDS))
-        != DEFAULT_WINDOW_OPEN_DELAY_SECONDS
+        or window_open_delay != DEFAULT_WINDOW_OPEN_DELAY_SECONDS
     )
     vent_fields: dict[Any, Any] = dict(
         [
@@ -213,12 +221,7 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     vent_fields[
         vol.Required(
             CONF_WINDOW_OPEN_DELAY_SECONDS,
-            default=int(
-                vent_defaults.get(
-                    CONF_WINDOW_OPEN_DELAY_SECONDS,
-                    DEFAULT_WINDOW_OPEN_DELAY_SECONDS,
-                )
-            ),
+            default=window_open_delay,
         )
     ] = selector.NumberSelector(
         selector.NumberSelectorConfig(
@@ -263,18 +266,23 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     )
 
     limits_defaults = _section_defaults(defaults, SECTION_LUNG_ROOM_LIMITS)
-    max_room_rh = float(limits_defaults.get(CONF_MAX_ROOM_RH_PCT, DEFAULT_LUNG_ROOM_MAX_RH_PCT))
-    min_room_temp = float(limits_defaults.get(CONF_MIN_ROOM_TEMP_C, DEFAULT_LUNG_ROOM_MIN_TEMP_C))
-    max_room_temp = float(limits_defaults.get(CONF_MAX_ROOM_TEMP_C, DEFAULT_LUNG_ROOM_MAX_TEMP_C))
-    min_room_vent = float(
-        limits_defaults.get(CONF_MIN_ROOM_VENTILATION_PCT, DEFAULT_MIN_ROOM_VENTILATION_PCT)
+    max_room_rh = _safe_float(
+        limits_defaults.get(CONF_MAX_ROOM_RH_PCT), DEFAULT_LUNG_ROOM_MAX_RH_PCT
     )
-    max_room_vent = float(
-        limits_defaults.get(CONF_MAX_ROOM_VENTILATION_PCT, DEFAULT_MAX_ROOM_VENTILATION_PCT)
+    min_room_temp = _safe_float(
+        limits_defaults.get(CONF_MIN_ROOM_TEMP_C), DEFAULT_LUNG_ROOM_MIN_TEMP_C
     )
-    standby_policy = limits_defaults.get(
-        CONF_STANDBY_RELEASE_POLICY,
-        StandbyReleasePolicy.RELEASE_ONLY.value,
+    max_room_temp = _safe_float(
+        limits_defaults.get(CONF_MAX_ROOM_TEMP_C), DEFAULT_LUNG_ROOM_MAX_TEMP_C
+    )
+    min_room_vent = _safe_float(
+        limits_defaults.get(CONF_MIN_ROOM_VENTILATION_PCT), DEFAULT_MIN_ROOM_VENTILATION_PCT
+    )
+    max_room_vent = _safe_float(
+        limits_defaults.get(CONF_MAX_ROOM_VENTILATION_PCT), DEFAULT_MAX_ROOM_VENTILATION_PCT
+    )
+    standby_policy = (
+        limits_defaults.get(CONF_STANDBY_RELEASE_POLICY) or StandbyReleasePolicy.RELEASE_ONLY.value
     )
     has_custom_limits = bool(
         max_room_rh != DEFAULT_LUNG_ROOM_MAX_RH_PCT
@@ -368,11 +376,9 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                 ): selector.TimeSelector(),
                 vol.Required(
                     CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
-                    default=float(
-                        room_quiet_defaults.get(
-                            CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
-                            DEFAULT_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
-                        )
+                    default=_safe_float(
+                        room_quiet_defaults.get(CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT),
+                        DEFAULT_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
                     ),
                 ): selector.NumberSelector(
                     selector.NumberSelectorConfig(
@@ -428,7 +434,7 @@ def build_lung_room_standby_schema(
         )
 
     if isinstance(vent_id, str) and vent_id.startswith("fan.") and state is not None:
-        features = int(state.attributes.get("supported_features", 0))
+        features = _safe_int(state.attributes.get("supported_features"), 0)
         raw_presets = state.attributes.get("preset_modes")
         if (
             (features & FanEntityFeature.PRESET_MODE)
@@ -436,7 +442,7 @@ def build_lung_room_standby_schema(
             and raw_presets
         ):
             opts = [str(p) for p in raw_presets]
-            cur = str(defaults.get(CONF_STANDBY_BASELINE_PRESET, DEFAULT_STANDBY_BASELINE_PRESET))
+            cur = str(defaults.get(CONF_STANDBY_BASELINE_PRESET) or DEFAULT_STANDBY_BASELINE_PRESET)
             default_opt = cur if cur in opts else ("low" if "low" in opts else opts[0])
             return vol.Schema(
                 {
@@ -452,8 +458,8 @@ def build_lung_room_standby_schema(
                 }
             )
 
-    default_pct = float(
-        defaults.get(CONF_STANDBY_BASELINE_FAN_PCT, DEFAULT_STANDBY_BASELINE_FAN_PCT)
+    default_pct = _safe_float(
+        defaults.get(CONF_STANDBY_BASELINE_FAN_PCT), DEFAULT_STANDBY_BASELINE_FAN_PCT
     )
     return vol.Schema(
         {
@@ -483,7 +489,7 @@ def build_irrigation_zone_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             CONF_IRRIGATION_ACTUATOR,
             **(
                 {"default": defaults[CONF_IRRIGATION_ACTUATOR]}
-                if CONF_IRRIGATION_ACTUATOR in defaults
+                if defaults.get(CONF_IRRIGATION_ACTUATOR)
                 else {}
             ),
         ): selector.EntitySelector(selector.EntitySelectorConfig(domain=["switch", "valve"])),
@@ -511,13 +517,14 @@ def build_irrigation_zone_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     fields.update(dict([_opt_entity(CONF_SOIL_MOISTURE_SENSOR, defaults, domain="sensor")]))
 
     schedule_defaults = _section_defaults(defaults, SECTION_IRRIGATION_SCHEDULE)
-    interval_hours = int(schedule_defaults.get(CONF_INTERVAL_HOURS, DEFAULT_INTERVAL_HOURS))
-    pulse_seconds = int(schedule_defaults.get(CONF_PULSE_SECONDS, DEFAULT_PULSE_SECONDS))
-    max_watchdog_seconds = int(
-        schedule_defaults.get(CONF_MAX_PULSE_WATCHDOG_SECONDS, DEFAULT_MAX_PULSE_WATCHDOG_SECONDS)
+    interval_hours = _safe_int(schedule_defaults.get(CONF_INTERVAL_HOURS), DEFAULT_INTERVAL_HOURS)
+    pulse_seconds = _safe_int(schedule_defaults.get(CONF_PULSE_SECONDS), DEFAULT_PULSE_SECONDS)
+    max_watchdog_seconds = _safe_int(
+        schedule_defaults.get(CONF_MAX_PULSE_WATCHDOG_SECONDS),
+        DEFAULT_MAX_PULSE_WATCHDOG_SECONDS,
     )
-    daily_max_seconds = int(
-        schedule_defaults.get(CONF_DAILY_MAX_SECONDS, DEFAULT_DAILY_MAX_SECONDS)
+    daily_max_seconds = _safe_int(
+        schedule_defaults.get(CONF_DAILY_MAX_SECONDS), DEFAULT_DAILY_MAX_SECONDS
     )
     has_custom_schedule = bool(
         interval_hours != DEFAULT_INTERVAL_HOURS
@@ -631,7 +638,7 @@ def build_phase_recipe_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             ),
             vol.Required(
                 CONF_PHOTOPERIOD_HOURS_ON,
-                default=float(defaults.get(CONF_PHOTOPERIOD_HOURS_ON, 12.0)),
+                default=_safe_float(defaults.get(CONF_PHOTOPERIOD_HOURS_ON), 12.0),
             ): selector.NumberSelector(
                 selector.NumberSelectorConfig(
                     min=0.0,
@@ -643,7 +650,7 @@ def build_phase_recipe_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             ),
             vol.Required(
                 CONF_TARGET_LIGHT_INTENSITY_PCT,
-                default=float(defaults.get(CONF_TARGET_LIGHT_INTENSITY_PCT, 100.0)),
+                default=_safe_float(defaults.get(CONF_TARGET_LIGHT_INTENSITY_PCT), 100.0),
             ): selector.NumberSelector(
                 selector.NumberSelectorConfig(
                     min=0.0,
@@ -658,7 +665,7 @@ def build_phase_recipe_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                     {
                         vol.Required(
                             CONF_DAY_TEMP_LOW_C,
-                            default=float(temp_defaults.get(CONF_DAY_TEMP_LOW_C, 23.0)),
+                            default=_safe_float(temp_defaults.get(CONF_DAY_TEMP_LOW_C), 23.0),
                         ): selector.NumberSelector(
                             selector.NumberSelectorConfig(
                                 min=10.0,
@@ -670,7 +677,7 @@ def build_phase_recipe_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                         ),
                         vol.Required(
                             CONF_DAY_TEMP_HIGH_C,
-                            default=float(temp_defaults.get(CONF_DAY_TEMP_HIGH_C, 25.0)),
+                            default=_safe_float(temp_defaults.get(CONF_DAY_TEMP_HIGH_C), 25.0),
                         ): selector.NumberSelector(
                             selector.NumberSelectorConfig(
                                 min=10.0,
@@ -682,7 +689,7 @@ def build_phase_recipe_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                         ),
                         vol.Required(
                             CONF_NIGHT_TEMP_LOW_C,
-                            default=float(temp_defaults.get(CONF_NIGHT_TEMP_LOW_C, 19.0)),
+                            default=_safe_float(temp_defaults.get(CONF_NIGHT_TEMP_LOW_C), 19.0),
                         ): selector.NumberSelector(
                             selector.NumberSelectorConfig(
                                 min=10.0,
@@ -694,7 +701,7 @@ def build_phase_recipe_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                         ),
                         vol.Required(
                             CONF_NIGHT_TEMP_HIGH_C,
-                            default=float(temp_defaults.get(CONF_NIGHT_TEMP_HIGH_C, 21.0)),
+                            default=_safe_float(temp_defaults.get(CONF_NIGHT_TEMP_HIGH_C), 21.0),
                         ): selector.NumberSelector(
                             selector.NumberSelectorConfig(
                                 min=10.0,
@@ -713,7 +720,7 @@ def build_phase_recipe_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                     {
                         vol.Required(
                             CONF_TARGET_RH_LOW_PCT,
-                            default=float(rh_vpd_defaults.get(CONF_TARGET_RH_LOW_PCT, 48.0)),
+                            default=_safe_float(rh_vpd_defaults.get(CONF_TARGET_RH_LOW_PCT), 48.0),
                         ): selector.NumberSelector(
                             selector.NumberSelectorConfig(
                                 min=20.0,
@@ -725,7 +732,7 @@ def build_phase_recipe_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                         ),
                         vol.Required(
                             CONF_TARGET_RH_HIGH_PCT,
-                            default=float(rh_vpd_defaults.get(CONF_TARGET_RH_HIGH_PCT, 54.0)),
+                            default=_safe_float(rh_vpd_defaults.get(CONF_TARGET_RH_HIGH_PCT), 54.0),
                         ): selector.NumberSelector(
                             selector.NumberSelectorConfig(
                                 min=20.0,
@@ -737,7 +744,7 @@ def build_phase_recipe_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                         ),
                         vol.Required(
                             CONF_TARGET_VPD_LOW_KPA,
-                            default=float(rh_vpd_defaults.get(CONF_TARGET_VPD_LOW_KPA, 1.1)),
+                            default=_safe_float(rh_vpd_defaults.get(CONF_TARGET_VPD_LOW_KPA), 1.1),
                         ): selector.NumberSelector(
                             selector.NumberSelectorConfig(
                                 min=0.2,
@@ -749,7 +756,7 @@ def build_phase_recipe_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                         ),
                         vol.Required(
                             CONF_TARGET_VPD_HIGH_KPA,
-                            default=float(rh_vpd_defaults.get(CONF_TARGET_VPD_HIGH_KPA, 1.4)),
+                            default=_safe_float(rh_vpd_defaults.get(CONF_TARGET_VPD_HIGH_KPA), 1.4),
                         ): selector.NumberSelector(
                             selector.NumberSelectorConfig(
                                 min=0.2,
@@ -778,7 +785,7 @@ def build_curing_container_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             CONF_CONTAINER_HUMIDITY_SENSOR,
             **(
                 {"default": defaults[CONF_CONTAINER_HUMIDITY_SENSOR]}
-                if CONF_CONTAINER_HUMIDITY_SENSOR in defaults
+                if defaults.get(CONF_CONTAINER_HUMIDITY_SENSOR)
                 else {}
             ),
         ): selector.EntitySelector(
@@ -803,7 +810,9 @@ def build_curing_container_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     fields[
         vol.Required(
             CONF_BURP_ALERT_RH_PCT,
-            default=float(defaults.get(CONF_BURP_ALERT_RH_PCT, DEFAULT_CURING_JAR_BURP_RH_PCT)),
+            default=_safe_float(
+                defaults.get(CONF_BURP_ALERT_RH_PCT), DEFAULT_CURING_JAR_BURP_RH_PCT
+            ),
         )
     ] = selector.NumberSelector(
         selector.NumberSelectorConfig(

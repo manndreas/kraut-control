@@ -215,6 +215,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Config/Options/Subentry Flows, Persistent Store & Migration Hardening (`R5` Review):**
+  - Routed live `ConfigFlow` reconfigure state mutations through a new
+    `_tick_lock`-serialized `KrautControlCoordinator.async_sync_reconfigured_state`
+    method, cleared active `inspection_light_until` on reconfigure phase
+    changes, added defensive enum/int parsing for corrupt `entry.data`, and set
+    explicit `last_step=False`/`True` flags across the 3-step setup and
+    reconfigure flow.
+  - Prevented silent cross-tent Lung-Room name collisions on new-room creation
+    and reconfigure renames (`name_already_exists` while still allowing
+    shared-room sibling renames), stripped stale `standby_baseline_preset` /
+    `standby_baseline_fan_pct` keys when switching to `release_only` or
+    removing the ventilation entity, and neutralized non-baseline standby
+    fields in `_RoomConfigSignature` to eliminate false
+    `lung_room_config_mismatch` warnings.
+  - Fixed Lung-Room negative-pressure validation errors (`extract_fan_required`)
+    to surface on `"base"` (visible in Home Assistant collapsible-section
+    forms), rejected identical supply/extract entities for negative pressure,
+    split ventilation min/max errors into a dedicated
+    `invalid_ventilation_range` error key (EN/DE), rejected blank custom
+    standby presets (`invalid_preset`) and empty required irrigation/curing
+    entities, and preserved cleared optional entities when re-rendering
+    reconfigure forms after validation errors.
+  - Aligned unloaded `OptionsFlow` `start_new_run` / `finish_run` flows with
+    loaded coordinator behavior (passing `default_phase`/`default_mode` to
+    `KrautControlStore.async_load`, preserving `Advisor` mode as the unloaded
+    `start_new_run` default, forwarding pre-finish `active_phase` and
+    `unmet_demand` into `async_maybe_auto_export` in both `OptionsFlow` and
+    `coordinator.async_finish_run`, and adding `math.isfinite` guards).
+  - Hardened all Config/Options/Subentry schemas against `None` or corrupt
+    stored numeric values and `supported_features: None` via shared safe
+    coercion helpers, restricted `Store` irrigation `locked_status`
+    deserialization to actual `LOCKED_*` statuses, sanitized non-finite floats
+    (`NaN`/`Inf`) during `to_dict()` JSON serialization, normalized parsed
+    timestamps to UTC, and upgraded `migration.py` to repair `None`/invalid
+    legacy entry fields, strip legacy WebRTC camera keys, and log migrations
+    and rejected downgrades.
 - **Lifecycle, Coordinator Concurrency, Shared Lung-Room & Irrigation Lockout Hardening (`R4` Review):**
   - Added per-room `asyncio.Lock` serialization to `LungRoomDomainCoordinator`
     (`async_update_demand` / `async_unregister_growbox`) and serialized all

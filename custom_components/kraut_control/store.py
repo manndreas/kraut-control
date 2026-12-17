@@ -31,6 +31,16 @@ from .engine.models import (
     UnmetDemandCounters,
 )
 
+_LOCKED_ZONE_STATUSES: frozenset[IrrigationZoneStatus] = frozenset(
+    {
+        IrrigationZoneStatus.LOCKED_LEAK,
+        IrrigationZoneStatus.LOCKED_EMPTY_RESERVOIR,
+        IrrigationZoneStatus.LOCKED_DAILY_CAP,
+        IrrigationZoneStatus.LOCKED_PULSE_WATCHDOG,
+        IrrigationZoneStatus.LOCKED_NO_MOISTURE_RESPONSE,
+    }
+)
+
 
 @dataclass(frozen=True, slots=True)
 class RunSnapshotRecord:
@@ -237,6 +247,11 @@ class StoredGrowboxState:
             self.run_history[-1] if self.run_history else None
         )
         history_list = self.run_history or ([latest_summary] if latest_summary is not None else [])
+        resolved_run_name = (
+            self.current_run_name
+            if self.current_run_name is not None
+            else self.current_run_metadata.run_name
+        )
         return {
             "active_phase": self.active_phase.value,
             "custom_recipe_subentry_id": self.custom_recipe_subentry_id,
@@ -245,35 +260,40 @@ class StoredGrowboxState:
             "phase_started_at": _dt_to_iso(self.counters.phase_started_at),
             "flower_started_at": _dt_to_iso(self.flower_started_at),
             "completed_flower_days": max(0, int(self.completed_flower_days)),
-            "accumulated_dli_mol_m2_d": round(self.counters.accumulated_dli_mol_m2_d, 4),
+            "accumulated_dli_mol_m2_d": _finite_round(self.counters.accumulated_dli_mol_m2_d, 4),
             "daily_irrigation_seconds": {
-                zone_id: round(seconds, 3)
+                zone_id: _finite_round(seconds, 3)
                 for zone_id, seconds in self.counters.daily_irrigation_seconds
+                if zone_id
             },
-            "carbon_filter_wear_hours": round(self.counters.carbon_filter_wear_hours, 4),
-            "energy_kwh_current_run": round(self.counters.energy_kwh_current_run, 5),
-            "lifetime_energy_kwh": round(self.counters.lifetime_energy_kwh, 5),
-            "pi_integral_error": round(self.counters.pi_integral_error, 4),
-            "drying_equilibrium_hours": round(self.counters.drying_equilibrium_hours, 4),
+            "carbon_filter_wear_hours": _finite_round(self.counters.carbon_filter_wear_hours, 4),
+            "energy_kwh_current_run": _finite_round(self.counters.energy_kwh_current_run, 5),
+            "lifetime_energy_kwh": _finite_round(self.counters.lifetime_energy_kwh, 5),
+            "pi_integral_error": _finite_round(self.counters.pi_integral_error, 4),
+            "drying_equilibrium_hours": _finite_round(self.counters.drying_equilibrium_hours, 4),
             "last_door_open_utc": _dt_to_iso(self.counters.last_door_open_utc),
             "last_tick_utc": _dt_to_iso(self.counters.last_tick_utc),
-            "stability_score_ema": round(self.counters.stability_score_ema, 2),
-            "run_stability_sum_hours": round(self.counters.run_stability_sum_hours, 4),
-            "run_stability_hours": round(self.counters.run_stability_hours, 4),
-            "ppfd_target_dim_pct": (
-                round(self.counters.ppfd_target_dim_pct, 2)
-                if self.counters.ppfd_target_dim_pct is not None
-                else None
+            "stability_score_ema": _finite_round(
+                self.counters.stability_score_ema, 2, fallback=100.0
             ),
+            "run_stability_sum_hours": _finite_round(self.counters.run_stability_sum_hours, 4),
+            "run_stability_hours": _finite_round(self.counters.run_stability_hours, 4),
+            "ppfd_target_dim_pct": _finite_optional_round(self.counters.ppfd_target_dim_pct, 2),
             "thermal_shutoff_latched": bool(self.counters.thermal_shutoff_latched),
             "unmet_demand": {
-                "observed_hours": round(self.counters.unmet_demand.observed_hours, 4),
-                "unmet_dehumidify_hours": round(
+                "observed_hours": _finite_round(self.counters.unmet_demand.observed_hours, 4),
+                "unmet_dehumidify_hours": _finite_round(
                     self.counters.unmet_demand.unmet_dehumidify_hours, 4
                 ),
-                "unmet_humidify_hours": round(self.counters.unmet_demand.unmet_humidify_hours, 4),
-                "unmet_heating_hours": round(self.counters.unmet_demand.unmet_heating_hours, 4),
-                "unmet_cooling_hours": round(self.counters.unmet_demand.unmet_cooling_hours, 4),
+                "unmet_humidify_hours": _finite_round(
+                    self.counters.unmet_demand.unmet_humidify_hours, 4
+                ),
+                "unmet_heating_hours": _finite_round(
+                    self.counters.unmet_demand.unmet_heating_hours, 4
+                ),
+                "unmet_cooling_hours": _finite_round(
+                    self.counters.unmet_demand.unmet_cooling_hours, 4
+                ),
             },
             "daily_budget_date": self.daily_budget_date,
             "maintenance_pause_until": _dt_to_iso(self.maintenance_pause_until),
@@ -288,11 +308,12 @@ class StoredGrowboxState:
             "irrigation_zones": {
                 zone_id: _zone_state_to_dict(z_state)
                 for zone_id, z_state in sorted(self.irrigation_zones.items())
+                if zone_id
             },
             "run_counter": max(1, int(self.run_counter)),
-            "current_run_name": self.current_run_name,
+            "current_run_name": resolved_run_name,
             "current_run_metadata": _run_metadata_to_dict(
-                replace(self.current_run_metadata, run_name=self.current_run_name)
+                replace(self.current_run_metadata, run_name=resolved_run_name)
             ),
             "current_run_phase_history": [
                 _phase_record_to_dict(rec) for rec in self.current_run_phase_history
@@ -419,6 +440,16 @@ class KrautControlStore:
         await self._store.async_remove()
 
 
+def _finite_round(value: float, ndigits: int, *, fallback: float = 0.0) -> float:
+    return round(value, ndigits) if math.isfinite(value) else fallback
+
+
+def _finite_optional_round(value: float | None, ndigits: int) -> float | None:
+    if value is None or not math.isfinite(value):
+        return None
+    return round(value, ndigits)
+
+
 def _dt_to_iso(value: datetime | None) -> str | None:
     return value.isoformat() if value is not None else None
 
@@ -429,7 +460,7 @@ def _iso_to_dt(value: Any) -> datetime | None:
     parsed = dt_util.parse_datetime(value)
     if parsed is None:
         return None
-    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed
+    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
 
 
 def _non_negative_int(value: Any) -> int:
@@ -524,9 +555,9 @@ def _snapshot_record_to_dict(rec: RunSnapshotRecord) -> dict[str, Any]:
         "phase": rec.phase,
         "phase_day": max(1, int(rec.phase_day)),
         "slot_key": rec.slot_key,
-        "canopy_temp_c": round(rec.canopy_temp_c, 2) if rec.canopy_temp_c is not None else None,
-        "canopy_rh_pct": round(rec.canopy_rh_pct, 1) if rec.canopy_rh_pct is not None else None,
-        "leaf_vpd_kpa": round(rec.leaf_vpd_kpa, 2) if rec.leaf_vpd_kpa is not None else None,
+        "canopy_temp_c": _finite_optional_round(rec.canopy_temp_c, 2),
+        "canopy_rh_pct": _finite_optional_round(rec.canopy_rh_pct, 1),
+        "leaf_vpd_kpa": _finite_optional_round(rec.leaf_vpd_kpa, 2),
     }
 
 
@@ -560,13 +591,9 @@ def _journal_entry_to_dict(entry: RunJournalEntry) -> dict[str, Any]:
         "phase_day": max(1, int(entry.phase_day)),
         "category": entry.category,
         "text": entry.text,
-        "canopy_temp_c": (
-            round(entry.canopy_temp_c, 2) if entry.canopy_temp_c is not None else None
-        ),
-        "canopy_rh_pct": (
-            round(entry.canopy_rh_pct, 1) if entry.canopy_rh_pct is not None else None
-        ),
-        "leaf_vpd_kpa": (round(entry.leaf_vpd_kpa, 2) if entry.leaf_vpd_kpa is not None else None),
+        "canopy_temp_c": _finite_optional_round(entry.canopy_temp_c, 2),
+        "canopy_rh_pct": _finite_optional_round(entry.canopy_rh_pct, 1),
+        "leaf_vpd_kpa": _finite_optional_round(entry.leaf_vpd_kpa, 2),
         "snapshot_path": entry.snapshot_path,
     }
 
@@ -619,9 +646,7 @@ def _run_metadata_to_dict(meta: RunMetadata) -> dict[str, Any]:
         "genetics_type": meta.genetics_type,
         "plant_count": meta.plant_count,
         "substrate_note": meta.substrate_note,
-        "dry_yield_grams": (
-            round(meta.dry_yield_grams, 2) if meta.dry_yield_grams is not None else None
-        ),
+        "dry_yield_grams": _finite_optional_round(meta.dry_yield_grams, 2),
     }
 
 
@@ -649,29 +674,19 @@ def _run_summary_to_dict(summary: LastRunSummary) -> dict[str, Any]:
         "breeder": summary.breeder,
         "plant_count": summary.plant_count,
         "substrate_note": summary.substrate_note,
-        "dry_yield_grams": (
-            round(summary.dry_yield_grams, 2) if summary.dry_yield_grams is not None else None
-        ),
+        "dry_yield_grams": _finite_optional_round(summary.dry_yield_grams, 2),
         "started_at": _dt_to_iso(summary.started_at),
         "finished_at": _dt_to_iso(summary.finished_at),
         "total_days": max(0, int(summary.total_days)),
         "flower_days": max(0, int(summary.flower_days)),
-        "total_energy_kwh": round(summary.total_energy_kwh, 4),
-        "electricity_price_per_kwh": (
-            round(summary.electricity_price_per_kwh, 4)
-            if summary.electricity_price_per_kwh is not None
-            else None
-        ),
-        "estimated_cost": (
-            round(summary.estimated_cost, 2) if summary.estimated_cost is not None else None
-        ),
+        "total_energy_kwh": _finite_round(summary.total_energy_kwh, 4),
+        "electricity_price_per_kwh": _finite_optional_round(summary.electricity_price_per_kwh, 4),
+        "estimated_cost": _finite_optional_round(summary.estimated_cost, 2),
         "currency": summary.currency,
-        "average_stability_score": summary.average_stability_score,
+        "average_stability_score": _finite_optional_round(summary.average_stability_score, 2),
         "phase_history": [_phase_record_to_dict(rec) for rec in summary.phase_history],
         "drying_days": summary.drying_days,
-        "drying_energy_kwh": (
-            round(summary.drying_energy_kwh, 4) if summary.drying_energy_kwh is not None else None
-        ),
+        "drying_energy_kwh": _finite_optional_round(summary.drying_energy_kwh, 4),
         "drying_finished_at": _dt_to_iso(summary.drying_finished_at),
         "notes": summary.notes,
         "export_path": summary.export_path,
@@ -754,13 +769,13 @@ def _run_summary_from_dict(raw: Any, *, fallback_number: int) -> LastRunSummary 
 
 def _zone_state_to_dict(state: IrrigationZonePersistentState) -> dict[str, Any]:
     return {
-        "daily_runtime_seconds": round(state.daily_runtime_seconds, 3),
+        "daily_runtime_seconds": _finite_round(state.daily_runtime_seconds, 3),
         "pulse_started_at": _dt_to_iso(state.pulse_started_at),
-        "pulse_target_seconds": state.pulse_target_seconds,
+        "pulse_target_seconds": _finite_optional_round(state.pulse_target_seconds, 3),
         "pulse_is_manual": state.pulse_is_manual,
         "soak_until": _dt_to_iso(state.soak_until),
         "last_completed_watering_at": _dt_to_iso(state.last_completed_watering_at),
-        "cycle_baseline_vwc_pct": state.cycle_baseline_vwc_pct,
+        "cycle_baseline_vwc_pct": _finite_optional_round(state.cycle_baseline_vwc_pct, 2),
         "pulses_in_current_cycle": state.pulses_in_current_cycle,
         "locked_status": state.locked_status.value if state.locked_status is not None else None,
         "manual_pulse_requested": state.manual_pulse_requested,
@@ -775,9 +790,11 @@ def _zone_state_from_dict(raw: dict[str, Any]) -> IrrigationZonePersistentState:
     locked: IrrigationZoneStatus | None = None
     if isinstance(raw_lock, str):
         try:
-            locked = IrrigationZoneStatus(raw_lock)
+            parsed_lock = IrrigationZoneStatus(raw_lock)
         except ValueError:
-            locked = None
+            parsed_lock = None
+        if parsed_lock in _LOCKED_ZONE_STATUSES:
+            locked = parsed_lock
 
     return IrrigationZonePersistentState(
         daily_runtime_seconds=_non_negative_float(raw.get("daily_runtime_seconds")),
@@ -798,9 +815,13 @@ def _parse_persistent_counters(raw: dict[str, Any]) -> PersistentCounters:
     irrig_pairs: tuple[tuple[str, float], ...] = ()
     if isinstance(raw_irrig, dict):
         irrig_pairs = tuple(
-            (str(k), max(0.0, float(v)))
+            (k, max(0.0, float(v)))
             for k, v in sorted(raw_irrig.items())
-            if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+            if isinstance(k, str)
+            and k
+            and isinstance(v, (int, float))
+            and not isinstance(v, bool)
+            and math.isfinite(v)
         )
 
     raw_ppfd_dim = _optional_float(raw.get("ppfd_target_dim_pct"))
@@ -917,8 +938,8 @@ def _parse_runtime_maps(
     zones_map: dict[str, IrrigationZonePersistentState] = {}
     if isinstance(raw_zones := raw.get("irrigation_zones"), dict):
         for z_id, z_payload in raw_zones.items():
-            if isinstance(z_payload, dict):
-                zones_map[str(z_id)] = _zone_state_from_dict(z_payload)
+            if isinstance(z_id, str) and z_id and isinstance(z_payload, dict):
+                zones_map[z_id] = _zone_state_from_dict(z_payload)
 
     holds_map: dict[str, datetime] = {}
     if isinstance(raw_holds := raw.get("manual_holds"), dict):

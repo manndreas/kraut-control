@@ -99,6 +99,7 @@ from ..run_lifecycle import (
     UNSET,
     apply_finish_run,
     apply_phase_change,
+    apply_reconfigured_state,
     apply_set_phase_day,
     apply_start_new_run,
     apply_update_run_metadata,
@@ -749,6 +750,29 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             await self.store.async_save(self.stored_state)
         await self.async_refresh()
 
+    async def async_sync_reconfigured_state(
+        self,
+        *,
+        new_mode: OperatingMode,
+        new_phase: GrowthPhase,
+        phase_day: int,
+        baseline: tuple[str, str, int] | None,
+    ) -> bool:
+        """Apply reconfigured mode/phase/phase_day under ``_tick_lock`` and persist."""
+        now = dt_util.utcnow()
+        async with self._tick_lock:
+            changed = apply_reconfigured_state(
+                self.stored_state,
+                now=now,
+                new_mode=new_mode,
+                new_phase=new_phase,
+                phase_day=phase_day,
+                baseline=baseline,
+            )
+            if changed:
+                await self.store.async_save(self.stored_state)
+            return changed
+
     async def async_finish_run(
         self,
         *,
@@ -760,6 +784,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         """Finish the active cultivation run, archive telemetry, and enter Drying or Curing."""
         now = dt_util.utcnow()
         async with self._tick_lock:
+            prev_unmet_demand = self.stored_state.counters.unmet_demand
+            prev_phase = self.stored_state.active_phase
             summary = apply_finish_run(
                 self.hass,
                 self.entry,
@@ -777,6 +803,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                     summary,
                     save_export=save_export,
                     now=now,
+                    unmet_demand_override=prev_unmet_demand,
+                    advisor_phase_override=prev_phase,
                 )
             self._emit_lifecycle_activity(
                 kind="run_finished",

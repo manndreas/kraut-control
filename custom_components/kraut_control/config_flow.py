@@ -42,9 +42,11 @@ from .flows import (
     build_step_climate_schema,
     build_step_user_schema,
 )
+from .flows.selectors import _safe_int
 from .identifiers import config_entry_unique_id
-from .run_lifecycle import apply_phase_change, apply_set_phase_day
+from .run_lifecycle import apply_reconfigured_state
 from .store import KrautControlStore, StoredGrowboxState
+from .telemetry import safe_enum as _safe_enum
 
 
 class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -103,6 +105,7 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="user",
             data_schema=build_step_user_schema(user_input or self._draft),
             errors=errors,
+            last_step=False,
         )
 
     async def async_step_reconfigure(
@@ -124,7 +127,10 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
                     ),
                 )
                 if live_state.counters.phase_started_at is not None
-                else int(entry.data.get(CONF_PHASE_DAY, DEFAULT_PHASE_DAY))
+                else max(
+                    1,
+                    min(365, _safe_int(entry.data.get(CONF_PHASE_DAY), DEFAULT_PHASE_DAY)),
+                )
             )
             self._reconfigure_baseline = (
                 live_state.operating_mode.value,
@@ -161,6 +167,7 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="reconfigure",
             data_schema=build_step_user_schema(user_input or self._draft),
             errors=errors,
+            last_step=False,
         )
 
     async def async_step_actuators(
@@ -193,6 +200,7 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="actuators",
             data_schema=build_step_actuators_schema(self._draft),
+            last_step=False,
         )
 
     async def async_step_climate(
@@ -240,6 +248,7 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="climate",
             data_schema=build_step_climate_schema(self._draft),
+            last_step=True,
         )
 
     async def _async_load_live_state(self, entry: ConfigEntry[Any]) -> StoredGrowboxState:
@@ -247,11 +256,15 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
         runtime = getattr(entry, "runtime_data", None)
         if runtime is not None:
             return runtime.state  # type: ignore[no-any-return]
-        fallback_phase = GrowthPhase(
-            str(entry.data.get(CONF_INITIAL_PHASE, GrowthPhase.EARLY_VEG.value))
+        fallback_phase = _safe_enum(
+            GrowthPhase,
+            entry.data.get(CONF_INITIAL_PHASE),
+            GrowthPhase.EARLY_VEG,
         )
-        fallback_mode = OperatingMode(
-            str(entry.data.get(CONF_OPERATING_MODE, OperatingMode.AUTOPILOT.value))
+        fallback_mode = _safe_enum(
+            OperatingMode,
+            entry.data.get(CONF_OPERATING_MODE),
+            OperatingMode.AUTOPILOT,
         )
         return await KrautControlStore(self.hass, entry.entry_id).async_load(
             default_phase=fallback_phase,
@@ -260,55 +273,43 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def _async_sync_reconfigured_store(self, entry: ConfigEntry[Any]) -> bool:
         """Apply reconfigured mode, phase, or phase_day edits to persisted runtime state."""
+        new_mode = _safe_enum(
+            OperatingMode,
+            self._draft.get(CONF_OPERATING_MODE),
+            OperatingMode.AUTOPILOT,
+        )
+        new_phase = _safe_enum(
+            GrowthPhase,
+            self._draft.get(CONF_INITIAL_PHASE),
+            GrowthPhase.EARLY_VEG,
+        )
+        phase_day = max(1, min(365, _safe_int(self._draft.get(CONF_PHASE_DAY), DEFAULT_PHASE_DAY)))
+
         runtime = getattr(entry, "runtime_data", None)
-        store = (
-            runtime.store if runtime is not None else KrautControlStore(self.hass, entry.entry_id)
-        )
-        new_mode = OperatingMode(
-            str(self._draft.get(CONF_OPERATING_MODE, OperatingMode.AUTOPILOT.value))
-        )
-        new_phase = GrowthPhase(
-            str(self._draft.get(CONF_INITIAL_PHASE, GrowthPhase.EARLY_VEG.value))
-        )
+        if runtime is not None:
+            return bool(
+                await runtime.coordinator.async_sync_reconfigured_state(
+                    new_mode=new_mode,
+                    new_phase=new_phase,
+                    phase_day=phase_day,
+                    baseline=self._reconfigure_baseline,
+                )
+            )
+
+        store = KrautControlStore(self.hass, entry.entry_id)
         state = await self._async_load_live_state(entry)
-        now = dt_util.utcnow()
-        current_day = (
-            max(
-                1,
-                min(
-                    365,
-                    int((now - state.counters.phase_started_at).total_seconds() // 86400) + 1,
-                ),
-            )
-            if state.counters.phase_started_at is not None
-            else int(entry.data.get(CONF_PHASE_DAY, DEFAULT_PHASE_DAY))
+        fallback_day = max(
+            1, min(365, _safe_int(entry.data.get(CONF_PHASE_DAY), DEFAULT_PHASE_DAY))
         )
-        base_mode, base_phase, base_day = self._reconfigure_baseline or (
-            state.operating_mode.value,
-            state.active_phase.value,
-            current_day,
+        changed = apply_reconfigured_state(
+            state,
+            now=dt_util.utcnow(),
+            new_mode=new_mode,
+            new_phase=new_phase,
+            phase_day=phase_day,
+            fallback_day=fallback_day,
+            baseline=self._reconfigure_baseline,
         )
-        changed = False
-
-        if new_mode.value != base_mode:
-            state.operating_mode = new_mode
-            changed = True
-
-        phase_day = max(1, min(365, int(self._draft.get(CONF_PHASE_DAY, DEFAULT_PHASE_DAY))))
-        phase_changed = new_phase.value != base_phase
-        day_changed = phase_day != base_day
-        if phase_changed:
-            apply_phase_change(
-                state,
-                now=now,
-                next_phase=new_phase,
-                phase_day=phase_day,
-            )
-            changed = True
-        elif day_changed:
-            apply_set_phase_day(state, now=now, phase_day=phase_day)
-            changed = True
-
         if changed:
             await store.async_save(state)
         return changed

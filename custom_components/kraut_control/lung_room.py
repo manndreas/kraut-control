@@ -260,19 +260,25 @@ class LungRoomDomainCoordinator:
             else DEFAULT_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT
         )
 
+        uses_baseline = policy is StandbyReleasePolicy.APPLY_BASELINE_PRESET and vent_id is not None
         raw_fan_pct = data.get(CONF_STANDBY_BASELINE_FAN_PCT)
         standby_fan_pct = (
             float(raw_fan_pct)
-            if isinstance(raw_fan_pct, (int, float))
+            if uses_baseline
+            and isinstance(raw_fan_pct, (int, float))
             and not isinstance(raw_fan_pct, bool)
             and math.isfinite(raw_fan_pct)
             else None
         )
         raw_preset = data.get(CONF_STANDBY_BASELINE_PRESET)
         standby_preset = (
-            str(raw_preset).strip()
-            if isinstance(raw_preset, str) and raw_preset.strip()
-            else ("" if standby_fan_pct is not None else DEFAULT_STANDBY_BASELINE_PRESET)
+            (
+                str(raw_preset).strip()
+                if isinstance(raw_preset, str) and raw_preset.strip()
+                else ("" if standby_fan_pct is not None else DEFAULT_STANDBY_BASELINE_PRESET)
+            )
+            if uses_baseline
+            else ""
         )
         sig = _RoomConfigSignature(
             ventilation_id=vent_id,

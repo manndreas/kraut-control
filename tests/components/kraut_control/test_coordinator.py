@@ -572,7 +572,8 @@ async def test_service_failure_isolation_priority_order_delayed_save_and_lung_ro
         str(lr_b_pick["flow_id"]),
         {CONF_SHARED_LUNG_ROOM_SOURCE: SHARED_LUNG_ROOM_NEW},
     )
-    await hass.config_entries.subentries.async_configure(
+    # UI flow blocks accidental duplicate room name on a separate new room
+    dup_err = await hass.config_entries.subentries.async_configure(
         str(lr_b_details["flow_id"]),
         {
             CONF_ROOM_NAME: "Conflict Room",
@@ -585,6 +586,28 @@ async def test_service_failure_isolation_priority_order_delayed_save_and_lung_ro
                 CONF_MAX_ROOM_RH_PCT: 62.0,
             },
         },
+    )
+    assert dup_err.get("errors") == {CONF_ROOM_NAME: "name_already_exists"}
+
+    # Simulate a legacy/storage-level conflicting subentry directly to verify runtime mismatch guard
+    from types import MappingProxyType
+
+    hass.config_entries.async_add_subentry(
+        entry_b,
+        config_entries.ConfigSubentry(
+            subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+            title="Conflict Room",
+            unique_id="lung_room:conflict_room",
+            data=MappingProxyType(
+                {
+                    CONF_ROOM_NAME: "Conflict Room",
+                    CONF_ROOM_TEMP_SENSORS: ["sensor.iso_rt"],
+                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.iso_rh"],
+                    CONF_ROOM_DEHUMIDIFIER: "switch.room_other_dehum",
+                    CONF_MAX_ROOM_RH_PCT: 62.0,
+                }
+            ),
+        ),
     )
     await hass.async_block_till_done()
 

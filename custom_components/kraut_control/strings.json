@@ -631,9 +631,12 @@
       },
       "error": {
         "invalid_name": "Enter a non-empty room name.",
+        "name_already_exists": "A Lung Room with this name already exists on another growbox. Choose a different name or use 1-click sharing.",
         "sensors_required": "Select at least one sensor.",
         "invalid_range": "Minimum room temperature must be lower than maximum room temperature.",
-        "extract_fan_required": "Odor negative pressure requires both a primary room ventilation entity and a separate secondary extract fan."
+        "invalid_ventilation_range": "Minimum room ventilation speed must not exceed maximum room ventilation speed.",
+        "extract_fan_required": "Odor negative pressure requires both a primary room ventilation entity and a separate secondary extract fan.",
+        "invalid_preset": "Select or enter a non-empty standby ventilation preset."
       },
       "abort": {
         "already_configured": "A Lung Room is already configured for this growbox.",
@@ -759,6 +762,7 @@
       "error": {
         "invalid_name": "Enter a non-empty zone name.",
         "name_already_exists": "An irrigation zone with this name already exists on this growbox.",
+        "actuator_required": "Select a pump switch or valve entity.",
         "moisture_sensor_required": "Select a soil moisture sensor for Moisture Autopilot mode.",
         "watchdog_below_pulse": "Watchdog cutoff must be greater than or equal to the pulse duration.",
         "daily_cap_below_pulse": "Daily maximum runtime must be greater than or equal to the pulse duration."
@@ -926,7 +930,8 @@
       },
       "error": {
         "invalid_name": "Enter a non-empty container name.",
-        "name_already_exists": "A curing container with this name already exists on this growbox."
+        "name_already_exists": "A curing container with this name already exists on this growbox.",
+        "sensor_required": "Select a jar humidity sensor."
       },
       "abort": {
         "reconfigure_successful": "Curing container updated."

@@ -346,3 +346,88 @@ async def test_optional_entity_lists_cleared_without_placeholder_default(
     assert done.get("reason") == "reconfigure_successful"
     await hass.async_block_till_done()
     assert CONF_CIRCULATION_FANS not in tent.data
+
+
+async def test_config_flow_last_step_flags_and_reconfigure_safety(hass: HomeAssistant) -> None:
+    """Verify multi-step last_step flags, tick-lock sync, inspection light clear, and corrupt fallback."""
+    from datetime import UTC, datetime, timedelta
+
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.const import (
+        CONFIG_ENTRY_MINOR_VERSION,
+        CONFIG_ENTRY_VERSION,
+    )
+
+    # 1) 3-step user flow marks steps 1 & 2 as last_step=False and step 3 as last_step=True
+    s1 = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    assert s1.get("last_step") is False
+    s2 = await hass.config_entries.flow.async_configure(
+        str(s1["flow_id"]),
+        {
+            CONF_NAME: "Step Flag Tent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 1,
+        },
+    )
+    assert s2.get("last_step") is False
+    s3 = await hass.config_entries.flow.async_configure(str(s2["flow_id"]), {})
+    assert s3.get("last_step") is True
+
+    # 2) Reconfiguring into flowering clears active inspection_light_until via coordinator lock
+    entry = await create_growbox_entry(hass, "Lock Safe Tent")
+    coord = entry.runtime_data.coordinator  # type: ignore[attr-defined]
+    coord.stored_state.inspection_light_until = datetime.now(UTC) + timedelta(minutes=15)
+    rc1 = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
+    )
+    assert rc1.get("last_step") is False
+    rc2 = await hass.config_entries.flow.async_configure(
+        str(rc1["flow_id"]),
+        {
+            CONF_NAME: "Lock Safe Tent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_flower",
+            CONF_PHASE_DAY: 2,
+        },
+    )
+    assert rc2.get("last_step") is False
+    rc3 = await hass.config_entries.flow.async_configure(str(rc2["flow_id"]), {})
+    assert rc3.get("last_step") is True
+    await hass.config_entries.flow.async_configure(
+        str(rc3["flow_id"]), {CONF_OPERATING_MODE: "autopilot"}
+    )
+    await hass.async_block_till_done()
+    assert entry.runtime_data.state.inspection_light_until is None  # type: ignore[attr-defined]
+
+    # 3) Unloaded entry with corrupt entry.data enum/phase_day does not crash reconfigure
+    corrupt = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="Corrupt Data Tent",
+        unique_id="corrupt_data_tent",
+        data={
+            CONF_NAME: "Corrupt Data Tent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_INITIAL_PHASE: "obsolete_phase",
+            CONF_OPERATING_MODE: "obsolete_mode",
+            CONF_PHASE_DAY: None,
+        },
+    )
+    corrupt.add_to_hass(hass)
+    rc_bad = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": corrupt.entry_id},
+    )
+    assert rc_bad.get("type") is FlowResultType.FORM
+    assert rc_bad.get("step_id") == "reconfigure"

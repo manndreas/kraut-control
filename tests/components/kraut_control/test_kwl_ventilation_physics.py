@@ -653,7 +653,7 @@ async def test_lung_room_subentry_validation_sharing_and_widgets(
         },
     )
     assert err_res["type"] == "form"
-    assert err_res["errors"][CONF_ODOR_NEGATIVE_PRESSURE_ENABLED] == "extract_fan_required"
+    assert err_res["errors"]["base"] == "extract_fan_required"
 
     # 2) Succeeds with separate extract fan
     ok_res = await hass.config_entries.subentries.async_configure(
@@ -699,7 +699,7 @@ async def test_lung_room_subentry_validation_sharing_and_widgets(
         },
     )
     assert reconf_err["type"] == "form"
-    assert reconf_err["errors"][CONF_ODOR_NEGATIVE_PRESSURE_ENABLED] == "extract_fan_required"
+    assert reconf_err["errors"]["base"] == "extract_fan_required"
 
     # 3) Coordinator exposes WRG recovery type and widget shows asymmetric In/Out target!
     coord = entry.runtime_data.coordinator
