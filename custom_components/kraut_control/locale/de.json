@@ -426,11 +426,11 @@
       "variable": "Stufenlos / Regelkreis"
     },
     "importance": {
-      "core": "★ Kern",
-      "high": "● Hoch",
-      "situational": "◐ Bedarf",
-      "optional": "○ Komfort",
-      "not_needed": "— Nicht benötigt"
+      "core": "Kern",
+      "high": "Hoch",
+      "situational": "Bedarf",
+      "optional": "Komfort",
+      "not_needed": "Nicht benötigt"
     },
     "stages": {
       "monitoring": "Basis-Monitoring",

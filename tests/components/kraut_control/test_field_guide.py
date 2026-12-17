@@ -155,7 +155,7 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
     en_terms = [line for line in en_gloss.splitlines() if line.startswith("- **")]
     de_terms = [line for line in de_gloss.splitlines() if line.startswith("- **")]
     assert len(en_cats) == len(de_cats) == 6
-    assert len(en_terms) == len(de_terms) == 54
+    assert len(en_terms) == len(de_terms) == 80
     assert "./glossary.md" in (_GUIDE_DIR / "en" / "README.md").read_text(encoding="utf-8")
     assert "./glossar.md" in (_GUIDE_DIR / "de" / "README.md").read_text(encoding="utf-8")
 

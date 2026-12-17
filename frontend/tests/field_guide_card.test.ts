@@ -95,13 +95,15 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
 
   const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
 
-  // Night temperature 19.0 C matches night_temp_c [18, 20] -> badge-ok (not day_temp_c!)
+  // Night temperature 19.0 C matches night_temp_c [18, 20] -> badge-ok inline in active phase row (W-37, no live-box!)
   mustEl<HTMLButtonElement>(root.getElementById("tab-targets"), "#tab-targets").click();
   await card.updateComplete;
+  assert.equal(root.querySelector(".live-box"), null);
+  assert.ok(root.querySelector("tr.row-active .live-inline.badge-ok"));
   assert.ok(root.innerHTML.includes("18.0–20.0 °C"));
-  assert.ok(root.innerHTML.includes("badge badge-ok"));
   assert.ok(root.innerHTML.includes("0.0 mol/m²/d"));
   assert.ok(root.innerHTML.includes("Dew-Point Spread"));
+  assert.ok(root.querySelector('[data-live-slot="targets-extra"]'));
 
   // Unrelated hass updates must not trigger a Lit update (DOM churn guard)
   let renderCount = 0;
@@ -133,8 +135,11 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   assert.ok(root.innerHTML.includes("19.5 °C"));
   card.requestUpdate = origRequestUpdate;
 
-  // Per-tent AI state isolation, Lit XSS auto-escaping, & genetics sync on tent switch
+  // Per-tent AI state isolation in standalone AI Check tab (W-36), Lit XSS auto-escaping, & genetics sync on tent switch
   mustEl<HTMLButtonElement>(root.getElementById("tab-diagnostics"), "#tab-diagnostics").click();
+  await card.updateComplete;
+  assert.equal(root.querySelector(".ai-panel"), null);
+  mustEl<HTMLButtonElement>(root.getElementById("tab-ai_check"), "#tab-ai_check").click();
   await card.updateComplete;
   await card._runAiCheck();
   await card.updateComplete;
@@ -175,7 +180,7 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   );
   assert.ok(
     mustEl(root.querySelector("[data-search-count]"), "search count").textContent?.includes(
-      "/ 54",
+      "/ 80",
     ),
   );
 
@@ -198,7 +203,7 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   assert.ok(root.innerHTML.includes('role="tabpanel"'));
   assert.ok(root.innerHTML.includes('aria-controls="panel-chapters"'));
 
-  // Calculators auto-load & auto-sync live tent values; manual input reveals Reset button
+  // Calculators auto-load & auto-sync live tent values; sub-pills switch active calculator; manual input reveals Reset button
   const tentSel2 = mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent");
   tentSel2.value = "0";
   tentSel2.dispatchEvent(new Event("change"));
@@ -206,6 +211,14 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   await card.updateComplete;
   assert.equal(root.getElementById("btn-load-live"), null);
   assert.equal(root.getElementById("btn-reset-live"), null);
+  assert.ok(root.querySelector('[data-calc-panel="dli"]'));
+  assert.equal(root.querySelector('[data-calc-panel="vpd"]'), null);
+
+  // Switch to Leaf VPD calculator via sub-pill
+  mustEl<HTMLButtonElement>(root.querySelector('[data-calc="vpd"]'), "calc vpd pill").click();
+  await card.updateComplete;
+  assert.ok(root.querySelector('[data-calc-panel="vpd"]'));
+  assert.equal(root.querySelector('[data-calc-panel="dli"]'), null);
   assert.equal(
     mustEl<HTMLInputElement>(root.getElementById("in-air-temp"), "#in-air-temp").value,
     "19.5",
@@ -255,7 +268,9 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   );
   assert.equal(root.getElementById("btn-reset-live"), null);
 
-  // Session persistence survives element recreation
+  // Session persistence survives element recreation (including active calcKind)
+  mustEl<HTMLButtonElement>(root.querySelector('[data-calc="dli"]'), "calc dli pill").click();
+  await card.updateComplete;
   const ppfdInput = mustEl<HTMLInputElement>(root.getElementById("in-ppfd"), "#in-ppfd");
   ppfdInput.value = "920";
   ppfdInput.dispatchEvent(new Event("input"));
@@ -400,9 +415,16 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   assert.ok(setupHtml.includes('class="tier-legend"'));
   assert.ok(setupHtml.includes("Präzisions-Autopilot"));
   assert.ok(setupHtml.includes("T4 · Stufenlos / Regelkreis"));
+  assert.ok(setupHtml.includes("badge-tier-4"));
+  assert.ok(setupHtml.includes("badge-tier-1"));
+  assert.ok(setupHtml.includes("badge-tier-0"));
+  assert.ok(setupHtml.includes('data-imp-icon="core"'));
+  assert.ok(setupHtml.includes('data-imp-icon="situational"'));
+  assert.ok(!setupHtml.includes("★ Kern"));
   assert.ok(setupHtml.includes("Für deinen Raum nicht nötig ✓"));
   assert.ok(setupHtml.includes('data-scroll-rec="rec-0-add_leak_sensor"'));
-  assert.ok(setupHtml.includes('data-setup-report-format="markdown"'));
+  // W-41: duplicate report download bar removed from My Setup
+  assert.equal(root.querySelector(".setup-download-bar"), null);
   assert.ok(setupHtml.includes("Boden-Wasserlecksensor"));
 
   // Targets tab metric switcher
@@ -538,6 +560,23 @@ test("AI Grow Check 2.0 renders prompt chips, data-source multiselect, photo upl
   await settle(card);
 
   const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+  // W-36: AI Check is its own top-level tab, and Diagnosis offers a direct handoff button
+  assert.equal(root.querySelector(".ai-panel"), null);
+  const askAiBtn = mustEl<HTMLButtonElement>(
+    root.querySelector("[data-ask-ai-symptom]"),
+    "ask AI about symptom button",
+  );
+  askAiBtn.click();
+  await card.updateComplete;
+  assert.equal(
+    mustEl<HTMLButtonElement>(root.getElementById("tab-ai_check"), "#tab-ai_check").getAttribute(
+      "aria-selected",
+    ),
+    "true",
+  );
+  const prefilledFocus = mustEl<HTMLInputElement>(root.getElementById("in-ai-focus"), "#in-ai-focus");
+  assert.ok(prefilledFocus.value.includes("Stickstoff-Mangel"));
+
   const panelHead = mustEl<HTMLElement>(root.querySelector(".ai-panel-head"), ".ai-panel-head");
   assert.ok(panelHead.textContent?.includes("AI Grow Check"));
   assert.ok(panelHead.textContent?.includes("Nur Lesen"));
@@ -672,4 +711,116 @@ test("Field Guide card stops locale fetch loop on 404 and allows explicit retry"
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+test("P7 Kraut-Guide: glossary alphabetical sort, category pills, hyphen/umlaut search, and EC/Night calculator pills", async () => {
+  window.sessionStorage?.clear?.();
+  const card = document.createElement(
+    "kraut-control-field-guide-card",
+  ) as InstanceType<typeof KrautControlFieldGuideCard>;
+  document.body.appendChild(card);
+
+  card.setConfig({
+    language: "de",
+    available_locales: ["en", "de"],
+    locale_base_url: "/kraut_control_static/field_guide_locale",
+    phases: [...FALLBACK_PHASES],
+    substrates: [...FALLBACK_SUBSTRATES],
+    tent_contexts: [
+      {
+        entry_id: "t1",
+        name: "Box 1",
+        phase: "early_flower",
+        ai_task_entity: "ai_task.local",
+        entities: { status: "sensor.box1_status" },
+      },
+      {
+        entry_id: "t2",
+        name: "Box Ohne KI",
+        phase: "early_veg",
+        entities: { status: "sensor.box2_status" },
+      },
+    ],
+  });
+  card.hass = {
+    locale: { language: "de" },
+    states: {},
+    callWS: async <T = unknown>(): Promise<T> => ({}) as T,
+  };
+  await settle(card);
+
+  const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+
+  // Switching to a tent without ai_task_entity in AI Check tab displays friendly setup hint
+  mustEl<HTMLButtonElement>(root.getElementById("tab-ai_check"), "#tab-ai_check").click();
+  await card.updateComplete;
+  const tentSel = mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent");
+  tentSel.value = "1";
+  tentSel.dispatchEvent(new Event("change"));
+  await card.updateComplete;
+  assert.ok(root.textContent?.includes("Box Ohne KI"));
+  assert.equal(root.getElementById("form-ai-check"), null);
+
+  // Switchable Calculators: night & ec panels render individually with 2-col split
+  mustEl<HTMLButtonElement>(root.getElementById("tab-calculators"), "#tab-calculators").click();
+  await card.updateComplete;
+  mustEl<HTMLButtonElement>(root.querySelector('[data-calc="night"]'), "night pill").click();
+  await card.updateComplete;
+  assert.ok(root.querySelector('[data-calc-panel="night"]'));
+  assert.ok(root.querySelector('[data-chart-slot="night"]'));
+  mustEl<HTMLButtonElement>(root.querySelector('[data-calc="ec"]'), "ec pill").click();
+  await card.updateComplete;
+  assert.ok(root.querySelector('[data-calc-panel="ec"]'));
+  assert.ok(root.querySelector(".mix-ratio-bar"));
+
+  // Handbook: single-column divider list for chapters and glossary
+  mustEl<HTMLButtonElement>(root.getElementById("tab-chapters"), "#tab-chapters").click();
+  await card.updateComplete;
+  assert.equal(root.querySelectorAll(".chapter-row").length, 11);
+
+  mustEl<HTMLButtonElement>(root.querySelector('[data-hbmode="glossary"]'), "glossary").click();
+  await card.updateComplete;
+  const termEls = Array.from(root.querySelectorAll<HTMLElement>("[data-glossary-term]"));
+  assert.equal(termEls.length, 80);
+
+  // Verify alphabetical sorting via localeCompare (de-DE)
+  const terms = termEls.map((el) => el.getAttribute("data-glossary-term") || "");
+  const sortedCopy = [...terms].sort((a, b) =>
+    a.localeCompare(b, "de-DE", { sensitivity: "base" }),
+  );
+  assert.deepEqual(terms, sortedCopy);
+
+  // Hyphen/space-normalized search: "Pre-Dark-Purge" finds "Pre-Dark Purge" (W-07 / W-43)
+  const searchInput = mustEl<HTMLInputElement>(root.getElementById("in-search"), "#in-search");
+  searchInput.value = "Pre-Dark-Purge";
+  searchInput.dispatchEvent(new Event("input"));
+  await card.updateComplete;
+  assert.ok(root.querySelector('[data-glossary-term="Pre-Dark Purge"]'));
+
+  // Umlaut-tolerant search: "Naehrstoffbrand" finds "Nährstoffbrand (Blattspitzen)"
+  searchInput.value = "Naehrstoffbrand";
+  searchInput.dispatchEvent(new Event("input"));
+  await card.updateComplete;
+  assert.ok(root.querySelector('[data-glossary-term="Nährstoffbrand (Blattspitzen)"]'));
+
+  // Clear search & test category filter pills
+  searchInput.value = "";
+  searchInput.dispatchEvent(new Event("input"));
+  await card.updateComplete;
+  const catPills = root.querySelectorAll<HTMLButtonElement>("[data-glossary-cat]");
+  assert.equal(catPills.length, 7); // "Alle" + 6 categories
+  mustEl<HTMLButtonElement>(root.querySelector('[data-glossary-cat="5"]'), "cat 5 pill").click();
+  await card.updateComplete;
+  assert.equal(root.querySelectorAll("[data-glossary-term]").length, 11);
+  assert.ok(
+    mustEl(root.querySelector("[data-search-count]"), "count").textContent?.includes("11 / 80"),
+  );
+
+  // Switching language EN preserves category index filter
+  mustEl<HTMLButtonElement>(root.querySelector('[data-lang="en"]'), "lang en").click();
+  await settle(card);
+  assert.equal(root.querySelectorAll("[data-glossary-term]").length, 11);
+  assert.ok(root.querySelector('[data-glossary-term="Control Tiers (T0–T4)"]'));
+
+  card.remove();
 });

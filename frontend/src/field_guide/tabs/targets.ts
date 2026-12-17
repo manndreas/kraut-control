@@ -1,5 +1,5 @@
 /**
- * Lit template renderer for the Field Guide Targets & Substrates tab.
+ * Lit template renderer for the Field Guide Targets & Substrates tab (W-37 / W-38).
  */
 
 import { html, nothing, type TemplateResult } from "lit";
@@ -21,8 +21,8 @@ import {
   renderPhaseProfileChartSvg,
   renderSubstrateVwcChartSvg,
 } from "../charts.ts";
-import { renderTargetsLiveTemplate } from "../live.ts";
-import { fmtNum } from "../physics.ts";
+import { dliLiveBadgeClass, renderTargetsExtraLiveBar } from "../live.ts";
+import { bandClass, fmtNum } from "../physics.ts";
 
 export interface TargetsTabCallbacks {
   onSelectPhaseMetric: (metric: PhaseChartMetric) => void;
@@ -79,6 +79,7 @@ export function renderTargetsTab({
   const autoBtnLabel = t.targets_genetics_auto.replace("{sched}", autoSchedule);
 
   const anyAkfCap = phases.some((p) => Boolean(p.akf_rh_cap_active));
+  const actualPrefix = t.live_actual_prefix || "Live";
 
   const metricOptions: ReadonlyArray<{ key: PhaseChartMetric; label: string }> = [
     { key: "vpd", label: t.chart_metric_vpd || "Leaf VPD" },
@@ -109,12 +110,14 @@ export function renderTargetsTab({
     t,
   });
 
+  const tgt = activeCtx?.targets || {};
+  const activeTempBand =
+    live?.isLightsOn === false && tgt.night_temp_c
+      ? tgt.night_temp_c
+      : tgt.day_temp_c;
+
   return html`
     <div class="section-block">
-      <div data-live-slot="targets-bar">
-        ${renderTargetsLiveTemplate(activeCtx, live, t, sep)}
-      </div>
-
       ${deviatingEntries.length > 0
         ? html`
             <div class="deviations-box">
@@ -216,6 +219,8 @@ export function renderTargetsTab({
               const isAct = activeEntries
                 ? matchedTents.length > 0
                 : p.phase === activePhase;
+              const isSelectedTentPhase =
+                Boolean(live && activeCtx && activeCtx.phase === p.phase);
               const badgeText =
                 isMultiTent && matchedTents.length > 0
                   ? `${t.active_badge} · ${matchedTents.join(", ")}`
@@ -239,6 +244,78 @@ export function renderTargetsTab({
                 ? p.ppfd_auto || p.ppfd_18h
                 : p.ppfd_12h || p.ppfd_18h;
               const ppfd = ppfdPair ? `${ppfdPair[0]}–${ppfdPair[1]}` : "—";
+
+              const liveTempChip =
+                isSelectedTentPhase && live && live.temp !== null
+                  ? html`
+                      <div class="target-live-row">
+                        <span
+                          class="badge live-inline ${bandClass(live.temp, activeTempBand ?? p.day_temp_c, 1.5)}"
+                          title=${activeTempBand
+                            ? `${t.live_target_prefix}: ${fmtNum(activeTempBand[0], sep, 1)}–${fmtNum(activeTempBand[1], sep, 1)} °C`
+                            : ""}
+                        >
+                          ${actualPrefix}: ${fmtNum(live.temp, sep, 1)} °C
+                        </span>
+                      </div>
+                    `
+                  : nothing;
+
+              const liveRhChip =
+                isSelectedTentPhase && live && live.rh !== null
+                  ? html`
+                      <div class="target-live-row">
+                        <span
+                          class="badge live-inline ${Number.isFinite(tgt.max_rh_pct) &&
+                          live.rh > Number(tgt.max_rh_pct)
+                            ? "badge-danger"
+                            : bandClass(live.rh, tgt.rh_pct ?? p.target_rh_pct, 5)}"
+                        >
+                          ${actualPrefix}: ${fmtNum(live.rh, sep, 0)}%
+                        </span>
+                      </div>
+                    `
+                  : nothing;
+
+              const liveVpdChip =
+                isSelectedTentPhase && live && live.vpd !== null
+                  ? html`
+                      <div class="target-live-row">
+                        <span
+                          class="badge live-inline ${bandClass(live.vpd, tgt.vpd_kpa ?? p.leaf_vpd_kpa, 0.2)}"
+                        >
+                          ${actualPrefix}: ${fmtNum(live.vpd, sep, 2)} kPa
+                        </span>
+                      </div>
+                    `
+                  : nothing;
+
+              const liveDliChip =
+                isSelectedTentPhase && live && live.dli !== null
+                  ? html`
+                      <div class="target-live-row">
+                        <span
+                          class="badge live-inline ${dliLiveBadgeClass(live.dli, tgt.dli ?? p.dli_mol_m2_d)}"
+                        >
+                          ${actualPrefix}: ${fmtNum(live.dli, sep, 1)} mol/m²/d
+                        </span>
+                      </div>
+                    `
+                  : nothing;
+
+              const livePpfdChip =
+                isSelectedTentPhase && live && live.ppfd !== null
+                  ? html`
+                      <div class="target-live-row">
+                        <span
+                          class="badge live-inline ${bandClass(live.ppfd, tgt.ppfd ?? ppfdPair, 100)}"
+                        >
+                          ${actualPrefix}: ${Math.round(live.ppfd)}
+                        </span>
+                      </div>
+                    `
+                  : nothing;
+
               return html`
                 <tr class=${isAct ? "row-active" : ""}>
                   <td>
@@ -248,17 +325,18 @@ export function renderTargetsTab({
                       : nothing}
                   </td>
                   <td><code>${light}</code></td>
-                  <td>${temp}</td>
-                  <td>${rh}</td>
-                  <td>${vpd}</td>
-                  <td>${dli}</td>
-                  <td>${ppfd}</td>
+                  <td>${temp}${liveTempChip}</td>
+                  <td>${rh}${liveRhChip}</td>
+                  <td>${vpd}${liveVpdChip}</td>
+                  <td>${dli}${liveDliChip}</td>
+                  <td>${ppfd}${livePpfdChip}</td>
                 </tr>
               `;
             })}
           </tbody>
         </table>
       </div>
+      ${renderTargetsExtraLiveBar(activeCtx, live, t, sep)}
       ${anyAkfCap
         ? html`<div class="hint" style="margin-top: 6px;">${t.targets_akf_note}</div>`
         : nothing}

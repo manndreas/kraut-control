@@ -226,7 +226,7 @@ def test_field_guide_locale_catalogs_parity_and_terminology() -> None:
             assert len(c_loc["points"]) == len(c_en["points"]) >= 2
             assert (guide_root / docs_lang / c_loc["file"]).is_file()
 
-        assert len(data["glossary"]) == len(en_fg["glossary"]) == 54
+        assert len(data["glossary"]) == len(en_fg["glossary"]) == 80
         for g_loc in data["glossary"]:
             for field in ("term", "cat", "def"):
                 assert isinstance(g_loc[field], str) and g_loc[field].strip()

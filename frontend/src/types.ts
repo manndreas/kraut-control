@@ -45,10 +45,13 @@ export type NumberBand = readonly [number, number];
 
 export type FieldGuideTabKey =
   | "diagnostics"
+  | "ai_check"
   | "calculators"
   | "targets"
   | "setup"
   | "chapters";
+
+export type CalculatorKey = "dli" | "vpd" | "night" | "ec";
 
 export type HandbookMode = "chapters" | "glossary";
 export type GeneticsMode = "photoperiod" | "autoflower";
@@ -296,8 +299,10 @@ export interface FieldGuideUiStrings {
   diag_action: string;
   diag_confused: string;
   diag_note: string;
+  diag_ask_ai_btn?: string;
   ai_title: string;
   ai_readonly_badge?: string;
+  ai_setup_hint?: string;
   ai_focus_placeholder: string;
   ai_run_btn: string;
   ai_running: string;
@@ -318,6 +323,9 @@ export interface FieldGuideUiStrings {
   ai_photo_limit?: string;
   ai_photo_error?: string;
   calc_reset_live?: string;
+  calc_tabs?: Record<string, string>;
+  calc_ec_ppm_heading?: string;
+  calc_ec_mix_heading?: string;
   calc_dli_title: string;
   calc_mode_ppfd: string;
   calc_mode_dli: string;
@@ -393,6 +401,7 @@ export interface FieldGuideUiStrings {
   drying_checklist_note: string;
   drying_checklist_items: string[];
   live_target_prefix: string;
+  live_actual_prefix?: string;
   live_now_title: string;
   live_substrate_title: string;
   live_postharvest_title: string;
@@ -407,6 +416,7 @@ export interface FieldGuideUiStrings {
   hb_glossary: string;
   search_placeholder: string;
   glossary_search_placeholder: string;
+  glossary_cat_all?: string;
   no_matches: string;
   no_glossary_matches: string;
   open_glossary: string;
@@ -453,14 +463,6 @@ export interface FieldGuideUiStrings {
   setup_col_details: string;
   setup_recipes_link: string;
   setup_ch00_link: string;
-  setup_report_title?: string;
-  setup_report_scope_label?: string;
-  setup_report_scope_current?: string;
-  setup_report_scope_latest?: string;
-  setup_report_scope_all?: string;
-  setup_report_busy?: string;
-  setup_report_done?: string;
-  setup_report_error?: string;
 }
 
 export interface FieldGuideLocale {

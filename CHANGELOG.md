@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Kraut-Guide Standalone AI Check Tab & 80-Term Bilingual Glossary:**
+  Promoted `✨ AI Check` / `✨ KI-Check` out of the bottom of Diagnostics into
+  its own top-level Field Guide tab (with a direct **Ask AI about this
+  symptom →** handoff button from Diagnostics that switches tabs and prefills
+  the prompt, plus a friendly setup hint when a tent has no AI Task entity),
+  and expanded the bilingual growing glossary from 54 to **80 terms** (1:1
+  synchronized across `locale/field_guide/{en,de}.json` and
+  `docs/guide/{en/glossary.md,de/glossar.md}`) with alphabetical
+  `localeCompare` sorting, category filter pills, and hyphen/space/umlaut-tolerant
+  search (`Pre-Dark-Purge` matches `Pre-Dark Purge`).
 - **Extendable Actuator Pauses & Scope-Isolated Bulk Resume (`set_actuator_exclusion`):**
   Added an optional `extend: true` parameter to `kraut_control.set_actuator_exclusion`
   so users can extend an active timed pause or manual hold (`+30 min`, `+2 h`, `+24 h`,
@@ -45,6 +55,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Kraut-Guide UX Overhaul (`custom:kraut-control-field-guide-card`):**
+  Replaced the 2×2 calculator wall with a switchable sub-pill navigator
+  (`PPFD ↔ DLI`, `Leaf VPD & Dew Point`, `Night-Spike & Intake`, `EC / PPM & RO Mix`)
+  rendering one active calculator at a time in a spacious 2-column layout (controls
+  left, crisp chart / visual RO mix bar right, persisted in `sessionStorage`);
+  removed the redundant `Live in …` box from the *Targets* tab in favor of subtle
+  inline live badges on the active phase row plus a compact 1-line strip for
+  supplementary telemetry (dew-point spread, root probes, curing jars); added
+  global `tbody tr:hover` row highlighting and raised all remaining tiny Field
+  Guide fonts to the HA-native typography scale; upgraded *My Setup* with a clear
+  5-color `T0`–`T4` badge palette, uniform `14 × 14 px` inline SVG importance
+  icons (replacing uneven `★●◐○—` Unicode prefixes in `locale/{en,de}.json`),
+  and removed the duplicate grow-report download bar; and converted Handbook
+  chapters and Glossary into calm single-column divider lists.
 - **Regulated Devices Card 2.0 (`custom:kraut-control-actuators-card`):**
   Redesigned with a container-query (`@container`) responsive layout (compact
   6-column table at `>= 680 px`, sleek 2-line divider list on mobile with no

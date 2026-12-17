@@ -43,7 +43,7 @@ export const FIELD_GUIDE_STYLES = css`
     color: var(--secondary-text-color);
     padding: 6px 12px;
     min-height: 36px;
-    font-size: 0.82rem;
+    font-size: var(--kc-font-s, 0.8125rem);
     font-weight: 600;
     cursor: pointer;
   }
@@ -73,10 +73,14 @@ export const FIELD_GUIDE_STYLES = css`
     border-radius: 999px;
     padding: 8px 14px;
     min-height: 36px;
-    font-size: 0.88rem;
+    font-size: var(--kc-font-m, 0.875rem);
     font-weight: 500;
     cursor: pointer;
-    transition: background 0.15s ease;
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+  .tab-btn:hover:not(.active) {
+    border-color: var(--primary-color, #03a9f4);
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 8%, transparent);
   }
   .tab-btn.active {
     background: var(--primary-color, #03a9f4);
@@ -84,7 +88,7 @@ export const FIELD_GUIDE_STYLES = css`
     color: var(--text-primary-color, #fff);
   }
   .step-label {
-    font-size: 0.84rem;
+    font-size: var(--kc-font-m, 0.875rem);
     font-weight: 600;
     color: var(--secondary-text-color);
     margin: 10px 0 6px;
@@ -105,14 +109,20 @@ export const FIELD_GUIDE_STYLES = css`
     border-radius: 10px;
     padding: 8px 12px;
     min-height: 36px;
-    font-size: 0.83rem;
+    font-size: var(--kc-font-m, 0.875rem);
     cursor: pointer;
     text-align: left;
+    transition: background 0.15s ease, border-color 0.15s ease;
   }
   .mini-btn {
-    padding: 6px 11px;
+    padding: 6px 12px;
     min-height: 34px;
-    font-size: 0.8rem;
+    font-size: var(--kc-font-s, 0.8125rem);
+  }
+  .pill:hover:not(.active),
+  .mini-btn:hover:not(.active) {
+    border-color: var(--primary-color, #03a9f4);
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 8%, transparent);
   }
   .pill.active,
   .mini-btn.active {
@@ -121,11 +131,10 @@ export const FIELD_GUIDE_STYLES = css`
     font-weight: 600;
   }
   .result-box,
-  .panel-card,
-  .chapter-card {
+  .panel-card {
     border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.28));
     border-radius: 12px;
-    padding: 14px;
+    padding: 16px;
     background: var(--secondary-background-color, rgba(127, 127, 127, 0.05));
   }
   .result-box {
@@ -140,34 +149,34 @@ export const FIELD_GUIDE_STYLES = css`
     margin-bottom: 8px;
   }
   .eyebrow {
-    font-size: 0.74rem;
+    font-size: var(--kc-font-s, 0.8125rem);
     text-transform: uppercase;
     letter-spacing: 0.04em;
     color: var(--secondary-text-color);
   }
   .result-title,
   .panel-title {
-    font-size: 1.02rem;
+    font-size: var(--kc-font-l, 1rem);
     font-weight: 600;
   }
   .panel-title {
     margin-bottom: 10px;
   }
   .result-subhead {
-    font-size: 0.84rem;
+    font-size: var(--kc-font-m, 0.875rem);
     font-weight: 600;
     margin: 10px 0 4px;
   }
   .result-text {
     margin: 4px 0;
-    font-size: 0.9rem;
-    line-height: 1.48;
+    font-size: var(--kc-font-body, 0.9375rem);
+    line-height: 1.5;
   }
   .clean-list {
     margin: 4px 0 8px;
     padding-left: 18px;
-    font-size: 0.88rem;
-    line-height: 1.48;
+    font-size: var(--kc-font-m, 0.875rem);
+    line-height: 1.5;
   }
   .clean-list li {
     margin-bottom: 4px;
@@ -177,21 +186,38 @@ export const FIELD_GUIDE_STYLES = css`
     justify-content: space-between;
     align-items: center;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 10px;
     margin-top: 12px;
     padding-top: 10px;
     border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.22));
   }
+  .diag-footer-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .diag-ask-ai-btn {
+    border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 45%, transparent);
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 12%, transparent);
+    color: var(--primary-text-color);
+    font-weight: 600;
+  }
+  .diag-ask-ai-btn:hover {
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 22%, transparent);
+  }
   .hint {
-    font-size: 0.8rem;
+    font-size: var(--kc-font-s, 0.8125rem);
     color: var(--secondary-text-color);
+    line-height: 1.45;
   }
   .link-btn {
     display: inline-block;
     color: var(--primary-color, #03a9f4);
-    font-size: 0.84rem;
+    font-size: var(--kc-font-m, 0.875rem);
     font-weight: 600;
     text-decoration: none;
+    white-space: nowrap;
   }
   .link-btn:hover {
     text-decoration: underline;
@@ -200,7 +226,7 @@ export const FIELD_GUIDE_STYLES = css`
     display: inline-block;
     padding: 3px 9px;
     border-radius: 999px;
-    font-size: 0.76rem;
+    font-size: var(--kc-font-s, 0.8125rem);
     font-weight: 600;
     white-space: nowrap;
     flex-shrink: 0;
@@ -236,6 +262,33 @@ export const FIELD_GUIDE_STYLES = css`
     color: color-mix(in srgb, var(--error-color, #c62828) 45%, var(--primary-text-color));
     border: 1px solid rgba(244, 67, 54, 0.38);
   }
+  /* Distinct 5-color control-tier progression T0..T4 (W-39) */
+  .badge-tier-0 {
+    background: var(--secondary-background-color, rgba(127, 127, 127, 0.14));
+    color: var(--secondary-text-color);
+    border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.3));
+  }
+  .badge-tier-1 {
+    background: rgba(139, 92, 246, 0.18);
+    color: color-mix(in srgb, #8b5cf6 52%, var(--primary-text-color));
+    border: 1px solid rgba(139, 92, 246, 0.42);
+  }
+  .badge-tier-2 {
+    background: rgba(245, 158, 11, 0.18);
+    color: color-mix(in srgb, #d97706 50%, var(--primary-text-color));
+    border: 1px solid rgba(245, 158, 11, 0.45);
+  }
+  .badge-tier-3 {
+    background: rgba(14, 165, 233, 0.18);
+    color: color-mix(in srgb, #0284c7 50%, var(--primary-text-color));
+    border: 1px solid rgba(14, 165, 233, 0.44);
+  }
+  .badge-tier-4 {
+    background: rgba(34, 197, 94, 0.18);
+    color: color-mix(in srgb, #16a34a 48%, var(--primary-text-color));
+    border: 1px solid rgba(34, 197, 94, 0.42);
+  }
+  /* Switchable single calculator layout (W-35) */
   .calc-toolbar {
     display: flex;
     justify-content: space-between;
@@ -244,20 +297,57 @@ export const FIELD_GUIDE_STYLES = css`
     gap: 8px;
     margin-bottom: 12px;
   }
-  .calc-grid {
+  .calc-subnav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .calc-split {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px;
+    grid-template-columns: minmax(260px, 1fr) minmax(300px, 1.35fr);
+    gap: 20px;
+    align-items: start;
+  }
+  .calc-controls,
+  .calc-visual {
+    min-width: 0;
   }
   @media (max-width: 760px) {
-    .calc-grid {
+    .calc-split {
       grid-template-columns: 1fr;
+      gap: 14px;
     }
+  }
+  .mix-ratio-bar {
+    display: flex;
+    height: 22px;
+    border-radius: 8px;
+    overflow: hidden;
+    margin: 10px 0 4px;
+    border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.25));
+    font-size: var(--kc-font-s, 0.8125rem);
+    font-weight: 600;
+  }
+  .mix-seg-tap {
+    background: color-mix(in srgb, #f59e0b 65%, transparent);
+    color: var(--primary-text-color);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: width 0.15s ease;
+  }
+  .mix-seg-ro {
+    background: color-mix(in srgb, #0ea5e9 65%, transparent);
+    color: var(--primary-text-color);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: width 0.15s ease;
   }
   .slider-row {
     display: flex;
     justify-content: space-between;
-    font-size: 0.84rem;
+    font-size: var(--kc-font-m, 0.875rem);
     margin-top: 8px;
   }
   input[type="range"] {
@@ -280,7 +370,7 @@ export const FIELD_GUIDE_STYLES = css`
     border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.22));
   }
   .metric-label {
-    font-size: 0.74rem;
+    font-size: var(--kc-font-s, 0.8125rem);
     color: var(--secondary-text-color);
   }
   .metric-value {
@@ -289,7 +379,7 @@ export const FIELD_GUIDE_STYLES = css`
     margin-top: 2px;
   }
   .metric-value small {
-    font-size: 0.74rem;
+    font-size: var(--kc-font-s, 0.8125rem);
     font-weight: 500;
     color: var(--secondary-text-color);
   }
@@ -301,28 +391,70 @@ export const FIELD_GUIDE_STYLES = css`
     gap: 8px;
     margin-bottom: 6px;
   }
+  .target-live-row {
+    margin-top: 4px;
+  }
+  .live-inline {
+    font-size: var(--kc-font-s, 0.8125rem);
+    padding: 2px 7px;
+  }
+  .targets-extra-live {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    margin-top: 10px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.22));
+    background: var(--secondary-background-color, rgba(127, 127, 127, 0.05));
+    font-size: var(--kc-font-s, 0.8125rem);
+  }
+  .targets-extra-tent {
+    font-weight: 600;
+    color: var(--secondary-text-color);
+  }
+  .targets-extra-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .targets-extra-label {
+    color: var(--secondary-text-color);
+  }
   .table-wrap {
     overflow-x: auto;
   }
   table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 0.84rem;
+    font-size: var(--kc-font-m, 0.875rem);
   }
   th,
   td {
-    padding: 7px 8px;
+    padding: 8px 10px;
     text-align: left;
     border-bottom: 1px solid var(--divider-color, rgba(127, 127, 127, 0.22));
     white-space: nowrap;
+    vertical-align: top;
   }
   th {
-    font-size: 0.78rem;
+    font-size: var(--kc-font-s, 0.8125rem);
     color: var(--secondary-text-color);
     font-weight: 600;
   }
+  /* Global table row hover highlighting (W-38) */
+  tbody tr {
+    transition: background-color 0.12s ease;
+  }
+  tbody tr:hover {
+    background: color-mix(in srgb, var(--primary-text-color) 6%, transparent);
+  }
   tr.row-active {
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 10%, transparent);
+  }
+  tbody tr.row-active:hover {
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 16%, transparent);
   }
   .search-input {
     width: 100%;
@@ -333,39 +465,86 @@ export const FIELD_GUIDE_STYLES = css`
     border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.35));
     background: var(--ha-card-background, var(--card-background-color, #fff));
     color: var(--primary-text-color);
-    font-size: 0.9rem;
+    font-size: var(--kc-font-body, 0.9375rem);
   }
-  .chapter-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-    gap: 10px;
+  /* Single-column divider lists for Handbook chapters & Glossary (W-42 / W-43 / W-19) */
+  .chapter-list {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.22));
+  }
+  .chapter-row,
+  .glossary-row {
+    padding: 12px 6px;
+    border-bottom: 1px solid var(--divider-color, rgba(127, 127, 127, 0.22));
+    transition: background-color 0.12s ease;
+  }
+  .chapter-row:hover,
+  .glossary-row:hover {
+    background: color-mix(in srgb, var(--primary-text-color) 4%, transparent);
   }
   .chapter-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 6px 8px;
+    gap: 6px 12px;
     margin-bottom: 6px;
-    font-size: 0.94rem;
+    font-size: var(--kc-font-l, 1rem);
   }
   .chapter-head-title {
     display: inline-flex;
     align-items: center;
     gap: 8px;
   }
+  .chapter-points {
+    margin: 4px 0 0;
+  }
+  .glossary-cat-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+  .glossary-row-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    margin-bottom: 4px;
+  }
+  .glossary-row-title {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .glossary-term {
+    font-size: var(--kc-font-body, 0.9375rem);
+    font-weight: 600;
+  }
+  .glossary-def {
+    margin: 2px 0 0;
+    font-size: var(--kc-font-m, 0.875rem);
+    line-height: 1.5;
+    color: var(--secondary-text-color);
+  }
+  .glossary-row-link {
+    font-size: var(--kc-font-s, 0.8125rem);
+  }
   .search-bar-row {
     display: flex;
     align-items: center;
     gap: 10px;
-    margin-bottom: 12px;
+    margin-bottom: 10px;
   }
   .search-bar-row .search-input {
     margin-bottom: 0;
     flex: 1;
   }
   .search-count {
-    font-size: 0.78rem;
+    font-size: var(--kc-font-s, 0.8125rem);
     color: var(--secondary-text-color);
     white-space: nowrap;
   }
@@ -373,13 +552,14 @@ export const FIELD_GUIDE_STYLES = css`
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 24px;
-    height: 24px;
+    width: 26px;
+    height: 26px;
     border-radius: 6px;
-    font-size: 0.76rem;
+    font-size: var(--kc-font-s, 0.8125rem);
     font-weight: 700;
     background: var(--primary-color, #03a9f4);
     color: var(--text-primary-color, #fff);
+    flex-shrink: 0;
   }
   .checklist-box {
     margin-top: 16px;
@@ -401,7 +581,7 @@ export const FIELD_GUIDE_STYLES = css`
     border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2));
   }
   .deviation-tent {
-    font-size: 0.86rem;
+    font-size: var(--kc-font-m, 0.875rem);
     font-weight: 700;
     margin-bottom: 4px;
   }
@@ -409,7 +589,7 @@ export const FIELD_GUIDE_STYLES = css`
     margin-top: 14px;
     padding-top: 10px;
     border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2));
-    font-size: 0.78rem;
+    font-size: var(--kc-font-s, 0.8125rem);
     color: var(--secondary-text-color);
     display: flex;
     flex-wrap: wrap;
@@ -433,16 +613,12 @@ export const FIELD_GUIDE_STYLES = css`
   .tent-select {
     font-weight: 600;
   }
-  .live-box,
   .live-diag-box {
-    margin-bottom: 12px;
+    margin: 6px 0 8px;
     padding: 10px 12px;
     border-radius: 10px;
     border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 35%, transparent);
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 6%, transparent);
-  }
-  .live-diag-box {
-    margin: 6px 0 8px;
   }
   .live-grid {
     display: grid;
@@ -465,7 +641,7 @@ export const FIELD_GUIDE_STYLES = css`
     justify-content: space-between;
     align-items: center;
     gap: 6px;
-    font-size: 0.78rem;
+    font-size: var(--kc-font-s, 0.8125rem);
     font-weight: 600;
   }
   .zone-picker-wrap {
@@ -489,7 +665,7 @@ export const FIELD_GUIDE_STYLES = css`
     margin: 8px 0;
   }
   .symptom-svg-card {
-    width: 132px;
+    width: 142px;
     flex-shrink: 0;
     text-align: center;
   }
@@ -498,8 +674,8 @@ export const FIELD_GUIDE_STYLES = css`
     margin: 0 auto;
   }
   .symptom-svg-caption {
-    font-size: 0.7rem;
-    line-height: 1.25;
+    font-size: var(--kc-font-s, 0.8125rem);
+    line-height: 1.3;
     color: var(--secondary-text-color);
     margin-top: 4px;
   }
@@ -522,8 +698,8 @@ export const FIELD_GUIDE_STYLES = css`
     background: var(--ha-card-background, var(--card-background-color, transparent));
     color: var(--primary-text-color);
     border-radius: 999px;
-    padding: 5px 11px;
-    font-size: 0.78rem;
+    padding: 6px 12px;
+    font-size: var(--kc-font-s, 0.8125rem);
     font-weight: 500;
     cursor: pointer;
     transition: background 0.15s ease, border-color 0.15s ease;
@@ -568,9 +744,9 @@ export const FIELD_GUIDE_STYLES = css`
     background: var(--ha-card-background, var(--card-background-color, transparent));
     color: var(--secondary-text-color);
     border-radius: 8px;
-    padding: 5px 10px;
-    min-height: 32px;
-    font-size: 0.78rem;
+    padding: 6px 11px;
+    min-height: 34px;
+    font-size: var(--kc-font-s, 0.8125rem);
     font-weight: 600;
     cursor: pointer;
     box-sizing: border-box;
@@ -588,7 +764,7 @@ export const FIELD_GUIDE_STYLES = css`
     left: 0;
     top: calc(100% + 4px);
     z-index: 20;
-    min-width: 220px;
+    min-width: 230px;
     padding: 8px 10px;
     border-radius: 10px;
     border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.35));
@@ -599,7 +775,7 @@ export const FIELD_GUIDE_STYLES = css`
     gap: 5px;
   }
   .ai-sources-menu-title {
-    font-size: 0.72rem;
+    font-size: var(--kc-font-s, 0.8125rem);
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.04em;
@@ -610,7 +786,7 @@ export const FIELD_GUIDE_STYLES = css`
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 0.8rem;
+    font-size: var(--kc-font-m, 0.875rem);
     color: var(--primary-text-color);
     cursor: pointer;
     padding: 2px 0;
@@ -658,15 +834,15 @@ export const FIELD_GUIDE_STYLES = css`
     padding: 0;
   }
   .ai-result-box {
-    margin-top: 10px;
-    padding: 12px 14px;
-    border-radius: 8px;
+    margin-top: 12px;
+    padding: 14px 16px;
+    border-radius: 10px;
     border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.28));
     background: var(--ha-card-background, var(--card-background-color, rgba(127, 127, 127, 0.06)));
   }
   .ai-md {
-    font-size: 0.86rem;
-    line-height: 1.5;
+    font-size: var(--kc-font-body, 0.9375rem);
+    line-height: 1.55;
     color: var(--primary-text-color);
   }
   .ai-md > :first-child {
@@ -678,12 +854,12 @@ export const FIELD_GUIDE_STYLES = css`
   .ai-md h3,
   .ai-md h4 {
     margin: 12px 0 6px;
-    font-size: 0.92rem;
+    font-size: var(--kc-font-l, 1rem);
     font-weight: 700;
     color: var(--primary-text-color);
   }
   .ai-md h4 {
-    font-size: 0.87rem;
+    font-size: var(--kc-font-body, 0.9375rem);
   }
   .ai-md p {
     margin: 6px 0;
@@ -698,7 +874,7 @@ export const FIELD_GUIDE_STYLES = css`
   }
   .ai-md code {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 0.82em;
+    font-size: 0.85em;
     padding: 1px 5px;
     border-radius: 4px;
     background: var(--secondary-background-color, rgba(127, 127, 127, 0.14));
@@ -727,7 +903,7 @@ export const FIELD_GUIDE_STYLES = css`
   .ai-md table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 0.82rem;
+    font-size: var(--kc-font-m, 0.875rem);
   }
   .ai-md th,
   .ai-md td {
@@ -747,8 +923,8 @@ export const FIELD_GUIDE_STYLES = css`
     margin: 0;
     white-space: pre-wrap;
     font-family: inherit;
-    font-size: 0.84rem;
-    line-height: 1.45;
+    font-size: var(--kc-font-m, 0.875rem);
+    line-height: 1.5;
   }
   .setup-report + .setup-report {
     margin-top: 18px;
@@ -768,26 +944,31 @@ export const FIELD_GUIDE_STYLES = css`
     margin: 0;
     display: flex;
     flex-direction: column;
-    gap: 8px;
   }
   .setup-rec-item {
     display: flex;
     align-items: flex-start;
-    gap: 8px;
-    font-size: 0.88rem;
-    line-height: 1.45;
+    gap: 10px;
+    font-size: var(--kc-font-m, 0.875rem);
+    line-height: 1.5;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2));
+  }
+  .setup-rec-item:last-child {
+    border-bottom: 0;
+    padding-bottom: 0;
   }
   .tier-legend {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px 10px;
+    gap: 6px 12px;
     margin-bottom: 12px;
-    padding: 8px 10px;
+    padding: 8px 12px;
     border-radius: 10px;
     border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.22));
     background: var(--secondary-background-color, rgba(127, 127, 127, 0.05));
-    font-size: 0.76rem;
+    font-size: var(--kc-font-s, 0.8125rem);
   }
   .tier-legend-title {
     font-weight: 600;
@@ -796,7 +977,7 @@ export const FIELD_GUIDE_STYLES = css`
   .tier-legend-item {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
     color: var(--primary-text-color);
   }
   .setup-header-badges {
@@ -805,22 +986,35 @@ export const FIELD_GUIDE_STYLES = css`
     align-items: center;
     gap: 6px;
   }
+  /* Distinct importance colors + uniform 14x14 inline SVG alignment (W-39 / W-40) */
   .setup-imp-cell {
-    font-size: 0.78rem;
+    font-size: var(--kc-font-s, 0.8125rem);
     font-weight: 600;
+  }
+  .setup-imp-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    line-height: 1.25;
+  }
+  .imp-icon {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    vertical-align: middle;
   }
   .imp-core {
     color: var(--primary-color, #03a9f4);
   }
   .imp-high {
-    color: var(--warning-color, #e68a00);
+    color: var(--warning-color, #d97706);
   }
   .imp-situational {
-    color: var(--secondary-text-color);
+    color: #0d9488;
   }
   .imp-optional {
     color: var(--secondary-text-color);
-    opacity: 0.85;
   }
   .imp-not-needed {
     color: var(--secondary-text-color);
@@ -829,7 +1023,7 @@ export const FIELD_GUIDE_STYLES = css`
   .setup-row-status {
     display: inline-block;
     margin-left: 6px;
-    font-size: 0.76rem;
+    font-size: var(--kc-font-s, 0.8125rem);
   }
   .setup-row-ok {
     color: var(--success-color, #2e7d32);
@@ -841,39 +1035,11 @@ export const FIELD_GUIDE_STYLES = css`
     padding: 0;
     margin-left: 6px;
     color: var(--warning-color, #e68a00);
-    font-size: 0.76rem;
+    font-size: var(--kc-font-s, 0.8125rem);
     font-weight: 600;
     cursor: pointer;
     text-decoration: underline;
     text-underline-offset: 2px;
-  }
-  .setup-download-bar {
-    margin-top: 12px;
-    padding: 10px 12px;
-    border-radius: 10px;
-    border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.22));
-    background: var(--secondary-background-color, rgba(127, 127, 127, 0.05));
-  }
-  .setup-download-controls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-  }
-  .setup-download-select {
-    flex: 1 1 190px;
-    background-color: var(--kc-surface-card, var(--ha-card-background, #fff));
-  }
-  .setup-download-status {
-    margin-top: 6px;
-    font-size: 0.76rem;
-    color: var(--secondary-text-color);
-  }
-  .setup-download-status.is-error {
-    color: var(--error-color, #d9534f);
-  }
-  .setup-download-status.is-ok {
-    color: var(--success-color, #2e7d32);
   }
   .chart-box {
     margin: 8px 0 12px;
@@ -883,8 +1049,8 @@ export const FIELD_GUIDE_STYLES = css`
     background: var(--ha-card-background, var(--card-background-color, #fff));
   }
   .chart-box-compact {
-    margin: 10px 0 6px;
-    padding: 6px 8px;
+    margin: 0;
+    padding: 8px 10px;
   }
   .guide-svg-chart {
     display: block;
@@ -897,7 +1063,7 @@ export const FIELD_GUIDE_STYLES = css`
     flex-wrap: wrap;
     gap: 6px 12px;
     margin-top: 6px;
-    font-size: 0.74rem;
+    font-size: var(--kc-font-s, 0.8125rem);
     color: var(--secondary-text-color);
     justify-content: center;
   }

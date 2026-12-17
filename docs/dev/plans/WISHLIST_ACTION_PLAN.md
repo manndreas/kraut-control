@@ -31,7 +31,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-04** | Luftstrom & Klima | Abluft und Umluft sauber gruppieren & Labels kürzen | `S` | `Niedrig` | `Mittel` | `P3` | Ja |
 | **W-05** | Blätterdach & VPD | Nutzen von Taupunkt vs. Taupunktabstand (Spread) | `XS` | `Niedrig` | `Mittel` | `P3` | Ja |
 | **W-06** | Blätterdach & VPD | Echte Temp-/rF-/VPD-Graphen (1 Tab-Card mit Live-Pills & Idealbereich) | `L` | `Mittel` | `Hoch` | `P5` | Nein |
-| **W-07** | Beleuchtung / Guide | „Pre-Dark-Purge“ erklären, Tooltips + Glossar-Suche & Ausbau | `M` | `Niedrig` | `Hoch` | `P2` / `P7` | Teilweise (`P2` erledigt) |
+| **W-07** | Beleuchtung / Guide | „Pre-Dark-Purge“ erklären, Tooltips + Glossar-Suche & Ausbau | `M` | `Niedrig` | `Hoch` | `P2` / `P7` | Ja |
 | **W-08** | Beleuchtung | Sonnenauf-/untergang als Farbverlauf im Balken | `XS` | `Niedrig` | `Mittel` | `P2` | Ja |
 | **W-09** | Beleuchtung | Zu kleine Fonts im 24h-Lichtzyklus-SVG & Chips | `S` | `Niedrig` | `Hoch` | `P2` | Ja |
 | **W-10** | Geregelte Geräte | Keine Auto-Aktualisierung (v. a. Wattzahl) ohne F5 | `S` | `Niedrig` | `Hoch` | `P1a` | Ja |
@@ -58,16 +58,16 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-31** | Tagebuch / Kamera | 4×/Tag Snapshots + Speicheranalyse (kein Stündlich nötig) | `S` | `Niedrig` | `Mittel` | `P6a` | Nein |
 | **W-32** | Durchgang & Energie | Separate Energie-Kachel / Strukturierung | `S` | `Niedrig` | `Mittel` | `P3` | Ja |
 | **W-33** | Durchgang & Energie | Stromkosten-Hochrechnung für den gesamten Grow | `S` | `Niedrig` | `Mittel` | `P3` | Ja |
-| **W-34** | Kraut-Guide | Schriftgrößen überall prüfen und anheben | `S` | `Niedrig` | `Hoch` | `P2` / `P7` | Teilweise (`P2` erledigt) |
-| **W-35** | Kraut-Guide | Rechner einzeln umschaltbar statt 2×2-Wand | `S` | `Niedrig` | `Hoch` | `P7` | Nein |
-| **W-36** | Kraut-Guide | AI Grow Check als eigener Tab / Pill | `S` | `Niedrig` | `Hoch` | `P7` | Nein |
-| **W-37** | Kraut-Guide | Box „Live in Growbox“ oben in Zielwerte entfernen/verschlanken | `S` | `Niedrig` | `Mittel` | `P7` | Nein |
-| **W-38** | Kraut-Guide | Hover-Hervorhebung für alle Tabellenzeilen | `XS` | `Niedrig` | `Mittel` | `P7` | Nein |
-| **W-39** | Kraut-Guide | Deutlich unterscheidbare Tier-Farben (`T0`–`T4`) in „Mein Setup“ | `XS` | `Niedrig` | `Mittel` | `P7` | Nein |
-| **W-40** | Kraut-Guide | Einheitliche SVG-Icons statt ungleicher Unicode-Symbole (Kern/Hoch/Bedarf/Komfort) | `S` | `Niedrig` | `Mittel` | `P7` | Nein |
-| **W-41** | Kraut-Guide | „Grow-Bericht herunterladen“ aus „Mein Setup“ entfernen | `XS` | `Niedrig` | `Mittel` | `P7` | Nein |
-| **W-42** | Kraut-Guide | Kapitelübersicht einspaltig (1 breite Karte pro Zeile) | `XS` | `Niedrig` | `Mittel` | `P7` | Nein |
-| **W-43** | Kraut-Guide | Glossar einspaltig, alphabetisch sortiert & Suche normalisiert | `S` | `Niedrig` | `Hoch` | `P7` | Nein |
+| **W-34** | Kraut-Guide | Schriftgrößen überall prüfen und anheben | `S` | `Niedrig` | `Hoch` | `P2` / `P7` | Ja |
+| **W-35** | Kraut-Guide | Rechner einzeln umschaltbar statt 2×2-Wand | `S` | `Niedrig` | `Hoch` | `P7` | Ja |
+| **W-36** | Kraut-Guide | AI Grow Check als eigener Tab / Pill | `S` | `Niedrig` | `Hoch` | `P7` | Ja |
+| **W-37** | Kraut-Guide | Box „Live in Growbox“ oben in Zielwerte entfernen/verschlanken | `S` | `Niedrig` | `Mittel` | `P7` | Ja |
+| **W-38** | Kraut-Guide | Hover-Hervorhebung für alle Tabellenzeilen | `XS` | `Niedrig` | `Mittel` | `P7` | Ja |
+| **W-39** | Kraut-Guide | Deutlich unterscheidbare Tier-Farben (`T0`–`T4`) in „Mein Setup“ | `XS` | `Niedrig` | `Mittel` | `P7` | Ja |
+| **W-40** | Kraut-Guide | Einheitliche SVG-Icons statt ungleicher Unicode-Symbole (Kern/Hoch/Bedarf/Komfort) | `S` | `Niedrig` | `Mittel` | `P7` | Ja |
+| **W-41** | Kraut-Guide | „Grow-Bericht herunterladen“ aus „Mein Setup“ entfernen | `XS` | `Niedrig` | `Mittel` | `P7` | Ja |
+| **W-42** | Kraut-Guide | Kapitelübersicht einspaltig (1 breite Karte pro Zeile) | `XS` | `Niedrig` | `Mittel` | `P7` | Ja |
+| **W-43** | Kraut-Guide | Glossar einspaltig, alphabetisch sortiert & Suche normalisiert | `S` | `Niedrig` | `Hoch` | `P7` | Ja |
 | **W-44** | AI Grow Check | Fehler `[object Object]` + Live-Ursache `max output tokens reached` | `S` | `Niedrig` | `Hoch` | `P1a` | Ja |
 | **W-45** | Alle Dashboards | Unabhängiges UX-Audit aller Dashboards & Karten | `—` | `—` | `Hoch` | `P2`–`P7` | Analysiert (s. Abschnitt 3) |
 | **W-46** | Alle Dashboards | Systemweites Typografie-Audit & Mindest-Schriftgrößen | `S` | `Niedrig` | `Hoch` | `P2` | Ja |
@@ -1016,13 +1016,13 @@ Die Pakete sind so geschnitten, dass jedes Paket einen **eigenen, kompakt review
 
 **Ziel:** Den Kraut-Guide deutlich ruhiger, klarer navigierbar und typografisch angenehmer machen.
 
-- [ ] **W-36:** `✨ KI-Check` als eigenen Top-Level-Tab ausgliedern (+ Direkt-Link „Mit KI zu diesem Symptom fragen →“ aus der Diagnose).
-- [ ] **W-35:** Rechner per Sub-Pills einzeln umschalten + großzügiges 2-Spalten-Layout (Slider links, großes Chart rechts).
-- [ ] **W-37 / W-38:** Große `Live in Growbox`-Box aus *Zielwerte* entfernen (Live-Werte dezent in aktiver Tabellenzeile) + `tr:hover`-Highlighting für alle Tabellen.
-- [ ] **W-39 / W-40 / W-41:** Klare 5-Farben-Palette für `T0`–`T4`, einheitliche `14×14 px` SVG-Icons für Kern/Hoch/Bedarf/Komfort, doppelten Report-Download entfernen.
-- [ ] **W-42 / W-43 / W-07 (Teil 2):** Kapitel & Glossar einspaltig mit Trennstrichen, Glossar automatisch alphabetisch (`localeCompare`) sortiert + Kategorie-Pills + fehlertolerante Suche (`Pre-Dark-Purge` = `Pre-Dark Purge`) + Glossar bilingual (`de` & `en`, strikt *„Kraut“*-konform) auf ~75–85 Begriffe ausbauen.
+- [x] **W-36:** `✨ KI-Check` als eigenen Top-Level-Tab ausgliedern (+ Direkt-Link „Mit KI zu diesem Symptom fragen →“ aus der Diagnose).
+- [x] **W-35:** Rechner per Sub-Pills einzeln umschalten + großzügiges 2-Spalten-Layout (Slider links, großes Chart rechts).
+- [x] **W-37 / W-38:** Große `Live in Growbox`-Box aus *Zielwerte* entfernen (Live-Werte dezent in aktiver Tabellenzeile) + `tr:hover`-Highlighting für alle Tabellen.
+- [x] **W-39 / W-40 / W-41:** Klare 5-Farben-Palette für `T0`–`T4`, einheitliche `14×14 px` SVG-Icons für Kern/Hoch/Bedarf/Komfort, doppelten Report-Download entfernen.
+- [x] **W-42 / W-43 / W-07 (Teil 2):** Kapitel & Glossar einspaltig mit Trennstrichen, Glossar automatisch alphabetisch (`localeCompare`) sortiert + Kategorie-Pills + fehlertolerante Suche (`Pre-Dark-Purge` = `Pre-Dark Purge`) + Glossar bilingual (`de` & `en`, strikt *„Kraut“*-konform) auf ~75–85 Begriffe ausbauen.
 
-- **Geschätzter Gesamtaufwand `P7`:** `M` · **Risiko:** `Niedrig` · **Nutzen:** `Hoch` · **Status:** `Offen`
+- **Geschätzter Gesamtaufwand `P7`:** `M` · **Risiko:** `Niedrig` · **Nutzen:** `Hoch` · **Status:** `Umgesetzt`
 
 ---
 

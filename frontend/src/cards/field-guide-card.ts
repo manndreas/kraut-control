@@ -2,29 +2,29 @@
  * KrautControl Interactive Field Guide Lovelace Card (`custom:kraut-control-field-guide-card`).
  *
  * TypeScript + Lit component providing:
- * 1. Interactive Leaf-Symptom & Pest Triage (27 schematic-illustrated cases + optional AI Grow Check)
- * 2. Four Auto-Live Calculators (PPFD <-> DLI, Leaf VPD / Dew-Point, Night-Spike / g/m³, EC / PPM / RO Mix)
- * 3. Phase & Substrate Target Matrix with live Actual-vs.-Target tent comparisons & multi-tent charts
- * 4. 2-Axis My Setup & Hardware Advisor with authenticated 1-click report downloads
- * 5. Searchable 11-Chapter Handbook & 54-Term Glossary
- * 6. Zero-Config WebSocket hydration (`kraut_control/field_guide_config`) for custom user dashboards
+ * 1. Interactive Leaf-Symptom & Pest Triage (27 schematic-illustrated cases)
+ * 2. Standalone Read-Only AI Grow Check tab with direct symptom handoff
+ * 3. Four Switchable Auto-Live Calculators (PPFD <-> DLI, Leaf VPD / Dew-Point, Night-Spike / g/m³, EC / PPM / RO Mix)
+ * 4. Phase & Substrate Target Matrix with inline active live chips & multi-tent charts
+ * 5. 2-Axis My Setup & Hardware Advisor with T0–T4 color palette & SVG importance icons
+ * 6. Searchable Single-Column 11-Chapter Handbook & Alphabetical 80-Term Glossary
+ * 7. Zero-Config WebSocket hydration (`kraut_control/field_guide_config`) for custom user dashboards
  */
 
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 
 import { extractHaErrorMessage } from "../errors.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
-import { downloadGrowReport } from "../report_download.ts";
 import {
   KC_ALERT_STYLES,
   KC_DIVIDER_LIST_STYLES,
   KC_SELECT_STYLES,
   KC_TOKENS,
 } from "../styles/tokens.ts";
-import { showToast } from "../toast.ts";
 import type {
   AiAnalysisResult,
   CalculatorInputs,
+  CalculatorKey,
   DliCalcMode,
   FieldGuideConfig,
   FieldGuideLocale,
@@ -37,12 +37,10 @@ import type {
   LiveZoneReading,
   PhaseChartMetric,
   PhaseReference,
-  ReportDownloadUiState,
-  ReportFormat,
-  ReportRunSelection,
   SubstrateReference,
   TentAiState,
   TentContext,
+  TriageSymptom,
 } from "../types.ts";
 import { FALLBACK_PHASES, FALLBACK_SUBSTRATES } from "../field_guide/fallbacks.ts";
 import {
@@ -52,7 +50,12 @@ import {
 import { readLiveTent } from "../field_guide/live.ts";
 import { FIELD_GUIDE_STYLES } from "../field_guide/styles.ts";
 import {
+  buildSymptomPromptText,
+  renderAiCheckTab,
+} from "../field_guide/tabs/ai_check.ts";
+import {
   renderCalculatorsTab,
+  VALID_CALC_KINDS,
   type CalcSliderKey,
 } from "../field_guide/tabs/calculators.ts";
 import { renderChaptersTab } from "../field_guide/tabs/chapters.ts";
@@ -76,6 +79,7 @@ const _SESSION_STATE_KEY = "kraut_control_field_guide_state_v1";
 
 const _VALID_TABS: readonly FieldGuideTabKey[] = [
   "diagnostics",
+  "ai_check",
   "calculators",
   "targets",
   "chapters",
@@ -105,7 +109,9 @@ export class KrautControlFieldGuideCard extends LitElement {
     _loadedLang: { state: true },
     _localeError: { state: true },
     _tab: { state: true },
+    _calcKind: { state: true },
     _handbookMode: { state: true },
+    _glossaryCategoryIdx: { state: true },
     _selectedTentIdx: { state: true },
     _zoneId: { state: true },
     _symptomId: { state: true },
@@ -129,7 +135,6 @@ export class KrautControlFieldGuideCard extends LitElement {
     _calcDirty: { state: true },
     _liveTick: { state: true },
     _aiRev: { state: true },
-    _reportRev: { state: true },
   };
 
   static getStubConfig(): FieldGuideConfig {
@@ -145,7 +150,6 @@ export class KrautControlFieldGuideCard extends LitElement {
   private _geneticsManual = false;
   private _restoredTabFromSession = false;
   private _aiStateByTent: Record<string, TentAiState> = {};
-  private _reportStateByEntity: Record<string, ReportDownloadUiState> = {};
   private _lastLiveSig = "";
   private _hydrated = false;
   private _hydrating = false;
@@ -157,7 +161,9 @@ export class KrautControlFieldGuideCard extends LitElement {
   declare private _loadedLang: string | null;
   declare private _localeError: string | null;
   declare private _tab: FieldGuideTabKey;
+  declare private _calcKind: CalculatorKey;
   declare private _handbookMode: HandbookMode;
+  declare private _glossaryCategoryIdx: number | null;
   declare private _selectedTentIdx: number;
   declare private _zoneId: string;
   declare private _symptomId: string;
@@ -181,7 +187,6 @@ export class KrautControlFieldGuideCard extends LitElement {
   declare private _calcDirty: boolean;
   declare private _liveTick: number;
   declare private _aiRev: number;
-  declare private _reportRev: number;
 
   constructor() {
     super();
@@ -190,7 +195,9 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._loadedLang = null;
     this._localeError = null;
     this._tab = "diagnostics";
+    this._calcKind = "dli";
     this._handbookMode = "chapters";
+    this._glossaryCategoryIdx = null;
     this._selectedTentIdx = 0;
     this._zoneId = "lower";
     this._symptomId = "n_def";
@@ -214,7 +221,6 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._calcDirty = false;
     this._liveTick = 0;
     this._aiRev = 0;
-    this._reportRev = 0;
     this._restoreSessionState();
   }
 
@@ -239,10 +245,24 @@ export class KrautControlFieldGuideCard extends LitElement {
         this._restoredTabFromSession = true;
       }
       if (
+        typeof saved.calcKind === "string" &&
+        VALID_CALC_KINDS.includes(saved.calcKind as CalculatorKey)
+      ) {
+        this._calcKind = saved.calcKind as CalculatorKey;
+      }
+      if (
         saved.handbookMode === "chapters" ||
         saved.handbookMode === "glossary"
       ) {
         this._handbookMode = saved.handbookMode;
+      }
+      if (
+        saved.glossaryCategoryIdx === null ||
+        (typeof saved.glossaryCategoryIdx === "number" &&
+          Number.isInteger(saved.glossaryCategoryIdx) &&
+          saved.glossaryCategoryIdx >= 0)
+      ) {
+        this._glossaryCategoryIdx = saved.glossaryCategoryIdx;
       }
       if (
         typeof saved.selectedTentIdx === "number" &&
@@ -355,7 +375,9 @@ export class KrautControlFieldGuideCard extends LitElement {
       }
       const payload = {
         tab: this._tab,
+        calcKind: this._calcKind,
         handbookMode: this._handbookMode,
+        glossaryCategoryIdx: this._glossaryCategoryIdx,
         selectedTentIdx: this._selectedTentIdx,
         zoneId: this._zoneId,
         symptomId: this._symptomId,
@@ -858,6 +880,12 @@ export class KrautControlFieldGuideCard extends LitElement {
     return candidates.some((val) => typeof val === "number" && Number.isFinite(val));
   }
 
+  private _hasAiTask(): boolean {
+    return this._tentContexts().some((c) =>
+      Boolean(c.ai_task_entity && c.entities?.status),
+    );
+  }
+
   private _hasSetupAdvisor(): boolean {
     return (
       Array.isArray(this._config.setup_advisor) &&
@@ -866,21 +894,36 @@ export class KrautControlFieldGuideCard extends LitElement {
   }
 
   private _tabKeys(): FieldGuideTabKey[] {
-    return this._hasSetupAdvisor()
-      ? ["diagnostics", "calculators", "targets", "setup", "chapters"]
-      : ["diagnostics", "calculators", "targets", "chapters"];
+    const keys: FieldGuideTabKey[] = ["diagnostics"];
+    if (this._hasAiTask()) keys.push("ai_check");
+    keys.push("calculators", "targets");
+    if (this._hasSetupAdvisor()) keys.push("setup");
+    keys.push("chapters");
+    return keys;
   }
 
-  private _reportState(entityId: string): ReportDownloadUiState {
-    if (!this._reportStateByEntity[entityId]) {
-      this._reportStateByEntity[entityId] = {
-        scope: "current",
-        busy: false,
-        statusText: "",
-        statusKind: "",
-      };
-    }
-    return this._reportStateByEntity[entityId];
+  private _activeSymptom(loc: FieldGuideLocale): TriageSymptom | null {
+    const zones = Array.isArray(loc.triage_zones) ? loc.triage_zones : [];
+    const zone = zones.find((z) => z.id === this._zoneId) || zones[0];
+    if (!zone) return null;
+    const syms = Array.isArray(zone.symptoms) ? zone.symptoms : [];
+    return syms.find((s) => s.id === this._symptomId) || syms[0] || null;
+  }
+
+  private _askAiAboutSymptom(symptom: TriageSymptom): void {
+    const ctx = this._activeTent();
+    const loc = this._localeData();
+    if (!ctx || !loc) return;
+    this._aiState(ctx).focus = buildSymptomPromptText(symptom, loc.ui);
+    this._tab = "ai_check";
+    this._persistSessionState();
+    this._aiRev += 1;
+    void this.updateComplete.then(() => {
+      const input = this.shadowRoot?.getElementById("in-ai-focus");
+      if (input && typeof input.focus === "function") {
+        input.focus();
+      }
+    });
   }
 
   private _syncLiveIntoCalculators(): boolean {
@@ -1003,42 +1046,6 @@ export class KrautControlFieldGuideCard extends LitElement {
     }
     this._calcDirty = true;
     this._persistSessionState();
-  }
-
-  private async _downloadSetupReport(
-    entityId: string,
-    growboxName: string,
-    format: ReportFormat,
-  ): Promise<void> {
-    if (!entityId || !this._hass) return;
-    const state = this._reportState(entityId);
-    if (state.busy) return;
-    const t = this._localeData()?.ui;
-    state.busy = true;
-    state.statusText = t?.setup_report_busy || "Preparing report…";
-    state.statusKind = "";
-    this._reportRev += 1;
-    try {
-      const res = await downloadGrowReport(this._hass, {
-        entityId,
-        growboxName: growboxName || "Growbox",
-        runSelection: state.scope || "current",
-        format,
-      });
-      const doneMsg = (
-        t?.setup_report_done || "Downloaded {filename}"
-      ).replace("{filename}", res.filename);
-      state.statusText = "";
-      state.statusKind = "";
-      showToast(doneMsg, { host: this, kind: "success" });
-    } catch (err) {
-      const message = extractHaErrorMessage(err);
-      state.statusText = `${t?.setup_report_error || "Download failed:"} ${message}`;
-      state.statusKind = "is-error";
-    } finally {
-      state.busy = false;
-      this._reportRev += 1;
-    }
   }
 
   async _runAiCheck(): Promise<void> {
@@ -1179,10 +1186,9 @@ export class KrautControlFieldGuideCard extends LitElement {
   }
 
   protected override render(): TemplateResult {
-    // Reference reactive counters so Lit tracks AI/report/live state changes.
+    // Reference reactive counters so Lit tracks AI/live state changes.
     void this._liveTick;
     void this._aiRev;
-    void this._reportRev;
 
     const loc = this._localeData();
     if (!loc) {
@@ -1217,6 +1223,9 @@ export class KrautControlFieldGuideCard extends LitElement {
 
     let bodyTpl: TemplateResult | typeof nothing = nothing;
     if (activeTab === "diagnostics") {
+      const canAskAi = Boolean(
+        activeCtx?.ai_task_entity && activeCtx.entities?.status,
+      );
       const diag = renderDiagnosticsTab({
         loc,
         zoneId: this._zoneId,
@@ -1224,7 +1233,7 @@ export class KrautControlFieldGuideCard extends LitElement {
         docsUrl: (file) => this._docsUrl(file),
         activeCtx,
         live,
-        aiState: activeCtx ? this._aiState(activeCtx) : null,
+        canAskAi,
         callbacks: {
           onSelectZone: (zId, firstSym) => {
             this._zoneId = zId;
@@ -1235,6 +1244,19 @@ export class KrautControlFieldGuideCard extends LitElement {
             this._symptomId = symId;
             this._persistSessionState();
           },
+          onAskAiAboutSymptom: (symptom) => {
+            this._askAiAboutSymptom(symptom);
+          },
+        },
+      });
+      bodyTpl = diag.template;
+    } else if (activeTab === "ai_check") {
+      bodyTpl = renderAiCheckTab({
+        loc,
+        activeCtx,
+        aiState: activeCtx ? this._aiState(activeCtx) : null,
+        activeSymptom: this._activeSymptom(loc),
+        callbacks: {
           onAiFocusInput: (val) => {
             const ctx = this._activeTent();
             if (ctx) {
@@ -1280,16 +1302,20 @@ export class KrautControlFieldGuideCard extends LitElement {
           },
         },
       });
-      bodyTpl = diag.template;
     } else if (activeTab === "calculators") {
       bodyTpl = renderCalculatorsTab({
         loc,
+        calcKind: this._calcKind,
         inputs: this._calcInputs(),
         activeCtx,
         hasLive: this._hasReadableLiveValues(activeCtx),
         calcDirty: this._calcDirty,
         live,
         callbacks: {
+          onSelectCalcKind: (kind) => {
+            this._calcKind = kind;
+            this._persistSessionState();
+          },
           onSliderInput: (key, value) => this._setCalcSliderValue(key, value),
           onSelectDliMode: (mode) => {
             this._dliMode = mode;
@@ -1336,19 +1362,11 @@ export class KrautControlFieldGuideCard extends LitElement {
         recipesUrl:
           this._config.hardware_recipes_url || DEFAULT_HARDWARE_RECIPES_URL,
         docsUrl: (file) => this._docsUrl(file),
-        reportStateByEntity: this._reportStateByEntity,
         callbacks: {
           onScrollToRecommendation: (elementId) => {
             this.shadowRoot
               ?.getElementById(elementId)
               ?.scrollIntoView?.({ behavior: "smooth", block: "center" });
-          },
-          onChangeReportScope: (entityId, scope: ReportRunSelection) => {
-            this._reportState(entityId).scope = scope;
-            this._reportRev += 1;
-          },
-          onDownloadReport: (entityId, growboxName, format) => {
-            void this._downloadSetupReport(entityId, growboxName, format);
           },
         },
       });
@@ -1357,6 +1375,7 @@ export class KrautControlFieldGuideCard extends LitElement {
         loc,
         handbookMode: this._handbookMode,
         search: this._search,
+        glossaryCategoryIdx: this._glossaryCategoryIdx,
         docsUrl: (file) => this._docsUrl(file),
         callbacks: {
           onSelectHandbookMode: (mode) => {
@@ -1365,6 +1384,10 @@ export class KrautControlFieldGuideCard extends LitElement {
           },
           onSearchInput: (value) => {
             this._search = value;
+            this._persistSessionState();
+          },
+          onSelectGlossaryCategory: (categoryIdx) => {
+            this._glossaryCategoryIdx = categoryIdx;
             this._persistSessionState();
           },
         },

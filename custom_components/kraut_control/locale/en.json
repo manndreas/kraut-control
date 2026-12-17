@@ -426,11 +426,11 @@
       "variable": "Variable / Loop"
     },
     "importance": {
-      "core": "★ Core",
-      "high": "● High",
-      "situational": "◐ Situational",
-      "optional": "○ Optional",
-      "not_needed": "— Not needed"
+      "core": "Core",
+      "high": "High",
+      "situational": "Situational",
+      "optional": "Optional",
+      "not_needed": "Not needed"
     },
     "stages": {
       "monitoring": "Basic Monitoring",

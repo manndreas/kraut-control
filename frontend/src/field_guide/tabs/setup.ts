@@ -1,14 +1,11 @@
 /**
- * Lit template renderer for the 2-axis My Setup & Hardware Advisor tab.
+ * Lit template renderer for the 2-axis My Setup & Hardware Advisor tab (W-39 / W-40 / W-41).
  */
 
-import { html, nothing, type TemplateResult } from "lit";
+import { html, nothing, svg, type TemplateResult } from "lit";
 
 import type {
   FieldGuideLocale,
-  ReportDownloadUiState,
-  ReportFormat,
-  ReportRunSelection,
   SetupAdvisorReport,
   SetupCapabilityItem,
   SetupRecommendationItem,
@@ -17,12 +14,6 @@ import { fmtNum } from "../physics.ts";
 
 export interface SetupTabCallbacks {
   onScrollToRecommendation: (elementId: string) => void;
-  onChangeReportScope: (entityId: string, scope: ReportRunSelection) => void;
-  onDownloadReport: (
-    entityId: string,
-    growboxName: string,
-    format: ReportFormat,
-  ) => void;
 }
 
 export interface SetupTabArgs {
@@ -31,15 +22,15 @@ export interface SetupTabArgs {
   reports: readonly SetupAdvisorReport[];
   recipesUrl: string;
   docsUrl: (file: string) => string;
-  reportStateByEntity: Record<string, ReportDownloadUiState>;
   callbacks: SetupTabCallbacks;
 }
 
-function setupTierBadgeClass(tier: string | undefined): string {
-  if (tier === "variable") return "badge-ok";
-  if (tier === "stepped" || tier === "on_off") return "badge-info";
-  if (tier === "passive") return "badge-accent";
-  return "badge-soft";
+export function setupTierBadgeClass(tier: string | undefined): string {
+  if (tier === "variable") return "badge-tier-4";
+  if (tier === "stepped") return "badge-tier-3";
+  if (tier === "on_off") return "badge-tier-2";
+  if (tier === "passive") return "badge-tier-1";
+  return "badge-tier-0";
 }
 
 function setupPriorityBadgeClass(priority: string | undefined): string {
@@ -49,7 +40,7 @@ function setupPriorityBadgeClass(priority: string | undefined): string {
   return "badge-soft";
 }
 
-function setupImportanceClass(importance: string | undefined): string {
+export function setupImportanceClass(importance: string | undefined): string {
   if (importance === "core") return "imp-core";
   if (importance === "high") return "imp-high";
   if (importance === "situational") return "imp-situational";
@@ -58,10 +49,91 @@ function setupImportanceClass(importance: string | undefined): string {
 }
 
 function setupStageBadgeClass(stage: string | undefined): string {
-  if (stage === "full") return "badge-ok";
-  if (stage === "precision") return "badge-info";
-  if (stage === "starter") return "badge-accent";
-  return "badge-soft";
+  if (stage === "full") return "badge-tier-4";
+  if (stage === "precision") return "badge-tier-3";
+  if (stage === "starter") return "badge-tier-2";
+  return "badge-tier-0";
+}
+
+/**
+ * Strip legacy leading Unicode symbols (`★`, `●`, `◐`, `○`, `—`) so labels
+ * render cleanly beside our uniform 14x14 inline SVG icons (W-40).
+ */
+export function cleanImportanceLabel(raw: string | undefined): string {
+  return String(raw || "—")
+    .replace(/^[★●◐○—–-]\s*/u, "")
+    .trim() || "—";
+}
+
+function renderImportanceIcon(importance: string | undefined): TemplateResult {
+  if (importance === "core") {
+    return html`
+      <svg
+        class="imp-icon"
+        width="14"
+        height="14"
+        viewBox="0 0 16 16"
+        aria-hidden="true"
+        data-imp-icon="core"
+      >
+        ${svg`<path d="M8 1.6l1.9 3.85 4.25.62-3.08 3 .73 4.23L8 11.3l-3.8 2 .73-4.23-3.08-3 4.25-.62z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" />`}
+      </svg>
+    `;
+  }
+  if (importance === "high") {
+    return html`
+      <svg
+        class="imp-icon"
+        width="14"
+        height="14"
+        viewBox="0 0 16 16"
+        aria-hidden="true"
+        data-imp-icon="high"
+      >
+        ${svg`<circle cx="8" cy="8" r="5" fill="currentColor" stroke="currentColor" stroke-width="1.8" />`}
+      </svg>
+    `;
+  }
+  if (importance === "situational") {
+    return html`
+      <svg
+        class="imp-icon"
+        width="14"
+        height="14"
+        viewBox="0 0 16 16"
+        aria-hidden="true"
+        data-imp-icon="situational"
+      >
+        ${svg`<circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.8" /><path d="M8 3a5 5 0 0 0 0 10z" fill="currentColor" />`}
+      </svg>
+    `;
+  }
+  if (importance === "not_needed") {
+    return html`
+      <svg
+        class="imp-icon"
+        width="14"
+        height="14"
+        viewBox="0 0 16 16"
+        aria-hidden="true"
+        data-imp-icon="not_needed"
+      >
+        ${svg`<line x1="3.5" y1="8" x2="12.5" y2="8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />`}
+      </svg>
+    `;
+  }
+  return html`
+    <svg
+      class="imp-icon"
+      width="14"
+      height="14"
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      data-imp-icon="optional"
+    >
+      ${svg`<circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.8" />`}
+    </svg>
+  `;
 }
 
 export function renderSetupTab({
@@ -70,7 +142,6 @@ export function renderSetupTab({
   reports,
   recipesUrl,
   docsUrl,
-  reportStateByEntity,
   callbacks,
 }: SetupTabArgs): TemplateResult {
   const t = loc.ui;
@@ -139,14 +210,6 @@ export function renderSetupTab({
         }
 
         const headingText = multi ? rep.growbox : t.setup_title;
-        const entityId = rep.status_entity_id || "";
-        const dlState: ReportDownloadUiState = (entityId &&
-          reportStateByEntity[entityId]) || {
-          scope: "current",
-          busy: false,
-          statusText: "",
-          statusKind: "",
-        };
 
         return html`
           <div class="setup-report">
@@ -178,6 +241,7 @@ export function renderSetupTab({
                     const isNotNeeded =
                       c.importance === "not_needed" && !isConfigured;
                     const tierPrefix = c.tier_code ? `${c.tier_code} · ` : "";
+                    const impLabel = cleanImportanceLabel(c.importance_label);
 
                     let rowStatus: TemplateResult | typeof nothing = nothing;
                     if (c.advisor_status === "bottleneck" && c.recommendation_code) {
@@ -209,13 +273,16 @@ export function renderSetupTab({
                     return html`
                       <tr class=${isConfigured ? "" : "setup-row-muted"}>
                         <td class="setup-imp-cell ${setupImportanceClass(c.importance)}">
-                          ${c.importance_label || "—"}
+                          <span class="setup-imp-wrap">
+                            ${renderImportanceIcon(c.importance)}
+                            <span>${impLabel}</span>
+                          </span>
                         </td>
                         <td><strong>${c.label || c.subsystem || ""}</strong></td>
                         <td>
                           ${isNotNeeded
-                            ? html`<span class="badge badge-soft">
-                                ${c.importance_label || "—"}
+                            ? html`<span class="badge badge-tier-0">
+                                ${impLabel}
                               </span>`
                             : html`<span class="badge ${setupTierBadgeClass(c.tier)}">
                                 ${`${tierPrefix}${c.tier_label || c.tier || ""}`}
@@ -278,86 +345,6 @@ export function renderSetupTab({
                     </div>
                   `
                 : nothing}
-
-            ${entityId
-              ? html`
-                  <div class="setup-download-bar">
-                    <div class="panel-title" style="margin-bottom: 8px;">
-                      ⬇ ${t.setup_report_title || "Download grow report"}
-                    </div>
-                    <div class="setup-download-controls">
-                      <select
-                        class="setup-download-select kc-select"
-                        data-setup-report-scope=${entityId}
-                        aria-label=${t.setup_report_scope_label || "Run scope"}
-                        ?disabled=${dlState.busy}
-                        .value=${dlState.scope}
-                        @change=${(ev: Event) => {
-                          const sel = ev.target as HTMLSelectElement | null;
-                          const val = sel?.value;
-                          if (
-                            val === "current" ||
-                            val === "latest" ||
-                            val === "all"
-                          ) {
-                            callbacks.onChangeReportScope(entityId, val);
-                          }
-                        }}
-                      >
-                        <option
-                          value="current"
-                          ?selected=${dlState.scope === "current"}
-                        >
-                          ${t.setup_report_scope_current || "Current run (interim)"}
-                        </option>
-                        <option
-                          value="latest"
-                          ?selected=${dlState.scope === "latest"}
-                        >
-                          ${t.setup_report_scope_latest || "Latest finished"}
-                        </option>
-                        <option value="all" ?selected=${dlState.scope === "all"}>
-                          ${t.setup_report_scope_all || "All runs"}
-                        </option>
-                      </select>
-                      ${(["markdown", "json", "csv"] as const).map((fmt) => {
-                        const btnLabel =
-                          fmt === "markdown"
-                            ? "Markdown"
-                            : fmt === "json"
-                              ? "JSON"
-                              : "CSV";
-                        return html`
-                          <button
-                            type="button"
-                            class="mini-btn"
-                            data-setup-report-format=${fmt}
-                            data-setup-report-entity=${entityId}
-                            data-setup-report-name=${rep.growbox}
-                            ?disabled=${dlState.busy}
-                            @click=${() =>
-                              callbacks.onDownloadReport(
-                                entityId,
-                                rep.growbox,
-                                fmt,
-                              )}
-                          >
-                            ⬇ ${btnLabel}
-                          </button>
-                        `;
-                      })}
-                    </div>
-                    ${dlState.statusText
-                      ? html`<div
-                          class="setup-download-status ${dlState.statusKind}"
-                          role="status"
-                        >
-                          ${dlState.statusText}
-                        </div>`
-                      : nothing}
-                  </div>
-                `
-              : nothing}
           </div>
         `;
       })}

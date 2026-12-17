@@ -148,7 +148,7 @@ function renderLiveChip(chip: LiveChipData): TemplateResult {
   `;
 }
 
-function dliLiveBadgeClass(
+export function dliLiveBadgeClass(
   val: number,
   band: NumberBand | null | undefined,
 ): string {
@@ -162,7 +162,11 @@ function dliLiveBadgeClass(
   return "badge-soft";
 }
 
-export function renderTargetsLiveTemplate(
+/**
+ * Compact 1-line strip in the Targets tab for supplementary live values not shown
+ * in the phase table (dew-point spread, root-zone probes, drying/curing jars) (W-37).
+ */
+export function renderTargetsExtraLiveBar(
   ctx: TentContext | null,
   live: LiveTentReading | null,
   t: FieldGuideUiStrings,
@@ -170,50 +174,8 @@ export function renderTargetsLiveTemplate(
 ): TemplateResult | typeof nothing {
   if (!ctx || !live) return nothing;
   const tgt = ctx.targets || {};
-  const tempBand =
-    live.isLightsOn === false && tgt.night_temp_c
-      ? tgt.night_temp_c
-      : tgt.day_temp_c;
-  const chips: LiveChipData[] = [];
-  if (live.temp !== null) {
-    const tStr = tempBand
-      ? `${t.live_target_prefix}: ${fmtNum(tempBand[0], sep, 1)}–${fmtNum(tempBand[1], sep, 1)} °C`
-      : "";
-    chips.push({
-      label: t.calc_air_temp.replace(" (°C)", ""),
-      valStr: `${fmtNum(live.temp, sep, 1)} °C`,
-      targetStr: tStr,
-      cls: bandClass(live.temp, tempBand, 1.5),
-    });
-  }
-  if (live.rh !== null) {
-    const band = tgt.rh_pct;
-    const cls =
-      Number.isFinite(tgt.max_rh_pct) && live.rh > Number(tgt.max_rh_pct)
-        ? "badge-danger"
-        : bandClass(live.rh, band, 5);
-    const tStr = band
-      ? `${t.live_target_prefix}: ${fmtNum(band[0], sep, 0)}–${fmtNum(band[1], sep, 0)}%`
-      : "";
-    chips.push({
-      label: t.col_rh,
-      valStr: `${fmtNum(live.rh, sep, 0)}%`,
-      targetStr: tStr,
-      cls,
-    });
-  }
-  if (live.vpd !== null) {
-    const band = tgt.vpd_kpa;
-    const tStr = band
-      ? `${t.live_target_prefix}: ${fmtNum(band[0], sep, 2)}–${fmtNum(band[1], sep, 2)} kPa`
-      : "";
-    chips.push({
-      label: t.col_vpd,
-      valStr: `${fmtNum(live.vpd, sep, 2)} kPa`,
-      targetStr: tStr,
-      cls: bandClass(live.vpd, band, 0.2),
-    });
-  }
+  const items: Array<{ label: string; valStr: string; cls: string; title: string }> = [];
+
   if (live.dpSpread !== null) {
     const minSp = tgt.dp_spread_c ?? 2.5;
     const cls =
@@ -222,81 +184,57 @@ export function renderTargetsLiveTemplate(
         : live.dpSpread >= minSp - 0.8
           ? "badge-warn"
           : "badge-danger";
-    chips.push({
+    items.push({
       label: t.calc_dp_spread,
       valStr: `${fmtNum(live.dpSpread, sep, 1)} °C`,
-      targetStr: `${t.live_target_prefix}: ≥ ${fmtNum(minSp, sep, 1)} °C`,
       cls,
-    });
-  }
-  if (live.dli !== null) {
-    const band = tgt.dli;
-    const tStr = band
-      ? `${t.live_target_prefix}: ${fmtNum(band[0], sep, 0)}–${fmtNum(band[1], sep, 0)}`
-      : "";
-    chips.push({
-      label: t.col_dli,
-      valStr: `${fmtNum(live.dli, sep, 1)} mol/m²/d`,
-      targetStr: tStr,
-      cls: dliLiveBadgeClass(live.dli, band),
-    });
-  }
-  if (live.ppfd !== null) {
-    const band = tgt.ppfd;
-    const tStr = band ? `${t.live_target_prefix}: ${band[0]}–${band[1]}` : "";
-    chips.push({
-      label: t.col_ppfd,
-      valStr: `${Math.round(live.ppfd)} µmol`,
-      targetStr: tStr,
-      cls: bandClass(live.ppfd, band, 100),
+      title: `${t.live_target_prefix}: ≥ ${fmtNum(minSp, sep, 1)} °C`,
     });
   }
 
-  const subChips: LiveChipData[] = [];
   for (const z of live.zones) {
     if (z.vwc !== null) {
-      subChips.push({
+      items.push({
         label: `${z.name} · VWC`,
         valStr: `${fmtNum(z.vwc, sep, 1)}%`,
-        targetStr: "",
         cls: "badge-soft",
+        title: "",
       });
     }
     if (z.ph !== null) {
       const phBand: NumberBand =
         z.substrate === "coco_rockwool" ? [5.6, 6.2] : [6.0, 6.8];
-      subChips.push({
+      items.push({
         label: `${z.name} · pH`,
         valStr: fmtNum(z.ph, sep, 2),
-        targetStr: `${t.live_target_prefix}: ${fmtNum(phBand[0], sep, 1)}–${fmtNum(phBand[1], sep, 1)}`,
         cls: bandClass(z.ph, phBand, 0.3),
+        title: `${t.live_target_prefix}: ${fmtNum(phBand[0], sep, 1)}–${fmtNum(phBand[1], sep, 1)}`,
       });
     }
     if (z.ec !== null) {
-      subChips.push({
+      items.push({
         label: `${z.name} · EC`,
         valStr: `${fmtNum(z.ec, sep, 2)} mS/cm`,
-        targetStr: "",
         cls: "badge-soft",
+        title: "",
       });
     }
     if (z.waterTemp !== null) {
-      subChips.push({
+      items.push({
         label: `${z.name} · H₂O`,
         valStr: `${fmtNum(z.waterTemp, sep, 1)} °C`,
-        targetStr: `${t.live_target_prefix}: 18–22 °C`,
         cls: bandClass(z.waterTemp, [18, 22], 2),
+        title: `${t.live_target_prefix}: 18–22 °C`,
       });
     }
   }
 
-  const postChips: LiveChipData[] = [];
   if (ctx.phase === "drying" && live.dryingEq !== null) {
-    postChips.push({
+    items.push({
       label: "60/60",
       valStr: live.dryingEq ? t.live_eq_ready : t.live_eq_pending,
-      targetStr: "",
       cls: live.dryingEq ? "badge-ok" : "badge-soft",
+      title: "",
     });
   }
   for (const j of live.jars) {
@@ -306,40 +244,27 @@ export function renderTargetsLiveTemplate(
           ? "badge-danger"
           : bandClass(j.rh, [58, 62], 2);
       const note = j.rh >= j.burpThreshold ? t.live_burp_due : t.live_jar_ok;
-      postChips.push({
+      items.push({
         label: j.name,
         valStr: `${fmtNum(j.rh, sep, 1)}%`,
-        targetStr: note,
         cls,
+        title: note,
       });
     }
   }
 
-  if (!chips.length && !subChips.length && !postChips.length) return nothing;
+  if (!items.length) return nothing;
   return html`
-    <div class="live-box">
-      <div class="panel-title" style="margin-bottom: 8px;">
-        ⚡ ${t.live_now_title.replace("{tent}", ctx.name)}
-      </div>
-      ${chips.length
-        ? html`<div class="live-grid">${chips.map(renderLiveChip)}</div>`
-        : nothing}
-      ${subChips.length
-        ? html`
-            <div class="hint" style="margin: 8px 0 4px; font-weight: 600;">
-              ${t.live_substrate_title}
-            </div>
-            <div class="live-grid">${subChips.map(renderLiveChip)}</div>
-          `
-        : nothing}
-      ${postChips.length
-        ? html`
-            <div class="hint" style="margin: 8px 0 4px; font-weight: 600;">
-              ${t.live_postharvest_title}
-            </div>
-            <div class="live-grid">${postChips.map(renderLiveChip)}</div>
-          `
-        : nothing}
+    <div class="targets-extra-live" data-live-slot="targets-extra">
+      <span class="targets-extra-tent">${ctx.name}:</span>
+      ${items.map(
+        (item) => html`
+          <span class="targets-extra-item" title=${item.title}>
+            <span class="targets-extra-label">${item.label}</span>
+            <span class="badge ${item.cls}">${item.valStr}</span>
+          </span>
+        `,
+      )}
     </div>
   `;
 }
