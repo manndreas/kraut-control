@@ -97,6 +97,7 @@ ATTR_ATTACHMENTS: Final = "attachments"
 ATTR_ACTUATOR_ENTITY_ID: Final = "actuator_entity_id"
 ATTR_EXCLUDED: Final = "excluded"
 ATTR_DURATION_MINUTES: Final = "duration_minutes"
+ATTR_EXTEND: Final = "extend"
 ATTR_JOURNAL_TEXT: Final = "text"
 ATTR_JOURNAL_CATEGORY: Final = "category"
 ATTR_ATTACH_SNAPSHOT: Final = "attach_snapshot"
@@ -185,6 +186,7 @@ _SET_ACTUATOR_EXCLUSION_FIELDS: VolDictType = {
         vol.Coerce(float),
         vol.Range(min=1.0, max=43200.0),
     ),
+    vol.Optional(ATTR_EXTEND, default=False): cv.boolean,
 }
 SET_ACTUATOR_EXCLUSION_SCHEMA: Final = vol.Schema(_SET_ACTUATOR_EXCLUSION_FIELDS)
 
@@ -627,11 +629,13 @@ async def _handle_set_actuator_exclusion(hass: HomeAssistant, call: ServiceCall)
     excluded = bool(call.data.get(ATTR_EXCLUDED, True))
     raw_duration = call.data.get(ATTR_DURATION_MINUTES)
     duration_minutes = float(raw_duration) if raw_duration is not None else None
+    extend = bool(call.data.get(ATTR_EXTEND, False))
     for coord in _resolve_target_coordinators(hass, call):
         await coord.async_set_actuator_exclusion(
             actuator_id,
             excluded=excluded,
             duration_minutes=duration_minutes,
+            extend=extend,
         )
 
 

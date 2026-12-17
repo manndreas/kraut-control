@@ -35,16 +35,16 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-08** | Beleuchtung | Sonnenauf-/untergang als Farbverlauf im Balken | `XS` | `Niedrig` | `Mittel` | `P2` | Ja |
 | **W-09** | Beleuchtung | Zu kleine Fonts im 24h-Lichtzyklus-SVG & Chips | `S` | `Niedrig` | `Hoch` | `P2` | Ja |
 | **W-10** | Geregelte Geräte | Keine Auto-Aktualisierung (v. a. Wattzahl) ohne F5 | `S` | `Niedrig` | `Hoch` | `P1a` | Ja |
-| **W-11** | Geregelte Geräte | Pause-Button nur als Icon (ohne Text) | `XS` | `Niedrig` | `Mittel` | `P4` | Nein |
-| **W-12** | Geregelte Geräte | Geräte gleicher Funktion gruppieren (z. B. Umluft) | `M` | `Niedrig` | `Mittel` | `P4` | Nein |
-| **W-13** | Geregelte Geräte | An/Aus platzsparend über Icon-Farbe + animierten Dot | `S` | `Niedrig` | `Mittel` | `P4` | Nein |
-| **W-14** | Geregelte Geräte | Unklare 2 Werte (`100% → 30%`) + Smart-Plug-Anzeige | `S` | `Niedrig` | `Hoch` | `P4` | Nein |
-| **W-15** | Geregelte Geräte | Breiteres Tabellen-/Grid-Layout statt vertikaler Liste | `M` | `Niedrig` | `Hoch` | `P4` | Nein |
-| **W-16** | Geregelte Geräte | Button „Alle Pausen aufheben“ neben „X pausiert“ | `S` | `Niedrig` | `Mittel` | `P4` | Nein |
+| **W-11** | Geregelte Geräte | Pause-Button nur als Icon (ohne Text) | `XS` | `Niedrig` | `Mittel` | `P4` | Ja |
+| **W-12** | Geregelte Geräte | Geräte gleicher Funktion gruppieren (z. B. Umluft) | `M` | `Niedrig` | `Mittel` | `P4` | Ja |
+| **W-13** | Geregelte Geräte | An/Aus platzsparend über Icon-Farbe + animierten Dot | `S` | `Niedrig` | `Mittel` | `P4` | Ja |
+| **W-14** | Geregelte Geräte | Unklare 2 Werte (`100% → 30%`) + Smart-Plug-Anzeige | `S` | `Niedrig` | `Hoch` | `P4` | Ja |
+| **W-15** | Geregelte Geräte | Breiteres Tabellen-/Grid-Layout statt vertikaler Liste | `M` | `Niedrig` | `Hoch` | `P4` | Ja |
+| **W-16** | Geregelte Geräte | Button „Alle Pausen aufheben“ neben „X pausiert“ | `S` | `Niedrig` | `Mittel` | `P4` | Ja |
 | **W-17** | Geregelte Geräte | Bewertung: „Alles pausieren“-Button nötig? | `XS` | `Niedrig` | `Niedrig` | `—` | Entschieden (Nein) |
-| **W-18** | Geregelte Geräte | Meltem zeigt nur Zuluft, nicht Abluft | `S` | `Niedrig` | `Hoch` | `P4` | Nein |
-| **W-19** | Geregelte Geräte / Global | Trennstriche statt verschachtelter Box-in-Box-Cards | `S` | `Niedrig` | `Hoch` | `P2` / `P4` | Teilweise (`P2` erledigt) |
-| **W-20** | Geregelte Geräte | Bestehende Haltezeit / Pause verlängern können | `S` | `Niedrig` | `Mittel` | `P4` | Nein |
+| **W-18** | Geregelte Geräte | Meltem zeigt nur Zuluft, nicht Abluft | `S` | `Niedrig` | `Hoch` | `P4` | Ja |
+| **W-19** | Geregelte Geräte / Global | Trennstriche statt verschachtelter Box-in-Box-Cards | `S` | `Niedrig` | `Hoch` | `P2` / `P4` | Ja |
+| **W-20** | Geregelte Geräte | Bestehende Haltezeit / Pause verlängern können | `S` | `Niedrig` | `Mittel` | `P4` | Ja |
 | **W-21** | Tagebuch & Timeline | Breiteres 2–3-Spalten-Layout (im Subview) | `M` | `Niedrig` | `Hoch` | `P3` / `P6b` | Teilweise (`P3` erledigt) |
 | **W-22** | Tagebuch & Timeline | Notizen bearbeiten, löschen & rückwirkend für vergangene Tage anlegen | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Nein |
 | **W-23** | Tagebuch & Timeline | Direkter Button „Snapshot jetzt“ | `S` | `Niedrig` | `Hoch` | `P6b` | Nein |
@@ -959,16 +959,16 @@ Die Pakete sind so geschnitten, dass jedes Paket einen **eigenen, kompakt review
 
 **Ziel:** Ruhige, selbsterklärende, platzsparende Übersicht für alle geregelten Geräte (Desktop-Tabelle + Mobile-Liste).
 
-- [ ] **W-15 / W-19:** Container-Query-basiertes Tabellen-Layout (`≥ 680 px`) mit feinen Trennstrichen statt Box-in-Box.
-- [ ] **W-13:** Status-Visualisierung über farbige Rollen-Icons + dezenten (animierten) Status-Dot (`prefers-reduced-motion` beachten).
-- [ ] **W-14:** Fähigkeitsgerechte `Ist / Soll`-Anzeige (keine Fake-Prozente auf binären Steckdosen; Pfeil nur bei echter Abweichung; klare Spaltenköpfe + Tooltip).
-- [ ] **W-11:** Pause/Resume als reine Icon-Buttons (`36×36 px` mit Tooltip & `aria-label`).
-- [ ] **W-12:** Optische Gruppierung gleicher Rollen (z. B. `Umluft (2)`).
-- [ ] **W-16:** `Alle fortsetzen`-Button neben dem `X pausiert`-Badge (strikt scope-isoliert via `set_actuator_exclusion(excluded=False)` pro pausiertem Gerät des Scopes — **kein** globales `resume_autopilot`!).
-- [ ] **W-18:** Meltem als **1 kompakte Verbund-Zeile** (`Raumlüftung · Zu 20 % / Ab 20 %`, Payload bereits mit getrennten Zu-/Abluft-Feldern für `P8`) mit einem gemeinsamen Pause-Icon statt nur „Lüftung Zuluft“.
-- [ ] **W-20:** Haltezeit/Pause direkt verlängern (`+30 Min.`, `+2 h`, `+24 h`, `Bis auf Widerruf`).
+- [x] **W-15 / W-19:** Container-Query-basiertes Tabellen-Layout (`≥ 680 px`) mit feinen Trennstrichen statt Box-in-Box.
+- [x] **W-13:** Status-Visualisierung über farbige Rollen-Icons + dezenten (animierten) Status-Dot (`prefers-reduced-motion` beachten).
+- [x] **W-14:** Fähigkeitsgerechte `Ist / Soll`-Anzeige (keine Fake-Prozente auf binären Steckdosen; Pfeil nur bei echter Abweichung; klare Spaltenköpfe + Tooltip).
+- [x] **W-11:** Pause/Resume als reine Icon-Buttons (`36×36 px` mit Tooltip & `aria-label`).
+- [x] **W-12:** Optische Gruppierung gleicher Rollen (z. B. `Umluft (2)`).
+- [x] **W-16:** `Alle fortsetzen`-Button neben dem `X pausiert`-Badge (strikt scope-isoliert via `set_actuator_exclusion(excluded=False)` pro pausiertem Gerät des Scopes — **kein** globales `resume_autopilot`!).
+- [x] **W-18:** Meltem als **1 kompakte Verbund-Zeile** (`Raumlüftung · Zu 20 % / Ab 20 %`, Payload bereits mit getrennten Zu-/Abluft-Feldern für `P8`) mit einem gemeinsamen Pause-Icon statt nur „Lüftung Zuluft“.
+- [x] **W-20:** Haltezeit/Pause direkt verlängern (`+30 Min.`, `+2 h`, `+24 h`, `Bis auf Widerruf`).
 
-- **Geschätzter Gesamtaufwand `P4`:** `M` · **Risiko:** `Niedrig` · **Nutzen:** `Hoch` · **Status:** `Offen`
+- **Geschätzter Gesamtaufwand `P4`:** `M` · **Risiko:** `Niedrig` · **Nutzen:** `Hoch` · **Status:** `Umgesetzt`
 
 ---
 

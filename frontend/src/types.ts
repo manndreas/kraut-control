@@ -668,6 +668,12 @@ export type ActuatorControlState =
   | "unavailable"
   | "mode_conflict";
 
+export type ActuatorCapabilityKind =
+  | "binary"
+  | "variable"
+  | "humidity"
+  | "temperature";
+
 export interface ActuatorOverviewDevice {
   actuator_id: string;
   name: string;
@@ -676,15 +682,18 @@ export interface ActuatorOverviewDevice {
   role: string;
   role_label: string;
   icon: string;
+  capability_kind?: ActuatorCapabilityKind;
   actual_is_on: boolean;
   actual_level_pct: number | null;
   actual_label: string;
   is_unavailable: boolean;
   has_command: boolean;
+  is_converged?: boolean;
   target_turn_on: boolean | null;
   target_level_pct: number | null;
   target_preset_mode: string | null;
   target_label: string;
+  target_hint?: string | null;
   priority: string | null;
   reason_key: string | null;
   reason_label: string;
@@ -695,6 +704,12 @@ export interface ActuatorOverviewDevice {
   manual_hold_until: string | null;
   power_w: number | null;
   power_sensor_entity_id?: string | null;
+  is_composite_ventilation?: boolean;
+  extract_entity_id?: string | null;
+  supply_level_pct?: number | null;
+  extract_level_pct?: number | null;
+  target_supply_pct?: number | null;
+  target_extract_pct?: number | null;
 }
 
 export interface ActuatorOverviewPayload {

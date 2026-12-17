@@ -1014,3 +1014,434 @@ async def test_widget_formatting_and_lung_room_exclusion_edge_cases(hass: HomeAs
     assert lc_power["current_light_power_w"] == 75.4
     assert lc_power["light_power_sensor_entity_id"] == "sensor.wt_light_w"
     assert lc_power["labels"]["lamp_label"] == "Lampe"
+
+
+async def test_p4_capability_honest_formatting_composite_kwl_and_extend_pause(
+    hass: HomeAssistant,
+) -> None:
+    """Verify W-14 capability-honest formatting, W-18 composite KWL, and W-20 extend=True."""
+    from homeassistant.components.cover import CoverEntityFeature
+    from homeassistant.components.fan import FanEntityFeature
+    from homeassistant.components.valve import ValveEntityFeature
+
+    from custom_components.kraut_control.adapters import (
+        ClimateActuatorAdapter,
+        CoverActuatorAdapter,
+        FanActuatorAdapter,
+        HumidifierActuatorAdapter,
+        LightActuatorAdapter,
+        RoomVentilationAdapter,
+        SwitchActuatorAdapter,
+        ValveActuatorAdapter,
+    )
+    from custom_components.kraut_control.frontend.widgets import (
+        _adapter_capability_kind,
+        _format_actual_state,
+        _format_composite_vent_target,
+        _format_target_state,
+        _read_vent_channel_pct,
+        _serialize_device_row,
+    )
+    from custom_components.kraut_control.i18n import t_section
+
+    labels_de = t_section("de", "actuators_card")
+    labels_en = t_section("en", "actuators_card")
+    now = dt_util.utcnow()
+
+    # 1. Binary fan smart plug (no FanEntityFeature.SET_SPEED) -> no fake "100% -> 30%"!
+    hass.states.async_set("fan.plug_circ", "on", {"supported_features": 0})
+    plug_fan = FanActuatorAdapter(
+        hass,
+        actuator_id="fan.plug_circ",
+        entity_id="fan.plug_circ",
+        role=ActuatorRole.CIRCULATION_FAN,
+    )
+    assert _adapter_capability_kind(hass, plug_fan) == "binary"
+    row_plug = _serialize_device_row(
+        hass,
+        plug_fan,
+        scope="tent",
+        scope_label="Growbox",
+        cmd=ActuatorCommand("fan.plug_circ", ActuatorRole.CIRCULATION_FAN, True, level_pct=30.0),
+        operating_mode="autopilot",
+        now_utc=now,
+        lang="de",
+        labels=labels_de,
+    )
+    assert row_plug["capability_kind"] == "binary"
+    assert row_plug["actual_label"] == "An"
+    assert row_plug["target_label"] == "An"
+    assert row_plug["actual_level_pct"] is None
+    assert row_plug["target_level_pct"] is None
+    assert row_plug["is_converged"] is True
+
+    # Missing state fan defaults to binary; fan with SET_SPEED is variable
+    missing_fan = FanActuatorAdapter(
+        hass,
+        actuator_id="fan.missing_circ",
+        entity_id="fan.missing_circ",
+        role=ActuatorRole.CIRCULATION_FAN,
+    )
+    assert _adapter_capability_kind(hass, missing_fan) == "binary"
+    hass.states.async_set(
+        "fan.var_exh",
+        "on",
+        {"supported_features": int(FanEntityFeature.SET_SPEED), "percentage": 40},
+    )
+    var_fan = FanActuatorAdapter(
+        hass, actuator_id="fan.var_exh", entity_id="fan.var_exh", role=ActuatorRole.EXHAUST_FAN
+    )
+    assert _adapter_capability_kind(hass, var_fan) == "variable"
+    row_var = _serialize_device_row(
+        hass,
+        var_fan,
+        scope="tent",
+        scope_label="Growbox",
+        cmd=ActuatorCommand("fan.var_exh", ActuatorRole.EXHAUST_FAN, True, level_pct=60.0),
+        operating_mode="autopilot",
+        now_utc=now,
+        lang="en",
+        labels=labels_en,
+    )
+    assert row_var["actual_label"] == "40%"
+    assert row_var["target_label"] == "60%"
+    assert row_var["is_converged"] is False
+
+    # 2. Binary humidifier smart plug shows honest On + target RH hint "(Ziel 57 % rF)"
+    hass.states.async_set("switch.room_hum_plug", "on")
+    hum_plug = SwitchActuatorAdapter(
+        hass,
+        actuator_id="switch.room_hum_plug",
+        entity_id="switch.room_hum_plug",
+        role=ActuatorRole.HUMIDIFIER,
+    )
+    row_hum_plug = _serialize_device_row(
+        hass,
+        hum_plug,
+        scope="lung_room",
+        scope_label="Lung Room",
+        cmd=ActuatorCommand("switch.room_hum_plug", ActuatorRole.HUMIDIFIER, True, level_pct=57.0),
+        operating_mode="autopilot",
+        now_utc=now,
+        lang="de",
+        labels=labels_de,
+    )
+    assert row_hum_plug["actual_label"] == "An"
+    assert row_hum_plug["target_label"] == "An"
+    assert row_hum_plug["target_hint"] == "(Ziel 57 % rF)"
+    assert row_hum_plug["is_converged"] is True
+
+    # 3. Native Humidifier, Climate, Valve, Cover, and Light capability formatting
+    hass.states.async_set("humidifier.tent_hum", "on", {"humidity": 55})
+    hum_native = HumidifierActuatorAdapter(
+        hass,
+        actuator_id="humidifier.tent_hum",
+        entity_id="humidifier.tent_hum",
+        role=ActuatorRole.HUMIDIFIER,
+    )
+    assert _adapter_capability_kind(hass, hum_native) == "humidity"
+    assert (
+        _format_actual_state(
+            hass, hum_native, is_on=True, level_pct=55.0, is_unavailable=False, labels=labels_en
+        )
+        == "55% RH"
+    )
+    assert (
+        _format_actual_state(
+            hass, hum_native, is_on=True, level_pct=None, is_unavailable=False, labels=labels_en
+        )
+        == "On"
+    )
+    assert (
+        _format_target_state(
+            ActuatorCommand("humidifier.tent_hum", ActuatorRole.HUMIDIFIER, True, level_pct=60.0),
+            role=ActuatorRole.HUMIDIFIER,
+            labels=labels_en,
+            capability="humidity",
+        )
+        == "60% RH"
+    )
+    assert (
+        _format_target_state(
+            ActuatorCommand("humidifier.tent_hum", ActuatorRole.HUMIDIFIER, True),
+            role=ActuatorRole.HUMIDIFIER,
+            labels=labels_en,
+            capability="humidity",
+        )
+        == "On"
+    )
+
+    hass.states.async_set("climate.room_ac", "heat", {"temperature": 22.5})
+    clim_native = ClimateActuatorAdapter(
+        hass, actuator_id="climate.room_ac", entity_id="climate.room_ac", role=ActuatorRole.HEATER
+    )
+    assert _adapter_capability_kind(hass, clim_native) == "temperature"
+    assert (
+        _format_actual_state(
+            hass, clim_native, is_on=True, level_pct=22.5, is_unavailable=False, labels=labels_en
+        )
+        == "22.5 °C"
+    )
+    assert (
+        _format_actual_state(
+            hass, clim_native, is_on=True, level_pct=None, is_unavailable=False, labels=labels_en
+        )
+        == "On"
+    )
+    assert (
+        _format_target_state(
+            ActuatorCommand("climate.room_ac", ActuatorRole.HEATER, True, level_pct=23.0),
+            role=ActuatorRole.HEATER,
+            labels=labels_en,
+            capability="temperature",
+        )
+        == "23 °C"
+    )
+    assert (
+        _format_target_state(
+            ActuatorCommand("climate.room_ac", ActuatorRole.HEATER, True),
+            role=ActuatorRole.HEATER,
+            labels=labels_en,
+            capability="temperature",
+        )
+        == "On"
+    )
+
+    valve_missing = ValveActuatorAdapter(
+        hass,
+        actuator_id="valve.missing",
+        entity_id="valve.missing",
+        role=ActuatorRole.IRRIGATION_VALVE,
+    )
+    assert _adapter_capability_kind(hass, valve_missing) == "binary"
+    hass.states.async_set(
+        "valve.pos", "open", {"supported_features": int(ValveEntityFeature.SET_POSITION)}
+    )
+    valve_pos = ValveActuatorAdapter(
+        hass, actuator_id="valve.pos", entity_id="valve.pos", role=ActuatorRole.IRRIGATION_VALVE
+    )
+    assert _adapter_capability_kind(hass, valve_pos) == "variable"
+
+    cover_missing = CoverActuatorAdapter(
+        hass,
+        actuator_id="cover.missing",
+        entity_id="cover.missing",
+        role=ActuatorRole.SHADING_COVER,
+    )
+    assert _adapter_capability_kind(hass, cover_missing) == "binary"
+    hass.states.async_set(
+        "cover.pos",
+        "closed",
+        {"supported_features": int(CoverEntityFeature.SET_POSITION), "current_position": 20},
+    )
+    cover_pos = CoverActuatorAdapter(
+        hass, actuator_id="cover.pos", entity_id="cover.pos", role=ActuatorRole.SHADING_COVER
+    )
+    assert _adapter_capability_kind(hass, cover_pos) == "variable"
+    assert (
+        _format_actual_state(
+            hass, cover_pos, is_on=True, level_pct=80.0, is_unavailable=False, labels=labels_en
+        )
+        == "Closed (80%)"
+    )
+    assert (
+        _format_actual_state(
+            hass, var_fan, is_on=True, level_pct=None, is_unavailable=False, labels=labels_en
+        )
+        == "On"
+    )
+    assert (
+        _format_target_state(
+            ActuatorCommand("fan.var_exh", ActuatorRole.EXHAUST_FAN, True),
+            role=ActuatorRole.EXHAUST_FAN,
+            labels=labels_en,
+            capability="variable",
+        )
+        == "On"
+    )
+    assert (
+        _format_target_state(
+            ActuatorCommand("cover.pos", ActuatorRole.SHADING_COVER, True, level_pct=80.0),
+            role=ActuatorRole.SHADING_COVER,
+            labels=labels_en,
+            capability="variable",
+        )
+        == "Closed (80%)"
+    )
+    assert _format_composite_vent_target(20.0, 20.0, labels_de) == "20%"
+    assert _format_composite_vent_target(20.0, 30.0, labels_de) == "Zu 20 % · Ab 30 %"
+
+    hass.states.async_set("light.onoff_tent", "on", {"supported_color_modes": ["onoff"]})
+    light_bin = LightActuatorAdapter(
+        hass,
+        actuator_id="light.onoff_tent",
+        entity_id="light.onoff_tent",
+        role=ActuatorRole.GROW_LIGHT,
+    )
+    assert _adapter_capability_kind(hass, light_bin) == "binary"
+
+    # 4. Composite Meltem KWL ventilation row (W-18)
+    hass.states.async_set(
+        "fan.kwl_supply",
+        "on",
+        {"supported_features": int(FanEntityFeature.SET_SPEED), "percentage": 20},
+    )
+    hass.states.async_set(
+        "fan.kwl_extract",
+        "on",
+        {"supported_features": int(FanEntityFeature.SET_SPEED), "percentage": 20},
+    )
+    kwl_comp = RoomVentilationAdapter(
+        hass,
+        actuator_id="fan.kwl_supply",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="fan.kwl_supply",
+        extract_fan_entity_id="fan.kwl_extract",
+    )
+    assert _adapter_capability_kind(hass, kwl_comp) == "variable"
+    row_kwl = _serialize_device_row(
+        hass,
+        kwl_comp,
+        scope="lung_room",
+        scope_label="Lung Room",
+        cmd=ActuatorCommand("fan.kwl_supply", ActuatorRole.ROOM_VENTILATION, True, level_pct=20.0),
+        operating_mode="autopilot",
+        now_utc=now,
+        lang="de",
+        labels=labels_de,
+    )
+    assert row_kwl["is_composite_ventilation"] is True
+    assert row_kwl["extract_entity_id"] == "fan.kwl_extract"
+    assert row_kwl["name"] == "Raumlüftung (Zu-/Abluft)"
+    assert row_kwl["actual_label"] == "Zu 20 % · Ab 20 %"
+    assert row_kwl["supply_level_pct"] == 20.0
+    assert row_kwl["extract_level_pct"] == 20.0
+    assert row_kwl["target_supply_pct"] == 20.0
+    assert row_kwl["target_extract_pct"] == 20.0
+    assert row_kwl["is_converged"] is True
+
+    # Composite KWL off state & turn-off command
+    hass.states.async_set(
+        "fan.kwl_supply",
+        "off",
+        {"supported_features": int(FanEntityFeature.SET_SPEED), "percentage": 0},
+    )
+    hass.states.async_set(
+        "fan.kwl_extract",
+        "off",
+        {"supported_features": int(FanEntityFeature.SET_SPEED), "percentage": 0},
+    )
+    row_kwl_off = _serialize_device_row(
+        hass,
+        kwl_comp,
+        scope="lung_room",
+        scope_label="Lung Room",
+        cmd=ActuatorCommand("fan.kwl_supply", ActuatorRole.ROOM_VENTILATION, False),
+        operating_mode="autopilot",
+        now_utc=now,
+        lang="en",
+        labels=labels_en,
+    )
+    assert row_kwl_off["actual_is_on"] is False
+    assert row_kwl_off["actual_label"] == "Off"
+    assert row_kwl_off["target_supply_pct"] == 0.0
+    assert row_kwl_off["target_extract_pct"] == 0.0
+
+    # Ventilation channel helper edge cases (select, number, binary fan, invalid/missing)
+    kwl_select = RoomVentilationAdapter(
+        hass,
+        actuator_id="select.kwl",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="select.kwl",
+    )
+    assert _adapter_capability_kind(hass, kwl_select) == "variable"
+    kwl_missing = RoomVentilationAdapter(
+        hass,
+        actuator_id="fan.kwl_missing",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="fan.kwl_missing",
+    )
+    assert _adapter_capability_kind(hass, kwl_missing) == "variable"
+    hass.states.async_set("number.kwl_spd", "5", {"min": 0, "max": 10})
+    assert _read_vent_channel_pct(hass, "number.kwl_spd") == (True, 50.0)
+    hass.states.async_set("number.kwl_bad", "not_a_num", {"min": 0, "max": 10})
+    assert _read_vent_channel_pct(hass, "number.kwl_bad") == (False, None)
+    hass.states.async_set("number.kwl_inf", "nan", {"min": 0, "max": 10})
+    assert _read_vent_channel_pct(hass, "number.kwl_inf") == (False, None)
+    hass.states.async_set("fan.kwl_bin_on", "on", {})
+    assert _read_vent_channel_pct(hass, "fan.kwl_bin_on") == (True, None)
+    hass.states.async_set("fan.kwl_bin_off", "off", {})
+    assert _read_vent_channel_pct(hass, "fan.kwl_bin_off") == (False, 0.0)
+    assert _read_vent_channel_pct(hass, "fan.does_not_exist") == (False, None)
+
+    # 5. W-20: Extend existing pause & manual hold on tent and shared Lung-Room actuators
+    entry = await _setup_widget_tent(hass, name="Extend Tent")
+    sibling = await _setup_widget_tent(
+        hass,
+        name="Extend Sibling",
+        with_light=False,
+        with_lung_room=True,
+        share_lung_room_from=entry,
+        with_irrigation=False,
+    )
+    ent_reg = er.async_get(hass)
+    status_eid = ent_reg.async_get_entity_id(
+        "sensor", DOMAIN, entity_unique_id(entry.entry_id, "status")
+    )
+    assert status_eid is not None
+    coord = entry.runtime_data.coordinator
+
+    # Initial 30-min pause on tent actuator, then extend by +60 min -> ~90 min total
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SET_ACTUATOR_EXCLUSION,
+        {
+            "entity_id": status_eid,
+            "actuator_entity_id": "switch.wt_circ",
+            "excluded": True,
+            "duration_minutes": 30,
+        },
+        blocking=True,
+    )
+    first_until = coord.stored_state.excluded_actuators["switch.wt_circ"]
+    assert first_until is not None
+
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SET_ACTUATOR_EXCLUSION,
+        {
+            "entity_id": status_eid,
+            "actuator_entity_id": "switch.wt_circ",
+            "excluded": True,
+            "duration_minutes": 60,
+            "extend": True,
+        },
+        blocking=True,
+    )
+    extended_until = coord.stored_state.excluded_actuators["switch.wt_circ"]
+    assert extended_until is not None
+    assert extended_until >= first_until + timedelta(minutes=59)
+
+    # Extend active manual hold on another tent actuator -> converts into timed exclusion beyond hold
+    hold_deadline = dt_util.utcnow() + timedelta(minutes=25)
+    coord.override_tracker.restore_holds({"light.wt_lamp": hold_deadline})
+    await coord.async_set_actuator_exclusion(
+        "light.wt_lamp", excluded=True, duration_minutes=30, extend=True
+    )
+    lamp_until = coord.stored_state.excluded_actuators["light.wt_lamp"]
+    assert lamp_until is not None
+    assert lamp_until >= hold_deadline + timedelta(minutes=29)
+
+    # Extend shared Lung-Room actuator pause & sync to sibling store
+    await coord.async_set_actuator_exclusion("fan.wt_kwl", excluded=True, duration_minutes=45)
+    room_first = coord.stored_state.excluded_actuators["fan.wt_kwl"]
+    assert room_first is not None
+    await coord.async_set_actuator_exclusion(
+        "fan.wt_kwl", excluded=True, duration_minutes=30, extend=True
+    )
+    room_ext = coord.stored_state.excluded_actuators["fan.wt_kwl"]
+    assert room_ext is not None
+    assert room_ext >= room_first + timedelta(minutes=29)
+    assert (
+        sibling.runtime_data.coordinator.stored_state.excluded_actuators["fan.wt_kwl"] == room_ext
+    )

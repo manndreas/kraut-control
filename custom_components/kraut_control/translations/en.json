@@ -1349,6 +1349,10 @@
         "duration_minutes": {
           "name": "Duration (minutes, optional)",
           "description": "Optional exclusion duration in minutes (1 to 43200). Leave empty when excluding to pause until manually re-enabled."
+        },
+        "extend": {
+          "name": "Extend existing pause or hold",
+          "description": "When enabled alongside a duration, adds the minutes onto any active pause or manual-hold deadline instead of restarting from now."
         }
       }
     },

@@ -318,6 +318,10 @@ class HardwareAdapter(ABC):
         """Record a command applied to the same underlying entity by a sibling role adapter."""
         self._last_applied_command = command
 
+    def is_converged_with(self, command: ActuatorCommand) -> bool:
+        """Return True if live hardware state already satisfies ``command``."""
+        return self._is_already_converged(command)
+
     def is_converged_with_last_command(self) -> bool:
         """Return True if live hardware state matches the last command KrautControl dispatched."""
         if self._last_applied_command is None:

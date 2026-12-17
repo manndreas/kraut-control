@@ -527,6 +527,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         *,
         excluded: bool = True,
         duration_minutes: float | None = None,
+        extend: bool = False,
     ) -> None:
         """Temporarily or indefinitely exclude one managed actuator (P0 cutoffs remain active)."""
         target_id = actuator_entity_id.strip()
@@ -550,11 +551,32 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
         now_utc = dt_util.utcnow()
         adapter = self.adapters[matching_tent_ids[0]] if is_tent_act else room_adapters[target_id]
-        until_utc: datetime | None = (
-            now_utc + timedelta(minutes=max(1.0, float(duration_minutes)))
-            if (excluded and duration_minutes is not None)
-            else None
-        )
+        until_utc: datetime | None = None
+        if excluded and duration_minutes is not None:
+            add_delta = timedelta(minutes=max(1.0, float(duration_minutes)))
+            base_utc = now_utc
+            if extend:
+                existing_until: datetime | None = None
+                if is_tent_act:
+                    for act_id in matching_tent_ids:
+                        _, excl_until = self.override_tracker.exclusion_state(
+                            act_id, now_utc=now_utc
+                        )
+                        hold_until = self.override_tracker.hold_until(act_id, now_utc=now_utc)
+                        cand = excl_until or hold_until
+                        if cand is not None and (existing_until is None or cand > existing_until):
+                            existing_until = cand
+                else:
+                    room_excl = self._domain_arbiter.active_room_exclusions(
+                        self._room_key, now_utc=now_utc
+                    ).get(target_id)
+                    room_hold = self._domain_arbiter.active_room_holds(
+                        self._room_key, now_utc=now_utc
+                    ).get(target_id)
+                    existing_until = room_excl or room_hold
+                if existing_until is not None and existing_until > now_utc:
+                    base_utc = existing_until
+            until_utc = base_utc + add_delta
         siblings_to_refresh: list[KrautControlCoordinator] = []
 
         if is_tent_act:
@@ -589,8 +611,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         detail: str | None = None
         if excluded:
             detail = (
-                str(max(1, round(float(duration_minutes))))
-                if duration_minutes is not None
+                str(max(1, round((until_utc - now_utc).total_seconds() / 60.0)))
+                if until_utc is not None
                 else "indefinite"
             )
         device_id, status_eid = resolve_device_and_status_entity(

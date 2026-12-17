@@ -6,8 +6,14 @@ import { settle, setupDom } from "./dom_helper.ts";
 
 setupDom();
 
-const { KrautControlActuatorsCard, formatRemainingUntil, quantizePowerState } =
-  await import("../src/cards/actuators-card.ts");
+const {
+  KrautControlActuatorsCard,
+  formatDeviceStatusDisplay,
+  formatRemainingUntil,
+  groupActuatorDevices,
+  quantizePowerState,
+  roleAccentColor,
+} = await import("../src/cards/actuators-card.ts");
 
 test("formatRemainingUntil formats minutes, hours, and days cleanly", () => {
   const now = Date.parse("2026-06-01T12:00:00Z");
@@ -147,12 +153,14 @@ test("Lit Actuators card renders devices, opens more-info, and calls exclusion s
   await settle(el);
 
   const root = el.shadowRoot!;
-  assert.ok(root.textContent!.includes("Exhaust Level"));
-  assert.ok(root.textContent!.includes("Level 2 (20%) → 25%"));
-  assert.ok(root.textContent!.includes("P3"));
-  assert.ok(root.textContent!.includes("minimum odor-control exhaust"));
-  assert.ok(root.textContent!.includes("1 paused"));
-  assert.ok(root.textContent!.includes("P0 emergency cutoffs"));
+  const normText = (root.textContent || "").replace(/\s+/g, " ");
+  assert.ok(normText.includes("Exhaust Level"));
+  assert.ok(normText.includes("Level 2 (20%) → 25%"));
+  assert.ok(normText.includes("P3"));
+  assert.ok(normText.includes("minimum odor-control exhaust"));
+  assert.ok(normText.includes("1 paused"));
+  assert.ok(normText.includes("P0 emergency cutoffs"));
+  assert.ok(root.querySelector("kc-tooltip"));
 
   // Clicking device identity dispatches hass-more-info with entityId
   let moreInfoId = "";
@@ -163,10 +171,11 @@ test("Lit Actuators card renders devices, opens more-info, and calls exclusion s
   identBtn.click();
   assert.equal(moreInfoId, "number.exhaust");
 
-  // Clicking Pause on active device opens duration menu -> click "2 h" calls service
+  // Clicking icon-only Pause button on active device opens duration menu -> click "2 h" calls service
   const pauseBtn = root.querySelector<HTMLButtonElement>(
-    '[data-actuator-id="number.exhaust"] .ac-btn',
+    '[data-actuator-id="number.exhaust"] .ac-pause-btn',
   )!;
+  assert.equal(pauseBtn.getAttribute("aria-label"), "Pause");
   pauseBtn.click();
   await settle(el);
   const menuButtons = Array.from(
@@ -187,10 +196,11 @@ test("Lit Actuators card renders devices, opens more-info, and calls exclusion s
     entity_id: "sensor.main_tent_controller_status",
   });
 
-  // Clicking Resume on excluded device calls set_actuator_exclusion with excluded: false
+  // Clicking icon-only Resume on excluded device calls set_actuator_exclusion with excluded: false
   const resumeBtn = root.querySelector<HTMLButtonElement>(
-    '[data-actuator-id="switch.clip_fan"] .ac-btn.is-resume',
+    '[data-actuator-id="switch.clip_fan"] .ac-resume-btn',
   )!;
+  assert.equal(resumeBtn.getAttribute("aria-label"), "Resume");
   resumeBtn.click();
   await settle(el);
   assert.equal(serviceCalls.length, 2);
@@ -272,9 +282,9 @@ test("Lit Actuators card guards unrelated hass churn, exposes aria-expanded, and
     await settle(el);
     assert.equal(updates, 0);
 
-    // Pause button reflects aria-expanded and prevents concurrent double-submit
+    // Pause icon button reflects aria-expanded and prevents concurrent double-submit
     const root = el.shadowRoot!;
-    const pauseBtn = root.querySelector<HTMLButtonElement>(".ac-btn")!;
+    const pauseBtn = root.querySelector<HTMLButtonElement>(".ac-pause-btn")!;
     assert.equal(pauseBtn.getAttribute("aria-expanded"), "false");
     pauseBtn.click();
     await settle(el);
@@ -410,6 +420,344 @@ test("Lit Actuators card auto-refreshes on power-sensor and status last_updated 
     const errText = el.shadowRoot!.querySelector(".ac-error")?.textContent || "";
     assert.ok(errText.includes("Backend temporarily busy"));
     assert.ok(!errText.includes("[object Object]"));
+  } finally {
+    el.remove();
+  }
+});
+
+test("P4 helpers: roleAccentColor, capability-honest status display, and scope/role grouping", () => {
+  assert.equal(roleAccentColor("grow_light"), "#f59e0b");
+  assert.equal(roleAccentColor("exhaust_fan"), "#06b6d4");
+  assert.equal(roleAccentColor("humidifier"), "#3b82f6");
+  assert.equal(roleAccentColor("heater"), "#f97316");
+  assert.equal(roleAccentColor("cooler"), "#38bdf8");
+  assert.equal(roleAccentColor("shading_cover"), "#6366f1");
+  assert.equal(roleAccentColor("co2_valve"), "#10b981");
+  assert.ok(roleAccentColor("room_climate").includes("primary-color"));
+
+  const baseDev = {
+    actuator_id: "fan.circ_1",
+    name: "Upper Fan",
+    scope: "tent" as const,
+    scope_label: "Growbox",
+    role: "circulation_fan",
+    role_label: "Circulation fan",
+    icon: "mdi:weather-windy",
+    capability_kind: "binary" as const,
+    actual_is_on: true,
+    actual_level_pct: null,
+    actual_label: "On",
+    is_unavailable: false,
+    has_command: true,
+    is_converged: true,
+    target_turn_on: true,
+    target_level_pct: null,
+    target_preset_mode: null,
+    target_label: "On",
+    target_hint: null,
+    priority: "P3",
+    reason_key: "canopy_circulation",
+    reason_label: "Canopy airflow",
+    control_state: "active" as const,
+    control_state_label: "Autopilot",
+    excluded: false,
+    excluded_until: null,
+    manual_hold_until: null,
+    power_w: 8.2,
+  };
+
+  // Converged binary fan shows single value without arrow
+  assert.deepEqual(formatDeviceStatusDisplay(baseDev), {
+    primary: "On",
+    target: null,
+    hint: null,
+    diverging: false,
+  });
+
+  // Converged binary humidifier plug keeps target RH hint
+  assert.deepEqual(
+    formatDeviceStatusDisplay({
+      ...baseDev,
+      role: "humidifier",
+      target_hint: "(Target 57% RH)",
+    }),
+    {
+      primary: "On",
+      target: null,
+      hint: "(Target 57% RH)",
+      diverging: false,
+    },
+  );
+
+  // Diverging variable exhaust highlights arrow
+  assert.deepEqual(
+    formatDeviceStatusDisplay({
+      ...baseDev,
+      capability_kind: "variable",
+      actual_label: "20%",
+      target_label: "50%",
+      is_converged: false,
+    }),
+    {
+      primary: "20%",
+      target: "50%",
+      hint: null,
+      diverging: true,
+    },
+  );
+
+  // Grouping: >= 2 same-role devices share a role group; multi-scope shows headings
+  const groupedSingleScope = groupActuatorDevices([
+    baseDev,
+    { ...baseDev, actuator_id: "fan.circ_2", name: "Lower Fan" },
+    {
+      ...baseDev,
+      actuator_id: "light.grow",
+      name: "Grow LED",
+      role: "grow_light",
+      role_label: "Grow light",
+    },
+  ]);
+  assert.equal(groupedSingleScope.length, 1);
+  assert.equal(groupedSingleScope[0].showHeading, false);
+  assert.equal(groupedSingleScope[0].items.length, 2);
+  assert.equal(groupedSingleScope[0].items[0].kind, "group");
+  if (groupedSingleScope[0].items[0].kind === "group") {
+    assert.equal(groupedSingleScope[0].items[0].devices.length, 2);
+    assert.equal(groupedSingleScope[0].items[0].sharedReason, "Canopy airflow");
+    assert.equal(groupedSingleScope[0].items[0].sharedPriority, "P3");
+  }
+
+  const groupedMultiScope = groupActuatorDevices([
+    baseDev,
+    {
+      ...baseDev,
+      actuator_id: "fan.kwl",
+      name: "Room ventilation (Supply/Extract)",
+      scope: "lung_room",
+      scope_label: "Lung Room",
+      role: "room_ventilation",
+      role_label: "Room ventilation",
+    },
+  ]);
+  assert.equal(groupedMultiScope.length, 2);
+  assert.equal(groupedMultiScope[0].showHeading, true);
+  assert.equal(groupedMultiScope[1].showHeading, true);
+});
+
+test("Lit Actuators card supports role grouping, extend pause (+), scope-isolated Resume all, and KWL extract watch", async () => {
+  const serviceCalls: Array<{
+    domain: string;
+    service: string;
+    data?: Record<string, unknown>;
+    target?: Record<string, unknown>;
+  }> = [];
+  let wsCalls = 0;
+
+  const payload: ActuatorOverviewPayload = {
+    found: true,
+    language: "en",
+    entry_id: "e1",
+    growbox: "Main Tent",
+    operating_mode: "autopilot",
+    status_entity_id: "sensor.main_tent_status",
+    excluded_count: 1,
+    manual_hold_count: 1,
+    devices: [
+      {
+        actuator_id: "fan.upper",
+        name: "Upper Fan",
+        scope: "tent",
+        scope_label: "Growbox",
+        role: "circulation_fan",
+        role_label: "Circulation fan",
+        icon: "mdi:weather-windy",
+        capability_kind: "binary",
+        actual_is_on: true,
+        actual_level_pct: null,
+        actual_label: "On",
+        is_unavailable: false,
+        has_command: true,
+        is_converged: true,
+        target_turn_on: true,
+        target_level_pct: null,
+        target_preset_mode: null,
+        target_label: "On",
+        priority: "P3",
+        reason_key: "canopy_circulation",
+        reason_label: "Canopy airflow",
+        control_state: "excluded",
+        control_state_label: "Paused",
+        excluded: true,
+        excluded_until: "2026-12-17T14:00:00Z",
+        manual_hold_until: null,
+        power_w: 6.0,
+      },
+      {
+        actuator_id: "fan.lower",
+        name: "Lower Fan",
+        scope: "tent",
+        scope_label: "Growbox",
+        role: "circulation_fan",
+        role_label: "Circulation fan",
+        icon: "mdi:weather-windy",
+        capability_kind: "binary",
+        actual_is_on: false,
+        actual_level_pct: null,
+        actual_label: "Off",
+        is_unavailable: false,
+        has_command: true,
+        is_converged: false,
+        target_turn_on: true,
+        target_level_pct: null,
+        target_preset_mode: null,
+        target_label: "On",
+        priority: "P3",
+        reason_key: "canopy_circulation",
+        reason_label: "Canopy airflow",
+        control_state: "manual_hold",
+        control_state_label: "Manual hold",
+        excluded: false,
+        excluded_until: null,
+        manual_hold_until: "2026-12-17T13:15:00Z",
+        power_w: 0.0,
+      },
+      {
+        actuator_id: "fan.room_supply",
+        name: "Room ventilation (Supply/Extract)",
+        scope: "lung_room",
+        scope_label: "Lung Room",
+        role: "room_ventilation",
+        role_label: "Room ventilation",
+        icon: "mdi:air-filter",
+        capability_kind: "variable",
+        actual_is_on: true,
+        actual_level_pct: 20,
+        actual_label: "In 20% · Out 20%",
+        is_unavailable: false,
+        has_command: true,
+        is_converged: true,
+        target_turn_on: true,
+        target_level_pct: 20,
+        target_preset_mode: null,
+        target_label: "20%",
+        priority: "P3",
+        reason_key: "room_baseline",
+        reason_label: "Baseline ventilation",
+        control_state: "active",
+        control_state_label: "Autopilot",
+        excluded: false,
+        excluded_until: null,
+        manual_hold_until: null,
+        power_w: 14.0,
+        is_composite_ventilation: true,
+        extract_entity_id: "fan.room_extract",
+        supply_level_pct: 20,
+        extract_level_pct: 20,
+        target_supply_pct: 20,
+        target_extract_pct: 20,
+      },
+    ],
+    labels: {
+      heading: "Regulated Devices",
+      pause_btn: "Pause",
+      resume_btn: "Resume",
+      extend_btn: "Extend pause",
+      resume_all_btn: "Resume all",
+      opt_plus_30m: "+30 min",
+      opt_plus_2h: "+2 h",
+      opt_plus_24h: "+24 h",
+      opt_indefinite: "Until resumed",
+      cancel_btn: "Cancel",
+      summary_excluded: "{count} paused",
+      summary_holds: "{count} manual hold",
+    },
+  };
+
+  const baseStates: HomeAssistant["states"] = {
+    "sensor.main_tent_status": { state: "optimal", attributes: {} },
+    "fan.upper": { state: "on", attributes: {} },
+    "fan.lower": { state: "off", attributes: {} },
+    "fan.room_supply": { state: "on", attributes: { percentage: 20 } },
+    "fan.room_extract": { state: "on", attributes: { percentage: 20 } },
+  };
+
+  const makeHass = (states: HomeAssistant["states"]): HomeAssistant => ({
+    language: "en",
+    states,
+    callWS: async <T,>(): Promise<T> => {
+      wsCalls += 1;
+      return payload as T;
+    },
+    callService: async (domain, service, serviceData, target) => {
+      serviceCalls.push({ domain, service, data: serviceData, target });
+    },
+  });
+
+  const el = document.createElement(
+    "kraut-control-actuators-card",
+  ) as InstanceType<typeof KrautControlActuatorsCard>;
+  document.body.appendChild(el);
+  try {
+    el.setConfig({ growbox: "Main Tent", scope: "all" });
+    el.hass = makeHass(baseStates);
+    await settle(el);
+
+    const root = el.shadowRoot!;
+    // Multi-scope headings & role group rendered
+    assert.equal(root.querySelectorAll(".ac-scope-heading").length, 2);
+    assert.ok(root.querySelector('[data-role-group="circulation_fan"]'));
+    assert.equal(root.querySelectorAll(".ac-row.is-subrow").length, 2);
+    assert.ok((root.textContent || "").includes("In 20% · Out 20%"));
+
+    // Extract entity change triggers live refresh (W-18)
+    assert.equal(wsCalls, 1);
+    el.hass = makeHass({
+      ...baseStates,
+      "fan.room_extract": { state: "on", attributes: { percentage: 30 } },
+    });
+    await settle(el);
+    assert.equal(wsCalls, 2);
+
+    // Clicking Extend (+) on paused device opens extend menu & passes extend: true (W-20)
+    const extendBtn = root.querySelector<HTMLButtonElement>(
+      '[data-actuator-id="fan.upper"] .ac-extend-btn',
+    )!;
+    extendBtn.click();
+    await settle(el);
+    const plus30 = Array.from(
+      root.querySelectorAll<HTMLButtonElement>(".ac-menu-btn"),
+    ).find((b) => b.textContent?.trim() === "+30 min")!;
+    plus30.click();
+    await settle(el);
+    assert.equal(serviceCalls.length, 1);
+    assert.deepEqual(serviceCalls[0].data, {
+      actuator_entity_id: "fan.upper",
+      excluded: true,
+      duration_minutes: 30,
+      extend: true,
+    });
+
+    // Clicking Resume all resumes ONLY paused/held actuators via set_actuator_exclusion (W-16)
+    const resumeAllBtn = root.querySelector<HTMLButtonElement>(
+      ".ac-resume-all-btn",
+    )!;
+    resumeAllBtn.click();
+    await settle(el);
+    const resumeCalls = serviceCalls.slice(1);
+    assert.equal(resumeCalls.length, 2);
+    assert.ok(
+      resumeCalls.every(
+        (c) =>
+          c.domain === "kraut_control" &&
+          c.service === "set_actuator_exclusion" &&
+          c.data?.excluded === false,
+      ),
+    );
+    assert.deepEqual(
+      resumeCalls.map((c) => c.data?.actuator_entity_id),
+      ["fan.upper", "fan.lower"],
+    );
   } finally {
     el.remove();
   }

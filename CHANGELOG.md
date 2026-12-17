@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Extendable Actuator Pauses & Scope-Isolated Bulk Resume (`set_actuator_exclusion`):**
+  Added an optional `extend: true` parameter to `kraut_control.set_actuator_exclusion`
+  so users can extend an active timed pause or manual hold (`+30 min`, `+2 h`, `+24 h`,
+  or `Until resumed`) relative to `max(now, existing_until)` across both tent and
+  shared Lung-Room actuators, alongside a strictly scope-isolated **Resume all**
+  action in the Regulated Devices card that resumes only paused/held actuators in
+  the active scope without touching maintenance pauses or sibling scopes.
 - **Per-Tent Subview Architecture & Reactive Navigation Card (`custom:kraut-control-nav-card`):**
   Split each growbox into a clean 1-screen main tab (`Cockpit`, `Canopy & Leaf VPD`,
   and a balanced `Lighting` / `Airflow` / `Navigation` column) plus two dedicated
@@ -38,6 +45,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Regulated Devices Card 2.0 (`custom:kraut-control-actuators-card`):**
+  Redesigned with a container-query (`@container`) responsive layout (compact
+  6-column table at `>= 680 px`, sleek 2-line divider list on mobile with no
+  box-in-box borders), role-colored active icons with subtle animated status dots
+  (respecting `prefers-reduced-motion`), capability-honest `Actual / Target`
+  display (no fake `100% → 30%` on binary smart plugs; arrow highlighted only on
+  real divergence; `<kc-tooltip>` on the status column header), visual grouping
+  for `>= 2` same-role devices (e.g. `Circulation (2)`), compact `36 × 36 px`
+  icon-only Pause/Resume/Extend (`+`) buttons, and a single composite
+  `Room ventilation (Supply/Extract)` row (`In 20% · Out 20%`) with separate
+  supply/extract WebSocket payload fields ready for upcoming negative-pressure
+  ventilation control.
 - **Decluttered Main Tabs, Lung Room & Safer Autopilot Controls:** Removed
   redundant growbox-name prefixes from the main Cockpit heading (kept on
   standalone `section: cockpit`), removed duplicate Temp/RH/VPD tiles from the

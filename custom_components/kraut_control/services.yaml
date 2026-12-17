@@ -212,6 +212,11 @@ set_actuator_exclusion:
           max: 43200
           step: 1
           unit_of_measurement: min
+    extend:
+      required: false
+      default: false
+      selector:
+        boolean:
 
 add_journal_entry:
   target:

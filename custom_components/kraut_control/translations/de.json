@@ -1349,6 +1349,10 @@
         "duration_minutes": {
           "name": "Dauer (Minuten, optional)",
           "description": "Optionale Exklusionsdauer in Minuten (1 bis 43200). Beim Exkludieren leer lassen, um bis auf Widerruf zu pausieren."
+        },
+        "extend": {
+          "name": "Bestehende Pause oder Haltezeit verlängern",
+          "description": "Addiert die Minuten bei gesetzter Dauer auf eine laufende Pause oder manuelle Haltezeit statt ab jetzt neu zu starten."
         }
       }
     },
