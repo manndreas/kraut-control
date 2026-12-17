@@ -20,7 +20,6 @@ from custom_components.kraut_control.engine import (
     ZoneEnvironment,
     ZoneKind,
     absolute_humidity_g_m3,
-    estimate_rh_at_temperature_pct,
     evaluate_tick,
     resolve_effective_targets,
     saturation_vapor_pressure_kpa,
@@ -61,6 +60,13 @@ def run_simulation(
     lung_rh_pct: float = 46.0,
 ) -> SimulationSummary:
     """Simulate coupled tent thermodynamics driven by ``evaluate_tick`` over ``hours``."""
+    if hours <= 0:
+        msg = f"hours must be > 0 (got {hours})"
+        raise ValueError(msg)
+    if step_seconds <= 0:
+        msg = f"step_seconds must be > 0 (got {step_seconds})"
+        raise ValueError(msg)
+
     targets = resolve_effective_targets(phase, genetics=genetics)
     cfg = ControllerConfig(
         lights_on_time=time(6, 0),
@@ -107,6 +113,7 @@ def run_simulation(
         snap = TickSnapshot(
             now_utc=now,
             local_time=now.time(),
+            local_dt=now,
             operating_mode=OperatingMode.AUTOPILOT,
             targets=targets,
             growbox=ZoneEnvironment(ZoneKind.GROWBOX, round(tent_temp, 2), round(tent_rh, 2)),
@@ -124,19 +131,26 @@ def run_simulation(
 
         # Apply commands and verify mutual-exclusion invariants
         cmd_by_role = {c.role: c for c in res.commands}
-        if cmd_by_role[ActuatorRole.HEATER].turn_on and cmd_by_role[ActuatorRole.COOLER].turn_on:
-            heat_cool_conflicts += 1
+        heater_cmd = cmd_by_role.get(ActuatorRole.HEATER)
+        cooler_cmd = cmd_by_role.get(ActuatorRole.COOLER)
         if (
-            cmd_by_role[ActuatorRole.HUMIDIFIER].turn_on
-            and cmd_by_role[ActuatorRole.DEHUMIDIFIER].turn_on
+            heater_cmd is not None
+            and cooler_cmd is not None
+            and heater_cmd.turn_on
+            and cooler_cmd.turn_on
         ):
+            heat_cool_conflicts += 1
+        hum_cmd = cmd_by_role.get(ActuatorRole.HUMIDIFIER)
+        dehum_cmd = cmd_by_role.get(ActuatorRole.DEHUMIDIFIER)
+        if hum_cmd is not None and dehum_cmd is not None and hum_cmd.turn_on and dehum_cmd.turn_on:
             hum_dehum_conflicts += 1
 
         for cmd in res.commands:
             prev = act_state[cmd.actuator_id]
             changed_at = now if prev.is_on != cmd.turn_on else (prev.last_changed_at or now)
+            level_pct = 100.0 if cmd.level_pct is None else cmd.level_pct
             power_w = (
-                300.0 * ((cmd.level_pct or 100.0) / 100.0)
+                300.0 * (level_pct / 100.0)
                 if (cmd.role is ActuatorRole.GROW_LIGHT and cmd.turn_on)
                 else None
             )
@@ -149,7 +163,7 @@ def run_simulation(
                 last_changed_at=changed_at,
             )
 
-        # First-order lumped tent energy & moisture balance
+        # First-order lumped tent energy & moisture balance (bounded mixing for large dt)
         light_pct = (
             (act_state["light.led"].level_pct or 0.0) if act_state["light.led"].is_on else 0.0
         )
@@ -157,6 +171,7 @@ def run_simulation(
             (act_state["fan.exhaust"].level_pct or 0.0) if act_state["fan.exhaust"].is_on else 0.0
         )
         air_exchange_rate = 0.04 + 0.45 * (exh_pct / 100.0)
+        mix_fraction = min(1.0, air_exchange_rate * dt_min)
 
         led_heat_c_min = 0.42 * (light_pct / 100.0)
         heater_c_min = 0.35 if act_state["heater.tent"].is_on else 0.0
@@ -164,13 +179,8 @@ def run_simulation(
         dehum_heat_c_min = 0.14 if act_state["dehum.tent"].is_on else 0.0
         hum_cool_c_min = -0.04 if act_state["hum.tent"].is_on else 0.0
 
-        tent_temp += (
-            (lung_temp_c - tent_temp) * air_exchange_rate
-            + led_heat_c_min
-            + heater_c_min
-            + cooler_c_min
-            + dehum_heat_c_min
-            + hum_cool_c_min
+        tent_temp += (lung_temp_c - tent_temp) * mix_fraction + (
+            led_heat_c_min + heater_c_min + cooler_c_min + dehum_heat_c_min + hum_cool_c_min
         ) * dt_min
 
         transpiration_g_m3_min = 0.32 if light_pct > 0.0 else 0.09
@@ -179,16 +189,9 @@ def run_simulation(
         tent_ah = max(
             2.0,
             tent_ah
-            + (
-                (lung_ah - tent_ah) * air_exchange_rate
-                + transpiration_g_m3_min
-                + hum_add
-                + dehum_remove
-            )
-            * dt_min,
+            + (lung_ah - tent_ah) * mix_fraction
+            + (transpiration_g_m3_min + hum_add + dehum_remove) * dt_min,
         )
-        # Keep helper import exercised for cooling-spike sanity
-        _ = estimate_rh_at_temperature_pct(tent_temp, 50.0, tent_temp)
         now += timedelta(seconds=step_seconds)
 
     return SimulationSummary(
@@ -228,6 +231,13 @@ def main(argv: list[str] | None = None) -> int:
         f"Stability={summary.final_stability_score}% "
         f"Status={ControllerStatus.OPTIMAL.value}:{summary.status_counts.get('optimal', 0)}"
     )
+    if summary.simultaneous_heat_and_cool_ticks > 0 or summary.simultaneous_hum_and_dehum_ticks > 0:
+        print(
+            f"ERROR: mutual-exclusion conflict detected "
+            f"(heat/cool={summary.simultaneous_heat_and_cool_ticks}, "
+            f"hum/dehum={summary.simultaneous_hum_and_dehum_ticks})"
+        )
+        return 1
     return 0
 
 

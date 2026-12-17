@@ -215,6 +215,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Multi-Tent Lung-Room Arbiter, WRG/ERV Physics, Irrigation Safety & Simulator Hardening (`R2` Review):**
+  - Enforced strict `P0 → P1 → P2` safety-interlock ordering in
+    `engine/irrigation.py` so `P0` max-pulse watchdog cutoffs and latched
+    `P0`/`P1` lockouts are never preempted or downgraded by `P2`
+    empty-reservoir/dry-run triggers (preserving `P0` override power through
+    exclusions and manual holds); added fail-safe valve closure on backward NTP
+    clock jumps mid-pulse, soak-window capping on backward jumps, zero-duration
+    pulse guards, non-finite (`NaN`/`inf`) telemetry/config sanitization,
+    consistent `P2` priority for running manual pulses, and non-latching
+    `ADVISOR` handling when the daily runtime budget is already exhausted.
+  - Fixed WRG/ERV deep-frost shutoff (`<= -5 °C`) in `engine/lung_demand.py` so
+    heat-exchanger icing protection applies regardless of whether the Lung Room
+    is above `lung_room_min_temp_c` (while preserving `P1` `room_mold_breach`
+    wall-condensation protection); escalated acute tent over-temperature
+    overrides (`high_temp_override` / `thermal_shutoff_active`) to `P1` in
+    `LungRoomDemand` (bypassing quiet hours and humidification ventilation
+    throttling); hardened `evaluate_ventilation_feasibility` against non-finite
+    inputs; narrowed `out_of_range_lung_room_mold_guard` to dry-tent reasons;
+    and counted active Lung-Room `ROOM_VENTILATION` boosts as assist during
+    status and `unmet_demand` reconciliation.
+  - Fixed priority inversion in `engine/arbiter.py`: `_deduplicate_commands` no
+    longer lets lower-priority `turn_on=True` commands override `P0`/`P1`
+    safety cutoffs on shared entities, idle moisture commands no longer inherit
+    unrelated `P1` leader priority, opposing thermal/moisture actuators receive
+    symmetric `P1` `mutual_exclusion_guard` shutoffs during `P1` interventions,
+    multi-tent ventilation boosts clamp each demand against its own quiet-hours
+    ceiling, and room temperature/dehumidifier targets clamp cleanly within
+    configured bounds.
+  - Hardened `tools/simulate_climate.py` to support `--phase curing` without
+    `KeyError`, preserve `0.0%` light levels, validate positive `hours` and
+    `step_seconds`, bound Euler mixing for large timesteps, pass `local_dt`,
+    and return exit code `1` on mutual-exclusion conflicts.
 - **Pure Climate & Photoperiod Engine Hardening (`R1` Review):**
   - Enforced the flowering dark-period light-leak guard across Standby
     inspection-light transitions by scheduling exact wakeup at `lights_off` and

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 
 from ..const import (
@@ -46,6 +47,7 @@ class LungDemandSignals:
     dehum_heat_blocked: bool
     cooling_saturated: bool
     drying_saturated: bool
+    high_temp_override: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,22 +67,33 @@ def _is_cold_outdoor_blocked(
     outdoor_feas: VentilationFeasibility | None,
     room_at_or_below_min_temp: bool,
 ) -> bool:
-    if not room_at_or_below_min_temp:
-        return False
     cfg = snapshot.config
     if cfg.lung_room_ventilation_recovery_type is VentilationRecoveryType.NONE:
-        return outdoor_feas is not None and outdoor_feas.can_cool_target
+        return (
+            room_at_or_below_min_temp and outdoor_feas is not None and outdoor_feas.can_cool_target
+        )
 
     outdoor_temp_c = snapshot.outdoor.temperature_c if snapshot.outdoor is not None else None
-    deep_frost = outdoor_temp_c is not None and outdoor_temp_c <= RECOVERY_FROST_SHUTOFF_TEMP_C
-    unheated_chill = (
+    # Deep-frost shutoff protects WRG/ERV heat exchangers from icing regardless of room temp.
+    # Acute P1 room_mold_breach still bypasses this in _select_desired_room_vent_pct so rooms
+    # without a dedicated dehumidifier retain wall-condensation/mold protection.
+    deep_frost = (
+        outdoor_temp_c is not None
+        and math.isfinite(outdoor_temp_c)
+        and outdoor_temp_c <= RECOVERY_FROST_SHUTOFF_TEMP_C
+    )
+    if deep_frost:
+        return True
+    if not room_at_or_below_min_temp:
+        return False
+    return (
         not cfg.lung_room_has_heater
         and lung_metrics is not None
         and outdoor_temp_c is not None
+        and math.isfinite(outdoor_temp_c)
         and outdoor_temp_c < lung_metrics.air_temp_c
         and lung_metrics.air_temp_c <= (cfg.lung_room_min_temp_c - RECOVERY_UNHEATED_CHILL_MARGIN_C)
     )
-    return deep_frost or unheated_chill
 
 
 def _select_desired_room_vent_pct(
@@ -194,8 +207,13 @@ def build_lung_room_demand(
     req_cool = signals.need_cooling and signals.cooling_saturated and not room_at_or_below_min_temp
     req_heat = signals.need_heating and not req_cool and not room_at_or_above_max_temp
 
-    # Prevent exhausting expensive humidifier moisture outdoors when outdoor air is drier
-    throttle_vent = req_hum and (outdoor_feas is None or outdoor_feas.can_dehumidify_target)
+    # Prevent exhausting expensive humidifier moisture outdoors when outdoor air is drier,
+    # unless an acute P1 high-temperature cooling override requires cool outdoor air.
+    throttle_vent = (
+        req_hum
+        and not (req_cool and signals.high_temp_override)
+        and (outdoor_feas is None or outdoor_feas.can_dehumidify_target)
+    )
     min_vent = max(0.0, min(100.0, cfg.min_room_ventilation_pct))
     max_vent = max(min_vent, min(100.0, cfg.max_room_ventilation_pct))
     in_room_quiet = cfg.lung_room_quiet_hours_enabled and is_time_in_window(
@@ -230,17 +248,20 @@ def build_lung_room_demand(
         if (
             room_mold_breach
             or signals.mold_risk
+            or (req_cool and signals.high_temp_override)
             or (req_dehum and targets.phase in (GrowthPhase.LATE_FLOWER, GrowthPhase.DRYING))
         )
         else PriorityTier.P3_AGRONOMIC_TARGET
     )
 
     temp_band = targets.day_temp_c if signals.is_lights_on else targets.night_temp_c
+    room_min_t = cfg.lung_room_min_temp_c
+    room_max_t = max(room_min_t, cfg.lung_room_max_temp_c)
     target_room_temp_c: float | None = None
     if req_cool:
-        target_room_temp_c = round(max(cfg.lung_room_min_temp_c, temp_band.low - 1.5), 1)
+        target_room_temp_c = round(min(room_max_t, max(room_min_t, temp_band.low - 1.5)), 1)
     elif req_heat:
-        target_room_temp_c = round(min(cfg.lung_room_max_temp_c, temp_band.midpoint), 1)
+        target_room_temp_c = round(min(room_max_t, max(room_min_t, temp_band.midpoint)), 1)
 
     target_room_rh_pct = (
         round(min(cfg.lung_room_max_rh_pct - 3.0, targets.target_rh_pct.midpoint), 1)
@@ -317,15 +338,32 @@ def reconcile_lung_room_assist(
     arb = assist.arbitration
     blocked_ids = assist.paused_actuator_ids | assist.unavailable_actuator_ids
     active_roles: set[ActuatorRole] = set()
+    vent_boost_assisted = False
     if not arb.all_standby and not arb.window_open_paused:
         for cmd in arb.commands:
             if cmd.turn_on and cmd.actuator_id not in blocked_ids:
                 active_roles.add(cmd.role)
+                if cmd.role is ActuatorRole.ROOM_VENTILATION and cmd.reason_key in (
+                    "arbiter_room_ventilation_boost",
+                    "arbiter_quiet_hours_cap",
+                ):
+                    vent_boost_assisted = True
 
+    demand = result.lung_room_demand
+    vent_requested_boost = (
+        demand is not None
+        and not demand.throttle_ventilation
+        and demand.desired_ventilation_pct is not None
+        and demand.desired_ventilation_pct > 0.0
+    )
     heat_assisted = ActuatorRole.HEATER in active_roles
-    cool_assisted = ActuatorRole.COOLER in active_roles
+    cool_assisted = ActuatorRole.COOLER in active_roles or (
+        vent_boost_assisted and vent_requested_boost and bool(demand and demand.request_cool)
+    )
     hum_assisted = ActuatorRole.HUMIDIFIER in active_roles
-    dehum_assisted = ActuatorRole.DEHUMIDIFIER in active_roles
+    dehum_assisted = ActuatorRole.DEHUMIDIFIER in active_roles or (
+        vent_boost_assisted and vent_requested_boost and bool(demand and demand.request_dehumidify)
+    )
 
     # Roll back this tick's unmet-demand increment for any axis actively assisted by the Lung Room
     prev_unmet = snapshot.counters.unmet_demand
@@ -425,8 +463,9 @@ def _resolve_lung_room_unassisted_reason(
     if target_id in assist.unavailable_actuator_ids:
         return "out_of_range_lung_room_actuator_unavailable"
     arb = assist.arbitration
-    if arb.status is LungRoomStatus.MOLD_GUARD or (
-        original_reason == "out_of_range_too_dry" and arb.status is LungRoomStatus.DEHUMIDIFYING
+    if original_reason == "out_of_range_too_dry" and arb.status in (
+        LungRoomStatus.MOLD_GUARD,
+        LungRoomStatus.DEHUMIDIFYING,
     ):
         return "out_of_range_lung_room_mold_guard"
     if any(

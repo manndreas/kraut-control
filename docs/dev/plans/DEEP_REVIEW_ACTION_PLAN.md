@@ -99,7 +99,7 @@ Für den Slice entsteht eine kompakte, durchnummerierte Finding-Liste (`R<n>-01`
 | Slice | Block | Schwerpunkt | Umfang (ca. Prod-LOC) | Risiko | Status | Findings / Commit |
 | :---: | :---: | --- | :---: | :---: | :---: | --- |
 | **R1** | 1 | Pure Engine Teil 1: Psychrometrie, Fusion, Profile, Photoperiode, Klima-Regler | ~4.825 | Hoch | Erledigt | 12/12 umgesetzt (`R1-01`–`R1-12`; `pre_dark_purge` bleibt unter Ruhezeit) |
-| **R2** | 1 | Pure Engine Teil 2: Lung-Room-Arbiter, WRG/ERV-Physik & Bewässerung | ~2.280 | Hoch | Offen | — |
+| **R2** | 1 | Pure Engine Teil 2: Lung-Room-Arbiter, WRG/ERV-Physik & Bewässerung | ~2.280 | Hoch | Erledigt | 10/10 umgesetzt (`R2-01`–`R2-10`; WRG/ERV-Tiefstfrost blockiert Normal-Entfeuchtung immer, `P1` `room_mold_breach` behält KWL-Schimmelschutz) |
 | **R3** | 1 | Hardware-Adapter, Composite-Geräte, Manual Override & KWL-Dispatch | ~3.445 | Hoch | Offen | — |
 | **R4** | 2 | Integration Lifecycle, Coordinator (6 Module), Telemetrie & Lung-Room Runtime | ~4.625 | Hoch | Offen | — |
 | **R5** | 2 | Config-/Options-/Subentry-Flows, `Store` & Migrationen | ~4.290 | Mittel | Offen | — |
@@ -343,6 +343,7 @@ Findings, die mehrere Slices gleichzeitig betreffen (z. B. ein gemeinsames Refac
 | ID | Herkunft | Beschreibung | Betroffene Slices | Priorität | Status |
 | :---: | :---: | --- | --- | :---: | :---: |
 | `XB-01` | `R1-01` | Im Coordinator `stored_state.inspection_light_until` sofort auf `None` zurücksetzen, sobald `dark_period_light_leak_guard` das Inspektionslicht beim Eintritt in die Dunkelphase abbricht (ergänzt den sofortigen Engine-Cutoff im Standby). | `R1`, `R4` | `P1` | Offen (für `R4`) |
+| `XB-02` | `R2` | In `coordinator/irrigation.py` (`rollover_daily_budget_if_needed`) prüfen, ob `LOCKED_DAILY_CAP` beim lokalen Mitternachts-Rollover bewusst gelatcht bleiben soll (manuelle Sicherheitsbestätigung) oder explizit dokumentiert/behandelt werden muss. | `R2`, `R4` | `P2` | Offen (für `R4`) |
 
 ---
 

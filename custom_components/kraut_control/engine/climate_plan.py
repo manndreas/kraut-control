@@ -895,6 +895,9 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
             dehum_heat_blocked=dehum_heat_blocked,
             cooling_saturated=needs.cooling_saturated,
             drying_saturated=needs.drying_saturated,
+            high_temp_override=(
+                needs.high_temp_override or ctx.light_decision.thermal_shutoff_active
+            ),
         ),
         ctx.safety_events,
     )

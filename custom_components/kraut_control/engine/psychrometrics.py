@@ -279,6 +279,22 @@ def evaluate_ventilation_feasibility(
     effective supply air (``T_eff``, ``AH_eff``) is used and passive summer cooling is
     disabled because the heat exchanger pre-warms cool outdoor air with exhaust air.
     """
+    if not all(
+        math.isfinite(v) for v in (source_temp_c, source_rh_pct, target_temp_c, target_rh_pct)
+    ):
+        return VentilationFeasibility(
+            source_zone=source_zone,
+            target_zone=target_zone,
+            temp_delta_c=0.0,
+            absolute_humidity_delta_g_m3=0.0,
+            can_cool_target=False,
+            can_heat_target=False,
+            can_dehumidify_target=False,
+            can_humidify_target=False,
+            cooling_authority_exhausted=True,
+            drying_authority_exhausted=True,
+        )
+
     source_ah = absolute_humidity_g_m3(source_temp_c, source_rh_pct)
     target_ah = absolute_humidity_g_m3(target_temp_c, target_rh_pct)
     eta_t, eta_h = recovery_efficiencies(recovery_type)

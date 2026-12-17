@@ -1545,3 +1545,17 @@ def test_r1_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion()
     exh_purge = next(c for c in quiet_purge.commands if c.role is ActuatorRole.EXHAUST_FAN)
     assert exh_purge.reason_key == "pre_dark_purge"
     assert exh_purge.level_pct == pytest.approx(40.0)
+
+
+def test_r2_simulator_curing_phase_step_guards_and_cli() -> None:
+    """Verify R2-09: simulator handles CURING phase without KeyError and validates inputs."""
+    curing_summary = run_simulation(phase=GrowthPhase.CURING, hours=2, step_seconds=300)
+    assert curing_summary.steps > 0
+    assert curing_summary.simultaneous_heat_and_cool_ticks == 0
+    assert curing_summary.simultaneous_hum_and_dehum_ticks == 0
+    assert sim_main(["--phase", "curing", "--hours", "1"]) == 0
+
+    with pytest.raises(ValueError, match="step_seconds"):
+        run_simulation(hours=1, step_seconds=0)
+    with pytest.raises(ValueError, match="hours"):
+        run_simulation(hours=0, step_seconds=60)

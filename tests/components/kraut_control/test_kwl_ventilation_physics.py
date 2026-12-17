@@ -213,7 +213,8 @@ def test_controller_wrg_winter_drying_and_frost_and_summer_cooling() -> None:
     # With WRG (88% heat recovery), 0 °C dry outdoor air safely dries the room!
     assert res_wrg.lung_room_demand.desired_ventilation_pct == 75.0
 
-    # 2) Deep frost (-8 °C outdoor) blocks WRG even with heat recovery
+    # 2) Deep frost (-8 °C outdoor) blocks WRG even with heat recovery — both at min_temp and
+    # in a normally heated room (21 °C > 18 °C min_temp, R2-03)!
     res_frost = evaluate_tick(
         _make_lung_tick(
             outdoor_temp=-8.0,
@@ -224,6 +225,54 @@ def test_controller_wrg_winter_drying_and_frost_and_summer_cooling() -> None:
     )
     assert res_frost.lung_room_demand is not None
     assert res_frost.lung_room_demand.desired_ventilation_pct is None
+
+    res_frost_warm_room = evaluate_tick(
+        _make_lung_tick(
+            room_temp=21.0,
+            min_room_temp=18.0,
+            outdoor_temp=-10.0,
+            recovery_type=VentilationRecoveryType.HEAT_RECOVERY,
+            has_heater=True,
+        ),
+        growbox_id="box1",
+    )
+    assert res_frost_warm_room.lung_room_demand is not None
+    assert res_frost_warm_room.lung_room_demand.request_dehumidify is True
+    assert res_frost_warm_room.lung_room_demand.desired_ventilation_pct is None
+
+    # Acute P1 room_mold_breach (72% RH) still permits 100% KWL boost during frost so rooms
+    # without a dedicated dehumidifier keep condensation/mold protection.
+    res_frost_mold = evaluate_tick(
+        _make_lung_tick(
+            room_temp=21.0,
+            room_rh=72.0,
+            min_room_temp=18.0,
+            outdoor_temp=-10.0,
+            recovery_type=VentilationRecoveryType.HEAT_RECOVERY,
+            has_heater=True,
+        ),
+        growbox_id="box1",
+    )
+    assert res_frost_mold.lung_room_demand is not None
+    assert res_frost_mold.lung_room_demand.room_mold_breach is True
+    assert res_frost_mold.lung_room_demand.desired_ventilation_pct == 100.0
+
+    # R2-07: Non-finite inputs to evaluate_ventilation_feasibility fail closed safely
+    import math
+
+    nan_feas = evaluate_ventilation_feasibility(
+        source_zone=ZoneKind.OUTDOOR,
+        source_temp_c=math.nan,
+        source_rh_pct=50.0,
+        target_zone=ZoneKind.LUNG_ROOM,
+        target_temp_c=21.0,
+        target_rh_pct=55.0,
+        recovery_type=VentilationRecoveryType.HEAT_RECOVERY,
+    )
+    assert nan_feas.can_cool_target is False
+    assert nan_feas.can_dehumidify_target is False
+    assert nan_feas.cooling_authority_exhausted is True
+    assert nan_feas.drying_authority_exhausted is True
 
     # 3) Room already chilled 2 °C below min_temp (16.0 °C vs 18.0 °C) at +2 °C outdoor:
     # blocked without heater, allowed when room heater compensates minimal ventilation loss
