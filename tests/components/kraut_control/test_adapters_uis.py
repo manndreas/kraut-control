@@ -807,3 +807,265 @@ async def test_uis_german_suffixes_port_matching_and_exponential_backoff(
     assert (await sw_custom.async_apply(cmd_p3_on, now_utc=now)).reason == "service_call_failed"
     clock[0] += 1.0
     assert (await sw_custom.async_apply(cmd_p3_on, now_utc=now)).reason == "dispatch_backoff"
+
+
+async def test_r3_uis_cutoff_resilience_backoff_overflow_rate_limit_and_factory(
+    hass: HomeAssistant,
+) -> None:
+    """Verify R3-01, R3-02, R3-06, and R3-09 (UIS cutoff, backoff overflow, effective OFF, factory)."""
+    from homeassistant.exceptions import HomeAssistantError
+    from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.adapters import (
+        AdapterWriteResult,
+        NumberActuatorAdapter,
+        SwitchedDimmerAdapter,
+    )
+    from custom_components.kraut_control.const import (
+        CONF_CIRCULATION_FANS,
+        CONF_EXHAUST_FAN,
+        CONF_GROW_LIGHT_POWER_SWITCH,
+    )
+
+    now = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
+    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
+
+    # R3-01a: UIS P0 cutoff still zeros number.set_value even if select.select_option fails
+    number_calls: list[ServiceCall] = []
+
+    async def _fail_select(_call: ServiceCall) -> None:
+        raise HomeAssistantError("select offline")
+
+    async def _ok_number(call: ServiceCall) -> None:
+        number_calls.append(call)
+
+    hass.services.async_register("select", "select_option", _fail_select)
+    hass.services.async_register("number", "set_value", _ok_number)
+    hass.states.async_set("number.uis_p0_light", "8", {"min": 0, "max": 10})
+    hass.states.async_set(
+        "select.uis_p0_light_mode",
+        "Schedule",
+        {"options": ["Off", "On", "Schedule"]},
+    )
+    uis_p0 = AcInfinityUisAdapter(
+        hass,
+        actuator_id="number.uis_p0_light",
+        role=ActuatorRole.GROW_LIGHT,
+        speed_number_entity_id="number.uis_p0_light",
+        mode_select_entity_id="select.uis_p0_light_mode",
+        write_guard=no_guard,
+    )
+    res_p0 = await uis_p0.async_apply(
+        ActuatorCommand(
+            "number.uis_p0_light",
+            ActuatorRole.GROW_LIGHT,
+            False,
+            level_pct=0.0,
+            priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+            reason_key="critical_over_temperature",
+        ),
+        now_utc=now,
+    )
+    assert res_p0.dispatched is True
+    assert len(number_calls) == 1
+    assert number_calls[0].data == {"entity_id": "number.uis_p0_light", "value": 0}
+
+    # If BOTH select and number fail, error propagates cleanly
+    async def _fail_number(_call: ServiceCall) -> None:
+        raise HomeAssistantError("number offline")
+
+    hass.services.async_register("number", "set_value", _fail_number)
+    res_both_fail = await uis_p0.async_apply(
+        ActuatorCommand(
+            "number.uis_p0_light",
+            ActuatorRole.GROW_LIGHT,
+            False,
+            level_pct=0.0,
+            priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+        ),
+        now_utc=now,
+    )
+    assert res_both_fail.failed is True
+    assert res_both_fail.reason == "service_call_failed"
+
+    # R3-01b: UIS _read_hardware_state respects non-zero min_level
+    hass.states.async_set("number.uis_min1", "1", {"min": 1, "max": 10})
+    uis_min1 = AcInfinityUisAdapter(
+        hass,
+        actuator_id="number.uis_min1",
+        role=ActuatorRole.EXHAUST_FAN,
+        speed_number_entity_id="number.uis_min1",
+        write_guard=no_guard,
+    )
+    snap_min1 = uis_min1.read_snapshot(now_utc=now)
+    assert snap_min1.is_on is False
+    assert snap_min1.level_pct == 0.0
+
+    # R3-02: Backoff exponent never overflows even after >1024 consecutive failures
+    clock = [100.0]
+    hass.states.async_set("switch.long_outage", "off")
+    sw_outage = SwitchActuatorAdapter(
+        hass,
+        actuator_id="switch.long_outage",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="switch.long_outage",
+        write_guard=WriteGuardConfig(min_command_interval_s=15.0),
+        monotonic_fn=lambda: clock[0],
+    )
+    cmd_on = ActuatorCommand("switch.long_outage", ActuatorRole.EXHAUST_FAN, True)
+    sw_outage._consecutive_dispatch_failures = 2000
+    sw_outage._last_failed_monotonic = 90.0
+    sw_outage._last_failed_command = cmd_on
+    res_overflow = await sw_outage.async_apply(cmd_on, now_utc=now)
+    assert res_overflow.reason == "dispatch_backoff"
+    assert res_overflow.failed is True
+
+    # R3-06a: (turn_on=True, level_pct=50) -> (turn_on=True, level_pct=0) bypasses rate-limit & backoff
+    num_calls: list[ServiceCall] = []
+    fail_num = {"flag": False}
+
+    async def _rec_num(call: ServiceCall) -> None:
+        if fail_num["flag"]:
+            raise HomeAssistantError("temp error")
+        num_calls.append(call)
+
+    hass.services.async_register("number", "set_value", _rec_num)
+    hass.states.async_set("number.ec_rate", "20", {"min": 0, "max": 100, "step": 1})
+    num_ad = NumberActuatorAdapter(
+        hass,
+        actuator_id="number.ec_rate",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="number.ec_rate",
+        write_guard=WriteGuardConfig(min_command_interval_s=30.0),
+        monotonic_fn=lambda: clock[0],
+    )
+    r_on = await num_ad.async_apply(
+        ActuatorCommand("number.ec_rate", ActuatorRole.EXHAUST_FAN, True, level_pct=50.0),
+        now_utc=now,
+    )
+    assert r_on.dispatched is True
+    hass.states.async_set("number.ec_rate", "50", {"min": 0, "max": 100, "step": 1})
+    clock[0] += 5.0  # Inside 30s min_command_interval_s!
+    r_eff_off = await num_ad.async_apply(
+        ActuatorCommand("number.ec_rate", ActuatorRole.EXHAUST_FAN, True, level_pct=0.0),
+        now_utc=now,
+    )
+    assert r_eff_off.dispatched is True
+    assert num_calls[-1].data["value"] == 0.0
+
+    # Also bypasses backoff when transitioning from failed (True, 50) to (True, 0)
+    hass.states.async_set("number.ec_rate", "50", {"min": 0, "max": 100, "step": 1})
+    clock[0] += 40.0
+    fail_num["flag"] = True
+    r_fail = await num_ad.async_apply(
+        ActuatorCommand("number.ec_rate", ActuatorRole.EXHAUST_FAN, True, level_pct=80.0),
+        now_utc=now,
+    )
+    assert r_fail.failed is True
+    fail_num["flag"] = False
+    clock[0] += 2.0  # Inside 30s backoff!
+    r_bypass = await num_ad.async_apply(
+        ActuatorCommand("number.ec_rate", ActuatorRole.EXHAUST_FAN, True, level_pct=0.0),
+        now_utc=now,
+    )
+    assert r_bypass.dispatched is True
+    assert num_calls[-1].data["value"] == 0.0
+
+    # R3-06b: _new_context reuses the same Context within one dispatch even without before_dispatch
+    hass.states.async_set("number.ec_rate", "0", {"min": 0, "max": 100, "step": 1})
+    recorded_ctxs: list[str] = []
+
+    class _TwoCallAdapter(NumberActuatorAdapter):
+        async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
+            c1 = self._new_context()
+            c2 = self._new_context()
+            recorded_ctxs.extend([c1.id, c2.id])
+            return await super()._async_dispatch_command(command)
+
+    two_ad = _TwoCallAdapter(
+        hass,
+        actuator_id="number.ec_rate",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="number.ec_rate",
+        write_guard=no_guard,
+    )
+    await two_ad.async_apply(
+        ActuatorCommand("number.ec_rate", ActuatorRole.EXHAUST_FAN, True, level_pct=50.0),
+        now_utc=now,
+    )
+    assert len(recorded_ctxs) == 2
+    assert recorded_ctxs[0] == recorded_ctxs[1]
+
+    # R3-09b: UIS grow light behind power switch wraps AcInfinityUisAdapter & respects mode conflict
+    sw_calls = register_recording_services(
+        hass,
+        {
+            "switch": ("turn_on", "turn_off"),
+            "select": ("select_option",),
+            "number": ("set_value",),
+        },
+    )
+    ext_entry = MockConfigEntry(domain="ac_infinity", title="UIS Light Hub")
+    ext_entry.add_to_hass(hass)
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+    dev_uis = dev_reg.async_get_or_create(
+        config_entry_id=ext_entry.entry_id,
+        identifiers={("ac_infinity", "uis_switched_light")},
+        name="UIS Light Port",
+    )
+    ent_reg.async_get_or_create(
+        "number",
+        "ac_infinity",
+        "uis_sw_spd",
+        suggested_object_id="uis_bar_on_power",
+        device_id=dev_uis.id,
+    )
+    ent_reg.async_get_or_create(
+        "select",
+        "ac_infinity",
+        "uis_sw_mod",
+        suggested_object_id="uis_bar_active_mode",
+        device_id=dev_uis.id,
+    )
+    hass.states.async_set("switch.uis_bar_relay", "off")
+    hass.states.async_set("number.uis_bar_on_power", "0", {"min": 0, "max": 10})
+    hass.states.async_set(
+        "select.uis_bar_active_mode",
+        "Schedule",
+        {"options": ["Off", "On", "Auto", "Schedule"]},
+    )
+
+    built_sw = build_tent_adapters(
+        hass,
+        data={
+            CONF_GROW_LIGHT: "number.uis_bar_on_power",
+            CONF_GROW_LIGHT_POWER_SWITCH: "switch.uis_bar_relay",
+            CONF_EXHAUST_FAN: "fan.shared_exh",
+            CONF_CIRCULATION_FANS: ["fan.circ_dup", "fan.circ_dup", "fan.shared_exh"],
+        },
+        options={},
+        override_tracker=ManualOverrideTracker(hass),
+    )
+    sw_light = built_sw["number.uis_bar_on_power"]
+    assert isinstance(sw_light, SwitchedDimmerAdapter)
+    assert sw_light.has_controller_mode_conflict() is True
+    assert sw_light.mode_entity_id == "select.uis_bar_active_mode"
+    assert "select.uis_bar_active_mode" in sw_light.watched_entity_ids
+
+    # P3 ON must abort on mode conflict BEFORE turning on the mains relay!
+    res_conflict = await sw_light.async_apply(
+        ActuatorCommand("number.uis_bar_on_power", ActuatorRole.GROW_LIGHT, True, level_pct=60.0),
+        now_utc=now,
+    )
+    assert res_conflict.mode_conflict is True
+    assert res_conflict.dispatched is False
+    assert sw_calls == []
+
+    # R3-09c: duplicate circ_ids deduplicated & exhaust_id NOT overwritten by circ fan collision
+    assert built_sw["fan.shared_exh"].role is ActuatorRole.EXHAUST_FAN
+    assert "circulation_fan:fan.shared_exh" in built_sw
+    assert built_sw["circulation_fan:fan.shared_exh"].role is ActuatorRole.CIRCULATION_FAN
+    assert list(built_sw).count("fan.circ_dup") == 1

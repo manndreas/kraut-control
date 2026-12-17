@@ -91,6 +91,7 @@ class HardwareAdapter(ABC):
         self._last_failed_monotonic: float | None = None
         self._last_failed_command: ActuatorCommand | None = None
         self._active_dispatch_context: Context | None = None
+        self._in_dispatch: bool = False
         self._pending_before_dispatch: Callable[[Context], None] | None = None
 
         if self._override_tracker is not None:
@@ -173,8 +174,9 @@ class HardwareAdapter(ABC):
         before_dispatch: Callable[[Context], None] | None = None,
     ) -> AdapterWriteResult:
         """Apply ``command`` while enforcing exclusions, manual holds, safety overrides, and coalescing."""
+        effective_on = _command_is_effective_on(command)
         is_p0_cutoff = (
-            command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and not command.turn_on
+            command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and not effective_on
         )
         if (
             not is_p0_cutoff
@@ -216,14 +218,14 @@ class HardwareAdapter(ABC):
             and self._last_failed_command is not None
             and (base_backoff_s := self._effective_failure_backoff_base_s()) > 0.0
         ):
+            shift = min(16, self._consecutive_dispatch_failures - 1)
             backoff_s = min(
                 self._write_guard.failure_backoff_max_s,
-                base_backoff_s * (2 ** (self._consecutive_dispatch_failures - 1)),
+                base_backoff_s * (2**shift),
             )
-            bypass_backoff = (
-                command.turn_on != self._last_failed_command.turn_on
-                or command.priority.outranks_or_equals(PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD)
-            )
+            bypass_backoff = effective_on != _command_is_effective_on(
+                self._last_failed_command
+            ) or command.priority.outranks_or_equals(PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD)
             if not bypass_backoff and (now_mono - self._last_failed_monotonic) < backoff_s:
                 return AdapterWriteResult(
                     dispatched=False,
@@ -244,7 +246,7 @@ class HardwareAdapter(ABC):
             and not is_mode_or_priority_shift
             and self._last_write_monotonic is not None
             and self._last_applied_command is not None
-            and self._last_applied_command.turn_on == command.turn_on
+            and _command_is_effective_on(self._last_applied_command) == effective_on
             and (now_mono - self._last_write_monotonic) < self._write_guard.min_command_interval_s
         ):
             return AdapterWriteResult(
@@ -254,6 +256,7 @@ class HardwareAdapter(ABC):
             )
 
         self._active_dispatch_context = None
+        self._in_dispatch = True
         self._pending_before_dispatch = before_dispatch
         try:
             async with asyncio.timeout(DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS):
@@ -289,6 +292,7 @@ class HardwareAdapter(ABC):
             )
         finally:
             self._active_dispatch_context = None
+            self._in_dispatch = False
             self._pending_before_dispatch = None
         if result.dispatched:
             self._last_write_monotonic = now_mono
@@ -313,28 +317,35 @@ class HardwareAdapter(ABC):
         self._last_failed_monotonic = None
         self._last_failed_command = None
 
-    def _new_context(self, *, expected_state: str | tuple[str, ...] | None = None) -> Context:
+    def _new_context(
+        self,
+        *,
+        expected_state: str | tuple[str, ...] | None = None,
+        entity_ids: tuple[str, ...] | None = None,
+    ) -> Context:
         """Create (or reuse within one dispatch) a tracked Home Assistant service call context."""
+        targets = self.watched_entity_ids if entity_ids is None else entity_ids
         if self._active_dispatch_context is not None:
             if self._override_tracker is not None:
                 self._override_tracker.register_echo_window(
-                    self.watched_entity_ids,
+                    targets,
                     expected_state=expected_state,
                 )
             return self._active_dispatch_context
 
         if self._override_tracker is not None:
             ctx = self._override_tracker.create_command_context(
-                self.watched_entity_ids,
+                targets,
                 expected_state=expected_state,
             )
         else:
             ctx = Context()
 
+        if self._in_dispatch:
+            self._active_dispatch_context = ctx
         if self._pending_before_dispatch is not None:
             hook = self._pending_before_dispatch
             self._pending_before_dispatch = None
-            self._active_dispatch_context = ctx
             hook(ctx)
         return ctx
 
@@ -381,3 +392,14 @@ class HardwareAdapter(ABC):
         elif unit == "mw":
             watts /= 1000.0
         return round(watts, 2)
+
+
+def _command_is_effective_on(command: ActuatorCommand) -> bool:
+    """Return False when ``command`` turns off or explicitly requests ``<= 0%``."""
+    if not command.turn_on:
+        return False
+    return not (
+        command.level_pct is not None
+        and math.isfinite(command.level_pct)
+        and command.level_pct <= 0.0
+    )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping
@@ -25,6 +26,7 @@ from ..const import (
 )
 
 _MAX_TRACKED_CONTEXT_IDS = 256
+_MAX_HOLD_MINUTES = 525_600.0
 _CONTROL_ATTRIBUTES = (
     "brightness",
     "percentage",
@@ -58,13 +60,14 @@ class StartupGraceTracker:
         monotonic_fn: Callable[[], float] = time.monotonic,
     ) -> None:
         self._hass = hass
-        self._grace_seconds = max(0.0, grace_seconds)
+        self._grace_seconds = _sanitize_duration(grace_seconds)
         self._monotonic = monotonic_fn
         self._started_monotonic: float | None = None
         self._unsub_started: CALLBACK_TYPE | None = None
 
     def async_start(self) -> None:
         """Start tracking Home Assistant startup or entry-reload stabilization."""
+        self.async_stop()
         if self._hass.is_running:
             self._started_monotonic = self._monotonic()
             return
@@ -108,9 +111,9 @@ class ManualOverrideTracker:
         monotonic_fn: Callable[[], float] = time.monotonic,
     ) -> None:
         self._hass = hass
-        self._hold_minutes = max(0.0, hold_minutes)
-        self._echo_suppression_s = max(0.0, echo_suppression_seconds)
-        self._settle_seconds = max(0.0, settle_seconds)
+        self._hold_minutes = _sanitize_duration(hold_minutes, maximum=_MAX_HOLD_MINUTES)
+        self._echo_suppression_s = _sanitize_duration(echo_suppression_seconds)
+        self._settle_seconds = _sanitize_duration(settle_seconds)
         self._startup_grace = startup_grace
         self._on_hold_changed = on_hold_changed
         self._monotonic = monotonic_fn
@@ -142,7 +145,7 @@ class ManualOverrideTracker:
 
     def set_hold_minutes(self, hold_minutes: float) -> None:
         """Update the manual hold duration for subsequent overrides."""
-        self._hold_minutes = max(0.0, hold_minutes)
+        self._hold_minutes = _sanitize_duration(hold_minutes, maximum=_MAX_HOLD_MINUTES)
 
     def register_actuator(
         self,
@@ -400,10 +403,30 @@ class ManualOverrideTracker:
             self._on_hold_changed()
 
 
+def _sanitize_duration(value: float, *, maximum: float | None = None) -> float:
+    if not math.isfinite(value):
+        return 0.0
+    clamped = max(0.0, float(value))
+    return min(clamped, maximum) if maximum is not None else clamped
+
+
+def _attr_equal(old_val: Any, new_val: Any) -> bool:
+    if (
+        isinstance(old_val, float)
+        and isinstance(new_val, float)
+        and math.isnan(old_val)
+        and math.isnan(new_val)
+    ):
+        return True
+    return bool(old_val == new_val)
+
+
 def _control_state_changed(old_state: State, new_state: State) -> bool:
     """Return True only if primary state or control setpoints changed (ignoring power noise)."""
     if old_state.state != new_state.state:
         return True
     old_attrs = old_state.attributes
     new_attrs = new_state.attributes
-    return any(old_attrs.get(attr) != new_attrs.get(attr) for attr in _CONTROL_ATTRIBUTES)
+    return any(
+        not _attr_equal(old_attrs.get(attr), new_attrs.get(attr)) for attr in _CONTROL_ATTRIBUTES
+    )

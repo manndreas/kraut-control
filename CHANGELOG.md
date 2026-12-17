@@ -215,6 +215,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Hardware Adapter, Composite Device, KWL & Manual-Override Hardening (`R3` Review):**
+  - Made `AcInfinityUisAdapter` shutoffs resilient (`P0` thermal light cutoff and
+    regular OFF): even when `select.select_option("Off")` fails or times out,
+    `number.set_value(min_level)` still executes so the port is zeroed instead of
+    staying lit/running; also aligned `_read_hardware_state` scaling with non-zero
+    `min` bounds.
+  - Prevented uncaught `OverflowError` in `HardwareAdapter` exponential dispatch
+    backoff during prolonged outages (`> 1024` consecutive failures) by capping
+    the shift exponent, recognized effective OFF (`turn_on=True, level_pct <= 0`)
+    as a direction flip bypassing both rate-limiting and failure backoff, and
+    reused one dispatch `Context` consistently inside `async_apply` even when no
+    `before_dispatch` hook is provided.
+  - Prevented `NumberActuatorAdapter` and `RoomVentilationAdapter` (`number.*`)
+    from quantizing positive `turn_on=True` levels (such as `10%` on a `0..4`
+    KWL or `4%` on a `0..10` EC fan) down to `min_v` (`0` = OFF); respected
+    `climate.*` `target_temp_step` (`max(0.25, step / 2.0)`) to eliminate 30-second
+    write spam and false manual holds on `0.5 °C`/`1.0 °C` TRVs and °F thermostats;
+    and sanitized non-finite (`NaN`/`inf`) `level_pct` values across all adapters.
+  - Hardened `RoomVentilationAdapter` for asymmetric supply/extract KWL pairs:
+    restoring transient snapshots now preserves `secondary_level_pct` and active
+    `turn_on` (preventing false manual holds on `0% / 10%` or `20% / 30%` states),
+    validates numeric snapshots before firing `before_dispatch`, clamps restored
+    sub-1% fan speeds to `1%`, passes the resolved standby baseline percentage to
+    paired `SET_SPEED` extract fans, reflects extract-only operation in
+    `_read_hardware_state`, and clears failure-backoff counters on successful
+    restore or standby release.
+  - Scoped `SwitchedDimmerAdapter` echo suppression (`expected_state=STATE_ON/OFF`)
+    to its mains power switch so `number.*`/`select.*` dimmers no longer trigger
+    false manual holds; preserved AC Infinity UIS mode-conflict protection for
+    UIS grow lights behind a power switch; added case-insensitive `preset_mode`
+    matching on `SelectActuatorAdapter`; deduplicated `circulation_fans` without
+    overwriting `exhaust_fan`/`grow_light` keys in `build_tent_adapters`; and
+    fixed `StartupGraceTracker` listener re-start cleanup plus `NaN` attribute
+    equality and non-finite duration guards in `ManualOverrideTracker`.
 - **Multi-Tent Lung-Room Arbiter, WRG/ERV Physics, Irrigation Safety & Simulator Hardening (`R2` Review):**
   - Enforced strict `P0 → P1 → P2` safety-interlock ordering in
     `engine/irrigation.py` so `P0` max-pulse watchdog cutoffs and latched

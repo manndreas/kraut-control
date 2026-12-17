@@ -25,6 +25,7 @@ from .room_ventilation import (
     RoomVentilationAdapter,
     RoomVentilationSnapshot,
     _attr_float,
+    _finite_num,
 )
 
 __all__ = [
@@ -108,8 +109,12 @@ class AcInfinityUisAdapter(HardwareAdapter):
         if not math.isfinite(raw_level):
             return False, None, None
 
-        max_level = max(1.0, _attr_float(speed_state, "max", 10.0))
-        pct = round(min(100.0, max(0.0, (raw_level / max_level) * 100.0)), 1)
+        min_level = max(0.0, _attr_float(speed_state, "min", 0.0))
+        max_level = max(min_level + 1.0, _attr_float(speed_state, "max", 10.0))
+        pct = round(
+            min(100.0, max(0.0, ((raw_level - min_level) / (max_level - min_level)) * 100.0)),
+            1,
+        )
 
         if self._mode_entity_id is not None:
             mode_state = self._hass.states.get(self._mode_entity_id)
@@ -147,31 +152,35 @@ class AcInfinityUisAdapter(HardwareAdapter):
             return False
 
         min_level = max(0.0, _attr_float(speed_state, "min", 0.0))
-        max_level = max(1.0, _attr_float(speed_state, "max", 10.0))
+        max_level = max(min_level + 1.0, _attr_float(speed_state, "max", 10.0))
         mode_state = (
             self._hass.states.get(self._mode_entity_id)
             if self._mode_entity_id is not None
             else None
         )
+        level = _finite_num(command.level_pct)
 
-        if not command.turn_on or (command.level_pct is not None and command.level_pct <= 0.0):
+        if not command.turn_on or (level is not None and level <= 0.0):
             mode_ok = mode_state is None or (
                 mode_state.state.strip().lower() == self._off_mode_option.lower()
             )
             return mode_ok and round(raw_level) == round(min_level)
 
-        raw_pct = 100.0 if command.level_pct is None else min(100.0, max(1.0, command.level_pct))
+        raw_pct = 100.0 if level is None else min(100.0, max(1.0, level))
         pct = max(self._min_dim_percent, raw_pct)
-        step_level = max(1, min(round(max_level), round((pct / 100.0) * max_level)))
+        step_level = max(
+            round(min_level) + 1,
+            min(round(max_level), round(min_level + (pct / 100.0) * (max_level - min_level))),
+        )
         mode_ok = mode_state is None or (
             mode_state.state.strip().lower() == self._on_mode_option.lower()
         )
         return mode_ok and round(raw_level) == step_level
 
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
-        is_p0_cutoff = (
-            command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and not command.turn_on
-        )
+        level = _finite_num(command.level_pct)
+        want_off = not command.turn_on or (level is not None and level <= 0.0)
+        is_p0_cutoff = command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and want_off
         if (
             self.has_controller_mode_conflict()
             and not self._auto_takeover_mode
@@ -185,20 +194,24 @@ class AcInfinityUisAdapter(HardwareAdapter):
 
         speed_state = self._hass.states.get(self._speed_entity_id)
         min_level = max(0.0, _attr_float(speed_state, "min", 0.0))
-        max_level = max(1.0, _attr_float(speed_state, "max", 10.0))
+        max_level = max(min_level + 1.0, _attr_float(speed_state, "max", 10.0))
 
-        if not command.turn_on or (command.level_pct is not None and command.level_pct <= 0.0):
+        if want_off:
             ctx = self._new_context()
+            mode_err: Exception | None = None
             if self._mode_entity_id is not None:
                 mode_state = self._hass.states.get(self._mode_entity_id)
                 off_opt = self._resolve_mode_option(mode_state, self._off_mode_option)
-                await self._hass.services.async_call(
-                    "select",
-                    "select_option",
-                    {ATTR_ENTITY_ID: self._mode_entity_id, "option": off_opt},
-                    blocking=True,
-                    context=ctx,
-                )
+                try:
+                    await self._hass.services.async_call(
+                        "select",
+                        "select_option",
+                        {ATTR_ENTITY_ID: self._mode_entity_id, "option": off_opt},
+                        blocking=True,
+                        context=ctx,
+                    )
+                except (HomeAssistantError, TimeoutError, ServiceNotFound) as err:
+                    mode_err = err
             await self._hass.services.async_call(
                 "number",
                 "set_value",
@@ -206,11 +219,22 @@ class AcInfinityUisAdapter(HardwareAdapter):
                 blocking=True,
                 context=ctx,
             )
+            if mode_err is not None:
+                _LOGGER.warning(
+                    "UIS mode select off failed for %s (%s), but speed %s was set to %s",
+                    self._actuator_id,
+                    mode_err,
+                    self._speed_entity_id,
+                    round(min_level),
+                )
             return AdapterWriteResult(dispatched=True)
 
-        raw_pct = 100.0 if command.level_pct is None else min(100.0, max(1.0, command.level_pct))
+        raw_pct = 100.0 if level is None else min(100.0, max(1.0, level))
         pct = max(self._min_dim_percent, raw_pct)
-        step_level = max(1, min(round(max_level), round((pct / 100.0) * max_level)))
+        step_level = max(
+            round(min_level) + 1,
+            min(round(max_level), round(min_level + (pct / 100.0) * (max_level - min_level))),
+        )
         ctx = self._new_context()
 
         if self._mode_entity_id is not None:
@@ -263,6 +287,19 @@ class SwitchedDimmerAdapter(HardwareAdapter):
     def watched_entity_ids(self) -> tuple[str, ...]:
         return (self._power_switch_entity_id, *self._dimmer_adapter.watched_entity_ids)
 
+    @property
+    def mode_entity_id(self) -> str | None:
+        """Return the inner UIS controller mode select entity ID when present."""
+        if isinstance(self._dimmer_adapter, AcInfinityUisAdapter):
+            return self._dimmer_adapter.mode_entity_id
+        return None
+
+    def has_controller_mode_conflict(self) -> bool:
+        """Delegate UIS autonomous-mode conflict detection to the inner dimmer adapter."""
+        if isinstance(self._dimmer_adapter, AcInfinityUisAdapter):
+            return self._dimmer_adapter.has_controller_mode_conflict()
+        return False
+
     def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
         sw_state = self._hass.states.get(self._power_switch_entity_id)
         if sw_state is None or sw_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
@@ -276,9 +313,8 @@ class SwitchedDimmerAdapter(HardwareAdapter):
         sw_state = self._hass.states.get(self._power_switch_entity_id)
         if sw_state is None or sw_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
             return False
-        want_off = not command.turn_on or (
-            command.level_pct is not None and command.level_pct <= 0.0
-        )
+        level = _finite_num(command.level_pct)
+        want_off = not command.turn_on or (level is not None and level <= 0.0)
         if want_off:
             return sw_state.state != STATE_ON
         if sw_state.state != STATE_ON:
@@ -286,10 +322,29 @@ class SwitchedDimmerAdapter(HardwareAdapter):
         return self._dimmer_adapter._is_already_converged(command)
 
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
-        want_off = not command.turn_on or (
-            command.level_pct is not None and command.level_pct <= 0.0
+        level = _finite_num(command.level_pct)
+        want_off = not command.turn_on or (level is not None and level <= 0.0)
+        is_p0_cutoff = command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and want_off
+        if (
+            isinstance(self._dimmer_adapter, AcInfinityUisAdapter)
+            and self._dimmer_adapter.has_controller_mode_conflict()
+            and not self._dimmer_adapter._auto_takeover_mode
+            and not is_p0_cutoff
+        ):
+            return AdapterWriteResult(
+                dispatched=False,
+                mode_conflict=True,
+                reason="ac_infinity_autonomous_mode_conflict",
+            )
+        ctx = self._new_context(
+            expected_state=STATE_OFF if want_off else STATE_ON,
+            entity_ids=(self._power_switch_entity_id,),
         )
-        ctx = self._new_context(expected_state=STATE_OFF if want_off else STATE_ON)
+        if self._override_tracker is not None:
+            self._override_tracker.register_echo_window(
+                self._dimmer_adapter.watched_entity_ids,
+                expected_state=None,
+            )
         self._dimmer_adapter._active_dispatch_context = ctx
         try:
             if want_off:

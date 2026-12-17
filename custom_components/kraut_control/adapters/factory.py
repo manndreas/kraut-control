@@ -316,7 +316,7 @@ def _build_grow_light_adapter(
         and light_power_switch != light_id
         and not light_id.startswith("switch.")
     ):
-        inner_dimmer = create_entity_adapter(
+        inner_dimmer = _create_tent_actuator_adapter(
             hass,
             entity_id=light_id,
             role=ActuatorRole.GROW_LIGHT,
@@ -361,11 +361,13 @@ def build_tent_adapters(
     light_id = _optional_str(data.get(CONF_GROW_LIGHT))
     light_power_switch = _optional_str(data.get(CONF_GROW_LIGHT_POWER_SWITCH))
     exhaust_id = _optional_str(data.get(CONF_EXHAUST_FAN))
-    circ_ids = [
-        fan_id.strip()
-        for fan_id in data.get(CONF_CIRCULATION_FANS, ())
-        if isinstance(fan_id, str) and fan_id.strip()
-    ]
+    circ_ids = list(
+        dict.fromkeys(
+            fan_id.strip()
+            for fan_id in data.get(CONF_CIRCULATION_FANS, ())
+            if isinstance(fan_id, str) and fan_id.strip()
+        )
+    )
     hum_id = _optional_str(data.get(CONF_HUMIDIFIER))
     dehum_id = _optional_str(data.get(CONF_DEHUMIDIFIER))
     heater_id = _optional_str(data.get(CONF_HEATER))
@@ -447,9 +449,13 @@ def build_tent_adapters(
 
     for fan_id in circ_ids:
         fan_power = circ_powers[fan_id]
-        adapters[fan_id] = _create_tent_actuator_adapter(
+        act_id = (
+            fan_id if fan_id not in adapters else f"{ActuatorRole.CIRCULATION_FAN.value}:{fan_id}"
+        )
+        adapters[act_id] = _create_tent_actuator_adapter(
             hass,
             entity_id=fan_id,
+            actuator_id=act_id,
             role=ActuatorRole.CIRCULATION_FAN,
             override_tracker=override_tracker,
             power_sensor_entity_id=fan_power,

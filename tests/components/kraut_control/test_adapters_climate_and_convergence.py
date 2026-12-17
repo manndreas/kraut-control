@@ -1262,3 +1262,257 @@ async def test_climate_cold_boot_typing_dual_mode_and_safe_setback(
     assert arbiter.room_targets(None) is None
     assert arbiter.unavailable_room_actuator_ids(None) == frozenset()
     await arbiter.async_unregister_growbox("entry_b01", room_key, now_utc=now)
+
+
+async def test_r3_number_step_floor_climate_step_deadband_nan_and_select_case(
+    hass: HomeAssistant,
+) -> None:
+    """Verify R3-03, R3-04, and R3-09a (step >= 1 floor, climate step deadband, NaN safety, select case)."""
+    from homeassistant.components.climate import ClimateEntityFeature
+    from homeassistant.components.cover import CoverEntityFeature
+    from homeassistant.components.humidifier import HumidifierEntityFeature
+    from homeassistant.components.valve import ValveEntityFeature
+
+    from custom_components.kraut_control.adapters import (
+        CoverActuatorAdapter,
+        HumidifierActuatorAdapter,
+        LightActuatorAdapter,
+        SelectActuatorAdapter,
+        ValveActuatorAdapter,
+    )
+
+    calls = register_recording_services(
+        hass,
+        {
+            "fan": ("turn_on", "turn_off", "set_percentage", "set_preset_mode"),
+            "light": ("turn_on", "turn_off"),
+            "number": ("set_value",),
+            "select": ("select_option",),
+            "humidifier": ("turn_on", "turn_off", "set_humidity", "set_mode"),
+            "climate": ("set_hvac_mode", "set_temperature"),
+            "valve": ("open_valve", "close_valve", "set_valve_position"),
+            "cover": ("open_cover", "close_cover", "set_cover_position"),
+        },
+    )
+    now = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
+    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
+
+    # R3-03a: NumberActuatorAdapter never quantizes positive turn_on=True to min_v (OFF)
+    hass.states.async_set("number.ec_ten_step", "0", {"min": 0, "max": 10, "step": 1})
+    num_ec = NumberActuatorAdapter(
+        hass,
+        actuator_id="number.ec_ten_step",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="number.ec_ten_step",
+        write_guard=no_guard,
+    )
+    res_ec = await num_ec.async_apply(
+        ActuatorCommand("number.ec_ten_step", ActuatorRole.EXHAUST_FAN, True, level_pct=4.0),
+        now_utc=now,
+    )
+    assert res_ec.dispatched is True
+    assert calls[-1].data["value"] == 1.0
+
+    # R3-03b: RoomVentilationAdapter number.* (0..4, step=1) at 10% sets Stufe 1 (not 0=OFF)
+    hass.states.async_set("number.kwl_four_step", "0", {"min": 0, "max": 4, "step": 1})
+    rv_num = RoomVentilationAdapter(
+        hass,
+        actuator_id="rv_num_step",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="number.kwl_four_step",
+        write_guard=no_guard,
+    )
+    res_kwl = await rv_num.async_apply(
+        ActuatorCommand("rv_num_step", ActuatorRole.ROOM_VENTILATION, True, level_pct=10.0),
+        now_utc=now,
+    )
+    assert res_kwl.dispatched is True
+    assert calls[-1].data["value"] == 1.0
+
+    # R3-04a: ClimateActuatorAdapter respects target_temp_step=1.0 for convergence & idle setback
+    hass.states.async_set(
+        "climate.trv_1c",
+        HVACMode.HEAT,
+        {
+            "hvac_modes": [HVACMode.HEAT],
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+            "min_temp": 15.0,
+            "max_temp": 28.0,
+            "target_temp_step": 1.0,
+            "temperature": 21.0,
+        },
+    )
+    trv = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.trv_1c",
+        role=ActuatorRole.HEATER,
+        entity_id="climate.trv_1c",
+        write_guard=no_guard,
+    )
+    # 21.4 quantized by 1.0°C TRV to 21.0 -> delta 0.4 <= 0.5 deadband -> already converged!
+    res_trv_conv = await trv.async_apply(
+        ActuatorCommand("climate.trv_1c", ActuatorRole.HEATER, True, level_pct=21.4),
+        now_utc=now,
+    )
+    assert res_trv_conv.coalesced is True
+    assert res_trv_conv.reason == "already_converged"
+
+    # Idle setback at 15.4°C on 1.0°C step heat-only TRV reads is_on=False and converges on OFF
+    hass.states.async_set(
+        "climate.trv_1c",
+        HVACMode.HEAT,
+        {
+            "hvac_modes": [HVACMode.HEAT],
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+            "min_temp": 15.0,
+            "max_temp": 28.0,
+            "target_temp_step": 1.0,
+            "temperature": 15.4,
+        },
+    )
+    assert trv.read_snapshot(now_utc=now).is_on is False
+    res_trv_off = await trv.async_apply(
+        ActuatorCommand("climate.trv_1c", ActuatorRole.HEATER, False),
+        now_utc=now,
+    )
+    assert res_trv_off.coalesced is True
+
+    # R3-04b: Non-finite level_pct (NaN / Inf) never crashes any entity or composite adapter
+    hass.states.async_set(
+        "fan.nan_safe",
+        "off",
+        {"supported_features": int(FanEntityFeature.SET_SPEED)},
+    )
+    hass.states.async_set("light.nan_safe", "off", {"supported_color_modes": ["brightness"]})
+    hass.states.async_set("number.nan_safe", "0", {"min": 0, "max": 100, "step": 1})
+    hass.states.async_set("select.nan_safe", "Off", {"options": ["Off", "Low", "High"]})
+    hass.states.async_set(
+        "humidifier.nan_safe",
+        "off",
+        {
+            "min_humidity": 30,
+            "max_humidity": 80,
+            "supported_features": int(HumidifierEntityFeature.MODES),
+        },
+    )
+    hass.states.async_set(
+        "climate.nan_safe",
+        HVACMode.OFF,
+        {
+            "hvac_modes": [HVACMode.OFF, HVACMode.HEAT],
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+        },
+    )
+    hass.states.async_set(
+        "valve.nan_safe",
+        "closed",
+        {"supported_features": int(ValveEntityFeature.SET_POSITION)},
+    )
+    hass.states.async_set(
+        "cover.nan_safe",
+        "open",
+        {"current_position": 100, "supported_features": int(CoverEntityFeature.SET_POSITION)},
+    )
+    hass.states.async_set("number.uis_nan", "0", {"min": 0, "max": 10})
+    nan_adapters = (
+        FanActuatorAdapter(
+            hass,
+            actuator_id="fan.nan_safe",
+            role=ActuatorRole.EXHAUST_FAN,
+            entity_id="fan.nan_safe",
+            write_guard=no_guard,
+        ),
+        LightActuatorAdapter(
+            hass,
+            actuator_id="light.nan_safe",
+            role=ActuatorRole.GROW_LIGHT,
+            entity_id="light.nan_safe",
+            write_guard=no_guard,
+        ),
+        NumberActuatorAdapter(
+            hass,
+            actuator_id="number.nan_safe",
+            role=ActuatorRole.EXHAUST_FAN,
+            entity_id="number.nan_safe",
+            write_guard=no_guard,
+        ),
+        SelectActuatorAdapter(
+            hass,
+            actuator_id="select.nan_safe",
+            role=ActuatorRole.EXHAUST_FAN,
+            entity_id="select.nan_safe",
+            write_guard=no_guard,
+        ),
+        HumidifierActuatorAdapter(
+            hass,
+            actuator_id="humidifier.nan_safe",
+            role=ActuatorRole.HUMIDIFIER,
+            entity_id="humidifier.nan_safe",
+            write_guard=no_guard,
+        ),
+        ClimateActuatorAdapter(
+            hass,
+            actuator_id="climate.nan_safe",
+            role=ActuatorRole.HEATER,
+            entity_id="climate.nan_safe",
+            write_guard=no_guard,
+        ),
+        ValveActuatorAdapter(
+            hass,
+            actuator_id="valve.nan_safe",
+            role=ActuatorRole.IRRIGATION_VALVE,
+            entity_id="valve.nan_safe",
+            write_guard=no_guard,
+        ),
+        CoverActuatorAdapter(
+            hass,
+            actuator_id="cover.nan_safe",
+            role=ActuatorRole.SHADING_COVER,
+            entity_id="cover.nan_safe",
+            write_guard=no_guard,
+        ),
+        AcInfinityUisAdapter(
+            hass,
+            actuator_id="number.uis_nan",
+            role=ActuatorRole.EXHAUST_FAN,
+            speed_number_entity_id="number.uis_nan",
+            write_guard=no_guard,
+        ),
+        RoomVentilationAdapter(
+            hass,
+            actuator_id="rv_nan",
+            role=ActuatorRole.ROOM_VENTILATION,
+            primary_entity_id="fan.nan_safe",
+            write_guard=no_guard,
+        ),
+    )
+    for bad_level in (float("nan"), float("inf"), float("-inf")):
+        for ad in nan_adapters:
+            res = await ad.async_apply(
+                ActuatorCommand(ad.actuator_id, ad.role, True, level_pct=bad_level),
+                now_utc=now,
+            )
+            assert res.failed is False
+
+    # R3-09a: SelectActuatorAdapter resolves preset_mode case-insensitively against options
+    hass.states.async_set("select.cased_fan", "Off", {"options": ["Off", "Low", "High"]})
+    sel_cased = SelectActuatorAdapter(
+        hass,
+        actuator_id="select.cased_fan",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="select.cased_fan",
+        write_guard=no_guard,
+    )
+    calls.clear()
+    res_sel = await sel_cased.async_apply(
+        ActuatorCommand("select.cased_fan", ActuatorRole.EXHAUST_FAN, True, preset_mode="high"),
+        now_utc=now,
+    )
+    assert res_sel.dispatched is True
+    assert calls[-1].data["option"] == "High"
+    hass.states.async_set("select.cased_fan", "High", {"options": ["Off", "Low", "High"]})
+    res_sel_conv = await sel_cased.async_apply(
+        ActuatorCommand("select.cased_fan", ActuatorRole.EXHAUST_FAN, True, preset_mode="high"),
+        now_utc=now,
+    )
+    assert res_sel_conv.coalesced is True

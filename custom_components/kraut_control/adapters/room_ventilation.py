@@ -130,6 +130,14 @@ class RoomVentilationAdapter(HardwareAdapter):
         self._transient_snapshot = snap
         return snap
 
+    def _restored_extract_level(self, snap: RoomVentilationSnapshot) -> tuple[bool, float | None]:
+        """Return ``(extract_is_on, secondary_level_pct)`` from a captured snapshot."""
+        if snap.extract_entity_id is None or snap.extract_state is None:
+            return False, None
+        if snap.extract_state == STATE_ON:
+            return True, snap.extract_percentage if snap.extract_percentage is not None else 100.0
+        return False, 0.0
+
     async def async_restore_transient_snapshot(
         self,
         *,
@@ -139,6 +147,16 @@ class RoomVentilationAdapter(HardwareAdapter):
         snap = self._transient_snapshot
         if snap is None:
             return False
+
+        restored_num_val: float | None = None
+        if snap.primary_entity_id.startswith("number."):
+            try:
+                restored_num_val = float(snap.primary_state)
+            except ValueError:
+                return False
+            if not math.isfinite(restored_num_val):
+                return False
+
         ctx = self._new_context()
         if before_dispatch is not None:
             before_dispatch(ctx)
@@ -163,17 +181,11 @@ class RoomVentilationAdapter(HardwareAdapter):
                         preset_mode=snap.primary_state if is_on else None,
                         reason_key="restore_transient_snapshot",
                     )
-                elif snap.primary_entity_id.startswith("number."):
-                    try:
-                        restored_val = float(snap.primary_state)
-                    except ValueError:
-                        return False
-                    if not math.isfinite(restored_val):
-                        return False
+                elif restored_num_val is not None:
                     await self._hass.services.async_call(
                         "number",
                         "set_value",
-                        {ATTR_ENTITY_ID: snap.primary_entity_id, "value": restored_val},
+                        {ATTR_ENTITY_ID: snap.primary_entity_id, "value": restored_num_val},
                         blocking=True,
                         context=ctx,
                     )
@@ -189,13 +201,15 @@ class RoomVentilationAdapter(HardwareAdapter):
                     min_v, max_v, _ = _number_bounds(primary)
                     pct = min(
                         100.0,
-                        max(0.0, round(((restored_val - min_v) / (max_v - min_v)) * 100.0, 1)),
+                        max(0.0, round(((restored_num_val - min_v) / (max_v - min_v)) * 100.0, 1)),
                     )
+                    extract_on, secondary_pct = self._restored_extract_level(snap)
                     self._last_applied_command = ActuatorCommand(
                         actuator_id=self._actuator_id,
                         role=self._role,
-                        turn_on=pct > 0.0,
+                        turn_on=(pct > 0.0) or extract_on,
                         level_pct=pct,
+                        secondary_level_pct=secondary_pct,
                         reason_key="restore_transient_snapshot",
                     )
                 else:
@@ -214,13 +228,15 @@ class RoomVentilationAdapter(HardwareAdapter):
                             None,
                             ctx=ctx,
                         )
-                    is_on = snap.primary_state == STATE_ON
+                    primary_on = snap.primary_state == STATE_ON
+                    extract_on, secondary_pct = self._restored_extract_level(snap)
                     self._last_applied_command = ActuatorCommand(
                         actuator_id=self._actuator_id,
                         role=self._role,
-                        turn_on=is_on,
-                        level_pct=snap.primary_percentage if is_on else 0.0,
-                        preset_mode=snap.primary_preset if is_on else None,
+                        turn_on=primary_on or extract_on,
+                        level_pct=snap.primary_percentage if primary_on else 0.0,
+                        secondary_level_pct=secondary_pct,
+                        preset_mode=snap.primary_preset if primary_on else None,
                         reason_key="restore_transient_snapshot",
                     )
         except ServiceNotFound:
@@ -234,7 +250,7 @@ class RoomVentilationAdapter(HardwareAdapter):
             )
             return False
 
-        self._last_dispatch_failed = False
+        self._clear_dispatch_failure_state()
         self._transient_snapshot = None
         return True
 
@@ -283,15 +299,16 @@ class RoomVentilationAdapter(HardwareAdapter):
                         preset_mode=resolved if is_on else None,
                         reason_key="standby_baseline",
                     )
-                    self._last_dispatch_failed = False
+                    self._clear_dispatch_failure_state()
                     return True
 
                 if self._primary_entity_id.startswith("number."):
                     primary = self._hass.states.get(self._primary_entity_id)
+                    safe_fan_pct = _finite_num(baseline_fan_pct)
                     pct = (
                         DEFAULT_STANDBY_BASELINE_FAN_PCT
-                        if baseline_fan_pct is None
-                        else min(100.0, max(0.0, baseline_fan_pct))
+                        if safe_fan_pct is None
+                        else min(100.0, max(0.0, safe_fan_pct))
                     )
                     target_val = _compute_number_value(primary, pct)
                     await self._hass.services.async_call(
@@ -305,7 +322,7 @@ class RoomVentilationAdapter(HardwareAdapter):
                         await self._async_apply_standby_fan(
                             self._extract_entity_id,
                             baseline_preset=baseline_preset,
-                            baseline_fan_pct=baseline_fan_pct,
+                            baseline_fan_pct=pct,
                             ctx=ctx,
                         )
                     self._last_applied_command = ActuatorCommand(
@@ -315,7 +332,7 @@ class RoomVentilationAdapter(HardwareAdapter):
                         level_pct=pct,
                         reason_key="standby_baseline",
                     )
-                    self._last_dispatch_failed = False
+                    self._clear_dispatch_failure_state()
                     return True
 
                 applied_cmd: ActuatorCommand | None = None
@@ -323,7 +340,7 @@ class RoomVentilationAdapter(HardwareAdapter):
                     cmd = await self._async_apply_standby_fan(
                         fan_id,
                         baseline_preset=baseline_preset,
-                        baseline_fan_pct=baseline_fan_pct,
+                        baseline_fan_pct=_finite_num(baseline_fan_pct),
                         ctx=ctx,
                     )
                     if fan_id == self._primary_entity_id:
@@ -340,7 +357,7 @@ class RoomVentilationAdapter(HardwareAdapter):
                 err,
             )
             return False
-        self._last_dispatch_failed = False
+        self._clear_dispatch_failure_state()
         return True
 
     async def _async_apply_standby_fan(
@@ -436,6 +453,17 @@ class RoomVentilationAdapter(HardwareAdapter):
                 return opts[0], tuple(opts[1:])
         return default_off, default_active
 
+    def _read_extract_fan_state(self) -> tuple[bool, float | None, datetime | None]:
+        if self._extract_entity_id is None:
+            return False, None, None
+        extract = self._hass.states.get(self._extract_entity_id)
+        if extract is None or extract.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            return False, None, None
+        is_on = extract.state == STATE_ON
+        raw_pct = _finite_num(extract.attributes.get("percentage"))
+        pct = raw_pct if raw_pct is not None else (100.0 if is_on else 0.0)
+        return is_on, pct, extract.last_changed
+
     def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
         primary = self._hass.states.get(self._primary_entity_id)
         if primary is None or primary.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
@@ -461,16 +489,27 @@ class RoomVentilationAdapter(HardwareAdapter):
                 return False, None, None
             min_v, max_v, _ = _number_bounds(primary)
             pct = min(100.0, max(0.0, round(((raw_val - min_v) / (max_v - min_v)) * 100.0, 1)))
-            return pct > 0.0, pct, primary.last_changed
+            if pct > 0.0:
+                return True, pct, primary.last_changed
+            ext_on, ext_pct, ext_changed = self._read_extract_fan_state()
+            if ext_on:
+                return True, ext_pct, ext_changed or primary.last_changed
+            return False, pct, primary.last_changed
 
         is_on = primary.state == STATE_ON
         raw_pct = _finite_num(primary.attributes.get("percentage"))
         pct = raw_pct if raw_pct is not None else (100.0 if is_on else 0.0)
-        return is_on, pct, primary.last_changed
+        if is_on:
+            return True, pct, primary.last_changed
+        ext_on, ext_pct, ext_changed = self._read_extract_fan_state()
+        if ext_on:
+            return True, ext_pct, ext_changed or primary.last_changed
+        return False, pct, primary.last_changed
 
     def _select_target_option(self, primary: State | None, command: ActuatorCommand) -> str:
         off_opt, active = self._resolve_select_options(primary)
-        if not command.turn_on or (command.level_pct is not None and command.level_pct <= 0.0):
+        level = _finite_num(command.level_pct)
+        if not command.turn_on or (level is not None and level <= 0.0):
             if (
                 command.reason_key == "arbiter_throttle_for_humidification"
                 and off_opt.strip().lower() == "inactive"
@@ -479,9 +518,9 @@ class RoomVentilationAdapter(HardwareAdapter):
                 return active[0]
             return off_opt
         if command.preset_mode is not None:
-            return command.preset_mode
-        if command.level_pct is not None and active:
-            scaled = min(1.0, max(0.01, command.level_pct / 100.0))
+            return _match_option(primary, "options", command.preset_mode) or command.preset_mode
+        if level is not None and active:
+            scaled = min(1.0, max(0.01, level / 100.0))
             idx = min(len(active) - 1, math.ceil(scaled * len(active)) - 1)
             return active[idx]
         return active[0] if active else STATE_ON
@@ -493,7 +532,7 @@ class RoomVentilationAdapter(HardwareAdapter):
         *,
         level_override: float | None = None,
     ) -> bool:
-        eff_level = level_override if level_override is not None else command.level_pct
+        eff_level = _finite_num(level_override if level_override is not None else command.level_pct)
         if not command.turn_on or (eff_level is not None and eff_level <= 0.0):
             return fan_state.state != STATE_ON
         if fan_state.state != STATE_ON:
@@ -519,11 +558,9 @@ class RoomVentilationAdapter(HardwareAdapter):
                 return False
             states.append(st)
         primary = states[0]
-        extract_level = (
-            command.secondary_level_pct
-            if command.secondary_level_pct is not None
-            else command.level_pct
-        )
+        level = _finite_num(command.level_pct)
+        sec_level = _finite_num(command.secondary_level_pct)
+        extract_level = sec_level if sec_level is not None else level
         if self._primary_entity_id.startswith("select."):
             return primary.state == self._select_target_option(primary, command)
         if self._primary_entity_id.startswith("number."):
@@ -536,11 +573,8 @@ class RoomVentilationAdapter(HardwareAdapter):
             _, _, step = _number_bounds(primary)
             eff_pct = (
                 0.0
-                if (
-                    not command.turn_on
-                    or (command.level_pct is not None and command.level_pct <= 0.0)
-                )
-                else (100.0 if command.level_pct is None else command.level_pct)
+                if (not command.turn_on or (level is not None and level <= 0.0))
+                else (100.0 if level is None else level)
             )
             target_val = _compute_number_value(primary, eff_pct)
             num_ok = abs(raw_val - target_val) <= max(step * 0.5, 1e-6)
@@ -553,6 +587,8 @@ class RoomVentilationAdapter(HardwareAdapter):
         )
 
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
+        level = _finite_num(command.level_pct)
+        sec_level = _finite_num(command.secondary_level_pct)
         if self._primary_entity_id.startswith("select."):
             primary = self._hass.states.get(self._primary_entity_id)
             option = self._select_target_option(primary, command)
@@ -571,11 +607,8 @@ class RoomVentilationAdapter(HardwareAdapter):
             primary = self._hass.states.get(self._primary_entity_id)
             eff_pct = (
                 0.0
-                if (
-                    not command.turn_on
-                    or (command.level_pct is not None and command.level_pct <= 0.0)
-                )
-                else (100.0 if command.level_pct is None else command.level_pct)
+                if (not command.turn_on or (level is not None and level <= 0.0))
+                else (100.0 if level is None else level)
             )
             target_val = _compute_number_value(primary, eff_pct)
             ctx = self._new_context()
@@ -591,18 +624,12 @@ class RoomVentilationAdapter(HardwareAdapter):
                     self._extract_entity_id,
                     command,
                     ctx=ctx,
-                    level_override=command.secondary_level_pct,
+                    level_override=sec_level,
                 )
             return AdapterWriteResult(dispatched=True)
 
-        primary_off = not command.turn_on or (
-            command.level_pct is not None and command.level_pct <= 0.0
-        )
-        extract_level = (
-            command.secondary_level_pct
-            if command.secondary_level_pct is not None
-            else command.level_pct
-        )
+        primary_off = not command.turn_on or (level is not None and level <= 0.0)
+        extract_level = sec_level if sec_level is not None else level
         extract_off = not command.turn_on or (extract_level is not None and extract_level <= 0.0)
         expected_state: str | None
         if self._extract_entity_id is not None and primary_off != extract_off:
@@ -616,7 +643,7 @@ class RoomVentilationAdapter(HardwareAdapter):
                 self._extract_entity_id,
                 command,
                 ctx=ctx,
-                level_override=command.secondary_level_pct,
+                level_override=sec_level,
             )
         return AdapterWriteResult(dispatched=True)
 
@@ -628,7 +655,7 @@ class RoomVentilationAdapter(HardwareAdapter):
         ctx: Any,
         level_override: float | None = None,
     ) -> None:
-        eff_level = level_override if level_override is not None else command.level_pct
+        eff_level = _finite_num(level_override if level_override is not None else command.level_pct)
         if not command.turn_on or (eff_level is not None and eff_level <= 0.0):
             await self._hass.services.async_call(
                 "fan",
@@ -702,11 +729,11 @@ class RoomVentilationAdapter(HardwareAdapter):
                 blocking=True,
                 context=ctx,
             )
-        elif prior_pct is not None and prior_pct > 0.0 and can_speed:
+        elif prior_pct is not None and math.isfinite(prior_pct) and prior_pct > 0.0 and can_speed:
             await self._hass.services.async_call(
                 "fan",
                 "set_percentage",
-                {ATTR_ENTITY_ID: fan_id, "percentage": round(prior_pct)},
+                {ATTR_ENTITY_ID: fan_id, "percentage": round(min(100.0, max(1.0, prior_pct)))},
                 blocking=True,
                 context=ctx,
             )
@@ -758,9 +785,13 @@ def _number_bounds(state: State | None) -> tuple[float, float, float]:
 
 def _compute_number_value(state: State | None, pct: float) -> float:
     min_v, max_v, step = _number_bounds(state)
+    if not math.isfinite(pct):
+        return min_v
     clamped_pct = min(100.0, max(0.0, pct))
     if clamped_pct <= 0.0:
         return min_v
     raw_target = min_v + (clamped_pct / 100.0) * (max_v - min_v)
     steps = round((raw_target - min_v) / step)
+    if steps < 1 and min_v + step <= max_v:
+        steps = 1
     return min(max_v, max(min_v, round(min_v + steps * step, 4)))
