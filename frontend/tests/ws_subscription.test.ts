@@ -221,3 +221,231 @@ test("Reactive cards activate push subscriptions when hass.connection.subscribeM
   jr.remove();
   assert.equal(unsubCount.value, 4);
 });
+
+test("WsSubscriptionController handles null hass, same-ref sync, disconnected sync, refresh, throwing unsub, and stale async races", async () => {
+  const host = new FakeHost();
+  const received: Array<{ n: number }> = [];
+  const errors: unknown[] = [];
+  const sub = new WsSubscriptionController<{ n: number }>(host, {
+    subscribeType: "kraut_control/sub_test",
+    fallbackType: "kraut_control/get_test",
+    onData: (p) => received.push(p),
+    onError: (e) => errors.push(e),
+  });
+
+  // refresh() and hostConnected() no-op before any hass/params are configured
+  await sub.refresh();
+  sub.hostConnected();
+  assert.equal(received.length, 0);
+
+  // Sync with live subscription whose unsub throws on teardown
+  let subscribeCalls = 0;
+  const liveHass: HomeAssistant = {
+    connection: {
+      subscribeMessage: async () => {
+        subscribeCalls += 1;
+        return () => {
+          throw new Error("teardown race");
+        };
+      },
+    },
+    callWS: async () => ({ n: 42 }) as never,
+  };
+  sub.sync(liveHass, "k1", { growbox: "Tent 1" });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(sub.isSubscribed, true);
+  assert.equal(subscribeCalls, 1);
+
+  // Exact same hass ref + key is a no-op
+  sub.sync(liveHass, "k1", { growbox: "Tent 1" });
+  await Promise.resolve();
+  assert.equal(subscribeCalls, 1);
+
+  // hostConnected() while already subscribed is a no-op
+  sub.hostConnected();
+  assert.equal(subscribeCalls, 1);
+
+  // Explicit refresh() succeeds and triggers host.requestUpdate()
+  const updatesBefore = host.updateCount;
+  await sub.refresh();
+  assert.deepEqual(received, [{ n: 42 }]);
+  assert.equal(host.updateCount, updatesBefore + 1);
+
+  // Same key with new hass lacking subscribeMessage falls back to callWS
+  let fallbackCalls = 0;
+  const fallbackOnlyHass: HomeAssistant = {
+    callWS: async () => {
+      fallbackCalls += 1;
+      return { n: 7 } as never;
+    },
+  };
+  sub.sync(fallbackOnlyHass, "k1", { growbox: "Tent 1" });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(sub.isSubscribed, false);
+  assert.equal(fallbackCalls, 1);
+  assert.deepEqual(received, [{ n: 42 }, { n: 7 }]);
+
+  // Passing null hass tears down cleanly (ignoring throwing unsub)
+  sub.sync(liveHass, "k2", { growbox: "Tent 2" });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(sub.isSubscribed, true);
+  sub.sync(null, "k2", { growbox: "Tent 2" });
+  assert.equal(sub.isSubscribed, false);
+
+  // Sync while disconnected defers start until hostConnected()
+  sub.hostDisconnected();
+  let deferredCalls = 0;
+  const deferredHass: HomeAssistant = {
+    callWS: async () => {
+      deferredCalls += 1;
+      return { n: 100 } as never;
+    },
+  };
+  sub.sync(deferredHass, "k3", { growbox: "Tent 3" });
+  await Promise.resolve();
+  assert.equal(deferredCalls, 0);
+  sub.hostConnected();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(deferredCalls, 1);
+  assert.deepEqual(received[received.length - 1], { n: 100 });
+
+  // Hass without subscribeMessage and without callWS returns cleanly
+  const bareHass = {} as unknown as HomeAssistant;
+  sub.sync(bareHass, "k4", { growbox: "Tent 4" });
+  await Promise.resolve();
+  await sub.refresh();
+
+  // Stale subscribeMessage resolving AFTER disconnect immediately invokes its unsub (even if unsub throws)
+  let resolveStaleSub!: (unsub: () => void) => void;
+  let staleUnsubCalled = 0;
+  const staleSubHass: HomeAssistant = {
+    connection: {
+      subscribeMessage: () =>
+        new Promise<() => void>((resolve) => {
+          resolveStaleSub = resolve;
+        }),
+    },
+    callWS: async () => ({ n: -1 }) as never,
+  };
+  sub.sync(staleSubHass, "k5", { growbox: "Tent 5" });
+  sub.hostDisconnected();
+  resolveStaleSub(() => {
+    staleUnsubCalled += 1;
+    throw new Error("late unsub failure");
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(staleUnsubCalled, 1);
+  assert.equal(sub.isSubscribed, false);
+
+  // Stale subscribeMessage rejecting AFTER disconnect skips callWS fallback
+  sub.hostConnected();
+  let rejectStaleSub!: (err: Error) => void;
+  let skippedFallbackCalls = 0;
+  const staleRejectSubHass: HomeAssistant = {
+    connection: {
+      subscribeMessage: () =>
+        new Promise<() => void>((_resolve, reject) => {
+          rejectStaleSub = reject;
+        }),
+    },
+    callWS: async () => {
+      skippedFallbackCalls += 1;
+      return { n: -2 } as never;
+    },
+  };
+  sub.sync(staleRejectSubHass, "k6", { growbox: "Tent 6" });
+  sub.hostDisconnected();
+  rejectStaleSub(new Error("aborted"));
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(skippedFallbackCalls, 0);
+
+  // Stale fallback callWS resolving/rejecting AFTER disconnect is ignored
+  sub.hostConnected();
+  let resolveStaleWs!: (val: { n: number }) => void;
+  const staleWsHass: HomeAssistant = {
+    callWS: () =>
+      new Promise((resolve) => {
+        resolveStaleWs = resolve as (val: { n: number }) => void;
+      }),
+  };
+  const countBeforeStale = received.length;
+  sub.sync(staleWsHass, "k7", { growbox: "Tent 7" });
+  sub.hostDisconnected();
+  resolveStaleWs({ n: 999 });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(received.length, countBeforeStale);
+
+  // Stale fallback callWS rejecting AFTER disconnect does not call onError
+  sub.hostConnected();
+  let rejectStaleWs!: (err: Error) => void;
+  const staleWsErrHass: HomeAssistant = {
+    callWS: () =>
+      new Promise((_resolve, reject) => {
+        rejectStaleWs = reject;
+      }),
+  };
+  const errCountBefore = errors.length;
+  sub.sync(staleWsErrHass, "k8", { growbox: "Tent 8" });
+  sub.hostDisconnected();
+  rejectStaleWs(new Error("late fail"));
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(errors.length, errCountBefore);
+
+  // Stale refresh() resolving/rejecting AFTER disconnect is ignored
+  sub.hostConnected();
+  let resolveRefresh!: (val: { n: number }) => void;
+  const slowRefreshHass: HomeAssistant = {
+    callWS: () =>
+      new Promise((resolve) => {
+        resolveRefresh = resolve as (val: { n: number }) => void;
+      }),
+  };
+  sub.sync(slowRefreshHass, "k9", { growbox: "Tent 9" });
+  const refreshPromise = sub.refresh();
+  sub.hostDisconnected();
+  resolveRefresh({ n: 555 });
+  await refreshPromise;
+  assert.equal(received.length, countBeforeStale);
+
+  sub.hostConnected();
+  let rejectRefresh!: (err: Error) => void;
+  const failRefreshHass: HomeAssistant = {
+    callWS: () =>
+      new Promise((_resolve, reject) => {
+        rejectRefresh = reject;
+      }),
+  };
+  sub.sync(failRefreshHass, "k10", { growbox: "Tent 10" });
+  const failRefreshPromise = sub.refresh();
+  sub.hostDisconnected();
+  rejectRefresh(new Error("stale refresh fail"));
+  await failRefreshPromise;
+  assert.equal(errors.length, errCountBefore);
+
+  // Controller without onError handles fallback and refresh errors silently
+  const noErrSub = new WsSubscriptionController<{ n: number }>(host, {
+    subscribeType: "kraut_control/sub_noerr",
+    fallbackType: "kraut_control/get_noerr",
+    onData: () => {},
+  });
+  noErrSub.sync(
+    {
+      callWS: async () => {
+        throw new Error("ignored error");
+      },
+    },
+    "k11",
+    {},
+  );
+  await Promise.resolve();
+  await Promise.resolve();
+  await noErrSub.refresh();
+});

@@ -12,7 +12,12 @@ import {
 } from "../src/field_guide/charts.ts";
 import { FALLBACK_PHASES, FALLBACK_SUBSTRATES } from "../src/field_guide/fallbacks.ts";
 import { renderSymptomSvg, renderZoneSilhouetteSvg } from "../src/field_guide/svgs.ts";
-import type { LiveTentReading, PhaseChartMetric } from "../src/types.ts";
+import type {
+  LiveTentReading,
+  PhaseChartMetric,
+  PhaseReference,
+  SubstrateReference,
+} from "../src/types.ts";
 import { loadFieldGuideLocale } from "./dom_helper.ts";
 
 const enLocale = loadFieldGuideLocale("en");
@@ -172,4 +177,196 @@ test("SVG chart helpers render valid accessible charts for all 4 visualizations"
   assert.ok(vwcChart.includes("<svg ") && vwcChart.includes("54,5% VWC"));
   assert.ok(vwcChart.includes("Zone 1") && vwcChart.includes("Zone 2"));
   assert.ok(vwcChart.includes("#9c27b0"));
+});
+
+test("SVG helpers handle fallback symptom and unknown zone IDs cleanly", () => {
+  const unknownSym = renderSymptomSvg("nonexistent_symptom");
+  assert.ok(unknownSym.includes("<svg ") && unknownSym.includes("</svg>"));
+  assert.ok(unknownSym.includes("#489451"));
+
+  const unknownZone = renderZoneSilhouetteSvg("unknown_zone");
+  assert.ok(unknownZone.includes("<svg ") && unknownZone.includes("</svg>"));
+  assert.ok(!unknownZone.includes("<ellipse"));
+});
+
+test("chart helpers cover empty inputs, default labels, activeEntries, thresholds, and edge placements", () => {
+  assert.equal(renderPhaseProfileChartSvg({ phases: [] }), "");
+  assert.equal(
+    renderPhaseProfileChartSvg({ phases: null as unknown as readonly PhaseReference[] }),
+    "",
+  );
+
+  // Default arguments, activeEntries highlighting, long phase label truncation, missing names, unknown metric
+  const customPhases: PhaseReference[] = [
+    {
+      ...FALLBACK_PHASES[0],
+      phase: "custom_long_phase",
+      names: { en: "Very Long Custom Phase Title (Extra)" },
+      hard_max_rh_pct: Number.NaN,
+    },
+    {
+      ...FALLBACK_PHASES[1],
+      phase: "unnamed_phase",
+      names: undefined,
+      hard_max_rh_pct: 65,
+    },
+  ];
+  const defaultPhaseSvg = renderPhaseProfileChartSvg({
+    phases: customPhases,
+    metric: "unknown" as PhaseChartMetric,
+    lang: "fr",
+    activeEntries: [
+      { name: "Tent 1", phase: "custom_long_phase" },
+      { name: "Tent 2", phase: "" },
+    ],
+    liveEntries: [
+      { name: "", phase: "custom_long_phase", live: makeLive({ vpd: 1.78 }) },
+      { name: "NoPhase", live: makeLive({ vpd: 1.2 }) },
+      { name: "Ignored", phase: "missing_phase", live: makeLive({ vpd: 1.2 }) },
+      { name: "NullLive", phase: "unnamed_phase", live: null },
+    ],
+  });
+  assert.ok(defaultPhaseSvg.includes("…"));
+  assert.ok(defaultPhaseSvg.includes("unnamed_phase"));
+  assert.ok(defaultPhaseSvg.includes("Live"));
+  assert.ok(defaultPhaseSvg.includes("Target band"));
+
+  // No activePhase / no live / empty phase name
+  const bareSvg = renderPhaseProfileChartSvg({
+    phases: [{ ...FALLBACK_PHASES[0], phase: "", names: { en: "" } }],
+  });
+  assert.ok(bareSvg.includes("<svg "));
+
+  // Single-phase list (no polygon) & metric default labels for temp, rh (with <2 finite caps), dli
+  for (const metric of ["temp", "rh", "dli"] as const) {
+    const singleSvg = renderPhaseProfileChartSvg({
+      phases: [customPhases[0]],
+      metric,
+      activePhase: "custom_long_phase",
+      live: makeLive({ temp: 25, rh: 55, dli: 30, tentName: undefined }),
+    });
+    assert.ok(singleSvg.includes("<svg "));
+    assert.ok(!singleSvg.includes("<polygon"));
+    if (metric === "rh") {
+      assert.ok(!singleSvg.includes("<polyline"));
+    }
+  }
+
+  // VPD heatmap: default args (no live point), right-edge pill flip, and live point with default label
+  const heatmapEdge = renderVpdHeatmapSvg({ airTemp: 33.5, rh: 40, leafOffset: -1.5 });
+  assert.ok(heatmapEdge.includes("Leaf VPD map"));
+  assert.ok(!heatmapEdge.includes('stroke-dasharray="2 1.5"'));
+
+  const heatmapLiveDefault = renderVpdHeatmapSvg({
+    airTemp: 20,
+    rh: 60,
+    leafOffset: -1.5,
+    live: { temp: 22, rh: 55 },
+  });
+  assert.ok(heatmapLiveDefault.includes("Live"));
+  assert.ok(heatmapLiveDefault.includes('stroke-dasharray="2 1.5"'));
+
+  const heatmapPartialLive = renderVpdHeatmapSvg({
+    airTemp: 24,
+    rh: 55,
+    leafOffset: -1.5,
+    live: { temp: 24, rh: null },
+  });
+  assert.ok(!heatmapPartialLive.includes('stroke-dasharray="2 1.5"'));
+
+  // DLI chart: minimal defaults (no targetBand, no liveDli) and liveDli without tentName
+  const dliMinimal = renderDliChartSvg({ dli: 25 });
+  assert.ok(dliMinimal.includes("DLI target band"));
+  assert.ok(!dliMinimal.includes("chart-legend"));
+
+  const dliLiveDefault = renderDliChartSvg({ dli: 25, liveDli: 20 });
+  assert.ok(dliLiveDefault.includes("Live"));
+
+  // Night spike chart: all 3 nightRh color tiers & all 3 deltaAh color tiers + default labels
+  const nightDanger = renderNightSpikeChartSvg({
+    dayRh: 55,
+    nightRh: 78,
+    tentAh: 10.0,
+    roomAh: 10.2,
+  });
+  assert.ok(nightDanger.includes("rgba(244, 67, 54, 0.72)"));
+  assert.ok(nightDanger.includes("RH Spike (%)"));
+
+  const nightWarn = renderNightSpikeChartSvg({
+    dayRh: 50,
+    nightRh: 66,
+    tentAh: 10.5,
+    roomAh: 10.0,
+  });
+  assert.ok(nightWarn.includes("rgba(255, 152, 0, 0.72)"));
+
+  const nightOk = renderNightSpikeChartSvg({
+    dayRh: 45,
+    nightRh: 55,
+    tentAh: 12.0,
+    roomAh: 9.0,
+  });
+  assert.ok(nightOk.includes("rgba(76, 175, 80, 0.72)"));
+
+  // Substrate VWC chart: empty input, activeEntries, missing names/arrays, single zone with label/fallback
+  assert.equal(renderSubstrateVwcChartSvg({ substrates: [] }), "");
+  assert.equal(
+    renderSubstrateVwcChartSvg({ substrates: null as unknown as readonly SubstrateReference[] }),
+    "",
+  );
+
+  const customSubstrates: SubstrateReference[] = [
+    {
+      ...FALLBACK_SUBSTRATES[0],
+      substrate: "custom_sub",
+      names: undefined,
+      veg_vwc_pct: null as unknown as [number, number],
+      flower_vwc_pct: null as unknown as [number, number],
+    },
+    FALLBACK_SUBSTRATES[1],
+  ];
+  const vwcEdge = renderSubstrateVwcChartSvg({
+    substrates: customSubstrates,
+    lang: "fr",
+    activeEntries: [
+      { name: "Tent A", phase: "early_veg", substrates: ["custom_sub"] },
+      { name: "Tent B", phase: "early_veg" },
+    ],
+    liveZones: [
+      {
+        name: "",
+        label: "Custom Label",
+        substrate: "custom_sub",
+        vwc: 42,
+        ec: null,
+        ph: null,
+        waterTemp: null,
+      },
+      {
+        name: "",
+        substrate: "living_soil",
+        vwc: 50,
+        ec: null,
+        ph: null,
+        waterTemp: null,
+      },
+      {
+        name: "Null VWC",
+        substrate: "living_soil",
+        vwc: null,
+        ec: null,
+        ph: null,
+        waterTemp: null,
+      },
+    ],
+  });
+  assert.ok(vwcEdge.includes("custom_sub"));
+  assert.ok(vwcEdge.includes("Custom Label"));
+  assert.ok(vwcEdge.includes("Live"));
+  assert.ok(vwcEdge.includes("Substrate VWC corridors"));
+
+  const vwcNoActive = renderSubstrateVwcChartSvg({
+    substrates: [FALLBACK_SUBSTRATES[0]],
+  });
+  assert.ok(vwcNoActive.includes("Standard Soil"));
 });

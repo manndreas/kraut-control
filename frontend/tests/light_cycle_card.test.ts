@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import type { HomeAssistant, LightCyclePayload } from "../src/types.ts";
 import { settle, setupDom } from "./dom_helper.ts";
@@ -469,5 +469,338 @@ test("Lit Light Cycle card renders visible Genetics badge in header and dashboar
     assert.ok(chipBadges[0].textContent?.includes("Autoflower"));
   } finally {
     el.remove();
+  }
+});
+
+test("Lit Light Cycle card handles push subscriptions, error fallback, layout APIs, and not-found states", async () => {
+  const subMsgs: Array<Record<string, unknown>> = [];
+  let pushCb: ((payload: unknown) => void) | null = null;
+  let unsubCount = 0;
+
+  const basePayload: LightCyclePayload = {
+    found: true,
+    language: "en",
+    mode: "continuous_light",
+    is_lights_on: true,
+    hours_on: 24,
+    hours_off: 0,
+    server_local_minutes: 30, // < 8% -> is-start alignment
+  };
+
+  const el = document.createElement("kraut-control-light-cycle-card") as InstanceType<
+    typeof KrautControlLightCycleCard
+  >;
+  document.body.appendChild(el);
+  try {
+    // Waiting state before hass is set
+    await settle(el);
+    assert.ok(el.shadowRoot!.textContent!.includes("Waiting for KrautControl"));
+    assert.equal(el.hass, null);
+    assert.equal(el.getCardSize(), 2);
+    assert.deepEqual(el.getGridOptions(), { columns: 12, rows: "auto" });
+
+    // Null hass and callWS-less hass do not crash
+    el.hass = { language: "en", states: {} } as unknown as HomeAssistant;
+    el.hass = null;
+
+    // Push subscription with growbox + entity
+    const hass: HomeAssistant = {
+      language: "en",
+      states: {},
+      connection: {
+        subscribeMessage: async (cb, msg) => {
+          subMsgs.push(msg);
+          pushCb = cb as (payload: unknown) => void;
+          pushCb(basePayload);
+          return () => {
+            unsubCount += 1;
+          };
+        },
+      },
+      callWS: async <T>(): Promise<T> => basePayload as T,
+    };
+
+    el.setConfig({ growbox: "Veg Tent", entity: "sensor.veg_status", show_header: true });
+    el.hass = hass;
+    await settle(el);
+
+    assert.equal(el.hass, hass);
+    assert.equal(subMsgs.length, 1);
+    assert.equal(subMsgs[0].type, "kraut_control/subscribe_light_cycle");
+    assert.equal(subMsgs[0].growbox, "Veg Tent");
+    assert.equal(subMsgs[0].entity_id, "sensor.veg_status");
+    assert.ok(el.shadowRoot!.textContent!.includes("Continuous light (24/0)"));
+    assert.ok(el.shadowRoot!.querySelector(".lc-phase-pill.is-day"));
+    assert.ok(el.shadowRoot!.querySelector(".lc-now-lbl.is-start"));
+    // Missing entry_id falls back to lc-clip-default, missing growbox hides tent badge
+    assert.ok(el.shadowRoot!.querySelector('clipPath[id="lc-clip-default"]'));
+    assert.equal(el.shadowRoot!.querySelector(".lc-tent-badge"), null);
+
+    // Push live update to near end of day (>92% -> is-end alignment) and not-found states
+    pushCb!({ ...basePayload, server_local_minutes: 1410 });
+    await settle(el);
+    assert.ok(el.shadowRoot!.querySelector(".lc-now-lbl.is-end"));
+
+    pushCb!({ found: false, language: "en", empty_message: "Custom no growbox." });
+    await settle(el);
+    assert.ok(el.shadowRoot!.textContent!.includes("Custom no growbox."));
+
+    pushCb!({ found: false, language: "en" });
+    await settle(el);
+    assert.ok(el.shadowRoot!.textContent!.includes("No active KrautControl growbox found."));
+
+    // Subscribe error + fallback error triggers onError
+    el.setConfig(undefined as unknown as Record<string, never>);
+    el.hass = {
+      language: "en",
+      states: {},
+      connection: {
+        subscribeMessage: async () => {
+          throw new Error("no subscribe");
+        },
+      },
+      callWS: async () => {
+        throw { code: "unknown_error", message: "Light cycle push failed" };
+      },
+    };
+    await settle(el);
+    assert.ok(
+      el.shadowRoot!.querySelector(".lc-error")?.textContent?.includes("Light cycle push failed"),
+    );
+  } finally {
+    el.remove();
+  }
+  assert.ok(unsubCount >= 1);
+});
+
+test("Lit Light Cycle card renders all status badges, asymmetric ramps, dim suffix, and watch entity refreshes", async () => {
+  const wsMsgs: Array<Record<string, unknown>> = [];
+  let payloadVariant: "day_dim_thermal_shutoff" | "dark_unprotected_thermal_dim" =
+    "day_dim_thermal_shutoff";
+
+  const makePayload = (): LightCyclePayload => {
+    if (payloadVariant === "day_dim_thermal_shutoff") {
+      return {
+        found: true,
+        language: "en",
+        entry_id: "e2",
+        growbox: "Flower Tent",
+        genetics_type: "photoperiod",
+        is_lights_on: true,
+        is_dimmable: true,
+        current_light_pct: 74.6,
+        has_grow_light: true,
+        actual_light_is_on: false,
+        lights_on_time: "06:00",
+        lights_off_time: "18:00",
+        lights_on_minutes: 360,
+        lights_off_minutes: 1080,
+        next_transition_action: "off",
+        sunrise_ramp_minutes: 15,
+        sunset_ramp_minutes: 30,
+        pre_dark_purge_minutes: 25,
+        in_pre_dark_purge: true,
+        inspection_light_active: true,
+        thermal_shutoff_active: true,
+        thermal_dimming_active: true,
+        next_transition_entity_id: "sensor.next_trans",
+        quiet_hours_entity_id: "binary_sensor.quiet",
+        grow_light_entity_id: "light.main_grow",
+        server_local_minutes: 720,
+      };
+    }
+    return {
+      found: true,
+      language: "en",
+      entry_id: "e2",
+      genetics_type: "photoperiod",
+      mode: "normal",
+      is_lights_on: false,
+      dark_period_light_leak_guard: false,
+      hours_on: 12,
+      hours_off: 12,
+      lights_on_minutes: 360,
+      lights_off_minutes: 1080,
+      thermal_shutoff_active: false,
+      thermal_dimming_active: true,
+      next_transition_entity_id: "sensor.next_trans",
+      quiet_hours_entity_id: "binary_sensor.quiet",
+      grow_light_entity_id: "light.main_grow",
+      server_local_minutes: 720,
+    };
+  };
+
+  const baseStates: HomeAssistant["states"] = {
+    "sensor.next_trans": { state: "18:00" },
+    "binary_sensor.quiet": { state: "off" },
+    "light.main_grow": { state: "on" },
+  };
+
+  const makeHass = (states: HomeAssistant["states"]): HomeAssistant => ({
+    language: "en",
+    states,
+    callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+      wsMsgs.push(msg);
+      return makePayload() as T;
+    },
+  });
+
+  const el = document.createElement("kraut-control-light-cycle-card") as InstanceType<
+    typeof KrautControlLightCycleCard
+  >;
+  document.body.appendChild(el);
+  try {
+    el.setConfig({ entity: "sensor.custom_status", show_header: true });
+    el.hass = makeHass(baseStates);
+    await settle(el);
+
+    assert.equal(wsMsgs[0].entity_id, "sensor.custom_status");
+    const root = el.shadowRoot!;
+    const txt = root.textContent || "";
+    assert.ok(txt.includes("Day period (0/24) · 75%"));
+    assert.ok(txt.includes("Lights off at 18:00"));
+    assert.ok(txt.includes("15 / 30 min"));
+    assert.ok(root.querySelector(".lc-chip.is-purge"));
+    assert.ok(root.querySelector(".lc-chip.is-lamp:not(.is-on)"));
+    assert.ok(txt.includes("Inspection light active"));
+    assert.ok(txt.includes("Thermal shutoff (P0)"));
+    assert.ok(!txt.includes("Thermal dimming"));
+    assert.ok(
+      root.querySelector('[data-genetics-badge="true"] ha-icon')?.getAttribute("icon") ===
+        "mdi:sun-clock-outline",
+    );
+
+    // Dashboard mode (show_header: false) renders photoperiod genetics chip
+    el.setConfig({ entity: "sensor.custom_status", show_header: false });
+    await settle(el);
+    assert.ok(
+      root.querySelector(".lc-chip.is-genetics ha-icon")?.getAttribute("icon") ===
+        "mdi:sun-clock-outline",
+    );
+
+    // Changing watched entities (next_transition, quiet_hours, grow_light) triggers refresh
+    payloadVariant = "dark_unprotected_thermal_dim";
+    const beforeTrans = wsMsgs.length;
+    el.hass = makeHass({ ...baseStates, "sensor.next_trans": { state: "06:00" } });
+    await settle(el);
+    assert.equal(wsMsgs.length, beforeTrans + 1);
+    const txt2 = root.textContent || "";
+    assert.ok(txt2.includes("Dark period (12/12)"));
+    assert.ok(txt2.includes("Thermal dimming"));
+    assert.equal(root.querySelector(".lc-countdown"), null);
+
+    el.hass = makeHass({
+      ...baseStates,
+      "sensor.next_trans": { state: "06:00" },
+      "binary_sensor.quiet": { state: "on" },
+    });
+    await settle(el);
+    assert.equal(wsMsgs.length, beforeTrans + 2);
+
+    el.hass = makeHass({
+      ...baseStates,
+      "sensor.next_trans": { state: "06:00" },
+      "binary_sensor.quiet": { state: "on" },
+      "light.main_grow": { state: "off" },
+    });
+    await settle(el);
+    assert.equal(wsMsgs.length, beforeTrans + 3);
+  } finally {
+    el.remove();
+  }
+});
+
+test("Lit Light Cycle card periodic timer refetches after transition boundary and guards stale fetches", async () => {
+  vi.useFakeTimers();
+  try {
+    const startMs = Date.parse("2026-12-17T12:00:00Z");
+    vi.setSystemTime(startMs);
+
+    let wsCalls = 0;
+    const el = document.createElement("kraut-control-light-cycle-card") as InstanceType<
+      typeof KrautControlLightCycleCard
+    >;
+    document.body.appendChild(el);
+
+    el.hass = {
+      language: "en",
+      states: {},
+      callWS: async <T>(): Promise<T> => {
+        wsCalls += 1;
+        return {
+          found: true,
+          language: "en",
+          mode: "normal",
+          is_lights_on: true,
+          hours_on: 12,
+          hours_off: 12,
+          lights_on_time: "06:00",
+          lights_off_time: "18:00",
+          lights_on_minutes: 360,
+          lights_off_minutes: 1080,
+          // Transition occurs 45 seconds from start
+          next_transition_utc: new Date(startMs + 45_000).toISOString(),
+          next_transition_local: "18:00",
+          next_transition_action: "off",
+          server_local_minutes: 720,
+        } as T;
+      },
+    };
+    await vi.advanceTimersByTimeAsync(10);
+    assert.equal(wsCalls, 1);
+
+    // At +30s: still before transition (45s) -> no refetch
+    await vi.advanceTimersByTimeAsync(30_000);
+    assert.equal(wsCalls, 1);
+
+    // At +60s: past transition + 2s -> timer triggers refetch!
+    await vi.advanceTimersByTimeAsync(30_000);
+    assert.equal(wsCalls, 2);
+    el.remove();
+
+    // Stale fetch sequence guard (resolve + reject)
+    let resolve1!: (v: unknown) => void;
+    let reject2!: (e: unknown) => void;
+    let n = 0;
+    const el2 = document.createElement("kraut-control-light-cycle-card") as InstanceType<
+      typeof KrautControlLightCycleCard
+    >;
+    document.body.appendChild(el2);
+    el2.hass = {
+      language: "en",
+      states: {},
+      callWS: <T>(): Promise<T> => {
+        n += 1;
+        if (n === 1) {
+          return new Promise<T>((r) => {
+            resolve1 = r as (v: unknown) => void;
+          });
+        }
+        if (n === 2) {
+          return new Promise<T>((_r, rej) => {
+            reject2 = rej;
+          });
+        }
+        return Promise.resolve({
+          found: true,
+          language: "en",
+          mode: "continuous_dark",
+          server_local_minutes: 720,
+        } as T);
+      },
+    };
+    el2.setConfig({ growbox: "G2" });
+    el2.setConfig({ growbox: "G3" });
+    resolve1({ found: false, language: "en", empty_message: "STALE" });
+    reject2(new Error("STALE ERR"));
+    await vi.advanceTimersByTimeAsync(20);
+    await el2.updateComplete;
+    assert.ok(el2.shadowRoot!.textContent!.includes("Continuous dark"));
+    // Timer tick without next_transition_utc does not refetch
+    await vi.advanceTimersByTimeAsync(30_000);
+    assert.equal(n, 3);
+    el2.remove();
+  } finally {
+    vi.useRealTimers();
   }
 });

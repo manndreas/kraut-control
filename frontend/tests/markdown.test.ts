@@ -90,3 +90,78 @@ test("renderSafeMarkdownHtml preserves URLs containing __ and * inside href", ()
   assert.ok(!html.includes("<strong>b</strong>"));
   assert.ok(!html.includes("<em>star</em>"));
 });
+
+test("renderSafeMarkdownHtml covers heading levels, inline formatting in links, unclosed fences, and edge tables", () => {
+  const md = [
+    "# Heading One",
+    "## Heading Two ##",
+    "#### Heading Four",
+    "",
+    "Link with [**bold** and __more__ and *italic* and `code`](http://example.com/a?x=1&y=2).",
+    "Invalid URL [keep label](ftp://example.com/file) and [relative](/local/path).",
+    "Literal sentinel \u0000TOK99\u0000 survives safely.",
+    "",
+    "***",
+    "___",
+    "",
+    "* Star bullet",
+    "• Dot bullet",
+    "",
+    "1) Paren item one",
+    "2) Paren item two",
+    "",
+    ">Quote line 1",
+    "> Quote line 2",
+    "",
+    "| Header A | Header B | Header C |",
+    "| :--- | :---: | ---: |",
+    "",
+    "| Col 1 | Col 2 | Col 3 |",
+    "| --- | --- | --- |",
+    "| Only one |",
+    "",
+    "Paragraph line one",
+    "Paragraph line two with a | pipe",
+    "| A | B |",
+    "| --- | --- |",
+    "| 1 | 2 |",
+    "",
+    "Paragraph ending with pipe | at EOF",
+  ].join("\r\n");
+
+  const html = renderSafeMarkdownHtml(md);
+  assert.ok(html.includes("<h3>Heading One</h3>"));
+  assert.ok(html.includes("<h3>Heading Two</h3>"));
+  assert.ok(html.includes("<h4>Heading Four</h4>"));
+  assert.ok(
+    html.includes(
+      '<a href="http://example.com/a?x=1&amp;y=2" target="_blank" rel="noopener noreferrer"><strong>bold</strong> and <strong>more</strong> and <em>italic</em> and <code>code</code></a>',
+    ),
+  );
+  assert.ok(html.includes("Invalid URL keep label and relative."));
+  assert.ok(html.includes("<hr>"));
+  assert.ok(html.includes("<ul><li>Star bullet</li><li>Dot bullet</li></ul>"));
+  assert.ok(html.includes("<ol><li>Paren item one</li><li>Paren item two</li></ol>"));
+  assert.ok(html.includes("<blockquote>Quote line 1<br>Quote line 2</blockquote>"));
+  assert.ok(
+    html.includes(
+      "<table><thead><tr><th>Header A</th><th>Header B</th><th>Header C</th></tr></thead></table>",
+    ),
+  );
+  assert.ok(html.includes("<tbody><tr><td>Only one</td><td></td><td></td></tr></tbody>"));
+  assert.ok(html.includes("<p>Paragraph line one<br>Paragraph line two with a | pipe</p>"));
+  assert.ok(
+    html.includes(
+      "<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>",
+    ),
+  );
+  assert.ok(html.includes("<p>Paragraph ending with pipe | at EOF</p>"));
+
+  const unclosedFence = renderSafeMarkdownHtml("```ts\nconst a = 1;");
+  assert.equal(unclosedFence, '<pre class="ai-md-code"><code>const a = 1;</code></pre>');
+
+  const singleColPipe = renderSafeMarkdownHtml("| OnlyOne |\n| --- |\n| val |");
+  assert.ok(singleColPipe.startsWith("<p>"));
+
+  assert.equal(renderSafeMarkdownHtml(""), "");
+});

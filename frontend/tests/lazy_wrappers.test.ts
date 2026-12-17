@@ -7,7 +7,9 @@ import {
   registerAllLazyCards,
 } from "../src/cards/lazy_wrappers.ts";
 import type { HomeAssistant } from "../src/types.ts";
-import { settle } from "./dom_helper.ts";
+import { settle, setupDom } from "./dom_helper.ts";
+
+setupDom();
 
 class FakeInnerCard extends HTMLElement {
   public receivedConfig: Record<string, unknown> | null = null;
@@ -135,24 +137,149 @@ test("createLazyCardClass shows inline error on chunk load failure and recovers 
   el.remove();
 });
 
-test("registerAllLazyCards registers all 9 KrautControl cards in customCards and customElements", () => {
+test("createLazyCardClass handles concurrent loads, non-Error throws, minimal inner cards, hass-before-mount, and reconnect", async () => {
+  class MinimalInnerCard extends HTMLElement {
+    public receivedConfig: Record<string, unknown> | null = null;
+    public receivedHass: HomeAssistant | null = null;
+
+    setConfig(config: Record<string, unknown>): void {
+      this.receivedConfig = config;
+    }
+
+    set hass(value: HomeAssistant) {
+      this.receivedHass = value;
+    }
+
+    get hass(): HomeAssistant | null {
+      return this.receivedHass;
+    }
+  }
+
+  let loadCount = 0;
+  let releaseLoad!: (ctor: CustomElementConstructor) => void;
+  const tag = "kc-test-lazy-card-concurrent";
+  const LazyCtor = createLazyCardClass({
+    tagName: tag,
+    card: { type: tag, name: "Concurrent Lazy", description: "desc" },
+    stubConfig: () => ({ type: `custom:${tag}` }),
+    cardSize: 5,
+    gridOptions: { columns: 8, rows: "auto" },
+    load: () => {
+      loadCount += 1;
+      return new Promise<CustomElementConstructor>((resolve) => {
+        releaseLoad = resolve;
+      });
+    },
+  });
+  customElements.define(tag, LazyCtor);
+
+  const elA = document.createElement(tag) as LovelaceCardElement;
+  const elB = document.createElement(tag) as LovelaceCardElement;
+  const hass: HomeAssistant = { language: "en", callWS: async () => ({}) as never };
+
+  // Trigger mount via hass setter on elA and connectedCallback on elB concurrently
+  elA.hass = hass;
+  document.body.appendChild(elA);
+  document.body.appendChild(elB);
+  assert.equal(loadCount, 1);
+
+  releaseLoad(MinimalInnerCard);
+  await settle();
+
+  assert.equal(loadCount, 1);
+  // MinimalInnerCard omits getCardSize/getGridOptions -> falls back to spec defaults
+  assert.equal(elA.getCardSize?.(), 5);
+  assert.deepEqual(elA.getGridOptions?.(), { columns: 8, rows: "auto" });
+  assert.equal((elA.firstElementChild as unknown as MinimalInnerCard).receivedHass, hass);
+  assert.ok(elB.firstElementChild);
+
+  // Reconnecting an already-mounted card keeps the existing inner element
+  const existingInner = elA.firstElementChild;
+  elA.remove();
+  document.body.appendChild(elA);
+  await settle();
+  assert.equal(elA.firstElementChild, existingInner);
+
+  elA.remove();
+  elB.remove();
+
+  // Non-Error rejection stringifies cleanly
+  const strErrTag = "kc-test-lazy-card-str-err";
+  const StrErrCtor = createLazyCardClass({
+    tagName: strErrTag,
+    card: { type: strErrTag, name: "Str Err", description: "desc" },
+    stubConfig: () => ({ type: `custom:${strErrTag}` }),
+    cardSize: 1,
+    gridOptions: { columns: 6 },
+    load: async () => {
+      throw "offline-string-reason";
+    },
+  });
+  customElements.define(strErrTag, StrErrCtor);
+  const elErr = document.createElement(strErrTag) as LovelaceCardElement;
+  document.body.appendChild(elErr);
+  await settle();
+  assert.ok(
+    (elErr.querySelector(".kc-lazy-error")?.textContent || "").includes("offline-string-reason"),
+  );
+  elErr.remove();
+});
+
+test("registerAllLazyCards registers all 9 KrautControl cards, guards double registration, exposes stubs, and lazy-loads every wrapper", async () => {
   registerAllLazyCards();
-  const expected = [
-    "kraut-control-status-card",
-    "kraut-control-nav-card",
-    "kraut-control-climate-chart-card",
-    "kraut-control-field-guide-card",
-    "kraut-control-phase-tip-card",
-    "kraut-control-light-cycle-card",
-    "kraut-control-actuators-card",
-    "kraut-control-journal-card",
-    "kraut-control-report-download-card",
+  const countAfterFirst = (window.customCards || []).length;
+  // Double-registration guard must not throw or duplicate entries
+  registerAllLazyCards();
+  assert.equal((window.customCards || []).length, countAfterFirst);
+
+  const expected: Array<{ tag: string; size: number }> = [
+    { tag: "kraut-control-status-card", size: 2 },
+    { tag: "kraut-control-nav-card", size: 2 },
+    { tag: "kraut-control-climate-chart-card", size: 4 },
+    { tag: "kraut-control-field-guide-card", size: 7 },
+    { tag: "kraut-control-phase-tip-card", size: 4 },
+    { tag: "kraut-control-light-cycle-card", size: 2 },
+    { tag: "kraut-control-actuators-card", size: 3 },
+    { tag: "kraut-control-journal-card", size: 6 },
+    { tag: "kraut-control-report-download-card", size: 2 },
   ];
-  for (const tag of expected) {
-    assert.ok(customElements.get(tag), `Missing customElement ${tag}`);
+
+  const mockHass: HomeAssistant = {
+    language: "en",
+    locale: { language: "en" },
+    states: {},
+    callWS: async () => ({ found: false, language: "en" }) as never,
+  };
+
+  for (const { tag, size } of expected) {
+    const ctor = customElements.get(tag) as
+      | (CustomElementConstructor & { getStubConfig?: () => Record<string, unknown> })
+      | undefined;
+    assert.ok(ctor, `Missing customElement ${tag}`);
     assert.ok(
       (window.customCards || []).some((c) => c.type === tag),
       `Missing customCards entry ${tag}`,
     );
+
+    const stub = ctor.getStubConfig?.();
+    assert.equal(stub?.type, `custom:${tag}`);
+
+    const el = document.createElement(tag) as LovelaceCardElement;
+    assert.equal(el.getCardSize?.(), size);
+    const grid = el.getGridOptions?.();
+    assert.ok(grid && "columns" in grid);
+
+    el.setConfig(stub || { type: `custom:${tag}` });
+    el.hass = mockHass;
+    document.body.appendChild(el);
+    // Dynamic ESM imports for large cards (e.g. field-guide-card) can take >15ms on first load
+    for (let i = 0; i < 40 && !el.firstElementChild; i += 1) {
+      await settle();
+    }
+
+    assert.ok(customElements.get(`${tag}-impl`), `Expected lazy impl ${tag}-impl to be registered`);
+    assert.equal(el.querySelector(".kc-lazy-error"), null, `Unexpected lazy load error for ${tag}`);
+    assert.ok(el.firstElementChild, `Expected mounted inner element for ${tag}`);
+    el.remove();
   }
 });

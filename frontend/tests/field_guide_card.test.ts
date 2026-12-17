@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { FALLBACK_PHASES, FALLBACK_SUBSTRATES } from "../src/field_guide/fallbacks.ts";
-import type { FieldGuideConfig, HomeAssistant, TentContext } from "../src/types.ts";
+import type {
+  FieldGuideConfig,
+  FieldGuideLocale,
+  HomeAssistant,
+  TentContext,
+} from "../src/types.ts";
 import { settle, setupDom } from "./dom_helper.ts";
 
 setupDom();
@@ -820,4 +825,1460 @@ test("Kraut-Guide: glossary alphabetical sort, category pills, hyphen/umlaut sea
   assert.ok(root.querySelector('[data-glossary-term="Control Tiers (T0–T4)"]'));
 
   card.remove();
+});
+
+test("Setup Advisor tab renders all tiers, priorities, importance icons, stages, warmup/all-good states, multi-tent, and scroll-to-rec", async () => {
+  window.sessionStorage?.clear?.();
+  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
+    typeof KrautControlFieldGuideCard
+  >;
+  document.body.appendChild(card);
+
+  card.setConfig({
+    language: "en",
+    available_locales: ["en", "de"],
+    locale_base_url: "/kraut_control_static/field_guide_locale",
+    hardware_recipes_url: "javascript:alert(1)",
+    initial_tab: "setup",
+    phases: [...FALLBACK_PHASES],
+    substrates: [...FALLBACK_SUBSTRATES],
+    tent_contexts: [{ entry_id: "t1", name: "Main Tent", phase: "early_flower" }],
+    setup_advisor: [
+      {
+        growbox: "Main Tent",
+        setup_stage: "full",
+        observed_hours: 96,
+        warmup_hours: 72,
+        warmup_complete: true,
+        i18n: {
+          en: {
+            setup_stage_label: "Full Autopilot",
+            capabilities: [
+              {
+                subsystem: "exhaust",
+                label: "Exhaust",
+                tier: "stepped",
+                tier_code: "T3",
+                tier_label: "Stepped",
+                importance: "high",
+                importance_label: "● High",
+                advisor_status: "bottleneck",
+                recommendation_code: "upgrade_fan",
+                detail: "3-speed EC fan",
+              },
+              {
+                subsystem: "humidifier",
+                label: "Humidifier",
+                tier: "on_off",
+                tier_code: "T2",
+                tier_label: "On / Off",
+                importance: "optional",
+                importance_label: "○ Optional",
+                advisor_status: "",
+                detail: "",
+              },
+              {
+                subsystem: "co2",
+                label: "",
+                tier: "none",
+                tier_code: "",
+                tier_label: "",
+                importance: "not_needed",
+                importance_label: "— Not needed",
+                advisor_status: "not_needed",
+                advisor_status_label: "Skipped for open tent",
+                detail: "",
+              },
+              {
+                subsystem: "dehumidifier",
+                label: "Dehumidifier",
+                tier: "none",
+                tier_code: "",
+                tier_label: "",
+                importance: "situational",
+                importance_label: "—",
+                advisor_status: "",
+                detail: "",
+              },
+            ],
+            recommendations: [
+              {
+                code: "upgrade_fan",
+                priority: "P1",
+                title: "PWM Exhaust Controller",
+                reason: "Smoother VPD tracking",
+              },
+              {
+                code: "add_humidifier",
+                priority: "P2",
+                title: "Smart Humidifier",
+                reason: "Better seedling RH",
+              },
+              {
+                code: "",
+                priority: "P3",
+                title: "",
+                reason: "",
+              },
+            ],
+          },
+        },
+      },
+      {
+        growbox: "Veg Tent",
+        setup_stage: "starter",
+        observed_hours: 18.5,
+        warmup_hours: 72,
+        warmup_complete: false,
+        i18n: {
+          en: {
+            setup_stage_label: "Starter",
+            capabilities: [
+              {
+                subsystem: "light",
+                label: "Grow Light",
+                tier: "variable",
+                tier_code: "T4",
+                tier_label: "Variable",
+                importance: "core",
+                importance_label: "★ Core",
+                advisor_status: "",
+                detail: "Dimmer",
+              },
+            ],
+            recommendations: [],
+          },
+        },
+      },
+      {
+        growbox: "Dry Box",
+        setup_stage: "monitor",
+        setup_stage_label: "Monitor Only",
+        observed_hours: 120,
+        warmup_hours: 0,
+        warmup_complete: true,
+        capabilities: [
+          {
+            subsystem: "sensor",
+            label: "Temp/RH",
+            tier: "passive",
+            tier_code: "T1",
+            tier_label: "Monitor",
+            importance: "core",
+            importance_label: "",
+            advisor_status: "",
+            detail: "BLE sensor",
+          },
+        ],
+        recommendations: [],
+      },
+    ],
+  });
+  await settle(card);
+
+  const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+  assert.equal(root.querySelectorAll(".setup-report").length, 3);
+  assert.ok(root.querySelector('[data-imp-icon="high"]'));
+  assert.ok(root.querySelector('[data-imp-icon="optional"]'));
+  assert.ok(root.querySelector('[data-imp-icon="not_needed"]'));
+  assert.ok(root.querySelector('[data-imp-icon="core"]'));
+  assert.ok(root.querySelector(".badge-tier-3"));
+  assert.ok(root.querySelector(".badge-tier-2"));
+  assert.ok(root.querySelector(".badge-warn"));
+  assert.ok(root.querySelector(".badge-info"));
+  assert.ok(root.querySelector(".badge-soft"));
+  assert.ok(root.querySelector(".badge-ok"));
+  assert.ok(root.textContent?.includes("Skipped for open tent"));
+  assert.ok(root.textContent?.includes("Full Autopilot"));
+  assert.ok(root.textContent?.includes("Starter"));
+  assert.ok(root.textContent?.includes("Dry Box"));
+
+  // Non-http hardware_recipes_url must not render the recipes link
+  const footerLinks = Array.from(root.querySelectorAll<HTMLAnchorElement>(".result-footer a"));
+  assert.equal(footerLinks.length, 1);
+  assert.ok(footerLinks[0].href.includes("00-"));
+
+  // Clicking "See recommendation" scrolls target recommendation into view
+  const recTarget = mustEl<HTMLElement>(
+    root.getElementById("rec-0-upgrade_fan"),
+    "#rec-0-upgrade_fan",
+  );
+  let scrolledWith: ScrollIntoViewOptions | boolean | undefined;
+  recTarget.scrollIntoView = (arg?: boolean | ScrollIntoViewOptions) => {
+    scrolledWith = arg;
+  };
+  mustEl<HTMLButtonElement>(
+    root.querySelector('[data-scroll-rec="rec-0-upgrade_fan"]'),
+    "scroll rec button",
+  ).click();
+  assert.deepEqual(scrolledWith, { behavior: "smooth", block: "center" });
+
+  // Switch to DE so report 1 falls back to i18n.en and report 3 falls back to top-level fields
+  mustEl<HTMLButtonElement>(root.querySelector('[data-lang="de"]'), "lang de").click();
+  await settle(card);
+  assert.ok(root.textContent?.includes("Full Autopilot"));
+  assert.ok(root.textContent?.includes("BLE sensor"));
+
+  card.remove();
+});
+
+test("Targets tab renders multi-tent deviations, live inline chips, substrate zones, and genetics/metric switches", async () => {
+  window.sessionStorage?.clear?.();
+  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
+    typeof KrautControlFieldGuideCard
+  >;
+  document.body.appendChild(card);
+
+  const tent1: TentContext = {
+    entry_id: "t_main",
+    name: "Main Tent",
+    phase: "early_flower",
+    genetics: "photoperiod",
+    is_lights_on: true,
+    targets: {
+      day_temp_c: [24, 26],
+      night_temp_c: [19, 21],
+      rh_pct: [50, 58],
+      max_rh_pct: 60,
+      vpd_kpa: [1.1, 1.3],
+      dli: [35, 45],
+      ppfd: [700, 900],
+      dp_spread_c: 3.0,
+      hours_on: 12,
+    },
+    entities: {
+      status: "sensor.main_status",
+      temp: "sensor.main_temp",
+      rh: "sensor.main_rh",
+      vpd: "sensor.main_vpd",
+      dli: "sensor.main_dli",
+      ppfd: "sensor.main_ppfd",
+      dp_spread: "sensor.main_dp_spread",
+      condensation_risk: "binary_sensor.main_cond",
+      zones: [
+        {
+          name: "Coco Bed",
+          substrate: "coco_rockwool",
+          vwc: "sensor.z1_vwc",
+          ec: "sensor.z1_ec",
+          ph: "sensor.z1_ph",
+          water_temp: "sensor.z1_water_temp",
+        },
+      ],
+      jars: [{ name: "Jar A", rh: "sensor.jar_a_rh", burp_threshold: 64 }],
+    },
+  };
+  const tent2: TentContext = {
+    entry_id: "t_veg",
+    name: "Veg Tent",
+    phase: "early_veg",
+    genetics: "autoflower",
+    is_lights_on: true,
+    entities: {
+      status: "sensor.veg_status",
+      temp: "sensor.veg_temp",
+      rh: "sensor.veg_rh",
+      vpd: "sensor.veg_vpd",
+      dli: "sensor.veg_dli",
+      ppfd: "sensor.veg_ppfd",
+      zones: [
+        {
+          name: "Soil Pot",
+          substrate: "soil",
+          vwc: "sensor.z2_vwc",
+          ph: "sensor.z2_ph",
+        },
+      ],
+    },
+  };
+
+  card.setConfig({
+    language: "en",
+    available_locales: ["en", "de"],
+    locale_base_url: "/kraut_control_static/field_guide_locale",
+    initial_tab: "targets",
+    autoflower_hours_on: 20,
+    phases: [
+      ...FALLBACK_PHASES.map((p) => ({ ...p, akf_rh_cap_active: false })),
+      {
+        phase: "custom_stage",
+        names: { en: "Custom Stage" },
+        photoperiod_h: 0,
+        day_temp_c: [18, 20],
+        night_temp_c: [16, 18],
+        target_rh_pct: [55, 60],
+        leaf_vpd_kpa: null,
+        dli_mol_m2_d: null,
+        hard_max_rh_pct: 65,
+        ppfd_18h: null,
+        ppfd_12h: null,
+        dew_point_spread_c: 3.0,
+        default_light_pct: 0,
+      },
+    ],
+    substrates: [
+      ...FALLBACK_SUBSTRATES,
+      {
+        substrate: "custom_inert",
+        names: {},
+        veg_vwc_pct: [40, 50],
+        flower_vwc_pct: [35, 45],
+        pulse_seconds: 15,
+        soak_minutes: 30,
+        lights_on_delay_min: 30,
+        lights_off_cutoff_min: 120,
+        i18n: { en: { ph_range: "5.8–6.0", ec_veg: "1.2", ec_flower: "1.2" } },
+      },
+    ],
+    tent_contexts: [tent1, tent2],
+    active_entries: [
+      {
+        name: "Main Tent",
+        phase: "early_flower",
+        substrates: ["coco_rockwool"],
+        deviations: [
+          {
+            key: "max_rh",
+            i18n: {
+              en: {
+                label: "Max RH",
+                configured: "68%",
+                recommended: "58%",
+                source: "Early Flower",
+              },
+            },
+          },
+          {
+            key: "empty_dev",
+            i18n: {},
+          },
+        ],
+      },
+      {
+        name: "Veg Tent",
+        phase: "early_veg",
+        substrates: ["standard_soil"],
+        deviations: [],
+      },
+    ],
+  });
+
+  card.hass = {
+    locale: { language: "en" },
+    states: {
+      "sensor.main_status": { state: "optimal", attributes: { is_lights_on: true } },
+      "sensor.main_temp": { state: "25.0", attributes: {} },
+      "sensor.main_rh": { state: "64", attributes: {} },
+      "sensor.main_vpd": { state: "1.22", attributes: {} },
+      "sensor.main_dli": { state: "38.5", attributes: {} },
+      "sensor.main_ppfd": { state: "820", attributes: {} },
+      "sensor.main_dp_spread": { state: "2.6", attributes: {} },
+      "binary_sensor.main_cond": { state: "off", attributes: {} },
+      "sensor.z1_vwc": { state: "48.2", attributes: {} },
+      "sensor.z1_ec": { state: "1.65", attributes: {} },
+      "sensor.z1_ph": { state: "5.9", attributes: {} },
+      "sensor.z1_water_temp": { state: "20.1", attributes: {} },
+      "sensor.jar_a_rh": { state: "65.0", attributes: {} },
+      "sensor.veg_status": { state: "optimal", attributes: { is_lights_on: true } },
+      "sensor.veg_temp": { state: "24.5", attributes: {} },
+      "sensor.veg_rh": { state: "65", attributes: {} },
+      "sensor.veg_vpd": { state: "0.95", attributes: {} },
+      "sensor.veg_dli": { state: "22.0", attributes: {} },
+      "sensor.veg_ppfd": { state: "450", attributes: {} },
+      "sensor.z2_vwc": { state: "55.0", attributes: {} },
+      "sensor.z2_ph": { state: "6.4", attributes: {} },
+    },
+    callWS: async <T = unknown>(): Promise<T> => ({}) as T,
+  };
+  await settle(card);
+
+  const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+  // Deviations box rendered
+  const devBox = mustEl<HTMLElement>(root.querySelector(".deviations-box"), ".deviations-box");
+  assert.ok(devBox.textContent?.includes("Main Tent"));
+  assert.ok(devBox.textContent?.includes("Max RH"));
+  assert.ok(devBox.textContent?.includes("68%"));
+
+  // Multi-tent active badges on phases and substrates
+  assert.ok(root.textContent?.includes("Main Tent"));
+  assert.ok(root.textContent?.includes("Veg Tent"));
+  assert.ok(root.textContent?.includes("Coco Bed"));
+  assert.ok(root.textContent?.includes("Jar A"));
+
+  // Live RH 64 > max_rh_pct 60 => badge-danger; VPD & PPFD chips rendered
+  assert.ok(root.querySelector("tr.row-active .live-inline.badge-danger"));
+  assert.ok(root.textContent?.includes("1.22 kPa"));
+  assert.ok(root.textContent?.includes("820"));
+
+  // Switch through all chart metrics (temp, rh, dli, vpd)
+  for (const metric of ["temp", "rh", "dli", "vpd"] as const) {
+    const btn = mustEl<HTMLButtonElement>(
+      root.querySelector(`[data-chart-metric="${metric}"]`),
+      `metric ${metric}`,
+    );
+    btn.click();
+    await card.updateComplete;
+    assert.equal(btn.getAttribute("aria-pressed"), "true");
+  }
+
+  // Click autoflower and photoperiod genetics toggles
+  const autoBtn = mustEl<HTMLButtonElement>(
+    root.querySelector('[data-genetics="autoflower"]'),
+    "autoflower btn",
+  );
+  autoBtn.click();
+  await card.updateComplete;
+  assert.equal(autoBtn.getAttribute("aria-pressed"), "true");
+  assert.ok(root.textContent?.includes("20/4"));
+
+  const photoBtn = mustEl<HTMLButtonElement>(
+    root.querySelector('[data-genetics="photoperiod"]'),
+    "photoperiod btn",
+  );
+  photoBtn.click();
+  await card.updateComplete;
+  assert.equal(photoBtn.getAttribute("aria-pressed"), "true");
+
+  // Switch to tent 2 (which has no explicit targets -> tests fallback target bands on live chips)
+  const tentSel = mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent");
+  tentSel.value = "1";
+  tentSel.dispatchEvent(new Event("change"));
+  await card.updateComplete;
+  assert.ok(root.textContent?.includes("0.95 kPa"));
+  assert.ok(root.textContent?.includes("450"));
+
+  // Update zone sensor value to confirm live signature tracks zone & jar sensors
+  card.hass = {
+    ...card.hass,
+    states: {
+      ...card.hass.states,
+      "sensor.z2_vwc": { state: "59.5", attributes: {} },
+    },
+  };
+  await card.updateComplete;
+  assert.ok(root.textContent?.includes("59.5%"));
+
+  // Single-tent config with active_phase/active_substrate and no active_entries
+  card.setConfig({
+    language: "en",
+    locale_base_url: "/kraut_control_static/field_guide_locale",
+    initial_tab: "targets",
+    active_phase: "early_veg",
+    active_substrate: "standard_soil",
+    phases: [...FALLBACK_PHASES],
+    substrates: [...FALLBACK_SUBSTRATES],
+    tent_contexts: [],
+  });
+  await settle(card);
+  assert.equal(root.querySelector(".deviations-box"), null);
+  assert.ok(root.querySelectorAll("tr.row-active").length >= 2);
+
+  card.remove();
+});
+
+test("AI Check tab handles focus input, form submit, photo button/limit/errors, busy guard, WS failures, and camera skip badges", async () => {
+  window.sessionStorage?.clear?.();
+  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
+    typeof KrautControlFieldGuideCard
+  >;
+  document.body.appendChild(card);
+
+  let mode: "dark" | "disabled" | "empty" | "error" | "deferred" = "dark";
+  const deferredResolvers: Array<(val: unknown) => void> = [];
+  let wsCallCount = 0;
+
+  card.setConfig({
+    language: "en",
+    available_locales: ["en", "de"],
+    locale_base_url: "/kraut_control_static/field_guide_locale",
+    initial_tab: "ai_check",
+    phases: [...FALLBACK_PHASES],
+    substrates: [...FALLBACK_SUBSTRATES],
+    tent_contexts: [
+      {
+        entry_id: "ai_1",
+        name: "Cure Tent",
+        phase: "curing",
+        ai_task_entity: "ai_task.local",
+        entities: { status: "sensor.cure_status" },
+      },
+    ],
+  });
+  card.hass = {
+    locale: { language: "en" },
+    states: { "sensor.cure_status": { state: "optimal", attributes: {} } },
+    callWS: async <T = unknown>(msg: Record<string, unknown>): Promise<T> => {
+      wsCallCount += 1;
+      if (msg.type === "kraut_control/ai_upload_photo") {
+        return {
+          media_content_id: `media-source://kraut_control/ai_upload/p_${wsCallCount}`,
+          media_content_type: "image/jpeg",
+          bytes: 12,
+        } as T;
+      }
+      if (mode === "error") {
+        throw { message: "AI backend timeout" };
+      }
+      if (mode === "deferred") {
+        return (await new Promise<unknown>((resolve) => {
+          deferredResolvers.push(resolve);
+        })) as T;
+      }
+      if (mode === "dark") {
+        return {
+          response: {
+            camera_attached: false,
+            camera_skipped_reason: "dark_period_guard",
+            analysis: "Dark period active.",
+          },
+        } as T;
+      }
+      if (mode === "disabled") {
+        return {
+          response: {
+            camera_attached: false,
+            camera_skipped_reason: "disabled",
+            analysis: "Camera disabled.",
+          },
+        } as T;
+      }
+      return { response: { camera_attached: false, analysis: "" } } as T;
+    },
+  };
+  await settle(card);
+
+  const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+  // Curing phase renders drying chip and default 3 sections
+  assert.ok(root.querySelector('[data-ai-chip="drying"]'));
+  assert.ok(root.querySelector("#ai-sources-dropdown summary")?.textContent?.includes("3/3"));
+
+  // Toggle a data source OFF then back ON -> restores "All (3/3)"
+  const hwBox = mustEl<HTMLInputElement>(
+    root.querySelector('input[data-ai-section="hardware"]'),
+    "hardware checkbox",
+  );
+  hwBox.click();
+  await card.updateComplete;
+  assert.ok(root.querySelector("#ai-sources-dropdown summary")?.textContent?.includes("2/3"));
+  hwBox.click();
+  await card.updateComplete;
+  assert.ok(root.querySelector("#ai-sources-dropdown summary")?.textContent?.includes("3/3"));
+
+  // Typing into focus input updates state
+  const focusInput = mustEl<HTMLInputElement>(root.getElementById("in-ai-focus"), "#in-ai-focus");
+  focusInput.value = "Check cure humidity";
+  focusInput.dispatchEvent(new Event("input"));
+  await card.updateComplete;
+  assert.equal(focusInput.value, "Check cure humidity");
+
+  // Clicking #btn-ai-photo forwards click to hidden file input
+  const fileInput = mustEl<HTMLInputElement>(root.getElementById("in-ai-photos"), "#in-ai-photos");
+  let fileInputClicked = false;
+  fileInput.click = () => {
+    fileInputClicked = true;
+  };
+  mustEl<HTMLButtonElement>(root.getElementById("btn-ai-photo"), "#btn-ai-photo").click();
+  assert.equal(fileInputClicked, true);
+
+  // Attaching an unsupported non-image file shows photo error alert
+  const badFile = new File(["hello"], "notes.txt", { type: "text/plain" });
+  Object.defineProperty(fileInput, "files", { value: [badFile], configurable: true });
+  fileInput.dispatchEvent(new Event("change"));
+  await settle(card);
+  assert.ok(root.querySelector('[role="alert"]')?.textContent?.includes("Unsupported file type"));
+
+  // Attach 4 photos at once -> capped at AI_MAX_PHOTOS (3), photo button becomes disabled
+  const makeJpg = (name: string) =>
+    new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10])], name, { type: "image/jpeg" });
+  Object.defineProperty(fileInput, "files", {
+    value: [makeJpg("a.jpg"), makeJpg("b.jpg"), makeJpg("c.jpg"), makeJpg("d.jpg")],
+    configurable: true,
+  });
+  fileInput.dispatchEvent(new Event("change"));
+  await new Promise((r) => setTimeout(r, 40));
+  await card.updateComplete;
+  assert.equal(root.querySelectorAll(".ai-photo-thumb").length, 3);
+  assert.equal(
+    mustEl<HTMLButtonElement>(root.getElementById("btn-ai-photo"), "#btn-ai-photo").disabled,
+    true,
+  );
+  // Adding another photo when already at limit is a no-op
+  Object.defineProperty(fileInput, "files", { value: [makeJpg("e.jpg")], configurable: true });
+  fileInput.dispatchEvent(new Event("change"));
+  await new Promise((r) => setTimeout(r, 20));
+  await card.updateComplete;
+  assert.equal(root.querySelectorAll(".ai-photo-thumb").length, 3);
+
+  // Submit form -> dark_period_guard badge
+  mode = "dark";
+  const form = mustEl<HTMLFormElement>(root.getElementById("form-ai-check"), "#form-ai-check");
+  form.dispatchEvent(new Event("submit", { cancelable: true }));
+  await new Promise((r) => setTimeout(r, 40));
+  await card.updateComplete;
+  assert.ok(root.querySelector(".ai-result-box")?.textContent?.includes("Dark period"));
+  assert.equal(root.querySelectorAll(".ai-photo-thumb").length, 0);
+
+  // Submit -> disabled camera badge
+  mode = "disabled";
+  form.dispatchEvent(new Event("submit", { cancelable: true }));
+  await settle(card);
+  assert.ok(root.querySelector(".ai-result-box")?.textContent?.includes("Camera disabled"));
+
+  // Submit -> empty analysis
+  mode = "empty";
+  form.dispatchEvent(new Event("submit", { cancelable: true }));
+  await settle(card);
+  assert.ok(root.querySelector(".ai-result-box"));
+
+  // Submit -> WS error renders role="alert"
+  mode = "error";
+  form.dispatchEvent(new Event("submit", { cancelable: true }));
+  await settle(card);
+  assert.ok(root.querySelector('[role="alert"]')?.textContent?.includes("AI backend timeout"));
+
+  // Busy guard: attach 1 photo, start deferred run, verify busy button, second run ignored, remove ignored
+  Object.defineProperty(fileInput, "files", { value: [makeJpg("busy.jpg")], configurable: true });
+  fileInput.dispatchEvent(new Event("change"));
+  await new Promise((r) => setTimeout(r, 30));
+  await card.updateComplete;
+  assert.equal(root.querySelectorAll(".ai-photo-thumb").length, 1);
+
+  mode = "deferred";
+  const beforeCalls = wsCallCount;
+  const runPromise = card._runAiCheck();
+  await card.updateComplete;
+  assert.equal(
+    mustEl<HTMLButtonElement>(root.getElementById("btn-run-ai"), "#btn-run-ai").disabled,
+    true,
+  );
+  // Second concurrent call is ignored
+  await card._runAiCheck();
+  // Remove photo while busy is ignored (button disabled + handler guard)
+  const removeBtn = mustEl<HTMLButtonElement>(
+    root.querySelector(".ai-photo-remove"),
+    "remove photo btn",
+  );
+  assert.equal(removeBtn.disabled, true);
+  // Directly invoke click even after clearing disabled to exercise _removeAiPhoto busy guard
+  removeBtn.disabled = false;
+  removeBtn.click();
+  await card.updateComplete;
+  assert.equal(root.querySelectorAll(".ai-photo-thumb").length, 1);
+
+  // Resolve deferred WS call (note: 1 upload call already ran before deferred analyze call)
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(wsCallCount >= beforeCalls + 2);
+  deferredResolvers.shift()?.({ response: { camera_attached: false, analysis: "Done" } });
+  await runPromise;
+  await card.updateComplete;
+  assert.ok(root.querySelector(".ai-md")?.textContent?.includes("Done"));
+
+  // Calling _runAiCheck with no status entity returns cleanly without throwing
+  card.setConfig({
+    language: "en",
+    locale_base_url: "/kraut_control_static/field_guide_locale",
+    phases: [...FALLBACK_PHASES],
+    tent_contexts: [],
+  });
+  await card._runAiCheck();
+
+  card.remove();
+});
+
+test("Calculators tab handles DLI reverse mode, hour presets, all 13 sliders, edge ratios, and live telemetry sync", async () => {
+  window.sessionStorage?.clear?.();
+  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
+    typeof KrautControlFieldGuideCard
+  >;
+  document.body.appendChild(card);
+
+  card.setConfig({
+    language: "en",
+    available_locales: ["en", "de"],
+    locale_base_url: "/kraut_control_static/field_guide_locale",
+    initial_tab: "calculators",
+    phases: [...FALLBACK_PHASES],
+    substrates: [...FALLBACK_SUBSTRATES],
+    live_telemetry: {
+      air_temp_c: 23.0,
+      rh_pct: 55,
+      leaf_offset_c: -1.0,
+      ppfd: 680,
+      hours_on: 18,
+      room_temp_c: 20.5,
+      room_rh_pct: 46,
+    },
+    tent_contexts: [
+      {
+        entry_id: "calc_t1",
+        name: "Calc Tent",
+        phase: "early_veg",
+        targets: { hours_on: 18 },
+        entities: {
+          status: "sensor.calc_status",
+          temp: "sensor.calc_temp",
+          rh: "sensor.calc_rh",
+          ppfd: "sensor.calc_ppfd",
+          room_temp: "sensor.calc_room_temp",
+          room_rh: "sensor.calc_room_rh",
+        },
+      },
+    ],
+  });
+  card.hass = {
+    locale: { language: "en" },
+    states: {
+      "sensor.calc_status": { state: "optimal", attributes: { is_lights_on: true } },
+      "sensor.calc_temp": { state: "24.5", attributes: {} },
+      "sensor.calc_rh": { state: "58", attributes: {} },
+      "sensor.calc_ppfd": { state: "710", attributes: {} },
+      "sensor.calc_room_temp": { state: "21.5", attributes: {} },
+      "sensor.calc_room_rh": { state: "50", attributes: {} },
+    },
+    callWS: async <T = unknown>(): Promise<T> => ({}) as T,
+  };
+  await settle(card);
+
+  const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+  const setSlider = async (id: string, value: string) => {
+    const el = mustEl<HTMLInputElement>(root.getElementById(id), `#${id}`);
+    el.value = value;
+    el.dispatchEvent(new Event("input"));
+    await card.updateComplete;
+  };
+
+  // DLI tab: live values synced (ppfd=710, hours=18)
+  assert.equal(mustEl<HTMLInputElement>(root.getElementById("in-ppfd"), "#in-ppfd").value, "710");
+  assert.equal(mustEl<HTMLInputElement>(root.getElementById("in-hours"), "#in-hours").value, "18");
+
+  // Hours presets 12 / 18 / 20
+  mustEl<HTMLButtonElement>(root.querySelector('[data-hours="20"]'), "preset 20h").click();
+  await card.updateComplete;
+  assert.equal(mustEl<HTMLInputElement>(root.getElementById("in-hours"), "#in-hours").value, "20");
+  assert.ok(root.getElementById("btn-reset-live"));
+
+  // Direct hours slider + non-finite input guard
+  await setSlider("in-hours", "16");
+  assert.equal(mustEl<HTMLInputElement>(root.getElementById("in-hours"), "#in-hours").value, "16");
+  const hoursInput = mustEl<HTMLInputElement>(root.getElementById("in-hours"), "#in-hours");
+  Object.defineProperty(hoursInput, "value", {
+    value: "not-a-num",
+    configurable: true,
+    writable: true,
+  });
+  hoursInput.dispatchEvent(new Event("input"));
+  delete (hoursInput as unknown as Record<string, unknown>).value;
+  await card.updateComplete;
+
+  // Switch DLI mode to reverse (dli_to_ppfd), adjust #in-target-dli, then switch back to ppfd_to_dli
+  mustEl<HTMLButtonElement>(
+    root.querySelector('[data-dlimode="dli_to_ppfd"]'),
+    "dli_to_ppfd btn",
+  ).click();
+  await card.updateComplete;
+  assert.ok(root.getElementById("in-target-dli"));
+  await setSlider("in-target-dli", "42");
+  assert.ok(root.getElementById("out-target-dli")?.textContent?.includes("42"));
+  assert.ok(root.getElementById("out-dli")?.textContent?.includes("µmol/m²/s"));
+
+  mustEl<HTMLButtonElement>(
+    root.querySelector('[data-dlimode="ppfd_to_dli"]'),
+    "ppfd_to_dli btn",
+  ).click();
+  await card.updateComplete;
+  assert.ok(root.getElementById("in-ppfd"));
+
+  // VPD tab: adjust rh & positive leafOffset (+0.5) and verify no vpdTentBadge when target omitted
+  mustEl<HTMLButtonElement>(root.querySelector('[data-calc="vpd"]'), "vpd pill").click();
+  await card.updateComplete;
+  assert.equal(root.getElementById("out-vpd-tent-badge"), null);
+  await setSlider("in-rh", "62");
+  await setSlider("in-leaf-offset", "0.5");
+  assert.ok(root.getElementById("out-leaf-offset")?.textContent?.includes("+0.5"));
+
+  // Night tab: adjust nightTemp, roomTemp, roomRh so room AH > tent AH (negative deltaAh)
+  mustEl<HTMLButtonElement>(root.querySelector('[data-calc="night"]'), "night pill").click();
+  await card.updateComplete;
+  await setSlider("in-night-temp", "18.5");
+  await setSlider("in-room-temp", "28");
+  await setSlider("in-room-rh", "80");
+  assert.ok(root.getElementById("out-delta-ah")?.textContent?.includes("-"));
+
+  // EC tab: adjust all 4 EC sliders including extreme ratios where tapPct < 18 and roPct < 18
+  mustEl<HTMLButtonElement>(root.querySelector('[data-calc="ec"]'), "ec pill").click();
+  await card.updateComplete;
+  await setSlider("in-ec", "2.1");
+  await setSlider("in-mix-l", "25");
+  // tapEc = 1.5, baseEc = 0.05 -> tapPct ~ 3% (< 18%)
+  await setSlider("in-tap-ec", "1.5");
+  await setSlider("in-base-ec", "0.05");
+  assert.equal(root.querySelector(".mix-seg-tap")?.textContent?.trim(), "");
+  assert.ok(root.querySelector(".mix-seg-ro")?.textContent?.trim().endsWith("%"));
+  // tapEc = 0.4, baseEc = 0.5 -> tapPct = 100%, roPct = 0% (< 18%)
+  await setSlider("in-tap-ec", "0.4");
+  await setSlider("in-base-ec", "0.5");
+  assert.ok(root.querySelector(".mix-seg-tap")?.textContent?.trim().endsWith("%"));
+  assert.equal(root.querySelector(".mix-seg-ro")?.textContent?.trim(), "");
+
+  card.remove();
+});
+
+test("Diagnostics tab switches zones and symptoms, renders live overlays, hides AI button when unconfigured, and handles empty locale zones", async () => {
+  window.sessionStorage?.clear?.();
+  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
+    typeof KrautControlFieldGuideCard
+  >;
+  document.body.appendChild(card);
+
+  card.setConfig({
+    language: "en",
+    available_locales: ["en", "de"],
+    locale_base_url: "/kraut_control_static/field_guide_locale",
+    initial_tab: "diagnostics",
+    phases: [...FALLBACK_PHASES],
+    tent_contexts: [
+      {
+        entry_id: "diag_t1",
+        name: "No-AI Tent",
+        phase: "late_flower",
+        targets: { day_temp_c: [22, 24], rh_pct: [45, 50], max_rh_pct: 55, vpd_kpa: [1.2, 1.4] },
+        entities: {
+          status: "sensor.diag_status",
+          temp: "sensor.diag_temp",
+          rh: "sensor.diag_rh",
+          vpd: "sensor.diag_vpd",
+          condensation_risk: "binary_sensor.diag_cond",
+        },
+      },
+    ],
+  });
+  card.hass = {
+    locale: { language: "en" },
+    states: {
+      "sensor.diag_status": { state: "optimal", attributes: { is_lights_on: true } },
+      "sensor.diag_temp": { state: "23.5", attributes: {} },
+      "sensor.diag_rh": { state: "58", attributes: {} },
+      "sensor.diag_vpd": { state: "1.25", attributes: {} },
+      "binary_sensor.diag_cond": { state: "on", attributes: {} },
+    },
+    callWS: async <T = unknown>(): Promise<T> => ({}) as T,
+  };
+  await settle(card);
+
+  const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+  // Without ai_task_entity, "Ask AI about this symptom" button is hidden
+  assert.equal(root.querySelector("[data-ask-ai-symptom]"), null);
+
+  // Switch zone to "flowers" and click a second symptom pill
+  mustEl<HTMLButtonElement>(root.querySelector('[data-zone="flowers"]'), "flowers zone").click();
+  await card.updateComplete;
+  assert.equal(
+    mustEl<HTMLButtonElement>(
+      root.querySelector('[data-zone="flowers"]'),
+      "flowers zone",
+    ).getAttribute("aria-pressed"),
+    "true",
+  );
+  const symBtns = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-symptom]"));
+  assert.ok(symBtns.length >= 2);
+  symBtns[1].click();
+  await card.updateComplete;
+  assert.equal(symBtns[1].getAttribute("aria-pressed"), "true");
+
+  // Switch to "pests" zone
+  mustEl<HTMLButtonElement>(root.querySelector('[data-zone="pests"]'), "pests zone").click();
+  await card.updateComplete;
+  assert.ok(root.querySelector('[data-live-slot="diag-live"]')?.textContent?.includes("23.5"));
+
+  card.remove();
+
+  // Test minimal/empty triage_zones & symptom without confused field via isolated custom locale
+  const origFetch = globalThis.fetch;
+  try {
+    const baseEn = (await (
+      await origFetch("/kraut_control_static/field_guide_locale/en.json")
+    ).json()) as FieldGuideLocale;
+    const minimalLocaleNoZones = {
+      ...baseEn,
+      decimal_sep: "",
+      triage_zones: [],
+      chapters: [],
+      glossary: [],
+      glossary_file: "",
+      number_locale: "",
+      ui: {
+        ...baseEn.ui,
+        ai_prompts: undefined,
+        ai_readonly_badge: "",
+        ai_setup_hint: "",
+        ai_sources_all: "",
+        ai_sources_btn: "",
+        ai_sources_title: "",
+        ai_sources: undefined,
+        ai_photo_btn: "",
+        ai_photo_btn_title: "",
+        ai_photo_remove: "",
+        ai_cam_disabled: "",
+        ai_photo_badge: "",
+        diag_ask_ai_btn: "",
+        glossary_cat_all: "",
+        lang_selector_label: "",
+        setup_tiers: undefined,
+        setup_legend_title: "",
+        setup_col_importance: "",
+        setup_row_see_rec: "",
+        calc_tabs: undefined,
+        calc_ec_ppm_heading: "",
+        calc_ec_mix_heading: "",
+        calc_reset_live: "",
+        chart_phase_title: "",
+        chart_metric_vpd: "",
+        chart_metric_temp: "",
+        chart_metric_rh: "",
+        chart_metric_dli: "",
+        live_actual_prefix: "",
+        tabs: { ...baseEn.ui.tabs, calculators: "" },
+      },
+    };
+    const minimalLocaleEmptySyms = {
+      ...minimalLocaleNoZones,
+      triage_zones: [
+        { id: "empty_zone", label: "Empty", symptoms: [] },
+        {
+          id: "plain_zone",
+          label: "Plain",
+          symptoms: [
+            {
+              id: "plain_sym",
+              label: "Plain Leaf",
+              cause: "Plain Cause",
+              tag: "Info",
+              why: "Because",
+              check: ["Step 1"],
+              action: "Do something",
+              chapter: "01.md",
+            },
+          ],
+        },
+      ],
+      chapters: [{ num: "01", title: "Basics", file: "01.md" }],
+      glossary: [
+        { term: "Beta", cat: "Climate", def: "Def B", file: "01.md" },
+        { term: "Alpha", cat: "Water", def: "Def A", file: "01.md" },
+      ],
+    };
+
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/custom_empty_zones/")) {
+        return { ok: true, status: 200, json: async () => minimalLocaleNoZones } as Response;
+      }
+      if (url.includes("/custom_empty_syms/")) {
+        return { ok: true, status: 200, json: async () => minimalLocaleEmptySyms } as Response;
+      }
+      return origFetch(input);
+    }) as typeof fetch;
+
+    const c1 = document.createElement("kraut-control-field-guide-card") as InstanceType<
+      typeof KrautControlFieldGuideCard
+    >;
+    document.body.appendChild(c1);
+    c1.setConfig({
+      language: "en",
+      locale_base_url: "/custom_empty_zones",
+      phases: [...FALLBACK_PHASES],
+      tent_contexts: [
+        {
+          entry_id: "m1",
+          name: "Min Tent",
+          phase: "early_veg",
+          ai_task_entity: "ai_task.local",
+          entities: { status: "sensor.m1_status" },
+        },
+        {
+          entry_id: "m_no_ai",
+          name: "",
+          phase: "early_veg",
+        },
+      ],
+      setup_advisor: [{ growbox: "Min Tent", observed_hours: 0, warmup_complete: false }],
+    });
+    c1.hass = {
+      locale: { language: "en" },
+      states: { "sensor.m1_status": { state: "optimal", attributes: {} } },
+      callWS: async <T = unknown>(msg: Record<string, unknown>): Promise<T> => {
+        if (msg.type === "kraut_control/ai_upload_photo") {
+          return {
+            media_content_id: "media-source://kraut_control/ai_upload/min_1",
+            media_content_type: "image/jpeg",
+            bytes: 10,
+          } as T;
+        }
+        return {
+          response: {
+            camera_attached: false,
+            camera_skipped_reason: "disabled",
+            user_photos_attached: 1,
+            analysis: "Minimal check OK",
+          },
+        } as T;
+      },
+    };
+    await settle(c1);
+    const r1 = mustEl<ShadowRoot>(c1.shadowRoot, "c1 shadowRoot");
+    assert.equal(r1.querySelector(".result-box"), null);
+
+    // Visit AI check with minimal ui fallbacks (toggle section, attach photo, run check, switch to unnamed non-AI tent)
+    mustEl<HTMLButtonElement>(r1.getElementById("tab-ai_check"), "c1 ai tab").click();
+    await c1.updateComplete;
+    assert.equal(r1.querySelector(".ai-chips-row"), null);
+    mustEl<HTMLInputElement>(
+      r1.querySelector('input[data-ai-section="hardware"]'),
+      "c1 hw box",
+    ).click();
+    await c1.updateComplete;
+    const c1FileIn = mustEl<HTMLInputElement>(r1.getElementById("in-ai-photos"), "c1 file input");
+    const minJpg = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10])], "min.jpg", {
+      type: "image/jpeg",
+    });
+    Object.defineProperty(c1FileIn, "files", { value: [minJpg], configurable: true });
+    c1FileIn.dispatchEvent(new Event("change"));
+    await new Promise((r) => setTimeout(r, 30));
+    await c1.updateComplete;
+    await c1._runAiCheck();
+    await c1.updateComplete;
+    assert.ok(r1.querySelector(".ai-result-box")?.textContent?.includes("+1 photo(s)"));
+    const c1TentSel = mustEl<HTMLSelectElement>(r1.getElementById("sel-tent"), "c1 tent sel");
+    c1TentSel.value = "1";
+    c1TentSel.dispatchEvent(new Event("change"));
+    await c1.updateComplete;
+    assert.ok(r1.textContent?.includes("Growbox"));
+
+    mustEl<HTMLButtonElement>(r1.getElementById("tab-calculators"), "c1 calc tab").click();
+    await c1.updateComplete;
+    mustEl<HTMLButtonElement>(r1.querySelector('[data-calc="ec"]'), "c1 ec pill").click();
+    await c1.updateComplete;
+    mustEl<HTMLButtonElement>(r1.getElementById("tab-targets"), "c1 targets tab").click();
+    await c1.updateComplete;
+    mustEl<HTMLButtonElement>(r1.getElementById("tab-setup"), "c1 setup tab").click();
+    await c1.updateComplete;
+    mustEl<HTMLButtonElement>(r1.getElementById("tab-chapters"), "c1 chapters tab").click();
+    await c1.updateComplete;
+    assert.ok(r1.querySelector("[data-search-results]")?.textContent?.trim());
+    c1.remove();
+
+    window.sessionStorage?.clear?.();
+    const c2 = document.createElement("kraut-control-field-guide-card") as InstanceType<
+      typeof KrautControlFieldGuideCard
+    >;
+    document.body.appendChild(c2);
+    c2.setConfig({
+      language: "en",
+      locale_base_url: "/custom_empty_syms",
+      phases: [...FALLBACK_PHASES],
+      tent_contexts: [
+        {
+          entry_id: "m2",
+          name: "Plain Tent",
+          phase: "early_veg",
+          ai_task_entity: "ai_task.local",
+          entities: { status: "sensor.m2_status" },
+        },
+      ],
+    });
+    await settle(c2);
+    const r2 = mustEl<ShadowRoot>(c2.shadowRoot, "c2 shadowRoot");
+    // First zone has empty symptoms -> renders nothing
+    assert.equal(r2.querySelector(".result-box"), null);
+
+    // Switch to plain_zone (symptom without confused field, and ask-ai button without ai_prompts)
+    window.sessionStorage?.setItem(
+      "kraut_control_field_guide_state_v1",
+      JSON.stringify({ zoneId: "plain_zone", symptomId: "plain_sym" }),
+    );
+    const c3 = document.createElement("kraut-control-field-guide-card") as InstanceType<
+      typeof KrautControlFieldGuideCard
+    >;
+    document.body.appendChild(c3);
+    c3.setConfig({
+      language: "en",
+      locale_base_url: "/custom_empty_syms",
+      phases: [...FALLBACK_PHASES],
+      tent_contexts: [
+        {
+          entry_id: "m3",
+          name: "Plain Tent",
+          phase: "early_veg",
+          ai_task_entity: "ai_task.local",
+          entities: { status: "sensor.m3_status" },
+        },
+      ],
+    });
+    await settle(c3);
+    const r3 = mustEl<ShadowRoot>(c3.shadowRoot, "c3 shadowRoot");
+    assert.ok(r3.querySelector(".result-title")?.textContent?.includes("Plain Cause"));
+    // Clicking empty_zone pill triggers onSelectZone with empty firstSymptomId fallback
+    mustEl<HTMLButtonElement>(
+      r3.querySelector('[data-zone="empty_zone"]'),
+      "empty_zone pill",
+    ).click();
+    await c3.updateComplete;
+    assert.equal(r3.querySelector(".result-box"), null);
+    c2.remove();
+    c3.remove();
+
+    // Verify Ask AI button uses buildSymptomPromptText fallback when ai_prompts is undefined
+    window.sessionStorage?.setItem(
+      "kraut_control_field_guide_state_v1",
+      JSON.stringify({ zoneId: "plain_zone", symptomId: "plain_sym" }),
+    );
+    const c4 = document.createElement("kraut-control-field-guide-card") as InstanceType<
+      typeof KrautControlFieldGuideCard
+    >;
+    document.body.appendChild(c4);
+    c4.setConfig({
+      language: "en",
+      locale_base_url: "/custom_empty_syms",
+      phases: [...FALLBACK_PHASES],
+      tent_contexts: [
+        {
+          entry_id: "m4",
+          name: "Plain Tent",
+          phase: "early_veg",
+          ai_task_entity: "ai_task.local",
+          entities: { status: "sensor.m4_status" },
+        },
+      ],
+    });
+    await settle(c4);
+    const r4 = mustEl<ShadowRoot>(c4.shadowRoot, "c4 shadowRoot");
+    mustEl<HTMLButtonElement>(r4.querySelector("[data-ask-ai-symptom]"), "ask ai btn").click();
+    await c4.updateComplete;
+    assert.equal(
+      mustEl<HTMLInputElement>(r4.getElementById("in-ai-focus"), "#in-ai-focus").value,
+      "Plain Cause (Plain Leaf)",
+    );
+    // Also exercise chapters/glossary minimal-locale fallbacks (missing keywords/points, number_locale, glossary_cat_all)
+    mustEl<HTMLButtonElement>(r4.getElementById("tab-chapters"), "c4 chapters tab").click();
+    await c4.updateComplete;
+    assert.equal(r4.querySelectorAll(".chapter-row").length, 1);
+    mustEl<HTMLButtonElement>(r4.querySelector('[data-hbmode="glossary"]'), "c4 glossary").click();
+    await c4.updateComplete;
+    assert.equal(r4.querySelectorAll("[data-glossary-term]").length, 2);
+    c4.remove();
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("Chapters & Glossary tab switches modes, resets category pills, and handles empty search results", async () => {
+  window.sessionStorage?.clear?.();
+  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
+    typeof KrautControlFieldGuideCard
+  >;
+  document.body.appendChild(card);
+
+  card.setConfig({
+    language: "en",
+    available_locales: ["en", "de"],
+    locale_base_url: "/kraut_control_static/field_guide_locale",
+    initial_tab: "chapters",
+    phases: [...FALLBACK_PHASES],
+    tent_contexts: [],
+  });
+  await settle(card);
+
+  const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+  const searchInput = mustEl<HTMLInputElement>(root.getElementById("in-search"), "#in-search");
+
+  // Search chapters with no match -> renders no_matches hint
+  searchInput.value = "zzznonexistentchapter999";
+  searchInput.dispatchEvent(new Event("input"));
+  await card.updateComplete;
+  assert.equal(root.querySelectorAll(".chapter-row").length, 0);
+  assert.ok(root.querySelector("[data-search-count]")?.textContent?.includes("0 / 11"));
+
+  // Switch to glossary mode with same empty query -> renders no_glossary_matches hint
+  mustEl<HTMLButtonElement>(root.querySelector('[data-hbmode="glossary"]'), "glossary btn").click();
+  await card.updateComplete;
+  assert.equal(root.querySelectorAll("[data-glossary-term]").length, 0);
+  assert.ok(root.querySelector("[data-search-count]")?.textContent?.includes("0 / 80"));
+
+  // Clear search, select a category pill, then click "All" category pill to reset
+  searchInput.value = "";
+  searchInput.dispatchEvent(new Event("input"));
+  await card.updateComplete;
+  mustEl<HTMLButtonElement>(root.querySelector('[data-glossary-cat="0"]'), "cat 0 pill").click();
+  await card.updateComplete;
+  assert.ok(root.querySelectorAll("[data-glossary-term]").length < 80);
+
+  mustEl<HTMLButtonElement>(
+    root.querySelector('[data-glossary-cat="all"]'),
+    "cat all pill",
+  ).click();
+  await card.updateComplete;
+  assert.equal(root.querySelectorAll("[data-glossary-term]").length, 80);
+
+  // Switch back to chapters mode via button click
+  mustEl<HTMLButtonElement>(root.querySelector('[data-hbmode="chapters"]'), "chapters btn").click();
+  await card.updateComplete;
+  assert.equal(root.querySelectorAll(".chapter-row").length, 11);
+
+  card.remove();
+});
+
+test("Field Guide card handles keyboard navigation, sizing APIs, session restore edge cases, locale fallback, and WS hydration errors/stale guards", async () => {
+  // 1. Malformed sessionStorage JSON & non-object JSON are ignored safely
+  window.sessionStorage?.setItem("kraut_control_field_guide_state_v1", "{bad-json");
+  const badCard = document.createElement("kraut-control-field-guide-card") as InstanceType<
+    typeof KrautControlFieldGuideCard
+  >;
+  assert.equal(badCard.getCardSize(), 7);
+  assert.deepEqual(badCard.getGridOptions(), { columns: "full", rows: "auto", min_columns: 6 });
+
+  window.sessionStorage?.setItem("kraut_control_field_guide_state_v1", "null");
+  const nullCard = document.createElement("kraut-control-field-guide-card") as InstanceType<
+    typeof KrautControlFieldGuideCard
+  >;
+  assert.equal(nullCard.getCardSize(), 7);
+
+  // 2. Session restore with geneticsManual, dliMode, phaseChartMetric, glossaryCategoryIdx, stale tent/zone/symptom, partial calcDirty numbers, and aiStateByTent errors
+  window.sessionStorage?.setItem(
+    "kraut_control_field_guide_state_v1",
+    JSON.stringify({
+      tab: "setup",
+      calcKind: "vpd",
+      handbookMode: "glossary",
+      glossaryCategoryIdx: 2,
+      selectedTentIdx: 99,
+      zoneId: "unknown_zone",
+      symptomId: "unknown_symptom",
+      search: "VPD",
+      lang: "en",
+      langManual: true,
+      genetics: "autoflower",
+      geneticsManual: true,
+      dliMode: "dli_to_ppfd",
+      phaseChartMetric: "rh",
+      calcDirty: true,
+      _ppfd: "bad",
+      _airTemp: 26,
+      aiStateByTent: {
+        k1: { focus: 123, result: null, error: "prev err", selectedSections: ["hardware", 99] },
+        k2: "ignored",
+      },
+    }),
+  );
+
+  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
+    typeof KrautControlFieldGuideCard
+  >;
+  document.body.appendChild(card);
+  card.setConfig({
+    language: "en",
+    docs_base_url: "javascript:evil()",
+    locale_base_url: "/kraut_control_static/field_guide_locale",
+    phases: [...FALLBACK_PHASES],
+    substrates: [...FALLBACK_SUBSTRATES],
+    tent_contexts: [
+      {
+        entry_id: "k1",
+        name: "Tent One",
+        phase: "early_veg",
+        ai_task_entity: "ai_task.local",
+        entities: { status: "sensor.t1_status" },
+      },
+      {
+        entry_id: "k2",
+        name: "Tent Two",
+        phase: "early_flower",
+        entities: { status: "sensor.t2_status" },
+      },
+    ],
+  });
+  // Setting hass to null exercises _computeLiveSignature(null)
+  card.hass = null;
+  await settle(card);
+
+  const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+  // Restored tab "setup" is unavailable (no setup_advisor), so activeTab falls back to "diagnostics"
+  assert.equal(
+    mustEl<HTMLButtonElement>(
+      root.getElementById("tab-diagnostics"),
+      "#tab-diagnostics",
+    ).getAttribute("aria-selected"),
+    "true",
+  );
+  // Stale selectedTentIdx (99) was clamped to 0, and docs_base_url sanitized to GitHub default
+  assert.equal(mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent").value, "0");
+  const chapterLink = mustEl<HTMLAnchorElement>(
+    root.querySelector(".result-footer a.link-btn"),
+    "chapter link",
+  );
+  assert.ok(chapterLink.href.startsWith("https://github.com/"));
+
+  // Invalid tent select value is ignored
+  const tentSel = mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent");
+  Object.defineProperty(tentSel, "value", { value: "-1", configurable: true, writable: true });
+  tentSel.dispatchEvent(new Event("change"));
+  delete (tentSel as unknown as Record<string, unknown>).value;
+  await card.updateComplete;
+
+  // Keyboard navigation on tablist: ArrowRight, ArrowLeft (wrap), End, Home, and ignored key
+  const diagTab = mustEl<HTMLButtonElement>(
+    root.getElementById("tab-diagnostics"),
+    "#tab-diagnostics",
+  );
+  diagTab.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await card.updateComplete;
+  assert.equal(diagTab.getAttribute("aria-selected"), "true");
+
+  diagTab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  await card.updateComplete;
+  assert.equal(
+    mustEl<HTMLButtonElement>(root.getElementById("tab-ai_check"), "#tab-ai_check").getAttribute(
+      "aria-selected",
+    ),
+    "true",
+  );
+
+  // Restored AI error from sessionStorage is displayed on Tent One
+  assert.ok(root.querySelector('[role="alert"]')?.textContent?.includes("prev err"));
+
+  mustEl<HTMLButtonElement>(root.getElementById("tab-ai_check"), "#tab-ai_check").dispatchEvent(
+    new KeyboardEvent("keydown", { key: "End", bubbles: true }),
+  );
+  await card.updateComplete;
+  assert.equal(
+    mustEl<HTMLButtonElement>(root.getElementById("tab-chapters"), "#tab-chapters").getAttribute(
+      "aria-selected",
+    ),
+    "true",
+  );
+
+  mustEl<HTMLButtonElement>(root.getElementById("tab-chapters"), "#tab-chapters").dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Home", bubbles: true }),
+  );
+  await card.updateComplete;
+  assert.equal(diagTab.getAttribute("aria-selected"), "true");
+
+  diagTab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+  await card.updateComplete;
+  assert.equal(
+    mustEl<HTMLButtonElement>(root.getElementById("tab-chapters"), "#tab-chapters").getAttribute(
+      "aria-selected",
+    ),
+    "true",
+  );
+
+  // Scoped growbox change in setConfig triggers _restoreSessionState for the new scope
+  window.sessionStorage?.setItem(
+    "kraut_control_field_guide_state_v1:tent_two",
+    JSON.stringify({ tab: "targets" }),
+  );
+  card.setConfig({
+    language: "fr",
+    available_locales: ["en", "de"],
+    locale_base_url: "/kraut_control_static/field_guide_locale",
+    growbox: "Tent Two",
+    phases: [...FALLBACK_PHASES],
+    tent_contexts: [
+      { entry_id: "k1", name: "Tent One", phase: "early_veg" },
+      { entry_id: "k2", name: "Tent Two", phase: "early_flower" },
+    ],
+  });
+  await settle(card);
+  assert.equal(mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent").value, "1");
+  card.remove();
+
+  // 3. Non-EN locale 404 falls back cleanly to EN locale
+  window.sessionStorage?.clear?.();
+  const origFetch = globalThis.fetch;
+  try {
+    const fetchedUrls: string[] = [];
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      fetchedUrls.push(url);
+      if (url.endsWith("/es.json")) {
+        return { ok: false, status: 404, json: async () => ({}) } as unknown as Response;
+      }
+      if (url.includes("/locale_fallback_test/en.json")) {
+        return origFetch("/kraut_control_static/field_guide_locale/en.json");
+      }
+      return origFetch(input);
+    }) as typeof fetch;
+
+    const fbCard = document.createElement("kraut-control-field-guide-card") as InstanceType<
+      typeof KrautControlFieldGuideCard
+    >;
+    document.body.appendChild(fbCard);
+    fbCard.setConfig({
+      language: "es",
+      available_locales: ["es", "en"],
+      locale_base_url: "/locale_fallback_test",
+      phases: [...FALLBACK_PHASES],
+      tent_contexts: [],
+    });
+    await settle(fbCard);
+    assert.ok(fetchedUrls.some((u) => u.endsWith("/es.json")));
+    assert.ok(fetchedUrls.some((u) => u.endsWith("/en.json")));
+    assert.ok(fbCard.shadowRoot?.textContent?.includes("Kraut Field Guide"));
+    fbCard.remove();
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+
+  // 4. WS hydration: setConfig after hass, stale resolve/reject guards, and WS error fallback
+  window.sessionStorage?.clear?.();
+  const hydCard = document.createElement("kraut-control-field-guide-card") as InstanceType<
+    typeof KrautControlFieldGuideCard
+  >;
+  document.body.appendChild(hydCard);
+
+  const pendingResolvers: Array<{
+    resolve: (v: unknown) => void;
+    reject: (e: unknown) => void;
+  }> = [];
+  hydCard.hass = {
+    language: "en",
+    states: {},
+    callWS: async <T = unknown>(): Promise<T> =>
+      (await new Promise<unknown>((resolve, reject) => {
+        pendingResolvers.push({ resolve, reject });
+      })) as T,
+  };
+
+  // Setting hass on unhydrated card starts hydration #1
+  assert.equal(pendingResolvers.length, 1);
+
+  // Zero-config setConfig supersedes #1 -> starts hydration #2
+  hydCard.setConfig({ type: "custom:kraut-control-field-guide-card", growbox: "Box B" });
+  assert.equal(pendingResolvers.length, 2);
+
+  // Resolving stale #1 must be ignored
+  pendingResolvers[0].resolve({
+    language: "en",
+    tent_contexts: [{ entry_id: "stale", name: "Stale Tent", phase: "early_veg" }],
+  });
+  await new Promise((r) => setTimeout(r, 10));
+
+  // Next setConfig supersedes #2 -> starts hydration #3
+  hydCard.setConfig({ type: "custom:kraut-control-field-guide-card", growbox: "Box C" });
+  assert.equal(pendingResolvers.length, 3);
+
+  // Rejecting stale #2 must be ignored
+  pendingResolvers[1].reject(new Error("stale failure"));
+  await new Promise((r) => setTimeout(r, 10));
+
+  // Rejecting current #3 falls back cleanly to built-in FALLBACK_PHASES
+  pendingResolvers[2].reject(new Error("ws offline"));
+  await settle(hydCard);
+  assert.ok(hydCard.shadowRoot?.textContent?.includes("Kraut Field Guide"));
+
+  // Calling setConfig with hass missing callWS does not crash
+  hydCard.hass = { language: "en", states: {} } as unknown as HomeAssistant;
+  hydCard.setConfig({ type: "custom:kraut-control-field-guide-card" });
+  await settle(hydCard);
+
+  hydCard.remove();
 });
