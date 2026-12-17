@@ -12,6 +12,8 @@ under `archive/`):
 
 - [Master Plan & Roadmap](./plans/MASTER_PLAN.md) — product specification,
   5-layer architecture, ADRs, and milestone checklist
+- [Deep Review Action Plan](./plans/DEEP_REVIEW_ACTION_PLAN.md) — step-by-step
+  16-slice code, safety, security, and quality review plan (`R1`–`R16`)
 - [Feature Ideas & Backlog](./IDEAS.md) — active prioritized backlog and open
   design decisions
 - [Integration Quality Scale Assessment](./INTEGRATION_QUALITY_SCALE.md)
