@@ -1,0 +1,1191 @@
+"""Tests for run lifecycle services, drying-safe archiving, run exports, device faults, and blueprint alerts."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from homeassistant import config_entries
+from homeassistant.const import ATTR_ENTITY_ID, CONF_NAME
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.condition import ConditionConfig
+from homeassistant.helpers.trigger import TriggerConfig
+
+from custom_components.kraut_control.condition import (
+    DarkPeriodLightLeakCondition,
+)
+from custom_components.kraut_control.const import (
+    CONF_CARBON_FILTER_INSTALLED,
+    CONF_CIRCULATION_FANS,
+    CONF_DAILY_MAX_SECONDS,
+    CONF_EXHAUST_FAN,
+    CONF_GENETICS_TYPE,
+    CONF_GROW_LIGHT,
+    CONF_HUMIDIFIER,
+    CONF_HUMIDITY_SENSORS,
+    CONF_INITIAL_PHASE,
+    CONF_INTERVAL_HOURS,
+    CONF_IRRIGATION_ACTUATOR,
+    CONF_IRRIGATION_MODE,
+    CONF_LIGHTS_ON_TIME,
+    CONF_MAX_PULSE_WATCHDOG_SECONDS,
+    CONF_MAX_ROOM_RH_PCT,
+    CONF_OPERATING_MODE,
+    CONF_PHASE_DAY,
+    CONF_POWER_SENSOR,
+    CONF_PULSE_SECONDS,
+    CONF_ROOM_HUMIDITY_SENSORS,
+    CONF_ROOM_NAME,
+    CONF_ROOM_TEMP_SENSORS,
+    CONF_SOIL_MOISTURE_SENSOR,
+    CONF_STANDBY_RELEASE_POLICY,
+    CONF_SUBSTRATE_TYPE,
+    CONF_TEMP_SENSORS,
+    CONF_ZONE_NAME,
+    DOMAIN,
+    IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+    SECTION_IRRIGATION_SCHEDULE,
+    SECTION_LUNG_ROOM_LIMITS,
+    SERVICE_EXPORT_DASHBOARD_CONFIG,
+    SERVICE_EXPORT_RUN_DATA,
+    SERVICE_FINISH_RUN,
+    SERVICE_SET_PHASE_DAY,
+    SERVICE_START_NEW_RUN,
+    SUBENTRY_TYPE_IRRIGATION_ZONE,
+    SUBENTRY_TYPE_LUNG_ROOM,
+    WS_TYPE_DASHBOARD_CONFIG,
+)
+from custom_components.kraut_control.frontend import (
+    async_setup_frontend,
+    build_dashboard_config,
+)
+from custom_components.kraut_control.trigger import (
+    DarkPeriodLightLeakTrigger,
+)
+
+from ._helpers import create_tent
+
+
+async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
+    hass: HomeAssistant,
+) -> None:
+    """Verify start_new_run, set_phase_day, finish_run, lifetime energy, and dashboard export."""
+    # Empty dashboard fallback before any tent is configured
+    empty_dash = build_dashboard_config(hass)
+    assert len(empty_dash["views"]) == 1
+
+    # Static HTTP path registration branch when hass.http is present
+    hass.data.pop("kraut_control_frontend_registered", None)
+    mock_http = SimpleNamespace(
+        async_register_static_paths=AsyncMock(),
+        register_view=MagicMock(),
+    )
+    hass.http = mock_http  # type: ignore[assignment]
+    await async_setup_frontend(hass)
+    assert mock_http.register_view.call_count == 2
+    mock_http.async_register_static_paths.assert_awaited_once()
+
+    tent1 = await create_tent(hass, "Bloom Tent")
+    tent2 = await create_tent(hass, "Veg Tent")
+
+    # WebSocket handler returns Multi-Tent Overview + 2*(main + journal + devices) + Field Guide (= 8 views!)
+    ws_handlers = hass.data["websocket_api"]
+    ws_handler, _ = ws_handlers[WS_TYPE_DASHBOARD_CONFIG]
+    mock_conn = MagicMock()
+    ws_handler(hass, mock_conn, {"id": 42, "type": WS_TYPE_DASHBOARD_CONFIG})
+    ws_payload = mock_conn.send_result.call_args[0][1]
+    assert len(ws_payload["views"]) == 8
+    assert ws_payload["views"][0]["path"] == "overview"
+    assert ws_payload["views"][-1]["path"] == "field-guide"
+
+    # Export service in YAML and JSON modes
+    yaml_resp = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_EXPORT_DASHBOARD_CONFIG,
+        {"format": "yaml"},
+        blocking=True,
+        return_response=True,
+    )
+    assert yaml_resp is not None
+    assert "All Growboxes" in str(yaml_resp["yaml"])
+
+    json_resp = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_EXPORT_DASHBOARD_CONFIG,
+        {"format": "json"},
+        blocking=True,
+        return_response=True,
+    )
+    assert json_resp is not None
+    assert json_resp["format"] == "json"
+
+    # Accumulate run energy, verify lifetime_energy & run_electricity_cost, then finish_run!
+    coord1 = tent1.runtime_data.coordinator
+    coord1.stored_state.counters = coord1.stored_state.counters.__class__(
+        run_started_at=datetime.now(tz=UTC) - timedelta(days=60),
+        phase_started_at=datetime.now(tz=UTC) - timedelta(days=42),
+        energy_kwh_current_run=125.0,
+        last_tick_utc=datetime.now(tz=UTC) - timedelta(seconds=60),
+    )
+    await coord1.async_refresh()
+
+    lifetime_before = float(hass.states.get("sensor.bloom_tent_lifetime_energy").state)  # type: ignore[union-attr]
+    assert lifetime_before >= 125.0
+    cost_state = hass.states.get("sensor.bloom_tent_grow_run_electricity_cost")
+    assert cost_state is not None
+    assert float(cost_state.state) == pytest.approx(40.0, rel=0.1)
+
+    # W-33: Projected run electricity cost sensor (MONETARY, state_class=None, >= 24h warmup)
+    proj_state = hass.states.get("sensor.bloom_tent_projected_run_electricity_cost")
+    assert proj_state is not None
+    assert proj_state.attributes.get("state_class") is None
+    assert proj_state.attributes["warmup_complete"] is True
+    assert proj_state.attributes["assumed_remaining_days"] == 35
+    assert float(proj_state.state) > float(cost_state.state)
+
+    # Under 24h elapsed on Tent 2 -> state is unknown (warmup_complete=False)
+    coord2 = tent2.runtime_data.coordinator
+    coord2.stored_state.counters = coord2.stored_state.counters.__class__(
+        run_started_at=datetime.now(tz=UTC) - timedelta(hours=2),
+        phase_started_at=datetime.now(tz=UTC) - timedelta(hours=2),
+        energy_kwh_current_run=0.5,
+        last_tick_utc=datetime.now(tz=UTC) - timedelta(seconds=60),
+    )
+    await coord2.async_refresh()
+    proj_t2 = hass.states.get("sensor.veg_tent_projected_run_electricity_cost")
+    assert proj_t2 is not None
+    assert proj_t2.state == "unknown"
+    assert proj_t2.attributes["warmup_complete"] is False
+
+    # Autoflower genetics branch on projected run cost sensor
+    hass.config_entries.async_update_entry(
+        tent2, data={**tent2.data, CONF_GENETICS_TYPE: "autoflower"}
+    )
+    await hass.async_block_till_done()
+    coord2 = tent2.runtime_data.coordinator
+    coord2.stored_state.counters = coord2.stored_state.counters.__class__(
+        run_started_at=datetime.now(tz=UTC) - timedelta(days=5),
+        phase_started_at=datetime.now(tz=UTC) - timedelta(days=5),
+        energy_kwh_current_run=10.0,
+        last_tick_utc=datetime.now(tz=UTC) - timedelta(seconds=60),
+    )
+    await coord2.async_refresh()
+    proj_t2_auto = hass.states.get("sensor.veg_tent_projected_run_electricity_cost")
+    assert proj_t2_auto is not None
+    assert proj_t2_auto.attributes["genetics"] == "autoflower"
+    assert proj_t2_auto.attributes["assumed_remaining_days"] == 26
+
+    # Target by entity_id: set_phase_day -> 30, then finish_run -> drying
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SET_PHASE_DAY,
+        {
+            ATTR_ENTITY_ID: "sensor.bloom_tent_controller_status",
+            "phase_day": 30,
+        },
+        blocking=True,
+    )
+    assert int(hass.states.get("sensor.bloom_tent_phase_day").state) == 30  # type: ignore[union-attr]
+
+    dev_reg = dr.async_get(hass)
+    tent1_dev = dev_reg.async_get_device_by_identifier((DOMAIN, tent1.entry_id), tent1.entry_id)
+    assert tent1_dev is not None
+
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_FINISH_RUN,
+        {
+            "device_id": tent1_dev.id,
+            "next_phase": "curing",
+        },
+        blocking=True,
+    )
+    # Run energy reset to 0, previous run archived in cost sensor attributes, lifetime preserved!
+    cost_after = hass.states.get("sensor.bloom_tent_grow_run_electricity_cost")
+    assert cost_after is not None
+    assert cost_after.attributes["last_run_energy_kwh"] >= 125.0
+    assert float(hass.states.get("sensor.bloom_tent_lifetime_energy").state) >= 125.0  # type: ignore[union-attr]
+
+    # Start new run while current run has non-zero energy -> archives summary automatically!
+    coord1.stored_state.counters = coord1.stored_state.counters.__class__(
+        run_started_at=datetime.now(tz=UTC) - timedelta(days=10),
+        phase_started_at=datetime.now(tz=UTC) - timedelta(days=5),
+        energy_kwh_current_run=12.5,
+    )
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_START_NEW_RUN,
+        {
+            ATTR_ENTITY_ID: "sensor.bloom_tent_controller_status",
+            "initial_phase": "early_veg",
+        },
+        blocking=True,
+    )
+    assert hass.states.get("select.bloom_tent_growth_phase").state == "early_veg"  # type: ignore[union-attr]
+
+    # Invalid target raises translated ServiceValidationError
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_SET_PHASE_DAY,
+            {ATTR_ENTITY_ID: "sensor.non_existent_entity", "phase_day": 5},
+            blocking=True,
+        )
+
+    assert tent2 is not None
+
+
+async def test_drying_safe_run_lifecycle_and_export_run_data_service(
+    hass: HomeAssistant,
+    tmp_path: Any,
+) -> None:
+    """Verify drying-safe archiving, standby auto-resume, phase history, and export_run_data."""
+    from pathlib import Path
+    from unittest.mock import patch
+
+    hass.config.config_dir = str(tmp_path)
+    tent = await create_tent(hass, "Export Tent")
+    coord = tent.runtime_data.coordinator
+    now = datetime.now(tz=UTC)
+
+    # Start a named cultivation run and transition phases to build a multi-segment phase timeline
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_START_NEW_RUN,
+        {
+            ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
+            "initial_phase": "early_flower",
+            "run_name": "Amnesia Haze #1",
+            "phase_day": 14,
+        },
+        blocking=True,
+    )
+    assert coord.stored_state.current_run_name == "Amnesia Haze #1"
+    assert int(hass.states.get("sensor.export_tent_phase_day").state) == 14  # type: ignore[union-attr]
+
+    # Transition to late_flower -> closes early_flower phase segment in phase_history
+    await coord.async_select_phase_option("late_flower")
+    assert len(coord.stored_state.current_run_phase_history) == 2
+    assert coord.stored_state.current_run_phase_history[0].ended_at is not None
+
+    # Accumulate 145 kWh and finish into Drying with harvest notes + disk export
+    coord.stored_state.counters = coord.stored_state.counters.__class__(
+        run_started_at=now - timedelta(days=88),
+        phase_started_at=now - timedelta(days=20),
+        energy_kwh_current_run=145.0,
+        last_tick_utc=now - timedelta(seconds=30),
+        stability_score_ema=96.4,
+    )
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_FINISH_RUN,
+        {
+            ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
+            "next_phase": "drying",
+            "notes": "Dense resinous colas",
+            "save_export": True,
+        },
+        blocking=True,
+    )
+    assert coord.stored_state.active_phase.value == "drying"
+    archived = coord.stored_state.last_run_summary
+    assert archived is not None
+    assert archived.run_name == "Amnesia Haze #1"
+    assert archived.flower_days == 14
+    assert archived.total_energy_kwh == pytest.approx(145.0)
+    assert archived.notes == "Dense resinous colas"
+    assert archived.export_path is not None
+    assert await hass.async_add_executor_job(Path(archived.export_path).exists)
+
+    # run_day sensor exposes archived metadata even without inspecting cost sensor
+    run_day_state = hass.states.get("sensor.export_tent_grow_run_day")
+    assert run_day_state is not None
+    assert run_day_state.attributes["last_run_name"] == "Amnesia Haze #1"
+    assert run_day_state.attributes["archived_runs_count"] >= 1
+    assert run_day_state.attributes["last_run_export_path"] == archived.export_path
+
+    # Simulate 9 days of drying (6.5 kWh), then finish_run(curing) -> enriches drying without clobber!
+    coord.stored_state.counters = coord.stored_state.counters.__class__(
+        run_started_at=now - timedelta(days=8),
+        phase_started_at=now - timedelta(days=8),
+        energy_kwh_current_run=6.5,
+        last_tick_utc=now - timedelta(seconds=30),
+    )
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_FINISH_RUN,
+        {
+            ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
+            "next_phase": "curing",
+            "notes": "Jarred at 61% RH",
+            "save_export": False,
+        },
+        blocking=True,
+    )
+    assert coord.stored_state.operating_mode.value == "standby"
+    enriched = coord.stored_state.last_run_summary
+    assert enriched is not None
+    assert enriched.run_name == "Amnesia Haze #1"
+    assert enriched.flower_days == 14
+    assert enriched.drying_days == 9
+    assert enriched.drying_energy_kwh == pytest.approx(6.5)
+    assert "Dense resinous colas" in (enriched.notes or "")
+    assert "Jarred at 61% RH" in (enriched.notes or "")
+
+    # Starting a new run from Curing/Standby preserves archived run AND auto-resumes Autopilot!
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_START_NEW_RUN,
+        {
+            ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
+            "initial_phase": "seedling",
+            "run_name": "Northern Lights #2",
+            "phase_day": 3,
+        },
+        blocking=True,
+    )
+    assert coord.stored_state.active_phase.value == "seedling"
+    assert coord.stored_state.operating_mode.value == "autopilot"
+    assert coord.stored_state.current_run_name == "Northern Lights #2"
+    assert int(hass.states.get("sensor.export_tent_phase_day").state) == 3  # type: ignore[union-attr]
+    assert coord.stored_state.last_run_summary is not None
+    assert coord.stored_state.last_run_summary.run_name == "Amnesia Haze #1"
+
+    # Starting a new run while in Advisor mode preserves Advisor (does not force Autopilot)
+    await coord.async_set_operating_mode(coord.stored_state.operating_mode.__class__("advisor"))
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_START_NEW_RUN,
+        {
+            ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
+            "initial_phase": "early_veg",
+            "run_name": "Advisor Test Run",
+        },
+        blocking=True,
+    )
+    assert coord.stored_state.operating_mode.value == "advisor"
+
+    async def _call_export(data: dict[str, Any]) -> dict[str, Any]:
+        resp: Any = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_EXPORT_RUN_DATA,
+            data,
+            blocking=True,
+            return_response=True,
+        )
+        assert isinstance(resp, dict)
+        return resp
+
+    # export_run_data: graceful fallback when Recorder is unavailable
+    json_no_rec = await _call_export(
+        {
+            ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
+            "run_selection": "all",
+            "format": "json",
+            "include_statistics": True,
+        }
+    )
+    assert json_no_rec["format"] == "json"
+    gb_data = json_no_rec["growboxes"][0]
+    assert gb_data["statistics_available"] is False
+    assert len(gb_data["runs"]) >= 2
+
+    # export_run_data: with mocked HA Recorder Long-Term Statistics (JSON, Markdown + save)
+    mock_recorder = MagicMock()
+
+    async def _fake_exec(fn: Any, *args: Any) -> dict[str, list[dict[str, Any]]]:
+        del fn
+        stat_ids = args[3]
+        out: dict[str, list[dict[str, Any]]] = {}
+        day_ts = int((now - timedelta(days=2)).timestamp())
+        for sid in stat_ids:
+            if "canopy_temperature" in sid:
+                out[sid] = [{"start": day_ts, "min": 21.2, "mean": 24.4, "max": 26.8}]
+            elif "canopy_humidity" in sid:
+                out[sid] = [{"start": day_ts, "min": 46.0, "mean": 51.5, "max": 58.0}]
+            elif "leaf_vpd" in sid:
+                out[sid] = [{"start": day_ts, "min": 0.95, "mean": 1.18, "max": 1.42}]
+            elif "daily_light_integral" in sid:
+                out[sid] = [{"start": day_ts, "min": 32.0, "mean": 38.5, "max": 42.0}]
+        return out
+
+    mock_recorder.async_add_executor_job = AsyncMock(side_effect=_fake_exec)
+
+    with patch(
+        "homeassistant.components.recorder.get_instance",
+        return_value=mock_recorder,
+    ):
+        md_resp = await _call_export(
+            {
+                ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
+                "run_selection": archived.run_id,
+                "format": "markdown",
+                "include_statistics": True,
+                "save_to_file": True,
+            }
+        )
+        assert md_resp["format"] == "markdown"
+        assert "Amnesia Haze #1" in str(md_resp["markdown"])
+        assert "canopy_temperature" in str(md_resp["markdown"])
+        assert "Dense resinous colas" in str(md_resp["markdown"])
+        assert len(md_resp["saved_paths"]) == 1
+        assert await hass.async_add_executor_job(Path(md_resp["saved_paths"][0]).exists)
+
+        all_resp = await _call_export(
+            {
+                ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
+                "run_selection": "all",
+                "format": "json",
+                "include_statistics": True,
+            }
+        )
+        run_names = [r.get("run_name") for r in all_resp["growboxes"][0]["runs"]]
+        assert "Amnesia Haze #1" in run_names
+        assert "Advisor Test Run" in run_names
+
+    # Invalid run_id raises translated ServiceValidationError
+    with pytest.raises(ServiceValidationError):
+        await _call_export(
+            {
+                ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
+                "run_selection": "run-999",
+            }
+        )
+
+    # Edge cases: subentry metrics (lung room + irrigation), current/latest/run_id selection,
+    # include_statistics=False, JSON/Markdown file saving, Recorder error fallback, curing notes,
+    # and resilient auto-export failure handling
+    hass.states.async_set("sensor.exp_room_t", "20.5")
+    hass.states.async_set("sensor.exp_room_h", "49.0")
+    hass.states.async_set("valve.exp_pot", "closed", {"supported_features": 0})
+    hass.states.async_set("sensor.exp_vwc", "50.0")
+    lr_exp = await hass.config_entries.subentries.async_init(
+        (tent.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(lr_exp["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Exp Room",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.exp_room_t"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.exp_room_h"],
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MAX_ROOM_RH_PCT: 62.0,
+                CONF_STANDBY_RELEASE_POLICY: "release_only",
+            },
+        },
+    )
+    irr_exp = await hass.config_entries.subentries.async_init(
+        (tent.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(irr_exp["flow_id"]),
+        {
+            CONF_ZONE_NAME: "Exp Zone",
+            CONF_IRRIGATION_ACTUATOR: "valve.exp_pot",
+            CONF_SUBSTRATE_TYPE: "coco_rockwool",
+            CONF_IRRIGATION_MODE: IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+            CONF_SOIL_MOISTURE_SENSOR: "sensor.exp_vwc",
+            SECTION_IRRIGATION_SCHEDULE: {
+                CONF_INTERVAL_HOURS: 24,
+                CONF_PULSE_SECONDS: 10,
+                CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
+                CONF_DAILY_MAX_SECONDS: 180,
+            },
+        },
+    )
+    await hass.async_block_till_done()
+    coord = tent.runtime_data.coordinator
+
+    # Export current active run by keyword and by explicit current_run_id, with include_statistics=False
+    cur_resp = await _call_export(
+        {
+            ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
+            "run_selection": "current",
+            "format": "json",
+            "include_statistics": False,
+            "save_to_file": True,
+        }
+    )
+    assert cur_resp["growboxes"][0]["runs"][0]["status"] == "active"
+    assert Path(cur_resp["saved_paths"][0]).suffix == ".json"
+
+    by_cur_id = await _call_export(
+        {
+            ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
+            "run_selection": coord.stored_state.current_run_id,
+            "format": "markdown",
+            "include_statistics": False,
+            "save_to_file": True,
+        }
+    )
+    assert Path(by_cur_id["saved_paths"][0]).suffix == ".md"
+
+    # Recorder raising an exception degrades cleanly without crashing export
+    failing_rec = MagicMock()
+    failing_rec.async_add_executor_job = AsyncMock(side_effect=RuntimeError("db busy"))
+    with patch("homeassistant.components.recorder.get_instance", return_value=failing_rec):
+        err_resp = await _call_export(
+            {
+                ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
+                "run_selection": "latest",
+                "format": "json",
+                "include_statistics": True,
+            }
+        )
+        assert err_resp["growboxes"][0]["statistics_available"] is False
+
+    # Recorder returning datetime start objects + subentry metrics (lung room + irrigation)
+    dt_rec = MagicMock()
+
+    async def _dt_exec(fn: Any, *args: Any) -> dict[str, list[dict[str, Any]]]:
+        del fn
+        return {
+            sid: [{"start": now - timedelta(days=1), "min": 20.0, "mean": 22.0, "max": 24.0}]
+            for sid in args[3]
+        }
+
+    dt_rec.async_add_executor_job = AsyncMock(side_effect=_dt_exec)
+    with patch("homeassistant.components.recorder.get_instance", return_value=dt_rec):
+        sub_resp = await _call_export(
+            {
+                ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
+                "run_selection": "latest",
+                "format": "json",
+                "include_statistics": True,
+            }
+        )
+        stats_keys = set(sub_resp["growboxes"][0]["runs"][0]["statistics"])
+        assert "lung_room_temperature" in stats_keys
+        assert "soil_moisture_exp_zone" in stats_keys
+
+    # Latest fallback when no archived runs exist yet + active flower run_dict with no started_at
+    coord.stored_state.run_history.clear()
+    coord.stored_state.last_run_summary = None
+    coord.stored_state.current_run_phase_history.clear()
+    await coord.async_select_phase_option("early_flower")
+    coord.stored_state.counters = coord.stored_state.counters.__class__(
+        run_started_at=None,
+        phase_started_at=now - timedelta(days=2),
+    )
+    coord.stored_state.current_run_phase_history.clear()
+    no_arch = await _call_export(
+        {
+            ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
+            "run_selection": "latest",
+            "format": "json",
+            "include_statistics": True,
+        }
+    )
+    assert no_arch["growboxes"][0]["runs"][0]["status"] == "active"
+    assert no_arch["growboxes"][0]["runs"][0]["statistics"] == {}
+
+    # Also test legacy state where last_run_summary is populated while run_history is empty
+    from custom_components.kraut_control.store import LastRunSummary
+
+    coord.stored_state.last_run_summary = LastRunSummary(
+        finished_at=now,
+        total_days=50,
+        flower_days=30,
+        total_energy_kwh=75.0,
+    )
+    legacy_exp = await _call_export(
+        {
+            ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
+            "run_selection": "latest",
+            "format": "markdown",
+            "include_statistics": False,
+        }
+    )
+    assert "run-001" in str(legacy_exp["markdown"])
+
+    # Auto-export filesystem error is logged and does not break finish_run, and curing->curing appends notes
+    with patch(
+        "custom_components.kraut_control.run_lifecycle.async_save_export_file",
+        side_effect=OSError("disk full"),
+    ):
+        await coord.async_finish_run(
+            next_phase=coord.stored_state.active_phase.__class__("curing"),
+            notes="Note A",
+            save_export=True,
+        )
+    assert coord.stored_state.active_phase.value == "curing"
+    assert coord.stored_state.last_run_summary is not None
+    await coord.async_finish_run(
+        next_phase=coord.stored_state.active_phase.__class__("curing"),
+        notes="Note B",
+        save_export=False,
+    )
+    assert "Note B" in (coord.stored_state.last_run_summary.notes or "")
+
+
+def _install_blueprint_for_test(config_dir: str, bp_rel: str) -> dict[str, Any]:
+    """Load, validate, and copy a repository blueprint into the HA test config directory."""
+    from pathlib import Path
+
+    from homeassistant.util.yaml import load_yaml_dict
+
+    repo_root = Path(__file__).resolve().parents[3]
+    bp_path = repo_root / "blueprints" / "automation" / bp_rel
+    assert bp_path.is_file()
+    bp_raw = load_yaml_dict(str(bp_path))
+    target_bp = Path(config_dir) / "blueprints" / "automation" / bp_rel
+    target_bp.parent.mkdir(parents=True, exist_ok=True)
+    target_bp.write_text(bp_path.read_text(encoding="utf-8"), encoding="utf-8")
+    return bp_raw
+
+
+async def test_device_fault_detection_and_critical_safety_alerts_blueprint(
+    hass: HomeAssistant,
+    freezer: Any,
+    tmp_path: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify device_fault branches, lung-room mold targeting, and end-to-end blueprint alerts."""
+    from homeassistant.components.blueprint.schemas import BLUEPRINT_SCHEMA
+    from homeassistant.components.fan import FanEntityFeature
+    from homeassistant.const import STATE_UNAVAILABLE
+    from homeassistant.helpers.condition import async_from_config as async_cond_from_config
+    from homeassistant.helpers.trigger import async_validate_trigger_config
+    from homeassistant.setup import async_setup_component
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.const import (
+        CONF_ROOM_DEHUMIDIFIER,
+        CONF_ROOM_HUMIDITY_SENSORS,
+        CONF_ROOM_NAME,
+        CONF_ROOM_TEMP_SENSORS,
+        CONF_STANDBY_RELEASE_POLICY,
+        CONF_TENT_DOOR_SENSOR,
+        SUBENTRY_TYPE_LUNG_ROOM,
+    )
+
+    monkeypatch.setattr(hass.config, "config_dir", str(tmp_path))
+    freezer.move_to(datetime(2026, 6, 15, 9, 0, tzinfo=dt_util.get_default_time_zone()))
+
+    # 1) Validate blueprint YAML schema directly against Home Assistant's BLUEPRINT_SCHEMA
+    bp_rel = "kraut_control/critical_safety_alerts.yaml"
+    bp_raw = await hass.async_add_executor_job(
+        _install_blueprint_for_test,
+        hass.config.config_dir,
+        bp_rel,
+    )
+    BLUEPRINT_SCHEMA(bp_raw)
+
+    persistent_calls: list[dict[str, Any]] = []
+    notify_calls: list[dict[str, Any]] = []
+
+    async def _on_persistent(call: Any) -> None:
+        persistent_calls.append(dict(call.data))
+
+    async def _on_notify(call: Any) -> None:
+        notify_calls.append(dict(call.data))
+
+    async def _noop(_call: Any) -> None:
+        return None
+
+    hass.services.async_register("persistent_notification", "create", _on_persistent)
+    hass.services.async_register("notify", "send_message", _on_notify)
+    for dom, srvs in (
+        ("light", ("turn_on", "turn_off")),
+        ("fan", ("turn_on", "turn_off", "set_percentage")),
+        ("humidifier", ("turn_on", "turn_off")),
+        ("switch", ("turn_on", "turn_off")),
+    ):
+        for srv in srvs:
+            if not hass.services.has_service(dom, srv):
+                hass.services.async_register(dom, srv, _noop)
+
+    hass.states.async_set("sensor.bp_t", "24.0")
+    hass.states.async_set("sensor.bp_h", "55.0")
+    hass.states.async_set("sensor.bp_rt", "21.0")
+    hass.states.async_set("sensor.bp_rh", "50.0")
+    hass.states.async_set("sensor.bp_power", "220.0")
+    hass.states.async_set("binary_sensor.bp_door", "off")
+    hass.states.async_set("light.bp_led", "on")
+    hass.states.async_set(
+        "fan.bp_exhaust",
+        "on",
+        {"percentage": 40, "supported_features": int(FanEntityFeature.SET_SPEED)},
+    )
+    hass.states.async_set("humidifier.bp_hum", "off")
+    hass.states.async_set("switch.bp_room_dehum", "off")
+    hass.states.async_set("notify.grower_phone", "2026-12-10T10:00:00+00:00")
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Blueprint Tent",
+        data={
+            CONF_NAME: "Blueprint Tent",
+            CONF_TEMP_SENSORS: ["sensor.bp_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.bp_h"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_flower",
+            CONF_PHASE_DAY: 10,
+            CONF_GROW_LIGHT: "light.bp_led",
+            CONF_LIGHTS_ON_TIME: "00:00:00",
+            CONF_EXHAUST_FAN: "fan.bp_exhaust",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+            CONF_HUMIDIFIER: "humidifier.bp_hum",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        options={
+            CONF_POWER_SENSOR: "sensor.bp_power",
+            CONF_TENT_DOOR_SENSOR: "binary_sensor.bp_door",
+        },
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Blueprint Room",
+                "unique_id": "blueprint_room",
+                "data": {
+                    CONF_ROOM_NAME: "Blueprint Room",
+                    CONF_ROOM_TEMP_SENSORS: ["sensor.bp_rt"],
+                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.bp_rh"],
+                    CONF_ROOM_DEHUMIDIFIER: "switch.bp_room_dehum",
+                    CONF_MAX_ROOM_RH_PCT: 62.0,
+                    CONF_STANDBY_RELEASE_POLICY: "release_only",
+                },
+            }
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    fault_eid = "binary_sensor.blueprint_tent_device_or_sensor_fault"
+
+    # During startup grace window, even unavailable sensors do NOT trip device_fault!
+    hass.states.async_set("sensor.bp_t", STATE_UNAVAILABLE)
+    await coord.async_refresh()
+    assert hass.states.get(fault_eid).state == "off"  # type: ignore[union-attr]
+    hass.states.async_set("sensor.bp_t", "24.0")
+    await coord.async_refresh()
+
+    # Expire startup grace window
+    entry.runtime_data.startup_grace._started_monotonic = -1000.0
+    await coord.async_refresh()
+    assert hass.states.get(fault_eid).state == "off"  # type: ignore[union-attr]
+
+    # Resolve devices for Blueprint Tent and Blueprint Room
+    dev_reg = dr.async_get(hass)
+    tent_dev = dev_reg.async_get_device_by_identifier((DOMAIN, entry.entry_id), entry.entry_id)
+    assert tent_dev is not None
+    lung_sub = coord.lung_room_subentry
+    assert lung_sub is not None
+    room_dev = dev_reg.async_get_device_by_identifier(
+        (DOMAIN, f"{entry.entry_id}_{lung_sub.subentry_id}"),
+        entry.entry_id,
+    )
+    assert room_dev is not None
+
+    # Validate condensation_risk trigger & condition also target Lung-Room devices
+    lung_trigs = await async_validate_trigger_config(
+        hass,
+        [
+            {
+                "platform": f"{DOMAIN}.condensation_risk",
+                "target": {"device_id": room_dev.id},
+                "options": {"behavior": "each", "for": "00:00:00"},
+            },
+            {
+                "platform": f"{DOMAIN}.device_fault",
+                "target": {"device_id": tent_dev.id},
+                "options": {"behavior": "each", "for": "00:00:00"},
+            },
+        ],
+    )
+    assert len(lung_trigs) == 2
+
+    fault_cond = await async_cond_from_config(
+        hass,
+        {
+            "condition": f"{DOMAIN}.device_fault",
+            "target": {"device_id": tent_dev.id},
+            "options": {"behavior": "any"},
+        },
+    )
+    room_mold_cond = await async_cond_from_config(
+        hass,
+        {
+            "condition": f"{DOMAIN}.condensation_risk",
+            "target": {"device_id": room_dev.id},
+            "options": {"behavior": "any"},
+        },
+    )
+    assert fault_cond(hass) is False
+    assert room_mold_cond(hass) is False
+
+    # Set up real Home Assistant automation using our blueprint!
+    assert await async_setup_component(
+        hass,
+        "automation",
+        {
+            "automation": [
+                {
+                    "alias": "KrautControl Critical Alerts Test",
+                    "use_blueprint": {
+                        "path": bp_rel,
+                        "input": {
+                            "monitored_devices": [tent_dev.id, room_dev.id],
+                            "notify_entities": ["notify.grower_phone"],
+                            "create_persistent_notification": True,
+                            "include_device_fault": True,
+                            "fault_for": "00:00:00",
+                            "include_mold_risk": True,
+                            "mold_for": "00:00:00",
+                            "include_irrigation_lockout": True,
+                        },
+                    },
+                }
+            ]
+        },
+    )
+    await hass.async_block_till_done()
+
+    # A) Actuator outage fires device_fault trigger & sends blueprint notification!
+    hass.states.async_set("fan.bp_exhaust", STATE_UNAVAILABLE)
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    fault_st = hass.states.get(fault_eid)
+    assert fault_st is not None and fault_st.state == "on"
+    assert fault_cond(hass) is True
+    assert "actuator_unavailable" in fault_st.attributes["fault_reasons"]
+    assert "fan.bp_exhaust" in fault_st.attributes["affected_entities"]
+    assert any("Device or sensor fault" in c["title"] for c in persistent_calls)
+    assert any(
+        "fan.bp_exhaust" in c["message"] and c["entity_id"] == ["notify.grower_phone"]
+        for c in notify_calls
+    )
+
+    # Restore exhaust fan -> device_fault clears
+    hass.states.async_set(
+        "fan.bp_exhaust",
+        "on",
+        {"percentage": 40, "supported_features": int(FanEntityFeature.SET_SPEED)},
+    )
+    await coord.async_refresh()
+    assert hass.states.get(fault_eid).state == "off"  # type: ignore[union-attr]
+
+    # B) Lung Room mold risk fires condensation_risk trigger & sends blueprint notification!
+    persistent_calls.clear()
+    notify_calls.clear()
+    hass.states.async_set("sensor.bp_rh", "78.0")
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert room_mold_cond(hass) is True
+    assert any("Condensation / mold risk" in c["title"] for c in persistent_calls)
+    assert any("mold" in c["title"].lower() for c in notify_calls)
+    hass.states.async_set("sensor.bp_rh", "50.0")
+    await coord.async_refresh()
+
+    # C) Cover remaining device_fault branches: sensor_degraded, lung room sensor/actuator,
+    # auxiliary sensor_unavailable, empty_tank, grow_light_no_power, grow_light_stuck_on
+    hass.states.async_set("sensor.bp_t", STATE_UNAVAILABLE)
+    hass.states.async_set("sensor.bp_rt", STATE_UNAVAILABLE)
+    hass.states.async_set("switch.bp_room_dehum", STATE_UNAVAILABLE)
+    hass.states.async_set("binary_sensor.bp_door", STATE_UNAVAILABLE)
+    await coord.async_refresh()
+    st_multi = hass.states.get(fault_eid)
+    assert st_multi is not None and st_multi.state == "on"
+    assert set(st_multi.attributes["fault_reasons"]) >= {
+        "sensor_degraded",
+        "lung_room_sensor_unavailable",
+        "lung_room_actuator_unavailable",
+        "sensor_unavailable",
+    }
+
+    # Restore sensors and test empty_tank + grow_light_no_power
+    hass.states.async_set("sensor.bp_t", "24.0")
+    hass.states.async_set("sensor.bp_rt", "21.0")
+    hass.states.async_set("switch.bp_room_dehum", "off")
+    hass.states.async_set("binary_sensor.bp_door", "off")
+    hass.states.async_set("sensor.bp_h", "25.0")
+    hass.states.async_set("humidifier.bp_hum", "on")
+    hass.states.async_set("sensor.bp_power", "0.0")
+    entry.runtime_data.adapters["humidifier.bp_hum"]._power_sensor_entity_id = "sensor.bp_power"
+    entry.runtime_data.adapters["light.bp_led"]._power_sensor_entity_id = "sensor.bp_power"
+    freezer.tick(timedelta(minutes=2))
+    await coord.async_refresh()
+    st_hw = hass.states.get(fault_eid)
+    assert st_hw is not None and st_hw.state == "on"
+    assert "empty_tank" in st_hw.attributes["fault_reasons"]
+    assert "grow_light_no_power" in st_hw.attributes["fault_reasons"]
+
+    # Test grow_light_stuck_on during drying dark period
+    await coord.async_select_phase_option("drying")
+    hass.states.async_set("sensor.bp_power", "150.0")
+    hass.states.async_set("humidifier.bp_hum", "off")
+    await coord.async_refresh()
+    st_stuck = hass.states.get(fault_eid)
+    assert st_stuck is not None and st_stuck.state == "on"
+    assert "grow_light_stuck_on" in st_stuck.attributes["fault_reasons"]
+
+    # D) Dark-period flowering light-leak trigger, condition, binary_sensor, & blueprint alert!
+    await coord.async_select_phase_option("early_flower")
+    hass.states.async_set("sensor.bp_power", "0.0")
+    hass.states.async_set("light.bp_led", "off")
+    # Move lights_on_time to 18:00 so 12:00 local is inside the 12/12 flowering dark period
+    hass.config_entries.async_update_entry(
+        entry,
+        data={**entry.data, CONF_LIGHTS_ON_TIME: "18:00:00"},
+    )
+    await hass.async_block_till_done()
+    coord = entry.runtime_data.coordinator
+
+    light_leak_eid = "binary_sensor.blueprint_tent_flowering_dark_period_light_leak"
+    assert hass.states.get(light_leak_eid) is not None
+    assert hass.states.get(light_leak_eid).state == "off"  # type: ignore[union-attr]
+
+    all_eids = {s.entity_id for s in hass.states.async_all()}
+    ll_trig = DarkPeriodLightLeakTrigger(
+        hass,
+        TriggerConfig(
+            key=f"{DOMAIN}.dark_period_light_leak",
+            target={"entity_id": sorted(all_eids)},
+            options={},
+        ),
+    )
+    assert light_leak_eid in ll_trig.entity_filter(all_eids)
+    ll_cond = DarkPeriodLightLeakCondition(
+        hass,
+        ConditionConfig(target={"entity_id": sorted(all_eids)}, options={"behavior": "any"}),
+    )
+    assert light_leak_eid in ll_cond.entity_filter(all_eids)
+    ll_cond.async_unload()
+
+    persistent_calls.clear()
+    notify_calls.clear()
+    hass.states.async_set("binary_sensor.bp_door", "on")
+    await hass.async_block_till_done()
+    assert hass.states.get(light_leak_eid).state == "on"  # type: ignore[union-attr]
+    assert any("light leak" in c["title"].lower() for c in persistent_calls)
+    assert any("light leak" in c["title"].lower() for c in notify_calls)
+
+
+async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_dashboard(
+    hass: HomeAssistant,
+    tmp_path: Any,
+    freezer: Any,
+) -> None:
+    """Verify dropdown-drying archive safety, thermostat->offset sync, slider coupling, & DE UI."""
+    from homeassistant.components.climate import (
+        ATTR_TARGET_TEMP_HIGH,
+        ATTR_TARGET_TEMP_LOW,
+        SERVICE_SET_TEMPERATURE,
+    )
+    from homeassistant.components.climate import (
+        DOMAIN as CLIMATE_DOMAIN,
+    )
+    from homeassistant.components.lovelace import LovelaceData
+    from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_STORAGE
+    from homeassistant.core import Context
+    from homeassistant.util import dt as dt_util
+
+    freezer.move_to(datetime(2026, 6, 15, 12, 0, tzinfo=dt_util.get_default_time_zone()))
+
+    from custom_components.kraut_control.const import (
+        CONF_AUTO_EXPORT_ON_FINISH,
+        CONF_CIRCULATION_FANS,
+        CONF_EXHAUST_FAN,
+        CONF_PPFD_SENSOR,
+        CONF_TENT_DOOR_SENSOR,
+        DASHBOARD_URL_PATH,
+        OPT_DAY_TEMP_OFFSET_C,
+        OPT_LIGHT_INTENSITY_MODE,
+        OPT_MAX_CIRCULATION_PCT,
+        OPT_MAX_EXHAUST_PCT,
+        OPT_MIN_CIRCULATION_PCT,
+        OPT_MIN_EXHAUST_PCT,
+        OPT_VPD_OFFSET_KPA,
+    )
+    from custom_components.kraut_control.engine.models import ControllerStatus
+    from custom_components.kraut_control.frontend import status_tile_color
+
+    hass.config.config_dir = str(tmp_path)
+    hass.data[LOVELACE_DATA] = LovelaceData(
+        resource_mode=MODE_STORAGE,
+        dashboards={None: None},  # type: ignore[dict-item]
+        resources=None,  # type: ignore[arg-type]
+        yaml_dashboards={},
+    )
+    hass.states.async_set("fan.exh_v080", "on", {"percentage": 35, "supported_features": 1})
+    hass.states.async_set("fan.circ_v080", "on", {"percentage": 30, "supported_features": 1})
+    hass.states.async_set("binary_sensor.door_v080", "off")
+    hass.states.async_set("sensor.ppfd_v080", "2.0")
+
+    tent = await create_tent(hass, "V080 Tent")
+    hass.config_entries.async_update_entry(
+        tent,
+        data={
+            **tent.data,
+            CONF_EXHAUST_FAN: "fan.exh_v080",
+            CONF_CIRCULATION_FANS: ["fan.circ_v080"],
+        },
+        options={
+            **tent.options,
+            CONF_AUTO_EXPORT_ON_FINISH: True,
+            CONF_TENT_DOOR_SENSOR: "binary_sensor.door_v080",
+            CONF_PPFD_SENSOR: "sensor.ppfd_v080",
+            OPT_LIGHT_INTENSITY_MODE: "ppfd_target",
+        },
+    )
+    await hass.async_block_till_done()
+    # Single-tent reload kept sidebar dashboard registered continuously!
+    assert DASHBOARD_URL_PATH in hass.data[LOVELACE_DATA].dashboards
+
+    coord = tent.runtime_data.coordinator
+    now = datetime.now(tz=UTC)
+
+    # 1) Archive Run #1 normally, then grow Run #2, switch to 'drying' via dropdown (NOT finish_run),
+    # and call start_new_run -> Run #2 MUST be archived (Run #1 untouched)!
+    coord.stored_state.current_run_name = "Run One"
+    await coord.async_finish_run(
+        next_phase=coord.stored_state.active_phase.__class__("drying"),
+        save_export=True,
+    )
+    await coord.async_start_new_run(run_name="Run Two")
+    assert coord.stored_state.current_run_id == "run-002"
+
+    coord.stored_state.counters = coord.stored_state.counters.__class__(
+        run_started_at=now - timedelta(days=75),
+        phase_started_at=now - timedelta(days=50),
+        energy_kwh_current_run=190.0,
+        last_tick_utc=now - timedelta(seconds=30),
+    )
+    # Grower switches Growth Phase dropdown to drying instead of calling finish_run
+    await coord.async_select_phase_option("drying")
+    assert len(coord.stored_state.run_history) == 1
+    # 8 days later, grower clicks Finish Run (curing) -> archives Run Two without clobbering Run One!
+    await coord.async_finish_run(
+        next_phase=coord.stored_state.active_phase.__class__("curing"),
+    )
+    await coord.async_start_new_run(
+        run_name="Run Three",
+        initial_phase=coord.stored_state.active_phase.__class__("early_flower"),
+    )
+    assert len(coord.stored_state.run_history) == 2
+    assert coord.stored_state.run_history[0].run_name == "Run One"
+    assert coord.stored_state.run_history[1].run_name == "Run Two"
+    assert coord.stored_state.run_history[1].drying_days is not None
+
+    # Also test dropdown -> drying -> start_new_run directly on Run Three
+    coord.stored_state.counters = coord.stored_state.counters.__class__(
+        run_started_at=now - timedelta(days=20),
+        phase_started_at=now - timedelta(days=10),
+        energy_kwh_current_run=55.0,
+        last_tick_utc=now - timedelta(seconds=30),
+    )
+    await coord.async_select_phase_option("drying")
+    await coord.async_start_new_run(
+        run_name="Run Four", initial_phase=coord.stored_state.active_phase.__class__("early_flower")
+    )
+    assert len(coord.stored_state.run_history) == 3
+
+    # Expire startup grace -> occluded PPFD sensor (2.0 µmol while LED is on) surfaces in device_fault!
+    tent.runtime_data.startup_grace._started_monotonic = -1000.0
+    await coord.async_update_option_value(OPT_VPD_OFFSET_KPA, 0.1)
+    assert "ppfd_sensor_occluded" in coord.data.device_fault_reasons
+
+    # 2) Thermostat writes directly to OPT_DAY_TEMP_OFFSET_C (single source of truth!)
+    await hass.services.async_call(
+        CLIMATE_DOMAIN,
+        SERVICE_SET_TEMPERATURE,
+        {
+            ATTR_ENTITY_ID: "climate.v080_tent_climate",
+            ATTR_TARGET_TEMP_LOW: 25.5,
+            ATTR_TARGET_TEMP_HIGH: 26.5,
+        },
+        blocking=True,
+    )
+    assert tent.options[OPT_DAY_TEMP_OFFSET_C] == pytest.approx(1.5)
+
+    # 3) Min/max speed slider coupling maintains min <= max in both directions
+    await coord.async_update_option_value(OPT_MAX_EXHAUST_PCT, 50.0)
+    await coord.async_update_option_value(OPT_MIN_EXHAUST_PCT, 70.0)
+    assert tent.options[OPT_MAX_EXHAUST_PCT] == pytest.approx(70.0)
+    await coord.async_update_option_value(OPT_MAX_EXHAUST_PCT, 40.0)
+    assert tent.options[OPT_MIN_EXHAUST_PCT] == pytest.approx(40.0)
+
+    await coord.async_update_option_value(OPT_MAX_CIRCULATION_PCT, 45.0)
+    await coord.async_update_option_value(OPT_MIN_CIRCULATION_PCT, 60.0)
+    assert tent.options[OPT_MAX_CIRCULATION_PCT] == pytest.approx(60.0)
+    await coord.async_update_option_value(OPT_MAX_CIRCULATION_PCT, 35.0)
+    assert tent.options[OPT_MIN_CIRCULATION_PCT] == pytest.approx(35.0)
+
+    # 4) Manual Hold survives a full ConfigEntry reload!
+    hass.states.async_set(
+        "fan.exh_v080",
+        "on",
+        {"percentage": 80, "supported_features": 1},
+        context=Context(user_id="grower"),
+    )
+    await hass.async_block_till_done()
+    assert tent.runtime_data.override_tracker.is_on_hold("fan.exh_v080") is True
+    assert await hass.config_entries.async_reload(tent.entry_id)
+    await hass.async_block_till_done()
+    assert tent.runtime_data.override_tracker.is_on_hold("fan.exh_v080") is True
+
+    # 5) German dashboard localization + status_tile_color coverage + Advisor state_content
+    orig_lang = hass.config.language
+    try:
+        hass.config.language = "de"
+        await tent.runtime_data.coordinator.async_set_operating_mode(
+            tent.runtime_data.state.operating_mode.__class__("advisor")
+        )
+        de_dash = build_dashboard_config(hass)
+        headings = [
+            sec["cards"][0].get("heading")
+            for sec in de_dash["views"][0]["sections"]
+            if sec["cards"]
+        ]
+        assert "Blätterdach & Blatt-VPD" in headings
+        status_cards = [
+            c
+            for c in de_dash["views"][0]["sections"][0]["cards"]
+            if c.get("type") == "custom:kraut-control-status-card"
+            and "controller_status" in str(c.get("entity"))
+        ]
+        assert len(status_cards) == 1
+        assert status_cards[0]["resume_entity"] == "button.v080_tent_resume_autopilot"
+    finally:
+        hass.config.language = orig_lang
+
+    assert status_tile_color(ControllerStatus.EMERGENCY_LEAK_LOCKOUT) == "red"
+    assert status_tile_color(ControllerStatus.FAULT_EMPTY_TANK) == "red"
+    assert status_tile_color(ControllerStatus.MANUAL_OVERRIDE) == "orange"
+    assert status_tile_color(ControllerStatus.OUT_OF_RANGE) == "amber"
+    assert status_tile_color(ControllerStatus.PAUSED_MAINTENANCE) == "amber"
+    assert status_tile_color(ControllerStatus.COOLING_PASSIVE) == "blue"
+    assert status_tile_color(ControllerStatus.ADVISOR_OBSERVING) == "cyan"
+    assert status_tile_color(ControllerStatus.STANDBY) == "grey"
+    assert status_tile_color(ControllerStatus.OPTIMAL) == "green"
+
+    # Removing the sole growbox removes the sidebar dashboard cleanly
+    assert await hass.config_entries.async_remove(tent.entry_id)
+    assert DASHBOARD_URL_PATH not in hass.data[LOVELACE_DATA].dashboards
+
+
+async def test_ai_grow_check_blueprint_schema_validation(
+    hass: HomeAssistant,
+    tmp_path: Any,
+) -> None:
+    """Validate optional ai_grow_check.yaml against Home Assistant's real BLUEPRINT_SCHEMA."""
+    from homeassistant.components.blueprint.schemas import BLUEPRINT_SCHEMA
+
+    bp_raw = await hass.async_add_executor_job(
+        _install_blueprint_for_test,
+        str(tmp_path),
+        "kraut_control/ai_grow_check.yaml",
+    )
+    validated = BLUEPRINT_SCHEMA(bp_raw)
+    assert validated["blueprint"]["domain"] == "automation"
