@@ -808,7 +808,7 @@ class KrautControlRunCostSensor(KrautControlEntity, SensorEntity):
 
 
 class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
-    """Projected total electricity cost for the active grow run (W-33)."""
+    """Projected total electricity cost for the active grow run."""
 
     _attr_translation_key = "projected_run_electricity_cost"
     _attr_device_class = SensorDeviceClass.MONETARY

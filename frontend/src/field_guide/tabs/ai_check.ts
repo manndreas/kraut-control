@@ -1,5 +1,5 @@
 /**
- * Lit template renderer for the standalone Field Guide AI Grow Check tab (W-36).
+ * Lit template renderer for the standalone Field Guide AI Grow Check tab.
  */
 
 import { html, nothing, type TemplateResult } from "lit";

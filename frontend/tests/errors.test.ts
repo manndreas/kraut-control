@@ -8,7 +8,7 @@ test("extractHaErrorMessage unwraps Home Assistant WS objects, Errors, and fallb
   assert.equal(extractHaErrorMessage(new Error("boom")), "boom");
   assert.equal(extractHaErrorMessage(new TypeError("")), "TypeError");
 
-  // Home Assistant callWS / callService plain error objects (W-44: never "[object Object]")
+  // Home Assistant callWS / callService plain error objects (never "[object Object]")
   assert.equal(
     extractHaErrorMessage({
       code: "home_assistant_error",

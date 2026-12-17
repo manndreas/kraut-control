@@ -602,7 +602,7 @@ async def test_uis_p0_cutoff_min_dim_and_discovery_guards(hass: HomeAssistant) -
 async def test_uis_german_suffixes_port_matching_and_exponential_backoff(
     hass: HomeAssistant,
 ) -> None:
-    """Verify German UIS suffixes, unique_id/port matching, and safe cloud dispatch backoff (W-52)."""
+    """Verify German UIS suffixes, unique_id/port matching, and safe cloud dispatch backoff."""
     from homeassistant.exceptions import HomeAssistantError
     from homeassistant.helpers import device_registry as dr
     from homeassistant.helpers import entity_registry as er

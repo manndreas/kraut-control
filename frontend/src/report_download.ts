@@ -186,7 +186,7 @@ export function parseContentDispositionFilename(
 
 /**
  * Download an authenticated streaming ZIP archive (Markdown + JSON + photos + timelapse)
- * via ``hass.fetchWithAuth`` (no expiring ``?authSig=`` URLs, W-25).
+ * via ``hass.fetchWithAuth`` (no expiring ``?authSig=`` URLs).
  */
 export async function downloadGrowZip(
   hass: HomeAssistant | null | undefined,

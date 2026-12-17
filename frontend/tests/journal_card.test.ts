@@ -293,7 +293,7 @@ test("Lit Journal card submits quick-add notes, hydrates signed photos, filters 
   await settle(card);
   assert.equal(root.querySelectorAll(".jr-item").length, 3);
 
-  // Composer is collapsed by default (W-22); clicking "+ New entry" expands it
+  // Composer is collapsed by default; clicking "+ New entry" expands it
   assert.equal(root.querySelector("form.jr-composer"), null);
   (
     root.querySelector('button[data-toggle-composer="true"]') as HTMLButtonElement
@@ -331,7 +331,7 @@ test("Lit Journal card submits quick-add notes, hydrates signed photos, filters 
     assert.equal(svcData.category, "training");
     assert.equal(svcData.text, "LST branch spread");
     assert.equal(svcData.attach_snapshot, true);
-    // W-50: Save confirmation dispatches native HA snackbar toast instead of staying inline
+    // Save confirmation dispatches native HA snackbar toast instead of staying inline
     assert.ok(toasts.some((m) => m.includes("Journal entry & photo saved.")));
     assert.equal(root.querySelector(".jr-feedback"), null);
   } finally {
@@ -339,7 +339,7 @@ test("Lit Journal card submits quick-add notes, hydrates signed photos, filters 
     dismissFallbackToast();
   }
 
-  // W-47: Run selector uses shared .kc-select styling
+  // Run selector uses shared .kc-select styling
   const runSel = root.querySelector("#jr-run-select");
   assert.ok(runSel?.classList.contains("kc-select"));
 
@@ -400,7 +400,7 @@ test("Lit Journal card enforces flowering dark-period guard in composer UI", asy
   await settle(card);
 
   const root = card.shadowRoot!;
-  // Direct "Snapshot now" button is disabled with tooltip explaining flowering dark guard (W-23)
+  // Direct "Snapshot now" button is disabled with tooltip explaining flowering dark guard
   const snapNowBtn = root.querySelector(
     'button[data-capture-snapshot="true"]',
   ) as HTMLButtonElement;
@@ -408,7 +408,7 @@ test("Lit Journal card enforces flowering dark-period guard in composer UI", asy
   assert.equal(snapNowBtn.disabled, true);
   assert.ok(root.querySelector("kc-tooltip"));
 
-  // Expand collapsed composer to verify dark-period guard inside composer (W-22)
+  // Expand collapsed composer to verify dark-period guard inside composer
   (
     root.querySelector('button[data-toggle-composer="true"]') as HTMLButtonElement
   ).click();
@@ -678,7 +678,7 @@ test("Lit Journal card prefers fetchWithAuth over auth/sign_path, uses Intersect
   }
 });
 
-test("P6b pure timeline & calendar helpers compute macro segments, day climate stats, and month grid", async () => {
+test("Pure timeline & calendar helpers compute macro segments, day climate stats, and month grid", async () => {
   const {
     buildMacroTimeline,
     buildCalendarMonthGrid,
@@ -757,14 +757,14 @@ test("P6b pure timeline & calendar helpers compute macro segments, day climate s
   assert.equal(cell14?.inRunRange, true);
 });
 
-test("P6b Lit Journal UI 2.0: edit run metadata, backdating, note CRUD, snapshot capture/delete, timeline/calendar filter, and ZIP download", async () => {
+test("Lit Journal UI: edit run metadata, backdating, note CRUD, snapshot capture/delete, timeline/calendar filter, and ZIP download", async () => {
   const wsCalls: Record<string, unknown>[] = [];
   const fetchedUrls: string[] = [];
   const createdBlobs: string[] = [];
   const origCreate = URL.createObjectURL;
   const origRevoke = URL.revokeObjectURL;
   URL.createObjectURL = () => {
-    const u = `blob:p6b-${createdBlobs.length + 1}`;
+    const u = `blob:journal-${createdBlobs.length + 1}`;
     createdBlobs.push(u);
     return u;
   };

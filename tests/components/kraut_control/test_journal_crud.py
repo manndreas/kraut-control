@@ -1,4 +1,4 @@
-"""Comprehensive tests for Paket P6a: RunMetadata, Journal CRUD, Delete Snapshot, 4x/day, ZIP & CSV removal."""
+"""Comprehensive tests for RunMetadata, Journal CRUD, Delete Snapshot, 4x/day scheduling, ZIP & CSV removal."""
 
 from __future__ import annotations
 
@@ -104,20 +104,20 @@ def _jpeg_bytes(color: tuple[int, int, int] = (40, 140, 60)) -> bytes:
     return buf.getvalue()
 
 
-async def _setup_p6a_tent(
+async def _setup_journal_tent(
     hass: HomeAssistant,
     *,
-    name: str = "P6a Tent",
+    name: str = "Journal Tent",
     genetics: str = GeneticsType.PHOTOPERIOD.value,
     with_camera: bool = True,
 ) -> MockConfigEntry:
-    hass.states.async_set("sensor.p6a_temp", "24.5")
-    hass.states.async_set("sensor.p6a_rh", "58.0")
+    hass.states.async_set("sensor.journal_temp", "24.5")
+    hass.states.async_set("sensor.journal_rh", "58.0")
     if with_camera:
-        hass.states.async_set("camera.p6a_cam", "idle")
+        hass.states.async_set("camera.journal_cam", "idle")
     opts: dict[str, Any] = {}
     if with_camera:
-        opts[CONF_TENT_CAMERA] = "camera.p6a_cam"
+        opts[CONF_TENT_CAMERA] = "camera.journal_cam"
         opts[CONF_CAMERA_SNAPSHOTS_PER_DAY] = 4
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -126,8 +126,8 @@ async def _setup_p6a_tent(
         title=name,
         data={
             CONF_NAME: name,
-            CONF_TEMP_SENSORS: ["sensor.p6a_temp"],
-            CONF_HUMIDITY_SENSORS: ["sensor.p6a_rh"],
+            CONF_TEMP_SENSORS: ["sensor.journal_temp"],
+            CONF_HUMIDITY_SENSORS: ["sensor.journal_rh"],
             CONF_GENETICS_TYPE: genetics,
             CONF_INITIAL_PHASE: GrowthPhase.EARLY_VEG.value,
             CONF_PHASE_DAY: 1,
@@ -303,7 +303,7 @@ def test_store_run_metadata_v17_compat_and_yield_efficiency() -> None:
 
 
 def test_4x_per_day_snapshot_slots_photoperiod_overnight_and_24_0() -> None:
-    """Verify W-31: 4x/day snapshot scheduling for both photoperiod (incl. overnight) and 24/0."""
+    """Verify 4x/day snapshot scheduling for both photoperiod (incl. overnight) and 24/0."""
     # 1) 24/0 continuous light: 4 clock windows
     win_24 = evaluate_photoperiod_window(
         time(2, 0),
@@ -404,7 +404,7 @@ async def test_migration_v14_to_v15_converts_csv_and_defensive_fallbacks(
     hass: HomeAssistant,
     tmp_path: Path,
 ) -> None:
-    """Verify W-28: CSV option migrates to markdown, schema falls back, and csv service fails."""
+    """Verify CSV option migrates to markdown, schema falls back, and csv service fails."""
     hass.config.config_dir = str(tmp_path)
     legacy = MockConfigEntry(
         domain=DOMAIN,
@@ -463,7 +463,7 @@ async def test_migration_v14_to_v15_converts_csv_and_defensive_fallbacks(
     assert saved.endswith(".md")
 
     # Service schema rejects format="csv"
-    entry = await _setup_p6a_tent(hass, name="No CSV Tent", with_camera=False)
+    entry = await _setup_journal_tent(hass, name="No CSV Tent", with_camera=False)
     status_eid = _status_eid(hass, entry.entry_id)
     with pytest.raises(vol.Invalid):
         await hass.services.async_call(
@@ -479,9 +479,11 @@ async def test_run_metadata_genetics_yield_and_options_flow(
     hass: HomeAssistant,
     tmp_path: Path,
 ) -> None:
-    """Verify W-29/W-57: start_new_run, finish_run yield, update_run_metadata, and options flow."""
+    """Verify start_new_run, finish_run yield, update_run_metadata, and options flow."""
     hass.config.config_dir = str(tmp_path)
-    entry = await _setup_p6a_tent(hass, name="Meta Tent", genetics=GeneticsType.PHOTOPERIOD.value)
+    entry = await _setup_journal_tent(
+        hass, name="Meta Tent", genetics=GeneticsType.PHOTOPERIOD.value
+    )
     status_eid = _status_eid(hass, entry.entry_id)
     coord = entry.runtime_data.coordinator
 
@@ -790,7 +792,7 @@ async def test_journal_backdating_recorder_backfill_and_active_crud(
 ) -> None:
     """Verify backdated notes, Recorder history + LTS fallback, live sort, edit, and delete."""
     hass.config.config_dir = str(tmp_path)
-    entry = await _setup_p6a_tent(hass, name="Journal CRUD Tent")
+    entry = await _setup_journal_tent(hass, name="Journal CRUD Tent")
     status_eid = _status_eid(hass, entry.entry_id)
     coord = entry.runtime_data.coordinator
 
@@ -974,7 +976,7 @@ async def test_journal_crud_on_archived_runs_syncs_summary(
 ) -> None:
     """Verify add, update, and delete on archived runs sync both run_history and last_run_summary."""
     hass.config.config_dir = str(tmp_path)
-    entry = await _setup_p6a_tent(hass, name="Journal Archive Tent")
+    entry = await _setup_journal_tent(hass, name="Journal Archive Tent")
     status_eid = _status_eid(hass, entry.entry_id)
     coord = entry.runtime_data.coordinator
 
@@ -1064,9 +1066,9 @@ async def test_delete_snapshot_and_streaming_zip_export(
     hass: HomeAssistant,
     tmp_path: Path,
 ) -> None:
-    """Verify W-24 (delete_snapshot + whitelist/timelapse sync) and W-25 (streaming ZIP)."""
+    """Verify delete_snapshot (whitelist/timelapse sync) and streaming ZIP export."""
     hass.config.config_dir = str(tmp_path)
-    entry = await _setup_p6a_tent(hass, name="Zip Snap Tent", with_camera=True)
+    entry = await _setup_journal_tent(hass, name="Zip Snap Tent", with_camera=True)
     status_eid = _status_eid(hass, entry.entry_id)
     coord = entry.runtime_data.coordinator
 
@@ -1269,7 +1271,7 @@ async def test_journal_recorder_backfill_edge_cases_and_lts_short_circuit(
     from custom_components.kraut_control.run_lifecycle import apply_update_run_metadata
 
     hass.config.config_dir = str(tmp_path)
-    entry = await _setup_p6a_tent(hass, name="Backfill Edge Tent", with_camera=True)
+    entry = await _setup_journal_tent(hass, name="Backfill Edge Tent", with_camera=True)
 
     # journal.py parsing & Recorder exception branches
     aware_dt = datetime(2026, 6, 10, 12, 0, tzinfo=UTC)
@@ -1384,7 +1386,7 @@ async def test_archived_snapshot_deletion_timelapse_regen_and_zip_plan(
 ) -> None:
     """Cover snapshot error paths, archived auto-discovery deletion, timelapse regen, and ZIP dedup."""
     hass.config.config_dir = str(tmp_path)
-    entry = await _setup_p6a_tent(hass, name="Edge Tent", with_camera=True)
+    entry = await _setup_journal_tent(hass, name="Edge Tent", with_camera=True)
     status_eid = _status_eid(hass, entry.entry_id)
     coord = entry.runtime_data.coordinator
 
@@ -1525,7 +1527,7 @@ async def test_journal_category_only_edit_breeder_markdown_and_light_cycle_genet
     from custom_components.kraut_control.frontend.widgets import build_light_cycle_response
 
     hass.config.config_dir = str(tmp_path)
-    entry = await _setup_p6a_tent(hass, name="Edge Tent")
+    entry = await _setup_journal_tent(hass, name="Edge Tent")
     coord = entry.runtime_data.coordinator
     aware_dt = datetime(2026, 6, 10, 12, 0, tzinfo=UTC)
 

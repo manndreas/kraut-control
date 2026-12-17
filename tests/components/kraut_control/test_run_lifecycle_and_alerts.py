@@ -140,7 +140,7 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
     assert cost_state is not None
     assert float(cost_state.state) == pytest.approx(40.0, rel=0.1)
 
-    # W-33: Projected run electricity cost sensor (MONETARY, state_class=None, >= 24h warmup)
+    # Projected run electricity cost sensor (MONETARY, state_class=None, >= 24h warmup)
     proj_state = hass.states.get("sensor.bloom_tent_projected_run_electricity_cost")
     assert proj_state is not None
     assert proj_state.attributes.get("state_class") is None
@@ -1130,24 +1130,24 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
         resources=None,  # type: ignore[arg-type]
         yaml_dashboards={},
     )
-    hass.states.async_set("fan.exh_v080", "on", {"percentage": 35, "supported_features": 1})
-    hass.states.async_set("fan.circ_v080", "on", {"percentage": 30, "supported_features": 1})
-    hass.states.async_set("binary_sensor.door_v080", "off")
-    hass.states.async_set("sensor.ppfd_v080", "2.0")
+    hass.states.async_set("fan.exh_dsync", "on", {"percentage": 35, "supported_features": 1})
+    hass.states.async_set("fan.circ_dsync", "on", {"percentage": 30, "supported_features": 1})
+    hass.states.async_set("binary_sensor.door_dsync", "off")
+    hass.states.async_set("sensor.ppfd_dsync", "2.0")
 
-    tent = await create_tent(hass, "V080 Tent")
+    tent = await create_tent(hass, "Drying Sync Tent")
     hass.config_entries.async_update_entry(
         tent,
         data={
             **tent.data,
-            CONF_EXHAUST_FAN: "fan.exh_v080",
-            CONF_CIRCULATION_FANS: ["fan.circ_v080"],
+            CONF_EXHAUST_FAN: "fan.exh_dsync",
+            CONF_CIRCULATION_FANS: ["fan.circ_dsync"],
         },
         options={
             **tent.options,
             CONF_AUTO_EXPORT_ON_FINISH: True,
-            CONF_TENT_DOOR_SENSOR: "binary_sensor.door_v080",
-            CONF_PPFD_SENSOR: "sensor.ppfd_v080",
+            CONF_TENT_DOOR_SENSOR: "binary_sensor.door_dsync",
+            CONF_PPFD_SENSOR: "sensor.ppfd_dsync",
             OPT_LIGHT_INTENSITY_MODE: "ppfd_target",
         },
     )
@@ -1213,7 +1213,7 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
         CLIMATE_DOMAIN,
         SERVICE_SET_TEMPERATURE,
         {
-            ATTR_ENTITY_ID: "climate.v080_tent_climate",
+            ATTR_ENTITY_ID: "climate.drying_sync_tent_climate",
             ATTR_TARGET_TEMP_LOW: 25.5,
             ATTR_TARGET_TEMP_HIGH: 26.5,
         },
@@ -1236,16 +1236,16 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
 
     # 4) Manual Hold survives a full ConfigEntry reload!
     hass.states.async_set(
-        "fan.exh_v080",
+        "fan.exh_dsync",
         "on",
         {"percentage": 80, "supported_features": 1},
         context=Context(user_id="grower"),
     )
     await hass.async_block_till_done()
-    assert tent.runtime_data.override_tracker.is_on_hold("fan.exh_v080") is True
+    assert tent.runtime_data.override_tracker.is_on_hold("fan.exh_dsync") is True
     assert await hass.config_entries.async_reload(tent.entry_id)
     await hass.async_block_till_done()
-    assert tent.runtime_data.override_tracker.is_on_hold("fan.exh_v080") is True
+    assert tent.runtime_data.override_tracker.is_on_hold("fan.exh_dsync") is True
 
     # 5) German dashboard localization + status_tile_color coverage + Advisor state_content
     orig_lang = hass.config.language
@@ -1268,7 +1268,7 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
             and "controller_status" in str(c.get("entity"))
         ]
         assert len(status_cards) == 1
-        assert status_cards[0]["resume_entity"] == "button.v080_tent_resume_autopilot"
+        assert status_cards[0]["resume_entity"] == "button.drying_sync_tent_resume_autopilot"
     finally:
         hass.config.language = orig_lang
 

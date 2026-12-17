@@ -1,4 +1,4 @@
-"""Deterministic unit and Home Assistant integration tests for Phase 4 Modular Irrigation."""
+"""Deterministic unit and Home Assistant integration tests for Modular Irrigation."""
 
 from __future__ import annotations
 

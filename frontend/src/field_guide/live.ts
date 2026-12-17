@@ -164,7 +164,7 @@ export function dliLiveBadgeClass(
 
 /**
  * Compact 1-line strip in the Targets tab for supplementary live values not shown
- * in the phase table (dew-point spread, root-zone probes, drying/curing jars) (W-37).
+ * in the phase table (dew-point spread, root-zone probes, drying/curing jars).
  */
 export function renderTargetsExtraLiveBar(
   ctx: TentContext | null,

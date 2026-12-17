@@ -5,7 +5,7 @@ function J(a,r){typeof customElements<"u"&&!customElements.get(a)&&customElement
   :host {
     display: block;
 
-    /* HA-native typography scale with readable >= 12px floor (W-46 / W-34) */
+    /* HA-native typography scale with readable >= 12px floor */
     --kc-font-xs: max(12px, var(--ha-font-size-s, 0.78rem));
     --kc-font-s: max(12.5px, var(--ha-font-size-s, 0.8125rem));
     --kc-font-m: var(--ha-font-size-m, 0.875rem);
@@ -1794,7 +1794,7 @@ function J(a,r){typeof customElements<"u"&&!customElements.get(a)&&customElement
     color: color-mix(in srgb, var(--error-color, #c62828) 45%, var(--primary-text-color));
     border: 1px solid rgba(244, 67, 54, 0.38);
   }
-  /* Distinct 5-color control-tier progression T0..T4 (W-39) */
+  /* Distinct 5-color control-tier progression T0..T4 */
   .badge-tier-0 {
     background: var(--secondary-background-color, rgba(127, 127, 127, 0.14));
     color: var(--secondary-text-color);
@@ -1820,7 +1820,7 @@ function J(a,r){typeof customElements<"u"&&!customElements.get(a)&&customElement
     color: color-mix(in srgb, #16a34a 48%, var(--primary-text-color));
     border: 1px solid rgba(34, 197, 94, 0.42);
   }
-  /* Switchable single calculator layout (W-35) */
+  /* Switchable single calculator layout */
   .calc-toolbar {
     display: flex;
     justify-content: space-between;
@@ -1975,7 +1975,7 @@ function J(a,r){typeof customElements<"u"&&!customElements.get(a)&&customElement
     color: var(--secondary-text-color);
     font-weight: 600;
   }
-  /* Global table row hover highlighting (W-38) */
+  /* Global table row hover highlighting */
   tbody tr {
     transition: background-color 0.12s ease;
   }
@@ -1999,7 +1999,7 @@ function J(a,r){typeof customElements<"u"&&!customElements.get(a)&&customElement
     color: var(--primary-text-color);
     font-size: var(--kc-font-body, 0.9375rem);
   }
-  /* Single-column divider lists for Handbook chapters & Glossary (W-42 / W-43 / W-19) */
+  /* Single-column divider lists for Handbook chapters & Glossary */
   .chapter-list {
     display: flex;
     flex-direction: column;
@@ -2518,7 +2518,7 @@ function J(a,r){typeof customElements<"u"&&!customElements.get(a)&&customElement
     align-items: center;
     gap: 6px;
   }
-  /* Distinct importance colors + uniform 14x14 inline SVG alignment (W-39 / W-40) */
+  /* Distinct importance colors + uniform 14x14 inline SVG alignment */
   .setup-imp-cell {
     font-size: var(--kc-font-s, 0.8125rem);
     font-weight: 600;
@@ -4590,7 +4590,7 @@ function J(a,r){typeof customElements<"u"&&!customElements.get(a)&&customElement
               <!-- Lit segments (supports overnight wrap) -->
               ${e.litSegments.map(d=>{let h=lt(d.startMin),g=Math.max(1,lt(d.endMin)-h);return Q`<rect x="${h}" y="${7}" width="${g}" height="${26}" fill="url(#lc-lit-grad)"></rect>`})}
 
-              <!-- Sunrise ramp overlay (enforces visual minimum width for 15-20 min ramps, W-08) -->
+              <!-- Sunrise ramp overlay (enforces visual minimum width for 15-20 min ramps) -->
               ${e.sunriseSegments.map(d=>{let h=lt(d.startMin),g=lt(d.endMin)-h,b=596-h,f=Math.min(b,Math.max(18,g)),y=`${$t(d.startMin)}\u2013${$t(d.endMin)}`;return Q`<rect x="${h}" y="${7}" width="${f}" height="${26}" fill="url(#lc-sunrise-grad)"><title>${u}: ${y}</title></rect>`})}
 
               <!-- Sunset ramp overlay -->
@@ -4640,7 +4640,7 @@ function J(a,r){typeof customElements<"u"&&!customElements.get(a)&&customElement
             ></circle>
           </svg>
         </div>
-        <!-- HTML hour axis labels: never shrink with SVG width (W-09) -->
+        <!-- HTML hour axis labels: never shrink with SVG width -->
         <div class="lc-axis-row" aria-hidden="true">
           <span>00:00</span>
           <span>06:00</span>
@@ -4974,7 +4974,7 @@ function J(a,r){typeof customElements<"u"&&!customElements.get(a)&&customElement
     );
   }
 
-  /* Grouped same-role header & subrows (W-12) */
+  /* Grouped same-role header & subrows */
   .ac-group-head {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -5276,7 +5276,7 @@ function J(a,r){typeof customElements<"u"&&!customElements.get(a)&&customElement
     color: var(--secondary-text-color);
   }
 
-  /* Actions cell with 36x36 icon-only buttons (W-11 & W-20) */
+  /* Actions cell with 36x36 icon-only buttons */
   .ac-actions {
     grid-area: actions;
     display: inline-flex;
@@ -5432,7 +5432,7 @@ function J(a,r){typeof customElements<"u"&&!customElements.get(a)&&customElement
     margin-bottom: 6px;
   }
 
-  /* Desktop 6-column table layout via Container Query (W-15) */
+  /* Desktop 6-column table layout via Container Query */
   @container ac-card (min-width: 680px) {
     .ac-table-head {
       display: grid;
@@ -6779,7 +6779,7 @@ function J(a,r){typeof customElements<"u"&&!customElements.get(a)&&customElement
     color: var(--error-color, #d9534f);
   }
 
-  /* Two-level interactive Grow Timeline (W-27 / W-30) */
+  /* Two-level interactive Grow Timeline */
   .jr-macro-wrap {
     margin-bottom: 12px;
     padding: 10px 12px;
@@ -6953,7 +6953,7 @@ function J(a,r){typeof customElements<"u"&&!customElements.get(a)&&customElement
     background: #f59e0b;
   }
 
-  /* Collapsible Monthly Calendar (W-30) */
+  /* Collapsible Monthly Calendar */
   .jr-cal-wrap {
     margin-top: 10px;
     padding-top: 10px;
@@ -7014,7 +7014,7 @@ function J(a,r){typeof customElements<"u"&&!customElements.get(a)&&customElement
     color: var(--primary-color, #03a9f4);
   }
 
-  /* Daily Summary Card (W-30) */
+  /* Daily Summary Card */
   .jr-day-summary {
     margin-bottom: 12px;
     padding: 10px 12px;

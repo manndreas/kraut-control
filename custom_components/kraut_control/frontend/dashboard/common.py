@@ -394,7 +394,7 @@ def _build_status_tiles(
     entity_reg: er.EntityRegistry,
     entry_id: str,
 ) -> list[dict[str, Any]]:
-    """Build the multi-line reactive controller status card (W-01)."""
+    """Build the multi-line reactive controller status card."""
     status_eid = _lookup_entity_id(entity_reg, entry_id, "status")
     if status_eid is None:
         return []

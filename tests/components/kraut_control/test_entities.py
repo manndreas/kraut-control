@@ -907,25 +907,25 @@ async def test_honest_dli_dimmer_gating_friendly_overrides_and_fault_summary(
     # Freeze during the 00:00-18:00 local photoperiod window (US/Pacific in HA test harness)
     freezer.move_to("2026-06-15T18:00:00Z")
 
-    hass.states.async_set("sensor.ap2_t", "24.5")
-    hass.states.async_set("sensor.ap2_h", "46.0")
+    hass.states.async_set("sensor.dli_t", "24.5")
+    hass.states.async_set("sensor.dli_h", "46.0")
     hass.states.async_set(
-        "light.ap2_onoff",
+        "light.dli_onoff",
         "on",
         {"supported_color_modes": ["onoff"], "friendly_name": "Steckdose Growlight"},
     )
 
     entry = MockConfigEntry(
         domain=DOMAIN,
-        title="AP2 Tent",
+        title="DLI Tent",
         data={
-            CONF_NAME: "AP2 Tent",
-            CONF_TEMP_SENSORS: ["sensor.ap2_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.ap2_h"],
+            CONF_NAME: "DLI Tent",
+            CONF_TEMP_SENSORS: ["sensor.dli_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.dli_h"],
             CONF_GENETICS_TYPE: "photoperiod",
             CONF_INITIAL_PHASE: "seedling",
             CONF_PHASE_DAY: 3,
-            CONF_GROW_LIGHT: "light.ap2_onoff",
+            CONF_GROW_LIGHT: "light.dli_onoff",
             CONF_LIGHTS_ON_TIME: "00:00:00",
             CONF_CARBON_FILTER_INSTALLED: True,
             CONF_OPERATING_MODE: "autopilot",
@@ -937,8 +937,8 @@ async def test_honest_dli_dimmer_gating_friendly_overrides_and_fault_summary(
     await hass.async_block_till_done()
 
     # 1) On/Off light without PPFD sensor or calibrated nominal PPFD: NO DLI, NO inspection_dim
-    assert hass.states.get("sensor.ap2_tent_daily_light_integral_dli") is None
-    assert hass.states.get("switch.ap2_tent_tending_inspection_dim") is None
+    assert hass.states.get("sensor.dli_tent_daily_light_integral_dli") is None
+    assert hass.states.get("switch.dli_tent_tending_inspection_dim") is None
 
     # 2) Seedling at 46% RH without humidifier reports out_of_range with translated status_reason
     orig_lang = hass.config.language
@@ -947,40 +947,40 @@ async def test_honest_dli_dimmer_gating_friendly_overrides_and_fault_summary(
         coord = entry.runtime_data.coordinator
         await coord.async_refresh()
         await hass.async_block_till_done()
-        st = require_state(hass, "sensor.ap2_tent_controller_status")
+        st = require_state(hass, "sensor.dli_tent_controller_status")
         assert st.state == "out_of_range"
         assert st.attributes["status_reason"] == "Zu trocken · kein Befeuchter aktiv"
 
         # 3) Manual override reports human-readable friendly_name alongside raw entity_id
         from custom_components.kraut_control.identifiers import friendly_entity_name
 
-        coord.override_tracker._holds_until_utc["light.ap2_onoff"] = datetime(
+        coord.override_tracker._holds_until_utc["light.dli_onoff"] = datetime(
             2099, 1, 1, 0, 0, tzinfo=UTC
         )
         await coord.async_refresh()
         await hass.async_block_till_done()
-        st_ov = require_state(hass, "sensor.ap2_tent_controller_status")
+        st_ov = require_state(hass, "sensor.dli_tent_controller_status")
         assert st_ov.state == "manual_override"
-        assert "light.ap2_onoff" in st_ov.attributes["manual_override_actuators"]
+        assert "light.dli_onoff" in st_ov.attributes["manual_override_actuators"]
         assert st_ov.attributes["manual_override_names"] == ["Steckdose Growlight"]
         # Exercise fallback to entity registry & raw entity_id when state has no friendly_name
         assert friendly_entity_name(hass, "fan.missing_entity") == "fan.missing_entity"
-        assert friendly_entity_name(hass, "cooler:light.ap2_onoff") == "Steckdose Growlight"
+        assert friendly_entity_name(hass, "cooler:light.dli_onoff") == "Steckdose Growlight"
         assert (
-            friendly_entity_name(hass, "sensor.ap2_tent_controller_status")
-            == "AP2 Tent Controller status"
+            friendly_entity_name(hass, "sensor.dli_tent_controller_status")
+            == "DLI Tent Controller status"
         )
-        hass.states.async_remove("sensor.ap2_tent_controller_status")
-        assert friendly_entity_name(hass, "sensor.ap2_tent_controller_status") == (
+        hass.states.async_remove("sensor.dli_tent_controller_status")
+        assert friendly_entity_name(hass, "sensor.dli_tent_controller_status") == (
             "Controller status"
         )
 
         # 4) Device fault exposes localized fault_summary alongside raw fault_reasons
-        hass.states.async_set("light.ap2_onoff", "unavailable")
+        hass.states.async_set("light.dli_onoff", "unavailable")
         coord.startup_grace._started_monotonic = -1000.0
         await coord.async_refresh()
         await hass.async_block_till_done()
-        fault_st = require_state(hass, "binary_sensor.ap2_tent_device_or_sensor_fault")
+        fault_st = require_state(hass, "binary_sensor.dli_tent_device_or_sensor_fault")
         assert fault_st.state == "on"
         assert "actuator_unavailable" in fault_st.attributes["fault_reasons"]
         assert "verknüpfter Aktor nicht verfügbar" in fault_st.attributes["fault_summary"]
@@ -1004,12 +1004,12 @@ async def test_honest_dli_dimmer_gating_friendly_overrides_and_fault_summary(
     )
     assert opt_done.get("type") == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
-    dli_est = require_state(hass, "sensor.ap2_tent_daily_light_integral_dli")
+    dli_est = require_state(hass, "sensor.dli_tent_daily_light_integral_dli")
     assert dli_est.attributes["source"] == "estimated"
     assert dli_est.attributes["nominal_ppfd_umol"] == 600.0
 
     # 6) Linking a real PPFD sensor switches DLI source to "measured"
-    hass.states.async_set("sensor.ap2_ppfd", "420.0")
+    hass.states.async_set("sensor.dli_ppfd", "420.0")
     opt_init2 = await hass.config_entries.options.async_init(entry.entry_id)
     opt_aux2 = await hass.config_entries.options.async_configure(
         opt_init2["flow_id"],
@@ -1018,7 +1018,7 @@ async def test_honest_dli_dimmer_gating_friendly_overrides_and_fault_summary(
     opt_done2 = await hass.config_entries.options.async_configure(
         opt_aux2["flow_id"],
         {
-            CONF_PPFD_SENSOR: "sensor.ap2_ppfd",
+            CONF_PPFD_SENSOR: "sensor.dli_ppfd",
             SECTION_POWER_AND_LUX: {
                 CONF_LUX_TO_PPFD_FACTOR: 0.0185,
             },
@@ -1027,5 +1027,5 @@ async def test_honest_dli_dimmer_gating_friendly_overrides_and_fault_summary(
     assert opt_done2.get("type") == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert CONF_NOMINAL_PPFD_UMOL not in entry.options
-    dli_meas = require_state(hass, "sensor.ap2_tent_daily_light_integral_dli")
+    dli_meas = require_state(hass, "sensor.dli_tent_daily_light_integral_dli")
     assert dli_meas.attributes["source"] == "measured"

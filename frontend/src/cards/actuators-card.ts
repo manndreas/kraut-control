@@ -402,7 +402,7 @@ export class KrautControlActuatorsCard extends LitElement {
     }
   }
 
-  /** Scope-isolated Resume All (W-16): resumes ONLY paused/held actuators in this card's scope. */
+  /** Scope-isolated Resume All: resumes ONLY paused/held actuators in this card's scope. */
   private async _resumeAllInScope(): Promise<void> {
     const statusEid = this._data?.status_entity_id || this._config.entity;
     const devices = this._data?.devices ?? [];
@@ -549,7 +549,7 @@ export class KrautControlActuatorsCard extends LitElement {
     const pauseMenuOpen = menuOpen && this._openMenuMode === "pause";
     const extendMenuOpen = menuOpen && this._openMenuMode === "extend";
 
-    // W-13: icon class & role accent color
+    // Icon class & role accent color
     const iconClasses = ["ac-icon"];
     if (isFault) iconClasses.push("is-fault");
     else if (isPausedOrHold) iconClasses.push("is-paused");

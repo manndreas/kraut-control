@@ -258,7 +258,7 @@ def _build_run_lifecycle_section(
     name: str,
     labels: dict[str, str],
 ) -> dict[str, Any] | None:
-    """Build Run Progress & Confirmation-Protected Lifecycle section (W-32, W-49)."""
+    """Build Run Progress & Confirmation-Protected Lifecycle section."""
     lifecycle_cards: list[dict[str, Any]] = []
     lifecycle_cards.extend(
         _pack_tile_pair(
@@ -363,7 +363,7 @@ def _build_energy_section(
     *,
     labels: dict[str, str],
 ) -> dict[str, Any] | None:
-    """Build dedicated Energy & Cost section with projected run cost (W-32, W-33)."""
+    """Build dedicated Energy & Cost section with projected run cost."""
     energy_cards: list[dict[str, Any]] = []
     energy_cards.extend(
         _pack_tile_pair(

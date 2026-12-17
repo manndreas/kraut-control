@@ -1,5 +1,5 @@
 /**
- * Lit template renderer for the Field Guide Targets & Substrates tab (W-37 / W-38).
+ * Lit template renderer for the Field Guide Targets & Substrates tab.
  */
 
 import { html, nothing, type TemplateResult } from "lit";

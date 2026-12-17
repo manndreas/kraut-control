@@ -187,7 +187,7 @@ export const ACTUATORS_CARD_STYLES = css`
     );
   }
 
-  /* Grouped same-role header & subrows (W-12) */
+  /* Grouped same-role header & subrows */
   .ac-group-head {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -489,7 +489,7 @@ export const ACTUATORS_CARD_STYLES = css`
     color: var(--secondary-text-color);
   }
 
-  /* Actions cell with 36x36 icon-only buttons (W-11 & W-20) */
+  /* Actions cell with 36x36 icon-only buttons */
   .ac-actions {
     grid-area: actions;
     display: inline-flex;
@@ -645,7 +645,7 @@ export const ACTUATORS_CARD_STYLES = css`
     margin-bottom: 6px;
   }
 
-  /* Desktop 6-column table layout via Container Query (W-15) */
+  /* Desktop 6-column table layout via Container Query */
   @container ac-card (min-width: 680px) {
     .ac-table-head {
       display: grid;

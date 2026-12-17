@@ -1,5 +1,5 @@
 /**
- * Lit template renderer for the Searchable 11-Chapter Handbook & 80-Term Glossary tab (W-42 / W-43 / W-07).
+ * Lit template renderer for the Searchable 11-Chapter Handbook & 80-Term Glossary tab.
  */
 
 import { html, nothing, type TemplateResult } from "lit";

@@ -1,5 +1,5 @@
 /**
- * Shared KrautControl Design-System Tokens & CSS Primitives (W-46 / W-34 / W-47 / W-19).
+ * Shared KrautControl Design-System Tokens & CSS Primitives.
  *
  * Aligns all KrautControl Lit cards with Home Assistant's native typography
  * variables (`--ha-font-size-s/m/l/xl`, `--ha-card-header-font-size`,
@@ -18,7 +18,7 @@ export const KC_TOKENS = css`
   :host {
     display: block;
 
-    /* HA-native typography scale with readable >= 12px floor (W-46 / W-34) */
+    /* HA-native typography scale with readable >= 12px floor */
     --kc-font-xs: max(12px, var(--ha-font-size-s, 0.78rem));
     --kc-font-s: max(12.5px, var(--ha-font-size-s, 0.8125rem));
     --kc-font-m: var(--ha-font-size-m, 0.875rem);
@@ -54,7 +54,7 @@ export const KC_TOKENS = css`
 `;
 
 /**
- * Shared touch-friendly `<select>` styling (W-47).
+ * Shared touch-friendly `<select>` styling.
  *
  * Uses `appearance: none` + fixed `40px` height + neutral theme-compatible SVG
  * chevron so macOS/Safari and iOS render crisp, uniform dropdowns across Light
@@ -101,7 +101,7 @@ export const KC_SELECT_STYLES = css`
 `;
 
 /**
- * Shared divider-list primitives (W-19) replacing box-in-box "border soup"
+ * Shared divider-list primitives replacing box-in-box "border soup"
  * inside `<ha-card>` containers.
  */
 export const KC_DIVIDER_LIST_STYLES = css`
@@ -146,7 +146,7 @@ export const KC_DIVIDER_LIST_STYLES = css`
 `;
 
 /**
- * Dismissible inline alert banner styles for errors & persistent warnings (W-50).
+ * Dismissible inline alert banner styles for errors & persistent warnings.
  */
 export const KC_ALERT_STYLES = css`
   .kc-alert {

@@ -353,7 +353,7 @@ async def test_ephemeral_ai_photo_media_source_validation_and_ttl(hass: HomeAssi
 async def _setup_full_ai_tent(
     hass: HomeAssistant,
     *,
-    entry_id: str = "01KRAUTAIV20000000000001",
+    entry_id: str = "01KRAUTAITENT00000000001",
 ) -> MockConfigEntry:
     """Create a full-featured growbox with Lung Room, Irrigation, Curing, PPFD, Energy, Camera, AI."""
     from custom_components.kraut_control.const import (
@@ -432,7 +432,7 @@ async def _setup_full_ai_tent(
                 },
                 "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
                 "title": "Grow Room",
-                "unique_id": "lr-ai-v2",
+                "unique_id": "lr-ai",
             },
             {
                 "data": {
@@ -447,7 +447,7 @@ async def _setup_full_ai_tent(
                 },
                 "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
                 "title": "Coco Drip",
-                "unique_id": "irr-ai-v2",
+                "unique_id": "irr-ai",
             },
             {
                 "data": {
@@ -456,7 +456,7 @@ async def _setup_full_ai_tent(
                 },
                 "subentry_type": SUBENTRY_TYPE_CURING_CONTAINER,
                 "title": "Jar A",
-                "unique_id": "jar-ai-v2",
+                "unique_id": "jar-ai",
             },
         ],
     )
@@ -578,7 +578,7 @@ async def test_ai_grow_check_ws_upload_context_sections_and_filtering(
     # Register fake ai_task.generate_data and test full context + section filtering + cleanup
     ai_calls: list[dict[str, Any]] = []
 
-    async def _fake_ai_v2(call: ServiceCall) -> ServiceResponse:
+    async def _fake_ai_handler(call: ServiceCall) -> ServiceResponse:
         ai_calls.append(dict(call.data))
         for att in call.data.get("attachments", ()):
             cid = str(att["media_content_id"])
@@ -594,7 +594,7 @@ async def test_ai_grow_check_ws_upload_context_sections_and_filtering(
     hass.services.async_register(
         "ai_task",
         "generate_data",
-        _fake_ai_v2,
+        _fake_ai_handler,
         supports_response=SupportsResponse.ONLY,
     )
 
@@ -677,7 +677,7 @@ async def test_ai_grow_check_dark_period_photo_cleanup_dli_and_blueprint(
     freezer.move_to("2026-06-15T23:00:00+00:00")
     jpeg_bytes = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01"
 
-    entry = await _setup_full_ai_tent(hass, entry_id="01KRAUTAIV20000000000002")
+    entry = await _setup_full_ai_tent(hass, entry_id="01KRAUTAITENT00000000002")
 
     ai_calls: list[dict[str, Any]] = []
     should_fail = False
@@ -1056,7 +1056,7 @@ async def test_ai_privacy_dark_attachment_guard_caps_and_prompt_hardening(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Verify AP R2: dark-period attachment guard, section privacy, upload caps/TTL, and prompt hardening."""
+    """Verify dark-period attachment guard, section privacy, upload caps/TTL, and prompt hardening."""
     from datetime import UTC, datetime, timedelta
 
     from homeassistant.core import Context
@@ -1270,7 +1270,7 @@ async def test_analyze_growbox_translates_max_output_tokens_error(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Verify max-output-tokens errors raise a localized, actionable HomeAssistantError (W-44)."""
+    """Verify max-output-tokens errors raise a localized, actionable HomeAssistantError."""
     from homeassistant.exceptions import HomeAssistantError
 
     from custom_components.kraut_control.ai_advisor import is_ai_max_tokens_error

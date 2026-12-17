@@ -1,5 +1,5 @@
 /**
- * Lit template renderer for the Field Guide switchable Calculators tab (W-35).
+ * Lit template renderer for the Field Guide switchable Calculators tab.
  */
 
 import { html, nothing, type TemplateResult } from "lit";

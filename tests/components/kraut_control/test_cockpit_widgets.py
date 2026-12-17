@@ -1,4 +1,4 @@
-"""Tests for AP 9 cockpit widgets: 24h Light Cycle & Live Regulated Devices with Exclusion."""
+"""Tests for cockpit widgets: 24h Light Cycle, Climate Targets, & Live Regulated Devices."""
 
 from __future__ import annotations
 
@@ -979,7 +979,7 @@ async def test_widget_formatting_and_lung_room_exclusion_edge_cases(hass: HomeAs
     assert row_cool["role"] == "cooler"
     assert row_cool["icon"] == "mdi:snowflake"
 
-    # W-51 & W-60: nav_summary WS endpoint + live grow-light power in light_cycle payload
+    # nav_summary WS endpoint + live grow-light power in light_cycle payload
     from custom_components.kraut_control.const import WS_TYPE_NAV_SUMMARY
     from custom_components.kraut_control.frontend import build_nav_summary_response
 
@@ -1006,7 +1006,7 @@ async def test_widget_formatting_and_lung_room_exclusion_edge_cases(hass: HomeAs
     assert nav_res["run_day"] >= 1
     assert "journal_title" in nav_res["labels"]
 
-    # Grow-light power readout in light_cycle payload (W-60)
+    # Grow-light power readout in light_cycle payload
     hass.states.async_set("sensor.wt_light_w", "75.4")
     coord.adapters["light.wt_lamp"]._power_sensor_entity_id = "sensor.wt_light_w"
     lc_power = build_light_cycle_response(hass, growbox="Edge Tent", language="de")
@@ -1295,7 +1295,7 @@ async def test_composite_kwl_ventilation_row_and_channel_helpers(hass: HomeAssis
     labels_en = t_section("en", "actuators_card")
     now = dt_util.utcnow()
 
-    # Composite Meltem KWL ventilation row (W-18)
+    # Composite Meltem KWL ventilation row
     hass.states.async_set(
         "fan.kwl_supply",
         "on",
@@ -1468,7 +1468,7 @@ async def test_extend_pause_and_manual_hold_on_tent_and_shared_lung_room(
 
 
 async def test_climate_targets_ws_and_dark_intervals(hass: HomeAssistant) -> None:
-    """Verify W-06 climate_targets WS endpoint, DST-safe dark intervals, and edge modes."""
+    """Verify climate_targets WS endpoint, DST-safe dark intervals, and edge modes."""
     from datetime import UTC, datetime, time
     from zoneinfo import ZoneInfo
 

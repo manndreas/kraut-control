@@ -309,7 +309,7 @@ export class KrautControlLightCycleCard extends LitElement {
                 return svg`<rect x="${x}" y="${BAR_Y}" width="${w}" height="${BAR_H}" fill="url(#lc-lit-grad)"></rect>`;
               })}
 
-              <!-- Sunrise ramp overlay (enforces visual minimum width for 15-20 min ramps, W-08) -->
+              <!-- Sunrise ramp overlay (enforces visual minimum width for 15-20 min ramps) -->
               ${geom.sunriseSegments.map((seg) => {
                 const x = minToX(seg.startMin);
                 const naturalW = minToX(seg.endMin) - x;
@@ -385,7 +385,7 @@ export class KrautControlLightCycleCard extends LitElement {
             ></circle>
           </svg>
         </div>
-        <!-- HTML hour axis labels: never shrink with SVG width (W-09) -->
+        <!-- HTML hour axis labels: never shrink with SVG width -->
         <div class="lc-axis-row" aria-hidden="true">
           <span>00:00</span>
           <span>06:00</span>

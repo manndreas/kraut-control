@@ -195,7 +195,7 @@ def _build_growbox_view(
     labels: dict[str, str],
     language: str,
 ) -> dict[str, Any]:
-    """Build the clean 1-screen Growbox main tab with live subview jump tiles (W-51)."""
+    """Build the clean 1-screen Growbox main tab with live subview jump tiles."""
     name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
     journal_path, devices_path = _subview_paths_for(view_path)
 
@@ -250,7 +250,7 @@ def _build_growbox_journal_subview(
     language: str,
     shared_room_status_eids: dict[str, list[str]],
 ) -> dict[str, Any]:
-    """Build Subview 1: Journal & History (wide 2-col Journal + right sidebar, W-51)."""
+    """Build Subview 1: Journal & History (wide 2-col Journal + right sidebar)."""
     name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
     journal_path, _ = _subview_paths_for(view_path)
 
@@ -295,7 +295,7 @@ def _build_growbox_devices_subview(
     labels: dict[str, str],
     language: str,
 ) -> dict[str, Any]:
-    """Build Subview 2: Devices & Control (wide tent-scoped actuators + fine offsets, W-51)."""
+    """Build Subview 2: Devices & Control (wide tent-scoped actuators + fine offsets)."""
     name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
     _, devices_path = _subview_paths_for(view_path)
 

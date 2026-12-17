@@ -244,7 +244,7 @@ export function formatGeneticsLabel(
   return geneticsType ? String(geneticsType) : null;
 }
 
-/** Format a subtle read-only live grow-light status chip (`On · 75 W` / `Off`, W-60). */
+/** Format a subtle read-only live grow-light status chip (`On · 75 W` / `Off`). */
 export function formatLightLiveReadout(
   data: LightCyclePayload,
 ): LightLiveReadout | null {

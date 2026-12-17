@@ -1192,7 +1192,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         result = evaluate_tick(snapshot, growbox_id=self.entry.entry_id)
 
         # Arbitrate shared Lung Room BEFORE finalizing unmet_demand counters & headline status
-        # so active Lung-Room assistance is reflected in the same tick with zero 1-tick lag (W-02).
+        # so active Lung-Room assistance is reflected in the same tick with zero 1-tick lag.
         room_arb: LungRoomArbitrationResult | None = None
         if self._room_key is not None:
             room_arb = await self._domain_arbiter.async_update_demand(

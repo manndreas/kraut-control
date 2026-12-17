@@ -262,7 +262,7 @@ export const FIELD_GUIDE_STYLES = css`
     color: color-mix(in srgb, var(--error-color, #c62828) 45%, var(--primary-text-color));
     border: 1px solid rgba(244, 67, 54, 0.38);
   }
-  /* Distinct 5-color control-tier progression T0..T4 (W-39) */
+  /* Distinct 5-color control-tier progression T0..T4 */
   .badge-tier-0 {
     background: var(--secondary-background-color, rgba(127, 127, 127, 0.14));
     color: var(--secondary-text-color);
@@ -288,7 +288,7 @@ export const FIELD_GUIDE_STYLES = css`
     color: color-mix(in srgb, #16a34a 48%, var(--primary-text-color));
     border: 1px solid rgba(34, 197, 94, 0.42);
   }
-  /* Switchable single calculator layout (W-35) */
+  /* Switchable single calculator layout */
   .calc-toolbar {
     display: flex;
     justify-content: space-between;
@@ -443,7 +443,7 @@ export const FIELD_GUIDE_STYLES = css`
     color: var(--secondary-text-color);
     font-weight: 600;
   }
-  /* Global table row hover highlighting (W-38) */
+  /* Global table row hover highlighting */
   tbody tr {
     transition: background-color 0.12s ease;
   }
@@ -467,7 +467,7 @@ export const FIELD_GUIDE_STYLES = css`
     color: var(--primary-text-color);
     font-size: var(--kc-font-body, 0.9375rem);
   }
-  /* Single-column divider lists for Handbook chapters & Glossary (W-42 / W-43 / W-19) */
+  /* Single-column divider lists for Handbook chapters & Glossary */
   .chapter-list {
     display: flex;
     flex-direction: column;
@@ -986,7 +986,7 @@ export const FIELD_GUIDE_STYLES = css`
     align-items: center;
     gap: 6px;
   }
-  /* Distinct importance colors + uniform 14x14 inline SVG alignment (W-39 / W-40) */
+  /* Distinct importance colors + uniform 14x14 inline SVG alignment */
   .setup-imp-cell {
     font-size: var(--kc-font-s, 0.8125rem);
     font-weight: 600;

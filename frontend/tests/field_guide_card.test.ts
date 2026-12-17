@@ -95,7 +95,7 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
 
   const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
 
-  // Night temperature 19.0 C matches night_temp_c [18, 20] -> badge-ok inline in active phase row (W-37, no live-box!)
+  // Night temperature 19.0 C matches night_temp_c [18, 20] -> badge-ok inline in active phase row (no live-box!)
   mustEl<HTMLButtonElement>(root.getElementById("tab-targets"), "#tab-targets").click();
   await card.updateComplete;
   assert.equal(root.querySelector(".live-box"), null);
@@ -135,7 +135,7 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   assert.ok(root.innerHTML.includes("19.5 °C"));
   card.requestUpdate = origRequestUpdate;
 
-  // Per-tent AI state isolation in standalone AI Check tab (W-36), Lit XSS auto-escaping, & genetics sync on tent switch
+  // Per-tent AI state isolation in standalone AI Check tab, Lit XSS auto-escaping, & genetics sync on tent switch
   mustEl<HTMLButtonElement>(root.getElementById("tab-diagnostics"), "#tab-diagnostics").click();
   await card.updateComplete;
   assert.equal(root.querySelector(".ai-panel"), null);
@@ -423,7 +423,7 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   assert.ok(!setupHtml.includes("★ Kern"));
   assert.ok(setupHtml.includes("Für deinen Raum nicht nötig ✓"));
   assert.ok(setupHtml.includes('data-scroll-rec="rec-0-add_leak_sensor"'));
-  // W-41: duplicate report download bar removed from My Setup
+  // Duplicate report download bar removed from My Setup
   assert.equal(root.querySelector(".setup-download-bar"), null);
   assert.ok(setupHtml.includes("Boden-Wasserlecksensor"));
 
@@ -560,7 +560,7 @@ test("AI Grow Check 2.0 renders prompt chips, data-source multiselect, photo upl
   await settle(card);
 
   const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
-  // W-36: AI Check is its own top-level tab, and Diagnosis offers a direct handoff button
+  // AI Check is its own top-level tab, and Diagnosis offers a direct handoff button
   assert.equal(root.querySelector(".ai-panel"), null);
   const askAiBtn = mustEl<HTMLButtonElement>(
     root.querySelector("[data-ask-ai-symptom]"),
@@ -713,7 +713,7 @@ test("Field Guide card stops locale fetch loop on 404 and allows explicit retry"
   }
 });
 
-test("P7 Kraut-Guide: glossary alphabetical sort, category pills, hyphen/umlaut search, and EC/Night calculator pills", async () => {
+test("Kraut-Guide: glossary alphabetical sort, category pills, hyphen/umlaut search, and EC/Night calculator pills", async () => {
   window.sessionStorage?.clear?.();
   const card = document.createElement(
     "kraut-control-field-guide-card",
@@ -790,7 +790,7 @@ test("P7 Kraut-Guide: glossary alphabetical sort, category pills, hyphen/umlaut 
   );
   assert.deepEqual(terms, sortedCopy);
 
-  // Hyphen/space-normalized search: "Pre-Dark-Purge" finds "Pre-Dark Purge" (W-07 / W-43)
+  // Hyphen/space-normalized search: "Pre-Dark-Purge" finds "Pre-Dark Purge"
   const searchInput = mustEl<HTMLInputElement>(root.getElementById("in-search"), "#in-search");
   searchInput.value = "Pre-Dark-Purge";
   searchInput.dispatchEvent(new Event("input"));

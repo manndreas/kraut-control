@@ -1,5 +1,5 @@
 /**
- * Native Lit SVG Climate History Card (`custom:kraut-control-climate-chart-card`, W-06).
+ * Native Lit SVG Climate History Card (`custom:kraut-control-climate-chart-card`).
  *
  * Displays interactive 6h / 24h / 7d trend charts for Leaf VPD, Canopy Temperature,
  * and Canopy Humidity with:

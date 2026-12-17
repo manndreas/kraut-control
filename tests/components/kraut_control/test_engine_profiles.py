@@ -219,7 +219,7 @@ def test_immutable_tick_snapshot_and_result_contract() -> None:
 
 
 def test_projected_run_electricity_cost_model() -> None:
-    """Verify genetics-aware remaining-day estimates & 24h warmup / Curing=0 cost projection (W-33)."""
+    """Verify genetics-aware remaining-day estimates & 24h warmup / Curing=0 cost projection."""
     from custom_components.kraut_control.engine import (
         estimate_remaining_run_days,
         project_run_electricity_cost,

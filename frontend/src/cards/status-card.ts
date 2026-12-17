@@ -1,5 +1,5 @@
 /**
- * Sleek Multi-Line Controller Status Card (`custom:kraut-control-status-card`, W-01).
+ * Sleek Multi-Line Controller Status Card (`custom:kraut-control-status-card`).
  *
  * Replaces the single-line truncated HA tile in the Cockpit and Overview with:
  * - Multi-line wrapping `status_reason` (never cuts off German or English text)

@@ -1,5 +1,5 @@
 /**
- * Reactive Subview Navigation Card (`custom:kraut-control-nav-card`, W-51).
+ * Reactive Subview Navigation Card (`custom:kraut-control-nav-card`).
  *
  * Compact divider-list navigation tile for a growbox main tab linking to the
  * two detail subviews without F5 lag:

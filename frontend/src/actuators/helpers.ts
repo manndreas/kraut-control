@@ -67,7 +67,7 @@ export function formatRemainingUntil(
   return remH > 0 ? `${days} d ${remH} h` : `${days} d`;
 }
 
-/** Return semantic CSS accent color for an active actuator role (W-13). */
+/** Return semantic CSS accent color for an active actuator role. */
 export function roleAccentColor(role: string): string {
   switch (role) {
     case "grow_light":
@@ -93,7 +93,7 @@ export function roleAccentColor(role: string): string {
   }
 }
 
-/** Format capability-honest Actual / Target display without redundant identical arrows (W-14). */
+/** Format capability-honest Actual / Target display without redundant identical arrows. */
 export function formatDeviceStatusDisplay(
   dev: ActuatorOverviewDevice,
 ): DeviceStatusDisplay {
@@ -129,7 +129,7 @@ export function formatDeviceStatusDisplay(
   };
 }
 
-/** Group actuators by scope (heading only when multi-scope) and by role when >= 2 share a role (W-12). */
+/** Group actuators by scope (heading only when multi-scope) and by role when >= 2 share a role. */
 export function groupActuatorDevices(
   devices: ActuatorOverviewDevice[],
 ): ScopeSection[] {

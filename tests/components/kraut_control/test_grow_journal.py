@@ -762,7 +762,7 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
     coord_a.stored_state.current_run_journal = []
     assert build_live_context_markdown(hass, coord_a, selected_sections=[AI_SECTION_JOURNAL]) == ""
 
-    # AP R3: ETag & 304 Not Modified on authenticated snapshots view
+    # ETag & 304 Not Modified on authenticated snapshots view
     etag = resp_last_only.headers.get("ETag")
     assert etag is not None
     req_304 = MagicMock()
@@ -772,11 +772,11 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
     assert resp_304.status == 304
 
 
-async def test_ap_r3_export_md_hardening_no_gif_reencode_and_diagnostics_redaction(
+async def test_export_md_hardening_no_gif_reencode_and_diagnostics_redaction(
     hass: HomeAssistant,
     tmp_path: Path,
 ) -> None:
-    """Verify AP R3: MD table escaping, read-only export, & legacy URL redaction."""
+    """Verify MD table escaping, read-only export, & legacy URL redaction."""
     from custom_components.kraut_control.const import SERVICE_EXPORT_RUN_DATA
     from custom_components.kraut_control.diagnostics import async_get_config_entry_diagnostics
     from custom_components.kraut_control.export import _md_table_cell

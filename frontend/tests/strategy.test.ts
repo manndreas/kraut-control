@@ -61,7 +61,7 @@ test("Dashboard, View, and Section Strategies dispatch kraut_control/dashboard_c
     language: "de-DE",
   });
 
-  // Subview views ("journal" and "devices") pass through cleanly (W-51)
+  // Subview views ("journal" and "devices") pass through cleanly
   await KrautControlViewStrategy.generate(
     { view: "journal", growbox: "Flower Tent" },
     mockHass,

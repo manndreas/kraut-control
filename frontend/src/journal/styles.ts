@@ -369,7 +369,7 @@ export const JOURNAL_CARD_STYLES = css`
     color: var(--error-color, #d9534f);
   }
 
-  /* Two-level interactive Grow Timeline (W-27 / W-30) */
+  /* Two-level interactive Grow Timeline */
   .jr-macro-wrap {
     margin-bottom: 12px;
     padding: 10px 12px;
@@ -543,7 +543,7 @@ export const JOURNAL_CARD_STYLES = css`
     background: #f59e0b;
   }
 
-  /* Collapsible Monthly Calendar (W-30) */
+  /* Collapsible Monthly Calendar */
   .jr-cal-wrap {
     margin-top: 10px;
     padding-top: 10px;
@@ -604,7 +604,7 @@ export const JOURNAL_CARD_STYLES = css`
     color: var(--primary-color, #03a9f4);
   }
 
-  /* Daily Summary Card (W-30) */
+  /* Daily Summary Card */
   .jr-day-summary {
     margin-bottom: 12px;
     padding: 10px 12px;

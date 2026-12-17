@@ -63,7 +63,7 @@ def build_climate_targets_response(
     growbox: str | None = None,
     entity_id: str | None = None,
 ) -> dict[str, Any]:
-    """Build target bands, entity IDs, and photoperiod shading for ``climate-chart-card`` (W-06)."""
+    """Build target bands, entity IDs, and photoperiod shading for ``climate-chart-card``."""
     resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
     dash_labels: dict[str, str] = t_section(resolved_lang, "dashboard")
     chart_labels: dict[str, str] = t_section(resolved_lang, "climate_chart")

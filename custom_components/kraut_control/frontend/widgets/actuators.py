@@ -254,7 +254,7 @@ def _format_composite_vent_target(
     target_extract_pct: float,
     labels: dict[str, str],
 ) -> str:
-    """Format composite supply/extract ventilation target (symmetric or P8 negative-pressure)."""
+    """Format composite supply/extract ventilation target (symmetric or negative-pressure)."""
     if round(target_supply_pct) != round(target_extract_pct):
         return labels.get("vent_in_out", "In {supply}% · Out {extract}%").format(
             supply=round(target_supply_pct),

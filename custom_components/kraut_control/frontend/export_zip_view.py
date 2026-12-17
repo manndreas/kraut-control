@@ -1,4 +1,4 @@
-"""Authenticated streaming ZIP export HTTP endpoint for grow runs (W-25)."""
+"""Authenticated streaming ZIP export HTTP endpoint for grow runs."""
 
 from __future__ import annotations
 

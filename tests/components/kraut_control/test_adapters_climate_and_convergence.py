@@ -1032,7 +1032,7 @@ async def test_stepped_fans_climate_bounds_hvac_modes_standby_options_and_transi
 async def test_climate_cold_boot_typing_dual_mode_and_safe_setback(
     hass: HomeAssistant,
 ) -> None:
-    """Verify B-01 heat-only TRV typing, cold-boot entity registry fallback, and safe setback."""
+    """Verify heat-only TRV typing, cold-boot entity registry fallback, and safe setback."""
     from homeassistant.components.climate import ClimateEntityFeature
     from homeassistant.helpers import entity_registry as er
     from pytest_homeassistant.common import MockConfigEntry

@@ -551,7 +551,7 @@ def test_lung_room_status_enum_branches_in_arbiter() -> None:
 
 
 def test_ppfd_ramps_thermal_quantization_inspection_and_drying_quiet() -> None:
-    """Verify v0.6.1 PPFD state persistence, inspection light precedence/standby, & drying quiet."""
+    """Verify PPFD state persistence, inspection light precedence/standby, & drying quiet."""
     now = datetime(2026, 6, 15, 6, 5, tzinfo=UTC)
     flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # default_light_intensity_pct=100
     veg = resolve_effective_targets(GrowthPhase.LATE_VEG)  # default_light_intensity_pct=75
@@ -740,7 +740,7 @@ def test_ppfd_ramps_thermal_quantization_inspection_and_drying_quiet() -> None:
 
 
 def test_ppfd_ceiling_occlusion_shared_power_standby_stability_and_arbiter_setpoints() -> None:
-    """Verify v0.8.0 PPFD full range + occlusion, shared power dedup, Standby, & stability."""
+    """Verify PPFD full range + occlusion, shared power dedup, Standby, & stability."""
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     seedling = resolve_effective_targets(GrowthPhase.SEEDLING)
 
@@ -976,7 +976,7 @@ def test_inspection_light_never_interrupts_photoperiod_flower_dark_period(
 
 
 def test_advisor_power_faults_standby_photo_quiet_early_returns_and_dst() -> None:
-    """Verify AP R1 engine fixes: advisor power faults, photo_is_lights_on, quiet returns, DST."""
+    """Verify advisor power faults, photo_is_lights_on, quiet-hours early returns, and DST."""
     from zoneinfo import ZoneInfo
 
     from custom_components.kraut_control.engine import SharedLungRoomTargets

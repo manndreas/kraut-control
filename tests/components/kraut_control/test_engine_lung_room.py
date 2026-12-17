@@ -736,7 +736,7 @@ def test_lung_room_quiet_hours_and_p1_mold_override() -> None:
 
 
 def test_reconcile_lung_room_assist_status_reasons_and_unmet_demand() -> None:
-    """Verify W-02 pure-engine Lung-Room assist reconciliation for status, reasons & unmet demand."""
+    """Verify pure-engine Lung-Room assist reconciliation for status, reasons & unmet demand."""
     from custom_components.kraut_control.engine import (
         ActuatorCommand,
         LungRoomArbitrationResult,

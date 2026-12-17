@@ -208,7 +208,7 @@ test("Lit Light Cycle card hydrates via WS and renders 24h SVG, flowering guard,
   const root = el.shadowRoot!;
   const svgEl = root.querySelector("svg.lc-svg");
   assert.ok(svgEl);
-  // W-09: Hour labels and live clock render as crisp HTML (not shrunken SVG <text>)
+  // Hour labels and live clock render as crisp HTML (not shrunken SVG <text>)
   assert.equal(svgEl.querySelectorAll("text").length, 0);
   const axisRow = root.querySelector(".lc-axis-row");
   assert.ok(axisRow);
@@ -217,11 +217,11 @@ test("Lit Light Cycle card hydrates via WS and renders 24h SVG, flowering guard,
   assert.ok(axisRow.textContent!.includes("24:00"));
   const nowBadge = root.querySelector(".lc-now-lbl");
   assert.ok(nowBadge?.textContent?.includes("15:48"));
-  // W-08: Ramp overlay enforces minimum visual width (>= 18) for 20-min ramps
+  // Ramp overlay enforces minimum visual width (>= 18) for 20-min ramps
   const sunriseRect = svgEl.querySelector('rect[fill="url(#lc-sunrise-grad)"]');
   assert.ok(sunriseRect);
   assert.ok(Number(sunriseRect.getAttribute("width")) >= 18);
-  // W-07: Pre-Dark Purge unified spelling + tooltips on technical chips
+  // Pre-Dark Purge unified spelling + tooltips on technical chips
   assert.ok(root.textContent!.includes("Pre-Dark Purge"));
   assert.ok(root.querySelectorAll("kc-tooltip").length >= 4);
   assert.ok(root.textContent!.includes("Dunkelphase geschützt (12/12)"));
@@ -323,7 +323,7 @@ test("Lit Light Cycle card avoids hass churn re-renders, handles asymmetric ramp
   }
 });
 
-test("formatLightLiveReadout formats read-only grow-light state & live wattage (W-60)", async () => {
+test("formatLightLiveReadout formats read-only grow-light state & live wattage", async () => {
   const onBinary = formatLightLiveReadout({
     found: true,
     language: "de",
@@ -429,7 +429,7 @@ test("formatLightLiveReadout formats read-only grow-light state & live wattage (
   }
 });
 
-test("Lit Light Cycle card renders visible Genetics badge in header and dashboard modes (W-57)", async () => {
+test("Lit Light Cycle card renders visible Genetics badge in header and dashboard modes", async () => {
   const hass: HomeAssistant = {
     language: "de",
     states: {},

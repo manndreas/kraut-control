@@ -1,5 +1,5 @@
 /**
- * Shared Toast / Snackbar Notification Helper (W-50).
+ * Shared Toast / Snackbar Notification Helper.
  *
  * Primarily dispatches Home Assistant's native `hass-notification` event so
  * download, save, and snapshot confirmations appear in HA's own snackbar and

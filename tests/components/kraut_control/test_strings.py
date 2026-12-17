@@ -140,7 +140,7 @@ def test_translations_match_strings_and_enum_options() -> None:
     assert set(selectors["camera_view"]["options"]) == {"auto", "live"}
     assert "camera_card_type" not in selectors
 
-    # Verify every Phase 3, Phase 4 & Lung-Room entity translation_key and ENUM state is translated
+    # Verify every growbox, irrigation & Lung-Room entity translation_key and ENUM state is translated
     ent = strings["entity"]
     assert set(ent["select"]["light_intensity_mode"]["state"]) == {
         m.value for m in LightIntensityMode

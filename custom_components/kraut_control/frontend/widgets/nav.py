@@ -28,7 +28,7 @@ def build_nav_summary_response(
     growbox: str | None = None,
     entity_id: str | None = None,
 ) -> dict[str, Any]:
-    """Build compact live summary counters for ``custom:kraut-control-nav-card`` (W-51)."""
+    """Build compact live summary counters for ``custom:kraut-control-nav-card``."""
     resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
     dash_labels: dict[str, str] = t_section(resolved_lang, "dashboard")
     nav_labels: dict[str, str] = t_section(resolved_lang, "nav_card")

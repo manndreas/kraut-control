@@ -300,7 +300,7 @@ def test_select_due_snapshot_slot_scheduling_and_dark_guards() -> None:
 
 
 def test_select_due_snapshot_slot_overnight_midnight_and_dst() -> None:
-    """Overnight schedules anchor slot keys to the DST-safe light-cycle start date (W-26)."""
+    """Overnight schedules anchor slot keys to the DST-safe light-cycle start date."""
     berlin = ZoneInfo("Europe/Berlin")
 
     # 1) Live repro: 10:00–04:00 (18/6) in winter CET crossing midnight 2026-12-14 -> 2026-12-15

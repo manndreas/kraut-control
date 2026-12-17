@@ -804,14 +804,14 @@ def _capture_theme(
     _settle_ui(page, 1800)
     page.screenshot(path=str(OUTPUT_DIR / f"dashboard-tent-{mode}.png"))
 
-    # 2b) Subview: Grow Journal & Interactive Timeline (W-21..W-30)
+    # 2b) Subview: Grow Journal & Interactive Timeline
     page.set_viewport_size(VIEWPORT_GUIDE)
     page.goto(f"{BASE_URL}/kraut-control/flower_tent_1-journal")
     page.locator("kraut-control-journal-card").first.wait_for(timeout=20000)
     _settle_ui(page, 1800)
     page.screenshot(path=str(OUTPUT_DIR / f"subview-journal-{mode}.png"))
 
-    # 2c) Subview: Regulated Devices & Fine Offsets (W-16..W-20, W-60)
+    # 2c) Subview: Regulated Devices & Fine Offsets
     page.set_viewport_size(VIEWPORT_MAIN)
     page.goto(f"{BASE_URL}/kraut-control/flower_tent_1-devices")
     page.locator("kraut-control-actuators-card").first.wait_for(timeout=20000)

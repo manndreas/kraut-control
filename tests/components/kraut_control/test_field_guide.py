@@ -878,7 +878,7 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     assert "Dripper 1" in water_tile["tap_action"]["confirmation"]["text"]
     assert water_tile["icon_tap_action"] == water_tile["tap_action"]
 
-    # Report download is centralized inside Grow Journal (no duplicate card in Telemetry, W-49)
+    # Report download is centralized inside Grow Journal (no duplicate card in Telemetry)
     all_dash_cards = [c for v in dash["views"] for sec in v["sections"] for c in sec["cards"]]
     assert all(c.get("type") != "custom:kraut-control-report-download-card" for c in all_dash_cards)
     assert any(c.get("type") == "custom:kraut-control-journal-card" for c in all_dash_cards)

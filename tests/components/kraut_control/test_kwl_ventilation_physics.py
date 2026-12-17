@@ -1,4 +1,4 @@
-"""Tests for P8 W-56: KWL WRG/ERV recovery physics & opt-in odor negative pressure."""
+"""Tests for KWL WRG/ERV recovery physics & opt-in odor negative pressure."""
 
 from __future__ import annotations
 

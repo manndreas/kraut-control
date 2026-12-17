@@ -1,7 +1,7 @@
 /**
  * Grow Journal & Interactive Timeline Card (`custom:kraut-control-journal-card`).
  *
- * UI 2.0 (P6b — W-21, W-22, W-23, W-24, W-25, W-27, W-29, W-30, W-49, W-57):
+ * Capabilities:
  * - Container-query responsive wide subview layout (`>= 680 px`) & mobile stack
  * - Run switcher with inline "Edit run" metadata panel (name, cultivar, breeder,
  *   genetics, plant count, substrate, dry yield -> computed g/kWh)

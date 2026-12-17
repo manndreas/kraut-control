@@ -131,7 +131,7 @@ test("report download helpers and Lit card build filenames, serialize formats, a
       assert.ok(mdBtn);
       mdBtn.click();
       await settle(dlCard);
-      // W-50: Download success is shown as snackbar toast rather than stuck inline
+      // Download success is shown as snackbar toast rather than stuck inline
       assert.ok(toasts.some((m) => m.includes("Heruntergeladen:")));
       assert.ok(!dlCard.shadowRoot?.textContent?.includes("Heruntergeladen:"));
     } finally {

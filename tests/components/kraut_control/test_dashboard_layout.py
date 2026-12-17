@@ -285,7 +285,7 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
 async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
     hass: HomeAssistant,
 ) -> None:
-    """Verify v0.6.1 standby_fan_pct, room holds, non-lovelace panel guard, & fan gating."""
+    """Verify standby_fan_pct, room holds, non-lovelace panel guard, & fan gating."""
     from homeassistant.components import frontend as ha_frontend
     from homeassistant.components.fan import FanEntityFeature
     from homeassistant.components.lovelace import LovelaceData
@@ -336,13 +336,13 @@ async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
         frontend_url_path=DASHBOARD_URL_PATH,
     )
 
-    hass.states.async_set("sensor.v061_t", "24.0")
-    hass.states.async_set("sensor.v061_h", "55.0")
-    hass.states.async_set("sensor.v061_rt", "21.0")
-    hass.states.async_set("sensor.v061_rh", "50.0")
-    hass.states.async_set("switch.v061_circ_plug", "on")
+    hass.states.async_set("sensor.standby_t", "24.0")
+    hass.states.async_set("sensor.standby_h", "55.0")
+    hass.states.async_set("sensor.standby_rt", "21.0")
+    hass.states.async_set("sensor.standby_rh", "50.0")
+    hass.states.async_set("switch.standby_circ_plug", "on")
     hass.states.async_set(
-        "fan.v061_hrv",
+        "fan.standby_hrv",
         "on",
         {
             "percentage": 50,
@@ -350,7 +350,7 @@ async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
             "supported_features": int(FanEntityFeature.SET_SPEED | FanEntityFeature.PRESET_MODE),
         },
     )
-    hass.states.async_set("number.v061_kwl", "2", {"min": 0, "max": 4, "step": 1})
+    hass.states.async_set("number.standby_kwl", "2", {"min": 0, "max": 4, "step": 1})
 
     # Tent 1: binary switch.* circulation fan only (no exhaust) -> quiet_hours created,
     # min/max_circulation_speed omitted; standby_baseline_fan_pct=40% without preset!
@@ -359,23 +359,23 @@ async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
         title="Binary Circ Tent",
         data={
             CONF_NAME: "Binary Circ Tent",
-            CONF_TEMP_SENSORS: ["sensor.v061_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.v061_h"],
-            CONF_CIRCULATION_FANS: ["switch.v061_circ_plug"],
+            CONF_TEMP_SENSORS: ["sensor.standby_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.standby_h"],
+            CONF_CIRCULATION_FANS: ["switch.standby_circ_plug"],
             CONF_INITIAL_PHASE: "early_veg",
             CONF_OPERATING_MODE: "autopilot",
         },
         subentries_data=[
             {
                 "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
-                "title": "Shared V061 Room",
-                "unique_id": "shared_v061_room",
+                "title": "Shared Standby Room",
+                "unique_id": "shared_standby_room",
                 "data": {
-                    CONF_ROOM_NAME: "Shared V061 Room",
-                    CONF_ROOM_TEMP_SENSORS: ["sensor.v061_rt"],
-                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.v061_rh"],
-                    CONF_ROOM_VENTILATION_ENTITY: "number.v061_kwl",
-                    CONF_ROOM_EXTRACT_FAN: "fan.v061_hrv",
+                    CONF_ROOM_NAME: "Shared Standby Room",
+                    CONF_ROOM_TEMP_SENSORS: ["sensor.standby_rt"],
+                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.standby_rh"],
+                    CONF_ROOM_VENTILATION_ENTITY: "number.standby_kwl",
+                    CONF_ROOM_EXTRACT_FAN: "fan.standby_hrv",
                     CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
                     CONF_STANDBY_BASELINE_FAN_PCT: 40.0,
                 },
@@ -397,22 +397,22 @@ async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
     assert hass.states.get("number.binary_circ_tent_maximum_circulation_speed") is None
 
     # Exercise has_variable_circulation_fan across number.*, binary fan.*, and SET_SPEED fan.*
-    hass.states.async_set("fan.v061_onoff_only", "on", {"supported_features": 0})
+    hass.states.async_set("fan.standby_onoff_only", "on", {"supported_features": 0})
     fake_coord = SimpleNamespace(
         hass=hass,
-        entry=SimpleNamespace(data={CONF_CIRCULATION_FANS: ["number.v061_kwl"]}),
+        entry=SimpleNamespace(data={CONF_CIRCULATION_FANS: ["number.standby_kwl"]}),
     )
     assert has_variable_circulation_fan(fake_coord) is True  # type: ignore[arg-type]
-    fake_coord.entry.data = {CONF_CIRCULATION_FANS: ["fan.v061_onoff_only"]}
+    fake_coord.entry.data = {CONF_CIRCULATION_FANS: ["fan.standby_onoff_only"]}
     assert has_variable_circulation_fan(fake_coord) is False  # type: ignore[arg-type]
-    fake_coord.entry.data = {CONF_CIRCULATION_FANS: ["fan.v061_hrv"]}
+    fake_coord.entry.data = {CONF_CIRCULATION_FANS: ["fan.standby_hrv"]}
     assert has_variable_circulation_fan(fake_coord) is True  # type: ignore[arg-type]
     fake_coord.entry.data = {CONF_CIRCULATION_FANS: [""]}
     assert has_variable_circulation_fan(fake_coord) is False  # type: ignore[arg-type]
 
-    # Switching to Standby honors standby_baseline_fan_pct=40% on fan.v061_hrv (NOT preset "low"!)
+    # Switching to Standby honors standby_baseline_fan_pct=40% on fan.standby_hrv (NOT preset "low"!)
     arbiter = LungRoomDomainCoordinator.async_get(hass)
-    room_rt = arbiter._rooms["shared_v061_room"]
+    room_rt = arbiter._rooms["shared_standby_room"]
     room_rt.was_standby = False
     calls.clear()
     await t1.runtime_data.coordinator.async_set_operating_mode(OperatingMode.STANDBY)
@@ -425,7 +425,7 @@ async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
 
     # Lung-room manual override surfaces on growbox manual_hold_ends_at & status attributes
     hass.states.async_set(
-        "fan.v061_hrv",
+        "fan.standby_hrv",
         "on",
         {
             "percentage": 80,
@@ -441,7 +441,7 @@ async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
     st = hass.states.get("sensor.binary_circ_tent_controller_status")
     assert st is not None
     assert st.attributes["manual_override_active"] is True
-    assert "number.v061_kwl" in st.attributes["manual_override_actuators"]
+    assert "number.standby_kwl" in st.attributes["manual_override_actuators"]
 
     # Second tent joins shared room -> existing ventilation adapter instance is preserved
     orig_vent_adapter = room_rt.ventilation_adapter
@@ -450,22 +450,22 @@ async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
         title="Partner Tent",
         data={
             CONF_NAME: "Partner Tent",
-            CONF_TEMP_SENSORS: ["sensor.v061_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.v061_h"],
+            CONF_TEMP_SENSORS: ["sensor.standby_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.standby_h"],
             CONF_INITIAL_PHASE: "early_veg",
             CONF_OPERATING_MODE: "autopilot",
         },
         subentries_data=[
             {
                 "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
-                "title": "Shared V061 Room",
-                "unique_id": "shared_v061_room",
+                "title": "Shared Standby Room",
+                "unique_id": "shared_standby_room",
                 "data": {
-                    CONF_ROOM_NAME: "Shared V061 Room",
-                    CONF_ROOM_TEMP_SENSORS: ["sensor.v061_rt"],
-                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.v061_rh"],
-                    CONF_ROOM_VENTILATION_ENTITY: "number.v061_kwl",
-                    CONF_ROOM_EXTRACT_FAN: "fan.v061_hrv",
+                    CONF_ROOM_NAME: "Shared Standby Room",
+                    CONF_ROOM_TEMP_SENSORS: ["sensor.standby_rt"],
+                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.standby_rh"],
+                    CONF_ROOM_VENTILATION_ENTITY: "number.standby_kwl",
+                    CONF_ROOM_EXTRACT_FAN: "fan.standby_hrv",
                     CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
                     CONF_STANDBY_BASELINE_FAN_PCT: 40.0,
                 },
@@ -475,13 +475,13 @@ async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
     t2.add_to_hass(hass)
     assert await hass.config_entries.async_setup(t2.entry_id)
     await hass.async_block_till_done()
-    assert arbiter._rooms["shared_v061_room"].ventilation_adapter is orig_vent_adapter
+    assert arbiter._rooms["shared_standby_room"].ventilation_adapter is orig_vent_adapter
 
     # Unloading tent 1 keeps room's own StartupGraceTracker alive for tent 2
     assert await hass.config_entries.async_unload(t1.entry_id)
-    assert "shared_v061_room" in arbiter._rooms
+    assert "shared_standby_room" in arbiter._rooms
     assert await hass.config_entries.async_unload(t2.entry_id)
-    assert "shared_v061_room" not in arbiter._rooms
+    assert "shared_standby_room" not in arbiter._rooms
 
 
 async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
@@ -529,9 +529,9 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
         (c.get("type"), c.get("entity")): c for c in all_cards if isinstance(c.get("entity"), str)
     }
 
-    # W-03: Main tent Cockpit heading omits redundant growbox name prefix
+    # Main tent Cockpit heading omits redundant growbox name prefix
     assert tent_view["sections"][0]["cards"][0]["heading"] == "Cockpit"
-    # W-48: No duplicate Temp/RH/VPD tiles in Cockpit (kept in Multi-Tent Overview & Canopy)
+    # No duplicate Temp/RH/VPD tiles in Cockpit (kept in Multi-Tent Overview & Canopy)
     cockpit_entities = {c.get("entity") for c in tent_view["sections"][0]["cards"]}
     assert "sensor.growbox_andi_canopy_temperature" not in cockpit_entities
     assert "sensor.growbox_andi_canopy_humidity" not in cockpit_entities
@@ -547,7 +547,7 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
     assert st_obj.attributes["status_reason"] != ""
     assert by_entity[("tile", "select.growbox_andi_operating_mode")]["name"] == "Custom Mode"
     assert by_entity[("gauge", "sensor.growbox_andi_leaf_vpd")]["name"] == "Leaf VPD (1.20–1.40)"
-    # W-06: Climate history chart replaces the 3 unnamed standard sensor sparklines below Leaf VPD gauge
+    # Climate history chart replaces the 3 unnamed standard sensor sparklines below Leaf VPD gauge
     canopy_cards = tent_view["sections"][1]["cards"]
     assert all(c.get("type") != "sensor" for c in canopy_cards)
     chart_cards = [
@@ -557,7 +557,7 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
     assert chart_cards[0]["growbox"] == "Growbox Andi"
     assert chart_cards[0]["show_header"] is False
 
-    # W-60: growbox_climate moved to Devices & Control subview with clear temporary offset framing
+    # growbox_climate lives in Devices & Control subview with clear temporary offset framing
     assert ("tile", "climate.growbox_andi_climate") not in by_entity
     devices_cards = [card for sec in devices_subview["sections"] for card in sec["cards"]]
     climate_card = next(
@@ -594,7 +594,7 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
         for c in t2_canopy_cards
     )
 
-    # Multi-line reactive status card replaces single-line truncated status tiles (W-01)
+    # Multi-line reactive status card replaces single-line truncated status tiles
     status_cards = [
         c
         for c in dash["views"][1]["sections"][0]["cards"]
@@ -750,27 +750,27 @@ async def _build_two_tent_layout_dashboard(
         original_name="Contact",
     )
 
-    hass.states.async_set("sensor.ap3_t", "24.0")
-    hass.states.async_set("sensor.ap3_h", "55.0")
-    hass.states.async_set("light.ap3_led", "on", {"supported_color_modes": ["brightness"]})
+    hass.states.async_set("sensor.grid_t", "24.0")
+    hass.states.async_set("sensor.grid_h", "55.0")
+    hass.states.async_set("light.grid_led", "on", {"supported_color_modes": ["brightness"]})
     hass.states.async_set("number.exhaust_lvl", "4", {"min": 0, "max": 10})
-    hass.states.async_set("fan.ap3_circ_1", "on", {"percentage": 40, "supported_features": 1})
-    hass.states.async_set("fan.ap3_circ_2", "on", {"percentage": 40, "supported_features": 1})
-    hass.states.async_set("switch.ap3_hum", "off")
-    hass.states.async_set("sensor.ap3_ppfd", "500.0")
-    hass.states.async_set("sensor.ap3_power", "220.0")
-    hass.states.async_set("sensor.ap3_room_t", "21.0")
-    hass.states.async_set("sensor.ap3_room_h", "48.0")
-    hass.states.async_set("select.ap3_kwl", "inactive", {"options": ["inactive", "low", "high"]})
-    hass.states.async_set("switch.ap3_room_dehum", "off")
+    hass.states.async_set("fan.grid_circ_1", "on", {"percentage": 40, "supported_features": 1})
+    hass.states.async_set("fan.grid_circ_2", "on", {"percentage": 40, "supported_features": 1})
+    hass.states.async_set("switch.grid_hum", "off")
+    hass.states.async_set("sensor.grid_ppfd", "500.0")
+    hass.states.async_set("sensor.grid_power", "220.0")
+    hass.states.async_set("sensor.grid_room_t", "21.0")
+    hass.states.async_set("sensor.grid_room_h", "48.0")
+    hass.states.async_set("select.grid_kwl", "inactive", {"options": ["inactive", "low", "high"]})
+    hass.states.async_set("switch.grid_room_dehum", "off")
     hass.states.async_set("binary_sensor.win_left", "off")
     hass.states.async_set("binary_sensor.win_right", "off")
     hass.states.async_set("binary_sensor.balcony_door", "off")
-    hass.states.async_set("valve.ap3_irr", "closed")
-    hass.states.async_set("sensor.ap3_vwc", "45.0")
-    hass.states.async_set("sensor.ap3_ec", "1.4")
-    hass.states.async_set("sensor.ap3_ph", "6.1")
-    hass.states.async_set("sensor.ap3_wtemp", "20.0")
+    hass.states.async_set("valve.grid_irr", "closed")
+    hass.states.async_set("sensor.grid_vwc", "45.0")
+    hass.states.async_set("sensor.grid_ec", "1.4")
+    hass.states.async_set("sensor.grid_ph", "6.1")
+    hass.states.async_set("sensor.grid_wtemp", "20.0")
 
     # Tent 1: Full setup with odd counts of external actuators (4 airflow/climate -> even; 3 windows -> odd)
     # Plus Tent 2: Drying tent with NO grow light (tests omitted Lighting section & full-width Pause button)
@@ -779,31 +779,31 @@ async def _build_two_tent_layout_dashboard(
         title="Flower Box",
         data={
             CONF_NAME: "Flower Box",
-            CONF_TEMP_SENSORS: ["sensor.ap3_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.ap3_h"],
+            CONF_TEMP_SENSORS: ["sensor.grid_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.grid_h"],
             CONF_INITIAL_PHASE: "early_flower",
             CONF_OPERATING_MODE: "autopilot",
-            CONF_GROW_LIGHT: "light.ap3_led",
+            CONF_GROW_LIGHT: "light.grid_led",
             CONF_EXHAUST_FAN: "number.exhaust_lvl",
-            CONF_CIRCULATION_FANS: ["fan.ap3_circ_1", "fan.ap3_circ_2"],
-            CONF_HUMIDIFIER: "switch.ap3_hum",
+            CONF_CIRCULATION_FANS: ["fan.grid_circ_1", "fan.grid_circ_2"],
+            CONF_HUMIDIFIER: "switch.grid_hum",
         },
         options={
-            CONF_PPFD_SENSOR: "sensor.ap3_ppfd",
-            CONF_POWER_SENSOR: "sensor.ap3_power",
+            CONF_PPFD_SENSOR: "sensor.grid_ppfd",
+            CONF_POWER_SENSOR: "sensor.grid_power",
         },
         subentries_data=[
             {
-                "subentry_id": "01KRAUTAP3LR0000000001",
+                "subentry_id": "01KRAUTGRIDLR000000001",
                 "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
                 "title": "Andis Room",
                 "unique_id": "andis_room",
                 "data": {
                     CONF_ROOM_NAME: "Andis Room",
-                    CONF_ROOM_TEMP_SENSORS: ["sensor.ap3_room_t"],
-                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.ap3_room_h"],
-                    CONF_ROOM_VENTILATION_ENTITY: "select.ap3_kwl",
-                    CONF_ROOM_DEHUMIDIFIER: "switch.ap3_room_dehum",
+                    CONF_ROOM_TEMP_SENSORS: ["sensor.grid_room_t"],
+                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.grid_room_h"],
+                    CONF_ROOM_VENTILATION_ENTITY: "select.grid_kwl",
+                    CONF_ROOM_DEHUMIDIFIER: "switch.grid_room_dehum",
                     CONF_WINDOW_SENSORS: [
                         "binary_sensor.win_left",
                         "binary_sensor.win_right",
@@ -813,19 +813,19 @@ async def _build_two_tent_layout_dashboard(
                 },
             },
             {
-                "subentry_id": "01KRAUTAP3IRR000000001",
+                "subentry_id": "01KRAUTGRIDIRR00000001",
                 "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
                 "title": "Bed A",
                 "unique_id": "bed_a",
                 "data": {
                     CONF_ZONE_NAME: "Bed A",
-                    CONF_IRRIGATION_ACTUATOR: "valve.ap3_irr",
+                    CONF_IRRIGATION_ACTUATOR: "valve.grid_irr",
                     CONF_SUBSTRATE_TYPE: "coco_rockwool",
                     CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
-                    CONF_SOIL_MOISTURE_SENSOR: "sensor.ap3_vwc",
-                    CONF_EC_SENSOR: "sensor.ap3_ec",
-                    CONF_PH_SENSOR: "sensor.ap3_ph",
-                    CONF_WATER_TEMP_SENSOR: "sensor.ap3_wtemp",
+                    CONF_SOIL_MOISTURE_SENSOR: "sensor.grid_vwc",
+                    CONF_EC_SENSOR: "sensor.grid_ec",
+                    CONF_PH_SENSOR: "sensor.grid_ph",
+                    CONF_WATER_TEMP_SENSOR: "sensor.grid_wtemp",
                 },
             },
         ],
@@ -835,8 +835,8 @@ async def _build_two_tent_layout_dashboard(
         title="Dry Box",
         data={
             CONF_NAME: "Dry Box",
-            CONF_TEMP_SENSORS: ["sensor.ap3_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.ap3_h"],
+            CONF_TEMP_SENSORS: ["sensor.grid_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.grid_h"],
             CONF_INITIAL_PHASE: "drying",
             CONF_OPERATING_MODE: "autopilot",
             CONF_EXHAUST_FAN: "number.exhaust_lvl",
@@ -862,7 +862,7 @@ async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
     room_view = next(v for v in dash["views"] if v["path"] == "lung-rooms")
 
     # 1) External window contact tiles MUST NOT override `name` (HA displays full friendly_name),
-    # while direct hardware actuator toggles are removed from Autopilot main tabs (W-60) and
+    # while direct hardware actuator toggles are omitted from Autopilot main tabs and
     # represented via Regulated Devices cards in Devices subview (scope=tent) & Lung Room (scope=lung_room).
     all_dash_cards = [card for v in dash["views"] for sec in v["sections"] for card in sec["cards"]]
     for win_eid in (
@@ -875,7 +875,7 @@ async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
         for c in ext_cards:
             assert "name" not in c, f"External tile {win_eid} must not strip device name"
 
-    for hw_eid in ("light.ap3_led", "number.exhaust_lvl", "fan.ap3_circ_1", "switch.ap3_hum"):
+    for hw_eid in ("light.grid_led", "number.exhaust_lvl", "fan.grid_circ_1", "switch.grid_hum"):
         assert not any(c.get("entity") == hw_eid for c in all_dash_cards)
 
     # Devices subview uses wide scope="tent" actuators card; Lung Room uses scope="lung_room"
@@ -951,7 +951,7 @@ async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
     ]
     assert room_mold_alert["tap_action"] == {"action": "navigate", "navigation_path": "lung-rooms"}
 
-    # 5) Zero duplicates & W-05 context-sensitive dew-point spread badge (ΔT)
+    # 5) Zero duplicates & context-sensitive dew-point spread badge (ΔT)
     t1_json = str(t1_view)
     assert t1_json.count("sensor.flower_box_daily_light_integral_dli") == 1
     assert "sensor.flower_box_dew_point'" not in t1_json
@@ -1028,7 +1028,7 @@ async def test_dashboard_12col_grid_alignment_and_lung_room_layout(
         "sensor.bed_a_reservoir_ph",
     )
 
-    # Journal subview: wide column_span=2 journal + right sidebar with separated Run Lifecycle & Energy (W-32/W-33)
+    # Journal subview: wide column_span=2 journal + right sidebar with separated Run Lifecycle & Energy
     assert t1_journal["sections"][0]["column_span"] == 2
     journal_sidebar_cards = t1_journal["sections"][1]["cards"]
     sidebar_headings = [

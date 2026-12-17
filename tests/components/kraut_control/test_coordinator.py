@@ -630,104 +630,104 @@ async def _setup_uis_and_quiet_room_tents(
 
     dev_circ = dev_reg.async_get_or_create(
         config_entry_id=ext_entry.entry_id,
-        identifiers={("ac_infinity", "ap4_circ")},
+        identifiers={("ac_infinity", "fault_circ")},
         name="Umluft Unten",
     )
     ent_reg.async_get_or_create(
         "number",
         "ac_infinity",
-        "ap4_circ_spd",
-        suggested_object_id="ap4_circ_on_power_level",
+        "fault_circ_spd",
+        suggested_object_id="fault_circ_on_power_level",
         device_id=dev_circ.id,
     )
     ent_reg.async_get_or_create(
         "select",
         "ac_infinity",
-        "ap4_circ_mode",
-        suggested_object_id="ap4_circ_mode",
+        "fault_circ_mode",
+        suggested_object_id="fault_circ_mode",
         device_id=dev_circ.id,
     )
 
     dev_circ_plug = dev_reg.async_get_or_create(
         config_entry_id=ext_entry.entry_id,
-        identifiers={("shelly", "ap4_circ2_plug")},
+        identifiers={("shelly", "fault_circ2_plug")},
         name="Umluft Oben",
     )
     ent_reg.async_get_or_create(
         "switch",
         "shelly",
-        "ap4_circ2_sw",
-        suggested_object_id="ap4_circ2",
+        "fault_circ2_sw",
+        suggested_object_id="fault_circ2",
         device_id=dev_circ_plug.id,
     )
     ent_reg.async_get_or_create(
         "sensor",
         "shelly",
-        "ap4_circ2_pw",
-        suggested_object_id="ap4_circ2_power",
+        "fault_circ2_pw",
+        suggested_object_id="fault_circ2_power",
         device_id=dev_circ_plug.id,
         original_device_class=SensorDeviceClass.POWER,
     )
 
     dev_heater = dev_reg.async_get_or_create(
         config_entry_id=ext_entry.entry_id,
-        identifiers={("shelly", "ap4_heat_plug")},
+        identifiers={("shelly", "fault_heat_plug")},
         name="Zeltheizung",
     )
     ent_reg.async_get_or_create(
         "switch",
         "shelly",
-        "ap4_heat_sw",
-        suggested_object_id="ap4_heater",
+        "fault_heat_sw",
+        suggested_object_id="fault_heater",
         device_id=dev_heater.id,
     )
     ent_reg.async_get_or_create(
         "sensor",
         "shelly",
-        "ap4_heat_pw",
-        suggested_object_id="ap4_heater_power",
+        "fault_heat_pw",
+        suggested_object_id="fault_heater_power",
         device_id=dev_heater.id,
         original_device_class=SensorDeviceClass.POWER,
     )
 
     dev_cooler = dev_reg.async_get_or_create(
         config_entry_id=ext_entry.entry_id,
-        identifiers={("shelly", "ap4_cool_plug")},
+        identifiers={("shelly", "fault_cool_plug")},
         name="Zeltkühlung",
     )
     ent_reg.async_get_or_create(
         "switch",
         "shelly",
-        "ap4_cool_sw",
-        suggested_object_id="ap4_cooler",
+        "fault_cool_sw",
+        suggested_object_id="fault_cooler",
         device_id=dev_cooler.id,
     )
     ent_reg.async_get_or_create(
         "sensor",
         "shelly",
-        "ap4_cool_pw",
-        suggested_object_id="ap4_cooler_power",
+        "fault_cool_pw",
+        suggested_object_id="fault_cooler_power",
         device_id=dev_cooler.id,
         original_device_class=SensorDeviceClass.POWER,
     )
 
     dev_room_dehum = dev_reg.async_get_or_create(
         config_entry_id=ext_entry.entry_id,
-        identifiers={("shelly", "ap4_rdehum_plug")},
+        identifiers={("shelly", "fault_rdehum_plug")},
         name="Raumentfeuchter",
     )
     ent_reg.async_get_or_create(
         "switch",
         "shelly",
-        "ap4_rdehum_sw",
-        suggested_object_id="ap4_room_dehum",
+        "fault_rdehum_sw",
+        suggested_object_id="fault_room_dehum",
         device_id=dev_room_dehum.id,
     )
     ent_reg.async_get_or_create(
         "sensor",
         "shelly",
-        "ap4_rdehum_pw",
-        suggested_object_id="ap4_room_dehum_power",
+        "fault_rdehum_pw",
+        suggested_object_id="fault_room_dehum_power",
         device_id=dev_room_dehum.id,
         original_device_class=SensorDeviceClass.POWER,
     )
@@ -741,42 +741,42 @@ async def _setup_uis_and_quiet_room_tents(
     hass.services.async_register("switch", "turn_on", lambda _c: None)
     hass.services.async_register("switch", "turn_off", lambda _c: None)
 
-    hass.states.async_set("sensor.ap4_t", "18.0")
-    hass.states.async_set("sensor.ap4_h", "55.0")
-    hass.states.async_set("sensor.ap4_rt", "22.0")
-    hass.states.async_set("sensor.ap4_rh", "70.0")
-    hass.states.async_set("fan.ap4_exh", "on", {"percentage": 40, "supported_features": 1})
-    hass.states.async_set("sensor.ap4_exh_power", "0.0", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.fault_t", "18.0")
+    hass.states.async_set("sensor.fault_h", "55.0")
+    hass.states.async_set("sensor.fault_rt", "22.0")
+    hass.states.async_set("sensor.fault_rh", "70.0")
+    hass.states.async_set("fan.fault_exh", "on", {"percentage": 40, "supported_features": 1})
+    hass.states.async_set("sensor.fault_exh_power", "0.0", {"unit_of_measurement": "W"})
     hass.states.async_set(
-        "number.ap4_circ_on_power_level",
+        "number.fault_circ_on_power_level",
         "3",
         {"min": 0, "max": 10, "friendly_name": "Umluft Unten Einschaltstufe"},
     )
     hass.states.async_set(
-        "select.ap4_circ_mode",
+        "select.fault_circ_mode",
         "Auto",
         {"options": ["Off", "On", "Auto", "VPD", "Cycle", "Schedule"]},
     )
-    hass.states.async_set("switch.ap4_circ2", "on", {"friendly_name": "Umluft Oben"})
-    hass.states.async_set("sensor.ap4_circ2_power", "0.0", {"unit_of_measurement": "W"})
-    hass.states.async_set("switch.ap4_heater", "on", {"friendly_name": "Zeltheizung"})
-    hass.states.async_set("sensor.ap4_heater_power", "0.0", {"unit_of_measurement": "W"})
-    hass.states.async_set("switch.ap4_cooler", "off", {"friendly_name": "Zeltkühlung"})
-    hass.states.async_set("sensor.ap4_cooler_power", "0.0", {"unit_of_measurement": "W"})
+    hass.states.async_set("switch.fault_circ2", "on", {"friendly_name": "Umluft Oben"})
+    hass.states.async_set("sensor.fault_circ2_power", "0.0", {"unit_of_measurement": "W"})
+    hass.states.async_set("switch.fault_heater", "on", {"friendly_name": "Zeltheizung"})
+    hass.states.async_set("sensor.fault_heater_power", "0.0", {"unit_of_measurement": "W"})
+    hass.states.async_set("switch.fault_cooler", "off", {"friendly_name": "Zeltkühlung"})
+    hass.states.async_set("sensor.fault_cooler_power", "0.0", {"unit_of_measurement": "W"})
     hass.states.async_set(
-        "select.ap4_kwl",
+        "select.fault_kwl",
         "low",
         {"options": ["inactive", "low", "medium", "high", "intensive"]},
     )
-    hass.states.async_set("switch.ap4_room_dehum", "on", {"friendly_name": "Raumentfeuchter"})
-    hass.states.async_set("sensor.ap4_room_dehum_power", "0.0", {"unit_of_measurement": "W"})
+    hass.states.async_set("switch.fault_room_dehum", "on", {"friendly_name": "Raumentfeuchter"})
+    hass.states.async_set("sensor.fault_room_dehum_power", "0.0", {"unit_of_measurement": "W"})
 
     lung_sub_data = {
-        CONF_ROOM_NAME: "Bedroom AP4",
-        CONF_ROOM_TEMP_SENSORS: ["sensor.ap4_rt"],
-        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.ap4_rh"],
-        CONF_ROOM_VENTILATION_ENTITY: "select.ap4_kwl",
-        CONF_ROOM_DEHUMIDIFIER: "switch.ap4_room_dehum",
+        CONF_ROOM_NAME: "Bedroom Quiet",
+        CONF_ROOM_TEMP_SENSORS: ["sensor.fault_rt"],
+        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.fault_rh"],
+        CONF_ROOM_VENTILATION_ENTITY: "select.fault_kwl",
+        CONF_ROOM_DEHUMIDIFIER: "switch.fault_room_dehum",
         CONF_LUNG_ROOM_QUIET_HOURS_ENABLED: False,
         CONF_LUNG_ROOM_QUIET_HOURS_START: "22:00:00",
         CONF_LUNG_ROOM_QUIET_HOURS_END: "07:00:00",
@@ -787,23 +787,23 @@ async def _setup_uis_and_quiet_room_tents(
         domain=DOMAIN,
         version=CONFIG_ENTRY_VERSION,
         minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="AP4 Tent A",
+        title="Fault Tent A",
         data={
-            CONF_NAME: "AP4 Tent A",
-            CONF_TEMP_SENSORS: ["sensor.ap4_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.ap4_h"],
-            CONF_EXHAUST_FAN: "fan.ap4_exh",
-            CONF_EXHAUST_POWER_SENSOR: "sensor.ap4_exh_power",
-            CONF_CIRCULATION_FANS: ["number.ap4_circ_on_power_level", "switch.ap4_circ2"],
-            CONF_HEATER: "switch.ap4_heater",
-            CONF_COOLER: "switch.ap4_cooler",
+            CONF_NAME: "Fault Tent A",
+            CONF_TEMP_SENSORS: ["sensor.fault_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.fault_h"],
+            CONF_EXHAUST_FAN: "fan.fault_exh",
+            CONF_EXHAUST_POWER_SENSOR: "sensor.fault_exh_power",
+            CONF_CIRCULATION_FANS: ["number.fault_circ_on_power_level", "switch.fault_circ2"],
+            CONF_HEATER: "switch.fault_heater",
+            CONF_COOLER: "switch.fault_cooler",
             CONF_OPERATING_MODE: OperatingMode.AUTOPILOT.value,
         },
         subentries_data=[
             {
                 "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
-                "title": "Bedroom AP4",
-                "unique_id": "lung_room:bedroom_ap4",
+                "title": "Bedroom Quiet",
+                "unique_id": "lung_room:bedroom_quiet",
                 "data": MappingProxyType(dict(lung_sub_data)),
             }
         ],
@@ -812,18 +812,18 @@ async def _setup_uis_and_quiet_room_tents(
         domain=DOMAIN,
         version=CONFIG_ENTRY_VERSION,
         minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        title="AP4 Tent B",
+        title="Fault Tent B",
         data={
-            CONF_NAME: "AP4 Tent B",
-            CONF_TEMP_SENSORS: ["sensor.ap4_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.ap4_h"],
+            CONF_NAME: "Fault Tent B",
+            CONF_TEMP_SENSORS: ["sensor.fault_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.fault_h"],
             CONF_OPERATING_MODE: OperatingMode.AUTOPILOT.value,
         },
         subentries_data=[
             {
                 "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
-                "title": "Bedroom AP4",
-                "unique_id": "lung_room:bedroom_ap4",
+                "title": "Bedroom Quiet",
+                "unique_id": "lung_room:bedroom_quiet",
                 "data": MappingProxyType(dict(lung_sub_data)),
             }
         ],
@@ -860,7 +860,7 @@ async def test_end_to_end_uis_conflict_and_power_loss_fault_repairs(
     entry_a, _entry_b, coord_a, _coord_b = await _setup_uis_and_quiet_room_tents(hass, freezer)
 
     # UIS circulation fan mode conflict + exhaust/circ/heater/room power faults + Repairs
-    fault_st = require_state(hass, "binary_sensor.ap4_tent_a_device_or_sensor_fault")
+    fault_st = require_state(hass, "binary_sensor.fault_tent_a_device_or_sensor_fault")
     assert fault_st.state == "on"
     reasons = set(fault_st.attributes["fault_reasons"])
     assert "controller_mode_conflict" in reasons
@@ -869,25 +869,25 @@ async def test_end_to_end_uis_conflict_and_power_loss_fault_repairs(
     assert "heater_no_power" in reasons
     assert "lung_room_actuator_no_power" in reasons
     affected = set(fault_st.attributes["affected_entities"])
-    assert "select.ap4_circ_mode" in affected
-    assert "fan.ap4_exh" in affected
-    assert "switch.ap4_circ2" in affected
-    assert "switch.ap4_heater" in affected
-    assert "switch.ap4_room_dehum" in affected
+    assert "select.fault_circ_mode" in affected
+    assert "fan.fault_exh" in affected
+    assert "switch.fault_circ2" in affected
+    assert "switch.fault_heater" in affected
+    assert "switch.fault_room_dehum" in affected
 
     issue_reg = ir.async_get(hass)
     uis_issue = issue_reg.async_get_issue(
         DOMAIN,
-        f"{ISSUE_UIS_CONFLICT_PREFIX}{entry_a.entry_id}_number.ap4_circ_on_power_level",
+        f"{ISSUE_UIS_CONFLICT_PREFIX}{entry_a.entry_id}_number.fault_circ_on_power_level",
     )
     assert uis_issue is not None
     assert uis_issue.data is not None
-    assert uis_issue.data["mode_entity_id"] == "select.ap4_circ_mode"
+    assert uis_issue.data["mode_entity_id"] == "select.fault_circ_mode"
     for act_eid in (
-        "fan.ap4_exh",
-        "switch.ap4_circ2",
-        "switch.ap4_heater",
-        "switch.ap4_room_dehum",
+        "fan.fault_exh",
+        "switch.fault_circ2",
+        "switch.fault_heater",
+        "switch.fault_room_dehum",
     ):
         pf_issue = issue_reg.async_get_issue(
             DOMAIN,
@@ -897,13 +897,13 @@ async def test_end_to_end_uis_conflict_and_power_loss_fault_repairs(
         assert pf_issue.translation_key == "actuator_no_power"
 
     # 2) Restoring wattage + UIS mode auto-clears power-fault & conflict issues; test cooler fault too
-    hass.states.async_set("select.ap4_circ_mode", "On", {"options": ["Off", "On", "Auto", "VPD"]})
-    hass.states.async_set("sensor.ap4_exh_power", "22.0", {"unit_of_measurement": "W"})
-    hass.states.async_set("sensor.ap4_circ2_power", "1.2", {"unit_of_measurement": "W"})
-    hass.states.async_set("sensor.ap4_heater_power", "200.0", {"unit_of_measurement": "W"})
-    hass.states.async_set("sensor.ap4_room_dehum_power", "180.0", {"unit_of_measurement": "W"})
-    hass.states.async_set("sensor.ap4_t", "32.0")
-    hass.states.async_set("switch.ap4_cooler", "on", {"friendly_name": "Zeltkühlung"})
+    hass.states.async_set("select.fault_circ_mode", "On", {"options": ["Off", "On", "Auto", "VPD"]})
+    hass.states.async_set("sensor.fault_exh_power", "22.0", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.fault_circ2_power", "1.2", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.fault_heater_power", "200.0", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.fault_room_dehum_power", "180.0", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.fault_t", "32.0")
+    hass.states.async_set("switch.fault_cooler", "on", {"friendly_name": "Zeltkühlung"})
     freezer.tick(timedelta(seconds=120))
     await coord_a.async_refresh()
     await hass.async_block_till_done()
@@ -911,16 +911,16 @@ async def test_end_to_end_uis_conflict_and_power_loss_fault_repairs(
     assert (
         issue_reg.async_get_issue(
             DOMAIN,
-            f"{ISSUE_ACTUATOR_POWER_FAULT_PREFIX}{entry_a.entry_id}_fan.ap4_exh",
+            f"{ISSUE_ACTUATOR_POWER_FAULT_PREFIX}{entry_a.entry_id}_fan.fault_exh",
         )
         is None
     )
-    fault_cool = require_state(hass, "binary_sensor.ap4_tent_a_device_or_sensor_fault")
+    fault_cool = require_state(hass, "binary_sensor.fault_tent_a_device_or_sensor_fault")
     assert "cooler_no_power" in fault_cool.attributes["fault_reasons"]
     assert (
         issue_reg.async_get_issue(
             DOMAIN,
-            f"{ISSUE_ACTUATOR_POWER_FAULT_PREFIX}{entry_a.entry_id}_switch.ap4_cooler",
+            f"{ISSUE_ACTUATOR_POWER_FAULT_PREFIX}{entry_a.entry_id}_switch.fault_cooler",
         )
         is not None
     )
@@ -940,8 +940,8 @@ async def test_lung_room_quiet_hours_sync_across_siblings_and_dashboard(
     _entry_a, _entry_b, _coord_a, coord_b = await _setup_uis_and_quiet_room_tents(hass, freezer)
 
     # Live Lung-Room quiet hours switch & max-vent slider sync across sharing sibling growboxes
-    sw_eid = "switch.bedroom_ap4_room_quiet_hours"
-    num_eid = "number.bedroom_ap4_maximum_room_ventilation_quiet_hours"
+    sw_eid = "switch.bedroom_quiet_room_quiet_hours"
+    num_eid = "number.bedroom_quiet_maximum_room_ventilation_quiet_hours"
     assert require_state(hass, sw_eid).state == "off"
     assert float(require_state(hass, num_eid).state) == 25.0
 
@@ -968,7 +968,7 @@ async def test_lung_room_quiet_hours_sync_across_siblings_and_dashboard(
     assert sub_b.data[CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT] == 20.0
 
     # Status attribute reflects active quiet hours (23:00 local is inside 22:00-07:00)
-    lr_status = require_state(hass, "sensor.bedroom_ap4_room_status")
+    lr_status = require_state(hass, "sensor.bedroom_quiet_room_status")
     assert lr_status.attributes["quiet_hours_active"] is True
 
     # Dashboard Lung-Room tab includes both quiet-hours tiles cleanly paired (6 + 6)
@@ -1191,7 +1191,7 @@ async def test_cold_boot_dimmable_cleanup_and_lung_room_assist_end_to_end(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Verify B-03 cold-boot dimmable entity cleanup, B-01 heat-only TRV, and W-02 live status."""
+    """Verify cold-boot dimmable entity cleanup, heat-only TRV typing, and Lung-Room assist status."""
     from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.const import (
@@ -1228,7 +1228,7 @@ async def test_cold_boot_dimmable_cleanup_and_lung_room_assist_end_to_end(
         "light",
         "shelly",
         "plug_growlight_uid",
-        suggested_object_id="p1b_plug_growlight",
+        suggested_object_id="cold_boot_plug_growlight",
         config_entry=plug_entry,
         capabilities={"supported_color_modes": ["onoff"]},
     )
@@ -1236,24 +1236,26 @@ async def test_cold_boot_dimmable_cleanup_and_lung_room_assist_end_to_end(
         "light",
         "shelly",
         "dim_growlight_uid",
-        suggested_object_id="p1b_dim_growlight",
+        suggested_object_id="cold_boot_dim_growlight",
         config_entry=plug_entry,
         capabilities={"supported_color_modes": ["brightness"]},
     )
     # Cold boot: live states for both lights are NOT yet populated (None)
-    assert grow_light_dimmable_status(hass, "light.p1b_plug_growlight") is False
-    assert grow_light_dimmable_status(hass, "light.p1b_dim_growlight") is True
-    assert grow_light_dimmable_status(hass, "light.p1b_unknown_cold") is None
+    assert grow_light_dimmable_status(hass, "light.cold_boot_plug_growlight") is False
+    assert grow_light_dimmable_status(hass, "light.cold_boot_dim_growlight") is True
+    assert grow_light_dimmable_status(hass, "light.cold_boot_unknown_cold") is None
 
-    # Pre-seed orphaned dimmable entities for our entry as left behind by pre-B-03 cold boot
-    entry_id = "01KRAUTP1BCOLDBOOT000001"
-    hass.states.async_set("sensor.p1b_tent_t", "18.5")
-    hass.states.async_set("sensor.p1b_tent_h", "52.0")
-    hass.states.async_set("fan.p1b_exhaust", "on", {"percentage": 20, "supported_features": 1})
-    hass.states.async_set("sensor.p1b_room_t", "19.5")
-    hass.states.async_set("sensor.p1b_room_h", "50.0")
+    # Pre-seed orphaned dimmable entities for our entry as left behind by a prior cold boot
+    entry_id = "01KRAUTCOLDBOOT000000001"
+    hass.states.async_set("sensor.cold_boot_tent_t", "18.5")
+    hass.states.async_set("sensor.cold_boot_tent_h", "52.0")
     hass.states.async_set(
-        "climate.p1b_room_trv",
+        "fan.cold_boot_exhaust", "on", {"percentage": 20, "supported_features": 1}
+    )
+    hass.states.async_set("sensor.cold_boot_room_t", "19.5")
+    hass.states.async_set("sensor.cold_boot_room_h", "50.0")
+    hass.states.async_set(
+        "climate.cold_boot_room_trv",
         "heat",
         {"hvac_modes": ["off", "heat"], "temperature": 23.0, "supported_features": 1},
     )
@@ -1263,34 +1265,34 @@ async def test_cold_boot_dimmable_cleanup_and_lung_room_assist_end_to_end(
         version=CONFIG_ENTRY_VERSION,
         minor_version=CONFIG_ENTRY_MINOR_VERSION,
         entry_id=entry_id,
-        unique_id="p1b_coldboot_tent",
-        title="P1b Tent",
+        unique_id="cold_boot_tent",
+        title="Cold Boot Tent",
         data={
-            CONF_NAME: "P1b Tent",
-            CONF_TEMP_SENSORS: ["sensor.p1b_tent_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.p1b_tent_h"],
+            CONF_NAME: "Cold Boot Tent",
+            CONF_TEMP_SENSORS: ["sensor.cold_boot_tent_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.cold_boot_tent_h"],
             CONF_GENETICS_TYPE: "photoperiod",
             CONF_INITIAL_PHASE: "early_veg",
             CONF_PHASE_DAY: 5,
-            CONF_GROW_LIGHT: "light.p1b_plug_growlight",
+            CONF_GROW_LIGHT: "light.cold_boot_plug_growlight",
             CONF_LIGHTS_ON_TIME: "06:00:00",
-            CONF_EXHAUST_FAN: "fan.p1b_exhaust",
+            CONF_EXHAUST_FAN: "fan.cold_boot_exhaust",
             CONF_CARBON_FILTER_INSTALLED: True,
             CONF_CIRCULATION_FANS: [],
             CONF_OPERATING_MODE: "autopilot",
         },
         subentries_data=[
             {
-                "subentry_id": "01KRAUTP1BLUNGROOM000001",
+                "subentry_id": "01KRAUTCOLDBOOTLR0000001",
                 "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
                 "title": "Andis Room",
-                "unique_id": "andis_room_p1b",
+                "unique_id": "andis_room_cold_boot",
                 "data": MappingProxyType(
                     {
                         CONF_ROOM_NAME: "Andis Room",
-                        CONF_ROOM_TEMP_SENSORS: ["sensor.p1b_room_t"],
-                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.p1b_room_h"],
-                        CONF_ROOM_CLIMATE: "climate.p1b_room_trv",
+                        CONF_ROOM_TEMP_SENSORS: ["sensor.cold_boot_room_t"],
+                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.cold_boot_room_h"],
+                        CONF_ROOM_CLIMATE: "climate.cold_boot_room_trv",
                         CONF_MAX_ROOM_RH_PCT: 62.0,
                     }
                 ),
@@ -1314,7 +1316,7 @@ async def test_cold_boot_dimmable_cleanup_and_lung_room_assist_end_to_end(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    # B-03: All 4 orphaned dimmable entities were cleaned up and NOT re-created on cold boot!
+    # All 4 orphaned dimmable entities were cleaned up and NOT re-created on cold boot!
     for dom_name, key in (
         ("switch", "inspection_dim_enabled"),
         ("number", "max_light_intensity"),
@@ -1325,16 +1327,16 @@ async def test_cold_boot_dimmable_cleanup_and_lung_room_assist_end_to_end(
             ent_reg.async_get_entity_id(dom_name, DOMAIN, entity_unique_id(entry_id, key)) is None
         )
 
-    # W-02 + B-01: Cold tent assisted by heat-only Lung-Room TRV reports HEATING (not OUT_OF_RANGE!)
+    # Cold tent assisted by heat-only Lung-Room TRV reports HEATING (not OUT_OF_RANGE!)
     coord = entry.runtime_data.coordinator
-    status_st = require_state(hass, "sensor.p1b_tent_controller_status")
+    status_st = require_state(hass, "sensor.cold_boot_tent_controller_status")
     assert status_st.state == "heating"
     assert status_st.attributes["reason_key"] == "lung_room_heating_assist"
     assert coord.stored_state.counters.unmet_demand.unmet_heating_hours == 0.0
 
-    # B-01 in widgets.py: heat-only room TRV shows heater role & mdi:radiator (NOT cooler/snowflake!)
-    ov = build_actuator_overview_response(hass, growbox="P1b Tent", language="de")
-    trv_row = next(d for d in ov["devices"] if d["actuator_id"] == "climate.p1b_room_trv")
+    # Heat-only room TRV shows heater role & mdi:radiator (NOT cooler/snowflake!)
+    ov = build_actuator_overview_response(hass, growbox="Cold Boot Tent", language="de")
+    trv_row = next(d for d in ov["devices"] if d["actuator_id"] == "climate.cold_boot_room_trv")
     assert trv_row["role"] == "heater"
     assert trv_row["icon"] == "mdi:radiator"
     assert trv_row["actual_is_on"] is True
@@ -1342,7 +1344,7 @@ async def test_cold_boot_dimmable_cleanup_and_lung_room_assist_end_to_end(
     # Unknown cold-boot light returns 0 removed (does not destructively delete)
     entry_unknown = MockConfigEntry(
         domain=DOMAIN,
-        data={CONF_GROW_LIGHT: "light.p1b_unknown_cold"},
+        data={CONF_GROW_LIGHT: "light.cold_boot_unknown_cold"},
     )
     assert cleanup_orphaned_dimmable_light_entities(hass, entry_unknown) == 0
 

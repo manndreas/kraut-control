@@ -425,7 +425,7 @@ test("Lit Actuators card auto-refreshes on power-sensor and status last_updated 
   }
 });
 
-test("P4 helpers: roleAccentColor, capability-honest status display, and scope/role grouping", () => {
+test("Actuator helpers: roleAccentColor, capability-honest status display, and scope/role grouping", () => {
   assert.equal(roleAccentColor("grow_light"), "#f59e0b");
   assert.equal(roleAccentColor("exhaust_fan"), "#06b6d4");
   assert.equal(roleAccentColor("humidifier"), "#3b82f6");
@@ -710,7 +710,7 @@ test("Lit Actuators card supports role grouping, extend pause (+), scope-isolate
     assert.equal(root.querySelectorAll(".ac-row.is-subrow").length, 2);
     assert.ok((root.textContent || "").includes("In 20% · Out 20%"));
 
-    // Extract entity change triggers live refresh (W-18)
+    // Extract entity change triggers live refresh
     assert.equal(wsCalls, 1);
     el.hass = makeHass({
       ...baseStates,
@@ -719,7 +719,7 @@ test("Lit Actuators card supports role grouping, extend pause (+), scope-isolate
     await settle(el);
     assert.equal(wsCalls, 2);
 
-    // Clicking Extend (+) on paused device opens extend menu & passes extend: true (W-20)
+    // Clicking Extend (+) on paused device opens extend menu & passes extend: true
     const extendBtn = root.querySelector<HTMLButtonElement>(
       '[data-actuator-id="fan.upper"] .ac-extend-btn',
     )!;
@@ -738,7 +738,7 @@ test("Lit Actuators card supports role grouping, extend pause (+), scope-isolate
       extend: true,
     });
 
-    // Clicking Resume all resumes ONLY paused/held actuators via set_actuator_exclusion (W-16)
+    // Clicking Resume all resumes ONLY paused/held actuators via set_actuator_exclusion
     const resumeAllBtn = root.querySelector<HTMLButtonElement>(
       ".ac-resume-all-btn",
     )!;

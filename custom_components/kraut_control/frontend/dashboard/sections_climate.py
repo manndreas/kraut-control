@@ -128,7 +128,7 @@ def _build_canopy_physics_section(
     labels: dict[str, str],
     language: str,
 ) -> dict[str, Any]:
-    """Build Section 2: Canopy Physics, Target-Annotated Leaf VPD & Climate History Chart (W-06)."""
+    """Build Section 2: Canopy Physics, Target-Annotated Leaf VPD & Climate History Chart."""
     eff_targets = _entry_effective_targets(entry)
     canopy_heading: dict[str, Any] = {
         "type": "heading",
@@ -136,7 +136,7 @@ def _build_canopy_physics_section(
         "heading_style": "title",
         "icon": "mdi:leaf-circle-outline",
     }
-    # W-05: Context-sensitive leaf dew-point spread badge (ΔT), hidden when relaxed in veg/seedling
+    # Context-sensitive leaf dew-point spread badge (ΔT), hidden when relaxed in veg/seedling
     if (
         dp_spread_eid := _lookup_entity_id(entity_reg, entry.entry_id, "dew_point_spread")
     ) is not None:
@@ -211,7 +211,7 @@ def _build_lighting_section(
     labels: dict[str, str],
     language: str,
 ) -> dict[str, Any] | None:
-    """Build capability-gated Lighting section (24h cycle bar, dimmable controls, DLI; W-60)."""
+    """Build capability-gated Lighting section (24h cycle bar, dimmable controls, DLI)."""
     light_cards: list[dict[str, Any]] = []
     raw_light = entry.data.get(CONF_GROW_LIGHT)
     if isinstance(raw_light, str) and raw_light.strip():
@@ -337,7 +337,7 @@ def _build_airflow_section(
     *,
     labels: dict[str, str],
 ) -> dict[str, Any] | None:
-    """Build compact Autopilot Airflow tuning section cleanly grouped by function (W-04, W-60)."""
+    """Build compact Autopilot Airflow tuning section cleanly grouped by function."""
     exhaust_pair: list[dict[str, Any]] = []
     for tune_key, tune_label in (
         ("min_exhaust_speed", "tile_min_exhaust"),
@@ -417,7 +417,7 @@ def _build_fine_offsets_section(
     *,
     labels: dict[str, str],
 ) -> dict[str, Any] | None:
-    """Build Fine Offsets section for the Devices & Control subview (W-60)."""
+    """Build Fine Offsets section for the Devices & Control subview."""
     cards: list[dict[str, Any]] = []
     cards.extend(
         _tile_if_present(

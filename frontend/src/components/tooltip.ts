@@ -1,5 +1,5 @@
 /**
- * Lightweight, Shadow-DOM-local accessible Tooltip component (`<kc-tooltip>`, W-07).
+ * Lightweight, Shadow-DOM-local accessible Tooltip component (`<kc-tooltip>`).
  *
  * Features:
  * - Shadow-DOM-local `aria-describedby` linking trigger and tooltip bubble

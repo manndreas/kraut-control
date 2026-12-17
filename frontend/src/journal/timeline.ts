@@ -1,6 +1,6 @@
 /**
  * Pure grow-timeline, calendar-grid, and date-conversion helpers for
- * `custom:kraut-control-journal-card` (W-22, W-27, W-30).
+ * `custom:kraut-control-journal-card`.
  */
 
 import type {

@@ -1,5 +1,5 @@
 /**
- * Lit template renderer for the 2-axis My Setup & Hardware Advisor tab (W-39 / W-40 / W-41).
+ * Lit template renderer for the 2-axis My Setup & Hardware Advisor tab.
  */
 
 import { html, nothing, svg, type TemplateResult } from "lit";
@@ -57,7 +57,7 @@ function setupStageBadgeClass(stage: string | undefined): string {
 
 /**
  * Strip legacy leading Unicode symbols (`★`, `●`, `◐`, `○`, `—`) so labels
- * render cleanly beside our uniform 14x14 inline SVG icons (W-40).
+ * render cleanly beside our uniform 14x14 inline SVG icons.
  */
 export function cleanImportanceLabel(raw: string | undefined): string {
   return String(raw || "—")
