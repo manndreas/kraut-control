@@ -5,16 +5,21 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Any
 
-from homeassistant.const import CONF_NAME
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_NAME, EVENT_CALL_SERVICE
+from homeassistant.core import Event, HomeAssistant, ServiceCall, State, callback
 
 from custom_components.kraut_control.const import (
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CIRCULATION_FANS,
+    CONF_CO2_SENSOR,
+    CONF_COOLER,
+    CONF_DEHUMIDIFIER,
     CONF_EXHAUST_FAN,
     CONF_EXHAUST_MODE_SELECT,
     CONF_GENETICS_TYPE,
     CONF_GROW_LIGHT,
+    CONF_HEATER,
     CONF_HUMIDIFIER,
     CONF_HUMIDITY_SENSORS,
     CONF_INITIAL_PHASE,
@@ -24,7 +29,9 @@ from custom_components.kraut_control.const import (
     CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_PHASE_DAY,
     CONF_POWER_SENSOR,
+    CONF_PPFD_SENSOR,
     CONF_TEMP_SENSORS,
+    CONF_TENT_DOOR_SENSOR,
     DOMAIN,
     SECTION_ADVANCED_EXHAUST,
     SECTION_POWER_AND_LUX,
@@ -140,4 +147,146 @@ async def create_tent(
         },
     )
     await hass.async_block_till_done()
+    return entry
+
+
+def require_state(hass: HomeAssistant, entity_id: str) -> State:
+    """Fetch an entity state and fail the test immediately if it is missing."""
+    state = hass.states.get(entity_id)
+    assert state is not None, f"Missing state for {entity_id}"
+    return state
+
+
+def track_service_calls(hass: HomeAssistant) -> list[dict[str, Any]]:
+    """Record every service call via EVENT_CALL_SERVICE without shadowing entity platforms."""
+    recorded: list[dict[str, Any]] = []
+
+    @callback
+    def _on_call(event: Event[dict[str, Any]]) -> None:
+        recorded.append(dict(event.data))
+
+    hass.bus.async_listen(EVENT_CALL_SERVICE, _on_call)
+
+    async def _noop(_call: ServiceCall) -> None:
+        return None
+
+    for dom, srvs in (
+        ("light", ("turn_on", "turn_off")),
+        ("fan", ("turn_on", "turn_off", "set_percentage", "set_preset_mode")),
+        ("humidifier", ("turn_on", "turn_off", "set_humidity", "set_mode")),
+        ("cover", ("open_cover", "close_cover", "set_cover_position")),
+    ):
+        for s in srvs:
+            if not hass.services.has_service(dom, s):
+                hass.services.async_register(dom, s, _noop)
+    return recorded
+
+
+async def setup_equipped_growbox(hass: HomeAssistant, name: str = "Main Tent") -> Any:
+    """Create and configure a fully equipped growbox entry for coordinator and entity tests."""
+    hass.states.async_set("sensor.tent_t", "24.5")
+    hass.states.async_set("sensor.tent_h", "51.0")
+    hass.states.async_set(
+        "light.grow_led", "on", {"brightness": 255, "supported_color_modes": ["brightness"]}
+    )
+    hass.states.async_set("fan.tent_exhaust", "on", {"percentage": 35, "supported_features": 1})
+    hass.states.async_set("fan.tent_clip", "on", {"percentage": 30, "supported_features": 1})
+    hass.states.async_set("sensor.led_power", "265.0")
+    hass.states.async_set("sensor.canopy_ppfd", "790.0")
+    hass.states.async_set("sensor.tent_co2", "610.0")
+    hass.states.async_set("binary_sensor.tent_door", "off")
+    hass.states.async_set("binary_sensor.tent_leak", "off")
+    hass.states.async_set("weather.home", "sunny", {"temperature": 21.0, "humidity": 50.0})
+
+    s1 = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    fid = str(s1.get("flow_id"))
+    await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_NAME: name,
+            CONF_TEMP_SENSORS: ["sensor.tent_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.tent_h"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_flower",
+            CONF_PHASE_DAY: 21,
+        },
+    )
+    await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_GROW_LIGHT: "light.grow_led",
+            CONF_LIGHTS_ON_TIME: "00:00:00",
+            CONF_EXHAUST_FAN: "fan.tent_exhaust",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: ["fan.tent_clip"],
+        },
+    )
+    done = await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_HUMIDIFIER: "humidifier.tent_hum",
+            CONF_DEHUMIDIFIER: "humidifier.tent_dehum",
+            CONF_HEATER: "climate.tent_heater",
+            CONF_COOLER: "fan.tent_ac",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+    )
+    entry = done.get("result")
+    assert entry is not None
+
+    opt_menu = await hass.config_entries.options.async_init(entry.entry_id)
+    opt_aux = await hass.config_entries.options.async_configure(
+        str(opt_menu.get("flow_id")),
+        {"next_step_id": "auxiliary_sensors"},
+    )
+    await hass.config_entries.options.async_configure(
+        str(opt_aux.get("flow_id")),
+        {
+            CONF_TENT_DOOR_SENSOR: "binary_sensor.tent_door",
+            CONF_LEAK_SENSOR: "binary_sensor.tent_leak",
+            CONF_PPFD_SENSOR: "sensor.canopy_ppfd",
+            CONF_CO2_SENSOR: "sensor.tent_co2",
+            CONF_OUTDOOR_WEATHER_ENTITY: "weather.home",
+            SECTION_POWER_AND_LUX: {
+                CONF_POWER_SENSOR: "sensor.led_power",
+            },
+        },
+    )
+    await hass.async_block_till_done()
+    return entry
+
+
+async def create_growbox_entry(
+    hass: HomeAssistant,
+    name: str = "Flower Tent",
+) -> ConfigEntry[object]:
+    """Create a minimal growbox config entry via the 3-step config flow."""
+    s1 = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    fid = str(s1.get("flow_id"))
+    await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_NAME: name,
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_flower",
+            CONF_PHASE_DAY: 10,
+        },
+    )
+    await hass.config_entries.flow.async_configure(
+        fid,
+        {
+            CONF_GROW_LIGHT: "light.led",
+            CONF_LIGHTS_ON_TIME: "20:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: ["fan.clip"],
+        },
+    )
+    done = await hass.config_entries.flow.async_configure(
+        fid,
+        {CONF_OPERATING_MODE: "autopilot"},
+    )
+    entry = done.get("result")
+    assert entry is not None
     return entry

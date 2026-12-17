@@ -105,7 +105,7 @@ Bezug: [QA.md #5](../QA.md#5-konfigurierbare-lung-room-schwellwerte-z-b-schlafzi
   - Kein `req_heat`, sobald der Lung Room `>= max_room_temp_c` ist; Heiz-Zieltemperatur nach oben auf `max_room_temp_c` begrenzen.
   - Echten `P1`-Schimmelschutz (`room_mold_breach`) gemäß `P0`–`P4`-Hierarchie übergeordnet halten.
 - [x] In [`engine/arbiter.py`](../../../../custom_components/kraut_control/engine/arbiter.py) bei mehreren Zelten im selben Lung Room konservativ arbitrieren (engstes gemeinsames Komfortband).
-- [x] Umfassende Engine- & Flow-Tests ([`test_engine_lung_room.py`](../../../../tests/components/kraut_control/test_engine_lung_room.py), [`test_flows.py`](../../../../tests/components/kraut_control/test_flows.py)) sowie Doku in [`docs/SETUP.md`](../../../../docs/SETUP.md) und [`docs/PHASES_AND_VPD.md`](../../../../docs/PHASES_AND_VPD.md) ergänzen.
+- [x] Umfassende Engine- & Flow-Tests ([`test_engine_lung_room.py`](../../../../tests/components/kraut_control/test_engine_lung_room.py), [`test_subentry_flow.py`](../../../../tests/components/kraut_control/test_subentry_flow.py)) sowie Doku in [`docs/SETUP.md`](../../../../docs/SETUP.md) und [`docs/PHASES_AND_VPD.md`](../../../../docs/PHASES_AND_VPD.md) ergänzen.
 
 ---
 
@@ -147,7 +147,7 @@ Bezug: [QA.md #7](../QA.md#7-im-field-guide-stehen-die-phasen-zielwerte-doppelt-
 Bezug: [QA.md #8](../QA.md#8-kann-jemand-mit-wenig-bis-keiner-ahnung-von-ha-und-growen-krautcontrol-installierennutzen--oder-sollten-wir-nachbessern)
 
 - **Aufwand:** `S` für Doku-, Übersetzungs- und Phasen-Tipp-Verbesserungen · `M` inkl. Umbau von Setup-Schritt 2 (`Erweitert`-Sektion) und ggf. Default-Modus-Überarbeitung (inkl. 10 Übersetzungen & Flow-Tests).
-- **Risiko:** `Niedrig`–`Mittel` — Doku- & Text-Verbesserungen sind risikolos. Bei Änderungen am `ConfigFlow` (eingeklappte `section` in Schritt 2 oder Änderung des Default-`operating_mode`) müssen `reconfigure`, alle Flow-Tests ([`test_flows.py`](../../../../tests/components/kraut_control/test_flows.py)) und das Demo-Screenshot-Skript ([`tools/capture_screenshots.py`](../../../../tools/capture_screenshots.py)) sauber mitgezogen werden.
+- **Risiko:** `Niedrig`–`Mittel` — Doku- & Text-Verbesserungen sind risikolos. Bei Änderungen am `ConfigFlow` (eingeklappte `section` in Schritt 2 oder Änderung des Default-`operating_mode`) müssen `reconfigure`, alle Flow-Tests ([`test_config_flow.py`](../../../../tests/components/kraut_control/test_config_flow.py), [`test_options_flow.py`](../../../../tests/components/kraut_control/test_options_flow.py), [`test_subentry_flow.py`](../../../../tests/components/kraut_control/test_subentry_flow.py)) und das Demo-Screenshot-Skript ([`tools/capture_screenshots.py`](../../../../tools/capture_screenshots.py)) sauber mitgezogen werden.
 
 ### Doings (#8)
 
