@@ -215,6 +215,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Services, Repairs, Blueprints, Logbook, Diagnostics & System Health Hardening (`R7` Review — Milestone 2):**
+  - Hardened `IrrigationLockoutRepairFlow` to catch `ServiceValidationError`
+    from `async_clear_zone_lockout` and render a localized form error
+    (`lockout_condition_active`) instead of crashing when a leak or
+    empty-reservoir sensor is still active, and aligned the unloaded fallback
+    to enforce the same live leak/reservoir guard and reset
+    `daily_runtime_seconds` when clearing `LOCKED_DAILY_CAP`.
+  - Fixed `blueprints/automation/kraut_control/ai_grow_check.yaml` Jinja2
+    default filters (`default('', true)`) so cleared (`null`/`None`)
+    `ai_task_entity` or `custom_focus` blueprint inputs no longer serialize as
+    literal `"None"` (causing `analyze_growbox` validation failures or
+    polluted AI prompts), and trimmed template whitespace in
+    `critical_safety_alerts.yaml`.
+  - Extended `sync_coordinator_repairs` (`XB-03`) to detect AC Infinity UIS
+    autonomous mode conflicts on grow lights wrapped in
+    `SwitchedDimmerAdapter`, hardened `AcInfinityConflictRepairFlow` so missing
+    `mode_entity_id`, unavailable `select.select_option`, `TimeoutError`, or
+    `ServiceNotFound` surface `mode_switch_failed` instead of silently closing
+    the repair, and hardened `RebindMissingEntityRepairFlow` (fixed latent
+    `KeyError` in `_resolve_allowed_domains`, added server-side
+    domain/entity/self-replacement validation `invalid_replacement_entity`,
+    protected sibling required Lung-Room sensors on unbind, and cleared
+    sibling `missing_entity_*` issues during shared-room sync).
+  - Redacted `payload["runtime"]` in `diagnostics.py` (adding `export_path`,
+    `notes`, and journal `text` to `TO_REDACT` so absolute server paths and
+    private grower notes never leak in shared diagnostics bundles) and made
+    `_json_safe` resilient to sets/frozensets and non-finite floats.
+  - Hardened `services.py` schemas and handlers: rejected boolean values in
+    integer/float fields (`phase_day`, `plant_count`, `dry_yield_grams`,
+    `duration_minutes`), enforced `ai_task.*` domain validation both in the
+    schema and on stored options (`invalid_ai_task_entity`), used
+    `dark_period_snapshot_blocked` for non-flowering dark-period camera
+    attachments in `analyze_growbox`, and returned the lock-consistent
+    `resolved_run_id` directly from `async_add_journal_entry`.
+  - Prevented Logbook Activity-card spam during continuous `P1` slewing
+    (such as `thermal_light_dimming` ±2 %/tick) by keeping `P0`, on/off edges,
+    and every `reason_key` entry immediate while applying the 10 % delta
+    threshold to repeated same-reason `P1` adjustments.
+  - Included growbox `P0` emergencies (`emergency_leak_lockout`,
+    `emergency_thermal_cutoff`) in `system_health.py` `active_safety_lockouts`
+    and added `drying_equilibrium_ready` (`DryingEquilibriumCondition`) to
+    `condition.py` / `conditions.yaml` for trigger/condition parity.
 - **Home Assistant Entity Platforms, Safety Guards & Recorder Hygiene (`R6` Review):**
   - Enforced strict user-action safety guards across coordinator buttons:
     refused `Water Now` in read-only `Advisor` mode, unknown zones, latched

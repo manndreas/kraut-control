@@ -1670,6 +1670,18 @@
           "name": "Mindestens für"
         }
       }
+    },
+    "drying_equilibrium_ready": {
+      "name": "Trocknungs-Gleichgewicht erreicht",
+      "description": "Prüft, ob ein Trockenzelt aktuell über 24 Stunden stabil im Einmachglas-Zielbereich liegt.",
+      "fields": {
+        "behavior": {
+          "name": "Bedingung erfüllt wenn"
+        },
+        "for": {
+          "name": "Mindestens für"
+        }
+      }
     }
   },
   "issues": {
@@ -1691,7 +1703,8 @@
           }
         },
         "error": {
-          "replacement_or_remove_required": "Bitte eine Ersatz-Entität auswählen oder das Entfernen für diese optionale Entität aktivieren."
+          "replacement_or_remove_required": "Bitte eine Ersatz-Entität auswählen oder das Entfernen für diese optionale Entität aktivieren.",
+          "invalid_replacement_entity": "Bitte eine andere, gültige Home-Assistant-Entität aus einer kompatiblen Domain auswählen."
         },
         "abort": {
           "entry_not_found": "Der Growbox-Konfigurationseintrag wurde nicht gefunden."
@@ -1732,6 +1745,9 @@
             "description": "Zone `{zone}` ist gesperrt ({reason}). Bitte Tropfer, Sitz des Bodenfeuchtesensors, Tankfüllstand und Zeltboden prüfen, bevor die Sperre aufgehoben wird."
           }
         },
+        "error": {
+          "lockout_condition_active": "Die Sperre kann nicht zurückgesetzt werden, solange der Leck- oder Leertank-Sensor noch aktiv ist. Physische Ursache zuerst beheben."
+        },
         "abort": {
           "entry_not_found": "Der Growbox-Konfigurationseintrag wurde nicht gefunden."
         }
@@ -1765,6 +1781,9 @@
     },
     "no_ai_task_configured": {
       "message": "Für Growbox {growbox} ist keine AI-Task-Entität in den Optionen konfiguriert und es wurde keine ai_task_entity übergeben."
+    },
+    "invalid_ai_task_entity": {
+      "message": "Die Entität {ai_entity} ist keine gültige ai_task.*-Entität."
     },
     "ai_task_unavailable": {
       "message": "Der Home-Assistant-Dienst ai_task.generate_data ist nicht verfügbar. Bitte zuerst eine AI-Task-Integration einrichten."
@@ -1824,7 +1843,7 @@
       "autopilot_growboxes": "Growboxen im Autopilot",
       "shared_lung_rooms": "Aktive Lung-Room-Arbiter",
       "configured_irrigation_zones": "Eingerichtete Bewässerungszonen",
-      "active_safety_lockouts": "Aktive Bewässerungssperren",
+      "active_safety_lockouts": "Aktive Sicherheitssperren",
       "degraded_sensor_zones": "Zonen mit eingeschränkter Sensorik"
     }
   }

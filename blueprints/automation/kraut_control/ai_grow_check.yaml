@@ -131,14 +131,14 @@ variables:
 actions:
   - if:
       - condition: template
-        value_template: "{{ (ai_task_entity | default('') | trim) != '' }}"
+        value_template: "{{ (ai_task_entity | default('', true) | trim) != '' }}"
     then:
       - action: kraut_control.analyze_growbox
         target:
           entity_id: "{{ growbox_entity }}"
         data:
-          ai_task_entity: "{{ ai_task_entity | trim }}"
-          focus: "{{ custom_focus | default('') | trim }}"
+          ai_task_entity: "{{ ai_task_entity | default('', true) | trim }}"
+          focus: "{{ custom_focus | default('', true) | trim }}"
           include_camera: "{{ include_camera }}"
           include_statistics: "{{ include_statistics }}"
         response_variable: ai_response
@@ -147,13 +147,13 @@ actions:
         target:
           entity_id: "{{ growbox_entity }}"
         data:
-          focus: "{{ custom_focus | default('') | trim }}"
+          focus: "{{ custom_focus | default('', true) | trim }}"
           include_camera: "{{ include_camera }}"
           include_statistics: "{{ include_statistics }}"
         response_variable: ai_response
 
   - variables:
-      ai_report: "{{ ai_response.analysis | default('No AI response returned.') }}"
+      ai_report: "{{ ai_response.analysis | default('No AI response returned.', true) }}"
 
   - if:
       - condition: template

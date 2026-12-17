@@ -1090,7 +1090,7 @@ async def test_delete_snapshot_and_streaming_zip_export(
         snap3 = await coord.async_capture_snapshot(slot_key="manual")
         assert snap1 is not None and snap2 is not None and snap3 is not None
         # Link snap1 to a journal entry
-        j_entry, _ = await coord.async_add_journal_entry(
+        j_entry, _, _ = await coord.async_add_journal_entry(
             text="Linked photo note",
             use_latest_snapshot=False,
         )
@@ -1532,7 +1532,7 @@ async def test_journal_category_only_edit_breeder_markdown_and_light_cycle_genet
     aware_dt = datetime(2026, 6, 10, 12, 0, tzinfo=UTC)
 
     # Update journal entry keeping text & timestamp unchanged (category-only edit)
-    live_entry, _ = await coord.async_add_journal_entry(text="Keep this text")
+    live_entry, _, _ = await coord.async_add_journal_entry(text="Keep this text")
     upd_same, _ = await coord.async_update_journal_entry(
         entry_id=live_entry.entry_id,
         category="ipm",

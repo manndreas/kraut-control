@@ -999,14 +999,6 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             slot_key=slot_key,
         )
 
-    def resolve_target_run_id(self, run_id: str | None) -> str:
-        """Return canonical run ID for ``run_id`` (active run or matching archived run)."""
-        req = run_id.strip() if isinstance(run_id, str) and run_id.strip() else None
-        if req is None or req.lower() in ("current", self.stored_state.current_run_id.lower()):
-            return self.stored_state.current_run_id
-        found = self._find_archived_run(req)
-        return found.run_id if found is not None else req
-
     async def async_add_journal_entry(
         self,
         *,
@@ -1016,7 +1008,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         use_latest_snapshot: bool = False,
         timestamp: datetime | str | None = None,
         run_id: str | None = None,
-    ) -> tuple[RunJournalEntry, str | None]:
+    ) -> tuple[RunJournalEntry, str | None, str]:
         """Record a dated grow-journal note with climate context (live or Recorder backfill)."""
         return await _async_add_journal_entry_impl(
             self,

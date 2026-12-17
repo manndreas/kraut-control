@@ -104,7 +104,7 @@ Für den Slice entsteht eine kompakte, durchnummerierte Finding-Liste (`R<n>-01`
 | **R4** | 2 | Integration Lifecycle, Coordinator (6 Module), Telemetrie & Lung-Room Runtime | ~4.625 | Hoch | Erledigt | 9/9 umgesetzt (`R4-01`–`R4-09`; schließt `XB-01`, `XB-02` & `R4`-Teil von `XB-03`) |
 | **R5** | 2 | Config-/Options-/Subentry-Flows, `Store` & Migrationen | ~4.290 | Mittel | Erledigt | 9/9 umgesetzt (`R5-01`–`R5-09`) |
 | **R6** | 2 | HA Entity-Plattformen (7 Plattformen) & Recorder-Hygiene | ~2.500 | Mittel | Erledigt | 9/9 umgesetzt (`R6-01`–`R6-09`) |
-| **R7** | 2 | Services, Trigger/Conditions, Blueprints, Repairs, Logbook & Diagnostics | ~3.820 | Mittel | Offen | — |
+| **R7** | 2 | Services, Trigger/Conditions, Blueprints, Repairs, Logbook & Diagnostics | ~3.820 | Mittel | Erledigt | 9/9 umgesetzt (`R7-01`–`R7-09`; schließt `R7`-Teil von `XB-03`; **Meilenstein 2 erreicht**) |
 | **R8** | 3 | Run-Lifecycle, Grow-Journal, Kamera/Media & ZIP-Export (inkl. Security) | ~3.830 | Mittel–Hoch | Offen | — |
 | **R9** | 3 | AI Grow Check (`ai_advisor`), Setup-Advisor & Field-Guide-Backend | ~2.310 | Mittel | Offen | — |
 | **R10** | 3 | Python-Dashboard-Generator, Cockpit-Widgets, WS-API, `schemas` & `subscriptions` | ~6.485 | Mittel–Hoch | Offen | — |
@@ -344,7 +344,7 @@ Findings, die mehrere Slices gleichzeitig betreffen (z. B. ein gemeinsames Refac
 | :---: | :---: | --- | --- | :---: | :---: |
 | `XB-01` | `R1-01` | Im Coordinator `stored_state.inspection_light_until` sofort auf `None` zurücksetzen, sobald `dark_period_light_leak_guard` das Inspektionslicht beim Eintritt in die Dunkelphase abbricht (ergänzt den sofortigen Engine-Cutoff im Standby). | `R1`, `R4` | `P1` | Erledigt (`R4-02`) |
 | `XB-02` | `R2` | In `coordinator/irrigation.py` (`rollover_daily_budget_if_needed`) prüfen, ob `LOCKED_DAILY_CAP` beim lokalen Mitternachts-Rollover bewusst gelatcht bleiben soll (manuelle Sicherheitsbestätigung) oder explizit dokumentiert/behandelt werden muss. | `R2`, `R4` | `P2` | Erledigt (`R4-03`: bleibt gelatcht + Clear Lockout setzt Tagesbudget gezielt zurück) |
-| `XB-03` | `R3-09` | Telemetrie (`coordinator/telemetry.py`), Repairs (`repairs.py`) und Cockpit-Widgets (`frontend/widgets/{actuators,nav}.py`) prüfen aktuell `isinstance(adapter, AcInfinityUisAdapter)` statt auch `SwitchedDimmerAdapter` (mit innerem UIS-Dimmer über `has_controller_mode_conflict()` / `mode_entity_id`) zu berücksichtigen. | `R3`, `R4`, `R7`, `R10` | `P2` | Teilweise erledigt (`R4-08`: Telemetrie erledigt; offen für `R7`/`R10`) |
+| `XB-03` | `R3-09` | Telemetrie (`coordinator/telemetry.py`), Repairs (`repairs.py`) und Cockpit-Widgets (`frontend/widgets/{actuators,nav}.py`) prüfen aktuell `isinstance(adapter, AcInfinityUisAdapter)` statt auch `SwitchedDimmerAdapter` (mit innerem UIS-Dimmer über `has_controller_mode_conflict()` / `mode_entity_id`) zu berücksichtigen. | `R3`, `R4`, `R7`, `R10` | `P2` | Teilweise erledigt (`R4-08` & `R7-03`: Telemetrie & Repairs erledigt; offen nur noch für `R10`) |
 
 ---
 

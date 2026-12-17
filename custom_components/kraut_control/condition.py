@@ -7,6 +7,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.condition import Condition, EntityStateConditionBase
 
 from .automation import (
+    ANY_BINARY_SENSOR_SPECS,
     PROBLEM_DOMAIN_SPECS,
     filter_kraut_binary_entities,
 )
@@ -87,12 +88,28 @@ class CuringBurpNeededCondition(EntityStateConditionBase):
         )
 
 
+class DryingEquilibriumCondition(EntityStateConditionBase):
+    """Check whether a drying tent currently reports 24h steady-state jar readiness."""
+
+    _domain_specs = ANY_BINARY_SENSOR_SPECS
+    _states = {STATE_ON}
+    _primary_entities_only = False
+
+    def entity_filter(self, entities: set[str]) -> set[str]:
+        return filter_kraut_binary_entities(
+            self._hass,
+            super().entity_filter(entities),
+            unique_id_suffix="_drying_equilibrium_ready",
+        )
+
+
 CONDITIONS: dict[str, type[Condition]] = {
     "condensation_risk": CondensationRiskCondition,
     "dark_period_light_leak": DarkPeriodLightLeakCondition,
     "device_fault": DeviceFaultCondition,
     "irrigation_lockout": IrrigationLockoutCondition,
     "curing_burp_needed": CuringBurpNeededCondition,
+    "drying_equilibrium_ready": DryingEquilibriumCondition,
 }
 
 

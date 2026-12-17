@@ -1301,3 +1301,169 @@ async def test_ai_grow_check_blueprint_schema_validation(
     )
     validated = BLUEPRINT_SCHEMA(bp_raw)
     assert validated["blueprint"]["domain"] == "automation"
+
+
+async def test_r7_ai_blueprint_execution_and_service_validation_hardening(
+    hass: HomeAssistant,
+    tmp_path: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify R7-02 ai_grow_check blueprint null-input execution & R7-07 service validation."""
+    import probatio as vol
+    from homeassistant.setup import async_setup_component
+
+    from custom_components.kraut_control.const import (
+        CONF_AI_TASK_ENTITY,
+        SERVICE_ANALYZE_GROWBOX,
+        SERVICE_FINISH_RUN,
+        SERVICE_SET_ACTUATOR_EXCLUSION,
+    )
+
+    monkeypatch.setattr(hass.config, "config_dir", str(tmp_path))
+    bp_rel = "kraut_control/ai_grow_check.yaml"
+    await hass.async_add_executor_job(
+        _install_blueprint_for_test,
+        hass.config.config_dir,
+        bp_rel,
+    )
+
+    tent = await create_tent(hass, "AI BP Tent")
+    hass.config_entries.async_update_entry(
+        tent,
+        options={**tent.options, CONF_AI_TASK_ENTITY: "ai_task.grow_ollama"},
+    )
+    await hass.async_block_till_done()
+
+    ai_calls: list[dict[str, Any]] = []
+    persistent_calls: list[dict[str, Any]] = []
+
+    async def _fake_ai_generate(call: Any) -> dict[str, Any]:
+        ai_calls.append(dict(call.data))
+        return {"data": "Canopy looks healthy."}
+
+    async def _on_persistent(call: Any) -> None:
+        persistent_calls.append(dict(call.data))
+
+    hass.services.async_register(
+        "ai_task",
+        "generate_data",
+        _fake_ai_generate,
+        supports_response=hass.services.supports_response(DOMAIN, SERVICE_ANALYZE_GROWBOX),
+    )
+    hass.services.async_register("persistent_notification", "create", _on_persistent)
+
+    # R7-02: null ai_task_entity & null custom_focus must NOT serialize as literal "None"
+    assert await async_setup_component(
+        hass,
+        "automation",
+        {
+            "automation": [
+                {
+                    "alias": "AI Grow Check Null Inputs",
+                    "use_blueprint": {
+                        "path": bp_rel,
+                        "input": {
+                            "growbox_entity": "sensor.ai_bp_tent_controller_status",
+                            "ai_task_entity": None,
+                            "custom_focus": None,
+                            "include_camera": False,
+                            "include_statistics": False,
+                            "create_persistent_notification": True,
+                        },
+                    },
+                }
+            ]
+        },
+    )
+    await hass.async_block_till_done()
+    await hass.services.async_call(
+        "automation",
+        "trigger",
+        {"entity_id": "automation.ai_grow_check_null_inputs", "skip_condition": True},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+
+    assert len(ai_calls) == 1
+    assert ai_calls[0]["entity_id"] == "ai_task.grow_ollama"
+    assert "<user_question>\nNone" not in ai_calls[0]["instructions"]
+    assert len(persistent_calls) == 1
+    assert persistent_calls[0]["message"] == "Canopy looks healthy."
+
+    # R7-07 (a): bool rejected for integer/float service fields
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_SET_PHASE_DAY,
+            {ATTR_ENTITY_ID: "sensor.ai_bp_tent_controller_status", "phase_day": True},
+            blocking=True,
+        )
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_FINISH_RUN,
+            {ATTR_ENTITY_ID: "sensor.ai_bp_tent_controller_status", "dry_yield_grams": True},
+            blocking=True,
+        )
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_SET_ACTUATOR_EXCLUSION,
+            {
+                ATTR_ENTITY_ID: "sensor.ai_bp_tent_controller_status",
+                "actuator_entity_id": "light.led",
+                "duration_minutes": True,
+            },
+            blocking=True,
+        )
+
+    # R7-07 (b): non-ai_task entity rejected both at schema level and from options
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_ANALYZE_GROWBOX,
+            {
+                ATTR_ENTITY_ID: "sensor.ai_bp_tent_controller_status",
+                "ai_task_entity": "sensor.not_ai_task",
+            },
+            blocking=True,
+            return_response=True,
+        )
+    hass.config_entries.async_update_entry(
+        tent,
+        options={**tent.options, CONF_AI_TASK_ENTITY: "sensor.bad_opt"},
+    )
+    await hass.async_block_till_done()
+    with pytest.raises(ServiceValidationError) as bad_ai_err:
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_ANALYZE_GROWBOX,
+            {ATTR_ENTITY_ID: "sensor.ai_bp_tent_controller_status"},
+            blocking=True,
+            return_response=True,
+        )
+    assert bad_ai_err.value.translation_key == "invalid_ai_task_entity"
+
+    # R7-07 (c): media-source://camera/ during non-flowering dark period uses non-flowering error key
+    hass.config_entries.async_update_entry(
+        tent,
+        options={**tent.options, CONF_AI_TASK_ENTITY: "ai_task.grow_ollama"},
+    )
+    await hass.async_block_till_done()
+    coord = tent.runtime_data.coordinator
+    await coord.async_select_phase_option("early_veg")
+    monkeypatch.setattr(coord, "is_currently_lights_on", lambda: False)
+    with pytest.raises(ServiceValidationError) as dark_err:
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_ANALYZE_GROWBOX,
+            {
+                ATTR_ENTITY_ID: "sensor.ai_bp_tent_controller_status",
+                "include_camera": False,
+                "include_statistics": False,
+                "attachments": [{"media_content_id": "media-source://camera/camera.tent"}],
+            },
+            blocking=True,
+            return_response=True,
+        )
+    assert dark_err.value.translation_key == "dark_period_snapshot_blocked"

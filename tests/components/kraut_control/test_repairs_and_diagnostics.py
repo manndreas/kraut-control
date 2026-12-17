@@ -20,6 +20,7 @@ from custom_components.kraut_control.condition import (
     CondensationRiskCondition,
     CuringBurpNeededCondition,
     DeviceFaultCondition,
+    DryingEquilibriumCondition,
     IrrigationLockoutCondition,
     async_get_conditions,
 )
@@ -308,6 +309,7 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
         "device_fault",
         "irrigation_lockout",
         "curing_burp_needed",
+        "drying_equilibrium_ready",
     }
 
     all_entity_ids = {s.entity_id for s in hass.states.async_all()}
@@ -327,6 +329,7 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
         DeviceFaultCondition,
         IrrigationLockoutCondition,
         CuringBurpNeededCondition,
+        DryingEquilibriumCondition,
     ):
         cond = cond_cls(hass, ConditionConfig(target=target, options={"behavior": "any"}))
         assert len(cond.entity_filter(all_entity_ids)) >= 1
@@ -864,3 +867,309 @@ async def test_repairs_cross_domain_rebind_optional_unbind_errors_and_localizati
     assert reloaded.irrigation_zones["sub_irr"].locked_status is None
     assert reloaded.irrigation_zones["sub_irr"].daily_runtime_seconds == 90.0
     assert _localize_lockout_reason("en", "unknown_reason") == "unknown_reason"
+
+
+async def test_r7_repairs_diagnostics_health_and_drying_condition(
+    hass: HomeAssistant,
+) -> None:
+    """Verify R7 fixes across repairs, XB-03 UIS switched dimmer, diagnostics, health, & conditions."""
+    from homeassistant.data_entry_flow import FlowResultType
+    from homeassistant.helpers.condition import async_from_config as async_cond_from_config
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.adapters import (
+        AcInfinityUisAdapter,
+        SwitchedDimmerAdapter,
+    )
+    from custom_components.kraut_control.const import (
+        CONF_LEAK_SENSOR,
+        CONF_RESERVOIR_EMPTY_SENSOR,
+    )
+    from custom_components.kraut_control.diagnostics import _json_safe
+    from custom_components.kraut_control.engine import (
+        ActuatorRole,
+        IrrigationZonePersistentState,
+        IrrigationZoneStatus,
+    )
+    from custom_components.kraut_control.repairs import (
+        CONF_REMOVE_ENTITY,
+        _can_unbind_entity,
+        _resolve_allowed_domains,
+        sync_coordinator_repairs,
+    )
+    from custom_components.kraut_control.store import (
+        KrautControlStore,
+        LastRunSummary,
+        RunJournalEntry,
+    )
+
+    # 1) R7-05: _resolve_allowed_domains ignores unknown keys without KeyError
+    unknown_key_entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Unknown Key Tent",
+        data={
+            "custom_extra_field": "sensor.shared_x",
+            CONF_TEMP_SENSORS: ["sensor.shared_x"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h_u"],
+        },
+        options={CONF_LEAK_SENSOR: "binary_sensor.u_leak"},
+        subentries_data=[
+            {
+                "subentry_id": "sub_lr_a",
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Shared Guard Room",
+                "unique_id": "lung_room:shared_guard_room",
+                "data": {
+                    CONF_ROOM_NAME: "Shared Guard Room",
+                    CONF_ROOM_TEMP_SENSORS: ["sensor.rt_shared", "sensor.rt_backup"],
+                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rh_shared"],
+                },
+            },
+            {
+                "subentry_id": "sub_irr_u",
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Unloaded Zone",
+                "unique_id": "irrigation_zone:unloaded_zone",
+                "data": {
+                    CONF_ZONE_NAME: "Unloaded Zone",
+                    CONF_IRRIGATION_ACTUATOR: "switch.u_pump",
+                    CONF_RESERVOIR_EMPTY_SENSOR: "binary_sensor.u_empty",
+                },
+            },
+        ],
+    )
+    unknown_key_entry.add_to_hass(hass)
+    sibling_guard = MockConfigEntry(
+        domain=DOMAIN,
+        title="Sibling Guard Tent",
+        data={
+            CONF_NAME: "Sibling Guard Tent",
+            CONF_TEMP_SENSORS: ["sensor.t_s"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h_s"],
+        },
+        subentries_data=[
+            {
+                "subentry_id": "sub_lr_b",
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Shared Guard Room",
+                "unique_id": "lung_room:shared_guard_room",
+                "data": {
+                    CONF_ROOM_NAME: "Shared Guard Room",
+                    CONF_ROOM_TEMP_SENSORS: ["sensor.rt_shared"],
+                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rh_shared"],
+                },
+            }
+        ],
+    )
+    sibling_guard.add_to_hass(hass)
+
+    assert _resolve_allowed_domains(unknown_key_entry, "sensor.shared_x") == ["sensor"]
+    # Sibling only has sensor.rt_shared -> cannot unbind even though primary has two temp sensors!
+    assert _can_unbind_entity(unknown_key_entry, "sensor.rt_shared", hass=hass) is False
+
+    # RebindMissingEntityRepairFlow rejects invalid/wrong-domain/self replacements and clears sibling issue
+    issue_reg = ir.async_get(hass)
+    sib_issue_id = f"{ISSUE_MISSING_ENTITY_PREFIX}{sibling_guard.entry_id}_sensor.rt_shared"
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        sib_issue_id,
+        is_fixable=True,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="missing_source_entity",
+        translation_placeholders={"growbox": "Sibling Guard Tent", "entity_id": "sensor.rt_shared"},
+    )
+    rebind_flow = RebindMissingEntityRepairFlow(
+        {"entry_id": unknown_key_entry.entry_id, "missing_entity_id": "sensor.rt_shared"}
+    )
+    rebind_flow.hass = hass
+    bad_dom = await rebind_flow.async_step_init({CONF_REPLACEMENT_ENTITY: "light.wrong"})
+    assert bad_dom.get("errors") == {CONF_REPLACEMENT_ENTITY: "invalid_replacement_entity"}
+    bad_self = await rebind_flow.async_step_init({CONF_REPLACEMENT_ENTITY: "sensor.rt_shared"})
+    assert bad_self.get("errors") == {CONF_REPLACEMENT_ENTITY: "invalid_replacement_entity"}
+    bad_fmt = await rebind_flow.async_step_init({CONF_REPLACEMENT_ENTITY: "not_valid"})
+    assert bad_fmt.get("errors") == {CONF_REPLACEMENT_ENTITY: "invalid_replacement_entity"}
+    ok_rebind = await rebind_flow.async_step_init({CONF_REPLACEMENT_ENTITY: "sensor.rt_new"})
+    assert ok_rebind.get("type") is FlowResultType.CREATE_ENTRY
+    assert issue_reg.async_get_issue(DOMAIN, sib_issue_id) is None
+
+    # 2) R7-04: AcInfinityConflictRepairFlow rejects missing mode_entity_id, missing service, & TimeoutError
+    f_no_mode = AcInfinityConflictRepairFlow({"entry_id": unknown_key_entry.entry_id})
+    f_no_mode.hass = hass
+    res_no_mode = await f_no_mode.async_step_init({})
+    assert res_no_mode.get("type") is FlowResultType.FORM
+    assert res_no_mode.get("errors") == {"base": "mode_switch_failed"}
+
+    f_no_srv = AcInfinityConflictRepairFlow(
+        {"entry_id": unknown_key_entry.entry_id, "mode_entity_id": "select.uis_m"}
+    )
+    f_no_srv.hass = hass
+    res_no_srv = await f_no_srv.async_step_init({})
+    assert res_no_srv.get("errors") == {"base": "mode_switch_failed"}
+
+    async def _timeout_select(_call: Any) -> None:
+        raise TimeoutError("controller timeout")
+
+    hass.services.async_register("select", "select_option", _timeout_select)
+    res_timeout = await f_no_srv.async_step_init({})
+    assert res_timeout.get("errors") == {"base": "mode_switch_failed"}
+
+    # 3) R7-01: Unloaded IrrigationLockoutRepairFlow blocks active leak/empty tank & resets daily cap
+    u_store = KrautControlStore(hass, unknown_key_entry.entry_id)
+    u_state = await u_store.async_load()
+    u_state.irrigation_zones["sub_irr_u"] = IrrigationZonePersistentState(
+        daily_runtime_seconds=120.0,
+        locked_status=IrrigationZoneStatus.LOCKED_LEAK,
+    )
+    await u_store.async_save(u_state)
+    hass.states.async_set("binary_sensor.u_leak", "on")
+    f_u_lock = IrrigationLockoutRepairFlow(
+        {"entry_id": unknown_key_entry.entry_id, "zone_id": "sub_irr_u"}
+    )
+    f_u_lock.hass = hass
+    res_leak = await f_u_lock.async_step_init({})
+    assert res_leak.get("type") is FlowResultType.FORM
+    assert res_leak.get("errors") == {"base": "lockout_condition_active"}
+
+    u_state.irrigation_zones["sub_irr_u"] = IrrigationZonePersistentState(
+        daily_runtime_seconds=120.0,
+        locked_status=IrrigationZoneStatus.LOCKED_EMPTY_RESERVOIR,
+    )
+    await u_store.async_save(u_state)
+    hass.states.async_set("binary_sensor.u_leak", "off")
+    hass.states.async_set("binary_sensor.u_empty", "on")
+    res_empty = await f_u_lock.async_step_init({})
+    assert res_empty.get("errors") == {"base": "lockout_condition_active"}
+
+    # Daily-cap lockout resets daily_runtime_seconds to 0.0 even when unloaded
+    u_state.irrigation_zones["sub_irr_u"] = IrrigationZonePersistentState(
+        daily_runtime_seconds=180.0,
+        locked_status=IrrigationZoneStatus.LOCKED_DAILY_CAP,
+    )
+    await u_store.async_save(u_state)
+    hass.states.async_set("binary_sensor.u_empty", "off")
+    res_cap = await f_u_lock.async_step_init({})
+    assert res_cap.get("type") is FlowResultType.CREATE_ENTRY
+    reloaded_u = await u_store.async_load()
+    assert reloaded_u.irrigation_zones["sub_irr_u"].locked_status is None
+    assert reloaded_u.irrigation_zones["sub_irr_u"].daily_runtime_seconds == 0.0
+
+    # 4) Loaded tent: R7-01 loaded lockout form error, R7-03 (XB-03) SwitchedDimmer UIS repair,
+    #    R7-06 diagnostics runtime redaction + _json_safe, R7-09 P0 health & DryingEquilibriumCondition
+    hass.states.async_set("binary_sensor.leak", "off")
+    hass.states.async_set("valve.r7_z1", "closed", {"supported_features": 0})
+    hass.states.async_set("sensor.r7_vwc", "45.0")
+    tent = await create_tent(hass, "R7 Tent")
+    irr_init = await hass.config_entries.subentries.async_init(
+        (tent.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(irr_init.get("flow_id")),
+        {
+            CONF_ZONE_NAME: "R7 Zone",
+            CONF_IRRIGATION_ACTUATOR: "valve.r7_z1",
+            CONF_SUBSTRATE_TYPE: "coco_rockwool",
+            CONF_IRRIGATION_MODE: IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+            CONF_SOIL_MOISTURE_SENSOR: "sensor.r7_vwc",
+            SECTION_IRRIGATION_SCHEDULE: {
+                CONF_INTERVAL_HOURS: 24,
+                CONF_PULSE_SECONDS: 12,
+                CONF_MAX_PULSE_WATCHDOG_SECONDS: 45,
+                CONF_DAILY_MAX_SECONDS: 180,
+            },
+        },
+    )
+    await hass.async_block_till_done()
+
+    coord = tent.runtime_data.coordinator
+    tent.runtime_data.startup_grace._started_monotonic = -1000.0
+    await coord.async_refresh()
+
+    # R7-03 (XB-03): SwitchedDimmerAdapter wrapping AcInfinityUisAdapter creates UIS conflict repair
+    hass.states.async_set("switch.r7_led_relay", "on")
+    hass.states.async_set("number.r7_led_uis", "6", {"min": 0, "max": 10})
+    hass.states.async_set("select.r7_led_mode", "Auto", {"options": ["Off", "On", "Auto"]})
+    inner_uis = AcInfinityUisAdapter(
+        hass,
+        actuator_id="number.r7_led_uis",
+        role=ActuatorRole.GROW_LIGHT,
+        speed_number_entity_id="number.r7_led_uis",
+        mode_select_entity_id="select.r7_led_mode",
+    )
+    coord.adapters["number.r7_led_uis"] = SwitchedDimmerAdapter(
+        hass,
+        actuator_id="number.r7_led_uis",
+        role=ActuatorRole.GROW_LIGHT,
+        power_switch_entity_id="switch.r7_led_relay",
+        dimmer_adapter=inner_uis,
+        override_tracker=coord.override_tracker,
+    )
+    sync_coordinator_repairs(coord, coord.data)
+    uis_dim_issue = f"{ISSUE_UIS_CONFLICT_PREFIX}{tent.entry_id}_number.r7_led_uis"
+    assert issue_reg.async_get_issue(DOMAIN, uis_dim_issue) is not None
+
+    # R7-01 loaded path + R7-09 system_health P0 lockout reporting
+    hass.states.async_set("binary_sensor.leak", "on")
+    await coord.async_refresh()
+    irr_sub = coord.irrigation_zone_subentries[0]
+    f_loaded_lock = IrrigationLockoutRepairFlow(
+        {"entry_id": tent.entry_id, "zone_id": irr_sub.subentry_id}
+    )
+    f_loaded_lock.hass = hass
+    res_loaded_blocked = await f_loaded_lock.async_step_init({})
+    assert res_loaded_blocked.get("type") is FlowResultType.FORM
+    assert res_loaded_blocked.get("errors") == {"base": "lockout_condition_active"}
+
+    health = await system_health_info(hass)
+    assert "R7 Tent (emergency_leak_lockout)" in health["active_safety_lockouts"]
+
+    # R7-06: diagnostics redacts export_path, notes, and journal text inside runtime
+    now_utc = datetime.now(tz=UTC)
+    coord.stored_state.current_run_journal.append(
+        RunJournalEntry(
+            entry_id="j1",
+            timestamp_utc=now_utc,
+            run_day=5,
+            phase="early_flower",
+            phase_day=5,
+            category="note",
+            text="Secret private grower note",
+        )
+    )
+    coord.stored_state.append_archived_run(
+        LastRunSummary(
+            finished_at=now_utc,
+            total_days=60,
+            flower_days=40,
+            total_energy_kwh=95.0,
+            notes="Private harvest comment",
+            export_path="/Users/secret/config/kraut_control_exports/report.md",
+        )
+    )
+    diag = await async_get_config_entry_diagnostics(hass, tent)
+    rt_state = diag["runtime"]["stored_state"]
+    assert rt_state["current_run_journal"][0]["text"] == REDACTED
+    assert rt_state["last_run_summary"]["notes"] == REDACTED
+    assert rt_state["last_run_summary"]["export_path"] == REDACTED
+    assert _json_safe({"vals": frozenset({"b", "a"}), "nan": float("nan")}) == {
+        "vals": ["a", "b"],
+        "nan": None,
+    }
+
+    # R7-09: DryingEquilibriumCondition live evaluation via async_cond_from_config
+    dev_reg = dr.async_get(hass)
+    tent_dev = dev_reg.async_get_device_by_identifier((DOMAIN, tent.entry_id), tent.entry_id)
+    assert tent_dev is not None
+    dry_cond = await async_cond_from_config(
+        hass,
+        {
+            "condition": f"{DOMAIN}.drying_equilibrium_ready",
+            "target": {"device_id": tent_dev.id},
+            "options": {"behavior": "any"},
+        },
+    )
+    assert dry_cond(hass) is False
+    hass.states.async_set("binary_sensor.r7_tent_drying_equilibrium_reached", "on")
+    assert dry_cond(hass) is True
+    assert CONF_REMOVE_ENTITY == "remove_entity"

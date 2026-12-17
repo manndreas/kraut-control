@@ -91,13 +91,63 @@ def test_activity_debouncer_continuous_ramps_and_binary() -> None:
     # Reason-key change logs immediately even with identical level
     assert deb.should_log_command(_cmd(level_pct=50.0, reason_key="pre_dark_purge")) is True
 
-    # P1 safety command always logs immediately
+    # P1 safety command logs immediately on entry, then debounces tiny same-reason steps (<10%)
     assert (
         deb.should_log_command(
             _cmd(
                 level_pct=52.0,
                 priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
                 reason_key="mold_guard_purge",
+            )
+        )
+        is True
+    )
+    assert (
+        deb.should_log_command(
+            _cmd(
+                actuator_id="light.dim",
+                role=ActuatorRole.GROW_LIGHT,
+                level_pct=98.0,
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                reason_key="thermal_light_dimming",
+            )
+        )
+        is True
+    )
+    assert (
+        deb.should_log_command(
+            _cmd(
+                actuator_id="light.dim",
+                role=ActuatorRole.GROW_LIGHT,
+                level_pct=96.0,
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                reason_key="thermal_light_dimming",
+            )
+        )
+        is False
+    )
+    assert (
+        deb.should_log_command(
+            _cmd(
+                actuator_id="light.dim",
+                role=ActuatorRole.GROW_LIGHT,
+                level_pct=88.0,
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                reason_key="thermal_light_dimming",
+            )
+        )
+        is True
+    )
+    # P0 emergency cutoff always logs immediately
+    assert (
+        deb.should_log_command(
+            _cmd(
+                actuator_id="light.dim",
+                role=ActuatorRole.GROW_LIGHT,
+                turn_on=False,
+                level_pct=0.0,
+                priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+                reason_key="emergency_thermal_cutoff",
             )
         )
         is True

@@ -123,6 +123,21 @@ ATTR_PLANT_COUNT: Final = CONF_PLANT_COUNT
 ATTR_SUBSTRATE_NOTE: Final = CONF_SUBSTRATE_NOTE
 ATTR_DRY_YIELD_GRAMS: Final = CONF_DRY_YIELD_GRAMS
 
+
+def _strict_int(value: Any) -> int:
+    """Coerce non-boolean numeric values to ``int``."""
+    if isinstance(value, bool):
+        raise vol.Invalid("Boolean value is not a valid integer")
+    return int(vol.Coerce(int)(value))
+
+
+def _strict_float(value: Any) -> float:
+    """Coerce non-boolean numeric values to ``float``."""
+    if isinstance(value, bool):
+        raise vol.Invalid("Boolean value is not a valid number")
+    return float(vol.Coerce(float)(value))
+
+
 _AI_ATTACHMENT_SCHEMA: Final = vol.Schema(
     {
         vol.Required("media_content_id"): cv.string,
@@ -133,7 +148,7 @@ _AI_ATTACHMENT_SCHEMA: Final = vol.Schema(
 
 _ANALYZE_GROWBOX_FIELDS: VolDictType = {
     **cv.TARGET_SERVICE_FIELDS,
-    vol.Optional(ATTR_AI_TASK_ENTITY): cv.entity_id,
+    vol.Optional(ATTR_AI_TASK_ENTITY): cv.entity_domain("ai_task"),
     vol.Optional(ATTR_FOCUS): cv.string,
     vol.Optional(ATTR_INCLUDE_CAMERA, default=True): cv.boolean,
     vol.Optional(ATTR_INCLUDE_STATISTICS, default=True): cv.boolean,
@@ -158,16 +173,16 @@ _START_NEW_RUN_FIELDS: VolDictType = {
     vol.Optional(ATTR_GENETICS_TYPE): vol.In([g.value for g in GeneticsType]),
     vol.Optional(ATTR_CULTIVAR): cv.string,
     vol.Optional(ATTR_BREEDER): cv.string,
-    vol.Optional(ATTR_PLANT_COUNT): vol.All(vol.Coerce(int), vol.Range(min=1, max=500)),
+    vol.Optional(ATTR_PLANT_COUNT): vol.All(_strict_int, vol.Range(min=1, max=500)),
     vol.Optional(ATTR_SUBSTRATE_NOTE): cv.string,
-    vol.Optional(ATTR_PHASE_DAY, default=1): vol.All(vol.Coerce(int), vol.Range(min=1, max=365)),
+    vol.Optional(ATTR_PHASE_DAY, default=1): vol.All(_strict_int, vol.Range(min=1, max=365)),
     vol.Optional(ATTR_OPERATING_MODE): vol.In([m.value for m in OperatingMode]),
 }
 START_NEW_RUN_SCHEMA: Final = vol.Schema(_START_NEW_RUN_FIELDS)
 
 _SET_PHASE_DAY_FIELDS: VolDictType = {
     **cv.TARGET_SERVICE_FIELDS,
-    vol.Required(ATTR_PHASE_DAY): vol.All(vol.Coerce(int), vol.Range(min=1, max=365)),
+    vol.Required(ATTR_PHASE_DAY): vol.All(_strict_int, vol.Range(min=1, max=365)),
 }
 SET_PHASE_DAY_SCHEMA: Final = vol.Schema(_SET_PHASE_DAY_FIELDS)
 
@@ -176,7 +191,7 @@ _FINISH_RUN_FIELDS: VolDictType = {
     vol.Optional(ATTR_NEXT_PHASE, default=GrowthPhase.DRYING.value): vol.In(
         [GrowthPhase.DRYING.value, GrowthPhase.CURING.value]
     ),
-    vol.Optional(ATTR_DRY_YIELD_GRAMS): vol.All(vol.Coerce(float), vol.Range(min=0.0, max=10000.0)),
+    vol.Optional(ATTR_DRY_YIELD_GRAMS): vol.All(_strict_float, vol.Range(min=0.0, max=10000.0)),
     vol.Optional(ATTR_NOTES): cv.string,
     vol.Optional(ATTR_SAVE_EXPORT): cv.boolean,
 }
@@ -189,12 +204,10 @@ _UPDATE_RUN_METADATA_FIELDS: VolDictType = {
     vol.Optional(ATTR_CULTIVAR): vol.Any(None, cv.string),
     vol.Optional(ATTR_BREEDER): vol.Any(None, cv.string),
     vol.Optional(ATTR_GENETICS_TYPE): vol.In([g.value for g in GeneticsType]),
-    vol.Optional(ATTR_PLANT_COUNT): vol.Any(
-        None, vol.All(vol.Coerce(int), vol.Range(min=0, max=500))
-    ),
+    vol.Optional(ATTR_PLANT_COUNT): vol.Any(None, vol.All(_strict_int, vol.Range(min=0, max=500))),
     vol.Optional(ATTR_SUBSTRATE_NOTE): vol.Any(None, cv.string),
     vol.Optional(ATTR_DRY_YIELD_GRAMS): vol.Any(
-        None, vol.All(vol.Coerce(float), vol.Range(min=0.0, max=10000.0))
+        None, vol.All(_strict_float, vol.Range(min=0.0, max=10000.0))
     ),
 }
 UPDATE_RUN_METADATA_SCHEMA: Final = vol.Schema(_UPDATE_RUN_METADATA_FIELDS)
@@ -226,7 +239,7 @@ _SET_ACTUATOR_EXCLUSION_FIELDS: VolDictType = {
     vol.Required(ATTR_ACTUATOR_ENTITY_ID): cv.entity_id,
     vol.Optional(ATTR_EXCLUDED, default=True): cv.boolean,
     vol.Optional(ATTR_DURATION_MINUTES): vol.All(
-        vol.Coerce(float),
+        _strict_float,
         vol.Range(min=1.0, max=43200.0),
     ),
     vol.Optional(ATTR_EXTEND, default=False): cv.boolean,
@@ -641,9 +654,15 @@ def _resolve_ai_attachments(
         att["media_content_id"].lower().startswith("media-source://camera/")
         for att in user_attachments
     ):
+        targets = coord.build_effective_targets()
+        err_key = (
+            "dark_period_flowering_snapshot_blocked"
+            if targets.dark_period_light_leak_guard
+            else "dark_period_snapshot_blocked"
+        )
         raise ServiceValidationError(
             translation_domain=DOMAIN,
-            translation_key="dark_period_flowering_snapshot_blocked",
+            translation_key=err_key,
             translation_placeholders={"growbox": gb_name},
         )
     camera_attached = False
@@ -712,6 +731,12 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
                     translation_domain=DOMAIN,
                     translation_key="no_ai_task_configured",
                     translation_placeholders={"growbox": gb_name},
+                )
+            if not ai_entity.startswith("ai_task."):
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="invalid_ai_task_entity",
+                    translation_placeholders={"ai_entity": ai_entity},
                 )
 
             available = available_ai_sections(coord.entry)
@@ -830,7 +855,7 @@ async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> S
     created: list[dict[str, Any]] = []
     for coord in _resolve_target_coordinators(hass, call):
         gb_name = str(coord.entry.data.get(CONF_NAME, coord.entry.title or DEFAULT_NAME))
-        entry, snap_status = await coord.async_add_journal_entry(
+        entry, snap_status, resolved_run_id = await coord.async_add_journal_entry(
             text=text,
             category=category,
             attach_snapshot=attach_snapshot,
@@ -838,7 +863,6 @@ async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> S
             timestamp=timestamp,
             run_id=run_id,
         )
-        resolved_run_id = coord.resolve_target_run_id(run_id)
         created.append(
             {
                 "growbox": gb_name,

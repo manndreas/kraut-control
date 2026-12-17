@@ -1670,6 +1670,18 @@
           "name": "For at least"
         }
       }
+    },
+    "drying_equilibrium_ready": {
+      "name": "Drying equilibrium reached",
+      "description": "Checks whether a drying tent currently holds steady jar-ready humidity over 24 hours.",
+      "fields": {
+        "behavior": {
+          "name": "Condition passes if"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
     }
   },
   "issues": {
@@ -1691,7 +1703,8 @@
           }
         },
         "error": {
-          "replacement_or_remove_required": "Select a replacement entity or enable removal for this optional entity."
+          "replacement_or_remove_required": "Select a replacement entity or enable removal for this optional entity.",
+          "invalid_replacement_entity": "Select a different, valid Home Assistant entity from a compatible domain."
         },
         "abort": {
           "entry_not_found": "The growbox configuration entry could not be found."
@@ -1732,6 +1745,9 @@
             "description": "Zone `{zone}` is locked ({reason}). Inspect drippers, soil moisture probe placement, reservoir water level, and tent floor before clearing the safety lockout."
           }
         },
+        "error": {
+          "lockout_condition_active": "Cannot clear the lockout while the leak or empty-reservoir sensor is still active. Resolve the physical fault first."
+        },
         "abort": {
           "entry_not_found": "The growbox configuration entry could not be found."
         }
@@ -1765,6 +1781,9 @@
     },
     "no_ai_task_configured": {
       "message": "Growbox {growbox} has no linked AI Task entity configured in Options and no ai_task_entity override was provided."
+    },
+    "invalid_ai_task_entity": {
+      "message": "Entity {ai_entity} is not a valid ai_task.* entity."
     },
     "ai_task_unavailable": {
       "message": "Home Assistant's ai_task.generate_data service is not available. Configure an AI Task integration first."
@@ -1824,7 +1843,7 @@
       "autopilot_growboxes": "Growboxes in Autopilot",
       "shared_lung_rooms": "Active Lung-Room arbiters",
       "configured_irrigation_zones": "Configured irrigation zones",
-      "active_safety_lockouts": "Active irrigation lockouts",
+      "active_safety_lockouts": "Active safety lockouts",
       "degraded_sensor_zones": "Degraded sensor zones"
     }
   }

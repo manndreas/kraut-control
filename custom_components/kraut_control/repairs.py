@@ -9,12 +9,12 @@ import probatio as vol
 from homeassistant.components.repairs import ConfirmRepairFlow, RepairsFlow, RepairsFlowResult
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_ENTITY_ID, CONF_NAME
-from homeassistant.core import Context, HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.core import Context, HomeAssistant, valid_entity_id
+from homeassistant.exceptions import HomeAssistantError, ServiceNotFound, ServiceValidationError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers import selector
 
-from .adapters import AcInfinityUisAdapter
+from .adapters import AcInfinityUisAdapter, SwitchedDimmerAdapter
 from .const import (
     CONF_CIRCULATION_FANS,
     CONF_CO2_SENSOR,
@@ -64,7 +64,7 @@ from .const import (
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
-from .engine import ControllerStatus, IrrigationZonePersistentState
+from .engine import ControllerStatus, IrrigationZonePersistentState, IrrigationZoneStatus
 from .i18n import t
 from .identifiers import (
     config_entry_unique_id,
@@ -73,6 +73,8 @@ from .identifiers import (
 )
 from .logbook import async_fire_command_event
 from .store import KrautControlStore
+from .telemetry import opt_str as _opt_str
+from .telemetry import read_binary
 
 if TYPE_CHECKING:
     from .coordinator import GrowboxCoordinatorData, KrautControlCoordinator
@@ -361,7 +363,10 @@ def sync_coordinator_repairs(
 
     # 2) AC Infinity UIS autonomous mode conflict (exhaust, circulation, or any UIS port)
     for act_id, adapter in coordinator.adapters.items():
-        if isinstance(adapter, AcInfinityUisAdapter) and adapter.has_controller_mode_conflict():
+        if (
+            isinstance(adapter, (AcInfinityUisAdapter, SwitchedDimmerAdapter))
+            and adapter.has_controller_mode_conflict()
+        ):
             issue_id = f"{ISSUE_UIS_CONFLICT_PREFIX}{entry.entry_id}_{act_id}"
             active_issue_ids.add(issue_id)
             mode_entity = adapter.mode_entity_id or ""
@@ -471,11 +476,12 @@ def _resolve_allowed_domains(entry: ConfigEntry[Any], old_entity_id: str) -> lis
     for sub in entry.subentries.values():
         keys.extend(_matching_keys_in_mapping(sub.data, old_entity_id))
 
-    domain_sets = [set(_KEY_ALLOWED_DOMAINS[k]) for k in keys if k in _KEY_ALLOWED_DOMAINS]
+    matched_keys = [k for k in keys if k in _KEY_ALLOWED_DOMAINS]
+    domain_sets = [set(_KEY_ALLOWED_DOMAINS[k]) for k in matched_keys]
     if domain_sets:
         common = set.intersection(*domain_sets)
         if common:
-            ordered = [d for d in _KEY_ALLOWED_DOMAINS[keys[0]] if d in common]
+            ordered = [d for d in _KEY_ALLOWED_DOMAINS[matched_keys[0]] if d in common]
             for extra in sorted(common):
                 if extra not in ordered:
                     ordered.append(extra)
@@ -483,19 +489,57 @@ def _resolve_allowed_domains(entry: ConfigEntry[Any], old_entity_id: str) -> lis
     return [old_entity_id.split(".", maxsplit=1)[0]]
 
 
-def _can_unbind_entity(entry: ConfigEntry[Any], old_entity_id: str) -> bool:
+def _lung_room_sub_requires_entity(sub: Any, old_entity_id: str) -> bool:
+    for req_list_key in (CONF_ROOM_TEMP_SENSORS, CONF_ROOM_HUMIDITY_SENSORS):
+        vals = sub.data.get(req_list_key)
+        if isinstance(vals, list) and old_entity_id in vals and len(vals) <= 1:
+            return True
+    return False
+
+
+def _sibling_lung_room_requires_entity(
+    hass: HomeAssistant,
+    entry_id: str,
+    shared_room_keys: set[str],
+    old_entity_id: str,
+) -> bool:
+    for other_entry in hass.config_entries.async_entries(DOMAIN):
+        if other_entry.entry_id == entry_id:
+            continue
+        for other_sub in other_entry.subentries.values():
+            if other_sub.subentry_type != SUBENTRY_TYPE_LUNG_ROOM:
+                continue
+            other_key = config_entry_unique_id(
+                str(other_sub.data.get(CONF_ROOM_NAME, other_sub.title))
+            )
+            if other_key in shared_room_keys and _lung_room_sub_requires_entity(
+                other_sub, old_entity_id
+            ):
+                return True
+    return False
+
+
+def _can_unbind_entity(
+    entry: ConfigEntry[Any],
+    old_entity_id: str,
+    *,
+    hass: HomeAssistant | None = None,
+) -> bool:
     """Return True if ``old_entity_id`` can be removed without breaking required fields."""
     for req_list_key in (CONF_TEMP_SENSORS, CONF_HUMIDITY_SENSORS):
         vals = entry.data.get(req_list_key)
         if isinstance(vals, list) and old_entity_id in vals and len(vals) <= 1:
             return False
 
+    shared_room_keys: set[str] = set()
     for sub in entry.subentries.values():
         if sub.subentry_type == SUBENTRY_TYPE_LUNG_ROOM:
-            for req_list_key in (CONF_ROOM_TEMP_SENSORS, CONF_ROOM_HUMIDITY_SENSORS):
-                vals = sub.data.get(req_list_key)
-                if isinstance(vals, list) and old_entity_id in vals and len(vals) <= 1:
-                    return False
+            if _lung_room_sub_requires_entity(sub, old_entity_id):
+                return False
+            if _matching_keys_in_mapping(sub.data, old_entity_id):
+                shared_room_keys.add(
+                    config_entry_unique_id(str(sub.data.get(CONF_ROOM_NAME, sub.title)))
+                )
         elif sub.subentry_type == SUBENTRY_TYPE_IRRIGATION_ZONE:
             if sub.data.get(CONF_IRRIGATION_ACTUATOR) == old_entity_id:
                 return False
@@ -507,6 +551,11 @@ def _can_unbind_entity(entry: ConfigEntry[Any], old_entity_id: str) -> bool:
         elif sub.subentry_type == SUBENTRY_TYPE_CURING_CONTAINER:
             if sub.data.get(CONF_CONTAINER_HUMIDITY_SENSOR) == old_entity_id:
                 return False
+
+    if hass is not None and shared_room_keys:
+        return not _sibling_lung_room_requires_entity(
+            hass, entry.entry_id, shared_room_keys, old_entity_id
+        )
     return True
 
 
@@ -585,6 +634,15 @@ class RebindMissingEntityRepairFlow(RepairsFlow):
                         other_sub,
                         data=other_data,
                     )
+                    sibling_refs = collect_referenced_sensor_entities(
+                        other_entry
+                    ) | collect_referenced_actuator_entities(other_entry)
+                    if old_entity_id not in sibling_refs:
+                        ir.async_delete_issue(
+                            self.hass,
+                            DOMAIN,
+                            f"{ISSUE_MISSING_ENTITY_PREFIX}{other_entry.entry_id}_{old_entity_id}",
+                        )
 
     def _apply_entity_replacement_or_removal(
         self,
@@ -636,7 +694,7 @@ class RebindMissingEntityRepairFlow(RepairsFlow):
             return self.async_abort(reason="entry_not_found")
 
         allowed_domains = _resolve_allowed_domains(entry, old_entity_id)
-        can_unbind = _can_unbind_entity(entry, old_entity_id)
+        can_unbind = _can_unbind_entity(entry, old_entity_id, hass=self.hass)
         errors: dict[str, str] = {}
 
         if user_input is not None:
@@ -646,6 +704,12 @@ class RebindMissingEntityRepairFlow(RepairsFlow):
 
             if not remove_requested and not new_entity_id:
                 errors[CONF_REPLACEMENT_ENTITY] = "replacement_or_remove_required"
+            elif not remove_requested and (
+                not valid_entity_id(new_entity_id)
+                or new_entity_id == old_entity_id
+                or new_entity_id.split(".", maxsplit=1)[0] not in allowed_domains
+            ):
+                errors[CONF_REPLACEMENT_ENTITY] = "invalid_replacement_entity"
             else:
                 self._apply_entity_replacement_or_removal(
                     entry,
@@ -697,7 +761,9 @@ class AcInfinityConflictRepairFlow(RepairsFlow):
         errors: dict[str, str] = {}
         if user_input is not None:
             runtime_data = getattr(entry, "runtime_data", None)
-            if mode_entity_id and self.hass.services.has_service("select", "select_option"):
+            if not mode_entity_id or not self.hass.services.has_service("select", "select_option"):
+                errors["base"] = "mode_switch_failed"
+            else:
                 on_option = _resolve_select_on_option(self.hass, mode_entity_id)
                 ctx = (
                     runtime_data.override_tracker.create_command_context(
@@ -724,7 +790,7 @@ class AcInfinityConflictRepairFlow(RepairsFlow):
                         blocking=True,
                         context=ctx,
                     )
-                except HomeAssistantError:
+                except HomeAssistantError, TimeoutError, ServiceNotFound:
                     errors["base"] = "mode_switch_failed"
             if not errors:
                 if runtime_data is not None:
@@ -737,6 +803,23 @@ class AcInfinityConflictRepairFlow(RepairsFlow):
             errors=errors,
             description_placeholders={"entity_id": mode_entity_id},
         )
+
+
+def _is_unloaded_lockout_condition_active(
+    hass: HomeAssistant,
+    entry: ConfigEntry[Any],
+    zone_id: str,
+    locked_status: IrrigationZoneStatus | None,
+) -> bool:
+    """Return True if the live leak or empty-reservoir sensor is still active."""
+    if locked_status is IrrigationZoneStatus.LOCKED_LEAK:
+        leak_eid = _opt_str(entry.options.get(CONF_LEAK_SENSOR))
+        return leak_eid is not None and read_binary(hass, leak_eid)
+    if locked_status is IrrigationZoneStatus.LOCKED_EMPTY_RESERVOIR:
+        sub = entry.subentries.get(zone_id)
+        res_eid = _opt_str(sub.data.get(CONF_RESERVOIR_EMPTY_SENSOR)) if sub is not None else None
+        return res_eid is not None and read_binary(hass, res_eid)
+    return False
 
 
 class IrrigationLockoutRepairFlow(RepairsFlow):
@@ -754,20 +837,33 @@ class IrrigationLockoutRepairFlow(RepairsFlow):
         if entry is None or not zone_id:
             return self.async_abort(reason="entry_not_found")
 
+        errors: dict[str, str] = {}
         if user_input is not None:
             runtime_data = getattr(entry, "runtime_data", None)
             if runtime_data is not None:
-                await runtime_data.coordinator.async_clear_zone_lockout(zone_id)
+                try:
+                    await runtime_data.coordinator.async_clear_zone_lockout(zone_id)
+                except ServiceValidationError:
+                    errors["base"] = "lockout_condition_active"
             else:
                 store = KrautControlStore(self.hass, entry.entry_id)
                 state = await store.async_load()
                 prev = state.irrigation_zones.get(zone_id, IrrigationZonePersistentState())
-                state.irrigation_zones[zone_id] = IrrigationZonePersistentState(
-                    daily_runtime_seconds=prev.daily_runtime_seconds,
-                    last_completed_watering_at=prev.last_completed_watering_at,
-                )
-                await store.async_save(state)
-            return self.async_create_entry(data={})
+                if _is_unloaded_lockout_condition_active(
+                    self.hass, entry, zone_id, prev.locked_status
+                ):
+                    errors["base"] = "lockout_condition_active"
+                else:
+                    reset_daily_cap = prev.locked_status is IrrigationZoneStatus.LOCKED_DAILY_CAP
+                    state.irrigation_zones[zone_id] = IrrigationZonePersistentState(
+                        daily_runtime_seconds=0.0
+                        if reset_daily_cap
+                        else prev.daily_runtime_seconds,
+                        last_completed_watering_at=prev.last_completed_watering_at,
+                    )
+                    await store.async_save(state)
+            if not errors:
+                return self.async_create_entry(data={})
 
         sub = entry.subentries.get(zone_id)
         zone_name = str(self._data.get("zone") or (sub.title if sub is not None else zone_id))
@@ -775,6 +871,7 @@ class IrrigationLockoutRepairFlow(RepairsFlow):
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema({}),
+            errors=errors,
             description_placeholders={"zone": zone_name, "reason": reason_label},
         )
 

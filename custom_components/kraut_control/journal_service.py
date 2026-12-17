@@ -285,7 +285,7 @@ async def _async_add_archived_journal_entry(
     parsed_ts: datetime | None,
     attach_snapshot: bool,
     use_latest_snapshot: bool,
-) -> tuple[RunJournalEntry, str | None]:
+) -> tuple[RunJournalEntry, str | None, str]:
     archived_target = coordinator.find_archived_run(req_run_id)
     if archived_target is None:
         raise ServiceValidationError(
@@ -352,6 +352,7 @@ async def _async_add_archived_journal_entry(
         coordinator.stored_state.update_archived_run(
             replace(fresh_archived, journal=updated_journal)
         )
+        resolved_run_id = fresh_archived.run_id
         await coordinator.store.async_save(coordinator.stored_state)
 
     coordinator.emit_lifecycle_activity(
@@ -360,7 +361,7 @@ async def _async_add_archived_journal_entry(
         detail=clean_text[:120],
     )
     coordinator.async_update_listeners()
-    return entry, snapshot_status
+    return entry, snapshot_status, resolved_run_id
 
 
 async def _async_capture_attached_journal_snapshot(
@@ -428,7 +429,7 @@ async def async_add_journal_entry(
     use_latest_snapshot: bool = False,
     timestamp: datetime | str | None = None,
     run_id: str | None = None,
-) -> tuple[RunJournalEntry, str | None]:
+) -> tuple[RunJournalEntry, str | None, str]:
     """Record a dated grow-journal note with climate context (live or Recorder backfill)."""
     clean_text = text.strip()[:MAX_JOURNAL_TEXT_LENGTH] if isinstance(text, str) else ""
     if not clean_text:
@@ -547,6 +548,7 @@ async def async_add_journal_entry(
         coordinator.stored_state.current_run_journal = sort_and_bound_journal(
             [*coordinator.stored_state.current_run_journal, entry]
         )
+        resolved_run_id = coordinator.stored_state.current_run_id
         await coordinator.store.async_save(coordinator.stored_state)
 
     coordinator.emit_lifecycle_activity(
@@ -555,7 +557,7 @@ async def async_add_journal_entry(
         detail=clean_text[:120],
     )
     coordinator.async_update_listeners()
-    return entry, snapshot_status
+    return entry, snapshot_status, resolved_run_id
 
 
 async def _async_resolve_updated_timestamp(

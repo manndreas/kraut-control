@@ -118,10 +118,10 @@ class ActivityDebouncer:
         """Return True if a command deserves a full Logbook entry without mutating history."""
         prev = self._last_by_actuator.get(cmd.actuator_id)
 
-        # Always log binary actuators, P0/P1 safety commands, first observation, or on/off edges
+        # Always log binary actuators, P0 safety cutoffs, first observation, or on/off edges
         if (
             cmd.role not in _CONTINUOUS_ROLES
-            or cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+            or cmd.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
             or prev is None
             or prev.turn_on != cmd.turn_on
         ):

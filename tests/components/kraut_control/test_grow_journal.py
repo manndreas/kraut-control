@@ -884,8 +884,9 @@ async def test_export_md_hardening_no_gif_reencode_and_diagnostics_redaction(
             return_value=MagicMock(is_lights_on=True),
         ),
     ):
-        j_entry, _ = await coord.async_add_journal_entry(
+        j_entry, _, resolved_run_id = await coord.async_add_journal_entry(
             text="Added during run rollover",
             attach_snapshot=True,
         )
         assert j_entry.snapshot_path is None
+        assert resolved_run_id == coord.stored_state.current_run_id
