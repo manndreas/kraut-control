@@ -23,6 +23,7 @@ import type {
   HomeAssistant,
   PhaseTipPayload,
 } from "../types.ts";
+import { dispatchMoreInfo, isGermanLang, resolveCardLang } from "./shared.ts";
 
 export interface StatusCardConfig {
   type?: string;
@@ -223,12 +224,7 @@ export function shouldShowResumeAction(
 }
 
 function _langKey(raw: string | null | undefined): "en" | "de" {
-  const base = String(raw || "en")
-    .trim()
-    .toLowerCase()
-    .replace("_", "-")
-    .split("-")[0];
-  return base === "de" ? "de" : "en";
+  return isGermanLang(raw) ? "de" : "en";
 }
 
 export class KrautControlStatusCard extends LitElement {
@@ -490,12 +486,7 @@ export class KrautControlStatusCard extends LitElement {
   }
 
   private _resolvedLang(): string {
-    return (
-      this._config.language ||
-      this._hass?.locale?.language ||
-      this._hass?.language ||
-      "en"
-    );
+    return resolveCardLang(this._hass, this._config.language);
   }
 
   private _entityId(): string | null {
@@ -564,13 +555,7 @@ export class KrautControlStatusCard extends LitElement {
   private _openMoreInfo(): void {
     const eid = this._entityId();
     if (!eid) return;
-    this.dispatchEvent(
-      new CustomEvent("hass-more-info", {
-        bubbles: true,
-        composed: true,
-        detail: { entityId: eid },
-      }),
-    );
+    dispatchMoreInfo(this, eid);
   }
 
   private _onBodyKeyDown(ev: KeyboardEvent): void {

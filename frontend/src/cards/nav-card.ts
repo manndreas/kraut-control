@@ -17,6 +17,7 @@ import {
   KC_TOKENS,
 } from "../styles/tokens.ts";
 import type { HomeAssistant, NavSummaryPayload } from "../types.ts";
+import { resolveCardLang, unrefTimer } from "./shared.ts";
 
 export interface NavCardConfig {
   type?: string;
@@ -315,9 +316,7 @@ export class KrautControlNavCard extends LitElement {
         this._lastFetchKey = "";
         void this._maybeRefresh();
       }, _BG_REFRESH_MS);
-      if (typeof id === "object" && id !== null && "unref" in id) {
-        (id as { unref?: () => void }).unref?.();
-      }
+      unrefTimer(id);
       this._timerId = id;
     }
   }
@@ -359,12 +358,7 @@ export class KrautControlNavCard extends LitElement {
   }
 
   private _resolvedLang(): string {
-    return (
-      this._config.language ||
-      this._hass?.locale?.language ||
-      this._hass?.language ||
-      "en"
-    );
+    return resolveCardLang(this._hass, this._config.language);
   }
 
   private _computeWatchKey(): string {

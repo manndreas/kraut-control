@@ -13,6 +13,7 @@ import { extractHaErrorMessage } from "../errors.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
 import { KC_TOKENS } from "../styles/tokens.ts";
 import type { HomeAssistant, PhaseTipPayload } from "../types.ts";
+import { resolveCardLang } from "./shared.ts";
 
 export interface PhaseTipCardConfig {
   type?: string;
@@ -184,12 +185,7 @@ export class KrautControlPhaseTipCard extends LitElement {
   }
 
   private _resolvedLang(): string {
-    return (
-      this._config.language ||
-      this._hass?.locale?.language ||
-      this._hass?.language ||
-      "en"
-    );
+    return resolveCardLang(this._hass, this._config.language);
   }
 
   private _computeWatchKey(): string {

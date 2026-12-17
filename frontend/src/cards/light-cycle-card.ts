@@ -8,520 +8,64 @@
  * and a DST-safe countdown to the next light transition.
  */
 
-import { css, html, LitElement, nothing, svg, type TemplateResult } from "lit";
+import { html, LitElement, nothing, svg, type TemplateResult } from "lit";
 
 import "../components/tooltip.ts";
 import { extractHaErrorMessage } from "../errors.ts";
+import {
+  BAR_H,
+  BAR_W,
+  BAR_X,
+  BAR_Y,
+  computeLightCycleGeometry,
+  computeLiveLocalMinutes,
+  computeMinutesUntilTransition,
+  formatCountdownMinutes,
+  formatGeneticsLabel,
+  formatHHMM,
+  formatLightLiveReadout,
+  formatRampWindows,
+  formatRatio,
+  MIN_RAMP_VISUAL_W,
+  MINUTES_PER_DAY,
+  minToX,
+  splitIntervalSegments,
+  splitWindowSegments,
+  type LightCycleCardConfig,
+  type LightCycleGeometry,
+  type LightLiveReadout,
+  type TimelineSegment,
+} from "../light_cycle/geometry.ts";
+import { LIGHT_CYCLE_STYLES } from "../light_cycle/styles.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
 import { KC_TOKENS } from "../styles/tokens.ts";
 import type { HomeAssistant, LightCyclePayload } from "../types.ts";
+import {
+  quantizePowerState,
+  resolveCardLang,
+  unrefTimer,
+} from "./shared.ts";
 
-export interface LightCycleCardConfig {
-  type?: string;
-  growbox?: string;
-  entity?: string;
-  show_header?: boolean;
-  language?: string;
-}
-
-export interface TimelineSegment {
-  startMin: number;
-  endMin: number;
-}
-
-export interface LightCycleGeometry {
-  litSegments: TimelineSegment[];
-  sunriseSegments: TimelineSegment[];
-  sunsetSegments: TimelineSegment[];
-  purgeSegments: TimelineSegment[];
-  quietSegments: TimelineSegment[];
-}
-
-const MINUTES_PER_DAY = 1440;
-const BAR_X = 4;
-const BAR_W = 592;
-const BAR_Y = 7;
-const BAR_H = 26;
-const MIN_RAMP_VISUAL_W = 18;
-
-/** Split a cyclic interval ``[startMin, startMin + durationMin)`` over 24h into 1 or 2 segments. */
-export function splitIntervalSegments(
-  startMin: number,
-  durationMin: number,
-): TimelineSegment[] {
-  if (!Number.isFinite(durationMin) || durationMin <= 0) return [];
-  const normStart =
-    ((startMin % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
-  if (durationMin >= MINUTES_PER_DAY) {
-    return [{ startMin: 0, endMin: MINUTES_PER_DAY }];
-  }
-  const end = normStart + durationMin;
-  if (end <= MINUTES_PER_DAY) {
-    return [{ startMin: normStart, endMin: end }];
-  }
-  return [
-    { startMin: normStart, endMin: MINUTES_PER_DAY },
-    { startMin: 0, endMin: end - MINUTES_PER_DAY },
-  ];
-}
-
-/** Split a ``[startMin, endMin)`` window (supporting overnight wrap) into 1 or 2 segments. */
-export function splitWindowSegments(
-  startMin: number,
-  endMin: number,
-): TimelineSegment[] {
-  const s = ((startMin % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
-  const e = ((endMin % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
-  const dur = s === e ? MINUTES_PER_DAY : (e - s + MINUTES_PER_DAY) % MINUTES_PER_DAY;
-  return splitIntervalSegments(s, dur);
-}
-
-/** Compute all 24h bar segments (lit, ramps, pre-dark purge, quiet hours). */
-export function computeLightCycleGeometry(
-  data: LightCyclePayload,
-): LightCycleGeometry {
-  const mode = data.mode ?? "normal";
-  const quietSegments = data.quiet_hours_enabled
-    ? splitWindowSegments(
-        data.quiet_hours_start_minutes ?? 22 * 60,
-        data.quiet_hours_end_minutes ?? 7 * 60,
-      )
-    : [];
-
-  if (mode === "continuous_dark") {
-    return {
-      litSegments: [],
-      sunriseSegments: [],
-      sunsetSegments: [],
-      purgeSegments: [],
-      quietSegments,
-    };
-  }
-  if (mode === "continuous_light") {
-    return {
-      litSegments: [{ startMin: 0, endMin: MINUTES_PER_DAY }],
-      sunriseSegments: [],
-      sunsetSegments: [],
-      purgeSegments: [],
-      quietSegments,
-    };
-  }
-
-  const startMin = data.lights_on_minutes ?? 6 * 60;
-  const hoursOn = Math.max(0, Math.min(24, data.hours_on ?? 18));
-  const onDuration = hoursOn * 60;
-  const litSegments = splitIntervalSegments(startMin, onDuration);
-
-  const sunriseDur = Math.min(
-    onDuration / 2,
-    Math.max(0, data.sunrise_ramp_minutes ?? 0),
-  );
-  const sunsetDur = Math.min(
-    onDuration / 2,
-    Math.max(0, data.sunset_ramp_minutes ?? 0),
-  );
-  const purgeDur = Math.min(
-    onDuration,
-    Math.max(0, data.pre_dark_purge_minutes ?? 0),
-  );
-
-  const sunriseSegments =
-    data.is_dimmable && sunriseDur > 0
-      ? splitIntervalSegments(startMin, sunriseDur)
-      : [];
-  const sunsetSegments =
-    data.is_dimmable && sunsetDur > 0
-      ? splitIntervalSegments(startMin + onDuration - sunsetDur, sunsetDur)
-      : [];
-  const purgeSegments =
-    purgeDur > 0
-      ? splitIntervalSegments(startMin + onDuration - purgeDur, purgeDur)
-      : [];
-
-  return {
-    litSegments,
-    sunriseSegments,
-    sunsetSegments,
-    purgeSegments,
-    quietSegments,
-  };
-}
-
-/** Format a minute countdown cleanly (e.g. ``10 h 35 min`` or ``18 min``). */
-export function formatCountdownMinutes(totalMinutes: number): string {
-  const clamped = Math.max(0, Math.round(totalMinutes));
-  const hours = Math.floor(clamped / 60);
-  const mins = clamped % 60;
-  if (hours <= 0) {
-    return `${mins} min`;
-  }
-  if (mins === 0) {
-    return `${hours} h`;
-  }
-  return `${hours} h ${mins} min`;
-}
-
-/** Advance server local minutes smoothly using wall-clock elapsed time since fetch. */
-export function computeLiveLocalMinutes(
-  data: LightCyclePayload,
-  nowMs: number,
-  fetchedAtMs?: number | null,
-): number {
-  const baseMin = data.server_local_minutes ?? 0;
-  const anchorMs =
-    typeof fetchedAtMs === "number" && Number.isFinite(fetchedAtMs)
-      ? fetchedAtMs
-      : data.server_now_utc
-        ? Date.parse(data.server_now_utc)
-        : Number.NaN;
-  if (!Number.isFinite(anchorMs)) {
-    return ((baseMin % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
-  }
-  const elapsedMin = Math.max(0, (nowMs - anchorMs) / 60000);
-  return (
-    (((baseMin + elapsedMin) % MINUTES_PER_DAY) + MINUTES_PER_DAY) %
-    MINUTES_PER_DAY
-  );
-}
-
-/** Compute live remaining minutes until the DST-safe UTC transition timestamp. */
-export function computeMinutesUntilTransition(
-  data: LightCyclePayload,
-  nowMs: number,
-): number | null {
-  if (data.mode !== "normal") return null;
-  if (data.next_transition_utc) {
-    const targetMs = Date.parse(data.next_transition_utc);
-    if (Number.isFinite(targetMs)) {
-      return Math.max(0, (targetMs - nowMs) / 60000);
-    }
-  }
-  return data.minutes_until_transition ?? null;
-}
-
-function minToX(minutes: number): number {
-  const clamped = Math.max(0, Math.min(MINUTES_PER_DAY, minutes));
-  return BAR_X + (clamped / MINUTES_PER_DAY) * BAR_W;
-}
-
-function formatHHMM(minutes: number): string {
-  const total =
-    ((Math.floor(minutes) % MINUTES_PER_DAY) + MINUTES_PER_DAY) %
-    MINUTES_PER_DAY;
-  const h = String(Math.floor(total / 60)).padStart(2, "0");
-  const m = String(total % 60).padStart(2, "0");
-  return `${h}:${m}`;
-}
-
-function formatRatio(hoursOn: number, hoursOff: number): string {
-  const fmt = (n: number): string =>
-    Number.isInteger(n) ? String(n) : String(Number(n.toFixed(1)));
-  return `${fmt(hoursOn)}/${fmt(hoursOff)}`;
-}
-
-/** Format ramp start/end windows (e.g. ``06:00–06:20 · 17:40–18:00``) for tooltips. */
-export function formatRampWindows(geom: LightCycleGeometry): string {
-  const fmtSeg = (segs: TimelineSegment[]): string => {
-    if (segs.length === 0) return "";
-    const first = segs[0];
-    const last = segs[segs.length - 1];
-    return `${formatHHMM(first.startMin)}–${formatHHMM(last.endMin)}`;
-  };
-  return [fmtSeg(geom.sunriseSegments), fmtSeg(geom.sunsetSegments)]
-    .filter(Boolean)
-    .join(" · ");
-}
-
-export interface LightLiveReadout {
-  isOn: boolean;
-  text: string;
-}
-
-export function formatGeneticsLabel(
-  geneticsType: string | null | undefined,
-  labels?: Record<string, string>,
-): string | null {
-  const norm = String(geneticsType || "")
-    .trim()
-    .toLowerCase();
-  if (!norm) return null;
-  if (norm === "autoflower") {
-    return labels?.genetics_autoflower ?? "Autoflower";
-  }
-  if (norm === "photoperiod") {
-    return labels?.genetics_photoperiod ?? "Photoperiod";
-  }
-  return geneticsType ? String(geneticsType) : null;
-}
-
-/** Format a subtle read-only live grow-light status chip (`On · 75 W` / `Off`, W-60). */
-export function formatLightLiveReadout(
-  data: LightCyclePayload,
-): LightLiveReadout | null {
-  if (!data.has_grow_light) return null;
-  const labels = data.labels ?? {};
-  const isOn =
-    typeof data.actual_light_is_on === "boolean"
-      ? data.actual_light_is_on
-      : Boolean(data.is_lights_on);
-  const stateLabel = isOn
-    ? (labels.state_on ?? "On")
-    : (labels.state_off ?? "Off");
-  const parts: string[] = [stateLabel];
-  if (
-    isOn &&
-    data.is_dimmable &&
-    typeof data.current_light_pct === "number" &&
-    Number.isFinite(data.current_light_pct) &&
-    data.current_light_pct > 0
-  ) {
-    parts.push(`${Math.round(data.current_light_pct)}%`);
-  }
-  if (
-    typeof data.current_light_power_w === "number" &&
-    Number.isFinite(data.current_light_power_w) &&
-    (isOn || data.current_light_power_w >= 0.5)
-  ) {
-    const rounded =
-      data.current_light_power_w >= 10
-        ? Math.round(data.current_light_power_w).toString()
-        : data.current_light_power_w.toFixed(1);
-    parts.push(`${rounded} W`);
-  }
-  return { isOn, text: parts.join(" · ") };
-}
+export {
+  computeLightCycleGeometry,
+  computeLiveLocalMinutes,
+  computeMinutesUntilTransition,
+  formatCountdownMinutes,
+  formatGeneticsLabel,
+  formatLightLiveReadout,
+  formatRampWindows,
+  splitIntervalSegments,
+  splitWindowSegments,
+};
+export type {
+  LightCycleCardConfig,
+  LightCycleGeometry,
+  LightLiveReadout,
+  TimelineSegment,
+};
 
 export class KrautControlLightCycleCard extends LitElement {
-  static override styles = [
-    KC_TOKENS,
-    css`
-      ha-card {
-        padding: 14px 16px 12px;
-        color: var(--primary-text-color);
-        background: var(--kc-surface-card);
-      }
-      .lc-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        gap: 8px;
-        flex-wrap: wrap;
-        margin-bottom: 10px;
-        padding-bottom: 8px;
-        border-bottom: 1px solid var(--kc-divider);
-      }
-      .lc-title {
-        font-size: var(--kc-card-title-size, 1rem);
-        font-weight: 600;
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-      }
-      .lc-header-badges {
-        display: inline-flex;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 6px;
-      }
-      .lc-tent-badge {
-        padding: 3px 9px;
-        border-radius: var(--kc-radius-pill);
-        font-size: var(--kc-font-xs);
-        font-weight: 600;
-        background: var(--kc-surface-subtle);
-        color: var(--secondary-text-color);
-        border: 1px solid var(--kc-divider);
-      }
-      .lc-genetics-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        padding: 3px 9px;
-        border-radius: var(--kc-radius-pill);
-        font-size: var(--kc-font-xs);
-        font-weight: 600;
-        background: color-mix(in srgb, #10b981 12%, transparent);
-        border: 1px solid color-mix(in srgb, #10b981 36%, transparent);
-        color: var(--primary-text-color);
-      }
-      .lc-genetics-badge.is-auto {
-        background: color-mix(in srgb, #8b5cf6 12%, transparent);
-        border-color: color-mix(in srgb, #8b5cf6 38%, transparent);
-      }
-      .lc-genetics-badge ha-icon,
-      .lc-chip.is-genetics ha-icon {
-        --mdc-icon-size: 14px;
-      }
-      .lc-chip.is-genetics {
-        background: color-mix(in srgb, #10b981 12%, transparent);
-        border-color: color-mix(in srgb, #10b981 36%, transparent);
-        color: var(--primary-text-color);
-      }
-      .lc-chip.is-genetics.is-auto {
-        background: color-mix(in srgb, #8b5cf6 12%, transparent);
-        border-color: color-mix(in srgb, #8b5cf6 38%, transparent);
-      }
-      .lc-status-row {
-        display: flex;
-        justify-content: space-between;
-        align-items: baseline;
-        flex-wrap: wrap;
-        gap: 6px 12px;
-        margin-bottom: 8px;
-        font-size: 0.95rem;
-        line-height: var(--kc-lh-tight);
-      }
-      .lc-phase-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        font-weight: 600;
-      }
-      .lc-phase-pill.is-day {
-        color: color-mix(in srgb, var(--warning-color, #d97706) 72%, var(--primary-text-color));
-      }
-      .lc-phase-pill.is-dark {
-        color: color-mix(in srgb, var(--info-color, #5c6bc0) 68%, var(--primary-text-color));
-      }
-      .lc-countdown {
-        color: var(--secondary-text-color);
-        font-variant-numeric: tabular-nums;
-        font-size: var(--kc-font-m);
-      }
-      .lc-countdown strong {
-        color: var(--primary-text-color);
-      }
-      .lc-timeline {
-        width: 100%;
-      }
-      .lc-now-track {
-        position: relative;
-        height: 18px;
-        margin-bottom: 2px;
-      }
-      .lc-now-lbl {
-        position: absolute;
-        top: 0;
-        font-size: var(--kc-font-xs);
-        font-weight: 700;
-        line-height: 1.25;
-        color: var(--primary-text-color);
-        font-variant-numeric: tabular-nums;
-        white-space: nowrap;
-        transform: translateX(-50%);
-      }
-      .lc-now-lbl.is-start {
-        transform: translateX(0);
-      }
-      .lc-now-lbl.is-end {
-        transform: translateX(-100%);
-      }
-      .lc-svg-wrap {
-        width: 100%;
-        overflow: hidden;
-      }
-      svg.lc-svg {
-        display: block;
-        width: 100%;
-        height: auto;
-      }
-      .lc-axis-row {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-top: 3px;
-        font-size: var(--kc-font-xs);
-        line-height: 1.2;
-        color: var(--secondary-text-color);
-        font-variant-numeric: tabular-nums;
-      }
-      .lc-badges {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-        margin-top: 10px;
-      }
-      .lc-chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        padding: 4px 10px;
-        border-radius: var(--kc-radius-pill);
-        font-size: var(--kc-font-xs);
-        font-weight: 600;
-        line-height: 1.3;
-        background: var(--kc-surface-subtle);
-        color: var(--secondary-text-color);
-        border: 1px solid var(--kc-divider);
-      }
-      .lc-chip.is-guard {
-        background: color-mix(in srgb, #5c6bc0 14%, transparent);
-        border-color: color-mix(in srgb, #5c6bc0 45%, transparent);
-        color: var(--primary-text-color);
-      }
-      .lc-chip.is-purge {
-        background: color-mix(in srgb, #00acc1 14%, transparent);
-        border-color: color-mix(in srgb, #00acc1 45%, transparent);
-        color: var(--primary-text-color);
-      }
-      .lc-chip.is-warn {
-        background: color-mix(
-          in srgb,
-          var(--warning-color, #ff9800) 14%,
-          transparent
-        );
-        border-color: color-mix(
-          in srgb,
-          var(--warning-color, #ff9800) 48%,
-          transparent
-        );
-        color: var(--primary-text-color);
-      }
-      .lc-chip.is-danger {
-        background: color-mix(
-          in srgb,
-          var(--error-color, #e53935) 14%,
-          transparent
-        );
-        border-color: color-mix(
-          in srgb,
-          var(--error-color, #e53935) 50%,
-          transparent
-        );
-        color: var(--error-color, #e53935);
-      }
-      .lc-chip.is-lamp {
-        color: var(--primary-text-color);
-        font-variant-numeric: tabular-nums;
-      }
-      .lc-chip.is-lamp.is-on {
-        background: color-mix(in srgb, #f59e0b 12%, transparent);
-        border-color: color-mix(in srgb, #f59e0b 38%, transparent);
-      }
-      .lc-chip ha-icon {
-        --mdc-icon-size: 15px;
-        color: var(--secondary-text-color);
-      }
-      .lc-chip.is-lamp.is-on ha-icon {
-        color: #f59e0b;
-      }
-      .lc-dot {
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        display: inline-block;
-        flex-shrink: 0;
-      }
-      .lc-hint {
-        font-size: var(--kc-font-m);
-        color: var(--secondary-text-color);
-      }
-      .lc-error {
-        font-size: var(--kc-font-m);
-        color: var(--error-color, #d9534f);
-      }
-    `,
-  ];
+  static override styles = [KC_TOKENS, LIGHT_CYCLE_STYLES];
 
   static override properties = {
     _config: { state: true },
@@ -574,7 +118,7 @@ export class KrautControlLightCycleCard extends LitElement {
           }
         }
       }, 30000);
-      (this._timerId as unknown as { unref?: () => void })?.unref?.();
+      unrefTimer(this._timerId);
     }
   }
 
@@ -615,12 +159,7 @@ export class KrautControlLightCycleCard extends LitElement {
   }
 
   private _resolvedLang(): string {
-    return (
-      this._config.language ||
-      this._hass?.locale?.language ||
-      this._hass?.language ||
-      "en"
-    );
+    return resolveCardLang(this._hass, this._config.language);
   }
 
   private _computeWatchKey(): string {
@@ -644,10 +183,7 @@ export class KrautControlLightCycleCard extends LitElement {
     const stQuiet = quietEid && states ? states[quietEid]?.state ?? "" : "";
     const stLight = lightEid && states ? states[lightEid]?.state ?? "" : "";
     const rawPower = powerEid && states ? states[powerEid]?.state : undefined;
-    const parsedPower = rawPower !== undefined ? Number(rawPower) : NaN;
-    const stPower = Number.isFinite(parsedPower)
-      ? String(Math.round(parsedPower * 2) / 2)
-      : (rawPower ?? "");
+    const stPower = quantizePowerState(rawPower);
     return `${lang}|${growbox}|${cfgEntity}|${stPhase}|${stStatus}|${stLights}|${stTrans}|${stQuiet}|${stLight}|${stPower}`;
   }
 
