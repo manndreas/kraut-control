@@ -92,6 +92,7 @@
       "arbiter_room_heat": "Lung-Room-Heizung",
       "arbiter_room_ventilation_boost": "Raumlüftungs-Schub",
       "arbiter_throttle_for_humidification": "Raumlüftung gedrosselt (Feuchte halten)",
+      "arbiter_odor_negative_pressure": "Geruchsschutz-Unterdruck (Abluft > Zuluft)",
       "arbiter_quiet_hours_cap": "Nachtruhe-Begrenzung der Raumlüftung",
       "arbiter_quiet_hours_paused": "pausiert während Lung-Room-Nachtruhe",
       "active_irrigation_pulse": "Bewässerungspuls",

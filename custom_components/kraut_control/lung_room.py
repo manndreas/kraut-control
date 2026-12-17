@@ -24,6 +24,8 @@ from .adapters import (
     discover_device_power_sensor,
 )
 from .const import (
+    CONF_ODOR_NEGATIVE_PRESSURE_ENABLED,
+    CONF_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
     CONF_ROOM_CLIMATE,
     CONF_ROOM_DEHUMIDIFIER,
     CONF_ROOM_EXTRACT_FAN,
@@ -33,8 +35,13 @@ from .const import (
     CONF_STANDBY_BASELINE_FAN_PCT,
     CONF_STANDBY_BASELINE_PRESET,
     CONF_STANDBY_RELEASE_POLICY,
+    CONF_VENTILATION_RECOVERY_TYPE,
+    DEFAULT_ODOR_NEGATIVE_PRESSURE_ENABLED,
+    DEFAULT_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
     DEFAULT_STANDBY_BASELINE_PRESET,
+    DEFAULT_VENTILATION_RECOVERY_TYPE,
     DOMAIN,
+    MAX_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
 )
 from .engine import (
     ActuatorRole,
@@ -44,6 +51,7 @@ from .engine import (
     PriorityTier,
     SharedLungRoomTargets,
     StandbyReleasePolicy,
+    VentilationRecoveryType,
     ZoneKind,
     arbitrate_lung_room,
     evaluate_actuator_power_faults,
@@ -100,6 +108,7 @@ class _RoomConfigSignature:
 
     targets: SharedLungRoomTargets
     extract_id: str | None
+    ventilation_recovery_type: VentilationRecoveryType
     standby_policy: StandbyReleasePolicy
     standby_preset: str
     standby_fan_pct: float | None
@@ -193,6 +202,32 @@ class LungRoomDomainCoordinator:
         except ValueError:
             policy = StandbyReleasePolicy.RELEASE_ONLY
 
+        raw_recovery = str(
+            data.get(CONF_VENTILATION_RECOVERY_TYPE, DEFAULT_VENTILATION_RECOVERY_TYPE)
+        )
+        try:
+            recovery_type = VentilationRecoveryType(raw_recovery)
+        except ValueError:
+            recovery_type = VentilationRecoveryType.NONE
+
+        odor_neg_enabled = bool(
+            data.get(
+                CONF_ODOR_NEGATIVE_PRESSURE_ENABLED,
+                DEFAULT_ODOR_NEGATIVE_PRESSURE_ENABLED,
+            )
+        )
+        raw_odor_offset = data.get(
+            CONF_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
+            DEFAULT_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
+        )
+        odor_offset_pct = (
+            min(MAX_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT, max(0.0, float(raw_odor_offset)))
+            if isinstance(raw_odor_offset, (int, float))
+            and not isinstance(raw_odor_offset, bool)
+            and math.isfinite(raw_odor_offset)
+            else DEFAULT_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT
+        )
+
         clim_can_heat, clim_can_cool = (
             resolve_climate_capabilities(self._hass, clim_id)
             if clim_id is not None
@@ -206,6 +241,9 @@ class LungRoomDomainCoordinator:
             cooler_id=clim_id if (clim_id is not None and clim_can_cool) else None,
             heater_id=clim_id if (clim_id is not None and clim_can_heat) else None,
             shading_cover_ids=covers,
+            has_separate_extract_fan=extract_id is not None,
+            odor_negative_pressure_enabled=odor_neg_enabled and extract_id is not None,
+            odor_negative_pressure_offset_pct=odor_offset_pct,
         )
         raw_fan_pct = data.get(CONF_STANDBY_BASELINE_FAN_PCT)
         standby_fan_pct = (
@@ -224,6 +262,7 @@ class LungRoomDomainCoordinator:
         new_sig = _RoomConfigSignature(
             targets=targets,
             extract_id=extract_id,
+            ventilation_recovery_type=recovery_type,
             standby_policy=policy,
             standby_preset=standby_preset,
             standby_fan_pct=standby_fan_pct,

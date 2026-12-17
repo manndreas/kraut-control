@@ -6,7 +6,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final
 
-from ..const import DEFAULT_LUNG_ROOM_MAX_RH_PCT
+from ..const import (
+    DEFAULT_LUNG_ROOM_MAX_RH_PCT,
+    DEFAULT_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
+    MAX_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
+)
 from .models import (
     ActuatorCommand,
     ActuatorRole,
@@ -30,6 +34,16 @@ _PHASE_SENSITIVITY_RANK: Final[Mapping[GrowthPhase, int]] = {
 }
 
 
+# Phases with significant floral/terpene odor where optional Lung-Room negative pressure applies
+_LUNG_ROOM_ODOR_PHASES: Final[frozenset[GrowthPhase]] = frozenset(
+    {
+        GrowthPhase.EARLY_FLOWER,
+        GrowthPhase.LATE_FLOWER,
+        GrowthPhase.DRYING,
+    }
+)
+
+
 @dataclass(frozen=True, slots=True)
 class SharedLungRoomTargets:
     """Entity IDs of shared conditioning hardware inside one physical Lung Room."""
@@ -40,6 +54,9 @@ class SharedLungRoomTargets:
     cooler_id: str | None = None
     heater_id: str | None = None
     shading_cover_ids: tuple[str, ...] = ()
+    has_separate_extract_fan: bool = False
+    odor_negative_pressure_enabled: bool = False
+    odor_negative_pressure_offset_pct: float = DEFAULT_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT
 
 
 @dataclass(frozen=True, slots=True)
@@ -215,6 +232,18 @@ def _build_thermal_commands(
     return commands
 
 
+def _apply_odor_negative_pressure(
+    base_supply_pct: float,
+    *,
+    ceiling: float,
+    offset: float,
+) -> tuple[float, float]:
+    """Compute bounded ``(supply_pct, extract_pct)`` guaranteeing ``supply <= extract <= ceiling``."""
+    extract_pct = round(min(ceiling, max(0.0, base_supply_pct + offset)), 1)
+    supply_pct = round(max(0.0, extract_pct - offset), 1)
+    return supply_pct, extract_pct
+
+
 def _build_ventilation_commands(
     targets: SharedLungRoomTargets,
     active: Sequence[LungRoomDemand],
@@ -232,6 +261,21 @@ def _build_ventilation_commands(
 
     effective_min_vent = max(d.min_room_ventilation_pct for d in active)
     effective_max_vent = max(effective_min_vent, min(d.max_room_ventilation_pct for d in active))
+    odor_offset = min(
+        MAX_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
+        max(0.0, targets.odor_negative_pressure_offset_pct),
+    )
+    odor_neg_active = (
+        targets.has_separate_extract_fan
+        and targets.odor_negative_pressure_enabled
+        and odor_offset > 0.0
+        and any(d.phase in _LUNG_ROOM_ODOR_PHASES for d in active)
+    )
+    quiet_ceiling = (
+        max(effective_min_vent, min(effective_max_vent, effective_quiet_max_vent))
+        if (quiet_active and effective_quiet_max_vent is not None)
+        else effective_max_vent
+    )
     boost_demands = [
         d
         for d in ranked
@@ -262,7 +306,7 @@ def _build_ventilation_commands(
             ceiling = effective_max_vent
             reason_key = "arbiter_room_ventilation_boost"
         else:
-            ceiling = max(effective_min_vent, min(effective_max_vent, effective_quiet_max_vent))
+            ceiling = quiet_ceiling
             unclamped = min(effective_max_vent, raw_vent_pct)
             reason_key = (
                 "arbiter_quiet_hours_cap"
@@ -270,29 +314,48 @@ def _build_ventilation_commands(
                 else "arbiter_room_ventilation_boost"
             )
         vent_pct = round(max(effective_min_vent, min(ceiling, raw_vent_pct)), 1)
+        supply_pct = vent_pct
+        extract_pct: float | None = None
+        if odor_neg_active and vent_pct > 0.0:
+            supply_pct, extract_pct = _apply_odor_negative_pressure(
+                vent_pct,
+                ceiling=ceiling,
+                offset=odor_offset,
+            )
+        is_active = (extract_pct if extract_pct is not None else supply_pct) > 0.0
         return (
             [
                 ActuatorCommand(
                     actuator_id=targets.ventilation_id,
                     role=ActuatorRole.ROOM_VENTILATION,
-                    turn_on=vent_pct > 0.0,
-                    level_pct=vent_pct,
+                    turn_on=is_active,
+                    level_pct=supply_pct,
+                    secondary_level_pct=extract_pct,
                     priority=boost_demands[0].priority,
                     reason_key=reason_key,
                 )
             ],
             False,
-            vent_pct > 0.0,
+            is_active,
         )
     if run_hum and throttle_demands:
         throttle_pct = round(effective_min_vent, 1)
+        supply_pct = throttle_pct
+        extract_pct = None
+        if odor_neg_active and throttle_pct > 0.0:
+            supply_pct, extract_pct = _apply_odor_negative_pressure(
+                throttle_pct,
+                ceiling=quiet_ceiling,
+                offset=odor_offset,
+            )
         return (
             [
                 ActuatorCommand(
                     actuator_id=targets.ventilation_id,
                     role=ActuatorRole.ROOM_VENTILATION,
-                    turn_on=throttle_pct > 0.0,
-                    level_pct=throttle_pct,
+                    turn_on=(extract_pct if extract_pct is not None else supply_pct) > 0.0,
+                    level_pct=supply_pct,
+                    secondary_level_pct=extract_pct,
                     priority=moisture_prio,
                     reason_key="arbiter_throttle_for_humidification",
                 )
@@ -300,6 +363,28 @@ def _build_ventilation_commands(
             True,
             False,
         )
+    if odor_neg_active:
+        supply_pct, extract_pct = _apply_odor_negative_pressure(
+            round(effective_min_vent, 1),
+            ceiling=quiet_ceiling,
+            offset=odor_offset,
+        )
+        if extract_pct > supply_pct:
+            return (
+                [
+                    ActuatorCommand(
+                        actuator_id=targets.ventilation_id,
+                        role=ActuatorRole.ROOM_VENTILATION,
+                        turn_on=True,
+                        level_pct=supply_pct,
+                        secondary_level_pct=extract_pct,
+                        priority=PriorityTier.P4_COMFORT_AND_EFFICIENCY,
+                        reason_key="arbiter_odor_negative_pressure",
+                    )
+                ],
+                False,
+                False,
+            )
     return [], False, False
 
 

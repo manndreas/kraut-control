@@ -78,6 +78,8 @@ from .const import (
     CONF_NIGHT_TEMP_HIGH_C,
     CONF_NIGHT_TEMP_LOW_C,
     CONF_NOMINAL_PPFD_UMOL,
+    CONF_ODOR_NEGATIVE_PRESSURE_ENABLED,
+    CONF_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
     CONF_OPERATING_MODE,
     CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_PH_SENSOR,
@@ -123,6 +125,7 @@ from .const import (
     CONF_TENT_CAMERA,
     CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
     CONF_TENT_DOOR_SENSOR,
+    CONF_VENTILATION_RECOVERY_TYPE,
     CONF_WATER_TEMP_SENSOR,
     CONF_WINDOW_OPEN_DELAY_SECONDS,
     CONF_WINDOW_SENSORS,
@@ -155,6 +158,8 @@ from .const import (
     DEFAULT_MIN_ROOM_VENTILATION_PCT,
     DEFAULT_NAME,
     DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
+    DEFAULT_ODOR_NEGATIVE_PRESSURE_ENABLED,
+    DEFAULT_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
     DEFAULT_PHASE_DAY,
     DEFAULT_PULSE_SECONDS,
     DEFAULT_QUIET_HOURS_END,
@@ -166,10 +171,13 @@ from .const import (
     DEFAULT_STANDBY_BASELINE_FAN_PCT,
     DEFAULT_STANDBY_BASELINE_PRESET,
     DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS,
+    DEFAULT_VENTILATION_RECOVERY_TYPE,
     DEFAULT_WINDOW_OPEN_DELAY_SECONDS,
     EXPORT_FORMATS,
     IRRIGATION_MODE_INTERVAL,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+    MAX_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
+    MIN_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
     SECTION_ADVANCED_EXHAUST,
     SECTION_ADVANCED_LIGHT,
     SECTION_DASHBOARD_EXPORT,
@@ -192,6 +200,7 @@ from .engine.models import (
     OperatingMode,
     StandbyReleasePolicy,
     SubstrateType,
+    VentilationRecoveryType,
 )
 
 
@@ -1026,10 +1035,27 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     )
 
     vent_defaults = _section_defaults(defaults, SECTION_LUNG_ROOM_VENTILATION)
+    vent_recovery = str(
+        vent_defaults.get(CONF_VENTILATION_RECOVERY_TYPE, DEFAULT_VENTILATION_RECOVERY_TYPE)
+    )
+    odor_neg_enabled = bool(
+        vent_defaults.get(
+            CONF_ODOR_NEGATIVE_PRESSURE_ENABLED,
+            DEFAULT_ODOR_NEGATIVE_PRESSURE_ENABLED,
+        )
+    )
+    odor_neg_offset = float(
+        vent_defaults.get(
+            CONF_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
+            DEFAULT_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
+        )
+    )
     has_vent = bool(
         vent_defaults.get(CONF_ROOM_VENTILATION_ENTITY)
         or vent_defaults.get(CONF_ROOM_EXTRACT_FAN)
         or vent_defaults.get(CONF_WINDOW_SENSORS)
+        or vent_recovery != DEFAULT_VENTILATION_RECOVERY_TYPE
+        or odor_neg_enabled
         or int(vent_defaults.get(CONF_WINDOW_OPEN_DELAY_SECONDS, DEFAULT_WINDOW_OPEN_DELAY_SECONDS))
         != DEFAULT_WINDOW_OPEN_DELAY_SECONDS
     )
@@ -1043,6 +1069,38 @@ def build_lung_room_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             _opt_entity(CONF_ROOM_EXTRACT_FAN, vent_defaults, domain="fan"),
             _opt_entities(CONF_WINDOW_SENSORS, vent_defaults, domain="binary_sensor"),
         ]
+    )
+    vent_fields[
+        vol.Required(
+            CONF_VENTILATION_RECOVERY_TYPE,
+            default=vent_recovery,
+        )
+    ] = selector.SelectSelector(
+        selector.SelectSelectorConfig(
+            options=[r.value for r in VentilationRecoveryType],
+            translation_key="ventilation_recovery_type",
+            mode=selector.SelectSelectorMode.DROPDOWN,
+        )
+    )
+    vent_fields[
+        vol.Required(
+            CONF_ODOR_NEGATIVE_PRESSURE_ENABLED,
+            default=odor_neg_enabled,
+        )
+    ] = selector.BooleanSelector()
+    vent_fields[
+        vol.Required(
+            CONF_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
+            default=odor_neg_offset,
+        )
+    ] = selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=MIN_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
+            max=MAX_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
+            step=5.0,
+            unit_of_measurement="%",
+            mode=selector.NumberSelectorMode.BOX,
+        )
     )
     vent_fields[
         vol.Required(

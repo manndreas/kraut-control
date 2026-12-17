@@ -687,7 +687,12 @@ def _serialize_device_row(
                 target_extract_pct = 0.0
             elif cmd.level_pct is not None:
                 target_supply_pct = round(cmd.level_pct, 1)
-                target_extract_pct = round(cmd.level_pct, 1)
+                target_extract_pct = round(
+                    cmd.secondary_level_pct
+                    if cmd.secondary_level_pct is not None
+                    else cmd.level_pct,
+                    1,
+                )
         if not is_unavail:
             if not actual_is_on:
                 actual_label = labels["state_off"]

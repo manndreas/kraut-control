@@ -39,6 +39,13 @@
         "apply_baseline_preset": "Apply baseline ventilation state"
       }
     },
+    "ventilation_recovery_type": {
+      "options": {
+        "none": "No heat recovery (direct exhaust / outdoor air)",
+        "heat_recovery": "Heat recovery (HRV / WRG — ~88% heat, 0% moisture)",
+        "enthalpy": "Enthalpy recovery (ERV — ~82% heat, ~58% moisture)"
+      }
+    },
     "substrate_type": {
       "options": {
         "standard_soil": "Standard Soil / Peat Mix",
@@ -445,12 +452,18 @@
               "data": {
                 "room_ventilation_entity": "Room ventilation (fan, speed number, or Meltem quick-mode select)",
                 "room_extract_fan": "Secondary room extract fan (optional)",
+                "ventilation_recovery_type": "Heat / moisture recovery type",
+                "odor_negative_pressure_enabled": "Odor negative pressure in flower & drying (opt-in)",
+                "odor_negative_pressure_offset_pct": "Extract-over-supply offset",
                 "window_sensors": "Room window / door contact sensor(s)",
                 "window_open_delay_seconds": "Door / window open debounce delay"
               },
               "data_description": {
                 "room_ventilation_entity": "Primary room ventilation fan, speed number, or Meltem quick-mode select entity.",
                 "room_extract_fan": "Optional paired extract fan for dual-fan HRV setups.",
+                "ventilation_recovery_type": "Models post-exchanger supply air temperature and humidity so HRV/ERV units can safely dry rooms in winter without false summer cooling boosts.",
+                "odor_negative_pressure_enabled": "Optional slight negative pressure (extract higher than supply) automatically active only in Early Flower, Late Flower, and Drying. Requires both a primary supply and separate extract fan. SAFETY WARNING: Never enable in rooms with open fireplaces, wood stoves, or room-air-dependent gas heaters (risk of flue-gas backdraft).",
+                "odor_negative_pressure_offset_pct": "Conservative extract surplus over supply fan speed (5–20%, default 10%) while odor negative pressure is active.",
                 "window_sensors": "Pauses active room heating, cooling, and humidification while windows or doors stay open.",
                 "window_open_delay_seconds": "Seconds a room door or window must stay open before pausing room conditioning (prevents switching when walking through)."
               }
@@ -531,12 +544,18 @@
               "data": {
                 "room_ventilation_entity": "Room ventilation (fan, speed number, or Meltem quick-mode select)",
                 "room_extract_fan": "Secondary room extract fan (optional)",
+                "ventilation_recovery_type": "Heat / moisture recovery type",
+                "odor_negative_pressure_enabled": "Odor negative pressure in flower & drying (opt-in)",
+                "odor_negative_pressure_offset_pct": "Extract-over-supply offset",
                 "window_sensors": "Room window / door contact sensor(s)",
                 "window_open_delay_seconds": "Door / window open debounce delay"
               },
               "data_description": {
                 "room_ventilation_entity": "Primary room ventilation fan, speed number, or Meltem quick-mode select entity.",
                 "room_extract_fan": "Optional paired extract fan for dual-fan HRV setups.",
+                "ventilation_recovery_type": "Models post-exchanger supply air temperature and humidity so HRV/ERV units can safely dry rooms in winter without false summer cooling boosts.",
+                "odor_negative_pressure_enabled": "Optional slight negative pressure (extract higher than supply) automatically active only in Early Flower, Late Flower, and Drying. Requires both a primary supply and separate extract fan. SAFETY WARNING: Never enable in rooms with open fireplaces, wood stoves, or room-air-dependent gas heaters (risk of flue-gas backdraft).",
+                "odor_negative_pressure_offset_pct": "Conservative extract surplus over supply fan speed (5–20%, default 10%) while odor negative pressure is active.",
                 "window_sensors": "Pauses active room heating, cooling, and humidification while windows or doors stay open.",
                 "window_open_delay_seconds": "Seconds a room door or window must stay open before pausing room conditioning (prevents switching when walking through)."
               }
@@ -613,7 +632,8 @@
       "error": {
         "invalid_name": "Enter a non-empty room name.",
         "sensors_required": "Select at least one sensor.",
-        "invalid_range": "Minimum room temperature must be lower than maximum room temperature."
+        "invalid_range": "Minimum room temperature must be lower than maximum room temperature.",
+        "extract_fan_required": "Odor negative pressure requires both a primary room ventilation entity and a separate secondary extract fan."
       },
       "abort": {
         "already_configured": "A Lung Room is already configured for this growbox.",

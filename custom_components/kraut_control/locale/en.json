@@ -92,6 +92,7 @@
       "arbiter_room_heat": "shared Lung-Room heating",
       "arbiter_room_ventilation_boost": "Lung-Room ventilation boost",
       "arbiter_throttle_for_humidification": "ventilation throttled to preserve humidity",
+      "arbiter_odor_negative_pressure": "odor negative pressure (extract > supply)",
       "arbiter_quiet_hours_cap": "Lung-Room quiet-hours ventilation cap",
       "arbiter_quiet_hours_paused": "paused during Lung-Room quiet hours",
       "active_irrigation_pulse": "irrigation pulse",

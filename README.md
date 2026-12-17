@@ -34,7 +34,7 @@ mold, and flood safety first.
 | 🏠 **Multi-tent & shared rooms** | `1..N` independent growboxes; tents sharing a Lung Room are arbitrated automatically so devices never work against each other. |
 | 🛡️ **Safety first** | A strict 5-tier priority stack, device-fault detection, Repair wizards, and an importable critical-alert blueprint. |
 | 🫙 **Drying & curing** | Dedicated `60/60` drying profile, 24 h equilibrium detection, and BLE jar hygrometers with burp alerts. |
-| 📊 **Dashboard, journal & reports** | Auto-generated sidebar dashboard with live regulated-device overview (actual → target, reason, `P0`–`P4`, 1-click pause/exclusion), dedicated Lung-Room tab, native Home Assistant Activity Log, grow journal & authenticated photo/timelapse timeline across active and archived runs, and `JSON` / `Markdown` / `ZIP` exports. |
+| 📊 **Dashboard, journal & reports** | Auto-generated sidebar dashboard with a clean 1-screen growbox cockpit (Status card, interactive Climate History Chart with target bands & dark-period shading, 24h Light Cycle), dedicated **Grow Journal** & **Devices & Control** subviews, Lung-Room tab with KWL WRG/ERV physics, native Home Assistant Activity Log, and authenticated `MD` / `JSON` / `ZIP` exports. |
 | 📖 **Kraut Field Guide** | A bilingual (EN / DE), science-backed growing handbook — built into the dashboard with live tent comparisons, illustrated symptom triage, calculators, glossary, and a data-driven Hardware Advisor. |
 
 ## How It Works
@@ -144,28 +144,19 @@ sensor, PPFD sensor, CO₂ sensor, or power meters. Details in the
 
 ## Screenshots
 
-All screenshots adapt automatically to your GitHub light/dark theme (and both
-variants are available under [docs/images/screenshots/](./docs/images/screenshots)).
+All screenshots adapt automatically to your GitHub light/dark theme. Four
+highlights below complement the Growbox Cockpit hero above; additional
+dashboard, Field Guide, and setup screenshots live in the
+[Dashboard Guide](./docs/DASHBOARD.md#screenshots) and
+[Setup Guide](./docs/SETUP.md#screenshots).
 
-| Multi-tent overview | Dedicated Lung Room |
+| Grow Journal & Interactive Timeline | Regulated Devices & Fine Offsets |
 | --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/dashboard-overview-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/dashboard-overview-light.png"><img alt="KrautControl multi-tent overview dashboard" src="./docs/images/screenshots/dashboard-overview-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/dashboard-lung-room-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/dashboard-lung-room-light.png"><img alt="KrautControl dedicated Lung Room dashboard" src="./docs/images/screenshots/dashboard-lung-room-dark.png"></picture> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/subview-journal-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/subview-journal-light.png"><img alt="KrautControl Grow Journal and interactive timeline subview" src="./docs/images/screenshots/subview-journal-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/subview-devices-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/subview-devices-light.png"><img alt="KrautControl Regulated Devices table and fine offsets subview" src="./docs/images/screenshots/subview-devices-dark.png"></picture> |
 
-| Field Guide — Calculators & VPD Map | Field Guide — Targets & Progression |
+| Field Guide — Calculators & VPD Map | Field Guide — Read-Only AI Grow Check |
 | --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/field-guide-calculators-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/field-guide-calculators-light.png"><img alt="KrautControl Field Guide calculators and VPD map" src="./docs/images/screenshots/field-guide-calculators-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/field-guide-targets-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/field-guide-targets-light.png"><img alt="KrautControl Field Guide targets and progression chart" src="./docs/images/screenshots/field-guide-targets-dark.png"></picture> |
-
-| Field Guide — My Setup & Advisor | Integration & subentries |
-| --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/field-guide-setup-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/field-guide-setup-light.png"><img alt="KrautControl My Setup and Hardware Advisor" src="./docs/images/screenshots/field-guide-setup-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/integration-overview-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/integration-overview-light.png"><img alt="KrautControl integration overview" src="./docs/images/screenshots/integration-overview-dark.png"></picture> |
-
-More views (light / dark):
-Field Guide [Diagnostics (light)](./docs/images/screenshots/field-guide-diagnostics-light.png) / [dark](./docs/images/screenshots/field-guide-diagnostics-dark.png) ·
-[AI Grow Check (light)](./docs/images/screenshots/field-guide-ai-check-light.png) / [dark](./docs/images/screenshots/field-guide-ai-check-dark.png) ·
-[Handbook (light)](./docs/images/screenshots/field-guide-handbook-light.png) / [dark](./docs/images/screenshots/field-guide-handbook-dark.png) ·
-[Setup wizard (light)](./docs/images/screenshots/setup-step1-light.png) / [dark](./docs/images/screenshots/setup-step1-dark.png) ·
-[Growbox device (light)](./docs/images/screenshots/device-growbox-light.png) / [dark](./docs/images/screenshots/device-growbox-dark.png) ·
-[Irrigation zone (light)](./docs/images/screenshots/device-irrigation-zone-light.png) / [dark](./docs/images/screenshots/device-irrigation-zone-dark.png)
+| <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/field-guide-calculators-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/field-guide-calculators-light.png"><img alt="KrautControl Field Guide interactive calculators and VPD map" src="./docs/images/screenshots/field-guide-calculators-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/screenshots/field-guide-ai-check-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/screenshots/field-guide-ai-check-light.png"><img alt="KrautControl Field Guide read-only AI Grow Check tab" src="./docs/images/screenshots/field-guide-ai-check-dark.png"></picture> |
 
 ## Hardware Compatibility
 

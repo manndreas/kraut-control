@@ -20,6 +20,8 @@ from ..const import (
     DEFAULT_MIN_DEW_POINT_SPREAD_C,
     DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
     DEFAULT_TICK_INTERVAL_SECONDS,
+    RECOVERY_FROST_SHUTOFF_TEMP_C,
+    RECOVERY_UNHEATED_CHILL_MARGIN_C,
 )
 from .arbiter import LungRoomArbitrationResult, SharedLungRoomTargets
 from .models import (
@@ -40,6 +42,7 @@ from .models import (
     TickResult,
     TickSnapshot,
     UnmetDemandCounters,
+    VentilationRecoveryType,
     ZoneEnvironment,
     ZoneKind,
 )
@@ -1424,6 +1427,7 @@ def _build_lung_room_demand(
             )
         )
 
+    recovery_type = cfg.lung_room_ventilation_recovery_type
     outdoor_feas = (
         evaluate_ventilation_feasibility(
             source_zone=ZoneKind.OUTDOOR,
@@ -1432,6 +1436,7 @@ def _build_lung_room_demand(
             target_zone=ZoneKind.LUNG_ROOM,
             target_temp_c=lung_metrics.air_temp_c,
             target_rh_pct=lung_metrics.relative_humidity_pct,
+            recovery_type=recovery_type,
         )
         if lung_metrics is not None
         and snapshot.outdoor is not None
@@ -1463,9 +1468,22 @@ def _build_lung_room_demand(
     room_at_or_above_max_temp = (
         lung_metrics is not None and lung_metrics.air_temp_c >= cfg.lung_room_max_temp_c
     )
-    cold_outdoor_blocked = (
-        room_at_or_below_min_temp and outdoor_feas is not None and outdoor_feas.can_cool_target
-    )
+    if recovery_type is VentilationRecoveryType.NONE:
+        cold_outdoor_blocked = (
+            room_at_or_below_min_temp and outdoor_feas is not None and outdoor_feas.can_cool_target
+        )
+    else:
+        outdoor_temp_c = snapshot.outdoor.temperature_c if snapshot.outdoor is not None else None
+        deep_frost = outdoor_temp_c is not None and outdoor_temp_c <= RECOVERY_FROST_SHUTOFF_TEMP_C
+        unheated_chill = (
+            not cfg.lung_room_has_heater
+            and lung_metrics is not None
+            and outdoor_temp_c is not None
+            and outdoor_temp_c < lung_metrics.air_temp_c
+            and lung_metrics.air_temp_c
+            <= (cfg.lung_room_min_temp_c - RECOVERY_UNHEATED_CHILL_MARGIN_C)
+        )
+        cold_outdoor_blocked = room_at_or_below_min_temp and (deep_frost or unheated_chill)
 
     req_hum = need_humidifying and not room_mold_breach and not req_dehum
     req_cool = need_cooling and cooling_saturated and not room_at_or_below_min_temp

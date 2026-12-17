@@ -671,17 +671,24 @@ class RoomVentilationAdapter(HardwareAdapter):
             return active[idx]
         return active[0] if active else STATE_ON
 
-    def _is_fan_converged(self, fan_state: State, command: ActuatorCommand) -> bool:
-        if not command.turn_on or (command.level_pct is not None and command.level_pct <= 0.0):
+    def _is_fan_converged(
+        self,
+        fan_state: State,
+        command: ActuatorCommand,
+        *,
+        level_override: float | None = None,
+    ) -> bool:
+        eff_level = level_override if level_override is not None else command.level_pct
+        if not command.turn_on or (eff_level is not None and eff_level <= 0.0):
             return fan_state.state != STATE_ON
         if fan_state.state != STATE_ON:
             return False
         features = int(fan_state.attributes.get("supported_features", 0))
         if command.preset_mode is not None and (features & FanEntityFeature.PRESET_MODE):
             return str(fan_state.attributes.get("preset_mode")) == command.preset_mode
-        if command.level_pct is not None and (features & FanEntityFeature.SET_SPEED):
+        if eff_level is not None and (features & FanEntityFeature.SET_SPEED):
             raw_pct = _finite_num(fan_state.attributes.get("percentage"))
-            target_pct = round(min(100.0, max(1.0, command.level_pct)))
+            target_pct = round(min(100.0, max(1.0, eff_level)))
             step = _finite_num(fan_state.attributes.get("percentage_step"))
             deadband = self._write_guard.level_deadband_pct
             if step is not None and step > 0.0:
@@ -697,6 +704,11 @@ class RoomVentilationAdapter(HardwareAdapter):
                 return False
             states.append(st)
         primary = states[0]
+        extract_level = (
+            command.secondary_level_pct
+            if command.secondary_level_pct is not None
+            else command.level_pct
+        )
         if self._primary_entity_id.startswith("select."):
             return primary.state == self._select_target_option(primary, command)
         if self._primary_entity_id.startswith("number."):
@@ -717,8 +729,13 @@ class RoomVentilationAdapter(HardwareAdapter):
             )
             target_val = _compute_number_value(primary, eff_pct)
             num_ok = abs(raw_val - target_val) <= max(step * 0.5, 1e-6)
-            return num_ok and all(self._is_fan_converged(st, command) for st in states[1:])
-        return all(self._is_fan_converged(st, command) for st in states)
+            return num_ok and all(
+                self._is_fan_converged(st, command, level_override=extract_level)
+                for st in states[1:]
+            )
+        return self._is_fan_converged(primary, command) and all(
+            self._is_fan_converged(st, command, level_override=extract_level) for st in states[1:]
+        )
 
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
         if self._primary_entity_id.startswith("select."):
@@ -755,25 +772,49 @@ class RoomVentilationAdapter(HardwareAdapter):
                 context=ctx,
             )
             if self._extract_entity_id is not None:
-                await self._async_drive_fan(self._extract_entity_id, command, ctx=ctx)
+                await self._async_drive_fan(
+                    self._extract_entity_id,
+                    command,
+                    ctx=ctx,
+                    level_override=command.secondary_level_pct,
+                )
             return AdapterWriteResult(dispatched=True)
 
-        ctx = self._new_context(
-            expected_state=(
-                STATE_OFF
-                if (
-                    not command.turn_on
-                    or (command.level_pct is not None and command.level_pct <= 0.0)
-                )
-                else STATE_ON
-            )
+        primary_off = not command.turn_on or (
+            command.level_pct is not None and command.level_pct <= 0.0
         )
-        for fan_id in self.watched_entity_ids:
-            await self._async_drive_fan(fan_id, command, ctx=ctx)
+        extract_level = (
+            command.secondary_level_pct
+            if command.secondary_level_pct is not None
+            else command.level_pct
+        )
+        extract_off = not command.turn_on or (extract_level is not None and extract_level <= 0.0)
+        expected_state: str | None
+        if self._extract_entity_id is not None and primary_off != extract_off:
+            expected_state = None
+        else:
+            expected_state = STATE_OFF if primary_off else STATE_ON
+        ctx = self._new_context(expected_state=expected_state)
+        await self._async_drive_fan(self._primary_entity_id, command, ctx=ctx)
+        if self._extract_entity_id is not None:
+            await self._async_drive_fan(
+                self._extract_entity_id,
+                command,
+                ctx=ctx,
+                level_override=command.secondary_level_pct,
+            )
         return AdapterWriteResult(dispatched=True)
 
-    async def _async_drive_fan(self, fan_id: str, command: ActuatorCommand, *, ctx: Any) -> None:
-        if not command.turn_on or (command.level_pct is not None and command.level_pct <= 0.0):
+    async def _async_drive_fan(
+        self,
+        fan_id: str,
+        command: ActuatorCommand,
+        *,
+        ctx: Any,
+        level_override: float | None = None,
+    ) -> None:
+        eff_level = level_override if level_override is not None else command.level_pct
+        if not command.turn_on or (eff_level is not None and eff_level <= 0.0):
             await self._hass.services.async_call(
                 "fan",
                 SERVICE_TURN_OFF,
@@ -793,13 +834,13 @@ class RoomVentilationAdapter(HardwareAdapter):
                 blocking=True,
                 context=ctx,
             )
-        elif command.level_pct is not None and (features & FanEntityFeature.SET_SPEED):
+        elif eff_level is not None and (features & FanEntityFeature.SET_SPEED):
             await self._hass.services.async_call(
                 "fan",
                 "set_percentage",
                 {
                     ATTR_ENTITY_ID: fan_id,
-                    "percentage": round(min(100.0, max(1.0, command.level_pct))),
+                    "percentage": round(min(100.0, max(1.0, eff_level))),
                 },
                 blocking=True,
                 context=ctx,

@@ -83,6 +83,7 @@ from .const import (
     CONF_TENT_CAMERA,
     CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
     CONF_TENT_DOOR_SENSOR,
+    CONF_VENTILATION_RECOVERY_TYPE,
     CONF_WATER_TEMP_SENSOR,
     CONF_WINDOW_OPEN_DELAY_SECONDS,
     CONF_WINDOW_SENSORS,
@@ -165,6 +166,7 @@ from .engine import (
     SubstrateType,
     TickResult,
     TickSnapshot,
+    VentilationRecoveryType,
     ZoneEnvironment,
     evaluate_irrigation_zone,
     evaluate_photoperiod_window,
@@ -2593,6 +2595,13 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             if lung_sub is not None
             else False
         )
+        room_recovery_type = _safe_enum(
+            VentilationRecoveryType,
+            lung_sub.data.get(CONF_VENTILATION_RECOVERY_TYPE) if lung_sub is not None else None,
+            VentilationRecoveryType.NONE,
+        )
+        room_targets = self._domain_arbiter.room_targets(self._room_key)
+        room_has_heater = room_targets is not None and room_targets.heater_id is not None
         raw_nominal = opts.get(CONF_NOMINAL_PPFD_UMOL)
         nominal_ppfd = (
             float(raw_nominal)
@@ -2651,6 +2660,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             lung_room_max_temp_c=max_room_temp,
             min_room_ventilation_pct=min_room_vent,
             max_room_ventilation_pct=max_room_vent,
+            lung_room_ventilation_recovery_type=room_recovery_type,
+            lung_room_has_heater=room_has_heater,
             lung_room_quiet_hours_enabled=room_quiet_enabled,
             lung_room_quiet_hours_start=room_quiet_start,
             lung_room_quiet_hours_end=room_quiet_end,

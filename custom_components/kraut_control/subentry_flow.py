@@ -29,8 +29,10 @@ from .const import (
     CONF_MIN_ROOM_VENTILATION_PCT,
     CONF_NIGHT_TEMP_HIGH_C,
     CONF_NIGHT_TEMP_LOW_C,
+    CONF_ODOR_NEGATIVE_PRESSURE_ENABLED,
     CONF_PULSE_SECONDS,
     CONF_RECIPE_NAME,
+    CONF_ROOM_EXTRACT_FAN,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_NAME,
     CONF_ROOM_TEMP_SENSORS,
@@ -244,6 +246,11 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
                 flat_input.get(CONF_MAX_ROOM_VENTILATION_PCT, 75.0)
             ):
                 errors["base"] = "invalid_range"
+            if flat_input.get(CONF_ODOR_NEGATIVE_PRESSURE_ENABLED) and (
+                not flat_input.get(CONF_ROOM_VENTILATION_ENTITY)
+                or not flat_input.get(CONF_ROOM_EXTRACT_FAN)
+            ):
+                errors[CONF_ODOR_NEGATIVE_PRESSURE_ENABLED] = "extract_fan_required"
 
             if not errors:
                 cleaned = self._merge_lung_room_input({}, flat_input, room_name)
@@ -289,6 +296,11 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
                 merged_defaults.get(CONF_MAX_ROOM_VENTILATION_PCT, 75.0)
             ):
                 errors["base"] = "invalid_range"
+            if merged_defaults.get(CONF_ODOR_NEGATIVE_PRESSURE_ENABLED) and (
+                not flat_input.get(CONF_ROOM_VENTILATION_ENTITY)
+                or not flat_input.get(CONF_ROOM_EXTRACT_FAN)
+            ):
+                errors[CONF_ODOR_NEGATIVE_PRESSURE_ENABLED] = "extract_fan_required"
 
             if not errors:
                 old_room_key = config_entry_unique_id(

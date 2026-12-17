@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Lung-Room Heat/Enthalpy Recovery Physics (WRG / ERV) & Opt-In Odor Negative Pressure (`W-56`):**
+  Added `ventilation_recovery_type` (`none` / `heat_recovery` WRG ~88% heat / `enthalpy`
+  ERV ~82% heat & ~58% moisture) to the Lung Room subentry (synced across 1-click room
+  sharing and multi-tent `_RoomConfigSignature` conflict detection). The pure psychrometric
+  engine computes post-exchanger supply air (`T_eff`, `AH_eff`), allowing dry winter air to
+  dehumidify rooms safely without false cold-air lockouts (gating only on deep frost
+  `<= -5 °C` or unheated chill) while preventing futile summer cooling boosts without a
+  summer bypass. Added opt-in **Odor Negative Pressure** (`+5%` to `+20%` extract surplus
+  over supply, default `+10%`, validated to require a separate extract fan, with an explicit
+  fireplace/combustion-appliance safety warning) that activates automatically **only in
+  Early Flower, Late Flower, and Drying**, dispatches asymmetric supply/extract targets
+  through `RoomVentilationAdapter`, and displays `In {supply}% · Out {extract}%` in the
+  Regulated Devices composite KWL row.
+- **Expanded Screenshot Suite & Offline TinyPNG-Level Compression (`W-58`, `W-59`):**
+  Extended `tools/capture_screenshots.py` to capture the new `<tent>-journal` and
+  `<tent>-devices` subviews plus the standalone Field Guide `AI Check` tab (`#tab-ai_check`),
+  added 100% local offline palette-quantization + lossless PNG optimization (`pngquant` or
+  Pillow FASTOCTREE + `oxipng`/`optipng`, shrinking 30 light/dark PNGs by **68%**, from
+  3.7 MB down to 1.2 MB), slimmed `README.md` to 5 hero screenshots, and organized extended
+  dashboard/setup galleries into `docs/DASHBOARD.md` and `docs/SETUP.md`.
 - **Grow Journal UI 2.0 & Two-Level Interactive Grow/Calendar Timeline (`custom:kraut-control-journal-card`):**
   Upgraded the Grow Journal card for wide subviews (`@container >= 680 px`) with
   a collapsed **+ New entry** composer supporting optional backdating on both

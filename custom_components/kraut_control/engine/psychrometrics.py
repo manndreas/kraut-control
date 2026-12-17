@@ -18,8 +18,12 @@ from ..const import (
     DEFAULT_STOMATAL_RAMP_MINUTES,
     DEFAULT_VENT_AH_DEADBAND_G_M3,
     DEFAULT_VENT_TEMP_DEADBAND_C,
+    ERV_MOISTURE_RECOVERY_EFFICIENCY,
+    ERV_THERMAL_RECOVERY_EFFICIENCY,
     MAX_VALID_RH_PCT,
     MIN_VALID_RH_PCT,
+    WRG_MOISTURE_RECOVERY_EFFICIENCY,
+    WRG_THERMAL_RECOVERY_EFFICIENCY,
 )
 from .models import (
     ActuatorRole,
@@ -28,6 +32,7 @@ from .models import (
     PsychrometricMetrics,
     ThermalEffect,
     VentilationFeasibility,
+    VentilationRecoveryType,
     ZoneKind,
 )
 
@@ -240,6 +245,15 @@ def compute_psychrometrics(
     )
 
 
+def recovery_efficiencies(recovery_type: VentilationRecoveryType) -> tuple[float, float]:
+    """Return ``(thermal_efficiency, moisture_efficiency)`` for a KWL/HRV/ERV unit."""
+    if recovery_type is VentilationRecoveryType.HEAT_RECOVERY:
+        return WRG_THERMAL_RECOVERY_EFFICIENCY, WRG_MOISTURE_RECOVERY_EFFICIENCY
+    if recovery_type is VentilationRecoveryType.ENTHALPY:
+        return ERV_THERMAL_RECOVERY_EFFICIENCY, ERV_MOISTURE_RECOVERY_EFFICIENCY
+    return 0.0, 0.0
+
+
 def evaluate_ventilation_feasibility(
     *,
     source_zone: ZoneKind,
@@ -252,29 +266,49 @@ def evaluate_ventilation_feasibility(
     ah_deadband_g_m3: float = DEFAULT_VENT_AH_DEADBAND_G_M3,
     cooling_authority_floor_c: float = DEFAULT_COOLING_AUTHORITY_FLOOR_C,
     drying_authority_floor_g_m3: float = DEFAULT_DRYING_AUTHORITY_FLOOR_G_M3,
+    recovery_type: VentilationRecoveryType = VentilationRecoveryType.NONE,
 ) -> VentilationFeasibility:
     """Evaluate whether drawing air from ``source_zone`` into ``target_zone`` helps or hurts.
 
     Also computes asymptotic authority exhaustion flags used to freeze PI integral
     windup when exhaust fans have already brought the tent to the physical lung-room
-    temperature or moisture floor.
+    temperature or moisture floor. When ``recovery_type`` models a KWL heat exchanger
+    (``heat_recovery`` / WRG) or enthalpy exchanger (``enthalpy`` / ERV), post-exchanger
+    effective supply air (``T_eff``, ``AH_eff``) is used and passive summer cooling is
+    disabled because the heat exchanger pre-warms cool outdoor air with exhaust air.
     """
     source_ah = absolute_humidity_g_m3(source_temp_c, source_rh_pct)
     target_ah = absolute_humidity_g_m3(target_temp_c, target_rh_pct)
-    temp_delta = source_temp_c - target_temp_c
-    ah_delta = source_ah - target_ah
+    eta_t, eta_h = recovery_efficiencies(recovery_type)
+
+    eff_source_temp_c = source_temp_c + eta_t * (target_temp_c - source_temp_c)
+    eff_source_ah = source_ah + eta_h * (target_ah - source_ah)
+
+    temp_delta = eff_source_temp_c - target_temp_c
+    ah_delta = eff_source_ah - target_ah
+
+    if recovery_type is VentilationRecoveryType.NONE:
+        can_cool = eff_source_temp_c + temp_deadband_c < target_temp_c
+        can_heat = eff_source_temp_c - temp_deadband_c > target_temp_c
+        cooling_exhausted = target_temp_c <= (eff_source_temp_c + cooling_authority_floor_c)
+    else:
+        # Without a summer bypass, WRG/ERV heat exchangers re-warm cool outdoor air
+        # and cannot provide meaningful passive cooling or heating of the room.
+        can_cool = False
+        can_heat = False
+        cooling_exhausted = True
 
     return VentilationFeasibility(
         source_zone=source_zone,
         target_zone=target_zone,
         temp_delta_c=round(temp_delta, 3),
         absolute_humidity_delta_g_m3=round(ah_delta, 3),
-        can_cool_target=source_temp_c + temp_deadband_c < target_temp_c,
-        can_heat_target=source_temp_c - temp_deadband_c > target_temp_c,
-        can_dehumidify_target=source_ah + ah_deadband_g_m3 < target_ah,
-        can_humidify_target=source_ah - ah_deadband_g_m3 > target_ah,
-        cooling_authority_exhausted=target_temp_c <= (source_temp_c + cooling_authority_floor_c),
-        drying_authority_exhausted=target_ah <= (source_ah + drying_authority_floor_g_m3),
+        can_cool_target=can_cool,
+        can_heat_target=can_heat,
+        can_dehumidify_target=eff_source_ah + ah_deadband_g_m3 < target_ah,
+        can_humidify_target=eff_source_ah - ah_deadband_g_m3 > target_ah,
+        cooling_authority_exhausted=cooling_exhausted,
+        drying_authority_exhausted=target_ah <= (eff_source_ah + drying_authority_floor_g_m3),
     )
 
 

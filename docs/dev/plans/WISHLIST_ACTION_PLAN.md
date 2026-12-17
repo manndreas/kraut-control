@@ -1,6 +1,6 @@
 # KrautControl Wishlist, UX-Audit & Aktionsplan
 
-> **Status:** Abgenommen & architekturgeprüft — bereit zur Umsetzung (`P1a` / `P1b`–`P8`)
+> **Status:** Vollständig umgesetzt (`P1a` / `P1b`–`P8`) — bereit für Review & Release
 > **Basis:** Repo-Stand `v0.11.0` + Read-Only-Prüfung der produktiven Home-Assistant-Instanz + Code-/Invarianten-Review (Dezember 2026)
 > **Perspektive:** Softwarearchitektur (Clean Code, `AGENTS.md`-Invarianten & DX), UX/UI-Design und Indoor-Grow-Praxis
 
@@ -79,11 +79,11 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-52** | Funktional / Hardware | AC Infinity Umluftventilatoren: `ON`-Modus, Live-Bindung & Cloud-Timeouts | `M` | `Mittel` | `Hoch` | `P1b` | Ja |
 | **W-53** | Funktional / Konsole | Browser-Konsole: `probe` (restricted port) & `401` bei Snapshot-JPEGs | `S` | `Niedrig` | `Hoch` | `P1a` | Ja |
 | **W-54** | Funktional / Auth | HA-Benachrichtigung „Login attempt failed“ (23× im Live-Log) | `S` | `Mittel` | `Hoch` | `P1a` | Ja |
-| **W-55** | Generelles | Strukturierte UX- & Review-/Bugfix-Passes als fester Prozess | `—` | `—` | `Hoch` | `P1a`–`P8` | Definiert |
-| **W-56** | Generelles / KWL | Meltem KWL: WRG/Enthalpie-Physik + opt-in Geruchsschutz-Unterdruck | `L` | `Mittel` | `Hoch` | `P8` | Nein |
+| **W-55** | Generelles | Strukturierte UX- & Review-/Bugfix-Passes als fester Prozess | `—` | `—` | `Hoch` | `P1a`–`P8` | Ja |
+| **W-56** | Generelles / KWL | Meltem KWL: WRG/Enthalpie-Physik + opt-in Geruchsschutz-Unterdruck | `L` | `Mittel` | `Hoch` | `P8` | Ja |
 | **W-57** | Generelles / Genetik | Autoflower vs. Photoperiodisch sichtbar & pro Run wählbar machen | `S` | `Niedrig` | `Hoch` | `P6a` / `P6b` | Ja |
-| **W-58** | Generelles / Tooling | Screenshot-Suite auf alle Features erweitern + TinyPNG-ähnliche lokale Kompression | `M` | `Niedrig` | `Mittel` | `P8` | Nein |
-| **W-59** | Generelles / Docs | README auf 4–5 Hero-Screenshots verschlanken | `XS` | `Niedrig` | `Mittel` | `P8` | Nein |
+| **W-58** | Generelles / Tooling | Screenshot-Suite auf alle Features erweitern + TinyPNG-ähnliche lokale Kompression | `M` | `Niedrig` | `Mittel` | `P8` | Ja |
+| **W-59** | Generelles / Docs | README auf 4–5 Hero-Screenshots verschlanken | `XS` | `Niedrig` | `Mittel` | `P8` | Ja |
 | **W-60** | Generelles / UX | Direkte Geräte-Regler im Autopilot & Rolle von `climate.growbox_climate` | `S` | `Niedrig` | `Hoch` | `P3` | Ja |
 | **B-01** | Bonus-Fund (Kritisch!) | `climate.andi_room_thermostat` (nur `heat`) wird als `COOLER` (❄️ Kühlung) geführt, meldet `is_on=False` & riskiert `30 °C` Setback | `S` | `Mittel` | `Hoch` | `P1b` | Ja |
 | **B-02** | Bonus-Fund (DX) | `adapters/base.py` loggt `TimeoutError` als leeren String (`…: `) | `XS` | `Niedrig` | `Mittel` | `P1a` | Ja |
@@ -1030,12 +1030,12 @@ Die Pakete sind so geschnitten, dass jedes Paket einen **eigenen, kompakt review
 
 **Ziel:** Fortgeschrittene KWL-Bauphysik sauber modellieren und die gesamte Dokumentation/Visualisierung auf den neuen Stand bringen.
 
-- [ ] **W-56:** `ventilation_recovery_type` (`none` / `heat_recovery` / `enthalpy`) im Lung-Room-Subentry (inkl. `_RoomConfigSignature` & „Share existing Lung Room“-Preset) einführen und über effektive Nach-Wärmetauscher-Zuluftformeln ($T_{\text{eff}}, AH_{\text{eff}}$) + explizite Sommer-Kühlungs- und Winter-Frostschutz-Schwellen in die Outdoor→Lung-Room-Physik integrieren; **zusätzlich** opt-in **Geruchsschutz-Unterdruck** (begrenztes Abluft-Offset über Zuluft bei getrennter Zu-/Abluft-Ansteuerung, **automatisch nur in Blüte / Spätblüte / Trocknung**, inkl. Feuerstätten-Sicherheitshinweis).
-- [ ] **W-58:** `tools/capture_screenshots.py` auf alle neuen Features & Subviews erweitern + lokale `pngquant` + `oxipng`-Optimierung (TinyPNG-Niveau, 100 % offline).
-- [ ] **W-59:** `README.md` auf 4–5 prägnante Hero-Screenshots verschlanken; restliche Feature-Screenshots in `docs/DASHBOARD.md` / `docs/SETUP.md`.
-- [ ] **W-55:** Abschließender ganzheitlicher UX-, Accessibility-, Mobile- und Dark/Light-Review-Pass über alle Dashboards.
+- [x] **W-56:** `ventilation_recovery_type` (`none` / `heat_recovery` / `enthalpy`) im Lung-Room-Subentry (inkl. `_RoomConfigSignature` & „Share existing Lung Room“-Preset) einführen und über effektive Nach-Wärmetauscher-Zuluftformeln ($T_{\text{eff}}, AH_{\text{eff}}$) + explizite Sommer-Kühlungs- und Winter-Frostschutz-Schwellen in die Outdoor→Lung-Room-Physik integrieren; **zusätzlich** opt-in **Geruchsschutz-Unterdruck** (begrenztes Abluft-Offset über Zuluft bei getrennter Zu-/Abluft-Ansteuerung, **automatisch nur in Blüte / Spätblüte / Trocknung**, inkl. Feuerstätten-Sicherheitshinweis).
+- [x] **W-58:** `tools/capture_screenshots.py` auf alle neuen Features & Subviews erweitern + lokale `pngquant` + `oxipng`-Optimierung (TinyPNG-Niveau, 100 % offline).
+- [x] **W-59:** `README.md` auf 4–5 prägnante Hero-Screenshots verschlanken; restliche Feature-Screenshots in `docs/DASHBOARD.md` / `docs/SETUP.md`.
+- [x] **W-55:** Abschließender ganzheitlicher UX-, Accessibility-, Mobile- und Dark/Light-Review-Pass über alle Dashboards.
 
-- **Geschätzter Gesamtaufwand `P8`:** `M`–`L` · **Risiko:** `Mittel` (KWL-Physik in Engine) / `Niedrig` (Tooling/Docs) · **Nutzen:** `Mittel`–`Hoch` · **Status:** `Offen`
+- **Geschätzter Gesamtaufwand `P8`:** `M`–`L` · **Risiko:** `Mittel` (KWL-Physik in Engine) / `Niedrig` (Tooling/Docs) · **Nutzen:** `Mittel`–`Hoch` · **Status:** `Umgesetzt`
 
 ---
 

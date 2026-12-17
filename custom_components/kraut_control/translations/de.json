@@ -39,6 +39,13 @@
         "apply_baseline_preset": "Basis-Lüftungszustand im Standby setzen"
       }
     },
+    "ventilation_recovery_type": {
+      "options": {
+        "none": "Keine WRG (reine Abluft / direkte Außenluft)",
+        "heat_recovery": "Wärmerückgewinnung (WRG — ~88 % Wärme, 0 % Feuchte)",
+        "enthalpy": "Enthalpie-WRG (ERV — ~82 % Wärme, ~58 % Feuchte)"
+      }
+    },
     "substrate_type": {
       "options": {
         "standard_soil": "Standard-Erde / Torfsubstrat",
@@ -445,12 +452,18 @@
               "data": {
                 "room_ventilation_entity": "Raumlüftung (Lüfter, Drehzahl-Entität oder Meltem-Schnellmodus)",
                 "room_extract_fan": "Zweiter Abluftventilator im Raum (optional)",
+                "ventilation_recovery_type": "Wärme- / Feuchterückgewinnung (WRG / ERV)",
+                "odor_negative_pressure_enabled": "Geruchsschutz-Unterdruck in Blüte & Trocknung (Opt-in)",
+                "odor_negative_pressure_offset_pct": "Abluft-Überschuss über Zuluft",
                 "window_sensors": "Fenster- / Türkontaktsensor(en)",
                 "window_open_delay_seconds": "Entprellzeit für Fenster- / Türkontakt"
               },
               "data_description": {
                 "room_ventilation_entity": "Primärer Raumlüfter, Drehzahl-Entität oder Meltem-Schnellmodus-Auswahl.",
                 "room_extract_fan": "Optionaler zweiter Lüfter für getrennte Zu-/Abluftgeräte.",
+                "ventilation_recovery_type": "Berechnet effektive Nach-Wärmetauscher-Zuluftwerte, sodass WRG-/ERV-Anlagen im Winter sicher entfeuchten und im Sommer ohne Bypass nicht fälschlich kühlen.",
+                "odor_negative_pressure_enabled": "Optionaler leichter Unterdruck (Abluft höher als Zuluft), automatisch nur in Blüte, Spätblüte und Trocknung aktiv. Erfordert primäre Zuluft und getrennten zweiten Abluftventilator. SICHERHEITSHINWEIS: Niemals bei raumluftabhängigen Feuerstätten (Kaminofen, Gastherme) aktivieren (Lebensgefahr durch Abgasrückschlag).",
+                "odor_negative_pressure_offset_pct": "Konservativer Abluft-Überschuss über der Zuluftstufe (5–20 %, Standard 10 %) bei aktivem Geruchsschutz-Unterdruck.",
                 "window_sensors": "Pausiert Raumheizung, Klimaanlage und Befeuchtung bei dauerhaft geöffnetem Fenster oder geöffneter Tür.",
                 "window_open_delay_seconds": "Sekunden, die ein Fenster oder eine Zimmertür offen bleiben muss, bevor Raumgeräte pausieren (verhindert Schalten beim kurzen Durchgehen)."
               }
@@ -531,12 +544,18 @@
               "data": {
                 "room_ventilation_entity": "Raumlüftung (Lüfter, Drehzahl-Entität oder Meltem-Schnellmodus)",
                 "room_extract_fan": "Zweiter Abluftventilator im Raum (optional)",
+                "ventilation_recovery_type": "Wärme- / Feuchterückgewinnung (WRG / ERV)",
+                "odor_negative_pressure_enabled": "Geruchsschutz-Unterdruck in Blüte & Trocknung (Opt-in)",
+                "odor_negative_pressure_offset_pct": "Abluft-Überschuss über Zuluft",
                 "window_sensors": "Fenster- / Türkontaktsensor(en)",
                 "window_open_delay_seconds": "Entprellzeit für Fenster- / Türkontakt"
               },
               "data_description": {
                 "room_ventilation_entity": "Primärer Raumlüfter, Drehzahl-Entität oder Meltem-Schnellmodus-Auswahl.",
                 "room_extract_fan": "Optionaler zweiter Lüfter für getrennte Zu-/Abluftgeräte.",
+                "ventilation_recovery_type": "Berechnet effektive Nach-Wärmetauscher-Zuluftwerte, sodass WRG-/ERV-Anlagen im Winter sicher entfeuchten und im Sommer ohne Bypass nicht fälschlich kühlen.",
+                "odor_negative_pressure_enabled": "Optionaler leichter Unterdruck (Abluft höher als Zuluft), automatisch nur in Blüte, Spätblüte und Trocknung aktiv. Erfordert primäre Zuluft und getrennten zweiten Abluftventilator. SICHERHEITSHINWEIS: Niemals bei raumluftabhängigen Feuerstätten (Kaminofen, Gastherme) aktivieren (Lebensgefahr durch Abgasrückschlag).",
+                "odor_negative_pressure_offset_pct": "Konservativer Abluft-Überschuss über der Zuluftstufe (5–20 %, Standard 10 %) bei aktivem Geruchsschutz-Unterdruck.",
                 "window_sensors": "Pausiert Raumheizung, Klimaanlage und Befeuchtung bei dauerhaft geöffnetem Fenster oder geöffneter Tür.",
                 "window_open_delay_seconds": "Sekunden, die ein Fenster oder eine Zimmertür offen bleiben muss, bevor Raumgeräte pausieren (verhindert Schalten beim kurzen Durchgehen)."
               }
@@ -613,7 +632,8 @@
       "error": {
         "invalid_name": "Bitte einen gültigen Raumnamen eingeben.",
         "sensors_required": "Bitte mindestens einen Sensor auswählen.",
-        "invalid_range": "Die minimale Raumtemperatur muss unter der maximalen Raumtemperatur liegen."
+        "invalid_range": "Die minimale Raumtemperatur muss unter der maximalen Raumtemperatur liegen.",
+        "extract_fan_required": "Geruchsschutz-Unterdruck erfordert sowohl eine primäre Raumlüftung als auch einen getrennten zweiten Abluftventilator."
       },
       "abort": {
         "already_configured": "Für diese Growbox ist bereits ein Lung Room eingerichtet.",

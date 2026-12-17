@@ -59,6 +59,7 @@ from .models import (
     TickSnapshot,
     UnmetDemandCounters,
     VentilationFeasibility,
+    VentilationRecoveryType,
     ZoneEnvironment,
     ZoneKind,
 )
@@ -98,6 +99,7 @@ from .psychrometrics import (
     estimate_rh_at_temperature_pct,
     evaluate_ventilation_feasibility,
     leaf_vpd_kpa,
+    recovery_efficiencies,
     saturation_vapor_pressure_kpa,
     would_dehumidifier_breach_temp_ceiling,
 )
@@ -151,6 +153,7 @@ __all__ = [
     "TickSnapshot",
     "UnmetDemandCounters",
     "VentilationFeasibility",
+    "VentilationRecoveryType",
     "ZoneEnvironment",
     "ZoneKind",
     "absolute_humidity_g_m3",
@@ -184,6 +187,7 @@ __all__ = [
     "ppfd_from_dli",
     "project_run_electricity_cost",
     "reconcile_lung_room_assist",
+    "recovery_efficiencies",
     "resolve_effective_targets",
     "resolve_zone_vwc_band",
     "saturation_vapor_pressure_kpa",

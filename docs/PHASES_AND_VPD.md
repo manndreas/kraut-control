@@ -112,3 +112,33 @@ By comparing tent temperature and absolute humidity (`g/m³`) against the **Lung
 Room**, KrautControl detects when exhaust airflow has physically reached the
 intake-air limit — freezing PI integral windup so the exhaust fan never screams
 at `100%` for zero additional cooling or drying benefit.
+
+### Lung-Room Heat/Enthalpy Recovery (WRG / ERV) & Odor Negative Pressure
+
+For central room ventilation (such as Meltem M-WRG-II units), the Lung Room
+subentry lets you select the heat-exchanger type (`ventilation_recovery_type`):
+
+- **`none` (Direct exhaust / no WRG):** Full outdoor temperature and moisture
+  exchange (`η_T = 0%`, `η_H = 0%`). Supports passive summer night cooling when
+  outdoor air is cooler, and pauses winter boosts if outdoor air would chill the
+  room below `min_room_temp_c`.
+- **`heat_recovery` (WRG / HRV):** Models post-exchanger supply air at
+  `~88%` thermal recovery and `0%` moisture recovery
+  ($T_{\text{eff}} = T_{\text{out}} + 0.88 \cdot (T_{\text{room}} - T_{\text{out}})$).
+  Allows dry winter air to dehumidify the room safely without false cold-air
+  lockouts (blocking only at deep frost `<= -5 °C` or unheated chill), while
+  avoiding futile summer cooling boosts when no summer bypass is present.
+- **`enthalpy` (ERV):** Models `~82%` thermal recovery and `~58%` moisture
+  recovery ($AH_{\text{eff}} = AH_{\text{out}} + 0.58 \cdot (AH_{\text{room}} - AH_{\text{out}})$),
+  reflecting reduced outdoor drying capacity so an active room dehumidifier
+  assists earlier when needed.
+
+When separate supply and extract fan entities are configured, you can optionally
+enable **Odor negative pressure** (`+5%` to `+20%` extract surplus over supply,
+default `+10%`). It activates automatically **only during Early Flower, Late
+Flower, and Drying** (preserving balanced WRG efficiency in Seedling/Veg) and
+never exceeds quiet-hours or max-speed ceilings.
+
+> **Safety Warning:** Never enable negative-pressure imbalance in rooms with
+> open fireplaces, wood stoves, or room-air-dependent gas heaters (risk of
+> hazardous flue-gas backdraft).
