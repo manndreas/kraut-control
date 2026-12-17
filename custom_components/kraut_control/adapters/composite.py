@@ -284,6 +284,11 @@ class SwitchedDimmerAdapter(HardwareAdapter):
         self._dimmer_adapter._override_tracker = self._override_tracker
 
     @property
+    def dimmer_adapter(self) -> HardwareAdapter:
+        """Return the inner dimmer adapter paired with the mains power switch."""
+        return self._dimmer_adapter
+
+    @property
     def watched_entity_ids(self) -> tuple[str, ...]:
         return (self._power_switch_entity_id, *self._dimmer_adapter.watched_entity_ids)
 

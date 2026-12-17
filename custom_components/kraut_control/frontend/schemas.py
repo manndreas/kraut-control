@@ -149,6 +149,7 @@ class TentContext(TypedDict):
     name: str
     phase: NotRequired[str]
     genetics: NotRequired[str]
+    substrates: NotRequired[list[str]]
     is_lights_on: NotRequired[bool]
     day_leaf_offset_c: NotRequired[float]
     night_leaf_offset_c: NotRequired[float]
@@ -207,6 +208,7 @@ class SetupRecommendationItem(TypedDict):
     priority: NotRequired[str]
     title: NotRequired[str]
     reason: NotRequired[str]
+    observed_pct: NotRequired[float]
 
 
 class SetupAdvisorLocaleData(TypedDict):
@@ -221,6 +223,7 @@ class SetupAdvisorReport(TypedDict):
     """Setup Advisor evaluation report for a growbox."""
 
     growbox: str
+    active_phase: NotRequired[str]
     status_entity_id: NotRequired[str | None]
     setup_stage: NotRequired[str]
     observed_hours: NotRequired[float]
@@ -618,4 +621,5 @@ class AiUploadPhotoPayload(TypedDict):
     """Payload for ``kraut_control/ai_upload_photo``."""
 
     media_content_id: str
-    size_bytes: int
+    media_content_type: str
+    bytes: int

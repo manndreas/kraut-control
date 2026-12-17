@@ -120,6 +120,7 @@ export interface TentContext {
   name: string;
   phase?: string;
   genetics?: string;
+  substrates?: string[];
   is_lights_on?: boolean;
   day_leaf_offset_c?: number;
   night_leaf_offset_c?: number;
@@ -168,6 +169,7 @@ export interface SetupRecommendationItem {
   priority?: string;
   title?: string;
   reason?: string;
+  observed_pct?: number;
 }
 
 export interface SetupAdvisorLocaleData {
@@ -178,6 +180,7 @@ export interface SetupAdvisorLocaleData {
 
 export interface SetupAdvisorReport {
   growbox: string;
+  active_phase?: string;
   status_entity_id?: string | null;
   setup_stage?: string;
   observed_hours?: number;
@@ -535,5 +538,6 @@ export interface ClimateTargetsPayload {
 
 export interface AiUploadPhotoPayload {
   media_content_id: string;
-  size_bytes: number;
+  media_content_type: string;
+  bytes: number;
 }

@@ -80,6 +80,7 @@ def _loaded_entries(hass: HomeAssistant) -> list[KrautControlConfigEntry]:
         entry
         for entry in hass.config_entries.async_entries(DOMAIN)
         if entry.state is ConfigEntryState.LOADED
+        and entry.disabled_by is None
         and getattr(entry, "runtime_data", None) is not None
     ]
 

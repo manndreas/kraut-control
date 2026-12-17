@@ -1888,6 +1888,7 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
             await task
     # Now resolve the background future as if the executor thread just finished
     cancelled_fut.set_result((orphan_zip, orphan_zip.stat().st_size))
+    await asyncio.sleep(0)
     await hass.async_block_till_done()
     assert not orphan_zip.exists()
 

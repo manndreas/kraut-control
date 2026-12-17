@@ -107,7 +107,7 @@ Für den Slice entsteht eine kompakte, durchnummerierte Finding-Liste (`R<n>-01`
 | **R7** | 2 | Services, Trigger/Conditions, Blueprints, Repairs, Logbook & Diagnostics | ~3.820 | Mittel | Erledigt | 9/9 umgesetzt (`R7-01`–`R7-09`; schließt `R7`-Teil von `XB-03`; **Meilenstein 2 erreicht**) |
 | **R8** | 3 | Run-Lifecycle, Grow-Journal, Kamera/Media & ZIP-Export (inkl. Security) | ~3.830 | Mittel–Hoch | Erledigt | 10/10 umgesetzt (`R8-01`–`R8-10`) |
 | **R9** | 3 | AI Grow Check (`ai_advisor`), Setup-Advisor & Field-Guide-Backend | ~2.310 | Mittel | Erledigt | 8/8 umgesetzt (`R9-01`–`R9-08`) |
-| **R10** | 3 | Python-Dashboard-Generator, Cockpit-Widgets, WS-API, `schemas` & `subscriptions` | ~6.485 | Mittel–Hoch | Offen | — |
+| **R10** | 3 | Python-Dashboard-Generator, Cockpit-Widgets, WS-API, `schemas` & `subscriptions` | ~6.485 | Mittel–Hoch | Erledigt | 9/9 umgesetzt (`R10-01`–`R10-09`; schließt `XB-03`; **Meilenstein 3 erreicht**) |
 | **R11** | 4 | Frontend-Core (TS/Lit), Code-Splitting, `WsSubscriptionController`, Nav, Status & Export | ~4.750 (1) | Mittel | Offen | — |
 | **R12** | 4 | Cockpit-Widgets (TS/Lit): Actuators, Climate-Chart & 24h-Light-Cycle | ~5.000 | Mittel | Offen | — |
 | **R13** | 4 | Grow-Journal-Card (TS/Lit), Actions, Timeline & Media-Loader | ~4.730 | Mittel | Offen | — |
@@ -344,7 +344,7 @@ Findings, die mehrere Slices gleichzeitig betreffen (z. B. ein gemeinsames Refac
 | :---: | :---: | --- | --- | :---: | :---: |
 | `XB-01` | `R1-01` | Im Coordinator `stored_state.inspection_light_until` sofort auf `None` zurücksetzen, sobald `dark_period_light_leak_guard` das Inspektionslicht beim Eintritt in die Dunkelphase abbricht (ergänzt den sofortigen Engine-Cutoff im Standby). | `R1`, `R4` | `P1` | Erledigt (`R4-02`) |
 | `XB-02` | `R2` | In `coordinator/irrigation.py` (`rollover_daily_budget_if_needed`) prüfen, ob `LOCKED_DAILY_CAP` beim lokalen Mitternachts-Rollover bewusst gelatcht bleiben soll (manuelle Sicherheitsbestätigung) oder explizit dokumentiert/behandelt werden muss. | `R2`, `R4` | `P2` | Erledigt (`R4-03`: bleibt gelatcht + Clear Lockout setzt Tagesbudget gezielt zurück) |
-| `XB-03` | `R3-09` | Telemetrie (`coordinator/telemetry.py`), Repairs (`repairs.py`) und Cockpit-Widgets (`frontend/widgets/{actuators,nav}.py`) prüfen aktuell `isinstance(adapter, AcInfinityUisAdapter)` statt auch `SwitchedDimmerAdapter` (mit innerem UIS-Dimmer über `has_controller_mode_conflict()` / `mode_entity_id`) zu berücksichtigen. | `R3`, `R4`, `R7`, `R10` | `P2` | Teilweise erledigt (`R4-08` & `R7-03`: Telemetrie & Repairs erledigt; offen nur noch für `R10`) |
+| `XB-03` | `R3-09` | Telemetrie (`coordinator/telemetry.py`), Repairs (`repairs.py`) und Cockpit-Widgets (`frontend/widgets/{actuators,nav}.py`) prüfen aktuell `isinstance(adapter, AcInfinityUisAdapter)` statt auch `SwitchedDimmerAdapter` (mit innerem UIS-Dimmer über `has_controller_mode_conflict()` / `mode_entity_id`) zu berücksichtigen. | `R3`, `R4`, `R7`, `R10` | `P2` | Erledigt (`R4-08`, `R7-03` & `R10-05`) |
 
 ---
 

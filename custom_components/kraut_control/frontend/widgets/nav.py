@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from ...adapters import AcInfinityUisAdapter
+from ...adapters import AcInfinityUisAdapter, SwitchedDimmerAdapter
 from ...const import CONF_TENT_CAMERA, DEFAULT_NAME
 from ...i18n import normalize_language, t_section
 from .actuators import _is_adapter_unavailable
@@ -59,13 +59,18 @@ def build_nav_summary_response(
     devices_paused = 0
     devices_fault = 0
     actuator_entity_ids: list[str] = []
+    seen_eids: set[str] = set()
     for adapter in coord.adapters.values():
         devices_total += 1
-        actuator_entity_ids.append(adapter.actuator_id)
+        for eid in adapter.watched_entity_ids:
+            if eid not in seen_eids:
+                seen_eids.add(eid)
+                actuator_entity_ids.append(eid)
         snap = adapter.read_snapshot(now_utc=now_utc)
         is_unavail = _is_adapter_unavailable(hass, adapter)
         mode_conflict = (
-            isinstance(adapter, AcInfinityUisAdapter) and adapter.has_controller_mode_conflict()
+            isinstance(adapter, (AcInfinityUisAdapter, SwitchedDimmerAdapter))
+            and adapter.has_controller_mode_conflict()
         )
         hold_active = snap.manual_hold_until is not None and snap.manual_hold_until > now_utc
         if snap.excluded or hold_active:

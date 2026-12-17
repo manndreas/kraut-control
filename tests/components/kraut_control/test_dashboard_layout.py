@@ -1070,3 +1070,124 @@ async def test_dashboard_12col_grid_alignment_and_lung_room_layout(
 
     assert await hass.config_entries.async_unload(t1.entry_id)
     assert await hass.config_entries.async_unload(t2.entry_id)
+
+
+async def test_r10_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
+    hass: HomeAssistant,
+) -> None:
+    """R10-07/R10-08/R10-09: lung_room not-found, sparkline/overview/jar packing, live tips & cache."""
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components.kraut_control.const import (
+        CONF_AUTOFLOWER_HOURS_ON,
+        CONF_DAY_LEAF_TEMP_OFFSET_C,
+        CONF_NIGHT_LEAF_TEMP_OFFSET_C,
+        CONF_SHOW_FIELD_GUIDE,
+    )
+    from custom_components.kraut_control.frontend import (
+        build_section_config,
+        build_view_config,
+    )
+    from custom_components.kraut_control.frontend.dashboard.common import _ENTITY_REG_CACHE
+
+    dash, t1, t2 = await _build_two_tent_layout_dashboard(hass)
+    assert dash["views"]
+
+    # R10-08 (1): explicit nonexistent growbox on lung_room section must return not-found markdown
+    missing_lr = build_section_config(
+        hass, section="lung_room", growbox="No Such Tent", language="en"
+    )
+    assert len(missing_lr["cards"]) == 1
+    assert missing_lr["cards"][0]["type"] == "markdown"
+    assert "No Such Tent" in missing_lr["cards"][0]["content"]
+
+    # R10-08 (2): disabling lung_room_humidity makes remaining temperature sparkline full-width (rows=2)
+    from custom_components.kraut_control.identifiers import entity_unique_id
+
+    ent_reg = er.async_get(hass)
+    lr_rh_eid = ent_reg.async_get_entity_id(
+        "sensor",
+        DOMAIN,
+        entity_unique_id(t1.entry_id, "lung_room_humidity", subentry_id="01KRAUTGRIDLR000000001"),
+    )
+    assert lr_rh_eid is not None
+    ent_reg.async_update_entity(lr_rh_eid, disabled_by=er.RegistryEntryDisabler.USER)
+    lr_view = build_view_config(hass, view="lung_rooms", language="en")
+    climate_sec = lr_view["sections"][1]
+    spark_cards = [c for c in climate_sec["cards"] if c.get("type") == "sensor"]
+    assert len(spark_cards) == 1
+    assert spark_cards[0]["grid_options"] == {"columns": "full", "rows": 2}
+
+    # R10-08 (3): disabling 1 or 2 overview climate tiles packs remaining tiles cleanly
+    ent_reg.async_update_entity(
+        "sensor.flower_box_leaf_vpd", disabled_by=er.RegistryEntryDisabler.USER
+    )
+    ov_view_2 = build_view_config(hass, view="overview", language="en")
+    t1_ov_tiles_2 = [
+        c
+        for c in ov_view_2["sections"][0]["cards"]
+        if c.get("entity")
+        in ("sensor.flower_box_canopy_temperature", "sensor.flower_box_canopy_humidity")
+    ]
+    assert [c["grid_options"]["columns"] for c in t1_ov_tiles_2] == [6, 6]
+
+    ent_reg.async_update_entity(
+        "sensor.flower_box_canopy_humidity", disabled_by=er.RegistryEntryDisabler.USER
+    )
+    ov_view_1 = build_view_config(hass, view="overview", language="en")
+    t1_ov_tiles_1 = [
+        c
+        for c in ov_view_1["sections"][0]["cards"]
+        if c.get("entity") == "sensor.flower_box_canopy_temperature"
+    ]
+    assert [c["grid_options"]["columns"] for c in t1_ov_tiles_1] == ["full"]
+
+    # R10-08 (4): curing jar tiles use columns="full"
+    hass.states.async_set("sensor.r10_jar_rh", "61.0")
+    jar_flow = await hass.config_entries.subentries.async_init(
+        (t1.entry_id, SUBENTRY_TYPE_CURING_CONTAINER),
+        context={"source": "user"},
+    )
+    await hass.config_entries.subentries.async_configure(
+        jar_flow["flow_id"],
+        {
+            CONF_CONTAINER_NAME: "R10 Jar",
+            CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.r10_jar_rh",
+            CONF_BURP_ALERT_RH_PCT: 62.0,
+        },
+    )
+    await hass.async_block_till_done()
+    cure_sec = build_section_config(
+        hass, section="drying_curing", growbox="Flower Box", language="en"
+    )
+    jar_tiles = [
+        c
+        for c in cure_sec["cards"]
+        if isinstance(c.get("entity"), str)
+        and ("r10_jar" in c["entity"] or "curing" in c["entity"])
+    ]
+    assert len(jar_tiles) >= 2
+    assert all(c["grid_options"]["columns"] == "full" for c in jar_tiles)
+
+    # R10-07: _build_field_guide_tip_section uses live effective_targets() even when coord.data is None
+    # and survives None numeric options cleanly
+    hass.config_entries.async_update_entry(
+        t1,
+        options={
+            **t1.options,
+            CONF_SHOW_FIELD_GUIDE: True,
+            CONF_AUTOFLOWER_HOURS_ON: None,
+            CONF_DAY_LEAF_TEMP_OFFSET_C: None,
+            CONF_NIGHT_LEAF_TEMP_OFFSET_C: None,
+        },
+    )
+    t1.runtime_data.coordinator.data = None
+    tip_sec = build_section_config(hass, section="phase_tip", growbox="Flower Box", language="en")
+    assert tip_sec["cards"][1]["type"] == "markdown"
+    assert tip_sec["cards"][1]["content"]
+
+    # R10-09: EntityRegistry cache stays clean outside build_view_config/build_section_config
+    assert _ENTITY_REG_CACHE.get() is None
+
+    assert await hass.config_entries.async_unload(t1.entry_id)
+    assert await hass.config_entries.async_unload(t2.entry_id)

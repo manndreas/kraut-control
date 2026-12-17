@@ -26,10 +26,11 @@ from ...adapters import (
     LightActuatorAdapter,
     RoomVentilationAdapter,
     SwitchActuatorAdapter,
+    SwitchedDimmerAdapter,
     ValveActuatorAdapter,
 )
 from ...const import CONF_ROOM_NAME, CONF_ZONE_NAME, DEFAULT_NAME
-from ...engine import ActuatorCommand, ActuatorRole, PriorityTier
+from ...engine import ActuatorCommand, ActuatorRole, OperatingMode, PriorityTier
 from ...i18n import normalize_language, t_or, t_section
 from ...logbook import priority_code
 from .common import (
@@ -75,7 +76,18 @@ def _entity_features(state: State | None) -> int:
     if state is None:
         return 0
     raw = state.attributes.get("supported_features", 0)
-    return int(raw) if isinstance(raw, int) else 0
+    return int(raw) if isinstance(raw, int) and not isinstance(raw, bool) else 0
+
+
+def _uis_speed_entity_id(adapter: HardwareAdapter) -> str | None:
+    """Return the UIS speed number entity ID for direct or switched-dimmer UIS adapters."""
+    if isinstance(adapter, AcInfinityUisAdapter):
+        return adapter.actuator_id
+    if isinstance(adapter, SwitchedDimmerAdapter) and isinstance(
+        adapter.dimmer_adapter, AcInfinityUisAdapter
+    ):
+        return adapter.dimmer_adapter.actuator_id
+    return None
 
 
 def _variable_if_feature(
@@ -143,8 +155,20 @@ def _read_vent_channel_pct(hass: HomeAssistant, entity_id: str) -> tuple[bool, f
             return False, None
         raw_min = st.attributes.get("min", 0.0)
         raw_max = st.attributes.get("max", 100.0)
-        min_v = float(raw_min) if isinstance(raw_min, (int, float)) else 0.0
-        max_v = float(raw_max) if isinstance(raw_max, (int, float)) else 100.0
+        min_v = (
+            float(raw_min)
+            if isinstance(raw_min, (int, float))
+            and not isinstance(raw_min, bool)
+            and math.isfinite(raw_min)
+            else 0.0
+        )
+        max_v = (
+            float(raw_max)
+            if isinstance(raw_max, (int, float))
+            and not isinstance(raw_max, bool)
+            and math.isfinite(raw_max)
+            else 100.0
+        )
         span = max(1e-6, max_v - min_v)
         pct = min(100.0, max(0.0, round(((val - min_v) / span) * 100.0, 1)))
         return pct > 0.0, pct
@@ -191,13 +215,14 @@ def _format_actual_state(
         if level_pct is not None:
             return f"{round(level_pct, 1):g} °C"
         return labels["state_on"]
-    if isinstance(adapter, AcInfinityUisAdapter) and level_pct is not None:
-        st = hass.states.get(adapter.actuator_id)
+    if (uis_speed_eid := _uis_speed_entity_id(adapter)) is not None and level_pct is not None:
+        st = hass.states.get(uis_speed_eid)
         if st is not None:
             try:
-                raw_step = round(float(st.state))
+                parsed_step = float(st.state)
             except ValueError:
-                raw_step = round(level_pct / 10.0)
+                parsed_step = float("nan")
+            raw_step = round(parsed_step) if math.isfinite(parsed_step) else round(level_pct / 10.0)
             return labels["state_step"].format(step=raw_step, pct=round(level_pct))
     if level_pct is not None:
         return f"{round(level_pct)}%"
@@ -423,7 +448,8 @@ def _serialize_device_row(
     snap = adapter.read_snapshot(now_utc=now_utc)
     is_unavail = _is_adapter_unavailable(hass, adapter)
     mode_conflict = (
-        isinstance(adapter, AcInfinityUisAdapter) and adapter.has_controller_mode_conflict()
+        isinstance(adapter, (AcInfinityUisAdapter, SwitchedDimmerAdapter))
+        and adapter.has_controller_mode_conflict()
     )
     hold_active = snap.manual_hold_until is not None and snap.manual_hold_until > now_utc
 
@@ -663,6 +689,18 @@ def build_actuator_overview_response(
     )
     if clean_scope in ("all", "lung_room"):
         room_scope_label = lung_room_name or card_labels["scope_lung_room"]
+        if data is not None and data.room_arbitration is not None:
+            room_operating_mode = (
+                OperatingMode.AUTOPILOT.value
+                if not data.room_arbitration.all_standby
+                else (
+                    OperatingMode.ADVISOR.value
+                    if operating_mode == OperatingMode.ADVISOR.value
+                    else OperatingMode.STANDBY.value
+                )
+            )
+        else:
+            room_operating_mode = operating_mode
         for act_id, adapter in coord.room_adapters.items():
             devices.append(
                 _serialize_device_row(
@@ -671,7 +709,7 @@ def build_actuator_overview_response(
                     scope="lung_room",
                     scope_label=room_scope_label,
                     cmd=room_cmds.get(act_id),
-                    operating_mode=operating_mode,
+                    operating_mode=room_operating_mode,
                     now_utc=now_utc,
                     lang=resolved_lang,
                     labels=card_labels,

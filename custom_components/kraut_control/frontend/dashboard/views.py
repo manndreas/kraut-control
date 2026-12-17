@@ -32,6 +32,7 @@ from .common import (
     _pack_tile_pair,
     _resolve_entry,
     _scoped_entity_registry_cache,
+    _set_tile_columns,
     _subview_paths_for,
     _tile_if_present,
 )
@@ -149,12 +150,13 @@ def _build_multi_tent_overview_view(
         cards: list[dict[str, Any]] = [heading_card]
         cards.extend(_build_status_tiles(entity_reg, entry.entry_id))
         cards.extend(_build_tent_alert_tiles(entity_reg, entry, include_irrigation=True))
+        climate_tiles: list[dict[str, Any]] = []
         for key, label_key in (
             ("canopy_temperature", "tile_temp"),
             ("canopy_humidity", "tile_humidity"),
             ("leaf_vpd", None),
         ):
-            cards.extend(
+            climate_tiles.extend(
                 _tile_if_present(
                     entity_reg,
                     entry.entry_id,
@@ -164,6 +166,12 @@ def _build_multi_tent_overview_view(
                     label_override=labels[label_key] if label_key is not None else None,
                 )
             )
+        if len(climate_tiles) == 2:
+            for tile in climate_tiles:
+                _set_tile_columns(tile, 6)
+        elif len(climate_tiles) == 1:
+            _set_tile_columns(climate_tiles[0], "full")
+        cards.extend(climate_tiles)
         cards.extend(
             _pack_tile_pair(
                 [
@@ -470,87 +478,89 @@ def build_view_config(
     loaded_entries = _loaded_entries(hass)
     entity_reg = er.async_get(hass)
 
-    if view_key == "field_guide":
-        if loaded_entries:
-            ordered = list(loaded_entries)
-            if growbox and (matched := _resolve_entry(ordered, growbox)) is not None:
-                ordered.remove(matched)
-                ordered.insert(0, matched)
-            return build_field_guide_view(
-                **_build_field_guide_kwargs(hass, entity_reg, ordered, language=resolved_lang)
-            )
-        return build_field_guide_view(language=resolved_lang)
+    with _scoped_entity_registry_cache():
+        if view_key == "field_guide":
+            if loaded_entries:
+                ordered = list(loaded_entries)
+                if growbox and (matched := _resolve_entry(ordered, growbox)) is not None:
+                    ordered.remove(matched)
+                    ordered.insert(0, matched)
+                return build_field_guide_view(
+                    **_build_field_guide_kwargs(hass, entity_reg, ordered, language=resolved_lang)
+                )
+            return build_field_guide_view(language=resolved_lang)
 
-    if not loaded_entries:
-        return _fallback_view(labels["empty_md"])
+        if not loaded_entries:
+            return _fallback_view(labels["empty_md"])
 
-    has_lung_rooms = any(
-        entry.runtime_data.coordinator.lung_room_subentry is not None for entry in loaded_entries
-    )
-    show_guide_tab = any(_show_field_guide_for_entry(entry) for entry in loaded_entries)
-    entry_paths = _build_entry_paths(
-        loaded_entries,
-        has_lung_rooms=has_lung_rooms,
-        show_guide_tab=show_guide_tab,
-    )
-    shared_room_status_eids = _build_shared_room_status_eids(entity_reg, loaded_entries)
-
-    if view_key == "overview":
-        return _build_multi_tent_overview_view(
-            entity_reg,
-            loaded_entries,
-            entry_paths=entry_paths,
-            labels=labels,
+        has_lung_rooms = any(
+            entry.runtime_data.coordinator.lung_room_subentry is not None
+            for entry in loaded_entries
         )
-
-    if view_key == "lung_rooms":
-        if not has_lung_rooms:
-            return _fallback_view(
-                labels["strategy_no_lung_rooms"],
-                title=labels["lung_rooms_tab"],
-                path=LUNG_ROOMS_VIEW_PATH,
-            )
-        return _build_lung_rooms_view(
-            entity_reg,
+        show_guide_tab = any(_show_field_guide_for_entry(entry) for entry in loaded_entries)
+        entry_paths = _build_entry_paths(
             loaded_entries,
-            labels=labels,
-            language=resolved_lang,
-            shared_room_status_eids=shared_room_status_eids,
+            has_lung_rooms=has_lung_rooms,
+            show_guide_tab=show_guide_tab,
         )
+        shared_room_status_eids = _build_shared_room_status_eids(entity_reg, loaded_entries)
 
-    if view_key in ("growbox", "journal", "devices"):
-        entry = _resolve_entry(loaded_entries, growbox)
-        if entry is None:
-            return _fallback_view(
-                labels["strategy_growbox_not_found"].format(growbox=(growbox or "").strip())
-            )
-        v_path = entry_paths[entry.entry_id]
-        if view_key == "journal":
-            return _build_growbox_journal_subview(
+        if view_key == "overview":
+            return _build_multi_tent_overview_view(
                 entity_reg,
-                entry,
-                view_path=v_path,
+                loaded_entries,
+                entry_paths=entry_paths,
+                labels=labels,
+            )
+
+        if view_key == "lung_rooms":
+            if not has_lung_rooms:
+                return _fallback_view(
+                    labels["strategy_no_lung_rooms"],
+                    title=labels["lung_rooms_tab"],
+                    path=LUNG_ROOMS_VIEW_PATH,
+                )
+            return _build_lung_rooms_view(
+                entity_reg,
+                loaded_entries,
                 labels=labels,
                 language=resolved_lang,
                 shared_room_status_eids=shared_room_status_eids,
             )
-        if view_key == "devices":
-            return _build_growbox_devices_subview(
+
+        if view_key in ("growbox", "journal", "devices"):
+            entry = _resolve_entry(loaded_entries, growbox)
+            if entry is None:
+                return _fallback_view(
+                    labels["strategy_growbox_not_found"].format(growbox=(growbox or "").strip())
+                )
+            v_path = entry_paths[entry.entry_id]
+            if view_key == "journal":
+                return _build_growbox_journal_subview(
+                    entity_reg,
+                    entry,
+                    view_path=v_path,
+                    labels=labels,
+                    language=resolved_lang,
+                    shared_room_status_eids=shared_room_status_eids,
+                )
+            if view_key == "devices":
+                return _build_growbox_devices_subview(
+                    entity_reg,
+                    entry,
+                    view_path=v_path,
+                    labels=labels,
+                    language=resolved_lang,
+                )
+            return _build_growbox_view(
                 entity_reg,
                 entry,
                 view_path=v_path,
                 labels=labels,
                 language=resolved_lang,
             )
-        return _build_growbox_view(
-            entity_reg,
-            entry,
-            view_path=v_path,
-            labels=labels,
-            language=resolved_lang,
-        )
 
-    return _fallback_view(labels["strategy_unknown_view"].format(view=view_key))
+        return _fallback_view(labels["strategy_unknown_view"].format(view=view_key))
 
 
 def build_section_config(
@@ -568,63 +578,64 @@ def build_section_config(
     loaded_entries = _loaded_entries(hass)
     entity_reg = er.async_get(hass)
 
-    if section_key == "field_guide":
-        return {
-            "type": "grid",
-            "column_span": 2,
-            "cards": [
-                build_field_guide_payload(
-                    hass,
-                    language=resolved_lang,
-                    growbox=growbox,
-                )
-            ],
-        }
+    with _scoped_entity_registry_cache():
+        if section_key == "field_guide":
+            return {
+                "type": "grid",
+                "column_span": 2,
+                "cards": [
+                    build_field_guide_payload(
+                        hass,
+                        language=resolved_lang,
+                        growbox=growbox,
+                    )
+                ],
+            }
 
-    if not loaded_entries:
-        return _fallback_grid_section(labels["empty_md"])
+        if not loaded_entries:
+            return _fallback_grid_section(labels["empty_md"])
 
-    shared_room_status_eids = _build_shared_room_status_eids(entity_reg, loaded_entries)
+        shared_room_status_eids = _build_shared_room_status_eids(entity_reg, loaded_entries)
 
-    if section_key == "lung_room":
-        return _build_lung_room_section(
-            entity_reg,
-            loaded_entries,
-            growbox=growbox,
-            room=room,
-            labels=labels,
-            language=resolved_lang,
-            shared_room_status_eids=shared_room_status_eids,
+        if section_key == "lung_room":
+            return _build_lung_room_section(
+                entity_reg,
+                loaded_entries,
+                growbox=growbox,
+                room=room,
+                labels=labels,
+                language=resolved_lang,
+                shared_room_status_eids=shared_room_status_eids,
+            )
+
+        entry = _resolve_entry(loaded_entries, growbox)
+        if entry is None:
+            return _fallback_grid_section(
+                labels["strategy_growbox_not_found"].format(growbox=(growbox or "").strip())
+            )
+
+        builder = _SECTION_BUILDERS.get(section_key)
+        if builder is None:
+            return _fallback_grid_section(
+                labels["strategy_unknown_section"].format(section=section_key)
+            )
+
+        name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+        built = builder(
+            _SectionBuildContext(
+                entity_reg=entity_reg,
+                entry=entry,
+                name=name,
+                labels=labels,
+                language=resolved_lang,
+                shared_room_status_eids=shared_room_status_eids,
+            )
         )
-
-    entry = _resolve_entry(loaded_entries, growbox)
-    if entry is None:
-        return _fallback_grid_section(
-            labels["strategy_growbox_not_found"].format(growbox=(growbox or "").strip())
-        )
-
-    builder = _SECTION_BUILDERS.get(section_key)
-    if builder is None:
-        return _fallback_grid_section(
-            labels["strategy_unknown_section"].format(section=section_key)
-        )
-
-    name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
-    built = builder(
-        _SectionBuildContext(
-            entity_reg=entity_reg,
-            entry=entry,
-            name=name,
-            labels=labels,
-            language=resolved_lang,
-            shared_room_status_eids=shared_room_status_eids,
-        )
-    )
-    if built is None:
-        return _fallback_grid_section(
-            labels["strategy_section_empty"].format(section=section_key, growbox=name)
-        )
-    return built
+        if built is None:
+            return _fallback_grid_section(
+                labels["strategy_section_empty"].format(section=section_key, growbox=name)
+            )
+        return built
 
 
 def export_dashboard_yaml(hass: HomeAssistant) -> str:

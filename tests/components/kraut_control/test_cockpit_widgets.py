@@ -1602,3 +1602,212 @@ async def test_climate_targets_ws_and_dark_intervals(hass: HomeAssistant) -> Non
     assert cont_res["found"] is True
     assert cont_res["photoperiod"]["mode"] == "continuous_light"
     assert cont_res["dark_intervals"] == []
+
+
+async def test_r10_switched_dimmer_uis_widgets_light_cycle_and_numeric_guards(
+    hass: HomeAssistant,
+    freezer: Any,
+) -> None:
+    """R10-03/R10-05/R10-07: SwitchedDimmer+UIS in light_cycle/actuators/nav & finite guards."""
+    from dataclasses import replace
+
+    from homeassistant.helpers import device_registry as dr
+
+    from custom_components.kraut_control.const import (
+        CONF_ELECTRICITY_PRICE_PER_KWH,
+        CONF_GROW_LIGHT_POWER_SWITCH,
+    )
+    from custom_components.kraut_control.frontend import (
+        build_journal_response,
+        build_nav_summary_response,
+    )
+    from custom_components.kraut_control.frontend.widgets.actuators import (
+        _entity_features,
+        _format_actual_state,
+        _read_vent_channel_pct,
+    )
+
+    freezer.move_to(datetime(2026, 6, 15, 2, 0, tzinfo=dt_util.get_default_time_zone()))
+
+    hass.states.async_set("sensor.sd_t", "24.0")
+    hass.states.async_set("sensor.sd_h", "55.0")
+    hass.states.async_set("switch.sd_relay", "on", {"friendly_name": "LED Relay"})
+    # Register UIS dimmer + mode select on the same external device so factory auto-discovers UIS mode
+    uis_entry = MockConfigEntry(domain="ac_infinity", title="UIS Controller")
+    uis_entry.add_to_hass(hass)
+    dev_reg = dr.async_get(hass)
+    uis_dev = dev_reg.async_get_or_create(
+        config_entry_id=uis_entry.entry_id,
+        identifiers={("ac_infinity", "uis_port_led")},
+        name="UIS LED Port",
+    )
+    ent_reg = er.async_get(hass)
+    num_reg = ent_reg.async_get_or_create(
+        "number",
+        "ac_infinity",
+        "uis_led_on_power",
+        suggested_object_id="sd_uis_on_power_level",
+        device_id=uis_dev.id,
+        config_entry=uis_entry,
+    )
+    mode_reg = ent_reg.async_get_or_create(
+        "select",
+        "ac_infinity",
+        "uis_led_active_mode",
+        suggested_object_id="sd_uis_active_mode",
+        device_id=uis_dev.id,
+        config_entry=uis_entry,
+    )
+    hass.states.async_set(
+        num_reg.entity_id,
+        "4",
+        {"friendly_name": "LED UIS Dimmer", "min": 0, "max": 10, "step": 1},
+    )
+    hass.states.async_set(mode_reg.entity_id, "Auto", {"options": ["Off", "On", "Auto", "VPD"]})
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Switched UIS Tent",
+        data={
+            CONF_NAME: "Switched UIS Tent",
+            CONF_TEMP_SENSORS: ["sensor.sd_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.sd_h"],
+            CONF_INITIAL_PHASE: GrowthPhase.EARLY_FLOWER.value,
+            CONF_OPERATING_MODE: OperatingMode.AUTOPILOT.value,
+            CONF_LIGHTS_ON_TIME: "10:00:00",
+            CONF_GROW_LIGHT: num_reg.entity_id,
+            CONF_GROW_LIGHT_POWER_SWITCH: "switch.sd_relay",
+        },
+        options={
+            CONF_ELECTRICITY_PRICE_PER_KWH: None,
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # Also verify case where CONF_GROW_LIGHT is switch.* paired with SwitchedDimmerAdapter
+    coord = entry.runtime_data.coordinator
+    light_adapter = next(a for a in coord.adapters.values() if a.role is ActuatorRole.GROW_LIGHT)
+
+    # R10-05 (XB-03): mode_conflict and UIS step formatting on SwitchedDimmerAdapter
+    ov = build_actuator_overview_response(hass, growbox="Switched UIS Tent", language="en")
+    light_row = next(d for d in ov["devices"] if d["actuator_id"] == light_adapter.actuator_id)
+    assert light_row["control_state"] == "mode_conflict"
+    assert light_row["actual_label"] == "Level 4 (40%)"
+
+    nav = build_nav_summary_response(hass, growbox="Switched UIS Tent", language="en")
+    assert nav["devices_fault"] == 1
+    assert "switch.sd_relay" in nav["actuator_entity_ids"]
+    assert num_reg.entity_id in nav["actuator_entity_ids"]
+    assert mode_reg.entity_id in nav["actuator_entity_ids"]
+
+    # R10-03: light_cycle detects dimmability even if CONF_GROW_LIGHT starts with switch.,
+    # suppresses inspection_light_active during guarded dark period, and honors thermal_shutoff_latched
+    coord.stored_state.inspection_light_until = dt_util.utcnow() + timedelta(minutes=10)
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        thermal_shutoff_latched=True,
+    )
+    if coord.data is not None:
+        coord.data = replace(
+            coord.data,
+            result=replace(
+                coord.data.result,
+                counters=replace(coord.data.result.counters, thermal_shutoff_latched=True),
+            ),
+        )
+    lc = build_light_cycle_response(hass, growbox="Switched UIS Tent", language="en")
+    assert lc["is_dimmable"] is True
+    assert lc["sunrise_ramp_minutes"] > 0.0
+    assert lc["sunset_ramp_minutes"] > 0.0
+    assert lc["inspection_light_active"] is False
+    assert lc["thermal_shutoff_active"] is True
+
+    # Simulate switch.* primary key mapped to SwitchedDimmerAdapter
+    orig_data = dict(entry.data)
+    hass.config_entries.async_update_entry(
+        entry,
+        data={**orig_data, CONF_GROW_LIGHT: "switch.sd_relay"},
+    )
+    await hass.async_block_till_done()
+    entry.runtime_data.coordinator.adapters["switch.sd_relay"] = light_adapter
+    lc_sw = build_light_cycle_response(hass, growbox="Switched UIS Tent", language="en")
+    assert lc_sw["is_dimmable"] is True
+    assert lc_sw["sunrise_ramp_minutes"] > 0.0
+
+    # R10-07: journal survives None electricity_price_per_kwh without crashing
+    jr = build_journal_response(hass, growbox="Switched UIS Tent", language="en")
+    assert jr["found"] is True
+    assert jr["runs"][0]["estimated_cost"] >= 0.0
+
+    # R10-07: actuators numeric/finite guards
+    hass.states.async_set("fan.bool_feat", "on", {"supported_features": True})
+    assert _entity_features(hass.states.get("fan.bool_feat")) == 0
+
+    hass.states.async_set("number.bad_minmax", "5", {"min": float("nan"), "max": True})
+    assert _read_vent_channel_pct(hass, "number.bad_minmax") == (True, 5.0)
+
+    hass.states.async_set(num_reg.entity_id, "inf", {"min": 0, "max": 10})
+    lbl = _format_actual_state(
+        hass,
+        light_adapter,
+        is_on=True,
+        level_pct=40.0,
+        is_unavailable=False,
+        labels={
+            "state_step": "Step {step} ({pct}%)",
+            "state_on": "On",
+            "state_off": "Off",
+            "state_unavailable": "Unavailable",
+        },
+        capability="variable",
+    )
+    assert lbl == "Step 4 (40%)"
+
+
+async def test_r10_shared_lung_room_operating_mode_truthfulness(
+    hass: HomeAssistant,
+) -> None:
+    """R10-06: Shared Lung Room stays 'active' in actuators & anchors on autopilot member."""
+    from custom_components.kraut_control.frontend import build_dashboard_config
+
+    tent_standby = await _setup_widget_tent(
+        hass,
+        name="Standby Box",
+        operating_mode=OperatingMode.STANDBY.value,
+        with_light=False,
+        with_irrigation=False,
+        with_lung_room=True,
+    )
+    tent_auto = await _setup_widget_tent(
+        hass,
+        name="Active Box",
+        operating_mode=OperatingMode.AUTOPILOT.value,
+        with_light=False,
+        with_irrigation=False,
+        with_lung_room=True,
+        share_lung_room_from=tent_standby,
+    )
+    await tent_standby.runtime_data.coordinator.async_refresh()
+    await tent_auto.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    # Even when queried via Standby Box, shared room devices MUST show 'active' (not 'standby')
+    room_ov = build_actuator_overview_response(
+        hass, growbox="Standby Box", scope="lung_room", language="en"
+    )
+    assert room_ov["found"] is True
+    kwl_row = next(d for d in room_ov["devices"] if d["actuator_id"] == "fan.wt_kwl")
+    assert kwl_row["control_state"] == "active"
+
+    # Lung Room dashboard tab anchors on Active Box (AUTOPILOT member)
+    dash = build_dashboard_config(hass, language="en")
+    lr_view = next(v for v in dash["views"] if v["path"] == "lung-rooms")
+    act_card = next(
+        c
+        for sec in lr_view["sections"]
+        for c in sec["cards"]
+        if c.get("type") == "custom:kraut-control-actuators-card"
+    )
+    assert act_card["growbox"] == "Active Box"

@@ -215,6 +215,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Python Dashboard Generator, Cockpit Widgets, WS Schemas & Push Subscriptions Hardening (`R10` Review — Milestone 3):**
+  - Fixed `kraut_control/subscribe_journal` (`frontend/subscriptions.py`) to check
+    `active_timelapse_exists` on disk via executor just like the one-shot
+    `kraut_control/journal` handler, with an async coalesced subscription helper
+    (`_AsyncWidgetSubscription`) that safely cancels in-flight tasks on
+    disconnect and re-runs coalesced pushes when signals arrive mid-build.
+  - Hardened WebSocket push-subscription lifecycle and protocol compliance:
+    notified frontend subscribers on config entry setup, unload, and removal
+    (`__init__.py`), reset stale `target_entry_id` pins when an entry unloads or
+    is recreated with a new ID, switched initial subscription framing to the
+    canonical Home Assistant Core order (`subscriptions[msg_id]` → `send_result`
+    → initial `event_message`), caught transient build/send errors inside flush
+    callbacks, and normalized optional string parameters consistently across all
+    `subscribe_*` handlers.
+  - Fixed `frontend/widgets/light_cycle.py` to recognize composite
+    `SwitchedDimmerAdapter` grow lights as dimmable (preserving sunrise/sunset
+    ramps), reflect latched `thermal_shutoff_latched`, and suppress
+    `inspection_light_active` during guarded dark periods.
+  - Aligned `frontend/schemas.py`, regenerated `frontend/src/generated/ws_types.ts`,
+    and wired `AiUploadPhotoPayload` into `frontend/src/field_guide/ai_client.ts`
+    (`media_content_type` + `bytes`, `TentContext.substrates`,
+    `SetupAdvisorReport.active_phase`, `SetupRecommendationItem.observed_pct`),
+    backed by recursive nested `TypedDict` contract tests in
+    `test_ws_contracts.py`.
+  - Closed cross-cutting item `XB-03` in `frontend/widgets/{actuators,nav}.py`
+    and `adapters/composite.py`: detected AC Infinity UIS `mode_conflict` and
+    formatted UIS step readouts (`Level X (Y%)`) on `SwitchedDimmerAdapter`
+    grow lights wrapping an inner UIS dimmer, and exposed all
+    `watched_entity_ids` in `nav_summary`.
+  - Fixed shared Lung-Room operating-mode truthfulness (`widgets/actuators.py`
+    & `dashboard/lung_rooms_view.py`): derived `scope="lung_room"` device
+    control states from `room_arbitration.all_standby` and anchored multi-tent
+    Lung-Room views on an active `AUTOPILOT` member so Standby siblings do not
+    mask active room regulation.
+  - Updated `_build_field_guide_tip_section` (`dashboard/sections_run.py`) to
+    read live `coord.effective_targets()` and replaced raw `float(...)` option
+    casts and unguarded attribute reads with `safe_float` / `math.isfinite` /
+    non-`bool` checks across `sections_run.py`, `widgets/journal.py`, and
+    `widgets/actuators.py`.
+  - Fixed `_build_lung_room_section` to return `strategy_growbox_not_found` for
+    explicit unknown `growbox` names, packed single Lung-Room sparklines,
+    partial Multi-Tent overview climate tiles, and curing jar tiles cleanly to
+    the 12-column grid, enabled `_scoped_entity_registry_cache()` in
+    `build_view_config` and `build_section_config`, and excluded disabled entries
+    consistently in `dashboard/common.py`.
 - **AI Grow Check, Setup Advisor & Field Guide Backend Hardening (`R9` Review):**
   - Closed section opt-out privacy leaks in `kraut_control.analyze_growbox`
     statistics reports (`_async_build_ai_statistics_markdown`), stripping

@@ -14,6 +14,7 @@ from ...const import (
     DEFAULT_NAME,
     LUNG_ROOMS_VIEW_PATH,
 )
+from ...engine.models import OperatingMode
 from ...identifiers import config_entry_unique_id
 from ...models import KrautControlConfigEntry
 from .common import (
@@ -126,6 +127,7 @@ def _build_lung_room_climate_section(
             "icon": "mdi:thermometer-lines",
         }
     ]
+    spark_cards: list[dict[str, Any]] = []
     for spark_key, label_key in (
         ("lung_room_temperature", "tile_temp"),
         ("lung_room_humidity", "tile_humidity"),
@@ -147,7 +149,8 @@ def _build_lung_room_climate_section(
                 short_name := _short_entity_name(spark_item, label_override=labels[label_key])
             ) is not None:
                 spark_card["name"] = short_name
-            climate_cards.append(spark_card)
+            spark_cards.append(spark_card)
+    climate_cards.extend(_pack_tile_pair(spark_cards))
 
     diag_tiles: list[dict[str, Any]] = []
     for lkey, llabel in (
@@ -288,7 +291,15 @@ def _build_lung_rooms_view(
     single_room_title: str | None = None
     multi_room = len(groups) > 1 or show_single_room_heading
     for room_key, members in groups.items():
-        primary_entry, primary_sub = members[0]
+        primary_entry, primary_sub = next(
+            (
+                (entry, sub)
+                for entry, sub in members
+                if entry.runtime_data.coordinator.stored_state.operating_mode
+                is OperatingMode.AUTOPILOT
+            ),
+            members[0],
+        )
         psid = primary_sub.subentry_id
         room_title = str(primary_sub.data.get(CONF_ROOM_NAME, primary_sub.title))
         single_room_title = room_title
@@ -382,7 +393,12 @@ def _build_lung_room_section(
             return _fallback_grid_section(
                 labels["strategy_growbox_not_found"].format(growbox=room.strip())
             )
-    elif growbox and (gb_entry := _resolve_entry(lung_entries, growbox)) is not None:
+    elif growbox and growbox.strip():
+        gb_entry = _resolve_entry(lung_entries, growbox)
+        if gb_entry is None:
+            return _fallback_grid_section(
+                labels["strategy_growbox_not_found"].format(growbox=growbox.strip())
+            )
         gb_room_key = gb_entry.runtime_data.coordinator.room_key
         target_entries = [
             e

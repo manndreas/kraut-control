@@ -26,6 +26,7 @@ from ...const import (
 )
 from ...identifiers import config_entry_unique_id
 from ...models import KrautControlConfigEntry
+from ...telemetry import safe_float
 from ..field_guide import build_phase_tip_markdown, cockpit_guide_heading
 from .common import (
     _LOGBOOK_ROWS,
@@ -231,7 +232,13 @@ def _build_drying_and_curing_section(
                 }
             )
         cure_cards.extend(
-            _tile_if_present(entity_reg, entry.entry_id, "curing_jar_humidity", subentry_id=jsid)
+            _tile_if_present(
+                entity_reg,
+                entry.entry_id,
+                "curing_jar_humidity",
+                subentry_id=jsid,
+                columns="full",
+            )
         )
         if (
             burp_eid := _lookup_entity_id(
@@ -245,6 +252,7 @@ def _build_drying_and_curing_section(
                     "curing_burp_needed",
                     subentry_id=jsid,
                     color="amber",
+                    columns="full",
                     visibility=[{"condition": "state", "entity": burp_eid, "state": "on"}],
                 )
             )
@@ -459,7 +467,7 @@ def _build_field_guide_tip_section(
     if not force and not _show_field_guide_for_entry(entry):
         return None
     coord = entry.runtime_data.coordinator
-    eff_targets = coord.data.snapshot.targets if coord.data is not None else None
+    eff_targets = coord.effective_targets()
     return {
         "type": "grid",
         "cards": [
@@ -482,11 +490,9 @@ def _build_field_guide_tip_section(
                     language=language,
                     effective_targets=eff_targets,
                     custom_recipe_name=_entry_custom_recipe_name(entry),
-                    autoflower_hours_on=float(
-                        entry.options.get(
-                            CONF_AUTOFLOWER_HOURS_ON,
-                            DEFAULT_AUTOFLOWER_HOURS_ON,
-                        )
+                    autoflower_hours_on=safe_float(
+                        entry.options.get(CONF_AUTOFLOWER_HOURS_ON),
+                        DEFAULT_AUTOFLOWER_HOURS_ON,
                     ),
                     carbon_filter_installed=bool(
                         entry.data.get(
@@ -497,17 +503,13 @@ def _build_field_guide_tip_section(
                     propagation_dome_used=bool(
                         entry.options.get(CONF_PROPAGATION_DOME_USED, False)
                     ),
-                    day_leaf_offset_c=float(
-                        entry.options.get(
-                            CONF_DAY_LEAF_TEMP_OFFSET_C,
-                            DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
-                        )
+                    day_leaf_offset_c=safe_float(
+                        entry.options.get(CONF_DAY_LEAF_TEMP_OFFSET_C),
+                        DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
                     ),
-                    night_leaf_offset_c=float(
-                        entry.options.get(
-                            CONF_NIGHT_LEAF_TEMP_OFFSET_C,
-                            DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
-                        )
+                    night_leaf_offset_c=safe_float(
+                        entry.options.get(CONF_NIGHT_LEAF_TEMP_OFFSET_C),
+                        DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
                     ),
                     irrigation_pulses=_entry_irrigation_pulses(entry),
                     curing_burp_thresholds=_entry_curing_burps(entry),

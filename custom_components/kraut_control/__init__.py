@@ -29,7 +29,11 @@ from .const import (
 )
 from .coordinator import KrautControlCoordinator
 from .engine.models import GrowthPhase, OperatingMode
-from .frontend import async_setup_frontend, async_sync_sidebar_dashboard
+from .frontend import (
+    async_notify_frontend_update,
+    async_setup_frontend,
+    async_sync_sidebar_dashboard,
+)
 from .lung_room import LungRoomDomainCoordinator
 from .media_source import clear_ephemeral_ai_photos
 from .migration import async_migrate_entry
@@ -176,6 +180,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
         cleanup_orphaned_capability_entities(hass, entry, coordinator)
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
         await async_sync_sidebar_dashboard(hass)
+        async_notify_frontend_update(hass, entry_id=entry.entry_id)
         entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
     except BaseException:
         override_tracker.set_on_hold_changed(None)
@@ -211,6 +216,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: KrautControlConfigEntry
             await runtime_data.coordinator.async_shutdown_entry()
             runtime_data.override_tracker.async_stop()
         await async_sync_sidebar_dashboard(hass, unloading_entry_id=entry.entry_id)
+        async_notify_frontend_update(hass, entry_id=entry.entry_id)
         remaining_loaded = any(
             other.entry_id != entry.entry_id and other.state is ConfigEntryState.LOADED
             for other in hass.config_entries.async_entries(DOMAIN)
@@ -225,6 +231,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry[Any]) -> No
     delete_entry_repair_issues(hass, entry.entry_id)
     await KrautControlStore(hass, entry.entry_id).async_remove()
     await async_sync_sidebar_dashboard(hass, removing_entry_id=entry.entry_id)
+    async_notify_frontend_update(hass, entry_id=entry.entry_id)
 
 
 async def _async_reload_entry(hass: HomeAssistant, entry: KrautControlConfigEntry) -> None:

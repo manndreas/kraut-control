@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from ...adapters import HardwareAdapter
+from ...adapters import HardwareAdapter, SwitchedDimmerAdapter
 from ...const import CONF_GENETICS_TYPE, CONF_GROW_LIGHT, DEFAULT_NAME
 from ...engine import (
     compute_next_light_transition_utc,
@@ -117,7 +117,10 @@ def build_light_cycle_response(
         if isinstance(grow_light_eid_raw, str) and grow_light_eid_raw.strip()
         else None
     )
-    is_dimmable = _is_grow_light_dimmable(hass, grow_light_eid)
+    light_adapter = coord.adapters.get(grow_light_eid) if grow_light_eid is not None else None
+    is_dimmable = isinstance(light_adapter, SwitchedDimmerAdapter) or _is_grow_light_dimmable(
+        hass, grow_light_eid
+    )
     (
         actual_light_is_on,
         current_light_pct,
@@ -133,8 +136,17 @@ def build_light_cycle_response(
     quiet_end_min = round(time_to_minutes(cfg.quiet_hours_end), 2)
 
     insp_until = coord.stored_state.inspection_light_until
-    inspection_active = bool(insp_until is not None and insp_until > now_utc)
+    inspection_active = bool(
+        insp_until is not None
+        and insp_until > now_utc
+        and not (targets.dark_period_light_leak_guard and not photo_win.is_lights_on)
+    )
     safety_codes = {ev.code for ev in data.result.safety_events} if data is not None else set()
+    thermal_shutoff_latched = bool(
+        data.result.counters.thermal_shutoff_latched
+        if data is not None
+        else coord.stored_state.counters.thermal_shutoff_latched
+    )
 
     phase_val = coord.stored_state.active_phase.value
     phase_label = t_or(resolved_lang, f"phases.{phase_val}", phase_val)
@@ -208,7 +220,9 @@ def build_light_cycle_response(
         "dark_period_light_leak_guard": targets.dark_period_light_leak_guard,
         "inspection_light_active": inspection_active,
         "thermal_dimming_active": "high_temperature_dimming" in safety_codes,
-        "thermal_shutoff_active": "critical_over_temperature" in safety_codes,
+        "thermal_shutoff_active": (
+            "critical_over_temperature" in safety_codes or thermal_shutoff_latched
+        ),
         "server_now_utc": now_utc.isoformat(),
         "server_local_minutes": round(time_to_minutes(local_dt.time()), 2),
         "labels": lc_labels,

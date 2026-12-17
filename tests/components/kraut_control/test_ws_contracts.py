@@ -18,20 +18,42 @@ from custom_components.kraut_control.frontend import (
     build_phase_tip_response,
 )
 from custom_components.kraut_control.frontend.schemas import (
+    ActiveEntrySummary,
     ActuatorOverviewDevice,
     ActuatorOverviewPayload,
+    AiUploadPhotoPayload,
     ClimateTargetsBandConfig,
     ClimateTargetsEntities,
     ClimateTargetsLive,
     ClimateTargetsPayload,
     ClimateTargetsPhotoperiod,
+    DeviationLocaleItem,
+    DeviationRecord,
     FieldGuideConfig,
+    JournalCategoryMeta,
     JournalPayload,
+    JournalPhaseSegment,
     JournalRunSummary,
+    JournalSnapshotItem,
     JournalTimelineItem,
     LightCyclePayload,
+    LiveTelemetrySnapshot,
     NavSummaryPayload,
+    PhaseReference,
+    PhaseTipDeviation,
     PhaseTipPayload,
+    PhaseTipSubstrateNote,
+    SetupAdvisorLocaleData,
+    SetupAdvisorReport,
+    SetupCapabilityItem,
+    SetupRecommendationItem,
+    SubstrateLocaleFields,
+    SubstrateReference,
+    TentContext,
+    TentEntities,
+    TentJarEntityRef,
+    TentTargets,
+    TentZoneEntityRef,
 )
 from tools.generate_ws_types import OUTPUT_PATH, generate_ts_source
 
@@ -73,6 +95,61 @@ def test_generated_ws_types_are_in_sync() -> None:
         assert hints, f"Expected annotations on {td.__name__}"
 
 
+def _assert_tent_context_matches(ctx: dict[str, Any]) -> None:
+    _assert_matches_typeddict(ctx, TentContext, label="field_guide.tent_context")
+    if "targets" in ctx:
+        _assert_matches_typeddict(ctx["targets"], TentTargets, label="tent_context.targets")
+    if "entities" in ctx:
+        _assert_matches_typeddict(ctx["entities"], TentEntities, label="tent_context.entities")
+        for z in ctx["entities"].get("zones", ()):
+            _assert_matches_typeddict(z, TentZoneEntityRef, label="tent_context.entities.zone")
+        for j in ctx["entities"].get("jars", ()):
+            _assert_matches_typeddict(j, TentJarEntityRef, label="tent_context.entities.jar")
+    if "snapshot" in ctx:
+        _assert_matches_typeddict(
+            ctx["snapshot"], LiveTelemetrySnapshot, label="tent_context.snapshot"
+        )
+
+
+def _assert_setup_advisor_matches(rep: dict[str, Any]) -> None:
+    _assert_matches_typeddict(rep, SetupAdvisorReport, label="field_guide.setup_advisor")
+    for loc, loc_data in rep.get("i18n", {}).items():
+        _assert_matches_typeddict(
+            loc_data, SetupAdvisorLocaleData, label=f"setup_advisor.i18n.{loc}"
+        )
+        for cap in loc_data.get("capabilities", ()):
+            _assert_matches_typeddict(cap, SetupCapabilityItem, label=f"setup_advisor.{loc}.cap")
+        for rec in loc_data.get("recommendations", ()):
+            _assert_matches_typeddict(
+                rec, SetupRecommendationItem, label=f"setup_advisor.{loc}.rec"
+            )
+
+
+def _assert_field_guide_matches(guide: dict[str, Any]) -> None:
+    """Recursively assert every nested Field Guide payload structure matches schemas.py."""
+    _assert_matches_typeddict(guide, FieldGuideConfig, label="field_guide_config")
+    for ctx in guide.get("tent_contexts", ()):
+        _assert_tent_context_matches(ctx)
+    for rep in guide.get("setup_advisor", ()):
+        _assert_setup_advisor_matches(rep)
+    for ph_ref in guide.get("phases", ()):
+        _assert_matches_typeddict(ph_ref, PhaseReference, label="field_guide.phase_ref")
+    for sub_ref in guide.get("substrates", ()):
+        _assert_matches_typeddict(sub_ref, SubstrateReference, label="field_guide.substrate_ref")
+        for loc, loc_sub in sub_ref.get("i18n", {}).items():
+            _assert_matches_typeddict(
+                loc_sub, SubstrateLocaleFields, label=f"substrate_ref.i18n.{loc}"
+            )
+    for ae in guide.get("active_entries", ()):
+        _assert_matches_typeddict(ae, ActiveEntrySummary, label="field_guide.active_entry")
+        for dev in ae.get("deviations", ()):
+            _assert_matches_typeddict(dev, DeviationRecord, label="active_entry.deviation")
+            for loc, loc_dev in dev.get("i18n", {}).items():
+                _assert_matches_typeddict(
+                    loc_dev, DeviationLocaleItem, label=f"deviation.i18n.{loc}"
+                )
+
+
 async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) -> None:
     """Real backend WS payload builders must strictly satisfy their TypedDict contracts."""
     entry = await create_tent(hass, "Contract Tent", with_uis=True)
@@ -112,9 +189,50 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
 
     tip = build_phase_tip_response(hass, growbox=name, language="en")
     _assert_matches_typeddict(tip, PhaseTipPayload, label="phase_tip")
+    for dev in tip.get("deviations", ()):
+        _assert_matches_typeddict(dev, PhaseTipDeviation, label="phase_tip.deviation")
+    for st in tip.get("substrate_tips", ()):
+        _assert_matches_typeddict(st, PhaseTipSubstrateNote, label="phase_tip.substrate_tip")
+
+    for ph in journal.get("phases", ()):
+        _assert_matches_typeddict(ph, JournalPhaseSegment, label="journal.phase")
+    for snap in journal.get("snapshots", ()):
+        _assert_matches_typeddict(snap, JournalSnapshotItem, label="journal.snapshot")
+    for cat in journal.get("categories", ()):
+        _assert_matches_typeddict(cat, JournalCategoryMeta, label="journal.category")
 
     guide = build_field_guide_payload(hass, language="en")
-    _assert_matches_typeddict(guide, FieldGuideConfig, label="field_guide_config")
+    _assert_field_guide_matches(guide)
+
+    # Validate AiUploadPhotoPayload against real kraut_control/ai_upload_photo WS response
+    import base64
+    from unittest.mock import MagicMock
+
+    from custom_components.kraut_control.const import WS_TYPE_AI_UPLOAD_PHOTO
+
+    png_1x1 = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+        b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0"
+        b"\x00\x00\x03\x01\x01\x00\x18\xdd\x8d\xb0\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+    upload_handler, upload_schema = hass.data["websocket_api"][WS_TYPE_AI_UPLOAD_PHOTO]
+    upload_conn = MagicMock()
+    upload_conn.user = MagicMock(id="contract-user")
+    upload_handler(
+        hass,
+        upload_conn,
+        upload_schema(
+            {
+                "id": 77,
+                "type": WS_TYPE_AI_UPLOAD_PHOTO,
+                "data": base64.b64encode(png_1x1).decode("ascii"),
+            }
+        ),
+    )
+    await hass.async_block_till_done()
+    upload_conn.send_result.assert_called_once()
+    upload_payload = upload_conn.send_result.call_args[0][1]
+    _assert_matches_typeddict(upload_payload, AiUploadPhotoPayload, label="ai_upload_photo")
 
     # Verify not-found responses also satisfy their TypedDict contracts
     for fn, td, label in (

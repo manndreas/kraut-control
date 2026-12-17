@@ -3,7 +3,12 @@
  * for the Field Guide AI Grow Check tab.
  */
 
-import type { AiAnalysisResult, AiPhotoDraft, HomeAssistant } from "../types.ts";
+import type {
+  AiAnalysisResult,
+  AiPhotoDraft,
+  AiUploadPhotoPayload,
+  HomeAssistant,
+} from "../types.ts";
 
 export interface RunAiAnalysisOptions {
   statusEntityId: string;
@@ -23,10 +28,7 @@ export async function runGrowboxAiAnalysis(
   }> = [];
 
   for (const photo of opts.photos) {
-    const up = await hass.callWS<{
-      media_content_id: string;
-      media_content_type: string;
-    }>({
+    const up = await hass.callWS<AiUploadPhotoPayload>({
       type: "kraut_control/ai_upload_photo",
       data: photo.base64,
     });

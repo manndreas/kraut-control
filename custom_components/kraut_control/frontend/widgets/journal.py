@@ -33,6 +33,7 @@ from ...store import (
     StoredGrowboxState,
     compute_yield_grams_per_kwh,
 )
+from ...telemetry import safe_float
 from .common import (
     _build_entry_entity_map,
     _lookup_entity_id,
@@ -209,11 +210,9 @@ def _build_active_run_summary(
     total_active_flower_days = max(0, state.completed_flower_days) + active_flower_days
     price = max(
         0.0,
-        float(
-            entry.options.get(
-                CONF_ELECTRICITY_PRICE_PER_KWH,
-                DEFAULT_ELECTRICITY_PRICE_PER_KWH,
-            )
+        safe_float(
+            entry.options.get(CONF_ELECTRICITY_PRICE_PER_KWH),
+            DEFAULT_ELECTRICITY_PRICE_PER_KWH,
         ),
     )
     active_kwh = round(counters.energy_kwh_current_run, 2)

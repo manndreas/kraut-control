@@ -1130,12 +1130,20 @@
               }),
               dict({
                 'entity': 'sensor.cure_jar_1_jar_humidity',
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
                 'name': 'Jar humidity',
                 'type': 'tile',
               }),
               dict({
                 'color': 'amber',
                 'entity': 'binary_sensor.cure_jar_1_burp_jar_needed',
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
                 'name': 'Burp jar needed',
                 'type': 'tile',
                 'visibility': list([
