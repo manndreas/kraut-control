@@ -154,7 +154,15 @@ export function parseStatisticsSeries(rawResult: unknown, entityId: string): Cli
     points.push(pt);
   }
   points.sort((a, b) => a.t - b.t);
-  return points;
+  const deduped: ClimateChartPoint[] = [];
+  for (const pt of points) {
+    if (deduped.length > 0 && deduped[deduped.length - 1].t === pt.t) {
+      deduped[deduped.length - 1] = pt;
+    } else {
+      deduped.push(pt);
+    }
+  }
+  return deduped;
 }
 
 /**
@@ -197,33 +205,12 @@ export function downsampleSeries(
   return out;
 }
 
-/** Resolve dark-period intervals within `[startMs, endMs]` (DST-safe from server payload, with pure fallback). */
-export function resolveDarkIntervals(
+function computePhotoperiodDarkIntervals(
   startMs: number,
   endMs: number,
-  payload: ClimateTargetsPayload | null,
+  photo: NonNullable<ClimateTargetsPayload["photoperiod"]>,
 ): ClimateTimeInterval[] {
-  if (!payload || endMs <= startMs) return [];
-
-  if (Array.isArray(payload.dark_intervals)) {
-    const clipped: ClimateTimeInterval[] = [];
-    for (const pair of payload.dark_intervals) {
-      if (!Array.isArray(pair) || pair.length < 2) continue;
-      const s = toEpochMs(pair[0]);
-      const e = toEpochMs(pair[1]);
-      if (s === null || e === null || e <= s) continue;
-      const cs = Math.max(s, startMs);
-      const ce = Math.min(e, endMs);
-      if (ce > cs) {
-        clipped.push({ startMs: cs, endMs: ce });
-      }
-    }
-    clipped.sort((a, b) => a.startMs - b.startMs);
-    return clipped;
-  }
-
-  const photo = payload.photoperiod;
-  if (!photo) return [];
+  if (endMs <= startMs) return [];
   if (photo.mode === "continuous_dark" || photo.hours_on <= 0) {
     return [{ startMs, endMs }];
   }
@@ -253,6 +240,59 @@ export function resolveDarkIntervals(
   return intervals;
 }
 
+function mergeDarkIntervals(intervals: readonly ClimateTimeInterval[]): ClimateTimeInterval[] {
+  if (intervals.length <= 1) return [...intervals];
+  const sorted = [...intervals].sort((a, b) => a.startMs - b.startMs);
+  const merged: ClimateTimeInterval[] = [{ ...sorted[0] }];
+  for (let i = 1; i < sorted.length; i++) {
+    const prev = merged[merged.length - 1];
+    const curr = sorted[i];
+    if (curr.startMs <= prev.endMs + 1000) {
+      prev.endMs = Math.max(prev.endMs, curr.endMs);
+    } else {
+      merged.push({ ...curr });
+    }
+  }
+  return merged;
+}
+
+/** Resolve dark-period intervals within `[startMs, endMs]` (DST-safe from server payload, with pure fallback). */
+export function resolveDarkIntervals(
+  startMs: number,
+  endMs: number,
+  payload: ClimateTargetsPayload | null,
+): ClimateTimeInterval[] {
+  if (!payload || endMs <= startMs) return [];
+
+  if (Array.isArray(payload.dark_intervals)) {
+    const clipped: ClimateTimeInterval[] = [];
+    for (const pair of payload.dark_intervals) {
+      if (!Array.isArray(pair) || pair.length < 2) continue;
+      const s = toEpochMs(pair[0]);
+      const e = toEpochMs(pair[1]);
+      if (s === null || e === null || e <= s) continue;
+      const cs = Math.max(s, startMs);
+      const ce = Math.min(e, endMs);
+      if (ce > cs) {
+        clipped.push({ startMs: cs, endMs: ce });
+      }
+    }
+    // If window end advanced past server_now_utc, extend tail seamlessly via photoperiod schedule
+    if (payload.photoperiod && payload.server_now_utc) {
+      const serverNowMs = toEpochMs(payload.server_now_utc);
+      if (serverNowMs !== null && endMs > serverNowMs + 1000) {
+        const tailStart = Math.max(startMs, serverNowMs);
+        clipped.push(...computePhotoperiodDarkIntervals(tailStart, endMs, payload.photoperiod));
+      }
+    }
+    return mergeDarkIntervals(clipped);
+  }
+
+  const photo = payload.photoperiod;
+  if (!photo) return [];
+  return computePhotoperiodDarkIntervals(startMs, endMs, photo);
+}
+
 /** Partition `[startMs, endMs]` into alternating light & dark segments for day/night target bands. */
 export function splitLightAndDarkSegments(
   startMs: number,
@@ -260,17 +300,18 @@ export function splitLightAndDarkSegments(
   darkIntervals: readonly ClimateTimeInterval[],
 ): LightDarkSegment[] {
   if (endMs <= startMs) return [];
+  const sorted = [...darkIntervals].sort((a, b) => a.startMs - b.startMs);
   const segs: LightDarkSegment[] = [];
   let cursor = startMs;
-  for (const d of darkIntervals) {
-    const ds = Math.max(d.startMs, startMs);
+  for (const d of sorted) {
+    const ds = Math.max(d.startMs, cursor);
     const de = Math.min(d.endMs, endMs);
     if (de <= ds) continue;
     if (ds > cursor) {
       segs.push({ startMs: cursor, endMs: ds, isDark: false });
     }
     segs.push({ startMs: ds, endMs: de, isDark: true });
-    cursor = Math.max(cursor, de);
+    cursor = de;
   }
   if (cursor < endMs) {
     segs.push({ startMs: cursor, endMs, isDark: false });
@@ -436,6 +477,16 @@ export function isRecorderUnavailableError(err: unknown): boolean {
   );
 }
 
+/** Choose Y-axis tick decimals so fractional steps like `0.25` or `2.5` render accurately. */
+export function resolveYTickDecimals(metric: ClimateChartMetric, ticks: readonly number[]): number {
+  if (metric === "vpd") {
+    const hasHundredth = ticks.some((t) => Math.abs(Math.round(t * 10) / 10 - t) > 1e-4);
+    return hasHundredth ? 2 : 1;
+  }
+  const hasFraction = ticks.some((t) => Math.abs(Math.round(t) - t) > 1e-4);
+  return hasFraction ? 1 : 0;
+}
+
 export function formatNum(value: number, lang: string, decimals: number): string {
   const fixed = value.toFixed(decimals);
   return isGermanLang(lang) ? fixed.replace(".", ",") : fixed;
@@ -478,7 +529,7 @@ export function formatAxisTime(tsMs: number, range: ClimateChartRange, lang: str
   return new Intl.DateTimeFormat(locale, {
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
+    hourCycle: "h23",
   }).format(dt);
 }
 
@@ -492,12 +543,12 @@ export function formatTooltipTime(tsMs: number, range: ClimateChartRange, lang: 
       month: "2-digit",
       hour: "2-digit",
       minute: "2-digit",
-      hour12: false,
+      hourCycle: "h23",
     }).format(dt);
   }
   return new Intl.DateTimeFormat(locale, {
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
+    hourCycle: "h23",
   }).format(dt);
 }

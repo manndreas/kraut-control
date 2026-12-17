@@ -297,10 +297,12 @@ export const ACTUATORS_CARD_STYLES = css`
   }
 
   .ac-ident-text {
+    display: block;
     min-width: 0;
   }
 
   .ac-name {
+    display: block;
     font-size: var(--kc-font-m);
     font-weight: 600;
     line-height: var(--kc-lh-tight);
@@ -310,6 +312,7 @@ export const ACTUATORS_CARD_STYLES = css`
   }
 
   .ac-sub {
+    display: block;
     font-size: var(--kc-font-xs);
     color: var(--secondary-text-color);
     line-height: 1.25;
@@ -504,7 +507,7 @@ export const ACTUATORS_CARD_STYLES = css`
     gap: 3px;
     padding: 2px 7px;
     border-radius: var(--kc-radius-pill);
-    font-size: 0.72rem;
+    font-size: var(--kc-font-xs);
     font-weight: 600;
     white-space: nowrap;
     background: color-mix(
@@ -650,14 +653,14 @@ export const ACTUATORS_CARD_STYLES = css`
     .ac-table-head {
       display: grid;
       grid-template-columns:
-        minmax(175px, 1.85fr)
-        minmax(135px, 1.35fr)
-        minmax(62px, 0.55fr)
-        minmax(140px, 1.55fr)
-        minmax(46px, 0.4fr)
-        minmax(82px, auto);
+        minmax(150px, 1.85fr)
+        minmax(120px, 1.35fr)
+        minmax(56px, 0.55fr)
+        minmax(120px, 1.55fr)
+        minmax(42px, 0.4fr)
+        minmax(76px, auto);
       align-items: center;
-      column-gap: 10px;
+      column-gap: 8px;
       padding: 4px 8px 7px;
       border-bottom: 1px solid var(--kc-divider);
       font-size: var(--kc-font-xs);
@@ -681,16 +684,16 @@ export const ACTUATORS_CARD_STYLES = css`
 
     .ac-row {
       grid-template-columns:
-        minmax(175px, 1.85fr)
-        minmax(135px, 1.35fr)
-        minmax(62px, 0.55fr)
-        minmax(140px, 1.55fr)
-        minmax(46px, 0.4fr)
-        minmax(82px, auto);
+        minmax(150px, 1.85fr)
+        minmax(120px, 1.35fr)
+        minmax(56px, 0.55fr)
+        minmax(120px, 1.55fr)
+        minmax(42px, 0.4fr)
+        minmax(76px, auto);
       grid-template-areas:
         "ident status power reason prio actions"
         "menu menu menu menu menu menu";
-      column-gap: 10px;
+      column-gap: 8px;
       row-gap: 0;
       padding: 7px 8px;
     }
@@ -729,14 +732,14 @@ export const ACTUATORS_CARD_STYLES = css`
 
     .ac-group-head {
       grid-template-columns:
-        minmax(175px, 1.85fr)
-        minmax(135px, 1.35fr)
-        minmax(62px, 0.55fr)
-        minmax(140px, 1.55fr)
-        minmax(46px, 0.4fr)
-        minmax(82px, auto);
+        minmax(150px, 1.85fr)
+        minmax(120px, 1.35fr)
+        minmax(56px, 0.55fr)
+        minmax(120px, 1.55fr)
+        minmax(42px, 0.4fr)
+        minmax(76px, auto);
       grid-template-areas: "ident . . reason prio .";
-      column-gap: 10px;
+      column-gap: 8px;
       padding: 8px 8px 4px;
     }
 

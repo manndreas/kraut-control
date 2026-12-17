@@ -1446,3 +1446,124 @@ test("Lit Actuators card handles empty, not-found, fault/off groups, power debou
     vi.useRealTimers();
   }
 });
+
+test("Lit Actuators card awaits push refresh, reconciles/escapes menu, locks resume-all, and tears down on null hass", async () => {
+  let pushCb: ((payload: unknown) => void) | null = null;
+  let unsubCalls = 0;
+  let resolveRefresh!: (payload: ActuatorOverviewPayload) => void;
+  let svcCalls = 0;
+
+  const makeDev = (excluded: boolean) => ({
+    actuator_id: "fan.exh",
+    name: "Exhaust",
+    scope: "tent" as const,
+    scope_label: "Growbox",
+    role: "exhaust_fan",
+    role_label: "Exhaust fan",
+    icon: "mdi:fan",
+    actual_is_on: true,
+    actual_level_pct: 40,
+    actual_label: "40%",
+    is_unavailable: false,
+    has_command: true,
+    is_converged: true,
+    target_turn_on: true,
+    target_level_pct: 40,
+    target_preset_mode: null,
+    target_label: "40%",
+    priority: "P3",
+    reason_key: "vpd",
+    reason_label: "VPD",
+    control_state: (excluded ? "excluded" : "active") as "excluded" | "active",
+    control_state_label: excluded ? "Paused" : "Autopilot",
+    excluded,
+    excluded_until: null,
+    manual_hold_until: null,
+    power_w: 15,
+  });
+
+  const pausedPayload: ActuatorOverviewPayload = {
+    found: true,
+    language: "de",
+    status_entity_id: "sensor.st",
+    excluded_count: 1,
+    manual_hold_count: 0,
+    devices: [makeDev(true)],
+  };
+
+  const el = document.createElement("kraut-control-actuators-card") as InstanceType<
+    typeof KrautControlActuatorsCard
+  >;
+  document.body.appendChild(el);
+  try {
+    // German pre-load fallback before hass arrives
+    el.setConfig({ language: "de" });
+    await settle(el);
+    assert.ok(el.shadowRoot!.textContent!.includes("Warte auf KrautControl"));
+
+    el.hass = {
+      language: "de",
+      states: {},
+      connection: {
+        subscribeMessage: async (cb) => {
+          pushCb = cb as (payload: unknown) => void;
+          pushCb(pausedPayload);
+          return () => {
+            unsubCalls += 1;
+          };
+        },
+      },
+      callWS: <T>(): Promise<T> =>
+        new Promise<T>((r) => {
+          resolveRefresh = r as (payload: ActuatorOverviewPayload) => void;
+        }),
+      callService: async () => {
+        svcCalls += 1;
+      },
+    };
+    await settle(el);
+
+    const root = el.shadowRoot!;
+    // Semantics: no invalid role="row" on table head, no <div> inside <button class="ac-ident">
+    assert.equal(root.querySelector(".ac-table-head")?.getAttribute("role"), null);
+    assert.equal(root.querySelector(".ac-ident div"), null);
+
+    // Open Extend menu -> pressing Escape closes it
+    root.querySelector<HTMLButtonElement>(".ac-extend-btn")!.click();
+    await settle(el);
+    assert.ok(root.querySelector('.ac-menu[data-menu-mode="extend"]'));
+    root
+      .querySelector<HTMLElement>('[data-actuator-id="fan.exh"]')!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await settle(el);
+    assert.equal(root.querySelector(".ac-menu"), null);
+
+    // Open Extend menu -> remote push resumes device -> menu reconciles & closes automatically
+    root.querySelector<HTMLButtonElement>(".ac-extend-btn")!.click();
+    await settle(el);
+    assert.ok(root.querySelector(".ac-menu"));
+    pushCb!({ ...pausedPayload, excluded_count: 0, devices: [makeDev(false)] });
+    await settle(el);
+    assert.equal(root.querySelector(".ac-menu"), null);
+
+    // Pause again -> open Resume -> _busyIds stays locked AND resume-all button stays disabled until refresh resolves
+    pushCb!(pausedPayload);
+    await settle(el);
+    root.querySelector<HTMLButtonElement>(".ac-resume-btn")!.click();
+    await settle(el);
+    assert.equal(svcCalls, 1);
+    assert.equal(root.querySelector<HTMLButtonElement>(".ac-resume-btn")!.disabled, true);
+    assert.equal(root.querySelector<HTMLButtonElement>(".ac-resume-all-btn")!.disabled, true);
+
+    resolveRefresh({ ...pausedPayload, excluded_count: 0, devices: [makeDev(false)] });
+    await settle(el);
+    assert.ok(root.querySelector(".ac-pause-btn"));
+
+    // Setting hass = null tears down the push subscription cleanly
+    assert.equal(unsubCalls, 0);
+    el.hass = null;
+    assert.equal(unsubCalls, 1);
+  } finally {
+    el.remove();
+  }
+});

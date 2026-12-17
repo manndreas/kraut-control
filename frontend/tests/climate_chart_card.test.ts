@@ -920,3 +920,129 @@ test("Lit Climate Chart card handles errors, not-found, no-sensors, partial enti
     vi.useRealTimers();
   }
 });
+
+test("Lit Climate Chart card prevents cross-metric flash, clears tooltip on blur, formats 2.5 ticks, and guards disconnect/hidden", async () => {
+  vi.useFakeTimers();
+  try {
+    const nowMs = Date.parse("2026-06-14T12:00:00Z");
+    vi.setSystemTime(nowMs);
+    let metaCalls = 0;
+    let resolveTempSeries!: (val: unknown) => void;
+
+    const el = document.createElement("kraut-control-climate-chart-card") as InstanceType<
+      typeof KrautControlClimateChartCard
+    >;
+    document.body.appendChild(el);
+
+    // German pre-load fallback before meta arrives
+    el.setConfig({ language: "de" });
+    await vi.advanceTimersByTimeAsync(10);
+    await el.updateComplete;
+    assert.ok(el.shadowRoot!.textContent!.includes("Lade Klimaverlauf"));
+
+    el.hass = {
+      language: "de",
+      states: {
+        "sensor.vpd": { state: "1.15" },
+        "sensor.temp": { state: "24.5" },
+      },
+      callWS: <T>(msg: Record<string, unknown>): Promise<T> => {
+        if (msg.type === "kraut_control/climate_targets") {
+          metaCalls += 1;
+          return Promise.resolve({
+            found: true,
+            language: "de",
+            entities: { vpd: "sensor.vpd", temp: "sensor.temp" },
+            live: { vpd_kpa: 1.15, temp_c: 24.5 },
+            targets: {
+              vpd_kpa: [0.9, 1.3],
+              day_temp_c: [23.0, 26.0],
+              night_temp_c: [18.5, 21.0],
+              rh_pct: [45, 55],
+              hard_max_rh_pct: 65,
+            },
+            photoperiod: {
+              mode: "normal",
+              is_lights_on: true,
+              lights_on_minutes: 360,
+              hours_on: 12,
+              tz_offset_minutes: 0,
+            },
+            server_now_utc: new Date(Date.now()).toISOString(),
+            dark_intervals: [],
+          } as T);
+        }
+        const eid = (msg.entity_ids as string[])[0];
+        if (eid === "sensor.temp") {
+          return new Promise<T>((r) => {
+            resolveTempSeries = r as (val: unknown) => void;
+          });
+        }
+        return Promise.resolve({
+          "sensor.vpd": [
+            { s: "1.10", lu: (nowMs - 3_600_000) / 1000 },
+            { s: "1.15", lu: (nowMs - 60_000) / 1000 },
+          ],
+        } as T);
+      },
+    };
+    await vi.advanceTimersByTimeAsync(20);
+    await el.updateComplete;
+    assert.equal(metaCalls, 1);
+
+    const root = el.shadowRoot!;
+    assert.ok(root.querySelector('[role="tablist"]')?.getAttribute("aria-label"));
+    assert.ok(root.querySelector('[role="group"]')?.getAttribute("aria-label"));
+
+    // Keyboard tooltip opens with role="status" and clears on blur
+    const plotWrap = root.querySelector<HTMLElement>(".cc-plot-wrap")!;
+    plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await el.updateComplete;
+    assert.equal(root.querySelector(".cc-tooltip")?.getAttribute("role"), "status");
+    plotWrap.dispatchEvent(new Event("blur"));
+    await el.updateComplete;
+    assert.equal(root.querySelector(".cc-tooltip"), null);
+
+    // Switching metric from VPD -> Temp immediately clears old VPD series (shows loading, not VPD plotted as °C!)
+    root.querySelector<HTMLButtonElement>('button.cc-tab[data-metric="temp"]')!.click();
+    await el.updateComplete;
+    assert.ok(root.querySelector('[data-state="loading"]'));
+    assert.equal(root.querySelector("svg.cc-plot-svg"), null);
+
+    resolveTempSeries({
+      "sensor.temp": [
+        { s: "18.5", lu: (nowMs - 3_600_000) / 1000 },
+        { s: "26.0", lu: (nowMs - 60_000) / 1000 },
+      ],
+    });
+    await vi.advanceTimersByTimeAsync(20);
+    await el.updateComplete;
+    // Temp ticks with 2.5 step preserve fractional tick labels (German comma)
+    const yTicksText = Array.from(root.querySelectorAll(".cc-y-tick")).map((n) =>
+      (n.textContent || "").trim(),
+    );
+    assert.ok(yTicksText.some((t) => t.includes(",5")));
+
+    // Periodic 5-min timer skips while document.hidden is true
+    const hiddenDesc = Object.getOwnPropertyDescriptor(document, "hidden");
+    Object.defineProperty(document, "hidden", { value: true, configurable: true });
+    await vi.advanceTimersByTimeAsync(300_000);
+    assert.equal(metaCalls, 1);
+    if (hiddenDesc) {
+      Object.defineProperty(document, "hidden", hiddenDesc);
+    } else {
+      Object.defineProperty(document, "hidden", { value: false, configurable: true });
+    }
+
+    // Periodic 5-min timer refreshes BOTH meta (dark_intervals) and series when visible
+    await vi.advanceTimersByTimeAsync(300_000);
+    assert.equal(metaCalls, 2);
+
+    // Disconnect cancels in-flight series fetch without mutating DOM
+    el.remove();
+    resolveTempSeries({ "sensor.temp": [{ s: "99.0", lu: nowMs / 1000 }] });
+    await vi.advanceTimersByTimeAsync(20);
+  } finally {
+    vi.useRealTimers();
+  }
+});

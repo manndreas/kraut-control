@@ -804,3 +804,103 @@ test("Lit Light Cycle card periodic timer refetches after transition boundary an
     vi.useRealTimers();
   }
 });
+
+test("Lit Light Cycle card refreshes transition boundary in push mode, tears down on null hass, watches brightness, and sanitizes clipId", async () => {
+  vi.useFakeTimers();
+  try {
+    const startMs = Date.parse("2026-12-17T12:00:00Z");
+    vi.setSystemTime(startMs);
+    let unsubCalls = 0;
+    let refreshCalls = 0;
+
+    const el = document.createElement("kraut-control-light-cycle-card") as InstanceType<
+      typeof KrautControlLightCycleCard
+    >;
+    document.body.appendChild(el);
+
+    // German pre-load fallback
+    el.setConfig({ language: "de" });
+    await vi.advanceTimersByTimeAsync(10);
+    await el.updateComplete;
+    assert.ok(el.shadowRoot!.textContent!.includes("Warte auf KrautControl"));
+
+    const payload: LightCyclePayload = {
+      found: true,
+      language: "de",
+      entry_id: "bad id/1",
+      mode: "normal",
+      is_lights_on: true,
+      hours_on: 12,
+      hours_off: 12,
+      lights_on_time: "06:00",
+      lights_off_time: "18:00",
+      lights_on_minutes: 360,
+      lights_off_minutes: 1080,
+      next_transition_utc: new Date(startMs + 40_000).toISOString(),
+      next_transition_local: "18:00",
+      next_transition_action: "off",
+      server_local_minutes: 720,
+    };
+
+    el.hass = {
+      language: "de",
+      states: {},
+      connection: {
+        subscribeMessage: async (cb) => {
+          (cb as (p: unknown) => void)(payload);
+          return () => {
+            unsubCalls += 1;
+          };
+        },
+      },
+      callWS: async <T>(): Promise<T> => {
+        refreshCalls += 1;
+        return {
+          ...payload,
+          is_lights_on: false,
+          next_transition_utc: new Date(startMs + 12 * 3_600_000).toISOString(),
+        } as T;
+      },
+    };
+    await vi.advanceTimersByTimeAsync(10);
+    await el.updateComplete;
+
+    // Sanitized clipPath ID
+    assert.ok(el.shadowRoot!.querySelector('clipPath[id="lc-clip-badid1"]'));
+    assert.equal(refreshCalls, 0);
+
+    // Crossing transition boundary in push mode calls _wsSub.refresh()
+    await vi.advanceTimersByTimeAsync(60_000);
+    assert.equal(refreshCalls, 1);
+
+    // Setting hass = null tears down push subscription
+    assert.equal(unsubCalls, 0);
+    el.hass = null;
+    assert.equal(unsubCalls, 1);
+    el.remove();
+
+    // Fallback mode watches grow_light brightness changes
+    let fallbackCalls = 0;
+    const elFallback = document.createElement("kraut-control-light-cycle-card") as InstanceType<
+      typeof KrautControlLightCycleCard
+    >;
+    document.body.appendChild(elFallback);
+    const makeFallbackHass = (brightness: number): HomeAssistant => ({
+      language: "en",
+      states: { "light.grow": { state: "on", attributes: { brightness } } },
+      callWS: async <T>(): Promise<T> => {
+        fallbackCalls += 1;
+        return { ...payload, grow_light_entity_id: "light.grow" } as T;
+      },
+    });
+    elFallback.hass = makeFallbackHass(255);
+    await vi.advanceTimersByTimeAsync(10);
+    assert.equal(fallbackCalls, 1);
+    elFallback.hass = makeFallbackHass(128);
+    await vi.advanceTimersByTimeAsync(10);
+    assert.equal(fallbackCalls, 2);
+    elFallback.remove();
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -8,6 +8,7 @@ export const CLIMATE_CHART_STYLES = css`
   ha-card {
     padding: 12px 14px 14px;
     color: var(--primary-text-color);
+    background: var(--kc-surface-card);
   }
   .cc-head {
     display: flex;
@@ -311,5 +312,11 @@ export const CLIMATE_CHART_STYLES = css`
     font-size: var(--kc-font-s, 0.8125rem);
     color: var(--error-color, #d9534f);
     margin-top: 6px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cc-tab,
+    .cc-range-btn {
+      transition: none;
+    }
   }
 `;

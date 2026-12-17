@@ -215,6 +215,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Interactive Cockpit Widgets Hardening — Actuators, Climate Chart & 24h Light Cycle (`R12` Review):**
+  - Fixed `<kraut-control-climate-chart-card>` periodic 5-minute refresh to skip
+    hidden tabs (`document.hidden`), refresh `climate_targets` metadata together
+    with series history so dark-period shading and night temperature bands stay
+    accurate during long-running dashboard sessions (plus seamless tail extension
+    in `resolveDarkIntervals`), align pointer scrubbing with the effective plot
+    window end, and cancel in-flight meta/series requests on disconnect.
+  - Eliminated the cross-metric data flash in `<kraut-control-climate-chart-card>`
+    by clearing the stale series on metric/range switches before awaiting the new
+    response, computed Y-axis tick decimals dynamically (`resolveYTickDecimals`)
+    so `0.25` VPD and `2.5` °C steps display exact labels instead of rounded
+    integers, cleared keyboard tooltips on `blur`, switched axis/tooltip clocks
+    to `hourCycle: "h23"` (no `"24:00"` midnight), deduplicated statistic
+    timestamps, guarded `splitLightAndDarkSegments` against overlapping dark
+    intervals, and suppressed the misleading empty-history box on series errors.
+  - Hardened `<kraut-control-actuators-card>` push/action lifecycles: awaited
+    `_wsSub.refresh()` on Pause/Resume/Extend so `_busyIds` remains locked until
+    fresh state arrives, eliminated duplicate fallback `callWS` calls from the
+    30 s timer and skipped idle `_nowMs` re-renders when no timers are active,
+    mutually locked single-device actions and scope-isolated **Resume all**,
+    closed open duration menus on `Escape` and reconciled them on remote state
+    changes, and fixed the `@container (min-width: 680px)` desktop grid track
+    minimums (`620px <= 680px`, zero horizontal overflow verified in real
+    Chromium) and `.ac-ctrl-pill` `>= 12px` typography floor.
+  - Fixed `<kraut-control-light-cycle-card>` transition-boundary refresh in push
+    mode (now invokes `_wsSub.refresh()` with a 60 s cooldown and `document.hidden`
+    guard), added `hass = null` push teardown and `disconnectedCallback()` fetch
+    cancellation across Actuators and Light Cycle cards, expanded fallback watch
+    keys (`brightness`, `humidity`, `current_position`, `preset_mode`), aligned
+    the HTML live clock label to `nowX / 600`, sanitized SVG `clipPath` IDs,
+    localized pre-load placeholders (EN/DE), and fixed ARIA/HTML semantics
+    (removed invalid `role="row"`, replaced `<div>` inside `<button>`, added
+    `role="alert"`, `role="status"`, and `aria-label`s) with new Playwright
+    Chromium layout tests for Actuators and 24h Light Cycle cards.
 - **Frontend Core, Code-Splitting, `WsSubscriptionController`, Nav, Status & Report Download Hardening (`R11` Review):**
   - Hardened `WsSubscriptionController` (`frontend/src/controllers/ws_subscription.ts`)
     to track the active `hass.connection` reference (re-subscribing automatically

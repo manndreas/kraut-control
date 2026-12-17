@@ -41,6 +41,7 @@ import {
   parseStatisticsSeries,
   RANGE_HOURS,
   resolveDarkIntervals,
+  resolveYTickDecimals,
   splitLightAndDarkSegments,
   toEpochMs,
   type YDomain,
@@ -57,7 +58,7 @@ import type {
   HomeAssistant,
   NumberBand,
 } from "../types.ts";
-import { resolveCardLang, unrefTimer } from "./shared.ts";
+import { resolveCardLang, resolveCardLangKey, unrefTimer } from "./shared.ts";
 
 export type { ClimateChartCardConfig, LightDarkSegment, MetricStatus, YDomain };
 export {
@@ -148,8 +149,8 @@ export class KrautControlClimateChartCard extends LitElement {
     super.connectedCallback();
     if (this._timerId === null) {
       this._timerId = setInterval(() => {
-        if (this._meta?.found) {
-          void this._fetchSeries(true);
+        if (this._meta?.found && (typeof document === "undefined" || !document.hidden)) {
+          void this._maybeRefreshMeta(true);
         }
       }, HISTORY_REFRESH_MS);
       unrefTimer(this._timerId);
@@ -158,6 +159,8 @@ export class KrautControlClimateChartCard extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    this._metaSeq += 1;
+    this._seriesSeq += 1;
     if (this._timerId !== null) {
       clearInterval(this._timerId);
       this._timerId = null;
@@ -267,10 +270,11 @@ export class KrautControlClimateChartCard extends LitElement {
     return fallback.rh_pct ?? null;
   }
 
-  private async _maybeRefreshMeta(): Promise<void> {
+  private async _maybeRefreshMeta(force = false): Promise<void> {
     if (!this._hass || typeof this._hass.callWS !== "function") return;
     const nextKey = this._computeMetaKey();
     if (
+      !force &&
       nextKey === this._lastMetaKey &&
       (this._meta !== null || this._loadingMeta || Date.now() < this._retryAfterMs)
     ) {
@@ -310,7 +314,7 @@ export class KrautControlClimateChartCard extends LitElement {
           // In drying/curing without a VPD target band, default to Temp
           this._metric = "temp";
         }
-        await this._fetchSeries(false);
+        await this._fetchSeries(force);
       }
     } catch (err) {
       if (seq !== this._metaSeq) return;
@@ -333,10 +337,14 @@ export class KrautControlClimateChartCard extends LitElement {
     }
 
     const seriesKey = `${entityId}|${this._range}`;
-    if (!force && seriesKey === this._lastSeriesKey && this._series.length > 0) {
+    const keyChanged = seriesKey !== this._lastSeriesKey;
+    if (!force && !keyChanged && this._series.length > 0) {
       return;
     }
     this._lastSeriesKey = seriesKey;
+    if (keyChanged) {
+      this._series = [];
+    }
 
     const seq = ++this._seriesSeq;
     this._loadingSeries = true;
@@ -423,6 +431,12 @@ export class KrautControlClimateChartCard extends LitElement {
     return pts;
   }
 
+  private _effectiveEndMs(points: readonly ClimateChartPoint[]): number {
+    return points.length > 0
+      ? Math.max(this._windowEndMs, points[points.length - 1].t)
+      : this._windowEndMs;
+  }
+
   private _handlePointer(ev: PointerEvent, points: ClimateChartPoint[]): void {
     if (points.length === 0) return;
     const el = ev.currentTarget as HTMLElement | null;
@@ -430,7 +444,8 @@ export class KrautControlClimateChartCard extends LitElement {
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0) return;
     const frac = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
-    const targetMs = this._windowStartMs + frac * (this._windowEndMs - this._windowStartMs);
+    const endMs = this._effectiveEndMs(points);
+    const targetMs = this._windowStartMs + frac * (endMs - this._windowStartMs);
     this._hoverIdx = findNearestPointIndex(points, targetMs);
   }
 
@@ -472,7 +487,7 @@ export class KrautControlClimateChartCard extends LitElement {
     return `${dayLbl} ${dayStr} · ${nightLbl} ${nightStr}`;
   }
 
-  private _renderChart(lang: string): TemplateResult {
+  private _renderChart(lang: string): TemplateResult | typeof nothing {
     const meta = this._meta!;
     const points = this._effectiveSeries();
     const accent = METRIC_COLORS[this._metric];
@@ -501,6 +516,9 @@ export class KrautControlClimateChartCard extends LitElement {
     }
 
     if (points.length === 0) {
+      if (this._error) {
+        return nothing;
+      }
       return html`
         <div class="cc-empty-box" data-state="empty">
           <ha-icon icon="mdi:chart-timeline-variant"></ha-icon>
@@ -512,7 +530,7 @@ export class KrautControlClimateChartCard extends LitElement {
     }
 
     const startMs = this._windowStartMs;
-    const endMs = Math.max(this._windowEndMs, points[points.length - 1].t);
+    const endMs = this._effectiveEndMs(points);
     const spanMs = Math.max(1, endMs - startMs);
     const domain = computeYDomain(this._metric, points, meta.targets);
     const ySpan = Math.max(0.0001, domain.max - domain.min);
@@ -627,7 +645,7 @@ export class KrautControlClimateChartCard extends LitElement {
       xLabels.push(formatAxisTime(ts, this._range, lang));
     }
 
-    const yDecimals = this._metric === "vpd" ? 1 : 0;
+    const yDecimals = resolveYTickDecimals(this._metric, domain.ticks);
     const gradId = `cc-area-${this._metric}`;
 
     const showDayNightLegend =
@@ -660,6 +678,9 @@ export class KrautControlClimateChartCard extends LitElement {
             this._hoverIdx = null;
           }}
           @pointercancel=${() => {
+            this._hoverIdx = null;
+          }}
+          @blur=${() => {
             this._hoverIdx = null;
           }}
           @keydown=${(e: KeyboardEvent) => this._handlePlotKeydown(e, points)}
@@ -810,6 +831,8 @@ export class KrautControlClimateChartCard extends LitElement {
                 ></span>
                 <div
                   class="cc-tooltip"
+                  role="status"
+                  aria-live="polite"
                   style=${tooltipOnLeft ? "left: 8px;" : "right: 8px;"}
                 >
                   <div class="cc-tt-time">
@@ -926,11 +949,13 @@ export class KrautControlClimateChartCard extends LitElement {
     const showHeader = this._config.show_header !== false;
     const lang = this._meta?.language || this._resolvedLang();
 
+    const isDe = resolveCardLangKey(this._hass, this._config.language) === "de";
+
     if (!this._meta) {
       if (this._error) {
         return html`
           <ha-card>
-            <div class="cc-error">${this._error}</div>
+            <div class="cc-error" role="alert">${this._error}</div>
           </ha-card>
         `;
       }
@@ -938,7 +963,9 @@ export class KrautControlClimateChartCard extends LitElement {
         <ha-card>
           <div class="cc-empty-box">
             <ha-icon icon="mdi:chart-line"></ha-icon>
-            <span>${this._lbl("loading", "Loading climate history…")}</span>
+            <span>
+              ${this._lbl("loading", isDe ? "Lade Klimaverlauf…" : "Loading climate history…")}
+            </span>
           </div>
         </ha-card>
       `;
@@ -949,7 +976,9 @@ export class KrautControlClimateChartCard extends LitElement {
         <ha-card>
           <div class="cc-empty-box">
             <ha-icon icon="mdi:information-outline"></ha-icon>
-            <span>${this._meta.empty_message || "No growbox found."}</span>
+            <span>
+              ${this._meta.empty_message || (isDe ? "Keine Growbox gefunden." : "No growbox found.")}
+            </span>
           </div>
         </ha-card>
       `;
@@ -987,7 +1016,11 @@ export class KrautControlClimateChartCard extends LitElement {
             : nothing
         }
 
-        <div class="cc-tabs" role="tablist">
+        <div
+          class="cc-tabs"
+          role="tablist"
+          aria-label=${isDe ? "Klimamesswerte" : "Climate metrics"}
+        >
           ${avail.map((m) => {
             const val = this._liveValueFor(m);
             const status = classifyMetricStatus(val, m, this._meta?.targets, isLightsOn);
@@ -1023,7 +1056,11 @@ export class KrautControlClimateChartCard extends LitElement {
 
         <div class="cc-toolbar">
           <span class="cc-target-summary">${targetSummary}</span>
-          <div class="cc-ranges" role="group">
+          <div
+            class="cc-ranges"
+            role="group"
+            aria-label=${isDe ? "Zeitraum" : "Time range"}
+          >
             ${(["6h", "24h", "7d"] as const).map((r) => {
               const active = this._range === r;
               return html`
@@ -1042,7 +1079,7 @@ export class KrautControlClimateChartCard extends LitElement {
         </div>
 
         ${this._renderChart(lang)}
-        ${this._error ? html`<div class="cc-error">${this._error}</div>` : nothing}
+        ${this._error ? html`<div class="cc-error" role="alert">${this._error}</div>` : nothing}
       </ha-card>
     `;
   }

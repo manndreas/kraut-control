@@ -31,7 +31,6 @@ import {
   type LightCycleGeometry,
   type LightLiveReadout,
   MIN_RAMP_VISUAL_W,
-  MINUTES_PER_DAY,
   minToX,
   splitIntervalSegments,
   splitWindowSegments,
@@ -41,7 +40,7 @@ import { LIGHT_CYCLE_STYLES } from "../light_cycle/styles.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
 import { KC_TOKENS } from "../styles/tokens.ts";
 import type { HomeAssistant, LightCyclePayload } from "../types.ts";
-import { quantizePowerState, resolveCardLang, unrefTimer } from "./shared.ts";
+import { quantizePowerState, resolveCardLang, resolveCardLangKey, unrefTimer } from "./shared.ts";
 
 export type { LightCycleCardConfig, LightCycleGeometry, LightLiveReadout, TimelineSegment };
 export {
@@ -78,6 +77,8 @@ export class KrautControlLightCycleCard extends LitElement {
   private _lastFetchKey = "";
   private _fetchSeq = 0;
   private _retryAfterMs = 0;
+  private _lastBoundaryRefreshKey = "";
+  private _lastBoundaryRefreshAtMs = 0;
   private _fetchedAtMs: number | null = null;
   private _timerId: ReturnType<typeof setInterval> | null = null;
   private _wsSub: WsSubscriptionController<LightCyclePayload>;
@@ -121,11 +122,20 @@ export class KrautControlLightCycleCard extends LitElement {
       this._timerId = setInterval(() => {
         this._nowMs = Date.now();
         // Refresh from backend if we just crossed the scheduled transition
-        if (this._data?.next_transition_utc) {
-          const targetMs = Date.parse(this._data.next_transition_utc);
-          if (Number.isFinite(targetMs) && this._nowMs >= targetMs + 2000) {
-            this._lastFetchKey = "";
-            void this._maybeRefresh();
+        const nextUtc = this._data?.next_transition_utc;
+        if (
+          nextUtc &&
+          this._nowMs >= this._retryAfterMs &&
+          (typeof document === "undefined" || !document.hidden)
+        ) {
+          const targetMs = Date.parse(nextUtc);
+          const sameTargetCooldown =
+            nextUtc === this._lastBoundaryRefreshKey &&
+            this._nowMs - this._lastBoundaryRefreshAtMs < 60_000;
+          if (Number.isFinite(targetMs) && this._nowMs >= targetMs + 2000 && !sameTargetCooldown) {
+            this._lastBoundaryRefreshKey = nextUtc;
+            this._lastBoundaryRefreshAtMs = this._nowMs;
+            void this._maybeRefresh(true);
           }
         }
       }, 30000);
@@ -135,6 +145,7 @@ export class KrautControlLightCycleCard extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    this._fetchSeq += 1;
     if (this._timerId !== null) {
       clearInterval(this._timerId);
       this._timerId = null;
@@ -154,6 +165,8 @@ export class KrautControlLightCycleCard extends LitElement {
     this._hass = hass;
     if (hass) {
       void this._maybeRefresh();
+    } else {
+      this._wsSub.sync(null, "", {});
     }
   }
 
@@ -190,13 +203,16 @@ export class KrautControlLightCycleCard extends LitElement {
       statusEid && states ? String(states[statusEid]?.attributes?.is_lights_on ?? "") : "";
     const stTrans = transEid && states ? (states[transEid]?.state ?? "") : "";
     const stQuiet = quietEid && states ? (states[quietEid]?.state ?? "") : "";
-    const stLight = lightEid && states ? (states[lightEid]?.state ?? "") : "";
+    const lightState = lightEid && states ? states[lightEid] : undefined;
+    const stLight = lightState
+      ? `${lightState.state}:${String(lightState.attributes?.brightness ?? "")}`
+      : "";
     const rawPower = powerEid && states ? states[powerEid]?.state : undefined;
     const stPower = quantizePowerState(rawPower);
     return `${lang}|${growbox}|${cfgEntity}|${stPhase}|${stStatus}|${stLights}|${stTrans}|${stQuiet}|${stLight}|${stPower}`;
   }
 
-  private _syncPushSubscription(): boolean {
+  private _syncPushSubscription(force = false): boolean {
     if (!this._hass?.connection?.subscribeMessage) return false;
     const lang = this._resolvedLang();
     const params: Record<string, unknown> = { language: lang };
@@ -204,14 +220,18 @@ export class KrautControlLightCycleCard extends LitElement {
     if (this._config.entity) params.entity_id = this._config.entity;
     const key = `${lang}|${this._config.growbox || ""}|${this._config.entity || ""}`;
     this._wsSub.sync(this._hass, key, params);
+    if (force && this._wsSub.isSubscribed) {
+      void this._wsSub.refresh();
+    }
     return true;
   }
 
-  private async _maybeRefresh(): Promise<void> {
-    if (this._syncPushSubscription()) return;
+  private async _maybeRefresh(force = false): Promise<void> {
+    if (this._syncPushSubscription(force)) return;
     if (!this._hass || typeof this._hass.callWS !== "function") return;
     const nextKey = this._computeWatchKey();
     if (
+      !force &&
       nextKey === this._lastFetchKey &&
       (this._data !== null || this._loading || Date.now() < this._retryAfterMs)
     ) {
@@ -261,9 +281,10 @@ export class KrautControlLightCycleCard extends LitElement {
     geom: LightCycleGeometry,
     liveMin: number,
   ): TemplateResult {
-    const clipId = `lc-clip-${d.entry_id || "default"}`;
+    const safeClipSuffix = (d.entry_id || "default").replace(/[^a-zA-Z0-9_-]/g, "");
+    const clipId = `lc-clip-${safeClipSuffix || "default"}`;
     const nowX = minToX(liveMin);
-    const nowPct = Math.max(0, Math.min(100, (liveMin / MINUTES_PER_DAY) * 100));
+    const nowPct = Math.max(0, Math.min(100, (nowX / 600) * 100));
     const nowText = formatHHMM(liveMin);
     const nowAlignCls = nowPct < 8 ? "is-start" : nowPct > 92 ? "is-end" : "";
     const rampLabel = this._lbl("ramp_label", "Sunrise/Sunset ramp");
@@ -418,10 +439,11 @@ export class KrautControlLightCycleCard extends LitElement {
   }
 
   protected override render(): TemplateResult {
+    const isDe = resolveCardLangKey(this._hass, this._config.language) === "de";
     if (this._error) {
       return html`
         <ha-card>
-          <div class="lc-error">${this._error}</div>
+          <div class="lc-error" role="alert">${this._error}</div>
         </ha-card>
       `;
     }
@@ -429,7 +451,15 @@ export class KrautControlLightCycleCard extends LitElement {
       return html`
         <ha-card>
           <div class="lc-hint">
-            ${this._loading ? "Loading light cycle…" : "Waiting for KrautControl…"}
+            ${
+              this._loading
+                ? isDe
+                  ? "Lade Lichtzyklus…"
+                  : "Loading light cycle…"
+                : isDe
+                  ? "Warte auf KrautControl…"
+                  : "Waiting for KrautControl…"
+            }
           </div>
         </ha-card>
       `;
@@ -438,7 +468,12 @@ export class KrautControlLightCycleCard extends LitElement {
       return html`
         <ha-card>
           <div class="lc-hint">
-            ${this._data.empty_message || "No active KrautControl growbox found."}
+            ${
+              this._data.empty_message ||
+              (isDe
+                ? "Keine aktive KrautControl-Growbox gefunden."
+                : "No active KrautControl growbox found.")
+            }
           </div>
         </ha-card>
       `;

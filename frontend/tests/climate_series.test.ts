@@ -21,6 +21,7 @@ import {
   parseStatisticsSeries,
   RANGE_HOURS,
   resolveDarkIntervals,
+  resolveYTickDecimals,
   splitLightAndDarkSegments,
   toEpochMs,
 } from "../src/climate_chart/series.ts";
@@ -128,6 +129,18 @@ describe("climate_chart/series history & statistics parsers", () => {
       { t: 1_700_000_000_000, v: 55 },
       { t: 1_700_000_200_000, v: 60, min: 60, max: 60 },
     ]);
+
+    // Deduplicates identical statistic timestamps (keeps latest)
+    const dedupStats = parseStatisticsSeries(
+      {
+        "sensor.rh": [
+          { start: 1_700_000_100, mean: 51 },
+          { start: 1_700_000_100, mean: 53 },
+        ],
+      },
+      "sensor.rh",
+    );
+    expect(dedupStats).toEqual([{ t: 1_700_000_100_000, v: 53 }]);
   });
 
   it("downsamples long series while preserving peaks, valleys, plateaus, and endpoints", () => {
@@ -200,6 +213,23 @@ describe("climate_chart/series dark intervals & light/dark segmentation", () => 
       { startMs, endMs: Date.parse("2026-06-14T02:00:00.000Z") },
       { startMs: Date.parse("2026-06-14T18:00:00.000Z"), endMs },
     ]);
+
+    // Extends dark_intervals tail seamlessly when window advances past server_now_utc during dark period
+    const serverNowIso = "2026-06-14T20:00:00.000Z";
+    const extended = resolveDarkIntervals(startMs, endMs, {
+      found: true,
+      language: "en",
+      server_now_utc: serverNowIso,
+      dark_intervals: [["2026-06-14T18:00:00.000Z", serverNowIso]],
+      photoperiod: {
+        mode: "normal",
+        is_lights_on: false,
+        lights_on_minutes: 360, // 06:00 UTC -> dark 18:00..06:00
+        hours_on: 12,
+        tz_offset_minutes: 0,
+      },
+    });
+    expect(extended).toEqual([{ startMs: Date.parse("2026-06-14T18:00:00.000Z"), endMs }]);
   });
 
   it("computes photoperiod fallback for continuous dark, continuous light, and normal schedules", () => {
@@ -284,6 +314,20 @@ describe("climate_chart/series dark intervals & light/dark segmentation", () => 
     expect(splitLightAndDarkSegments(0, 100, [{ startMs: 0, endMs: 30 }])).toEqual([
       { startMs: 0, endMs: 30, isDark: true },
       { startMs: 30, endMs: 100, isDark: false },
+    ]);
+
+    // Unsorted / overlapping dark intervals never emit overlapping segments
+    expect(
+      splitLightAndDarkSegments(0, 100, [
+        { startMs: 30, endMs: 60 },
+        { startMs: 10, endMs: 40 },
+        { startMs: 15, endMs: 25 },
+      ]),
+    ).toEqual([
+      { startMs: 0, endMs: 10, isDark: false },
+      { startMs: 10, endMs: 40, isDark: true },
+      { startMs: 40, endMs: 60, isDark: true },
+      { startMs: 60, endMs: 100, isDark: false },
     ]);
 
     expect(isTimestampDark(20, dark)).toBe(true);
@@ -432,5 +476,18 @@ describe("climate_chart/series Y-domain, lookup, status & formatting", () => {
     expect(formatTooltipTime(ts, "6h", "en")).toMatch(/\d{2}:\d{2}/);
     expect(formatTooltipTime(ts, "7d", "en")).toMatch(/\d{2}:\d{2}/);
     expect(formatTooltipTime(ts, "7d", "de")).toMatch(/\d{2}:\d{2}/);
+
+    // Dynamic Y-axis tick decimals prevent rounded/duplicate labels on 0.25 / 2.5 steps
+    expect(resolveYTickDecimals("vpd", [0.4, 0.8, 1.2, 1.6])).toBe(1);
+    expect(resolveYTickDecimals("vpd", [0.5, 0.75, 1.0, 1.25])).toBe(2);
+    expect(resolveYTickDecimals("temp", [18, 20, 22, 24, 26])).toBe(0);
+    expect(resolveYTickDecimals("temp", [17.5, 20, 22.5, 25])).toBe(1);
+    expect(resolveYTickDecimals("rh", [40, 50, 60])).toBe(0);
+    expect(resolveYTickDecimals("rh", [42.5, 45, 47.5])).toBe(1);
+
+    // Midnight formats as 00:00 (h23), never 24:00
+    const midnightLocal = new Date(2026, 5, 14, 0, 0, 0).getTime();
+    expect(formatAxisTime(midnightLocal, "24h", "en")).toBe("00:00");
+    expect(formatTooltipTime(midnightLocal, "24h", "de")).toBe("00:00");
   });
 });

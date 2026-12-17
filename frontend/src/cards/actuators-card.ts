@@ -39,7 +39,13 @@ import { defineElementOnce, registerCustomCard } from "../registry.ts";
 import { KC_DIVIDER_LIST_STYLES, KC_TOKENS } from "../styles/tokens.ts";
 import { showToast } from "../toast.ts";
 import type { ActuatorOverviewDevice, ActuatorOverviewPayload, HomeAssistant } from "../types.ts";
-import { dispatchMoreInfo, quantizePowerState, resolveCardLang, unrefTimer } from "./shared.ts";
+import {
+  dispatchMoreInfo,
+  quantizePowerState,
+  resolveCardLang,
+  resolveCardLangKey,
+  unrefTimer,
+} from "./shared.ts";
 
 export type {
   ActuatorsCardConfig,
@@ -125,6 +131,7 @@ export class KrautControlActuatorsCard extends LitElement {
         this._error = null;
         this._retryAfterMs = 0;
         this._nowMs = Date.now();
+        this._reconcileOpenMenu();
         this._lastCoreWatchKey = this._computeCoreWatchKey();
         this._lastPowerWatchKey = this._computePowerWatchKey();
       },
@@ -136,11 +143,35 @@ export class KrautControlActuatorsCard extends LitElement {
     });
   }
 
+  private _hasExpiringTimers(): boolean {
+    return Boolean(
+      this._data?.devices?.some((d) => Boolean(d.excluded_until || d.manual_hold_until)),
+    );
+  }
+
+  private _reconcileOpenMenu(): void {
+    if (!this._openMenuId) return;
+    const dev = this._data?.devices?.find((d) => d.actuator_id === this._openMenuId);
+    if (!dev) {
+      this._openMenuId = null;
+      return;
+    }
+    const isPausedOrHold = dev.excluded || dev.control_state === "manual_hold";
+    if (
+      (this._openMenuMode === "extend" && !isPausedOrHold) ||
+      (this._openMenuMode === "pause" && isPausedOrHold)
+    ) {
+      this._openMenuId = null;
+    }
+  }
+
   override connectedCallback(): void {
     super.connectedCallback();
     if (this._timerId === null) {
       this._timerId = setInterval(() => {
-        this._nowMs = Date.now();
+        if (this._hasExpiringTimers()) {
+          this._nowMs = Date.now();
+        }
         if (this._wsSub.isSubscribed) return;
         if (
           this._hass &&
@@ -148,7 +179,11 @@ export class KrautControlActuatorsCard extends LitElement {
           Date.now() >= this._retryAfterMs &&
           (typeof document === "undefined" || !document.hidden)
         ) {
-          void this._maybeRefresh(true);
+          if (this._hass.connection?.subscribeMessage) {
+            void this._syncPushSubscription(false);
+          } else {
+            void this._maybeRefresh(true);
+          }
         }
       }, _PERIODIC_REFRESH_MS);
       unrefTimer(this._timerId);
@@ -157,6 +192,7 @@ export class KrautControlActuatorsCard extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    this._fetchSeq += 1;
     if (this._timerId !== null) {
       clearInterval(this._timerId);
       this._timerId = null;
@@ -181,6 +217,8 @@ export class KrautControlActuatorsCard extends LitElement {
     this._hass = hass;
     if (hass) {
       void this._maybeRefresh();
+    } else {
+      this._wsSub.sync(null, "", {});
     }
   }
 
@@ -229,7 +267,7 @@ export class KrautControlActuatorsCard extends LitElement {
         const ds = states[dev.actuator_id];
         if (ds) {
           parts.push(
-            `${dev.actuator_id}=${ds.state}:${String(ds.attributes?.percentage ?? ds.attributes?.brightness ?? "")}:${String(ds.attributes?.hvac_action ?? "")}:${String(ds.attributes?.temperature ?? "")}`,
+            `${dev.actuator_id}=${ds.state}:${String(ds.attributes?.percentage ?? ds.attributes?.brightness ?? ds.attributes?.humidity ?? ds.attributes?.current_position ?? "")}:${String(ds.attributes?.hvac_action ?? ds.attributes?.preset_mode ?? "")}:${String(ds.attributes?.temperature ?? "")}`,
           );
         }
         if (dev.extract_entity_id) {
@@ -262,8 +300,8 @@ export class KrautControlActuatorsCard extends LitElement {
     return parts.join("|");
   }
 
-  private _syncPushSubscription(force: boolean): boolean {
-    if (!this._hass?.connection?.subscribeMessage) return false;
+  private _syncPushSubscription(force: boolean): Promise<void> | null {
+    if (!this._hass?.connection?.subscribeMessage) return null;
     const lang = this._resolvedLang();
     const params: Record<string, unknown> = { language: lang };
     if (this._config.growbox) params.growbox = this._config.growbox;
@@ -272,13 +310,17 @@ export class KrautControlActuatorsCard extends LitElement {
     const key = `${lang}|${this._config.growbox || ""}|${this._config.entity || ""}|${this._config.scope || ""}`;
     this._wsSub.sync(this._hass, key, params);
     if (force) {
-      void this._wsSub.refresh();
+      return this._wsSub.refresh();
     }
-    return true;
+    return Promise.resolve();
   }
 
   private async _maybeRefresh(force = false): Promise<void> {
-    if (this._syncPushSubscription(force)) return;
+    const pushHandled = this._syncPushSubscription(force);
+    if (pushHandled !== null) {
+      await pushHandled;
+      return;
+    }
     if (!this._hass || typeof this._hass.callWS !== "function") return;
     const nextCoreKey = this._computeCoreWatchKey();
     const nextPowerKey = this._computePowerWatchKey();
@@ -337,6 +379,7 @@ export class KrautControlActuatorsCard extends LitElement {
       this._data = payload;
       this._nowMs = Date.now();
       this._retryAfterMs = 0;
+      this._reconcileOpenMenu();
       this._lastCoreWatchKey = this._computeCoreWatchKey();
       this._lastPowerWatchKey = this._computePowerWatchKey();
     } catch (err) {
@@ -385,7 +428,7 @@ export class KrautControlActuatorsCard extends LitElement {
     extend = false,
   ): Promise<void> {
     const statusEid = this._data?.status_entity_id || this._config.entity;
-    if (!this._hass || !statusEid || this._busyIds.has(actuatorId)) return;
+    if (!this._hass || !statusEid || this._resumingAll || this._busyIds.has(actuatorId)) return;
     const nextBusy = new Set(this._busyIds);
     nextBusy.add(actuatorId);
     this._busyIds = nextBusy;
@@ -423,7 +466,7 @@ export class KrautControlActuatorsCard extends LitElement {
   private async _resumeAllInScope(): Promise<void> {
     const statusEid = this._data?.status_entity_id || this._config.entity;
     const devices = this._data?.devices ?? [];
-    if (!this._hass || !statusEid || this._resumingAll) return;
+    if (!this._hass || !statusEid || this._resumingAll || this._busyIds.size > 0) return;
     const pausedIds = devices
       .filter((d) => d.excluded || d.control_state === "manual_hold")
       .map((d) => d.actuator_id);
@@ -596,6 +639,12 @@ export class KrautControlActuatorsCard extends LitElement {
         class="${rowClasses.join(" ")}"
         data-actuator-id="${dev.actuator_id}"
         style="--ac-icon-color: ${roleAccentColor(dev.role)};"
+        @keydown=${(e: KeyboardEvent) => {
+          if (e.key === "Escape" && menuOpen) {
+            e.stopPropagation();
+            this._openMenuId = null;
+          }
+        }}
       >
         <button
           type="button"
@@ -611,10 +660,10 @@ export class KrautControlActuatorsCard extends LitElement {
               ></ha-icon>`
               : nothing
           }
-          <div class="ac-ident-text">
-            <div class="ac-name">${dev.name}</div>
-            ${!isSubrow ? html`<div class="ac-sub">${dev.role_label}</div>` : nothing}
-          </div>
+          <span class="ac-ident-text">
+            <span class="ac-name">${dev.name}</span>
+            ${!isSubrow ? html`<span class="ac-sub">${dev.role_label}</span>` : nothing}
+          </span>
         </button>
 
         <div class="ac-meta">
@@ -755,10 +804,11 @@ export class KrautControlActuatorsCard extends LitElement {
   }
 
   protected override render(): TemplateResult {
+    const isDe = resolveCardLangKey(this._hass, this._config.language) === "de";
     if (this._error) {
       return html`
         <ha-card>
-          <div class="ac-error">${this._error}</div>
+          <div class="ac-error" role="alert">${this._error}</div>
         </ha-card>
       `;
     }
@@ -766,7 +816,15 @@ export class KrautControlActuatorsCard extends LitElement {
       return html`
         <ha-card>
           <div class="ac-hint">
-            ${this._loading ? "Loading regulated devices…" : "Waiting for KrautControl…"}
+            ${
+              this._loading
+                ? isDe
+                  ? "Lade geregelte Geräte…"
+                  : "Loading regulated devices…"
+                : isDe
+                  ? "Warte auf KrautControl…"
+                  : "Waiting for KrautControl…"
+            }
           </div>
         </ha-card>
       `;
@@ -775,7 +833,12 @@ export class KrautControlActuatorsCard extends LitElement {
       return html`
         <ha-card>
           <div class="ac-hint">
-            ${this._data.empty_message || "No active KrautControl growbox found."}
+            ${
+              this._data.empty_message ||
+              (isDe
+                ? "Keine aktive KrautControl-Growbox gefunden."
+                : "No active KrautControl growbox found.")
+            }
           </div>
         </ha-card>
       `;
@@ -838,7 +901,7 @@ export class KrautControlActuatorsCard extends LitElement {
                   <button
                     type="button"
                     class="ac-resume-all-btn"
-                    ?disabled=${this._resumingAll}
+                    ?disabled=${this._resumingAll || this._busyIds.size > 0}
                     @click=${() => this._resumeAllInScope()}
                   >
                     <ha-icon icon="mdi:play"></ha-icon>
@@ -879,7 +942,7 @@ export class KrautControlActuatorsCard extends LitElement {
                 </div>
               `
               : html`
-                <div class="ac-table-head" role="row">
+                <div class="ac-table-head">
                   <div>${this._lbl("col_device", "Device & Role")}</div>
                   <div>
                     ${this._lbl("col_status", "Actual / Target")}

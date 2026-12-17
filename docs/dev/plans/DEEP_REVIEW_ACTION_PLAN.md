@@ -109,7 +109,7 @@ Für den Slice entsteht eine kompakte, durchnummerierte Finding-Liste (`R<n>-01`
 | **R9** | 3 | AI Grow Check (`ai_advisor`), Setup-Advisor & Field-Guide-Backend | ~2.310 | Mittel | Erledigt | 8/8 umgesetzt (`R9-01`–`R9-08`) |
 | **R10** | 3 | Python-Dashboard-Generator, Cockpit-Widgets, WS-API, `schemas` & `subscriptions` | ~6.485 | Mittel–Hoch | Erledigt | 9/9 umgesetzt (`R10-01`–`R10-09`; schließt `XB-03`; **Meilenstein 3 erreicht**) |
 | **R11** | 4 | Frontend-Core (TS/Lit), Code-Splitting, `WsSubscriptionController`, Nav, Status & Export | ~4.750 (1) | Mittel | Erledigt | 9/9 umgesetzt (`R11-01`–`R11-09`) |
-| **R12** | 4 | Cockpit-Widgets (TS/Lit): Actuators, Climate-Chart & 24h-Light-Cycle | ~5.000 | Mittel | Offen | — |
+| **R12** | 4 | Cockpit-Widgets (TS/Lit): Actuators, Climate-Chart & 24h-Light-Cycle | ~5.000 | Mittel | Erledigt | 8/8 umgesetzt (`R12-01`–`R12-08`) |
 | **R13** | 4 | Grow-Journal-Card (TS/Lit), Actions, Timeline & Media-Loader | ~4.730 | Mittel | Offen | — |
 | **R14** | 4 | Field-Guide-Card (TS/Lit), Tabs, `ai_client`, Physik-Rechner, Markdown & SVGs | ~8.510 (2) | Mittel | Offen | — |
 | **R15** | 5 | i18n (EN/DE), `sync_translations`, Strings, Icons, Terminologie & Doku/Guide | ~12.900 (3) | Niedrig | Offen | — |

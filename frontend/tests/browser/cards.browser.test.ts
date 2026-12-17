@@ -9,9 +9,17 @@
 import { expect, test } from "vitest";
 
 import "../../src/components/tooltip.ts";
+import { KrautControlActuatorsCard } from "../../src/cards/actuators-card.ts";
 import { KrautControlClimateChartCard } from "../../src/cards/climate-chart-card.ts";
 import { KrautControlJournalCard } from "../../src/cards/journal-card.ts";
-import type { ClimateTargetsPayload, HomeAssistant, JournalPayload } from "../../src/types.ts";
+import { KrautControlLightCycleCard } from "../../src/cards/light-cycle-card.ts";
+import type {
+  ActuatorOverviewPayload,
+  ClimateTargetsPayload,
+  HomeAssistant,
+  JournalPayload,
+  LightCyclePayload,
+} from "../../src/types.ts";
 
 async function nextFrame(el?: { updateComplete?: Promise<boolean> } | null): Promise<void> {
   if (el?.updateComplete) {
@@ -256,6 +264,136 @@ test("kraut-control-climate-chart-card renders real SVG chart geometry and switc
   tempBtn!.click();
   await nextFrame(card);
   expect(tempBtn!.getAttribute("aria-selected")).toBe("true");
+
+  wrapper.remove();
+});
+
+test("kraut-control-actuators-card desktop 680px grid and mobile 360px layout have zero overflow in Chromium", async () => {
+  const payload: ActuatorOverviewPayload = {
+    found: true,
+    language: "en",
+    entry_id: "e1",
+    growbox: "Browser Tent",
+    operating_mode: "autopilot",
+    status_entity_id: "sensor.browser_status",
+    excluded_count: 1,
+    manual_hold_count: 0,
+    devices: [
+      {
+        actuator_id: "fan.exhaust",
+        name: "Inline Exhaust Fan 150mm",
+        scope: "tent",
+        scope_label: "Growbox",
+        role: "exhaust_fan",
+        role_label: "Exhaust fan",
+        icon: "mdi:fan",
+        actual_is_on: true,
+        actual_level_pct: 40,
+        actual_label: "40%",
+        is_unavailable: false,
+        has_command: true,
+        is_converged: false,
+        target_turn_on: true,
+        target_level_pct: 60,
+        target_preset_mode: null,
+        target_label: "60%",
+        priority: "P2",
+        reason_key: "high_vpd",
+        reason_label: "Canopy humidity control",
+        control_state: "excluded",
+        control_state_label: "Paused",
+        excluded: true,
+        excluded_until: "2026-12-18T14:00:00Z",
+        manual_hold_until: null,
+        power_w: 24.5,
+      },
+    ],
+  };
+
+  const wrapper = document.createElement("div");
+  wrapper.style.width = "712px"; // 680px inner container width after 16px card padding on each side
+  const card = new KrautControlActuatorsCard();
+  card.setConfig({ growbox: "Browser Tent", show_header: true });
+  wrapper.appendChild(card);
+  document.body.appendChild(wrapper);
+  card.hass = {
+    language: "en",
+    states: {},
+    callWS: async <T>() => payload as unknown as T,
+  };
+  await new Promise((r) => setTimeout(r, 40));
+  await nextFrame(card);
+
+  const wrap = card.shadowRoot?.querySelector<HTMLElement>(".ac-wrap");
+  const head = card.shadowRoot?.querySelector<HTMLElement>(".ac-table-head");
+  expect(wrap).not.toBeNull();
+  expect(head).not.toBeNull();
+  expect(getComputedStyle(head!).display).toBe("grid");
+  expect(wrap!.scrollWidth).toBeLessThanOrEqual(wrap!.clientWidth + 1);
+
+  // Mobile layout (< 680px) hides table head and stays overflow-free
+  wrapper.style.width = "360px";
+  await nextFrame(card);
+  expect(getComputedStyle(head!).display).toBe("none");
+  expect(wrap!.scrollWidth).toBeLessThanOrEqual(wrap!.clientWidth + 1);
+
+  wrapper.remove();
+});
+
+test("kraut-control-light-cycle-card renders 24h SVG geometry and aligned live marker in Chromium", async () => {
+  const payload: LightCyclePayload = {
+    found: true,
+    language: "en",
+    entry_id: "e1",
+    growbox: "Flower Tent",
+    genetics_type: "photoperiod",
+    mode: "normal",
+    is_lights_on: false,
+    is_dimmable: true,
+    lights_on_time: "20:00",
+    lights_off_time: "08:00",
+    lights_on_minutes: 1200,
+    lights_off_minutes: 480,
+    hours_on: 12,
+    hours_off: 12,
+    sunrise_ramp_minutes: 20,
+    sunset_ramp_minutes: 20,
+    pre_dark_purge_minutes: 20,
+    quiet_hours_enabled: true,
+    quiet_hours_start: "22:00",
+    quiet_hours_end: "07:00",
+    quiet_hours_start_minutes: 1320,
+    quiet_hours_end_minutes: 420,
+    dark_period_light_leak_guard: true,
+    server_local_minutes: 720,
+  };
+
+  const wrapper = document.createElement("div");
+  wrapper.style.width = "540px";
+  const card = new KrautControlLightCycleCard();
+  card.setConfig({ growbox: "Flower Tent", show_header: true });
+  wrapper.appendChild(card);
+  document.body.appendChild(wrapper);
+  card.hass = {
+    language: "en",
+    states: {},
+    callWS: async <T>() => payload as unknown as T,
+  };
+  await new Promise((r) => setTimeout(r, 40));
+  await nextFrame(card);
+
+  const svg = card.shadowRoot?.querySelector<SVGSVGElement>("svg.lc-svg");
+  const nowLbl = card.shadowRoot?.querySelector<HTMLElement>(".lc-now-lbl");
+  expect(svg).not.toBeNull();
+  expect(nowLbl).not.toBeNull();
+  const svgRect = svg!.getBoundingClientRect();
+  const lblRect = nowLbl!.getBoundingClientRect();
+  expect(svgRect.width).toBeGreaterThan(400);
+  expect(svgRect.height).toBeGreaterThan(20);
+  // At 12:00 (midpoint), label center matches SVG center within 4px
+  const svgCenterX = svgRect.left + svgRect.width / 2;
+  const lblCenterX = lblRect.left + lblRect.width / 2;
+  expect(Math.abs(lblCenterX - svgCenterX)).toBeLessThanOrEqual(4);
 
   wrapper.remove();
 });
