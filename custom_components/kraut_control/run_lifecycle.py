@@ -22,20 +22,29 @@ from .const import (
     DEFAULT_CAMERA_TIMELAPSE_GIF,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
     DEFAULT_NAME,
+    EXPORT_FORMATS,
     MAX_JOURNAL_ENTRIES_PER_RUN,
 )
-from .engine import GrowthPhase, OperatingMode, PersistentCounters, UnmetDemandCounters
+from .engine import (
+    GeneticsType,
+    GrowthPhase,
+    OperatingMode,
+    PersistentCounters,
+    UnmetDemandCounters,
+)
 from .export import async_build_growbox_export, async_save_export_file
 from .snapshots import async_generate_run_timelapse
 from .store import (
     LastRunSummary,
     PhaseRecord,
     RunJournalEntry,
+    RunMetadata,
     RunSnapshotRecord,
     StoredGrowboxState,
 )
 
 _LOGGER = logging.getLogger(__name__)
+UNSET: Any = object()
 
 FLOWER_PHASES = frozenset(
     {
@@ -95,6 +104,31 @@ def close_open_phase_record(
     return updated
 
 
+def clean_optional_positive_int(raw: Any) -> int | None:
+    """Normalize an optional positive integer count (returns ``None`` for ``<= 0`` or empty)."""
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        val = int(raw)
+        return val if val > 0 else None
+    return None
+
+
+def clean_optional_positive_float(raw: Any) -> float | None:
+    """Normalize an optional positive float (returns ``None`` for ``<= 0`` or empty)."""
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        val = float(raw)
+        return round(val, 2) if val > 0.0 else None
+    return None
+
+
+def clean_optional_genetics(raw: Any) -> str | None:
+    """Normalize an optional genetics type string against ``GeneticsType``."""
+    if not isinstance(raw, str):
+        return None
+    cleaned = raw.strip().lower()
+    valid = {g.value for g in GeneticsType}
+    return cleaned if cleaned in valid else None
+
+
 def build_run_summary(
     *,
     now: datetime,
@@ -106,6 +140,11 @@ def build_run_summary(
     run_number: int = 1,
     run_name: str | None = None,
     genetics_type: str | None = None,
+    cultivar: str | None = None,
+    breeder: str | None = None,
+    plant_count: int | None = None,
+    substrate_note: str | None = None,
+    dry_yield_grams: float | None = None,
     electricity_price_per_kwh: float | None = None,
     currency: str | None = None,
     phase_history: tuple[PhaseRecord, ...] = (),
@@ -147,6 +186,11 @@ def build_run_summary(
         run_number=max(1, run_number),
         run_name=run_name,
         genetics_type=genetics_type,
+        cultivar=cultivar,
+        breeder=breeder,
+        plant_count=plant_count,
+        substrate_note=substrate_note,
+        dry_yield_grams=dry_yield_grams,
         started_at=counters.run_started_at,
         electricity_price_per_kwh=(
             round(max(0.0, electricity_price_per_kwh), 4)
@@ -170,6 +214,7 @@ def archive_active_cultivation_run(
     *,
     now: datetime,
     notes: str | None = None,
+    dry_yield_grams: float | None = None,
 ) -> LastRunSummary:
     """Archive the currently active cultivation run into ``state.run_history``."""
     prev = state.counters
@@ -188,6 +233,12 @@ def archive_active_cultivation_run(
             )
         ),
     )
+    meta = state.current_run_metadata
+    resolved_yield = (
+        clean_optional_positive_float(dry_yield_grams)
+        if dry_yield_grams is not None
+        else meta.dry_yield_grams
+    )
     summary = build_run_summary(
         now=now,
         counters=prev,
@@ -196,8 +247,13 @@ def archive_active_cultivation_run(
         completed_flower_days=state.completed_flower_days,
         run_id=state.current_run_id,
         run_number=max(1, state.run_counter),
-        run_name=state.current_run_name,
-        genetics_type=str(entry.data.get(CONF_GENETICS_TYPE, "photoperiod")),
+        run_name=state.current_run_name or meta.run_name,
+        genetics_type=str(meta.genetics_type or entry.data.get(CONF_GENETICS_TYPE, "photoperiod")),
+        cultivar=meta.cultivar,
+        breeder=meta.breeder,
+        plant_count=meta.plant_count,
+        substrate_note=meta.substrate_note,
+        dry_yield_grams=resolved_yield,
         electricity_price_per_kwh=price,
         currency=hass.config.currency,
         phase_history=tuple(closed_phases),
@@ -214,8 +270,9 @@ def enrich_latest_run_with_drying(
     *,
     now: datetime,
     notes: str | None = None,
+    dry_yield_grams: float | None = None,
 ) -> LastRunSummary | None:
-    """Attach drying duration, energy, and notes to the most recently archived run."""
+    """Attach drying duration, energy, yield, and notes to the most recently archived run."""
     latest = state.last_run_summary or (state.run_history[-1] if state.run_history else None)
     if latest is None:
         return None
@@ -225,12 +282,18 @@ def enrich_latest_run_with_drying(
     drying_kwh = round(counters.energy_kwh_current_run, 4)
     merged_notes = merge_notes(latest.notes, clean_optional_text(notes))
     merged_journal = (*latest.journal, *state.current_run_journal)[-MAX_JOURNAL_ENTRIES_PER_RUN:]
+    resolved_yield = (
+        clean_optional_positive_float(dry_yield_grams)
+        if dry_yield_grams is not None
+        else latest.dry_yield_grams
+    )
     updated = replace(
         latest,
         drying_days=drying_days,
         drying_energy_kwh=drying_kwh,
         drying_finished_at=now,
         notes=merged_notes,
+        dry_yield_grams=resolved_yield,
         journal=merged_journal,
     )
     state.update_latest_archived_run(updated)
@@ -267,6 +330,8 @@ async def async_maybe_auto_export(
             DEFAULT_AUTO_EXPORT_FORMAT,
         )
     )
+    if export_format not in EXPORT_FORMATS:
+        export_format = DEFAULT_AUTO_EXPORT_FORMAT
     growbox_name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
     want_timelapse = bool(
         entry.options.get(CONF_CAMERA_TIMELAPSE_GIF, DEFAULT_CAMERA_TIMELAPSE_GIF)
@@ -327,9 +392,17 @@ def _archive_unarchived_post_harvest_run(
     *,
     now: datetime,
     notes: str | None = None,
+    dry_yield_grams: float | None = None,
 ) -> LastRunSummary:
     """Archive a run that entered Drying/Curing via the phase dropdown without finish_run."""
-    summary = archive_active_cultivation_run(hass, entry, state, now=now, notes=notes)
+    summary = archive_active_cultivation_run(
+        hass,
+        entry,
+        state,
+        now=now,
+        notes=notes,
+        dry_yield_grams=dry_yield_grams,
+    )
     if state.active_phase is GrowthPhase.DRYING:
         anchor = state.counters.phase_started_at or now
         drying_days = max(1, int((now - anchor).total_seconds() // 86400) + 1)
@@ -352,6 +425,11 @@ def apply_start_new_run(
     run_name: str | None = None,
     phase_day: int = 1,
     operating_mode: OperatingMode | None = None,
+    genetics_type: str | None = None,
+    cultivar: str | None = None,
+    breeder: str | None = None,
+    plant_count: int | None = None,
+    substrate_note: str | None = None,
 ) -> LastRunSummary | None:
     """Archive any active run without clobbering post-harvest archives and reset for a new run."""
     prev = state.counters
@@ -398,9 +476,22 @@ def apply_start_new_run(
 
     clamped_day = max(1, min(365, int(phase_day)))
     start_ts = now - timedelta(days=clamped_day - 1)
+    cleaned_name = clean_optional_text(run_name)
+    resolved_genetics = clean_optional_genetics(genetics_type) or str(
+        entry.data.get(CONF_GENETICS_TYPE, GeneticsType.PHOTOPERIOD.value)
+    )
     state.active_phase = initial_phase
     state.custom_recipe_subentry_id = None
-    state.current_run_name = clean_optional_text(run_name)
+    state.current_run_name = cleaned_name
+    state.current_run_metadata = RunMetadata(
+        run_name=cleaned_name,
+        cultivar=clean_optional_text(cultivar),
+        breeder=clean_optional_text(breeder),
+        genetics_type=resolved_genetics,
+        plant_count=clean_optional_positive_int(plant_count),
+        substrate_note=clean_optional_text(substrate_note),
+        dry_yield_grams=None,
+    )
     state.maintenance_pause_until = None
     state.inspection_light_until = None
     state.flower_started_at = start_ts if initial_phase in FLOWER_PHASES else None
@@ -548,6 +639,7 @@ def apply_finish_run(
     now: datetime,
     next_phase: GrowthPhase = GrowthPhase.DRYING,
     notes: str | None = None,
+    dry_yield_grams: float | None = None,
 ) -> LastRunSummary | None:
     """Finish the active run, archive/enrich telemetry, and enter Drying or Curing."""
     prev = state.counters
@@ -555,17 +647,32 @@ def apply_finish_run(
     already_archived = _current_run_already_archived(state)
 
     if state.active_phase is GrowthPhase.DRYING and already_archived:
-        summary = enrich_latest_run_with_drying(state, now=now, notes=notes)
+        summary = enrich_latest_run_with_drying(
+            state,
+            now=now,
+            notes=notes,
+            dry_yield_grams=dry_yield_grams,
+        )
     elif state.active_phase is GrowthPhase.CURING and already_archived:
         latest = state.last_run_summary or state.run_history[-1]
         cleaned = clean_optional_text(notes)
+        cleaned_yield = (
+            clean_optional_positive_float(dry_yield_grams)
+            if dry_yield_grams is not None
+            else latest.dry_yield_grams
+        )
         merged_journal = (*latest.journal, *state.current_run_journal)[
             -MAX_JOURNAL_ENTRIES_PER_RUN:
         ]
-        if cleaned is not None or state.current_run_journal:
+        if (
+            cleaned is not None
+            or state.current_run_journal
+            or cleaned_yield != latest.dry_yield_grams
+        ):
             latest = replace(
                 latest,
                 notes=merge_notes(latest.notes, cleaned),
+                dry_yield_grams=cleaned_yield,
                 journal=merged_journal,
             )
             state.update_latest_archived_run(latest)
@@ -577,9 +684,17 @@ def apply_finish_run(
             state,
             now=now,
             notes=notes,
+            dry_yield_grams=dry_yield_grams,
         )
     else:
-        summary = archive_active_cultivation_run(hass, entry, state, now=now, notes=notes)
+        summary = archive_active_cultivation_run(
+            hass,
+            entry,
+            state,
+            now=now,
+            notes=notes,
+            dry_yield_grams=dry_yield_grams,
+        )
 
     state.active_phase = next_phase
     state.custom_recipe_subentry_id = None
@@ -606,3 +721,157 @@ def apply_finish_run(
         unmet_demand=prev.unmet_demand,
     )
     return summary
+
+
+def apply_update_run_metadata(
+    entry: ConfigEntry[Any],
+    state: StoredGrowboxState,
+    *,
+    run_id: str | None = None,
+    run_name: Any = UNSET,
+    cultivar: Any = UNSET,
+    breeder: Any = UNSET,
+    genetics_type: Any = UNSET,
+    plant_count: Any = UNSET,
+    substrate_note: Any = UNSET,
+    dry_yield_grams: Any = UNSET,
+) -> tuple[bool, str, RunMetadata, str | None]:
+    """Update metadata on the active run or an archived run.
+
+    Returns ``(is_active, target_run_id, updated_metadata, new_entry_genetics)``.
+    ``new_entry_genetics`` is only populated when editing the active run's genetics;
+    editing an archived run NEVER alters ``entry.data[CONF_GENETICS_TYPE]``.
+    """
+    req_id = run_id.strip().lower() if isinstance(run_id, str) and run_id.strip() else None
+    is_active = req_id is None or req_id in ("current", state.current_run_id.lower())
+
+    def _merge_meta(base: RunMetadata) -> RunMetadata:
+        next_name = clean_optional_text(run_name) if run_name is not UNSET else base.run_name
+        next_cultivar = clean_optional_text(cultivar) if cultivar is not UNSET else base.cultivar
+        next_breeder = clean_optional_text(breeder) if breeder is not UNSET else base.breeder
+        next_genetics = base.genetics_type
+        if genetics_type is not UNSET:
+            parsed_gen = clean_optional_genetics(genetics_type)
+            if parsed_gen is not None:
+                next_genetics = parsed_gen
+        next_plants = (
+            clean_optional_positive_int(plant_count)
+            if plant_count is not UNSET
+            else base.plant_count
+        )
+        next_substrate = (
+            clean_optional_text(substrate_note)
+            if substrate_note is not UNSET
+            else base.substrate_note
+        )
+        next_yield = (
+            clean_optional_positive_float(dry_yield_grams)
+            if dry_yield_grams is not UNSET
+            else base.dry_yield_grams
+        )
+        return RunMetadata(
+            run_name=next_name,
+            cultivar=next_cultivar,
+            breeder=next_breeder,
+            genetics_type=next_genetics,
+            plant_count=next_plants,
+            substrate_note=next_substrate,
+            dry_yield_grams=next_yield,
+        )
+
+    if is_active:
+        base_meta = replace(
+            state.current_run_metadata,
+            run_name=state.current_run_name or state.current_run_metadata.run_name,
+            genetics_type=state.current_run_metadata.genetics_type
+            or str(entry.data.get(CONF_GENETICS_TYPE, GeneticsType.PHOTOPERIOD.value)),
+        )
+        updated_meta = _merge_meta(base_meta)
+        state.current_run_name = updated_meta.run_name
+        state.current_run_metadata = updated_meta
+        if _current_run_already_archived(state):
+            latest = state.last_run_summary or state.run_history[-1]
+            state.update_latest_archived_run(
+                replace(
+                    latest,
+                    run_name=updated_meta.run_name,
+                    cultivar=updated_meta.cultivar,
+                    breeder=updated_meta.breeder,
+                    genetics_type=updated_meta.genetics_type,
+                    plant_count=updated_meta.plant_count,
+                    substrate_note=updated_meta.substrate_note,
+                    dry_yield_grams=updated_meta.dry_yield_grams,
+                )
+            )
+        new_entry_genetics = (
+            updated_meta.genetics_type
+            if updated_meta.genetics_type
+            and updated_meta.genetics_type != str(entry.data.get(CONF_GENETICS_TYPE, ""))
+            else None
+        )
+        return True, state.current_run_id, updated_meta, new_entry_genetics
+
+    target_run: LastRunSummary | None = None
+    for candidate in state.run_history:
+        if candidate.run_id.lower() == req_id:
+            target_run = candidate
+            break
+    if (
+        target_run is None
+        and state.last_run_summary is not None
+        and state.last_run_summary.run_id.lower() == req_id
+    ):
+        target_run = state.last_run_summary
+    if target_run is None:
+        raise KeyError(run_id or "")
+
+    updated_meta = _merge_meta(target_run.metadata)
+    updated_summary = replace(
+        target_run,
+        run_name=updated_meta.run_name,
+        cultivar=updated_meta.cultivar,
+        breeder=updated_meta.breeder,
+        genetics_type=updated_meta.genetics_type,
+        plant_count=updated_meta.plant_count,
+        substrate_note=updated_meta.substrate_note,
+        dry_yield_grams=updated_meta.dry_yield_grams,
+    )
+    state.update_archived_run(updated_summary)
+    return False, updated_summary.run_id, updated_meta, None
+
+
+def resolve_run_context_for_timestamp(
+    *,
+    timestamp_utc: datetime,
+    run_started_at: datetime | None,
+    phase_history: tuple[PhaseRecord, ...] | list[PhaseRecord],
+    fallback_phase: str,
+    fallback_phase_started_at: datetime | None,
+) -> tuple[int, str, int]:
+    """Derive ``(run_day, phase, phase_day)`` for ``timestamp_utc`` from phase history."""
+    run_day = (
+        max(1, int((timestamp_utc - run_started_at).total_seconds() // 86400) + 1)
+        if run_started_at is not None
+        else 1
+    )
+    matched: PhaseRecord | None = None
+    for rec in phase_history:
+        if rec.started_at <= timestamp_utc and (
+            rec.ended_at is None or timestamp_utc <= rec.ended_at
+        ):
+            matched = rec
+    if matched is None and phase_history:
+        if timestamp_utc < phase_history[0].started_at:
+            matched = phase_history[0]
+        else:
+            matched = phase_history[-1]
+    if matched is not None:
+        phase_day = max(1, int((timestamp_utc - matched.started_at).total_seconds() // 86400) + 1)
+        return run_day, matched.phase, phase_day
+
+    phase_day = (
+        max(1, int((timestamp_utc - fallback_phase_started_at).total_seconds() // 86400) + 1)
+        if fallback_phase_started_at is not None
+        else 1
+    )
+    return run_day, fallback_phase, phase_day

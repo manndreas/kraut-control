@@ -21,7 +21,7 @@
           'sensor.snap_tent_t',
         ]),
       }),
-      'minor_version': 4,
+      'minor_version': 5,
       'options': dict({
         'outdoor_weather_entity': '**REDACTED**',
         'power_sensor': 'sensor.snap_power',
@@ -494,6 +494,15 @@
         'completed_flower_days': 0,
         'current_run_journal': list([
         ]),
+        'current_run_metadata': dict({
+          'breeder': None,
+          'cultivar': None,
+          'dry_yield_grams': None,
+          'genetics_type': None,
+          'plant_count': None,
+          'run_name': None,
+          'substrate_note': None,
+        }),
         'current_run_name': None,
         'current_run_phase_history': list([
           dict({

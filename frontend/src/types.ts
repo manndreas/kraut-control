@@ -57,7 +57,7 @@ export type HandbookMode = "chapters" | "glossary";
 export type GeneticsMode = "photoperiod" | "autoflower";
 export type PhaseChartMetric = "vpd" | "temp" | "rh" | "dli";
 export type DliCalcMode = "ppfd_to_dli" | "dli_to_ppfd";
-export type ReportFormat = "markdown" | "json" | "csv";
+export type ReportFormat = "markdown" | "json";
 export type ReportRunSelection = "current" | "latest" | "all";
 
 export interface PhaseReference {

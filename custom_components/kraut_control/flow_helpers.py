@@ -38,6 +38,7 @@ from .const import (
     CONF_DAY_TEMP_LOW_C,
     CONF_DEHUMIDIFIER,
     CONF_DEHUMIDIFIER_POWER_SENSOR,
+    CONF_DRY_YIELD_GRAMS,
     CONF_EC_SENSOR,
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_EXHAUST_FAN,
@@ -711,11 +712,11 @@ def build_options_tuning_schema(
                         ): selector.BooleanSelector(),
                         vol.Required(
                             CONF_AUTO_EXPORT_FORMAT,
-                            default=str(
-                                dash_defaults.get(
-                                    CONF_AUTO_EXPORT_FORMAT,
-                                    DEFAULT_AUTO_EXPORT_FORMAT,
-                                )
+                            default=(
+                                str(dash_defaults.get(CONF_AUTO_EXPORT_FORMAT))
+                                if str(dash_defaults.get(CONF_AUTO_EXPORT_FORMAT, ""))
+                                in EXPORT_FORMATS
+                                else DEFAULT_AUTO_EXPORT_FORMAT
                             ),
                         ): selector.SelectSelector(
                             selector.SelectSelectorConfig(
@@ -736,11 +737,27 @@ def build_options_tuning_schema(
 def build_options_start_new_run_schema(
     *,
     default_mode: str = OperatingMode.AUTOPILOT.value,
+    default_genetics: str = GeneticsType.PHOTOPERIOD.value,
 ) -> vol.Schema:
     """Interactive OptionsFlow form to archive the current run and start a fresh grow."""
+    safe_genetics = (
+        default_genetics
+        if default_genetics in {g.value for g in GeneticsType}
+        else GeneticsType.PHOTOPERIOD.value
+    )
     return vol.Schema(
         {
             vol.Optional(CONF_RUN_NAME): selector.TextSelector(),
+            vol.Required(
+                CONF_GENETICS_TYPE,
+                default=safe_genetics,
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[g.value for g in GeneticsType],
+                    translation_key="genetics_type",
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
             vol.Required(
                 CONF_INITIAL_PHASE,
                 default=GrowthPhase.SEEDLING.value,
@@ -788,6 +805,15 @@ def build_options_finish_run_schema(*, default_save_export: bool = False) -> vol
                     options=[GrowthPhase.DRYING.value, GrowthPhase.CURING.value],
                     translation_key="growth_phase",
                     mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            vol.Optional(CONF_DRY_YIELD_GRAMS): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0.0,
+                    max=10000.0,
+                    step=0.1,
+                    unit_of_measurement="g",
+                    mode=selector.NumberSelectorMode.BOX,
                 )
             ),
             vol.Optional(CONF_RUN_NOTES): selector.TextSelector(

@@ -6,7 +6,7 @@ import io
 import logging
 from collections.abc import Iterable, Sequence
 from datetime import UTC, date, datetime, time, timedelta
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import slugify
@@ -70,6 +70,18 @@ def select_due_snapshot_slot(
         if snapshots_per_day == 1:
             key = f"{local_date}:solar_noon"
             return key if cur_m >= 720.0 and key not in captured else None
+        if snapshots_per_day >= 4:
+            windows_24: tuple[tuple[str, float, float], ...] = (
+                ("slot_1", 0.0, 360.0),
+                ("slot_2", 360.0, 720.0),
+                ("slot_3", 720.0, 1080.0),
+                ("slot_4", 1080.0, 1440.0),
+            )
+            for name, start_m, end_m in windows_24:
+                key = f"{local_date}:{name}"
+                if start_m <= cur_m < end_m and key not in captured:
+                    return key
+            return None
         morning_key = f"{local_date}:morning"
         afternoon_key = f"{local_date}:afternoon"
         if 540.0 <= cur_m < 1080.0 and morning_key not in captured:
@@ -95,6 +107,29 @@ def select_due_snapshot_slot(
     if snapshots_per_day == 1:
         key = f"{slot_date}:solar_noon"
         return key if elapsed_m >= total_on_m * 0.5 and key not in captured else None
+
+    if snapshots_per_day >= 4:
+        first_start = max(
+            min(max(0.0, sunrise_ramp_minutes), total_on_m * 0.2),
+            total_on_m * 0.12,
+        )
+        end_anchor = max(first_start + 30.0, min(total_on_m - margin_end_m, total_on_m * 0.88))
+        step = max(10.0, (end_anchor - first_start) / 3.0)
+        s2 = first_start + step
+        s3 = first_start + 2.0 * step
+        s4 = end_anchor
+        windows_photo: tuple[tuple[str, float, float | None], ...] = (
+            ("slot_1", first_start, s2),
+            ("slot_2", s2, s3),
+            ("slot_3", s3, s4),
+            ("slot_4", s4, None),
+        )
+        for name, start_m, opt_end_m in windows_photo:
+            key = f"{slot_date}:{name}"
+            in_window = elapsed_m >= start_m and (opt_end_m is None or elapsed_m < opt_end_m)
+            if in_window and key not in captured:
+                return key
+        return None
 
     morning_start = max(min(max(0.0, sunrise_ramp_minutes), total_on_m * 0.25), total_on_m * 0.15)
     afternoon_start = max(morning_start + 30.0, total_on_m * 0.72)
@@ -303,9 +338,7 @@ async def async_generate_run_timelapse(
     """Generate (or refresh) a run's timelapse GIF in the executor and return its relative path."""
     if len(snapshot_rel_paths) < 2:
         return None
-    gb_slug = slugify(growbox_name) or "growbox"
-    run_slug = slugify(run_id) or "run"
-    output_rel = f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}/timelapse.gif"
+    output_rel = timelapse_rel_path_for_run(growbox_name, run_id)
     export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
     return await hass.async_add_executor_job(
         build_timelapse_gif,
@@ -313,3 +346,62 @@ async def async_generate_run_timelapse(
         tuple(snapshot_rel_paths),
         output_rel,
     )
+
+
+_DELETABLE_SNAPSHOT_SUFFIXES = frozenset({".jpg", ".jpeg", ".gif"})
+
+
+def timelapse_rel_path_for_run(growbox_name: str, run_id: str) -> str:
+    """Return canonical relative export path for a run's ``timelapse.gif``."""
+    gb_slug = slugify(growbox_name) or "growbox"
+    run_slug = slugify(run_id) or "run"
+    return f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}/timelapse.gif"
+
+
+def _resolve_verified_snapshot_target(export_dir: Path, rel_path: str) -> Path | None:
+    if not rel_path or "\x00" in rel_path or "\\" in rel_path:
+        return None
+    stripped = rel_path.strip()
+    if not stripped or stripped.startswith("/"):
+        return None
+    pure = PurePosixPath(stripped)
+    if any(part in ("", ".", "..") for part in pure.parts):
+        return None
+    if pure.suffix.lower() not in _DELETABLE_SNAPSHOT_SUFFIXES:
+        return None
+    base_dir = export_dir.resolve()
+    snapshots_root = (base_dir / SNAPSHOTS_SUBDIR_NAME).resolve()
+    target = (base_dir / pure.as_posix()).resolve()
+    if not target.is_relative_to(snapshots_root):
+        return None
+    return target
+
+
+def delete_snapshot_file_safe(export_dir: Path, rel_path: str) -> bool:
+    """Safely delete a JPEG/GIF strictly inside ``export_dir/snapshots``."""
+    target = _resolve_verified_snapshot_target(export_dir, rel_path)
+    if target is None or not target.is_file():
+        return False
+    try:
+        target.unlink()
+    except OSError as err:
+        _LOGGER.warning("Failed to delete snapshot file %s: %s", target, err)
+        return False
+    return True
+
+
+def _snapshot_file_exists_safe(export_dir: Path, rel_path: str) -> bool:
+    target = _resolve_verified_snapshot_target(export_dir, rel_path)
+    return target is not None and target.is_file()
+
+
+async def async_delete_snapshot_file(hass: HomeAssistant, rel_path: str) -> bool:
+    """Delete a snapshot JPEG or timelapse GIF safely in the executor."""
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    return await hass.async_add_executor_job(delete_snapshot_file_safe, export_dir, rel_path)
+
+
+async def async_snapshot_file_exists(hass: HomeAssistant, rel_path: str) -> bool:
+    """Check whether a verified snapshot or timelapse exists on disk."""
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    return await hass.async_add_executor_job(_snapshot_file_exists_safe, export_dir, rel_path)

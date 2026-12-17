@@ -67,7 +67,7 @@ If you want visibly denser flowers, cleaner flavor, and repeatable harvests, inv
 ## How KrautControl Helps
 
 - **Science-First Defaults:** Every KrautControl preset — from Late-Flower DLI tapering (`40–50 → 35–45 mol/m²/d`) and terpene-friendly `22–24 °C` ripening temps to `60/60` 24-hour drying equilibrium detection — is grounded in controlled-environment physics rather than forum myths.
-- **Objective Multi-Run Comparison:** Export your runs (`JSON`, `Markdown`, `CSV`) with real climate stability scores, phase timelines, energy totals, and harvest notes so you can test tweaks scientifically and see what genuinely improves results in *your* tent.
+- **Objective Multi-Run Comparison:** Export your runs (`JSON`, `Markdown`, `ZIP`) with real climate stability scores, phase timelines, energy totals, dry yield (`g/kWh`), and harvest notes so you can test tweaks scientifically and see what genuinely improves results in *your* tent.
 
 ## Scientific References
 

@@ -15,6 +15,7 @@ from .const import (
     CONF_CAMERA_VIEW,
     CONF_CO2_SENSOR,
     CONF_DEHUMIDIFIER_POWER_SENSOR,
+    CONF_DRY_YIELD_GRAMS,
     CONF_GENETICS_TYPE,
     CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_INITIAL_PHASE,
@@ -210,6 +211,12 @@ class KrautControlOptionsFlow(OptionsFlow):
             run_name = str(run_name_raw).strip() if isinstance(run_name_raw, str) else None
             phase_day = int(user_input.get(CONF_PHASE_DAY, DEFAULT_PHASE_DAY))
             mode = OperatingMode(str(user_input[CONF_OPERATING_MODE]))
+            raw_genetics = user_input.get(CONF_GENETICS_TYPE)
+            genetics_type = (
+                str(raw_genetics).strip().lower()
+                if isinstance(raw_genetics, str) and raw_genetics.strip()
+                else None
+            )
 
             if runtime is not None:
                 await runtime.coordinator.async_start_new_run(
@@ -217,6 +224,7 @@ class KrautControlOptionsFlow(OptionsFlow):
                     run_name=run_name or None,
                     phase_day=phase_day,
                     operating_mode=mode,
+                    genetics_type=genetics_type,
                 )
             else:
                 store = KrautControlStore(self.hass, self.config_entry.entry_id)
@@ -233,7 +241,15 @@ class KrautControlOptionsFlow(OptionsFlow):
                     run_name=run_name or None,
                     phase_day=phase_day,
                     operating_mode=mode,
+                    genetics_type=genetics_type,
                 )
+                if genetics_type is not None and genetics_type != self.config_entry.data.get(
+                    CONF_GENETICS_TYPE
+                ):
+                    self.hass.config_entries.async_update_entry(
+                        self.config_entry,
+                        data={**self.config_entry.data, CONF_GENETICS_TYPE: genetics_type},
+                    )
                 if archived_summary is not None:
                     await async_maybe_auto_export(
                         self.hass,
@@ -258,7 +274,10 @@ class KrautControlOptionsFlow(OptionsFlow):
 
         return self.async_show_form(
             step_id="start_new_run",
-            data_schema=build_options_start_new_run_schema(default_mode=default_mode),
+            data_schema=build_options_start_new_run_schema(
+                default_mode=default_mode,
+                default_genetics=str(self.config_entry.data.get(CONF_GENETICS_TYPE, "photoperiod")),
+            ),
         )
 
     async def async_step_finish_run(
@@ -271,6 +290,14 @@ class KrautControlOptionsFlow(OptionsFlow):
             next_phase = GrowthPhase(str(user_input[CONF_NEXT_PHASE]))
             raw_notes = user_input.get(CONF_RUN_NOTES)
             notes = str(raw_notes).strip() if isinstance(raw_notes, str) else None
+            raw_yield = user_input.get(CONF_DRY_YIELD_GRAMS)
+            dry_yield_grams = (
+                float(raw_yield)
+                if isinstance(raw_yield, (int, float))
+                and not isinstance(raw_yield, bool)
+                and float(raw_yield) > 0.0
+                else None
+            )
             save_export = bool(user_input.get(CONF_SAVE_EXPORT, False))
 
             if runtime is not None:
@@ -278,6 +305,7 @@ class KrautControlOptionsFlow(OptionsFlow):
                     next_phase=next_phase,
                     notes=notes or None,
                     save_export=save_export,
+                    dry_yield_grams=dry_yield_grams,
                 )
             else:
                 store = KrautControlStore(self.hass, self.config_entry.entry_id)
@@ -290,6 +318,7 @@ class KrautControlOptionsFlow(OptionsFlow):
                     now=now,
                     next_phase=next_phase,
                     notes=notes or None,
+                    dry_yield_grams=dry_yield_grams,
                 )
                 if summary is not None:
                     await async_maybe_auto_export(

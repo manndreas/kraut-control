@@ -48,6 +48,7 @@ from .dashboard import (
     export_dashboard_yaml,
     status_tile_color,
 )
+from .export_zip_view import KrautControlExportZipView
 from .snapshots_view import KrautControlSnapshotView
 from .widgets import (
     build_actuator_overview_response,
@@ -59,6 +60,7 @@ from .widgets import (
 )
 
 __all__ = [
+    "KrautControlExportZipView",
     "KrautControlLovelaceDashboard",
     "KrautControlSnapshotView",
     "async_setup_frontend",
@@ -252,6 +254,7 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
 
     if getattr(hass, "http", None) is not None:
         hass.http.register_view(KrautControlSnapshotView())
+        hass.http.register_view(KrautControlExportZipView())
         await hass.http.async_register_static_paths(
             [
                 StaticPathConfig(

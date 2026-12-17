@@ -1,9 +1,7 @@
-"""Grow run telemetry export engine (JSON, Markdown, CSV + HA Long-Term Statistics)."""
+"""Grow run telemetry export engine (JSON, Markdown + HA Long-Term Statistics)."""
 
 from __future__ import annotations
 
-import csv
-import io
 import json
 import logging
 from datetime import UTC, datetime
@@ -24,7 +22,6 @@ from .const import (
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
     DEFAULT_NAME,
     EXPORT_DIR_NAME,
-    EXPORT_FORMAT_CSV,
     EXPORT_FORMAT_JSON,
     EXPORT_FORMAT_MARKDOWN,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
@@ -41,6 +38,7 @@ from .store import (
     RunJournalEntry,
     RunSnapshotRecord,
     StoredGrowboxState,
+    compute_yield_grams_per_kwh,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -72,7 +70,6 @@ _LUNG_STAT_KEYS: Final[tuple[str, ...]] = (
 _FORMAT_EXTENSIONS: Final[dict[str, str]] = {
     EXPORT_FORMAT_JSON: "json",
     EXPORT_FORMAT_MARKDOWN: "md",
-    EXPORT_FORMAT_CSV: "csv",
 }
 
 
@@ -207,8 +204,18 @@ async def async_build_growbox_export(
     }
 
 
-def format_export_markdown(growbox_exports: list[dict[str, Any]]) -> str:
+def format_export_markdown(
+    growbox_exports: list[dict[str, Any]],
+    *,
+    photo_path_map: dict[str, str] | None = None,
+) -> str:
     """Render one or more growbox run exports as a human-readable Markdown report."""
+
+    def _map_media(rel_path: str) -> str:
+        if photo_path_map and rel_path in photo_path_map:
+            return photo_path_map[rel_path]
+        return rel_path
+
     lines: list[str] = ["# KrautControl Grow Run Report", ""]
     for gb_export in growbox_exports:
         gb = gb_export["growbox"]
@@ -227,6 +234,16 @@ def format_export_markdown(growbox_exports: list[dict[str, Any]]) -> str:
             lines.append("")
             lines.append("| Metric | Value |")
             lines.append("| --- | --- |")
+            if run.get("cultivar"):
+                lines.append(f"| Cultivar | {_md_table_cell(run['cultivar'])} |")
+            if run.get("breeder"):
+                lines.append(f"| Breeder | {_md_table_cell(run['breeder'])} |")
+            if run.get("genetics_type"):
+                lines.append(f"| Genetics | `{run['genetics_type']}` |")
+            if run.get("plant_count") is not None:
+                lines.append(f"| Plants | {run['plant_count']} |")
+            if run.get("substrate_note"):
+                lines.append(f"| Substrate | {_md_table_cell(run['substrate_note'])} |")
             lines.append(f"| Started | `{run.get('started_at') or 'n/a'}` |")
             lines.append(f"| Finished | `{run.get('finished_at') or 'active'}` |")
             lines.append(f"| Total days | {run.get('total_days', 0)} |")
@@ -240,6 +257,10 @@ def format_export_markdown(growbox_exports: list[dict[str, Any]]) -> str:
             if run.get("estimated_cost") is not None:
                 curr = run.get("currency") or ""
                 lines.append(f"| Estimated cost | {run['estimated_cost']} {curr}".rstrip() + " |")
+            if run.get("dry_yield_grams") is not None:
+                g_kwh = run.get("yield_grams_per_kwh")
+                eff_extra = f" ({g_kwh} g/kWh)" if g_kwh is not None else ""
+                lines.append(f"| Dry yield | {run['dry_yield_grams']} g{eff_extra} |")
             if run.get("average_stability_score") is not None:
                 lines.append(f"| Stability score | {run['average_stability_score']}% |")
             lines.append("")
@@ -303,7 +324,7 @@ def format_export_markdown(growbox_exports: list[dict[str, Any]]) -> str:
                     prefix = f"`{ts_short}` · " if ts_short else ""
                     text_line = " ".join(str(j_item.get("text") or "").splitlines()).strip()
                     photo_suffix = (
-                        f" ([photo](./{j_item['snapshot_path']}))"
+                        f" ([photo](./{_map_media(str(j_item['snapshot_path']))}))"
                         if j_item.get("snapshot_path")
                         else ""
                     )
@@ -315,7 +336,9 @@ def format_export_markdown(growbox_exports: list[dict[str, Any]]) -> str:
             if run.get("timelapse_path"):
                 lines.append("#### Timelapse")
                 lines.append("")
-                lines.append(f"![Timelapse — {run['run_id']}](./{run['timelapse_path']})")
+                lines.append(
+                    f"![Timelapse — {run['run_id']}](./{_map_media(str(run['timelapse_path']))})"
+                )
                 lines.append("")
 
             snaps = run.get("snapshots") or []
@@ -337,7 +360,7 @@ def format_export_markdown(growbox_exports: list[dict[str, Any]]) -> str:
                     if metrics:
                         caption_parts.append(" / ".join(metrics))
                     caption = " · ".join(caption_parts)
-                    lines.append(f"![{caption}](./{snap['file_path']})")
+                    lines.append(f"![{caption}](./{_map_media(str(snap['file_path']))})")
                     lines.append("")
 
         advisor = gb_export.get("setup_advisor")
@@ -372,114 +395,11 @@ def format_export_markdown(growbox_exports: list[dict[str, Any]]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def format_export_csv(growbox_exports: list[dict[str, Any]]) -> str:
-    """Render growbox run summaries and climate averages as RFC-4180 CSV."""
-    fieldnames = [
-        "growbox",
-        "run_id",
-        "run_number",
-        "run_name",
-        "status",
-        "genetics_type",
-        "started_at",
-        "finished_at",
-        "total_days",
-        "flower_days",
-        "drying_days",
-        "total_energy_kwh",
-        "drying_energy_kwh",
-        "estimated_cost",
-        "currency",
-        "average_stability_score",
-        "canopy_temp_min",
-        "canopy_temp_mean",
-        "canopy_temp_max",
-        "canopy_humidity_min",
-        "canopy_humidity_mean",
-        "canopy_humidity_max",
-        "leaf_vpd_min",
-        "leaf_vpd_mean",
-        "leaf_vpd_max",
-        "dli_mean",
-        "snapshot_count",
-        "timelapse_path",
-        "journal_entry_count",
-        "notes",
-    ]
-    buf = io.StringIO()
-    writer = csv.DictWriter(buf, fieldnames=fieldnames, lineterminator="\n")
-    writer.writeheader()
-    for gb_export in growbox_exports:
-        gb_name = gb_export["growbox"]["name"]
-        for run in gb_export.get("runs", ()):
-            stats = run.get("statistics") or {}
-            temp = stats.get("canopy_temperature") or {}
-            rh = stats.get("canopy_humidity") or {}
-            vpd = stats.get("leaf_vpd") or {}
-            dli = stats.get("daily_light_integral") or {}
-            writer.writerow(
-                {
-                    "growbox": _csv_safe_text(gb_name),
-                    "run_id": _csv_safe_text(run.get("run_id", "")),
-                    "run_number": run.get("run_number", ""),
-                    "run_name": _csv_safe_text(run.get("run_name") or ""),
-                    "status": _csv_safe_text(run.get("status", "")),
-                    "genetics_type": _csv_safe_text(run.get("genetics_type") or ""),
-                    "started_at": run.get("started_at") or "",
-                    "finished_at": run.get("finished_at") or "",
-                    "total_days": run.get("total_days", ""),
-                    "flower_days": run.get("flower_days", ""),
-                    "drying_days": (
-                        run["drying_days"] if run.get("drying_days") is not None else ""
-                    ),
-                    "total_energy_kwh": run.get("total_energy_kwh", ""),
-                    "drying_energy_kwh": (
-                        run["drying_energy_kwh"] if run.get("drying_energy_kwh") is not None else ""
-                    ),
-                    "estimated_cost": (
-                        run["estimated_cost"] if run.get("estimated_cost") is not None else ""
-                    ),
-                    "currency": _csv_safe_text(run.get("currency") or ""),
-                    "average_stability_score": (
-                        run["average_stability_score"]
-                        if run.get("average_stability_score") is not None
-                        else ""
-                    ),
-                    "canopy_temp_min": _csv_opt(temp.get("min")),
-                    "canopy_temp_mean": _csv_opt(temp.get("mean")),
-                    "canopy_temp_max": _csv_opt(temp.get("max")),
-                    "canopy_humidity_min": _csv_opt(rh.get("min")),
-                    "canopy_humidity_mean": _csv_opt(rh.get("mean")),
-                    "canopy_humidity_max": _csv_opt(rh.get("max")),
-                    "leaf_vpd_min": _csv_opt(vpd.get("min")),
-                    "leaf_vpd_mean": _csv_opt(vpd.get("mean")),
-                    "leaf_vpd_max": _csv_opt(vpd.get("max")),
-                    "dli_mean": _csv_opt(dli.get("mean")),
-                    "snapshot_count": len(run.get("snapshots") or ()),
-                    "timelapse_path": _csv_safe_text(run.get("timelapse_path") or ""),
-                    "journal_entry_count": len(run.get("journal") or ()),
-                    "notes": _csv_safe_text(run.get("notes") or ""),
-                }
-            )
-    return buf.getvalue()
-
-
 def _md_table_cell(value: Any) -> str:
     """Escape pipes and line breaks for safe Markdown table cells."""
     if not value:
         return ""
     return " ".join(str(value).splitlines()).replace("|", "\\|").strip()
-
-
-def _csv_safe_text(value: Any) -> str:
-    """Neutralize leading spreadsheet formula characters (CSV formula injection)."""
-    text = str(value) if value is not None else ""
-    if not text:
-        return text
-    stripped = text.lstrip()
-    if text[0] in ("\t", "\r", "\n") or (stripped and stripped[0] in ("=", "+", "-", "@", "|")):
-        return f"'{text}"
-    return text
 
 
 async def async_save_export_file(
@@ -503,8 +423,6 @@ async def async_save_export_file(
 
     if export_format == EXPORT_FORMAT_MARKDOWN:
         serialized = format_export_markdown([payload])
-    elif export_format == EXPORT_FORMAT_CSV:
-        serialized = format_export_csv([payload])
     else:
         serialized = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
 
@@ -591,6 +509,12 @@ def _archived_run_to_dict(run: LastRunSummary, *, currency: str) -> dict[str, An
         "run_name": run.run_name,
         "status": "completed",
         "genetics_type": run.genetics_type,
+        "cultivar": run.cultivar,
+        "breeder": run.breeder,
+        "plant_count": run.plant_count,
+        "substrate_note": run.substrate_note,
+        "dry_yield_grams": run.dry_yield_grams,
+        "yield_grams_per_kwh": run.yield_grams_per_kwh,
         "started_at": run.started_at.isoformat() if run.started_at is not None else None,
         "finished_at": run.finished_at.isoformat(),
         "total_days": run.total_days,
@@ -646,13 +570,22 @@ def _build_current_run_dict(
     phases = state.current_run_phase_history
     if not phases and counters.phase_started_at is not None:
         phases = [PhaseRecord(phase=state.active_phase.value, started_at=counters.phase_started_at)]
+    meta = state.current_run_metadata
     return {
         "run_id": state.current_run_id,
         "run_number": max(1, state.run_counter),
-        "run_name": state.current_run_name,
+        "run_name": state.current_run_name or meta.run_name,
         "status": "active",
         "active_phase": state.active_phase.value,
-        "genetics_type": str(entry.data.get(CONF_GENETICS_TYPE, "photoperiod")),
+        "genetics_type": str(
+            meta.genetics_type or entry.data.get(CONF_GENETICS_TYPE, "photoperiod")
+        ),
+        "cultivar": meta.cultivar,
+        "breeder": meta.breeder,
+        "plant_count": meta.plant_count,
+        "substrate_note": meta.substrate_note,
+        "dry_yield_grams": meta.dry_yield_grams,
+        "yield_grams_per_kwh": compute_yield_grams_per_kwh(meta.dry_yield_grams, kwh),
         "started_at": (
             counters.run_started_at.isoformat() if counters.run_started_at is not None else None
         ),
@@ -806,7 +739,3 @@ def _parse_iso(raw: Any) -> datetime | None:
 
 def _fmt_opt(value: Any) -> str:
     return str(value) if value is not None else "—"
-
-
-def _csv_opt(value: Any) -> str | float:
-    return value if value is not None else ""

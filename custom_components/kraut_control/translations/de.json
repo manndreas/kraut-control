@@ -60,8 +60,7 @@
     "export_format": {
       "options": {
         "json": "JSON (Vollständige strukturierte Telemetrie)",
-        "markdown": "Markdown (Lesbarer Grow-Bericht)",
-        "csv": "CSV (Tabellenübersicht)"
+        "markdown": "Markdown (Lesbarer Grow-Bericht)"
       }
     },
     "run_selection": {
@@ -75,7 +74,8 @@
       "options": {
         "0": "Deaktiviert (nur Dashboard-Vorschau)",
         "1": "1 Foto pro Tag (Mittags bei vollem Licht)",
-        "2": "2 Fotos pro Tag (Morgens & Nachmittags)"
+        "2": "2 Fotos pro Tag (Morgens & Nachmittags)",
+        "4": "4 Fotos pro Tag (über die Lichtphase verteilt)"
       }
     },
     "camera_view": {
@@ -373,12 +373,14 @@
         "description": "Setzt Grow-Tag, Phasentag und Durchgangsenergie zurück, während Gesamtenergie, AKF-Verschleiß und die Durchgangshistorie erhalten bleiben.",
         "data": {
           "run_name": "Durchgangs- / Sortenname (optional)",
+          "genetics_type": "Pflanzengenetik",
           "initial_phase": "Startphase",
           "phase_day": "Start-Phasentag",
           "operating_mode": "Betriebsmodus"
         },
         "data_description": {
           "run_name": "Optionale Bezeichnung oder Sorte für die Durchgangshistorie und exportierte Berichte.",
+          "genetics_type": "Photoperiodisch wechselt in der Blüte auf 12/12; Autoflower behält konstante Vegi-Lichtstunden.",
           "initial_phase": "Lebenszyklus-Phase für den neuen Durchgang (typischerweise Keimling / Steckling).",
           "phase_day": "Anfänglicher Tag in der gewählten Phase (1 für Neustart oder höher für bewurzelte Stecklinge).",
           "operating_mode": "Betriebsmodus für den neuen Durchgang (wechselt aus Standby standardmäßig auf Autopilot)."
@@ -389,11 +391,13 @@
         "description": "Archiviert Gesamttage, Blütetage, Phasenverlauf, Energie, Kosten und Stabilitätswert und wechselt in Trocknung oder Curing.",
         "data": {
           "next_phase": "Nachernte-Phase",
+          "dry_yield_grams": "Trockenertrag (optional)",
           "notes": "Ernte- / Durchgangsnotizen (optional)",
           "save_export": "Grow-Bericht in config/kraut_control_exports/ speichern"
         },
         "data_description": {
           "next_phase": "Wähle 60/60 Trocknung zum Trocknen im Zelt oder Curing / Standby zum Abschalten der aktiven Regelung.",
+          "dry_yield_grams": "Optionales Trockengewicht der Ernte in Gramm (berechnet automatisch die Effizienz in g/kWh im Archiv und Export).",
           "notes": "Optionale Erntenotizen (Ertrag, Phäno, Trocknungsbeobachtungen) für Archiv und Export.",
           "save_export": "Speichert sofort einen Backup-Bericht (inkl. Home-Assistant-Langzeitstatistiken) auf der Festplatte."
         }
@@ -1220,6 +1224,26 @@
           "name": "Durchgangs- / Sortenname",
           "description": "Optionale Sorten- oder Chargenbezeichnung für Historie und Export."
         },
+        "genetics_type": {
+          "name": "Pflanzengenetik",
+          "description": "Optionale Genetik-Auswahl (Photoperiodisch oder Autoflower) für den neuen Durchgang."
+        },
+        "cultivar": {
+          "name": "Sorte / Cultivar",
+          "description": "Optionaler Sortenname für diesen Durchgang."
+        },
+        "breeder": {
+          "name": "Züchter / Breeder",
+          "description": "Optionaler Züchter oder Saatgut-Anbieter für diesen Durchgang."
+        },
+        "plant_count": {
+          "name": "Pflanzenanzahl",
+          "description": "Optionale Anzahl der Pflanzen im Zelt für diesen Durchgang."
+        },
+        "substrate_note": {
+          "name": "Substrat- & Topfnotiz",
+          "description": "Optionale Angabe zu Medium und Topfgröße (z. B. 11 L Bio-Erde)."
+        },
         "phase_day": {
           "name": "Start-Phasentag",
           "description": "Anfängliche Tagesnummer in der gewählten Phase (1–365)."
@@ -1248,6 +1272,10 @@
           "name": "Ernte-Folgephase",
           "description": "Wechsel in 60/60-Trocknung oder Curing / Standby."
         },
+        "dry_yield_grams": {
+          "name": "Trockenertrag (g)",
+          "description": "Optionales Trockengewicht der Ernte in Gramm zur automatischen g/kWh-Effizienzberechnung."
+        },
         "notes": {
           "name": "Durchgangs- / Erntenotizen",
           "description": "Optionale Notizen für das Durchgangsarchiv und exportierte Berichte."
@@ -1255,6 +1283,44 @@
         "save_export": {
           "name": "Berichtsdatei speichern",
           "description": "Speichert optional einen Grow-Bericht unter config/kraut_control_exports/ (Standard: Auto-Export-Option der Growbox)."
+        }
+      }
+    },
+    "update_run_metadata": {
+      "name": "Grow-Durchgangs-Metadaten aktualisieren",
+      "description": "Aktualisiert Durchgangsname, Sorte, Breeder, Genetik, Pflanzenzahl, Substrat-Notiz oder Trockenertrag für den aktiven oder einen archivierten Durchgang.",
+      "fields": {
+        "run_id": {
+          "name": "Run-ID (optional)",
+          "description": "Ziel-Run-ID (z. B. run-001) oder leer lassen, um den aktuell laufenden Durchgang zu bearbeiten."
+        },
+        "run_name": {
+          "name": "Durchgangsname",
+          "description": "Anzeigename des Durchgangs (leeren String übergeben zum Löschen)."
+        },
+        "cultivar": {
+          "name": "Sorte / Cultivar",
+          "description": "Sortenname (leeren String übergeben zum Löschen)."
+        },
+        "breeder": {
+          "name": "Züchter / Breeder",
+          "description": "Züchter oder Saatgut-Anbieter (leeren String übergeben zum Löschen)."
+        },
+        "genetics_type": {
+          "name": "Pflanzengenetik",
+          "description": "Photoperiodisch oder Autoflower (passt den Lichtplan der Growbox nur beim Bearbeiten des aktiven Durchgangs an)."
+        },
+        "plant_count": {
+          "name": "Pflanzenanzahl",
+          "description": "Anzahl der Pflanzen im Durchgang (0 zum Löschen)."
+        },
+        "substrate_note": {
+          "name": "Substrat- & Topfnotiz",
+          "description": "Angaben zu Substrat und Topfgröße (leeren String übergeben zum Löschen)."
+        },
+        "dry_yield_grams": {
+          "name": "Trockenertrag (g)",
+          "description": "Trockengewicht der Ernte in Gramm für die g/kWh-Auswertung (0 zum Löschen)."
         }
       }
     },
@@ -1270,7 +1336,7 @@
     },
     "export_run_data": {
       "name": "Grow-Durchgangsdaten exportieren",
-      "description": "Exportiert archivierte und/oder aktive Grow-Metadaten, Phasenverläufe, Energiewerte und Home-Assistant-Langzeitstatistiken als JSON, Markdown oder CSV.",
+      "description": "Exportiert archivierte und/oder aktive Grow-Metadaten, Phasenverläufe, Energiewerte und Home-Assistant-Langzeitstatistiken als JSON oder Markdown.",
       "fields": {
         "run_selection": {
           "name": "Durchgangsauswahl",
@@ -1301,6 +1367,20 @@
         "allow_dark": {
           "name": "Aufnahme in der Dunkelphase erlauben",
           "description": "Umgeht den Lichtphasen-Schutz außerhalb der photoperiodischen Blüte (während geschützter Blüte-Dunkelphasen wird diese Option stets ignoriert)."
+        }
+      }
+    },
+    "delete_snapshot": {
+      "name": "Grow-Snapshot löschen",
+      "description": "Entfernt einen Snapshot aus dem aktiven oder archivierten Durchgang, löst Tagebuch-Verknüpfungen auf, löscht die JPEG-Datei sicher von der Festplatte und aktualisiert oder entfernt das Zeitraffer-GIF.",
+      "fields": {
+        "file_path": {
+          "name": "Snapshot-Pfad",
+          "description": "Relativer Snapshot-Pfad (z. B. snapshots/growbox/run_001/day005_20261214_120000.jpg)."
+        },
+        "run_id": {
+          "name": "Run-ID (optional)",
+          "description": "Optionale Ziel-Run-ID (durchsucht sonst zuerst den aktiven und danach archivierte Durchgänge)."
         }
       }
     },
@@ -1375,6 +1455,58 @@
         "use_latest_snapshot": {
           "name": "Letzten Tages-Snapshot verknüpfen",
           "description": "Verweist auf den zuletzt im aktuellen Durchgang aufgenommenen Snapshot, statt ein neues Foto auszulösen."
+        },
+        "timestamp": {
+          "name": "Zeitstempel (optional)",
+          "description": "Optionaler ISO-Zeitstempel zum Rückdatieren eines Eintrags (ermittelt historischen Klima-Kontext automatisch aus dem Home-Assistant-Recorder)."
+        },
+        "run_id": {
+          "name": "Run-ID (optional)",
+          "description": "Optionale Run-ID eines archivierten Durchgangs für nachträgliche Notizen (Standard: aktiver Durchgang)."
+        }
+      }
+    },
+    "update_journal_entry": {
+      "name": "Grow-Tagebuch-Eintrag bearbeiten",
+      "description": "Aktualisiert Text, Kategorie, Zeitstempel oder verknüpften Snapshot eines bestehenden Tagebuch-Eintrags.",
+      "fields": {
+        "entry_id": {
+          "name": "Eintrags-ID",
+          "description": "Kennung des zu bearbeitenden Tagebuch-Eintrags."
+        },
+        "run_id": {
+          "name": "Run-ID (optional)",
+          "description": "Optionale Run-ID des Durchgangs (durchsucht sonst zuerst den aktiven, dann archivierte Durchgänge)."
+        },
+        "text": {
+          "name": "Tagebuch-Notiz",
+          "description": "Aktualisierter Notiztext (bis 1000 Zeichen)."
+        },
+        "category": {
+          "name": "Kategorie",
+          "description": "Aktualisierte Kategorie."
+        },
+        "timestamp": {
+          "name": "Zeitstempel",
+          "description": "Aktualisierter ISO-Zeitstempel innerhalb des Durchgangszeitraums (berechnet Grow-Tag, Phase und Recorder-Klimakontext neu)."
+        },
+        "snapshot_path": {
+          "name": "Verknüpfter Snapshot-Pfad",
+          "description": "Aktualisierter relativer Snapshot-Pfad oder leerer String zum Aufheben der Verknüpfung."
+        }
+      }
+    },
+    "delete_journal_entry": {
+      "name": "Grow-Tagebuch-Eintrag löschen",
+      "description": "Löscht eine Notiz dauerhaft aus dem Tagebuch eines aktiven oder archivierten Durchgangs.",
+      "fields": {
+        "entry_id": {
+          "name": "Eintrags-ID",
+          "description": "Kennung des zu löschenden Tagebuch-Eintrags."
+        },
+        "run_id": {
+          "name": "Run-ID (optional)",
+          "description": "Optionale Run-ID des Durchgangs (durchsucht sonst zuerst den aktiven, dann archivierte Durchgänge)."
         }
       }
     }
@@ -1620,6 +1752,18 @@
     },
     "journal_text_empty": {
       "message": "Der Text eines Tagebuch-Eintrags darf nicht leer sein."
+    },
+    "invalid_journal_timestamp": {
+      "message": "Ungültiges Zeitstempel-Format. Bitte ein gültiges ISO-8601-Datum mit Uhrzeit angeben."
+    },
+    "journal_timestamp_out_of_range": {
+      "message": "Der Zeitstempel muss innerhalb des Start- und Endzeitraums des gewählten Grow-Durchgangs liegen."
+    },
+    "journal_entry_not_found": {
+      "message": "Es wurde kein Tagebuch-Eintrag mit der ID {entry_id} gefunden."
+    },
+    "snapshot_not_found": {
+      "message": "Es wurde kein Snapshot mit dem Pfad {file_path} für die gewählte Growbox gefunden."
     }
   },
   "system_health": {

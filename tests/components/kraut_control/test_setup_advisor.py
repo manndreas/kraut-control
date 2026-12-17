@@ -524,17 +524,17 @@ async def test_start_new_run_auto_export_preserves_previous_unmet_demand(
     )
 
 
-async def test_diagnostics_redaction_csv_formula_safety_and_trv_hvac_modes(
+async def test_diagnostics_redaction_export_filenames_and_trv_hvac_modes(
     hass: HomeAssistant,
     tmp_path: Path,
 ) -> None:
-    """Verify outdoor weather redaction, CSV formula escaping, unique filenames, & TRV hvac_modes."""
+    """Verify outdoor weather redaction, unique export filenames, & TRV hvac_modes."""
     from custom_components.kraut_control.const import (
         CONF_OUTDOOR_WEATHER_ENTITY,
-        EXPORT_FORMAT_CSV,
+        EXPORT_FORMAT_MARKDOWN,
     )
     from custom_components.kraut_control.diagnostics import async_get_config_entry_diagnostics
-    from custom_components.kraut_control.export import async_save_export_file, format_export_csv
+    from custom_components.kraut_control.export import async_save_export_file
 
     hass.config.config_dir = str(tmp_path)
 
@@ -594,36 +594,37 @@ async def test_diagnostics_redaction_csv_formula_safety_and_trv_hvac_modes(
     caps_fallback = {c.key: c for c in build_capability_matrix(hass, entry)}
     assert caps_fallback["cooling"].tier == TIER_VARIABLE
 
-    # 3) CSV formula neutralization & collision-safe same-second export filenames
+    # 3) Collision-safe same-second export filenames
     sample_payload: dict[str, Any] = {
-        "growbox": {"name": "=CMD|' /C calc'!A0"},
+        "exported_at": "2026-12-12T12:00:00+00:00",
+        "growbox": {
+            "name": "Diag Tent",
+            "genetics_type": "photoperiod",
+            "active_phase": "early_flower",
+        },
         "runs": [
             {
                 "run_id": "run-001",
                 "run_number": 1,
-                "run_name": "+SUM(A1:A2)",
-                "status": "finished",
+                "run_name": "Test Run",
+                "status": "completed",
                 "genetics_type": "photoperiod",
                 "total_days": 70,
                 "flower_days": 50,
                 "total_energy_kwh": 100.0,
-                "notes": '@HYPERLINK("http://evil")',
+                "notes": "Clean harvest",
                 "statistics": {},
                 "snapshots": [],
             }
         ],
     }
-    csv_out = format_export_csv([sample_payload])
-    assert "'=CMD" in csv_out
-    assert "'+SUM(A1:A2)" in csv_out
-    assert "'@HYPERLINK" in csv_out
 
     ts = datetime(2026, 12, 12, 12, 0, 0, tzinfo=UTC)
     p1 = await async_save_export_file(
         hass,
         growbox_name="Diag Tent",
         run_label="run-001",
-        export_format=EXPORT_FORMAT_CSV,
+        export_format=EXPORT_FORMAT_MARKDOWN,
         payload=sample_payload,
         now_utc=ts,
     )
@@ -631,12 +632,12 @@ async def test_diagnostics_redaction_csv_formula_safety_and_trv_hvac_modes(
         hass,
         growbox_name="Diag Tent",
         run_label="run-001",
-        export_format=EXPORT_FORMAT_CSV,
+        export_format=EXPORT_FORMAT_MARKDOWN,
         payload=sample_payload,
         now_utc=ts,
     )
     assert p1 != p2
-    assert p2.endswith("_2.csv")
+    assert p2.endswith("_2.md")
 
 
 def test_setup_advisor_uis_circulation_and_auto_power_details(hass: HomeAssistant) -> None:

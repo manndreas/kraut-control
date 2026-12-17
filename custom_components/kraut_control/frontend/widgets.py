@@ -30,6 +30,7 @@ from ..adapters import (
     ValveActuatorAdapter,
 )
 from ..const import (
+    API_EXPORT_ZIP_BASE_URL,
     API_SNAPSHOTS_BASE_URL,
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_GENETICS_TYPE,
@@ -56,7 +57,13 @@ from ..i18n import normalize_language, t_or, t_section
 from ..identifiers import entity_unique_id, friendly_entity_name
 from ..logbook import priority_code
 from ..models import KrautControlConfigEntry
-from ..store import LastRunSummary, PhaseRecord, RunJournalEntry, RunSnapshotRecord
+from ..store import (
+    LastRunSummary,
+    PhaseRecord,
+    RunJournalEntry,
+    RunSnapshotRecord,
+    compute_yield_grams_per_kwh,
+)
 
 _ROLE_ICONS: Final[dict[ActuatorRole, str]] = {
     ActuatorRole.GROW_LIGHT: "mdi:white-balance-sunny",
@@ -1086,16 +1093,27 @@ def build_journal_response(
     cur_tl_rel = f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{cur_run_slug}/timelapse.gif"
     cur_has_tl = bool(active_timelapse_exists)
 
+    cur_meta = state.current_run_metadata
     active_summary = {
         "run_id": state.current_run_id,
         "run_number": max(1, state.run_counter),
-        "run_name": state.current_run_name,
+        "run_name": state.current_run_name or cur_meta.run_name,
         "status": "active",
         "active_phase": state.active_phase.value,
         "active_phase_label": t_or(
             resolved_lang, f"phases.{state.active_phase.value}", state.active_phase.value
         ),
-        "genetics_type": str(entry.data.get(CONF_GENETICS_TYPE, "photoperiod")),
+        "genetics_type": str(
+            cur_meta.genetics_type or entry.data.get(CONF_GENETICS_TYPE, "photoperiod")
+        ),
+        "cultivar": cur_meta.cultivar,
+        "breeder": cur_meta.breeder,
+        "plant_count": cur_meta.plant_count,
+        "substrate_note": cur_meta.substrate_note,
+        "dry_yield_grams": cur_meta.dry_yield_grams,
+        "yield_grams_per_kwh": compute_yield_grams_per_kwh(
+            cur_meta.dry_yield_grams, counters.energy_kwh_current_run
+        ),
         "started_at": (
             counters.run_started_at.isoformat() if counters.run_started_at is not None else None
         ),
@@ -1114,6 +1132,7 @@ def build_journal_response(
         "snapshot_count": len(state.current_run_snapshots),
         "has_timelapse": cur_has_tl,
         "timelapse_url": _snapshot_api_url(entry.entry_id, cur_tl_rel) if cur_has_tl else None,
+        "export_zip_url": f"{API_EXPORT_ZIP_BASE_URL}/{entry.entry_id}/{state.current_run_id}",
         "notes": None,
     }
 
@@ -1136,6 +1155,12 @@ def build_journal_response(
                 "active_phase": None,
                 "active_phase_label": None,
                 "genetics_type": run.genetics_type,
+                "cultivar": run.cultivar,
+                "breeder": run.breeder,
+                "plant_count": run.plant_count,
+                "substrate_note": run.substrate_note,
+                "dry_yield_grams": run.dry_yield_grams,
+                "yield_grams_per_kwh": run.yield_grams_per_kwh,
                 "started_at": run.started_at.isoformat() if run.started_at is not None else None,
                 "finished_at": run.finished_at.isoformat(),
                 "total_days": run.total_days,
@@ -1149,6 +1174,7 @@ def build_journal_response(
                 "snapshot_count": len(run.snapshots),
                 "has_timelapse": has_tl,
                 "timelapse_url": _snapshot_api_url(entry.entry_id, tl_rel) if has_tl else None,
+                "export_zip_url": f"{API_EXPORT_ZIP_BASE_URL}/{entry.entry_id}/{run.run_id}",
                 "notes": run.notes,
             }
         )
@@ -1218,6 +1244,19 @@ def build_journal_response(
         "has_latest_snapshot": bool(state.current_run_snapshots),
         "runs": runs,
         "selected_run": selected_summary,
+        "export_zip_url": selected_summary["export_zip_url"],
+        "export_zip_all_url": f"{API_EXPORT_ZIP_BASE_URL}/{entry.entry_id}/all",
+        "phases": [
+            {
+                "phase": ph.phase,
+                "phase_label": t_or(resolved_lang, f"phases.{ph.phase}", ph.phase),
+                "started_at": ph.started_at.isoformat(),
+                "ended_at": ph.ended_at.isoformat() if ph.ended_at is not None else None,
+                "duration_days": ph.duration_days,
+                "custom_recipe_name": ph.custom_recipe_name,
+            }
+            for ph in selected_phases
+        ],
         "snapshots": [
             _serialize_snapshot_item(entry.entry_id, snap, lang=resolved_lang)
             for snap in selected_snapshots

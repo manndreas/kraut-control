@@ -134,9 +134,9 @@ def test_translations_match_strings_and_enum_options() -> None:
         e.value for e in StandbyReleasePolicy
     }
     assert set(selectors["substrate_type"]["options"]) == {e.value for e in SubstrateType}
-    assert set(selectors["export_format"]["options"]) == {"json", "markdown", "csv"}
+    assert set(selectors["export_format"]["options"]) == {"json", "markdown"}
     assert set(selectors["run_selection"]["options"]) == {"latest", "current", "all"}
-    assert set(selectors["camera_snapshots_per_day"]["options"]) == {"0", "1", "2"}
+    assert set(selectors["camera_snapshots_per_day"]["options"]) == {"0", "1", "2", "4"}
     assert set(selectors["camera_view"]["options"]) == {"auto", "live"}
     assert "camera_card_type" not in selectors
 

@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Run Metadata, Genetics Selection, Dry Yield (`g/kWh`) & Journal CRUD Backend (`STORAGE_MINOR_VERSION = 8`):**
+  Added structured `RunMetadata` (`run_name`, `cultivar`, `breeder`,
+  `genetics_type`, `plant_count`, `substrate_note`, `dry_yield_grams` with
+  automatic `g/kWh` yield efficiency in run summaries, `kraut_control/journal`
+  WS payloads, and Markdown/JSON exports), a new
+  `kraut_control.update_run_metadata` service (editable on both active and
+  archived runs while syncing `run_history` and `last_run_summary` and only
+  updating `entry.data[genetics_type]` in-place via `suppress_next_reload()`
+  for the active run), per-run genetics selection on `start_new_run` /
+  OptionsFlow, optional `dry_yield_grams` on `finish_run` / OptionsFlow,
+  backdated `add_journal_entry` (with HA Recorder history lookup and Long-Term
+  Statistics fallback for > 10 days), `update_journal_entry`,
+  `delete_journal_entry`, and `delete_snapshot` (synchronously revoking HTTP
+  access, unlinking journal references, deleting the JPEG on disk, and
+  refreshing or deleting `timelapse.gif`).
+- **Authenticated Streaming ZIP Run Export (`/api/kraut_control/export_zip/<entry_id>/<run_selection>`):**
+  Added an authenticated streaming HTTP endpoint that builds a complete run
+  archive (`report.md` with relative photo/timelapse links, `report.json`,
+  verified `photos/*.jpg`, and existing `timelapse.gif` on disk without
+  blocking PIL rendering) in a disk temporary file and streams it in 64 KB
+  chunks with deterministic cleanup.
+- **4×/Day Camera Snapshots:** Expanded `camera_snapshots_per_day` options to
+  `0`, `1`, `2`, and `4` photos per day across both photoperiod-relative
+  schedules (DST- and overnight-safe) and `24/0` continuous light schedules.
 - **Interactive Climate History Card with Target Bands & Dark-Period Shading (`custom:kraut-control-climate-chart-card`):**
   Added a zero-dependency Lit SVG trend chart card (registered in the Lovelace
   Card Picker and placed in *Canopy & Leaf VPD* directly below the Leaf-VPD
@@ -165,6 +189,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   port-token matching, and added safe exponential dispatch backoff
   (`30 s → 60 s → 120 s`, immediately bypassed on `turn_on` flips or `P0`–`P2`
   escalations) while keeping fault state stable.
+
+### Removed
+
+- **CSV Export Format (Breaking Change for `kraut_control.export_run_data`):**
+  Removed the legacy `csv` export format across `export.py`,
+  `kraut_control.export_run_data`, `strings.json` / translations, frontend
+  download buttons, tests, and documentation in favor of `Markdown`, `JSON`,
+  and the new streaming `ZIP` bundle. Bumped `CONFIG_ENTRY_MINOR_VERSION` to
+  `5` so existing installations with `auto_export_format: "csv"` automatically
+  migrate to `"markdown"`.
 
 ## [0.11.0] - 2026-12-15
 

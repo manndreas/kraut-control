@@ -46,16 +46,16 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-19** | Geregelte Geräte / Global | Trennstriche statt verschachtelter Box-in-Box-Cards | `S` | `Niedrig` | `Hoch` | `P2` / `P4` | Ja |
 | **W-20** | Geregelte Geräte | Bestehende Haltezeit / Pause verlängern können | `S` | `Niedrig` | `Mittel` | `P4` | Ja |
 | **W-21** | Tagebuch & Timeline | Breiteres 2–3-Spalten-Layout (im Subview) | `M` | `Niedrig` | `Hoch` | `P3` / `P6b` | Teilweise (`P3` erledigt) |
-| **W-22** | Tagebuch & Timeline | Notizen bearbeiten, löschen & rückwirkend für vergangene Tage anlegen | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Nein |
+| **W-22** | Tagebuch & Timeline | Notizen bearbeiten, löschen & rückwirkend für vergangene Tage anlegen | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Teilweise (`P6a` erledigt) |
 | **W-23** | Tagebuch & Timeline | Direkter Button „Snapshot jetzt“ | `S` | `Niedrig` | `Hoch` | `P6b` | Nein |
-| **W-24** | Tagebuch & Timeline | Fotos/Snapshots & Einträge wieder löschen können | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Nein |
-| **W-25** | Tagebuch & Timeline | Download als ZIP inkl. Fotos & Timelapse-GIF | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Nein |
+| **W-24** | Tagebuch & Timeline | Fotos/Snapshots & Einträge wieder löschen können | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Teilweise (`P6a` erledigt) |
+| **W-25** | Tagebuch & Timeline | Download als ZIP inkl. Fotos & Timelapse-GIF | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Teilweise (`P6a` erledigt) |
 | **W-26** | Tagebuch / Snapshots | Bug: 3. Bild um 0:00 Uhr bei 2 Bilder/Tag & Nacht-Lichtplan | `S` | `Mittel` | `Hoch` | `P1a` | Ja |
 | **W-27** | Tagebuch & Timeline | Grafische Grow-Timeline mit Phasen- & Event-Markern | `M` | `Niedrig` | `Hoch` | `P6b` | Nein |
-| **W-28** | Tagebuch / Export | CSV-Export komplett entfernen (UI + Service + Options-Migration; MD, JSON & ZIP reichen) | `S` | `Niedrig` | `Mittel` | `P6a` | Nein |
-| **W-29** | Tagebuch / Runs | Grow-Metadaten (Name, Genetik, Sorte/Breeder, Substrat, Trockenertrag `g` / `g/kWh`) | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Nein |
+| **W-28** | Tagebuch / Export | CSV-Export komplett entfernen (UI + Service + Options-Migration; MD, JSON & ZIP reichen) | `S` | `Niedrig` | `Mittel` | `P6a` | Ja |
+| **W-29** | Tagebuch / Runs | Grow-Metadaten (Name, Genetik, Sorte/Breeder, Substrat, Trockenertrag `g` / `g/kWh`) | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Teilweise (`P6a` erledigt) |
 | **W-30** | Tagebuch & Timeline | Kalender-/Datums-Timeline mit Tagesansicht | `M` | `Niedrig` | `Mittel` | `P6b` | Nein |
-| **W-31** | Tagebuch / Kamera | 4×/Tag Snapshots + Speicheranalyse (kein Stündlich nötig) | `S` | `Niedrig` | `Mittel` | `P6a` | Nein |
+| **W-31** | Tagebuch / Kamera | 4×/Tag Snapshots + Speicheranalyse (kein Stündlich nötig) | `S` | `Niedrig` | `Mittel` | `P6a` | Ja |
 | **W-32** | Durchgang & Energie | Separate Energie-Kachel / Strukturierung | `S` | `Niedrig` | `Mittel` | `P3` | Ja |
 | **W-33** | Durchgang & Energie | Stromkosten-Hochrechnung für den gesamten Grow | `S` | `Niedrig` | `Mittel` | `P3` | Ja |
 | **W-34** | Kraut-Guide | Schriftgrößen überall prüfen und anheben | `S` | `Niedrig` | `Hoch` | `P2` / `P7` | Ja |
@@ -81,7 +81,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-54** | Funktional / Auth | HA-Benachrichtigung „Login attempt failed“ (23× im Live-Log) | `S` | `Mittel` | `Hoch` | `P1a` | Ja |
 | **W-55** | Generelles | Strukturierte UX- & Review-/Bugfix-Passes als fester Prozess | `—` | `—` | `Hoch` | `P1a`–`P8` | Definiert |
 | **W-56** | Generelles / KWL | Meltem KWL: WRG/Enthalpie-Physik + opt-in Geruchsschutz-Unterdruck | `L` | `Mittel` | `Hoch` | `P8` | Nein |
-| **W-57** | Generelles / Genetik | Autoflower vs. Photoperiodisch sichtbar & pro Run wählbar machen | `S` | `Niedrig` | `Hoch` | `P6a` / `P6b` | Nein |
+| **W-57** | Generelles / Genetik | Autoflower vs. Photoperiodisch sichtbar & pro Run wählbar machen | `S` | `Niedrig` | `Hoch` | `P6a` / `P6b` | Teilweise (`P6a` erledigt) |
 | **W-58** | Generelles / Tooling | Screenshot-Suite auf alle Features erweitern + TinyPNG-ähnliche lokale Kompression | `M` | `Niedrig` | `Mittel` | `P8` | Nein |
 | **W-59** | Generelles / Docs | README auf 4–5 Hero-Screenshots verschlanken | `XS` | `Niedrig` | `Mittel` | `P8` | Nein |
 | **W-60** | Generelles / UX | Direkte Geräte-Regler im Autopilot & Rolle von `climate.growbox_climate` | `S` | `Niedrig` | `Hoch` | `P3` | Ja |
@@ -990,12 +990,12 @@ Die Pakete sind so geschnitten, dass jedes Paket einen **eigenen, kompakt review
 
 **Ziel:** Alle Store-, Service-, Recorder-, Migrations- und HTTP-Export-Erweiterungen sauber gekapselt und mit ≥ 98 % Coverage absichern.
 
-- [ ] **W-29 / W-57 (Backend & Store):** `RunMetadata` (`STORAGE_MINOR_VERSION` +1) inkl. `run_name`, `cultivar`, `breeder`, `genetics_type`, `plant_count`, `substrate_note`, `dry_yield_grams` (`g/kWh` in Archiv & Export); neuer Service `update_run_metadata` + Genetik-Auswahl in `start_new_run` / `options_flow.py` (mit `coordinator.suppress_next_reload()` nur beim aktiven Run; synchroner Update von `run_history` **und** `last_run_summary` bei Archiv-Runs).
-- [ ] **W-22 / W-24 (Services):** `add_journal_entry` (Rückdatierung + Recorder-History mit Fallback auf Langzeit-Statistiken für > 10 Tage via `recorder`-Executor), `update_journal_entry`, `delete_journal_entry` und `delete_snapshot` (inkl. sicherem Disk-Cleanup, HTTP-Whitelist-Sync & Timelapse-Pflege).
-- [ ] **W-25 / W-28:** Authentifizierter Streaming-ZIP-Endpoint (`/api/kraut_control/export_zip/...` über Disk-Tempfile + `collect_entry_allowed_snapshot_paths`) + CSV-Export komplett entfernen (inkl. `CONFIG_ENTRY_MINOR_VERSION`-Bump & Migration von `CONF_AUTO_EXPORT_FORMAT == "csv"` → `"markdown"` in `migration.py`).
-- [ ] **W-31:** Snapshot-Intervall auf `0`, `1`, `2`, `4× / Tag` erweitern (in `snapshots.py` sowohl für `hours_on < 24.0` als auch für `24/0`-Dauerlicht).
+- [x] **W-29 / W-57 (Backend & Store):** `RunMetadata` (`STORAGE_MINOR_VERSION` +1) inkl. `run_name`, `cultivar`, `breeder`, `genetics_type`, `plant_count`, `substrate_note`, `dry_yield_grams` (`g/kWh` in Archiv & Export); neuer Service `update_run_metadata` + Genetik-Auswahl in `start_new_run` / `options_flow.py` (mit `coordinator.suppress_next_reload()` nur beim aktiven Run; synchroner Update von `run_history` **und** `last_run_summary` bei Archiv-Runs).
+- [x] **W-22 / W-24 (Services):** `add_journal_entry` (Rückdatierung + Recorder-History mit Fallback auf Langzeit-Statistiken für > 10 Tage via `recorder`-Executor), `update_journal_entry`, `delete_journal_entry` und `delete_snapshot` (inkl. sicherem Disk-Cleanup, HTTP-Whitelist-Sync & Timelapse-Pflege).
+- [x] **W-25 / W-28:** Authentifizierter Streaming-ZIP-Endpoint (`/api/kraut_control/export_zip/...` über Disk-Tempfile + `collect_entry_allowed_snapshot_paths`) + CSV-Export komplett entfernen (inkl. `CONFIG_ENTRY_MINOR_VERSION`-Bump & Migration von `CONF_AUTO_EXPORT_FORMAT == "csv"` → `"markdown"` in `migration.py`).
+- [x] **W-31:** Snapshot-Intervall auf `0`, `1`, `2`, `4× / Tag` erweitern (in `snapshots.py` sowohl für `hours_on < 24.0` als auch für `24/0`-Dauerlicht).
 
-- **Geschätzter Gesamtaufwand `P6a`:** `M`–`L` · **Risiko:** `Mittel` (Store- & Options-Migration + neue Services + HTTP-Endpoint) · **Nutzen:** `Hoch` · **Status:** `Offen`
+- **Geschätzter Gesamtaufwand `P6a`:** `M`–`L` · **Risiko:** `Mittel` (Store- & Options-Migration + neue Services + HTTP-Endpoint) · **Nutzen:** `Hoch` · **Status:** `Umgesetzt`
 
 ---
 

@@ -7,7 +7,7 @@
  *   respecting Invariant #4 flowering dark-period guard, or link to latest snapshot)
  * - Authenticated photo strip, animated timelapse viewer, and inline lightbox
  * - Chronological timeline combining phase milestones, notes with climate context,
- *   and camera snapshots + 1-click Markdown/JSON/CSV report download
+ *   and camera snapshots + 1-click Markdown/JSON report download
  */
 
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
@@ -1679,15 +1679,6 @@ export class KrautControlJournalCard extends LitElement {
               @click=${() => this._onDownloadReport("json")}
             >
               ⬇ JSON
-            </button>
-            <button
-              type="button"
-              class="jr-chip-btn"
-              data-journal-export="csv"
-              ?disabled=${exportDisabled}
-              @click=${() => this._onDownloadReport("csv")}
-            >
-              ⬇ CSV
             </button>
           </div>
         </div>

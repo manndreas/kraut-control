@@ -9,6 +9,7 @@ from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 
 from .const import (
+    CONF_AUTO_EXPORT_FORMAT,
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CIRCULATION_FANS,
     CONF_GENETICS_TYPE,
@@ -20,10 +21,12 @@ from .const import (
     CONF_TEMP_SENSORS,
     CONFIG_ENTRY_MINOR_VERSION,
     CONFIG_ENTRY_VERSION,
+    DEFAULT_AUTO_EXPORT_FORMAT,
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_LIGHTS_ON_TIME,
     DEFAULT_NAME,
     DEFAULT_PHASE_DAY,
+    EXPORT_FORMATS,
 )
 from .engine.models import GeneticsType, GrowthPhase, OperatingMode
 from .identifiers import config_entry_unique_id
@@ -48,10 +51,16 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry[Any]) -> b
         data.setdefault(CONF_CIRCULATION_FANS, [])
         data.setdefault(CONF_OPERATING_MODE, OperatingMode.AUTOPILOT.value)
 
+        options = dict(entry.options)
+        raw_fmt = options.get(CONF_AUTO_EXPORT_FORMAT)
+        if raw_fmt is not None and str(raw_fmt) not in EXPORT_FORMATS:
+            options[CONF_AUTO_EXPORT_FORMAT] = DEFAULT_AUTO_EXPORT_FORMAT
+
         new_unique_id = entry.unique_id or config_entry_unique_id(name)
         hass.config_entries.async_update_entry(
             entry,
             data=data,
+            options=options,
             unique_id=new_unique_id,
             version=CONFIG_ENTRY_VERSION,
             minor_version=CONFIG_ENTRY_MINOR_VERSION,

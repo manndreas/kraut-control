@@ -912,7 +912,7 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
     assert f"./{first_snap.file_path}" in report_md
     assert coord.stored_state.current_run_snapshots == []
 
-    # 8) export_run_data returns snapshots + timelapse in Markdown, JSON, and CSV
+    # 8) export_run_data returns snapshots + timelapse in Markdown and JSON
     md_resp = await hass.services.async_call(
         DOMAIN,
         SERVICE_EXPORT_RUN_DATA,
@@ -929,22 +929,23 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
     assert isinstance(md_resp, dict)
     assert "#### Timelapse" in str(md_resp["markdown"])
 
-    csv_resp = await hass.services.async_call(
+    json_resp = await hass.services.async_call(
         DOMAIN,
         SERVICE_EXPORT_RUN_DATA,
         {
             ATTR_ENTITY_ID: "sensor.photo_tent_controller_status",
             "run_selection": "latest",
-            "format": "csv",
+            "format": "json",
             "include_statistics": False,
             "include_timelapse": False,
         },
         blocking=True,
         return_response=True,
     )
-    assert isinstance(csv_resp, dict)
-    assert "snapshot_count,timelapse_path" in str(csv_resp["csv"])
-    assert ",3,snapshots/photo_tent/run_001/timelapse.gif," in str(csv_resp["csv"])
+    assert isinstance(json_resp, dict)
+    run_payload = json_resp["growboxes"][0]["runs"][0]
+    assert len(run_payload["snapshots"]) == 3
+    assert run_payload["timelapse_path"] == "snapshots/photo_tent/run_001/timelapse.gif"
 
     # 9) Timelapse generation exception during auto-export logs warning without failing finish_run
     coord.stored_state.active_phase = GrowthPhase.EARLY_FLOWER

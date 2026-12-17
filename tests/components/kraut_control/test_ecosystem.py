@@ -191,7 +191,7 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
     )
     hass.http = mock_http  # type: ignore[assignment]
     await async_setup_frontend(hass)
-    mock_http.register_view.assert_called_once()
+    assert mock_http.register_view.call_count == 2
     mock_http.async_register_static_paths.assert_awaited_once()
 
     tent1 = await _create_tent(hass, "Bloom Tent")
@@ -1271,7 +1271,7 @@ async def test_drying_safe_run_lifecycle_and_export_run_data_service(
     assert gb_data["statistics_available"] is False
     assert len(gb_data["runs"]) >= 2
 
-    # export_run_data: with mocked HA Recorder Long-Term Statistics (JSON, Markdown, CSV + save)
+    # export_run_data: with mocked HA Recorder Long-Term Statistics (JSON, Markdown + save)
     mock_recorder = MagicMock()
 
     async def _fake_exec(fn: Any, *args: Any) -> dict[str, list[dict[str, Any]]]:
@@ -1312,17 +1312,17 @@ async def test_drying_safe_run_lifecycle_and_export_run_data_service(
         assert len(md_resp["saved_paths"]) == 1
         assert await hass.async_add_executor_job(Path(md_resp["saved_paths"][0]).exists)
 
-        csv_resp = await _call_export(
+        all_resp = await _call_export(
             {
                 ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
                 "run_selection": "all",
-                "format": "csv",
+                "format": "json",
                 "include_statistics": True,
             }
         )
-        assert "canopy_temp_mean" in str(csv_resp["csv"])
-        assert "Amnesia Haze #1" in str(csv_resp["csv"])
-        assert "Advisor Test Run" in str(csv_resp["csv"])
+        run_names = [r.get("run_name") for r in all_resp["growboxes"][0]["runs"]]
+        assert "Amnesia Haze #1" in run_names
+        assert "Advisor Test Run" in run_names
 
     # Invalid run_id raises translated ServiceValidationError
     with pytest.raises(ServiceValidationError):
@@ -1334,7 +1334,7 @@ async def test_drying_safe_run_lifecycle_and_export_run_data_service(
         )
 
     # Edge cases: subentry metrics (lung room + irrigation), current/latest/run_id selection,
-    # include_statistics=False, JSON/CSV file saving, Recorder error fallback, curing notes,
+    # include_statistics=False, JSON/Markdown file saving, Recorder error fallback, curing notes,
     # and resilient auto-export failure handling
     hass.states.async_set("sensor.exp_room_t", "20.5")
     hass.states.async_set("sensor.exp_room_h", "49.0")
@@ -1396,12 +1396,12 @@ async def test_drying_safe_run_lifecycle_and_export_run_data_service(
         {
             ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
             "run_selection": coord.stored_state.current_run_id,
-            "format": "csv",
+            "format": "markdown",
             "include_statistics": False,
             "save_to_file": True,
         }
     )
-    assert Path(by_cur_id["saved_paths"][0]).suffix == ".csv"
+    assert Path(by_cur_id["saved_paths"][0]).suffix == ".md"
 
     # Recorder raising an exception degrades cleanly without crashing export
     failing_rec = MagicMock()

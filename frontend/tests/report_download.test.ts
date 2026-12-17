@@ -34,8 +34,8 @@ test("report download helpers and Lit card build filenames, serialize formats, a
     "kraut-control-veg-tent-all-2026-12-14.json",
   );
   assert.equal(
-    buildReportFilename("Veg Tent", "latest", "csv", fixedDate),
-    "kraut-control-veg-tent-latest-2026-12-14.csv",
+    buildReportFilename("Veg Tent", "latest", "unknown", fixedDate),
+    "kraut-control-veg-tent-latest-2026-12-14.md",
   );
 
   const mdSer = serializeExportResponse(
@@ -44,11 +44,6 @@ test("report download helpers and Lit card build filenames, serialize formats, a
   );
   assert.equal(mdSer.content, "# Report");
   assert.equal(mdSer.ext, "md");
-  const csvSer = serializeExportResponse(
-    { response: { csv: "a,b\n1,2" } },
-    "csv",
-  );
-  assert.equal(csvSer.content, "a,b\n1,2");
   const jsonSer = serializeExportResponse(
     { response: { format: "json", runs: [] } },
     "json",

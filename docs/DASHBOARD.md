@@ -75,7 +75,7 @@ Lit `esbuild` frontend bundle served at
   legend, phase-aware subsystem importance sorting, honest qualitative setup
   stage badge, 72-hour room-fit / bottleneck links per row, immediate `P0`
   leak-sensor reminders, and authenticated 1-click interim/final grow-report
-  downloads in `Markdown`, `JSON`, or `CSV`).
+  downloads in `Markdown`, `JSON`, or `ZIP`).
 
 ## Zero-Setup Sidebar Dashboard (Default)
 
@@ -98,7 +98,7 @@ your first growbox is set up — no YAML copy-pasting required.
 - The **Run Telemetry & Energy** section includes confirmation-protected
   **Finish run (Drying)**, **Finish drying (Curing)**, and **Start new run**
   buttons with phase-aware visibility plus an authenticated 1-click **Download
-  Grow Report** card (`Markdown`, `JSON`, or `CSV` for the current interim run,
+  Grow Report** card (`Markdown` or `JSON` for the current interim run,
   latest finished run, or all runs directly in the browser without exposing
   public files under `www/`).
 - If you prefer to hide the automatic sidebar entry, toggle **Show KrautControl
@@ -228,7 +228,7 @@ automatically via WebSocket:
   ```
 
 - **KrautControl Grow Report Download (`custom:kraut-control-report-download-card`):**
-  Authenticated 1-click browser downloads (`Markdown`, `JSON`, `CSV`) for any
+  Authenticated 1-click browser downloads (`Markdown`, `JSON`) for any
   growbox (`growbox` or `entity` optional when only 1 growbox exists).
 
 ## Option D — Export Editable YAML / JSON (Zero JS Resource Needed)

@@ -30,7 +30,6 @@ export interface ReportLocaleStrings {
   scope_all: string;
   btn_markdown: string;
   btn_json: string;
-  btn_csv: string;
   busy: string;
   done: string;
   error: string;
@@ -45,7 +44,6 @@ const _REPORT_I18N: Readonly<Record<string, ReportLocaleStrings>> = {
     scope_all: "All runs (archive + current)",
     btn_markdown: "Markdown",
     btn_json: "JSON",
-    btn_csv: "CSV",
     busy: "Preparing report…",
     done: "Downloaded {filename}",
     error: "Download failed:",
@@ -58,7 +56,6 @@ const _REPORT_I18N: Readonly<Record<string, ReportLocaleStrings>> = {
     scope_all: "Alle Durchgänge (Archiv + aktuell)",
     btn_markdown: "Markdown",
     btn_json: "JSON",
-    btn_csv: "CSV",
     busy: "Bericht wird erstellt…",
     done: "Heruntergeladen: {filename}",
     error: "Download fehlgeschlagen:",
@@ -70,7 +67,6 @@ const _FORMAT_META: Readonly<
 > = {
   markdown: { ext: "md", mimeType: "text/markdown;charset=utf-8" },
   json: { ext: "json", mimeType: "application/json;charset=utf-8" },
-  csv: { ext: "csv", mimeType: "text/csv;charset=utf-8" },
 };
 
 export function reportI18n(lang: string | null | undefined): ReportLocaleStrings {
@@ -99,8 +95,7 @@ export function buildReportFilename(
   format: ReportFormat | string = "markdown",
   now: Date = new Date(),
 ): string {
-  const safeFmt: ReportFormat =
-    format === "json" || format === "csv" ? format : "markdown";
+  const safeFmt: ReportFormat = format === "json" ? "json" : "markdown";
   const meta = _FORMAT_META[safeFmt];
   const dateStr = now.toISOString().slice(0, 10);
   const boxSlug = _slugify(growboxName);
@@ -120,14 +115,11 @@ export function serializeExportResponse(
 ): SerializedExport {
   const wrapped = rawResp as Record<string, unknown> | null | undefined;
   const data = (wrapped?.response ?? wrapped ?? {}) as Record<string, unknown>;
-  const safeFmt: ReportFormat =
-    format === "json" || format === "csv" ? format : "markdown";
+  const safeFmt: ReportFormat = format === "json" ? "json" : "markdown";
   const meta = _FORMAT_META[safeFmt];
   let content = "";
   if (safeFmt === "markdown") {
     content = String(data.content ?? data.markdown ?? "");
-  } else if (safeFmt === "csv") {
-    content = String(data.content ?? data.csv ?? "");
   } else {
     content = `${JSON.stringify(data, null, 2)}\n`;
   }
@@ -191,8 +183,7 @@ export async function downloadGrowReport(
   if (!entityId) {
     throw new Error("Missing growbox status entity");
   }
-  const safeFormat: ReportFormat =
-    format === "json" || format === "csv" ? format : "markdown";
+  const safeFormat: ReportFormat = format === "json" ? "json" : "markdown";
   const rawSel = String(runSelection || "current").trim();
   const safeSelection: string =
     rawSel === "latest" || rawSel === "all" || /^run-\d+$/i.test(rawSel)
@@ -512,15 +503,6 @@ export class KrautControlReportDownloadCard extends LitElement {
             >
               ⬇ ${t.btn_json}
             </button>
-            <button
-              type="button"
-              class="dl-btn"
-              data-report-format="csv"
-              ?disabled=${disabled}
-              @click=${() => this._handleDownload("csv")}
-            >
-              ⬇ ${t.btn_csv}
-            </button>
           </div>
         </div>
         ${this._statusText && this._statusKind === "is-error"
@@ -555,6 +537,6 @@ registerCustomCard({
   type: "kraut-control-report-download-card",
   name: "KrautControl Grow Report Download",
   description:
-    "Authenticated 1-click browser downloads for interim and finished grow reports (Markdown, JSON, CSV).",
+    "Authenticated 1-click browser downloads for interim and finished grow reports (Markdown, JSON).",
   preview: true,
 });

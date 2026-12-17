@@ -37,16 +37,21 @@ from .const import (
     AI_UPLOAD_MEDIA_SOURCE_PREFIX,
     ALL_AI_SECTIONS,
     CONF_AI_TASK_ENTITY,
+    CONF_BREEDER,
+    CONF_CULTIVAR,
+    CONF_DRY_YIELD_GRAMS,
+    CONF_GENETICS_TYPE,
     CONF_NEXT_PHASE,
     CONF_OPERATING_MODE,
     CONF_PHASE_DAY,
+    CONF_PLANT_COUNT,
     CONF_RUN_NAME,
     CONF_RUN_NOTES,
     CONF_SAVE_EXPORT,
+    CONF_SUBSTRATE_NOTE,
     CONF_TENT_CAMERA,
     DEFAULT_NAME,
     DOMAIN,
-    EXPORT_FORMAT_CSV,
     EXPORT_FORMAT_JSON,
     EXPORT_FORMAT_MARKDOWN,
     EXPORT_FORMATS,
@@ -55,26 +60,30 @@ from .const import (
     SERVICE_ADD_JOURNAL_ENTRY,
     SERVICE_ANALYZE_GROWBOX,
     SERVICE_CAPTURE_SNAPSHOT,
+    SERVICE_DELETE_JOURNAL_ENTRY,
+    SERVICE_DELETE_SNAPSHOT,
     SERVICE_EXPORT_DASHBOARD_CONFIG,
     SERVICE_EXPORT_RUN_DATA,
     SERVICE_FINISH_RUN,
     SERVICE_SET_ACTUATOR_EXCLUSION,
     SERVICE_SET_PHASE_DAY,
     SERVICE_START_NEW_RUN,
+    SERVICE_UPDATE_JOURNAL_ENTRY,
+    SERVICE_UPDATE_RUN_METADATA,
 )
 from .coordinator import KrautControlCoordinator
-from .engine import GrowthPhase, OperatingMode
+from .engine import GeneticsType, GrowthPhase, OperatingMode
 from .export import (
     RUN_SELECTION_CURRENT,
     RUN_SELECTION_LATEST,
     async_build_growbox_export,
     async_save_export_file,
-    format_export_csv,
     format_export_markdown,
 )
 from .frontend import build_dashboard_config, export_dashboard_yaml
 from .media_source import delete_ephemeral_ai_photo
 from .models import KrautControlConfigEntry
+from .run_lifecycle import UNSET
 
 ATTR_INITIAL_PHASE: Final = "initial_phase"
 ATTR_PHASE_DAY: Final = CONF_PHASE_DAY
@@ -102,6 +111,17 @@ ATTR_JOURNAL_TEXT: Final = "text"
 ATTR_JOURNAL_CATEGORY: Final = "category"
 ATTR_ATTACH_SNAPSHOT: Final = "attach_snapshot"
 ATTR_USE_LATEST_SNAPSHOT: Final = "use_latest_snapshot"
+ATTR_TIMESTAMP: Final = "timestamp"
+ATTR_RUN_ID: Final = "run_id"
+ATTR_ENTRY_ID: Final = "entry_id"
+ATTR_SNAPSHOT_PATH: Final = "snapshot_path"
+ATTR_FILE_PATH: Final = "file_path"
+ATTR_GENETICS_TYPE: Final = CONF_GENETICS_TYPE
+ATTR_CULTIVAR: Final = CONF_CULTIVAR
+ATTR_BREEDER: Final = CONF_BREEDER
+ATTR_PLANT_COUNT: Final = CONF_PLANT_COUNT
+ATTR_SUBSTRATE_NOTE: Final = CONF_SUBSTRATE_NOTE
+ATTR_DRY_YIELD_GRAMS: Final = CONF_DRY_YIELD_GRAMS
 
 _AI_ATTACHMENT_SCHEMA: Final = vol.Schema(
     {
@@ -135,6 +155,11 @@ _START_NEW_RUN_FIELDS: VolDictType = {
         [p.value for p in GrowthPhase]
     ),
     vol.Optional(ATTR_RUN_NAME): cv.string,
+    vol.Optional(ATTR_GENETICS_TYPE): vol.In([g.value for g in GeneticsType]),
+    vol.Optional(ATTR_CULTIVAR): cv.string,
+    vol.Optional(ATTR_BREEDER): cv.string,
+    vol.Optional(ATTR_PLANT_COUNT): vol.All(vol.Coerce(int), vol.Range(min=1, max=500)),
+    vol.Optional(ATTR_SUBSTRATE_NOTE): cv.string,
     vol.Optional(ATTR_PHASE_DAY, default=1): vol.All(vol.Coerce(int), vol.Range(min=1, max=365)),
     vol.Optional(ATTR_OPERATING_MODE): vol.In([m.value for m in OperatingMode]),
 }
@@ -151,10 +176,28 @@ _FINISH_RUN_FIELDS: VolDictType = {
     vol.Optional(ATTR_NEXT_PHASE, default=GrowthPhase.DRYING.value): vol.In(
         [GrowthPhase.DRYING.value, GrowthPhase.CURING.value]
     ),
+    vol.Optional(ATTR_DRY_YIELD_GRAMS): vol.All(vol.Coerce(float), vol.Range(min=0.0, max=10000.0)),
     vol.Optional(ATTR_NOTES): cv.string,
     vol.Optional(ATTR_SAVE_EXPORT): cv.boolean,
 }
 FINISH_RUN_SCHEMA: Final = vol.Schema(_FINISH_RUN_FIELDS)
+
+_UPDATE_RUN_METADATA_FIELDS: VolDictType = {
+    **cv.TARGET_SERVICE_FIELDS,
+    vol.Optional(ATTR_RUN_ID): cv.string,
+    vol.Optional(ATTR_RUN_NAME): vol.Any(None, cv.string),
+    vol.Optional(ATTR_CULTIVAR): vol.Any(None, cv.string),
+    vol.Optional(ATTR_BREEDER): vol.Any(None, cv.string),
+    vol.Optional(ATTR_GENETICS_TYPE): vol.In([g.value for g in GeneticsType]),
+    vol.Optional(ATTR_PLANT_COUNT): vol.Any(
+        None, vol.All(vol.Coerce(int), vol.Range(min=0, max=500))
+    ),
+    vol.Optional(ATTR_SUBSTRATE_NOTE): vol.Any(None, cv.string),
+    vol.Optional(ATTR_DRY_YIELD_GRAMS): vol.Any(
+        None, vol.All(vol.Coerce(float), vol.Range(min=0.0, max=10000.0))
+    ),
+}
+UPDATE_RUN_METADATA_SCHEMA: Final = vol.Schema(_UPDATE_RUN_METADATA_FIELDS)
 
 EXPORT_DASHBOARD_SCHEMA: Final = vol.Schema(
     {
@@ -198,8 +241,35 @@ _ADD_JOURNAL_ENTRY_FIELDS: VolDictType = {
     ),
     vol.Optional(ATTR_ATTACH_SNAPSHOT, default=False): cv.boolean,
     vol.Optional(ATTR_USE_LATEST_SNAPSHOT, default=False): cv.boolean,
+    vol.Optional(ATTR_TIMESTAMP): cv.string,
+    vol.Optional(ATTR_RUN_ID): cv.string,
 }
 ADD_JOURNAL_ENTRY_SCHEMA: Final = vol.Schema(_ADD_JOURNAL_ENTRY_FIELDS)
+
+_UPDATE_JOURNAL_ENTRY_FIELDS: VolDictType = {
+    **cv.TARGET_SERVICE_FIELDS,
+    vol.Required(ATTR_ENTRY_ID): cv.string,
+    vol.Optional(ATTR_RUN_ID): cv.string,
+    vol.Optional(ATTR_JOURNAL_TEXT): cv.string,
+    vol.Optional(ATTR_JOURNAL_CATEGORY): vol.In(list(JOURNAL_CATEGORIES)),
+    vol.Optional(ATTR_TIMESTAMP): cv.string,
+    vol.Optional(ATTR_SNAPSHOT_PATH): vol.Any(None, cv.string),
+}
+UPDATE_JOURNAL_ENTRY_SCHEMA: Final = vol.Schema(_UPDATE_JOURNAL_ENTRY_FIELDS)
+
+_DELETE_JOURNAL_ENTRY_FIELDS: VolDictType = {
+    **cv.TARGET_SERVICE_FIELDS,
+    vol.Required(ATTR_ENTRY_ID): cv.string,
+    vol.Optional(ATTR_RUN_ID): cv.string,
+}
+DELETE_JOURNAL_ENTRY_SCHEMA: Final = vol.Schema(_DELETE_JOURNAL_ENTRY_FIELDS)
+
+_DELETE_SNAPSHOT_FIELDS: VolDictType = {
+    **cv.TARGET_SERVICE_FIELDS,
+    vol.Required(ATTR_FILE_PATH): cv.string,
+    vol.Optional(ATTR_RUN_ID): cv.string,
+}
+DELETE_SNAPSHOT_SCHEMA: Final = vol.Schema(_DELETE_SNAPSHOT_FIELDS)
 
 
 def _resolve_target_coordinators(
@@ -280,12 +350,27 @@ async def _handle_start_new_run(hass: HomeAssistant, call: ServiceCall) -> None:
     phase_day = int(call.data.get(ATTR_PHASE_DAY, 1))
     raw_mode = call.data.get(ATTR_OPERATING_MODE)
     op_mode = OperatingMode(str(raw_mode)) if raw_mode is not None else None
+    raw_genetics = call.data.get(ATTR_GENETICS_TYPE)
+    genetics_type = str(raw_genetics) if raw_genetics is not None else None
+    raw_cultivar = call.data.get(ATTR_CULTIVAR)
+    cultivar = str(raw_cultivar) if raw_cultivar is not None else None
+    raw_breeder = call.data.get(ATTR_BREEDER)
+    breeder = str(raw_breeder) if raw_breeder is not None else None
+    raw_plants = call.data.get(ATTR_PLANT_COUNT)
+    plant_count = int(raw_plants) if raw_plants is not None else None
+    raw_sub = call.data.get(ATTR_SUBSTRATE_NOTE)
+    substrate_note = str(raw_sub) if raw_sub is not None else None
     for coord in _resolve_target_coordinators(hass, call):
         await coord.async_start_new_run(
             initial_phase=phase,
             run_name=run_name,
             phase_day=phase_day,
             operating_mode=op_mode,
+            genetics_type=genetics_type,
+            cultivar=cultivar,
+            breeder=breeder,
+            plant_count=plant_count,
+            substrate_note=substrate_note,
         )
 
 
@@ -299,6 +384,8 @@ async def _handle_finish_run(hass: HomeAssistant, call: ServiceCall) -> None:
     next_phase = GrowthPhase(str(call.data[ATTR_NEXT_PHASE]))
     raw_notes = call.data.get(ATTR_NOTES)
     notes = str(raw_notes) if raw_notes is not None else None
+    raw_yield = call.data.get(ATTR_DRY_YIELD_GRAMS)
+    dry_yield_grams = float(raw_yield) if raw_yield is not None else None
     save_export: bool | None = (
         bool(call.data[ATTR_SAVE_EXPORT]) if ATTR_SAVE_EXPORT in call.data else None
     )
@@ -307,7 +394,53 @@ async def _handle_finish_run(hass: HomeAssistant, call: ServiceCall) -> None:
             next_phase=next_phase,
             notes=notes,
             save_export=save_export,
+            dry_yield_grams=dry_yield_grams,
         )
+
+
+async def _handle_update_run_metadata(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    raw_run_id = call.data.get(ATTR_RUN_ID)
+    run_id = str(raw_run_id) if raw_run_id is not None else None
+    run_name = call.data[ATTR_RUN_NAME] if ATTR_RUN_NAME in call.data else UNSET
+    cultivar = call.data[ATTR_CULTIVAR] if ATTR_CULTIVAR in call.data else UNSET
+    breeder = call.data[ATTR_BREEDER] if ATTR_BREEDER in call.data else UNSET
+    genetics_type = call.data[ATTR_GENETICS_TYPE] if ATTR_GENETICS_TYPE in call.data else UNSET
+    plant_count = call.data[ATTR_PLANT_COUNT] if ATTR_PLANT_COUNT in call.data else UNSET
+    substrate_note = call.data[ATTR_SUBSTRATE_NOTE] if ATTR_SUBSTRATE_NOTE in call.data else UNSET
+    dry_yield_grams = (
+        call.data[ATTR_DRY_YIELD_GRAMS] if ATTR_DRY_YIELD_GRAMS in call.data else UNSET
+    )
+    updated: list[dict[str, Any]] = []
+    for coord in _resolve_target_coordinators(hass, call):
+        gb_name = str(coord.entry.data.get(CONF_NAME, coord.entry.title or DEFAULT_NAME))
+        target_run_id, meta, g_per_kwh = await coord.async_update_run_metadata(
+            run_id=run_id,
+            run_name=run_name,
+            cultivar=cultivar,
+            breeder=breeder,
+            genetics_type=genetics_type,
+            plant_count=plant_count,
+            substrate_note=substrate_note,
+            dry_yield_grams=dry_yield_grams,
+        )
+        updated.append(
+            {
+                "growbox": gb_name,
+                "run_id": target_run_id,
+                "run_name": meta.run_name,
+                "cultivar": meta.cultivar,
+                "breeder": meta.breeder,
+                "genetics_type": meta.genetics_type,
+                "plant_count": meta.plant_count,
+                "substrate_note": meta.substrate_note,
+                "dry_yield_grams": meta.dry_yield_grams,
+                "yield_grams_per_kwh": g_per_kwh,
+            }
+        )
+    response: dict[str, Any] = {"runs": updated}
+    if len(updated) == 1:
+        response["run"] = updated[0]
+    return response
 
 
 async def _handle_export_dashboard(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
@@ -377,10 +510,6 @@ async def _handle_export_run_data(hass: HomeAssistant, call: ServiceCall) -> Ser
         md = format_export_markdown(growbox_exports)
         response["markdown"] = md
         response["content"] = md
-    elif fmt == EXPORT_FORMAT_CSV:
-        csv_text = format_export_csv(growbox_exports)
-        response["csv"] = csv_text
-        response["content"] = csv_text
     if save_to_file:
         response["saved_paths"] = saved_paths
     return response
@@ -644,6 +773,10 @@ async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> S
     category = str(call.data.get(ATTR_JOURNAL_CATEGORY, JOURNAL_CATEGORY_NOTE))
     attach_snapshot = bool(call.data.get(ATTR_ATTACH_SNAPSHOT, False))
     use_latest_snapshot = bool(call.data.get(ATTR_USE_LATEST_SNAPSHOT, False))
+    raw_ts = call.data.get(ATTR_TIMESTAMP)
+    timestamp = str(raw_ts) if raw_ts is not None else None
+    raw_run_id = call.data.get(ATTR_RUN_ID)
+    run_id = str(raw_run_id) if raw_run_id is not None else None
 
     created: list[dict[str, Any]] = []
     for coord in _resolve_target_coordinators(hass, call):
@@ -653,11 +786,14 @@ async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> S
             category=category,
             attach_snapshot=attach_snapshot,
             use_latest_snapshot=use_latest_snapshot,
+            timestamp=timestamp,
+            run_id=run_id,
         )
+        resolved_run_id = coord.resolve_target_run_id(run_id)
         created.append(
             {
                 "growbox": gb_name,
-                "run_id": coord.stored_state.current_run_id,
+                "run_id": resolved_run_id,
                 "entry_id": entry.entry_id,
                 "timestamp_utc": entry.timestamp_utc.isoformat(),
                 "run_day": entry.run_day,
@@ -675,6 +811,87 @@ async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> S
     response: dict[str, Any] = {"entries": created}
     if len(created) == 1:
         response["entry"] = created[0]
+    return response
+
+
+async def _handle_update_journal_entry(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    entry_id = str(call.data[ATTR_ENTRY_ID]).strip()
+    raw_run_id = call.data.get(ATTR_RUN_ID)
+    run_id = str(raw_run_id) if raw_run_id is not None else None
+    text = call.data[ATTR_JOURNAL_TEXT] if ATTR_JOURNAL_TEXT in call.data else UNSET
+    category = call.data[ATTR_JOURNAL_CATEGORY] if ATTR_JOURNAL_CATEGORY in call.data else UNSET
+    timestamp = call.data[ATTR_TIMESTAMP] if ATTR_TIMESTAMP in call.data else UNSET
+    snapshot_path = call.data[ATTR_SNAPSHOT_PATH] if ATTR_SNAPSHOT_PATH in call.data else UNSET
+
+    updated: list[dict[str, Any]] = []
+    for coord in _resolve_target_coordinators(hass, call):
+        gb_name = str(coord.entry.data.get(CONF_NAME, coord.entry.title or DEFAULT_NAME))
+        entry, resolved_run_id = await coord.async_update_journal_entry(
+            entry_id=entry_id,
+            text=text,
+            category=category,
+            timestamp=timestamp,
+            snapshot_path=snapshot_path,
+            run_id=run_id,
+        )
+        updated.append(
+            {
+                "growbox": gb_name,
+                "run_id": resolved_run_id,
+                "entry_id": entry.entry_id,
+                "timestamp_utc": entry.timestamp_utc.isoformat(),
+                "run_day": entry.run_day,
+                "phase": entry.phase,
+                "phase_day": entry.phase_day,
+                "category": entry.category,
+                "text": entry.text,
+                "canopy_temp_c": entry.canopy_temp_c,
+                "canopy_rh_pct": entry.canopy_rh_pct,
+                "leaf_vpd_kpa": entry.leaf_vpd_kpa,
+                "snapshot_path": entry.snapshot_path,
+            }
+        )
+    response: dict[str, Any] = {"entries": updated}
+    if len(updated) == 1:
+        response["entry"] = updated[0]
+    return response
+
+
+async def _handle_delete_journal_entry(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    entry_id = str(call.data[ATTR_ENTRY_ID]).strip()
+    raw_run_id = call.data.get(ATTR_RUN_ID)
+    run_id = str(raw_run_id) if raw_run_id is not None else None
+
+    deleted: list[dict[str, Any]] = []
+    for coord in _resolve_target_coordinators(hass, call):
+        gb_name = str(coord.entry.data.get(CONF_NAME, coord.entry.title or DEFAULT_NAME))
+        resolved_run_id = await coord.async_delete_journal_entry(
+            entry_id=entry_id,
+            run_id=run_id,
+        )
+        deleted.append(
+            {
+                "growbox": gb_name,
+                "run_id": resolved_run_id,
+                "entry_id": entry_id,
+            }
+        )
+    response: dict[str, Any] = {"deleted": deleted}
+    return response
+
+
+async def _handle_delete_snapshot(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    file_path = str(call.data[ATTR_FILE_PATH]).strip()
+    raw_run_id = call.data.get(ATTR_RUN_ID)
+    run_id = str(raw_run_id) if raw_run_id is not None else None
+
+    deleted: list[dict[str, Any]] = []
+    for coord in _resolve_target_coordinators(hass, call):
+        result = await coord.async_delete_snapshot(file_path=file_path, run_id=run_id)
+        deleted.append(result)
+    response: dict[str, Any] = {"deleted": deleted}
+    if len(deleted) == 1:
+        response["snapshot"] = deleted[0]
     return response
 
 
@@ -704,6 +921,13 @@ def async_setup_services(hass: HomeAssistant) -> None:
     )
     hass.services.async_register(
         DOMAIN,
+        SERVICE_UPDATE_RUN_METADATA,
+        partial(_handle_update_run_metadata, hass),
+        schema=UPDATE_RUN_METADATA_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
         SERVICE_EXPORT_DASHBOARD_CONFIG,
         partial(_handle_export_dashboard, hass),
         schema=EXPORT_DASHBOARD_SCHEMA,
@@ -725,6 +949,13 @@ def async_setup_services(hass: HomeAssistant) -> None:
     )
     hass.services.async_register(
         DOMAIN,
+        SERVICE_DELETE_SNAPSHOT,
+        partial(_handle_delete_snapshot, hass),
+        schema=DELETE_SNAPSHOT_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
         SERVICE_ANALYZE_GROWBOX,
         partial(_handle_analyze_growbox, hass),
         schema=ANALYZE_GROWBOX_SCHEMA,
@@ -741,5 +972,19 @@ def async_setup_services(hass: HomeAssistant) -> None:
         SERVICE_ADD_JOURNAL_ENTRY,
         partial(_handle_add_journal_entry, hass),
         schema=ADD_JOURNAL_ENTRY_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_UPDATE_JOURNAL_ENTRY,
+        partial(_handle_update_journal_entry, hass),
+        schema=UPDATE_JOURNAL_ENTRY_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_DELETE_JOURNAL_ENTRY,
+        partial(_handle_delete_journal_entry, hass),
+        schema=DELETE_JOURNAL_ENTRY_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )

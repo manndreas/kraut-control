@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -76,6 +76,36 @@ class PhaseRecord:
 
 
 @dataclass(frozen=True, slots=True)
+class RunMetadata:
+    """Optional cultivar, genetics, substrate, and yield metadata for a grow run."""
+
+    run_name: str | None = None
+    cultivar: str | None = None
+    breeder: str | None = None
+    genetics_type: str | None = None
+    plant_count: int | None = None
+    substrate_note: str | None = None
+    dry_yield_grams: float | None = None
+
+
+def compute_yield_grams_per_kwh(
+    dry_yield_grams: float | None,
+    total_energy_kwh: float | None,
+) -> float | None:
+    """Return yield efficiency in ``g/kWh`` when both dry yield and energy are positive."""
+    if (
+        dry_yield_grams is None
+        or total_energy_kwh is None
+        or not math.isfinite(dry_yield_grams)
+        or not math.isfinite(total_energy_kwh)
+        or dry_yield_grams <= 0.0
+        or total_energy_kwh <= 0.0
+    ):
+        return None
+    return round(dry_yield_grams / total_energy_kwh, 3)
+
+
+@dataclass(frozen=True, slots=True)
 class LastRunSummary:
     """Archived summary of a completed grow run (also stored in ``run_history``)."""
 
@@ -88,6 +118,11 @@ class LastRunSummary:
     run_number: int = 1
     run_name: str | None = None
     genetics_type: str | None = None
+    cultivar: str | None = None
+    breeder: str | None = None
+    plant_count: int | None = None
+    substrate_note: str | None = None
+    dry_yield_grams: float | None = None
     started_at: datetime | None = None
     electricity_price_per_kwh: float | None = None
     estimated_cost: float | None = None
@@ -101,6 +136,24 @@ class LastRunSummary:
     snapshots: tuple[RunSnapshotRecord, ...] = ()
     timelapse_path: str | None = None
     journal: tuple[RunJournalEntry, ...] = ()
+
+    @property
+    def metadata(self) -> RunMetadata:
+        """Return structured metadata view for this archived run."""
+        return RunMetadata(
+            run_name=self.run_name,
+            cultivar=self.cultivar,
+            breeder=self.breeder,
+            genetics_type=self.genetics_type,
+            plant_count=self.plant_count,
+            substrate_note=self.substrate_note,
+            dry_yield_grams=self.dry_yield_grams,
+        )
+
+    @property
+    def yield_grams_per_kwh(self) -> float | None:
+        """Return dry yield efficiency in ``g/kWh`` when yield and energy are positive."""
+        return compute_yield_grams_per_kwh(self.dry_yield_grams, self.total_energy_kwh)
 
 
 @dataclass(slots=True)
@@ -121,6 +174,7 @@ class StoredGrowboxState:
     irrigation_zones: dict[str, IrrigationZonePersistentState] = field(default_factory=dict)
     run_counter: int = 1
     current_run_name: str | None = None
+    current_run_metadata: RunMetadata = field(default_factory=RunMetadata)
     current_run_phase_history: list[PhaseRecord] = field(default_factory=list)
     current_run_snapshots: list[RunSnapshotRecord] = field(default_factory=list)
     current_run_journal: list[RunJournalEntry] = field(default_factory=list)
@@ -158,6 +212,24 @@ class StoredGrowboxState:
         else:
             self.run_history.append(summary)
         self.last_run_summary = summary
+
+    def update_archived_run(self, summary: LastRunSummary) -> bool:
+        """Replace matching archived run by ``run_id`` and keep ``last_run_summary`` in sync."""
+        target_id = summary.run_id.lower()
+        for idx, existing in enumerate(self.run_history):
+            if existing.run_id.lower() == target_id:
+                self.run_history[idx] = summary
+                if idx == len(self.run_history) - 1 or (
+                    self.last_run_summary is not None
+                    and self.last_run_summary.run_id.lower() == target_id
+                ):
+                    self.last_run_summary = summary
+                return True
+        if self.last_run_summary is not None and self.last_run_summary.run_id.lower() == target_id:
+            self.run_history.append(summary)
+            self.last_run_summary = summary
+            return True
+        return False
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize runtime state into a JSON-compatible dictionary."""
@@ -219,6 +291,9 @@ class StoredGrowboxState:
             },
             "run_counter": max(1, int(self.run_counter)),
             "current_run_name": self.current_run_name,
+            "current_run_metadata": _run_metadata_to_dict(
+                replace(self.current_run_metadata, run_name=self.current_run_name)
+            ),
             "current_run_phase_history": [
                 _phase_record_to_dict(rec) for rec in self.current_run_phase_history
             ],
@@ -383,6 +458,13 @@ class StoredGrowboxState:
                     if parsed_excl is not None:
                         excluded_map[act_id] = parsed_excl
 
+        raw_run_name = _optional_str(raw.get("current_run_name"))
+        parsed_meta = _run_metadata_from_dict(raw.get("current_run_metadata"))
+        resolved_run_name = (
+            parsed_meta.run_name if parsed_meta.run_name is not None else raw_run_name
+        )
+        resolved_meta = replace(parsed_meta, run_name=resolved_run_name)
+
         return cls(
             active_phase=phase,
             custom_recipe_subentry_id=recipe_id,
@@ -399,7 +481,8 @@ class StoredGrowboxState:
             ),
             irrigation_zones=zones_map,
             run_counter=run_counter,
-            current_run_name=_optional_str(raw.get("current_run_name")),
+            current_run_name=resolved_run_name,
+            current_run_metadata=resolved_meta,
             current_run_phase_history=phase_history,
             current_run_snapshots=current_snapshots,
             current_run_journal=current_journal,
@@ -634,12 +717,61 @@ def _journal_entry_from_dict(raw: Any, *, fallback_idx: int) -> RunJournalEntry 
     )
 
 
+def _optional_positive_int(value: Any) -> int | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+        val = int(value)
+        return val if val > 0 else None
+    return None
+
+
+def _optional_positive_float(value: Any) -> float | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+        val = float(value)
+        return round(val, 2) if val > 0.0 else None
+    return None
+
+
+def _run_metadata_to_dict(meta: RunMetadata) -> dict[str, Any]:
+    return {
+        "run_name": meta.run_name,
+        "cultivar": meta.cultivar,
+        "breeder": meta.breeder,
+        "genetics_type": meta.genetics_type,
+        "plant_count": meta.plant_count,
+        "substrate_note": meta.substrate_note,
+        "dry_yield_grams": (
+            round(meta.dry_yield_grams, 2) if meta.dry_yield_grams is not None else None
+        ),
+    }
+
+
+def _run_metadata_from_dict(raw: Any) -> RunMetadata:
+    if not isinstance(raw, dict):
+        return RunMetadata()
+    return RunMetadata(
+        run_name=_optional_str(raw.get("run_name")),
+        cultivar=_optional_str(raw.get("cultivar")),
+        breeder=_optional_str(raw.get("breeder")),
+        genetics_type=_optional_str(raw.get("genetics_type")),
+        plant_count=_optional_positive_int(raw.get("plant_count")),
+        substrate_note=_optional_str(raw.get("substrate_note")),
+        dry_yield_grams=_optional_positive_float(raw.get("dry_yield_grams")),
+    )
+
+
 def _run_summary_to_dict(summary: LastRunSummary) -> dict[str, Any]:
     return {
         "run_id": summary.run_id,
         "run_number": max(1, int(summary.run_number)),
         "run_name": summary.run_name,
         "genetics_type": summary.genetics_type,
+        "cultivar": summary.cultivar,
+        "breeder": summary.breeder,
+        "plant_count": summary.plant_count,
+        "substrate_note": summary.substrate_note,
+        "dry_yield_grams": (
+            round(summary.dry_yield_grams, 2) if summary.dry_yield_grams is not None else None
+        ),
         "started_at": _dt_to_iso(summary.started_at),
         "finished_at": _dt_to_iso(summary.finished_at),
         "total_days": max(0, int(summary.total_days)),
@@ -717,6 +849,11 @@ def _run_summary_from_dict(raw: Any, *, fallback_number: int) -> LastRunSummary 
         run_number=run_number,
         run_name=_optional_str(raw.get("run_name")),
         genetics_type=_optional_str(raw.get("genetics_type")),
+        cultivar=_optional_str(raw.get("cultivar")),
+        breeder=_optional_str(raw.get("breeder")),
+        plant_count=_optional_positive_int(raw.get("plant_count")),
+        substrate_note=_optional_str(raw.get("substrate_note")),
+        dry_yield_grams=_optional_positive_float(raw.get("dry_yield_grams")),
         started_at=_iso_to_dt(raw.get("started_at")),
         electricity_price_per_kwh=_optional_non_negative_float(
             raw.get("electricity_price_per_kwh")

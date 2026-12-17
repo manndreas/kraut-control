@@ -66,11 +66,13 @@ To prevent losing historical grow context across repeated cycles:
   active run metadata with Home Assistant Long-Term Statistics (daily
   min/mean/max climate, VPD, DLI, Lung Room, and soil moisture telemetry) plus
   a **Setup Capabilities & Hardware Recommendations** summary for the next run,
-  returning **JSON**, **Markdown**, or **CSV** — optionally writing files under
-  `<config>/kraut_control_exports/`.
+  returning **JSON** or **Markdown** — optionally writing files under
+  `<config>/kraut_control_exports/` — or streaming a complete **ZIP bundle**
+  (`report.md`, `report.json`, `photos/*.jpg`, and existing `timelapse.gif`) via
+  `/api/kraut_control/export_zip/<entry_id>/<run_selection>`.
 - **Automatic Post-Harvest Backups:** Enable **Automatically export grow report
   on run finish** under **Configure → Control, Leaf VPD & Quiet Hours** to save
-  a `Markdown`, `JSON`, or `CSV` backup automatically whenever a run completes.
+  a `Markdown` or `JSON` backup automatically whenever a run completes.
 
 ## Activity Log (Home Assistant Logbook)
 

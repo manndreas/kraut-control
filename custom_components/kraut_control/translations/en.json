@@ -60,8 +60,7 @@
     "export_format": {
       "options": {
         "json": "JSON (Full structured telemetry)",
-        "markdown": "Markdown (Readable grow report)",
-        "csv": "CSV (Spreadsheet summary)"
+        "markdown": "Markdown (Readable grow report)"
       }
     },
     "run_selection": {
@@ -75,7 +74,8 @@
       "options": {
         "0": "Disabled (dashboard preview only)",
         "1": "1 photo per day (mid-day under full light)",
-        "2": "2 photos per day (morning & afternoon)"
+        "2": "2 photos per day (morning & afternoon)",
+        "4": "4 photos per day (spaced across the light period)"
       }
     },
     "camera_view": {
@@ -373,12 +373,14 @@
         "description": "Resets run day, phase day, and run energy counters while preserving lifetime energy, carbon-filter wear, and your archived run history.",
         "data": {
           "run_name": "Run / strain name (optional)",
+          "genetics_type": "Plant genetics",
           "initial_phase": "Starting growth phase",
           "phase_day": "Starting phase day",
           "operating_mode": "Operating mode"
         },
         "data_description": {
           "run_name": "Optional label or cultivar name stored in your run history and exported reports.",
+          "genetics_type": "Photoperiod switches to 12/12 in flower; Autoflower keeps constant veg light hours.",
           "initial_phase": "Lifecycle phase to activate for the new run (typically Seedling / Clone).",
           "phase_day": "Initial day counter for the chosen phase (1 for a brand-new run, or higher for rooted clones).",
           "operating_mode": "Operating mode activated for the new run (defaults to Autopilot when resuming from Standby)."
@@ -389,11 +391,13 @@
         "description": "Archives total days, flower days, phase timeline, energy, cost, and stability score, then transitions into Drying or Curing.",
         "data": {
           "next_phase": "Post-harvest phase",
+          "dry_yield_grams": "Dry yield (optional)",
           "notes": "Harvest / run notes (optional)",
           "save_export": "Save grow report file to config/kraut_control_exports/"
         },
         "data_description": {
           "next_phase": "Choose 60/60 Drying to dry inside the tent, or Curing / Standby to shut down active climate control.",
+          "dry_yield_grams": "Optional cured dry harvest weight in grams (automatically computes g/kWh efficiency in run archives and exports).",
           "notes": "Optional harvest notes (yield, pheno notes, drying observations) included in the run archive and exports.",
           "save_export": "Writes a backup report (including Home Assistant Long-Term Statistics) to disk immediately."
         }
@@ -1220,6 +1224,26 @@
           "name": "Run / strain name",
           "description": "Optional cultivar or batch label stored in run history and exports."
         },
+        "genetics_type": {
+          "name": "Plant genetics",
+          "description": "Optional genetics selection (Photoperiod or Autoflower) applied to the new run."
+        },
+        "cultivar": {
+          "name": "Cultivar / strain",
+          "description": "Optional cultivar name recorded on the run."
+        },
+        "breeder": {
+          "name": "Breeder",
+          "description": "Optional breeder or seedbank name recorded on the run."
+        },
+        "plant_count": {
+          "name": "Plant count",
+          "description": "Optional number of plants in the tent for this run."
+        },
+        "substrate_note": {
+          "name": "Substrate & pot note",
+          "description": "Optional substrate or pot-size note (e.g. 11 L organic soil)."
+        },
         "phase_day": {
           "name": "Starting phase day",
           "description": "Initial day number in the chosen phase (1–365)."
@@ -1248,6 +1272,10 @@
           "name": "Post-harvest phase",
           "description": "Transition into 60/60 Drying or Curing / Standby."
         },
+        "dry_yield_grams": {
+          "name": "Dry yield (g)",
+          "description": "Optional dry harvest weight in grams used to calculate g/kWh yield efficiency."
+        },
         "notes": {
           "name": "Run / harvest notes",
           "description": "Optional notes saved into the archived run summary and exported reports."
@@ -1255,6 +1283,44 @@
         "save_export": {
           "name": "Save report file",
           "description": "Optionally save a grow report to config/kraut_control_exports/ (defaults to the growbox's auto-export setting)."
+        }
+      }
+    },
+    "update_run_metadata": {
+      "name": "Update grow run metadata",
+      "description": "Updates run name, cultivar, breeder, genetics, plant count, substrate note, or dry yield on the active run or any archived run.",
+      "fields": {
+        "run_id": {
+          "name": "Run ID (optional)",
+          "description": "Target run ID (e.g. run-001) or leave empty to edit the currently active run."
+        },
+        "run_name": {
+          "name": "Run name",
+          "description": "Display label for the run (pass an empty string to clear)."
+        },
+        "cultivar": {
+          "name": "Cultivar / strain",
+          "description": "Cultivar name (pass an empty string to clear)."
+        },
+        "breeder": {
+          "name": "Breeder",
+          "description": "Breeder or seedbank name (pass an empty string to clear)."
+        },
+        "genetics_type": {
+          "name": "Plant genetics",
+          "description": "Photoperiod or Autoflower (updates the active growbox schedule only when editing the active run)."
+        },
+        "plant_count": {
+          "name": "Plant count",
+          "description": "Number of plants in the run (0 to clear)."
+        },
+        "substrate_note": {
+          "name": "Substrate & pot note",
+          "description": "Medium and container notes (pass an empty string to clear)."
+        },
+        "dry_yield_grams": {
+          "name": "Dry yield (g)",
+          "description": "Dry harvest weight in grams for g/kWh efficiency calculation (0 to clear)."
         }
       }
     },
@@ -1270,7 +1336,7 @@
     },
     "export_run_data": {
       "name": "Export grow run data",
-      "description": "Exports archived and/or active grow run metadata, phase timelines, energy totals, and Home Assistant Long-Term Statistics as JSON, Markdown, or CSV.",
+      "description": "Exports archived and/or active grow run metadata, phase timelines, energy totals, and Home Assistant Long-Term Statistics as JSON or Markdown.",
       "fields": {
         "run_selection": {
           "name": "Run selection",
@@ -1301,6 +1367,20 @@
         "allow_dark": {
           "name": "Allow capture during dark period",
           "description": "Override the lights-on guard during non-flowering dark periods (always ignored while the photoperiod flowering dark-period light-leak guard is active)."
+        }
+      }
+    },
+    "delete_snapshot": {
+      "name": "Delete grow snapshot",
+      "description": "Removes a snapshot from the active or archived run, unlinks journal references, deletes the JPEG file on disk, and refreshes or removes the run's timelapse GIF.",
+      "fields": {
+        "file_path": {
+          "name": "Snapshot path",
+          "description": "Relative snapshot path (e.g. snapshots/growbox/run_001/day005_20261214_120000.jpg)."
+        },
+        "run_id": {
+          "name": "Run ID (optional)",
+          "description": "Optional target run ID (defaults to searching the active run and then archived runs)."
         }
       }
     },
@@ -1375,6 +1455,58 @@
         "use_latest_snapshot": {
           "name": "Link latest run snapshot",
           "description": "Attach a reference to the most recent snapshot already captured in the current run instead of taking a new photo."
+        },
+        "timestamp": {
+          "name": "Entry timestamp (optional)",
+          "description": "Optional ISO date/time to backdate a journal note (automatically backfills canopy climate context from Home Assistant Recorder)."
+        },
+        "run_id": {
+          "name": "Run ID (optional)",
+          "description": "Optional archived run ID to add a retroactive note (defaults to the active run)."
+        }
+      }
+    },
+    "update_journal_entry": {
+      "name": "Update grow journal entry",
+      "description": "Edits text, category, timestamp, or linked snapshot on an existing grow journal entry.",
+      "fields": {
+        "entry_id": {
+          "name": "Journal entry ID",
+          "description": "Identifier of the journal entry to update."
+        },
+        "run_id": {
+          "name": "Run ID (optional)",
+          "description": "Optional run ID containing the entry (defaults to searching active then archived runs)."
+        },
+        "text": {
+          "name": "Journal note",
+          "description": "Updated note text (up to 1000 characters)."
+        },
+        "category": {
+          "name": "Category",
+          "description": "Updated category tag."
+        },
+        "timestamp": {
+          "name": "Entry timestamp",
+          "description": "Updated ISO date/time within the run bounds (recalculates run day, phase, and Recorder climate context)."
+        },
+        "snapshot_path": {
+          "name": "Linked snapshot path",
+          "description": "Updated relative snapshot path or empty string to unlink."
+        }
+      }
+    },
+    "delete_journal_entry": {
+      "name": "Delete grow journal entry",
+      "description": "Permanently deletes a note from an active or archived grow run journal.",
+      "fields": {
+        "entry_id": {
+          "name": "Journal entry ID",
+          "description": "Identifier of the journal entry to delete."
+        },
+        "run_id": {
+          "name": "Run ID (optional)",
+          "description": "Optional run ID containing the entry (defaults to searching active then archived runs)."
         }
       }
     }
@@ -1620,6 +1752,18 @@
     },
     "journal_text_empty": {
       "message": "Journal entry text must not be empty."
+    },
+    "invalid_journal_timestamp": {
+      "message": "Invalid journal timestamp format. Provide a valid ISO-8601 date/time."
+    },
+    "journal_timestamp_out_of_range": {
+      "message": "Journal timestamp must fall within the selected grow run's start and end window."
+    },
+    "journal_entry_not_found": {
+      "message": "No grow journal entry with ID {entry_id} was found."
+    },
+    "snapshot_not_found": {
+      "message": "No snapshot with path {file_path} was found for the targeted growbox."
     }
   },
   "system_health": {

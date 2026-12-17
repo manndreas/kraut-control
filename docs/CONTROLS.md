@@ -227,13 +227,13 @@ DLI, coupled Lung Room climate, and irrigation soil moisture)
 - **`run_selection`** *(optional, default `latest`)*: `latest` (most recently
   finished run, or active run if none archived yet), `current`, `all`, or a
   specific `run_id` such as `run-001`.
-- **`format`** *(optional, default `json`)*: `json`, `markdown`, or `csv`.
+- **`format`** *(optional, default `json`)*: `json` or `markdown`.
 - **`include_statistics`** *(optional, default `true`)*: Query Home Assistant
   Long-Term Statistics for each run's time window (gracefully omitted if
   Recorder is unavailable).
 - **`include_timelapse`** *(optional, default `true`)*: Compile captured JPEG
   snapshots into an animated timelapse GIF (`timelapse.gif`) when at least two
-  photos exist for a run and link it inside Markdown/JSON/CSV exports.
+  photos exist for a run and link it inside Markdown/JSON exports.
 - **`save_to_file`** *(optional, default `false`)*: Write the report to
   `config/kraut_control_exports/` and return the saved file path(s).
 
@@ -311,7 +311,7 @@ watchdogs) always remain active.
 
 Records a timestamped note in the active grow run's journal (persisted outside
 the Recorder in the versioned `Store`, archived automatically in
-`LastRunSummary.journal`, included in `Markdown` / `JSON` / `CSV` reports and
+`LastRunSummary.journal`, included in `Markdown` / `JSON` / `ZIP` reports and
 optional AI Grow Check context, and logged in the native Home Assistant
 Logbook; `SupportsResponse.OPTIONAL`).
 
@@ -326,6 +326,27 @@ Logbook; `SupportsResponse.OPTIONAL`).
   note).
 - **`use_latest_snapshot`** *(optional, default `false`)*: Link the most
   recently captured snapshot of the current run instead of taking a new photo.
+- **`timestamp`** *(optional ISO string)*: Backdate an entry within the run's
+  window; automatically backfills canopy Temp/RH/Leaf-VPD from Home Assistant
+  Recorder (with Long-Term Statistics fallback for > 10 days).
+- **`run_id`** *(optional string)*: Add a retroactive note to an archived run.
+
+### `kraut_control.update_journal_entry` & `kraut_control.delete_journal_entry`
+
+Edit (`text`, `category`, `timestamp`, `snapshot_path`) or permanently delete
+existing journal entries on the active run or any archived run.
+
+### `kraut_control.delete_snapshot`
+
+Deletes a saved snapshot (`file_path`, optional `run_id`) from the run record
+and disk, unlinks any journal entry pointing to it, revokes authenticated HTTP
+access immediately, and refreshes or removes the run's `timelapse.gif`.
+
+### `kraut_control.update_run_metadata`
+
+Updates `run_name`, `cultivar`, `breeder`, `genetics_type`, `plant_count`,
+`substrate_note`, or `dry_yield_grams` (with automatic `g/kWh` efficiency
+calculation) on the active run or any archived run.
 
 ### `kraut_control.export_dashboard_config`
 

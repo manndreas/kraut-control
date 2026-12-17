@@ -175,6 +175,12 @@ from .engine import (
 )
 from .frontend import async_sync_sidebar_dashboard
 from .identifiers import config_entry_unique_id, strip_actuator_role_prefix
+from .journal import (
+    async_backfill_climate_context,
+    parse_journal_timestamp,
+    sort_and_bound_journal,
+    validate_timestamp_in_run_bounds,
+)
 from .logbook import (
     ActivityDebouncer,
     async_fire_activity_event,
@@ -185,17 +191,28 @@ from .logbook import (
 from .lung_room import LungRoomDomainCoordinator
 from .repairs import collect_referenced_sensor_entities, sync_coordinator_repairs
 from .run_lifecycle import (
+    UNSET,
     apply_finish_run,
     apply_phase_change,
     apply_set_phase_day,
     apply_start_new_run,
+    apply_update_run_metadata,
     async_maybe_auto_export,
+    resolve_run_context_for_timestamp,
 )
-from .snapshots import async_capture_run_snapshot, select_due_snapshot_slot
+from .snapshots import (
+    async_capture_run_snapshot,
+    async_delete_snapshot_file,
+    async_generate_run_timelapse,
+    async_snapshot_file_exists,
+    select_due_snapshot_slot,
+    timelapse_rel_path_for_run,
+)
 from .store import (
     KrautControlStore,
     LastRunSummary,
     RunJournalEntry,
+    RunMetadata,
     RunSnapshotRecord,
     StoredGrowboxState,
 )
@@ -724,12 +741,28 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         await self.store.async_save(self.stored_state)
         await self.async_refresh()
 
+    def suppress_next_reload(self) -> None:
+        """Suppress the next ``_async_reload_entry`` triggered by an in-place entry update."""
+        self._suppress_reload_count += 1
+
     def consume_reload_suppression(self) -> bool:
         """Return True once per in-place CONFIG entity option update."""
         if self._suppress_reload_count > 0:
             self._suppress_reload_count -= 1
             return True
         return False
+
+    def _sync_active_entry_genetics(self, genetics_type: str) -> None:
+        """Update ``entry.data[CONF_GENETICS_TYPE]`` in-place without triggering entry reload."""
+        if str(self.entry.data.get(CONF_GENETICS_TYPE, "")) == genetics_type:
+            return
+        self.suppress_next_reload()
+        changed = self.hass.config_entries.async_update_entry(
+            self.entry,
+            data={**self.entry.data, CONF_GENETICS_TYPE: genetics_type},
+        )
+        if not changed:
+            self._suppress_reload_count = max(0, self._suppress_reload_count - 1)
 
     async def async_update_option_value(self, key: str, value: Any) -> None:
         """Persist a ``CONFIG`` number/switch adjustment into ``entry.options`` without reload."""
@@ -876,6 +909,11 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         run_name: str | None = None,
         phase_day: int = 1,
         operating_mode: OperatingMode | None = None,
+        genetics_type: str | None = None,
+        cultivar: str | None = None,
+        breeder: str | None = None,
+        plant_count: int | None = None,
+        substrate_note: str | None = None,
     ) -> None:
         """Archive any active run (without clobbering post-harvest archives) and start a fresh run."""
         now = dt_util.utcnow()
@@ -890,7 +928,14 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             run_name=run_name,
             phase_day=phase_day,
             operating_mode=operating_mode,
+            genetics_type=genetics_type,
+            cultivar=cultivar,
+            breeder=breeder,
+            plant_count=plant_count,
+            substrate_note=substrate_note,
         )
+        if self.stored_state.current_run_metadata.genetics_type:
+            self._sync_active_entry_genetics(self.stored_state.current_run_metadata.genetics_type)
         if archived_summary is not None:
             await async_maybe_auto_export(
                 self.hass,
@@ -923,6 +968,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         next_phase: GrowthPhase = GrowthPhase.DRYING,
         notes: str | None = None,
         save_export: bool | None = None,
+        dry_yield_grams: float | None = None,
     ) -> LastRunSummary | None:
         """Finish the active cultivation run, archive telemetry, and enter Drying or Curing."""
         now = dt_util.utcnow()
@@ -933,6 +979,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             now=now,
             next_phase=next_phase,
             notes=notes,
+            dry_yield_grams=dry_yield_grams,
         )
         if summary is not None:
             await async_maybe_auto_export(
@@ -952,6 +999,70 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         await self.async_refresh()
         await async_sync_sidebar_dashboard(self.hass)
         return self.stored_state.last_run_summary
+
+    async def async_update_run_metadata(
+        self,
+        *,
+        run_id: str | None = None,
+        run_name: Any = UNSET,
+        cultivar: Any = UNSET,
+        breeder: Any = UNSET,
+        genetics_type: Any = UNSET,
+        plant_count: Any = UNSET,
+        substrate_note: Any = UNSET,
+        dry_yield_grams: Any = UNSET,
+    ) -> tuple[str, RunMetadata, float | None]:
+        """Update cultivar, genetics, substrate, or dry yield metadata on an active or archived run."""
+        async with self._tick_lock:
+            try:
+                is_active, target_run_id, updated_meta, new_entry_genetics = (
+                    apply_update_run_metadata(
+                        self.entry,
+                        self.stored_state,
+                        run_id=run_id,
+                        run_name=run_name,
+                        cultivar=cultivar,
+                        breeder=breeder,
+                        genetics_type=genetics_type,
+                        plant_count=plant_count,
+                        substrate_note=substrate_note,
+                        dry_yield_grams=dry_yield_grams,
+                    )
+                )
+            except KeyError as err:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="run_not_found",
+                    translation_placeholders={"run_id": str(run_id or "")},
+                ) from err
+            if is_active and new_entry_genetics is not None:
+                self._sync_active_entry_genetics(new_entry_genetics)
+            await self.store.async_save(self.stored_state)
+
+        if is_active and new_entry_genetics is not None:
+            await self.async_refresh()
+        else:
+            self.async_update_listeners()
+
+        if is_active:
+            total_kwh = self.stored_state.counters.energy_kwh_current_run
+        else:
+            matched = self._find_archived_run(target_run_id)
+            total_kwh = matched.total_energy_kwh if matched is not None else 0.0
+        from .store import compute_yield_grams_per_kwh
+
+        g_per_kwh = compute_yield_grams_per_kwh(updated_meta.dry_yield_grams, total_kwh)
+        return target_run_id, updated_meta, g_per_kwh
+
+    def _find_archived_run(self, run_id: str) -> LastRunSummary | None:
+        key = run_id.strip().lower()
+        for run in self.stored_state.run_history:
+            if run.run_id.lower() == key:
+                return run
+        latest = self.stored_state.last_run_summary
+        if latest is not None and latest.run_id.lower() == key:
+            return latest
+        return None
 
     async def async_capture_snapshot(
         self,
@@ -1022,6 +1133,14 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         await self.store.async_save(self.stored_state)
         return record
 
+    def resolve_target_run_id(self, run_id: str | None) -> str:
+        """Return canonical run ID for ``run_id`` (active run or matching archived run)."""
+        req = run_id.strip() if isinstance(run_id, str) and run_id.strip() else None
+        if req is None or req.lower() in ("current", self.stored_state.current_run_id.lower()):
+            return self.stored_state.current_run_id
+        found = self._find_archived_run(req)
+        return found.run_id if found is not None else req
+
     async def async_add_journal_entry(
         self,
         *,
@@ -1029,8 +1148,10 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         category: str = JOURNAL_CATEGORY_NOTE,
         attach_snapshot: bool = False,
         use_latest_snapshot: bool = False,
+        timestamp: datetime | str | None = None,
+        run_id: str | None = None,
     ) -> tuple[RunJournalEntry, str | None]:
-        """Record a dated grow-journal note with automatic climate context & optional snapshot."""
+        """Record a dated grow-journal note with climate context (live or Recorder backfill)."""
         clean_text = text.strip()[:MAX_JOURNAL_TEXT_LENGTH] if isinstance(text, str) else ""
         if not clean_text:
             raise ServiceValidationError(
@@ -1044,94 +1165,188 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         )
 
         now_utc = dt_util.utcnow()
-        counters = self.stored_state.counters
-        run_day = (
-            max(1, int((now_utc - counters.run_started_at).total_seconds() // 86400) + 1)
-            if counters.run_started_at is not None
-            else 1
-        )
-        phase_day = (
-            max(1, int((now_utc - counters.phase_started_at).total_seconds() // 86400) + 1)
-            if counters.phase_started_at is not None
-            else 1
-        )
-        cur_data = self.data
-        temp_c = cur_data.snapshot.growbox.temperature_c if cur_data is not None else None
-        rh_pct = cur_data.snapshot.growbox.relative_humidity_pct if cur_data is not None else None
-        vpd_kpa = (
-            cur_data.result.growbox_metrics.leaf_vpd_kpa
-            if cur_data is not None and cur_data.result.growbox_metrics is not None
-            else None
+        parsed_ts = parse_journal_timestamp(timestamp)
+        req_run_id = run_id.strip() if isinstance(run_id, str) and run_id.strip() else None
+        is_active_target = req_run_id is None or req_run_id.lower() in (
+            "current",
+            self.stored_state.current_run_id.lower(),
         )
 
-        snapshot_path: str | None = None
-        snapshot_status: str | None = None
+        archived_target: LastRunSummary | None = None
+        if not is_active_target:
+            archived_target = self._find_archived_run(req_run_id or "")
+            if archived_target is None:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="run_not_found",
+                    translation_placeholders={"run_id": req_run_id or ""},
+                )
+            upper_bound = archived_target.drying_finished_at or archived_target.finished_at
+            entry_ts = parsed_ts if parsed_ts is not None else upper_bound
+            validate_timestamp_in_run_bounds(
+                target_utc=entry_ts,
+                lower_utc=archived_target.started_at,
+                upper_utc=upper_bound,
+            )
+            run_day, resolved_phase, phase_day = resolve_run_context_for_timestamp(
+                timestamp_utc=entry_ts,
+                run_started_at=archived_target.started_at,
+                phase_history=archived_target.phase_history,
+                fallback_phase=(
+                    archived_target.phase_history[-1].phase
+                    if archived_target.phase_history
+                    else GrowthPhase.EARLY_VEG.value
+                ),
+                fallback_phase_started_at=archived_target.started_at,
+            )
+            temp_c, rh_pct, vpd_kpa = await async_backfill_climate_context(
+                self.hass,
+                self.entry.entry_id,
+                entry_ts,
+            )
+            snapshot_path: str | None = None
+            snapshot_status: str | None = None
+            if attach_snapshot:
+                snapshot_status = "skipped_backdated"
+            elif use_latest_snapshot:
+                if archived_target.snapshots:
+                    snapshot_path = archived_target.snapshots[-1].file_path
+                    snapshot_status = "reused_latest"
+                else:
+                    snapshot_status = "no_snapshot_available"
+            async with self._tick_lock:
+                fresh_archived = self._find_archived_run(archived_target.run_id)
+                if fresh_archived is None:
+                    raise ServiceValidationError(
+                        translation_domain=DOMAIN,
+                        translation_key="run_not_found",
+                        translation_placeholders={"run_id": archived_target.run_id},
+                    )
+                entry = RunJournalEntry(
+                    entry_id=secrets.token_hex(6),
+                    timestamp_utc=entry_ts,
+                    run_day=run_day,
+                    phase=resolved_phase,
+                    phase_day=phase_day,
+                    category=safe_category,
+                    text=clean_text,
+                    canopy_temp_c=temp_c,
+                    canopy_rh_pct=rh_pct,
+                    leaf_vpd_kpa=vpd_kpa,
+                    snapshot_path=snapshot_path,
+                )
+                updated_journal = tuple(sort_and_bound_journal([*fresh_archived.journal, entry]))
+                self.stored_state.update_archived_run(
+                    replace(fresh_archived, journal=updated_journal)
+                )
+                await self.store.async_save(self.stored_state)
+            self._emit_lifecycle_activity(
+                kind="journal_entry",
+                reason_key=safe_category,
+                detail=clean_text[:120],
+            )
+            self.async_update_listeners()
+            return entry, snapshot_status
+
+        counters = self.stored_state.counters
+        is_backdated = parsed_ts is not None and abs((now_utc - parsed_ts).total_seconds()) > 120.0
+        entry_ts = parsed_ts if parsed_ts is not None else now_utc
+        if parsed_ts is not None:
+            validate_timestamp_in_run_bounds(
+                target_utc=entry_ts,
+                lower_utc=counters.run_started_at,
+                upper_utc=now_utc,
+            )
+
+        run_day, resolved_phase, phase_day = resolve_run_context_for_timestamp(
+            timestamp_utc=entry_ts,
+            run_started_at=counters.run_started_at,
+            phase_history=self.stored_state.current_run_phase_history,
+            fallback_phase=self.stored_state.active_phase.value,
+            fallback_phase_started_at=counters.phase_started_at,
+        )
+
+        if is_backdated:
+            temp_c, rh_pct, vpd_kpa = await async_backfill_climate_context(
+                self.hass,
+                self.entry.entry_id,
+                entry_ts,
+            )
+        else:
+            cur_data = self.data
+            temp_c = cur_data.snapshot.growbox.temperature_c if cur_data is not None else None
+            rh_pct = (
+                cur_data.snapshot.growbox.relative_humidity_pct if cur_data is not None else None
+            )
+            vpd_kpa = (
+                cur_data.result.growbox_metrics.leaf_vpd_kpa
+                if cur_data is not None and cur_data.result.growbox_metrics is not None
+                else None
+            )
+
+        snapshot_path = None
+        snapshot_status = None
         captured_record: RunSnapshotRecord | None = None
         expected_run_id = self.stored_state.current_run_id
 
         if attach_snapshot:
-            camera_id = _opt_str(self.entry.options.get(CONF_TENT_CAMERA))
-            if camera_id is None:
-                snapshot_status = "no_camera"
+            if is_backdated:
+                snapshot_status = "skipped_backdated"
             else:
-                local_dt = dt_util.as_local(now_utc)
-                targets = self._build_effective_targets()
-                cfg = self._build_controller_config()
-                photo_win = evaluate_photoperiod_window(
-                    local_dt.time(),
-                    lights_on_time=cfg.lights_on_time,
-                    hours_on=targets.hours_on,
-                    lock_light_off=targets.lock_light_off,
-                    local_dt=local_dt,
-                )
-                if not photo_win.is_lights_on:
-                    snapshot_status = (
-                        "dark_period_flowering_guard"
-                        if targets.dark_period_light_leak_guard
-                        else "dark_period_guard"
-                    )
+                camera_id = _opt_str(self.entry.options.get(CONF_TENT_CAMERA))
+                if camera_id is None:
+                    snapshot_status = "no_camera"
                 else:
-                    rec = await async_capture_run_snapshot(
-                        self.hass,
-                        camera_entity_id=camera_id,
-                        growbox_name=str(
-                            self.entry.data.get(CONF_NAME, self.entry.title or DEFAULT_NAME)
-                        ),
-                        run_id=expected_run_id,
-                        run_day=run_day,
-                        phase=self.stored_state.active_phase.value,
-                        phase_day=phase_day,
-                        now_utc=now_utc,
-                        slot_key="journal",
-                        canopy_temp_c=temp_c,
-                        canopy_rh_pct=rh_pct,
-                        leaf_vpd_kpa=vpd_kpa,
+                    local_dt = dt_util.as_local(now_utc)
+                    targets = self._build_effective_targets()
+                    cfg = self._build_controller_config()
+                    photo_win = evaluate_photoperiod_window(
+                        local_dt.time(),
+                        lights_on_time=cfg.lights_on_time,
+                        hours_on=targets.hours_on,
+                        lock_light_off=targets.lock_light_off,
+                        local_dt=local_dt,
                     )
-                    if rec is not None:
-                        captured_record = rec
-                        snapshot_path = rec.file_path
-                        snapshot_status = "captured"
+                    if not photo_win.is_lights_on:
+                        snapshot_status = (
+                            "dark_period_flowering_guard"
+                            if targets.dark_period_light_leak_guard
+                            else "dark_period_guard"
+                        )
                     else:
-                        snapshot_status = "capture_failed"
+                        rec = await async_capture_run_snapshot(
+                            self.hass,
+                            camera_entity_id=camera_id,
+                            growbox_name=str(
+                                self.entry.data.get(CONF_NAME, self.entry.title or DEFAULT_NAME)
+                            ),
+                            run_id=expected_run_id,
+                            run_day=run_day,
+                            phase=resolved_phase,
+                            phase_day=phase_day,
+                            now_utc=now_utc,
+                            slot_key="journal",
+                            canopy_temp_c=temp_c,
+                            canopy_rh_pct=rh_pct,
+                            leaf_vpd_kpa=vpd_kpa,
+                        )
+                        if rec is not None:
+                            captured_record = rec
+                            snapshot_path = rec.file_path
+                            snapshot_status = "captured"
+                        else:
+                            snapshot_status = "capture_failed"
 
         async with self._tick_lock:
             run_changed = self.stored_state.current_run_id != expected_run_id
             if run_changed:
                 cur_counters = self.stored_state.counters
-                run_day = (
-                    max(
-                        1, int((now_utc - cur_counters.run_started_at).total_seconds() // 86400) + 1
-                    )
-                    if cur_counters.run_started_at is not None
-                    else 1
-                )
-                phase_day = (
-                    max(
-                        1,
-                        int((now_utc - cur_counters.phase_started_at).total_seconds() // 86400) + 1,
-                    )
-                    if cur_counters.phase_started_at is not None
-                    else 1
+                run_day, resolved_phase, phase_day = resolve_run_context_for_timestamp(
+                    timestamp_utc=entry_ts,
+                    run_started_at=cur_counters.run_started_at,
+                    phase_history=self.stored_state.current_run_phase_history,
+                    fallback_phase=self.stored_state.active_phase.value,
+                    fallback_phase_started_at=cur_counters.phase_started_at,
                 )
                 snapshot_path = None
                 captured_record = None
@@ -1146,9 +1361,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
             entry = RunJournalEntry(
                 entry_id=secrets.token_hex(6),
-                timestamp_utc=now_utc,
+                timestamp_utc=entry_ts,
                 run_day=run_day,
-                phase=self.stored_state.active_phase.value,
+                phase=resolved_phase,
                 phase_day=phase_day,
                 category=safe_category,
                 text=clean_text,
@@ -1157,7 +1372,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 leaf_vpd_kpa=round(vpd_kpa, 2) if vpd_kpa is not None else None,
                 snapshot_path=snapshot_path,
             )
-            self.stored_state.append_journal_entry(entry)
+            self.stored_state.current_run_journal = sort_and_bound_journal(
+                [*self.stored_state.current_run_journal, entry]
+            )
             await self.store.async_save(self.stored_state)
         self._emit_lifecycle_activity(
             kind="journal_entry",
@@ -1166,6 +1383,343 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         )
         self.async_update_listeners()
         return entry, snapshot_status
+
+    def _locate_journal_entry(
+        self,
+        entry_id: str,
+        *,
+        run_id: str | None = None,
+    ) -> tuple[bool, LastRunSummary | None, int, RunJournalEntry]:
+        """Locate ``entry_id`` in the active run or archived runs."""
+        req_run = run_id.strip().lower() if isinstance(run_id, str) and run_id.strip() else None
+        if req_run is None or req_run in ("current", self.stored_state.current_run_id.lower()):
+            for idx, item in enumerate(self.stored_state.current_run_journal):
+                if item.entry_id == entry_id:
+                    return True, None, idx, item
+            if req_run is not None:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="journal_entry_not_found",
+                    translation_placeholders={"entry_id": entry_id},
+                )
+
+        candidates: list[LastRunSummary]
+        if req_run is not None:
+            found_run = self._find_archived_run(req_run)
+            if found_run is None:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="run_not_found",
+                    translation_placeholders={"run_id": run_id or ""},
+                )
+            candidates = [found_run]
+        else:
+            candidates = list(reversed(self.stored_state.run_history))
+            if (
+                self.stored_state.last_run_summary is not None
+                and self.stored_state.last_run_summary not in candidates
+            ):
+                candidates.insert(0, self.stored_state.last_run_summary)
+
+        for arch in candidates:
+            for idx, item in enumerate(arch.journal):
+                if item.entry_id == entry_id:
+                    return False, arch, idx, item
+
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="journal_entry_not_found",
+            translation_placeholders={"entry_id": entry_id},
+        )
+
+    async def async_update_journal_entry(
+        self,
+        *,
+        entry_id: str,
+        text: Any = UNSET,
+        category: Any = UNSET,
+        timestamp: Any = UNSET,
+        snapshot_path: Any = UNSET,
+        run_id: str | None = None,
+    ) -> tuple[RunJournalEntry, str]:
+        """Edit an existing grow journal entry on an active or archived run."""
+        is_active, arch_run, _idx, existing = self._locate_journal_entry(entry_id, run_id=run_id)
+        next_text = existing.text
+        if text is not UNSET:
+            cleaned = str(text).strip()[:MAX_JOURNAL_TEXT_LENGTH] if isinstance(text, str) else ""
+            if not cleaned:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="journal_text_empty",
+                )
+            next_text = cleaned
+
+        next_category = existing.category
+        if category is not UNSET and isinstance(category, str):
+            cand_cat = category.strip().lower()
+            if cand_cat in JOURNAL_CATEGORIES:
+                next_category = cand_cat
+
+        next_ts = existing.timestamp_utc
+        next_run_day = existing.run_day
+        next_phase = existing.phase
+        next_phase_day = existing.phase_day
+        next_temp = existing.canopy_temp_c
+        next_rh = existing.canopy_rh_pct
+        next_vpd = existing.leaf_vpd_kpa
+
+        if timestamp is not UNSET and timestamp is not None:
+            parsed_ts = parse_journal_timestamp(timestamp)
+            if parsed_ts is not None and parsed_ts != existing.timestamp_utc:
+                now_utc = dt_util.utcnow()
+                if is_active:
+                    counters = self.stored_state.counters
+                    validate_timestamp_in_run_bounds(
+                        target_utc=parsed_ts,
+                        lower_utc=counters.run_started_at,
+                        upper_utc=now_utc,
+                    )
+                    next_run_day, next_phase, next_phase_day = resolve_run_context_for_timestamp(
+                        timestamp_utc=parsed_ts,
+                        run_started_at=counters.run_started_at,
+                        phase_history=self.stored_state.current_run_phase_history,
+                        fallback_phase=self.stored_state.active_phase.value,
+                        fallback_phase_started_at=counters.phase_started_at,
+                    )
+                else:
+                    assert arch_run is not None
+                    validate_timestamp_in_run_bounds(
+                        target_utc=parsed_ts,
+                        lower_utc=arch_run.started_at,
+                        upper_utc=arch_run.drying_finished_at or arch_run.finished_at,
+                    )
+                    next_run_day, next_phase, next_phase_day = resolve_run_context_for_timestamp(
+                        timestamp_utc=parsed_ts,
+                        run_started_at=arch_run.started_at,
+                        phase_history=arch_run.phase_history,
+                        fallback_phase=existing.phase,
+                        fallback_phase_started_at=arch_run.started_at,
+                    )
+                next_ts = parsed_ts
+                next_temp, next_rh, next_vpd = await async_backfill_climate_context(
+                    self.hass,
+                    self.entry.entry_id,
+                    parsed_ts,
+                )
+
+        next_snap = existing.snapshot_path
+        if snapshot_path is not UNSET:
+            next_snap = (
+                str(snapshot_path).strip()
+                if isinstance(snapshot_path, str) and snapshot_path.strip()
+                else None
+            )
+
+        updated = replace(
+            existing,
+            timestamp_utc=next_ts,
+            run_day=next_run_day,
+            phase=next_phase,
+            phase_day=next_phase_day,
+            category=next_category,
+            text=next_text,
+            canopy_temp_c=next_temp,
+            canopy_rh_pct=next_rh,
+            leaf_vpd_kpa=next_vpd,
+            snapshot_path=next_snap,
+        )
+
+        async with self._tick_lock:
+            cur_is_active, cur_arch, cur_idx, _ = self._locate_journal_entry(
+                entry_id,
+                run_id=run_id,
+            )
+            if cur_is_active:
+                items = list(self.stored_state.current_run_journal)
+                items[cur_idx] = updated
+                self.stored_state.current_run_journal = sort_and_bound_journal(items)
+                resolved_run_id = self.stored_state.current_run_id
+            else:
+                assert cur_arch is not None
+                items = list(cur_arch.journal)
+                items[cur_idx] = updated
+                self.stored_state.update_archived_run(
+                    replace(cur_arch, journal=tuple(sort_and_bound_journal(items)))
+                )
+                resolved_run_id = cur_arch.run_id
+            await self.store.async_save(self.stored_state)
+
+        self.async_update_listeners()
+        return updated, resolved_run_id
+
+    async def async_delete_journal_entry(
+        self,
+        *,
+        entry_id: str,
+        run_id: str | None = None,
+    ) -> str:
+        """Delete a grow journal entry from an active or archived run."""
+        async with self._tick_lock:
+            is_active, arch_run, idx, _ = self._locate_journal_entry(entry_id, run_id=run_id)
+            if is_active:
+                del self.stored_state.current_run_journal[idx]
+                resolved_run_id = self.stored_state.current_run_id
+            else:
+                assert arch_run is not None
+                items = list(arch_run.journal)
+                del items[idx]
+                self.stored_state.update_archived_run(replace(arch_run, journal=tuple(items)))
+                resolved_run_id = arch_run.run_id
+            await self.store.async_save(self.stored_state)
+
+        self.async_update_listeners()
+        return resolved_run_id
+
+    async def async_delete_snapshot(
+        self,
+        *,
+        file_path: str,
+        run_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Delete a snapshot from run state, unlink journal refs, remove JPEG, and sync timelapse."""
+        clean_path = file_path.strip().lstrip("/") if isinstance(file_path, str) else ""
+        if not clean_path or "\\" in clean_path or ".." in clean_path.split("/"):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="snapshot_not_found",
+                translation_placeholders={"file_path": str(file_path)},
+            )
+
+        gb_name = str(self.entry.data.get(CONF_NAME, self.entry.title or DEFAULT_NAME))
+        req_run = run_id.strip().lower() if isinstance(run_id, str) and run_id.strip() else None
+
+        target_is_active = False
+        target_run_id: str | None = None
+        remaining_paths: list[str] = []
+        existing_tl_path: str | None = None
+        unlinked_count = 0
+
+        async with self._tick_lock:
+            if req_run is None or req_run in ("current", self.stored_state.current_run_id.lower()):
+                kept_snaps = [
+                    s for s in self.stored_state.current_run_snapshots if s.file_path != clean_path
+                ]
+                if len(kept_snaps) != len(self.stored_state.current_run_snapshots):
+                    target_is_active = True
+                    target_run_id = self.stored_state.current_run_id
+                    self.stored_state.current_run_snapshots = kept_snaps
+                    new_journal: list[RunJournalEntry] = []
+                    for j_item in self.stored_state.current_run_journal:
+                        if j_item.snapshot_path == clean_path:
+                            unlinked_count += 1
+                            new_journal.append(replace(j_item, snapshot_path=None))
+                        else:
+                            new_journal.append(j_item)
+                    self.stored_state.current_run_journal = new_journal
+                    remaining_paths = [s.file_path for s in kept_snaps]
+                    existing_tl_path = timelapse_rel_path_for_run(gb_name, target_run_id)
+                elif req_run is not None:
+                    raise ServiceValidationError(
+                        translation_domain=DOMAIN,
+                        translation_key="snapshot_not_found",
+                        translation_placeholders={"file_path": clean_path},
+                    )
+
+            if not target_is_active:
+                arch_candidates: list[LastRunSummary]
+                if req_run is not None:
+                    found_arch = self._find_archived_run(req_run)
+                    if found_arch is None:
+                        raise ServiceValidationError(
+                            translation_domain=DOMAIN,
+                            translation_key="run_not_found",
+                            translation_placeholders={"run_id": run_id or ""},
+                        )
+                    arch_candidates = [found_arch]
+                else:
+                    arch_candidates = list(reversed(self.stored_state.run_history))
+                    if (
+                        self.stored_state.last_run_summary is not None
+                        and self.stored_state.last_run_summary not in arch_candidates
+                    ):
+                        arch_candidates.insert(0, self.stored_state.last_run_summary)
+
+                matched_arch: LastRunSummary | None = None
+                for arch in arch_candidates:
+                    if any(s.file_path == clean_path for s in arch.snapshots):
+                        matched_arch = arch
+                        break
+                if matched_arch is None:
+                    raise ServiceValidationError(
+                        translation_domain=DOMAIN,
+                        translation_key="snapshot_not_found",
+                        translation_placeholders={"file_path": clean_path},
+                    )
+                target_run_id = matched_arch.run_id
+                kept_arch_snaps = tuple(
+                    s for s in matched_arch.snapshots if s.file_path != clean_path
+                )
+                updated_arch_journal: list[RunJournalEntry] = []
+                for j_item in matched_arch.journal:
+                    if j_item.snapshot_path == clean_path:
+                        unlinked_count += 1
+                        updated_arch_journal.append(replace(j_item, snapshot_path=None))
+                    else:
+                        updated_arch_journal.append(j_item)
+                existing_tl_path = matched_arch.timelapse_path or timelapse_rel_path_for_run(
+                    gb_name, target_run_id
+                )
+                remaining_paths = [s.file_path for s in kept_arch_snaps]
+                updated_arch = replace(
+                    matched_arch,
+                    snapshots=kept_arch_snaps,
+                    journal=tuple(updated_arch_journal),
+                    timelapse_path=(
+                        None if len(kept_arch_snaps) < 2 else matched_arch.timelapse_path
+                    ),
+                )
+                self.stored_state.update_archived_run(updated_arch)
+
+            await self.store.async_save(self.stored_state)
+
+        assert target_run_id is not None
+        deleted_file = await async_delete_snapshot_file(self.hass, clean_path)
+
+        final_tl_path: str | None = None
+        if len(remaining_paths) < 2:
+            if existing_tl_path is not None:
+                await async_delete_snapshot_file(self.hass, existing_tl_path)
+            final_tl_path = None
+        elif existing_tl_path is not None and await async_snapshot_file_exists(
+            self.hass, existing_tl_path
+        ):
+            final_tl_path = await async_generate_run_timelapse(
+                self.hass,
+                growbox_name=gb_name,
+                run_id=target_run_id,
+                snapshot_rel_paths=remaining_paths,
+            )
+            if not target_is_active:
+                async with self._tick_lock:
+                    refreshed_arch = self._find_archived_run(target_run_id)
+                    if (
+                        refreshed_arch is not None
+                        and refreshed_arch.timelapse_path != final_tl_path
+                    ):
+                        self.stored_state.update_archived_run(
+                            replace(refreshed_arch, timelapse_path=final_tl_path)
+                        )
+                        await self.store.async_save(self.stored_state)
+
+        self.async_update_listeners()
+        return {
+            "growbox": gb_name,
+            "run_id": target_run_id,
+            "file_path": clean_path,
+            "deleted_file": deleted_file,
+            "unlinked_journal_entries": unlinked_count,
+            "timelapse_path": final_tl_path,
+        }
 
     async def _async_maybe_capture_scheduled_snapshot(
         self,
