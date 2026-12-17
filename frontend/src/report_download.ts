@@ -9,6 +9,12 @@ import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 
 import { extractHaErrorMessage } from "./errors.ts";
 import { defineElementOnce, registerCustomCard } from "./registry.ts";
+import {
+  KC_ALERT_STYLES,
+  KC_SELECT_STYLES,
+  KC_TOKENS,
+} from "./styles/tokens.ts";
+import { showToast } from "./toast.ts";
 import type {
   HomeAssistant,
   PhaseTipPayload,
@@ -226,84 +232,71 @@ export interface ReportDownloadCardConfig {
 }
 
 export class KrautControlReportDownloadCard extends LitElement {
-  static override styles = css`
-    :host {
-      display: block;
-    }
-    ha-card {
-      padding: 12px 14px;
-    }
-    .dl-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 10px;
-    }
-    .dl-title {
-      font-size: 0.92rem;
-      font-weight: 600;
-      color: var(--primary-text-color);
-    }
-    .dl-controls {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-    .dl-select {
-      flex: 1 1 180px;
-      min-height: 36px;
-      padding: 6px 10px;
-      border-radius: 10px;
-      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.35));
-      background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
-      color: var(--primary-text-color);
-      font-size: 0.82rem;
-      font-weight: 500;
-    }
-    .dl-btn-group {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-    .dl-btn {
-      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.35));
-      background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
-      color: var(--primary-text-color);
-      border-radius: 999px;
-      padding: 6px 12px;
-      min-height: 36px;
-      font-size: 0.8rem;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .dl-btn:hover:not(:disabled) {
-      border-color: var(--primary-color, #03a9f4);
-      color: var(--primary-color, #03a9f4);
-    }
-    .dl-btn:disabled {
-      opacity: 0.55;
-      cursor: wait;
-    }
-    .dl-btn:focus-visible,
-    .dl-select:focus-visible {
-      outline: 2px solid var(--primary-color, #03a9f4);
-      outline-offset: 2px;
-    }
-    .dl-status {
-      margin-top: 8px;
-      font-size: 0.78rem;
-      color: var(--secondary-text-color);
-    }
-    .dl-status.is-error {
-      color: var(--error-color, #d9534f);
-    }
-    .dl-status.is-ok {
-      color: var(--success-color, #2e7d32);
-    }
-  `;
+  static override styles = [
+    KC_TOKENS,
+    KC_SELECT_STYLES,
+    KC_ALERT_STYLES,
+    css`
+      ha-card {
+        padding: 14px 16px;
+        color: var(--primary-text-color);
+        background: var(--kc-surface-card);
+      }
+      .dl-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+      .dl-title {
+        font-size: var(--kc-card-title-size, 1rem);
+        font-weight: 600;
+        color: var(--primary-text-color);
+      }
+      .dl-controls {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .dl-select {
+        flex: 1 1 190px;
+      }
+      .dl-btn-group {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .dl-btn {
+        border: 1px solid var(--kc-border-strong);
+        background: var(--kc-surface-subtle);
+        color: var(--primary-text-color);
+        border-radius: var(--kc-radius-pill);
+        padding: 7px 14px;
+        min-height: 40px;
+        font-family: inherit;
+        font-size: var(--kc-font-s);
+        font-weight: 600;
+        cursor: pointer;
+        transition: border-color 0.15s ease, color 0.15s ease;
+      }
+      .dl-btn:hover:not(:disabled) {
+        border-color: var(--primary-color, #03a9f4);
+        color: var(--primary-color, #03a9f4);
+      }
+      .dl-btn:disabled {
+        opacity: 0.55;
+        cursor: wait;
+      }
+      .dl-status {
+        margin-top: 8px;
+        font-size: var(--kc-font-s);
+        color: var(--secondary-text-color);
+      }
+    `,
+  ];
 
   static override properties = {
     _config: { state: true },
@@ -451,8 +444,10 @@ export class KrautControlReportDownloadCard extends LitElement {
         runSelection: this._scope,
         format,
       });
-      this._statusText = t.done.replace("{filename}", res.filename);
-      this._statusKind = "is-ok";
+      const doneMsg = t.done.replace("{filename}", res.filename);
+      this._statusText = "";
+      this._statusKind = "";
+      showToast(doneMsg, { host: this, kind: "success" });
     } catch (err) {
       const message = extractHaErrorMessage(err);
       this._statusText = `${t.error} ${message}`;
@@ -482,7 +477,7 @@ export class KrautControlReportDownloadCard extends LitElement {
         <div class="dl-controls">
           <select
             id="sel-report-scope"
-            class="dl-select"
+            class="dl-select kc-select"
             aria-label=${t.scope_label}
             ?disabled=${disabled}
             .value=${this._scope}
@@ -528,11 +523,24 @@ export class KrautControlReportDownloadCard extends LitElement {
             </button>
           </div>
         </div>
-        ${this._statusText
-          ? html`<div class="dl-status ${this._statusKind}" role="status">
-              ${this._statusText}
+        ${this._statusText && this._statusKind === "is-error"
+          ? html`<div class="kc-alert is-error" role="alert">
+              <span>${this._statusText}</span>
+              <button
+                type="button"
+                class="kc-alert-dismiss"
+                aria-label="Dismiss"
+                @click=${() => {
+                  this._statusText = "";
+                  this._statusKind = "";
+                }}
+              >
+                ✕
+              </button>
             </div>`
-          : nothing}
+          : this._statusText
+            ? html`<div class="dl-status" role="status">${this._statusText}</div>`
+            : nothing}
       </ha-card>
     `;
   }

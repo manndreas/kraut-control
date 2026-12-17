@@ -1610,7 +1610,7 @@ async def test_honest_dli_dimmer_gating_friendly_overrides_and_fault_summary(
         await hass.async_block_till_done()
         st = _require_state(hass, "sensor.ap2_tent_controller_status")
         assert st.state == "out_of_range"
-        assert st.attributes["status_reason"] == "zu trocken (kein aktiver Befeuchter)"
+        assert st.attributes["status_reason"] == "Zu trocken · kein Befeuchter aktiv"
 
         # 3) Manual override reports human-readable friendly_name alongside raw entity_id
         from custom_components.kraut_control.identifiers import friendly_entity_name

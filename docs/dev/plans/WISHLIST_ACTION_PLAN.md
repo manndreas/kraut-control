@@ -25,15 +25,15 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 
 | ID | Bereich | Thema | Aufwand | Risiko | Nutzen | Paket | Umgesetzt |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **W-01** | Cockpit | 2. Zeile im Regler-Status wird abgeschnitten | `S` | `Niedrig` | `Hoch` | `P2` | Nein |
+| **W-01** | Cockpit | 2. Zeile im Regler-Status wird abgeschnitten | `S` | `Niedrig` | `Hoch` | `P2` | Ja |
 | **W-02** | Cockpit / Engine | Falschmeldung „keine aktive Heizung / kein aktiver Befeuchter“ trotz aktivem Lung Room | `M` | `Mittel` | `Hoch` | `P1b` | Ja |
 | **W-03** | Cockpit | Redundanter Growbox-Name vor „Cockpit“ | `XS` | `Niedrig` | `Mittel` | `P3` | Nein |
 | **W-04** | Luftstrom & Klima | Abluft und Umluft sauber gruppieren & Labels kürzen | `S` | `Niedrig` | `Mittel` | `P3` | Nein |
 | **W-05** | Blätterdach & VPD | Nutzen von Taupunkt vs. Taupunktabstand (Spread) | `XS` | `Niedrig` | `Mittel` | `P3` | Nein |
 | **W-06** | Blätterdach & VPD | Echte Temp-/rF-/VPD-Graphen (1 Tab-Card mit Live-Pills & Idealbereich) | `L` | `Mittel` | `Hoch` | `P5` | Nein |
-| **W-07** | Beleuchtung / Guide | „Pre-Dark-Purge“ erklären, Tooltips + Glossar-Suche & Ausbau | `M` | `Niedrig` | `Hoch` | `P2` / `P7` | Nein |
-| **W-08** | Beleuchtung | Sonnenauf-/untergang als Farbverlauf im Balken | `XS` | `Niedrig` | `Mittel` | `P2` | Teilweise |
-| **W-09** | Beleuchtung | Zu kleine Fonts im 24h-Lichtzyklus-SVG & Chips | `S` | `Niedrig` | `Hoch` | `P2` | Nein |
+| **W-07** | Beleuchtung / Guide | „Pre-Dark-Purge“ erklären, Tooltips + Glossar-Suche & Ausbau | `M` | `Niedrig` | `Hoch` | `P2` / `P7` | Teilweise (`P2` erledigt) |
+| **W-08** | Beleuchtung | Sonnenauf-/untergang als Farbverlauf im Balken | `XS` | `Niedrig` | `Mittel` | `P2` | Ja |
+| **W-09** | Beleuchtung | Zu kleine Fonts im 24h-Lichtzyklus-SVG & Chips | `S` | `Niedrig` | `Hoch` | `P2` | Ja |
 | **W-10** | Geregelte Geräte | Keine Auto-Aktualisierung (v. a. Wattzahl) ohne F5 | `S` | `Niedrig` | `Hoch` | `P1a` | Ja |
 | **W-11** | Geregelte Geräte | Pause-Button nur als Icon (ohne Text) | `XS` | `Niedrig` | `Mittel` | `P4` | Nein |
 | **W-12** | Geregelte Geräte | Geräte gleicher Funktion gruppieren (z. B. Umluft) | `M` | `Niedrig` | `Mittel` | `P4` | Nein |
@@ -43,7 +43,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-16** | Geregelte Geräte | Button „Alle Pausen aufheben“ neben „X pausiert“ | `S` | `Niedrig` | `Mittel` | `P4` | Nein |
 | **W-17** | Geregelte Geräte | Bewertung: „Alles pausieren“-Button nötig? | `XS` | `Niedrig` | `Niedrig` | `—` | Entschieden (Nein) |
 | **W-18** | Geregelte Geräte | Meltem zeigt nur Zuluft, nicht Abluft | `S` | `Niedrig` | `Hoch` | `P4` | Nein |
-| **W-19** | Geregelte Geräte / Global | Trennstriche statt verschachtelter Box-in-Box-Cards | `S` | `Niedrig` | `Hoch` | `P2` / `P4` | Nein |
+| **W-19** | Geregelte Geräte / Global | Trennstriche statt verschachtelter Box-in-Box-Cards | `S` | `Niedrig` | `Hoch` | `P2` / `P4` | Teilweise (`P2` erledigt) |
 | **W-20** | Geregelte Geräte | Bestehende Haltezeit / Pause verlängern können | `S` | `Niedrig` | `Mittel` | `P4` | Nein |
 | **W-21** | Tagebuch & Timeline | Breiteres 2–3-Spalten-Layout (im Subview) | `M` | `Niedrig` | `Hoch` | `P3` / `P6b` | Nein |
 | **W-22** | Tagebuch & Timeline | Notizen bearbeiten, löschen & rückwirkend für vergangene Tage anlegen | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Nein |
@@ -58,7 +58,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-31** | Tagebuch / Kamera | 4×/Tag Snapshots + Speicheranalyse (kein Stündlich nötig) | `S` | `Niedrig` | `Mittel` | `P6a` | Nein |
 | **W-32** | Durchgang & Energie | Separate Energie-Kachel / Strukturierung | `S` | `Niedrig` | `Mittel` | `P3` | Nein |
 | **W-33** | Durchgang & Energie | Stromkosten-Hochrechnung für den gesamten Grow | `S` | `Niedrig` | `Mittel` | `P3` | Nein |
-| **W-34** | Kraut-Guide | Schriftgrößen überall prüfen und anheben | `S` | `Niedrig` | `Hoch` | `P2` / `P7` | Nein |
+| **W-34** | Kraut-Guide | Schriftgrößen überall prüfen und anheben | `S` | `Niedrig` | `Hoch` | `P2` / `P7` | Teilweise (`P2` erledigt) |
 | **W-35** | Kraut-Guide | Rechner einzeln umschaltbar statt 2×2-Wand | `S` | `Niedrig` | `Hoch` | `P7` | Nein |
 | **W-36** | Kraut-Guide | AI Grow Check als eigener Tab / Pill | `S` | `Niedrig` | `Hoch` | `P7` | Nein |
 | **W-37** | Kraut-Guide | Box „Live in Growbox“ oben in Zielwerte entfernen/verschlanken | `S` | `Niedrig` | `Mittel` | `P7` | Nein |
@@ -70,11 +70,11 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-43** | Kraut-Guide | Glossar einspaltig, alphabetisch sortiert & Suche normalisiert | `S` | `Niedrig` | `Hoch` | `P7` | Nein |
 | **W-44** | AI Grow Check | Fehler `[object Object]` + Live-Ursache `max output tokens reached` | `S` | `Niedrig` | `Hoch` | `P1a` | Ja |
 | **W-45** | Alle Dashboards | Unabhängiges UX-Audit aller Dashboards & Karten | `—` | `—` | `Hoch` | `P2`–`P7` | Analysiert (s. Abschnitt 3) |
-| **W-46** | Alle Dashboards | Systemweites Typografie-Audit & Mindest-Schriftgrößen | `S` | `Niedrig` | `Hoch` | `P2` | Nein |
-| **W-47** | Alle Dashboards | `<select>`-Boxen einheitlich und ausreichend hoch stylen | `S` | `Niedrig` | `Hoch` | `P2` | Nein |
+| **W-46** | Alle Dashboards | Systemweites Typografie-Audit & Mindest-Schriftgrößen | `S` | `Niedrig` | `Hoch` | `P2` | Ja |
+| **W-47** | Alle Dashboards | `<select>`-Boxen einheitlich und ausreichend hoch stylen | `S` | `Niedrig` | `Hoch` | `P2` | Ja |
 | **W-48** | Alle Dashboards | Doppelte Informationen systemweit eliminieren | `M` | `Niedrig` | `Hoch` | `P3` | Nein |
 | **W-49** | Alle Dashboards | „Grow-Bericht herunterladen“ zentral ins Tagebuch verlagern | `S` | `Niedrig` | `Mittel` | `P3` / `P6b` | Nein |
-| **W-50** | Alle Dashboards | „Heruntergeladen“-Meldung als Snackbar/Toast statt inline | `S` | `Niedrig` | `Mittel` | `P2` | Nein |
+| **W-50** | Alle Dashboards | „Heruntergeladen“-Meldung als Snackbar/Toast statt inline | `S` | `Niedrig` | `Mittel` | `P2` | Ja |
 | **W-51** | Alle Dashboards | Overcrowded Dashboards per Subviews pro Zelt lösen | `M` | `Niedrig` | `Hoch` | `P3` | Nein |
 | **W-52** | Funktional / Hardware | AC Infinity Umluftventilatoren: `ON`-Modus, Live-Bindung & Cloud-Timeouts | `M` | `Mittel` | `Hoch` | `P1b` | Ja |
 | **W-53** | Funktional / Konsole | Browser-Konsole: `probe` (restricted port) & `401` bei Snapshot-JPEGs | `S` | `Niedrig` | `Hoch` | `P1a` | Ja |
@@ -925,14 +925,14 @@ Die Pakete sind so geschnitten, dass jedes Paket einen **eigenen, kompakt review
 
 **Ziel:** Einheitliche, gut lesbare UI-Basis für alle bestehenden und kommenden Custom Cards schaffen.
 
-- [ ] **W-46 / W-34:** Gemeinsames `frontend/src/styles/tokens.ts` ausgerichtet an den **HA-nativen Schriftgrößen** (`--ha-font-size-s/m/l/xl`, `--ha-card-header-font-size`), konsistente Radien, Trennstrich-Listen nach **W-19**, Focus-Rings.
-- [ ] **W-47:** Einheitliches `.kc-select`-Styling (`appearance: none`, `40 px` Höhe, Custom-Chevron) für alle Dropdowns (Journal, Report, Field Guide).
-- [ ] **W-50:** Zentrale Toast-/Snackbar-Helper (`hass-notification` Event + Fallback) für Download-, Speicher- und Snapshot-Rückmeldungen.
-- [ ] **W-07 (Teil 1):** Leichtgewichtige, Shadow-DOM-lokale Tooltip-Komponente (`aria-describedby`, Desktop Hover/Focus + Mobile Tap `?` mit `Escape`-/Outside-Tap-Dismiss) + einheitliche Schreibweise `Pre-Dark Purge`.
-- [ ] **W-08 / W-09:** `light-cycle-card.ts` Typografie überarbeiten (HTML-Achsenlabels statt mitschrumpen-der SVG-Texte, größere Chips, klarere Rampen-Darstellung mit Tooltip).
-- [ ] **W-01:** Neue schlanke `custom:kraut-control-status-card` für den Regler-Status im Cockpit (2-zeiliger Umbruch ohne Abschneiden, farbiger Status-Akzent, direkter „Fortsetzen“-Button bei Hold/Pause) + prägnantere `status_reason`-Strings (`de` & `en`).
+- [x] **W-46 / W-34:** Gemeinsames `frontend/src/styles/tokens.ts` ausgerichtet an den **HA-nativen Schriftgrößen** (`--ha-font-size-s/m/l/xl`, `--ha-card-header-font-size`), konsistente Radien, Trennstrich-Listen nach **W-19**, Focus-Rings.
+- [x] **W-47:** Einheitliches `.kc-select`-Styling (`appearance: none`, `40 px` Höhe, Custom-Chevron) für alle Dropdowns (Journal, Report, Field Guide).
+- [x] **W-50:** Zentrale Toast-/Snackbar-Helper (`hass-notification` Event + Fallback) für Download-, Speicher- und Snapshot-Rückmeldungen.
+- [x] **W-07 (Teil 1):** Leichtgewichtige, Shadow-DOM-lokale Tooltip-Komponente (`aria-describedby`, Desktop Hover/Focus + Mobile Tap `?` mit `Escape`-/Outside-Tap-Dismiss) + einheitliche Schreibweise `Pre-Dark Purge`.
+- [x] **W-08 / W-09:** `light-cycle-card.ts` Typografie überarbeiten (HTML-Achsenlabels statt mitschrumpen-der SVG-Texte, größere Chips, klarere Rampen-Darstellung mit Tooltip).
+- [x] **W-01:** Neue schlanke `custom:kraut-control-status-card` für den Regler-Status im Cockpit (2-zeiliger Umbruch ohne Abschneiden, farbiger Status-Akzent, direkter „Fortsetzen“-Button bei Hold/Pause) + prägnantere `status_reason`-Strings (`de` & `en`).
 
-- **Geschätzter Gesamtaufwand `P2`:** `M` · **Risiko:** `Niedrig` · **Nutzen:** `Hoch` · **Status:** `Offen`
+- **Geschätzter Gesamtaufwand `P2`:** `M` · **Risiko:** `Niedrig` · **Nutzen:** `Hoch` · **Status:** `Umgesetzt`
 
 ---
 

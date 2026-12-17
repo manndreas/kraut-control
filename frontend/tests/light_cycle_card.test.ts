@@ -12,6 +12,7 @@ const {
   splitWindowSegments,
   computeLightCycleGeometry,
   formatCountdownMinutes,
+  formatRampWindows,
   computeLiveLocalMinutes,
   computeMinutesUntilTransition,
 } = await import("../src/cards/light-cycle-card.ts");
@@ -53,6 +54,7 @@ test("light cycle pure geometry handles normal, overnight wrap, 0/24, 24/0, and 
   assert.equal(geom.sunsetSegments.length, 1);
   assert.equal(geom.purgeSegments.length, 1);
   assert.equal(geom.quietSegments.length, 2);
+  assert.equal(formatRampWindows(geom), "20:00–20:20 · 07:40–08:00");
 
   const darkGeom = computeLightCycleGeometry({
     found: true,
@@ -156,7 +158,7 @@ test("Lit Light Cycle card hydrates via WS and renders 24h SVG, flowering guard,
         in_duration: "in {duration}",
         flowering_guard: "Blüte-Dunkelphasen-Schutz",
         ramp_label: "Sonnenauf-/untergangs-Rampe",
-        purge_label: "Pre-Dark-Purge",
+        purge_label: "Pre-Dark Purge",
         quiet_hours_label: "Nachtruhe",
         continuous_dark: "Dauerhaft dunkel (0/24) — kein Schaltzeitpunkt",
       },
@@ -203,7 +205,24 @@ test("Lit Light Cycle card hydrates via WS and renders 24h SVG, flowering guard,
   await settle(el);
 
   const root = el.shadowRoot!;
-  assert.ok(root.querySelector("svg.lc-svg"));
+  const svgEl = root.querySelector("svg.lc-svg");
+  assert.ok(svgEl);
+  // W-09: Hour labels and live clock render as crisp HTML (not shrunken SVG <text>)
+  assert.equal(svgEl.querySelectorAll("text").length, 0);
+  const axisRow = root.querySelector(".lc-axis-row");
+  assert.ok(axisRow);
+  assert.ok(axisRow.textContent!.includes("00:00"));
+  assert.ok(axisRow.textContent!.includes("12:00"));
+  assert.ok(axisRow.textContent!.includes("24:00"));
+  const nowBadge = root.querySelector(".lc-now-lbl");
+  assert.ok(nowBadge?.textContent?.includes("15:48"));
+  // W-08: Ramp overlay enforces minimum visual width (>= 18) for 20-min ramps
+  const sunriseRect = svgEl.querySelector('rect[fill="url(#lc-sunrise-grad)"]');
+  assert.ok(sunriseRect);
+  assert.ok(Number(sunriseRect.getAttribute("width")) >= 18);
+  // W-07: Pre-Dark Purge unified spelling + tooltips on technical chips
+  assert.ok(root.textContent!.includes("Pre-Dark Purge"));
+  assert.ok(root.querySelectorAll("kc-tooltip").length >= 4);
   assert.ok(root.textContent!.includes("Dunkelphase geschützt (12/12)"));
   assert.ok(root.textContent!.includes("Licht an um 20:00"));
   assert.ok(root.textContent!.includes("4 h 12 min"));

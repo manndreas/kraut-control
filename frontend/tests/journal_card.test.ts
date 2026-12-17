@@ -13,6 +13,7 @@ const {
   formatClimateContext,
   formatJournalTimestamp,
 } = await import("../src/cards/journal-card.ts");
+const { dismissFallbackToast } = await import("../src/toast.ts");
 
 function makeJournalPayload(
   overrides: Partial<JournalPayload> = {},
@@ -304,23 +305,35 @@ test("Lit Journal card submits quick-add notes, hydrates signed photos, filters 
   textarea.dispatchEvent(new Event("input"));
   await settle(card);
 
-  const form = root.querySelector("form.jr-composer") as HTMLFormElement;
-  form.dispatchEvent(new Event("submit", { cancelable: true }));
-  await settle(card);
+  const toasts: string[] = [];
+  const onToast = (ev: Event): void => {
+    toasts.push((ev as CustomEvent<{ message: string }>).detail.message);
+  };
+  window.addEventListener("hass-notification", onToast);
+  try {
+    const form = root.querySelector("form.jr-composer") as HTMLFormElement;
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    await settle(card);
 
-  const addCall = wsCalls.find(
-    (c) => c.type === "call_service" && c.service === "add_journal_entry",
-  );
-  assert.ok(addCall);
-  const svcData = addCall.service_data as Record<string, unknown>;
-  assert.equal(svcData.category, "training");
-  assert.equal(svcData.text, "LST branch spread");
-  assert.equal(svcData.attach_snapshot, true);
-  assert.ok(
-    (root.querySelector(".jr-feedback")?.textContent || "").includes(
-      "Journal entry & photo saved.",
-    ),
-  );
+    const addCall = wsCalls.find(
+      (c) => c.type === "call_service" && c.service === "add_journal_entry",
+    );
+    assert.ok(addCall);
+    const svcData = addCall.service_data as Record<string, unknown>;
+    assert.equal(svcData.category, "training");
+    assert.equal(svcData.text, "LST branch spread");
+    assert.equal(svcData.attach_snapshot, true);
+    // W-50: Save confirmation dispatches native HA snackbar toast instead of staying inline
+    assert.ok(toasts.some((m) => m.includes("Journal entry & photo saved.")));
+    assert.equal(root.querySelector(".jr-feedback"), null);
+  } finally {
+    window.removeEventListener("hass-notification", onToast);
+    dismissFallbackToast();
+  }
+
+  // W-47: Run selector uses shared .kc-select styling
+  const runSel = root.querySelector("#jr-run-select");
+  assert.ok(runSel?.classList.contains("kc-select"));
 
   // Open photo lightbox & close it
   (root.querySelector('button[data-snap-idx="0"]') as HTMLButtonElement).click();

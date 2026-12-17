@@ -15,6 +15,13 @@ import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 import { extractHaErrorMessage } from "../errors.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
 import { downloadGrowReport } from "../report_download.ts";
+import {
+  KC_ALERT_STYLES,
+  KC_DIVIDER_LIST_STYLES,
+  KC_SELECT_STYLES,
+  KC_TOKENS,
+} from "../styles/tokens.ts";
+import { showToast } from "../toast.ts";
 import type {
   HomeAssistant,
   JournalPayload,
@@ -98,14 +105,16 @@ export function formatClimateContext(item: {
 }
 
 export class KrautControlJournalCard extends LitElement {
-  static override styles = css`
-    :host {
-      display: block;
-    }
+  static override styles = [
+    KC_TOKENS,
+    KC_SELECT_STYLES,
+    KC_DIVIDER_LIST_STYLES,
+    KC_ALERT_STYLES,
+    css`
     ha-card {
-      padding: 12px 14px;
+      padding: 14px 16px;
       color: var(--primary-text-color);
-      background: var(--ha-card-background, var(--card-background-color, #fff));
+      background: var(--kc-surface-card);
     }
     .jr-header {
       display: flex;
@@ -114,11 +123,11 @@ export class KrautControlJournalCard extends LitElement {
       flex-wrap: wrap;
       gap: 8px;
       margin-bottom: 10px;
-      padding-bottom: 6px;
-      border-bottom: 1px solid var(--divider-color, rgba(127, 127, 127, 0.22));
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--kc-divider);
     }
     .jr-title {
-      font-size: 0.95rem;
+      font-size: var(--kc-card-title-size, 1rem);
       font-weight: 600;
       display: inline-flex;
       align-items: center;
@@ -134,13 +143,6 @@ export class KrautControlJournalCard extends LitElement {
     }
     .jr-select {
       flex: 1 1 210px;
-      min-height: 36px;
-      padding: 6px 10px;
-      border-radius: 10px;
-      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.35));
-      background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
-      color: var(--primary-text-color);
-      font-size: 0.82rem;
       font-weight: 600;
     }
     .jr-dl-group {
@@ -150,13 +152,14 @@ export class KrautControlJournalCard extends LitElement {
       gap: 4px;
     }
     .jr-chip-btn {
-      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.35));
-      background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
+      border: 1px solid var(--kc-border-strong);
+      background: var(--kc-surface-subtle);
       color: var(--primary-text-color);
-      border-radius: 999px;
-      padding: 5px 10px;
-      min-height: 30px;
-      font-size: 0.74rem;
+      border-radius: var(--kc-radius-pill);
+      padding: 5px 11px;
+      min-height: 32px;
+      font-family: inherit;
+      font-size: var(--kc-font-xs);
       font-weight: 600;
       cursor: pointer;
       display: inline-flex;
@@ -186,13 +189,13 @@ export class KrautControlJournalCard extends LitElement {
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      padding: 3px 8px;
-      border-radius: 999px;
-      font-size: 0.73rem;
+      padding: 3px 9px;
+      border-radius: var(--kc-radius-pill);
+      font-size: var(--kc-font-xs);
       font-weight: 600;
-      background: var(--secondary-background-color, rgba(127, 127, 127, 0.1));
+      background: var(--kc-surface-subtle);
       color: var(--secondary-text-color);
-      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.22));
+      border: 1px solid var(--kc-divider);
     }
     .jr-kpi.is-active-run {
       color: var(--success-color, #2e7d32);
@@ -201,9 +204,9 @@ export class KrautControlJournalCard extends LitElement {
     }
     .jr-composer {
       padding: 10px;
-      border-radius: 10px;
-      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.25));
-      background: var(--secondary-background-color, rgba(127, 127, 127, 0.05));
+      border-radius: var(--kc-radius-m);
+      border: 1px solid var(--kc-divider);
+      background: var(--kc-surface-subtle);
       margin-bottom: 12px;
       display: flex;
       flex-direction: column;
@@ -215,12 +218,13 @@ export class KrautControlJournalCard extends LitElement {
       gap: 5px;
     }
     .jr-cat-pill {
-      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.3));
-      background: var(--ha-card-background, var(--card-background-color, #fff));
+      border: 1px solid var(--kc-border-strong);
+      background: var(--kc-surface-card);
       color: var(--secondary-text-color);
-      border-radius: 999px;
-      padding: 4px 9px;
-      font-size: 0.74rem;
+      border-radius: var(--kc-radius-pill);
+      padding: 4px 10px;
+      font-family: inherit;
+      font-size: var(--kc-font-xs);
       font-weight: 600;
       cursor: pointer;
       display: inline-flex;
@@ -397,16 +401,22 @@ export class KrautControlJournalCard extends LitElement {
     .jr-timeline {
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 0;
       position: relative;
     }
     .jr-item {
       display: flex;
       gap: 10px;
-      padding: 8px 10px;
-      border-radius: 10px;
-      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.22));
-      background: var(--secondary-background-color, rgba(127, 127, 127, 0.05));
+      padding: 10px 8px 10px 11px;
+      border-top: 1px solid var(--kc-divider);
+      background: transparent;
+      transition: background-color 0.15s ease;
+    }
+    .jr-item:first-child {
+      border-top: none;
+    }
+    .jr-item:hover {
+      background: var(--kc-hover-bg);
     }
     .jr-item.is-phase {
       border-left: 3px solid var(--success-color, #43a047);
@@ -430,30 +440,30 @@ export class KrautControlJournalCard extends LitElement {
       align-items: center;
       justify-content: space-between;
       gap: 6px;
-      font-size: 0.74rem;
+      font-size: var(--kc-font-xs);
       color: var(--secondary-text-color);
     }
     .jr-badge {
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      padding: 2px 7px;
-      border-radius: 999px;
-      font-size: 0.7rem;
+      padding: 2px 8px;
+      border-radius: var(--kc-radius-pill);
+      font-size: var(--kc-font-xs);
       font-weight: 600;
-      background: var(--ha-card-background, rgba(127, 127, 127, 0.12));
-      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.25));
+      background: var(--kc-surface-subtle);
+      border: 1px solid var(--kc-divider);
       color: var(--primary-text-color);
     }
     .jr-item-text {
-      font-size: 0.84rem;
-      line-height: 1.42;
+      font-size: var(--kc-font-m);
+      line-height: var(--kc-lh-normal);
       color: var(--primary-text-color);
       white-space: pre-wrap;
       word-break: break-word;
     }
     .jr-climate-line {
-      font-size: 0.73rem;
+      font-size: var(--kc-font-xs);
       color: var(--secondary-text-color);
     }
     .jr-inline-photo {
@@ -541,10 +551,11 @@ export class KrautControlJournalCard extends LitElement {
     button:focus-visible,
     select:focus-visible,
     textarea:focus-visible {
-      outline: 2px solid var(--primary-color, #03a9f4);
+      outline: var(--kc-focus-ring);
       outline-offset: 2px;
     }
-  `;
+  `,
+  ];
 
   static override properties = {
     _config: { state: true },
@@ -1092,21 +1103,29 @@ export class KrautControlJournalCard extends LitElement {
       this._photoMode = "none";
 
       if (snapStatus === "dark_period_flowering_guard") {
-        this._feedbackText =
+        const warnMsg =
           L.saved_photo_blocked_flower ||
           "Entry saved — live photo blocked during flowering dark period.";
+        this._feedbackText = warnMsg;
         this._feedbackKind = "is-warn";
+        showToast(warnMsg, { host: this, kind: "warning", durationMs: 5500 });
       } else if (snapStatus === "dark_period_guard") {
-        this._feedbackText =
+        const warnMsg =
           L.saved_photo_blocked_dark ||
           "Entry saved — live photo skipped during lights-off.";
+        this._feedbackText = warnMsg;
         this._feedbackKind = "is-warn";
+        showToast(warnMsg, { host: this, kind: "warning", durationMs: 5500 });
       } else if (snapStatus === "captured") {
-        this._feedbackText = L.saved_with_photo || "Entry & photo saved.";
-        this._feedbackKind = "is-ok";
+        const okMsg = L.saved_with_photo || "Entry & photo saved.";
+        this._feedbackText = "";
+        this._feedbackKind = "";
+        showToast(okMsg, { host: this, kind: "success" });
       } else {
-        this._feedbackText = L.saved_ok || "Entry saved.";
-        this._feedbackKind = "is-ok";
+        const okMsg = L.saved_ok || "Entry saved.";
+        this._feedbackText = "";
+        this._feedbackKind = "";
+        showToast(okMsg, { host: this, kind: "success" });
       }
 
       await this._loadJournal(payload?.runs?.[0]?.run_id || null, true);
@@ -1137,11 +1156,13 @@ export class KrautControlJournalCard extends LitElement {
         runSelection: scope,
         format,
       });
-      this._feedbackText = (L.downloaded || "Downloaded {filename}").replace(
+      const doneMsg = (L.downloaded || "Downloaded {filename}").replace(
         "{filename}",
         res.filename,
       );
-      this._feedbackKind = "is-ok";
+      this._feedbackText = "";
+      this._feedbackKind = "";
+      showToast(doneMsg, { host: this, kind: "success" });
     } catch (err) {
       const msg = extractHaErrorMessage(err);
       this._feedbackText = `${L.download_error || "Download failed:"} ${msg}`;
@@ -1625,7 +1646,7 @@ export class KrautControlJournalCard extends LitElement {
 
         <div class="jr-toolbar">
           <select
-            class="jr-select"
+            class="jr-select kc-select"
             id="jr-run-select"
             aria-label=${L.run_switcher_label || "Select grow run"}
             .value=${run.run_id}
@@ -1691,11 +1712,30 @@ export class KrautControlJournalCard extends LitElement {
 
         ${run.status === "active" ? this._renderComposer(payload, L) : nothing}
 
-        ${this._feedbackText
-          ? html`<div class="jr-feedback ${this._feedbackKind}" role="status">
-              ${this._feedbackText}
+        ${this._feedbackText &&
+        (this._feedbackKind === "is-error" || this._feedbackKind === "is-warn")
+          ? html`<div
+              class="jr-feedback kc-alert ${this._feedbackKind}"
+              role=${this._feedbackKind === "is-error" ? "alert" : "status"}
+            >
+              <span>${this._feedbackText}</span>
+              <button
+                type="button"
+                class="kc-alert-dismiss"
+                aria-label="Dismiss"
+                @click=${() => {
+                  this._feedbackText = "";
+                  this._feedbackKind = "";
+                }}
+              >
+                ✕
+              </button>
             </div>`
-          : nothing}
+          : this._feedbackText
+            ? html`<div class="jr-feedback ${this._feedbackKind}" role="status">
+                ${this._feedbackText}
+              </div>`
+            : nothing}
 
         ${run.notes
           ? html`<div class="jr-run-notes">

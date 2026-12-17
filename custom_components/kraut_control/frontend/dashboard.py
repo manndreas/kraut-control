@@ -1196,68 +1196,22 @@ def _build_camera_card(
     }
 
 
-_STATUS_TILE_VARIANTS: tuple[tuple[str, str | list[str], list[str] | None], ...] = (
-    ("green", ControllerStatus.OPTIMAL.value, ["state", "status_reason"]),
-    (
-        "blue",
-        [
-            ControllerStatus.COOLING_PASSIVE.value,
-            ControllerStatus.COOLING_ACTIVE.value,
-            ControllerStatus.HEATING.value,
-            ControllerStatus.HUMIDIFYING.value,
-            ControllerStatus.DEHUMIDIFYING.value,
-            ControllerStatus.PRE_DARK_PURGE.value,
-        ],
-        ["state", "status_reason"],
-    ),
-    (
-        "amber",
-        [
-            ControllerStatus.OUT_OF_RANGE.value,
-            ControllerStatus.PAUSED_DOOR_OPEN.value,
-            ControllerStatus.PAUSED_WINDOW_OPEN.value,
-            ControllerStatus.PAUSED_MAINTENANCE.value,
-            ControllerStatus.INSPECTION_LIGHT.value,
-        ],
-        ["state", "status_reason"],
-    ),
-    ("orange", ControllerStatus.MANUAL_OVERRIDE.value, ["state", "manual_override_names"]),
-    (
-        "red",
-        [
-            ControllerStatus.EMERGENCY_LEAK_LOCKOUT.value,
-            ControllerStatus.EMERGENCY_THERMAL_CUTOFF.value,
-            ControllerStatus.FAULT_EMPTY_TANK.value,
-        ],
-        ["state", "status_reason"],
-    ),
-    ("cyan", ControllerStatus.ADVISOR_OBSERVING.value, ["state", "advisor_recommendation"]),
-    ("grey", [ControllerStatus.STANDBY.value, "unknown", "unavailable"], None),
-)
-
-
 def _build_status_tiles(
     entity_reg: er.EntityRegistry,
     entry_id: str,
 ) -> list[dict[str, Any]]:
-    """Build live-reactive visibility-gated status tiles so color & subtitle never freeze."""
+    """Build the multi-line reactive controller status card (W-01)."""
     status_eid = _lookup_entity_id(entity_reg, entry_id, "status")
     if status_eid is None:
         return []
-    cards: list[dict[str, Any]] = []
-    for color, state_match, state_content in _STATUS_TILE_VARIANTS:
-        cards.extend(
-            _tile_if_present(
-                entity_reg,
-                entry_id,
-                "status",
-                color=color,
-                columns="full",
-                state_content=state_content,
-                visibility=[{"condition": "state", "entity": status_eid, "state": state_match}],
-            )
-        )
-    return cards
+    card: dict[str, Any] = {
+        "type": "custom:kraut-control-status-card",
+        "entity": status_eid,
+        "grid_options": {"columns": "full", "rows": "auto"},
+    }
+    if (resume_eid := _lookup_entity_id(entity_reg, entry_id, "resume_autopilot")) is not None:
+        card["resume_entity"] = resume_eid
+    return [card]
 
 
 def _build_tent_alert_tiles(
@@ -1724,40 +1678,6 @@ def _build_cockpit_section(
                 ],
             )
         )
-
-    status_eid = _lookup_entity_id(entity_reg, entry.entry_id, "status")
-    resume_conditions: list[dict[str, Any]] = []
-    if status_eid is not None:
-        resume_conditions.extend(
-            {"condition": "state", "entity": status_eid, "state": st}
-            for st in (
-                "paused_maintenance",
-                "paused_door_open",
-                "manual_override",
-                "inspection_light",
-            )
-        )
-    if hold_end_eid is not None:
-        resume_conditions.append(
-            {
-                "condition": "state",
-                "entity": hold_end_eid,
-                "state_not": ["unknown", "unavailable"],
-            }
-        )
-    resume_vis = (
-        [{"condition": "or", "conditions": resume_conditions}] if resume_conditions else None
-    )
-    control_cards.extend(
-        _button_tile_if_present(
-            entity_reg,
-            entry.entry_id,
-            "resume_autopilot",
-            color="amber",
-            columns="full",
-            visibility=resume_vis,
-        )
-    )
     # 3-up Live Vitals immediately above the fold on mobile & desktop
     for vkey, vlabel in (
         ("canopy_temperature", "tile_temp"),

@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Multi-Line Controller Status Card (`custom:kraut-control-status-card`):**
+  Replaced the single-line truncated status tile in the Cockpit and Overview
+  with a sleek custom status card featuring wrapping multi-line status reasons,
+  a colored status accent bar, `P0`–`P4` priority tooltips, paused-device
+  badges, and an inline **Resume Autopilot** button during pauses or holds.
+- **Shared Frontend Design System, Tooltips & Native HA Snackbars:** Added
+  shared HA-aligned typography/select/divider-list CSS tokens (`tokens.ts`), a
+  Shadow-DOM-local accessible `<kc-tooltip>` component (hover, focus, and mobile
+  tap with Escape/outside dismiss), and a native `hass-notification` snackbar
+  helper (with auto-dismissing non-HA fallback) for report download, journal
+  save, and resume confirmations.
+
+### Changed
+
+- **24-Hour Light Cycle Readability & Ramps:** Replaced shrunken SVG axis and
+  clock labels with crisp HTML labels, raised chip and countdown font sizes to
+  the shared HA-native scale, enforced a minimum visual width with clearer
+  sunrise/sunset gradients and window tooltips, and unified `Pre-Dark Purge`
+  spelling across English and German locales.
+- **Unified `<select>` Controls, Divider Lists & Concise Status Reasons:**
+  Styled all dropdowns across the Grow Journal, Report Download, and Field Guide
+  cards with consistent `40 px` touch-friendly `.kc-select` controls, replaced
+  nested box-in-box timeline/device borders with subtle divider lists, and
+  tightened verbose `status_reason` strings in English and German.
+
 ### Fixed
 
 - **Grow Journal Photos & Auth Hygiene:** Switched authenticated snapshot

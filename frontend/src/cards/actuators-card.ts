@@ -13,6 +13,7 @@ import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 
 import { extractHaErrorMessage } from "../errors.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
+import { KC_DIVIDER_LIST_STYLES, KC_TOKENS } from "../styles/tokens.ts";
 import type {
   ActuatorOverviewDevice,
   ActuatorOverviewPayload,
@@ -81,14 +82,14 @@ export function quantizePowerState(rawState: string | undefined): string {
 }
 
 export class KrautControlActuatorsCard extends LitElement {
-  static override styles = css`
-    :host {
-      display: block;
-    }
+  static override styles = [
+    KC_TOKENS,
+    KC_DIVIDER_LIST_STYLES,
+    css`
     ha-card {
-      padding: 12px 14px;
+      padding: 14px 16px;
       color: var(--primary-text-color);
-      background: var(--ha-card-background, var(--card-background-color, #fff));
+      background: var(--kc-surface-card);
     }
     .ac-header {
       display: flex;
@@ -97,11 +98,11 @@ export class KrautControlActuatorsCard extends LitElement {
       gap: 8px;
       flex-wrap: wrap;
       margin-bottom: 8px;
-      padding-bottom: 6px;
-      border-bottom: 1px solid var(--divider-color, rgba(127, 127, 127, 0.22));
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--kc-divider);
     }
     .ac-title {
-      font-size: 0.95rem;
+      font-size: var(--kc-card-title-size, 1rem);
       font-weight: 600;
       display: inline-flex;
       align-items: center;
@@ -118,13 +119,13 @@ export class KrautControlActuatorsCard extends LitElement {
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-size: 0.72rem;
+      padding: 3px 9px;
+      border-radius: var(--kc-radius-pill);
+      font-size: var(--kc-font-xs);
       font-weight: 600;
-      background: var(--secondary-background-color, rgba(127, 127, 127, 0.14));
+      background: var(--kc-surface-subtle);
       color: var(--secondary-text-color);
-      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.25));
+      border: 1px solid var(--kc-divider);
     }
     .ac-badge.is-amber {
       background: color-mix(
@@ -140,11 +141,11 @@ export class KrautControlActuatorsCard extends LitElement {
       color: var(--primary-text-color);
     }
     .ac-safety-note {
-      font-size: 0.75rem;
-      line-height: 1.38;
+      font-size: var(--kc-font-xs);
+      line-height: var(--kc-lh-normal);
       color: var(--secondary-text-color);
-      padding: 6px 9px;
-      border-radius: 8px;
+      padding: 7px 10px;
+      border-radius: var(--kc-radius-s);
       margin-bottom: 8px;
       background: color-mix(
         in srgb,
@@ -157,40 +158,43 @@ export class KrautControlActuatorsCard extends LitElement {
     .ac-list {
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 0;
     }
     .ac-row {
       display: flex;
       flex-direction: column;
       gap: 6px;
-      padding: 9px 10px;
-      border-radius: 10px;
-      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.22));
-      background: var(--secondary-background-color, rgba(127, 127, 127, 0.06));
-      transition: border-color 0.15s ease, background 0.15s ease;
+      padding: 10px 6px;
+      border-top: 1px solid var(--kc-divider);
+      background: transparent;
+      transition: background-color 0.15s ease;
+    }
+    .ac-row:first-child {
+      border-top: none;
+    }
+    .ac-row:hover {
+      background: var(--kc-hover-bg);
+      border-radius: var(--kc-radius-s);
     }
     .ac-row.is-excluded {
-      border-color: color-mix(
-        in srgb,
-        var(--warning-color, #ff9800) 65%,
-        transparent
-      );
       background: color-mix(
         in srgb,
         var(--warning-color, #ff9800) 10%,
         transparent
       );
+      border-radius: var(--kc-radius-s);
     }
     .ac-row.is-hold {
-      border-color: color-mix(in srgb, #fb8c00 55%, transparent);
       background: color-mix(in srgb, #fb8c00 8%, transparent);
+      border-radius: var(--kc-radius-s);
     }
     .ac-row.is-fault {
-      border-color: color-mix(
+      background: color-mix(
         in srgb,
-        var(--error-color, #e53935) 55%,
+        var(--error-color, #e53935) 8%,
         transparent
       );
+      border-radius: var(--kc-radius-s);
     }
     .ac-row-main {
       display: flex;
@@ -234,15 +238,15 @@ export class KrautControlActuatorsCard extends LitElement {
       min-width: 0;
     }
     .ac-name {
-      font-size: 0.88rem;
+      font-size: var(--kc-font-m);
       font-weight: 600;
-      line-height: 1.25;
+      line-height: var(--kc-lh-tight);
       word-break: break-word;
     }
     .ac-sub {
-      font-size: 0.74rem;
+      font-size: var(--kc-font-xs);
       color: var(--secondary-text-color);
-      margin-top: 1px;
+      margin-top: 2px;
     }
     .ac-actions {
       display: flex;
@@ -252,12 +256,12 @@ export class KrautControlActuatorsCard extends LitElement {
     }
     .ac-btn {
       appearance: none;
-      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.35));
-      background: var(--ha-card-background, var(--card-background-color, #fff));
+      border: 1px solid var(--kc-border-strong);
+      background: var(--kc-surface-card);
       color: var(--primary-text-color);
-      border-radius: 999px;
-      padding: 4px 10px;
-      font-size: 0.74rem;
+      border-radius: var(--kc-radius-pill);
+      padding: 5px 11px;
+      font-size: var(--kc-font-xs);
       font-weight: 600;
       cursor: pointer;
       white-space: nowrap;
@@ -287,25 +291,25 @@ export class KrautControlActuatorsCard extends LitElement {
       flex-wrap: wrap;
       align-items: center;
       gap: 6px;
-      font-size: 0.78rem;
-      line-height: 1.35;
+      font-size: var(--kc-font-s);
+      line-height: 1.38;
     }
     .ac-state-pill {
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      padding: 2px 7px;
-      border-radius: 6px;
+      padding: 2px 8px;
+      border-radius: var(--kc-radius-s);
       font-family: var(--code-font-family, monospace);
-      font-size: 0.75rem;
-      background: var(--ha-card-background, rgba(127, 127, 127, 0.14));
-      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.22));
+      font-size: var(--kc-font-xs);
+      background: var(--kc-surface-subtle);
+      border: 1px solid var(--kc-divider);
     }
     .ac-prio {
       display: inline-block;
-      padding: 1px 6px;
-      border-radius: 6px;
-      font-size: 0.7rem;
+      padding: 2px 7px;
+      border-radius: var(--kc-radius-s);
+      font-size: var(--kc-font-xs);
       font-weight: 700;
       letter-spacing: 0.02em;
     }
@@ -365,9 +369,9 @@ export class KrautControlActuatorsCard extends LitElement {
         transparent
       );
       color: var(--primary-text-color);
-      border-radius: 8px;
-      padding: 4px 9px;
-      font-size: 0.74rem;
+      border-radius: var(--kc-radius-s);
+      padding: 5px 10px;
+      font-size: var(--kc-font-xs);
       font-weight: 600;
       cursor: pointer;
       font-family: inherit;
@@ -380,20 +384,21 @@ export class KrautControlActuatorsCard extends LitElement {
       );
     }
     .ac-menu-btn.is-cancel {
-      border-color: var(--divider-color, rgba(127, 127, 127, 0.3));
+      border-color: var(--kc-border-strong);
       background: transparent;
       color: var(--secondary-text-color);
     }
     .ac-hint {
-      font-size: 0.84rem;
+      font-size: var(--kc-font-m);
       color: var(--secondary-text-color);
     }
     .ac-error {
-      font-size: 0.82rem;
+      font-size: var(--kc-font-s);
       color: var(--error-color, #d9534f);
       margin-bottom: 6px;
     }
-  `;
+  `,
+  ];
 
   static override properties = {
     _config: { state: true },

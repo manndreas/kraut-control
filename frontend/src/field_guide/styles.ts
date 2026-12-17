@@ -22,12 +22,12 @@ export const FIELD_GUIDE_STYLES = css`
     margin-bottom: 12px;
   }
   .title {
-    font-size: 1.2rem;
+    font-size: var(--kc-hero-title-size, 1.25rem);
     font-weight: 600;
     line-height: 1.25;
   }
   .subtitle {
-    font-size: 0.85rem;
+    font-size: var(--kc-font-m, 0.875rem);
     color: var(--secondary-text-color);
     margin-top: 2px;
   }
@@ -431,13 +431,6 @@ export const FIELD_GUIDE_STYLES = css`
     flex-wrap: wrap;
   }
   .tent-select {
-    border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.35));
-    background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
-    color: var(--primary-text-color);
-    border-radius: 999px;
-    padding: 6px 12px;
-    min-height: 36px;
-    font-size: 0.82rem;
     font-weight: 600;
   }
   .live-box,
@@ -868,14 +861,8 @@ export const FIELD_GUIDE_STYLES = css`
     gap: 8px;
   }
   .setup-download-select {
-    flex: 1 1 180px;
-    min-height: 34px;
-    padding: 5px 10px;
-    border-radius: 8px;
-    border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.35));
-    background: var(--ha-card-background, var(--card-background-color, #fff));
-    color: var(--primary-text-color);
-    font-size: 0.8rem;
+    flex: 1 1 190px;
+    background-color: var(--kc-surface-card, var(--ha-card-background, #fff));
   }
   .setup-download-status {
     margin-top: 6px;

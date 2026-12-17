@@ -1,0 +1,234 @@
+/**
+ * Lightweight, Shadow-DOM-local accessible Tooltip component (`<kc-tooltip>`, W-07).
+ *
+ * Features:
+ * - Shadow-DOM-local `aria-describedby` linking trigger and tooltip bubble
+ * - Desktop hover + keyboard focus
+ * - Touch/mobile tap toggle on `?` info button with `Escape` and outside-tap dismiss
+ * - Respects `prefers-reduced-motion`
+ */
+
+import { css, html, LitElement, nothing, type TemplateResult } from "lit";
+
+import { defineElementOnce } from "../registry.ts";
+
+export class KrautControlTooltip extends LitElement {
+  static override styles = css`
+    :host {
+      display: inline-flex;
+      align-items: center;
+      position: relative;
+      vertical-align: middle;
+    }
+
+    .kc-tip-btn {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 4px;
+      margin-left: 3px;
+      border-radius: 999px;
+      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.42));
+      background: var(--secondary-background-color, rgba(127, 127, 127, 0.14));
+      color: var(--secondary-text-color, #666);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1;
+      cursor: help;
+      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .kc-tip-btn:hover,
+    .kc-tip-btn[aria-expanded="true"] {
+      border-color: var(--primary-color, #03a9f4);
+      color: var(--primary-color, #03a9f4);
+      background: color-mix(in srgb, var(--primary-color, #03a9f4) 12%, transparent);
+    }
+
+    .kc-tip-btn:focus-visible {
+      outline: 2px solid var(--primary-color, #03a9f4);
+      outline-offset: 2px;
+    }
+
+    .kc-tip-bubble {
+      position: absolute;
+      left: 50%;
+      z-index: 40;
+      width: max-content;
+      max-width: min(260px, 78vw);
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.34));
+      background: var(--ha-card-background, var(--card-background-color, #1f242c));
+      color: var(--primary-text-color);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+      font-size: max(12px, var(--ha-font-size-s, 0.78rem));
+      font-weight: 400;
+      line-height: 1.4;
+      text-align: left;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      pointer-events: none;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.14s ease, transform 0.14s ease;
+    }
+
+    .kc-tip-bubble.is-top {
+      bottom: calc(100% + 7px);
+      transform: translateX(-50%) translateY(4px);
+    }
+
+    .kc-tip-bubble.is-bottom {
+      top: calc(100% + 7px);
+      transform: translateX(-50%) translateY(-4px);
+    }
+
+    .kc-tip-bubble.is-open {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .kc-tip-bubble,
+      .kc-tip-btn {
+        transition: none;
+      }
+    }
+  `;
+
+  static override properties = {
+    text: { type: String },
+    label: { type: String },
+    position: { type: String },
+    _open: { state: true },
+  };
+
+  declare text: string;
+  declare label: string;
+  declare position: "top" | "bottom";
+  declare private _open: boolean;
+
+  private _pinned = false;
+  private _outsideListening = false;
+
+  constructor() {
+    super();
+    this.text = "";
+    this.label = "";
+    this.position = "top";
+    this._open = false;
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this._removeGlobalListeners();
+  }
+
+  private readonly _onDocPointerDown = (ev: Event): void => {
+    const path = typeof ev.composedPath === "function" ? ev.composedPath() : [];
+    if (!path.includes(this)) {
+      this._close();
+    }
+  };
+
+  private readonly _onKeyDown = (ev: KeyboardEvent): void => {
+    if (ev.key === "Escape" && this._open) {
+      ev.stopPropagation();
+      this._close();
+    }
+  };
+
+  private _addGlobalListeners(): void {
+    if (this._outsideListening || typeof document === "undefined") return;
+    this._outsideListening = true;
+    document.addEventListener("pointerdown", this._onDocPointerDown, true);
+    document.addEventListener("keydown", this._onKeyDown, true);
+  }
+
+  private _removeGlobalListeners(): void {
+    if (!this._outsideListening || typeof document === "undefined") return;
+    this._outsideListening = false;
+    document.removeEventListener("pointerdown", this._onDocPointerDown, true);
+    document.removeEventListener("keydown", this._onKeyDown, true);
+  }
+
+  private _openTip(): void {
+    if (!this.text) return;
+    this._open = true;
+    this._addGlobalListeners();
+  }
+
+  private _close(): void {
+    this._pinned = false;
+    this._open = false;
+    this._removeGlobalListeners();
+  }
+
+  private _onMouseEnter(): void {
+    this._openTip();
+  }
+
+  private _onMouseLeave(): void {
+    if (!this._pinned) {
+      this._close();
+    }
+  }
+
+  private _onFocus(): void {
+    this._openTip();
+  }
+
+  private _onBlur(): void {
+    if (!this._pinned) {
+      this._close();
+    }
+  }
+
+  private _onToggleClick(ev: Event): void {
+    ev.stopPropagation();
+    if (this._pinned && this._open) {
+      this._close();
+    } else {
+      this._pinned = true;
+      this._openTip();
+    }
+  }
+
+  protected override render(): TemplateResult | typeof nothing {
+    if (!this.text) return nothing;
+    const pos = this.position === "bottom" ? "bottom" : "top";
+    return html`
+      <button
+        type="button"
+        class="kc-tip-btn"
+        aria-label=${this.label || "Info"}
+        aria-expanded=${this._open ? "true" : "false"}
+        aria-describedby=${this._open ? "kc-tip-bubble" : nothing}
+        @mouseenter=${this._onMouseEnter}
+        @mouseleave=${this._onMouseLeave}
+        @focus=${this._onFocus}
+        @blur=${this._onBlur}
+        @click=${this._onToggleClick}
+      >
+        <slot>?</slot>
+      </button>
+      <span
+        id="kc-tip-bubble"
+        class="kc-tip-bubble is-${pos} ${this._open ? "is-open" : ""}"
+        role="tooltip"
+        aria-hidden=${this._open ? "false" : "true"}
+      >
+        ${this.text}
+      </span>
+    `;
+  }
+}
+
+defineElementOnce("kc-tooltip", KrautControlTooltip);

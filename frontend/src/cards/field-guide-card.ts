@@ -15,6 +15,13 @@ import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { extractHaErrorMessage } from "../errors.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
 import { downloadGrowReport } from "../report_download.ts";
+import {
+  KC_ALERT_STYLES,
+  KC_DIVIDER_LIST_STYLES,
+  KC_SELECT_STYLES,
+  KC_TOKENS,
+} from "../styles/tokens.ts";
+import { showToast } from "../toast.ts";
 import type {
   AiAnalysisResult,
   CalculatorInputs,
@@ -84,7 +91,13 @@ function _normalizeKey(raw: string): string {
 }
 
 export class KrautControlFieldGuideCard extends LitElement {
-  static override styles = FIELD_GUIDE_STYLES;
+  static override styles = [
+    KC_TOKENS,
+    KC_SELECT_STYLES,
+    KC_DIVIDER_LIST_STYLES,
+    KC_ALERT_STYLES,
+    FIELD_GUIDE_STYLES,
+  ];
 
   static override properties = {
     _config: { state: true },
@@ -1012,10 +1025,12 @@ export class KrautControlFieldGuideCard extends LitElement {
         runSelection: state.scope || "current",
         format,
       });
-      state.statusText = (
+      const doneMsg = (
         t?.setup_report_done || "Downloaded {filename}"
       ).replace("{filename}", res.filename);
-      state.statusKind = "is-ok";
+      state.statusText = "";
+      state.statusKind = "";
+      showToast(doneMsg, { host: this, kind: "success" });
     } catch (err) {
       const message = extractHaErrorMessage(err);
       state.statusText = `${t?.setup_report_error || "Download failed:"} ${message}`;
@@ -1370,7 +1385,7 @@ export class KrautControlFieldGuideCard extends LitElement {
               ? html`
                   <select
                     id="sel-tent"
-                    class="tent-select"
+                    class="tent-select kc-select"
                     aria-label=${t.tent_selector_label}
                     .value=${String(this._selectedTentIdx)}
                     @change=${this._onTentSelectChange}

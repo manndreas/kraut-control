@@ -11,6 +11,7 @@ import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 
 import { extractHaErrorMessage } from "../errors.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
+import { KC_TOKENS } from "../styles/tokens.ts";
 import type { HomeAssistant, PhaseTipPayload } from "../types.ts";
 
 export interface PhaseTipCardConfig {
@@ -22,110 +23,105 @@ export interface PhaseTipCardConfig {
 }
 
 export class KrautControlPhaseTipCard extends LitElement {
-  static override styles = css`
-    :host {
-      display: block;
-    }
-    ha-card {
-      padding: 14px 16px;
-      color: var(--primary-text-color);
-      background: var(--ha-card-background, var(--card-background-color, #fff));
-    }
-    .pt-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-      margin-bottom: 10px;
-      padding-bottom: 8px;
-      border-bottom: 1px solid var(--divider-color, rgba(127, 127, 127, 0.22));
-    }
-    .pt-heading {
-      font-size: 0.98rem;
-      font-weight: 600;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .pt-tent-badge {
-      display: inline-block;
-      padding: 2px 9px;
-      border-radius: 999px;
-      font-size: 0.74rem;
-      font-weight: 600;
-      background: var(--secondary-background-color, rgba(127, 127, 127, 0.14));
-      color: var(--secondary-text-color);
-      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.28));
-    }
-    .pt-summary {
-      font-size: 0.9rem;
-      line-height: 1.45;
-      margin-bottom: 8px;
-    }
-    .pt-targets {
-      display: inline-block;
-      padding: 2px 7px;
-      border-radius: 6px;
-      font-family: var(--code-font-family, monospace);
-      font-size: 0.82rem;
-      background: var(--secondary-background-color, rgba(127, 127, 127, 0.12));
-    }
-    .pt-deviations {
-      margin: 8px 0 10px;
-      padding: 8px 10px;
-      border-radius: 8px;
-      border: 1px solid
-        color-mix(in srgb, var(--warning-color, #ff9800) 45%, transparent);
-      background: color-mix(
-        in srgb,
-        var(--warning-color, #ff9800) 8%,
-        transparent
-      );
-      font-size: 0.82rem;
-      line-height: 1.45;
-    }
-    .pt-list {
-      margin: 6px 0 10px;
-      padding-left: 18px;
-      font-size: 0.88rem;
-      line-height: 1.48;
-    }
-    .pt-list li {
-      margin-bottom: 4px;
-    }
-    .pt-footer {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 8px;
-      padding-top: 8px;
-      border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2));
-      font-size: 0.82rem;
-    }
-    .pt-link {
-      color: var(--primary-color, #03a9f4);
-      font-weight: 600;
-      text-decoration: none;
-    }
-    .pt-link:hover {
-      text-decoration: underline;
-    }
-    .pt-link:focus-visible {
-      outline: 2px solid var(--primary-color, #03a9f4);
-      outline-offset: 2px;
-      border-radius: 3px;
-    }
-    .pt-hint {
-      font-size: 0.84rem;
-      color: var(--secondary-text-color);
-    }
-    .pt-error {
-      font-size: 0.84rem;
-      color: var(--error-color, #d9534f);
-    }
-  `;
+  static override styles = [
+    KC_TOKENS,
+    css`
+      ha-card {
+        padding: 14px 16px;
+        color: var(--primary-text-color);
+        background: var(--kc-surface-card);
+      }
+      .pt-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-bottom: 10px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--kc-divider);
+      }
+      .pt-heading {
+        font-size: var(--kc-card-title-size, 1rem);
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .pt-tent-badge {
+        display: inline-block;
+        padding: 3px 9px;
+        border-radius: var(--kc-radius-pill);
+        font-size: var(--kc-font-xs);
+        font-weight: 600;
+        background: var(--kc-surface-subtle);
+        color: var(--secondary-text-color);
+        border: 1px solid var(--kc-divider);
+      }
+      .pt-summary {
+        font-size: var(--kc-font-m);
+        line-height: var(--kc-lh-normal);
+        margin-bottom: 8px;
+      }
+      .pt-targets {
+        display: inline-block;
+        padding: 2px 7px;
+        border-radius: var(--kc-radius-s);
+        font-family: var(--code-font-family, monospace);
+        font-size: var(--kc-font-s);
+        background: var(--kc-surface-subtle);
+      }
+      .pt-deviations {
+        margin: 8px 0 10px;
+        padding: 8px 10px;
+        border-radius: var(--kc-radius-s);
+        border: 1px solid
+          color-mix(in srgb, var(--warning-color, #ff9800) 45%, transparent);
+        background: color-mix(
+          in srgb,
+          var(--warning-color, #ff9800) 8%,
+          transparent
+        );
+        font-size: var(--kc-font-s);
+        line-height: var(--kc-lh-normal);
+      }
+      .pt-list {
+        margin: 6px 0 10px;
+        padding-left: 18px;
+        font-size: var(--kc-font-m);
+        line-height: var(--kc-lh-normal);
+      }
+      .pt-list li {
+        margin-bottom: 4px;
+      }
+      .pt-footer {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding-top: 8px;
+        border-top: 1px solid var(--kc-divider);
+        font-size: var(--kc-font-s);
+      }
+      .pt-link {
+        color: var(--primary-color, #03a9f4);
+        font-weight: 600;
+        text-decoration: none;
+      }
+      .pt-link:hover {
+        text-decoration: underline;
+      }
+      .pt-hint {
+        font-size: var(--kc-font-m);
+        color: var(--secondary-text-color);
+      }
+      .pt-error {
+        font-size: var(--kc-font-m);
+        color: var(--error-color, #d9534f);
+      }
+    `,
+  ];
 
   static override properties = {
     _config: { state: true },

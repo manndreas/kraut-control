@@ -10,8 +10,10 @@
 
 import { css, html, LitElement, nothing, svg, type TemplateResult } from "lit";
 
+import "../components/tooltip.ts";
 import { extractHaErrorMessage } from "../errors.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
+import { KC_TOKENS } from "../styles/tokens.ts";
 import type { HomeAssistant, LightCyclePayload } from "../types.ts";
 
 export interface LightCycleCardConfig {
@@ -36,10 +38,11 @@ export interface LightCycleGeometry {
 }
 
 const MINUTES_PER_DAY = 1440;
-const BAR_X = 12;
-const BAR_W = 576;
-const BAR_Y = 22;
+const BAR_X = 4;
+const BAR_W = 592;
+const BAR_Y = 7;
 const BAR_H = 26;
+const MIN_RAMP_VISUAL_W = 18;
 
 /** Split a cyclic interval ``[startMin, startMin + durationMin)`` over 24h into 1 or 2 segments. */
 export function splitIntervalSegments(
@@ -216,165 +219,200 @@ function formatRatio(hoursOn: number, hoursOff: number): string {
   return `${fmt(hoursOn)}/${fmt(hoursOff)}`;
 }
 
+/** Format ramp start/end windows (e.g. ``06:00–06:20 · 17:40–18:00``) for tooltips. */
+export function formatRampWindows(geom: LightCycleGeometry): string {
+  const fmtSeg = (segs: TimelineSegment[]): string => {
+    if (segs.length === 0) return "";
+    const first = segs[0];
+    const last = segs[segs.length - 1];
+    return `${formatHHMM(first.startMin)}–${formatHHMM(last.endMin)}`;
+  };
+  return [fmtSeg(geom.sunriseSegments), fmtSeg(geom.sunsetSegments)]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 export class KrautControlLightCycleCard extends LitElement {
-  static override styles = css`
-    :host {
-      display: block;
-    }
-    ha-card {
-      padding: 12px 14px 10px;
-      color: var(--primary-text-color);
-      background: var(--ha-card-background, var(--card-background-color, #fff));
-    }
-    .lc-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-      margin-bottom: 8px;
-      padding-bottom: 6px;
-      border-bottom: 1px solid var(--divider-color, rgba(127, 127, 127, 0.22));
-    }
-    .lc-title {
-      font-size: 0.95rem;
-      font-weight: 600;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .lc-tent-badge {
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-size: 0.72rem;
-      font-weight: 600;
-      background: var(--secondary-background-color, rgba(127, 127, 127, 0.14));
-      color: var(--secondary-text-color);
-      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.25));
-    }
-    .lc-status-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 6px 10px;
-      margin-bottom: 6px;
-      font-size: 0.85rem;
-      line-height: 1.35;
-    }
-    .lc-phase-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      font-weight: 600;
-    }
-    .lc-phase-pill.is-day {
-      color: color-mix(in srgb, var(--warning-color, #d97706) 72%, var(--primary-text-color));
-    }
-    .lc-phase-pill.is-dark {
-      color: color-mix(in srgb, var(--info-color, #5c6bc0) 68%, var(--primary-text-color));
-    }
-    :focus-visible {
-      outline: 2px solid var(--primary-color, #03a9f4);
-      outline-offset: 2px;
-    }
-    .lc-countdown {
-      color: var(--secondary-text-color);
-      font-variant-numeric: tabular-nums;
-      font-size: 0.82rem;
-    }
-    .lc-countdown strong {
-      color: var(--primary-text-color);
-    }
-    .lc-svg-wrap {
-      width: 100%;
-      overflow: hidden;
-    }
-    svg.lc-svg {
-      display: block;
-      width: 100%;
-      height: auto;
-    }
-    .lc-axis-lbl {
-      font-size: 10.5px;
-      fill: var(--secondary-text-color, #777);
-      font-variant-numeric: tabular-nums;
-    }
-    .lc-now-lbl {
-      font-size: 10.5px;
-      font-weight: 700;
-      fill: var(--primary-text-color, #111);
-      font-variant-numeric: tabular-nums;
-    }
-    .lc-badges {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-top: 6px;
-    }
-    .lc-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-size: 0.72rem;
-      font-weight: 600;
-      background: var(--secondary-background-color, rgba(127, 127, 127, 0.13));
-      color: var(--secondary-text-color);
-      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.22));
-    }
-    .lc-chip.is-guard {
-      background: color-mix(in srgb, #5c6bc0 14%, transparent);
-      border-color: color-mix(in srgb, #5c6bc0 45%, transparent);
-      color: var(--primary-text-color);
-    }
-    .lc-chip.is-purge {
-      background: color-mix(in srgb, #00acc1 14%, transparent);
-      border-color: color-mix(in srgb, #00acc1 45%, transparent);
-      color: var(--primary-text-color);
-    }
-    .lc-chip.is-warn {
-      background: color-mix(
-        in srgb,
-        var(--warning-color, #ff9800) 14%,
-        transparent
-      );
-      border-color: color-mix(
-        in srgb,
-        var(--warning-color, #ff9800) 48%,
-        transparent
-      );
-      color: var(--primary-text-color);
-    }
-    .lc-chip.is-danger {
-      background: color-mix(
-        in srgb,
-        var(--error-color, #e53935) 14%,
-        transparent
-      );
-      border-color: color-mix(
-        in srgb,
-        var(--error-color, #e53935) 50%,
-        transparent
-      );
-      color: var(--error-color, #e53935);
-    }
-    .lc-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      display: inline-block;
-    }
-    .lc-hint {
-      font-size: 0.84rem;
-      color: var(--secondary-text-color);
-    }
-    .lc-error {
-      font-size: 0.84rem;
-      color: var(--error-color, #d9534f);
-    }
-  `;
+  static override styles = [
+    KC_TOKENS,
+    css`
+      ha-card {
+        padding: 14px 16px 12px;
+        color: var(--primary-text-color);
+        background: var(--kc-surface-card);
+      }
+      .lc-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-bottom: 10px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--kc-divider);
+      }
+      .lc-title {
+        font-size: var(--kc-card-title-size, 1rem);
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .lc-tent-badge {
+        padding: 3px 9px;
+        border-radius: var(--kc-radius-pill);
+        font-size: var(--kc-font-xs);
+        font-weight: 600;
+        background: var(--kc-surface-subtle);
+        color: var(--secondary-text-color);
+        border: 1px solid var(--kc-divider);
+      }
+      .lc-status-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        flex-wrap: wrap;
+        gap: 6px 12px;
+        margin-bottom: 8px;
+        font-size: 0.95rem;
+        line-height: var(--kc-lh-tight);
+      }
+      .lc-phase-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-weight: 600;
+      }
+      .lc-phase-pill.is-day {
+        color: color-mix(in srgb, var(--warning-color, #d97706) 72%, var(--primary-text-color));
+      }
+      .lc-phase-pill.is-dark {
+        color: color-mix(in srgb, var(--info-color, #5c6bc0) 68%, var(--primary-text-color));
+      }
+      .lc-countdown {
+        color: var(--secondary-text-color);
+        font-variant-numeric: tabular-nums;
+        font-size: var(--kc-font-m);
+      }
+      .lc-countdown strong {
+        color: var(--primary-text-color);
+      }
+      .lc-timeline {
+        width: 100%;
+      }
+      .lc-now-track {
+        position: relative;
+        height: 18px;
+        margin-bottom: 2px;
+      }
+      .lc-now-lbl {
+        position: absolute;
+        top: 0;
+        font-size: var(--kc-font-xs);
+        font-weight: 700;
+        line-height: 1.25;
+        color: var(--primary-text-color);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        transform: translateX(-50%);
+      }
+      .lc-now-lbl.is-start {
+        transform: translateX(0);
+      }
+      .lc-now-lbl.is-end {
+        transform: translateX(-100%);
+      }
+      .lc-svg-wrap {
+        width: 100%;
+        overflow: hidden;
+      }
+      svg.lc-svg {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      .lc-axis-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-top: 3px;
+        font-size: var(--kc-font-xs);
+        line-height: 1.2;
+        color: var(--secondary-text-color);
+        font-variant-numeric: tabular-nums;
+      }
+      .lc-badges {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 10px;
+      }
+      .lc-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 10px;
+        border-radius: var(--kc-radius-pill);
+        font-size: var(--kc-font-xs);
+        font-weight: 600;
+        line-height: 1.3;
+        background: var(--kc-surface-subtle);
+        color: var(--secondary-text-color);
+        border: 1px solid var(--kc-divider);
+      }
+      .lc-chip.is-guard {
+        background: color-mix(in srgb, #5c6bc0 14%, transparent);
+        border-color: color-mix(in srgb, #5c6bc0 45%, transparent);
+        color: var(--primary-text-color);
+      }
+      .lc-chip.is-purge {
+        background: color-mix(in srgb, #00acc1 14%, transparent);
+        border-color: color-mix(in srgb, #00acc1 45%, transparent);
+        color: var(--primary-text-color);
+      }
+      .lc-chip.is-warn {
+        background: color-mix(
+          in srgb,
+          var(--warning-color, #ff9800) 14%,
+          transparent
+        );
+        border-color: color-mix(
+          in srgb,
+          var(--warning-color, #ff9800) 48%,
+          transparent
+        );
+        color: var(--primary-text-color);
+      }
+      .lc-chip.is-danger {
+        background: color-mix(
+          in srgb,
+          var(--error-color, #e53935) 14%,
+          transparent
+        );
+        border-color: color-mix(
+          in srgb,
+          var(--error-color, #e53935) 50%,
+          transparent
+        );
+        color: var(--error-color, #e53935);
+      }
+      .lc-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        display: inline-block;
+        flex-shrink: 0;
+      }
+      .lc-hint {
+        font-size: var(--kc-font-m);
+        color: var(--secondary-text-color);
+      }
+      .lc-error {
+        font-size: var(--kc-font-m);
+        color: var(--error-color, #d9534f);
+      }
+    `,
+  ];
 
   static override properties = {
     _config: { state: true },
@@ -552,139 +590,157 @@ export class KrautControlLightCycleCard extends LitElement {
   ): TemplateResult {
     const clipId = `lc-clip-${d.entry_id || "default"}`;
     const nowX = minToX(liveMin);
+    const nowPct = Math.max(0, Math.min(100, (liveMin / MINUTES_PER_DAY) * 100));
     const nowText = formatHHMM(liveMin);
-    const nowAnchor =
-      nowX < BAR_X + 26 ? "start" : nowX > BAR_X + BAR_W - 26 ? "end" : "middle";
+    const nowAlignCls =
+      nowPct < 8 ? "is-start" : nowPct > 92 ? "is-end" : "";
+    const rampLabel = this._lbl("ramp_label", "Sunrise/Sunset ramp");
 
     return html`
-      <div class="lc-svg-wrap">
-        <svg
-          class="lc-svg"
-          viewBox="0 0 600 72"
-          role="img"
-          aria-label="${this._lbl("heading", "24h Light Cycle")}"
-        >
-          <defs>
-            <clipPath id="${clipId}">
+      <div class="lc-timeline">
+        <div class="lc-now-track" aria-hidden="true">
+          <span
+            class="lc-now-lbl ${nowAlignCls}"
+            style="left:${nowPct.toFixed(2)}%"
+          >
+            ${nowText}
+          </span>
+        </div>
+        <div class="lc-svg-wrap">
+          <svg
+            class="lc-svg"
+            viewBox="0 0 600 40"
+            role="img"
+            aria-label="${this._lbl("heading", "24h Light Cycle")}"
+          >
+            <defs>
+              <clipPath id="${clipId}">
+                <rect
+                  x="${BAR_X}"
+                  y="${BAR_Y}"
+                  width="${BAR_W}"
+                  height="${BAR_H}"
+                  rx="7"
+                  ry="7"
+                ></rect>
+              </clipPath>
+              <linearGradient id="lc-lit-grad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#fbbf24"></stop>
+                <stop offset="100%" stop-color="#f59e0b"></stop>
+              </linearGradient>
+              <linearGradient id="lc-sunrise-grad" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="#312e81" stop-opacity="0.92"></stop>
+                <stop offset="48%" stop-color="#ea580c" stop-opacity="0.72"></stop>
+                <stop offset="100%" stop-color="#fbbf24" stop-opacity="0"></stop>
+              </linearGradient>
+              <linearGradient id="lc-sunset-grad" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="#f59e0b" stop-opacity="0"></stop>
+                <stop offset="52%" stop-color="#ea580c" stop-opacity="0.72"></stop>
+                <stop offset="100%" stop-color="#312e81" stop-opacity="0.92"></stop>
+              </linearGradient>
+            </defs>
+
+            <!-- Dark-period base track -->
+            <g clip-path="url(#${clipId})">
               <rect
                 x="${BAR_X}"
                 y="${BAR_Y}"
                 width="${BAR_W}"
                 height="${BAR_H}"
-                rx="7"
-                ry="7"
+                fill="#263159"
               ></rect>
-            </clipPath>
-            <linearGradient id="lc-lit-grad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#fbbf24"></stop>
-              <stop offset="100%" stop-color="#f59e0b"></stop>
-            </linearGradient>
-            <linearGradient id="lc-sunrise-grad" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stop-color="#312e81" stop-opacity="0.85"></stop>
-              <stop offset="100%" stop-color="#fbbf24" stop-opacity="0"></stop>
-            </linearGradient>
-            <linearGradient id="lc-sunset-grad" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stop-color="#f59e0b" stop-opacity="0"></stop>
-              <stop offset="100%" stop-color="#312e81" stop-opacity="0.85"></stop>
-            </linearGradient>
-          </defs>
 
-          <!-- Dark-period base track -->
-          <g clip-path="url(#${clipId})">
+              <!-- Lit segments (supports overnight wrap) -->
+              ${geom.litSegments.map((seg) => {
+                const x = minToX(seg.startMin);
+                const w = Math.max(1, minToX(seg.endMin) - x);
+                return svg`<rect x="${x}" y="${BAR_Y}" width="${w}" height="${BAR_H}" fill="url(#lc-lit-grad)"></rect>`;
+              })}
+
+              <!-- Sunrise ramp overlay (enforces visual minimum width for 15-20 min ramps, W-08) -->
+              ${geom.sunriseSegments.map((seg) => {
+                const x = minToX(seg.startMin);
+                const naturalW = minToX(seg.endMin) - x;
+                const maxAvailW = BAR_X + BAR_W - x;
+                const w = Math.min(maxAvailW, Math.max(MIN_RAMP_VISUAL_W, naturalW));
+                const winText = `${formatHHMM(seg.startMin)}–${formatHHMM(seg.endMin)}`;
+                return svg`<rect x="${x}" y="${BAR_Y}" width="${w}" height="${BAR_H}" fill="url(#lc-sunrise-grad)"><title>${rampLabel}: ${winText}</title></rect>`;
+              })}
+
+              <!-- Sunset ramp overlay -->
+              ${geom.sunsetSegments.map((seg) => {
+                const xEnd = minToX(seg.endMin);
+                const naturalW = xEnd - minToX(seg.startMin);
+                const maxAvailW = xEnd - BAR_X;
+                const w = Math.min(maxAvailW, Math.max(MIN_RAMP_VISUAL_W, naturalW));
+                const x = Math.max(BAR_X, xEnd - w);
+                const winText = `${formatHHMM(seg.startMin)}–${formatHHMM(seg.endMin)}`;
+                return svg`<rect x="${x}" y="${BAR_Y}" width="${w}" height="${BAR_H}" fill="url(#lc-sunset-grad)"><title>${rampLabel}: ${winText}</title></rect>`;
+              })}
+
+              <!-- Pre-Dark Purge band (top ribbon before lights-off) -->
+              ${geom.purgeSegments.map((seg) => {
+                const x = minToX(seg.startMin);
+                const w = Math.max(4, minToX(seg.endMin) - x);
+                return svg`<rect x="${x}" y="${BAR_Y}" width="${w}" height="6" fill="#00acc1" fill-opacity="0.95"></rect>`;
+              })}
+
+              <!-- Quiet hours overlay (bottom ribbon) -->
+              ${geom.quietSegments.map((seg) => {
+                const x = minToX(seg.startMin);
+                const w = Math.max(3, minToX(seg.endMin) - x);
+                return svg`<rect x="${x}" y="${BAR_Y + BAR_H - 5}" width="${w}" height="5" fill="#9575cd" fill-opacity="0.92"></rect>`;
+              })}
+            </g>
+
+            <!-- Subtle outer border -->
             <rect
               x="${BAR_X}"
               y="${BAR_Y}"
               width="${BAR_W}"
               height="${BAR_H}"
-              fill="#263159"
+              rx="7"
+              ry="7"
+              fill="none"
+              stroke="var(--divider-color, rgba(127, 127, 127, 0.35))"
+              stroke-width="1"
             ></rect>
 
-            <!-- Lit segments (supports overnight wrap) -->
-            ${geom.litSegments.map((seg) => {
-              const x = minToX(seg.startMin);
-              const w = Math.max(1, minToX(seg.endMin) - x);
-              return svg`<rect x="${x}" y="${BAR_Y}" width="${w}" height="${BAR_H}" fill="url(#lc-lit-grad)"></rect>`;
+            <!-- Hour grid ticks -->
+            ${[0, 360, 720, 1080, 1440].map((m) => {
+              const x = minToX(m);
+              return svg`
+                <line x1="${x}" y1="${BAR_Y + BAR_H}" x2="${x}" y2="${BAR_Y + BAR_H + 5}" stroke="var(--divider-color, rgba(127, 127, 127, 0.55))" stroke-width="1"></line>
+              `;
             })}
 
-            <!-- Sunrise ramp overlay -->
-            ${geom.sunriseSegments.map((seg) => {
-              const x = minToX(seg.startMin);
-              const w = Math.max(2, minToX(seg.endMin) - x);
-              return svg`<rect x="${x}" y="${BAR_Y}" width="${w}" height="${BAR_H}" fill="url(#lc-sunrise-grad)"></rect>`;
-            })}
-
-            <!-- Sunset ramp overlay -->
-            ${geom.sunsetSegments.map((seg) => {
-              const x = minToX(seg.startMin);
-              const w = Math.max(2, minToX(seg.endMin) - x);
-              return svg`<rect x="${x}" y="${BAR_Y}" width="${w}" height="${BAR_H}" fill="url(#lc-sunset-grad)"></rect>`;
-            })}
-
-            <!-- Pre-dark purge band (top ribbon before lights-off) -->
-            ${geom.purgeSegments.map((seg) => {
-              const x = minToX(seg.startMin);
-              const w = Math.max(3, minToX(seg.endMin) - x);
-              return svg`<rect x="${x}" y="${BAR_Y}" width="${w}" height="6" fill="#00acc1" fill-opacity="0.92"></rect>`;
-            })}
-
-            <!-- Quiet hours overlay (bottom ribbon) -->
-            ${geom.quietSegments.map((seg) => {
-              const x = minToX(seg.startMin);
-              const w = Math.max(2, minToX(seg.endMin) - x);
-              return svg`<rect x="${x}" y="${BAR_Y + BAR_H - 5}" width="${w}" height="5" fill="#9575cd" fill-opacity="0.92"></rect>`;
-            })}
-          </g>
-
-          <!-- Subtle outer border -->
-          <rect
-            x="${BAR_X}"
-            y="${BAR_Y}"
-            width="${BAR_W}"
-            height="${BAR_H}"
-            rx="7"
-            ry="7"
-            fill="none"
-            stroke="var(--divider-color, rgba(127, 127, 127, 0.35))"
-            stroke-width="1"
-          ></rect>
-
-          <!-- Hour grid ticks -->
-          ${[0, 360, 720, 1080, 1440].map((m) => {
-            const x = minToX(m);
-            const label = `${String(m / 60).padStart(2, "0")}:00`;
-            const anchor = m === 0 ? "start" : m === 1440 ? "end" : "middle";
-            return svg`
-              <line x1="${x}" y1="${BAR_Y + BAR_H}" x2="${x}" y2="${BAR_Y + BAR_H + 4}" stroke="var(--divider-color, rgba(127, 127, 127, 0.5))" stroke-width="1"></line>
-              <text x="${x}" y="${BAR_Y + BAR_H + 17}" text-anchor="${anchor}" class="lc-axis-lbl">${label}</text>
-            `;
-          })}
-
-          <!-- Live wall-clock marker -->
-          <line
-            x1="${nowX}"
-            y1="${BAR_Y - 4}"
-            x2="${nowX}"
-            y2="${BAR_Y + BAR_H + 3}"
-            stroke="var(--primary-text-color, #111)"
-            stroke-width="2"
-          ></line>
-          <circle
-            cx="${nowX}"
-            cy="${BAR_Y - 4}"
-            r="3.5"
-            fill="var(--primary-color, #03a9f4)"
-            stroke="var(--ha-card-background, #fff)"
-            stroke-width="1.5"
-          ></circle>
-          <text
-            x="${nowX}"
-            y="12"
-            text-anchor="${nowAnchor}"
-            class="lc-now-lbl"
-          >
-            ${nowText}
-          </text>
-        </svg>
+            <!-- Live wall-clock marker -->
+            <line
+              x1="${nowX}"
+              y1="${BAR_Y - 3}"
+              x2="${nowX}"
+              y2="${BAR_Y + BAR_H + 4}"
+              stroke="var(--primary-text-color, #111)"
+              stroke-width="2"
+            ></line>
+            <circle
+              cx="${nowX}"
+              cy="${BAR_Y - 3}"
+              r="3.5"
+              fill="var(--primary-color, #03a9f4)"
+              stroke="var(--ha-card-background, #fff)"
+              stroke-width="1.5"
+            ></circle>
+          </svg>
+        </div>
+        <!-- HTML hour axis labels: never shrink with SVG width (W-09) -->
+        <div class="lc-axis-row" aria-hidden="true">
+          <span>00:00</span>
+          <span>06:00</span>
+          <span>12:00</span>
+          <span>18:00</span>
+          <span>24:00</span>
+        </div>
       </div>
     `;
   }
@@ -826,6 +882,13 @@ export class KrautControlLightCycleCard extends LitElement {
             ? html`
                 <span class="lc-chip is-guard">
                   🛡️ ${this._lbl("flowering_guard", "Flowering dark guard")}
+                  <kc-tooltip
+                    label=${this._lbl("flowering_guard", "Flowering dark guard")}
+                    text=${this._lbl(
+                      "flowering_guard_tooltip",
+                      "Blocks light leaks, inspection lights, and camera snapshots during the flowering dark period.",
+                    )}
+                  ></kc-tooltip>
                 </span>
               `
             : nothing}
@@ -834,6 +897,18 @@ export class KrautControlLightCycleCard extends LitElement {
                 <span class="lc-chip">
                   ${this._lbl("ramp_label", "Sunrise/Sunset ramp")}:
                   ${rampDurationText}
+                  <kc-tooltip
+                    label=${this._lbl("ramp_label", "Sunrise/Sunset ramp")}
+                    text=${[
+                      formatRampWindows(geom),
+                      this._lbl(
+                        "ramp_tooltip",
+                        "Gently ramps grow-light intensity up at lights-on and down before lights-off to reduce light stress.",
+                      ),
+                    ]
+                      .filter(Boolean)
+                      .join(" — ")}
+                  ></kc-tooltip>
                 </span>
               `
             : nothing}
@@ -841,8 +916,15 @@ export class KrautControlLightCycleCard extends LitElement {
             ? html`
                 <span class="lc-chip ${d.in_pre_dark_purge ? "is-purge" : ""}">
                   <span class="lc-dot" style="background:#00acc1"></span>
-                  ${this._lbl("purge_label", "Pre-dark purge")}:
+                  ${this._lbl("purge_label", "Pre-Dark Purge")}:
                   ${Math.round(d.pre_dark_purge_minutes ?? 0)} min
+                  <kc-tooltip
+                    label=${this._lbl("purge_label", "Pre-Dark Purge")}
+                    text=${this._lbl(
+                      "purge_tooltip",
+                      "Boosts exhaust shortly before lights-off to lower absolute humidity ahead of the dark-period temperature drop.",
+                    )}
+                  ></kc-tooltip>
                 </span>
               `
             : nothing}
@@ -852,6 +934,13 @@ export class KrautControlLightCycleCard extends LitElement {
                   <span class="lc-dot" style="background:#9575cd"></span>
                   ${this._lbl("quiet_hours_label", "Quiet hours")}:
                   ${d.quiet_hours_start}–${d.quiet_hours_end}
+                  <kc-tooltip
+                    label=${this._lbl("quiet_hours_label", "Quiet hours")}
+                    text=${this._lbl(
+                      "quiet_hours_tooltip",
+                      "Caps maximum fan speed during the configured quiet window (P0–P1 safety guards still take priority).",
+                    )}
+                  ></kc-tooltip>
                 </span>
               `
             : nothing}

@@ -12,6 +12,7 @@ const {
   downloadGrowReport,
   serializeExportResponse,
 } = await import("../src/report_download.ts");
+const { dismissFallbackToast } = await import("../src/toast.ts");
 
 test("report download helpers and Lit card build filenames, serialize formats, and trigger download", async () => {
   assert.ok(customElements.get("kraut-control-report-download-card"));
@@ -120,13 +121,28 @@ test("report download helpers and Lit card build filenames, serialize formats, a
     };
     await settle(dlCard);
     assert.ok(dlCard.shadowRoot?.textContent?.includes("Grow-Bericht herunterladen"));
-    const mdBtn = dlCard.shadowRoot?.querySelector(
-      '[data-report-format="markdown"]',
-    ) as HTMLButtonElement | null;
-    assert.ok(mdBtn);
-    mdBtn.click();
-    await settle(dlCard);
-    assert.ok(dlCard.shadowRoot?.textContent?.includes("Heruntergeladen:"));
+    const scopeSel = dlCard.shadowRoot?.querySelector("#sel-report-scope");
+    assert.ok(scopeSel?.classList.contains("kc-select"));
+
+    const toasts: string[] = [];
+    const onToast = (ev: Event): void => {
+      toasts.push((ev as CustomEvent<{ message: string }>).detail.message);
+    };
+    window.addEventListener("hass-notification", onToast);
+    try {
+      const mdBtn = dlCard.shadowRoot?.querySelector(
+        '[data-report-format="markdown"]',
+      ) as HTMLButtonElement | null;
+      assert.ok(mdBtn);
+      mdBtn.click();
+      await settle(dlCard);
+      // W-50: Download success is shown as snackbar toast rather than stuck inline
+      assert.ok(toasts.some((m) => m.includes("Heruntergeladen:")));
+      assert.ok(!dlCard.shadowRoot?.textContent?.includes("Heruntergeladen:"));
+    } finally {
+      window.removeEventListener("hass-notification", onToast);
+      dismissFallbackToast();
+    }
     dlCard.remove();
 
     // Verify config.language overrides hass.locale.language & found:false does not WS-storm

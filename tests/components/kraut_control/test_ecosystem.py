@@ -2184,13 +2184,11 @@ async def test_v080_dropdown_drying_archive_thermostat_sync_slider_coupling_and_
         status_cards = [
             c
             for c in de_dash["views"][0]["sections"][0]["cards"]
-            if c.get("type") == "tile" and "controller_status" in str(c.get("entity"))
+            if c.get("type") == "custom:kraut-control-status-card"
+            and "controller_status" in str(c.get("entity"))
         ]
-        advisor_card = next(
-            c for c in status_cards if c["visibility"][0]["state"] == "advisor_observing"
-        )
-        assert advisor_card["color"] == "cyan"
-        assert advisor_card["state_content"] == ["state", "advisor_recommendation"]
+        assert len(status_cards) == 1
+        assert status_cards[0]["resume_entity"] == "button.v080_tent_resume_autopilot"
     finally:
         hass.config.language = orig_lang
 
@@ -2251,19 +2249,10 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
         (c.get("type"), c.get("entity")): c for c in all_cards if isinstance(c.get("entity"), str)
     }
 
-    assert by_entity[("tile", "sensor.growbox_andi_controller_status")]["name"] == (
-        "Controller status"
-    )
-    optimal_tile = next(
-        c
-        for c in all_cards
-        if c.get("entity") == "sensor.growbox_andi_controller_status"
-        and c.get("visibility", [{}])[0].get("state") == "optimal"
-    )
-    assert optimal_tile["state_content"] == [
-        "state",
-        "status_reason",
+    status_card = by_entity[
+        ("custom:kraut-control-status-card", "sensor.growbox_andi_controller_status")
     ]
+    assert status_card["resume_entity"] == "button.growbox_andi_resume_autopilot"
     st_obj = hass.states.get("sensor.growbox_andi_controller_status")
     assert st_obj is not None
     assert isinstance(st_obj.attributes.get("status_reason"), str)
@@ -2303,30 +2292,26 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
         for c in t2_canopy_cards
     )
 
-    # Reactive visibility-gated status tiles cover every ControllerStatus without static freezing
-    from custom_components.kraut_control.engine.models import ControllerStatus
-
-    status_tiles = [
+    # Multi-line reactive status card replaces single-line truncated status tiles (W-01)
+    status_cards = [
         c
         for c in dash["views"][1]["sections"][0]["cards"]
         if c.get("entity") == "sensor.growbox_andi_controller_status"
     ]
-    covered_states: list[str] = []
-    for tile in status_tiles:
-        cond = tile["visibility"][0]
-        raw_st = cond["state"]
-        states_list = raw_st if isinstance(raw_st, list) else [raw_st]
-        covered_states.extend(states_list)
-    for st_val in ControllerStatus:
-        assert covered_states.count(st_val.value) == 1
+    assert len(status_cards) == 1
+    st_card = status_cards[0]
+    assert st_card["type"] == "custom:kraut-control-status-card"
+    assert st_card["resume_entity"] == "button.growbox_andi_resume_autopilot"
+    assert st_card["grid_options"] == {"columns": "full", "rows": "auto"}
 
-    st_opt = next(t for t in status_tiles if t["visibility"][0]["state"] == "optimal")
-    assert st_opt["color"] == "green"
-    assert st_opt["state_content"] == ["state", "status_reason"]
-
-    st_ov = next(t for t in status_tiles if t["visibility"][0]["state"] == "manual_override")
-    assert st_ov["color"] == "orange"
-    assert st_ov["state_content"] == ["state", "manual_override_names"]
+    # Overview view also uses the multi-line status card per tent
+    overview_status_cards = [
+        c
+        for sec in dash["views"][0]["sections"]
+        for c in sec["cards"]
+        if c.get("type") == "custom:kraut-control-status-card"
+    ]
+    assert len(overview_status_cards) == 2
 
     fault_tile = next(
         c

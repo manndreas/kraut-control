@@ -287,7 +287,7 @@ export function renderSetupTab({
                     </div>
                     <div class="setup-download-controls">
                       <select
-                        class="setup-download-select"
+                        class="setup-download-select kc-select"
                         data-setup-report-scope=${entityId}
                         aria-label=${t.setup_report_scope_label || "Run scope"}
                         ?disabled=${dlState.busy}
