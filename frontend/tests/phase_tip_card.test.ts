@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 
 import type { HomeAssistant, PhaseTipPayload } from "../src/types.ts";
 import { settle, setupDom } from "./dom_helper.ts";
@@ -10,18 +10,16 @@ const { KrautControlPhaseTipCard } = await import("../src/cards/phase-tip-card.t
 
 test("Lit Phase Tip card hydrates via WS and refreshes live on growth_phase changes", async () => {
   assert.ok(customElements.get("kraut-control-phase-tip-card"));
-  assert.ok(
-    window.customCards?.some((c) => c.type === "kraut-control-phase-tip-card"),
-  );
+  assert.ok(window.customCards?.some((c) => c.type === "kraut-control-phase-tip-card"));
   assert.equal(
     KrautControlPhaseTipCard.getStubConfig().type,
     "custom:kraut-control-phase-tip-card",
   );
 
   const wsCalls: Array<Record<string, unknown>> = [];
-  const card = document.createElement(
-    "kraut-control-phase-tip-card",
-  ) as InstanceType<typeof KrautControlPhaseTipCard>;
+  const card = document.createElement("kraut-control-phase-tip-card") as InstanceType<
+    typeof KrautControlPhaseTipCard
+  >;
   document.body.appendChild(card);
   card.setConfig({ growbox: "Flower Tent" });
 

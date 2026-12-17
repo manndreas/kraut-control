@@ -1,6 +1,5 @@
 """Capability-driven CONFIG switch entities for comfort and tending automation."""
 
-# pyright: reportIncompatibleVariableOverride=false
 from __future__ import annotations
 
 from collections.abc import Callable

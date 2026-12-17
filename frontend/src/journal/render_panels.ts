@@ -7,11 +7,7 @@
 
 import { html, nothing, type TemplateResult } from "lit";
 
-import type {
-  JournalPayload,
-  JournalRunSummary,
-  JournalSnapshotItem,
-} from "../types.ts";
+import type { JournalPayload, JournalRunSummary, JournalSnapshotItem } from "../types.ts";
 import {
   CAT_COLORS,
   type LightboxMedia,
@@ -26,16 +22,11 @@ export interface EditRunPanelProps {
   run: JournalRunSummary;
   labels: Record<string, string>;
   onClose: () => void;
-  onUpdateField: <K extends keyof RunMetadataDraft>(
-    key: K,
-    value: RunMetadataDraft[K],
-  ) => void;
+  onUpdateField: <K extends keyof RunMetadataDraft>(key: K, value: RunMetadataDraft[K]) => void;
   onSubmit: (ev: Event) => void;
 }
 
-export function renderEditRunPanel(
-  props: EditRunPanelProps,
-): TemplateResult | typeof nothing {
+export function renderEditRunPanel(props: EditRunPanelProps): TemplateResult | typeof nothing {
   if (!props.open || !props.draft) return nothing;
   const d = props.draft;
   const L = props.labels;
@@ -169,9 +160,7 @@ export function renderEditRunPanel(
             data-save-run-meta="true"
             ?disabled=${props.saving}
           >
-            ${props.saving
-              ? L.saving || "Saving…"
-              : L.save_changes_btn || "Save changes"}
+            ${props.saving ? L.saving || "Saving…" : L.save_changes_btn || "Save changes"}
           </button>
         </div>
       </div>
@@ -198,9 +187,7 @@ export interface ComposerProps {
   onSubmit: (ev: Event) => void;
 }
 
-export function renderComposer(
-  props: ComposerProps,
-): TemplateResult | typeof nothing {
+export function renderComposer(props: ComposerProps): TemplateResult | typeof nothing {
   if (!props.open) return nothing;
   const { payload, run } = props;
   const L = props.labels;
@@ -210,8 +197,7 @@ export function renderComposer(
   const canCapture = !isBackdated && Boolean(payload.can_capture_snapshot_now);
   const hasCamera = !isBackdated && Boolean(payload.has_camera);
   const hasLatest = !isBackdated && Boolean(payload.has_latest_snapshot);
-  const submitDisabled =
-    props.submitting || !props.noteText.trim() || !props.entityId;
+  const submitDisabled = props.submitting || !props.noteText.trim() || !props.entityId;
 
   return html`
     <form class="jr-panel jr-composer" @submit=${props.onSubmit}>
@@ -272,16 +258,19 @@ export function renderComposer(
             props.onNoteTimestampChange((ev.target as HTMLInputElement)?.value || "")}
         />
         <span class="jr-field-hint">
-          ${isArchived
-            ? L.backdate_archived_hint || "Select a date & time within this archived run"
-            : L.date_time_now_hint || "Leave empty for now"}
+          ${
+            isArchived
+              ? L.backdate_archived_hint || "Select a date & time within this archived run"
+              : L.date_time_now_hint || "Leave empty for now"
+          }
         </span>
       </div>
 
       <div class="jr-composer-foot">
         <div class="jr-photo-opts">
-          ${canCapture
-            ? html`
+          ${
+            canCapture
+              ? html`
                 <button
                   type="button"
                   class="jr-chip-btn ${props.photoMode === "capture" ? "is-active" : ""}"
@@ -293,19 +282,23 @@ export function renderComposer(
                   ${L.attach_live_photo || "Attach live photo"}
                 </button>
               `
-            : hasCamera
-              ? html`
+              : hasCamera
+                ? html`
                   <span class="jr-guard-note" data-dark-guard="true">
                     <ha-icon icon="mdi:weather-night"></ha-icon>
-                    ${payload.dark_period_light_leak_guard
-                      ? L.dark_guard_flowering ||
-                        "Flowering dark period — live camera photo blocked"
-                      : L.dark_guard_night || "Lights off — live photo disabled"}
+                    ${
+                      payload.dark_period_light_leak_guard
+                        ? L.dark_guard_flowering ||
+                          "Flowering dark period — live camera photo blocked"
+                        : L.dark_guard_night || "Lights off — live photo disabled"
+                    }
                   </span>
                 `
-              : nothing}
-          ${hasLatest
-            ? html`
+                : nothing
+          }
+          ${
+            hasLatest
+              ? html`
                 <button
                   type="button"
                   class="jr-chip-btn ${props.photoMode === "latest" ? "is-active" : ""}"
@@ -317,7 +310,8 @@ export function renderComposer(
                   ${L.link_latest_photo || "Link latest snapshot"}
                 </button>
               `
-            : nothing}
+              : nothing
+          }
         </div>
 
         <div class="jr-form-btns">
@@ -352,9 +346,7 @@ export interface LightboxProps {
   onImageError: (path: string) => void;
 }
 
-export function renderLightbox(
-  props: LightboxProps,
-): TemplateResult | typeof nothing {
+export function renderLightbox(props: LightboxProps): TemplateResult | typeof nothing {
   const lb = props.lightbox;
   if (!lb) return nothing;
   const L = props.labels;
@@ -378,8 +370,9 @@ export function renderLightbox(
             ${lb.subtitle ? html`<div class="jr-lightbox-sub">${lb.subtitle}</div>` : nothing}
           </div>
           <div class="jr-lightbox-head-actions">
-            ${canDelete
-              ? html`
+            ${
+              canDelete
+                ? html`
                   <button
                     type="button"
                     class="jr-chip-btn is-danger"
@@ -391,7 +384,8 @@ export function renderLightbox(
                     ${L.delete_snapshot_btn || "Delete photo"}
                   </button>
                 `
-              : nothing}
+                : nothing
+            }
             <button
               type="button"
               class="jr-chip-btn"
@@ -403,8 +397,9 @@ export function renderLightbox(
           </div>
         </div>
 
-        ${canDelete && props.confirmDelete
-          ? html`
+        ${
+          canDelete && props.confirmDelete
+            ? html`
               <div class="jr-lightbox-confirm">
                 <div class="jr-confirm-bar" data-confirm-lightbox-delete="true">
                   <span>${L.confirm_delete_snapshot || "Delete this photo permanently?"}</span>
@@ -431,21 +426,25 @@ export function renderLightbox(
                 </div>
               </div>
             `
-          : nothing}
+            : nothing
+        }
 
         <div class="jr-lightbox-stage">
-          ${props.mediaUrls[lb.path]
-            ? html`<img
+          ${
+            props.mediaUrls[lb.path]
+              ? html`<img
                 src=${props.mediaUrls[lb.path]}
                 alt=${lb.title}
                 @error=${() => props.onImageError(lb.path)}
               />`
-            : html`<div class="jr-thumb-placeholder">
+              : html`<div class="jr-thumb-placeholder">
                 <ha-icon icon="mdi:camera-outline"></ha-icon>
-              </div>`}
+              </div>`
+          }
         </div>
-        ${canNav
-          ? html`
+        ${
+          canNav
+            ? html`
               <div class="jr-lightbox-nav">
                 <button
                   type="button"
@@ -466,7 +465,8 @@ export function renderLightbox(
                 </button>
               </div>
             `
-          : nothing}
+            : nothing
+        }
       </div>
     </div>
   `;

@@ -6,10 +6,7 @@
  * plain object `{ code: "home_assistant_error", message: "..." }` instead of
  * an `Error` instance, which naive `String(err)` turns into `"[object Object]"`.
  */
-export function extractHaErrorMessage(
-  err: unknown,
-  fallback = "Unknown error",
-): string {
+export function extractHaErrorMessage(err: unknown, fallback = "Unknown error"): string {
   if (err instanceof Error) {
     const msg = err.message.trim();
     return msg || err.name || fallback;

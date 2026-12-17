@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 
 import type { HomeAssistant, JournalPayload } from "../src/types.ts";
 import { settle, setupDom } from "./dom_helper.ts";
@@ -15,9 +15,7 @@ const {
 } = await import("../src/cards/journal-card.ts");
 const { dismissFallbackToast } = await import("../src/toast.ts");
 
-function makeJournalPayload(
-  overrides: Partial<JournalPayload> = {},
-): JournalPayload {
+function makeJournalPayload(overrides: Partial<JournalPayload> = {}): JournalPayload {
   return {
     found: true,
     language: "en",
@@ -103,8 +101,7 @@ function makeJournalPayload(
       {
         captured_at: "2026-06-10T12:00:00+00:00",
         file_path: "snapshots/main_tent/run_002/day010.jpg",
-        image_url:
-          "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day010.jpg",
+        image_url: "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day010.jpg",
         run_day: 10,
         phase: "early_veg",
         phase_label: "Early Veg",
@@ -117,8 +114,7 @@ function makeJournalPayload(
       {
         captured_at: "2026-06-14T12:00:00+00:00",
         file_path: "snapshots/main_tent/run_002/day014.jpg",
-        image_url:
-          "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014.jpg",
+        image_url: "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014.jpg",
         run_day: 14,
         phase: "early_veg",
         phase_label: "Early Veg",
@@ -146,8 +142,7 @@ function makeJournalPayload(
         canopy_temp_c: 25.0,
         canopy_rh_pct: 60,
         leaf_vpd_kpa: 1.12,
-        image_url:
-          "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014.jpg",
+        image_url: "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014.jpg",
       },
       {
         id: "snap-0",
@@ -160,8 +155,7 @@ function makeJournalPayload(
         canopy_temp_c: 24.5,
         canopy_rh_pct: 62,
         leaf_vpd_kpa: 1.05,
-        image_url:
-          "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day010.jpg",
+        image_url: "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day010.jpg",
       },
       {
         id: "phase-0",
@@ -206,15 +200,8 @@ test("journal formatting helpers handle climate context and timestamps", () => {
 
 test("Lit Journal card submits quick-add notes, hydrates signed photos, filters timeline, and opens lightbox", async () => {
   assert.ok(customElements.get("kraut-control-journal-card"));
-  assert.ok(
-    (window.customCards ?? []).some(
-      (c) => c.type === "kraut-control-journal-card",
-    ),
-  );
-  assert.equal(
-    KrautControlJournalCard.getStubConfig().type,
-    "custom:kraut-control-journal-card",
-  );
+  assert.ok((window.customCards ?? []).some((c) => c.type === "kraut-control-journal-card"));
+  assert.equal(KrautControlJournalCard.getStubConfig().type, "custom:kraut-control-journal-card");
 
   const wsCalls: Record<string, unknown>[] = [];
   const basePayload = makeJournalPayload();
@@ -280,9 +267,7 @@ test("Lit Journal card submits quick-add notes, hydrates signed photos, filters 
 
   // Timeline shows all 3 items; filtering to Notes shows 1
   assert.equal(root.querySelectorAll(".jr-item").length, 3);
-  const notesFilter = root.querySelector(
-    'button[data-filter="journal"]',
-  ) as HTMLButtonElement;
+  const notesFilter = root.querySelector('button[data-filter="journal"]') as HTMLButtonElement;
   notesFilter.click();
   await settle(card);
   assert.equal(root.querySelectorAll(".jr-item").length, 1);
@@ -295,19 +280,13 @@ test("Lit Journal card submits quick-add notes, hydrates signed photos, filters 
 
   // Composer is collapsed by default; clicking "+ New entry" expands it
   assert.equal(root.querySelector("form.jr-composer"), null);
-  (
-    root.querySelector('button[data-toggle-composer="true"]') as HTMLButtonElement
-  ).click();
+  (root.querySelector('button[data-toggle-composer="true"]') as HTMLButtonElement).click();
   await settle(card);
   assert.ok(root.querySelector("form.jr-composer"));
 
   // Select category 'training', toggle live photo, enter note, and submit
-  (
-    root.querySelector('button[data-journal-cat="training"]') as HTMLButtonElement
-  ).click();
-  (
-    root.querySelector('button[data-photo-mode="capture"]') as HTMLButtonElement
-  ).click();
+  (root.querySelector('button[data-journal-cat="training"]') as HTMLButtonElement).click();
+  (root.querySelector('button[data-photo-mode="capture"]') as HTMLButtonElement).click();
   const textarea = root.querySelector("#jr-note-input") as HTMLTextAreaElement;
   textarea.value = "LST branch spread";
   textarea.dispatchEvent(new Event("input"));
@@ -347,9 +326,7 @@ test("Lit Journal card submits quick-add notes, hydrates signed photos, filters 
   (root.querySelector('button[data-snap-idx="0"]') as HTMLButtonElement).click();
   await settle(card);
   assert.ok(root.querySelector(".jr-lightbox-dialog"));
-  (
-    root.querySelector('button[data-close-lightbox="true"]') as HTMLButtonElement
-  ).click();
+  (root.querySelector('button[data-close-lightbox="true"]') as HTMLButtonElement).click();
   await settle(card);
   assert.equal(root.querySelector(".jr-lightbox-dialog"), null);
 
@@ -360,14 +337,8 @@ test("Lit Journal card submits quick-add notes, hydrates signed photos, filters 
   await settle(card);
 
   assert.equal(root.querySelector("form.jr-composer"), null);
-  assert.ok(
-    (root.querySelector(".jr-run-notes")?.textContent || "").includes(
-      "Dense harvest",
-    ),
-  );
-  const tlBtn = root.querySelector(
-    'button[data-open-timelapse="true"]',
-  ) as HTMLButtonElement;
+  assert.ok((root.querySelector(".jr-run-notes")?.textContent || "").includes("Dense harvest"));
+  const tlBtn = root.querySelector('button[data-open-timelapse="true"]') as HTMLButtonElement;
   assert.ok(tlBtn);
   tlBtn.click();
   await settle(card);
@@ -409,9 +380,7 @@ test("Lit Journal card enforces flowering dark-period guard in composer UI", asy
   assert.ok(root.querySelector("kc-tooltip"));
 
   // Expand collapsed composer to verify dark-period guard inside composer
-  (
-    root.querySelector('button[data-toggle-composer="true"]') as HTMLButtonElement
-  ).click();
+  (root.querySelector('button[data-toggle-composer="true"]') as HTMLButtonElement).click();
   await settle(card);
   // Live photo capture button must NOT be rendered during dark period
   assert.equal(root.querySelector('button[data-photo-mode="capture"]'), null);
@@ -540,7 +509,8 @@ test("Lit Journal card prefers fetchWithAuth over auth/sign_path, uses Intersect
       return [];
     }
   }
-  globalThis.IntersectionObserver = MockIntersectionObserver as unknown as typeof IntersectionObserver;
+  globalThis.IntersectionObserver =
+    MockIntersectionObserver as unknown as typeof IntersectionObserver;
 
   try {
     let signPathCalls = 0;
@@ -654,9 +624,7 @@ test("Lit Journal card prefers fetchWithAuth over auth/sign_path, uses Intersect
 
     // 4) Plain HA WS error object on note submit renders readable error (never "[object Object]")
     (
-      card.shadowRoot!.querySelector(
-        'button[data-toggle-composer="true"]',
-      ) as HTMLButtonElement
+      card.shadowRoot!.querySelector('button[data-toggle-composer="true"]') as HTMLButtonElement
     ).click();
     await settle(card);
     const textarea = card.shadowRoot!.querySelector("#jr-note-input") as HTMLTextAreaElement;
@@ -686,9 +654,7 @@ test("Pure timeline & calendar helpers compute macro segments, day climate stats
     isoToDatetimeLocal,
     datetimeLocalToIso,
   } = await import("../src/journal/timeline.ts");
-  const { parseContentDispositionFilename } = await import(
-    "../src/report_download.ts"
-  );
+  const { parseContentDispositionFilename } = await import("../src/report_download.ts");
 
   assert.equal(toLocalDateKey(null), "");
   assert.equal(
@@ -816,8 +782,7 @@ test("Lit Journal UI: edit run metadata, backdating, note CRUD, snapshot capture
         canopy_temp_c: 25.0,
         canopy_rh_pct: 60,
         leaf_vpd_kpa: 1.12,
-        image_url:
-          "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014.jpg",
+        image_url: "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day014.jpg",
       },
       {
         id: "snap-0",
@@ -831,8 +796,7 @@ test("Lit Journal UI: edit run metadata, backdating, note CRUD, snapshot capture
         canopy_rh_pct: 62,
         leaf_vpd_kpa: 1.05,
         file_path: "snapshots/main_tent/run_002/day010.jpg",
-        image_url:
-          "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day010.jpg",
+        image_url: "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day010.jpg",
       },
       {
         id: "phase-0",
@@ -884,7 +848,9 @@ test("Lit Journal UI: edit run metadata, backdating, note CRUD, snapshot capture
       root.querySelector('[data-efficiency-badge="true"]')?.textContent?.includes("1.15 g/kWh"),
     );
     assert.ok(
-      root.querySelector('[data-run-meta-line="true"]')?.textContent?.includes("Northern Lights #5"),
+      root
+        .querySelector('[data-run-meta-line="true"]')
+        ?.textContent?.includes("Northern Lights #5"),
     );
 
     // 2) Macro timeline phase filter & day summary + calendar toggle
@@ -900,7 +866,7 @@ test("Lit Journal UI: edit run metadata, backdating, note CRUD, snapshot capture
     (root.querySelector('[data-toggle-calendar="true"]') as HTMLButtonElement).click();
     await settle(card);
     assert.ok(root.querySelector('[data-calendar-grid="true"]'));
-    const dayChip = root.querySelector('[data-day-chip]') as HTMLButtonElement;
+    const dayChip = root.querySelector("[data-day-chip]") as HTMLButtonElement;
     assert.ok(dayChip);
     dayChip.click();
     await settle(card);
@@ -952,9 +918,7 @@ test("Lit Journal UI: edit run metadata, backdating, note CRUD, snapshot capture
         (c.service_data as Record<string, unknown>).text === "Backdated feed note",
     );
     assert.ok(backdateCall);
-    assert.ok(
-      typeof (backdateCall.service_data as Record<string, unknown>).timestamp === "string",
-    );
+    assert.ok(typeof (backdateCall.service_data as Record<string, unknown>).timestamp === "string");
 
     // 5) Inline Edit & Delete journal entry
     (root.querySelector('[data-edit-entry="abc"]') as HTMLButtonElement).click();

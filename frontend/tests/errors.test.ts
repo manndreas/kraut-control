@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 
 import { extractHaErrorMessage } from "../src/errors.ts";
 
@@ -16,22 +16,10 @@ test("extractHaErrorMessage unwraps Home Assistant WS objects, Errors, and fallb
     }),
     "OpenAI response incomplete: max output tokens reached",
   );
-  assert.equal(
-    extractHaErrorMessage({ error: { message: "Nested HA error" } }),
-    "Nested HA error",
-  );
-  assert.equal(
-    extractHaErrorMessage({ error: "Direct error string" }),
-    "Direct error string",
-  );
-  assert.equal(
-    extractHaErrorMessage({ code: "unauthorized" }),
-    "unauthorized",
-  );
-  assert.equal(
-    extractHaErrorMessage({ detail: 42 }),
-    '{"detail":42}',
-  );
+  assert.equal(extractHaErrorMessage({ error: { message: "Nested HA error" } }), "Nested HA error");
+  assert.equal(extractHaErrorMessage({ error: "Direct error string" }), "Direct error string");
+  assert.equal(extractHaErrorMessage({ code: "unauthorized" }), "unauthorized");
+  assert.equal(extractHaErrorMessage({ detail: 42 }), '{"detail":42}');
 
   // Circular object falls back cleanly
   const circular: Record<string, unknown> = {};

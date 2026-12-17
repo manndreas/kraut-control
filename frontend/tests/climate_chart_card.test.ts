@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 
-import type {
-  ClimateChartPoint,
-  ClimateTargetsPayload,
-  HomeAssistant,
-} from "../src/types.ts";
+import type { ClimateChartPoint, ClimateTargetsPayload, HomeAssistant } from "../src/types.ts";
 import { settle, setupDom } from "./dom_helper.ts";
 
 setupDom();
@@ -71,10 +67,7 @@ test("climate chart parsers handle compressed/uncompressed history, statistics, 
       },
     ],
   };
-  const parsedStats = parseStatisticsSeries(
-    statsPayload,
-    "sensor.tent_canopy_humidity",
-  );
+  const parsedStats = parseStatisticsSeries(statsPayload, "sensor.tent_canopy_humidity");
   assert.equal(parsedStats.length, 2);
   assert.equal(parsedStats[0].v, 56.2);
   assert.equal(parsedStats[0].min, 52.0);
@@ -96,8 +89,14 @@ test("climate chart parsers handle compressed/uncompressed history, statistics, 
   assert.ok(sampled.length >= 90);
   assert.equal(sampled[0].t, dense[0].t);
   assert.equal(sampled[sampled.length - 1].t, dense[dense.length - 1].t);
-  assert.ok(sampled.some((p) => p.v === 78.5), "spike maximum must be preserved");
-  assert.ok(sampled.some((p) => p.v === 41.2), "valley minimum must be preserved");
+  assert.ok(
+    sampled.some((p) => p.v === 78.5),
+    "spike maximum must be preserved",
+  );
+  assert.ok(
+    sampled.some((p) => p.v === 41.2),
+    "valley minimum must be preserved",
+  );
   for (let i = 1; i < sampled.length; i++) {
     assert.ok(sampled[i].t >= sampled[i - 1].t, "chronological order preserved");
   }
@@ -202,17 +201,19 @@ test("climate chart geometry handles dark intervals, day/night split, Y domains,
   assert.equal(findNearestPointIndex(pts, 290), 2);
   assert.equal(findNearestPointIndex([], 100), -1);
 
-  assert.equal(isRecorderUnavailableError({ code: "unknown_command", message: "Unknown command." }), true);
-  assert.equal(isRecorderUnavailableError({ code: "home_assistant_error", message: "DB busy" }), false);
+  assert.equal(
+    isRecorderUnavailableError({ code: "unknown_command", message: "Unknown command." }),
+    true,
+  );
+  assert.equal(
+    isRecorderUnavailableError({ code: "home_assistant_error", message: "DB busy" }),
+    false,
+  );
 });
 
 test("Lit Climate Chart card renders tabs with live values, day/night temp bands, RH ceiling, 7d stats & hover tooltip", async () => {
   assert.ok(customElements.get("kraut-control-climate-chart-card"));
-  assert.ok(
-    (window.customCards ?? []).some(
-      (c) => c.type === "kraut-control-climate-chart-card",
-    ),
-  );
+  assert.ok((window.customCards ?? []).some((c) => c.type === "kraut-control-climate-chart-card"));
   assert.equal(
     KrautControlClimateChartCard.getStubConfig().type,
     "custom:kraut-control-climate-chart-card",
@@ -293,7 +294,7 @@ test("Lit Climate Chart card renders tabs with live values, day/night temp bands
       },
       "select.blutezelt_growth_phase": { state: "early_flower" },
     },
-    callWS: async <T,>(msg: Record<string, unknown>): Promise<T> => {
+    callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
       wsCalls.push(msg);
       if (msg.type === "kraut_control/climate_targets") {
         return targetsPayload as T;
@@ -338,9 +339,9 @@ test("Lit Climate Chart card renders tabs with live values, day/night temp bands
     },
   };
 
-  const el = document.createElement(
-    "kraut-control-climate-chart-card",
-  ) as InstanceType<typeof KrautControlClimateChartCard>;
+  const el = document.createElement("kraut-control-climate-chart-card") as InstanceType<
+    typeof KrautControlClimateChartCard
+  >;
   document.body.appendChild(el);
   el.setConfig({ growbox: "Blütezelt", show_header: true });
   el.hass = hass;
@@ -466,7 +467,7 @@ test("Lit Climate Chart card degrades cleanly when recorder is unavailable, empt
   const hass: HomeAssistant = {
     language: "en",
     states: {},
-    callWS: async <T,>(msg: Record<string, unknown>): Promise<T> => {
+    callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
       if (msg.type === "kraut_control/climate_targets") {
         return dryingMeta as T;
       }
@@ -477,9 +478,9 @@ test("Lit Climate Chart card degrades cleanly when recorder is unavailable, empt
     },
   };
 
-  const el = document.createElement(
-    "kraut-control-climate-chart-card",
-  ) as InstanceType<typeof KrautControlClimateChartCard>;
+  const el = document.createElement("kraut-control-climate-chart-card") as InstanceType<
+    typeof KrautControlClimateChartCard
+  >;
   document.body.appendChild(el);
   el.setConfig({ growbox: "Dry Tent", show_header: false });
   el.hass = hass;

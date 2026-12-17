@@ -70,14 +70,8 @@ function extractInner(svgMarkup) {
   const m = svgMarkup.match(/<svg[^>]*>([\s\S]*)<\/svg>/);
   if (!m) throw new Error("Failed to extract inner SVG");
   return m[1]
-    .replace(
-      'fill="var(--secondary-background-color, rgba(127,127,127,0.08))"',
-      `fill="${C.card}"`,
-    )
-    .replace(
-      'stroke="var(--divider-color, rgba(127,127,127,0.28))"',
-      `stroke="${C.border}"`,
-    );
+    .replace('fill="var(--secondary-background-color, rgba(127,127,127,0.08))"', `fill="${C.card}"`)
+    .replace('stroke="var(--divider-color, rgba(127,127,127,0.28))"', `stroke="${C.border}"`);
 }
 
 /* -------------------------------------------------------------------------- *
@@ -236,7 +230,8 @@ function buildCh00TentAirflow() {
     width: 840,
     height: 416,
     title: "Growbox Architecture & Coupled Lung-Room Airflow (Ch. 00)",
-    subtitle: "Passive bottom intake, shaded canopy probes, oscillating air mixing, and top-mounted AKF + EC exhaust.",
+    subtitle:
+      "Passive bottom intake, shaded canopy probes, oscillating air mixing, and top-mounted AKF + EC exhaust.",
     defs,
     body,
   });
@@ -248,13 +243,55 @@ function buildCh00TentAirflow() {
 
 function buildCh01Lifecycle() {
   const stages = [
-    { name: "Seedling", dur: "1–2 w", vpd: "0.4–0.8", rh: "65–72%", dli: "12–18", color: "#5db87a" },
-    { name: "Early Veg", dur: "2–3 w", vpd: "0.8–1.0", rh: "58–68%", dli: "20–30", color: "#3ea35f" },
-    { name: "Late Veg", dur: "2–3 w", vpd: "0.9–1.2", rh: "52–62%", dli: "30–40", color: "#2b8a4b" },
+    {
+      name: "Seedling",
+      dur: "1–2 w",
+      vpd: "0.4–0.8",
+      rh: "65–72%",
+      dli: "12–18",
+      color: "#5db87a",
+    },
+    {
+      name: "Early Veg",
+      dur: "2–3 w",
+      vpd: "0.8–1.0",
+      rh: "58–68%",
+      dli: "20–30",
+      color: "#3ea35f",
+    },
+    {
+      name: "Late Veg",
+      dur: "2–3 w",
+      vpd: "0.9–1.2",
+      rh: "52–62%",
+      dli: "30–40",
+      color: "#2b8a4b",
+    },
     { name: "Stretch", dur: "2–3 w", vpd: "1.0–1.3", rh: "50–58%", dli: "35–45", color: "#4d9132" },
-    { name: "Early Flower", dur: "3–4 w", vpd: "1.2–1.5", rh: "45–52%", dli: "40–50", color: "#c98b1e" },
-    { name: "Late Flower", dur: "2–3 w", vpd: "1.3–1.6", rh: "40–48%", dli: "35–45", color: "#b86b1a" },
-    { name: "Drying 60/60", dur: "10–14 d", vpd: "0.7–0.9", rh: "58–62%", dli: "0", color: "#4e7c9e" },
+    {
+      name: "Early Flower",
+      dur: "3–4 w",
+      vpd: "1.2–1.5",
+      rh: "45–52%",
+      dli: "40–50",
+      color: "#c98b1e",
+    },
+    {
+      name: "Late Flower",
+      dur: "2–3 w",
+      vpd: "1.3–1.6",
+      rh: "40–48%",
+      dli: "35–45",
+      color: "#b86b1a",
+    },
+    {
+      name: "Drying 60/60",
+      dur: "10–14 d",
+      vpd: "0.7–0.9",
+      rh: "58–62%",
+      dli: "0",
+      color: "#4e7c9e",
+    },
     { name: "Curing", dur: "3–8 w+", vpd: "—", rh: "58–62%", dli: "0", color: "#6c4899" },
   ];
 
@@ -301,7 +338,8 @@ function buildCh01Lifecycle() {
     width: 840,
     height: 398,
     title: "Lifecycle Phases & Photoperiod vs. Autoflower Schedules (Ch. 01)",
-    subtitle: "Target Leaf VPD (kPa), RH ceiling, DLI (mol/m²/d), and light-cycle contrast across all 8 KrautControl phases.",
+    subtitle:
+      "Target Leaf VPD (kPa), RH ceiling, DLI (mol/m²/d), and light-cycle contrast across all 8 KrautControl phases.",
     body,
   });
 }
@@ -416,7 +454,8 @@ function buildCh02PpfdDli() {
     width: 840,
     height: 398,
     title: "PPFD Distribution, LED Distance & Daily Light Integral (Ch. 02)",
-    subtitle: "Matching instantaneous canopy PPFD (µmol/m²/s) and photoperiod (18 h vs. 12 h) to daily photon budget (DLI).",
+    subtitle:
+      "Matching instantaneous canopy PPFD (µmol/m²/s) and photoperiod (18 h vs. 12 h) to daily photon budget (DLI).",
     body,
   });
 }
@@ -524,7 +563,8 @@ function buildCh03VpdCoupled() {
     width: 840,
     height: 400,
     title: "Leaf VPD Map & Coupled 3-Zone Psychrometrics (Ch. 03)",
-    subtitle: "Fans only ramp for drying or cooling when intake air actually carries less water vapor (g/m³) or heat.",
+    subtitle:
+      "Fans only ramp for drying or cooling when intake air actually carries less water vapor (g/m³) or heat.",
     defs,
     body,
   });
@@ -606,7 +646,8 @@ function buildCh04Dryback() {
     width: 840,
     height: 404,
     title: "Substrate VWC Dryback & Pulse-and-Soak Profiles (Ch. 04)",
-    subtitle: "48-hour moisture steering comparison — pulses run only inside the daytime window (post lights-on delay to pre lights-off cutoff).",
+    subtitle:
+      "48-hour moisture steering comparison — pulses run only inside the daytime window (post lights-on delay to pre lights-off cutoff).",
     body,
   });
 }
@@ -686,7 +727,8 @@ function buildCh05PhChart() {
     width: 840,
     height: 446,
     title: "pH Nutrient Availability Chart — Soil vs. Coco / Hydro (Ch. 05)",
-    subtitle: "Gentle natural pH drift inside the target corridor unlocks all macro- and micronutrients without lockout.",
+    subtitle:
+      "Gentle natural pH drift inside the target corridor unlocks all macro- and micronutrients without lockout.",
     body,
   });
 }
@@ -775,7 +817,8 @@ function buildCh06Training() {
     width: 840,
     height: 374,
     title: "Canopy Management & Plant Training Methods (Ch. 06)",
-    subtitle: "Flat canopies equalize PPFD across every cola and maximize under-canopy airflow to prevent Botrytis.",
+    subtitle:
+      "Flat canopies equalize PPFD across every cola and maximize under-canopy airflow to prevent Botrytis.",
     body: panels,
   });
 }
@@ -886,7 +929,8 @@ function buildCh08TrichomesDrying() {
     width: 840,
     height: 394,
     title: "Trichome Harvest Cues & 60/60 Drying / Curing Window (Ch. 08)",
-    subtitle: "Checking calyx trichomes under 60× magnification and stabilizing buds at 16–20 °C / 58–62% RH.",
+    subtitle:
+      "Checking calyx trichomes under 60× magnification and stabilizing buds at 16–20 °C / 58–62% RH.",
     body,
   });
 }
@@ -897,12 +941,48 @@ function buildCh08TrichomesDrying() {
 
 function buildCh09Evidence() {
   const myths = [
-    { name: "48h Pre-Harvest Darkness", verdict: "No gain", col: C.red, bg: C.redSoft, note: "Zero verified THC boost; raises mold risk" },
-    { name: "Ice Water Root Shock", verdict: "No gain", col: C.red, bg: C.redSoft, note: "Stress reduces uptake; color is genetics/temp" },
-    { name: "2-Week Starve Flush", verdict: "Mixed / Myth", col: C.amber, bg: C.amberSoft, note: "Blind trials show no ash/flavor gain; mild taper saves salts" },
-    { name: "Defoliate Everything", verdict: "Context only", col: C.amber, bg: C.amberSoft, note: "Targeted airflow thinning ✓; stripping fans hurts yield" },
-    { name: "Leaf VPD + g/m³ Physics", verdict: "Proven ✓", col: C.green, bg: C.greenSoft, note: "Direct driver of transpiration & condensation" },
-    { name: "Slow 60/60 Dry & Cure", verdict: "Proven ✓", col: C.green, bg: C.greenSoft, note: "Protects volatile monoterpenes & prevents Botrytis" },
+    {
+      name: "48h Pre-Harvest Darkness",
+      verdict: "No gain",
+      col: C.red,
+      bg: C.redSoft,
+      note: "Zero verified THC boost; raises mold risk",
+    },
+    {
+      name: "Ice Water Root Shock",
+      verdict: "No gain",
+      col: C.red,
+      bg: C.redSoft,
+      note: "Stress reduces uptake; color is genetics/temp",
+    },
+    {
+      name: "2-Week Starve Flush",
+      verdict: "Mixed / Myth",
+      col: C.amber,
+      bg: C.amberSoft,
+      note: "Blind trials show no ash/flavor gain; mild taper saves salts",
+    },
+    {
+      name: "Defoliate Everything",
+      verdict: "Context only",
+      col: C.amber,
+      bg: C.amberSoft,
+      note: "Targeted airflow thinning ✓; stripping fans hurts yield",
+    },
+    {
+      name: "Leaf VPD + g/m³ Physics",
+      verdict: "Proven ✓",
+      col: C.green,
+      bg: C.greenSoft,
+      note: "Direct driver of transpiration & condensation",
+    },
+    {
+      name: "Slow 60/60 Dry & Cure",
+      verdict: "Proven ✓",
+      col: C.green,
+      bg: C.greenSoft,
+      note: "Protects volatile monoterpenes & prevents Botrytis",
+    },
   ];
 
   const mythCards = myths
@@ -947,7 +1027,8 @@ function buildCh09Evidence() {
     width: 840,
     height: 390,
     title: "Evidence Hierarchy & Common Growing Myths (Ch. 09)",
-    subtitle: "Separating reproducible plant physiology and controlled split-tent data from unverified bro-science.",
+    subtitle:
+      "Separating reproducible plant physiology and controlled split-tent data from unverified bro-science.",
     body,
   });
 }
@@ -958,11 +1039,41 @@ function buildCh09Evidence() {
 
 function buildCh10ControlTheory() {
   const tiers = [
-    { code: "P0", name: "Life, Fire & Flood Safety", ex: "Leak lockout · ≥43 °C cutoff · pulse watchdog", col: "#b82d2d", bg: "#fde6e6" },
-    { code: "P1", name: "Crop & Mold Guard", ex: "Flowering dark guard · dew-point & AKF/room RH cap", col: "#cc5a16", bg: "#feede2" },
-    { code: "P2", name: "Equipment & Filter Guard", ex: "Compressor min-cycle · empty tank · ΔVWC guard", col: "#b5810e", bg: "#fef5dd" },
-    { code: "P3", name: "Agronomic Targets", ex: "Leaf VPD · Day/Night Temp · DLI · VWC steering", col: "#257a40", bg: "#e2f3e7" },
-    { code: "P4", name: "Comfort & Efficiency", ex: "Quiet hours · passive g/m³ exhaust before AC/dehu", col: "#2274b5", bg: "#e1f0fb" },
+    {
+      code: "P0",
+      name: "Life, Fire & Flood Safety",
+      ex: "Leak lockout · ≥43 °C cutoff · pulse watchdog",
+      col: "#b82d2d",
+      bg: "#fde6e6",
+    },
+    {
+      code: "P1",
+      name: "Crop & Mold Guard",
+      ex: "Flowering dark guard · dew-point & AKF/room RH cap",
+      col: "#cc5a16",
+      bg: "#feede2",
+    },
+    {
+      code: "P2",
+      name: "Equipment & Filter Guard",
+      ex: "Compressor min-cycle · empty tank · ΔVWC guard",
+      col: "#b5810e",
+      bg: "#fef5dd",
+    },
+    {
+      code: "P3",
+      name: "Agronomic Targets",
+      ex: "Leaf VPD · Day/Night Temp · DLI · VWC steering",
+      col: "#257a40",
+      bg: "#e2f3e7",
+    },
+    {
+      code: "P4",
+      name: "Comfort & Efficiency",
+      ex: "Quiet hours · passive g/m³ exhaust before AC/dehu",
+      col: "#2274b5",
+      bg: "#e1f0fb",
+    },
   ];
 
   const stackSvg = tiers
@@ -1023,7 +1134,7 @@ function buildCh10ControlTheory() {
   <text x="${tx(0.06).toFixed(1)}" y="${(ty(23.5) + 12).toFixed(1)}" font-size="9.5" font-weight="700" fill="${C.green}">T_leaf</text>
 
   <!-- Dew Point (dipped by Pre-Dark Purge from 15.8 -> 13.8) -->
-  <path d="M${tx(0).toFixed(1)} ${ty(15.8).toFixed(1)} H${tx(0.32).toFixed(1)} Q${tx(0.42).toFixed(1)} ${ty(14.0).toFixed(1)} ${tx(0.50).toFixed(1)} ${ty(13.8).toFixed(1)} H${tx(1).toFixed(1)}"
+  <path d="M${tx(0).toFixed(1)} ${ty(15.8).toFixed(1)} H${tx(0.32).toFixed(1)} Q${tx(0.42).toFixed(1)} ${ty(14.0).toFixed(1)} ${tx(0.5).toFixed(1)} ${ty(13.8).toFixed(1)} H${tx(1).toFixed(1)}"
         stroke="${C.blue}" stroke-width="2.4" stroke-dasharray="6 3" fill="none"/>
   <text x="${tx(0.06).toFixed(1)}" y="${(ty(15.8) - 6).toFixed(1)}" font-size="9.5" font-weight="700" fill="${C.blue}">T_dew</text>
 
@@ -1039,7 +1150,8 @@ function buildCh10ControlTheory() {
     width: 840,
     height: 396,
     title: "Safety Priority Stack (P0–P4) & Dew-Point Margin Control (Ch. 10)",
-    subtitle: "Lower tiers can never override higher safety tiers — 100% deterministic physics with zero AI in the control loop.",
+    subtitle:
+      "Lower tiers can never override higher safety tiers — 100% deterministic physics with zero AI in the control loop.",
     body,
   });
 }

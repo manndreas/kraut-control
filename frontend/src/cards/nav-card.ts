@@ -9,13 +9,10 @@
 
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 
+import { WsSubscriptionController } from "../controllers/ws_subscription.ts";
 import { extractHaErrorMessage } from "../errors.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
-import {
-  KC_ALERT_STYLES,
-  KC_DIVIDER_LIST_STYLES,
-  KC_TOKENS,
-} from "../styles/tokens.ts";
+import { KC_ALERT_STYLES, KC_DIVIDER_LIST_STYLES, KC_TOKENS } from "../styles/tokens.ts";
 import type { HomeAssistant, NavSummaryPayload } from "../types.ts";
 import { resolveCardLang, unrefTimer } from "./shared.ts";
 
@@ -35,10 +32,7 @@ const _BG_REFRESH_MS = 60_000;
  * Resolve a relative Lovelace view path (e.g. `growbox-andi-journal`) against
  * the active dashboard URL (`/kraut-control/growbox-andi` -> `/kraut-control/growbox-andi-journal`).
  */
-export function resolveNavigationPath(
-  currentPathname: string,
-  targetPath: string,
-): string {
+export function resolveNavigationPath(currentPathname: string, targetPath: string): string {
   const cleanTarget = targetPath.trim();
   if (!cleanTarget) return currentPathname || "/";
   if (cleanTarget.startsWith("/")) return cleanTarget;
@@ -59,9 +53,7 @@ export function formatJournalNavSubtitle(data: NavSummaryPayload): string {
   const day = Math.max(1, Number(data.run_day ?? 1));
   const photos = Math.max(0, Number(data.snapshot_count ?? 0));
   const notes = Math.max(0, Number(data.journal_count ?? 0));
-  const parts: string[] = [
-    (labels.day_count ?? "Day {count}").replace("{count}", String(day)),
-  ];
+  const parts: string[] = [(labels.day_count ?? "Day {count}").replace("{count}", String(day))];
   if (data.has_camera || photos > 0) {
     const photoTpl =
       photos === 1
@@ -86,14 +78,8 @@ export function formatDevicesNavSubtitle(data: NavSummaryPayload): string {
   if (total === 0) {
     return labels.no_devices ?? "Offsets & tuning";
   }
-  const activeText = (labels.active_count ?? "{count} active").replace(
-    "{count}",
-    String(active),
-  );
-  const pausedText = (labels.paused_count ?? "{count} paused").replace(
-    "{count}",
-    String(paused),
-  );
+  const activeText = (labels.active_count ?? "{count} active").replace("{count}", String(active));
+  const pausedText = (labels.paused_count ?? "{count} paused").replace("{count}", String(paused));
   return `${activeText} · ${pausedText}`;
 }
 
@@ -289,6 +275,7 @@ export class KrautControlNavCard extends LitElement {
   private _fetchSeq = 0;
   private _retryAfterMs = 0;
   private _timerId: ReturnType<typeof setInterval> | null = null;
+  private _wsSub: WsSubscriptionController<NavSummaryPayload>;
 
   declare private _config: NavCardConfig;
   declare private _data: NavSummaryPayload | null;
@@ -301,16 +288,30 @@ export class KrautControlNavCard extends LitElement {
     this._data = null;
     this._loading = false;
     this._error = null;
+    this._wsSub = new WsSubscriptionController<NavSummaryPayload>(this, {
+      subscribeType: "kraut_control/subscribe_nav_summary",
+      fallbackType: "kraut_control/nav_summary",
+      onData: (payload) => {
+        this._data = payload;
+        this._loading = false;
+        this._error = null;
+        this._retryAfterMs = 0;
+        this._lastFetchKey = this._computeWatchKey();
+      },
+      onError: (err) => {
+        this._loading = false;
+        this._error = extractHaErrorMessage(err);
+        this._retryAfterMs = Date.now() + 30_000;
+      },
+    });
   }
 
   override connectedCallback(): void {
     super.connectedCallback();
     if (this._timerId === null) {
       const id = setInterval(() => {
-        if (
-          typeof document !== "undefined" &&
-          document.visibilityState === "hidden"
-        ) {
+        if (this._wsSub.isSubscribed) return;
+        if (typeof document !== "undefined" && document.visibilityState === "hidden") {
           return;
         }
         this._lastFetchKey = "";
@@ -381,7 +382,19 @@ export class KrautControlNavCard extends LitElement {
     return `${lang}|${growbox}|${cfgEntity}|${statusSig}|${runDayState}|${phaseState}|${actSigs}`;
   }
 
+  private _syncPushSubscription(): boolean {
+    if (!this._hass?.connection?.subscribeMessage) return false;
+    const lang = this._resolvedLang();
+    const params: Record<string, unknown> = { language: lang };
+    if (this._config.growbox) params.growbox = this._config.growbox;
+    if (this._config.entity) params.entity_id = this._config.entity;
+    const key = `${lang}|${this._config.growbox || ""}|${this._config.entity || ""}`;
+    this._wsSub.sync(this._hass, key, params);
+    return true;
+  }
+
   private async _maybeRefresh(): Promise<void> {
+    if (this._syncPushSubscription()) return;
     if (!this._hass || typeof this._hass.callWS !== "function") return;
     const nextKey = this._computeWatchKey();
     if (
@@ -428,10 +441,7 @@ export class KrautControlNavCard extends LitElement {
   private _navigate(targetPath: string | undefined): void {
     if (!targetPath) return;
     if (typeof window === "undefined") return;
-    const resolved = resolveNavigationPath(
-      window.location?.pathname ?? "",
-      targetPath,
-    );
+    const resolved = resolveNavigationPath(window.location?.pathname ?? "", targetPath);
     if (window.history && typeof window.history.pushState === "function") {
       window.history.pushState(null, "", resolved);
     }
@@ -468,21 +478,17 @@ export class KrautControlNavCard extends LitElement {
     const paused = Number(d?.devices_paused ?? 0);
     const faults = Number(d?.devices_fault ?? 0);
 
-    const journalSub = d
-      ? formatJournalNavSubtitle(d)
-      : this._lbl("loading", "Loading…");
-    const devicesSub = d
-      ? formatDevicesNavSubtitle(d)
-      : this._lbl("loading", "Loading…");
+    const journalSub = d ? formatJournalNavSubtitle(d) : this._lbl("loading", "Loading…");
+    const devicesSub = d ? formatDevicesNavSubtitle(d) : this._lbl("loading", "Loading…");
 
-    const devicesIconCls =
-      faults > 0 ? "is-danger" : paused > 0 ? "is-warn" : "";
+    const devicesIconCls = faults > 0 ? "is-danger" : paused > 0 ? "is-warn" : "";
 
     return html`
       <ha-card>
         <div class="nav-list">
-          ${journalPath
-            ? html`
+          ${
+            journalPath
+              ? html`
                 <button
                   type="button"
                   class="nav-row"
@@ -506,9 +512,11 @@ export class KrautControlNavCard extends LitElement {
                   </span>
                 </button>
               `
-            : nothing}
-          ${showDevices
-            ? html`
+              : nothing
+          }
+          ${
+            showDevices
+              ? html`
                 <button
                   type="button"
                   class="nav-row"
@@ -528,25 +536,27 @@ export class KrautControlNavCard extends LitElement {
                     <span class="nav-sub">${devicesSub}</span>
                   </span>
                   <span class="nav-right">
-                    ${faults > 0
-                      ? html`
+                    ${
+                      faults > 0
+                        ? html`
                           <span class="nav-badge is-danger">
-                            ${this._lbl(
-                              "fault_badge",
-                              "{count} fault",
-                            ).replace("{count}", String(faults))}
+                            ${this._lbl("fault_badge", "{count} fault").replace(
+                              "{count}",
+                              String(faults),
+                            )}
                           </span>
                         `
-                      : paused > 0
-                        ? html`
+                        : paused > 0
+                          ? html`
                             <span class="nav-badge is-warn">
-                              ${this._lbl(
-                                "paused_badge",
-                                "{count} paused",
-                              ).replace("{count}", String(paused))}
+                              ${this._lbl("paused_badge", "{count} paused").replace(
+                                "{count}",
+                                String(paused),
+                              )}
                             </span>
                           `
-                        : nothing}
+                          : nothing
+                    }
                     <ha-icon
                       class="nav-chevron"
                       icon="mdi:chevron-right"
@@ -555,7 +565,8 @@ export class KrautControlNavCard extends LitElement {
                   </span>
                 </button>
               `
-            : nothing}
+              : nothing
+          }
         </div>
       </ha-card>
     `;

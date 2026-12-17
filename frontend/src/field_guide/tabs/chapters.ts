@@ -76,9 +76,7 @@ export function sortGlossaryAlphabetically(
   numberLocale: string | undefined,
 ): GlossaryItem[] {
   const locale = numberLocale || "en";
-  return [...items].sort((a, b) =>
-    a.term.localeCompare(b.term, locale, { sensitivity: "base" }),
-  );
+  return [...items].sort((a, b) => a.term.localeCompare(b.term, locale, { sensitivity: "base" }));
 }
 
 export function countHandbookMatches({
@@ -96,9 +94,7 @@ export function countHandbookMatches({
     const glossary = Array.isArray(loc.glossary) ? loc.glossary : [];
     const cats = getGlossaryCategories(loc);
     const activeCat =
-      glossaryCategoryIdx !== null &&
-      glossaryCategoryIdx >= 0 &&
-      glossaryCategoryIdx < cats.length
+      glossaryCategoryIdx !== null && glossaryCategoryIdx >= 0 && glossaryCategoryIdx < cats.length
         ? cats[glossaryCategoryIdx]
         : null;
     const matched = glossary.filter((item) => {
@@ -254,8 +250,9 @@ export function renderChaptersTab({
           ${counts.matched} / ${counts.total}
         </span>
       </div>
-      ${isGlossary && categories.length > 1
-        ? html`
+      ${
+        isGlossary && categories.length > 1
+          ? html`
             <div
               class="glossary-cat-pills"
               role="group"
@@ -285,10 +282,12 @@ export function renderChaptersTab({
               )}
             </div>
           `
-        : nothing}
+          : nothing
+      }
       <div class="chapter-list" data-search-results>${resultsTpl}</div>
-      ${isGlossary
-        ? html`
+      ${
+        isGlossary
+          ? html`
             <p class="hint" style="margin-top: 12px;">
               <a
                 class="link-btn"
@@ -299,7 +298,8 @@ export function renderChaptersTab({
               >
             </p>
           `
-        : nothing}
+          : nothing
+      }
     </div>
   `;
 }

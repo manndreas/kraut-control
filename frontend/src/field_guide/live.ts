@@ -56,15 +56,13 @@ export function readLiveTent(
     readNumEntity(hass, e.temp) ??
     (Number.isFinite(snap.air_temp_c) ? Number(snap.air_temp_c) : null);
   const rh =
-    readNumEntity(hass, e.rh) ??
-    (Number.isFinite(snap.rh_pct) ? Number(snap.rh_pct) : null);
+    readNumEntity(hass, e.rh) ?? (Number.isFinite(snap.rh_pct) ? Number(snap.rh_pct) : null);
   const vpd = readNumEntity(hass, e.vpd);
   const dpSpread = readNumEntity(hass, e.dp_spread);
   const condRisk = readBoolEntity(hass, e.condensation_risk);
   const dli = readNumEntity(hass, e.dli);
   const ppfd =
-    readNumEntity(hass, e.ppfd) ??
-    (Number.isFinite(snap.ppfd) ? Number(snap.ppfd) : null);
+    readNumEntity(hass, e.ppfd) ?? (Number.isFinite(snap.ppfd) ? Number(snap.ppfd) : null);
   const dryingEq = readBoolEntity(hass, e.drying_eq);
   const roomTemp =
     readNumEntity(hass, e.room_temp) ??
@@ -148,10 +146,7 @@ function renderLiveChip(chip: LiveChipData): TemplateResult {
   `;
 }
 
-export function dliLiveBadgeClass(
-  val: number,
-  band: NumberBand | null | undefined,
-): string {
+export function dliLiveBadgeClass(val: number, band: NumberBand | null | undefined): string {
   if (!Array.isArray(band) || band.length < 2 || !Number.isFinite(val)) {
     return "badge-soft";
   }
@@ -202,8 +197,7 @@ export function renderTargetsExtraLiveBar(
       });
     }
     if (z.ph !== null) {
-      const phBand: NumberBand =
-        z.substrate === "coco_rockwool" ? [5.6, 6.2] : [6.0, 6.8];
+      const phBand: NumberBand = z.substrate === "coco_rockwool" ? [5.6, 6.2] : [6.0, 6.8];
       items.push({
         label: `${z.name} · pH`,
         valStr: fmtNum(z.ph, sep, 2),
@@ -239,10 +233,7 @@ export function renderTargetsExtraLiveBar(
   }
   for (const j of live.jars) {
     if (j.rh !== null) {
-      const cls =
-        j.rh >= j.burpThreshold
-          ? "badge-danger"
-          : bandClass(j.rh, [58, 62], 2);
+      const cls = j.rh >= j.burpThreshold ? "badge-danger" : bandClass(j.rh, [58, 62], 2);
       const note = j.rh >= j.burpThreshold ? t.live_burp_due : t.live_jar_ok;
       items.push({
         label: j.name,
@@ -280,9 +271,7 @@ export function renderDiagLiveTemplate(
   const grp = SYMPTOM_LIVE_GROUPS[symptomId] || "light_heat";
   const tgt = ctx.targets || {};
   const tempBand =
-    live.isLightsOn === false && tgt.night_temp_c
-      ? tgt.night_temp_c
-      : tgt.day_temp_c;
+    live.isLightsOn === false && tgt.night_temp_c ? tgt.night_temp_c : tgt.day_temp_c;
   const chips: LiveChipData[] = [];
 
   if (grp === "light_heat") {
@@ -328,8 +317,7 @@ export function renderDiagLiveTemplate(
     }
     for (const z of live.zones) {
       if (z.ph !== null) {
-        const phBand: NumberBand =
-          z.substrate === "coco_rockwool" ? [5.6, 6.2] : [6.0, 6.8];
+        const phBand: NumberBand = z.substrate === "coco_rockwool" ? [5.6, 6.2] : [6.0, 6.8];
         chips.push({
           label: `${z.name} · pH`,
           valStr: fmtNum(z.ph, sep, 2),

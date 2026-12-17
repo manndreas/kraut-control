@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 
 import { FALLBACK_PHASES, FALLBACK_SUBSTRATES } from "../src/field_guide/fallbacks.ts";
 import type { FieldGuideConfig, HomeAssistant, TentContext } from "../src/types.ts";
@@ -17,17 +17,15 @@ function mustEl<T extends Node>(el: Node | null | undefined, desc: string): T {
 test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculators, and escapes XSS", async () => {
   window.sessionStorage?.clear?.();
   assert.ok(customElements.get("kraut-control-field-guide-card"));
-  assert.ok(
-    window.customCards?.some((c) => c.type === "kraut-control-field-guide-card"),
-  );
+  assert.ok(window.customCards?.some((c) => c.type === "kraut-control-field-guide-card"));
   assert.equal(
     KrautControlFieldGuideCard.getStubConfig().type,
     "custom:kraut-control-field-guide-card",
   );
 
-  const card = document.createElement(
-    "kraut-control-field-guide-card",
-  ) as InstanceType<typeof KrautControlFieldGuideCard>;
+  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
+    typeof KrautControlFieldGuideCard
+  >;
   document.body.appendChild(card);
 
   const tentA: TentContext = {
@@ -179,9 +177,7 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
     ),
   );
   assert.ok(
-    mustEl(root.querySelector("[data-search-count]"), "search count").textContent?.includes(
-      "/ 80",
-    ),
+    mustEl(root.querySelector("[data-search-count]"), "search count").textContent?.includes("/ 80"),
   );
 
   // Browser locale auto-detection switches to DE, then manual click switches back to EN
@@ -275,9 +271,9 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   ppfdInput.value = "920";
   ppfdInput.dispatchEvent(new Event("input"));
   await card.updateComplete;
-  const recreated = document.createElement(
-    "kraut-control-field-guide-card",
-  ) as InstanceType<typeof KrautControlFieldGuideCard>;
+  const recreated = document.createElement("kraut-control-field-guide-card") as InstanceType<
+    typeof KrautControlFieldGuideCard
+  >;
   document.body.appendChild(recreated);
   recreated.setConfig(baseConfig);
   await settle(recreated);
@@ -445,9 +441,9 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
 test("Field Guide card supports zero-config WebSocket hydration with initial_tab and growbox", async () => {
   window.sessionStorage?.clear?.();
   const wsCalls: Array<Record<string, unknown>> = [];
-  const card = document.createElement(
-    "kraut-control-field-guide-card",
-  ) as InstanceType<typeof KrautControlFieldGuideCard>;
+  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
+    typeof KrautControlFieldGuideCard
+  >;
   document.body.appendChild(card);
 
   card.setConfig({
@@ -480,15 +476,13 @@ test("Field Guide card supports zero-config WebSocket hydration with initial_tab
   assert.equal(wsCalls[0].growbox, "Auto Tent");
   const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
   assert.equal(
-    mustEl<HTMLButtonElement>(root.getElementById("tab-calculators"), "#tab-calculators").getAttribute(
-      "aria-selected",
-    ),
+    mustEl<HTMLButtonElement>(
+      root.getElementById("tab-calculators"),
+      "#tab-calculators",
+    ).getAttribute("aria-selected"),
     "true",
   );
-  assert.equal(
-    mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent").value,
-    "1",
-  );
+  assert.equal(mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent").value, "1");
   assert.ok(root.querySelector('[data-chart-slot="dli"]'));
   card.remove();
 });
@@ -496,9 +490,9 @@ test("Field Guide card supports zero-config WebSocket hydration with initial_tab
 test("AI Grow Check 2.0 renders prompt chips, data-source multiselect, photo upload, and safe Markdown", async () => {
   window.sessionStorage?.clear?.();
   const wsCalls: Array<Record<string, unknown>> = [];
-  const card = document.createElement(
-    "kraut-control-field-guide-card",
-  ) as InstanceType<typeof KrautControlFieldGuideCard>;
+  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
+    typeof KrautControlFieldGuideCard
+  >;
   document.body.appendChild(card);
 
   const cfg = {
@@ -574,7 +568,10 @@ test("AI Grow Check 2.0 renders prompt chips, data-source multiselect, photo upl
     ),
     "true",
   );
-  const prefilledFocus = mustEl<HTMLInputElement>(root.getElementById("in-ai-focus"), "#in-ai-focus");
+  const prefilledFocus = mustEl<HTMLInputElement>(
+    root.getElementById("in-ai-focus"),
+    "#in-ai-focus",
+  );
   assert.ok(prefilledFocus.value.includes("Stickstoff-Mangel"));
 
   const panelHead = mustEl<HTMLElement>(root.querySelector(".ai-panel-head"), ".ai-panel-head");
@@ -715,9 +712,9 @@ test("Field Guide card stops locale fetch loop on 404 and allows explicit retry"
 
 test("Kraut-Guide: glossary alphabetical sort, category pills, hyphen/umlaut search, and EC/Night calculator pills", async () => {
   window.sessionStorage?.clear?.();
-  const card = document.createElement(
-    "kraut-control-field-guide-card",
-  ) as InstanceType<typeof KrautControlFieldGuideCard>;
+  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
+    typeof KrautControlFieldGuideCard
+  >;
   document.body.appendChild(card);
 
   card.setConfig({

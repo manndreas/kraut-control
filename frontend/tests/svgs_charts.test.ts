@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import test from "node:test";
+import { test } from "vitest";
 
 import {
   renderDliChartSvg,
@@ -150,8 +150,22 @@ test("SVG chart helpers render valid accessible charts for all 4 visualizations"
     sep: ",",
     activeSub: "coco_rockwool",
     liveZones: [
-      { name: "Zone 1", substrate: "coco_rockwool", vwc: 54.5, ec: null, ph: null, waterTemp: null },
-      { name: "Zone 2", substrate: "coco_rockwool", vwc: 49.0, ec: null, ph: null, waterTemp: null },
+      {
+        name: "Zone 1",
+        substrate: "coco_rockwool",
+        vwc: 54.5,
+        ec: null,
+        ph: null,
+        waterTemp: null,
+      },
+      {
+        name: "Zone 2",
+        substrate: "coco_rockwool",
+        vwc: 49.0,
+        ec: null,
+        ph: null,
+        waterTemp: null,
+      },
     ],
     t: deLocale.ui,
   });

@@ -67,11 +67,7 @@ export function svpKpa(tempC: number): number {
   return MAGNUS_A * Math.exp((MAGNUS_B * tempC) / (tempC + MAGNUS_C));
 }
 
-export function fmtNum(
-  val: unknown,
-  decimalSep = ".",
-  decimals: number | null = null,
-): string {
+export function fmtNum(val: unknown, decimalSep = ".", decimals: number | null = null): string {
   const num = Number(val);
   if (!Number.isFinite(num)) return String(val ?? "");
   let text: string;
@@ -89,22 +85,14 @@ export function absHumidityGm3(tempC: number, rhPct: number): number {
   return (eaKpa * WATER_VAPOR_DENSITY_FACTOR) / (tempC + KELVIN_OFFSET);
 }
 
-export function estimateRhAtTemp(
-  curTempC: number,
-  curRhPct: number,
-  targetTempC: number,
-): number {
+export function estimateRhAtTemp(curTempC: number, curRhPct: number, targetTempC: number): number {
   const ah = absHumidityGm3(curTempC, curRhPct);
   const eaTarget = (ah * (targetTempC + KELVIN_OFFSET)) / WATER_VAPOR_DENSITY_FACTOR;
   const esTarget = svpKpa(targetTempC);
   return Math.min(100, Math.max(1, (eaTarget / esTarget) * 100));
 }
 
-export function calcRoMix(
-  tapEc: number,
-  targetEc: number,
-  totalL: number,
-): RoMixResult {
+export function calcRoMix(tapEc: number, targetEc: number, totalL: number): RoMixResult {
   if (tapEc <= 0 || tapEc <= targetEc) {
     return { tapL: totalL, roL: 0, tapPct: 100, roPct: 0, noRoNeeded: true };
   }
@@ -197,10 +185,7 @@ export function moldStatus(spread: number, t: FieldGuideUiStrings): BadgeState {
   return { cls: "badge-danger", text: t.mold_risk };
 }
 
-export function nightSpikeStatus(
-  nightRh: number,
-  t: FieldGuideUiStrings,
-): BadgeState {
+export function nightSpikeStatus(nightRh: number, t: FieldGuideUiStrings): BadgeState {
   if (nightRh >= 75) return { text: t.calc_night_risk, cls: "badge-danger" };
   if (nightRh >= 62) return { text: t.calc_night_watch, cls: "badge-warn" };
   return { text: t.calc_night_safe, cls: "badge-ok" };
@@ -224,9 +209,7 @@ export function computeCalculatorState(
   const sep = loc.decimal_sep || ".";
   const numLocale = loc.number_locale || "en-US";
   const isRev = inputs.dliMode === "dli_to_ppfd";
-  const dli = isRev
-    ? inputs.targetDli
-    : (inputs.ppfd * inputs.hours * 3600) / 1_000_000;
+  const dli = isRev ? inputs.targetDli : (inputs.ppfd * inputs.hours * 3600) / 1_000_000;
   const effPpfd = isRev
     ? Math.round((inputs.targetDli * 1_000_000) / (inputs.hours * 3600))
     : inputs.ppfd;

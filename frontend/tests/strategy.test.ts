@@ -1,16 +1,13 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 
 import type { HomeAssistant } from "../src/types.ts";
 import { setupDom } from "./dom_helper.ts";
 
 setupDom();
 
-const {
-  KrautControlDashboardStrategy,
-  KrautControlSectionStrategy,
-  KrautControlViewStrategy,
-} = await import("../src/strategy.ts");
+const { KrautControlDashboardStrategy, KrautControlSectionStrategy, KrautControlViewStrategy } =
+  await import("../src/strategy.ts");
 
 test("Dashboard, View, and Section Strategies dispatch kraut_control/dashboard_config properly", async () => {
   assert.ok(customElements.get("ll-strategy-dashboard-kraut-control"));
@@ -26,10 +23,7 @@ test("Dashboard, View, and Section Strategies dispatch kraut_control/dashboard_c
     },
   };
 
-  const dash = await KrautControlDashboardStrategy.generate(
-    { title: "My Grow" },
-    mockHass,
-  );
+  const dash = await KrautControlDashboardStrategy.generate({ title: "My Grow" }, mockHass);
   assert.equal(dash.title, "My Grow");
   assert.deepEqual(calls[0], {
     type: "kraut_control/dashboard_config",
@@ -62,10 +56,7 @@ test("Dashboard, View, and Section Strategies dispatch kraut_control/dashboard_c
   });
 
   // Subview views ("journal" and "devices") pass through cleanly
-  await KrautControlViewStrategy.generate(
-    { view: "journal", growbox: "Flower Tent" },
-    mockHass,
-  );
+  await KrautControlViewStrategy.generate({ view: "journal", growbox: "Flower Tent" }, mockHass);
   assert.deepEqual(calls[3], {
     type: "kraut_control/dashboard_config",
     view: "journal",
@@ -73,10 +64,7 @@ test("Dashboard, View, and Section Strategies dispatch kraut_control/dashboard_c
     language: "de-DE",
   });
 
-  await KrautControlViewStrategy.generate(
-    { view: "devices", growbox: "Flower Tent" },
-    mockHass,
-  );
+  await KrautControlViewStrategy.generate({ view: "devices", growbox: "Flower Tent" }, mockHass);
   assert.deepEqual(calls[4], {
     type: "kraut_control/dashboard_config",
     view: "devices",

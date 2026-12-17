@@ -60,9 +60,11 @@ function setupStageBadgeClass(stage: string | undefined): string {
  * render cleanly beside our uniform 14x14 inline SVG icons.
  */
 export function cleanImportanceLabel(raw: string | undefined): string {
-  return String(raw || "—")
-    .replace(/^[★●◐○—–-]\s*/u, "")
-    .trim() || "—";
+  return (
+    String(raw || "—")
+      .replace(/^[★●◐○—–-]\s*/u, "")
+      .trim() || "—"
+  );
 }
 
 function renderImportanceIcon(importance: string | undefined): TemplateResult {
@@ -149,8 +151,7 @@ export function renderSetupTab({
   const list = Array.isArray(reports) ? reports : [];
   const multi = list.length > 1;
   const ch00File =
-    (Array.isArray(loc.chapters) && loc.chapters[0]?.file) ||
-    "00-planning-and-setup-basics.md";
+    (Array.isArray(loc.chapters) && loc.chapters[0]?.file) || "00-planning-and-setup-basics.md";
 
   const tierLabels = t.setup_tiers || {};
   const tierLegendItems = [
@@ -180,14 +181,10 @@ export function renderSetupTab({
 
       ${list.map((rep, repIdx) => {
         const i18nData = rep.i18n?.[lang] || rep.i18n?.en || rep;
-        const caps: readonly SetupCapabilityItem[] = Array.isArray(
-          i18nData.capabilities,
-        )
+        const caps: readonly SetupCapabilityItem[] = Array.isArray(i18nData.capabilities)
           ? i18nData.capabilities
           : [];
-        const recs: readonly SetupRecommendationItem[] = Array.isArray(
-          i18nData.recommendations,
-        )
+        const recs: readonly SetupRecommendationItem[] = Array.isArray(i18nData.recommendations)
           ? i18nData.recommendations
           : [];
         const obsStr = fmtNum(Number(rep.observed_hours || 0), sep, 1);
@@ -201,9 +198,7 @@ export function renderSetupTab({
           </span>`;
         } else if (!rep.warmup_complete) {
           statusBadge = html`<span class="badge badge-soft">
-            ${t.setup_status_warmup
-              .replace("{observed}", obsStr)
-              .replace("{warmup}", warmStr)}
+            ${t.setup_status_warmup.replace("{observed}", obsStr).replace("{warmup}", warmStr)}
           </span>`;
         } else {
           statusBadge = html`<span class="badge badge-ok">${t.setup_status_ok}</span>`;
@@ -216,11 +211,13 @@ export function renderSetupTab({
             <div class="targets-bar">
               <div class="panel-title" style="margin-bottom: 0;">${headingText}</div>
               <div class="setup-header-badges">
-                ${i18nData.setup_stage_label
-                  ? html`<span class="badge ${setupStageBadgeClass(rep.setup_stage)}">
+                ${
+                  i18nData.setup_stage_label
+                    ? html`<span class="badge ${setupStageBadgeClass(rep.setup_stage)}">
                       ${i18nData.setup_stage_label}
                     </span>`
-                  : nothing}
+                    : nothing
+                }
                 ${statusBadge}
               </div>
             </div>
@@ -238,8 +235,7 @@ export function renderSetupTab({
                 <tbody>
                   ${caps.map((c) => {
                     const isConfigured = Boolean(c.tier && c.tier !== "none");
-                    const isNotNeeded =
-                      c.importance === "not_needed" && !isConfigured;
+                    const isNotNeeded = c.importance === "not_needed" && !isConfigured;
                     const tierPrefix = c.tier_code ? `${c.tier_code} · ` : "";
                     const impLabel = cleanImportanceLabel(c.importance_label);
 
@@ -254,17 +250,11 @@ export function renderSetupTab({
                       >
                         ${t.setup_row_see_rec || "See recommendation ↓"}
                       </button>`;
-                    } else if (
-                      c.advisor_status === "room_ok" &&
-                      c.advisor_status_label
-                    ) {
+                    } else if (c.advisor_status === "room_ok" && c.advisor_status_label) {
                       rowStatus = html`<span class="setup-row-status setup-row-ok">
                         ${c.advisor_status_label}
                       </span>`;
-                    } else if (
-                      c.advisor_status === "not_needed" &&
-                      c.advisor_status_label
-                    ) {
+                    } else if (c.advisor_status === "not_needed" && c.advisor_status_label) {
                       rowStatus = html`<span class="hint">
                         ${c.advisor_status_label}
                       </span>`;
@@ -280,18 +270,22 @@ export function renderSetupTab({
                         </td>
                         <td><strong>${c.label || c.subsystem || ""}</strong></td>
                         <td>
-                          ${isNotNeeded
-                            ? html`<span class="badge badge-tier-0">
+                          ${
+                            isNotNeeded
+                              ? html`<span class="badge badge-tier-0">
                                 ${impLabel}
                               </span>`
-                            : html`<span class="badge ${setupTierBadgeClass(c.tier)}">
+                              : html`<span class="badge ${setupTierBadgeClass(c.tier)}">
                                 ${`${tierPrefix}${c.tier_label || c.tier || ""}`}
-                              </span>`}
+                              </span>`
+                          }
                         </td>
                         <td class="setup-detail-cell">
-                          ${c.detail || rowStatus !== nothing
-                            ? html`${c.detail || ""}${rowStatus}`
-                            : html`<span class="hint">—</span>`}
+                          ${
+                            c.detail || rowStatus !== nothing
+                              ? html`${c.detail || ""}${rowStatus}`
+                              : html`<span class="hint">—</span>`
+                          }
                         </td>
                       </tr>
                     `;
@@ -300,8 +294,9 @@ export function renderSetupTab({
               </table>
             </div>
 
-            ${recs.length > 0
-              ? html`
+            ${
+              recs.length > 0
+                ? html`
                   <div class="panel-card" style="margin-top: 12px;">
                     <div class="panel-title">${t.setup_rec_heading}</div>
                     <ul class="setup-rec-list">
@@ -324,10 +319,12 @@ export function renderSetupTab({
                     </ul>
                   </div>
                 `
-              : nothing}
+                : nothing
+            }
 
-            ${!rep.warmup_complete
-              ? html`
+            ${
+              !rep.warmup_complete
+                ? html`
                   <div class="checklist-box">
                     <span class="hint">
                       ${t.setup_warmup_note
@@ -336,29 +333,32 @@ export function renderSetupTab({
                     </span>
                   </div>
                 `
-              : recs.length === 0
-                ? html`
+                : recs.length === 0
+                  ? html`
                     <div class="checklist-box">
                       <span class="badge badge-ok">
                         ${t.setup_all_good.replace("{observed}", obsIntStr)}
                       </span>
                     </div>
                   `
-                : nothing}
+                  : nothing
+            }
           </div>
         `;
       })}
 
       <div class="result-footer">
-        ${/^https?:\/\//i.test(recipesUrl)
-          ? html`<a
+        ${
+          /^https?:\/\//i.test(recipesUrl)
+            ? html`<a
               class="link-btn"
               href=${recipesUrl}
               target="_blank"
               rel="noopener noreferrer"
               >${t.setup_recipes_link} ↗</a
             >`
-          : nothing}
+            : nothing
+        }
         <a
           class="link-btn"
           href=${docsUrl(ch00File)}

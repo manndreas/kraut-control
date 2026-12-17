@@ -1,0 +1,297 @@
+/**
+ * Lightweight lazy-loading custom-element shells for KrautControl Lovelace cards.
+ *
+ * Registers every card in Home Assistant's Card Picker (`window.customCards`)
+ * and defines tiny zero-dependency `HTMLElement` wrappers eagerly so non-KrautControl
+ * dashboards pay only a few kilobytes of JS parse overhead. Heavy card chunks
+ * (`field-guide-card`, `journal-card`, `climate-chart-card`, etc.) are fetched
+ * on demand from immutable, content-hashed ESM chunks under `/kraut_control_static/chunks/`.
+ */
+
+import { defineElementOnce, registerCustomCard } from "../registry.ts";
+import type { CustomCardRegistration, HomeAssistant } from "../types.ts";
+
+export interface LovelaceCardElement extends HTMLElement {
+  hass?: HomeAssistant;
+  setConfig(config: Record<string, unknown>): void;
+  getCardSize?(): number;
+  getGridOptions?(): Record<string, unknown>;
+}
+
+export interface LazyCardSpec {
+  tagName: string;
+  card: CustomCardRegistration;
+  stubConfig: () => Record<string, unknown>;
+  cardSize: number;
+  gridOptions: Record<string, unknown>;
+  load: () => Promise<CustomElementConstructor>;
+}
+
+export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructor {
+  let pendingLoad: Promise<string> | null = null;
+  const implTag = `${spec.tagName}-impl`;
+
+  const ensureImplRegistered = (): Promise<string> => {
+    if (customElements.get(implTag)) {
+      return Promise.resolve(implTag);
+    }
+    if (!pendingLoad) {
+      pendingLoad = spec
+        .load()
+        .then((LoadedCtor) => {
+          if (!customElements.get(implTag)) {
+            class LazyCardImpl extends LoadedCtor {}
+            defineElementOnce(implTag, LazyCardImpl);
+          }
+          return implTag;
+        })
+        .catch((err: unknown) => {
+          pendingLoad = null;
+          throw err;
+        });
+    }
+    return pendingLoad;
+  };
+
+  return class KrautControlLazyCard extends HTMLElement {
+    private _inner: LovelaceCardElement | null = null;
+    private _config: Record<string, unknown> | undefined;
+    private _hasConfig = false;
+    private _hass: HomeAssistant | undefined;
+    private _loading = false;
+
+    static getStubConfig(): Record<string, unknown> {
+      return spec.stubConfig();
+    }
+
+    setConfig(config: Record<string, unknown>): void {
+      this._config = config;
+      this._hasConfig = true;
+      if (this._inner) {
+        this._inner.setConfig(config);
+      } else {
+        void this._mountInner();
+      }
+    }
+
+    set hass(value: HomeAssistant) {
+      this._hass = value;
+      if (this._inner) {
+        this._inner.hass = value;
+      } else {
+        void this._mountInner();
+      }
+    }
+
+    get hass(): HomeAssistant | undefined {
+      return this._inner ? this._inner.hass : this._hass;
+    }
+
+    getCardSize(): number {
+      return this._inner?.getCardSize ? this._inner.getCardSize() : spec.cardSize;
+    }
+
+    getGridOptions(): Record<string, unknown> {
+      return this._inner?.getGridOptions ? this._inner.getGridOptions() : { ...spec.gridOptions };
+    }
+
+    connectedCallback(): void {
+      this.style.display = "block";
+      if (!this._inner) {
+        void this._mountInner();
+      }
+    }
+
+    private async _mountInner(): Promise<void> {
+      if (this._inner || this._loading) return;
+      this._loading = true;
+      try {
+        const resolvedTag = await ensureImplRegistered();
+        if (this._inner) return;
+        const inner = document.createElement(resolvedTag) as LovelaceCardElement;
+        if (this._hasConfig && this._config !== undefined) {
+          inner.setConfig(this._config);
+        }
+        if (this._hass !== undefined) {
+          inner.hass = this._hass;
+        }
+        this.replaceChildren(inner);
+        this._inner = inner;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        const box = document.createElement("div");
+        box.className = "kc-lazy-error";
+        box.style.cssText =
+          "padding:12px;border-radius:10px;border:1px solid var(--error-color,#db4437);color:var(--error-color,#db4437);font-size:13px;";
+        box.textContent = `Failed to load ${spec.tagName}: ${msg}`;
+        this.replaceChildren(box);
+      } finally {
+        this._loading = false;
+      }
+    }
+  };
+}
+
+export function registerLazyCard(spec: LazyCardSpec): void {
+  defineElementOnce(spec.tagName, createLazyCardClass(spec));
+  registerCustomCard(spec.card);
+}
+
+export function registerAllLazyCards(): void {
+  registerLazyCard({
+    tagName: "kraut-control-status-card",
+    card: {
+      type: "kraut-control-status-card",
+      name: "KrautControl Controller Status",
+      description:
+        "Multi-line growbox controller status card with semantic accent bar, P0–P4 priority context, and direct Resume Autopilot action.",
+      preview: true,
+    },
+    stubConfig: () => ({ type: "custom:kraut-control-status-card" }),
+    cardSize: 2,
+    gridOptions: { columns: "full", rows: "auto" },
+    load: async () => (await import("./status-card.ts")).KrautControlStatusCard,
+  });
+
+  registerLazyCard({
+    tagName: "kraut-control-nav-card",
+    card: {
+      type: "kraut-control-nav-card",
+      name: "KrautControl Subview Navigation",
+      description:
+        "Reactive live navigation rows linking to a growbox's Journal & History and Devices & Control subviews with live photo, note, and pause counters.",
+      preview: true,
+    },
+    stubConfig: () => ({
+      type: "custom:kraut-control-nav-card",
+      journal_path: "growbox-journal",
+      devices_path: "growbox-devices",
+    }),
+    cardSize: 2,
+    gridOptions: { columns: "full", rows: "auto" },
+    load: async () => (await import("./nav-card.ts")).KrautControlNavCard,
+  });
+
+  registerLazyCard({
+    tagName: "kraut-control-climate-chart-card",
+    card: {
+      type: "kraut-control-climate-chart-card",
+      name: "KrautControl Climate History",
+      description:
+        "Interactive Leaf VPD, Temperature, and Humidity trend chart with green target bands and dark-period shading.",
+      preview: false,
+      documentationURL: "https://github.com/hahn-andreas/kraut-control/blob/main/docs/DASHBOARD.md",
+    },
+    stubConfig: () => ({
+      type: "custom:kraut-control-climate-chart-card",
+      default_metric: "vpd",
+      default_range: "24h",
+      show_header: true,
+    }),
+    cardSize: 4,
+    gridOptions: { columns: 12, rows: "auto" },
+    load: async () => (await import("./climate-chart-card.ts")).KrautControlClimateChartCard,
+  });
+
+  registerLazyCard({
+    tagName: "kraut-control-field-guide-card",
+    card: {
+      type: "kraut-control-field-guide-card",
+      name: "KrautControl Field Guide",
+      description:
+        "Bilingual (EN/DE) interactive leaf-symptom triage, auto-live PPFD/DLI & Leaf-VPD calculators, setup advisor, and growing reference.",
+      preview: true,
+    },
+    stubConfig: () => ({
+      type: "custom:kraut-control-field-guide-card",
+      initial_tab: "diagnostics",
+    }),
+    cardSize: 7,
+    gridOptions: { columns: "full", rows: "auto", min_columns: 6 },
+    load: async () => (await import("./field-guide-card.ts")).KrautControlFieldGuideCard,
+  });
+
+  registerLazyCard({
+    tagName: "kraut-control-phase-tip-card",
+    card: {
+      type: "kraut-control-phase-tip-card",
+      name: "KrautControl Phase Tip",
+      description:
+        "Live contextual phase targets, custom-recipe deviations, and substrate tips that update automatically on phase changes.",
+      preview: true,
+    },
+    stubConfig: () => ({
+      type: "custom:kraut-control-phase-tip-card",
+      show_header: true,
+    }),
+    cardSize: 4,
+    gridOptions: { columns: 12, rows: "auto" },
+    load: async () => (await import("./phase-tip-card.ts")).KrautControlPhaseTipCard,
+  });
+
+  registerLazyCard({
+    tagName: "kraut-control-light-cycle-card",
+    card: {
+      type: "kraut-control-light-cycle-card",
+      name: "KrautControl 24h Light Cycle",
+      description:
+        "Graphical 24-hour photoperiod bar with live time marker, ramps, pre-dark purge, quiet hours, flowering guard, and DST-safe next switch countdown.",
+      preview: true,
+    },
+    stubConfig: () => ({
+      type: "custom:kraut-control-light-cycle-card",
+      show_header: true,
+    }),
+    cardSize: 2,
+    gridOptions: { columns: 12, rows: "auto" },
+    load: async () => (await import("./light-cycle-card.ts")).KrautControlLightCycleCard,
+  });
+
+  registerLazyCard({
+    tagName: "kraut-control-actuators-card",
+    card: {
+      type: "kraut-control-actuators-card",
+      name: "KrautControl Regulated Devices",
+      description:
+        "Live overview of all regulated growbox, irrigation, and Lung-Room actuators with capability-honest actual/target state, reason, P0–P4 priority, role grouping, and 1-click pause/extend controls.",
+      preview: true,
+    },
+    stubConfig: () => ({
+      type: "custom:kraut-control-actuators-card",
+      show_header: true,
+    }),
+    cardSize: 3,
+    gridOptions: { columns: 12, rows: "auto" },
+    load: async () => (await import("./actuators-card.ts")).KrautControlActuatorsCard,
+  });
+
+  registerLazyCard({
+    tagName: "kraut-control-journal-card",
+    card: {
+      type: "kraut-control-journal-card",
+      name: "KrautControl Grow Journal & Photo Timeline",
+      description:
+        "Run switcher, editable run metadata, backdatable grow notes with automatic climate context, two-level interactive phase/calendar timeline, authenticated camera snapshot gallery, and MD/JSON/ZIP downloads.",
+      preview: true,
+    },
+    stubConfig: () => ({ type: "custom:kraut-control-journal-card" }),
+    cardSize: 6,
+    gridOptions: { columns: "full", rows: "auto", min_columns: 6 },
+    load: async () => (await import("./journal-card.ts")).KrautControlJournalCard,
+  });
+
+  registerLazyCard({
+    tagName: "kraut-control-report-download-card",
+    card: {
+      type: "kraut-control-report-download-card",
+      name: "KrautControl Grow Report Download",
+      description:
+        "Authenticated 1-click browser downloads for interim and finished grow reports (Markdown, JSON).",
+      preview: true,
+    },
+    stubConfig: () => ({ type: "custom:kraut-control-report-download-card" }),
+    cardSize: 2,
+    gridOptions: { columns: "full", rows: "auto", min_columns: 6 },
+    load: async () => (await import("../report_download.ts")).KrautControlReportDownloadCard,
+  });
+}

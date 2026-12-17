@@ -69,18 +69,24 @@ function _leafBotanicalSvg(opts: LeafStyleOptions): string {
   const lo = opts.lateralOpacity ?? 0.68;
   const petiole = opts.petioleColor ?? opts.stroke;
   const defs = opts.defs ? `<defs>${opts.defs}</defs>` : "";
-  const blades = _SERRA_LEAFLETS.map(
-    (d) =>
-      `<path d="${d}" fill="${opts.fill}" stroke="${opts.stroke}" stroke-width="1.15" stroke-linejoin="round"/>`,
-  ).join("");
-  const midribs = _PRIMARY_VEINS.map(
-    (d) =>
-      `<path d="${d}" stroke="${opts.veinColor}" stroke-width="${vw}" stroke-linecap="round" fill="none"/>`,
-  ).join("");
-  const laterals = _LATERAL_VEINS.map(
-    (d) =>
-      `<path d="${d}" stroke="${opts.veinColor}" stroke-width="${lw}" stroke-linecap="round" fill="none" opacity="${lo}"/>`,
-  ).join("");
+  const blades = _SERRA_LEAFLETS
+    .map(
+      (d) =>
+        `<path d="${d}" fill="${opts.fill}" stroke="${opts.stroke}" stroke-width="1.15" stroke-linejoin="round"/>`,
+    )
+    .join("");
+  const midribs = _PRIMARY_VEINS
+    .map(
+      (d) =>
+        `<path d="${d}" stroke="${opts.veinColor}" stroke-width="${vw}" stroke-linecap="round" fill="none"/>`,
+    )
+    .join("");
+  const laterals = _LATERAL_VEINS
+    .map(
+      (d) =>
+        `<path d="${d}" stroke="${opts.veinColor}" stroke-width="${lw}" stroke-linecap="round" fill="none" opacity="${lo}"/>`,
+    )
+    .join("");
   return `${defs}${opts.underlay ?? ""}<path d="M60 73 Q60.5 83 59.5 91" stroke="${petiole}" stroke-width="2.5" stroke-linecap="round" fill="none"/>${blades}${midribs}${laterals}${opts.extra ?? ""}`;
 }
 

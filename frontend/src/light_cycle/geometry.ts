@@ -39,13 +39,9 @@ export const BAR_H = 26;
 export const MIN_RAMP_VISUAL_W = 18;
 
 /** Split a cyclic interval ``[startMin, startMin + durationMin)`` over 24h into 1 or 2 segments. */
-export function splitIntervalSegments(
-  startMin: number,
-  durationMin: number,
-): TimelineSegment[] {
+export function splitIntervalSegments(startMin: number, durationMin: number): TimelineSegment[] {
   if (!Number.isFinite(durationMin) || durationMin <= 0) return [];
-  const normStart =
-    ((startMin % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
+  const normStart = ((startMin % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
   if (durationMin >= MINUTES_PER_DAY) {
     return [{ startMin: 0, endMin: MINUTES_PER_DAY }];
   }
@@ -60,21 +56,15 @@ export function splitIntervalSegments(
 }
 
 /** Split a ``[startMin, endMin)`` window (supporting overnight wrap) into 1 or 2 segments. */
-export function splitWindowSegments(
-  startMin: number,
-  endMin: number,
-): TimelineSegment[] {
+export function splitWindowSegments(startMin: number, endMin: number): TimelineSegment[] {
   const s = ((startMin % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
   const e = ((endMin % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
-  const dur =
-    s === e ? MINUTES_PER_DAY : (e - s + MINUTES_PER_DAY) % MINUTES_PER_DAY;
+  const dur = s === e ? MINUTES_PER_DAY : (e - s + MINUTES_PER_DAY) % MINUTES_PER_DAY;
   return splitIntervalSegments(s, dur);
 }
 
 /** Compute all 24h bar segments (lit, ramps, pre-dark purge, quiet hours). */
-export function computeLightCycleGeometry(
-  data: LightCyclePayload,
-): LightCycleGeometry {
+export function computeLightCycleGeometry(data: LightCyclePayload): LightCycleGeometry {
   const mode = data.mode ?? "normal";
   const quietSegments = data.quiet_hours_enabled
     ? splitWindowSegments(
@@ -107,31 +97,18 @@ export function computeLightCycleGeometry(
   const onDuration = hoursOn * 60;
   const litSegments = splitIntervalSegments(startMin, onDuration);
 
-  const sunriseDur = Math.min(
-    onDuration / 2,
-    Math.max(0, data.sunrise_ramp_minutes ?? 0),
-  );
-  const sunsetDur = Math.min(
-    onDuration / 2,
-    Math.max(0, data.sunset_ramp_minutes ?? 0),
-  );
-  const purgeDur = Math.min(
-    onDuration,
-    Math.max(0, data.pre_dark_purge_minutes ?? 0),
-  );
+  const sunriseDur = Math.min(onDuration / 2, Math.max(0, data.sunrise_ramp_minutes ?? 0));
+  const sunsetDur = Math.min(onDuration / 2, Math.max(0, data.sunset_ramp_minutes ?? 0));
+  const purgeDur = Math.min(onDuration, Math.max(0, data.pre_dark_purge_minutes ?? 0));
 
   const sunriseSegments =
-    data.is_dimmable && sunriseDur > 0
-      ? splitIntervalSegments(startMin, sunriseDur)
-      : [];
+    data.is_dimmable && sunriseDur > 0 ? splitIntervalSegments(startMin, sunriseDur) : [];
   const sunsetSegments =
     data.is_dimmable && sunsetDur > 0
       ? splitIntervalSegments(startMin + onDuration - sunsetDur, sunsetDur)
       : [];
   const purgeSegments =
-    purgeDur > 0
-      ? splitIntervalSegments(startMin + onDuration - purgeDur, purgeDur)
-      : [];
+    purgeDur > 0 ? splitIntervalSegments(startMin + onDuration - purgeDur, purgeDur) : [];
 
   return {
     litSegments,
@@ -173,10 +150,7 @@ export function computeLiveLocalMinutes(
     return ((baseMin % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
   }
   const elapsedMin = Math.max(0, (nowMs - anchorMs) / 60000);
-  return (
-    (((baseMin + elapsedMin) % MINUTES_PER_DAY) + MINUTES_PER_DAY) %
-    MINUTES_PER_DAY
-  );
+  return (((baseMin + elapsedMin) % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
 }
 
 /** Compute live remaining minutes until the DST-safe UTC transition timestamp. */
@@ -200,9 +174,7 @@ export function minToX(minutes: number): number {
 }
 
 export function formatHHMM(minutes: number): string {
-  const total =
-    ((Math.floor(minutes) % MINUTES_PER_DAY) + MINUTES_PER_DAY) %
-    MINUTES_PER_DAY;
+  const total = ((Math.floor(minutes) % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
   const h = String(Math.floor(total / 60)).padStart(2, "0");
   const m = String(total % 60).padStart(2, "0");
   return `${h}:${m}`;
@@ -222,9 +194,7 @@ export function formatRampWindows(geom: LightCycleGeometry): string {
     const last = segs[segs.length - 1];
     return `${formatHHMM(first.startMin)}–${formatHHMM(last.endMin)}`;
   };
-  return [fmtSeg(geom.sunriseSegments), fmtSeg(geom.sunsetSegments)]
-    .filter(Boolean)
-    .join(" · ");
+  return [fmtSeg(geom.sunriseSegments), fmtSeg(geom.sunsetSegments)].filter(Boolean).join(" · ");
 }
 
 export function formatGeneticsLabel(
@@ -245,18 +215,14 @@ export function formatGeneticsLabel(
 }
 
 /** Format a subtle read-only live grow-light status chip (`On · 75 W` / `Off`). */
-export function formatLightLiveReadout(
-  data: LightCyclePayload,
-): LightLiveReadout | null {
+export function formatLightLiveReadout(data: LightCyclePayload): LightLiveReadout | null {
   if (!data.has_grow_light) return null;
   const labels = data.labels ?? {};
   const isOn =
     typeof data.actual_light_is_on === "boolean"
       ? data.actual_light_is_on
       : Boolean(data.is_lights_on);
-  const stateLabel = isOn
-    ? (labels.state_on ?? "On")
-    : (labels.state_off ?? "Off");
+  const stateLabel = isOn ? (labels.state_on ?? "On") : (labels.state_off ?? "Off");
   const parts: string[] = [stateLabel];
   if (
     isOn &&

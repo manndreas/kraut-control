@@ -17,10 +17,7 @@ import type {
   SubstrateReference,
   TentContext,
 } from "../../types.ts";
-import {
-  renderPhaseProfileChartSvg,
-  renderSubstrateVwcChartSvg,
-} from "../charts.ts";
+import { renderPhaseProfileChartSvg, renderSubstrateVwcChartSvg } from "../charts.ts";
 import { dliLiveBadgeClass, renderTargetsExtraLiveBar } from "../live.ts";
 import { bandClass, fmtNum } from "../physics.ts";
 
@@ -62,14 +59,10 @@ export function renderTargetsTab({
   const sep = loc.decimal_sep || ".";
   const activePhase = activeCtx?.phase || config.active_phase || null;
   const activeSub = config.active_substrate || null;
-  const activeEntries = Array.isArray(config.active_entries)
-    ? config.active_entries
-    : null;
+  const activeEntries = Array.isArray(config.active_entries) ? config.active_entries : null;
   const isMultiTent = Boolean(activeEntries && activeEntries.length >= 2);
   const deviatingEntries = activeEntries
-    ? activeEntries.filter(
-        (e) => Array.isArray(e.deviations) && e.deviations.length > 0,
-      )
+    ? activeEntries.filter((e) => Array.isArray(e.deviations) && e.deviations.length > 0)
     : [];
 
   const isAuto = genetics === "autoflower";
@@ -112,14 +105,13 @@ export function renderTargetsTab({
 
   const tgt = activeCtx?.targets || {};
   const activeTempBand =
-    live?.isLightsOn === false && tgt.night_temp_c
-      ? tgt.night_temp_c
-      : tgt.day_temp_c;
+    live?.isLightsOn === false && tgt.night_temp_c ? tgt.night_temp_c : tgt.day_temp_c;
 
   return html`
     <div class="section-block">
-      ${deviatingEntries.length > 0
-        ? html`
+      ${
+        deviatingEntries.length > 0
+          ? html`
             <div class="deviations-box">
               <div class="panel-title" style="margin-bottom: 6px;">
                 ${t.deviations_title}
@@ -148,7 +140,8 @@ export function renderTargetsTab({
               )}
             </div>
           `
-        : nothing}
+          : nothing
+      }
 
       <div class="targets-bar">
         <div class="panel-title" style="margin-bottom: 0;">
@@ -212,15 +205,10 @@ export function renderTargetsTab({
           <tbody>
             ${phases.map((p) => {
               const matchedTents = activeEntries
-                ? activeEntries
-                    .filter((e) => e.phase === p.phase)
-                    .map((e) => e.name)
+                ? activeEntries.filter((e) => e.phase === p.phase).map((e) => e.name)
                 : [];
-              const isAct = activeEntries
-                ? matchedTents.length > 0
-                : p.phase === activePhase;
-              const isSelectedTentPhase =
-                Boolean(live && activeCtx && activeCtx.phase === p.phase);
+              const isAct = activeEntries ? matchedTents.length > 0 : p.phase === activePhase;
+              const isSelectedTentPhase = Boolean(live && activeCtx && activeCtx.phase === p.phase);
               const badgeText =
                 isMultiTent && matchedTents.length > 0
                   ? `${t.active_badge} · ${matchedTents.join(", ")}`
@@ -240,9 +228,7 @@ export function renderTargetsTab({
               const dli = p.dli_mol_m2_d
                 ? `${fmtNum(p.dli_mol_m2_d[0], sep)}–${fmtNum(p.dli_mol_m2_d[1], sep)}`
                 : "—";
-              const ppfdPair = isAuto
-                ? p.ppfd_auto || p.ppfd_18h
-                : p.ppfd_12h || p.ppfd_18h;
+              const ppfdPair = isAuto ? p.ppfd_auto || p.ppfd_18h : p.ppfd_12h || p.ppfd_18h;
               const ppfd = ppfdPair ? `${ppfdPair[0]}–${ppfdPair[1]}` : "—";
 
               const liveTempChip =
@@ -251,9 +237,11 @@ export function renderTargetsTab({
                       <div class="target-live-row">
                         <span
                           class="badge live-inline ${bandClass(live.temp, activeTempBand ?? p.day_temp_c, 1.5)}"
-                          title=${activeTempBand
-                            ? `${t.live_target_prefix}: ${fmtNum(activeTempBand[0], sep, 1)}–${fmtNum(activeTempBand[1], sep, 1)} °C`
-                            : ""}
+                          title=${
+                            activeTempBand
+                              ? `${t.live_target_prefix}: ${fmtNum(activeTempBand[0], sep, 1)}–${fmtNum(activeTempBand[1], sep, 1)} °C`
+                              : ""
+                          }
                         >
                           ${actualPrefix}: ${fmtNum(live.temp, sep, 1)} °C
                         </span>
@@ -266,10 +254,11 @@ export function renderTargetsTab({
                   ? html`
                       <div class="target-live-row">
                         <span
-                          class="badge live-inline ${Number.isFinite(tgt.max_rh_pct) &&
-                          live.rh > Number(tgt.max_rh_pct)
-                            ? "badge-danger"
-                            : bandClass(live.rh, tgt.rh_pct ?? p.target_rh_pct, 5)}"
+                          class="badge live-inline ${
+                            Number.isFinite(tgt.max_rh_pct) && live.rh > Number(tgt.max_rh_pct)
+                              ? "badge-danger"
+                              : bandClass(live.rh, tgt.rh_pct ?? p.target_rh_pct, 5)
+                          }"
                         >
                           ${actualPrefix}: ${fmtNum(live.rh, sep, 0)}%
                         </span>
@@ -320,9 +309,7 @@ export function renderTargetsTab({
                 <tr class=${isAct ? "row-active" : ""}>
                   <td>
                     <strong>${name}</strong>
-                    ${isAct
-                      ? html` <span class="badge badge-ok">${badgeText}</span>`
-                      : nothing}
+                    ${isAct ? html` <span class="badge badge-ok">${badgeText}</span>` : nothing}
                   </td>
                   <td><code>${light}</code></td>
                   <td>${temp}${liveTempChip}</td>
@@ -337,9 +324,11 @@ export function renderTargetsTab({
         </table>
       </div>
       ${renderTargetsExtraLiveBar(activeCtx, live, t, sep)}
-      ${anyAkfCap
-        ? html`<div class="hint" style="margin-top: 6px;">${t.targets_akf_note}</div>`
-        : nothing}
+      ${
+        anyAkfCap
+          ? html`<div class="hint" style="margin-top: 6px;">${t.targets_akf_note}</div>`
+          : nothing
+      }
 
       <div class="panel-title" style="margin-top: 16px;">${t.targets_substrates}</div>
       <div data-chart-slot="substrate-vwc">${unsafeHTML(substrateChartSvg)}</div>
@@ -359,15 +348,11 @@ export function renderTargetsTab({
               const matchedTents = activeEntries
                 ? activeEntries
                     .filter(
-                      (e) =>
-                        Array.isArray(e.substrates) &&
-                        e.substrates.includes(s.substrate),
+                      (e) => Array.isArray(e.substrates) && e.substrates.includes(s.substrate),
                     )
                     .map((e) => e.name)
                 : [];
-              const isAct = activeEntries
-                ? matchedTents.length > 0
-                : s.substrate === activeSub;
+              const isAct = activeEntries ? matchedTents.length > 0 : s.substrate === activeSub;
               const badgeText =
                 isMultiTent && matchedTents.length > 0
                   ? `${t.active_badge} · ${matchedTents.join(", ")}`
@@ -381,9 +366,7 @@ export function renderTargetsTab({
                 <tr class=${isAct ? "row-active" : ""}>
                   <td>
                     <strong>${name}</strong>
-                    ${isAct
-                      ? html` <span class="badge badge-ok">${badgeText}</span>`
-                      : nothing}
+                    ${isAct ? html` <span class="badge badge-ok">${badgeText}</span>` : nothing}
                   </td>
                   <td>
                     ${fmtNum(s.veg_vwc_pct[0], sep)}–${fmtNum(s.veg_vwc_pct[1], sep)}% /

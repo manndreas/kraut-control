@@ -1,6 +1,5 @@
 """Optional ClimateEntity exposing active phase corridor and temporary offsets (ADR-4)."""
 
-# pyright: reportIncompatibleVariableOverride=false
 from __future__ import annotations
 
 from typing import Any

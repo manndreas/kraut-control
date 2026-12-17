@@ -57,11 +57,7 @@ export function formatShortDate(dateKey: string, lang: string): string {
 }
 
 /** Format month + year label for the calendar header (e.g. ``June 2026``). */
-export function formatCalendarMonthLabel(
-  year: number,
-  month0: number,
-  lang: string,
-): string {
+export function formatCalendarMonthLabel(year: number, month0: number, lang: string): string {
   const d = new Date(year, month0, 1, 12, 0, 0);
   try {
     return new Intl.DateTimeFormat(lang || "en", {
@@ -402,22 +398,14 @@ export function buildMacroTimeline(
     } else if (item.kind === "snapshot") {
       // Only add climate if not already captured from `snapshots` array
       const snapKey = item.file_path ? `snap:${item.file_path}` : `tl:${item.id}`;
-      recordClimate(
-        acc,
-        snapKey,
-        item.canopy_temp_c,
-        item.canopy_rh_pct,
-        item.leaf_vpd_kpa,
-      );
+      recordClimate(acc, snapKey, item.canopy_temp_c, item.canopy_rh_pct, item.leaf_vpd_kpa);
     }
   }
 
   const days: GrowDayBucket[] = [];
   const daysByDate = new Map<string, GrowDayBucket>();
 
-  const sortedAcc = [...accMap.values()].sort((a, b) =>
-    a.dateKey.localeCompare(b.dateKey),
-  );
+  const sortedAcc = [...accMap.values()].sort((a, b) => a.dateKey.localeCompare(b.dateKey));
   for (const acc of sortedAcc) {
     const rawPct = ((acc.firstTsMs - startMs) / spanMs) * 100;
     const positionPct = Math.max(2, Math.min(98, rawPct));
@@ -500,8 +488,7 @@ export function buildCalendarMonthGrid(
     const dd = String(day).padStart(2, "0");
     const dateKey = `${year}-${mm}-${dd}`;
     const inRunRange =
-      (!runStartKey || dateKey >= runStartKey) &&
-      (!runEndKey || dateKey <= runEndKey);
+      (!runStartKey || dateKey >= runStartKey) && (!runEndKey || dateKey <= runEndKey);
     cells.push({
       dateKey,
       dayNum: day,

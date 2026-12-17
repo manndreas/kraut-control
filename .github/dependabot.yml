@@ -5,8 +5,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
-  # Keeps the lint and test tools in requirements-test.txt current.
-  - package-ecosystem: pip
+  # Keeps the lint and test tools in pyproject.toml / uv.lock current.
+  - package-ecosystem: uv
     directory: /
     schedule:
       interval: weekly

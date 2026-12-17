@@ -25,6 +25,7 @@ from ..const import (
     DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
     DOMAIN,
     EXPORT_DIR_NAME,
+    FRONTEND_CHUNKS_STATIC_URL,
     FRONTEND_FIELD_GUIDE_LOCALE_URL,
     FRONTEND_FIELD_GUIDE_STATIC_URL,
     FRONTEND_STATIC_URL,
@@ -50,6 +51,7 @@ from .dashboard import (
 )
 from .export_zip_view import KrautControlExportZipView
 from .snapshots_view import KrautControlSnapshotView
+from .subscriptions import async_notify_frontend_update, register_subscription_commands
 from .widgets import (
     build_actuator_overview_response,
     build_climate_targets_response,
@@ -63,6 +65,7 @@ __all__ = [
     "KrautControlExportZipView",
     "KrautControlLovelaceDashboard",
     "KrautControlSnapshotView",
+    "async_notify_frontend_update",
     "async_setup_frontend",
     "async_sync_sidebar_dashboard",
     "build_actuator_overview_response",
@@ -80,7 +83,9 @@ __all__ = [
 ]
 
 _FRONTEND_DIR = Path(__file__).resolve().parent
-_JS_FILE = _FRONTEND_DIR / "kraut-control-strategy.js"
+_BUNDLE_DIR = _FRONTEND_DIR / "bundle"
+_JS_FILE = _BUNDLE_DIR / "kraut-control-strategy.js"
+_CHUNKS_DIR = _BUNDLE_DIR / "chunks"
 _FIELD_GUIDE_LOCALE_DIR = _FRONTEND_DIR.parent / "locale" / "field_guide"
 _REGISTERED_KEY = "kraut_control_frontend_registered"
 
@@ -251,6 +256,7 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
             }
         ),
     )
+    register_subscription_commands(hass)
 
     if getattr(hass, "http", None) is not None:
         hass.http.register_view(KrautControlSnapshotView())
@@ -266,6 +272,11 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
                     FRONTEND_FIELD_GUIDE_STATIC_URL,
                     str(_JS_FILE),
                     cache_headers=False,
+                ),
+                StaticPathConfig(
+                    FRONTEND_CHUNKS_STATIC_URL,
+                    str(_CHUNKS_DIR),
+                    cache_headers=True,
                 ),
                 StaticPathConfig(
                     FRONTEND_FIELD_GUIDE_LOCALE_URL,

@@ -5,12 +5,7 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { unsafeSVG } from "lit/directives/unsafe-svg.js";
 
-import type {
-  FieldGuideLocale,
-  LiveTentReading,
-  TentContext,
-  TriageSymptom,
-} from "../../types.ts";
+import type { FieldGuideLocale, LiveTentReading, TentContext, TriageSymptom } from "../../types.ts";
 import { renderDiagLiveTemplate } from "../live.ts";
 import { renderSymptomSvg, renderZoneSilhouetteSvg } from "../svgs.ts";
 
@@ -123,18 +118,21 @@ export function renderDiagnosticsTab({
         </div>
         <div class="result-subhead">${t.diag_action}</div>
         <p class="result-text">${symptom.action}</p>
-        ${symptom.confused
-          ? html`
+        ${
+          symptom.confused
+            ? html`
               <p class="result-text">
                 <strong>${t.diag_confused}:</strong> ${symptom.confused}
               </p>
             `
-          : nothing}
+            : nothing
+        }
         <div class="result-footer">
           <span class="hint">${t.diag_note}</span>
           <div class="diag-footer-actions">
-            ${canAskAi && callbacks.onAskAiAboutSymptom
-              ? html`
+            ${
+              canAskAi && callbacks.onAskAiAboutSymptom
+                ? html`
                   <button
                     type="button"
                     class="mini-btn diag-ask-ai-btn"
@@ -144,7 +142,8 @@ export function renderDiagnosticsTab({
                     ✨ ${t.diag_ask_ai_btn || "Ask AI about this symptom →"}
                   </button>
                 `
-              : nothing}
+                : nothing
+            }
             <a
               class="link-btn"
               href=${docsUrl(symptom.chapter)}

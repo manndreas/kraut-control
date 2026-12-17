@@ -6,7 +6,8 @@
  */
 
 import { html, nothing, type TemplateResult } from "lit";
-
+import type { JournalPayload, JournalRunSummary, JournalSnapshotItem } from "../types.ts";
+import { formatClimateContext, formatJournalTimestamp, formatRangeStat } from "./formatters.ts";
 import {
   buildCalendarMonthGrid,
   formatCalendarMonthLabel,
@@ -14,16 +15,6 @@ import {
   type GrowDayBucket,
   type MacroTimelineModel,
 } from "./timeline.ts";
-import type {
-  JournalPayload,
-  JournalRunSummary,
-  JournalSnapshotItem,
-} from "../types.ts";
-import {
-  formatClimateContext,
-  formatJournalTimestamp,
-  formatRangeStat,
-} from "./formatters.ts";
 
 export interface MacroTimelineProps {
   model: MacroTimelineModel;
@@ -40,9 +31,7 @@ export interface MacroTimelineProps {
   onShiftCalendarMonth: (delta: number) => void;
 }
 
-export function renderMacroTimeline(
-  props: MacroTimelineProps,
-): TemplateResult | typeof nothing {
+export function renderMacroTimeline(props: MacroTimelineProps): TemplateResult | typeof nothing {
   const { model, lang, labels: L } = props;
   if (!model.segments.length && !model.days.length) return nothing;
   const dayPrefix = L.day_prefix || "Day";
@@ -85,8 +74,7 @@ export function renderMacroTimeline(
         <div class="jr-macro-bar" role="group" aria-label=${L.timeline_bar_heading || "Grow Timeline"}>
           ${model.segments.map((seg) => {
             const isSelected = props.selectedPhaseFilter === seg.phase;
-            const isDimmed =
-              props.selectedPhaseFilter !== null && !isSelected;
+            const isDimmed = props.selectedPhaseFilter !== null && !isSelected;
             return html`
               <button
                 type="button"
@@ -103,8 +91,9 @@ export function renderMacroTimeline(
           })}
         </div>
 
-        ${model.days.length
-          ? html`
+        ${
+          model.days.length
+            ? html`
               <div class="jr-macro-markers">
                 ${model.days.map((day) => {
                   const cls = day.hasMilestone
@@ -128,11 +117,13 @@ export function renderMacroTimeline(
                 })}
               </div>
             `
-          : nothing}
+            : nothing
+        }
       </div>
 
-      ${model.segments.length
-        ? html`
+      ${
+        model.segments.length
+          ? html`
             <div class="jr-macro-legend">
               ${model.segments.map((seg) => {
                 const selected = props.selectedPhaseFilter === seg.phase;
@@ -151,10 +142,12 @@ export function renderMacroTimeline(
               })}
             </div>
           `
-        : nothing}
+          : nothing
+      }
 
-      ${model.days.length
-        ? html`
+      ${
+        model.days.length
+          ? html`
             <div class="jr-day-strip" role="group" aria-label=${L.day_summary_heading || "Daily summary"}>
               ${model.days.map((day) => {
                 const selected = props.selectedDateKey === day.dateKey;
@@ -177,10 +170,12 @@ export function renderMacroTimeline(
               })}
             </div>
           `
-        : nothing}
+          : nothing
+      }
 
-      ${props.calendarOpen
-        ? html`
+      ${
+        props.calendarOpen
+          ? html`
             <div class="jr-cal-wrap" data-calendar-grid="true">
               <div class="jr-cal-nav">
                 <button
@@ -233,22 +228,25 @@ export function renderMacroTimeline(
                       }}
                     >
                       <span>${cell.dayNum}</span>
-                      ${b
-                        ? html`
+                      ${
+                        b
+                          ? html`
                             <span class="jr-day-dots">
                               ${b.photoCount > 0 ? html`<span class="jr-mini-dot is-photo"></span>` : nothing}
                               ${b.noteCount > 0 ? html`<span class="jr-mini-dot is-note"></span>` : nothing}
                               ${b.hasMilestone ? html`<span class="jr-mini-dot is-milestone"></span>` : nothing}
                             </span>
                           `
-                        : nothing}
+                          : nothing
+                      }
                     </button>
                   `;
                 })}
               </div>
             </div>
           `
-        : nothing}
+          : nothing
+      }
     </div>
   `;
 }
@@ -264,9 +262,7 @@ export interface DaySummaryProps {
   onImageError: (path: string | null | undefined) => void;
 }
 
-export function renderDaySummary(
-  props: DaySummaryProps,
-): TemplateResult | typeof nothing {
+export function renderDaySummary(props: DaySummaryProps): TemplateResult | typeof nothing {
   const { bucket, lang, labels: L } = props;
   if (!bucket) return nothing;
   const dayPrefix = L.day_prefix || "Day";
@@ -305,24 +301,24 @@ export function renderDaySummary(
           </strong>
           ·
           <strong>
-            ${(L.day_notes_count || "{count} note(s)").replace(
-              "{count}",
-              String(bucket.noteCount),
-            )}
+            ${(L.day_notes_count || "{count} note(s)").replace("{count}", String(bucket.noteCount))}
           </strong>
         </span>
-        ${tempStr || rhStr || vpdStr
-          ? html`
+        ${
+          tempStr || rhStr || vpdStr
+            ? html`
               <span>
                 ${L.day_climate_label || "Day climate"}:
                 ${[tempStr, rhStr, vpdStr].filter(Boolean).join(" · ")}
               </span>
             `
-          : html`<span>${L.day_no_climate || "No climate samples recorded on this day."}</span>`}
+            : html`<span>${L.day_no_climate || "No climate samples recorded on this day."}</span>`
+        }
       </div>
 
-      ${bucket.snapshots.length
-        ? html`
+      ${
+        bucket.snapshots.length
+          ? html`
             <div class="jr-strip">
               ${bucket.snapshots.map((snap) => {
                 const globalIdx = props.allSnapshots.findIndex(
@@ -338,16 +334,18 @@ export function renderDaySummary(
                       if (globalIdx >= 0) props.onOpenSnapshot(globalIdx);
                     }}
                   >
-                    ${src
-                      ? html`<img
+                    ${
+                      src
+                        ? html`<img
                           class="jr-thumb-img"
                           src=${src}
                           alt=${`${dayPrefix} ${snap.run_day}`}
                           @error=${() => props.onImageError(snap.image_url)}
                         />`
-                      : html`<div class="jr-thumb-placeholder">
+                        : html`<div class="jr-thumb-placeholder">
                           <ha-icon icon="mdi:camera-outline"></ha-icon>
-                        </div>`}
+                        </div>`
+                    }
                     <div class="jr-thumb-meta">
                       ${formatJournalTimestamp(snap.captured_at, lang)}
                     </div>
@@ -356,7 +354,8 @@ export function renderDaySummary(
               })}
             </div>
           `
-        : nothing}
+          : nothing
+      }
     </div>
   `;
 }
@@ -374,9 +373,7 @@ export interface GalleryProps {
   onImageError: (path: string | null | undefined) => void;
 }
 
-export function renderGallery(
-  props: GalleryProps,
-): TemplateResult | typeof nothing {
+export function renderGallery(props: GalleryProps): TemplateResult | typeof nothing {
   const { payload, run, snapshots, labels: L } = props;
   const showCaptureBtn = run.status === "active" && Boolean(payload.has_camera);
   if (!snapshots.length && !run.timelapse_url && !showCaptureBtn) return nothing;
@@ -394,8 +391,9 @@ export function renderGallery(
           ${L.photos_heading || "Photo Timeline"} (${snapshots.length})
         </span>
         <div class="jr-subhead-actions">
-          ${showCaptureBtn
-            ? html`
+          ${
+            showCaptureBtn
+              ? html`
                 <button
                   type="button"
                   class="jr-chip-btn"
@@ -404,22 +402,28 @@ export function renderGallery(
                   @click=${props.onCaptureSnapshotNow}
                 >
                   <ha-icon icon="mdi:camera-outline"></ha-icon>
-                  ${props.capturingSnapshot
-                    ? L.snapshot_capturing || "Capturing…"
-                    : L.snapshot_now_btn || "Snapshot now"}
+                  ${
+                    props.capturingSnapshot
+                      ? L.snapshot_capturing || "Capturing…"
+                      : L.snapshot_now_btn || "Snapshot now"
+                  }
                 </button>
-                ${!canCaptureNow
-                  ? html`
+                ${
+                  !canCaptureNow
+                    ? html`
                       <kc-tooltip
                         label=${L.snapshot_now_btn || "Snapshot now"}
                         text=${guardTip}
                       ></kc-tooltip>
                     `
-                  : nothing}
+                    : nothing
+                }
               `
-            : nothing}
-          ${run.timelapse_url
-            ? html`
+              : nothing
+          }
+          ${
+            run.timelapse_url
+              ? html`
                 <button
                   type="button"
                   class="jr-chip-btn"
@@ -430,11 +434,13 @@ export function renderGallery(
                   ${L.play_timelapse || "Play Timelapse GIF"}
                 </button>
               `
-            : nothing}
+              : nothing
+          }
         </div>
       </div>
-      ${snapshots.length
-        ? html`
+      ${
+        snapshots.length
+          ? html`
             <div class="jr-strip">
               ${snapshots.map((snap, idx) => {
                 const src = snap.image_url ? props.mediaUrls[snap.image_url] : null;
@@ -447,16 +453,18 @@ export function renderGallery(
                     data-media-path=${snap.image_url || nothing}
                     @click=${() => props.onOpenSnapshot(idx)}
                   >
-                    ${src
-                      ? html`<img
+                    ${
+                      src
+                        ? html`<img
                           class="jr-thumb-img"
                           src=${src}
                           alt=${`${dayPrefix} ${snap.run_day} ${snap.phase_label}`}
                           @error=${() => props.onImageError(snap.image_url)}
                         />`
-                      : html`<div class="jr-thumb-placeholder">
+                        : html`<div class="jr-thumb-placeholder">
                           <ha-icon icon="mdi:camera-outline"></ha-icon>
-                        </div>`}
+                        </div>`
+                    }
                     <div class="jr-thumb-meta">
                       <strong>${dayPrefix} ${snap.run_day}</strong> · ${snap.phase_label}
                     </div>
@@ -466,7 +474,8 @@ export function renderGallery(
               })}
             </div>
           `
-        : nothing}
+          : nothing
+      }
     </div>
   `;
 }

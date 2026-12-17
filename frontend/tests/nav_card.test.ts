@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 
 import type { HomeAssistant, NavSummaryPayload } from "../src/types.ts";
 import { settle, setupDom } from "./dom_helper.ts";
@@ -61,10 +61,7 @@ test("formatJournalNavSubtitle & formatDevicesNavSubtitle format singular/plural
     "Tag 9 · 2 Notizen",
   );
   assert.equal(formatDevicesNavSubtitle(base), "3 aktiv · 1 pausiert");
-  assert.equal(
-    formatDevicesNavSubtitle({ ...base, devices_total: 0 }),
-    "Offsets & Feintuning",
-  );
+  assert.equal(formatDevicesNavSubtitle({ ...base, devices_total: 0 }), "Offsets & Feintuning");
 });
 
 test("KrautControlNavCard renders live counters, amber pause badge, navigates cleanly, and refreshes on state change", async () => {
@@ -95,7 +92,7 @@ test("KrautControlNavCard renders live counters, amber pause badge, navigates cl
       "sensor.growbox_run_day": { state: "9" },
       "fan.exhaust": { state: "on" },
     },
-    callWS: async <T,>(msg: Record<string, unknown>): Promise<T> => {
+    callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
       wsCalls += 1;
       assert.equal(msg.type, "kraut_control/nav_summary");
       return {
@@ -131,9 +128,9 @@ test("KrautControlNavCard renders live counters, amber pause badge, navigates cl
     },
   });
 
-  const el = document.createElement(
-    "kraut-control-nav-card",
-  ) as InstanceType<typeof KrautControlNavCard>;
+  const el = document.createElement("kraut-control-nav-card") as InstanceType<
+    typeof KrautControlNavCard
+  >;
   document.body.appendChild(el);
   try {
     el.setConfig({

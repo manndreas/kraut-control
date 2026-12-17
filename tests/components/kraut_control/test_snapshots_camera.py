@@ -944,6 +944,7 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
     )
     assert isinstance(json_resp, dict)
     run_payload = json_resp["growboxes"][0]["runs"][0]
+    assert isinstance(run_payload, dict) and isinstance(run_payload["snapshots"], list)
     assert len(run_payload["snapshots"]) == 3
     assert run_payload["timelapse_path"] == "snapshots/photo_tent/run_001/timelapse.gif"
 

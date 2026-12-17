@@ -235,12 +235,7 @@ export const FALLBACK_SUBSTRATES: readonly SubstrateReference[] = [
   },
 ];
 
-export type SymptomLiveGroup =
-  | "light_heat"
-  | "nutrients_vpd"
-  | "mold"
-  | "roots"
-  | "pests";
+export type SymptomLiveGroup = "light_heat" | "nutrients_vpd" | "mold" | "roots" | "pests";
 
 export const SYMPTOM_LIVE_GROUPS: Readonly<Record<string, SymptomLiveGroup>> = {
   light_stress: "light_heat",

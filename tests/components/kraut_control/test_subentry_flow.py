@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 from homeassistant import config_entries
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
@@ -67,6 +69,7 @@ from custom_components.kraut_control.const import (
     SUBENTRY_TYPE_LUNG_ROOM,
     SUBENTRY_TYPE_PHASE_RECIPE,
 )
+from custom_components.kraut_control.models import KrautControlConfigEntry
 
 from ._helpers import create_growbox_entry
 
@@ -966,7 +969,7 @@ async def test_reconfigure_phase_revert_and_flower_day_clamping(
     af_entry = await _create_autoflower_tent(hass)
 
     # Reconfigure reverting phase back to original entry.data refreshes live coordinator
-    coord = af_entry.runtime_data.coordinator
+    coord = cast(KrautControlConfigEntry, af_entry).runtime_data.coordinator
     await coord.async_select_phase_option("late_flower")
     assert coord.stored_state.active_phase is GrowthPhase.LATE_FLOWER
     rc1 = await hass.config_entries.flow.async_init(

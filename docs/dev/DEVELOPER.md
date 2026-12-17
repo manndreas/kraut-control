@@ -42,10 +42,13 @@ those rules is:
   (`lung_room`, `irrigation_zone`, `phase_recipe`, `curing_container`), and
   cross-tent hardware in a shared room is arbitrated at the domain level.
 - **Thin-JS / Fat-Python frontend with TypeScript + Lit:** Dashboard views,
-  sections, and Field Guide metadata are generated and snapshot-tested in Python,
-  while interactive Lovelace cards and strategies live under `frontend/src/` in
-  strict **TypeScript + Lit** and compile via `esbuild` into a single compact
-  ES module (`custom_components/kraut_control/frontend/kraut-control-strategy.js`).
+  sections, and Field Guide metadata are generated and snapshot-tested in Python
+  (`frontend/schemas.py` defines strict `TypedDict` WebSocket contracts compiled
+  into `frontend/src/generated/ws_types.ts`), while interactive Lovelace cards
+  and strategies live under `frontend/src/` in strict **TypeScript + Lit** and
+  compile via `esbuild` code-splitting into a tiny eager entry module
+  (`custom_components/kraut_control/frontend/bundle/kraut-control-strategy.js`)
+  plus immutable, content-hashed lazy card chunks under `bundle/chunks/`.
 
 ## Developer Tooling & Common Commands
 
@@ -53,18 +56,23 @@ The root [Makefile](../../Makefile) wraps the full CI mirror and standalone
 helper scripts:
 
 ```bash
-make check           # lint, mypy, pyright, TS typecheck + bundle + Lit unit tests, markdownlint, pytest (>= 98% branch cov)
-make frontend-build  # compile frontend/src/ (TypeScript + Lit) into kraut-control-strategy.js via esbuild
-make js-check        # tsc --noEmit, bundle build, node --check on .js/.mjs files, and Lit unit tests
+make check           # lint, mypy, ws-types + Biome + tsc + bundle + Vitest coverage, markdownlint, pytest (>= 98% branch cov)
+make frontend-build  # compile frontend/src/ (TypeScript + Lit) into code-split ESM chunks via esbuild
+make js-check        # ws-types, Biome lint/format, tsc --noEmit, bundle build, node --check, and Vitest V8 coverage
+make test-browser    # run real-Chromium Vitest Browser Mode Lit component tests
+make ws-types        # regenerate frontend/src/generated/ws_types.ts from frontend/schemas.py
+make i18n-sync       # sync translations/en.json from strings.json and validate locale parity
 make svg-gen         # regenerate docs/images/guide/*.svg from frontend/src/field_guide/svgs.ts
 make simulate        # run the standalone 24h coupled Growbox + Lung-Room physics simulator
 ```
 
-- **Frontend Toolchain (`package.json`, `tsconfig.json`, `frontend/build.mjs`):**
-  Install once with `npm ci`. Run `npm run typecheck` (`tsc --noEmit`),
-  `npm run build` (`esbuild`), and `npm test` (`node --test` + `happy-dom`
-  rendering real Lit components). CI verifies both TypeScript typechecking and
-  that the committed `kraut-control-strategy.js` bundle matches `frontend/src/`.
+- **Frontend Toolchain (`package.json`, `tsconfig.json`, `biome.json`, `vitest.config.ts`, `frontend/build.mjs`):**
+  Install once with `npm ci`. Run `npm run format:check` (Biome),
+  `npm run typecheck` (`tsc --noEmit`), `npm run build` (`esbuild` code-splitting),
+  `npm run test:cov` (Vitest + `happy-dom` + V8 coverage gate), and
+  `npm run test:browser` (real-Chromium Vitest Browser Mode via Playwright). CI
+  verifies Biome formatting/lint, TypeScript typechecking, `ws_types.ts` sync,
+  and that committed files under `bundle/` match `frontend/src/`.
 - **Climate Simulator ([tools/simulate_climate.py](../../tools/simulate_climate.py)):**
   Exercises the pure `engine/` closed-loop against coupled tent and lung-room
   thermodynamics without Home Assistant (`python -m tools.simulate_climate
@@ -74,19 +82,21 @@ make simulate        # run the standalone 24h coupled Growbox + Lung-Room physic
   [docs/images/guide/](../images/guide) directly from
   `frontend/src/field_guide/svgs.ts`. CI verifies that generated SVGs stay in
   sync.
-- **Frontend Unit Tests ([frontend/tests/](../../frontend/tests/)):**
-  Modular, `tsc`-typechecked TypeScript Node `node:test` + `happy-dom` suite
-  covering Field Guide physics calculators, SVG builders, real Lit Shadow-DOM
-  rendering, XSS auto-escaping, zero-config WS hydration, and
-  dashboard/view/section strategies (`npm test` /
-  `node --test "frontend/tests/*.test.ts"`).
+- **Frontend Unit & Browser Tests ([frontend/tests/](../../frontend/tests/)):**
+  Modular, Biome-checked, `tsc`-typechecked Vitest + `happy-dom` suite with a
+  V8 coverage gate covering Field Guide physics calculators, SVG builders, real
+  Lit Shadow-DOM rendering, lazy card wrappers, WebSocket push subscriptions,
+  XSS auto-escaping, and Lovelace strategies (`npm run test:cov`), complemented
+  by real-Chromium layout/container-query/SVG tests under
+  `frontend/tests/browser/` (`npm run test:browser`).
 
 ## Automated Demo & README Screenshots
 
-Because `requirements-test.txt` intentionally omits `home-assistant-frontend`
-and browser automation dependencies, README screenshots are generated from a
-real local Home Assistant instance in an isolated `.venv-screenshots`
-environment without Docker.
+Because the default `dev` dependency group intentionally omits
+`home-assistant-frontend` and browser automation dependencies, README
+screenshots are generated from a real local Home Assistant instance in an
+isolated `.venv-screenshots` environment (or via `uv sync --group screenshots`)
+without Docker.
 
 ### One-Time Setup
 

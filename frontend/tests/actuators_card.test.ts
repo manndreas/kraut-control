@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 
 import type { ActuatorOverviewPayload, HomeAssistant } from "../src/types.ts";
 import { settle, setupDom } from "./dom_helper.ts";
@@ -21,20 +21,13 @@ test("formatRemainingUntil formats minutes, hours, and days cleanly", () => {
   assert.equal(formatRemainingUntil("invalid", now), null);
   assert.equal(formatRemainingUntil("2026-06-01T12:25:00Z", now), "25 min");
   assert.equal(formatRemainingUntil("2026-06-01T14:00:00Z", now), "2 h");
-  assert.equal(
-    formatRemainingUntil("2026-06-01T13:42:00Z", now),
-    "1 h 42 min",
-  );
+  assert.equal(formatRemainingUntil("2026-06-01T13:42:00Z", now), "1 h 42 min");
   assert.equal(formatRemainingUntil("2026-06-02T15:00:00Z", now), "1 d 3 h");
 });
 
 test("Lit Actuators card renders devices, opens more-info, and calls exclusion service", async () => {
   assert.ok(customElements.get("kraut-control-actuators-card"));
-  assert.ok(
-    (window.customCards ?? []).some(
-      (c) => c.type === "kraut-control-actuators-card",
-    ),
-  );
+  assert.ok((window.customCards ?? []).some((c) => c.type === "kraut-control-actuators-card"));
   assert.equal(
     KrautControlActuatorsCard.getStubConfig().type,
     "custom:kraut-control-actuators-card",
@@ -137,16 +130,15 @@ test("Lit Actuators card renders devices, opens more-info, and calls exclusion s
       "number.exhaust": { state: "2", attributes: {} },
       "switch.clip_fan": { state: "off", attributes: {} },
     },
-    callWS: async <T,>(_msg: Record<string, unknown>): Promise<T> =>
-      payload as T,
+    callWS: async <T>(_msg: Record<string, unknown>): Promise<T> => payload as T,
     callService: async (domain, service, serviceData, target) => {
       serviceCalls.push({ domain, service, data: serviceData, target });
     },
   };
 
-  const el = document.createElement(
-    "kraut-control-actuators-card",
-  ) as InstanceType<typeof KrautControlActuatorsCard>;
+  const el = document.createElement("kraut-control-actuators-card") as InstanceType<
+    typeof KrautControlActuatorsCard
+  >;
   document.body.appendChild(el);
   el.setConfig({ growbox: "Main Tent", show_header: true });
   el.hass = hass;
@@ -178,9 +170,7 @@ test("Lit Actuators card renders devices, opens more-info, and calls exclusion s
   assert.equal(pauseBtn.getAttribute("aria-label"), "Pause");
   pauseBtn.click();
   await settle(el);
-  const menuButtons = Array.from(
-    root.querySelectorAll<HTMLButtonElement>(".ac-menu-btn"),
-  );
+  const menuButtons = Array.from(root.querySelectorAll<HTMLButtonElement>(".ac-menu-btn"));
   const btn2h = menuButtons.find((b) => b.textContent?.trim() === "2 h")!;
   btn2h.click();
   await settle(el);
@@ -221,7 +211,7 @@ test("Lit Actuators card guards unrelated hass churn, exposes aria-expanded, and
     states: {
       "sensor.t_status": { state: "optimal", attributes: {} },
     },
-    callWS: async <T,>(_msg: Record<string, unknown>): Promise<T> => {
+    callWS: async <T>(_msg: Record<string, unknown>): Promise<T> => {
       wsCalls += 1;
       return {
         found: true,
@@ -261,9 +251,9 @@ test("Lit Actuators card guards unrelated hass churn, exposes aria-expanded, and
     },
   };
 
-  const el = document.createElement(
-    "kraut-control-actuators-card",
-  ) as InstanceType<typeof KrautControlActuatorsCard>;
+  const el = document.createElement("kraut-control-actuators-card") as InstanceType<
+    typeof KrautControlActuatorsCard
+  >;
   document.body.appendChild(el);
   try {
     el.setConfig({ growbox: "Tent" });
@@ -366,7 +356,7 @@ test("Lit Actuators card auto-refreshes on power-sensor and status last_updated 
   const makeHass = (states: HomeAssistant["states"]): HomeAssistant => ({
     language: "en",
     states,
-    callWS: async <T,>(_msg: Record<string, unknown>): Promise<T> => {
+    callWS: async <T>(_msg: Record<string, unknown>): Promise<T> => {
       wsCalls += 1;
       if (failNextWs) {
         throw { code: "home_assistant_error", message: "Backend temporarily busy" };
@@ -375,9 +365,9 @@ test("Lit Actuators card auto-refreshes on power-sensor and status last_updated 
     },
   });
 
-  const el = document.createElement(
-    "kraut-control-actuators-card",
-  ) as InstanceType<typeof KrautControlActuatorsCard>;
+  const el = document.createElement("kraut-control-actuators-card") as InstanceType<
+    typeof KrautControlActuatorsCard
+  >;
   document.body.appendChild(el);
   try {
     el.setConfig({ growbox: "Main Tent" });
@@ -685,7 +675,7 @@ test("Lit Actuators card supports role grouping, extend pause (+), scope-isolate
   const makeHass = (states: HomeAssistant["states"]): HomeAssistant => ({
     language: "en",
     states,
-    callWS: async <T,>(): Promise<T> => {
+    callWS: async <T>(): Promise<T> => {
       wsCalls += 1;
       return payload as T;
     },
@@ -694,9 +684,9 @@ test("Lit Actuators card supports role grouping, extend pause (+), scope-isolate
     },
   });
 
-  const el = document.createElement(
-    "kraut-control-actuators-card",
-  ) as InstanceType<typeof KrautControlActuatorsCard>;
+  const el = document.createElement("kraut-control-actuators-card") as InstanceType<
+    typeof KrautControlActuatorsCard
+  >;
   document.body.appendChild(el);
   try {
     el.setConfig({ growbox: "Main Tent", scope: "all" });
@@ -725,9 +715,9 @@ test("Lit Actuators card supports role grouping, extend pause (+), scope-isolate
     )!;
     extendBtn.click();
     await settle(el);
-    const plus30 = Array.from(
-      root.querySelectorAll<HTMLButtonElement>(".ac-menu-btn"),
-    ).find((b) => b.textContent?.trim() === "+30 min")!;
+    const plus30 = Array.from(root.querySelectorAll<HTMLButtonElement>(".ac-menu-btn")).find(
+      (b) => b.textContent?.trim() === "+30 min",
+    )!;
     plus30.click();
     await settle(el);
     assert.equal(serviceCalls.length, 1);
@@ -739,9 +729,7 @@ test("Lit Actuators card supports role grouping, extend pause (+), scope-isolate
     });
 
     // Clicking Resume all resumes ONLY paused/held actuators via set_actuator_exclusion
-    const resumeAllBtn = root.querySelector<HTMLButtonElement>(
-      ".ac-resume-all-btn",
-    )!;
+    const resumeAllBtn = root.querySelector<HTMLButtonElement>(".ac-resume-all-btn")!;
     resumeAllBtn.click();
     await settle(el);
     const resumeCalls = serviceCalls.slice(1);

@@ -1,6 +1,5 @@
 """Select entities for KrautControl operating mode and lifecycle phase."""
 
-# pyright: reportIncompatibleVariableOverride=false
 from __future__ import annotations
 
 from homeassistant.components.select import SelectEntity

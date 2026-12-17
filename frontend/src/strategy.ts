@@ -109,15 +109,6 @@ export class KrautControlSectionStrategy extends HTMLElement {
   }
 }
 
-defineElementOnce(
-  "ll-strategy-dashboard-kraut-control",
-  KrautControlDashboardStrategy,
-);
-defineElementOnce(
-  "ll-strategy-view-kraut-control",
-  KrautControlViewStrategy,
-);
-defineElementOnce(
-  "ll-strategy-section-kraut-control",
-  KrautControlSectionStrategy,
-);
+defineElementOnce("ll-strategy-dashboard-kraut-control", KrautControlDashboardStrategy);
+defineElementOnce("ll-strategy-view-kraut-control", KrautControlViewStrategy);
+defineElementOnce("ll-strategy-section-kraut-control", KrautControlSectionStrategy);

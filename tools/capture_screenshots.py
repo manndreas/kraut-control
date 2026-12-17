@@ -17,10 +17,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from playwright.sync_api import (  # pyright: ignore[reportMissingImports]
-    Page,
-    sync_playwright,
-)
+from playwright.sync_api import Page, sync_playwright
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEMO_CONFIG_DIR = REPO_ROOT / "tools" / "demo_config"
@@ -251,7 +248,7 @@ def _complete_onboarding() -> dict[str, Any]:
         {"client_id": CLIENT_ID, "redirect_uri": CLIENT_ID},
         token=access_token,
     )
-    return tokens
+    return dict(tokens)
 
 
 def _wait_for_entities(token: str, entity_ids: list[str], timeout_s: float = 30.0) -> None:
@@ -613,7 +610,7 @@ def _post_template(token: str, template: str) -> str:
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=15) as resp:
-        return resp.read().decode("utf-8").strip()
+        return str(resp.read().decode("utf-8")).strip()
 
 
 def _create_demo_automations(token: str) -> None:
@@ -952,7 +949,7 @@ def _optimize_png(path: Path, *, lossless: bool = False) -> tuple[int, int]:
             finally:
                 tmp_path.unlink(missing_ok=True)
         else:
-            from PIL import Image  # pyright: ignore[reportMissingImports]
+            from PIL import Image
 
             with Image.open(path) as img:
                 rgba = img.convert("RGBA") if img.mode not in ("RGB", "RGBA") else img
@@ -985,7 +982,7 @@ def _optimize_png(path: Path, *, lossless: bool = False) -> tuple[int, int]:
         )
         return before, path.stat().st_size
 
-    from PIL import Image  # pyright: ignore[reportMissingImports]
+    from PIL import Image
 
     current_size = path.stat().st_size
     with Image.open(path) as img:

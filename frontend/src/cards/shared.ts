@@ -13,12 +13,7 @@ export function resolveCardLang(
   hass: HomeAssistant | null | undefined,
   configLanguage?: string,
 ): string {
-  return (
-    configLanguage ||
-    hass?.locale?.language ||
-    hass?.language ||
-    "en"
-  );
+  return configLanguage || hass?.locale?.language || hass?.language || "en";
 }
 
 /** Normalize an arbitrary HA language tag to `"de"` or `"en"`. */
@@ -26,9 +21,7 @@ export function resolveCardLangKey(
   hass: HomeAssistant | null | undefined,
   configLanguage?: string,
 ): "en" | "de" {
-  return resolveCardLang(hass, configLanguage).toLowerCase().startsWith("de")
-    ? "de"
-    : "en";
+  return resolveCardLang(hass, configLanguage).toLowerCase().startsWith("de") ? "de" : "en";
 }
 
 /** Return true when a resolved language code targets German (`de`, `de-DE`, `de_DE`). */

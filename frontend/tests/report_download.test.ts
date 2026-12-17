@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 
 import type { HomeAssistant } from "../src/types.ts";
 import { settle, setupDom } from "./dom_helper.ts";
@@ -16,9 +16,7 @@ const { dismissFallbackToast } = await import("../src/toast.ts");
 
 test("report download helpers and Lit card build filenames, serialize formats, and trigger download", async () => {
   assert.ok(customElements.get("kraut-control-report-download-card"));
-  assert.ok(
-    window.customCards?.some((c) => c.type === "kraut-control-report-download-card"),
-  );
+  assert.ok(window.customCards?.some((c) => c.type === "kraut-control-report-download-card"));
   assert.equal(
     KrautControlReportDownloadCard.getStubConfig().type,
     "custom:kraut-control-report-download-card",
@@ -38,16 +36,10 @@ test("report download helpers and Lit card build filenames, serialize formats, a
     "kraut-control-veg-tent-latest-2026-12-14.md",
   );
 
-  const mdSer = serializeExportResponse(
-    { response: { content: "# Report" } },
-    "markdown",
-  );
+  const mdSer = serializeExportResponse({ response: { content: "# Report" } }, "markdown");
   assert.equal(mdSer.content, "# Report");
   assert.equal(mdSer.ext, "md");
-  const jsonSer = serializeExportResponse(
-    { response: { format: "json", runs: [] } },
-    "json",
-  );
+  const jsonSer = serializeExportResponse({ response: { format: "json", runs: [] } }, "json");
   assert.ok(jsonSer.content.includes('"format": "json"'));
 
   const wsCalls: Array<Record<string, unknown>> = [];
@@ -96,9 +88,9 @@ test("report download helpers and Lit card build filenames, serialize formats, a
     assert.equal(res.bytes, "# Interim Report".length);
 
     // Lit <kraut-control-report-download-card> renders and auto-hydrates entity when omitted
-    const dlCard = origCreateEl(
-      "kraut-control-report-download-card",
-    ) as InstanceType<typeof KrautControlReportDownloadCard>;
+    const dlCard = origCreateEl("kraut-control-report-download-card") as InstanceType<
+      typeof KrautControlReportDownloadCard
+    >;
     document.body.appendChild(dlCard);
     dlCard.setConfig({ growbox: "Flower Tent" });
     dlCard.hass = {
@@ -142,9 +134,9 @@ test("report download helpers and Lit card build filenames, serialize formats, a
 
     // Verify config.language overrides hass.locale.language & found:false does not WS-storm
     let phaseTipCalls = 0;
-    const dlEn = origCreateEl(
-      "kraut-control-report-download-card",
-    ) as InstanceType<typeof KrautControlReportDownloadCard>;
+    const dlEn = origCreateEl("kraut-control-report-download-card") as InstanceType<
+      typeof KrautControlReportDownloadCard
+    >;
     document.body.appendChild(dlEn);
     dlEn.setConfig({ growbox: "Missing Tent", language: "en" });
     const missingHass = {

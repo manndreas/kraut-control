@@ -17,6 +17,7 @@
 import { html, LitElement, nothing, svg, type TemplateResult } from "lit";
 
 import {
+  type ClimateChartCardConfig,
   classifyMetricStatus,
   computeYDomain,
   downsampleSeries,
@@ -29,20 +30,19 @@ import {
   HISTORY_REFRESH_MS,
   isRecorderUnavailableError,
   isTimestampDark,
+  type LightDarkSegment,
   MAX_DOWNSAMPLE_BUCKETS,
   METRIC_COLORS,
+  type MetricStatus,
+  PLOT_H,
+  PLOT_W,
   parseFiniteState,
   parseHistorySeries,
   parseStatisticsSeries,
-  PLOT_H,
-  PLOT_W,
   RANGE_HOURS,
   resolveDarkIntervals,
   splitLightAndDarkSegments,
   toEpochMs,
-  type ClimateChartCardConfig,
-  type LightDarkSegment,
-  type MetricStatus,
   type YDomain,
 } from "../climate_chart/series.ts";
 import { CLIMATE_CHART_STYLES } from "../climate_chart/styles.ts";
@@ -59,6 +59,7 @@ import type {
 } from "../types.ts";
 import { resolveCardLang, unrefTimer } from "./shared.ts";
 
+export type { ClimateChartCardConfig, LightDarkSegment, MetricStatus, YDomain };
 export {
   classifyMetricStatus,
   computeYDomain,
@@ -71,12 +72,6 @@ export {
   resolveDarkIntervals,
   splitLightAndDarkSegments,
   toEpochMs,
-};
-export type {
-  ClimateChartCardConfig,
-  LightDarkSegment,
-  MetricStatus,
-  YDomain,
 };
 
 export class KrautControlClimateChartCard extends LitElement {
@@ -234,11 +229,9 @@ export class KrautControlClimateChartCard extends LitElement {
     const states = this._hass?.states;
     const phaseEid = this._meta?.entities?.phase || "";
     const statusEid = this._meta?.entities?.status || cfgEntity;
-    const stPhase = phaseEid && states ? states[phaseEid]?.state ?? "" : "";
+    const stPhase = phaseEid && states ? (states[phaseEid]?.state ?? "") : "";
     const stLights =
-      statusEid && states
-        ? String(states[statusEid]?.attributes?.is_lights_on ?? "")
-        : "";
+      statusEid && states ? String(states[statusEid]?.attributes?.is_lights_on ?? "") : "";
     return `${lang}|${growbox}|${cfgEntity}|${stPhase}|${stLights}`;
   }
 
@@ -246,9 +239,9 @@ export class KrautControlClimateChartCard extends LitElement {
     const states = this._hass?.states;
     const ents = this._meta?.entities;
     if (!states || !ents) return "";
-    const v = ents.vpd ? states[ents.vpd]?.state ?? "" : "";
-    const t = ents.temp ? states[ents.temp]?.state ?? "" : "";
-    const r = ents.rh ? states[ents.rh]?.state ?? "" : "";
+    const v = ents.vpd ? (states[ents.vpd]?.state ?? "") : "";
+    const t = ents.temp ? (states[ents.temp]?.state ?? "") : "";
+    const r = ents.rh ? (states[ents.rh]?.state ?? "") : "";
     return `${v}|${t}|${r}`;
   }
 
@@ -279,9 +272,7 @@ export class KrautControlClimateChartCard extends LitElement {
     const nextKey = this._computeMetaKey();
     if (
       nextKey === this._lastMetaKey &&
-      (this._meta !== null ||
-        this._loadingMeta ||
-        Date.now() < this._retryAfterMs)
+      (this._meta !== null || this._loadingMeta || Date.now() < this._retryAfterMs)
     ) {
       return;
     }
@@ -386,10 +377,7 @@ export class KrautControlClimateChartCard extends LitElement {
           significant_changes_only: false,
         });
         if (seq !== this._seriesSeq) return;
-        parsed = downsampleSeries(
-          parseHistorySeries(res, entityId),
-          MAX_DOWNSAMPLE_BUCKETS,
-        );
+        parsed = downsampleSeries(parseHistorySeries(res, entityId), MAX_DOWNSAMPLE_BUCKETS);
       }
       this._series = parsed;
     } catch (err) {
@@ -442,15 +430,11 @@ export class KrautControlClimateChartCard extends LitElement {
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0) return;
     const frac = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
-    const targetMs =
-      this._windowStartMs + frac * (this._windowEndMs - this._windowStartMs);
+    const targetMs = this._windowStartMs + frac * (this._windowEndMs - this._windowStartMs);
     this._hoverIdx = findNearestPointIndex(points, targetMs);
   }
 
-  private _handlePlotKeydown(
-    ev: KeyboardEvent,
-    points: ClimateChartPoint[],
-  ): void {
+  private _handlePlotKeydown(ev: KeyboardEvent, points: ClimateChartPoint[]): void {
     if (points.length === 0) return;
     if (ev.key === "Escape") {
       this._hoverIdx = null;
@@ -459,15 +443,11 @@ export class KrautControlClimateChartCard extends LitElement {
     if (ev.key === "ArrowLeft") {
       ev.preventDefault();
       this._hoverIdx =
-        this._hoverIdx === null
-          ? points.length - 1
-          : Math.max(0, this._hoverIdx - 1);
+        this._hoverIdx === null ? points.length - 1 : Math.max(0, this._hoverIdx - 1);
     } else if (ev.key === "ArrowRight") {
       ev.preventDefault();
       this._hoverIdx =
-        this._hoverIdx === null
-          ? 0
-          : Math.min(points.length - 1, this._hoverIdx + 1);
+        this._hoverIdx === null ? 0 : Math.min(points.length - 1, this._hoverIdx + 1);
     }
   }
 
@@ -525,10 +505,7 @@ export class KrautControlClimateChartCard extends LitElement {
         <div class="cc-empty-box" data-state="empty">
           <ha-icon icon="mdi:chart-timeline-variant"></ha-icon>
           <span>
-            ${this._lbl(
-              "no_history",
-              "No history data yet — waiting for Recorder samples.",
-            )}
+            ${this._lbl("no_history", "No history data yet — waiting for Recorder samples.")}
           </span>
         </div>
       `;
@@ -576,8 +553,7 @@ export class KrautControlClimateChartCard extends LitElement {
           }
         }
       } else {
-        const band =
-          this._metric === "vpd" ? targets.vpd_kpa : targets.rh_pct;
+        const band = this._metric === "vpd" ? targets.vpd_kpa : targets.rh_pct;
         if (band) {
           const yTop = yOf(band[1]);
           const yBot = yOf(band[0]);
@@ -596,10 +572,7 @@ export class KrautControlClimateChartCard extends LitElement {
 
     // Build SVG line, gradient area, and optional 7d min/max envelope
     const linePath = points
-      .map(
-        (pt, idx) =>
-          `${idx === 0 ? "M" : "L"}${xOf(pt.t).toFixed(1)},${yOf(pt.v).toFixed(1)}`,
-      )
+      .map((pt, idx) => `${idx === 0 ? "M" : "L"}${xOf(pt.t).toFixed(1)},${yOf(pt.v).toFixed(1)}`)
       .join(" ");
     const firstX = xOf(points[0].t).toFixed(1);
     const lastPt = points[points.length - 1];
@@ -609,8 +582,7 @@ export class KrautControlClimateChartCard extends LitElement {
     const areaPath = `${linePath} L${lastX},${PLOT_H} L${firstX},${PLOT_H} Z`;
 
     const hasMinMax =
-      this._range === "7d" &&
-      points.some((pt) => pt.min !== undefined && pt.max !== undefined);
+      this._range === "7d" && points.some((pt) => pt.min !== undefined && pt.max !== undefined);
     let minMaxPath = "";
     if (hasMinMax) {
       const upper = points.map(
@@ -619,24 +591,18 @@ export class KrautControlClimateChartCard extends LitElement {
       );
       const lower = [...points]
         .reverse()
-        .map(
-          (pt) =>
-            `L${xOf(pt.t).toFixed(1)},${yOf(pt.min ?? pt.v).toFixed(1)}`,
-        );
+        .map((pt) => `L${xOf(pt.t).toFixed(1)},${yOf(pt.min ?? pt.v).toFixed(1)}`);
       minMaxPath = `${upper.join(" ")} ${lower.join(" ")} Z`;
     }
 
-    const hardMaxRh =
-      this._metric === "rh" && targets ? targets.hard_max_rh_pct : null;
+    const hardMaxRh = this._metric === "rh" && targets ? targets.hard_max_rh_pct : null;
     const hardMaxY =
       hardMaxRh !== null && hardMaxRh >= domain.min && hardMaxRh <= domain.max
         ? yOf(hardMaxRh)
         : null;
 
     const hoverPt =
-      this._hoverIdx !== null &&
-      this._hoverIdx >= 0 &&
-      this._hoverIdx < points.length
+      this._hoverIdx !== null && this._hoverIdx >= 0 && this._hoverIdx < points.length
         ? points[this._hoverIdx]
         : null;
     const hoverX = hoverPt ? xOf(hoverPt.t) : 0;
@@ -771,8 +737,9 @@ export class KrautControlClimateChartCard extends LitElement {
               `,
             )}
 
-            ${hardMaxY !== null
-              ? svg`
+            ${
+              hardMaxY !== null
+                ? svg`
                   <line
                     class="cc-hard-max-line"
                     x1="0"
@@ -785,10 +752,12 @@ export class KrautControlClimateChartCard extends LitElement {
                     vector-effect="non-scaling-stroke"
                   />
                 `
-              : nothing}
+                : nothing
+            }
 
-            ${minMaxPath
-              ? svg`
+            ${
+              minMaxPath
+                ? svg`
                   <path
                     class="cc-minmax-area"
                     d=${minMaxPath}
@@ -796,7 +765,8 @@ export class KrautControlClimateChartCard extends LitElement {
                     fill-opacity="0.18"
                   />
                 `
-              : nothing}
+                : nothing
+            }
 
             <path class="cc-area" d=${areaPath} fill="url(#${gradId})" />
             <path
@@ -810,8 +780,9 @@ export class KrautControlClimateChartCard extends LitElement {
               vector-effect="non-scaling-stroke"
             />
 
-            ${hoverPt
-              ? svg`
+            ${
+              hoverPt
+                ? svg`
                   <line
                     class="cc-crosshair"
                     x1=${hoverX.toFixed(1)}
@@ -825,11 +796,13 @@ export class KrautControlClimateChartCard extends LitElement {
                     vector-effect="non-scaling-stroke"
                   />
                 `
-              : nothing}
+                : nothing
+            }
           </svg>
 
-          ${hoverPt
-            ? html`
+          ${
+            hoverPt
+              ? html`
                 <span
                   class="cc-dot-marker is-hover"
                   style="left:${((hoverX / PLOT_W) * 100).toFixed(2)}%;top:${((hoverY / PLOT_H) * 100).toFixed(2)}%;"
@@ -842,40 +815,47 @@ export class KrautControlClimateChartCard extends LitElement {
                   <div class="cc-tt-time">
                     <span>${formatTooltipTime(hoverPt.t, this._range, lang)}</span>
                     <span>
-                      ${hoverDark
-                        ? `☾ ${this._lbl("tooltip_night", "Night")}`
-                        : `☀ ${this._lbl("tooltip_day", "Day")}`}
+                      ${
+                        hoverDark
+                          ? `☾ ${this._lbl("tooltip_night", "Night")}`
+                          : `☀ ${this._lbl("tooltip_day", "Day")}`
+                      }
                     </span>
                   </div>
                   <div class="cc-tt-val">
                     ${formatMetricValue(hoverPt.v, this._metric, lang)}
                   </div>
-                  ${hoverPt.min !== undefined && hoverPt.max !== undefined
-                    ? html`
+                  ${
+                    hoverPt.min !== undefined && hoverPt.max !== undefined
+                      ? html`
                         <div class="cc-tt-meta">
                           ${this._lbl("tooltip_min_max", "Range")}:
                           ${formatMetricValue(hoverPt.min, this._metric, lang)} –
                           ${formatMetricValue(hoverPt.max, this._metric, lang)}
                         </div>
                       `
-                    : nothing}
-                  ${hoverTargetBand
-                    ? html`
+                      : nothing
+                  }
+                  ${
+                    hoverTargetBand
+                      ? html`
                         <div class="cc-tt-meta">
                           ${this._lbl("tooltip_target", "Target")}:
                           ${formatBandShort(hoverTargetBand, this._metric, lang)}
                         </div>
                       `
-                    : nothing}
+                      : nothing
+                  }
                 </div>
               `
-            : html`
+              : html`
                 <span
                   class="cc-dot-marker is-live"
                   style="left:${((lastXNum / PLOT_W) * 100).toFixed(2)}%;top:${((lastYNum / PLOT_H) * 100).toFixed(2)}%;"
                   aria-hidden="true"
                 ></span>
-              `}
+              `
+          }
         </div>
 
         <div class="cc-x-axis" aria-hidden="true">
@@ -884,49 +864,58 @@ export class KrautControlClimateChartCard extends LitElement {
       </div>
 
       <div class="cc-legend" style="--cc-accent:${accent}">
-        ${targetRects.length > 0
-          ? html`
+        ${
+          targetRects.length > 0
+            ? html`
               <span class="cc-leg-item">
                 <span class="cc-swatch is-band"></span>
                 <span>
-                  ${showDayNightLegend
-                    ? this._lbl(
-                        "legend_day_night_band",
-                        "Current target band (day / night)",
-                      )
-                    : this._lbl("legend_target_band", "Current target band")}
+                  ${
+                    showDayNightLegend
+                      ? this._lbl("legend_day_night_band", "Current target band (day / night)")
+                      : this._lbl("legend_target_band", "Current target band")
+                  }
                 </span>
               </span>
             `
-          : nothing}
-        ${darkIntervals.length > 0
-          ? html`
+            : nothing
+        }
+        ${
+          darkIntervals.length > 0
+            ? html`
               <span class="cc-leg-item">
                 <span class="cc-swatch is-dark"></span>
                 <span>${this._lbl("legend_dark_period", "Dark period")}</span>
               </span>
             `
-          : nothing}
-        ${hardMaxY !== null
-          ? html`
+            : nothing
+        }
+        ${
+          hardMaxY !== null
+            ? html`
               <span class="cc-leg-item">
                 <span class="cc-swatch is-ceil"></span>
                 <span>
-                  ${targets?.akf_cap_active
-                    ? this._lbl("legend_akf_max_rh", "Mold / AKF ceiling")
-                    : this._lbl("legend_hard_max_rh", "Mold ceiling")}
+                  ${
+                    targets?.akf_cap_active
+                      ? this._lbl("legend_akf_max_rh", "Mold / AKF ceiling")
+                      : this._lbl("legend_hard_max_rh", "Mold ceiling")
+                  }
                 </span>
               </span>
             `
-          : nothing}
-        ${hasMinMax
-          ? html`
+            : nothing
+        }
+        ${
+          hasMinMax
+            ? html`
               <span class="cc-leg-item">
                 <span class="cc-swatch is-minmax"></span>
                 <span>${this._lbl("legend_min_max", "Min–Max range")}</span>
               </span>
             `
-          : nothing}
+            : nothing
+        }
       </div>
     `;
   }
@@ -985,8 +974,9 @@ export class KrautControlClimateChartCard extends LitElement {
 
     return html`
       <ha-card>
-        ${showHeader
-          ? html`
+        ${
+          showHeader
+            ? html`
               <div class="cc-head">
                 <span class="cc-title">
                   <ha-icon icon="mdi:chart-bell-curve-cumulative"></ha-icon>
@@ -994,17 +984,13 @@ export class KrautControlClimateChartCard extends LitElement {
                 </span>
               </div>
             `
-          : nothing}
+            : nothing
+        }
 
         <div class="cc-tabs" role="tablist">
           ${avail.map((m) => {
             const val = this._liveValueFor(m);
-            const status = classifyMetricStatus(
-              val,
-              m,
-              this._meta?.targets,
-              isLightsOn,
-            );
+            const status = classifyMetricStatus(val, m, this._meta?.targets, isLightsOn);
             const active = this._metric === m;
             const tabLabel = this._lbl(
               `tab_${m}`,
@@ -1069,6 +1055,5 @@ registerCustomCard({
   description:
     "Interactive Leaf VPD, Temperature, and Humidity trend chart with green target bands and dark-period shading.",
   preview: false,
-  documentationURL:
-    "https://github.com/hahn-andreas/kraut-control/blob/main/docs/DASHBOARD.md",
+  documentationURL: "https://github.com/hahn-andreas/kraut-control/blob/main/docs/DASHBOARD.md",
 });

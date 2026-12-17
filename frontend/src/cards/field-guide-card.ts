@@ -14,6 +14,21 @@
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 
 import { extractHaErrorMessage } from "../errors.ts";
+import { runGrowboxAiAnalysis } from "../field_guide/ai_client.ts";
+import { FALLBACK_PHASES, FALLBACK_SUBSTRATES } from "../field_guide/fallbacks.ts";
+import { AI_MAX_PHOTOS, resizeImageFileToJpegBase64 } from "../field_guide/image_resize.ts";
+import { readLiveTent } from "../field_guide/live.ts";
+import { FIELD_GUIDE_STYLES } from "../field_guide/styles.ts";
+import { buildSymptomPromptText, renderAiCheckTab } from "../field_guide/tabs/ai_check.ts";
+import {
+  type CalcSliderKey,
+  renderCalculatorsTab,
+  VALID_CALC_KINDS,
+} from "../field_guide/tabs/calculators.ts";
+import { renderChaptersTab } from "../field_guide/tabs/chapters.ts";
+import { renderDiagnosticsTab } from "../field_guide/tabs/diagnostics.ts";
+import { renderSetupTab } from "../field_guide/tabs/setup.ts";
+import { renderTargetsTab } from "../field_guide/tabs/targets.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
 import {
   KC_ALERT_STYLES,
@@ -42,36 +57,13 @@ import type {
   TentContext,
   TriageSymptom,
 } from "../types.ts";
-import { FALLBACK_PHASES, FALLBACK_SUBSTRATES } from "../field_guide/fallbacks.ts";
-import {
-  AI_MAX_PHOTOS,
-  resizeImageFileToJpegBase64,
-} from "../field_guide/image_resize.ts";
-import { readLiveTent } from "../field_guide/live.ts";
-import { FIELD_GUIDE_STYLES } from "../field_guide/styles.ts";
-import {
-  buildSymptomPromptText,
-  renderAiCheckTab,
-} from "../field_guide/tabs/ai_check.ts";
-import {
-  renderCalculatorsTab,
-  VALID_CALC_KINDS,
-  type CalcSliderKey,
-} from "../field_guide/tabs/calculators.ts";
-import { renderChaptersTab } from "../field_guide/tabs/chapters.ts";
-import { renderDiagnosticsTab } from "../field_guide/tabs/diagnostics.ts";
-import { renderSetupTab } from "../field_guide/tabs/setup.ts";
-import { renderTargetsTab } from "../field_guide/tabs/targets.ts";
 
-const DEFAULT_DOCS_BASE =
-  "https://github.com/manndreas/kraut-control/blob/main/docs/guide";
+const DEFAULT_DOCS_BASE = "https://github.com/manndreas/kraut-control/blob/main/docs/guide";
 const DEFAULT_HARDWARE_RECIPES_URL =
   "https://github.com/manndreas/kraut-control/blob/main/docs/HARDWARE_RECIPES.md";
 const DEFAULT_LOCALE_BASE = "/kraut_control_static/field_guide_locale";
 const _VERSION_QUERY =
-  typeof import.meta !== "undefined" && import.meta.url
-    ? new URL(import.meta.url).search
-    : "";
+  typeof import.meta !== "undefined" && import.meta.url ? new URL(import.meta.url).search : "";
 
 const _LOCALE_CACHE = new Map<string, FieldGuideLocale>();
 const _LOCALE_INFLIGHT = new Map<string, Promise<FieldGuideLocale>>();
@@ -231,16 +223,12 @@ export class KrautControlFieldGuideCard extends LitElement {
 
   private _restoreSessionState(): void {
     try {
-      const storage =
-        typeof window !== "undefined" ? window.sessionStorage : null;
+      const storage = typeof window !== "undefined" ? window.sessionStorage : null;
       const raw = storage?.getItem?.(this._sessionStorageKey());
       if (!raw) return;
       const saved = JSON.parse(raw) as Record<string, unknown>;
       if (!saved || typeof saved !== "object") return;
-      if (
-        typeof saved.tab === "string" &&
-        _VALID_TABS.includes(saved.tab as FieldGuideTabKey)
-      ) {
+      if (typeof saved.tab === "string" && _VALID_TABS.includes(saved.tab as FieldGuideTabKey)) {
         this._tab = saved.tab as FieldGuideTabKey;
         this._restoredTabFromSession = true;
       }
@@ -250,10 +238,7 @@ export class KrautControlFieldGuideCard extends LitElement {
       ) {
         this._calcKind = saved.calcKind as CalculatorKey;
       }
-      if (
-        saved.handbookMode === "chapters" ||
-        saved.handbookMode === "glossary"
-      ) {
+      if (saved.handbookMode === "chapters" || saved.handbookMode === "glossary") {
         this._handbookMode = saved.handbookMode;
       }
       if (
@@ -289,10 +274,7 @@ export class KrautControlFieldGuideCard extends LitElement {
         this._genetics = saved.genetics;
         this._geneticsManual = true;
       }
-      if (
-        saved.dliMode === "ppfd_to_dli" ||
-        saved.dliMode === "dli_to_ppfd"
-      ) {
+      if (saved.dliMode === "ppfd_to_dli" || saved.dliMode === "dli_to_ppfd") {
         this._dliMode = saved.dliMode;
       }
       if (
@@ -326,9 +308,7 @@ export class KrautControlFieldGuideCard extends LitElement {
         this._mixLiters = num("_mixLiters") ?? this._mixLiters;
       }
       if (saved.aiStateByTent && typeof saved.aiStateByTent === "object") {
-        for (const [k, rawVal] of Object.entries(
-          saved.aiStateByTent as Record<string, unknown>,
-        )) {
+        for (const [k, rawVal] of Object.entries(saved.aiStateByTent as Record<string, unknown>)) {
           if (rawVal && typeof rawVal === "object") {
             const v = rawVal as Record<string, unknown>;
             this._aiStateByTent[k] = {
@@ -337,9 +317,7 @@ export class KrautControlFieldGuideCard extends LitElement {
               result: (v.result as AiAnalysisResult | null) ?? null,
               error: typeof v.error === "string" ? v.error : null,
               selectedSections: Array.isArray(v.selectedSections)
-                ? v.selectedSections.filter(
-                    (item): item is string => typeof item === "string",
-                  )
+                ? v.selectedSections.filter((item): item is string => typeof item === "string")
                 : null,
               photos: [],
             };
@@ -353,8 +331,7 @@ export class KrautControlFieldGuideCard extends LitElement {
 
   private _persistSessionState(): void {
     try {
-      const storage =
-        typeof window !== "undefined" ? window.sessionStorage : null;
+      const storage = typeof window !== "undefined" ? window.sessionStorage : null;
       if (!storage?.setItem) return;
       const aiSafe: Record<
         string,
@@ -434,9 +411,7 @@ export class KrautControlFieldGuideCard extends LitElement {
   private _toggleAiSection(ctx: TentContext, sectionKey: string): void {
     const ai = this._aiState(ctx);
     const available = this._availableAiSections(ctx);
-    const current = new Set(
-      ai.selectedSections !== null ? ai.selectedSections : available,
-    );
+    const current = new Set(ai.selectedSections !== null ? ai.selectedSections : available);
     if (current.has(sectionKey)) {
       current.delete(sectionKey);
     } else {
@@ -448,10 +423,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._aiRev += 1;
   }
 
-  private async _addAiPhotos(
-    ctx: TentContext,
-    files: FileList | File[],
-  ): Promise<void> {
+  private async _addAiPhotos(ctx: TentContext, files: FileList | File[]): Promise<void> {
     const ai = this._aiState(ctx);
     const remaining = Math.max(0, AI_MAX_PHOTOS - ai.photos.length);
     if (remaining === 0) return;
@@ -490,9 +462,7 @@ export class KrautControlFieldGuideCard extends LitElement {
       Array.isArray(this._config.available_locales) &&
       this._config.available_locales.length > 0
     ) {
-      return this._config.available_locales.map((code) =>
-        String(code).trim().toLowerCase(),
-      );
+      return this._config.available_locales.map((code) => String(code).trim().toLowerCase());
     }
     return ["en", "de"];
   }
@@ -508,9 +478,7 @@ export class KrautControlFieldGuideCard extends LitElement {
   }
 
   private _localeBaseUrl(): string {
-    return String(
-      this._config.locale_base_url || DEFAULT_LOCALE_BASE,
-    ).replace(/\/+$/, "");
+    return String(this._config.locale_base_url || DEFAULT_LOCALE_BASE).replace(/\/+$/, "");
   }
 
   private _localeCacheKey(lang: string): string {
@@ -520,9 +488,7 @@ export class KrautControlFieldGuideCard extends LitElement {
   private _localeData(): FieldGuideLocale | null {
     return (
       _LOCALE_CACHE.get(this._localeCacheKey(this._lang)) ||
-      (this._loadedLang
-        ? _LOCALE_CACHE.get(this._localeCacheKey(this._loadedLang))
-        : null) ||
+      (this._loadedLang ? _LOCALE_CACHE.get(this._localeCacheKey(this._loadedLang)) : null) ||
       _LOCALE_CACHE.get(this._localeCacheKey("en")) ||
       null
     );
@@ -586,8 +552,7 @@ export class KrautControlFieldGuideCard extends LitElement {
   }
 
   private _needsConfigHydration(config: FieldGuideConfig): boolean {
-    const hasTents =
-      Array.isArray(config.tent_contexts) && config.tent_contexts.length > 0;
+    const hasTents = Array.isArray(config.tent_contexts) && config.tent_contexts.length > 0;
     const hasPhases = Array.isArray(config.phases) && config.phases.length > 0;
     return !hasTents && !hasPhases;
   }
@@ -609,9 +574,7 @@ export class KrautControlFieldGuideCard extends LitElement {
       const target = _normalizeKey(config.growbox);
       const list = this._tentContexts();
       const idx = list.findIndex(
-        (c) =>
-          c.entry_id === config.growbox ||
-          _normalizeKey(c.name || "") === target,
+        (c) => c.entry_id === config.growbox || _normalizeKey(c.name || "") === target,
       );
       if (idx >= 0) {
         this._selectedTentIdx = idx;
@@ -631,11 +594,7 @@ export class KrautControlFieldGuideCard extends LitElement {
   }
 
   private async _hydrateFromBackend(): Promise<void> {
-    if (
-      !this._hass ||
-      typeof this._hass.callWS !== "function" ||
-      this._hydrated
-    ) {
+    if (!this._hass || typeof this._hass.callWS !== "function" || this._hydrated) {
       return;
     }
     const seq = ++this._hydrateSeq;
@@ -645,9 +604,7 @@ export class KrautControlFieldGuideCard extends LitElement {
         type: "kraut_control/field_guide_config",
       };
       const userLang =
-        this._rawConfig.language ||
-        this._hass.locale?.language ||
-        this._hass.language;
+        this._rawConfig.language || this._hass.locale?.language || this._hass.language;
       if (typeof userLang === "string" && userLang.trim()) {
         wsMsg.language = userLang.trim();
       }
@@ -663,14 +620,10 @@ export class KrautControlFieldGuideCard extends LitElement {
           ...this._rawConfig,
           phases: this._rawConfig.phases ?? hydrated.phases,
           substrates: this._rawConfig.substrates ?? hydrated.substrates,
-          tent_contexts:
-            this._rawConfig.tent_contexts ?? hydrated.tent_contexts,
-          setup_advisor:
-            this._rawConfig.setup_advisor ?? hydrated.setup_advisor,
-          active_entries:
-            this._rawConfig.active_entries ?? hydrated.active_entries,
-          live_telemetry:
-            this._rawConfig.live_telemetry ?? hydrated.live_telemetry,
+          tent_contexts: this._rawConfig.tent_contexts ?? hydrated.tent_contexts,
+          setup_advisor: this._rawConfig.setup_advisor ?? hydrated.setup_advisor,
+          active_entries: this._rawConfig.active_entries ?? hydrated.active_entries,
+          live_telemetry: this._rawConfig.live_telemetry ?? hydrated.live_telemetry,
         };
         this._applyEffectiveConfig(merged);
         this._lastLiveSig = this._computeLiveSignature(this._hass);
@@ -731,8 +684,7 @@ export class KrautControlFieldGuideCard extends LitElement {
       for (const eid of ids) {
         if (!eid) continue;
         const st = hass.states[eid];
-        const lights =
-          eid === e.status ? String(st?.attributes?.is_lights_on ?? "") : "";
+        const lights = eid === e.status ? String(st?.attributes?.is_lights_on ?? "") : "";
         parts.push(`${eid}=${st?.state ?? ""}:${lights}`);
       }
     }
@@ -782,18 +734,14 @@ export class KrautControlFieldGuideCard extends LitElement {
   }
 
   private _tentContexts(): TentContext[] {
-    return Array.isArray(this._config.tent_contexts)
-      ? this._config.tent_contexts
-      : [];
+    return Array.isArray(this._config.tent_contexts) ? this._config.tent_contexts : [];
   }
 
   private _activeTent(): TentContext | null {
     const list = this._tentContexts();
     if (!list.length) return null;
     const idx =
-      this._selectedTentIdx >= list.length || this._selectedTentIdx < 0
-        ? 0
-        : this._selectedTentIdx;
+      this._selectedTentIdx >= list.length || this._selectedTentIdx < 0 ? 0 : this._selectedTentIdx;
     return list[idx];
   }
 
@@ -804,9 +752,7 @@ export class KrautControlFieldGuideCard extends LitElement {
   private _docsUrl(file: string): string {
     const loc = this._localeData();
     const docsLang = loc?.docs_lang || this._lang;
-    const rawBase = String(
-      this._config.docs_base_url || DEFAULT_DOCS_BASE,
-    ).replace(/\/+$/, "");
+    const rawBase = String(this._config.docs_base_url || DEFAULT_DOCS_BASE).replace(/\/+$/, "");
     const base = /^https?:\/\//i.test(rawBase) ? rawBase : DEFAULT_DOCS_BASE;
     return `${base}/${docsLang}/${file}`;
   }
@@ -818,8 +764,7 @@ export class KrautControlFieldGuideCard extends LitElement {
   }
 
   private _substrates(): readonly SubstrateReference[] {
-    return Array.isArray(this._config.substrates) &&
-      this._config.substrates.length > 0
+    return Array.isArray(this._config.substrates) && this._config.substrates.length > 0
       ? this._config.substrates
       : FALLBACK_SUBSTRATES;
   }
@@ -881,16 +826,11 @@ export class KrautControlFieldGuideCard extends LitElement {
   }
 
   private _hasAiTask(): boolean {
-    return this._tentContexts().some((c) =>
-      Boolean(c.ai_task_entity && c.entities?.status),
-    );
+    return this._tentContexts().some((c) => Boolean(c.ai_task_entity && c.entities?.status));
   }
 
   private _hasSetupAdvisor(): boolean {
-    return (
-      Array.isArray(this._config.setup_advisor) &&
-      this._config.setup_advisor.length > 0
-    );
+    return Array.isArray(this._config.setup_advisor) && this._config.setup_advisor.length > 0;
   }
 
   private _tabKeys(): FieldGuideTabKey[] {
@@ -957,42 +897,21 @@ export class KrautControlFieldGuideCard extends LitElement {
     apply(this._rh, live?.rh ?? fallback.rh_pct, 30, 85, 1, (v) => {
       this._rh = v;
     });
-    apply(
-      this._leafOffset,
-      live?.leafOffset ?? fallback.leaf_offset_c,
-      -3,
-      1,
-      0.5,
-      (v) => {
-        this._leafOffset = v;
-      },
-    );
+    apply(this._leafOffset, live?.leafOffset ?? fallback.leaf_offset_c, -3, 1, 0.5, (v) => {
+      this._leafOffset = v;
+    });
     apply(this._ppfd, live?.ppfd ?? fallback.ppfd, 100, 1400, 10, (v) => {
       this._ppfd = v;
     });
     apply(this._hours, live?.hoursOn ?? fallback.hours_on, 6, 24, 1, (v) => {
       this._hours = v;
     });
-    apply(
-      this._roomTemp,
-      live?.roomTemp ?? fallback.room_temp_c,
-      12,
-      30,
-      0.5,
-      (v) => {
-        this._roomTemp = v;
-      },
-    );
-    apply(
-      this._roomRh,
-      live?.roomRh ?? fallback.room_rh_pct,
-      25,
-      85,
-      1,
-      (v) => {
-        this._roomRh = v;
-      },
-    );
+    apply(this._roomTemp, live?.roomTemp ?? fallback.room_temp_c, 12, 30, 0.5, (v) => {
+      this._roomTemp = v;
+    });
+    apply(this._roomRh, live?.roomRh ?? fallback.room_rh_pct, 25, 85, 1, (v) => {
+      this._roomRh = v;
+    });
     return changed;
   }
 
@@ -1050,7 +969,7 @@ export class KrautControlFieldGuideCard extends LitElement {
 
   async _runAiCheck(): Promise<void> {
     const ctx = this._activeTent();
-    if (!ctx || !ctx.entities?.status || !this._hass) return;
+    if (!ctx?.entities?.status || !this._hass) return;
     const ai = this._aiState(ctx);
     if (ai.busy) return;
     const photosToUpload = [...ai.photos];
@@ -1059,54 +978,13 @@ export class KrautControlFieldGuideCard extends LitElement {
     ai.error = null;
     this._aiRev += 1;
     try {
-      const uploadedAttachments: Array<{
-        media_content_id: string;
-        media_content_type: string;
-      }> = [];
-      for (const photo of photosToUpload) {
-        const up = await this._hass.callWS<{
-          media_content_id: string;
-          media_content_type: string;
-        }>({
-          type: "kraut_control/ai_upload_photo",
-          data: photo.base64,
-        });
-        if (up?.media_content_id) {
-          uploadedAttachments.push({
-            media_content_id: up.media_content_id,
-            media_content_type: up.media_content_type || photo.mimeType,
-          });
-        }
-      }
-
-      const svcData: Record<string, unknown> = {};
-      if (ai.focus.trim()) {
-        svcData.focus = ai.focus.trim();
-      }
-      if (ai.selectedSections !== null) {
-        const available = this._availableAiSections(ctx);
-        const picked = new Set(ai.selectedSections);
-        const selected = available.filter((sec) => picked.has(sec));
-        svcData.include_sections = selected;
-        svcData.include_statistics = selected.includes("statistics");
-        if (available.includes("camera")) {
-          svcData.include_camera = selected.includes("camera");
-        }
-      }
-      if (uploadedAttachments.length > 0) {
-        svcData.attachments = uploadedAttachments;
-      }
-      const resp = await this._hass.callWS<
-        { response?: AiAnalysisResult } & AiAnalysisResult
-      >({
-        type: "call_service",
-        domain: "kraut_control",
-        service: "analyze_growbox",
-        target: { entity_id: ctx.entities.status },
-        service_data: svcData,
-        return_response: true,
+      ai.result = await runGrowboxAiAnalysis(this._hass, {
+        statusEntityId: ctx.entities.status,
+        focus: ai.focus,
+        selectedSections: ai.selectedSections,
+        availableSections: this._availableAiSections(ctx),
+        photos: photosToUpload,
       });
-      ai.result = resp?.response || resp || null;
       ai.photos = ai.photos.filter((p) => !uploadedPhotoIds.has(p.id));
     } catch (err) {
       ai.error = extractHaErrorMessage(err);
@@ -1149,8 +1027,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._calcDirty = false;
     const nextCtx = this._activeTent();
     if (!this._geneticsManual && nextCtx?.genetics) {
-      this._genetics =
-        nextCtx.genetics === "autoflower" ? "autoflower" : "photoperiod";
+      this._genetics = nextCtx.genetics === "autoflower" ? "autoflower" : "photoperiod";
     }
     this._syncLiveIntoCalculators();
     this._persistSessionState();
@@ -1158,10 +1035,7 @@ export class KrautControlFieldGuideCard extends LitElement {
 
   protected override willUpdate(): void {
     const list = this._tentContexts();
-    if (
-      list.length > 0 &&
-      (this._selectedTentIdx >= list.length || this._selectedTentIdx < 0)
-    ) {
+    if (list.length > 0 && (this._selectedTentIdx >= list.length || this._selectedTentIdx < 0)) {
       this._selectedTentIdx = 0;
     }
     const loc = this._localeData();
@@ -1215,17 +1089,13 @@ export class KrautControlFieldGuideCard extends LitElement {
     const lang = this._lang;
     const t = loc.ui;
     const tabKeys = this._tabKeys();
-    const activeTab: FieldGuideTabKey = tabKeys.includes(this._tab)
-      ? this._tab
-      : "diagnostics";
+    const activeTab: FieldGuideTabKey = tabKeys.includes(this._tab) ? this._tab : "diagnostics";
     const activeCtx = this._activeTent();
     const live = this._readLive(activeCtx);
 
     let bodyTpl: TemplateResult | typeof nothing = nothing;
     if (activeTab === "diagnostics") {
-      const canAskAi = Boolean(
-        activeCtx?.ai_task_entity && activeCtx.entities?.status,
-      );
+      const canAskAi = Boolean(activeCtx?.ai_task_entity && activeCtx.entities?.status);
       const diag = renderDiagnosticsTab({
         loc,
         zoneId: this._zoneId,
@@ -1359,8 +1229,7 @@ export class KrautControlFieldGuideCard extends LitElement {
         loc,
         lang,
         reports: this._config.setup_advisor || [],
-        recipesUrl:
-          this._config.hardware_recipes_url || DEFAULT_HARDWARE_RECIPES_URL,
+        recipesUrl: this._config.hardware_recipes_url || DEFAULT_HARDWARE_RECIPES_URL,
         docsUrl: (file) => this._docsUrl(file),
         callbacks: {
           onScrollToRecommendation: (elementId) => {
@@ -1404,8 +1273,9 @@ export class KrautControlFieldGuideCard extends LitElement {
             <div class="subtitle">${t.subtitle}</div>
           </div>
           <div class="header-controls">
-            ${contexts.length >= 2
-              ? html`
+            ${
+              contexts.length >= 2
+                ? html`
                   <select
                     id="sel-tent"
                     class="tent-select kc-select"
@@ -1425,7 +1295,8 @@ export class KrautControlFieldGuideCard extends LitElement {
                     )}
                   </select>
                 `
-              : nothing}
+                : nothing
+            }
             <div
               class="lang-switch"
               role="group"

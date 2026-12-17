@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 
 import type { HomeAssistant } from "../src/types.ts";
 import { settle, setupDom } from "./dom_helper.ts";
@@ -73,13 +73,8 @@ test("status card helpers map every ControllerStatus tone/icon, priority badge, 
 
 test("Lit Status card renders multi-line reason, priority tooltip, Resume Autopilot button, and more-info", async () => {
   assert.ok(customElements.get("kraut-control-status-card"));
-  assert.ok(
-    (window.customCards ?? []).some((c) => c.type === "kraut-control-status-card"),
-  );
-  assert.equal(
-    KrautControlStatusCard.getStubConfig().type,
-    "custom:kraut-control-status-card",
-  );
+  assert.ok((window.customCards ?? []).some((c) => c.type === "kraut-control-status-card"));
+  assert.equal(KrautControlStatusCard.getStubConfig().type, "custom:kraut-control-status-card");
 
   const serviceCalls: Array<{ domain: string; service: string; data: unknown }> = [];
   const notifications: string[] = [];
@@ -117,7 +112,7 @@ test("Lit Status card renders multi-line reason, priority tooltip, Resume Autopi
           },
         },
       },
-      callWS: async <T,>(): Promise<T> => ({}) as T,
+      callWS: async <T>(): Promise<T> => ({}) as T,
       callService: async (domain, service, data) => {
         serviceCalls.push({ domain, service, data });
       },

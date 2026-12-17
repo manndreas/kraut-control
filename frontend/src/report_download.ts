@@ -9,18 +9,9 @@ import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 
 import { extractHaErrorMessage } from "./errors.ts";
 import { defineElementOnce, registerCustomCard } from "./registry.ts";
-import {
-  KC_ALERT_STYLES,
-  KC_SELECT_STYLES,
-  KC_TOKENS,
-} from "./styles/tokens.ts";
+import { KC_ALERT_STYLES, KC_SELECT_STYLES, KC_TOKENS } from "./styles/tokens.ts";
 import { showToast } from "./toast.ts";
-import type {
-  HomeAssistant,
-  PhaseTipPayload,
-  ReportFormat,
-  ReportRunSelection,
-} from "./types.ts";
+import type { HomeAssistant, PhaseTipPayload, ReportFormat, ReportRunSelection } from "./types.ts";
 
 export interface ReportLocaleStrings {
   title: string;
@@ -62,9 +53,7 @@ const _REPORT_I18N: Readonly<Record<string, ReportLocaleStrings>> = {
   },
 };
 
-const _FORMAT_META: Readonly<
-  Record<ReportFormat, { ext: string; mimeType: string }>
-> = {
+const _FORMAT_META: Readonly<Record<ReportFormat, { ext: string; mimeType: string }>> = {
   markdown: { ext: "md", mimeType: "text/markdown;charset=utf-8" },
   json: { ext: "json", mimeType: "application/json;charset=utf-8" },
 };
@@ -165,12 +154,10 @@ export function triggerBrowserDownload({
 }
 
 /** Extract a filename from a ``Content-Disposition`` header, if present. */
-export function parseContentDispositionFilename(
-  header: string | null | undefined,
-): string | null {
+export function parseContentDispositionFilename(header: string | null | undefined): string | null {
   if (!header) return null;
   const star = /filename\*=UTF-8''([^;\r\n]+)/i.exec(header);
-  if (star && star[1]) {
+  if (star?.[1]) {
     try {
       return decodeURIComponent(star[1].trim());
     } catch {
@@ -178,9 +165,9 @@ export function parseContentDispositionFilename(
     }
   }
   const quoted = /filename="([^"]+)"/i.exec(header);
-  if (quoted && quoted[1]) return quoted[1].trim();
+  if (quoted?.[1]) return quoted[1].trim();
   const bare = /filename=([^;\r\n]+)/i.exec(header);
-  if (bare && bare[1]) return bare[1].trim();
+  if (bare?.[1]) return bare[1].trim();
   return null;
 }
 
@@ -230,9 +217,7 @@ export async function downloadGrowZip(
   const dateStr = now.toISOString().slice(0, 10);
   const fallback = `kraut-control-${_slugify(growboxName)}-${_slugify(runSelection)}-${dateStr}.zip`;
   const cdHeader =
-    typeof resp.headers?.get === "function"
-      ? resp.headers.get("content-disposition")
-      : null;
+    typeof resp.headers?.get === "function" ? resp.headers.get("content-disposition") : null;
   const filename = parseContentDispositionFilename(cdHeader) || fallback;
 
   const objectUrl = URL.createObjectURL(blob);
@@ -279,9 +264,7 @@ export async function downloadGrowReport(
   const safeFormat: ReportFormat = format === "json" ? "json" : "markdown";
   const rawSel = String(runSelection || "current").trim();
   const safeSelection: string =
-    rawSel === "latest" || rawSel === "all" || /^run-\d+$/i.test(rawSel)
-      ? rawSel
-      : "current";
+    rawSel === "latest" || rawSel === "all" || /^run-\d+$/i.test(rawSel) ? rawSel : "current";
 
   const resp = await hass.callWS({
     type: "call_service",
@@ -447,10 +430,7 @@ export class KrautControlReportDownloadCard extends LitElement {
     }
     if (!this._resolvedEntity && hass && !this._hydrating) {
       const attemptKey = `${this._config.growbox || ""}|${this._resolvedLang()}`;
-      if (
-        attemptKey !== this._hydrateAttemptedKey ||
-        Date.now() >= this._hydrateRetryAfterMs
-      ) {
+      if (attemptKey !== this._hydrateAttemptedKey || Date.now() >= this._hydrateRetryAfterMs) {
         void this._hydrateEntity();
       }
     }
@@ -469,12 +449,7 @@ export class KrautControlReportDownloadCard extends LitElement {
   }
 
   private _resolvedLang(): string {
-    return (
-      this._config.language ||
-      this._hass?.locale?.language ||
-      this._hass?.language ||
-      "en"
-    );
+    return this._config.language || this._hass?.locale?.language || this._hass?.language || "en";
   }
 
   private async _hydrateEntity(): Promise<void> {
@@ -598,8 +573,9 @@ export class KrautControlReportDownloadCard extends LitElement {
             </button>
           </div>
         </div>
-        ${this._statusText && this._statusKind === "is-error"
-          ? html`<div class="kc-alert is-error" role="alert">
+        ${
+          this._statusText && this._statusKind === "is-error"
+            ? html`<div class="kc-alert is-error" role="alert">
               <span>${this._statusText}</span>
               <button
                 type="button"
@@ -613,18 +589,16 @@ export class KrautControlReportDownloadCard extends LitElement {
                 ✕
               </button>
             </div>`
-          : this._statusText
-            ? html`<div class="dl-status" role="status">${this._statusText}</div>`
-            : nothing}
+            : this._statusText
+              ? html`<div class="dl-status" role="status">${this._statusText}</div>`
+              : nothing
+        }
       </ha-card>
     `;
   }
 }
 
-defineElementOnce(
-  "kraut-control-report-download-card",
-  KrautControlReportDownloadCard,
-);
+defineElementOnce("kraut-control-report-download-card", KrautControlReportDownloadCard);
 
 registerCustomCard({
   type: "kraut-control-report-download-card",

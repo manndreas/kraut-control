@@ -46,10 +46,7 @@ function resolveAvailableSections(ctx: TentContext): string[] {
     : [...DEFAULT_AI_SECTIONS];
 }
 
-function resolveSelectedSections(
-  available: readonly string[],
-  ai: TentAiState,
-): string[] {
+function resolveSelectedSections(available: readonly string[], ai: TentAiState): string[] {
   if (ai.selectedSections === null) {
     return [...available];
   }
@@ -57,15 +54,10 @@ function resolveSelectedSections(
   return available.filter((sec) => picked.has(sec));
 }
 
-export function buildSymptomPromptText(
-  symptom: TriageSymptom,
-  t: FieldGuideUiStrings,
-): string {
+export function buildSymptomPromptText(symptom: TriageSymptom, t: FieldGuideUiStrings): string {
   const tpl = t.ai_prompts?.symptom_text;
   if (tpl) {
-    return tpl
-      .replace("{cause}", symptom.cause)
-      .replace("{symptom}", symptom.label);
+    return tpl.replace("{cause}", symptom.cause).replace("{symptom}", symptom.label);
   }
   return `${symptom.cause} (${symptom.label})`;
 }
@@ -126,7 +118,7 @@ export function renderAiCheckTab({
   callbacks,
 }: AiCheckTabArgs): TemplateResult {
   const t = loc.ui;
-  if (!activeCtx || !activeCtx.ai_task_entity || !activeCtx.entities?.status || !aiState) {
+  if (!activeCtx?.ai_task_entity || !activeCtx.entities?.status || !aiState) {
     const tentLabel = activeCtx?.name || "Growbox";
     const setupHint = (
       t.ai_setup_hint ||
@@ -186,8 +178,9 @@ export function renderAiCheckTab({
           <span class="badge ${aiState.result.camera_attached ? "badge-ok" : "badge-soft"}">
             ${camLabel}
           </span>
-          ${userPhotoCount > 0
-            ? html`
+          ${
+            userPhotoCount > 0
+              ? html`
                 <span class="badge badge-ok">
                   📷
                   ${(t.ai_photo_badge || "+{count} photo(s)").replace(
@@ -196,7 +189,8 @@ export function renderAiCheckTab({
                   )}
                 </span>
               `
-            : nothing}
+              : nothing
+          }
         </div>
         <div class="ai-md">${unsafeHTML(mdHtml)}</div>
       </div>
@@ -212,8 +206,9 @@ export function renderAiCheckTab({
           </div>
           <span class="badge badge-soft">${t.ai_readonly_badge || "Read-Only"}</span>
         </div>
-        ${chips.length > 0
-          ? html`
+        ${
+          chips.length > 0
+            ? html`
               <div class="ai-chips-row">
                 ${chips.map(
                   (chip) => html`
@@ -229,7 +224,8 @@ export function renderAiCheckTab({
                 )}
               </div>
             `
-          : nothing}
+            : nothing
+        }
         <form
           class="ai-input-row"
           id="form-ai-check"
@@ -312,19 +308,18 @@ export function renderAiCheckTab({
             @click=${(ev: Event) => {
               const btn = ev.currentTarget as HTMLElement | null;
               const root = btn?.getRootNode() as ShadowRoot | Document | null;
-              const fileInput = root?.getElementById(
-                "in-ai-photos",
-              ) as HTMLInputElement | null;
+              const fileInput = root?.getElementById("in-ai-photos") as HTMLInputElement | null;
               fileInput?.click();
             }}
           >
-            📷 ${t.ai_photo_btn || "Photo"}${aiState.photos.length > 0
-              ? ` (${aiState.photos.length}/${AI_MAX_PHOTOS})`
-              : ""}
+            📷 ${t.ai_photo_btn || "Photo"}${
+              aiState.photos.length > 0 ? ` (${aiState.photos.length}/${AI_MAX_PHOTOS})` : ""
+            }
           </button>
         </div>
-        ${aiState.photos.length > 0
-          ? html`
+        ${
+          aiState.photos.length > 0
+            ? html`
               <div class="ai-photo-strip">
                 ${aiState.photos.map(
                   (photo) => html`
@@ -344,7 +339,8 @@ export function renderAiCheckTab({
                 )}
               </div>
             `
-          : nothing}
+            : nothing
+        }
         ${resultTpl}
       </div>
     </div>

@@ -23,12 +23,7 @@ export function computeScaledDimensions(
   height: number,
   maxEdge = AI_MAX_IMAGE_EDGE_PX,
 ): ScaledDimensions {
-  if (
-    !Number.isFinite(width) ||
-    !Number.isFinite(height) ||
-    width <= 0 ||
-    height <= 0
-  ) {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
     return { width: 0, height: 0 };
   }
   const limit = Math.max(1, Math.round(maxEdge));

@@ -1,6 +1,5 @@
 """Diagnostic and safety binary sensors for KrautControl."""
 
-# pyright: reportIncompatibleVariableOverride=false
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping

@@ -51,10 +51,7 @@ export const CAT_COLORS: Readonly<Record<string, string>> = {
 };
 
 /** Format an ISO timestamp concisely in the user's locale (e.g. ``14.12., 18:30``). */
-export function formatJournalTimestamp(
-  iso: string | null | undefined,
-  lang: string,
-): string {
+export function formatJournalTimestamp(iso: string | null | undefined, lang: string): string {
   if (!iso) return "";
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return iso.slice(0, 16).replace("T", " ");
@@ -77,22 +74,13 @@ export function formatClimateContext(item: {
   leaf_vpd_kpa?: number | null;
 }): string {
   const parts: string[] = [];
-  if (
-    typeof item.canopy_temp_c === "number" &&
-    Number.isFinite(item.canopy_temp_c)
-  ) {
+  if (typeof item.canopy_temp_c === "number" && Number.isFinite(item.canopy_temp_c)) {
     parts.push(`${item.canopy_temp_c.toFixed(1)} °C`);
   }
-  if (
-    typeof item.canopy_rh_pct === "number" &&
-    Number.isFinite(item.canopy_rh_pct)
-  ) {
+  if (typeof item.canopy_rh_pct === "number" && Number.isFinite(item.canopy_rh_pct)) {
     parts.push(`${Math.round(item.canopy_rh_pct)}% RH`);
   }
-  if (
-    typeof item.leaf_vpd_kpa === "number" &&
-    Number.isFinite(item.leaf_vpd_kpa)
-  ) {
+  if (typeof item.leaf_vpd_kpa === "number" && Number.isFinite(item.leaf_vpd_kpa)) {
     parts.push(`${item.leaf_vpd_kpa.toFixed(2)} kPa`);
   }
   return parts.join(" · ");
@@ -106,8 +94,7 @@ export function formatRangeStat(
   unit: string,
 ): string | null {
   if (avg === null) return null;
-  const fmt = (v: number) =>
-    decimals === 0 ? String(Math.round(v)) : v.toFixed(decimals);
+  const fmt = (v: number) => (decimals === 0 ? String(Math.round(v)) : v.toFixed(decimals));
   if (min !== null && max !== null && fmt(min) !== fmt(max)) {
     return `${fmt(min)}–${fmt(max)}${unit} (Ø ${fmt(avg)}${unit})`;
   }

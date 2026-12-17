@@ -15,7 +15,6 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers import selector
 
 from .adapters import AcInfinityUisAdapter
-from .logbook import async_fire_command_event
 from .const import (
     CONF_CIRCULATION_FANS,
     CONF_CO2_SENSOR,

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import subprocess
 import unicodedata
 from datetime import datetime
@@ -160,14 +159,12 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
     assert "./glossar.md" in (_GUIDE_DIR / "de" / "README.md").read_text(encoding="utf-8")
 
     frontend_src = _REPO_ROOT / "frontend" / "src"
-    bundle_js = (
-        _REPO_ROOT
-        / "custom_components"
-        / "kraut_control"
-        / "frontend"
-        / "kraut-control-strategy.js"
-    )
-    assert bundle_js.is_file() and bundle_js.stat().st_size > 10_000
+    bundle_dir = _REPO_ROOT / "custom_components" / "kraut_control" / "frontend" / "bundle"
+    bundle_js = bundle_dir / "kraut-control-strategy.js"
+    chunk_files = list((bundle_dir / "chunks").glob("*.js"))
+    assert bundle_js.is_file() and 2_000 < bundle_js.stat().st_size < 50_000
+    assert len(chunk_files) >= 5
+    assert sum(p.stat().st_size for p in chunk_files) > 100_000
     ts_card = (frontend_src / "cards" / "field-guide-card.ts").read_text(encoding="utf-8")
     ts_calc = (frontend_src / "field_guide" / "tabs" / "calculators.ts").read_text(encoding="utf-8")
     ts_svgs = (frontend_src / "field_guide" / "svgs.ts").read_text(encoding="utf-8")
@@ -671,14 +668,15 @@ def test_field_guide_card_fallback_data_matches_python_profiles() -> None:
     assert "https://github.com/sponsors/manndreas" in card_ts
     assert "https://ko-fi.com/manndreas" in card_ts
 
-    # Run Node.js TypeScript + Lit unit tests when node_modules is installed locally
+    # Run Vitest TypeScript + Lit unit tests when node_modules is installed locally
     # (the dedicated CI `Frontend JS` job installs dependencies via `npm ci` and enforces this).
-    node_bin = shutil.which("node")
-    if node_bin is not None and (_REPO_ROOT / "node_modules").is_dir():
+    vitest_bin = _REPO_ROOT / "node_modules" / ".bin" / "vitest"
+    if vitest_bin.is_file():
         test_files = sorted(str(p) for p in (_REPO_ROOT / "frontend/tests").glob("*.test.ts"))
         assert test_files, "Expected modular frontend/tests/*.test.ts files"
         proc = subprocess.run(
-            [node_bin, "--test", *test_files],
+            [str(vitest_bin), "run", "--reporter=dot"],
+            cwd=str(_REPO_ROOT),
             capture_output=True,
             text=True,
             check=False,

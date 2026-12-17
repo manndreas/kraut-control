@@ -94,10 +94,7 @@ export function parseFiniteState(raw: unknown): number | null {
  * Supports both compressed (`minimal_response: true` with `s`/`lu`/`lc`)
  * and uncompressed (`state`/`last_updated`/`last_changed`) payloads.
  */
-export function parseHistorySeries(
-  rawResult: unknown,
-  entityId: string,
-): ClimateChartPoint[] {
+export function parseHistorySeries(rawResult: unknown, entityId: string): ClimateChartPoint[] {
   if (!rawResult || typeof rawResult !== "object") return [];
   const rawList = (rawResult as Record<string, unknown>)[entityId];
   if (!Array.isArray(rawList)) return [];
@@ -109,8 +106,7 @@ export function parseHistorySeries(
     const rawVal = "s" in rec ? rec.s : rec.state;
     const val = parseFiniteState(rawVal);
     if (val === null) continue;
-    const rawTs =
-      rec.lu ?? rec.lc ?? rec.last_updated ?? rec.last_changed ?? null;
+    const rawTs = rec.lu ?? rec.lc ?? rec.last_updated ?? rec.last_changed ?? null;
     const ts = toEpochMs(rawTs);
     if (ts === null) continue;
     points.push({ t: ts, v: val });
@@ -133,10 +129,7 @@ export function parseHistorySeries(
  * Parse HA `recorder/statistics_during_period` response for `entityId`.
  * Extracts `mean` (or fallback `state`) plus optional `min` and `max` envelope bounds.
  */
-export function parseStatisticsSeries(
-  rawResult: unknown,
-  entityId: string,
-): ClimateChartPoint[] {
+export function parseStatisticsSeries(rawResult: unknown, entityId: string): ClimateChartPoint[] {
   if (!rawResult || typeof rawResult !== "object") return [];
   const rawList = (rawResult as Record<string, unknown>)[entityId];
   if (!Array.isArray(rawList)) return [];
@@ -184,10 +177,7 @@ export function downsampleSeries(
   const out: ClimateChartPoint[] = [first];
   for (let b = 0; b < bucketCount; b++) {
     const startIdx = 1 + Math.floor(b * bucketSize);
-    const endIdx = Math.min(
-      points.length - 1,
-      1 + Math.floor((b + 1) * bucketSize),
-    );
+    const endIdx = Math.min(points.length - 1, 1 + Math.floor((b + 1) * bucketSize));
     if (startIdx >= endIdx) continue;
     let minIdx = startIdx;
     let maxIdx = startIdx;
@@ -243,19 +233,14 @@ export function resolveDarkIntervals(
 
   const DAY_MS = 86_400_000;
   const tzOffsetMs = (photo.tz_offset_minutes ?? 0) * 60_000;
-  const onOffsetMs =
-    (((photo.lights_on_minutes % 1440) + 1440) % 1440) * 60_000;
+  const onOffsetMs = (((photo.lights_on_minutes % 1440) + 1440) % 1440) * 60_000;
   const onDurationMs = Math.max(0, Math.min(24, photo.hours_on)) * 3_600_000;
 
   // Iterate local midnight anchors covering `[startMs - 1 day, endMs + 1 day]`
   const firstLocalDayStart =
     Math.floor((startMs + tzOffsetMs) / DAY_MS) * DAY_MS - tzOffsetMs - DAY_MS;
   const intervals: ClimateTimeInterval[] = [];
-  for (
-    let dayStart = firstLocalDayStart;
-    dayStart <= endMs + DAY_MS;
-    dayStart += DAY_MS
-  ) {
+  for (let dayStart = firstLocalDayStart; dayStart <= endMs + DAY_MS; dayStart += DAY_MS) {
     const onUtc = dayStart + onOffsetMs;
     const offUtc = onUtc + onDurationMs;
     const nextOnUtc = onUtc + DAY_MS;
@@ -347,10 +332,8 @@ export function computeYDomain(
   }
 
   if (vals.length === 0) {
-    if (metric === "vpd")
-      return { min: 0.4, max: 1.8, ticks: [0.4, 0.8, 1.2, 1.6] };
-    if (metric === "temp")
-      return { min: 18, max: 28, ticks: [18, 20, 22, 24, 26, 28] };
+    if (metric === "vpd") return { min: 0.4, max: 1.8, ticks: [0.4, 0.8, 1.2, 1.6] };
+    if (metric === "temp") return { min: 18, max: 28, ticks: [18, 20, 22, 24, 26, 28] };
     return { min: 40, max: 80, ticks: [40, 50, 60, 70, 80] };
   }
 
@@ -381,9 +364,7 @@ export function computeYDomain(
       ? Math.max(0, Math.floor(lo / step) * step)
       : Math.floor(lo / step) * step;
   const niceMax =
-    metric === "rh"
-      ? Math.min(100, Math.ceil(hi / step) * step)
-      : Math.ceil(hi / step) * step;
+    metric === "rh" ? Math.min(100, Math.ceil(hi / step) * step) : Math.ceil(hi / step) * step;
 
   const ticks: number[] = [];
   const decimals = metric === "vpd" ? 2 : 1;
@@ -435,8 +416,7 @@ export function classifyMetricStatus(
   if (value === null || !Number.isFinite(value) || !targets) return "neutral";
   let band: NumberBand | null = null;
   if (metric === "vpd") band = targets.vpd_kpa;
-  else if (metric === "temp")
-    band = isLightsOn ? targets.day_temp_c : targets.night_temp_c;
+  else if (metric === "temp") band = isLightsOn ? targets.day_temp_c : targets.night_temp_c;
   else if (metric === "rh") band = targets.rh_pct;
   if (!band) return "neutral";
   if (value < band[0]) return "below";
@@ -452,17 +432,11 @@ export function isRecorderUnavailableError(err: unknown): boolean {
   }
   const msg = extractHaErrorMessage(err).toLowerCase();
   return (
-    msg.includes("unknown command") ||
-    msg.includes("unknown_command") ||
-    msg.includes("recorder")
+    msg.includes("unknown command") || msg.includes("unknown_command") || msg.includes("recorder")
   );
 }
 
-export function formatNum(
-  value: number,
-  lang: string,
-  decimals: number,
-): string {
+export function formatNum(value: number, lang: string, decimals: number): string {
   const fixed = value.toFixed(decimals);
   return isGermanLang(lang) ? fixed.replace(".", ",") : fixed;
 }
@@ -492,11 +466,7 @@ export function formatBandShort(
   return `${formatNum(band[0], lang, 0)}–${formatNum(band[1], lang, 0)} %`;
 }
 
-export function formatAxisTime(
-  tsMs: number,
-  range: ClimateChartRange,
-  lang: string,
-): string {
+export function formatAxisTime(tsMs: number, range: ClimateChartRange, lang: string): string {
   const locale = isGermanLang(lang) ? "de-DE" : "en-GB";
   const dt = new Date(tsMs);
   if (range === "7d") {
@@ -512,11 +482,7 @@ export function formatAxisTime(
   }).format(dt);
 }
 
-export function formatTooltipTime(
-  tsMs: number,
-  range: ClimateChartRange,
-  lang: string,
-): string {
+export function formatTooltipTime(tsMs: number, range: ClimateChartRange, lang: string): string {
   const locale = isGermanLang(lang) ? "de-DE" : "en-GB";
   const dt = new Date(tsMs);
   if (range === "7d") {

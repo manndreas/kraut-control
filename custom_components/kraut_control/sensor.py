@@ -1,6 +1,5 @@
 """Capability-driven sensor entities (including ENUM status & TIMESTAMP timers)."""
 
-# pyright: reportIncompatibleVariableOverride=false
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping

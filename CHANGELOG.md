@@ -9,6 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Real-Time WebSocket Push Subscriptions for Reactive Cards (`kraut_control/subscribe_*`):**
+  Added coalesced Home Assistant WebSocket push subscription endpoints for
+  Regulated Devices (`subscribe_actuator_overview`), Subview Navigation
+  (`subscribe_nav_summary`), Grow Journal (`subscribe_journal`), and 24h Light
+  Cycle (`subscribe_light_cycle`) powered by a reusable Lit
+  `WsSubscriptionController` with automatic `callWS` fallback, delivering
+  instant multi-client UI updates without periodic polling.
+- **Code-Split Lazy Frontend Bundle, Typed Python↔TS WS Contracts & Modern Dev Toolchain:**
+  Migrated `esbuild` to ESM code-splitting (`bundle/kraut-control-strategy.js`
+  shrunk from **425 KB** to a **7.5 KB** eager entry shell plus immutable,
+  browser-cached `bundle/chunks/` with `cache_headers=True` and Lit CSS/HTML
+  template minification), introduced strict `TypedDict` WebSocket payload
+  schemas (`frontend/schemas.py`) with automated TypeScript generation
+  (`tools/generate_ws_types.py`) and backend contract tests, upgraded frontend
+  quality tooling to **Biome** + **Vitest** (V8 coverage gate + real-Chromium
+  Vitest Browser Mode via Playwright), consolidated Python tooling onto
+  `pyproject.toml` `[dependency-groups]` + `uv.lock` with unified `mypy --strict`
+  across code, tests, and tools, added `tools/sync_translations.py` for
+  deterministic `translations/en.json` sync & locale parity checks, and
+  modularized `KrautControlCoordinator` (`activity`, `dispatch`, `irrigation`)
+  and large Lit card actions (`journal/actions.ts`, `field_guide/ai_client.ts`).
 - **Home Assistant Activity Attribution on Controlled Devices (`Via KrautControl`):**
   Linked outgoing actuator service calls across tent, irrigation, shared Lung-Room
   (including transient snapshot restores and standby baseline releases), composite

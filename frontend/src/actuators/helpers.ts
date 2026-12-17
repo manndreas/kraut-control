@@ -46,10 +46,7 @@ export interface ScopeSection {
 }
 
 /** Format remaining duration until an ISO UTC timestamp cleanly (e.g. ``18 min``, ``1 h 42 min``, ``1 d 2 h``). */
-export function formatRemainingUntil(
-  isoUntil: string | null,
-  nowMs: number,
-): string | null {
+export function formatRemainingUntil(isoUntil: string | null, nowMs: number): string | null {
   if (!isoUntil) return null;
   const targetMs = Date.parse(isoUntil);
   if (!Number.isFinite(targetMs)) return null;
@@ -94,9 +91,7 @@ export function roleAccentColor(role: string): string {
 }
 
 /** Format capability-honest Actual / Target display without redundant identical arrows. */
-export function formatDeviceStatusDisplay(
-  dev: ActuatorOverviewDevice,
-): DeviceStatusDisplay {
+export function formatDeviceStatusDisplay(dev: ActuatorOverviewDevice): DeviceStatusDisplay {
   if (dev.is_unavailable) {
     return {
       primary: dev.actual_label,
@@ -105,9 +100,7 @@ export function formatDeviceStatusDisplay(
       diverging: false,
     };
   }
-  const hasTarget = Boolean(
-    dev.has_command && dev.target_label && dev.target_label !== "—",
-  );
+  const hasTarget = Boolean(dev.has_command && dev.target_label && dev.target_label !== "—");
   const converged =
     typeof dev.is_converged === "boolean"
       ? dev.is_converged
@@ -130,14 +123,9 @@ export function formatDeviceStatusDisplay(
 }
 
 /** Group actuators by scope (heading only when multi-scope) and by role when >= 2 share a role. */
-export function groupActuatorDevices(
-  devices: ActuatorOverviewDevice[],
-): ScopeSection[] {
+export function groupActuatorDevices(devices: ActuatorOverviewDevice[]): ScopeSection[] {
   const scopeOrder: string[] = [];
-  const byScope = new Map<
-    string,
-    { label: string; devs: ActuatorOverviewDevice[] }
-  >();
+  const byScope = new Map<string, { label: string; devs: ActuatorOverviewDevice[] }>();
   for (const dev of devices) {
     const sc = dev.scope || "tent";
     let bucket = byScope.get(sc);
@@ -172,11 +160,9 @@ export function groupActuatorDevices(
       }
       const first = list[0];
       const allSameReason =
-        Boolean(first.reason_label) &&
-        list.every((d) => d.reason_label === first.reason_label);
+        Boolean(first.reason_label) && list.every((d) => d.reason_label === first.reason_label);
       const allSamePrio =
-        Boolean(first.priority) &&
-        list.every((d) => d.priority === first.priority);
+        Boolean(first.priority) && list.every((d) => d.priority === first.priority);
       return {
         kind: "group",
         role: r,

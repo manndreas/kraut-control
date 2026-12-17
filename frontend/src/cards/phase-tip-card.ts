@@ -195,11 +195,9 @@ export class KrautControlPhaseTipCard extends LitElement {
     const states = this._hass?.states;
     const phaseEid = this._data?.phase_entity_id || cfgEntity;
     const statusEid = this._data?.status_entity_id || "";
-    const phaseState = phaseEid && states ? states[phaseEid]?.state ?? "" : "";
+    const phaseState = phaseEid && states ? (states[phaseEid]?.state ?? "") : "";
     const statusPhase =
-      statusEid && states
-        ? String(states[statusEid]?.attributes?.phase ?? "")
-        : "";
+      statusEid && states ? String(states[statusEid]?.attributes?.phase ?? "") : "";
     return `${lang}|${growbox}|${cfgEntity}|${phaseState}|${statusPhase}`;
   }
 
@@ -279,27 +277,30 @@ export class KrautControlPhaseTipCard extends LitElement {
 
     return html`
       <ha-card>
-        ${showHeader
-          ? html`
+        ${
+          showHeader
+            ? html`
               <div class="pt-header">
                 <div class="pt-heading">📖 ${d.heading}</div>
-                ${d.growbox
-                  ? html`<span class="pt-tent-badge">${d.growbox}</span>`
-                  : nothing}
+                ${d.growbox ? html`<span class="pt-tent-badge">${d.growbox}</span>` : nothing}
               </div>
             `
-          : nothing}
+            : nothing
+        }
 
         <div class="pt-summary">
           <strong>${d.phase_title}</strong>
-          ${d.targets_summary
-            ? html` · ${d.targets_label}:
+          ${
+            d.targets_summary
+              ? html` · ${d.targets_label}:
                 <span class="pt-targets">${d.targets_summary}</span>`
-            : nothing}
+              : nothing
+          }
         </div>
 
-        ${deviations.length > 0
-          ? html`
+        ${
+          deviations.length > 0
+            ? html`
               <div class="pt-deviations">
                 <em>${d.deviates_label}:</em>
                 ${deviations.map(
@@ -312,7 +313,8 @@ export class KrautControlPhaseTipCard extends LitElement {
                 )}
               </div>
             `
-          : nothing}
+            : nothing
+        }
 
         <ul class="pt-list">
           ${tips.map((tip) => html`<li>${tip}</li>`)}
@@ -328,8 +330,9 @@ export class KrautControlPhaseTipCard extends LitElement {
           )}
         </ul>
 
-        ${d.chapter_url && d.chapter_label && /^https?:\/\//i.test(d.chapter_url)
-          ? html`
+        ${
+          d.chapter_url && d.chapter_label && /^https?:\/\//i.test(d.chapter_url)
+            ? html`
               <div class="pt-footer">
                 <a
                   class="pt-link"
@@ -341,7 +344,8 @@ export class KrautControlPhaseTipCard extends LitElement {
                 </a>
               </div>
             `
-          : nothing}
+            : nothing
+        }
       </ha-card>
     `;
   }

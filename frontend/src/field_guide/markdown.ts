@@ -21,9 +21,8 @@ function renderInline(raw: string): string {
   };
 
   // 1) Extract inline code spans first so markdown delimiters inside code stay literal.
-  const withCodePlaceholders = escaped.replace(
-    /`([^`\n]+)`/g,
-    (_m: string, inner: string) => protect(`<code>${inner}</code>`),
+  const withCodePlaceholders = escaped.replace(/`([^`\n]+)`/g, (_m: string, inner: string) =>
+    protect(`<code>${inner}</code>`),
   );
 
   // 2) Safe Markdown links [label](https://...) — reject javascript:/data: schemes
@@ -58,6 +57,7 @@ function renderInline(raw: string): string {
 
   // 4) Restore protected code and link tokens (links may contain code placeholders).
   for (let pass = 0; pass < 2; pass += 1) {
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional NUL sentinel for protected markdown placeholders
     out = out.replace(/\u0000TOK(\d+)\u0000/g, (_m: string, idxStr: string) => {
       const idx = Number(idxStr);
       return protectedTokens[idx] ?? "";
@@ -73,14 +73,13 @@ function splitTableRow(line: string): string[] {
 
 function isTableSeparator(line: string): boolean {
   const cells = splitTableRow(line);
-  return (
-    cells.length >= 2 &&
-    cells.every((cell) => /^:?-{3,}:?$/.test(cell))
-  );
+  return cells.length >= 2 && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
 }
 
 export function renderSafeMarkdownHtml(raw: string): string {
-  const normalized = String(raw || "").replace(/\r\n?/g, "\n").trim();
+  const normalized = String(raw || "")
+    .replace(/\r\n?/g, "\n")
+    .trim();
   if (!normalized) return "";
 
   const lines = normalized.split("\n");
@@ -127,19 +126,11 @@ export function renderSafeMarkdownHtml(raw: string): string {
     }
 
     // Pipe table (header + separator + 0..N rows)
-    if (
-      trimmed.includes("|") &&
-      i + 1 < lines.length &&
-      isTableSeparator(lines[i + 1])
-    ) {
+    if (trimmed.includes("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
       const headers = splitTableRow(line);
       i += 2;
       const rows: string[][] = [];
-      while (
-        i < lines.length &&
-        lines[i].trim() !== "" &&
-        lines[i].includes("|")
-      ) {
+      while (i < lines.length && lines[i].trim() !== "" && lines[i].includes("|")) {
         rows.push(splitTableRow(lines[i]));
         i += 1;
       }
@@ -202,11 +193,7 @@ export function renderSafeMarkdownHtml(raw: string): string {
       lines[i].trim() !== "" &&
       !/^(#{1,6}\s+|```|>\s?|[-*•]\s+|\d+[.)]\s+|([-*_])\2{2,}$)/.test(lines[i].trim())
     ) {
-      if (
-        lines[i].includes("|") &&
-        i + 1 < lines.length &&
-        isTableSeparator(lines[i + 1])
-      ) {
+      if (lines[i].includes("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
         break;
       }
       paraLines.push(renderInline(lines[i].trim()));

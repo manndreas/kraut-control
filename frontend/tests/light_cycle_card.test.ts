@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 
 import type { HomeAssistant, LightCyclePayload } from "../src/types.ts";
 import { settle, setupDom } from "./dom_helper.ts";
@@ -19,17 +19,13 @@ const {
 } = await import("../src/cards/light-cycle-card.ts");
 
 test("light cycle pure geometry handles normal, overnight wrap, 0/24, 24/0, and countdowns", () => {
-  assert.deepEqual(splitIntervalSegments(600, 720), [
-    { startMin: 600, endMin: 1320 },
-  ]);
+  assert.deepEqual(splitIntervalSegments(600, 720), [{ startMin: 600, endMin: 1320 }]);
   // Overnight wrap: 20:00 (1200) for 12h (720 min) -> [1200..1440] + [0..480]
   assert.deepEqual(splitIntervalSegments(1200, 720), [
     { startMin: 1200, endMin: 1440 },
     { startMin: 0, endMin: 480 },
   ]);
-  assert.deepEqual(splitIntervalSegments(0, 1440), [
-    { startMin: 0, endMin: 1440 },
-  ]);
+  assert.deepEqual(splitIntervalSegments(0, 1440), [{ startMin: 0, endMin: 1440 }]);
   assert.deepEqual(splitIntervalSegments(0, 0), []);
   assert.deepEqual(splitWindowSegments(1320, 420), [
     { startMin: 1320, endMin: 1440 },
@@ -102,21 +98,14 @@ test("light cycle pure geometry handles normal, overnight wrap, 0/24, 24/0, and 
     90,
   );
   assert.equal(
-    computeMinutesUntilTransition(
-      { found: true, language: "en", mode: "continuous_dark" },
-      nowMs,
-    ),
+    computeMinutesUntilTransition({ found: true, language: "en", mode: "continuous_dark" }, nowMs),
     null,
   );
 });
 
 test("Lit Light Cycle card hydrates via WS and renders 24h SVG, flowering guard, 0/24 & 24/0", async () => {
   assert.ok(customElements.get("kraut-control-light-cycle-card"));
-  assert.ok(
-    (window.customCards ?? []).some(
-      (c) => c.type === "kraut-control-light-cycle-card",
-    ),
-  );
+  assert.ok((window.customCards ?? []).some((c) => c.type === "kraut-control-light-cycle-card"));
   assert.equal(
     KrautControlLightCycleCard.getStubConfig().type,
     "custom:kraut-control-light-cycle-card",
@@ -193,13 +182,13 @@ test("Lit Light Cycle card hydrates via WS and renders 24h SVG, flowering guard,
         attributes: { is_lights_on: false },
       },
     },
-    callWS: async <T,>(_msg: Record<string, unknown>): Promise<T> =>
+    callWS: async <T>(_msg: Record<string, unknown>): Promise<T> =>
       payloads[Math.min(callIdx++, payloads.length - 1)] as T,
   };
 
-  const el = document.createElement(
-    "kraut-control-light-cycle-card",
-  ) as InstanceType<typeof KrautControlLightCycleCard>;
+  const el = document.createElement("kraut-control-light-cycle-card") as InstanceType<
+    typeof KrautControlLightCycleCard
+  >;
   document.body.appendChild(el);
   el.setConfig({ growbox: "Blütezelt", show_header: true });
   el.hass = hass;
@@ -255,7 +244,7 @@ test("Lit Light Cycle card avoids hass churn re-renders, handles asymmetric ramp
     states: {
       "sensor.t_status": { state: "optimal", attributes: { is_lights_on: true } },
     },
-    callWS: async <T,>(_msg: Record<string, unknown>): Promise<T> => {
+    callWS: async <T>(_msg: Record<string, unknown>): Promise<T> => {
       wsCalls += 1;
       if (shouldFail) throw new Error("backend offline");
       return {
@@ -282,9 +271,9 @@ test("Lit Light Cycle card avoids hass churn re-renders, handles asymmetric ramp
     },
   };
 
-  const el = document.createElement(
-    "kraut-control-light-cycle-card",
-  ) as InstanceType<typeof KrautControlLightCycleCard>;
+  const el = document.createElement("kraut-control-light-cycle-card") as InstanceType<
+    typeof KrautControlLightCycleCard
+  >;
   document.body.appendChild(el);
   try {
     el.setConfig({ growbox: "Ramp Tent" });
@@ -372,7 +361,7 @@ test("formatLightLiveReadout formats read-only grow-light state & live wattage",
       "sensor.t_status": { state: "optimal", attributes: { is_lights_on: true } },
       "sensor.light_w": { state: powerStr },
     },
-    callWS: async <T,>(): Promise<T> => {
+    callWS: async <T>(): Promise<T> => {
       wsCalls += 1;
       return {
         found: true,
@@ -400,9 +389,9 @@ test("formatLightLiveReadout formats read-only grow-light state & live wattage",
     },
   });
 
-  const el = document.createElement(
-    "kraut-control-light-cycle-card",
-  ) as InstanceType<typeof KrautControlLightCycleCard>;
+  const el = document.createElement("kraut-control-light-cycle-card") as InstanceType<
+    typeof KrautControlLightCycleCard
+  >;
   document.body.appendChild(el);
   try {
     el.setConfig({ growbox: "Tent", show_header: false });
@@ -433,7 +422,7 @@ test("Lit Light Cycle card renders visible Genetics badge in header and dashboar
   const hass: HomeAssistant = {
     language: "de",
     states: {},
-    callWS: async <T,>(): Promise<T> =>
+    callWS: async <T>(): Promise<T> =>
       ({
         found: true,
         entry_id: "e1",
@@ -458,9 +447,9 @@ test("Lit Light Cycle card renders visible Genetics badge in header and dashboar
       }) as T,
   };
 
-  const el = document.createElement(
-    "kraut-control-light-cycle-card",
-  ) as InstanceType<typeof KrautControlLightCycleCard>;
+  const el = document.createElement("kraut-control-light-cycle-card") as InstanceType<
+    typeof KrautControlLightCycleCard
+  >;
   document.body.appendChild(el);
   try {
     // Header mode -> single genetics badge in .lc-header

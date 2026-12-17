@@ -19,7 +19,7 @@ The local virtual environment lives in `.venv` (tools are not on `PATH` unless
 it is activated):
 
 ```bash
-python3.14 -m venv .venv && .venv/bin/pip install -r requirements-test.txt  # one-time
+uv sync --frozen --group dev && npm ci  # one-time
 source .venv/bin/activate
 ```
 
@@ -29,13 +29,15 @@ Full local check (mirrors `.github/workflows/ci.yml`; or simply run `make check`
 ruff format --check custom_components tests tools
 ruff check custom_components tests tools
 mypy
-npx --yes pyright@1.1.414 --pythonpath "$(command -v python)" custom_components tests tools
+python tools/generate_ws_types.py
+python tools/sync_translations.py --check
+npm run format:check
 npm run typecheck
 npm run build
 for f in $(git ls-files '*.js' '*.mjs'); do node --check "$f"; done
-node --test "frontend/tests/*.test.ts"
+npm run test:cov
 pytest -n auto --dist worksteal --cov --cov-report=term
-git ls-files -z -- '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.0
+git ls-files -z -- '*.md' | xargs -0 ./node_modules/.bin/markdownlint-cli2
 ```
 
 ## Repository Map
@@ -44,13 +46,13 @@ git ls-files -z -- '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.0
 | --- | --- |
 | `custom_components/kraut_control/engine/` | Pure, clock-free physics: psychrometrics, sensor fusion, phase/substrate profiles (`profiles.py`), 5-tier controller, lung-room arbiter, irrigation state machine |
 | `custom_components/kraut_control/adapters/` | Entity-domain and composite hardware adapters, `event.context` manual-override tracking |
-| `coordinator/`, `telemetry.py`, `lung_room.py`, `run_lifecycle.py`, `snapshots.py`, `export.py` | Home Assistant runtime glue (`coordinator/{__init__,config,telemetry}.py`), state/zone telemetry readers, run history, camera snapshots, report export |
+| `coordinator/`, `telemetry.py`, `lung_room.py`, `run_lifecycle.py`, `snapshots.py`, `export.py` | Home Assistant runtime glue (`coordinator/{__init__,activity,config,dispatch,irrigation,telemetry}.py`), state/zone telemetry readers, run history, camera snapshots, report export |
 | `config_flow.py`, `flows/` | Setup wizard (`<= 3` steps), options, subentries (`lung_room`, `irrigation_zone`, `phase_recipe`, `curing_container`), and selector schemas |
 | `store.py`, `migration.py` | Versioned runtime `Store` and config-entry migrations |
 | `services.py` + `services.yaml`, `trigger.py` + `triggers.yaml`, `condition.py` + `conditions.yaml` | Service actions, automation triggers, and conditions |
 | `strings.json`, `translations/{en,de}.json`, `icons.json` | Native HA UI strings (English & German) and entity/service icons |
 | `i18n.py`, `locale/{en,de}.json`, `locale/field_guide/{en,de}.json` | Zero-dependency runtime localization for Logbook, dashboard labels, Setup Advisor, Field Guide metadata, and the interactive Field Guide JS card |
-| `frontend/` (repo root) & `custom_components/kraut_control/frontend/` | TypeScript + Lit source cards/strategies (`frontend/src/`) bundled via `esbuild` into `kraut-control-strategy.js`, plus Python Lovelace builders (`dashboard/`, `widgets/`, `field_guide.py`) |
+| `frontend/` (repo root) & `custom_components/kraut_control/frontend/` | TypeScript + Lit source cards/strategies (`frontend/src/`) code-split via `esbuild` into `bundle/kraut-control-strategy.js` + immutable `bundle/chunks/`, plus Python Lovelace builders, `schemas.py` WS contracts, and `subscriptions.py` push handlers |
 | `docs/` | User docs; `docs/guide/{en,de}/` is the bilingual Kraut Field Guide; `docs/dev/` holds developer docs and plans |
 | `blueprints/automation/kraut_control/` | Importable blueprints (`critical_safety_alerts.yaml` and opt-in read-only `ai_grow_check.yaml`) |
 | `tests/components/kraut_control/` | pytest suite with Syrupy snapshots (`snapshots/`) and Windows POSIX shims |
@@ -112,13 +114,17 @@ When you change… update all of these together:
   The project sits close to the threshold, so every new branch needs a test.
 - **Tests that would fail without the change:** Add focused tests for new
   behavior or fixes, preferably in the existing test module for that area.
-- **Typing:** `mypy --strict` on `custom_components/kraut_control` and
-  `pyright` on `custom_components`, `tests`, and `tools`.
-- **TypeScript + Lit frontend:** Run `npm run typecheck`, `npm run build`, and
-  `npm test` after editing `frontend/src/`; CI fails if the built bundle
-  `custom_components/kraut_control/frontend/kraut-control-strategy.js` drifts.
-- **Tool versions:** CI pins `ruff==0.17.6`, `pyright@1.1.414`, and
-  `markdownlint-cli2@0.24.0`; prefer the same versions locally.
+- **Typing:** `mypy --strict` across `custom_components/kraut_control`,
+  `tests`, and `tools` (configured in `pyproject.toml`).
+- **TypeScript + Lit frontend:** Run `npm run format:check` (Biome),
+  `npm run typecheck`, `npm run build`, and `npm run test:cov` (Vitest + V8
+  coverage gate) after editing `frontend/src/`; CI fails if the built bundle
+  under `custom_components/kraut_control/frontend/bundle/` or generated
+  `frontend/src/generated/ws_types.ts` drifts. Run `npm run test:browser` for
+  real-Chromium Vitest Browser Mode checks.
+- **Tool versions:** Python dev tools are lockfile-pinned in `uv.lock`
+  (`pyproject.toml` `[dependency-groups]`), and JS tools (`biome`, `vitest`,
+  `markdownlint-cli2`, `esbuild`, `typescript`) are pinned in `package-lock.json`.
 - **Hassfest:** Run locally only when Docker is available
   (`docker run --rm -v "$PWD":/github/workspace ghcr.io/home-assistant/hassfest`);
   otherwise rely on the CI `Hassfest` and `Marketplace Validation` jobs.

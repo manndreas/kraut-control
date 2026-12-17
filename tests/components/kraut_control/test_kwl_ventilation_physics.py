@@ -671,20 +671,24 @@ async def test_lung_room_subentry_validation_sharing_and_widgets(
     assert "arbiter_odor_negative_pressure" in de_reasons
 
     # 4) _RoomConfigSignature conflict check detects recovery_type mismatch & handles invalid values
+    from types import MappingProxyType
+
     domain_coord = LungRoomDomainCoordinator.async_get(hass)
     bad_sub = ConfigSubentry(
         subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         unique_id="lung_room:grow_room",
         title="Grow Room",
-        data={
-            CONF_ROOM_NAME: "Grow Room",
-            CONF_ROOM_VENTILATION_ENTITY: "fan.kwl_supply",
-            CONF_ROOM_EXTRACT_FAN: "fan.kwl_extract",
-            CONF_ROOM_CLIMATE: "climate.room_trv",
-            CONF_VENTILATION_RECOVERY_TYPE: "bogus_invalid",
-            CONF_ODOR_NEGATIVE_PRESSURE_ENABLED: True,
-            CONF_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT: "not_a_number",
-        },
+        data=MappingProxyType(
+            {
+                CONF_ROOM_NAME: "Grow Room",
+                CONF_ROOM_VENTILATION_ENTITY: "fan.kwl_supply",
+                CONF_ROOM_EXTRACT_FAN: "fan.kwl_extract",
+                CONF_ROOM_CLIMATE: "climate.room_trv",
+                CONF_VENTILATION_RECOVERY_TYPE: "bogus_invalid",
+                CONF_ODOR_NEGATIVE_PRESSURE_ENABLED: True,
+                CONF_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT: "not_a_number",
+            }
+        ),
     )
     room_key = domain_coord.register_growbox_room(
         "other_entry", bad_sub, ManualOverrideTracker(hass)

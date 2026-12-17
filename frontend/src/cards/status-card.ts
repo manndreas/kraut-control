@@ -18,11 +18,7 @@ import { extractHaErrorMessage } from "../errors.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
 import { KC_ALERT_STYLES, KC_TOKENS } from "../styles/tokens.ts";
 import { showToast } from "../toast.ts";
-import type {
-  HassEntityState,
-  HomeAssistant,
-  PhaseTipPayload,
-} from "../types.ts";
+import type { HassEntityState, HomeAssistant, PhaseTipPayload } from "../types.ts";
 import { dispatchMoreInfo, isGermanLang, resolveCardLang } from "./shared.ts";
 
 export interface StatusCardConfig {
@@ -34,14 +30,7 @@ export interface StatusCardConfig {
   language?: string;
 }
 
-export type StatusTone =
-  | "green"
-  | "blue"
-  | "amber"
-  | "orange"
-  | "red"
-  | "cyan"
-  | "grey";
+export type StatusTone = "green" | "blue" | "amber" | "orange" | "red" | "cyan" | "grey";
 
 export interface StatusPresentation {
   tone: StatusTone;
@@ -151,9 +140,7 @@ const _RESUMABLE_STATES = new Set([
 ]);
 
 /** Map every `ControllerStatus` state value to its semantic accent tone and MDI icon. */
-export function resolveStatusPresentation(
-  state: string | null | undefined,
-): StatusPresentation {
+export function resolveStatusPresentation(state: string | null | undefined): StatusPresentation {
   switch (state) {
     case "optimal":
       return { tone: "green", icon: "mdi:check-circle-outline" };
@@ -189,9 +176,7 @@ export function resolveStatusPresentation(
       return { tone: "red", icon: "mdi:cup-off-outline" };
     case "advisor_observing":
       return { tone: "cyan", icon: "mdi:eye-outline" };
-    case "standby":
-    case "unknown":
-    case "unavailable":
+    // standby, unknown, unavailable, and any future fallback status
     default:
       return { tone: "grey", icon: "mdi:power-standby" };
   }
@@ -464,10 +449,7 @@ export class KrautControlStatusCard extends LitElement {
     this._syncStateSignature();
     if (!this._resolvedEntity && hass && !this._hydrating) {
       const attemptKey = `${this._config.growbox || ""}|${this._resolvedLang()}`;
-      if (
-        attemptKey !== this._hydrateAttemptedKey ||
-        Date.now() >= this._hydrateRetryAfterMs
-      ) {
+      if (attemptKey !== this._hydrateAttemptedKey || Date.now() >= this._hydrateRetryAfterMs) {
         void this._hydrateEntity();
       }
     }
@@ -509,9 +491,7 @@ export class KrautControlStatusCard extends LitElement {
       String(attrs.maintenance_pause_active ?? ""),
       String(attrs.inspection_light_active ?? ""),
       String(attrs.manual_override_active ?? ""),
-      Array.isArray(attrs.manual_override_names)
-        ? attrs.manual_override_names.join(",")
-        : "",
+      Array.isArray(attrs.manual_override_names) ? attrs.manual_override_names.join(",") : "",
     ].join("|");
     if (sig !== this._stateSig) {
       this._stateSig = sig;
@@ -593,10 +573,7 @@ export class KrautControlStatusCard extends LitElement {
     }
   }
 
-  private _formatStateTitle(
-    stateObj: HassEntityState,
-    t: StatusLocaleStrings,
-  ): string {
+  private _formatStateTitle(stateObj: HassEntityState, t: StatusLocaleStrings): string {
     if (typeof this._hass?.formatEntityState === "function") {
       try {
         const formatted = this._hass.formatEntityState(stateObj);
@@ -610,10 +587,7 @@ export class KrautControlStatusCard extends LitElement {
     return t.states[stateObj.state] || stateObj.state;
   }
 
-  private _buildSubtitle(
-    stateObj: HassEntityState,
-    t: StatusLocaleStrings,
-  ): string {
+  private _buildSubtitle(stateObj: HassEntityState, t: StatusLocaleStrings): string {
     const attrs = stateObj.attributes ?? {};
     const state = stateObj.state;
 
@@ -661,10 +635,7 @@ export class KrautControlStatusCard extends LitElement {
     const excludedNames = Array.isArray(attrs.excluded_actuator_names)
       ? attrs.excluded_actuator_names.map((v) => String(v)).filter(Boolean)
       : [];
-    const showResume = shouldShowResumeAction(
-      stateObj,
-      this._config.resume_entity,
-    );
+    const showResume = shouldShowResumeAction(stateObj, this._config.resume_entity);
 
     return html`
       <ha-card class="tone-${pres.tone}">
@@ -688,43 +659,45 @@ export class KrautControlStatusCard extends LitElement {
             <div class="st-top-row">
               <span class="st-state-title">${titleText}</span>
               <span class="st-meta-badges">
-                ${Number.isFinite(excludedCount) && excludedCount > 0
-                  ? html`
+                ${
+                  Number.isFinite(excludedCount) && excludedCount > 0
+                    ? html`
                       <span
                         class="st-paused-chip"
                         title=${excludedNames.join(", ")}
                       >
-                        ${t.pausedDevices.replace(
-                          "{count}",
-                          String(excludedCount),
-                        )}
+                        ${t.pausedDevices.replace("{count}", String(excludedCount))}
                       </span>
                     `
-                  : nothing}
-                ${prio
-                  ? html`
+                    : nothing
+                }
+                ${
+                  prio
+                    ? html`
                       <span class="st-prio prio-${prio.toLowerCase()}">
                         ${prio}
-                        ${prioTip
-                          ? html`<kc-tooltip
+                        ${
+                          prioTip
+                            ? html`<kc-tooltip
                               label=${prio}
                               text=${prioTip}
                             ></kc-tooltip>`
-                          : nothing}
+                            : nothing
+                        }
                       </span>
                     `
-                  : nothing}
+                    : nothing
+                }
               </span>
             </div>
 
-            ${subtitle
-              ? html`<div class="st-reason">${subtitle}</div>`
-              : nothing}
+            ${subtitle ? html`<div class="st-reason">${subtitle}</div>` : nothing}
           </div>
         </div>
 
-        ${showResume
-          ? html`
+        ${
+          showResume
+            ? html`
               <div class="st-actions">
                 <button
                   type="button"
@@ -738,10 +711,12 @@ export class KrautControlStatusCard extends LitElement {
                 </button>
               </div>
             `
-          : nothing}
+            : nothing
+        }
 
-        ${this._error
-          ? html`
+        ${
+          this._error
+            ? html`
               <div class="kc-alert is-error" role="alert">
                 <span>${this._error}</span>
                 <button
@@ -756,7 +731,8 @@ export class KrautControlStatusCard extends LitElement {
                 </button>
               </div>
             `
-          : nothing}
+            : nothing
+        }
       </ha-card>
     `;
   }

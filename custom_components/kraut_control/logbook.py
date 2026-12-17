@@ -559,24 +559,6 @@ def async_describe_events(
             LOGBOOK_ENTRY_CONTEXT_ID: event.context_id,
         }
 
-    @callback
-    def async_describe_command_event(event: LazyEventPartialState) -> dict[str, Any]:
-        """Convert a ``kraut_control_command`` event into a Logbook attribution entry."""
-        data = dict(event.data)
-        lang = getattr(hass.config, "language", "en")
-        role = data.get("role")
-        icon = _ROLE_ICONS.get(str(role), "mdi:greenhouse") if role is not None else "mdi:greenhouse"
-        return {
-            LOGBOOK_ENTRY_NAME: format_attribution_name(
-                data.get(ATTR_NAME),
-                manual=bool(data.get("manual")),
-                language=lang,
-            ),
-            LOGBOOK_ENTRY_MESSAGE: format_command_message(data, language=lang),
-            LOGBOOK_ENTRY_ICON: icon,
-            LOGBOOK_ENTRY_CONTEXT_ID: event.context_id,
-        }
-
     async_describe_event(
         DOMAIN,
         EVENT_KRAUT_CONTROL_ACTIVITY,

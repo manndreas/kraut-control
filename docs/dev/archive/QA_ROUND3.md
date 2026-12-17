@@ -213,7 +213,7 @@ Statt manuell einzelne `columns`-Werte zu flicken, führen wir in [`frontend/das
 
 ### Aktuelle Einschränkung
 
-- Bisher registriert [`frontend/kraut-control-strategy.js`](../../../custom_components/kraut_control/frontend/kraut-control-strategy.js) nur eine **Dashboard-Strategy** (`ll-strategy-dashboard-kraut-control`) für das gesamte Sidebar-Dashboard.
+- Bisher registriert [`frontend/bundle/kraut-control-strategy.js`](../../../custom_components/kraut_control/frontend/bundle/kraut-control-strategy.js) nur eine **Dashboard-Strategy** (`ll-strategy-dashboard-kraut-control`) für das gesamte Sidebar-Dashboard.
 - Die **Phasen-Tipps** (`_build_field_guide_tip_section` / `build_phase_tip_markdown`) werden nur statisch beim Laden des KrautControl-Dashboards als `markdown`-Card erzeugt. Kopiert man das YAML über `export_dashboard_yaml` in ein eigenes Dashboard, friert der Text ein und aktualisiert sich bei einem Phasenwechsel nicht mehr.
 - Auch `custom:kraut-control-field-guide-card` erwartet derzeit die große, in Python generierte Config (`tent_contexts`, `setup_advisor`, `phases`, `substrates`) und ist nicht im HA-Karten-Picker (`window.customCards`) registriert.
 

@@ -89,10 +89,7 @@ export class JournalMediaLoader {
     }
   }
 
-  enqueue(
-    path: string,
-    opts?: { priority?: boolean; forceRefresh?: boolean },
-  ): void {
+  enqueue(path: string, opts?: { priority?: boolean; forceRefresh?: boolean }): void {
     if (!this._host.getHass() || !this._host.isConnected() || !path) return;
     const priority = Boolean(opts?.priority);
     const forceRefresh = Boolean(opts?.forceRefresh);
@@ -130,10 +127,7 @@ export class JournalMediaLoader {
     if (this._objectUrls.size === 0) return;
     const nextMedia = { ...this._host.getMediaUrls() };
     for (const [path, blobUrl] of this._objectUrls.entries()) {
-      if (
-        typeof URL !== "undefined" &&
-        typeof URL.revokeObjectURL === "function"
-      ) {
+      if (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
         URL.revokeObjectURL(blobUrl);
       }
       if (nextMedia[path] === blobUrl) {
@@ -148,9 +142,7 @@ export class JournalMediaLoader {
   private _isMediaFresh(path: string): boolean {
     if (!this._host.getMediaUrls()[path]) return false;
     const exp = this._mediaExpiry.get(path);
-    return (
-      exp === undefined || Date.now() < exp - _SIGNED_URL_REFRESH_BUFFER_MS
-    );
+    return exp === undefined || Date.now() < exp - _SIGNED_URL_REFRESH_BUFFER_MS;
   }
 
   private _touchObjectUrl(path: string): void {
@@ -164,10 +156,7 @@ export class JournalMediaLoader {
   private _storeObjectUrl(path: string, objUrl: string): void {
     const prevBlob = this._objectUrls.get(path);
     if (prevBlob) {
-      if (
-        typeof URL !== "undefined" &&
-        typeof URL.revokeObjectURL === "function"
-      ) {
+      if (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
         URL.revokeObjectURL(prevBlob);
       }
       this._objectUrls.delete(path);
@@ -202,11 +191,7 @@ export class JournalMediaLoader {
       if (evictKey === null) break;
       const evictedUrl = this._objectUrls.get(evictKey);
       this._objectUrls.delete(evictKey);
-      if (
-        evictedUrl &&
-        typeof URL !== "undefined" &&
-        typeof URL.revokeObjectURL === "function"
-      ) {
+      if (evictedUrl && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
         URL.revokeObjectURL(evictedUrl);
       }
       if (nextMedia[evictKey] === evictedUrl) {
@@ -246,10 +231,7 @@ export class JournalMediaLoader {
 
   private _drainFetchQueue(): void {
     if (!this._host.getHass() || !this._host.isConnected()) return;
-    while (
-      this._inFlightPaths.size < MAX_CONCURRENT_MEDIA_FETCHES &&
-      this._fetchQueue.length > 0
-    ) {
+    while (this._inFlightPaths.size < MAX_CONCURRENT_MEDIA_FETCHES && this._fetchQueue.length > 0) {
       const path = this._fetchQueue.shift()!;
       this._queuedPaths.delete(path);
       if (this._inFlightPaths.has(path)) continue;
@@ -264,10 +246,7 @@ export class JournalMediaLoader {
     }
   }
 
-  private async _fetchMediaPath(
-    path: string,
-    gen: number,
-  ): Promise<string | null> {
+  private async _fetchMediaPath(path: string, gen: number): Promise<string | null> {
     const hass = this._host.getHass();
     if (!hass || gen !== this._mediaGeneration || !this._host.isConnected()) {
       return null;
@@ -275,17 +254,10 @@ export class JournalMediaLoader {
     try {
       if (typeof hass.fetchWithAuth === "function") {
         const resp = await hass.fetchWithAuth(path);
-        if (
-          !resp.ok ||
-          gen !== this._mediaGeneration ||
-          !this._host.isConnected()
-        ) {
+        if (!resp.ok || gen !== this._mediaGeneration || !this._host.isConnected()) {
           return null;
         }
-        if (
-          typeof URL === "undefined" ||
-          typeof URL.createObjectURL !== "function"
-        ) {
+        if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
           return null;
         }
         const blob = await resp.blob();
@@ -316,10 +288,7 @@ export class JournalMediaLoader {
           typeof signed.path === "string" &&
           signed.path
         ) {
-          this._mediaExpiry.set(
-            path,
-            Date.now() + _SIGNED_URL_TTL_SECONDS * 1000,
-          );
+          this._mediaExpiry.set(path, Date.now() + _SIGNED_URL_TTL_SECONDS * 1000);
           this._retriedPaths.delete(path);
           this._host.setMediaUrls({
             ...this._host.getMediaUrls(),

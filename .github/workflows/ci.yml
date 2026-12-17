@@ -76,9 +76,13 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"
+          cache: "npm"
+
+      - name: Install frontend dependencies
+        run: npm ci
 
       - name: Lint Markdown
-        run: git ls-files -z -- '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.0
+        run: git ls-files -z -- '*.md' | xargs -0 ./node_modules/.bin/markdownlint-cli2
 
   frontend-js:
     name: Frontend JS
@@ -97,13 +101,16 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Check TypeScript formatting and lint (Biome)
+        run: npm run format:check
+
       - name: Typecheck TypeScript frontend
         run: npm run typecheck
 
       - name: Verify frontend bundle is up to date
         run: |
           npm run build
-          git diff --exit-code custom_components/kraut_control/frontend/kraut-control-strategy.js
+          test -z "$(git status --porcelain custom_components/kraut_control/frontend/bundle/)"
 
       - name: Check JavaScript syntax
         run: |
@@ -111,8 +118,16 @@ jobs:
             node --check "${file}"
           done
 
-      - name: Run frontend unit tests
-        run: npm test
+      - name: Run frontend Vitest suite with coverage gate
+        run: npm run test:cov
+
+      - name: Verify generated WS TypeScript types are in sync
+        run: |
+          python3 tools/generate_ws_types.py
+          git diff --exit-code frontend/src/generated/ws_types.ts
+
+      - name: Verify English translation sync and locale parity
+        run: python3 tools/sync_translations.py --check
 
       - name: Verify generated handbook SVGs are in sync
         run: |
@@ -136,46 +151,16 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
-          cache-dependency-glob: requirements-test.txt
+          cache-dependency-glob: uv.lock
 
       - name: Install test dependencies
-        run: uv pip install --system -r requirements-test.txt
+        run: uv sync --frozen --group dev
 
       - name: Run mypy
-        run: mypy
+        run: uv run --no-sync mypy
 
       - name: Run test suite with coverage gate
-        run: pytest -n auto --dist worksteal --cov --cov-report=term
-
-  pyright:
-    name: Pyright
-    runs-on: ubuntu-26.04
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          enable-cache: true
-          cache-dependency-glob: requirements-test.txt
-
-      - name: Install test dependencies
-        run: uv pip install --system -r requirements-test.txt
-
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "26"
-
-      - name: Run Pyright
-        run: npx --yes pyright@1.1.414 --pythonpath "$(command -v python)" custom_components tests tools
+        run: uv run --no-sync pytest -n auto --dist worksteal --cov --cov-report=term
 
   ci-gate:
     name: CI Gate
@@ -187,7 +172,6 @@ jobs:
       - markdownlint
       - frontend-js
       - pytest
-      - pyright
     runs-on: ubuntu-26.04
 
     steps:
@@ -199,10 +183,9 @@ jobs:
           MARKDOWNLINT_RESULT: ${{ needs.markdownlint.result }}
           FRONTEND_JS_RESULT: ${{ needs.frontend-js.result }}
           PYTEST_RESULT: ${{ needs.pytest.result }}
-          PYRIGHT_RESULT: ${{ needs.pyright.result }}
         run: |
           failed=0
-          for name in HASSFEST RUFF MARKDOWNLINT FRONTEND_JS PYTEST PYRIGHT; do
+          for name in HASSFEST RUFF MARKDOWNLINT FRONTEND_JS PYTEST; do
             var="${name}_RESULT"
             result="${!var}"
             echo "${name}: ${result}"

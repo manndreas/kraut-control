@@ -13,21 +13,12 @@ import type {
   LiveTentReading,
   TentContext,
 } from "../../types.ts";
-import {
-  renderDliChartSvg,
-  renderNightSpikeChartSvg,
-  renderVpdHeatmapSvg,
-} from "../charts.ts";
+import { renderDliChartSvg, renderNightSpikeChartSvg, renderVpdHeatmapSvg } from "../charts.ts";
 import { computeCalculatorState, fmtNum } from "../physics.ts";
 
 export type CalcSliderKey = keyof Omit<CalculatorInputs, "dliMode">;
 
-export const VALID_CALC_KINDS: readonly CalculatorKey[] = [
-  "dli",
-  "vpd",
-  "night",
-  "ec",
-];
+export const VALID_CALC_KINDS: readonly CalculatorKey[] = ["dli", "vpd", "night", "ec"];
 
 export interface CalculatorsTabCallbacks {
   onSelectCalcKind: (kind: CalculatorKey) => void;
@@ -62,9 +53,7 @@ export function renderCalculatorsTab({
   const st = computeCalculatorState(inputs, loc, activeCtx);
   const { sep, isRev, metrics: m, mix } = st;
   const tentName = activeCtx?.name || null;
-  const activeCalc: CalculatorKey = VALID_CALC_KINDS.includes(calcKind)
-    ? calcKind
-    : "dli";
+  const activeCalc: CalculatorKey = VALID_CALC_KINDS.includes(calcKind) ? calcKind : "dli";
 
   const onNumInput = (key: CalcSliderKey) => (ev: Event) => {
     const el = ev.target as HTMLInputElement | null;
@@ -122,11 +111,7 @@ export function renderCalculatorsTab({
             <div class="preset-row">
               ${([12, 18, 20] as const).map((hrs) => {
                 const label =
-                  hrs === 12
-                    ? t.calc_preset_12
-                    : hrs === 18
-                      ? t.calc_preset_18
-                      : t.calc_preset_20;
+                  hrs === 12 ? t.calc_preset_12 : hrs === 18 ? t.calc_preset_18 : t.calc_preset_20;
                 return html`
                   <button
                     type="button"
@@ -140,8 +125,9 @@ export function renderCalculatorsTab({
                 `;
               })}
             </div>
-            ${isRev
-              ? html`
+            ${
+              isRev
+                ? html`
                   <label class="slider-row" for="in-target-dli">
                     <span>${t.calc_target_dli}</span>
                     <strong id="out-target-dli">
@@ -158,7 +144,7 @@ export function renderCalculatorsTab({
                     @input=${onNumInput("targetDli")}
                   />
                 `
-              : html`
+                : html`
                   <label class="slider-row" for="in-ppfd">
                     <span>${t.calc_ppfd}</span>
                     <strong id="out-ppfd">${inputs.ppfd}</strong>
@@ -172,7 +158,8 @@ export function renderCalculatorsTab({
                     .value=${String(inputs.ppfd)}
                     @input=${onNumInput("ppfd")}
                   />
-                `}
+                `
+            }
             <label class="slider-row" for="in-hours">
               <span>${t.calc_hours}</span>
               <strong id="out-hours">${fmtNum(inputs.hours, sep)} h</strong>
@@ -190,9 +177,11 @@ export function renderCalculatorsTab({
               <div class="metric-tile">
                 <div class="metric-label">${isRev ? t.calc_req_ppfd : t.calc_dli_out}</div>
                 <div class="metric-value" id="out-dli">
-                  ${isRev
-                    ? html`${st.effPpfd} <small>µmol/m²/s</small>`
-                    : html`${fmtNum(st.dli, sep, 1)} <small>mol/m²/d</small>`}
+                  ${
+                    isRev
+                      ? html`${st.effPpfd} <small>µmol/m²/s</small>`
+                      : html`${fmtNum(st.dli, sep, 1)} <small>mol/m²/d</small>`
+                  }
                 </div>
               </div>
               <div class="metric-tile">
@@ -204,11 +193,13 @@ export function renderCalculatorsTab({
               <span id="out-dli-badge" class="badge ${st.dliState.cls}">
                 ${st.dliState.text}
               </span>
-              ${st.dliTentBadge
-                ? html`<span id="out-dli-tent-badge" class="badge ${st.dliTentBadge.cls}">
+              ${
+                st.dliTentBadge
+                  ? html`<span id="out-dli-tent-badge" class="badge ${st.dliTentBadge.cls}">
                     ${st.dliTentBadge.text}
                   </span>`
-                : nothing}
+                  : nothing
+              }
             </div>
           </div>
           <div class="calc-visual" data-chart-slot="dli">${unsafeHTML(dliChartSvg)}</div>
@@ -304,11 +295,13 @@ export function renderCalculatorsTab({
               <span id="out-mold-badge" class="badge ${st.moldState.cls}">
                 ${st.moldState.text}
               </span>
-              ${st.vpdTentBadge
-                ? html`<span id="out-vpd-tent-badge" class="badge ${st.vpdTentBadge.cls}">
+              ${
+                st.vpdTentBadge
+                  ? html`<span id="out-vpd-tent-badge" class="badge ${st.vpdTentBadge.cls}">
                     ${st.vpdTentBadge.text}
                   </span>`
-                : nothing}
+                  : nothing
+              }
             </div>
           </div>
           <div class="calc-visual" data-chart-slot="vpd">${unsafeHTML(vpdChartSvg)}</div>
@@ -541,8 +534,9 @@ export function renderCalculatorsTab({
           `,
         )}
       </div>
-      ${hasLive && calcDirty
-        ? html`
+      ${
+        hasLive && calcDirty
+          ? html`
             <button
               type="button"
               class="mini-btn"
@@ -552,7 +546,8 @@ export function renderCalculatorsTab({
               ↺ ${t.calc_reset_live || "Reset to live values"}${tentSuffix}
             </button>
           `
-        : nothing}
+          : nothing
+      }
     </div>
     ${activePanelTpl}
   `;

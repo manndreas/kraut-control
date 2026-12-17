@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 
 import { renderSafeMarkdownHtml } from "../src/field_guide/markdown.ts";
 
@@ -39,9 +39,15 @@ test("renderSafeMarkdownHtml renders headings, lists, formatting, code, quotes, 
   assert.ok(html.includes("<ul><li><strong>Temp:</strong> 25.4 °C</li>"));
   assert.ok(html.includes("<ol><li>Check runoff EC</li><li>Inspect colas</li></ol>"));
   assert.ok(html.includes("<blockquote>Pre-Dark Purge keeps night RH below 55%.</blockquote>"));
-  assert.ok(html.includes("<table><thead><tr><th>Metric</th><th>Live</th><th>Target</th></tr></thead>"));
+  assert.ok(
+    html.includes("<table><thead><tr><th>Metric</th><th>Live</th><th>Target</th></tr></thead>"),
+  );
   assert.ok(html.includes("<td><strong>1.25</strong></td>"));
-  assert.ok(html.includes('<pre class="ai-md-code"><code>const x = a &lt; b &amp;&amp; c &gt; d;</code></pre>'));
+  assert.ok(
+    html.includes(
+      '<pre class="ai-md-code"><code>const x = a &lt; b &amp;&amp; c &gt; d;</code></pre>',
+    ),
+  );
   assert.ok(
     html.includes(
       '<a href="https://github.com/manndreas/kraut-control" target="_blank" rel="noopener noreferrer">KrautControl Docs</a>',

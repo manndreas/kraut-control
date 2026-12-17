@@ -44,11 +44,7 @@ export function dismissFallbackToast(): void {
   }
 }
 
-function _renderFallbackToast(
-  message: string,
-  kind: ToastKind,
-  durationMs: number,
-): void {
+function _renderFallbackToast(message: string, kind: ToastKind, durationMs: number): void {
   if (typeof document === "undefined" || !document.body) return;
   dismissFallbackToast();
 
@@ -136,7 +132,11 @@ export function showToast(message: string, options: ToastOptions = {}): void {
       }
     }
   }
-  if (!dispatchedToWindow && typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+  if (
+    !dispatchedToWindow &&
+    typeof window !== "undefined" &&
+    typeof window.dispatchEvent === "function"
+  ) {
     const ev = makeEvent();
     if (ev) {
       window.dispatchEvent(ev);

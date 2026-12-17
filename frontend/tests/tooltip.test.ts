@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 
 import { settle, setupDom } from "./dom_helper.ts";
 
@@ -10,9 +10,7 @@ const { KrautControlTooltip } = await import("../src/components/tooltip.ts");
 test("kc-tooltip links aria-describedby locally and supports hover, tap toggle, Escape, and outside dismiss", async () => {
   assert.ok(customElements.get("kc-tooltip"));
 
-  const tip = document.createElement("kc-tooltip") as InstanceType<
-    typeof KrautControlTooltip
-  >;
+  const tip = document.createElement("kc-tooltip") as InstanceType<typeof KrautControlTooltip>;
   tip.label = "Pre-Dark Purge";
   tip.text = "Boosts exhaust before lights-off to reduce humidity spikes.";
   document.body.appendChild(tip);
