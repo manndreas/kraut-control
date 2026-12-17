@@ -272,11 +272,7 @@ _DELETE_SNAPSHOT_FIELDS: VolDictType = {
 DELETE_SNAPSHOT_SCHEMA: Final = vol.Schema(_DELETE_SNAPSHOT_FIELDS)
 
 
-def _resolve_target_coordinators(
-    hass: HomeAssistant,
-    call: ServiceCall,
-) -> list[KrautControlCoordinator]:
-    """Resolve targeted growbox coordinators from ``device_id`` or ``entity_id``."""
+def _loaded_coordinators(hass: HomeAssistant) -> dict[str, KrautControlCoordinator]:
     loaded: dict[str, KrautControlCoordinator] = {}
     for entry in hass.config_entries.async_entries(DOMAIN):
         if entry.state is not ConfigEntryState.LOADED:
@@ -285,27 +281,64 @@ def _resolve_target_coordinators(
         runtime = getattr(typed, "runtime_data", None)
         if runtime is not None:
             loaded[entry.entry_id] = runtime.coordinator
+    return loaded
 
+
+def _add_device_entries(
+    dev: dr.BaseDeviceEntry | None,
+    loaded: dict[str, KrautControlCoordinator],
+    matched: set[str],
+) -> None:
+    if dev is not None:
+        for entry_id in dev.config_entries:
+            if entry_id in loaded:
+                matched.add(entry_id)
+
+
+def _add_area_entries(
+    area_id: str,
+    dev_reg: dr.DeviceRegistry,
+    ent_reg: er.EntityRegistry,
+    loaded: dict[str, KrautControlCoordinator],
+    matched: set[str],
+) -> None:
+    for dev in dr.async_entries_for_area(dev_reg, area_id):
+        _add_device_entries(dev, loaded, matched)
+    for ent in er.async_entries_for_area(ent_reg, area_id):
+        if ent.config_entry_id in loaded:
+            matched.add(ent.config_entry_id)
+
+
+def _add_label_entries(
+    label_id: str,
+    area_reg: ar.AreaRegistry,
+    dev_reg: dr.DeviceRegistry,
+    ent_reg: er.EntityRegistry,
+    loaded: dict[str, KrautControlCoordinator],
+    matched: set[str],
+) -> None:
+    for area in ar.async_entries_for_label(area_reg, label_id):
+        _add_area_entries(area.id, dev_reg, ent_reg, loaded, matched)
+    for dev in dr.async_entries_for_label(dev_reg, label_id):
+        _add_device_entries(dev, loaded, matched)
+    for ent in er.async_entries_for_label(ent_reg, label_id):
+        if ent.config_entry_id in loaded:
+            matched.add(ent.config_entry_id)
+
+
+def _resolve_target_coordinators(
+    hass: HomeAssistant,
+    call: ServiceCall,
+) -> list[KrautControlCoordinator]:
+    """Resolve targeted growbox coordinators from ``device_id`` or ``entity_id``."""
+    loaded = _loaded_coordinators(hass)
     matched_entry_ids: set[str] = set()
     area_reg = ar.async_get(hass)
     dev_reg = dr.async_get(hass)
     ent_reg = er.async_get(hass)
 
-    def _add_device(dev: dr.BaseDeviceEntry | None) -> None:
-        if dev is not None:
-            for entry_id in dev.config_entries:
-                if entry_id in loaded:
-                    matched_entry_ids.add(entry_id)
-
-    def _add_area(area_id: str) -> None:
-        for dev in dr.async_entries_for_area(dev_reg, area_id):
-            _add_device(dev)
-        for ent in er.async_entries_for_area(ent_reg, area_id):
-            if ent.config_entry_id in loaded:
-                matched_entry_ids.add(ent.config_entry_id)
-
     for dev_id in _as_str_list(call.data.get("device_id")):
-        _add_device(dev_reg.async_get(dev_id))
+        _add_device_entries(dev_reg.async_get(dev_id), loaded, matched_entry_ids)
 
     for ent_id in _as_str_list(call.data.get("entity_id")):
         ent = ent_reg.async_get(ent_id)
@@ -313,20 +346,14 @@ def _resolve_target_coordinators(
             matched_entry_ids.add(ent.config_entry_id)
 
     for area_id in _as_str_list(call.data.get("area_id")):
-        _add_area(area_id)
+        _add_area_entries(area_id, dev_reg, ent_reg, loaded, matched_entry_ids)
 
     for floor_id in _as_str_list(call.data.get("floor_id")):
         for area in ar.async_entries_for_floor(area_reg, floor_id):
-            _add_area(area.id)
+            _add_area_entries(area.id, dev_reg, ent_reg, loaded, matched_entry_ids)
 
     for label_id in _as_str_list(call.data.get("label_id")):
-        for area in ar.async_entries_for_label(area_reg, label_id):
-            _add_area(area.id)
-        for dev in dr.async_entries_for_label(dev_reg, label_id):
-            _add_device(dev)
-        for ent in er.async_entries_for_label(ent_reg, label_id):
-            if ent.config_entry_id in loaded:
-                matched_entry_ids.add(ent.config_entry_id)
+        _add_label_entries(label_id, area_reg, dev_reg, ent_reg, loaded, matched_entry_ids)
 
     if not matched_entry_ids:
         raise ServiceValidationError(
@@ -562,6 +589,85 @@ async def _handle_capture_snapshot(hass: HomeAssistant, call: ServiceCall) -> Se
     return response
 
 
+async def _async_build_ai_statistics_markdown(
+    hass: HomeAssistant,
+    coord: KrautControlCoordinator,
+    selected: list[str],
+) -> str:
+    if AI_SECTION_STATISTICS not in selected:
+        return ""
+    gb_payload = await async_build_growbox_export(
+        hass,
+        coord.entry,
+        coord.stored_state,
+        run_selection=RUN_SELECTION_CURRENT,
+        include_statistics=True,
+        include_timelapse=False,
+    )
+    # Keep section opt-outs airtight: hardware, journal, snapshots, notes & energy
+    # are only sent when explicitly enabled via their dedicated AI sections.
+    gb_payload.pop("setup_advisor", None)
+    for run_item in gb_payload.get("runs") or ():
+        if isinstance(run_item, dict):
+            run_item.pop("journal", None)
+            run_item.pop("snapshots", None)
+            run_item.pop("timelapse_path", None)
+            run_item.pop("notes", None)
+            if AI_SECTION_ENERGY not in selected:
+                run_item.pop("total_energy_kwh", None)
+                run_item.pop("estimated_cost", None)
+                run_item.pop("drying_energy_kwh", None)
+    return format_export_markdown([gb_payload])
+
+
+def _resolve_ai_attachments(
+    coord: KrautControlCoordinator,
+    *,
+    gb_name: str,
+    want_camera: bool,
+    user_attachments: list[dict[str, str]],
+) -> tuple[list[dict[str, str]], bool, str | None]:
+    # Strict dark-period camera guard: evaluate live photoperiod window (never stale tick)!
+    cam_raw = coord.entry.options.get(CONF_TENT_CAMERA)
+    cam_entity = (
+        cam_raw.strip()
+        if isinstance(cam_raw, str) and cam_raw.strip().startswith("camera.")
+        else None
+    )
+    is_lights_on = coord.is_currently_lights_on() and bool(
+        coord.data is not None and coord.data.result.is_lights_on
+    )
+    if not is_lights_on and any(
+        att["media_content_id"].lower().startswith("media-source://camera/")
+        for att in user_attachments
+    ):
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="dark_period_flowering_snapshot_blocked",
+            translation_placeholders={"growbox": gb_name},
+        )
+    camera_attached = False
+    camera_skipped_reason: str | None = None
+    attachments: list[dict[str, str]] = []
+    if not want_camera:
+        camera_skipped_reason = "disabled"
+    elif cam_entity is None:
+        camera_skipped_reason = "no_camera"
+    elif not is_lights_on:
+        camera_skipped_reason = "dark_period_guard"
+    else:
+        camera_attached = True
+        attachments.append(
+            {
+                "media_content_id": f"media-source://camera/{cam_entity}",
+                "media_content_type": "image/jpeg",
+            }
+        )
+    # User-uploaded photos are always independent of the tent camera dark-period guard.
+    attachments.extend(user_attachments)
+    return attachments, camera_attached, camera_skipped_reason
+
+
 async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     override_ai = call.data.get(ATTR_AI_TASK_ENTITY)
     raw_focus = call.data.get(ATTR_FOCUS)
@@ -621,73 +727,16 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
                 coord,
                 selected_sections=selected,
             )
-            statistics_md = ""
-            if AI_SECTION_STATISTICS in selected:
-                gb_payload = await async_build_growbox_export(
-                    hass,
-                    coord.entry,
-                    coord.stored_state,
-                    run_selection=RUN_SELECTION_CURRENT,
-                    include_statistics=True,
-                    include_timelapse=False,
-                )
-                # Keep section opt-outs airtight: hardware, journal, snapshots, notes & energy
-                # are only sent when explicitly enabled via their dedicated AI sections.
-                gb_payload.pop("setup_advisor", None)
-                for run_item in gb_payload.get("runs") or ():
-                    if isinstance(run_item, dict):
-                        run_item.pop("journal", None)
-                        run_item.pop("snapshots", None)
-                        run_item.pop("timelapse_path", None)
-                        run_item.pop("notes", None)
-                        if AI_SECTION_ENERGY not in selected:
-                            run_item.pop("total_energy_kwh", None)
-                            run_item.pop("estimated_cost", None)
-                            run_item.pop("drying_energy_kwh", None)
-                statistics_md = format_export_markdown([gb_payload])
-
-            # Strict dark-period camera guard: evaluate live photoperiod window (never stale tick)!
-            cam_raw = coord.entry.options.get(CONF_TENT_CAMERA)
-            cam_entity = (
-                cam_raw.strip()
-                if isinstance(cam_raw, str) and cam_raw.strip().startswith("camera.")
-                else None
-            )
+            statistics_md = await _async_build_ai_statistics_markdown(hass, coord, selected)
             want_camera = (
                 (AI_SECTION_CAMERA in raw_sections) if raw_sections is not None else include_camera
             )
-            is_lights_on = coord.is_currently_lights_on() and bool(
-                coord.data is not None and coord.data.result.is_lights_on
+            attachments, camera_attached, camera_skipped_reason = _resolve_ai_attachments(
+                coord,
+                gb_name=gb_name,
+                want_camera=want_camera,
+                user_attachments=user_attachments,
             )
-            if not is_lights_on and any(
-                att["media_content_id"].lower().startswith("media-source://camera/")
-                for att in user_attachments
-            ):
-                raise ServiceValidationError(
-                    translation_domain=DOMAIN,
-                    translation_key="dark_period_flowering_snapshot_blocked",
-                    translation_placeholders={"growbox": gb_name},
-                )
-            camera_attached = False
-            camera_skipped_reason: str | None = None
-            attachments: list[dict[str, str]] = []
-            if not want_camera:
-                camera_skipped_reason = "disabled"
-            elif cam_entity is None:
-                camera_skipped_reason = "no_camera"
-            elif not is_lights_on:
-                camera_skipped_reason = "dark_period_guard"
-            else:
-                camera_attached = True
-                attachments.append(
-                    {
-                        "media_content_id": f"media-source://camera/{cam_entity}",
-                        "media_content_type": "image/jpeg",
-                    }
-                )
-
-            # User-uploaded photos are always independent of the tent camera dark-period guard.
-            attachments.extend(user_attachments)
 
             instructions = build_ai_grow_check_instructions(
                 language=hass.config.language,

@@ -147,6 +147,42 @@ def _pick_closest_stat_mean(
     return best[1] if best is not None else None
 
 
+async def _async_backfill_from_statistics(
+    hass: HomeAssistant,
+    recorder: Any,
+    missing: dict[str, str],
+    target_utc: datetime,
+    found: dict[str, float],
+) -> None:
+    try:
+        from homeassistant.components.recorder.statistics import statistics_during_period
+
+        for period, half_window in (
+            ("hour", timedelta(hours=2)),
+            ("day", timedelta(days=1)),
+        ):
+            if not missing:
+                break
+            raw_stats = await recorder.async_add_executor_job(
+                statistics_during_period,
+                hass,
+                target_utc - half_window,
+                target_utc + half_window,
+                set(missing.values()),
+                period,
+                None,
+                {"mean"},
+            )
+            if isinstance(raw_stats, dict):
+                for key, eid in list(missing.items()):
+                    val = _pick_closest_stat_mean(raw_stats.get(eid) or [], target_utc)
+                    if val is not None:
+                        found[key] = val
+                        missing.pop(key, None)
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.debug("Recorder statistics backfill unavailable: %s", err)
+
+
 async def async_backfill_climate_context(
     hass: HomeAssistant,
     entry_id: str,
@@ -205,33 +241,7 @@ async def async_backfill_climate_context(
     # 2) Long-Term Statistics fallback for any remaining metrics (> 10 days)
     missing = {k: eid for k, eid in metric_eids.items() if k not in found}
     if missing:
-        try:
-            from homeassistant.components.recorder.statistics import statistics_during_period
-
-            for period, half_window in (
-                ("hour", timedelta(hours=2)),
-                ("day", timedelta(days=1)),
-            ):
-                if not missing:
-                    break
-                raw_stats = await recorder.async_add_executor_job(
-                    statistics_during_period,
-                    hass,
-                    target_utc - half_window,
-                    target_utc + half_window,
-                    set(missing.values()),
-                    period,
-                    None,
-                    {"mean"},
-                )
-                if isinstance(raw_stats, dict):
-                    for key, eid in list(missing.items()):
-                        val = _pick_closest_stat_mean(raw_stats.get(eid) or [], target_utc)
-                        if val is not None:
-                            found[key] = val
-                            missing.pop(key, None)
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.debug("Recorder statistics backfill unavailable: %s", err)
+        await _async_backfill_from_statistics(hass, recorder, missing, target_utc, found)
 
     temp_c = round(found["canopy_temperature"], 2) if "canopy_temperature" in found else None
     rh_pct = round(found["canopy_humidity"], 1) if "canopy_humidity" in found else None

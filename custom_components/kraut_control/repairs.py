@@ -244,6 +244,82 @@ def delete_entry_repair_issues(hass: HomeAssistant, entry_id: str) -> None:
         ir.async_delete_issue(hass, DOMAIN, issue_id)
 
 
+def _collect_power_fault_entities(
+    coordinator: KrautControlCoordinator,
+    data: GrowboxCoordinatorData,
+) -> list[str]:
+    entry = coordinator.entry
+    power_fault_eids: list[str] = []
+    for ev in data.result.safety_events:
+        if ev.code == "grow_light_no_power":
+            light_eid = str(entry.data.get(CONF_GROW_LIGHT, "")).strip()
+            if light_eid and light_eid not in power_fault_eids:
+                power_fault_eids.append(light_eid)
+            continue
+        base_code, _, target_id = ev.code.partition(":")
+        resolved_target = strip_actuator_role_prefix(target_id) if target_id else ""
+        if (
+            base_code
+            in (
+                "exhaust_fan_failure",
+                "circulation_fan_failure",
+                "heater_no_power",
+                "cooler_no_power",
+            )
+            and resolved_target
+            and resolved_target not in power_fault_eids
+        ):
+            power_fault_eids.append(resolved_target)
+    if coordinator.is_primary_room_entry:
+        for room_eid in data.room_power_fault_entities:
+            resolved_room_eid = strip_actuator_role_prefix(room_eid)
+            if resolved_room_eid not in power_fault_eids:
+                power_fault_eids.append(resolved_room_eid)
+    return power_fault_eids
+
+
+def _sync_empty_tank_repair(
+    hass: HomeAssistant,
+    *,
+    entry_id: str,
+    growbox_name: str,
+    data: GrowboxCoordinatorData,
+    active_issue_ids: set[str],
+) -> None:
+    empty_tank_codes = {
+        ev.code for ev in data.result.safety_events if ev.code.endswith("_tank_empty_or_idle")
+    }
+    if data.result.status is not ControllerStatus.FAULT_EMPTY_TANK and not empty_tank_codes:
+        return
+    tank_issue_id = f"{ISSUE_EMPTY_TANK_PREFIX}{entry_id}"
+    active_issue_ids.add(tank_issue_id)
+    has_hum = "humidifier_tank_empty_or_idle" in empty_tank_codes
+    has_dehum = "dehumidifier_tank_empty_or_idle" in empty_tank_codes
+    appliance_key = (
+        "both"
+        if (has_hum and has_dehum)
+        else "humidifier"
+        if has_hum
+        else "dehumidifier"
+        if has_dehum
+        else "generic"
+    )
+    appliance_label = t(hass.config.language, f"repairs.empty_tank_appliances.{appliance_key}")
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        tank_issue_id,
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="empty_appliance_tank",
+        translation_placeholders={
+            "growbox": growbox_name,
+            "appliance": appliance_label,
+        },
+        data={"entry_id": entry_id},
+    )
+
+
 def sync_coordinator_repairs(
     coordinator: KrautControlCoordinator,
     data: GrowboxCoordinatorData,
@@ -306,37 +382,13 @@ def sync_coordinator_repairs(
             )
 
     # 3) Empty humidifier / dehumidifier tank detection (auto-clears once refilled)
-    empty_tank_codes = {
-        ev.code for ev in data.result.safety_events if ev.code.endswith("_tank_empty_or_idle")
-    }
-    if data.result.status is ControllerStatus.FAULT_EMPTY_TANK or empty_tank_codes:
-        tank_issue_id = f"{ISSUE_EMPTY_TANK_PREFIX}{entry.entry_id}"
-        active_issue_ids.add(tank_issue_id)
-        has_hum = "humidifier_tank_empty_or_idle" in empty_tank_codes
-        has_dehum = "dehumidifier_tank_empty_or_idle" in empty_tank_codes
-        appliance_key = (
-            "both"
-            if (has_hum and has_dehum)
-            else "humidifier"
-            if has_hum
-            else "dehumidifier"
-            if has_dehum
-            else "generic"
-        )
-        appliance_label = t(hass.config.language, f"repairs.empty_tank_appliances.{appliance_key}")
-        ir.async_create_issue(
-            hass,
-            DOMAIN,
-            tank_issue_id,
-            is_fixable=False,
-            severity=ir.IssueSeverity.WARNING,
-            translation_key="empty_appliance_tank",
-            translation_placeholders={
-                "growbox": growbox_name,
-                "appliance": appliance_label,
-            },
-            data={"entry_id": entry.entry_id},
-        )
+    _sync_empty_tank_repair(
+        hass,
+        entry_id=entry.entry_id,
+        growbox_name=growbox_name,
+        data=data,
+        active_issue_ids=active_issue_ids,
+    )
 
     # 4) Latched Irrigation Zone safety lockouts
     for zone_id, rt in data.irrigation_zones.items():
@@ -366,33 +418,7 @@ def sync_coordinator_repairs(
             )
 
     # 4b) Actuator power-loss faults (auto-clears once normal power draw resumes)
-    power_fault_eids: list[str] = []
-    for ev in data.result.safety_events:
-        if ev.code == "grow_light_no_power":
-            light_eid = str(entry.data.get(CONF_GROW_LIGHT, "")).strip()
-            if light_eid and light_eid not in power_fault_eids:
-                power_fault_eids.append(light_eid)
-        else:
-            base_code, _, target_id = ev.code.partition(":")
-            resolved_target = strip_actuator_role_prefix(target_id) if target_id else ""
-            if (
-                base_code
-                in (
-                    "exhaust_fan_failure",
-                    "circulation_fan_failure",
-                    "heater_no_power",
-                    "cooler_no_power",
-                )
-                and resolved_target
-                and resolved_target not in power_fault_eids
-            ):
-                power_fault_eids.append(resolved_target)
-    if coordinator.is_primary_room_entry:
-        for room_eid in data.room_power_fault_entities:
-            resolved_room_eid = strip_actuator_role_prefix(room_eid)
-            if resolved_room_eid not in power_fault_eids:
-                power_fault_eids.append(resolved_room_eid)
-    for act_eid in power_fault_eids:
+    for act_eid in _collect_power_fault_entities(coordinator, data):
         pf_issue_id = f"{ISSUE_ACTUATOR_POWER_FAULT_PREFIX}{entry.entry_id}_{act_eid}"
         active_issue_ids.add(pf_issue_id)
         ir.async_create_issue(
@@ -526,6 +552,80 @@ class RebindMissingEntityRepairFlow(RepairsFlow):
         super().__init__()
         self._data = data or {}
 
+    def _sync_shared_lung_room_entity_update(
+        self,
+        entry: ConfigEntry[Any],
+        room_key: str,
+        *,
+        old_entity_id: str,
+        new_entity_id: str,
+        remove_requested: bool,
+    ) -> None:
+        for other_entry in self.hass.config_entries.async_entries(DOMAIN):
+            if other_entry.entry_id == entry.entry_id:
+                continue
+            for other_sub in list(other_entry.subentries.values()):
+                if other_sub.subentry_type != SUBENTRY_TYPE_LUNG_ROOM:
+                    continue
+                other_key = config_entry_unique_id(
+                    str(other_sub.data.get(CONF_ROOM_NAME, other_sub.title))
+                )
+                if other_key != room_key:
+                    continue
+                other_data = dict(other_sub.data)
+                other_changed = (
+                    _remove_entity_in_mapping(other_data, old_entity_id)
+                    if remove_requested
+                    else _replace_entity_in_mapping(other_data, old_entity_id, new_entity_id)
+                )
+                if other_changed:
+                    self.hass.config_entries.async_update_subentry(
+                        other_entry,
+                        other_sub,
+                        data=other_data,
+                    )
+
+    def _apply_entity_replacement_or_removal(
+        self,
+        entry: ConfigEntry[Any],
+        *,
+        old_entity_id: str,
+        new_entity_id: str,
+        remove_requested: bool,
+    ) -> None:
+        new_data = dict(entry.data)
+        new_opts = dict(entry.options)
+        if remove_requested:
+            data_changed = _remove_entity_in_mapping(new_data, old_entity_id)
+            opts_changed = _remove_entity_in_mapping(new_opts, old_entity_id)
+        else:
+            data_changed = _replace_entity_in_mapping(new_data, old_entity_id, new_entity_id)
+            opts_changed = _replace_entity_in_mapping(new_opts, old_entity_id, new_entity_id)
+        if data_changed or opts_changed:
+            self.hass.config_entries.async_update_entry(
+                entry,
+                data=new_data,
+                options=new_opts,
+            )
+        for sub in list(entry.subentries.values()):
+            sub_data = dict(sub.data)
+            sub_changed = (
+                _remove_entity_in_mapping(sub_data, old_entity_id)
+                if remove_requested
+                else _replace_entity_in_mapping(sub_data, old_entity_id, new_entity_id)
+            )
+            if sub_changed:
+                self.hass.config_entries.async_update_subentry(entry, sub, data=sub_data)
+                if sub.subentry_type == SUBENTRY_TYPE_LUNG_ROOM:
+                    room_key = config_entry_unique_id(str(sub.data.get(CONF_ROOM_NAME, sub.title)))
+                    self._sync_shared_lung_room_entity_update(
+                        entry,
+                        room_key,
+                        old_entity_id=old_entity_id,
+                        new_entity_id=new_entity_id,
+                        remove_requested=remove_requested,
+                    )
+
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
         """Select replacement entity (or unbind optional entity) and update config in place."""
         entry_id = str(self._data.get("entry_id", ""))
@@ -546,62 +646,12 @@ class RebindMissingEntityRepairFlow(RepairsFlow):
             if not remove_requested and not new_entity_id:
                 errors[CONF_REPLACEMENT_ENTITY] = "replacement_or_remove_required"
             else:
-                new_data = dict(entry.data)
-                new_opts = dict(entry.options)
-                if remove_requested:
-                    data_changed = _remove_entity_in_mapping(new_data, old_entity_id)
-                    opts_changed = _remove_entity_in_mapping(new_opts, old_entity_id)
-                else:
-                    data_changed = _replace_entity_in_mapping(
-                        new_data, old_entity_id, new_entity_id
-                    )
-                    opts_changed = _replace_entity_in_mapping(
-                        new_opts, old_entity_id, new_entity_id
-                    )
-                if data_changed or opts_changed:
-                    self.hass.config_entries.async_update_entry(
-                        entry,
-                        data=new_data,
-                        options=new_opts,
-                    )
-                for sub in list(entry.subentries.values()):
-                    sub_data = dict(sub.data)
-                    sub_changed = (
-                        _remove_entity_in_mapping(sub_data, old_entity_id)
-                        if remove_requested
-                        else _replace_entity_in_mapping(sub_data, old_entity_id, new_entity_id)
-                    )
-                    if sub_changed:
-                        self.hass.config_entries.async_update_subentry(entry, sub, data=sub_data)
-                        if sub.subentry_type == SUBENTRY_TYPE_LUNG_ROOM:
-                            room_key = config_entry_unique_id(
-                                str(sub.data.get(CONF_ROOM_NAME, sub.title))
-                            )
-                            for other_entry in self.hass.config_entries.async_entries(DOMAIN):
-                                if other_entry.entry_id == entry.entry_id:
-                                    continue
-                                for other_sub in list(other_entry.subentries.values()):
-                                    if other_sub.subentry_type != SUBENTRY_TYPE_LUNG_ROOM:
-                                        continue
-                                    other_key = config_entry_unique_id(
-                                        str(other_sub.data.get(CONF_ROOM_NAME, other_sub.title))
-                                    )
-                                    if other_key != room_key:
-                                        continue
-                                    other_data = dict(other_sub.data)
-                                    other_changed = (
-                                        _remove_entity_in_mapping(other_data, old_entity_id)
-                                        if remove_requested
-                                        else _replace_entity_in_mapping(
-                                            other_data, old_entity_id, new_entity_id
-                                        )
-                                    )
-                                    if other_changed:
-                                        self.hass.config_entries.async_update_subentry(
-                                            other_entry,
-                                            other_sub,
-                                            data=other_data,
-                                        )
+                self._apply_entity_replacement_or_removal(
+                    entry,
+                    old_entity_id=old_entity_id,
+                    new_entity_id=new_entity_id,
+                    remove_requested=remove_requested,
+                )
                 return self.async_create_entry(data={})
 
         selector_cfg = selector.EntitySelectorConfig(

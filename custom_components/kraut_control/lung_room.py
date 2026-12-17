@@ -167,16 +167,11 @@ class LungRoomDomainCoordinator:
         hass.data[DOMAIN] = instance
         return instance
 
-    def register_growbox_room(
+    def _parse_room_config_signature(
         self,
-        entry_id: str,
+        room_key: str,
         subentry: ConfigSubentry,
-        override_tracker: ManualOverrideTracker,
-    ) -> str:
-        """Register or refresh a shared Lung Room runtime from ``subentry``."""
-        room_key = config_entry_unique_id(str(subentry.data.get("room_name", subentry.title)))
-        existing = self._rooms.get(room_key)
-
+    ) -> tuple[_RoomConfigSignature, str | None, ActuatorRole, bool]:
         data = subentry.data
         vent_id = _opt_str(data.get(CONF_ROOM_VENTILATION_ENTITY))
         extract_id = _opt_str(data.get(CONF_ROOM_EXTRACT_FAN))
@@ -259,7 +254,7 @@ class LungRoomDomainCoordinator:
             if isinstance(raw_preset, str) and raw_preset.strip()
             else ("" if standby_fan_pct is not None else DEFAULT_STANDBY_BASELINE_PRESET)
         )
-        new_sig = _RoomConfigSignature(
+        sig = _RoomConfigSignature(
             targets=targets,
             extract_id=extract_id,
             ventilation_recovery_type=recovery_type,
@@ -267,43 +262,26 @@ class LungRoomDomainCoordinator:
             standby_preset=standby_preset,
             standby_fan_pct=standby_fan_pct,
         )
+        return sig, clim_id, clim_role, clim_dual_mode
 
-        # Preserve canonical hardware config if another tent shares room_key with mismatched config
-        if existing is not None:
-            other_configs = {
-                eid: cfg for eid, cfg in existing.member_configs.items() if eid != entry_id
-            }
-            if other_configs and any(cfg != new_sig for cfg in other_configs.values()):
-                _LOGGER.warning(
-                    "Shared lung room '%s' has conflicting subentry configurations across "
-                    "growboxes (%s vs %s); preserving active room hardware config until reconciled",
-                    room_key,
-                    ", ".join(sorted(other_configs)),
-                    entry_id,
-                )
-                existing.registered_entries.add(entry_id)
-                existing.member_subentries[entry_id] = (
-                    subentry.subentry_id,
-                    subentry.title or "Lung Room",
-                )
-                existing.member_configs[entry_id] = new_sig
-                return room_key
-
-        if existing is not None:
-            room_tracker = existing.override_tracker
-        else:
-            room_tracker = ManualOverrideTracker(
-                self._hass,
-                hold_minutes=override_tracker.hold_minutes,
-                settle_seconds=override_tracker.settle_seconds,
-                startup_grace=self._startup_grace,
-            )
-        room_tracker.async_stop()
-        room_tracker.reset_registrations()
-        room_tracker.set_hold_minutes(override_tracker.hold_minutes)
-
+    def _build_room_adapters(
+        self,
+        *,
+        sig: _RoomConfigSignature,
+        clim_id: str | None,
+        clim_role: ActuatorRole,
+        clim_dual_mode: bool,
+        room_tracker: ManualOverrideTracker,
+        existing: _SharedRoomRuntime | None,
+    ) -> tuple[dict[str, HardwareAdapter], RoomVentilationAdapter | None]:
+        targets = sig.targets
+        vent_id = targets.ventilation_id
+        extract_id = sig.extract_id
+        dehum_id = targets.dehumidifier_id
+        hum_id = targets.humidifier_id
         existing_adapters = existing.adapters if existing is not None else {}
         adapters: dict[str, HardwareAdapter] = {}
+
         room_power_map: dict[str, str | None] = {
             eid: discover_device_power_sensor(self._hass, eid)
             for eid in (vent_id, dehum_id, hum_id, clim_id)
@@ -342,7 +320,7 @@ class LungRoomDomainCoordinator:
                     extract_fan_entity_id=extract_id,
                     override_tracker=room_tracker,
                     power_sensor_entity_id=vent_power,
-                    power_sensor_shared=bool(vent_power in shared_room_powers),
+                    power_sensor_shared=vent_power_shared,
                 )
                 if prev_vent is not None and prev_vent._transient_snapshot is not None:
                     vent_adapter._transient_snapshot = prev_vent._transient_snapshot
@@ -391,9 +369,9 @@ class LungRoomDomainCoordinator:
                         role=role,
                         override_tracker=room_tracker,
                         power_sensor_entity_id=act_power,
-                        power_sensor_shared=bool(act_power in shared_room_powers),
+                        power_sensor_shared=act_power_shared,
                     )
-        for cov_id in covers:
+        for cov_id in targets.shading_cover_ids:
             if cov_id not in adapters:
                 reused_cov = existing_adapters.get(cov_id)
                 if reused_cov is not None and reused_cov.role is ActuatorRole.SHADING_COVER:
@@ -410,7 +388,63 @@ class LungRoomDomainCoordinator:
                         role=ActuatorRole.SHADING_COVER,
                         override_tracker=room_tracker,
                     )
+        return adapters, vent_adapter
 
+    def register_growbox_room(
+        self,
+        entry_id: str,
+        subentry: ConfigSubentry,
+        override_tracker: ManualOverrideTracker,
+    ) -> str:
+        """Register or refresh a shared Lung Room runtime from ``subentry``."""
+        room_key = config_entry_unique_id(str(subentry.data.get("room_name", subentry.title)))
+        existing = self._rooms.get(room_key)
+        new_sig, clim_id, clim_role, clim_dual_mode = self._parse_room_config_signature(
+            room_key, subentry
+        )
+
+        # Preserve canonical hardware config if another tent shares room_key with mismatched config
+        if existing is not None:
+            other_configs = {
+                eid: cfg for eid, cfg in existing.member_configs.items() if eid != entry_id
+            }
+            if other_configs and any(cfg != new_sig for cfg in other_configs.values()):
+                _LOGGER.warning(
+                    "Shared lung room '%s' has conflicting subentry configurations across "
+                    "growboxes (%s vs %s); preserving active room hardware config until reconciled",
+                    room_key,
+                    ", ".join(sorted(other_configs)),
+                    entry_id,
+                )
+                existing.registered_entries.add(entry_id)
+                existing.member_subentries[entry_id] = (
+                    subentry.subentry_id,
+                    subentry.title or "Lung Room",
+                )
+                existing.member_configs[entry_id] = new_sig
+                return room_key
+
+        if existing is not None:
+            room_tracker = existing.override_tracker
+        else:
+            room_tracker = ManualOverrideTracker(
+                self._hass,
+                hold_minutes=override_tracker.hold_minutes,
+                settle_seconds=override_tracker.settle_seconds,
+                startup_grace=self._startup_grace,
+            )
+        room_tracker.async_stop()
+        room_tracker.reset_registrations()
+        room_tracker.set_hold_minutes(override_tracker.hold_minutes)
+
+        adapters, vent_adapter = self._build_room_adapters(
+            sig=new_sig,
+            clim_id=clim_id,
+            clim_role=clim_role,
+            clim_dual_mode=clim_dual_mode,
+            room_tracker=room_tracker,
+            existing=existing,
+        )
         room_tracker.async_start()
 
         registered = set(existing.registered_entries) if existing is not None else set()
@@ -421,14 +455,14 @@ class LungRoomDomainCoordinator:
         member_cfgs[entry_id] = new_sig
         self._rooms[room_key] = _SharedRoomRuntime(
             room_key=room_key,
-            targets=targets,
+            targets=new_sig.targets,
             override_tracker=room_tracker,
             adapters=adapters,
             room_climate_id=clim_id,
             ventilation_adapter=vent_adapter,
-            standby_policy=policy,
-            standby_preset=standby_preset,
-            standby_fan_pct=standby_fan_pct,
+            standby_policy=new_sig.standby_policy,
+            standby_preset=new_sig.standby_preset,
+            standby_fan_pct=new_sig.standby_fan_pct,
             demands=existing.demands if existing is not None else {},
             registered_entries=registered,
             member_subentries=member_subs,
@@ -651,120 +685,115 @@ class LungRoomDomainCoordinator:
             return False
         return len(set(room.member_configs.values())) > 1
 
-    async def async_update_demand(
+    async def _async_apply_room_standby(
         self,
-        room_key: str,
-        entry_id: str,
-        demand: LungRoomDemand | None,
+        room: _SharedRoomRuntime,
         *,
         now_utc: datetime,
-    ) -> LungRoomArbitrationResult | None:
-        """Record ``entry_id``'s latest Lung-Room demand and apply arbitrated commands."""
-        room = self._rooms.get(room_key)
-        if room is None:
-            return None
-
-        if demand is None:
-            room.demands.pop(entry_id, None)
-        else:
-            room.demands[entry_id] = demand
-
-        self._sync_room_climate_capabilities(room)
-        result = arbitrate_lung_room(tuple(room.demands.values()), room.targets)
-        room.last_result = result
-
-        if result.all_standby:
-            if not room.was_standby:
-                room.was_standby = True
-                room.activity_debouncer.clear()
-                if room.ventilation_adapter is not None:
-                    vent_id = room.targets.ventilation_id
-                    vent_blocked = vent_id is not None and (
-                        room.override_tracker.is_excluded(vent_id, now_utc=now_utc)
-                        or room.override_tracker.is_on_hold(vent_id, now_utc=now_utc)
-                    )
-                    if vent_blocked:
-                        room.ventilation_adapter.clear_transient_snapshot()
-                    else:
-                        await room.ventilation_adapter.async_apply_standby(
-                            room.standby_policy,
-                            baseline_preset=room.standby_preset,
-                            baseline_fan_pct=room.standby_fan_pct,
-                        )
-            return result
-
-        room.was_standby = False
-        if room.ventilation_adapter is not None and room.targets.ventilation_id is not None:
-            vent_id = room.targets.ventilation_id
-            vent_cmd = next((c for c in result.commands if c.actuator_id == vent_id), None)
-            vent_excluded = room.override_tracker.is_excluded(vent_id, now_utc=now_utc)
-            vent_held = vent_excluded or room.override_tracker.is_on_hold(vent_id, now_utc=now_utc)
-            if vent_cmd is not None:
-                is_vent_emergency = vent_cmd.priority.outranks_or_equals(
-                    PriorityTier.P1_CROP_AND_MOLD_GUARD
-                )
-                if (
-                    not room.ventilation_adapter.has_transient_snapshot
-                    and not vent_excluded
-                    and (is_vent_emergency or not vent_held)
-                ):
-                    room.ventilation_adapter.capture_transient_snapshot()
-            elif room.ventilation_adapter.has_transient_snapshot:
-                if vent_held:
-                    room.ventilation_adapter.clear_transient_snapshot()
-                else:
-                    await room.ventilation_adapter.async_restore_transient_snapshot()
-                    room.activity_debouncer.forget(vent_id)
-
-        active_holds = room.override_tracker.active_holds(now_utc=now_utc)
-        for expired_id in room.logged_manual_holds - set(active_holds):
-            room.activity_debouncer.forget(expired_id)
-            room.pending_hold_release_log.add(expired_id)
-        for held_id in active_holds:
-            room.pending_hold_release_log.discard(held_id)
-
-        primary_entry_id = (
-            result.winning_growbox_id
-            if result.winning_growbox_id in room.member_subentries
-            else next(iter(sorted(room.member_subentries)), None)
+    ) -> None:
+        if room.was_standby:
+            return
+        room.was_standby = True
+        room.activity_debouncer.clear()
+        if room.ventilation_adapter is None:
+            return
+        vent_id = room.targets.ventilation_id
+        vent_blocked = vent_id is not None and (
+            room.override_tracker.is_excluded(vent_id, now_utc=now_utc)
+            or room.override_tracker.is_on_hold(vent_id, now_utc=now_utc)
         )
+        if vent_blocked:
+            room.ventilation_adapter.clear_transient_snapshot()
+        else:
+            await room.ventilation_adapter.async_apply_standby(
+                room.standby_policy,
+                baseline_preset=room.standby_preset,
+                baseline_fan_pct=room.standby_fan_pct,
+            )
+
+    async def _async_sync_ventilation_transient_snapshot(
+        self,
+        room: _SharedRoomRuntime,
+        result: LungRoomArbitrationResult,
+        *,
+        now_utc: datetime,
+    ) -> None:
+        if room.ventilation_adapter is None or room.targets.ventilation_id is None:
+            return
+        vent_id = room.targets.ventilation_id
+        vent_cmd = next((c for c in result.commands if c.actuator_id == vent_id), None)
+        vent_excluded = room.override_tracker.is_excluded(vent_id, now_utc=now_utc)
+        vent_held = vent_excluded or room.override_tracker.is_on_hold(vent_id, now_utc=now_utc)
+        if vent_cmd is not None:
+            is_vent_emergency = vent_cmd.priority.outranks_or_equals(
+                PriorityTier.P1_CROP_AND_MOLD_GUARD
+            )
+            if (
+                not room.ventilation_adapter.has_transient_snapshot
+                and not vent_excluded
+                and (is_vent_emergency or not vent_held)
+            ):
+                room.ventilation_adapter.capture_transient_snapshot()
+        elif room.ventilation_adapter.has_transient_snapshot:
+            if vent_held:
+                room.ventilation_adapter.clear_transient_snapshot()
+            else:
+                await room.ventilation_adapter.async_restore_transient_snapshot()
+                room.activity_debouncer.forget(vent_id)
+
+    async def _async_dispatch_room_commands(
+        self,
+        room: _SharedRoomRuntime,
+        result: LungRoomArbitrationResult,
+        *,
+        primary_entry_id: str | None,
+        now_utc: datetime,
+    ) -> None:
         for cmd in result.commands:
             adapter = room.adapters.get(cmd.actuator_id)
-            if adapter is not None:
-                prev_snap = adapter.read_snapshot(now_utc=now_utc)
-                apply_res = await adapter.async_apply(cmd, now_utc=now_utc)
-                if apply_res.coalesced:
-                    room.pending_hold_release_log.discard(cmd.actuator_id)
-                if (
-                    apply_res.dispatched
-                    and primary_entry_id is not None
-                    and room.activity_debouncer.should_log_command(cmd)
-                ):
-                    sub_id, room_title = room.member_subentries[primary_entry_id]
-                    dev_id, status_eid = resolve_device_and_status_entity(
-                        self._hass,
-                        entry_id=primary_entry_id,
-                        status_key="lung_room_status",
-                        subentry_id=sub_id,
-                    )
-                    from_st, to_st = command_state_transition(cmd, prev_snap)
-                    resumed_from_hold = cmd.actuator_id in room.pending_hold_release_log
-                    room.pending_hold_release_log.discard(cmd.actuator_id)
-                    async_fire_activity_event(
-                        self._hass,
-                        name=room_title,
-                        kind="actuator",
-                        reason_key=cmd.reason_key,
-                        entity_id=status_eid,
-                        device_id=dev_id,
-                        role=cmd.role.value,
-                        target_entity_id=cmd.actuator_id,
-                        from_state=from_st,
-                        to_state=to_st,
-                        priority=priority_code(cmd.priority),
-                        from_manual_hold=resumed_from_hold,
-                    )
+            if adapter is None:
+                continue
+            prev_snap = adapter.read_snapshot(now_utc=now_utc)
+            apply_res = await adapter.async_apply(cmd, now_utc=now_utc)
+            if apply_res.coalesced:
+                room.pending_hold_release_log.discard(cmd.actuator_id)
+            if (
+                apply_res.dispatched
+                and primary_entry_id is not None
+                and room.activity_debouncer.should_log_command(cmd)
+            ):
+                sub_id, room_title = room.member_subentries[primary_entry_id]
+                dev_id, status_eid = resolve_device_and_status_entity(
+                    self._hass,
+                    entry_id=primary_entry_id,
+                    status_key="lung_room_status",
+                    subentry_id=sub_id,
+                )
+                from_st, to_st = command_state_transition(cmd, prev_snap)
+                resumed_from_hold = cmd.actuator_id in room.pending_hold_release_log
+                room.pending_hold_release_log.discard(cmd.actuator_id)
+                async_fire_activity_event(
+                    self._hass,
+                    name=room_title,
+                    kind="actuator",
+                    reason_key=cmd.reason_key,
+                    entity_id=status_eid,
+                    device_id=dev_id,
+                    role=cmd.role.value,
+                    target_entity_id=cmd.actuator_id,
+                    from_state=from_st,
+                    to_state=to_st,
+                    priority=priority_code(cmd.priority),
+                    from_manual_hold=resumed_from_hold,
+                )
 
+    def _log_new_room_manual_holds(
+        self,
+        room: _SharedRoomRuntime,
+        *,
+        primary_entry_id: str | None,
+        now_utc: datetime,
+    ) -> None:
         active_holds = room.override_tracker.active_holds(now_utc=now_utc)
         for changed_id in room.logged_manual_holds ^ set(active_holds):
             room.activity_debouncer.forget(changed_id)
@@ -793,6 +822,59 @@ class LungRoomDomainCoordinator:
                     detail=str(mins),
                 )
         room.logged_manual_holds = set(active_holds)
+
+    async def async_update_demand(
+        self,
+        room_key: str,
+        entry_id: str,
+        demand: LungRoomDemand | None,
+        *,
+        now_utc: datetime,
+    ) -> LungRoomArbitrationResult | None:
+        """Record ``entry_id``'s latest Lung-Room demand and apply arbitrated commands."""
+        room = self._rooms.get(room_key)
+        if room is None:
+            return None
+
+        if demand is None:
+            room.demands.pop(entry_id, None)
+        else:
+            room.demands[entry_id] = demand
+
+        self._sync_room_climate_capabilities(room)
+        result = arbitrate_lung_room(tuple(room.demands.values()), room.targets)
+        room.last_result = result
+
+        if result.all_standby:
+            await self._async_apply_room_standby(room, now_utc=now_utc)
+            return result
+
+        room.was_standby = False
+        await self._async_sync_ventilation_transient_snapshot(room, result, now_utc=now_utc)
+
+        active_holds = room.override_tracker.active_holds(now_utc=now_utc)
+        for expired_id in room.logged_manual_holds - set(active_holds):
+            room.activity_debouncer.forget(expired_id)
+            room.pending_hold_release_log.add(expired_id)
+        for held_id in active_holds:
+            room.pending_hold_release_log.discard(held_id)
+
+        primary_entry_id = (
+            result.winning_growbox_id
+            if result.winning_growbox_id in room.member_subentries
+            else next(iter(sorted(room.member_subentries)), None)
+        )
+        await self._async_dispatch_room_commands(
+            room,
+            result,
+            primary_entry_id=primary_entry_id,
+            now_utc=now_utc,
+        )
+        self._log_new_room_manual_holds(
+            room,
+            primary_entry_id=primary_entry_id,
+            now_utc=now_utc,
+        )
         return result
 
     async def async_unregister_growbox(

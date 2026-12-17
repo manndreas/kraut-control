@@ -318,6 +318,31 @@ class ManualOverrideTracker:
             if until is None or until > current:
                 self._excluded_until_utc[actuator_id] = until
 
+    def _should_ignore_non_user_event(
+        self,
+        entity_id: str,
+        new_state: State,
+        *,
+        now_mono: float,
+    ) -> bool:
+        if not self._hass.is_running:
+            return True
+        if self._startup_grace is not None and self._startup_grace.in_grace_period(
+            now_monotonic=now_mono
+        ):
+            return True
+        if (
+            self._settle_seconds > 0.0
+            and self._started_monotonic is not None
+            and (now_mono - self._started_monotonic) < self._settle_seconds
+        ):
+            return True
+        pending = self._pending_echo_by_entity.get(entity_id)
+        if pending is not None and now_mono <= pending.expires_monotonic:
+            if pending.expected_states is None or new_state.state in pending.expected_states:
+                return True
+        return False
+
     @callback
     def _async_handle_state_change(self, event: Event[EventStateChangedData]) -> None:
         """Inspect state transitions to detect genuine human or external overrides."""
@@ -344,24 +369,10 @@ class ManualOverrideTracker:
             return
 
         entity_id = data["entity_id"]
-        now_mono = self._monotonic()
-        if ctx.user_id is None:
-            if not self._hass.is_running:
-                return
-            if self._startup_grace is not None and self._startup_grace.in_grace_period(
-                now_monotonic=now_mono
-            ):
-                return
-            if (
-                self._settle_seconds > 0.0
-                and self._started_monotonic is not None
-                and (now_mono - self._started_monotonic) < self._settle_seconds
-            ):
-                return
-            pending = self._pending_echo_by_entity.get(entity_id)
-            if pending is not None and now_mono <= pending.expires_monotonic:
-                if pending.expected_states is None or new_state.state in pending.expected_states:
-                    return
+        if ctx.user_id is None and self._should_ignore_non_user_event(
+            entity_id, new_state, now_mono=self._monotonic()
+        ):
+            return
 
         now_utc = dt_util.utcnow()
         until = now_utc + timedelta(minutes=self._hold_minutes)

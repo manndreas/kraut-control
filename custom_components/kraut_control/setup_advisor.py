@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -250,6 +250,42 @@ def _opt_str(val: Any) -> str | None:
     return None
 
 
+def _number_control_tier(hass: HomeAssistant, entity_id: str) -> str:
+    state = hass.states.get(entity_id)
+    if state is not None:
+        try:
+            n_min = float(state.attributes.get("min", 0.0))
+            n_max = float(state.attributes.get("max", 100.0))
+            n_step = float(state.attributes.get("step", 1.0))
+        except TypeError, ValueError:
+            return TIER_VARIABLE
+        if n_step >= 1.0 and 0.0 < (n_max - n_min) / n_step <= 12.0:
+            return TIER_STEPPED
+    return TIER_VARIABLE
+
+
+def _light_control_tier(hass: HomeAssistant, entity_id: str) -> str:
+    state = hass.states.get(entity_id)
+    if state is not None:
+        raw_modes = state.attributes.get("supported_color_modes")
+        if isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes:
+            if not any(m not in ("onoff", "unknown") for m in raw_modes):
+                return TIER_ON_OFF
+    return TIER_VARIABLE
+
+
+def _fan_control_tier(hass: HomeAssistant, entity_id: str) -> str:
+    state = hass.states.get(entity_id)
+    if state is not None and "supported_features" in state.attributes:
+        feats = int(state.attributes["supported_features"])
+        if feats & FanEntityFeature.SET_SPEED:
+            return TIER_VARIABLE
+        if feats & FanEntityFeature.PRESET_MODE:
+            return TIER_STEPPED
+        return TIER_ON_OFF
+    return TIER_VARIABLE
+
+
 def _entity_control_tier(hass: HomeAssistant, entity_id: str | None) -> str:
     """Classify a Home Assistant actuator entity into none/on_off/stepped/variable."""
     if not entity_id:
@@ -259,37 +295,13 @@ def _entity_control_tier(hass: HomeAssistant, entity_id: str | None) -> str:
     if entity_id.startswith("select."):
         return TIER_STEPPED
     if entity_id.startswith("number."):
-        state = hass.states.get(entity_id)
-        if state is not None:
-            try:
-                n_min = float(state.attributes.get("min", 0.0))
-                n_max = float(state.attributes.get("max", 100.0))
-                n_step = float(state.attributes.get("step", 1.0))
-            except TypeError, ValueError:
-                return TIER_VARIABLE
-            if n_step >= 1.0 and 0.0 < (n_max - n_min) / n_step <= 12.0:
-                return TIER_STEPPED
-        return TIER_VARIABLE
+        return _number_control_tier(hass, entity_id)
     if entity_id.startswith(("climate.", "humidifier.")):
         return TIER_VARIABLE
     if entity_id.startswith("light."):
-        state = hass.states.get(entity_id)
-        if state is not None:
-            raw_modes = state.attributes.get("supported_color_modes")
-            if isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes:
-                if not any(m not in ("onoff", "unknown") for m in raw_modes):
-                    return TIER_ON_OFF
-        return TIER_VARIABLE
+        return _light_control_tier(hass, entity_id)
     if entity_id.startswith("fan."):
-        state = hass.states.get(entity_id)
-        if state is not None and "supported_features" in state.attributes:
-            feats = int(state.attributes["supported_features"])
-            if feats & FanEntityFeature.SET_SPEED:
-                return TIER_VARIABLE
-            if feats & FanEntityFeature.PRESET_MODE:
-                return TIER_STEPPED
-            return TIER_ON_OFF
-        return TIER_VARIABLE
+        return _fan_control_tier(hass, entity_id)
     return TIER_ON_OFF
 
 
@@ -384,6 +396,93 @@ def _resolve_setup_stage(
     return STAGE_PRECISION
 
 
+def _build_safety_sensor_details(
+    hass: HomeAssistant,
+    data: Mapping[str, Any],
+    opts: Mapping[str, Any],
+    *,
+    tent_power_candidates: list[str],
+) -> tuple[DetailSpec, ...]:
+    sec_details: list[DetailSpec] = []
+    for opt_key, spec_key in (
+        (CONF_LEAK_SENSOR, "leak_p0"),
+        (CONF_TENT_DOOR_SENSOR, "door_guard"),
+        (CONF_IR_LEAF_TEMP_SENSOR, "ir_leaf"),
+    ):
+        if _opt_str(opts.get(opt_key)):
+            sec_details.append(DetailSpec(spec_key))
+    if (
+        _opt_str(opts.get(CONF_POWER_SENSOR))
+        or _opt_str(data.get(CONF_EXHAUST_POWER_SENSOR))
+        or _opt_str(opts.get(CONF_HUMIDIFIER_POWER_SENSOR))
+        or _opt_str(opts.get(CONF_DEHUMIDIFIER_POWER_SENSOR))
+        or any(discover_device_power_sensor(hass, eid) is not None for eid in tent_power_candidates)
+    ):
+        sec_details.append(DetailSpec("power_kwh"))
+    for opt_key, spec_key in (
+        (CONF_CO2_SENSOR, "co2"),
+        (CONF_OUTDOOR_WEATHER_ENTITY, "outdoor"),
+        (CONF_TENT_CAMERA, "camera"),
+    ):
+        if _opt_str(opts.get(opt_key)):
+            sec_details.append(DetailSpec(spec_key))
+    return tuple(sec_details) if sec_details else (DetailSpec("default_canopy"),)
+
+
+def _build_irrigation_capability(
+    irr_subs: list[ConfigSubentry],
+) -> tuple[str, tuple[DetailSpec, ...]]:
+    if not irr_subs:
+        return TIER_NONE, ()
+    has_vwc = any(
+        str(s.data.get(CONF_IRRIGATION_MODE, "")) == IRRIGATION_MODE_MOISTURE_AUTOPILOT
+        for s in irr_subs
+    )
+    has_ec_ph = any(
+        _opt_str(s.data.get(CONF_EC_SENSOR)) or _opt_str(s.data.get(CONF_PH_SENSOR))
+        for s in irr_subs
+    )
+    irr_tier = TIER_VARIABLE if has_vwc else TIER_ON_OFF
+    irr_details = (
+        DetailSpec(
+            "irrigation_summary_ec_ph" if has_ec_ph else "irrigation_summary",
+            params=(("count", len(irr_subs)),),
+            nested_keys=(
+                ("mode", "irrigation_mode_vwc" if has_vwc else "irrigation_mode_schedule"),
+            ),
+        ),
+    )
+    return irr_tier, irr_details
+
+
+def _build_cooling_capability(
+    hass: HomeAssistant,
+    *,
+    tent_cool: str | None,
+    room_clim_cool: str | None,
+    lung_sub: ConfigSubentry | None,
+) -> tuple[str, tuple[DetailSpec, ...]]:
+    raw_shades = lung_sub.data.get(CONF_SHADING_COVERS) if lung_sub else None
+    has_shades = isinstance(raw_shades, (list, tuple)) and any(
+        isinstance(c, str) and c.strip() for c in raw_shades
+    )
+    cool_tier = _best_tier(
+        [
+            _entity_control_tier(hass, tent_cool),
+            _entity_control_tier(hass, room_clim_cool),
+            TIER_ON_OFF if has_shades else TIER_NONE,
+        ]
+    )
+    cool_details: list[DetailSpec] = []
+    if tent_cool:
+        cool_details.append(DetailSpec("tent_ac"))
+    if room_clim_cool:
+        cool_details.append(DetailSpec("room_ac"))
+    if has_shades:
+        cool_details.append(DetailSpec("shading_covers"))
+    return cool_tier, tuple(cool_details)
+
+
 def build_capability_matrix(
     hass: HomeAssistant,
     entry: ConfigEntry[Any],
@@ -432,75 +531,37 @@ def build_capability_matrix(
             circ_details_list.append(DetailSpec("controller_guard"))
     circ_details = tuple(circ_details_list)
 
-    # 4. Dehumidification (tent + Lung Room)
+    # 4-7. Climate actuators (tent + Lung Room)
     tent_dehum = _opt_str(data.get(CONF_DEHUMIDIFIER))
     room_dehum = _opt_str(lung_sub.data.get(CONF_ROOM_DEHUMIDIFIER)) if lung_sub else None
     dehum_tier = _best_tier(
         [_entity_control_tier(hass, tent_dehum), _entity_control_tier(hass, room_dehum)]
     )
 
-    # 5. Humidification (tent + Lung Room)
     tent_hum = _opt_str(data.get(CONF_HUMIDIFIER))
     room_hum = _opt_str(lung_sub.data.get(CONF_ROOM_HUMIDIFIER)) if lung_sub else None
     hum_tier = _best_tier(
         [_entity_control_tier(hass, tent_hum), _entity_control_tier(hass, room_hum)]
     )
 
-    # 6. Cooling (tent + Lung Room climate / shading)
     tent_cool = _opt_str(data.get(CONF_COOLER))
     room_clim = _opt_str(lung_sub.data.get(CONF_ROOM_CLIMATE)) if lung_sub else None
     room_clim_cool = room_clim if _climate_supports_mode(hass, room_clim, "cool") else None
     room_clim_heat = room_clim if _climate_supports_mode(hass, room_clim, "heat") else None
-    raw_shades = lung_sub.data.get(CONF_SHADING_COVERS) if lung_sub else None
-    has_shades = isinstance(raw_shades, (list, tuple)) and any(
-        isinstance(c, str) and c.strip() for c in raw_shades
+    cool_tier, cool_details = _build_cooling_capability(
+        hass,
+        tent_cool=tent_cool,
+        room_clim_cool=room_clim_cool,
+        lung_sub=lung_sub,
     )
-    cool_tier = _best_tier(
-        [
-            _entity_control_tier(hass, tent_cool),
-            _entity_control_tier(hass, room_clim_cool),
-            TIER_ON_OFF if has_shades else TIER_NONE,
-        ]
-    )
-    cool_details: list[DetailSpec] = []
-    if tent_cool:
-        cool_details.append(DetailSpec("tent_ac"))
-    if room_clim_cool:
-        cool_details.append(DetailSpec("room_ac"))
-    if has_shades:
-        cool_details.append(DetailSpec("shading_covers"))
 
-    # 7. Heating (tent + Lung Room climate)
     tent_heat = _opt_str(data.get(CONF_HEATER))
     heat_tier = _best_tier(
         [_entity_control_tier(hass, tent_heat), _entity_control_tier(hass, room_clim_heat)]
     )
 
-    # 8. Irrigation
-    if not irr_subs:
-        irr_tier = TIER_NONE
-        irr_details: tuple[DetailSpec, ...] = ()
-    else:
-        has_vwc = any(
-            str(s.data.get(CONF_IRRIGATION_MODE, "")) == IRRIGATION_MODE_MOISTURE_AUTOPILOT
-            for s in irr_subs
-        )
-        has_ec_ph = any(
-            _opt_str(s.data.get(CONF_EC_SENSOR)) or _opt_str(s.data.get(CONF_PH_SENSOR))
-            for s in irr_subs
-        )
-        irr_tier = TIER_VARIABLE if has_vwc else TIER_ON_OFF
-        irr_details = (
-            DetailSpec(
-                "irrigation_summary_ec_ph" if has_ec_ph else "irrigation_summary",
-                params=(("count", len(irr_subs)),),
-                nested_keys=(
-                    ("mode", "irrigation_mode_vwc" if has_vwc else "irrigation_mode_schedule"),
-                ),
-            ),
-        )
-
-    # 9. Lung Room
+    # 8. Irrigation & 9. Lung Room
+    irr_tier, irr_details = _build_irrigation_capability(irr_subs)
     if lung_sub is None:
         lr_tier = TIER_NONE
         lr_details: tuple[DetailSpec, ...] = ()
@@ -518,13 +579,6 @@ def build_capability_matrix(
         lr_details = (DetailSpec("kwl_linked" if vent_eid else "room_sensors_gm3"),)
 
     # 10. Safety & Auxiliary Sensors
-    sec_details: list[DetailSpec] = []
-    if _opt_str(opts.get(CONF_LEAK_SENSOR)):
-        sec_details.append(DetailSpec("leak_p0"))
-    if _opt_str(opts.get(CONF_TENT_DOOR_SENSOR)):
-        sec_details.append(DetailSpec("door_guard"))
-    if _opt_str(opts.get(CONF_IR_LEAF_TEMP_SENSOR)):
-        sec_details.append(DetailSpec("ir_leaf"))
     tent_power_candidates = [
         eid
         for eid in (
@@ -539,20 +593,9 @@ def build_capability_matrix(
         )
         if eid is not None
     ]
-    if (
-        _opt_str(opts.get(CONF_POWER_SENSOR))
-        or _opt_str(data.get(CONF_EXHAUST_POWER_SENSOR))
-        or _opt_str(opts.get(CONF_HUMIDIFIER_POWER_SENSOR))
-        or _opt_str(opts.get(CONF_DEHUMIDIFIER_POWER_SENSOR))
-        or any(discover_device_power_sensor(hass, eid) is not None for eid in tent_power_candidates)
-    ):
-        sec_details.append(DetailSpec("power_kwh"))
-    if _opt_str(opts.get(CONF_CO2_SENSOR)):
-        sec_details.append(DetailSpec("co2"))
-    if _opt_str(opts.get(CONF_OUTDOOR_WEATHER_ENTITY)):
-        sec_details.append(DetailSpec("outdoor"))
-    if _opt_str(opts.get(CONF_TENT_CAMERA)):
-        sec_details.append(DetailSpec("camera"))
+    sec_details = _build_safety_sensor_details(
+        hass, data, opts, tent_power_candidates=tent_power_candidates
+    )
 
     raw_items = (
         CapabilityItem(
@@ -576,7 +619,7 @@ def build_capability_matrix(
         CapabilityItem(
             "safety_sensors",
             TIER_PASSIVE,
-            tuple(sec_details) if sec_details else (DetailSpec("default_canopy"),),
+            sec_details,
             importance=_resolve_subsystem_importance("safety_sensors", active_phase=active_phase),
         ),
         CapabilityItem(
@@ -606,7 +649,7 @@ def build_capability_matrix(
         CapabilityItem(
             "cooling",
             cool_tier,
-            tuple(cool_details),
+            cool_details,
             importance=_resolve_subsystem_importance("cooling", active_phase=active_phase),
         ),
         CapabilityItem(
@@ -617,6 +660,86 @@ def build_capability_matrix(
         ),
     )
     return tuple(sorted(raw_items, key=lambda item: _IMPORTANCE_ORDER.get(item.importance, 99)))
+
+
+def _collect_climate_recommendations(
+    entry: ConfigEntry[Any],
+    cap_by_key: dict[str, CapabilityItem],
+    *,
+    unmet_demand: UnmetDemandCounters,
+    active_phase: GrowthPhase,
+    observed: float,
+) -> list[HardwareRecommendation]:
+    recs: list[HardwareRecommendation] = []
+    dehum_pct = round((unmet_demand.unmet_dehumidify_hours / observed) * 100.0, 1)
+    hum_pct = round((unmet_demand.unmet_humidify_hours / observed) * 100.0, 1)
+    heat_pct = round((unmet_demand.unmet_heating_hours / observed) * 100.0, 1)
+    cool_pct = round((unmet_demand.unmet_cooling_hours / observed) * 100.0, 1)
+
+    if dehum_pct >= 10.0 and cap_by_key["dehumidification"].tier == TIER_NONE:
+        recs.append(
+            HardwareRecommendation(
+                code="add_dehumidifier",
+                priority="P1",
+                observed_pct=dehum_pct,
+                observed_hours=observed,
+            )
+        )
+    if hum_pct >= 10.0 and cap_by_key["humidification"].tier == TIER_NONE:
+        hum_code = (
+            "add_dome_or_humidifier"
+            if active_phase is GrowthPhase.SEEDLING
+            and not bool(entry.options.get(CONF_PROPAGATION_DOME_USED, False))
+            else "add_humidifier"
+        )
+        recs.append(
+            HardwareRecommendation(
+                code=hum_code,
+                priority="P3",
+                observed_pct=hum_pct,
+                observed_hours=observed,
+            )
+        )
+    if heat_pct >= 10.0 and cap_by_key["heating"].tier == TIER_NONE:
+        recs.append(
+            HardwareRecommendation(
+                code="add_heater",
+                priority="P3",
+                observed_pct=heat_pct,
+                observed_hours=observed,
+            )
+        )
+    if cool_pct >= 8.0:
+        if cap_by_key["light"].tier == TIER_ON_OFF:
+            recs.append(
+                HardwareRecommendation(
+                    code="upgrade_dimmable_light",
+                    priority="P2",
+                    observed_pct=cool_pct,
+                    observed_hours=observed,
+                )
+            )
+        elif cap_by_key["exhaust"].tier in (TIER_NONE, TIER_ON_OFF):
+            recs.append(
+                HardwareRecommendation(
+                    code="upgrade_ec_exhaust",
+                    priority="P2",
+                    observed_pct=cool_pct,
+                    observed_hours=observed,
+                )
+            )
+        elif cap_by_key["cooling"].tier == TIER_NONE:
+            recs.append(
+                HardwareRecommendation(
+                    code="add_cooling_or_shading",
+                    priority="P3",
+                    observed_pct=cool_pct,
+                    observed_hours=observed,
+                )
+            )
+    if cap_by_key["lung_room"].tier == TIER_NONE and max(dehum_pct, hum_pct, cool_pct) >= 10.0:
+        recs.append(HardwareRecommendation(code="add_lung_room_sensors", priority="P3"))
+    return recs
 
 
 def evaluate_setup_advisor(
@@ -641,78 +764,15 @@ def evaluate_setup_advisor(
 
     observed = max(0.0, unmet_demand.observed_hours)
     if observed >= warmup_hours and observed > 0.0:
-        dehum_pct = round((unmet_demand.unmet_dehumidify_hours / observed) * 100.0, 1)
-        hum_pct = round((unmet_demand.unmet_humidify_hours / observed) * 100.0, 1)
-        heat_pct = round((unmet_demand.unmet_heating_hours / observed) * 100.0, 1)
-        cool_pct = round((unmet_demand.unmet_cooling_hours / observed) * 100.0, 1)
-
-        if dehum_pct >= 10.0 and cap_by_key["dehumidification"].tier == TIER_NONE:
-            recs.append(
-                HardwareRecommendation(
-                    code="add_dehumidifier",
-                    priority="P1",
-                    observed_pct=dehum_pct,
-                    observed_hours=observed,
-                )
+        recs.extend(
+            _collect_climate_recommendations(
+                entry,
+                cap_by_key,
+                unmet_demand=unmet_demand,
+                active_phase=active_phase,
+                observed=observed,
             )
-
-        if hum_pct >= 10.0 and cap_by_key["humidification"].tier == TIER_NONE:
-            hum_code = (
-                "add_dome_or_humidifier"
-                if active_phase is GrowthPhase.SEEDLING
-                and not bool(entry.options.get(CONF_PROPAGATION_DOME_USED, False))
-                else "add_humidifier"
-            )
-            recs.append(
-                HardwareRecommendation(
-                    code=hum_code,
-                    priority="P3",
-                    observed_pct=hum_pct,
-                    observed_hours=observed,
-                )
-            )
-
-        if heat_pct >= 10.0 and cap_by_key["heating"].tier == TIER_NONE:
-            recs.append(
-                HardwareRecommendation(
-                    code="add_heater",
-                    priority="P3",
-                    observed_pct=heat_pct,
-                    observed_hours=observed,
-                )
-            )
-
-        if cool_pct >= 8.0:
-            if cap_by_key["light"].tier == TIER_ON_OFF:
-                recs.append(
-                    HardwareRecommendation(
-                        code="upgrade_dimmable_light",
-                        priority="P2",
-                        observed_pct=cool_pct,
-                        observed_hours=observed,
-                    )
-                )
-            elif cap_by_key["exhaust"].tier in (TIER_NONE, TIER_ON_OFF):
-                recs.append(
-                    HardwareRecommendation(
-                        code="upgrade_ec_exhaust",
-                        priority="P2",
-                        observed_pct=cool_pct,
-                        observed_hours=observed,
-                    )
-                )
-            elif cap_by_key["cooling"].tier == TIER_NONE:
-                recs.append(
-                    HardwareRecommendation(
-                        code="add_cooling_or_shading",
-                        priority="P3",
-                        observed_pct=cool_pct,
-                        observed_hours=observed,
-                    )
-                )
-
-        if cap_by_key["lung_room"].tier == TIER_NONE and max(dehum_pct, hum_pct, cool_pct) >= 10.0:
-            recs.append(HardwareRecommendation(code="add_lung_room_sensors", priority="P3"))
+        )
 
     rec_by_subsystem: dict[str, HardwareRecommendation] = {}
     for rec in recs:

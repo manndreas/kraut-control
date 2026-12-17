@@ -204,193 +204,214 @@ async def async_build_growbox_export(
     }
 
 
+def _format_climate_metric_triplet(item: dict[str, Any]) -> str | None:
+    metrics: list[str] = []
+    if item.get("canopy_temp_c") is not None:
+        metrics.append(f"{item['canopy_temp_c']} °C")
+    if item.get("canopy_rh_pct") is not None:
+        metrics.append(f"{item['canopy_rh_pct']}% RH")
+    if item.get("leaf_vpd_kpa") is not None:
+        metrics.append(f"{item['leaf_vpd_kpa']} kPa VPD")
+    return " / ".join(metrics) if metrics else None
+
+
+def _append_run_summary_table(lines: list[str], run: dict[str, Any]) -> None:
+    lines.extend(["| Metric | Value |", "| --- | --- |"])
+    if run.get("cultivar"):
+        lines.append(f"| Cultivar | {_md_table_cell(run['cultivar'])} |")
+    if run.get("breeder"):
+        lines.append(f"| Breeder | {_md_table_cell(run['breeder'])} |")
+    if run.get("genetics_type"):
+        lines.append(f"| Genetics | `{run['genetics_type']}` |")
+    if run.get("plant_count") is not None:
+        lines.append(f"| Plants | {run['plant_count']} |")
+    if run.get("substrate_note"):
+        lines.append(f"| Substrate | {_md_table_cell(run['substrate_note'])} |")
+    lines.append(f"| Started | `{run.get('started_at') or 'n/a'}` |")
+    lines.append(f"| Finished | `{run.get('finished_at') or 'active'}` |")
+    lines.append(f"| Total days | {run.get('total_days', 0)} |")
+    lines.append(f"| Flower days | {run.get('flower_days', 0)} |")
+    if run.get("drying_days") is not None:
+        dry_kwh = run.get("drying_energy_kwh")
+        dry_extra = f" ({dry_kwh} kWh)" if dry_kwh is not None else ""
+        lines.append(f"| Drying | {run['drying_days']} days{dry_extra} |")
+    if run.get("total_energy_kwh") is not None:
+        lines.append(f"| Energy | {run['total_energy_kwh']} kWh |")
+    if run.get("estimated_cost") is not None:
+        curr = run.get("currency") or ""
+        lines.append(f"| Estimated cost | {run['estimated_cost']} {curr}".rstrip() + " |")
+    if run.get("dry_yield_grams") is not None:
+        g_kwh = run.get("yield_grams_per_kwh")
+        eff_extra = f" ({g_kwh} g/kWh)" if g_kwh is not None else ""
+        lines.append(f"| Dry yield | {run['dry_yield_grams']} g{eff_extra} |")
+    if run.get("average_stability_score") is not None:
+        lines.append(f"| Stability score | {run['average_stability_score']}% |")
+    lines.append("")
+
+
+def _append_run_phases_and_stats(lines: list[str], run: dict[str, Any]) -> None:
+    phases = run.get("phase_history") or []
+    if phases:
+        lines.extend(
+            [
+                "#### Phase Timeline",
+                "",
+                "| Phase | Started | Ended | Days | Recipe |",
+                "| --- | --- | --- | --- | --- |",
+            ]
+        )
+        for ph in phases:
+            recipe_cell = _md_table_cell(ph.get("custom_recipe_name"))
+            lines.append(
+                f"| `{ph['phase']}` | `{ph.get('started_at') or ''}` | "
+                f"`{ph.get('ended_at') or 'active'}` | "
+                f"{ph.get('duration_days') if ph.get('duration_days') is not None else ''} | "
+                f"{recipe_cell} |"
+            )
+        lines.append("")
+
+    stats = run.get("statistics") or {}
+    if stats:
+        lines.extend(
+            [
+                "#### Climate & Telemetry Statistics (HA Long-Term Statistics)",
+                "",
+                "| Metric | Min | Mean | Max | Unit | Days |",
+                "| --- | --- | --- | --- | --- | --- |",
+            ]
+        )
+        for metric_key, summary in stats.items():
+            lines.append(
+                f"| `{metric_key}` | {_fmt_opt(summary.get('min'))} | "
+                f"{_fmt_opt(summary.get('mean'))} | {_fmt_opt(summary.get('max'))} | "
+                f"{summary.get('unit') or ''} | {summary.get('samples', 0)} |"
+            )
+        lines.append("")
+
+
+def _append_run_journal_and_media(
+    lines: list[str],
+    run: dict[str, Any],
+    *,
+    photo_path_map: dict[str, str] | None,
+) -> None:
+    def _map_media(rel_path: str) -> str:
+        if photo_path_map and rel_path in photo_path_map:
+            return photo_path_map[rel_path]
+        return rel_path
+
+    if run.get("notes"):
+        lines.extend(["#### Notes", "", str(run["notes"]), ""])
+
+    journal = run.get("journal") or []
+    if journal:
+        lines.extend([f"#### Grow Journal ({len(journal)})", ""])
+        for j_item in journal:
+            meta_parts = [
+                f"Day {j_item.get('run_day', 1)}",
+                f"`{j_item.get('phase', '')}` (day {j_item.get('phase_day', 1)})",
+                f"`{j_item.get('category', 'note')}`",
+            ]
+            if metric_str := _format_climate_metric_triplet(j_item):
+                meta_parts.append(metric_str)
+            ts_short = str(j_item.get("timestamp_utc") or "")[:16].replace("T", " ")
+            prefix = f"`{ts_short}` · " if ts_short else ""
+            text_line = " ".join(str(j_item.get("text") or "").splitlines()).strip()
+            photo_suffix = (
+                f" ([photo](./{_map_media(str(j_item['snapshot_path']))}))"
+                if j_item.get("snapshot_path")
+                else ""
+            )
+            lines.append(f"- {prefix}**{' · '.join(meta_parts)}:** {text_line}{photo_suffix}")
+        lines.append("")
+
+    if run.get("timelapse_path"):
+        lines.extend(
+            [
+                "#### Timelapse",
+                "",
+                f"![Timelapse — {run['run_id']}](./{_map_media(str(run['timelapse_path']))})",
+                "",
+            ]
+        )
+
+    snaps = run.get("snapshots") or []
+    if snaps:
+        lines.extend([f"#### Grow Photos ({len(snaps)})", ""])
+        for snap in snaps:
+            caption_parts = [
+                f"Day {snap.get('run_day', 1)}",
+                f"{snap.get('phase', '')} (day {snap.get('phase_day', 1)})",
+            ]
+            if metric_str := _format_climate_metric_triplet(snap):
+                caption_parts.append(metric_str)
+            caption = " · ".join(caption_parts)
+            lines.append(f"![{caption}](./{_map_media(str(snap['file_path']))})")
+            lines.append("")
+
+
+def _append_setup_advisor_markdown(lines: list[str], advisor: dict[str, Any]) -> None:
+    lines.extend(
+        [
+            "### Setup Capabilities & Hardware Recommendations",
+            "",
+            "| Subsystem | Control Tier | Details |",
+            "| --- | --- | --- |",
+        ]
+    )
+    for cap in advisor.get("capabilities", ()):
+        lines.append(
+            f"| **{cap.get('label', '')}** | `{cap.get('tier_label', '')}` | "
+            f"{cap.get('detail', '')} |"
+        )
+    lines.append("")
+    recs = advisor.get("recommendations") or []
+    if recs:
+        lines.extend(["#### Recommendations for Next Run", ""])
+        for rec in recs:
+            lines.append(
+                f"- **[{rec.get('priority', 'P3')}] {rec.get('title', '')}:** "
+                f"{rec.get('reason', '')}"
+            )
+        lines.append("")
+    elif advisor.get("warmup_complete"):
+        lines.append(
+            f"**Your current setup covers your room environment well "
+            f"({advisor.get('observed_hours', 0)} h observed) — no hardware upgrade needed ✓**"
+        )
+        lines.append("")
+
+
 def format_export_markdown(
     growbox_exports: list[dict[str, Any]],
     *,
     photo_path_map: dict[str, str] | None = None,
 ) -> str:
     """Render one or more growbox run exports as a human-readable Markdown report."""
-
-    def _map_media(rel_path: str) -> str:
-        if photo_path_map and rel_path in photo_path_map:
-            return photo_path_map[rel_path]
-        return rel_path
-
     lines: list[str] = ["# KrautControl Grow Run Report", ""]
     for gb_export in growbox_exports:
         gb = gb_export["growbox"]
-        lines.append(f"## {gb['name']}")
-        lines.append("")
-        lines.append(
-            f"- **Exported at:** `{gb_export['exported_at']}`"
-            f" | **Genetics:** `{gb['genetics_type']}`"
-            f" | **Active phase:** `{gb['active_phase']}`"
+        lines.extend(
+            [
+                f"## {gb['name']}",
+                "",
+                f"- **Exported at:** `{gb_export['exported_at']}`"
+                f" | **Genetics:** `{gb['genetics_type']}`"
+                f" | **Active phase:** `{gb['active_phase']}`",
+                "",
+            ]
         )
-        lines.append("")
 
         for run in gb_export.get("runs", ()):
             title_suffix = f" — {run['run_name']}" if run.get("run_name") else ""
-            lines.append(f"### {run['run_id']}{title_suffix} ({run['status']})")
-            lines.append("")
-            lines.append("| Metric | Value |")
-            lines.append("| --- | --- |")
-            if run.get("cultivar"):
-                lines.append(f"| Cultivar | {_md_table_cell(run['cultivar'])} |")
-            if run.get("breeder"):
-                lines.append(f"| Breeder | {_md_table_cell(run['breeder'])} |")
-            if run.get("genetics_type"):
-                lines.append(f"| Genetics | `{run['genetics_type']}` |")
-            if run.get("plant_count") is not None:
-                lines.append(f"| Plants | {run['plant_count']} |")
-            if run.get("substrate_note"):
-                lines.append(f"| Substrate | {_md_table_cell(run['substrate_note'])} |")
-            lines.append(f"| Started | `{run.get('started_at') or 'n/a'}` |")
-            lines.append(f"| Finished | `{run.get('finished_at') or 'active'}` |")
-            lines.append(f"| Total days | {run.get('total_days', 0)} |")
-            lines.append(f"| Flower days | {run.get('flower_days', 0)} |")
-            if run.get("drying_days") is not None:
-                dry_kwh = run.get("drying_energy_kwh")
-                dry_extra = f" ({dry_kwh} kWh)" if dry_kwh is not None else ""
-                lines.append(f"| Drying | {run['drying_days']} days{dry_extra} |")
-            if run.get("total_energy_kwh") is not None:
-                lines.append(f"| Energy | {run['total_energy_kwh']} kWh |")
-            if run.get("estimated_cost") is not None:
-                curr = run.get("currency") or ""
-                lines.append(f"| Estimated cost | {run['estimated_cost']} {curr}".rstrip() + " |")
-            if run.get("dry_yield_grams") is not None:
-                g_kwh = run.get("yield_grams_per_kwh")
-                eff_extra = f" ({g_kwh} g/kWh)" if g_kwh is not None else ""
-                lines.append(f"| Dry yield | {run['dry_yield_grams']} g{eff_extra} |")
-            if run.get("average_stability_score") is not None:
-                lines.append(f"| Stability score | {run['average_stability_score']}% |")
-            lines.append("")
-
-            phases = run.get("phase_history") or []
-            if phases:
-                lines.append("#### Phase Timeline")
-                lines.append("")
-                lines.append("| Phase | Started | Ended | Days | Recipe |")
-                lines.append("| --- | --- | --- | --- | --- |")
-                for ph in phases:
-                    recipe_cell = _md_table_cell(ph.get("custom_recipe_name"))
-                    lines.append(
-                        f"| `{ph['phase']}` | `{ph.get('started_at') or ''}` | "
-                        f"`{ph.get('ended_at') or 'active'}` | "
-                        f"{ph.get('duration_days') if ph.get('duration_days') is not None else ''} | "
-                        f"{recipe_cell} |"
-                    )
-                lines.append("")
-
-            stats = run.get("statistics") or {}
-            if stats:
-                lines.append("#### Climate & Telemetry Statistics (HA Long-Term Statistics)")
-                lines.append("")
-                lines.append("| Metric | Min | Mean | Max | Unit | Days |")
-                lines.append("| --- | --- | --- | --- | --- | --- |")
-                for metric_key, summary in stats.items():
-                    lines.append(
-                        f"| `{metric_key}` | {_fmt_opt(summary.get('min'))} | "
-                        f"{_fmt_opt(summary.get('mean'))} | {_fmt_opt(summary.get('max'))} | "
-                        f"{summary.get('unit') or ''} | {summary.get('samples', 0)} |"
-                    )
-                lines.append("")
-
-            if run.get("notes"):
-                lines.append("#### Notes")
-                lines.append("")
-                lines.append(str(run["notes"]))
-                lines.append("")
-
-            journal = run.get("journal") or []
-            if journal:
-                lines.append(f"#### Grow Journal ({len(journal)})")
-                lines.append("")
-                for j_item in journal:
-                    meta_parts = [
-                        f"Day {j_item.get('run_day', 1)}",
-                        f"`{j_item.get('phase', '')}` (day {j_item.get('phase_day', 1)})",
-                        f"`{j_item.get('category', 'note')}`",
-                    ]
-                    j_metrics: list[str] = []
-                    if j_item.get("canopy_temp_c") is not None:
-                        j_metrics.append(f"{j_item['canopy_temp_c']} °C")
-                    if j_item.get("canopy_rh_pct") is not None:
-                        j_metrics.append(f"{j_item['canopy_rh_pct']}% RH")
-                    if j_item.get("leaf_vpd_kpa") is not None:
-                        j_metrics.append(f"{j_item['leaf_vpd_kpa']} kPa VPD")
-                    if j_metrics:
-                        meta_parts.append(" / ".join(j_metrics))
-                    ts_short = str(j_item.get("timestamp_utc") or "")[:16].replace("T", " ")
-                    prefix = f"`{ts_short}` · " if ts_short else ""
-                    text_line = " ".join(str(j_item.get("text") or "").splitlines()).strip()
-                    photo_suffix = (
-                        f" ([photo](./{_map_media(str(j_item['snapshot_path']))}))"
-                        if j_item.get("snapshot_path")
-                        else ""
-                    )
-                    lines.append(
-                        f"- {prefix}**{' · '.join(meta_parts)}:** {text_line}{photo_suffix}"
-                    )
-                lines.append("")
-
-            if run.get("timelapse_path"):
-                lines.append("#### Timelapse")
-                lines.append("")
-                lines.append(
-                    f"![Timelapse — {run['run_id']}](./{_map_media(str(run['timelapse_path']))})"
-                )
-                lines.append("")
-
-            snaps = run.get("snapshots") or []
-            if snaps:
-                lines.append(f"#### Grow Photos ({len(snaps)})")
-                lines.append("")
-                for snap in snaps:
-                    caption_parts = [
-                        f"Day {snap.get('run_day', 1)}",
-                        f"{snap.get('phase', '')} (day {snap.get('phase_day', 1)})",
-                    ]
-                    metrics: list[str] = []
-                    if snap.get("canopy_temp_c") is not None:
-                        metrics.append(f"{snap['canopy_temp_c']} °C")
-                    if snap.get("canopy_rh_pct") is not None:
-                        metrics.append(f"{snap['canopy_rh_pct']}% RH")
-                    if snap.get("leaf_vpd_kpa") is not None:
-                        metrics.append(f"{snap['leaf_vpd_kpa']} kPa VPD")
-                    if metrics:
-                        caption_parts.append(" / ".join(metrics))
-                    caption = " · ".join(caption_parts)
-                    lines.append(f"![{caption}](./{_map_media(str(snap['file_path']))})")
-                    lines.append("")
+            lines.extend([f"### {run['run_id']}{title_suffix} ({run['status']})", ""])
+            _append_run_summary_table(lines, run)
+            _append_run_phases_and_stats(lines, run)
+            _append_run_journal_and_media(lines, run, photo_path_map=photo_path_map)
 
         advisor = gb_export.get("setup_advisor")
         if isinstance(advisor, dict):
-            lines.append("### Setup Capabilities & Hardware Recommendations")
-            lines.append("")
-            lines.append("| Subsystem | Control Tier | Details |")
-            lines.append("| --- | --- | --- |")
-            for cap in advisor.get("capabilities", ()):
-                lines.append(
-                    f"| **{cap.get('label', '')}** | `{cap.get('tier_label', '')}` | "
-                    f"{cap.get('detail', '')} |"
-                )
-            lines.append("")
-            recs = advisor.get("recommendations") or []
-            if recs:
-                lines.append("#### Recommendations for Next Run")
-                lines.append("")
-                for rec in recs:
-                    lines.append(
-                        f"- **[{rec.get('priority', 'P3')}] {rec.get('title', '')}:** "
-                        f"{rec.get('reason', '')}"
-                    )
-                lines.append("")
-            elif advisor.get("warmup_complete"):
-                lines.append(
-                    f"**Your current setup covers your room environment well "
-                    f"({advisor.get('observed_hours', 0)} h observed) — no hardware upgrade needed ✓**"
-                )
-                lines.append("")
+            _append_setup_advisor_markdown(lines, advisor)
 
     return "\n".join(lines).rstrip() + "\n"
 

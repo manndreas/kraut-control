@@ -46,6 +46,70 @@ def _resolve_cycle_slot_date(
     return local_date
 
 
+def _select_24h_snapshot_slot(
+    *,
+    snapshots_per_day: int,
+    local_time: time,
+    local_date: str,
+    captured: set[str],
+) -> str | None:
+    cur_m = time_to_minutes(local_time)
+    if snapshots_per_day == 1:
+        key = f"{local_date}:solar_noon"
+        return key if cur_m >= 720.0 and key not in captured else None
+    if snapshots_per_day >= 4:
+        windows_24: tuple[tuple[str, float, float], ...] = (
+            ("slot_1", 0.0, 360.0),
+            ("slot_2", 360.0, 720.0),
+            ("slot_3", 720.0, 1080.0),
+            ("slot_4", 1080.0, 1440.0),
+        )
+        for name, start_m, end_m in windows_24:
+            key = f"{local_date}:{name}"
+            if start_m <= cur_m < end_m and key not in captured:
+                return key
+        return None
+    morning_key = f"{local_date}:morning"
+    afternoon_key = f"{local_date}:afternoon"
+    if 540.0 <= cur_m < 1080.0 and morning_key not in captured:
+        return morning_key
+    if cur_m >= 1080.0 and afternoon_key not in captured:
+        return afternoon_key
+    return None
+
+
+def _select_four_slot_photoperiod_key(
+    *,
+    slot_date: str,
+    elapsed_m: float,
+    total_on_m: float,
+    margin_end_m: float,
+    sunrise_ramp_minutes: float,
+    captured: set[str],
+) -> str | None:
+    first_start = max(
+        min(max(0.0, sunrise_ramp_minutes), total_on_m * 0.2),
+        total_on_m * 0.12,
+    )
+    end_anchor = max(first_start + 30.0, min(total_on_m - margin_end_m, total_on_m * 0.88))
+    step = max(10.0, (end_anchor - first_start) / 3.0)
+    s2 = first_start + step
+    s3 = first_start + 2.0 * step
+    s4 = end_anchor
+    windows_photo: tuple[tuple[str, float, float | None], ...] = (
+        ("slot_1", first_start, s2),
+        ("slot_2", s2, s3),
+        ("slot_3", s3, s4),
+        ("slot_4", s4, None),
+    )
+    for name, start_m, opt_end_m in windows_photo:
+        key = f"{slot_date}:{name}"
+        in_window = elapsed_m >= start_m and (opt_end_m is None or elapsed_m < opt_end_m)
+        if in_window and key not in captured:
+            return key
+    return None
+
+
 def select_due_snapshot_slot(
     *,
     snapshots_per_day: int,
@@ -59,36 +123,17 @@ def select_due_snapshot_slot(
     local_dt: datetime | None = None,
 ) -> str | None:
     """Return a due ``YYYY-MM-DD:<slot>`` key during lights-on, or ``None`` if none is due."""
-    if snapshots_per_day <= 0 or active_phase is GrowthPhase.CURING:
-        return None
-    if not photoperiod.is_lights_on:
+    if snapshots_per_day <= 0 or active_phase is GrowthPhase.CURING or not photoperiod.is_lights_on:
         return None
 
     captured = set(captured_slot_keys)
     if hours_on >= 24.0:
-        cur_m = time_to_minutes(local_time)
-        if snapshots_per_day == 1:
-            key = f"{local_date}:solar_noon"
-            return key if cur_m >= 720.0 and key not in captured else None
-        if snapshots_per_day >= 4:
-            windows_24: tuple[tuple[str, float, float], ...] = (
-                ("slot_1", 0.0, 360.0),
-                ("slot_2", 360.0, 720.0),
-                ("slot_3", 720.0, 1080.0),
-                ("slot_4", 1080.0, 1440.0),
-            )
-            for name, start_m, end_m in windows_24:
-                key = f"{local_date}:{name}"
-                if start_m <= cur_m < end_m and key not in captured:
-                    return key
-            return None
-        morning_key = f"{local_date}:morning"
-        afternoon_key = f"{local_date}:afternoon"
-        if 540.0 <= cur_m < 1080.0 and morning_key not in captured:
-            return morning_key
-        if cur_m >= 1080.0 and afternoon_key not in captured:
-            return afternoon_key
-        return None
+        return _select_24h_snapshot_slot(
+            snapshots_per_day=snapshots_per_day,
+            local_time=local_time,
+            local_date=local_date,
+            captured=captured,
+        )
 
     total_on_m = photoperiod.minutes_into_period + photoperiod.minutes_until_transition
     if total_on_m <= 0.0:
@@ -109,27 +154,14 @@ def select_due_snapshot_slot(
         return key if elapsed_m >= total_on_m * 0.5 and key not in captured else None
 
     if snapshots_per_day >= 4:
-        first_start = max(
-            min(max(0.0, sunrise_ramp_minutes), total_on_m * 0.2),
-            total_on_m * 0.12,
+        return _select_four_slot_photoperiod_key(
+            slot_date=slot_date,
+            elapsed_m=elapsed_m,
+            total_on_m=total_on_m,
+            margin_end_m=margin_end_m,
+            sunrise_ramp_minutes=sunrise_ramp_minutes,
+            captured=captured,
         )
-        end_anchor = max(first_start + 30.0, min(total_on_m - margin_end_m, total_on_m * 0.88))
-        step = max(10.0, (end_anchor - first_start) / 3.0)
-        s2 = first_start + step
-        s3 = first_start + 2.0 * step
-        s4 = end_anchor
-        windows_photo: tuple[tuple[str, float, float | None], ...] = (
-            ("slot_1", first_start, s2),
-            ("slot_2", s2, s3),
-            ("slot_3", s3, s4),
-            ("slot_4", s4, None),
-        )
-        for name, start_m, opt_end_m in windows_photo:
-            key = f"{slot_date}:{name}"
-            in_window = elapsed_m >= start_m and (opt_end_m is None or elapsed_m < opt_end_m)
-            if in_window and key not in captured:
-                return key
-        return None
 
     morning_start = max(min(max(0.0, sunrise_ramp_minutes), total_on_m * 0.25), total_on_m * 0.15)
     afternoon_start = max(morning_start + 30.0, total_on_m * 0.72)

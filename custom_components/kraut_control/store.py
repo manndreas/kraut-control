@@ -325,138 +325,18 @@ class StoredGrowboxState:
 
         phase = _parse_enum(GrowthPhase, raw.get("active_phase"), default_phase)
         mode = _parse_enum(OperatingMode, raw.get("operating_mode"), default_mode)
-
-        raw_irrig = raw.get("daily_irrigation_seconds")
-        irrig_pairs: tuple[tuple[str, float], ...] = ()
-        if isinstance(raw_irrig, dict):
-            irrig_pairs = tuple(
-                (str(k), max(0.0, float(v)))
-                for k, v in sorted(raw_irrig.items())
-                if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-            )
-
-        raw_ppfd_dim = _optional_float(raw.get("ppfd_target_dim_pct"))
-        ppfd_dim = min(100.0, max(1.0, raw_ppfd_dim)) if raw_ppfd_dim is not None else None
-
-        raw_unmet = raw.get("unmet_demand")
-        unmet = (
-            UnmetDemandCounters(
-                observed_hours=_non_negative_float(raw_unmet.get("observed_hours")),
-                unmet_dehumidify_hours=_non_negative_float(raw_unmet.get("unmet_dehumidify_hours")),
-                unmet_humidify_hours=_non_negative_float(raw_unmet.get("unmet_humidify_hours")),
-                unmet_heating_hours=_non_negative_float(raw_unmet.get("unmet_heating_hours")),
-                unmet_cooling_hours=_non_negative_float(raw_unmet.get("unmet_cooling_hours")),
-            )
-            if isinstance(raw_unmet, dict)
-            else UnmetDemandCounters()
+        counters = _parse_persistent_counters(raw)
+        run_history, last_run, phase_history, current_snapshots, current_journal = (
+            _parse_run_collections(raw)
         )
-
-        counters = PersistentCounters(
-            run_started_at=_iso_to_dt(raw.get("run_started_at")),
-            phase_started_at=_iso_to_dt(raw.get("phase_started_at")),
-            accumulated_dli_mol_m2_d=_non_negative_float(raw.get("accumulated_dli_mol_m2_d")),
-            daily_irrigation_seconds=irrig_pairs,
-            carbon_filter_wear_hours=_non_negative_float(raw.get("carbon_filter_wear_hours")),
-            energy_kwh_current_run=_non_negative_float(raw.get("energy_kwh_current_run")),
-            lifetime_energy_kwh=_non_negative_float(raw.get("lifetime_energy_kwh")),
-            pi_integral_error=_signed_float(raw.get("pi_integral_error")),
-            drying_equilibrium_hours=_non_negative_float(raw.get("drying_equilibrium_hours")),
-            last_door_open_utc=_iso_to_dt(raw.get("last_door_open_utc")),
-            last_tick_utc=_iso_to_dt(raw.get("last_tick_utc")),
-            stability_score_ema=_bounded_float(raw.get("stability_score_ema"), 100.0, 0.0, 100.0),
-            run_stability_sum_hours=_non_negative_float(raw.get("run_stability_sum_hours")),
-            run_stability_hours=_non_negative_float(raw.get("run_stability_hours")),
-            ppfd_target_dim_pct=ppfd_dim,
-            thermal_shutoff_latched=bool(raw.get("thermal_shutoff_latched", False)),
-            unmet_demand=unmet,
-        )
-
-        run_history: list[LastRunSummary] = []
-        raw_history = raw.get("run_history")
-        if isinstance(raw_history, list):
-            for idx, item in enumerate(raw_history, start=1):
-                parsed = _run_summary_from_dict(item, fallback_number=idx)
-                if parsed is not None:
-                    run_history.append(parsed)
-            if len(run_history) > MAX_RUN_HISTORY:
-                run_history = run_history[-MAX_RUN_HISTORY:]
-
-        last_run = _run_summary_from_dict(raw.get("last_run_summary"), fallback_number=1)
-        if not run_history and last_run is not None:
-            run_history = [last_run]
-        elif run_history and last_run is None:
-            last_run = run_history[-1]
-
-        phase_history: list[PhaseRecord] = []
-        raw_phases = raw.get("current_run_phase_history")
-        if isinstance(raw_phases, list):
-            for item in raw_phases:
-                rec = _phase_record_from_dict(item)
-                if rec is not None:
-                    phase_history.append(rec)
-
-        current_snapshots: list[RunSnapshotRecord] = []
-        raw_snapshots = raw.get("current_run_snapshots")
-        if isinstance(raw_snapshots, list):
-            for item in raw_snapshots:
-                snap = _snapshot_record_from_dict(item)
-                if snap is not None:
-                    current_snapshots.append(snap)
-            if len(current_snapshots) > MAX_SNAPSHOTS_PER_RUN:
-                current_snapshots = current_snapshots[-MAX_SNAPSHOTS_PER_RUN:]
-
-        current_journal: list[RunJournalEntry] = []
-        raw_journal = raw.get("current_run_journal")
-        if isinstance(raw_journal, list):
-            for idx, item in enumerate(raw_journal, start=1):
-                j_entry = _journal_entry_from_dict(item, fallback_idx=idx)
-                if j_entry is not None:
-                    current_journal.append(j_entry)
-            if len(current_journal) > MAX_JOURNAL_ENTRIES_PER_RUN:
-                current_journal = current_journal[-MAX_JOURNAL_ENTRIES_PER_RUN:]
-
-        default_counter = max((r.run_number for r in run_history), default=0) + 1
-        raw_counter = raw.get("run_counter")
-        run_counter = (
-            max(1, int(raw_counter))
-            if isinstance(raw_counter, (int, float))
-            and not isinstance(raw_counter, bool)
-            and math.isfinite(raw_counter)
-            else max(1, default_counter if run_history else 1)
-        )
+        run_counter = _parse_run_counter(raw.get("run_counter"), run_history)
 
         raw_date = raw.get("daily_budget_date")
         budget_date = raw_date if isinstance(raw_date, str) and raw_date else None
         raw_recipe = raw.get("custom_recipe_subentry_id")
         recipe_id = raw_recipe if isinstance(raw_recipe, str) and raw_recipe else None
 
-        zones_map: dict[str, IrrigationZonePersistentState] = {}
-        raw_zones = raw.get("irrigation_zones")
-        if isinstance(raw_zones, dict):
-            for z_id, z_payload in raw_zones.items():
-                if isinstance(z_payload, dict):
-                    zones_map[str(z_id)] = _zone_state_from_dict(z_payload)
-
-        holds_map: dict[str, datetime] = {}
-        raw_holds = raw.get("manual_holds")
-        if isinstance(raw_holds, dict):
-            for act_id, raw_until in raw_holds.items():
-                parsed_until = _iso_to_dt(raw_until)
-                if isinstance(act_id, str) and act_id and parsed_until is not None:
-                    holds_map[act_id] = parsed_until
-
-        excluded_map: dict[str, datetime | None] = {}
-        raw_excluded = raw.get("excluded_actuators")
-        if isinstance(raw_excluded, dict):
-            for act_id, raw_until in raw_excluded.items():
-                if not isinstance(act_id, str) or not act_id:
-                    continue
-                if raw_until is None:
-                    excluded_map[act_id] = None
-                else:
-                    parsed_excl = _iso_to_dt(raw_until)
-                    if parsed_excl is not None:
-                        excluded_map[act_id] = parsed_excl
+        zones_map, holds_map, excluded_map = _parse_runtime_maps(raw)
 
         raw_run_name = _optional_str(raw.get("current_run_name"))
         parsed_meta = _run_metadata_from_dict(raw.get("current_run_metadata"))
@@ -911,3 +791,150 @@ def _zone_state_from_dict(raw: dict[str, Any]) -> IrrigationZonePersistentState:
         locked_status=locked,
         manual_pulse_requested=bool(raw.get("manual_pulse_requested", False)),
     )
+
+
+def _parse_persistent_counters(raw: dict[str, Any]) -> PersistentCounters:
+    raw_irrig = raw.get("daily_irrigation_seconds")
+    irrig_pairs: tuple[tuple[str, float], ...] = ()
+    if isinstance(raw_irrig, dict):
+        irrig_pairs = tuple(
+            (str(k), max(0.0, float(v)))
+            for k, v in sorted(raw_irrig.items())
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+        )
+
+    raw_ppfd_dim = _optional_float(raw.get("ppfd_target_dim_pct"))
+    ppfd_dim = min(100.0, max(1.0, raw_ppfd_dim)) if raw_ppfd_dim is not None else None
+
+    raw_unmet = raw.get("unmet_demand")
+    unmet = (
+        UnmetDemandCounters(
+            observed_hours=_non_negative_float(raw_unmet.get("observed_hours")),
+            unmet_dehumidify_hours=_non_negative_float(raw_unmet.get("unmet_dehumidify_hours")),
+            unmet_humidify_hours=_non_negative_float(raw_unmet.get("unmet_humidify_hours")),
+            unmet_heating_hours=_non_negative_float(raw_unmet.get("unmet_heating_hours")),
+            unmet_cooling_hours=_non_negative_float(raw_unmet.get("unmet_cooling_hours")),
+        )
+        if isinstance(raw_unmet, dict)
+        else UnmetDemandCounters()
+    )
+
+    return PersistentCounters(
+        run_started_at=_iso_to_dt(raw.get("run_started_at")),
+        phase_started_at=_iso_to_dt(raw.get("phase_started_at")),
+        accumulated_dli_mol_m2_d=_non_negative_float(raw.get("accumulated_dli_mol_m2_d")),
+        daily_irrigation_seconds=irrig_pairs,
+        carbon_filter_wear_hours=_non_negative_float(raw.get("carbon_filter_wear_hours")),
+        energy_kwh_current_run=_non_negative_float(raw.get("energy_kwh_current_run")),
+        lifetime_energy_kwh=_non_negative_float(raw.get("lifetime_energy_kwh")),
+        pi_integral_error=_signed_float(raw.get("pi_integral_error")),
+        drying_equilibrium_hours=_non_negative_float(raw.get("drying_equilibrium_hours")),
+        last_door_open_utc=_iso_to_dt(raw.get("last_door_open_utc")),
+        last_tick_utc=_iso_to_dt(raw.get("last_tick_utc")),
+        stability_score_ema=_bounded_float(raw.get("stability_score_ema"), 100.0, 0.0, 100.0),
+        run_stability_sum_hours=_non_negative_float(raw.get("run_stability_sum_hours")),
+        run_stability_hours=_non_negative_float(raw.get("run_stability_hours")),
+        ppfd_target_dim_pct=ppfd_dim,
+        thermal_shutoff_latched=bool(raw.get("thermal_shutoff_latched", False)),
+        unmet_demand=unmet,
+    )
+
+
+def _parse_run_collections(
+    raw: dict[str, Any],
+) -> tuple[
+    list[LastRunSummary],
+    LastRunSummary | None,
+    list[PhaseRecord],
+    list[RunSnapshotRecord],
+    list[RunJournalEntry],
+]:
+    run_history: list[LastRunSummary] = []
+    raw_history = raw.get("run_history")
+    if isinstance(raw_history, list):
+        for idx, item in enumerate(raw_history, start=1):
+            if (parsed := _run_summary_from_dict(item, fallback_number=idx)) is not None:
+                run_history.append(parsed)
+        if len(run_history) > MAX_RUN_HISTORY:
+            run_history = run_history[-MAX_RUN_HISTORY:]
+
+    last_run = _run_summary_from_dict(raw.get("last_run_summary"), fallback_number=1)
+    if not run_history and last_run is not None:
+        run_history = [last_run]
+    elif run_history and last_run is None:
+        last_run = run_history[-1]
+
+    raw_phases = raw.get("current_run_phase_history")
+    phase_history = (
+        [rec for item in raw_phases if (rec := _phase_record_from_dict(item)) is not None]
+        if isinstance(raw_phases, list)
+        else []
+    )
+
+    raw_snapshots = raw.get("current_run_snapshots")
+    current_snapshots = (
+        [snap for item in raw_snapshots if (snap := _snapshot_record_from_dict(item)) is not None]
+        if isinstance(raw_snapshots, list)
+        else []
+    )
+    if len(current_snapshots) > MAX_SNAPSHOTS_PER_RUN:
+        current_snapshots = current_snapshots[-MAX_SNAPSHOTS_PER_RUN:]
+
+    raw_journal = raw.get("current_run_journal")
+    current_journal = (
+        [
+            j_entry
+            for idx, item in enumerate(raw_journal, start=1)
+            if (j_entry := _journal_entry_from_dict(item, fallback_idx=idx)) is not None
+        ]
+        if isinstance(raw_journal, list)
+        else []
+    )
+    if len(current_journal) > MAX_JOURNAL_ENTRIES_PER_RUN:
+        current_journal = current_journal[-MAX_JOURNAL_ENTRIES_PER_RUN:]
+
+    return run_history, last_run, phase_history, current_snapshots, current_journal
+
+
+def _parse_run_counter(raw_counter: Any, run_history: list[LastRunSummary]) -> int:
+    default_counter = max((r.run_number for r in run_history), default=0) + 1
+    if (
+        isinstance(raw_counter, (int, float))
+        and not isinstance(raw_counter, bool)
+        and math.isfinite(raw_counter)
+    ):
+        return max(1, int(raw_counter))
+    return max(1, default_counter if run_history else 1)
+
+
+def _parse_runtime_maps(
+    raw: dict[str, Any],
+) -> tuple[
+    dict[str, IrrigationZonePersistentState],
+    dict[str, datetime],
+    dict[str, datetime | None],
+]:
+    zones_map: dict[str, IrrigationZonePersistentState] = {}
+    if isinstance(raw_zones := raw.get("irrigation_zones"), dict):
+        for z_id, z_payload in raw_zones.items():
+            if isinstance(z_payload, dict):
+                zones_map[str(z_id)] = _zone_state_from_dict(z_payload)
+
+    holds_map: dict[str, datetime] = {}
+    if isinstance(raw_holds := raw.get("manual_holds"), dict):
+        for act_id, raw_until in raw_holds.items():
+            parsed_until = _iso_to_dt(raw_until)
+            if isinstance(act_id, str) and act_id and parsed_until is not None:
+                holds_map[act_id] = parsed_until
+
+    excluded_map: dict[str, datetime | None] = {}
+    if isinstance(raw_excluded := raw.get("excluded_actuators"), dict):
+        for act_id, raw_until in raw_excluded.items():
+            if not isinstance(act_id, str) or not act_id:
+                continue
+            if raw_until is None:
+                excluded_map[act_id] = None
+            elif (parsed_excl := _iso_to_dt(raw_until)) is not None:
+                excluded_map[act_id] = parsed_excl
+
+    return zones_map, holds_map, excluded_map

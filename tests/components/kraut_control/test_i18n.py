@@ -40,6 +40,100 @@ def _flatten_locale(payload: Any, prefix: str = "") -> dict[str, Any]:
     return leaves
 
 
+def _assert_locale_parity(
+    path: Path,
+    en_leaves: dict[str, Any],
+    disallowed: str,
+) -> None:
+    raw = path.read_text(encoding="utf-8")
+    assert disallowed not in raw.lower(), f"Disallowed genus term in {path.name}"
+    loc_data = json.loads(raw)
+    loc_leaves = _flatten_locale(loc_data)
+    assert set(loc_leaves) == set(en_leaves), f"Key mismatch in {path.name}"
+    for key, en_val in en_leaves.items():
+        loc_val = loc_leaves[key]
+        assert type(loc_val) is type(en_val), f"Type mismatch at {path.name}:{key}"
+        if isinstance(en_val, list):
+            assert len(loc_val) == len(en_val), f"List length mismatch at {path.name}:{key}"
+            for idx, (e_item, l_item) in enumerate(zip(en_val, loc_val, strict=True)):
+                assert set(_PH_RE.findall(l_item)) == set(_PH_RE.findall(e_item)), (
+                    f"Placeholder mismatch at {path.name}:{key}[{idx}]"
+                )
+        elif isinstance(en_val, str):
+            assert set(_PH_RE.findall(loc_val)) == set(_PH_RE.findall(en_val)), (
+                f"Placeholder mismatch at {path.name}:{key}"
+            )
+
+
+def _extract_safety_event_codes(node: ast.Call) -> set[str]:
+    codes: set[str] = set()
+    if not (isinstance(node.func, ast.Name) and node.func.id == "SafetyEvent"):
+        return codes
+    for kw in node.keywords:
+        if kw.arg != "code":
+            continue
+        if isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
+            codes.add(kw.value.value.split(":", 1)[0])
+        elif isinstance(kw.value, ast.JoinedStr) and kw.value.values:
+            first = kw.value.values[0]
+            if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                base = first.value.split(":", 1)[0]
+                if base:
+                    codes.add(base)
+    return codes
+
+
+def _collect_engine_reason_literals(engine_dir: Path) -> set[str]:
+    literals: set[str] = set()
+    for py_path in sorted(engine_dir.glob("*.py")):
+        tree = ast.parse(py_path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                literals.update(_extract_safety_event_codes(node))
+            elif isinstance(node, ast.keyword) and node.arg in ("reason_key", "headline_reason"):
+                literals.update(
+                    sub.value
+                    for sub in ast.walk(node.value)
+                    if isinstance(sub, ast.Constant) and isinstance(sub.value, str)
+                )
+            elif (
+                isinstance(node, ast.Return)
+                and isinstance(node.value, ast.Tuple)
+                and len(node.value.elts) == 3
+                and isinstance(node.value.elts[1], ast.Constant)
+                and isinstance(node.value.elts[1].value, str)
+            ):
+                literals.add(node.value.elts[1].value)
+            elif isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name) and "reason" in target.id:
+                        literals.update(
+                            sub.value
+                            for sub in ast.walk(node.value)
+                            if isinstance(sub, ast.Constant) and isinstance(sub.value, str)
+                        )
+    return literals
+
+
+def _collect_fault_reason_literals(module_paths: tuple[Path, ...]) -> set[str]:
+    literals: set[str] = set()
+    for py_path in module_paths:
+        if not py_path.exists():
+            continue
+        tree = ast.parse(py_path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "_add_reason"
+                and node.args
+                and isinstance(node.args[0], ast.Constant)
+                and isinstance(node.args[0].value, str)
+            ):
+                literals.add(node.args[0].value)
+    return literals
+
+
 def test_locale_files_parity_placeholders_enums_and_terminology() -> None:
     """Verify EN/DE runtime locale JSON files share exact keys, list lengths, and placeholders."""
     locale_files = sorted(_LOCALE_DIR.glob("*.json"))
@@ -51,24 +145,7 @@ def test_locale_files_parity_placeholders_enums_and_terminology() -> None:
     disallowed = "ca" + "nna" + "bi" + "s"
 
     for path in locale_files:
-        raw = path.read_text(encoding="utf-8")
-        assert disallowed not in raw.lower(), f"Disallowed genus term in {path.name}"
-        loc_data = json.loads(raw)
-        loc_leaves = _flatten_locale(loc_data)
-        assert set(loc_leaves) == set(en_leaves), f"Key mismatch in {path.name}"
-        for key, en_val in en_leaves.items():
-            loc_val = loc_leaves[key]
-            assert type(loc_val) is type(en_val), f"Type mismatch at {path.name}:{key}"
-            if isinstance(en_val, list):
-                assert len(loc_val) == len(en_val), f"List length mismatch at {path.name}:{key}"
-                for idx, (e_item, l_item) in enumerate(zip(en_val, loc_val, strict=True)):
-                    assert set(_PH_RE.findall(l_item)) == set(_PH_RE.findall(e_item)), (
-                        f"Placeholder mismatch at {path.name}:{key}[{idx}]"
-                    )
-            elif isinstance(en_val, str):
-                assert set(_PH_RE.findall(loc_val)) == set(_PH_RE.findall(en_val)), (
-                    f"Placeholder mismatch at {path.name}:{key}"
-                )
+        _assert_locale_parity(path, en_leaves, disallowed)
 
     # Enum & chapter coverage in runtime locale catalogs
     assert set(en_data["phases"]) == {p.value for p in GrowthPhase}
@@ -78,65 +155,16 @@ def test_locale_files_parity_placeholders_enums_and_terminology() -> None:
     assert {r.value for r in ActuatorRole} <= set(en_data["logbook"]["roles"])
 
     # Every engine ActuatorCommand reason_key literal & SafetyEvent code base key must be localized
-    engine_dir = _LOCALE_DIR.parent / "engine"
     known_reasons = set(en_data["logbook"]["reasons"])
-    missing_reasons: set[str] = set()
-    for py_path in sorted(engine_dir.glob("*.py")):
-        tree = ast.parse(py_path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Name)
-                and node.func.id == "SafetyEvent"
-            ):
-                for kw in node.keywords:
-                    if kw.arg == "code":
-                        if isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
-                            base = kw.value.value.split(":", 1)[0]
-                            if base not in known_reasons:
-                                missing_reasons.add(base)
-                        elif isinstance(kw.value, ast.JoinedStr) and kw.value.values:
-                            first = kw.value.values[0]
-                            if isinstance(first, ast.Constant) and isinstance(first.value, str):
-                                base = first.value.split(":", 1)[0]
-                                if base and base not in known_reasons:
-                                    missing_reasons.add(base)
-            if isinstance(node, ast.keyword) and node.arg in ("reason_key", "headline_reason"):
-                for sub in ast.walk(node.value):
-                    if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
-                        if sub.value not in known_reasons:
-                            missing_reasons.add(sub.value)
-            if (
-                isinstance(node, ast.Return)
-                and isinstance(node.value, ast.Tuple)
-                and len(node.value.elts) == 3
-                and isinstance(node.value.elts[1], ast.Constant)
-                and isinstance(node.value.elts[1].value, str)
-            ):
-                if node.value.elts[1].value not in known_reasons:
-                    missing_reasons.add(node.value.elts[1].value)
-            if isinstance(node, ast.Assign):
-                for target in node.targets:
-                    if isinstance(target, ast.Name) and "reason" in target.id:
-                        for sub in ast.walk(node.value):
-                            if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
-                                if sub.value not in known_reasons:
-                                    missing_reasons.add(sub.value)
-
-    # Every device_fault_reasons literal added in coordinator.py must also be localized
-    coord_tree = ast.parse((_LOCALE_DIR.parent / "coordinator.py").read_text(encoding="utf-8"))
-    for node in ast.walk(coord_tree):
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == "_add_reason"
-            and node.args
-            and isinstance(node.args[0], ast.Constant)
-            and isinstance(node.args[0].value, str)
-            and node.args[0].value not in known_reasons
-        ):
-            missing_reasons.add(node.args[0].value)
-
+    discovered_reasons = _collect_engine_reason_literals(
+        _LOCALE_DIR.parent / "engine"
+    ) | _collect_fault_reason_literals(
+        (
+            _LOCALE_DIR.parent / "coordinator.py",
+            _LOCALE_DIR.parent / "coordinator_telemetry.py",
+        )
+    )
+    missing_reasons = discovered_reasons - known_reasons
     assert not missing_reasons, f"Unlocalized engine/fault reasons: {sorted(missing_reasons)}"
 
 

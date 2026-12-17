@@ -185,40 +185,12 @@ def _dli_status_line(coord: KrautControlCoordinator) -> str:
     )
 
 
-def _render_live_climate_section(hass: HomeAssistant, coord: KrautControlCoordinator) -> list[str]:
-    entry = coord.entry
-    gb_name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
-    state = coord.stored_state
-    data = coord.data
-    lines = ["### Live Telemetry & Active Targets", ""]
-
-    genetics = str(entry.data.get(CONF_GENETICS_TYPE, "photoperiod"))
-    phase = state.active_phase
-    now_utc = data.snapshot.now_utc if data is not None else None
-    run_day = _days_since(state.counters.run_started_at, now_utc)
-    phase_day = _days_since(state.counters.phase_started_at, now_utc)
-    lines.append(
-        f"- **Growbox:** {gb_name} | **Phase:** `{phase.value}` (day {phase_day}, run day {run_day}) "
-        f"| **Genetics:** `{genetics}` | **Mode:** `{state.operating_mode.value}`"
-    )
-
-    if data is None:
-        lines.append("- **Live telemetry:** unavailable (controller has not completed a tick yet).")
-        lines.append(f"- {_dli_status_line(coord)}")
-        return lines
-
-    snap = data.snapshot
-    res = data.result
-    gb = snap.growbox
-    gm = res.growbox_metrics
-    targets = snap.targets
-    lights_label = "ON" if res.is_lights_on else "OFF (dark period)"
-    lines.append(
-        f"- **Controller status:** `{res.status.value}` (reason: `{res.reason_key}`, "
-        f"priority: `{res.active_priority.name}`) | **Lights:** {lights_label} "
-        f"({targets.hours_on:g}h on / {targets.hours_off:g}h off)"
-    )
-
+def _format_live_canopy_metrics_line(
+    entry: KrautControlConfigEntry,
+    gb: Any,
+    gm: Any,
+    stability_ema: float,
+) -> str:
     metrics_parts: list[str] = []
     if gb.temperature_c is not None:
         metrics_parts.append(f"Air {gb.temperature_c:.1f} °C")
@@ -236,10 +208,14 @@ def _render_live_climate_section(hass: HomeAssistant, coord: KrautControlCoordin
         metrics_parts.append(f"AH {gm.absolute_humidity_g_m3:.2f} g/m³")
     if gb.co2_ppm is not None:
         metrics_parts.append(f"CO₂ {gb.co2_ppm:.0f} ppm")
-    metrics_parts.append(f"Stability EMA {res.counters.stability_score_ema:.1f}%")
-    lines.append(f"- **Live canopy metrics:** {' | '.join(metrics_parts)}")
+    metrics_parts.append(f"Stability EMA {stability_ema:.1f}%")
+    return f"- **Live canopy metrics:** {' | '.join(metrics_parts)}"
 
-    # Active warnings & overrides
+
+def _format_active_warnings_line(hass: HomeAssistant, data: Any) -> str:
+    snap = data.snapshot
+    res = data.result
+    gm = res.growbox_metrics
     warnings: list[str] = []
     if gm is not None and gm.condensation_risk:
         warnings.append("condensation_risk")
@@ -267,11 +243,18 @@ def _render_live_climate_section(hass: HomeAssistant, coord: KrautControlCoordin
     for ev in res.safety_events:
         if ev.code not in warnings:
             warnings.append(ev.code)
-    lines.append(f"- **Active warnings/flags:** {', '.join(warnings) if warnings else 'none'}")
+    return f"- **Active warnings/flags:** {', '.join(warnings) if warnings else 'none'}"
 
-    # Effective target bands & modifiers
+
+def _collect_active_target_modifiers(
+    coord: KrautControlCoordinator,
+    *,
+    phase: GrowthPhase,
+    targets: Any,
+) -> list[str]:
+    entry = coord.entry
     modifiers: list[str] = []
-    recipe_id = state.custom_recipe_subentry_id
+    recipe_id = coord.stored_state.custom_recipe_subentry_id
     if recipe_id is not None and (sub := coord.custom_recipe_subentries.get(recipe_id)):
         modifiers.append(f"custom recipe `{sub.data.get(CONF_RECIPE_NAME, sub.title)}`")
     if targets.akf_rh_cap_active:
@@ -288,6 +271,50 @@ def _render_live_climate_section(hass: HomeAssistant, coord: KrautControlCoordin
         raw_off = entry.options.get(opt_key)
         if isinstance(raw_off, (int, float)) and abs(float(raw_off)) > 1e-6:
             modifiers.append(f"{label} {float(raw_off):+.2g} {unit}")
+    return modifiers
+
+
+def _render_live_climate_section(hass: HomeAssistant, coord: KrautControlCoordinator) -> list[str]:
+    entry = coord.entry
+    gb_name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    state = coord.stored_state
+    data = coord.data
+    lines = ["### Live Telemetry & Active Targets", ""]
+
+    genetics = str(entry.data.get(CONF_GENETICS_TYPE, "photoperiod"))
+    phase = state.active_phase
+    now_utc = data.snapshot.now_utc if data is not None else None
+    run_day = _days_since(state.counters.run_started_at, now_utc)
+    phase_day = _days_since(state.counters.phase_started_at, now_utc)
+    lines.append(
+        f"- **Growbox:** {gb_name} | **Phase:** `{phase.value}` (day {phase_day}, run day {run_day}) "
+        f"| **Genetics:** `{genetics}` | **Mode:** `{state.operating_mode.value}`"
+    )
+
+    if data is None:
+        lines.append("- **Live telemetry:** unavailable (controller has not completed a tick yet).")
+        lines.append(f"- {_dli_status_line(coord)}")
+        return lines
+
+    snap = data.snapshot
+    res = data.result
+    targets = snap.targets
+    lights_label = "ON" if res.is_lights_on else "OFF (dark period)"
+    lines.append(
+        f"- **Controller status:** `{res.status.value}` (reason: `{res.reason_key}`, "
+        f"priority: `{res.active_priority.name}`) | **Lights:** {lights_label} "
+        f"({targets.hours_on:g}h on / {targets.hours_off:g}h off)"
+    )
+    lines.append(
+        _format_live_canopy_metrics_line(
+            entry,
+            snap.growbox,
+            res.growbox_metrics,
+            res.counters.stability_score_ema,
+        )
+    )
+    lines.append(_format_active_warnings_line(hass, data))
+    modifiers = _collect_active_target_modifiers(coord, phase=phase, targets=targets)
 
     vpd_target = (
         f"{targets.target_leaf_vpd_kpa.low:.2f}–{targets.target_leaf_vpd_kpa.high:.2f} kPa"

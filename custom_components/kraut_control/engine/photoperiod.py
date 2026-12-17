@@ -211,6 +211,58 @@ def compute_next_light_transition_utc(
     return (now_utc + timedelta(minutes=window.minutes_until_transition)).replace(microsecond=0)
 
 
+def _compute_ppfd_closed_loop_ceiling(
+    *,
+    floor: float,
+    hard_ceiling: float,
+    phase_target: float,
+    in_ramp: bool,
+    thermal_dim_active: bool,
+    freeze_ppfd_loop: bool,
+    measured_ppfd_umol: float | None,
+    target_ppfd_band: RangeBand | None,
+    current_light_pct: float | None,
+    ppfd_target_dim_pct: float | None,
+) -> tuple[float, bool]:
+    if ppfd_target_dim_pct is not None:
+        seed = ppfd_target_dim_pct
+    elif not in_ramp and current_light_pct is not None and current_light_pct > 0.0:
+        seed = current_light_pct
+    else:
+        seed = phase_target
+    base = max(floor, min(hard_ceiling, seed))
+    already_lit = (current_light_pct is not None and current_light_pct >= floor) or (
+        ppfd_target_dim_pct is not None and ppfd_target_dim_pct >= floor
+    )
+    if (
+        not freeze_ppfd_loop
+        and not in_ramp
+        and not thermal_dim_active
+        and already_lit
+        and measured_ppfd_umol is not None
+        and 0.0 <= measured_ppfd_umol <= DEFAULT_PPFD_OCCLUSION_FLOOR_UMOL
+    ):
+        return round(base, 2), True
+    if (
+        freeze_ppfd_loop
+        or in_ramp
+        or thermal_dim_active
+        or measured_ppfd_umol is None
+        or measured_ppfd_umol < 0.0
+        or target_ppfd_band is None
+    ):
+        return round(base, 2), False
+    err_ppfd = target_ppfd_band.signed_error(measured_ppfd_umol)
+    if err_ppfd == 0.0:
+        return round(base, 2), False
+    step_mag = min(
+        DEFAULT_LIGHT_SLEW_PCT_PER_TICK,
+        max(0.5, (abs(err_ppfd) / max(20.0, target_ppfd_band.midpoint)) * 10.0),
+    )
+    delta = step_mag if err_ppfd < 0.0 else -step_mag
+    return round(max(floor, min(hard_ceiling, base + delta)), 2), False
+
+
 def compute_light_schedule_decision(
     window: PhotoperiodWindow,
     *,
@@ -298,47 +350,18 @@ def compute_light_schedule_decision(
         ceiling = phase_target
         reason = "phase_light_preset"
     elif intensity_mode is LightIntensityMode.PPFD_TARGET:
-        safe_ppfd_ceiling = hard_ceiling
-        if ppfd_target_dim_pct is not None:
-            seed = ppfd_target_dim_pct
-        elif not in_ramp and current_light_pct is not None and current_light_pct > 0.0:
-            seed = current_light_pct
-        else:
-            seed = phase_target
-        base = max(floor, min(safe_ppfd_ceiling, seed))
-        already_lit = (current_light_pct is not None and current_light_pct >= floor) or (
-            ppfd_target_dim_pct is not None and ppfd_target_dim_pct >= floor
+        ceiling, ppfd_occluded = _compute_ppfd_closed_loop_ceiling(
+            floor=floor,
+            hard_ceiling=hard_ceiling,
+            phase_target=phase_target,
+            in_ramp=in_ramp,
+            thermal_dim_active=thermal_dim_active,
+            freeze_ppfd_loop=freeze_ppfd_loop,
+            measured_ppfd_umol=measured_ppfd_umol,
+            target_ppfd_band=target_ppfd_band,
+            current_light_pct=current_light_pct,
+            ppfd_target_dim_pct=ppfd_target_dim_pct,
         )
-        if (
-            not freeze_ppfd_loop
-            and not in_ramp
-            and not thermal_dim_active
-            and already_lit
-            and measured_ppfd_umol is not None
-            and 0.0 <= measured_ppfd_umol <= DEFAULT_PPFD_OCCLUSION_FLOOR_UMOL
-        ):
-            ppfd_occluded = True
-            ceiling = round(base, 2)
-        elif (
-            freeze_ppfd_loop
-            or in_ramp
-            or thermal_dim_active
-            or measured_ppfd_umol is None
-            or measured_ppfd_umol < 0.0
-            or target_ppfd_band is None
-        ):
-            ceiling = round(base, 2)
-        else:
-            err_ppfd = target_ppfd_band.signed_error(measured_ppfd_umol)
-            if err_ppfd == 0.0:
-                ceiling = round(base, 2)
-            else:
-                step_mag = min(
-                    DEFAULT_LIGHT_SLEW_PCT_PER_TICK,
-                    max(0.5, (abs(err_ppfd) / max(20.0, target_ppfd_band.midpoint)) * 10.0),
-                )
-                delta = step_mag if err_ppfd < 0.0 else -step_mag
-                ceiling = round(max(floor, min(safe_ppfd_ceiling, base + delta)), 2)
         next_ppfd_target = ceiling
         reason = "ppfd_closed_loop"
     else:
