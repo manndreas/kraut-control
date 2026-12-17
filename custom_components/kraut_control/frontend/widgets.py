@@ -292,6 +292,8 @@ def build_light_cycle_response(
 
     phase_val = coord.stored_state.active_phase.value
     phase_label = t_or(resolved_lang, f"phases.{phase_val}", phase_val)
+    cur_meta = coord.stored_state.current_run_metadata
+    genetics_type = str(cur_meta.genetics_type or entry.data.get(CONF_GENETICS_TYPE, "photoperiod"))
 
     entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
     return {
@@ -301,6 +303,7 @@ def build_light_cycle_response(
         "language": resolved_lang,
         "phase": phase_val,
         "phase_label": phase_label,
+        "genetics_type": genetics_type,
         "has_grow_light": grow_light_eid is not None,
         "grow_light_entity_id": grow_light_eid,
         "is_dimmable": is_dimmable,

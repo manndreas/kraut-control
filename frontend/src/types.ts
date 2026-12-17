@@ -618,6 +618,7 @@ export interface LightCyclePayload {
   growbox?: string;
   phase?: string;
   phase_label?: string;
+  genetics_type?: string | null;
   has_grow_light?: boolean;
   grow_light_entity_id?: string | null;
   is_dimmable?: boolean;
@@ -737,6 +738,15 @@ export interface JournalCategoryMeta {
   icon: string;
 }
 
+export interface JournalPhaseSegment {
+  phase: string;
+  phase_label: string;
+  started_at: string;
+  ended_at: string | null;
+  duration_days: number | null;
+  custom_recipe_name?: string | null;
+}
+
 export interface JournalRunSummary {
   run_id: string;
   run_number: number;
@@ -745,6 +755,12 @@ export interface JournalRunSummary {
   active_phase: string | null;
   active_phase_label: string | null;
   genetics_type: string | null;
+  cultivar?: string | null;
+  breeder?: string | null;
+  plant_count?: number | null;
+  substrate_note?: string | null;
+  dry_yield_grams?: number | null;
+  yield_grams_per_kwh?: number | null;
   started_at: string | null;
   finished_at: string | null;
   total_days: number;
@@ -758,6 +774,7 @@ export interface JournalRunSummary {
   snapshot_count: number;
   has_timelapse: boolean;
   timelapse_url: string | null;
+  export_zip_url?: string | null;
   notes: string | null;
 }
 
@@ -816,6 +833,9 @@ export interface JournalPayload {
   has_latest_snapshot?: boolean;
   runs: JournalRunSummary[];
   selected_run?: JournalRunSummary;
+  export_zip_url?: string | null;
+  export_zip_all_url?: string | null;
+  phases?: JournalPhaseSegment[];
   snapshots: JournalSnapshotItem[];
   timeline: JournalTimelineItem[];
   categories?: JournalCategoryMeta[];

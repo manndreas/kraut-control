@@ -156,11 +156,104 @@ export function triggerBrowserDownload({
     link.remove?.();
   } finally {
     if (typeof setTimeout === "function") {
-      setTimeout(() => URL.revokeObjectURL?.(objectUrl), 1000);
+      const tid = setTimeout(() => URL.revokeObjectURL?.(objectUrl), 1000);
+      (tid as unknown as { unref?: () => void })?.unref?.();
     } else {
       URL.revokeObjectURL?.(objectUrl);
     }
   }
+}
+
+/** Extract a filename from a ``Content-Disposition`` header, if present. */
+export function parseContentDispositionFilename(
+  header: string | null | undefined,
+): string | null {
+  if (!header) return null;
+  const star = /filename\*=UTF-8''([^;\r\n]+)/i.exec(header);
+  if (star && star[1]) {
+    try {
+      return decodeURIComponent(star[1].trim());
+    } catch {
+      return star[1].trim();
+    }
+  }
+  const quoted = /filename="([^"]+)"/i.exec(header);
+  if (quoted && quoted[1]) return quoted[1].trim();
+  const bare = /filename=([^;\r\n]+)/i.exec(header);
+  if (bare && bare[1]) return bare[1].trim();
+  return null;
+}
+
+/**
+ * Download an authenticated streaming ZIP archive (Markdown + JSON + photos + timelapse)
+ * via ``hass.fetchWithAuth`` (no expiring ``?authSig=`` URLs, W-25).
+ */
+export async function downloadGrowZip(
+  hass: HomeAssistant | null | undefined,
+  {
+    url,
+    growboxName = "Growbox",
+    runSelection = "current",
+    now = new Date(),
+  }: {
+    url: string;
+    growboxName?: string;
+    runSelection?: string;
+    now?: Date;
+  },
+): Promise<{ filename: string; bytes: number }> {
+  if (!hass || typeof hass.fetchWithAuth !== "function") {
+    throw new Error("Authenticated HTTP fetch unavailable");
+  }
+  if (!url) {
+    throw new Error("Missing ZIP export URL");
+  }
+  if (
+    typeof URL === "undefined" ||
+    typeof URL.createObjectURL !== "function" ||
+    typeof document === "undefined"
+  ) {
+    throw new Error("Browser download API unavailable");
+  }
+  const resp = await hass.fetchWithAuth(url);
+  if (!resp.ok) {
+    let detail = `HTTP ${resp.status}`;
+    try {
+      const body = (await resp.text()).trim();
+      if (body && body.length <= 240) detail = body;
+    } catch {
+      // ignore body read error
+    }
+    throw new Error(detail);
+  }
+  const blob = await resp.blob();
+  const dateStr = now.toISOString().slice(0, 10);
+  const fallback = `kraut-control-${_slugify(growboxName)}-${_slugify(runSelection)}-${dateStr}.zip`;
+  const cdHeader =
+    typeof resp.headers?.get === "function"
+      ? resp.headers.get("content-disposition")
+      : null;
+  const filename = parseContentDispositionFilename(cdHeader) || fallback;
+
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = filename;
+    link.rel = "noopener";
+    link.style.display = "none";
+    document.body?.appendChild?.(link);
+    link.click();
+    link.remove?.();
+  } finally {
+    if (typeof setTimeout === "function") {
+      const tid = setTimeout(() => URL.revokeObjectURL?.(objectUrl), 1000);
+      (tid as unknown as { unref?: () => void })?.unref?.();
+    } else {
+      URL.revokeObjectURL?.(objectUrl);
+    }
+  }
+  return { filename, bytes: blob.size };
 }
 
 export async function downloadGrowReport(

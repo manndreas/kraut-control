@@ -1505,3 +1505,16 @@ async def test_p6a_edge_cases_and_error_paths(
         ]
     )
     assert "| Breeder | Sensi Seeds |" in md_breeder
+
+    # P6b (W-57): Light Cycle widget payload exposes live genetics_type for badge rendering
+    from custom_components.kraut_control.frontend.widgets import build_light_cycle_response
+
+    lc_before = build_light_cycle_response(hass, growbox="Edge Tent", language="de")
+    assert lc_before["found"] is True
+    assert lc_before["genetics_type"] == "photoperiod"
+    assert lc_before["labels"]["genetics_photoperiod"] == "Photoperiodisch"
+
+    await coord.async_update_run_metadata(genetics_type="autoflower")
+    lc_after = build_light_cycle_response(hass, growbox="Edge Tent", language="en")
+    assert lc_after["genetics_type"] == "autoflower"
+    assert lc_after["labels"]["genetics_autoflower"] == "Autoflower"

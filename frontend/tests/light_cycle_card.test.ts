@@ -428,3 +428,57 @@ test("formatLightLiveReadout formats read-only grow-light state & live wattage (
     el.remove();
   }
 });
+
+test("Lit Light Cycle card renders visible Genetics badge in header and dashboard modes (W-57)", async () => {
+  const hass: HomeAssistant = {
+    language: "de",
+    states: {},
+    callWS: async <T,>(): Promise<T> =>
+      ({
+        found: true,
+        entry_id: "e1",
+        growbox: "Auto Tent",
+        language: "de",
+        genetics_type: "autoflower",
+        mode: "normal",
+        is_lights_on: true,
+        lights_on_time: "04:00",
+        lights_off_time: "00:00",
+        lights_on_minutes: 240,
+        lights_off_minutes: 0,
+        hours_on: 20,
+        hours_off: 4,
+        server_now_utc: "2026-12-17T12:00:00+00:00",
+        server_local_minutes: 720,
+        labels: {
+          heading: "24h-Lichtzyklus",
+          genetics_photoperiod: "Photoperiodisch",
+          genetics_autoflower: "Autoflower",
+        },
+      }) as T,
+  };
+
+  const el = document.createElement(
+    "kraut-control-light-cycle-card",
+  ) as InstanceType<typeof KrautControlLightCycleCard>;
+  document.body.appendChild(el);
+  try {
+    // Header mode -> single genetics badge in .lc-header
+    el.setConfig({ growbox: "Auto Tent", show_header: true });
+    el.hass = hass;
+    await settle(el);
+    const headerBadges = el.shadowRoot!.querySelectorAll('[data-genetics-badge="true"]');
+    assert.equal(headerBadges.length, 1);
+    assert.ok(headerBadges[0].textContent?.includes("Autoflower"));
+    assert.ok(headerBadges[0].classList.contains("is-auto"));
+
+    // Dashboard (show_header: false) mode -> single genetics badge in .lc-badges
+    el.setConfig({ growbox: "Auto Tent", show_header: false });
+    await settle(el);
+    const chipBadges = el.shadowRoot!.querySelectorAll('[data-genetics-badge="true"]');
+    assert.equal(chipBadges.length, 1);
+    assert.ok(chipBadges[0].textContent?.includes("Autoflower"));
+  } finally {
+    el.remove();
+  }
+});

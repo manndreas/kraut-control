@@ -45,16 +45,16 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-18** | Geregelte Geräte | Meltem zeigt nur Zuluft, nicht Abluft | `S` | `Niedrig` | `Hoch` | `P4` | Ja |
 | **W-19** | Geregelte Geräte / Global | Trennstriche statt verschachtelter Box-in-Box-Cards | `S` | `Niedrig` | `Hoch` | `P2` / `P4` | Ja |
 | **W-20** | Geregelte Geräte | Bestehende Haltezeit / Pause verlängern können | `S` | `Niedrig` | `Mittel` | `P4` | Ja |
-| **W-21** | Tagebuch & Timeline | Breiteres 2–3-Spalten-Layout (im Subview) | `M` | `Niedrig` | `Hoch` | `P3` / `P6b` | Teilweise (`P3` erledigt) |
-| **W-22** | Tagebuch & Timeline | Notizen bearbeiten, löschen & rückwirkend für vergangene Tage anlegen | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Teilweise (`P6a` erledigt) |
-| **W-23** | Tagebuch & Timeline | Direkter Button „Snapshot jetzt“ | `S` | `Niedrig` | `Hoch` | `P6b` | Nein |
-| **W-24** | Tagebuch & Timeline | Fotos/Snapshots & Einträge wieder löschen können | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Teilweise (`P6a` erledigt) |
-| **W-25** | Tagebuch & Timeline | Download als ZIP inkl. Fotos & Timelapse-GIF | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Teilweise (`P6a` erledigt) |
+| **W-21** | Tagebuch & Timeline | Breiteres 2–3-Spalten-Layout (im Subview) | `M` | `Niedrig` | `Hoch` | `P3` / `P6b` | Ja |
+| **W-22** | Tagebuch & Timeline | Notizen bearbeiten, löschen & rückwirkend für vergangene Tage anlegen | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Ja |
+| **W-23** | Tagebuch & Timeline | Direkter Button „Snapshot jetzt“ | `S` | `Niedrig` | `Hoch` | `P6b` | Ja |
+| **W-24** | Tagebuch & Timeline | Fotos/Snapshots & Einträge wieder löschen können | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Ja |
+| **W-25** | Tagebuch & Timeline | Download als ZIP inkl. Fotos & Timelapse-GIF | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Ja |
 | **W-26** | Tagebuch / Snapshots | Bug: 3. Bild um 0:00 Uhr bei 2 Bilder/Tag & Nacht-Lichtplan | `S` | `Mittel` | `Hoch` | `P1a` | Ja |
-| **W-27** | Tagebuch & Timeline | Grafische Grow-Timeline mit Phasen- & Event-Markern | `M` | `Niedrig` | `Hoch` | `P6b` | Nein |
+| **W-27** | Tagebuch & Timeline | Grafische Grow-Timeline mit Phasen- & Event-Markern | `M` | `Niedrig` | `Hoch` | `P6b` | Ja |
 | **W-28** | Tagebuch / Export | CSV-Export komplett entfernen (UI + Service + Options-Migration; MD, JSON & ZIP reichen) | `S` | `Niedrig` | `Mittel` | `P6a` | Ja |
-| **W-29** | Tagebuch / Runs | Grow-Metadaten (Name, Genetik, Sorte/Breeder, Substrat, Trockenertrag `g` / `g/kWh`) | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Teilweise (`P6a` erledigt) |
-| **W-30** | Tagebuch & Timeline | Kalender-/Datums-Timeline mit Tagesansicht | `M` | `Niedrig` | `Mittel` | `P6b` | Nein |
+| **W-29** | Tagebuch / Runs | Grow-Metadaten (Name, Genetik, Sorte/Breeder, Substrat, Trockenertrag `g` / `g/kWh`) | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Ja |
+| **W-30** | Tagebuch & Timeline | Kalender-/Datums-Timeline mit Tagesansicht | `M` | `Niedrig` | `Mittel` | `P6b` | Ja |
 | **W-31** | Tagebuch / Kamera | 4×/Tag Snapshots + Speicheranalyse (kein Stündlich nötig) | `S` | `Niedrig` | `Mittel` | `P6a` | Ja |
 | **W-32** | Durchgang & Energie | Separate Energie-Kachel / Strukturierung | `S` | `Niedrig` | `Mittel` | `P3` | Ja |
 | **W-33** | Durchgang & Energie | Stromkosten-Hochrechnung für den gesamten Grow | `S` | `Niedrig` | `Mittel` | `P3` | Ja |
@@ -73,7 +73,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-46** | Alle Dashboards | Systemweites Typografie-Audit & Mindest-Schriftgrößen | `S` | `Niedrig` | `Hoch` | `P2` | Ja |
 | **W-47** | Alle Dashboards | `<select>`-Boxen einheitlich und ausreichend hoch stylen | `S` | `Niedrig` | `Hoch` | `P2` | Ja |
 | **W-48** | Alle Dashboards | Doppelte Informationen systemweit eliminieren | `M` | `Niedrig` | `Hoch` | `P3` | Ja |
-| **W-49** | Alle Dashboards | „Grow-Bericht herunterladen“ zentral ins Tagebuch verlagern | `S` | `Niedrig` | `Mittel` | `P3` / `P6b` | Teilweise (`P3` erledigt) |
+| **W-49** | Alle Dashboards | „Grow-Bericht herunterladen“ zentral ins Tagebuch verlagern | `S` | `Niedrig` | `Mittel` | `P3` / `P6b` | Ja |
 | **W-50** | Alle Dashboards | „Heruntergeladen“-Meldung als Snackbar/Toast statt inline | `S` | `Niedrig` | `Mittel` | `P2` | Ja |
 | **W-51** | Alle Dashboards | Overcrowded Dashboards per Subviews pro Zelt lösen | `M` | `Niedrig` | `Hoch` | `P3` | Ja |
 | **W-52** | Funktional / Hardware | AC Infinity Umluftventilatoren: `ON`-Modus, Live-Bindung & Cloud-Timeouts | `M` | `Mittel` | `Hoch` | `P1b` | Ja |
@@ -81,7 +81,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-54** | Funktional / Auth | HA-Benachrichtigung „Login attempt failed“ (23× im Live-Log) | `S` | `Mittel` | `Hoch` | `P1a` | Ja |
 | **W-55** | Generelles | Strukturierte UX- & Review-/Bugfix-Passes als fester Prozess | `—` | `—` | `Hoch` | `P1a`–`P8` | Definiert |
 | **W-56** | Generelles / KWL | Meltem KWL: WRG/Enthalpie-Physik + opt-in Geruchsschutz-Unterdruck | `L` | `Mittel` | `Hoch` | `P8` | Nein |
-| **W-57** | Generelles / Genetik | Autoflower vs. Photoperiodisch sichtbar & pro Run wählbar machen | `S` | `Niedrig` | `Hoch` | `P6a` / `P6b` | Teilweise (`P6a` erledigt) |
+| **W-57** | Generelles / Genetik | Autoflower vs. Photoperiodisch sichtbar & pro Run wählbar machen | `S` | `Niedrig` | `Hoch` | `P6a` / `P6b` | Ja |
 | **W-58** | Generelles / Tooling | Screenshot-Suite auf alle Features erweitern + TinyPNG-ähnliche lokale Kompression | `M` | `Niedrig` | `Mittel` | `P8` | Nein |
 | **W-59** | Generelles / Docs | README auf 4–5 Hero-Screenshots verschlanken | `XS` | `Niedrig` | `Mittel` | `P8` | Nein |
 | **W-60** | Generelles / UX | Direkte Geräte-Regler im Autopilot & Rolle von `climate.growbox_climate` | `S` | `Niedrig` | `Hoch` | `P3` | Ja |
@@ -1003,12 +1003,12 @@ Die Pakete sind so geschnitten, dass jedes Paket einen **eigenen, kompakt review
 
 **Ziel:** Das neue Tagebuch-Backend in einem ruhigen, breiten Subview-Layout mit grafischer Phasen-/Kalender-Timeline erlebbar machen.
 
-- [ ] **W-21 / W-22 (UI):** Breites Subview-Layout, eingeklappter Composer (`+ Neuer Eintrag` mit optionalem Rückdatierungs-Feld), Inline-Edit (`✎`) und Löschen (`🗑`) für Notizen.
-- [ ] **W-23 / W-24 (UI):** Direkter `📷 Snapshot jetzt`-Button (respektiert Dunkelphasen-Guard mit Tooltip) + Lösch-Aktion in Lightbox & Timeline.
-- [ ] **W-27 / W-30:** Zweistufige interaktive Grow-Timeline (farbiger Phasen-Makrobalken mit Foto-/Notiz-/Meilenstein-Markern + Tages-/Kalender-Filter mit Tages-Klimaübersicht).
-- [ ] **W-29 / W-57 / W-25 / W-49 (UI):** Inline-Dialog „✎ Run bearbeiten“ (inkl. Trockenertrag `g` / `g/kWh`), sichtbarer Genetik-Badge (`Photoperiodisch` / `Autoflower`) im Tagebuch- & Lichtzyklus-Header sowie gebündelte Export-Leiste (`⬇ MD` · `⬇ JSON` · `⬇ ZIP`).
+- [x] **W-21 / W-22 (UI):** Breites Subview-Layout, eingeklappter Composer (`+ Neuer Eintrag` mit optionalem Rückdatierungs-Feld), Inline-Edit (`✎`) und Löschen (`🗑`) für Notizen.
+- [x] **W-23 / W-24 (UI):** Direkter `📷 Snapshot jetzt`-Button (respektiert Dunkelphasen-Guard mit Tooltip) + Lösch-Aktion in Lightbox & Timeline.
+- [x] **W-27 / W-30:** Zweistufige interaktive Grow-Timeline (farbiger Phasen-Makrobalken mit Foto-/Notiz-/Meilenstein-Markern + Tages-/Kalender-Filter mit Tages-Klimaübersicht).
+- [x] **W-29 / W-57 / W-25 / W-49 (UI):** Inline-Dialog „✎ Run bearbeiten“ (inkl. Trockenertrag `g` / `g/kWh`), sichtbarer Genetik-Badge (`Photoperiodisch` / `Autoflower`) im Tagebuch- & Lichtzyklus-Header sowie gebündelte Export-Leiste (`⬇ MD` · `⬇ JSON` · `⬇ ZIP`).
 
-- **Geschätzter Gesamtaufwand `P6b`:** `M`–`L` · **Risiko:** `Niedrig` · **Nutzen:** `Hoch` · **Status:** `Offen`
+- **Geschätzter Gesamtaufwand `P6b`:** `M`–`L` · **Risiko:** `Niedrig` · **Nutzen:** `Hoch` · **Status:** `Umgesetzt`
 
 ---
 

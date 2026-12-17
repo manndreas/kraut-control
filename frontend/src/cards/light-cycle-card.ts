@@ -237,6 +237,23 @@ export interface LightLiveReadout {
   text: string;
 }
 
+export function formatGeneticsLabel(
+  geneticsType: string | null | undefined,
+  labels?: Record<string, string>,
+): string | null {
+  const norm = String(geneticsType || "")
+    .trim()
+    .toLowerCase();
+  if (!norm) return null;
+  if (norm === "autoflower") {
+    return labels?.genetics_autoflower ?? "Autoflower";
+  }
+  if (norm === "photoperiod") {
+    return labels?.genetics_photoperiod ?? "Photoperiod";
+  }
+  return geneticsType ? String(geneticsType) : null;
+}
+
 /** Format a subtle read-only live grow-light status chip (`On · 75 W` / `Off`, W-60). */
 export function formatLightLiveReadout(
   data: LightCyclePayload,
@@ -300,6 +317,12 @@ export class KrautControlLightCycleCard extends LitElement {
         align-items: center;
         gap: 6px;
       }
+      .lc-header-badges {
+        display: inline-flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
       .lc-tent-badge {
         padding: 3px 9px;
         border-radius: var(--kc-radius-pill);
@@ -308,6 +331,35 @@ export class KrautControlLightCycleCard extends LitElement {
         background: var(--kc-surface-subtle);
         color: var(--secondary-text-color);
         border: 1px solid var(--kc-divider);
+      }
+      .lc-genetics-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 3px 9px;
+        border-radius: var(--kc-radius-pill);
+        font-size: var(--kc-font-xs);
+        font-weight: 600;
+        background: color-mix(in srgb, #10b981 12%, transparent);
+        border: 1px solid color-mix(in srgb, #10b981 36%, transparent);
+        color: var(--primary-text-color);
+      }
+      .lc-genetics-badge.is-auto {
+        background: color-mix(in srgb, #8b5cf6 12%, transparent);
+        border-color: color-mix(in srgb, #8b5cf6 38%, transparent);
+      }
+      .lc-genetics-badge ha-icon,
+      .lc-chip.is-genetics ha-icon {
+        --mdc-icon-size: 14px;
+      }
+      .lc-chip.is-genetics {
+        background: color-mix(in srgb, #10b981 12%, transparent);
+        border-color: color-mix(in srgb, #10b981 36%, transparent);
+        color: var(--primary-text-color);
+      }
+      .lc-chip.is-genetics.is-auto {
+        background: color-mix(in srgb, #8b5cf6 12%, transparent);
+        border-color: color-mix(in srgb, #8b5cf6 38%, transparent);
       }
       .lc-status-row {
         display: flex;
@@ -522,6 +574,7 @@ export class KrautControlLightCycleCard extends LitElement {
           }
         }
       }, 30000);
+      (this._timerId as unknown as { unref?: () => void })?.unref?.();
     }
   }
 
@@ -904,6 +957,9 @@ export class KrautControlLightCycleCard extends LitElement {
         : `${sunriseMin > 0 ? sunriseMin : sunsetMin} min`;
     const hasPurge = mode === "normal" && (d.pre_dark_purge_minutes ?? 0) > 0;
     const lightReadout = formatLightLiveReadout(d);
+    const geneticsLabel = formatGeneticsLabel(d.genetics_type, d.labels);
+    const isAutoflower =
+      String(d.genetics_type || "").trim().toLowerCase() === "autoflower";
 
     return html`
       <ha-card>
@@ -913,9 +969,27 @@ export class KrautControlLightCycleCard extends LitElement {
                 <div class="lc-title">
                   ☀️ ${this._lbl("heading", "24h Light Cycle")}
                 </div>
-                ${d.growbox
-                  ? html`<span class="lc-tent-badge">${d.growbox}</span>`
-                  : nothing}
+                <div class="lc-header-badges">
+                  ${geneticsLabel
+                    ? html`
+                        <span
+                          class="lc-genetics-badge ${isAutoflower ? "is-auto" : ""}"
+                          data-genetics-badge="true"
+                          data-genetics-type=${String(d.genetics_type || "")}
+                        >
+                          <ha-icon
+                            icon=${isAutoflower
+                              ? "mdi:sprout"
+                              : "mdi:sun-clock-outline"}
+                          ></ha-icon>
+                          ${geneticsLabel}
+                        </span>
+                      `
+                    : nothing}
+                  ${d.growbox
+                    ? html`<span class="lc-tent-badge">${d.growbox}</span>`
+                    : nothing}
+                </div>
               </div>
             `
           : nothing}
@@ -934,6 +1008,20 @@ export class KrautControlLightCycleCard extends LitElement {
         ${this._renderTimelineSvg(d, geom, liveMin)}
 
         <div class="lc-badges">
+          ${!showHeader && geneticsLabel
+            ? html`
+                <span
+                  class="lc-chip is-genetics ${isAutoflower ? "is-auto" : ""}"
+                  data-genetics-badge="true"
+                  data-genetics-type=${String(d.genetics_type || "")}
+                >
+                  <ha-icon
+                    icon=${isAutoflower ? "mdi:sprout" : "mdi:sun-clock-outline"}
+                  ></ha-icon>
+                  ${geneticsLabel}
+                </span>
+              `
+            : nothing}
           ${lightReadout
             ? html`
                 <span

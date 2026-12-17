@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Grow Journal UI 2.0 & Two-Level Interactive Grow/Calendar Timeline (`custom:kraut-control-journal-card`):**
+  Upgraded the Grow Journal card for wide subviews (`@container >= 680 px`) with
+  a collapsed **+ New entry** composer supporting optional backdating on both
+  active and archived runs, inline **Edit** and confirmation-protected **Delete**
+  for journal entries, a direct **Snapshot now** button (respecting the flowering
+  dark-period guard with an explanatory `<kc-tooltip>`), snapshot **Delete**
+  controls in both the photo lightbox and timeline rows, an inline **Edit run**
+  metadata panel (run name, cultivar, breeder, genetics, plant count, substrate
+  note, and dry yield with computed `g/kWh` KPI badge), a two-level interactive
+  **Grow Timeline** (color-segmented macro phase bar with photo/note/milestone
+  markers, clickable day strip, collapsible monthly calendar, and daily summary
+  card with day min/avg/max climate context), a bundled **`MD` · `JSON` · `ZIP`**
+  export bar with `This run` / `All runs` scope toggle downloading ZIP archives
+  over authenticated `hass.fetchWithAuth`, and visible **Genetics** badges
+  (`Photoperiod` / `Autoflower`) in both the Grow Journal and 24h Light Cycle
+  cards (`custom:kraut-control-light-cycle-card`).
 - **Run Metadata, Genetics Selection, Dry Yield (`g/kWh`) & Journal CRUD Backend (`STORAGE_MINOR_VERSION = 8`):**
   Added structured `RunMetadata` (`run_name`, `cultivar`, `breeder`,
   `genetics_type`, `plant_count`, `substrate_note`, `dry_yield_grams` with
