@@ -105,7 +105,7 @@ Bezug: [QA.md #5](../QA.md#5-konfigurierbare-lung-room-schwellwerte-z-b-schlafzi
   - Kein `req_heat`, sobald der Lung Room `>= max_room_temp_c` ist; Heiz-Zieltemperatur nach oben auf `max_room_temp_c` begrenzen.
   - Echten `P1`-Schimmelschutz (`room_mold_breach`) gemäß `P0`–`P4`-Hierarchie übergeordnet halten.
 - [x] In [`engine/arbiter.py`](../../../../custom_components/kraut_control/engine/arbiter.py) bei mehreren Zelten im selben Lung Room konservativ arbitrieren (engstes gemeinsames Komfortband).
-- [x] Umfassende Engine- & Flow-Tests ([`test_engine_controller.py`](../../../../tests/components/kraut_control/test_engine_controller.py), [`test_flows.py`](../../../../tests/components/kraut_control/test_flows.py)) sowie Doku in [`docs/SETUP.md`](../../../../docs/SETUP.md) und [`docs/PHASES_AND_VPD.md`](../../../../docs/PHASES_AND_VPD.md) ergänzen.
+- [x] Umfassende Engine- & Flow-Tests ([`test_engine_lung_room.py`](../../../../tests/components/kraut_control/test_engine_lung_room.py), [`test_flows.py`](../../../../tests/components/kraut_control/test_flows.py)) sowie Doku in [`docs/SETUP.md`](../../../../docs/SETUP.md) und [`docs/PHASES_AND_VPD.md`](../../../../docs/PHASES_AND_VPD.md) ergänzen.
 
 ---
 
