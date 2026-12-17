@@ -42,6 +42,7 @@ interface StatusLocaleStrings {
   resumeBtn: string;
   resumedToast: string;
   resumeError: string;
+  dismiss: string;
   waiting: string;
   unavailable: string;
   heldPrefix: string;
@@ -56,6 +57,7 @@ const _STATUS_I18N: Readonly<Record<"en" | "de", StatusLocaleStrings>> = {
     resumeBtn: "Resume Autopilot",
     resumedToast: "Autopilot resumed",
     resumeError: "Could not resume Autopilot:",
+    dismiss: "Dismiss",
     waiting: "Waiting for KrautControl status…",
     unavailable: "Status unavailable",
     heldPrefix: "Manual hold:",
@@ -95,6 +97,7 @@ const _STATUS_I18N: Readonly<Record<"en" | "de", StatusLocaleStrings>> = {
     resumeBtn: "Autopilot fortsetzen",
     resumedToast: "Autopilot fortgesetzt",
     resumeError: "Autopilot konnte nicht fortgesetzt werden:",
+    dismiss: "Schließen",
     waiting: "Warte auf KrautControl-Status…",
     unavailable: "Status nicht verfügbar",
     heldPrefix: "Manuelle Haltezeit:",
@@ -270,10 +273,16 @@ export class KrautControlStatusCard extends LitElement {
         padding: 0;
       }
 
+      .st-content {
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+
       .st-body {
         flex: 1 1 auto;
         min-width: 0;
         cursor: pointer;
+        border-radius: var(--kc-radius-s, 6px);
       }
 
       .st-top-row {
@@ -350,6 +359,7 @@ export class KrautControlStatusCard extends LitElement {
         color: var(--secondary-text-color);
         white-space: normal;
         overflow-wrap: anywhere;
+        cursor: pointer;
       }
 
       .st-actions {
@@ -430,6 +440,12 @@ export class KrautControlStatusCard extends LitElement {
     this._stateSig = "";
   }
 
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this._hydrateSeq += 1;
+    this._hydrating = false;
+  }
+
   setConfig(config: StatusCardConfig): void {
     this._config = config || {};
     this._resolvedEntity = this._config.entity || null;
@@ -488,6 +504,7 @@ export class KrautControlStatusCard extends LitElement {
       String(attrs.active_priority ?? ""),
       String(attrs.advisor_recommendation ?? ""),
       String(attrs.excluded_actuators_count ?? ""),
+      Array.isArray(attrs.excluded_actuator_names) ? attrs.excluded_actuator_names.join(",") : "",
       String(attrs.maintenance_pause_active ?? ""),
       String(attrs.inspection_light_active ?? ""),
       String(attrs.manual_override_active ?? ""),
@@ -649,15 +666,17 @@ export class KrautControlStatusCard extends LitElement {
             <ha-icon icon=${pres.icon}></ha-icon>
           </button>
 
-          <div
-            class="st-body"
-            role="button"
-            tabindex="0"
-            @click=${this._openMoreInfo}
-            @keydown=${this._onBodyKeyDown}
-          >
+          <div class="st-content">
             <div class="st-top-row">
-              <span class="st-state-title">${titleText}</span>
+              <div
+                class="st-body"
+                role="button"
+                tabindex="0"
+                @click=${this._openMoreInfo}
+                @keydown=${this._onBodyKeyDown}
+              >
+                <span class="st-state-title">${titleText}</span>
+              </div>
               <span class="st-meta-badges">
                 ${
                   Number.isFinite(excludedCount) && excludedCount > 0
@@ -691,7 +710,11 @@ export class KrautControlStatusCard extends LitElement {
               </span>
             </div>
 
-            ${subtitle ? html`<div class="st-reason">${subtitle}</div>` : nothing}
+            ${
+              subtitle
+                ? html`<div class="st-reason" @click=${this._openMoreInfo}>${subtitle}</div>`
+                : nothing
+            }
           </div>
         </div>
 
@@ -722,7 +745,7 @@ export class KrautControlStatusCard extends LitElement {
                 <button
                   type="button"
                   class="kc-alert-dismiss"
-                  aria-label="Dismiss"
+                  aria-label=${t.dismiss}
                   @click=${() => {
                     this._error = null;
                   }}

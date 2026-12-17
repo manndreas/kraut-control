@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { ReactiveController, ReactiveControllerHost } from "lit";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import { KrautControlActuatorsCard } from "../src/cards/actuators-card.ts";
 import { KrautControlJournalCard } from "../src/cards/journal-card.ts";
@@ -448,4 +448,113 @@ test("WsSubscriptionController handles null hass, same-ref sync, disconnected sy
   await Promise.resolve();
   await Promise.resolve();
   await noErrSub.refresh();
+});
+
+test("WsSubscriptionController resubscribes on connection change, avoids in-flight livelock, and throttles fallback retries", async () => {
+  const host = new FakeHost();
+  const received: Array<{ v: number }> = [];
+  const sub = new WsSubscriptionController<{ v: number }>(host, {
+    subscribeType: "kraut_control/sub_r11",
+    fallbackType: "kraut_control/get_r11",
+    onData: (p) => received.push(p),
+  });
+
+  // 1) In-flight subscribeMessage is NOT torn down by rapid hass updates on the same connection
+  let subCalls = 0;
+  let unsubCalls = 0;
+  let resolveSub!: (unsub: () => void) => void;
+  const connA = {
+    subscribeMessage: () => {
+      subCalls += 1;
+      return new Promise<() => void>((resolve) => {
+        resolveSub = resolve;
+      });
+    },
+  };
+  const hassA1: HomeAssistant = { connection: connA, callWS: async () => ({ v: 0 }) as never };
+  const hassA2: HomeAssistant = { connection: connA, callWS: async () => ({ v: 0 }) as never };
+
+  sub.sync(hassA1, "tent|en", { growbox: "Tent" });
+  sub.sync(hassA2, "tent|en", { growbox: "Tent" });
+  sub.sync({ ...hassA1 }, "tent|en", { growbox: "Tent" });
+  assert.equal(subCalls, 1, "in-flight subscribe must not be cancelled by same-connection syncs");
+
+  resolveSub(() => {
+    unsubCalls += 1;
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(sub.isSubscribed, true);
+  assert.equal(unsubCalls, 0);
+
+  // 2) Reconnect with a NEW hass.connection object MUST tear down old stream and resubscribe
+  let connBCalls = 0;
+  let pushB: ((ev: { v: number }) => void) | null = null;
+  const connB = {
+    subscribeMessage: async <T = unknown>(cb: (ev: T) => void) => {
+      connBCalls += 1;
+      pushB = cb as unknown as (ev: { v: number }) => void;
+      return () => {
+        unsubCalls += 1;
+      };
+    },
+  };
+  sub.sync({ connection: connB, callWS: async () => ({ v: 0 }) as never }, "tent|en", {
+    growbox: "Tent",
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(unsubCalls, 1, "old connection must be unsubscribed on reconnect");
+  assert.equal(connBCalls, 1, "new connection must establish a fresh subscription");
+  assert.equal(sub.isSubscribed, true);
+  pushB!({ v: 77 });
+  assert.deepEqual(received, [{ v: 77 }]);
+
+  // 3) Failing subscribeMessage + fallback callWS applies cooldown so repeated hass ticks don't storm WS
+  let fakeNow = 100_000;
+  const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => fakeNow);
+  try {
+    let rejectedSubCalls = 0;
+    let fallbackWsCalls = 0;
+    const flakyConn = {
+      subscribeMessage: async () => {
+        rejectedSubCalls += 1;
+        throw new Error("subscribe temporarily unavailable");
+      },
+    };
+    const makeFlakyHass = (): HomeAssistant => ({
+      connection: flakyConn,
+      callWS: async () => {
+        fallbackWsCalls += 1;
+        return { v: fallbackWsCalls } as never;
+      },
+    });
+
+    sub.sync(makeFlakyHass(), "tent|en", { growbox: "Tent" });
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(rejectedSubCalls, 1);
+    assert.equal(fallbackWsCalls, 1);
+    assert.equal(sub.isSubscribed, false);
+
+    // Rapid hass ticks within 15s cooldown must NOT storm subscribeMessage or callWS
+    sub.sync(makeFlakyHass(), "tent|en", { growbox: "Tent" });
+    sub.sync(makeFlakyHass(), "tent|en", { growbox: "Tent" });
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(rejectedSubCalls, 1);
+    assert.equal(fallbackWsCalls, 1);
+
+    // After 15s cooldown expires, sync retries cleanly
+    fakeNow += 16_000;
+    sub.sync(makeFlakyHass(), "tent|en", { growbox: "Tent" });
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(rejectedSubCalls, 2);
+    assert.equal(fallbackWsCalls, 2);
+  } finally {
+    nowSpy.mockRestore();
+  }
 });

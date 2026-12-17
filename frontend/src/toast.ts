@@ -104,7 +104,9 @@ export function showToast(message: string, options: ToastOptions = {}): void {
   if (!clean) return;
 
   const durationMs =
-    typeof options.durationMs === "number" && options.durationMs >= 0
+    typeof options.durationMs === "number" &&
+    Number.isFinite(options.durationMs) &&
+    options.durationMs >= 0
       ? options.durationMs
       : DEFAULT_TOAST_DURATION_MS;
   const kind: ToastKind = options.kind ?? "info";

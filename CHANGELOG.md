@@ -215,6 +215,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Frontend Core, Code-Splitting, `WsSubscriptionController`, Nav, Status & Report Download Hardening (`R11` Review):**
+  - Hardened `WsSubscriptionController` (`frontend/src/controllers/ws_subscription.ts`)
+    to track the active `hass.connection` reference (re-subscribing automatically
+    after Home Assistant WebSocket reconnects), guard in-flight subscriptions
+    against cancellation by rapid `hass` updates (preventing livelock), and apply
+    a 15 s retry cooldown after fallback `callWS` responses to prevent WS storms.
+  - Hardened lazy card wrappers (`frontend/src/cards/lazy_wrappers.ts`) with a
+    `disconnectedCallback()` generation guard so unmounting before a chunk
+    resolves never mounts a zombie card or leaks WS subscriptions, plus a 15 s
+    error backoff, `role="alert"`, and a clickable **Retry** button on chunk load
+    failures.
+  - Replaced the flat Lit template scanner in `frontend/build.mjs`
+    (`minifyLitTemplates`) with a recursive comment/string/regex-aware lexer that
+    safely minifies nested ``html`...` `` / ``css`...` `` templates while
+    preserving CSS quoted strings, `url(...)` payloads, `calc()` spacing, and
+    `<pre>` / `<textarea>` whitespace, backed by dedicated unit tests.
+  - Fixed `<kraut-control-status-card>` and `<kc-tooltip>` accessibility and
+    layout: moved `.st-meta-badges` / `<kc-tooltip>` outside the interactive
+    `role="button"` wrapper so keyboard `Enter`/`Space` never triggers
+    `hass-more-info`, added `excluded_actuator_names` to `_syncStateSignature()`,
+    localized error dismiss `aria-label`s (EN/DE), clamped `<kc-tooltip>`
+    horizontally within the viewport via `left: calc(50% + var(--kc-tip-shift))`
+    (verified in real Chromium), and cleaned up global tooltip listeners when
+    `text` is cleared while open.
+  - Fixed `<kraut-control-nav-card>` hover styling (`var(--kc-hover-bg)` instead
+    of undefined `--kc-surface-hover`), tore down active push subscriptions on
+    `hass = null`, invalidated pending fetches on disconnect, and collapsed
+    protocol-relative `//...` paths in `resolveNavigationPath` to avoid
+    `history.pushState` `SecurityError`s.
+  - Hardened `frontend/src/report_download.ts`: sanitized `Content-Disposition`
+    filenames (basename, control-char, and leading-dot stripping), moved
+    temporary `<a>` cleanup into `finally`, extended ZIP `URL.revokeObjectURL`
+    delay to 30 s for Safari/iOS WebView handoff, returned UTF-8 byte counts from
+    `downloadGrowReport`, localized dismiss `aria-label`s, and cancelled pending
+    hydration on disconnect.
+  - Added disconnect / `hass = null` guards, German fallback copy, and empty-list
+    suppression to `<kraut-control-phase-tip-card>`, unified `resolveCardLangKey`
+    with `isGermanLang` in `cards/shared.ts`, and guarded `showToast` against
+    non-finite `durationMs` values.
 - **Python Dashboard Generator, Cockpit Widgets, WS Schemas & Push Subscriptions Hardening (`R10` Review — Milestone 3):**
   - Fixed `kraut_control/subscribe_journal` (`frontend/subscriptions.py`) to check
     `active_timelapse_exists` on disk via executor just like the one-shot

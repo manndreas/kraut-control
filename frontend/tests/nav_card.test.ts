@@ -35,6 +35,9 @@ test("resolveNavigationPath resolves relative and absolute Lovelace subview path
   assert.equal(resolveNavigationPath("", "growbox-andi-journal"), "/growbox-andi-journal");
   assert.equal(resolveNavigationPath("/kraut-control/tent", "   "), "/kraut-control/tent");
   assert.equal(resolveNavigationPath("", ""), "/");
+  // Protocol-relative targets are collapsed to single leading slash
+  assert.equal(resolveNavigationPath("/kraut-control/tent", "//evil.example/x"), "/evil.example/x");
+  assert.equal(resolveNavigationPath("/kraut-control/tent", "///sub/view"), "/sub/view");
 });
 
 test("formatJournalNavSubtitle & formatDevicesNavSubtitle format singular/plural and camera state", () => {
@@ -604,15 +607,18 @@ test("KrautControlNavCard background refresh interval respects visibility, push 
     await vi.advanceTimersByTimeAsync(60_000);
     assert.equal(pollCalls, 2);
 
-    // Push-subscribed card skips background poll timer
+    // Push-subscribed card skips background poll timer and tears down on hass = null
     let subFallbackCalls = 0;
+    let subUnsubCalls = 0;
     document.body.appendChild(subEl);
     subEl.setConfig({ growbox: "Sub Tent", journal_path: "j" });
     subEl.hass = {
       locale: { language: "en" },
       states: {},
       connection: {
-        subscribeMessage: async () => () => {},
+        subscribeMessage: async () => () => {
+          subUnsubCalls += 1;
+        },
       },
       callWS: async <T>(): Promise<T> => {
         subFallbackCalls += 1;
@@ -622,6 +628,8 @@ test("KrautControlNavCard background refresh interval respects visibility, push 
     await vi.advanceTimersByTimeAsync(20);
     await vi.advanceTimersByTimeAsync(60_000);
     assert.equal(subFallbackCalls, 0);
+    subEl.hass = null;
+    assert.equal(subUnsubCalls, 1);
   } finally {
     el.remove();
     subEl.remove();

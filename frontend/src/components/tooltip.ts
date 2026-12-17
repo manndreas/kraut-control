@@ -56,7 +56,7 @@ export class KrautControlTooltip extends LitElement {
 
     .kc-tip-bubble {
       position: absolute;
-      left: 50%;
+      left: calc(50% + var(--kc-tip-shift, 0px));
       z-index: 40;
       width: max-content;
       max-width: min(260px, 78vw);
@@ -131,6 +131,39 @@ export class KrautControlTooltip extends LitElement {
     this._removeGlobalListeners();
   }
 
+  protected override willUpdate(changed: Map<PropertyKey, unknown>): void {
+    if (changed.has("text") && !this.text && this._open) {
+      this._close();
+    }
+  }
+
+  protected override updated(changed: Map<PropertyKey, unknown>): void {
+    if (changed.has("_open") || (this._open && changed.has("text"))) {
+      this._syncViewportShift();
+    }
+  }
+
+  private _syncViewportShift(): void {
+    const bubble = this.shadowRoot?.getElementById("kc-tip-bubble");
+    if (!bubble) return;
+    bubble.style.setProperty("--kc-tip-shift", "0px");
+    if (!this._open || typeof window === "undefined" || !window.innerWidth) return;
+    const rect = bubble.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return;
+    const margin = 8;
+    const vw = window.innerWidth;
+    let shift = 0;
+    if (rect.right > vw - margin) {
+      shift = vw - margin - rect.right;
+    }
+    if (rect.left + shift < margin) {
+      shift = margin - rect.left;
+    }
+    if (shift !== 0) {
+      bubble.style.setProperty("--kc-tip-shift", `${Math.round(shift)}px`);
+    }
+  }
+
   private readonly _onDocPointerDown = (ev: Event): void => {
     const path = typeof ev.composedPath === "function" ? ev.composedPath() : [];
     if (!path.includes(this)) {
@@ -201,6 +234,12 @@ export class KrautControlTooltip extends LitElement {
     }
   }
 
+  private _onTriggerKeyDown(ev: KeyboardEvent): void {
+    if (ev.key === "Enter" || ev.key === " ") {
+      ev.stopPropagation();
+    }
+  }
+
   protected override render(): TemplateResult | typeof nothing {
     if (!this.text) return nothing;
     const pos = this.position === "bottom" ? "bottom" : "top";
@@ -215,6 +254,7 @@ export class KrautControlTooltip extends LitElement {
         @mouseleave=${this._onMouseLeave}
         @focus=${this._onFocus}
         @blur=${this._onBlur}
+        @keydown=${this._onTriggerKeyDown}
         @click=${this._onToggleClick}
       >
         <slot>?</slot>

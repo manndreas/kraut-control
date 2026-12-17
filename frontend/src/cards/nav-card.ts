@@ -35,7 +35,10 @@ const _BG_REFRESH_MS = 60_000;
 export function resolveNavigationPath(currentPathname: string, targetPath: string): string {
   const cleanTarget = targetPath.trim();
   if (!cleanTarget) return currentPathname || "/";
-  if (cleanTarget.startsWith("/")) return cleanTarget;
+  if (cleanTarget.startsWith("/")) {
+    // Collapse leading `//...` so protocol-relative paths never trigger pushState SecurityError
+    return `/${cleanTarget.replace(/^\/+/, "")}`;
+  }
   const trimmed = (currentPathname || "").replace(/\/+$/, "");
   const segments = trimmed.split("/").filter(Boolean);
   if (segments.length >= 2) {
@@ -124,7 +127,7 @@ export class KrautControlNavCard extends LitElement {
       }
 
       .nav-row:hover {
-        background: var(--kc-surface-hover);
+        background: var(--kc-hover-bg);
       }
 
       .nav-row:focus-visible {
@@ -324,6 +327,8 @@ export class KrautControlNavCard extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    this._fetchSeq += 1;
+    this._loading = false;
     if (this._timerId !== null) {
       clearInterval(this._timerId);
       this._timerId = null;
@@ -343,6 +348,10 @@ export class KrautControlNavCard extends LitElement {
     this._hass = hass;
     if (hass) {
       void this._maybeRefresh();
+    } else {
+      this._fetchSeq += 1;
+      this._loading = false;
+      this._wsSub.sync(null, "", {});
     }
   }
 

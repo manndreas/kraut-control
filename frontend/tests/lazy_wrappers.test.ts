@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import {
   createLazyCardClass,
@@ -281,5 +281,104 @@ test("registerAllLazyCards registers all 9 KrautControl cards, guards double reg
     assert.equal(el.querySelector(".kc-lazy-error"), null, `Unexpected lazy load error for ${tag}`);
     assert.ok(el.firstElementChild, `Expected mounted inner element for ${tag}`);
     el.remove();
+  }
+});
+
+test("createLazyCardClass prevents zombie mounts on disconnect-before-resolve and throttles chunk errors with Retry button", async () => {
+  // 1) Disconnect before chunk resolves must NOT instantiate inner card or forward hass/config
+  let innerConstructed = 0;
+  class TrackedInnerCard extends HTMLElement {
+    constructor() {
+      super();
+      innerConstructed += 1;
+    }
+    setConfig(): void {}
+    set hass(_v: HomeAssistant) {}
+  }
+
+  let releaseZombie!: (ctor: CustomElementConstructor) => void;
+  const zombieTag = "kc-test-lazy-zombie-guard";
+  customElements.define(
+    zombieTag,
+    createLazyCardClass({
+      tagName: zombieTag,
+      card: { type: zombieTag, name: "Zombie Guard", description: "desc" },
+      stubConfig: () => ({ type: `custom:${zombieTag}` }),
+      cardSize: 2,
+      gridOptions: { columns: 12, rows: "auto" },
+      load: () =>
+        new Promise<CustomElementConstructor>((resolve) => {
+          releaseZombie = resolve;
+        }),
+    }),
+  );
+
+  const zEl = document.createElement(zombieTag) as LovelaceCardElement;
+  document.body.appendChild(zEl);
+  zEl.setConfig({ type: `custom:${zombieTag}` });
+  zEl.hass = { language: "en", callWS: async () => ({}) as never };
+  // Unmount BEFORE chunk resolves
+  zEl.remove();
+  releaseZombie(TrackedInnerCard);
+  await settle();
+  assert.equal(innerConstructed, 0, "disconnected wrapper must not mount zombie inner card");
+  assert.equal(zEl.firstElementChild, null);
+
+  // Reconnecting later mounts immediately from the already-registered impl
+  document.body.appendChild(zEl);
+  await settle();
+  assert.equal(innerConstructed, 1);
+  assert.ok(zEl.firstElementChild);
+  zEl.remove();
+
+  // 2) Chunk load failure shows role="alert" + Retry button and throttles repeated hass ticks
+  const fakeNow = 500_000;
+  const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => fakeNow);
+  try {
+    let attempts = 0;
+    const retryTag = "kc-test-lazy-retry-btn";
+    customElements.define(
+      retryTag,
+      createLazyCardClass({
+        tagName: retryTag,
+        card: { type: retryTag, name: "Retry Btn", description: "desc" },
+        stubConfig: () => ({ type: `custom:${retryTag}` }),
+        cardSize: 2,
+        gridOptions: { columns: 12, rows: "auto" },
+        load: async () => {
+          attempts += 1;
+          if (attempts === 1) {
+            throw new Error("stale chunk hash");
+          }
+          return FakeInnerCard;
+        },
+      }),
+    );
+
+    const rEl = document.createElement(retryTag) as LovelaceCardElement;
+    document.body.appendChild(rEl);
+    await settle();
+    assert.equal(attempts, 1);
+
+    const errBox = rEl.querySelector('.kc-lazy-error[role="alert"]');
+    assert.ok(errBox, "expected alert role on lazy error box");
+    const retryBtn = errBox.querySelector("button.kc-lazy-retry") as HTMLButtonElement | null;
+    assert.ok(retryBtn, "expected Retry button in lazy error box");
+
+    // Repeated hass updates within 15s cooldown must NOT storm chunk fetches
+    rEl.hass = { language: "en", callWS: async () => ({}) as never };
+    rEl.hass = { language: "en", callWS: async () => ({}) as never };
+    await settle();
+    assert.equal(attempts, 1);
+
+    // Clicking Retry immediately clears backoff and mounts inner card
+    retryBtn.click();
+    await settle();
+    assert.equal(attempts, 2);
+    assert.equal(rEl.querySelector(".kc-lazy-error"), null);
+    assert.ok(rEl.firstElementChild);
+    rEl.remove();
+  } finally {
+    nowSpy.mockRestore();
   }
 });

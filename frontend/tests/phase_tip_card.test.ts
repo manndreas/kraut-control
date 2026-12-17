@@ -326,10 +326,45 @@ test("Phase Tip card supports show_header toggle, multiple deviations, German lo
     assert.equal(root.querySelector(".pt-header"), null);
     assert.equal(root.querySelector(".pt-targets"), null);
     assert.equal(root.querySelector(".pt-deviations"), null);
+    assert.equal(
+      root.querySelector("ul.pt-list"),
+      null,
+      "empty tips/subTips must not render empty <ul>",
+    );
     const link = root.querySelector("a.pt-link") as HTMLAnchorElement | null;
     assert.ok(link);
     assert.equal(link.getAttribute("href"), "http://example.invalid/drying");
     assert.ok(link.textContent!.includes("Trocknungs-Kapitel"));
+
+    // German waiting / loading / not-found fallback copy
+    const deCard = document.createElement("kraut-control-phase-tip-card") as InstanceType<
+      typeof KrautControlPhaseTipCard
+    >;
+    document.body.appendChild(deCard);
+    try {
+      deCard.setConfig({ language: "de" });
+      await settle(deCard);
+      assert.ok(deCard.shadowRoot!.textContent!.includes("Warte auf KrautControl…"));
+
+      let resolveDe!: (v: PhaseTipPayload) => void;
+      deCard.hass = {
+        locale: { language: "de" },
+        states: {},
+        callWS: <T>(): Promise<T> =>
+          new Promise<T>((resolve) => {
+            resolveDe = (v) => resolve(v as T);
+          }),
+      };
+      await settle(deCard);
+      assert.ok(deCard.shadowRoot!.textContent!.includes("KrautControl-Phasentipp wird geladen…"));
+      resolveDe({ found: false, language: "de", heading: "" });
+      await settle(deCard);
+      assert.ok(
+        deCard.shadowRoot!.textContent!.includes("Keine aktive KrautControl-Growbox gefunden."),
+      );
+    } finally {
+      deCard.remove();
+    }
   } finally {
     card.remove();
   }
@@ -428,6 +463,19 @@ test("Phase Tip card refreshes on status_entity_id phase attribute change and gu
     });
     await settle(card);
     assert.ok(card.shadowRoot!.textContent!.includes("Flush"));
+
+    // Disconnecting mid-fetch ignores late resolution
+    card.setConfig({ growbox: "Tent 4" });
+    assert.equal(pending.length, 4);
+    card.remove();
+    pending[3].resolve({
+      found: true,
+      language: "en",
+      heading: "Late",
+      phase_title: "LATE_AFTER_DISCONNECT",
+    });
+    await settle(card);
+    assert.ok(!card.shadowRoot!.textContent!.includes("LATE_AFTER_DISCONNECT"));
   } finally {
     card.remove();
   }

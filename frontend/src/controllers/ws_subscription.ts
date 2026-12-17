@@ -9,7 +9,7 @@
 
 import type { ReactiveController, ReactiveControllerHost } from "lit";
 
-import type { HomeAssistant } from "../types.ts";
+import type { HassConnection, HomeAssistant } from "../types.ts";
 
 export interface WsSubscriptionOptions<T> {
   subscribeType: string;
@@ -18,15 +18,22 @@ export interface WsSubscriptionOptions<T> {
   onError?: (err: unknown) => void;
 }
 
+const _FALLBACK_RETRY_COOLDOWN_MS = 15_000;
+
+type SubscriptionState = "idle" | "subscribing" | "subscribed" | "fallback";
+
 export class WsSubscriptionController<T> implements ReactiveController {
   private readonly _host: ReactiveControllerHost;
   private readonly _options: WsSubscriptionOptions<T>;
   private _hass: HomeAssistant | null = null;
+  private _connection: HassConnection | null = null;
   private _key = "";
   private _params: Record<string, unknown> | null = null;
   private _unsub: (() => void) | null = null;
   private _gen = 0;
-  private _subscribed = false;
+  private _state: SubscriptionState = "idle";
+  private _fallbackInFlight = false;
+  private _retryAfterMs = 0;
   private _connected = true;
 
   constructor(host: ReactiveControllerHost, options: WsSubscriptionOptions<T>) {
@@ -37,12 +44,17 @@ export class WsSubscriptionController<T> implements ReactiveController {
 
   /** True when a live HA `subscribeMessage` push stream is active. */
   get isSubscribed(): boolean {
-    return this._subscribed;
+    return this._state === "subscribed";
   }
 
   hostConnected(): void {
     this._connected = true;
-    if (this._hass && this._params && !this._subscribed) {
+    if (
+      this._hass &&
+      this._params &&
+      this._state !== "subscribed" &&
+      this._state !== "subscribing"
+    ) {
       void this._start(this._hass, this._params);
     }
   }
@@ -53,8 +65,9 @@ export class WsSubscriptionController<T> implements ReactiveController {
   }
 
   /**
-   * Synchronize subscription parameters. No-ops when the serialized `key`
-   * matches the active subscription (and a live stream is already running).
+   * Synchronize subscription parameters. No-ops when the serialized `key` and
+   * underlying `hass.connection` match an active or in-flight subscription (or
+   * a recently completed fallback within its retry cooldown).
    */
   sync(hass: HomeAssistant | null | undefined, key: string, params: Record<string, unknown>): void {
     if (!hass) {
@@ -63,21 +76,30 @@ export class WsSubscriptionController<T> implements ReactiveController {
       return;
     }
     const prevKey = this._key;
-    const hassChanged = this._hass !== hass;
+    const nextConnection = hass.connection ?? null;
+    const connectionChanged = nextConnection !== this._connection;
+    const keyChanged = key !== prevKey;
+
     this._hass = hass;
     this._key = key;
     this._params = params;
 
-    if (this._subscribed && key === prevKey && !hassChanged) {
-      return;
-    }
-    if (this._subscribed && key === prevKey && hass.connection?.subscribeMessage) {
-      // Same connection & params; HA pushes updates without re-subscribing
-      return;
-    }
     if (!this._connected) {
       return;
     }
+
+    if (!keyChanged && !connectionChanged) {
+      if (this._state === "subscribed" || this._state === "subscribing") {
+        // Same connection & params (active or in-flight); avoid tearing down or storming
+        return;
+      }
+      if (this._state === "fallback") {
+        if (this._fallbackInFlight || Date.now() < this._retryAfterMs) {
+          return;
+        }
+      }
+    }
+
     void this._start(hass, params);
   }
 
@@ -105,7 +127,10 @@ export class WsSubscriptionController<T> implements ReactiveController {
 
   private _teardown(): void {
     this._gen += 1;
-    this._subscribed = false;
+    this._state = "idle";
+    this._connection = null;
+    this._fallbackInFlight = false;
+    this._retryAfterMs = 0;
     const unsub = this._unsub;
     this._unsub = null;
     if (unsub) {
@@ -120,9 +145,11 @@ export class WsSubscriptionController<T> implements ReactiveController {
   private async _start(hass: HomeAssistant, params: Record<string, unknown>): Promise<void> {
     this._teardown();
     const gen = this._gen;
+    this._connection = hass.connection ?? null;
 
     const subscribeFn = hass.connection?.subscribeMessage;
     if (typeof subscribeFn === "function") {
+      this._state = "subscribing";
       try {
         const unsub = await subscribeFn.call(
           hass.connection,
@@ -142,7 +169,8 @@ export class WsSubscriptionController<T> implements ReactiveController {
           return;
         }
         this._unsub = unsub;
-        this._subscribed = true;
+        this._state = "subscribed";
+        this._retryAfterMs = 0;
         return;
       } catch {
         // Fall through to one-shot callWS if backend lacks subscribe command
@@ -150,19 +178,30 @@ export class WsSubscriptionController<T> implements ReactiveController {
       }
     }
 
-    if (typeof hass.callWS !== "function") return;
+    this._state = "fallback";
+    if (typeof hass.callWS !== "function") {
+      this._retryAfterMs = Date.now() + _FALLBACK_RETRY_COOLDOWN_MS;
+      return;
+    }
+    this._fallbackInFlight = true;
     try {
       const data = await hass.callWS<T>({
         type: this._options.fallbackType,
         ...params,
       });
       if (gen === this._gen && this._connected) {
+        this._retryAfterMs = Date.now() + _FALLBACK_RETRY_COOLDOWN_MS;
         this._options.onData(data);
         this._host.requestUpdate();
       }
     } catch (err) {
       if (gen === this._gen && this._connected) {
+        this._retryAfterMs = Date.now() + _FALLBACK_RETRY_COOLDOWN_MS;
         this._options.onError?.(err);
+      }
+    } finally {
+      if (gen === this._gen) {
+        this._fallbackInFlight = false;
       }
     }
   }

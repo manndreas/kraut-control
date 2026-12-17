@@ -155,3 +155,91 @@ test("kc-tooltip supports keyboard focus/blur, second-click unpin, bottom positi
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   document.dispatchEvent(new Event("pointerdown", { bubbles: true }));
 });
+
+test("kc-tooltip cleans up listeners when text is cleared while open, stops Enter/Space propagation, and clamps viewport shift", async () => {
+  const tip = document.createElement("kc-tooltip") as InstanceType<typeof KrautControlTooltip>;
+  tip.text = "Edge tooltip";
+  const host = document.createElement("div");
+  let parentKeydowns = 0;
+  host.addEventListener("keydown", () => {
+    parentKeydowns += 1;
+  });
+  host.appendChild(tip);
+  document.body.appendChild(host);
+  await settle(tip);
+
+  const btn = tip.shadowRoot!.querySelector("button.kc-tip-btn") as HTMLButtonElement;
+  const bubble = tip.shadowRoot!.querySelector("#kc-tip-bubble") as HTMLElement;
+
+  // Enter & Space on trigger do not bubble to parent interactive wrappers
+  btn.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, composed: true }));
+  btn.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, composed: true }));
+  assert.equal(parentKeydowns, 0);
+
+  // Viewport clamping shifts bubble left when overflowing right edge (and right when overflowing left edge)
+  const origInnerWidth = window.innerWidth;
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: 360 });
+  const origGetRect = bubble.getBoundingClientRect.bind(bubble);
+  try {
+    bubble.getBoundingClientRect = () =>
+      ({
+        left: 220,
+        right: 440,
+        width: 220,
+        height: 40,
+        top: 20,
+        bottom: 60,
+        x: 220,
+        y: 20,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    btn.click();
+    await settle(tip);
+    assert.equal(bubble.style.getPropertyValue("--kc-tip-shift"), "-88px");
+
+    // Left edge overflow shifts bubble right
+    btn.click();
+    await settle(tip);
+    bubble.getBoundingClientRect = () =>
+      ({
+        left: -40,
+        right: 160,
+        width: 200,
+        height: 40,
+        top: 20,
+        bottom: 60,
+        x: -40,
+        y: 20,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    btn.click();
+    await settle(tip);
+    assert.equal(bubble.style.getPropertyValue("--kc-tip-shift"), "48px");
+  } finally {
+    bubble.getBoundingClientRect = origGetRect;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: origInnerWidth });
+  }
+
+  // Clearing text while open closes tooltip and removes global listeners
+  let removedListeners = 0;
+  const origRemove = document.removeEventListener.bind(document);
+  document.removeEventListener = ((
+    type: string,
+    listener: EventListenerOrEventListenerObject,
+    options?: boolean | EventListenerOptions,
+  ) => {
+    if (type === "pointerdown" || type === "keydown") {
+      removedListeners += 1;
+    }
+    return origRemove(type, listener, options);
+  }) as typeof document.removeEventListener;
+  try {
+    tip.text = "";
+    await settle(tip);
+    assert.equal(removedListeners, 2);
+  } finally {
+    document.removeEventListener = origRemove;
+  }
+
+  host.remove();
+});

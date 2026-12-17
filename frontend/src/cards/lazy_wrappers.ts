@@ -27,6 +27,8 @@ export interface LazyCardSpec {
   load: () => Promise<CustomElementConstructor>;
 }
 
+const _LAZY_RETRY_COOLDOWN_MS = 15_000;
+
 export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructor {
   let pendingLoad: Promise<string> | null = null;
   const implTag = `${spec.tagName}-impl`;
@@ -59,6 +61,8 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
     private _hasConfig = false;
     private _hass: HomeAssistant | undefined;
     private _loading = false;
+    private _mountGen = 0;
+    private _retryAfterMs = 0;
 
     static getStubConfig(): Record<string, unknown> {
       return spec.stubConfig();
@@ -67,19 +71,20 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
     setConfig(config: Record<string, unknown>): void {
       this._config = config;
       this._hasConfig = true;
+      this._retryAfterMs = 0;
       if (this._inner) {
         this._inner.setConfig(config);
       } else {
-        void this._mountInner();
+        void this._mountInner(true);
       }
     }
 
-    set hass(value: HomeAssistant) {
+    set hass(value: HomeAssistant | undefined) {
       this._hass = value;
       if (this._inner) {
         this._inner.hass = value;
-      } else {
-        void this._mountInner();
+      } else if (value) {
+        void this._mountInner(false);
       }
     }
 
@@ -97,17 +102,25 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
 
     connectedCallback(): void {
       this.style.display = "block";
+      this._retryAfterMs = 0;
       if (!this._inner) {
-        void this._mountInner();
+        void this._mountInner(true);
       }
     }
 
-    private async _mountInner(): Promise<void> {
+    disconnectedCallback(): void {
+      this._mountGen += 1;
+      this._loading = false;
+    }
+
+    private async _mountInner(force = false): Promise<void> {
       if (this._inner || this._loading) return;
+      if (!force && Date.now() < this._retryAfterMs) return;
+      const gen = ++this._mountGen;
       this._loading = true;
       try {
         const resolvedTag = await ensureImplRegistered();
-        if (this._inner) return;
+        if (this._inner || gen !== this._mountGen || !this.isConnected) return;
         const inner = document.createElement(resolvedTag) as LovelaceCardElement;
         if (this._hasConfig && this._config !== undefined) {
           inner.setConfig(this._config);
@@ -117,16 +130,34 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
         }
         this.replaceChildren(inner);
         this._inner = inner;
+        this._retryAfterMs = 0;
       } catch (err) {
+        if (gen !== this._mountGen || !this.isConnected) return;
+        this._retryAfterMs = Date.now() + _LAZY_RETRY_COOLDOWN_MS;
         const msg = err instanceof Error ? err.message : String(err);
         const box = document.createElement("div");
         box.className = "kc-lazy-error";
+        box.setAttribute("role", "alert");
         box.style.cssText =
-          "padding:12px;border-radius:10px;border:1px solid var(--error-color,#db4437);color:var(--error-color,#db4437);font-size:13px;";
-        box.textContent = `Failed to load ${spec.tagName}: ${msg}`;
+          "display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px;border-radius:10px;border:1px solid var(--error-color,#db4437);color:var(--error-color,#db4437);font-size:13px;";
+        const text = document.createElement("span");
+        text.textContent = `Failed to load ${spec.tagName}: ${msg}`;
+        const retryBtn = document.createElement("button");
+        retryBtn.type = "button";
+        retryBtn.className = "kc-lazy-retry";
+        retryBtn.textContent = "Retry";
+        retryBtn.style.cssText =
+          "padding:4px 10px;border-radius:999px;border:1px solid currentColor;background:transparent;color:inherit;font:inherit;font-weight:600;cursor:pointer;";
+        retryBtn.addEventListener("click", () => {
+          this._retryAfterMs = 0;
+          void this._mountInner(true);
+        });
+        box.append(text, retryBtn);
         this.replaceChildren(box);
       } finally {
-        this._loading = false;
+        if (gen === this._mountGen) {
+          this._loading = false;
+        }
       }
     }
   };

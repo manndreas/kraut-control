@@ -745,3 +745,99 @@ test("Status card auto-hydrates entity via WS with retry cooldown, error recover
     el.remove();
   }
 });
+
+test("Status card keeps tooltip outside role=button, updates excluded_actuator_names title, localizes Dismiss, and cancels hydration on disconnect", async () => {
+  const moreInfoEntities: string[] = [];
+  const onMoreInfo = (ev: Event): void => {
+    moreInfoEntities.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
+  };
+  window.addEventListener("hass-more-info", onMoreInfo);
+
+  const el = document.createElement("kraut-control-status-card") as InstanceType<
+    typeof KrautControlStatusCard
+  >;
+  document.body.appendChild(el);
+
+  try {
+    el.setConfig({
+      entity: "sensor.tent_status",
+      resume_entity: "button.tent_resume",
+      language: "de",
+    });
+    const makeHass = (excludedNames: string[]): HomeAssistant => ({
+      locale: { language: "de" },
+      states: {
+        "sensor.tent_status": {
+          state: "paused_maintenance",
+          attributes: {
+            status_reason: "Wartungspause aktiv",
+            active_priority: "P2_CLIMATE",
+            excluded_actuators_count: 1,
+            excluded_actuator_names: excludedNames,
+          },
+        },
+      },
+      callWS: async <T>(): Promise<T> => ({}) as T,
+      callService: async () => {
+        throw new Error("Resume blocked");
+      },
+    });
+
+    el.hass = makeHass(["Umluft 1"]);
+    await settle(el);
+
+    const root = el.shadowRoot!;
+    const body = root.querySelector(".st-body") as HTMLElement;
+    const tip = root.querySelector("kc-tooltip") as HTMLElement;
+    assert.ok(body);
+    assert.ok(tip);
+    assert.equal(body.contains(tip), false, "kc-tooltip must not be nested inside role=button");
+
+    // Pressing Enter or Space on the tooltip trigger must NOT open hass-more-info
+    const tipBtn = tip.shadowRoot!.querySelector("button.kc-tip-btn") as HTMLButtonElement;
+    tipBtn.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, composed: true }),
+    );
+    tipBtn.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, composed: true }));
+    assert.equal(moreInfoEntities.length, 0);
+
+    // Changing excluded_actuator_names with same count updates chip title
+    assert.equal(root.querySelector(".st-paused-chip")?.getAttribute("title"), "Umluft 1");
+    el.hass = makeHass(["Abluft 2"]);
+    await settle(el);
+    assert.equal(root.querySelector(".st-paused-chip")?.getAttribute("title"), "Abluft 2");
+
+    // German error alert dismiss button uses localized aria-label
+    (root.querySelector('[data-action="resume-autopilot"]') as HTMLButtonElement).click();
+    await settle(el);
+    assert.equal(root.querySelector(".kc-alert-dismiss")?.getAttribute("aria-label"), "Schließen");
+
+    // Disconnecting mid-hydration invalidates pending WS response
+    let resolveHydrate!: (v: PhaseTipPayload) => void;
+    const discEl = document.createElement("kraut-control-status-card") as InstanceType<
+      typeof KrautControlStatusCard
+    >;
+    document.body.appendChild(discEl);
+    discEl.setConfig({ growbox: "Disc Tent" });
+    discEl.hass = {
+      locale: { language: "en" },
+      states: { "sensor.disc_status": { state: "optimal", attributes: {} } },
+      callWS: <T>(): Promise<T> =>
+        new Promise<T>((resolve) => {
+          resolveHydrate = (v) => resolve(v as T);
+        }),
+    };
+    discEl.remove();
+    resolveHydrate({
+      found: true,
+      language: "en",
+      heading: "",
+      status_entity_id: "sensor.disc_status",
+    });
+    await settle(discEl);
+    assert.ok(discEl.shadowRoot!.querySelector(".st-hint"));
+  } finally {
+    window.removeEventListener("hass-more-info", onMoreInfo);
+    el.remove();
+  }
+});

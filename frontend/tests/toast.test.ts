@@ -83,9 +83,12 @@ test("showToast supports all kinds, default options, window fallback dispatch, r
     assert.ok(fallback?.classList.contains("is-warning"));
     assert.ok(fallback?.style.cssText.includes("var(--warning-color"));
 
-    // Error kind + negative duration falls back to default 4000ms
+    // Error kind + negative or non-finite duration falls back to default 4000ms
     showToast("Export failed", { kind: "error", durationMs: -10 });
     assert.equal(winEvents[2].duration, 4000);
+    showToast("Non-finite duration", { kind: "info", durationMs: Number.POSITIVE_INFINITY });
+    assert.equal(winEvents[3].duration, 4000);
+    showToast("Export failed", { kind: "error", durationMs: -10 });
     fallback = document.getElementById("kc-fallback-toast");
     assert.ok(fallback?.classList.contains("is-error"));
     assert.ok(fallback?.style.cssText.includes("var(--error-color"));

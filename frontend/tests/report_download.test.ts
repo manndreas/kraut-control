@@ -219,6 +219,21 @@ test("reportI18n, filename slugify, serializeExportResponse, and parseContentDis
     parseContentDispositionFilename("attachment; filename=bare-report.zip; size=42"),
     "bare-report.zip",
   );
+  // Path traversal, control chars, leading dots, and blank values are sanitized
+  assert.equal(
+    parseContentDispositionFilename('attachment; filename="../../etc/evil.zip"'),
+    "evil.zip",
+  );
+  assert.equal(
+    parseContentDispositionFilename('attachment; filename="C:\\temp\\grow\x00.zip"'),
+    "grow.zip",
+  );
+  assert.equal(
+    parseContentDispositionFilename('attachment; filename="...hidden.zip"'),
+    "hidden.zip",
+  );
+  assert.equal(parseContentDispositionFilename('attachment; filename="   "'), null);
+  assert.equal(parseContentDispositionFilename('attachment; filename=".."'), null);
 });
 
 test("triggerBrowserDownload, downloadGrowZip, and downloadGrowReport validate errors, cleanup timers, and headers", async () => {
@@ -398,7 +413,10 @@ test("triggerBrowserDownload, downloadGrowZip, and downloadGrowReport validate e
       );
       assert.equal(zipRes.filename, "tent-archive.zip");
       assert.equal(zipRes.bytes, 7);
+      // ZIP downloads keep ObjectURL alive beyond 1s for Safari/iOS WebView handoff
       vi.advanceTimersByTime(1000);
+      assert.deepEqual(revoked, []);
+      vi.advanceTimersByTime(29_000);
       assert.deepEqual(revoked, ["blob:test-zip"]);
     } finally {
       vi.useRealTimers();
@@ -480,6 +498,38 @@ test("triggerBrowserDownload, downloadGrowZip, and downloadGrowReport validate e
       runSelection: "",
     });
     assert.equal((wsMsgs[4].service_data as Record<string, unknown>).run_selection, "current");
+
+    // downloadGrowReport reports UTF-8 byte length (not UTF-16 code units)
+    const utf8Res = await downloadGrowReport(
+      {
+        callWS: async <T = unknown>(): Promise<T> => ({ response: { content: "# Blüte 🌱" } }) as T,
+      },
+      { entityId: "sensor.box", format: "markdown" },
+    );
+    assert.equal(utf8Res.bytes, new Blob(["# Blüte 🌱"]).size);
+    assert.ok(utf8Res.bytes > "# Blüte 🌱".length);
+
+    // triggerBrowserDownload removes temporary <a> even if link.click() throws
+    const beforeAnchors = document.body.querySelectorAll("a").length;
+    document.createElement = ((tag: string, opts?: ElementCreationOptions) => {
+      const el = origCreateEl(tag, opts);
+      if (String(tag).toLowerCase() === "a") {
+        (el as HTMLAnchorElement).click = () => {
+          throw new Error("blocked popup");
+        };
+      }
+      return el;
+    }) as typeof document.createElement;
+    assert.throws(
+      () =>
+        triggerBrowserDownload({
+          content: "x",
+          mimeType: "text/plain",
+          filename: "x.txt",
+        }),
+      /blocked popup/,
+    );
+    assert.equal(document.body.querySelectorAll("a").length, beforeAnchors);
   } finally {
     URL.createObjectURL = origCreateObj;
     URL.revokeObjectURL = origRevoke;
@@ -660,6 +710,48 @@ test("KrautControlReportDownloadCard covers sizing, hass getter, scope selector,
     } finally {
       nowSpy.mockRestore();
     }
+
+    // German error alert dismiss button uses localized aria-label
+    card.setConfig({ entity: "sensor.de_box", language: "de" });
+    card.hass = {
+      language: "de",
+      callWS: async () => {
+        throw new Error("Exportfehler");
+      },
+    };
+    await settle(card);
+    const deMdBtn = card.shadowRoot?.querySelector(
+      '[data-report-format="markdown"]',
+    ) as HTMLButtonElement | null;
+    assert.ok(deMdBtn);
+    deMdBtn.click();
+    await settle(card);
+    assert.equal(
+      card.shadowRoot?.querySelector(".kc-alert-dismiss")?.getAttribute("aria-label"),
+      "Schließen",
+    );
+
+    // Disconnecting mid-hydration invalidates pending response
+    let resolveDisc!: (v: unknown) => void;
+    const discCard = origCreateEl("kraut-control-report-download-card") as InstanceType<
+      typeof KrautControlReportDownloadCard
+    >;
+    document.body.appendChild(discCard);
+    discCard.setConfig({ growbox: "Disc Tent" });
+    discCard.hass = {
+      callWS: <T = unknown>(): Promise<T> =>
+        new Promise<T>((resolve) => {
+          resolveDisc = (v) => resolve(v as T);
+        }),
+    };
+    discCard.remove();
+    resolveDisc({ found: true, status_entity_id: "sensor.disc_box", growbox: "Disc Tent" });
+    await settle(discCard);
+    const discMdBtn = discCard.shadowRoot?.querySelector(
+      '[data-report-format="markdown"]',
+    ) as HTMLButtonElement | null;
+    assert.ok(discMdBtn);
+    assert.equal(discMdBtn.disabled, true);
 
     card.remove();
   } finally {

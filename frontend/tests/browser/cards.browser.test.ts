@@ -20,10 +20,11 @@ async function nextFrame(el?: { updateComplete?: Promise<boolean> } | null): Pro
   await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
 }
 
-test("kc-tooltip renders non-zero popover geometry and dismisses on Escape in real Chromium", async () => {
+test("kc-tooltip renders within viewport bounds and dismisses on Escape in real Chromium", async () => {
   const host = document.createElement("div");
-  host.style.cssText = "padding: 80px; width: 400px;";
-  host.innerHTML = `<kc-tooltip text="P0 Safety Interlock"><button type="button" id="trg">P0</button></kc-tooltip>`;
+  host.style.cssText =
+    "position: fixed; top: 80px; right: 12px; display: flex; justify-content: flex-end;";
+  host.innerHTML = `<kc-tooltip label="P0" text="P0 Safety Interlock: Emergency thermal cutoff and flowering dark guard protection.">P0</kc-tooltip>`;
   document.body.appendChild(host);
 
   const tip = host.querySelector("kc-tooltip") as HTMLElement & {
@@ -31,19 +32,27 @@ test("kc-tooltip renders non-zero popover geometry and dismisses on Escape in re
   };
   await nextFrame(tip);
 
-  const trigger = host.querySelector("#trg") as HTMLButtonElement;
-  trigger.click();
+  const trigger = tip.shadowRoot?.querySelector("button.kc-tip-btn") as HTMLButtonElement | null;
+  const bubble = tip.shadowRoot?.querySelector("[role='tooltip']") as HTMLElement | null;
+  expect(trigger).not.toBeNull();
+  expect(bubble).not.toBeNull();
+  expect(trigger!.getAttribute("aria-expanded")).toBe("false");
+
+  trigger!.click();
   await nextFrame(tip);
 
-  const bubble = tip.shadowRoot?.querySelector("[role='tooltip']") as HTMLElement | null;
-  expect(bubble).not.toBeNull();
+  expect(trigger!.getAttribute("aria-expanded")).toBe("true");
+  expect(bubble!.classList.contains("is-open")).toBe(true);
   const rect = bubble!.getBoundingClientRect();
   expect(rect.width).toBeGreaterThan(20);
   expect(rect.height).toBeGreaterThan(10);
+  expect(rect.right).toBeLessThanOrEqual(window.innerWidth);
+  expect(rect.left).toBeGreaterThanOrEqual(0);
 
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   await nextFrame(tip);
-  expect(tip.hasAttribute("open")).toBe(false);
+  expect(trigger!.getAttribute("aria-expanded")).toBe("false");
+  expect(bubble!.classList.contains("is-open")).toBe(false);
 
   host.remove();
 });

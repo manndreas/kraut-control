@@ -118,6 +118,8 @@ describe("cards/shared utilities", () => {
 
     expect(resolveCardLangKey(hassDe)).toBe("de");
     expect(resolveCardLangKey(hassFr, "de")).toBe("de");
+    expect(resolveCardLangKey(hassFr, "  de  ")).toBe("de");
+    expect(resolveCardLangKey(hassFr, "deu")).toBe("en");
     expect(resolveCardLangKey(hassFr)).toBe("en");
     expect(resolveCardLangKey(null)).toBe("en");
   });

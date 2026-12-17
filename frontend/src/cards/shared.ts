@@ -21,7 +21,7 @@ export function resolveCardLangKey(
   hass: HomeAssistant | null | undefined,
   configLanguage?: string,
 ): "en" | "de" {
-  return resolveCardLang(hass, configLanguage).toLowerCase().startsWith("de") ? "de" : "en";
+  return isGermanLang(resolveCardLang(hass, configLanguage)) ? "de" : "en";
 }
 
 /** Return true when a resolved language code targets German (`de`, `de-DE`, `de_DE`). */

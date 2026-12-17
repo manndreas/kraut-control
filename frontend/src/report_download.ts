@@ -24,6 +24,7 @@ export interface ReportLocaleStrings {
   busy: string;
   done: string;
   error: string;
+  dismiss: string;
 }
 
 const _REPORT_I18N: Readonly<Record<string, ReportLocaleStrings>> = {
@@ -38,6 +39,7 @@ const _REPORT_I18N: Readonly<Record<string, ReportLocaleStrings>> = {
     busy: "Preparing report…",
     done: "Downloaded {filename}",
     error: "Download failed:",
+    dismiss: "Dismiss",
   },
   de: {
     title: "Grow-Bericht herunterladen",
@@ -50,6 +52,7 @@ const _REPORT_I18N: Readonly<Record<string, ReportLocaleStrings>> = {
     busy: "Bericht wird erstellt…",
     done: "Heruntergeladen: {filename}",
     error: "Download fehlgeschlagen:",
+    dismiss: "Schließen",
   },
 };
 
@@ -115,6 +118,40 @@ export function serializeExportResponse(
   return { content, mimeType: meta.mimeType, ext: meta.ext };
 }
 
+const _TEXT_REVOKE_DELAY_MS = 1_000;
+const _ZIP_REVOKE_DELAY_MS = 30_000;
+
+function _sanitizeDownloadFilename(raw: string): string | null {
+  // Strip control chars, path separators (take basename), and leading dots
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional stripping of ASCII control bytes
+  const withoutControl = raw.replace(/[\x00-\x1f\x7f]/g, "");
+  const parts = withoutControl.split(/[\\/]+/);
+  const base = (parts[parts.length - 1] ?? "").trim().replace(/^\.+/, "");
+  return base || null;
+}
+
+function _triggerBlobDownload(blob: Blob, filename: string, revokeDelayMs: number): void {
+  const objectUrl = URL.createObjectURL(blob);
+  let link: HTMLAnchorElement | null = null;
+  try {
+    link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = filename;
+    link.rel = "noopener";
+    link.style.display = "none";
+    document.body?.appendChild?.(link);
+    link.click();
+  } finally {
+    link?.remove?.();
+    if (typeof setTimeout === "function") {
+      const tid = setTimeout(() => URL.revokeObjectURL?.(objectUrl), revokeDelayMs);
+      (tid as unknown as { unref?: () => void })?.unref?.();
+    } else {
+      URL.revokeObjectURL?.(objectUrl);
+    }
+  }
+}
+
 export function triggerBrowserDownload({
   content,
   mimeType,
@@ -123,7 +160,7 @@ export function triggerBrowserDownload({
   content: string;
   mimeType: string;
   filename: string;
-}): void {
+}): number {
   if (
     typeof Blob === "undefined" ||
     typeof URL === "undefined" ||
@@ -133,41 +170,27 @@ export function triggerBrowserDownload({
     throw new Error("Browser download API unavailable");
   }
   const blob = new Blob([content], { type: mimeType });
-  const objectUrl = URL.createObjectURL(blob);
-  try {
-    const link = document.createElement("a");
-    link.href = objectUrl;
-    link.download = filename;
-    link.rel = "noopener";
-    link.style.display = "none";
-    document.body?.appendChild?.(link);
-    link.click();
-    link.remove?.();
-  } finally {
-    if (typeof setTimeout === "function") {
-      const tid = setTimeout(() => URL.revokeObjectURL?.(objectUrl), 1000);
-      (tid as unknown as { unref?: () => void })?.unref?.();
-    } else {
-      URL.revokeObjectURL?.(objectUrl);
-    }
-  }
+  _triggerBlobDownload(blob, filename, _TEXT_REVOKE_DELAY_MS);
+  return blob.size;
 }
 
-/** Extract a filename from a ``Content-Disposition`` header, if present. */
+/** Extract and sanitize a filename from a ``Content-Disposition`` header, if present. */
 export function parseContentDispositionFilename(header: string | null | undefined): string | null {
   if (!header) return null;
   const star = /filename\*=UTF-8''([^;\r\n]+)/i.exec(header);
   if (star?.[1]) {
+    let decoded: string;
     try {
-      return decodeURIComponent(star[1].trim());
+      decoded = decodeURIComponent(star[1].trim());
     } catch {
-      return star[1].trim();
+      decoded = star[1].trim();
     }
+    return _sanitizeDownloadFilename(decoded);
   }
   const quoted = /filename="([^"]+)"/i.exec(header);
-  if (quoted?.[1]) return quoted[1].trim();
+  if (quoted?.[1]) return _sanitizeDownloadFilename(quoted[1]);
   const bare = /filename=([^;\r\n]+)/i.exec(header);
-  if (bare?.[1]) return bare[1].trim();
+  if (bare?.[1]) return _sanitizeDownloadFilename(bare[1]);
   return null;
 }
 
@@ -220,24 +243,7 @@ export async function downloadGrowZip(
     typeof resp.headers?.get === "function" ? resp.headers.get("content-disposition") : null;
   const filename = parseContentDispositionFilename(cdHeader) || fallback;
 
-  const objectUrl = URL.createObjectURL(blob);
-  try {
-    const link = document.createElement("a");
-    link.href = objectUrl;
-    link.download = filename;
-    link.rel = "noopener";
-    link.style.display = "none";
-    document.body?.appendChild?.(link);
-    link.click();
-    link.remove?.();
-  } finally {
-    if (typeof setTimeout === "function") {
-      const tid = setTimeout(() => URL.revokeObjectURL?.(objectUrl), 1000);
-      (tid as unknown as { unref?: () => void })?.unref?.();
-    } else {
-      URL.revokeObjectURL?.(objectUrl);
-    }
-  }
+  _triggerBlobDownload(blob, filename, _ZIP_REVOKE_DELAY_MS);
   return { filename, bytes: blob.size };
 }
 
@@ -282,12 +288,12 @@ export async function downloadGrowReport(
   });
   const serialized = serializeExportResponse(resp, safeFormat);
   const filename = buildReportFilename(growboxName, safeSelection, safeFormat);
-  triggerBrowserDownload({
+  const bytes = triggerBrowserDownload({
     content: serialized.content,
     mimeType: serialized.mimeType,
     filename,
   });
-  return { filename, bytes: serialized.content.length };
+  return { filename, bytes };
 }
 
 export interface ReportDownloadCardConfig {
@@ -405,6 +411,12 @@ export class KrautControlReportDownloadCard extends LitElement {
     this._resolvedEntity = null;
     this._resolvedName = null;
     this._langKey = "en";
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this._hydrateSeq += 1;
+    this._hydrating = false;
   }
 
   setConfig(config: ReportDownloadCardConfig): void {
@@ -580,7 +592,7 @@ export class KrautControlReportDownloadCard extends LitElement {
               <button
                 type="button"
                 class="kc-alert-dismiss"
-                aria-label="Dismiss"
+                aria-label=${t.dismiss}
                 @click=${() => {
                   this._statusText = "";
                   this._statusKind = "";
