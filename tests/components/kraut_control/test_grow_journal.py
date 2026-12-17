@@ -876,11 +876,11 @@ async def test_ap_r3_export_md_hardening_no_gif_reencode_and_diagnostics_redacti
 
     with (
         patch(
-            "custom_components.kraut_control.coordinator.async_capture_run_snapshot",
+            "custom_components.kraut_control.journal_service.async_capture_run_snapshot",
             side_effect=_snap_while_run_switches,
         ),
         patch(
-            "custom_components.kraut_control.coordinator.evaluate_photoperiod_window",
+            "custom_components.kraut_control.journal_service.evaluate_photoperiod_window",
             return_value=MagicMock(is_lights_on=True),
         ),
     ):
