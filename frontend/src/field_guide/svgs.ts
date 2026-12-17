@@ -138,7 +138,8 @@ export function renderZoneSilhouetteSvg(zoneId: string): string {
 }
 
 export function renderSymptomSvg(symptomId: string): string {
-  const g = `fg-${symptomId}`;
+  const safeId = String(symptomId || "").replace(/[^a-z0-9_-]/gi, "");
+  const g = `fg-${safeId}`;
   let inner = "";
 
   switch (symptomId) {

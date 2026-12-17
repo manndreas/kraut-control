@@ -215,6 +215,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Field Guide Card, Markdown XSS, Image Resize, AI Client, Physics & SVG Parity (`R14` Review):**
+  - Closed a NUL-sentinel injection and two-pass token expansion XSS bypass in
+    `renderSafeMarkdownHtml()` (`frontend/src/field_guide/markdown.ts`) by
+    stripping NUL bytes before tokenization, blocking ASCII control characters
+    in `SAFE_URL_RE` (preventing inline code spans inside URLs), and restoring
+    link and code tokens in separate single passes without nesting.
+  - Hardened client-side AI photo preparation (`frontend/src/field_guide/image_resize.ts`):
+    decoded via `URL.createObjectURL` with guaranteed `URL.revokeObjectURL` and
+    canvas backing-store release (`canvas.width = canvas.height = 0`) when 2D
+    canvas is available, enforced the 2 MB upload cap on re-encoded JPEG output
+    with automatic lower-quality retry (`0.68`), blocked `image/svg+xml`
+    immediately, and restricted fallback payloads to backend-accepted JPEG, PNG,
+    and WebP MIME types.
+  - Hardened `<kraut-control-field-guide-card>` and `runGrowboxAiAnalysis()`
+    lifecycle and concurrency: added `connectedCallback()` /
+    `disconnectedCallback()` cleanup and reconnect hydration recovery, guarded
+    `_ensureLocale()` callbacks and `_addAiPhotos()` against disconnects,
+    language switches, and concurrent `ai.busy` runs, and added a bounded WS
+    timeout (`120 s` default) with `clearTimeout` cleanup to prevent stuck
+    AI analysis spinners.
+  - Aligned Field Guide psychrometric & target edge cases with the Python
+    engine: matched `clampRhPct` (`[1, 100]%`, `NaN -> 1`) across
+    `absHumidityGm3`/`calcMetrics`, guarded `hours <= 0` and negative mix
+    volumes in `physics.ts`, clamped restored `sessionStorage` slider values and
+    validated persisted AI results, prioritized live day/night `leafOffset`
+    when `is_lights_on` transitions relative to the initial snapshot in
+    `live.ts`, and computed offline Autoflower PPFD targets dynamically from
+    `autoflower_hours_on` in `targets.ts`.
+  - Synchronized `tools/generate_guide_svgs.mjs` with `physics.ts`
+    (Alduchov-Eskridge Magnus `svpKpa`) and `FALLBACK_PHASES` /
+    `FALLBACK_SUBSTRATES` (Ch. 01 phase bands, Ch. 03 VPD map, Ch. 04 substrate
+    VWC corridors, Ch. 05 Coco pH `5.6–6.2`) and regenerated the 12 handbook
+    SVG diagrams under `docs/images/guide/`.
+  - Upgraded Field Guide CSS, responsiveness, and A11y: added `display: block;
+    box-sizing: border-box; container-type: inline-size` on `ha-card`, switched
+    `.calc-split` and `.live-grid` breakpoints to `@container` queries, fixed
+    the unstyled locale-error retry button (`.pill-btn` -> `.mini-btn`), removed
+    unused style imports/rules (`KC_DIVIDER_LIST_STYLES`, `KC_ALERT_STYLES`,
+    `.ai-pre`), added `prefers-reduced-motion` support, `aria-label` on
+    `role="tablist"`, `aria-pressed` on AI prompt chips, `Escape`-to-close on
+    the AI sources `<details>` dropdown, `24 × 24 px` photo-remove buttons,
+    unique DLI SVG `clipPath` IDs, `symptomId` sanitization, and a new
+    real-Chromium browser test for `<kraut-control-field-guide-card>`.
 - **Grow Journal Card, Media Loader, Timeline & Tooltip Overflow Hardening (`R13` Review):**
   - Reconciled `<kraut-control-journal-card>` UI state against live push updates
     and run switches: automatically cleared orphaned day/phase filters (fixing

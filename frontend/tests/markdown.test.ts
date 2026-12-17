@@ -165,3 +165,29 @@ test("renderSafeMarkdownHtml covers heading levels, inline formatting in links, 
 
   assert.equal(renderSafeMarkdownHtml(""), "");
 });
+
+test("renderSafeMarkdownHtml blocks NUL-sentinel injection and backticks inside URLs (R14-01)", () => {
+  const sentinelAttack =
+    "[a](https://a.de/onclick=alert(1)//) [b](https://b.de/\u0000TOK0\u0000) [c](https://c.de/\u0000LNK0\u0000)";
+  const html = renderSafeMarkdownHtml(sentinelAttack);
+  assert.ok(!html.includes('onclick=alert(1)//"'), `Unexpected unescaped quote/attr in: ${html}`);
+  // Every rendered <a> must have a well-formed href without nested <a tags
+  const anchors = [...html.matchAll(/<a [^>]*>/g)].map((m) => m[0]);
+  assert.equal(anchors.length, 3);
+  for (const tag of anchors) {
+    assert.ok(!tag.includes("<a ", 1), `Nested anchor inside tag: ${tag}`);
+    assert.ok(!/\sonclick=/i.test(tag), `Executable attribute injected: ${tag}`);
+  }
+
+  // Backticks inside URL must not inject <code> inside href="..."
+  const codeInUrl = renderSafeMarkdownHtml('[click](https://example.com/`" onclick="alert(1)`)');
+  assert.ok(
+    !codeInUrl.includes("<a "),
+    `Unsafe link with code span should be rejected: ${codeInUrl}`,
+  );
+  assert.ok(codeInUrl.includes("click"));
+
+  // Code span containing forged link sentinel stays literal
+  const forgedInCode = renderSafeMarkdownHtml("[safe](https://example.com) `\u0000LNK0\u0000`");
+  assert.ok(forgedInCode.includes("<code>LNK0</code>"), `Unexpected code output: ${forgedInCode}`);
+});

@@ -111,7 +111,7 @@ Für den Slice entsteht eine kompakte, durchnummerierte Finding-Liste (`R<n>-01`
 | **R11** | 4 | Frontend-Core (TS/Lit), Code-Splitting, `WsSubscriptionController`, Nav, Status & Export | ~4.750 (1) | Mittel | Erledigt | 9/9 umgesetzt (`R11-01`–`R11-09`) |
 | **R12** | 4 | Cockpit-Widgets (TS/Lit): Actuators, Climate-Chart & 24h-Light-Cycle | ~5.000 | Mittel | Erledigt | 8/8 umgesetzt (`R12-01`–`R12-08`) |
 | **R13** | 4 | Grow-Journal-Card (TS/Lit), Actions, Timeline & Media-Loader | ~4.730 | Mittel | Erledigt | 8/8 umgesetzt (`R13-01`–`R13-08`; inkl. Real-Chromium-Fix für `ha-card` `@container` & `<kc-tooltip>` Overflow) |
-| **R14** | 4 | Field-Guide-Card (TS/Lit), Tabs, `ai_client`, Physik-Rechner, Markdown & SVGs | ~8.510 (2) | Mittel | Offen | — |
+| **R14** | 4 | Field-Guide-Card (TS/Lit), Tabs, `ai_client`, Physik-Rechner, Markdown & SVGs | ~8.510 (2) | Mittel | Erledigt | 7/7 umgesetzt (`R14-01`–`R14-07`; inkl. P0-XSS-Fix, SVG-Generator-Sync & Real-Chromium-Test; **Meilenstein 4 erreicht**) |
 | **R15** | 5 | i18n (EN/DE), `sync_translations`, Strings, Icons, Terminologie & Doku/Guide | ~12.900 (3) | Niedrig | Offen | — |
 | **R16** | 5 | Test-Architektur (pytest/Vitest/Browser), CI/CD, Biome/uv-Tooling & Quality Scale | Querschnitt | Mittel | Offen | — |
 

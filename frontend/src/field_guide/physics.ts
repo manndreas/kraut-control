@@ -80,8 +80,14 @@ export function fmtNum(val: unknown, decimalSep = ".", decimals: number | null =
   return decimalSep && decimalSep !== "." ? text.replace(".", decimalSep) : text;
 }
 
+export function clampRhPct(rhPct: number): number {
+  if (!Number.isFinite(rhPct)) return 1.0;
+  return Math.min(100.0, Math.max(1.0, rhPct));
+}
+
 export function absHumidityGm3(tempC: number, rhPct: number): number {
-  const eaKpa = svpKpa(tempC) * (rhPct / 100);
+  const safeRh = clampRhPct(rhPct);
+  const eaKpa = svpKpa(tempC) * (safeRh / 100);
   return (eaKpa * WATER_VAPOR_DENSITY_FACTOR) / (tempC + KELVIN_OFFSET);
 }
 
@@ -89,16 +95,17 @@ export function estimateRhAtTemp(curTempC: number, curRhPct: number, targetTempC
   const ah = absHumidityGm3(curTempC, curRhPct);
   const eaTarget = (ah * (targetTempC + KELVIN_OFFSET)) / WATER_VAPOR_DENSITY_FACTOR;
   const esTarget = svpKpa(targetTempC);
-  return Math.min(100, Math.max(1, (eaTarget / esTarget) * 100));
+  return clampRhPct((eaTarget / esTarget) * 100);
 }
 
 export function calcRoMix(tapEc: number, targetEc: number, totalL: number): RoMixResult {
-  if (tapEc <= 0 || tapEc <= targetEc) {
-    return { tapL: totalL, roL: 0, tapPct: 100, roPct: 0, noRoNeeded: true };
+  const safeTotalL = Number.isFinite(totalL) ? Math.max(0, totalL) : 0;
+  if (!Number.isFinite(tapEc) || tapEc <= 0 || !Number.isFinite(targetEc) || tapEc <= targetEc) {
+    return { tapL: safeTotalL, roL: 0, tapPct: 100, roPct: 0, noRoNeeded: true };
   }
   const ratio = Math.min(1, Math.max(0, targetEc / tapEc));
-  const tapL = totalL * ratio;
-  const roL = Math.max(0, totalL - tapL);
+  const tapL = safeTotalL * ratio;
+  const roL = Math.max(0, safeTotalL - tapL);
   const tapPct = Math.round(ratio * 100);
   return { tapL, roL, tapPct, roPct: 100 - tapPct, noRoNeeded: false };
 }
@@ -108,7 +115,7 @@ export function calcMetrics(
   rhPct: number,
   leafOffsetC: number,
 ): PsychrometricMetrics {
-  const safeRh = Math.min(100, Math.max(0.1, rhPct));
+  const safeRh = clampRhPct(rhPct);
   const leafTempC = airTempC + leafOffsetC;
   const avp = svpKpa(airTempC) * (safeRh / 100);
   const leafVpd = Math.max(0, svpKpa(leafTempC) - avp);
@@ -209,9 +216,13 @@ export function computeCalculatorState(
   const sep = loc.decimal_sep || ".";
   const numLocale = loc.number_locale || "en-US";
   const isRev = inputs.dliMode === "dli_to_ppfd";
-  const dli = isRev ? inputs.targetDli : (inputs.ppfd * inputs.hours * 3600) / 1_000_000;
+  const safeHours =
+    Number.isFinite(inputs.hours) && inputs.hours > 0 ? Math.min(24, inputs.hours) : 0;
+  const dli = isRev ? inputs.targetDli : (inputs.ppfd * safeHours * 3600) / 1_000_000;
   const effPpfd = isRev
-    ? Math.round((inputs.targetDli * 1_000_000) / (inputs.hours * 3600))
+    ? safeHours > 0
+      ? Math.round((inputs.targetDli * 1_000_000) / (safeHours * 3600))
+      : 0
     : inputs.ppfd;
   const luxEst = Math.round(effPpfd / DEFAULT_LUX_FACTOR);
   const m = calcMetrics(inputs.airTemp, inputs.rh, inputs.leafOffset);

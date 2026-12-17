@@ -370,3 +370,35 @@ test("chart helpers cover empty inputs, default labels, activeEntries, threshold
   });
   assert.ok(vwcNoActive.includes("Standard Soil"));
 });
+
+test("Handbook SVGs stay in sync with FALLBACK_PHASES/SUBSTRATES and DLI clipPath IDs are unique (R14-05, R14-07)", () => {
+  const guideDir = path.resolve(import.meta.dirname, "../../docs/images/guide");
+  const ch01 = fs.readFileSync(path.join(guideDir, "ch01-lifecycle-photoperiod.svg"), "utf8");
+  assert.ok(ch01.includes("RH 60–65%"), "ch01 Early Veg RH must match FALLBACK_PHASES");
+  assert.ok(ch01.includes("VPD 1.2–1.4"), "ch01 Early Flower VPD must match FALLBACK_PHASES");
+  assert.ok(ch01.includes("RH 55–60%"), "ch01 Drying RH must match FALLBACK_PHASES");
+
+  const ch04 = fs.readFileSync(path.join(guideDir, "ch04-substrate-dryback-curves.svg"), "utf8");
+  assert.ok(
+    ch04.includes("50–68% veg / 35–62% flw"),
+    "ch04 Coco VWC must match SUBSTRATE_PROFILES",
+  );
+  assert.ok(
+    ch04.includes("48–60% veg / 45–56% flw"),
+    "ch04 Living Soil VWC must match SUBSTRATE_PROFILES",
+  );
+
+  const ch05 = fs.readFileSync(path.join(guideDir, "ch05-ph-nutrient-availability.svg"), "utf8");
+  assert.ok(ch05.includes("Coco / Hydro (5.6–6.2)"), "ch05 Coco pH must match FALLBACK_SUBSTRATES");
+
+  // Unique clipPath IDs across multiple renderDliChartSvg calls
+  const dli1 = renderDliChartSvg({ dli: 30 });
+  const dli2 = renderDliChartSvg({ dli: 40 });
+  const id1 = dli1.match(/id="(dli-bar-clip-\d+)"/)?.[1];
+  const id2 = dli2.match(/id="(dli-bar-clip-\d+)"/)?.[1];
+  assert.ok(id1 && id2 && id1 !== id2, `Expected distinct clipPath IDs, got ${id1} and ${id2}`);
+
+  // Symptom SVG sanitizes unexpected symptom IDs
+  const sanitized = renderSymptomSvg('bad"><script>');
+  assert.ok(!sanitized.includes("<script>"));
+});

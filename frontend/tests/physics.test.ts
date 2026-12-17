@@ -7,6 +7,7 @@ import {
   bandClass,
   calcMetrics,
   calcRoMix,
+  clampRhPct,
   computeCalculatorState,
   dliStatus,
   estimateRhAtTemp,
@@ -229,4 +230,40 @@ test("status badge helpers cover every threshold tier and computeCalculatorState
   assert.equal(state.dliTentBadge, null);
   assert.equal(state.vpdTentBadge, null);
   assert.equal(state.mixNote, ui.calc_ro_none);
+
+  // R14-04: RH clamping parity with psychrometrics.py & div-by-0/negative guards
+  assert.equal(clampRhPct(Number.NaN), 1.0);
+  assert.equal(clampRhPct(-10), 1.0);
+  assert.equal(clampRhPct(150), 100.0);
+  assert.equal(absHumidityGm3(25, 0), absHumidityGm3(25, 1));
+  assert.equal(absHumidityGm3(25, 120), absHumidityGm3(25, 100));
+  assert.deepEqual(calcRoMix(0.8, 0.4, -10), {
+    tapL: 0,
+    roL: 0,
+    tapPct: 50,
+    roPct: 50,
+    noRoNeeded: false,
+  });
+  const zeroHrs = computeCalculatorState(
+    {
+      dliMode: "dli_to_ppfd",
+      ppfd: 600,
+      targetDli: 35,
+      hours: 0,
+      airTemp: 24,
+      rh: 55,
+      leafOffset: -1.5,
+      nightTemp: 20,
+      roomTemp: 21,
+      roomRh: 50,
+      ecVal: 1.2,
+      tapEc: 0.4,
+      baseEc: 0.4,
+      mixLiters: 10,
+    },
+    enLocale,
+    null,
+  );
+  assert.equal(zeroHrs.effPpfd, 0);
+  assert.equal(zeroHrs.luxEst, 0);
 });

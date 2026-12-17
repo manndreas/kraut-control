@@ -9,8 +9,10 @@
 import { expect, test } from "vitest";
 
 import "../../src/components/tooltip.ts";
+import enFieldGuideLocale from "../../../custom_components/kraut_control/locale/field_guide/en.json";
 import { KrautControlActuatorsCard } from "../../src/cards/actuators-card.ts";
 import { KrautControlClimateChartCard } from "../../src/cards/climate-chart-card.ts";
+import { KrautControlFieldGuideCard } from "../../src/cards/field-guide-card.ts";
 import { KrautControlJournalCard } from "../../src/cards/journal-card.ts";
 import { KrautControlLightCycleCard } from "../../src/cards/light-cycle-card.ts";
 import type {
@@ -449,4 +451,123 @@ test("kraut-control-light-cycle-card renders 24h SVG geometry and aligned live m
   expect(Math.abs(lblCenterX - svgCenterX)).toBeLessThanOrEqual(4);
 
   wrapper.remove();
+});
+
+test("kraut-control-field-guide-card responds to @container width, renders SVGs, and blocks Markdown XSS in Chromium", async () => {
+  window.sessionStorage?.clear?.();
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.includes("/__browser_fg_locale/")) {
+      return new Response(JSON.stringify(enFieldGuideLocale), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    return origFetch(input, init);
+  }) as typeof fetch;
+
+  const wrapper = document.createElement("div");
+  wrapper.style.width = "820px";
+  const card = new KrautControlFieldGuideCard();
+  try {
+    card.setConfig({
+      type: "custom:kraut-control-field-guide-card",
+      language: "en",
+      available_locales: ["en", "de"],
+      locale_base_url: "/__browser_fg_locale",
+      tent_contexts: [
+        {
+          entry_id: "fg-e1",
+          name: "Browser Flower Tent",
+          phase: "early_flower",
+          genetics: "photoperiod",
+          is_lights_on: true,
+          ai_task_entity: "ai_task.local",
+          targets: {
+            day_temp_c: [24, 25],
+            night_temp_c: [20, 21],
+            rh_pct: [48, 52],
+            max_rh_pct: 58,
+            vpd_kpa: [1.2, 1.4],
+            dli: [40, 50],
+            dp_spread_c: 3.0,
+            hours_on: 12,
+          },
+          entities: {
+            status: "sensor.fg_status",
+            temp: "sensor.fg_temp",
+            rh: "sensor.fg_rh",
+            vpd: "sensor.fg_vpd",
+            dli: "sensor.fg_dli",
+          },
+        },
+      ],
+    });
+    wrapper.appendChild(card);
+    document.body.appendChild(wrapper);
+    card.hass = {
+      language: "en",
+      states: {
+        "sensor.fg_status": { state: "optimal", attributes: { is_lights_on: true } },
+        "sensor.fg_temp": { state: "24.5" },
+        "sensor.fg_rh": { state: "50" },
+        "sensor.fg_vpd": { state: "1.28" },
+        "sensor.fg_dli": { state: "42.0" },
+      },
+      callWS: async <T>() =>
+        ({
+          response: {
+            camera_attached: false,
+            analysis:
+              "Check [a](https://a.de/onclick=alert(1)//) [b](https://b.de/\u0000TOK0\u0000) and **VPD**.",
+          },
+        }) as unknown as T,
+    };
+    await new Promise((r) => setTimeout(r, 40));
+    await nextFrame(card);
+
+    const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
+    expect(haCard).not.toBeNull();
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    // Switch to Calculators tab -> 2-column @container grid at 820px, 1-column at 520px & 360px
+    card.shadowRoot?.getElementById("tab-calculators")?.click();
+    await nextFrame(card);
+    const calcSplit = card.shadowRoot?.querySelector<HTMLElement>(".calc-split");
+    expect(calcSplit).not.toBeNull();
+    expect(getComputedStyle(calcSplit!).gridTemplateColumns.split(" ").length).toBe(2);
+    const dliSvg = card.shadowRoot?.querySelector<SVGSVGElement>('[data-chart-slot="dli"] svg');
+    expect(dliSvg).not.toBeNull();
+    expect(dliSvg!.getBoundingClientRect().width).toBeGreaterThan(200);
+
+    // Narrow desktop column (560px) triggers @container (max-width: 680px) -> 1 column, zero overflow
+    wrapper.style.width = "560px";
+    await nextFrame(card);
+    expect(getComputedStyle(calcSplit!).gridTemplateColumns.split(" ").length).toBe(1);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    // Mobile 360px width stays overflow-free
+    wrapper.style.width = "360px";
+    await nextFrame(card);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    // Switch to AI Check tab, run analysis with NUL-sentinel XSS payload -> zero executable onclick attrs
+    wrapper.style.width = "820px";
+    card.shadowRoot?.getElementById("tab-ai_check")?.click();
+    await nextFrame(card);
+    await card._runAiCheck();
+    await nextFrame(card);
+    const anchors = Array.from(
+      card.shadowRoot?.querySelectorAll<HTMLAnchorElement>(".ai-md a") || [],
+    );
+    expect(anchors.length).toBe(2);
+    for (const a of anchors) {
+      expect(a.hasAttribute("onclick")).toBe(false);
+      expect(a.getAttribute("href")?.startsWith("https://")).toBe(true);
+    }
+  } finally {
+    wrapper.remove();
+    globalThis.fetch = origFetch;
+  }
 });

@@ -215,6 +215,7 @@ export function renderAiCheckTab({
                     <button
                       type="button"
                       class="ai-chip ${aiState.focus.trim() === chip.text.trim() ? "active" : ""}"
+                      aria-pressed=${aiState.focus.trim() === chip.text.trim() ? "true" : "false"}
                       data-ai-chip=${chip.id}
                       @click=${() => callbacks.onSelectAiPrompt(chip.text)}
                     >
@@ -257,7 +258,21 @@ export function renderAiCheckTab({
           </button>
         </form>
         <div class="ai-toolbar-row">
-          <details class="ai-sources-dropdown" id="ai-sources-dropdown">
+          <details
+            class="ai-sources-dropdown"
+            id="ai-sources-dropdown"
+            @keydown=${(ev: KeyboardEvent) => {
+              if (ev.key === "Escape") {
+                const det = ev.currentTarget as HTMLDetailsElement | null;
+                if (det?.open) {
+                  ev.preventDefault();
+                  det.open = false;
+                  const summary = det.querySelector("summary");
+                  if (summary instanceof HTMLElement) summary.focus();
+                }
+              }
+            }}
+          >
             <summary
               class="ai-tool-btn"
               aria-label=${t.ai_sources_title || "Context data sources"}

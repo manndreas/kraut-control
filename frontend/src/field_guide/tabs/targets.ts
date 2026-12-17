@@ -228,7 +228,16 @@ export function renderTargetsTab({
               const dli = p.dli_mol_m2_d
                 ? `${fmtNum(p.dli_mol_m2_d[0], sep)}–${fmtNum(p.dli_mol_m2_d[1], sep)}`
                 : "—";
-              const ppfdPair = isAuto ? p.ppfd_auto || p.ppfd_18h : p.ppfd_12h || p.ppfd_18h;
+              const autoPpfdFallback: readonly [number, number] | null =
+                isAuto && !p.ppfd_auto && p.dli_mol_m2_d && autoHrs > 0
+                  ? [
+                      Math.round((p.dli_mol_m2_d[0] * 1_000_000) / (autoHrs * 3600)),
+                      Math.round((p.dli_mol_m2_d[1] * 1_000_000) / (autoHrs * 3600)),
+                    ]
+                  : null;
+              const ppfdPair = isAuto
+                ? p.ppfd_auto || autoPpfdFallback || p.ppfd_18h
+                : p.ppfd_12h || p.ppfd_18h;
               const ppfd = ppfdPair ? `${ppfdPair[0]}–${ppfdPair[1]}` : "—";
 
               const liveTempChip =

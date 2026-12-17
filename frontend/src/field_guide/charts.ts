@@ -488,6 +488,8 @@ export interface DliChartArgs {
   t?: Partial<FieldGuideUiStrings>;
 }
 
+let _dliClipSeq = 0;
+
 /**
  * 3a. DLI Target Band Bar (Calculators tab -> DLI card)
  */
@@ -546,11 +548,13 @@ export function renderDliChartSvg({
     ? `<div class="chart-legend"><span class="chart-legend-item"><span class="chart-swatch chart-swatch-dot" style="--swatch: var(--primary-color, #03a9f4);"></span>${esc(liveLabel)}</span></div>`
     : "";
 
+  const clipId = `dli-bar-clip-${++_dliClipSeq}`;
+
   return `
     <div class="chart-box chart-box-compact">
       <svg class="guide-svg-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(t.chart_dli_band_title || "DLI target band")}">
-        <clipPath id="dli-bar-clip"><rect x="${padL}" y="${barY}" width="${plotW}" height="${barH}" rx="6" /></clipPath>
-        <g clip-path="url(#dli-bar-clip)">${rects}</g>
+        <clipPath id="${clipId}"><rect x="${padL}" y="${barY}" width="${plotW}" height="${barH}" rx="6" /></clipPath>
+        <g clip-path="url(#${clipId})">${rects}</g>
         ${zones
           .map((z) => {
             const cx = (xAt(z.from) + xAt(z.to)) / 2;

@@ -85,9 +85,14 @@ export function readLiveTent(
     : Number.isFinite(ctx.night_leaf_offset_c)
       ? Number(ctx.night_leaf_offset_c)
       : 0.0;
-  const leafOffset = Number.isFinite(snap.leaf_offset_c)
-    ? Number(snap.leaf_offset_c)
-    : cfgLeafOffset;
+  const lightsTransitioned =
+    typeof attrLightsOn === "boolean" &&
+    typeof ctx.is_lights_on === "boolean" &&
+    attrLightsOn !== ctx.is_lights_on;
+  const leafOffset =
+    !lightsTransitioned && Number.isFinite(snap.leaf_offset_c)
+      ? Number(snap.leaf_offset_c)
+      : cfgLeafOffset;
   const effectiveDpSpread =
     dpSpread !== null
       ? dpSpread

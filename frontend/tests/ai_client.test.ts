@@ -177,4 +177,26 @@ describe("runGrowboxAiAnalysis", () => {
     assert.equal("attachments" in svcCall.service_data, false);
     assert.equal(svcCall.service_data.include_camera, false);
   });
+
+  it("rejects with a timeout error when callWS hangs past timeoutMs (R14-03)", async () => {
+    const { hass } = makeHassWithWs(
+      () =>
+        new Promise(() => {
+          // Intentionally never resolves
+        }),
+    );
+
+    await assert.rejects(
+      () =>
+        runGrowboxAiAnalysis(hass, {
+          statusEntityId: "sensor.tent_status",
+          focus: "check",
+          selectedSections: null,
+          availableSections: ["live_climate"],
+          photos: [],
+          timeoutMs: 25,
+        }),
+      /timed out/i,
+    );
+  });
 });

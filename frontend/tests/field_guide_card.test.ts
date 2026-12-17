@@ -2282,3 +2282,130 @@ test("Field Guide card handles keyboard navigation, sizing APIs, session restore
 
   hydCard.remove();
 });
+
+test("R14 regressions: disconnect cleanup, reconnect recovery, clamped sessionStorage, offline auto PPFD, and A11y", async () => {
+  window.sessionStorage?.clear?.();
+  // Seed corrupt/out-of-bounds session state before mounting
+  window.sessionStorage?.setItem?.(
+    "kraut_control_field_guide_state_v1:r14_box",
+    JSON.stringify({
+      tab: "calculators",
+      calcKind: "dli",
+      dliMode: "dli_to_ppfd",
+      calcDirty: true,
+      _hours: 0,
+      _rh: -50,
+      _mixLiters: -10,
+      aiStateByTent: {
+        r14_entry: {
+          focus: "check",
+          result: "corrupt-non-object",
+          error: null,
+          selectedSections: ["live_climate"],
+        },
+      },
+    }),
+  );
+
+  let wsAttempt = 0;
+  const pending: { resolve: ((val: FieldGuideConfig) => void) | null } = { resolve: null };
+  const card = document.createElement("kraut-control-field-guide-card") as InstanceType<
+    typeof KrautControlFieldGuideCard
+  >;
+  document.body.appendChild(card);
+  card.setConfig({
+    type: "custom:kraut-control-field-guide-card",
+    growbox: "r14_box",
+    locale_base_url: "/kraut_control_static/field_guide_locale",
+  });
+  card.hass = {
+    language: "en",
+    states: {},
+    callWS: async <T = unknown>(): Promise<T> => {
+      wsAttempt += 1;
+      if (wsAttempt === 1) {
+        throw new Error("temporary ws failure");
+      }
+      if (wsAttempt === 2) {
+        return (await new Promise<FieldGuideConfig>((resolve) => {
+          pending.resolve = resolve;
+        })) as T;
+      }
+      return {
+        language: "en",
+        autoflower_hours_on: 20,
+        tent_contexts: [
+          {
+            entry_id: "r14_entry",
+            name: "R14 Box",
+            phase: "early_flower",
+            genetics: "autoflower",
+            ai_task_entity: "ai_task.local",
+            entities: { status: "sensor.r14_status" },
+          },
+        ],
+      } as T;
+    },
+  };
+  await settle(card);
+  assert.equal(wsAttempt, 1);
+
+  // Additional hass ticks do not spam retries while disconnected hasn't cycled
+  card.hass = { ...card.hass!, states: { "sensor.other": { state: "1" } } };
+  await settle(card);
+  assert.equal(wsAttempt, 1);
+
+  // Disconnect & reconnect retries hydration (#2), then disconnect cancels in-flight #2
+  card.remove();
+  document.body.appendChild(card);
+  assert.equal(wsAttempt, 2);
+  card.remove();
+  pending.resolve?.({
+    language: "en",
+    tent_contexts: [{ entry_id: "ignored", name: "Should Be Ignored" }],
+  });
+  await new Promise((r) => setTimeout(r, 15));
+
+  // Reconnect triggers #3 and hydrates cleanly
+  document.body.appendChild(card);
+  await settle(card);
+  assert.equal(wsAttempt, 3);
+
+  const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+  // Corrupt _hours: 0 was clamped to 6 -> no Infinity in calculator output
+  assert.ok(!root.textContent?.includes("Infinity"));
+  assert.equal(root.getElementById("out-hours")?.textContent?.trim(), "6 h");
+
+  // role="tablist" has accessible name
+  const tablist = mustEl<HTMLElement>(root.querySelector('[role="tablist"]'), "tablist");
+  assert.ok((tablist.getAttribute("aria-label") || "").length > 0);
+
+  // Offline FALLBACK_PHASES with autoflower_hours_on=20 computes 20h PPFD (40..50 DLI @ 20h = 556..694)
+  mustEl<HTMLButtonElement>(root.getElementById("tab-targets"), "#tab-targets").click();
+  await card.updateComplete;
+  assert.ok(root.textContent?.includes("20/4"));
+  assert.ok(root.textContent?.includes("556–694"), "Expected 20h auto PPFD fallback 556–694");
+
+  // AI Check tab: Escape closes open #ai-sources-dropdown and corrupt session result was discarded
+  mustEl<HTMLButtonElement>(root.getElementById("tab-ai_check"), "#tab-ai_check").click();
+  await card.updateComplete;
+  assert.equal(root.querySelector(".ai-md"), null);
+  const details = mustEl<HTMLDetailsElement>(
+    root.getElementById("ai-sources-dropdown"),
+    "ai-sources-dropdown",
+  );
+  details.open = true;
+  details.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+  assert.equal(details.open, false);
+
+  // Quick-prompt chips carry aria-pressed
+  const firstChip = root.querySelector<HTMLButtonElement>(".ai-chip");
+  assert.ok(firstChip);
+  assert.equal(firstChip.getAttribute("aria-pressed"), "false");
+
+  // Setting hass = null cleans up without throwing
+  card.hass = null;
+  assert.equal(card.hass, null);
+
+  card.remove();
+});

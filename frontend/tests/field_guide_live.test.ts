@@ -143,8 +143,24 @@ describe("readLiveTent", () => {
     assert.equal(reading.roomTemp, 21.0);
     assert.equal(reading.roomRh, 45);
     assert.equal(reading.isLightsOn, true);
-    assert.equal(reading.leafOffset, -1.2);
+    // Live status transitioned from ctx.is_lights_on=false to true -> uses live day_leaf_offset_c (-2.0)
+    assert.equal(reading.leafOffset, -2.0);
     assert.equal(reading.hoursOn, 12);
+
+    // When live light state matches snapshot light state, IR/snapshot leaf_offset_c is preserved
+    const matchingCtx: TentContext = { ...ctx, is_lights_on: true };
+    const matchingReading = readLiveTent(matchingCtx, hass);
+    assert.equal(matchingReading?.leafOffset, -1.2);
+
+    // Transition from lights on (snapshot) to lights off (live) switches to night_leaf_offset_c (-0.5)
+    const nightHass = makeHass({
+      "sensor.flower_status": { state: "ok", attributes: { is_lights_on: false } },
+      "sensor.flower_temp": { state: "20.0" },
+      "sensor.flower_rh": { state: "55" },
+    });
+    const nightReading = readLiveTent(matchingCtx, nightHass);
+    assert.equal(nightReading?.isLightsOn, false);
+    assert.equal(nightReading?.leafOffset, -0.5);
     assert.equal(reading.tentName, "Flower Tent");
     assert.deepEqual(reading.zones, [
       {

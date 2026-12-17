@@ -9,6 +9,9 @@ export const FIELD_GUIDE_STYLES = css`
     display: block;
   }
   ha-card {
+    display: block;
+    box-sizing: border-box;
+    container-type: inline-size;
     padding: 16px;
     color: var(--primary-text-color);
     background: var(--ha-card-background, var(--card-background-color, #fff));
@@ -54,7 +57,8 @@ export const FIELD_GUIDE_STYLES = css`
   button:focus-visible,
   select:focus-visible,
   input:focus-visible,
-  a:focus-visible {
+  a:focus-visible,
+  summary:focus-visible {
     outline: 2px solid var(--primary-color, #03a9f4);
     outline-offset: 2px;
   }
@@ -312,7 +316,7 @@ export const FIELD_GUIDE_STYLES = css`
   .calc-visual {
     min-width: 0;
   }
-  @media (max-width: 760px) {
+  @container (max-width: 680px) {
     .calc-split {
       grid-template-columns: 1fr;
       gap: 14px;
@@ -625,7 +629,7 @@ export const FIELD_GUIDE_STYLES = css`
     grid-template-columns: repeat(auto-fill, minmax(170px, 240px));
     gap: 8px;
   }
-  @media (max-width: 520px) {
+  @container (max-width: 480px) {
     .live-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
@@ -765,6 +769,8 @@ export const FIELD_GUIDE_STYLES = css`
     top: calc(100% + 4px);
     z-index: 20;
     min-width: 230px;
+    max-width: min(260px, 85cqi);
+    box-sizing: border-box;
     padding: 8px 10px;
     border-radius: 10px;
     border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.35));
@@ -819,13 +825,13 @@ export const FIELD_GUIDE_STYLES = css`
     position: absolute;
     top: 2px;
     right: 2px;
-    width: 20px;
-    height: 20px;
+    width: 24px;
+    height: 24px;
     border: none;
     border-radius: 999px;
     background: rgba(0, 0, 0, 0.72);
     color: #fff;
-    font-size: 0.85rem;
+    font-size: 0.9rem;
     line-height: 1;
     cursor: pointer;
     display: flex;
@@ -918,13 +924,6 @@ export const FIELD_GUIDE_STYLES = css`
   }
   .ai-md a {
     color: var(--primary-color, #03a9f4);
-  }
-  .ai-pre {
-    margin: 0;
-    white-space: pre-wrap;
-    font-family: inherit;
-    font-size: var(--kc-font-m, 0.875rem);
-    line-height: 1.5;
   }
   .setup-report + .setup-report {
     margin-top: 18px;
@@ -1088,5 +1087,18 @@ export const FIELD_GUIDE_STYLES = css`
     background: transparent;
     border-top: 2px dashed var(--swatch);
     border-radius: 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tab-btn,
+    .pill,
+    .mini-btn,
+    .mix-seg-tap,
+    .mix-seg-ro,
+    tbody tr,
+    .chapter-row,
+    .glossary-row,
+    .ai-chip {
+      transition: none !important;
+    }
   }
 `;

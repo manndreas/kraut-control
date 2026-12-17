@@ -43,27 +43,27 @@
   <path d="M66.0 206.0 L88.8 213.9 L96.4 182.5 L111.6 186.4 L119.2 158.9 L134.4 162.8 L142.0 143.2 L210.5 170.7 L218.1 155.0 L431.0 206.0 L453.8 213.9 L461.4 178.5 L484.2 151.1 L575.5 166.8 L583.1 151.1 L796.0 210.0"
         stroke="#2274b5" stroke-width="2.6" fill="none" stroke-linejoin="round"/>
 
-  <!-- Curve 2: Living Soil (Narrow Gentle Band, 38–50%) -->
-  <path d="M66.0 217.8 Q248.5 233.5 431.0 241.4 L461.4 206.0 Q613.5 221.7 796.0 233.5"
+  <!-- Curve 2: Living Soil (Narrow Gentle Band, 45–56% Flower) -->
+  <path d="M66.0 190.3 Q248.5 206.0 431.0 213.9 L461.4 178.5 Q613.5 194.3 796.0 210.0"
         stroke="#257a40" stroke-width="2.6" fill="none"/>
 
-  <!-- Curve 3: Standard Soil (Wide Wet/Dry Cycle, 30–54%) -->
-  <path d="M66.0 186.4 Q278.9 229.6 476.6 272.8 L499.4 190.3 Q659.1 225.7 796.0 253.2"
+  <!-- Curve 3: Standard Soil (Wide Wet/Dry Cycle, 32–58% Flower) -->
+  <path d="M66.0 174.6 Q278.9 221.7 476.6 264.9 L499.4 174.6 Q659.1 217.8 796.0 245.3"
         stroke="#d45d1e" stroke-width="2.6" stroke-dasharray="7 4" fill="none"/>
 
   <!-- Legend Strip -->
   <g transform="translate(66, 344)">
     <line x1="0" y1="8" x2="22" y2="8" stroke="#2274b5" stroke-width="3"/>
     <text x="28" y="12" font-size="11" font-weight="700" fill="#1a2d1f">Coco / Rockwool</text>
-    <text x="130" y="12" font-size="10" fill="#4d6352">45–65% · P1/P2 daytime pulses + night dryback</text>
+    <text x="130" y="12" font-size="10" fill="#4d6352">50–68% veg / 35–62% flw · P1/P2 pulses</text>
 
     <line x1="376" y1="8" x2="398" y2="8" stroke="#257a40" stroke-width="3"/>
     <text x="404" y="12" font-size="11" font-weight="700" fill="#1a2d1f">Living Soil</text>
-    <text x="470" y="12" font-size="10" fill="#4d6352">38–52% · steady microbial moisture</text>
+    <text x="470" y="12" font-size="10" fill="#4d6352">48–60% veg / 45–56% flw · steady microbes</text>
 
     <line x1="0" y1="28" x2="22" y2="28" stroke="#d45d1e" stroke-width="3" stroke-dasharray="6 3"/>
     <text x="28" y="32" font-size="11" font-weight="700" fill="#1a2d1f">Standard Soil</text>
-    <text x="116" y="32" font-size="10" fill="#4d6352">30–55% · deeper oxygenating dryback · no pulses in dark period</text>
+    <text x="116" y="32" font-size="10" fill="#4d6352">38–62% veg / 32–58% flw · deeper dryback · no pulses in dark period</text>
   </g>
   
   <text x="20" y="393" font-size="10" fill="#6d8272">KrautControl Field Guide · Open botanical &amp; physics reference (100% local deterministic targets).</text>

@@ -226,6 +226,7 @@ describe("image_resize edge cases and browser fallbacks", () => {
     assert.equal(noCtxFallback.mimeType, "image/png");
 
     // Zero dimensions skips canvas and falls back to raw
+    fakeCtx = { drawImage };
     imgWidth = 0;
     imgHeight = 0;
     const zeroDimFallback = await resizeImageFileToJpegBase64(smallBlob);
@@ -241,5 +242,66 @@ describe("image_resize edge cases and browser fallbacks", () => {
     globalThis.Image = undefined;
     const noImageFallback = await resizeImageFileToJpegBase64(smallBlob);
     assert.equal(noImageFallback.mimeType, "image/png");
+  });
+
+  it("blocks SVG immediately, rejects unsupported fallback MIME types, and enforces 2 MB cap on canvas output (R14-02)", async () => {
+    const svgBlob = new Blob(['<svg xmlns="http://www.w3.org/2000/svg"></svg>'], {
+      type: "image/svg+xml",
+    });
+    await assert.rejects(() => resizeImageFileToJpegBase64(svgBlob), /unsupported file type/i);
+
+    const heicBlob = new Blob([new Uint8Array([0, 1, 2, 3])], { type: "image/heic" });
+    await assert.rejects(() => resizeImageFileToJpegBase64(heicBlob), /JPEG, PNG, or WebP/i);
+
+    // Canvas output > 2 MB retries at lower quality, and rejects if still > 2 MB
+    const drawImage = vi.fn();
+    const qualitiesSeen: number[] = [];
+    const hugeBase64 = "A".repeat(2_800_000); // ~2.1 MB decoded
+    let retryStillHuge = false;
+
+    class StubImg {
+      onload: (() => void) | null = null;
+      naturalWidth = 1600;
+      naturalHeight = 1200;
+      set src(_v: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    globalThis.Image = StubImg as unknown as typeof Image;
+    const captured: { canvas: { width: number; height: number } | null } = { canvas: null };
+    document.createElement = ((tagName: string, options?: ElementCreationOptions) => {
+      if (tagName.toLowerCase() === "canvas") {
+        const fakeCanvas = {
+          width: 0,
+          height: 0,
+          getContext: () => ({ drawImage }),
+          toDataURL: (_mime: string, q?: number) => {
+            qualitiesSeen.push(q ?? 1);
+            if (qualitiesSeen.length === 1 || retryStillHuge) {
+              return `data:image/jpeg;base64,${hugeBase64}`;
+            }
+            return "data:image/jpeg;base64,SMALLRETRY";
+          },
+        };
+        captured.canvas = fakeCanvas;
+        return fakeCanvas as unknown as HTMLCanvasElement;
+      }
+      return origCreateElement(tagName, options);
+    }) as typeof document.createElement;
+
+    const okBlob = new Blob([new Uint8Array([1, 2, 3, 4])], { type: "image/png" });
+    const retried = await resizeImageFileToJpegBase64(okBlob, 1600, 0.84);
+    assert.equal(retried.base64, "SMALLRETRY");
+    assert.equal(qualitiesSeen.length, 2);
+    assert.ok(qualitiesSeen[1] < qualitiesSeen[0]);
+    assert.deepEqual(captured.canvas && { w: captured.canvas.width, h: captured.canvas.height }, {
+      w: 0,
+      h: 0,
+    });
+
+    // Still > 2 MB after retry -> explicit rejection instead of silent fallback
+    qualitiesSeen.length = 0;
+    retryStillHuge = true;
+    await assert.rejects(() => resizeImageFileToJpegBase64(okBlob, 1600, 0.84), /2 MB/i);
   });
 });
