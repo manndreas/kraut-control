@@ -21,6 +21,7 @@ from ..const import (
     DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
     DEFAULT_TICK_INTERVAL_SECONDS,
 )
+from .arbiter import LungRoomArbitrationResult, SharedLungRoomTargets
 from .models import (
     ActuatorCommand,
     ActuatorRole,
@@ -29,6 +30,7 @@ from .models import (
     CuringContainerSnapshot,
     GrowthPhase,
     LungRoomDemand,
+    LungRoomStatus,
     OperatingMode,
     PersistentCounters,
     PriorityTier,
@@ -2184,3 +2186,169 @@ def _format_advisor_summary(
         )
         parts.append(f"{cmd.role.value}={state_txt}")
     return " · ".join(parts)
+
+
+@dataclass(frozen=True, slots=True)
+class LungRoomAssistContext:
+    """Pure-engine snapshot of shared Lung-Room capabilities and runtime availability."""
+
+    targets: SharedLungRoomTargets
+    arbitration: LungRoomArbitrationResult
+    paused_actuator_ids: frozenset[str] = frozenset()
+    unavailable_actuator_ids: frozenset[str] = frozenset()
+
+
+def reconcile_lung_room_assist(
+    result: TickResult,
+    *,
+    snapshot: TickSnapshot,
+    assist: LungRoomAssistContext,
+) -> TickResult:
+    """Reconcile growbox headline status & unmet demand against live Lung-Room arbitration.
+
+    Pure, clock-free engine step executed after domain-level Lung-Room arbitration so that
+    a growbox assisted by its linked Lung Room reports honest active status (e.g.
+    ``HEATING`` / ``lung_room_heating_assist``) instead of ``OUT_OF_RANGE`` ("no active
+    heater") and does not falsely accumulate ``unmet_demand`` hours.
+    """
+    if (
+        snapshot.operating_mode is OperatingMode.STANDBY
+        or snapshot.targets.phase is GrowthPhase.CURING
+    ):
+        return result
+
+    arb = assist.arbitration
+    blocked_ids = assist.paused_actuator_ids | assist.unavailable_actuator_ids
+    active_roles: set[ActuatorRole] = set()
+    if not arb.all_standby and not arb.window_open_paused:
+        for cmd in arb.commands:
+            if cmd.turn_on and cmd.actuator_id not in blocked_ids:
+                active_roles.add(cmd.role)
+
+    heat_assisted = ActuatorRole.HEATER in active_roles
+    cool_assisted = ActuatorRole.COOLER in active_roles
+    hum_assisted = ActuatorRole.HUMIDIFIER in active_roles
+    dehum_assisted = ActuatorRole.DEHUMIDIFIER in active_roles
+
+    # Roll back this tick's unmet-demand increment for any axis actively assisted by the Lung Room
+    prev_unmet = snapshot.counters.unmet_demand
+    cur_unmet = result.counters.unmet_demand
+    new_unmet = UnmetDemandCounters(
+        observed_hours=cur_unmet.observed_hours,
+        unmet_dehumidify_hours=(
+            prev_unmet.unmet_dehumidify_hours
+            if dehum_assisted
+            else cur_unmet.unmet_dehumidify_hours
+        ),
+        unmet_humidify_hours=(
+            prev_unmet.unmet_humidify_hours if hum_assisted else cur_unmet.unmet_humidify_hours
+        ),
+        unmet_heating_hours=(
+            prev_unmet.unmet_heating_hours if heat_assisted else cur_unmet.unmet_heating_hours
+        ),
+        unmet_cooling_hours=(
+            prev_unmet.unmet_cooling_hours if cool_assisted else cur_unmet.unmet_cooling_hours
+        ),
+    )
+    new_counters = (
+        replace(result.counters, unmet_demand=new_unmet)
+        if new_unmet != cur_unmet
+        else result.counters
+    )
+
+    new_status = result.status
+    new_reason = result.reason_key
+
+    axis_map: dict[str, tuple[str | None, ControllerStatus, str, bool]] = {
+        "out_of_range_too_cold": (
+            assist.targets.heater_id,
+            ControllerStatus.HEATING,
+            "lung_room_heating_assist",
+            heat_assisted,
+        ),
+        "out_of_range_too_warm": (
+            assist.targets.cooler_id,
+            ControllerStatus.COOLING_ACTIVE,
+            "lung_room_cooling_assist",
+            cool_assisted,
+        ),
+        "out_of_range_too_dry": (
+            assist.targets.humidifier_id,
+            ControllerStatus.HUMIDIFYING,
+            "lung_room_humidifying_assist",
+            hum_assisted,
+        ),
+        "out_of_range_too_humid": (
+            assist.targets.dehumidifier_id,
+            ControllerStatus.DEHUMIDIFYING,
+            "lung_room_dehumidifying_assist",
+            dehum_assisted,
+        ),
+    }
+
+    if result.status is ControllerStatus.OUT_OF_RANGE and result.reason_key in axis_map:
+        target_id, assist_status, assist_reason, is_assisted = axis_map[result.reason_key]
+        if is_assisted:
+            new_status = assist_status
+            new_reason = assist_reason
+        elif target_id is not None:
+            new_reason = _resolve_lung_room_unassisted_reason(
+                original_reason=result.reason_key,
+                target_id=target_id,
+                result=result,
+                snapshot=snapshot,
+                assist=assist,
+            )
+
+    if (
+        new_status is result.status
+        and new_reason == result.reason_key
+        and new_counters == result.counters
+    ):
+        return result
+    return replace(
+        result,
+        status=new_status,
+        reason_key=new_reason,
+        counters=new_counters,
+    )
+
+
+def _resolve_lung_room_unassisted_reason(
+    *,
+    original_reason: str,
+    target_id: str,
+    result: TickResult,
+    snapshot: TickSnapshot,
+    assist: LungRoomAssistContext,
+) -> str:
+    """Explain why a configured Lung-Room actuator is currently unable to assist the tent."""
+    if target_id in assist.paused_actuator_ids:
+        return "out_of_range_lung_room_actuator_paused"
+    if target_id in assist.unavailable_actuator_ids:
+        return "out_of_range_lung_room_actuator_unavailable"
+    arb = assist.arbitration
+    if arb.status is LungRoomStatus.MOLD_GUARD or (
+        original_reason == "out_of_range_too_dry" and arb.status is LungRoomStatus.DEHUMIDIFYING
+    ):
+        return "out_of_range_lung_room_mold_guard"
+    if any(
+        c.actuator_id == target_id and c.reason_key == "arbiter_quiet_hours_paused"
+        for c in arb.commands
+    ):
+        return "out_of_range_lung_room_quiet_hours"
+    lm = result.lung_room_metrics
+    cfg = snapshot.config
+    if lm is not None:
+        if (
+            original_reason == "out_of_range_too_cold" and lm.air_temp_c >= cfg.lung_room_max_temp_c
+        ) or (
+            original_reason == "out_of_range_too_warm" and lm.air_temp_c <= cfg.lung_room_min_temp_c
+        ):
+            return "out_of_range_lung_room_temp_limit"
+        if (
+            original_reason == "out_of_range_too_dry"
+            and lm.relative_humidity_pct >= cfg.lung_room_max_rh_pct
+        ):
+            return "out_of_range_lung_room_humidity_limit"
+    return original_reason

@@ -26,7 +26,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | ID | Bereich | Thema | Aufwand | Risiko | Nutzen | Paket | Umgesetzt |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | **W-01** | Cockpit | 2. Zeile im Regler-Status wird abgeschnitten | `S` | `Niedrig` | `Hoch` | `P2` | Nein |
-| **W-02** | Cockpit / Engine | Falschmeldung „keine aktive Heizung / kein aktiver Befeuchter“ trotz aktivem Lung Room | `M` | `Mittel` | `Hoch` | `P1b` | Nein |
+| **W-02** | Cockpit / Engine | Falschmeldung „keine aktive Heizung / kein aktiver Befeuchter“ trotz aktivem Lung Room | `M` | `Mittel` | `Hoch` | `P1b` | Ja |
 | **W-03** | Cockpit | Redundanter Growbox-Name vor „Cockpit“ | `XS` | `Niedrig` | `Mittel` | `P3` | Nein |
 | **W-04** | Luftstrom & Klima | Abluft und Umluft sauber gruppieren & Labels kürzen | `S` | `Niedrig` | `Mittel` | `P3` | Nein |
 | **W-05** | Blätterdach & VPD | Nutzen von Taupunkt vs. Taupunktabstand (Spread) | `XS` | `Niedrig` | `Mittel` | `P3` | Nein |
@@ -76,7 +76,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-49** | Alle Dashboards | „Grow-Bericht herunterladen“ zentral ins Tagebuch verlagern | `S` | `Niedrig` | `Mittel` | `P3` / `P6b` | Nein |
 | **W-50** | Alle Dashboards | „Heruntergeladen“-Meldung als Snackbar/Toast statt inline | `S` | `Niedrig` | `Mittel` | `P2` | Nein |
 | **W-51** | Alle Dashboards | Overcrowded Dashboards per Subviews pro Zelt lösen | `M` | `Niedrig` | `Hoch` | `P3` | Nein |
-| **W-52** | Funktional / Hardware | AC Infinity Umluftventilatoren: `ON`-Modus, Live-Bindung & Cloud-Timeouts | `M` | `Mittel` | `Hoch` | `P1b` | Nein |
+| **W-52** | Funktional / Hardware | AC Infinity Umluftventilatoren: `ON`-Modus, Live-Bindung & Cloud-Timeouts | `M` | `Mittel` | `Hoch` | `P1b` | Ja |
 | **W-53** | Funktional / Konsole | Browser-Konsole: `probe` (restricted port) & `401` bei Snapshot-JPEGs | `S` | `Niedrig` | `Hoch` | `P1a` | Ja |
 | **W-54** | Funktional / Auth | HA-Benachrichtigung „Login attempt failed“ (23× im Live-Log) | `S` | `Mittel` | `Hoch` | `P1a` | Ja |
 | **W-55** | Generelles | Strukturierte UX- & Review-/Bugfix-Passes als fester Prozess | `—` | `—` | `Hoch` | `P1a`–`P8` | Definiert |
@@ -85,9 +85,9 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-58** | Generelles / Tooling | Screenshot-Suite auf alle Features erweitern + TinyPNG-ähnliche lokale Kompression | `M` | `Niedrig` | `Mittel` | `P8` | Nein |
 | **W-59** | Generelles / Docs | README auf 4–5 Hero-Screenshots verschlanken | `XS` | `Niedrig` | `Mittel` | `P8` | Nein |
 | **W-60** | Generelles / UX | Direkte Geräte-Regler im Autopilot & Rolle von `climate.growbox_climate` | `S` | `Niedrig` | `Hoch` | `P3` | Nein |
-| **B-01** | Bonus-Fund (Kritisch!) | `climate.andi_room_thermostat` (nur `heat`) wird als `COOLER` (❄️ Kühlung) geführt, meldet `is_on=False` & riskiert `30 °C` Setback | `S` | `Mittel` | `Hoch` | `P1b` | Nein |
+| **B-01** | Bonus-Fund (Kritisch!) | `climate.andi_room_thermostat` (nur `heat`) wird als `COOLER` (❄️ Kühlung) geführt, meldet `is_on=False` & riskiert `30 °C` Setback | `S` | `Mittel` | `Hoch` | `P1b` | Ja |
 | **B-02** | Bonus-Fund (DX) | `adapters/base.py` loggt `TimeoutError` als leeren String (`…: `) | `XS` | `Niedrig` | `Mittel` | `P1a` | Ja |
-| **B-03** | Bonus-Fund (Cold-Boot-Bug) | `has_dimmable_grow_light()` legt `switch.*_pflege_dimmlicht` & Dimm-Entities beim Kaltstart fälschlich neu an | `S` | `Niedrig` | `Mittel` | `P1b` | Nein |
+| **B-03** | Bonus-Fund (Cold-Boot-Bug) | `has_dimmable_grow_light()` legt `switch.*_pflege_dimmlicht` & Dimm-Entities beim Kaltstart fälschlich neu an | `S` | `Niedrig` | `Mittel` | `P1b` | Ja |
 
 ---
 
@@ -912,12 +912,12 @@ Die Pakete sind so geschnitten, dass jedes Paket einen **eigenen, kompakt review
 
 **Ziel:** Falsche Lung-Room-Statusmeldungen, Kaltstart-Races bei Klima-/Licht-Capabilities und Cloud-API-Timeouts sauber im Backend lösen.
 
-- [ ] **W-02:** `coordinator.py` + `engine/`: Lung-Room-Arbitrierung **vor** dem Counter-Save ausführen und über reine Engine-Logik `status`, `headline_reason` und `unmet_demand` mit dem tatsächlichen `LungRoomArbitrationResult` + Raum-Pausenstatus abgleichen → ehrliches „Heizen / Befeuchten über Lung Room“ statt falscher „keine aktive Heizung / kein aktiver Befeuchter“-Meldung.
-- [ ] **B-01:** `lung_room.py` + `adapters/entities.py` + `widgets.py`: `CONF_ROOM_CLIMATE` kaltstartsicher (Live-State mit Fallback auf `entity_registry`-`capabilities["hvac_modes"]` + dynamische Tick-Prüfung) als `HEATER` / `COOLER` / kombiniertes Raum-Klima typisieren; `_idle_setback_ha_temp()` strikt an aktiven/angeforderten `HVACMode` (`HEAT` → `15 °C`, `COOL` → `30 °C`) binden.
-- [ ] **B-03:** `number.py` (`has_dimmable_grow_light()`) + Setup-Cleanup: Bei `state is None` / `unavailable` beim HA-Kaltstart auf `entity_registry`-`capabilities["supported_color_modes"]` zurückfallen und verwaiste Dimm-Entities bei nachweislich nicht-dimmbaren `onoff`-Lampen automatisch bereinigen.
-- [ ] **W-52:** `discover_uis_mode_select()` um deutsche Suffixe + Port-Matching erweitern, sicheren Konfliktschutz beibehalten (kein Auto-Takeover), exponentiellen Dispatch-Backoff (`30 s → 60 s → 120 s`) bei wiederholten Cloud-API-Timeouts einführen (sofortiger Durchbruch bei `turn_on`-Wechsel oder `P0`–`P2`; `last_dispatch_failed = True` bleibt während Backoff-Ticks stabil).
+- [x] **W-02:** `coordinator.py` + `engine/`: Lung-Room-Arbitrierung **vor** dem Counter-Save ausführen und über reine Engine-Logik `status`, `headline_reason` und `unmet_demand` mit dem tatsächlichen `LungRoomArbitrationResult` + Raum-Pausenstatus abgleichen → ehrliches „Heizen / Befeuchten über Lung Room“ statt falscher „keine aktive Heizung / kein aktiver Befeuchter“-Meldung.
+- [x] **B-01:** `lung_room.py` + `adapters/entities.py` + `widgets.py`: `CONF_ROOM_CLIMATE` kaltstartsicher (Live-State mit Fallback auf `entity_registry`-`capabilities["hvac_modes"]` + dynamische Tick-Prüfung) als `HEATER` / `COOLER` / kombiniertes Raum-Klima typisieren; `_idle_setback_ha_temp()` strikt an aktiven/angeforderten `HVACMode` (`HEAT` → `15 °C`, `COOL` → `30 °C`) binden.
+- [x] **B-03:** `number.py` (`has_dimmable_grow_light()`) + Setup-Cleanup: Bei `state is None` / `unavailable` beim HA-Kaltstart auf `entity_registry`-`capabilities["supported_color_modes"]` zurückfallen und verwaiste Dimm-Entities bei nachweislich nicht-dimmbaren `onoff`-Lampen automatisch bereinigen.
+- [x] **W-52:** `discover_uis_mode_select()` um deutsche Suffixe + Port-Matching erweitern, sicheren Konfliktschutz beibehalten (kein Auto-Takeover), exponentiellen Dispatch-Backoff (`30 s → 60 s → 120 s`) bei wiederholten Cloud-API-Timeouts einführen (sofortiger Durchbruch bei `turn_on`-Wechsel oder `P0`–`P2`; `last_dispatch_failed = True` bleibt während Backoff-Ticks stabil).
 
-- **Geschätzter Gesamtaufwand `P1b`:** `M` · **Risiko:** `Mittel` · **Nutzen:** `Sehr hoch` · **Status:** `Offen`
+- **Geschätzter Gesamtaufwand `P1b`:** `M` · **Risiko:** `Mittel` · **Nutzen:** `Sehr hoch` · **Status:** `Umgesetzt`
 
 ---
 

@@ -2255,3 +2255,165 @@ async def test_ap_r1_dual_role_exclusion_and_shared_room_standby_guards(
     await hass.async_block_till_done()
     assert not coord_a.active_room_exclusions()
     assert "select.r1_kwl" not in entry_b.runtime_data.coordinator.stored_state.excluded_actuators
+
+
+async def test_p1b_cold_boot_dimmable_cleanup_and_lung_room_assist_end_to_end(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify B-03 cold-boot dimmable entity cleanup, B-01 heat-only TRV, and W-02 live status."""
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.const import (
+        CONFIG_ENTRY_MINOR_VERSION,
+        CONFIG_ENTRY_VERSION,
+    )
+    from custom_components.kraut_control.frontend import build_actuator_overview_response
+    from custom_components.kraut_control.identifiers import entity_unique_id
+    from custom_components.kraut_control.number import (
+        cleanup_orphaned_dimmable_light_entities,
+        grow_light_dimmable_status,
+    )
+
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-12-15T12:00:00+00:00")
+
+    async def _noop(_call: ServiceCall) -> None:
+        return None
+
+    for dom, srvs in (
+        ("light", ("turn_on", "turn_off")),
+        ("climate", ("set_hvac_mode", "set_temperature")),
+        ("switch", ("turn_on", "turn_off")),
+        ("fan", ("turn_on", "turn_off", "set_percentage")),
+    ):
+        for srv in srvs:
+            if not hass.services.has_service(dom, srv):
+                hass.services.async_register(dom, srv, _noop)
+
+    ent_reg = er.async_get(hass)
+    plug_entry = MockConfigEntry(domain="shelly", title="Smart Plug")
+    plug_entry.add_to_hass(hass)
+    ent_reg.async_get_or_create(
+        "light",
+        "shelly",
+        "plug_growlight_uid",
+        suggested_object_id="p1b_plug_growlight",
+        config_entry=plug_entry,
+        capabilities={"supported_color_modes": ["onoff"]},
+    )
+    ent_reg.async_get_or_create(
+        "light",
+        "shelly",
+        "dim_growlight_uid",
+        suggested_object_id="p1b_dim_growlight",
+        config_entry=plug_entry,
+        capabilities={"supported_color_modes": ["brightness"]},
+    )
+    # Cold boot: live states for both lights are NOT yet populated (None)
+    assert grow_light_dimmable_status(hass, "light.p1b_plug_growlight") is False
+    assert grow_light_dimmable_status(hass, "light.p1b_dim_growlight") is True
+    assert grow_light_dimmable_status(hass, "light.p1b_unknown_cold") is None
+
+    # Pre-seed orphaned dimmable entities for our entry as left behind by pre-B-03 cold boot
+    entry_id = "01KRAUTP1BCOLDBOOT000001"
+    hass.states.async_set("sensor.p1b_tent_t", "18.5")
+    hass.states.async_set("sensor.p1b_tent_h", "52.0")
+    hass.states.async_set("fan.p1b_exhaust", "on", {"percentage": 20, "supported_features": 1})
+    hass.states.async_set("sensor.p1b_room_t", "19.5")
+    hass.states.async_set("sensor.p1b_room_h", "50.0")
+    hass.states.async_set(
+        "climate.p1b_room_trv",
+        "heat",
+        {"hvac_modes": ["off", "heat"], "temperature": 23.0, "supported_features": 1},
+    )
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        entry_id=entry_id,
+        unique_id="p1b_coldboot_tent",
+        title="P1b Tent",
+        data={
+            CONF_NAME: "P1b Tent",
+            CONF_TEMP_SENSORS: ["sensor.p1b_tent_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.p1b_tent_h"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 5,
+            CONF_GROW_LIGHT: "light.p1b_plug_growlight",
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_EXHAUST_FAN: "fan.p1b_exhaust",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        subentries_data=[
+            {
+                "subentry_id": "01KRAUTP1BLUNGROOM000001",
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Andis Room",
+                "unique_id": "andis_room_p1b",
+                "data": MappingProxyType(
+                    {
+                        CONF_ROOM_NAME: "Andis Room",
+                        CONF_ROOM_TEMP_SENSORS: ["sensor.p1b_room_t"],
+                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.p1b_room_h"],
+                        CONF_ROOM_CLIMATE: "climate.p1b_room_trv",
+                        CONF_MAX_ROOM_RH_PCT: 62.0,
+                    }
+                ),
+            }
+        ],
+    )
+    entry.add_to_hass(hass)
+    for dom_name, key in (
+        ("switch", "inspection_dim_enabled"),
+        ("number", "max_light_intensity"),
+        ("number", "sunrise_ramp_duration"),
+        ("select", "light_intensity_mode"),
+    ):
+        ent_reg.async_get_or_create(
+            dom_name,
+            DOMAIN,
+            entity_unique_id(entry_id, key),
+            config_entry=entry,
+        )
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # B-03: All 4 orphaned dimmable entities were cleaned up and NOT re-created on cold boot!
+    for dom_name, key in (
+        ("switch", "inspection_dim_enabled"),
+        ("number", "max_light_intensity"),
+        ("number", "sunrise_ramp_duration"),
+        ("select", "light_intensity_mode"),
+    ):
+        assert (
+            ent_reg.async_get_entity_id(dom_name, DOMAIN, entity_unique_id(entry_id, key)) is None
+        )
+
+    # W-02 + B-01: Cold tent assisted by heat-only Lung-Room TRV reports HEATING (not OUT_OF_RANGE!)
+    coord = entry.runtime_data.coordinator
+    status_st = _require_state(hass, "sensor.p1b_tent_controller_status")
+    assert status_st.state == "heating"
+    assert status_st.attributes["reason_key"] == "lung_room_heating_assist"
+    assert coord.stored_state.counters.unmet_demand.unmet_heating_hours == 0.0
+
+    # B-01 in widgets.py: heat-only room TRV shows heater role & mdi:radiator (NOT cooler/snowflake!)
+    ov = build_actuator_overview_response(hass, growbox="P1b Tent", language="de")
+    trv_row = next(d for d in ov["devices"] if d["actuator_id"] == "climate.p1b_room_trv")
+    assert trv_row["role"] == "heater"
+    assert trv_row["icon"] == "mdi:radiator"
+    assert trv_row["actual_is_on"] is True
+
+    # Unknown cold-boot light returns 0 removed (does not destructively delete)
+    entry_unknown = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_GROW_LIGHT: "light.p1b_unknown_cold"},
+    )
+    assert cleanup_orphaned_dimmable_light_entities(hass, entry_unknown) == 0
+
+    assert await hass.config_entries.async_unload(entry.entry_id)

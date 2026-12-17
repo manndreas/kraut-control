@@ -3221,3 +3221,448 @@ async def test_ap_r1_uis_p0_cutoff_min_dim_and_discovery_guards(hass: HomeAssist
     built_light = built["number.grow_bar_dimmer"]
     assert isinstance(built_light, AcInfinityUisAdapter)
     assert built_light._min_dim_percent == 25.0
+
+
+async def test_p1b_uis_german_suffixes_port_matching_and_exponential_backoff(
+    hass: HomeAssistant,
+) -> None:
+    """Verify German UIS suffixes, unique_id/port matching, and safe cloud dispatch backoff (W-52)."""
+    from homeassistant.exceptions import HomeAssistantError
+    from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.adapters import discover_uis_mode_select
+
+    ext_entry = MockConfigEntry(domain="ac_infinity", title="AC Infinity DE")
+    ext_entry.add_to_hass(hass)
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+
+    # 1) Multi-port controller with German entity names (*_einschaltstufe, *_leistungsstufe)
+    dev_de = dev_reg.async_get_or_create(
+        config_entry_id=ext_entry.entry_id,
+        identifiers={("ac_infinity", "ctrl_de_1")},
+        name="Controller 69 Pro DE",
+    )
+    ent_reg.async_get_or_create(
+        "number",
+        "ac_infinity",
+        "de_p1_spd",
+        suggested_object_id="abluft_einschaltstufe",
+        device_id=dev_de.id,
+    )
+    ent_reg.async_get_or_create(
+        "select",
+        "ac_infinity",
+        "de_p1_mod",
+        suggested_object_id="abluft_betriebsmodus",
+        device_id=dev_de.id,
+    )
+    ent_reg.async_get_or_create(
+        "number",
+        "ac_infinity",
+        "de_p2_spd",
+        suggested_object_id="umluft_leistungsstufe",
+        device_id=dev_de.id,
+    )
+    ent_reg.async_get_or_create(
+        "select",
+        "ac_infinity",
+        "de_p2_mod",
+        suggested_object_id="umluft_modus",
+        device_id=dev_de.id,
+    )
+    assert discover_uis_mode_select(hass, "number.abluft_einschaltstufe") == (
+        "select.abluft_betriebsmodus"
+    )
+    assert discover_uis_mode_select(hass, "number.umluft_leistungsstufe") == "select.umluft_modus"
+
+    # 2) Renamed entities matched via unique_id stem & explicit port token
+    dev_uid = dev_reg.async_get_or_create(
+        config_entry_id=ext_entry.entry_id,
+        identifiers={("ac_infinity", "ctrl_uid_2")},
+        name="Controller Renamed",
+    )
+    ent_reg.async_get_or_create(
+        "number",
+        "ac_infinity",
+        "ctrl42_port_1_on_power_level",
+        suggested_object_id="zelt_oben_power",
+        device_id=dev_uid.id,
+    )
+    ent_reg.async_get_or_create(
+        "select",
+        "ac_infinity",
+        "ctrl42_port_1_active_mode",
+        suggested_object_id="custom_mode_a",
+        device_id=dev_uid.id,
+    )
+    ent_reg.async_get_or_create(
+        "number",
+        "ac_infinity",
+        "ctrl42_port_2_custom_speed",
+        suggested_object_id="zelt_unten_x",
+        device_id=dev_uid.id,
+    )
+    ent_reg.async_get_or_create(
+        "select",
+        "ac_infinity",
+        "ctrl42_port_2_custom_sel",
+        suggested_object_id="custom_mode_b",
+        device_id=dev_uid.id,
+    )
+    hass.states.async_set("select.custom_mode_a", "On", {"options": ["Off", "On", "Auto", "VPD"]})
+    hass.states.async_set("select.custom_mode_b", "On", {"options": ["Off", "On", "Auto", "VPD"]})
+    assert discover_uis_mode_select(hass, "number.zelt_oben_power") == "select.custom_mode_a"
+    assert discover_uis_mode_select(hass, "number.zelt_unten_x") == "select.custom_mode_b"
+
+    # 3) Exponential dispatch backoff (30s -> 60s -> 120s) with immediate turn_on & P0-P2 bypass
+    clock = [100.0]
+    calls = {"count": 0, "fail": True}
+
+    async def _cloud_switch(_call: ServiceCall) -> None:
+        calls["count"] += 1
+        if calls["fail"]:
+            raise TimeoutError
+
+    hass.services.async_register("switch", "turn_on", _cloud_switch)
+    hass.services.async_register("switch", "turn_off", _cloud_switch)
+    hass.states.async_set("switch.cloud_fan", "off")
+
+    sw = SwitchActuatorAdapter(
+        hass,
+        actuator_id="switch.cloud_fan",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="switch.cloud_fan",
+        write_guard=WriteGuardConfig(min_command_interval_s=15.0),
+        monotonic_fn=lambda: clock[0],
+    )
+    now = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+    cmd_p3_on = ActuatorCommand(
+        "switch.cloud_fan",
+        ActuatorRole.EXHAUST_FAN,
+        True,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+    )
+
+    # Failure #1 at t=100 -> backoff 30s
+    r1 = await sw.async_apply(cmd_p3_on, now_utc=now)
+    assert r1.failed is True and r1.reason == "service_call_failed"
+    assert calls["count"] == 1 and sw.last_dispatch_failed is True
+
+    # t=120 (< 30s) -> skipped by backoff, last_dispatch_failed stays True (no fault flap)
+    clock[0] = 120.0
+    r2 = await sw.async_apply(cmd_p3_on, now_utc=now)
+    assert r2.reason == "dispatch_backoff" and r2.failed is True
+    assert calls["count"] == 1 and sw.last_dispatch_failed is True
+
+    # t=131 (>= 30s) -> retries and fails (#2 -> backoff 60s)
+    clock[0] = 131.0
+    r3 = await sw.async_apply(cmd_p3_on, now_utc=now)
+    assert r3.reason == "service_call_failed" and calls["count"] == 2
+
+    # t=180 (49s < 60s) -> still in backoff
+    clock[0] = 180.0
+    r4 = await sw.async_apply(cmd_p3_on, now_utc=now)
+    assert r4.reason == "dispatch_backoff" and calls["count"] == 2
+
+    # t=192 (>= 60s) -> retries and fails (#3 -> backoff 120s)
+    clock[0] = 192.0
+    r5 = await sw.async_apply(cmd_p3_on, now_utc=now)
+    assert r5.reason == "service_call_failed" and calls["count"] == 3
+
+    # t=300 (108s < 120s) -> skipped by 120s cap
+    clock[0] = 300.0
+    r6 = await sw.async_apply(cmd_p3_on, now_utc=now)
+    assert r6.reason == "dispatch_backoff" and calls["count"] == 3
+
+    # Bypass #1: priority escalates to P2 -> bypasses 120s backoff immediately!
+    clock[0] = 301.0
+    cmd_p2_on = ActuatorCommand(
+        "switch.cloud_fan",
+        ActuatorRole.EXHAUST_FAN,
+        True,
+        priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+    )
+    r7 = await sw.async_apply(cmd_p2_on, now_utc=now)
+    assert r7.reason == "service_call_failed" and calls["count"] == 4
+
+    # Bypass #2: turn_on flips (True -> False) -> bypasses backoff immediately!
+    hass.states.async_set("switch.cloud_fan", "on")
+    clock[0] = 302.0
+    calls["fail"] = False
+    cmd_p3_off = ActuatorCommand(
+        "switch.cloud_fan",
+        ActuatorRole.EXHAUST_FAN,
+        False,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+    )
+    r8 = await sw.async_apply(cmd_p3_off, now_utc=now)
+    assert r8.dispatched is True
+    assert calls["count"] == 5 and sw.last_dispatch_failed is False
+
+    # Explicit failure_backoff_base_s=5.0 works even with min_command_interval_s=0.0
+    calls["fail"] = True
+    hass.states.async_set("switch.cloud_fan", "off")
+    sw_custom = SwitchActuatorAdapter(
+        hass,
+        actuator_id="switch.cloud_fan",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="switch.cloud_fan",
+        write_guard=WriteGuardConfig(min_command_interval_s=0.0, failure_backoff_base_s=5.0),
+        monotonic_fn=lambda: clock[0],
+    )
+    assert (await sw_custom.async_apply(cmd_p3_on, now_utc=now)).reason == "service_call_failed"
+    clock[0] += 2.0
+    assert (await sw_custom.async_apply(cmd_p3_on, now_utc=now)).reason == "dispatch_backoff"
+
+    # Convergence clears dispatch failure & backoff state
+    hass.states.async_set("switch.cloud_fan", "on")
+    conv = await sw_custom.async_apply(cmd_p3_on, now_utc=now)
+    assert conv.reason == "already_converged" and sw_custom.last_dispatch_failed is False
+
+    # Ensure HomeAssistantError also engages backoff
+    async def _ha_fail(_call: ServiceCall) -> None:
+        raise HomeAssistantError("cloud 429")
+
+    hass.services.async_register("switch", "turn_on", _ha_fail)
+    hass.states.async_set("switch.cloud_fan", "off")
+    assert (await sw_custom.async_apply(cmd_p3_on, now_utc=now)).reason == "service_call_failed"
+    clock[0] += 1.0
+    assert (await sw_custom.async_apply(cmd_p3_on, now_utc=now)).reason == "dispatch_backoff"
+
+
+async def test_p1b_climate_cold_boot_typing_dual_mode_and_safe_setback(
+    hass: HomeAssistant,
+) -> None:
+    """Verify B-01 heat-only TRV typing, cold-boot entity registry fallback, and safe setback."""
+    from homeassistant.components.climate import ClimateEntityFeature
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.lung_room import (
+        LungRoomDomainCoordinator,
+        resolve_climate_capabilities,
+    )
+
+    now = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+    temp_calls: list[float] = []
+
+    async def _set_temp(call: ServiceCall) -> None:
+        temp_calls.append(float(call.data["temperature"]))
+
+    async def _noop(_call: ServiceCall) -> None:
+        return None
+
+    hass.services.async_register("climate", "set_temperature", _set_temp)
+    hass.services.async_register("climate", "set_hvac_mode", _noop)
+
+    # 1) Safety check: heat-only TRV without HVACMode.OFF NEVER gets 30 °C setback even if role=COOLER
+    hass.states.async_set(
+        "climate.trv_heat_only",
+        "heat",
+        {
+            "hvac_modes": ["heat"],
+            "temperature": 22.0,
+            "min_temp": 5.0,
+            "max_temp": 30.0,
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+        },
+    )
+    trv_misclassified = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.trv_heat_only",
+        role=ActuatorRole.COOLER,
+        entity_id="climate.trv_heat_only",
+        write_guard=WriteGuardConfig(min_command_interval_s=0.0),
+    )
+    res_off = await trv_misclassified.async_apply(
+        ActuatorCommand("climate.trv_heat_only", ActuatorRole.COOLER, False),
+        now_utc=now,
+    )
+    assert res_off.dispatched is True
+    assert temp_calls == [15.0]
+
+    # When TRV is at 15.0 °C setback, _read_hardware_state reports is_on=False
+    hass.states.async_set(
+        "climate.trv_heat_only",
+        "heat",
+        {
+            "hvac_modes": ["heat"],
+            "temperature": 15.0,
+            "min_temp": 5.0,
+            "max_temp": 30.0,
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+        },
+    )
+    trv_heater = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.trv_heat_only",
+        role=ActuatorRole.HEATER,
+        entity_id="climate.trv_heat_only",
+        write_guard=WriteGuardConfig(min_command_interval_s=0.0),
+    )
+    assert trv_heater.read_snapshot(now_utc=now).is_on is False
+
+    # 2) Dual-mode adapter reports is_on=True for BOTH heat and cool, and uses safe setback direction
+    hass.states.async_set(
+        "climate.split_ac",
+        "heat",
+        {
+            "hvac_modes": ["heat", "cool"],
+            "temperature": 23.0,
+            "min_temp": 16.0,
+            "max_temp": 30.0,
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+        },
+    )
+    dual = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.split_ac",
+        role=ActuatorRole.COOLER,
+        entity_id="climate.split_ac",
+        dual_mode=True,
+        write_guard=WriteGuardConfig(min_command_interval_s=0.0),
+    )
+    assert dual.is_dual_mode is True
+    assert dual.read_snapshot(now_utc=now).is_on is True
+    temp_calls.clear()
+    # Turning off while state == "heat" uses 16.0 (clamped 15.0)
+    await dual.async_apply(
+        ActuatorCommand("climate.split_ac", ActuatorRole.COOLER, False),
+        now_utc=now,
+    )
+    assert temp_calls == [16.0]
+
+    # Turning off while state == "cool" uses 30.0
+    hass.states.async_set(
+        "climate.split_ac",
+        "cool",
+        {
+            "hvac_modes": ["heat", "cool"],
+            "temperature": 21.0,
+            "min_temp": 16.0,
+            "max_temp": 30.0,
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+        },
+    )
+    assert dual.read_snapshot(now_utc=now).is_on is True
+    temp_calls.clear()
+    await dual.async_apply(
+        ActuatorCommand("climate.split_ac", ActuatorRole.COOLER, False),
+        now_utc=now,
+    )
+    assert temp_calls == [30.0]
+
+    # Ambiguous heat_cool with no prior command refuses blind setback cleanly
+    hass.states.async_set(
+        "climate.split_ac",
+        "heat_cool",
+        {
+            "hvac_modes": ["heat", "cool", "heat_cool"],
+            "temperature": 22.0,
+            "min_temp": 16.0,
+            "max_temp": 30.0,
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+        },
+    )
+    fresh_dual = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.split_ac",
+        role=ActuatorRole.COOLER,
+        entity_id="climate.split_ac",
+        dual_mode=True,
+        write_guard=WriteGuardConfig(min_command_interval_s=0.0),
+    )
+    assert fresh_dual._idle_setback_ha_temp(hass.states.get("climate.split_ac")) is None
+    # Explicit preset_mode on off command resolves direction cleanly
+    assert (
+        fresh_dual._idle_setback_ha_temp(
+            hass.states.get("climate.split_ac"),
+            command=ActuatorCommand(
+                "climate.split_ac", ActuatorRole.HEATER, False, preset_mode="heat"
+            ),
+        )
+        == 16.0
+    )
+    # Cool-only without OFF settles to 30.0 even if state is "auto"
+    hass.states.async_set(
+        "climate.cool_only",
+        "auto",
+        {
+            "hvac_modes": ["cool", "auto"],
+            "temperature": 22.0,
+            "min_temp": 16.0,
+            "max_temp": 30.0,
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+        },
+    )
+    cool_only_ad = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.cool_only",
+        role=ActuatorRole.COOLER,
+        entity_id="climate.cool_only",
+    )
+    assert cool_only_ad._idle_setback_ha_temp(hass.states.get("climate.cool_only")) == 30.0
+
+    # 3) Cold-boot entity_registry capabilities fallback + dynamic runtime capability sync
+    ent_reg = er.async_get(hass)
+    ext_trv = MockConfigEntry(domain="homematic", title="TRV")
+    ext_trv.add_to_hass(hass)
+    ent_reg.async_get_or_create(
+        "climate",
+        "homematic",
+        "trv_cold_uid",
+        suggested_object_id="cold_room_trv",
+        config_entry=ext_trv,
+        capabilities={"hvac_modes": ["off", "heat"]},
+    )
+    # State is None at cold boot -> registry capabilities still resolve heat-only (True, False)!
+    assert resolve_climate_capabilities(hass, "climate.cold_room_trv") == (True, False)
+
+    # Dynamic sync: starts unknown (None state, no registry caps) -> later live state arrives heat-only
+    arbiter = LungRoomDomainCoordinator.async_get(hass)
+    sub = ConfigSubentry(
+        data=MappingProxyType(
+            {
+                "room_name": "Dynamic Room",
+                "room_climate": "climate.late_boot_trv",
+            }
+        ),
+        subentry_type="lung_room",
+        title="Dynamic Room",
+        unique_id="dynamic_room_b01",
+    )
+    tracker = ManualOverrideTracker(hass)
+    room_key = arbiter.register_growbox_room("entry_b01", sub, tracker)
+    assert room_key is not None
+    targets_before = arbiter.room_targets(room_key)
+    assert targets_before is not None
+    assert targets_before.heater_id == "climate.late_boot_trv"
+    assert targets_before.cooler_id == "climate.late_boot_trv"
+    ad_before = arbiter.room_adapters(room_key)["climate.late_boot_trv"]
+    assert isinstance(ad_before, ClimateActuatorAdapter) and ad_before.is_dual_mode is True
+
+    # Live state appears as heat-only -> next async_update_demand updates targets & adapter role!
+    hass.states.async_set("climate.late_boot_trv", "heat", {"hvac_modes": ["off", "heat"]})
+    await arbiter.async_update_demand(room_key, "entry_b01", None, now_utc=now)
+    targets_after = arbiter.room_targets(room_key)
+    assert targets_after is not None
+    assert targets_after.heater_id == "climate.late_boot_trv"
+    assert targets_after.cooler_id is None
+    assert ad_before.role is ActuatorRole.HEATER
+    assert ad_before.is_dual_mode is False
+
+    # Cool-only live state resolves to COOLER / non-dual-mode
+    hass.states.async_set("climate.late_boot_trv", "cool", {"hvac_modes": ["off", "cool"]})
+    await arbiter.async_update_demand(room_key, "entry_b01", None, now_utc=now)
+    targets_cool = arbiter.room_targets(room_key)
+    assert targets_cool is not None
+    assert targets_cool.cooler_id == "climate.late_boot_trv"
+    assert targets_cool.heater_id is None
+    assert ad_before.role is ActuatorRole.COOLER
+    assert ad_before.is_dual_mode is False
+    assert arbiter.room_targets(None) is None
+    assert arbiter.unavailable_room_actuator_ids(None) == frozenset()
+    await arbiter.async_unregister_growbox("entry_b01", room_key, now_utc=now)

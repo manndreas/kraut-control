@@ -7,7 +7,12 @@ from .arbiter import (
     SharedLungRoomTargets,
     arbitrate_lung_room,
 )
-from .controller import evaluate_actuator_power_faults, evaluate_tick
+from .controller import (
+    LungRoomAssistContext,
+    evaluate_actuator_power_faults,
+    evaluate_tick,
+    reconcile_lung_room_assist,
+)
 from .fusion import fuse_sensor_samples, fuse_zone_environment
 from .irrigation import (
     IrrigationMode,
@@ -118,6 +123,7 @@ __all__ = [
     "LightIntensityMode",
     "LightScheduleDecision",
     "LungRoomArbitrationResult",
+    "LungRoomAssistContext",
     "LungRoomDemand",
     "LungRoomStatus",
     "MoistureEffect",
@@ -171,6 +177,7 @@ __all__ = [
     "is_time_in_window",
     "leaf_vpd_kpa",
     "ppfd_from_dli",
+    "reconcile_lung_room_assist",
     "resolve_effective_targets",
     "resolve_zone_vwc_band",
     "saturation_vapor_pressure_kpa",

@@ -156,6 +156,7 @@ from .engine import (
     IrrigationZoneTelemetry,
     LightIntensityMode,
     LungRoomArbitrationResult,
+    LungRoomAssistContext,
     OperatingMode,
     PhaseProfile,
     PhotoperiodWindow,
@@ -169,6 +170,7 @@ from .engine import (
     evaluate_photoperiod_window,
     evaluate_tick,
     get_phase_profile,
+    reconcile_lung_room_assist,
     resolve_effective_targets,
 )
 from .frontend import async_sync_sidebar_dashboard
@@ -1393,6 +1395,38 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         )
 
         result = evaluate_tick(snapshot, growbox_id=self.entry.entry_id)
+
+        # Arbitrate shared Lung Room BEFORE finalizing unmet_demand counters & headline status
+        # so active Lung-Room assistance is reflected in the same tick with zero 1-tick lag (W-02).
+        room_arb: LungRoomArbitrationResult | None = None
+        if self._room_key is not None:
+            room_arb = await self._domain_arbiter.async_update_demand(
+                self._room_key,
+                self.entry.entry_id,
+                result.lung_room_demand,
+                now_utc=now_utc,
+            )
+            room_targets = self._domain_arbiter.room_targets(self._room_key)
+            if room_arb is not None and room_targets is not None:
+                paused_room_ids = frozenset(
+                    self._domain_arbiter.active_room_exclusions(self._room_key, now_utc=now_utc)
+                ) | frozenset(
+                    self._domain_arbiter.active_room_holds(self._room_key, now_utc=now_utc)
+                )
+                unavail_room_ids = self._domain_arbiter.unavailable_room_actuator_ids(
+                    self._room_key
+                )
+                result = reconcile_lung_room_assist(
+                    result,
+                    snapshot=snapshot,
+                    assist=LungRoomAssistContext(
+                        targets=room_targets,
+                        arbitration=room_arb,
+                        paused_actuator_ids=paused_room_ids,
+                        unavailable_actuator_ids=unavail_room_ids,
+                    ),
+                )
+
         prev_zone_states = dict(self.stored_state.irrigation_zones)
         irrigation_runtimes, next_irr_wakeup = self._evaluate_all_irrigation_zones(
             now_utc=now_utc,
@@ -1492,15 +1526,6 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             else (next_irr_wakeup or contact_wakeup)
         )
         self._schedule_pulse_wakeup(combined_wakeup)
-
-        room_arb: LungRoomArbitrationResult | None = None
-        if self._room_key is not None:
-            room_arb = await self._domain_arbiter.async_update_demand(
-                self._room_key,
-                self.entry.entry_id,
-                result.lung_room_demand,
-                now_utc=now_utc,
-            )
 
         in_grace = self.startup_grace.in_grace_period()
         room_power_faults = (

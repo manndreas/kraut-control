@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -105,7 +106,41 @@ def create_entity_adapter(
     raise ValueError(msg)
 
 
-_SPEED_SUFFIXES = ("_on_power_level", "_on_power", "_power_level", "_speed", "_level")
+_SPEED_SUFFIXES = (
+    "_on_power_level",
+    "_on_power",
+    "_power_level",
+    "_einschaltstufe",
+    "_leistungsstufe",
+    "_stufe",
+    "_speed",
+    "_level",
+)
+_MODE_SUFFIXES = (
+    "_active_mode",
+    "_aktiver_modus",
+    "_betriebsmodus",
+    "_mode",
+    "_modus",
+)
+_PORT_TOKEN_RE = re.compile(r"(?:^|[_\-\s])port[_\-\s]*(\d+)(?:$|[_\-\s])", re.IGNORECASE)
+
+
+def _strip_suffix(text: str, suffixes: tuple[str, ...]) -> str:
+    lower = text.lower()
+    for suffix in suffixes:
+        if lower.endswith(suffix):
+            return text[: len(text) - len(suffix)]
+    return text
+
+
+def _extract_port_number(*values: str | None) -> str | None:
+    for val in values:
+        if not val:
+            continue
+        if (match := _PORT_TOKEN_RE.search(val)) is not None:
+            return match.group(1)
+    return None
 
 
 def discover_uis_mode_select(hass: HomeAssistant, speed_entity_id: str) -> str | None:
@@ -117,7 +152,7 @@ def discover_uis_mode_select(hass: HomeAssistant, speed_entity_id: str) -> str |
     if reg_entry is None or reg_entry.device_id is None:
         return None
 
-    candidates: list[str] = []
+    candidates: list[er.RegistryEntry] = []
     number_siblings = 0
     for sibling in er.async_entries_for_device(
         ent_reg,
@@ -134,31 +169,52 @@ def discover_uis_mode_select(hass: HomeAssistant, speed_entity_id: str) -> str |
         if isinstance(raw_opts, (list, tuple)) and raw_opts:
             norm_opts = {str(opt).strip().lower() for opt in raw_opts}
             if "on" in norm_opts and "off" in norm_opts and norm_opts & UIS_CONFLICTING_MODES:
-                candidates.append(sibling.entity_id)
-        elif sibling.platform == "ac_infinity" and sibling.entity_id.endswith(
-            ("_mode", "_active_mode")
+                candidates.append(sibling)
+        elif sibling.platform == "ac_infinity" and sibling.entity_id.lower().endswith(
+            _MODE_SUFFIXES
         ):
-            candidates.append(sibling.entity_id)
+            candidates.append(sibling)
 
     if not candidates:
         return None
 
     speed_obj = speed_entity_id.split(".", maxsplit=1)[1]
-    prefix = speed_obj
-    for suffix in _SPEED_SUFFIXES:
-        if speed_obj.endswith(suffix):
-            prefix = speed_obj.removesuffix(suffix)
-            break
+    prefix = _strip_suffix(speed_obj, _SPEED_SUFFIXES)
     matched = [
-        eid
-        for eid in candidates
-        if eid.split(".", maxsplit=1)[1] in (f"{prefix}_mode", f"{prefix}_active_mode")
-        or eid.split(".", maxsplit=1)[1].startswith(f"{prefix}_")
+        cand.entity_id
+        for cand in candidates
+        if _strip_suffix(cand.entity_id.split(".", maxsplit=1)[1], _MODE_SUFFIXES) == prefix
+        or cand.entity_id.split(".", maxsplit=1)[1].startswith(f"{prefix}_")
     ]
     if len(matched) == 1:
         return matched[0]
+
+    # Multi-port fallback 1: match stripped unique_id stem (e.g. ctrl123_port2_*)
+    speed_uid = reg_entry.unique_id or ""
+    if speed_uid:
+        uid_stem = _strip_suffix(speed_uid, _SPEED_SUFFIXES)
+        if uid_stem != speed_uid:
+            uid_matched = [
+                cand.entity_id
+                for cand in candidates
+                if cand.unique_id and _strip_suffix(cand.unique_id, _MODE_SUFFIXES) == uid_stem
+            ]
+            if len(uid_matched) == 1:
+                return uid_matched[0]
+
+    # Multi-port fallback 2: match explicit port number token across unique_id / entity_id
+    speed_port = _extract_port_number(reg_entry.unique_id, speed_entity_id)
+    if speed_port is not None:
+        port_matched = [
+            cand.entity_id
+            for cand in candidates
+            if _extract_port_number(cand.unique_id, cand.entity_id) == speed_port
+        ]
+        if len(port_matched) == 1:
+            return port_matched[0]
+
     if len(candidates) == 1 and number_siblings <= 1:
-        return candidates[0]
+        return candidates[0].entity_id
     return None
 
 

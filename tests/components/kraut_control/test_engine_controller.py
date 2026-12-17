@@ -3000,3 +3000,239 @@ def test_ap_r1_advisor_power_faults_standby_photo_quiet_early_returns_and_dst() 
     )
     expected_next_on = datetime(2026, 3, 30, 0, 0, tzinfo=tz).astimezone(UTC)
     assert next_sw == expected_next_on + timedelta(hours=23.5)
+
+
+def test_p1b_reconcile_lung_room_assist_status_reasons_and_unmet_demand() -> None:
+    """Verify W-02 pure-engine Lung-Room assist reconciliation for status, reasons & unmet demand."""
+    from custom_components.kraut_control.engine import (
+        ActuatorCommand,
+        LungRoomArbitrationResult,
+        LungRoomAssistContext,
+        LungRoomStatus,
+        UnmetDemandCounters,
+        reconcile_lung_room_assist,
+    )
+
+    now = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+    prev_tick = now - timedelta(minutes=30)
+    veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
+    seedling = resolve_effective_targets(GrowthPhase.SEEDLING)
+
+    room_targets = SharedLungRoomTargets(
+        heater_id="climate.room_trv",
+        cooler_id="climate.room_ac",
+        humidifier_id="switch.room_hum",
+        dehumidifier_id="switch.room_dehum",
+    )
+
+    # 1) Cold tent without tent heater + Lung Room actively heating -> HEATING & unmet_heating not incremented
+    snap_cold = TickSnapshot(
+        now_utc=now,
+        local_time=time(12, 0),
+        operating_mode=OperatingMode.AUTOPILOT,
+        targets=veg,
+        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.0, 50.0),
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 19.0, 50.0),
+        counters=PersistentCounters(
+            last_tick_utc=prev_tick,
+            unmet_demand=UnmetDemandCounters(unmet_heating_hours=1.0),
+        ),
+        actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 20.0),),
+    )
+    raw_cold = evaluate_tick(snap_cold, growbox_id="tent_1")
+    assert raw_cold.status is ControllerStatus.OUT_OF_RANGE
+    assert raw_cold.reason_key == "out_of_range_too_cold"
+    assert raw_cold.counters.unmet_demand.unmet_heating_hours > 1.0
+
+    assert raw_cold.lung_room_demand is not None
+    arb_heat = arbitrate_lung_room((raw_cold.lung_room_demand,), room_targets)
+    rec_heat = reconcile_lung_room_assist(
+        raw_cold,
+        snapshot=snap_cold,
+        assist=LungRoomAssistContext(targets=room_targets, arbitration=arb_heat),
+    )
+    assert rec_heat.status is ControllerStatus.HEATING
+    assert rec_heat.reason_key == "lung_room_heating_assist"
+    assert rec_heat.counters.unmet_demand.unmet_heating_hours == pytest.approx(1.0)
+
+    # 2) Same cold tent when room heater is paused -> honest OUT_OF_RANGE + paused reason + unmet stays incremented
+    rec_paused = reconcile_lung_room_assist(
+        raw_cold,
+        snapshot=snap_cold,
+        assist=LungRoomAssistContext(
+            targets=room_targets,
+            arbitration=arb_heat,
+            paused_actuator_ids=frozenset({"climate.room_trv"}),
+        ),
+    )
+    assert rec_paused.status is ControllerStatus.OUT_OF_RANGE
+    assert rec_paused.reason_key == "out_of_range_lung_room_actuator_paused"
+    assert rec_paused.counters.unmet_demand.unmet_heating_hours > 1.0
+
+    # 3) Room heater unavailable -> honest unavailable reason
+    rec_unavail = reconcile_lung_room_assist(
+        raw_cold,
+        snapshot=snap_cold,
+        assist=LungRoomAssistContext(
+            targets=room_targets,
+            arbitration=arb_heat,
+            unavailable_actuator_ids=frozenset({"climate.room_trv"}),
+        ),
+    )
+    assert rec_unavail.reason_key == "out_of_range_lung_room_actuator_unavailable"
+
+    # 4) Room already at max_room_temp_c -> honest temp limit reason
+    snap_temp_lim = TickSnapshot(
+        now_utc=now,
+        local_time=time(12, 0),
+        operating_mode=OperatingMode.AUTOPILOT,
+        targets=veg,
+        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.0, 50.0),
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 27.0, 50.0),
+        config=ControllerConfig(lung_room_max_temp_c=26.0),
+        actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 20.0),),
+    )
+    raw_tlim = evaluate_tick(snap_temp_lim, growbox_id="tent_1")
+    assert raw_tlim.lung_room_demand is not None
+    arb_tlim = arbitrate_lung_room((raw_tlim.lung_room_demand,), room_targets)
+    rec_tlim = reconcile_lung_room_assist(
+        raw_tlim,
+        snapshot=snap_temp_lim,
+        assist=LungRoomAssistContext(targets=room_targets, arbitration=arb_tlim),
+    )
+    assert rec_tlim.status is ControllerStatus.OUT_OF_RANGE
+    assert rec_tlim.reason_key == "out_of_range_lung_room_temp_limit"
+
+    # 5) Dry seedling tent + Lung Room actively humidifying -> HUMIDIFYING & unmet_humidify preserved
+    snap_dry = TickSnapshot(
+        now_utc=now,
+        local_time=time(12, 0),
+        operating_mode=OperatingMode.AUTOPILOT,
+        targets=seedling,
+        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 45.0),
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 44.0),
+        counters=PersistentCounters(
+            last_tick_utc=prev_tick,
+            unmet_demand=UnmetDemandCounters(unmet_humidify_hours=2.0),
+        ),
+        actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 20.0),),
+    )
+    raw_dry = evaluate_tick(snap_dry, growbox_id="tent_1")
+    assert raw_dry.status is ControllerStatus.OUT_OF_RANGE
+    assert raw_dry.reason_key == "out_of_range_too_dry"
+    assert raw_dry.lung_room_demand is not None
+    arb_hum = arbitrate_lung_room((raw_dry.lung_room_demand,), room_targets)
+    rec_hum = reconcile_lung_room_assist(
+        raw_dry,
+        snapshot=snap_dry,
+        assist=LungRoomAssistContext(targets=room_targets, arbitration=arb_hum),
+    )
+    assert rec_hum.status is ControllerStatus.HUMIDIFYING
+    assert rec_hum.reason_key == "lung_room_humidifying_assist"
+    assert rec_hum.counters.unmet_demand.unmet_humidify_hours == pytest.approx(2.0)
+
+    # 6) Dry tent blocked by Lung-Room mold guard / quiet hours / humidity limit
+    arb_mold = LungRoomArbitrationResult(
+        all_standby=False,
+        winning_growbox_id="tent_2",
+        winning_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        effective_max_room_rh_pct=60.0,
+        window_open_paused=False,
+        transient_ventilation_throttled=False,
+        commands=(),
+        status=LungRoomStatus.MOLD_GUARD,
+    )
+    assert (
+        reconcile_lung_room_assist(
+            raw_dry,
+            snapshot=snap_dry,
+            assist=LungRoomAssistContext(targets=room_targets, arbitration=arb_mold),
+        ).reason_key
+        == "out_of_range_lung_room_mold_guard"
+    )
+
+    arb_quiet = LungRoomArbitrationResult(
+        all_standby=False,
+        winning_growbox_id="tent_1",
+        winning_priority=PriorityTier.P4_COMFORT_AND_EFFICIENCY,
+        effective_max_room_rh_pct=65.0,
+        window_open_paused=False,
+        transient_ventilation_throttled=False,
+        commands=(
+            ActuatorCommand(
+                "switch.room_hum",
+                ActuatorRole.HUMIDIFIER,
+                False,
+                priority=PriorityTier.P4_COMFORT_AND_EFFICIENCY,
+                reason_key="arbiter_quiet_hours_paused",
+            ),
+        ),
+        status=LungRoomStatus.IDLE,
+        quiet_hours_active=True,
+    )
+    assert (
+        reconcile_lung_room_assist(
+            raw_dry,
+            snapshot=snap_dry,
+            assist=LungRoomAssistContext(targets=room_targets, arbitration=arb_quiet),
+        ).reason_key
+        == "out_of_range_lung_room_quiet_hours"
+    )
+
+    snap_rh_lim = TickSnapshot(
+        now_utc=now,
+        local_time=time(12, 0),
+        operating_mode=OperatingMode.AUTOPILOT,
+        targets=seedling,
+        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 45.0),
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 62.0),
+        config=ControllerConfig(lung_room_max_rh_pct=62.0),
+        actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 20.0),),
+    )
+    raw_rh_lim = evaluate_tick(snap_rh_lim, growbox_id="tent_1")
+    arb_idle = LungRoomArbitrationResult(
+        all_standby=False,
+        winning_growbox_id="tent_1",
+        winning_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        effective_max_room_rh_pct=62.0,
+        window_open_paused=False,
+        transient_ventilation_throttled=False,
+        commands=(),
+        status=LungRoomStatus.IDLE,
+    )
+    assert (
+        reconcile_lung_room_assist(
+            raw_rh_lim,
+            snapshot=snap_rh_lim,
+            assist=LungRoomAssistContext(targets=room_targets, arbitration=arb_idle),
+        ).reason_key
+        == "out_of_range_lung_room_humidity_limit"
+    )
+
+    # Configured room heater idle without limit/pause/mold falls back to original_reason
+    assert (
+        reconcile_lung_room_assist(
+            raw_cold,
+            snapshot=snap_cold,
+            assist=LungRoomAssistContext(targets=room_targets, arbitration=arb_idle),
+        ).reason_key
+        == "out_of_range_too_cold"
+    )
+
+    # 7) Standby returns result unchanged
+    snap_standby = TickSnapshot(
+        now_utc=now,
+        local_time=time(12, 0),
+        operating_mode=OperatingMode.STANDBY,
+        targets=veg,
+        growbox=ZoneEnvironment(ZoneKind.GROWBOX, 18.0, 50.0),
+    )
+    raw_sb = evaluate_tick(snap_standby, growbox_id="tent_1")
+    assert (
+        reconcile_lung_room_assist(
+            raw_sb,
+            snapshot=snap_standby,
+            assist=LungRoomAssistContext(targets=room_targets, arbitration=arb_heat),
+        )
+        is raw_sb
+    )

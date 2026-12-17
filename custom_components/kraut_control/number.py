@@ -3,8 +3,9 @@
 # pyright: reportIncompatibleVariableOverride=false
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from homeassistant.components.fan import FanEntityFeature
 from homeassistant.components.number import (
@@ -16,12 +17,15 @@ from homeassistant.components.number import (
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import (
     PERCENTAGE,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
     EntityCategory,
     UnitOfPressure,
     UnitOfTemperature,
     UnitOfTime,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import (
@@ -51,6 +55,7 @@ from .const import (
     DEFAULT_MIN_ROOM_VENTILATION_PCT,
     DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
     DEFAULT_SUNRISE_RAMP_MINUTES,
+    DOMAIN,
     OPT_DAY_TEMP_OFFSET_C,
     OPT_MAX_CIRCULATION_PCT,
     OPT_MAX_EXHAUST_PCT,
@@ -63,30 +68,75 @@ from .const import (
 )
 from .coordinator import KrautControlCoordinator
 from .entity import KrautControlEntity
+from .identifiers import entity_unique_id
 from .models import KrautControlConfigEntry
 
 PARALLEL_UPDATES = 0
 
+_DIMMABLE_LIGHT_ENTITY_SPECS: tuple[tuple[str, str], ...] = (
+    ("switch", "inspection_dim_enabled"),
+    ("number", "max_light_intensity"),
+    ("number", "sunrise_ramp_duration"),
+    ("select", "light_intensity_mode"),
+)
 
-def has_dimmable_grow_light(coordinator: KrautControlCoordinator) -> bool:
-    """Return True when a dimmable or stepped grow-light actuator is configured."""
-    raw = coordinator.entry.data.get(CONF_GROW_LIGHT)
-    if not isinstance(raw, str) or not raw.strip():
+
+def grow_light_dimmable_status(hass: HomeAssistant, raw_entity_id: Any) -> bool | None:
+    """Return ``True`` if dimmable, ``False`` if demonstrably non-dimmable, or ``None`` if unknown.
+
+    Falls back to ``entity_registry`` persisted ``capabilities["supported_color_modes"]``
+    when the live state is missing or unavailable during Home Assistant cold boot.
+    """
+    if not isinstance(raw_entity_id, str) or not raw_entity_id.strip():
         return False
-    entity_id = raw.strip()
+    entity_id = raw_entity_id.strip()
     if entity_id.startswith("switch."):
         return False
     if entity_id.startswith(("number.", "select.")):
         return True
     if entity_id.startswith("light."):
-        state = coordinator.hass.states.get(entity_id)
-        if state is None:
-            return True
-        raw_modes = state.attributes.get("supported_color_modes")
-        if isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes:
-            return any(mode not in ("onoff", "unknown") for mode in raw_modes)
+        state = hass.states.get(entity_id)
+        if state is not None and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            raw_modes = state.attributes.get("supported_color_modes")
+            if isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes:
+                return any(str(mode).lower() not in ("onoff", "unknown") for mode in raw_modes)
+            if state.attributes.get("brightness") is not None:
+                return True
+        reg_entry = er.async_get(hass).async_get(entity_id)
+        if reg_entry is not None and isinstance(reg_entry.capabilities, Mapping):
+            cap_modes = reg_entry.capabilities.get("supported_color_modes")
+            if isinstance(cap_modes, (list, tuple, set, frozenset)) and cap_modes:
+                return any(str(mode).lower() not in ("onoff", "unknown") for mode in cap_modes)
+        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            return None
         return True
     return False
+
+
+def has_dimmable_grow_light(coordinator: KrautControlCoordinator) -> bool:
+    """Return True when a dimmable or stepped grow-light actuator is configured."""
+    return (
+        grow_light_dimmable_status(coordinator.hass, coordinator.entry.data.get(CONF_GROW_LIGHT))
+        is True
+    )
+
+
+def cleanup_orphaned_dimmable_light_entities(
+    hass: HomeAssistant,
+    entry: KrautControlConfigEntry,
+) -> int:
+    """Remove stale dimmable-light entities when the configured light is demonstrably non-dimmable."""
+    if grow_light_dimmable_status(hass, entry.data.get(CONF_GROW_LIGHT)) is not False:
+        return 0
+    ent_reg = er.async_get(hass)
+    removed = 0
+    for domain_name, key in _DIMMABLE_LIGHT_ENTITY_SPECS:
+        uid = entity_unique_id(entry.entry_id, key)
+        ent_id = ent_reg.async_get_entity_id(domain_name, DOMAIN, uid)
+        if ent_id is not None:
+            ent_reg.async_remove(ent_id)
+            removed += 1
+    return removed
 
 
 def has_variable_circulation_fan(coordinator: KrautControlCoordinator) -> bool:

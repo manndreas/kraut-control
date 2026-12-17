@@ -5,15 +5,17 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 
 from .adapters import (
+    ClimateActuatorAdapter,
     HardwareAdapter,
     ManualOverrideTracker,
     RoomVentilationAdapter,
@@ -64,6 +66,34 @@ def _opt_str(val: Any) -> str | None:
     return None
 
 
+def resolve_climate_capabilities(hass: HomeAssistant, entity_id: str) -> tuple[bool, bool]:
+    """Return ``(supports_heat, supports_cool)`` for a ``climate.*`` entity (cold-boot-safe)."""
+    raw_modes: Any = None
+    state = hass.states.get(entity_id)
+    if state is not None and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        raw_modes = state.attributes.get("hvac_modes")
+    if not (isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes):
+        reg_entry = er.async_get(hass).async_get(entity_id)
+        if reg_entry is not None and isinstance(reg_entry.capabilities, Mapping):
+            raw_modes = reg_entry.capabilities.get("hvac_modes")
+    if isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes:
+        norm = {str(m).lower() for m in raw_modes}
+        can_heat = "heat" in norm
+        can_cool = "cool" in norm
+        if can_heat or can_cool:
+            return can_heat, can_cool
+    return True, True
+
+
+def _climate_adapter_role(can_heat: bool, can_cool: bool) -> tuple[ActuatorRole, bool]:
+    """Map ``(can_heat, can_cool)`` to ``(ActuatorRole, dual_mode)``."""
+    if can_heat and not can_cool:
+        return ActuatorRole.HEATER, False
+    if can_cool and not can_heat:
+        return ActuatorRole.COOLER, False
+    return ActuatorRole.COOLER, True
+
+
 @dataclass(frozen=True, slots=True)
 class _RoomConfigSignature:
     """Normalized hardware & standby configuration for shared Lung-Room conflict checks."""
@@ -83,6 +113,7 @@ class _SharedRoomRuntime:
     targets: SharedLungRoomTargets
     override_tracker: ManualOverrideTracker
     adapters: dict[str, HardwareAdapter]
+    room_climate_id: str | None
     ventilation_adapter: RoomVentilationAdapter | None
     standby_policy: StandbyReleasePolicy
     standby_preset: str
@@ -162,12 +193,18 @@ class LungRoomDomainCoordinator:
         except ValueError:
             policy = StandbyReleasePolicy.RELEASE_ONLY
 
+        clim_can_heat, clim_can_cool = (
+            resolve_climate_capabilities(self._hass, clim_id)
+            if clim_id is not None
+            else (False, False)
+        )
+        clim_role, clim_dual_mode = _climate_adapter_role(clim_can_heat, clim_can_cool)
         targets = SharedLungRoomTargets(
             ventilation_id=vent_id,
             dehumidifier_id=dehum_id,
             humidifier_id=hum_id,
-            cooler_id=clim_id,
-            heater_id=clim_id,
+            cooler_id=clim_id if (clim_id is not None and clim_can_cool) else None,
+            heater_id=clim_id if (clim_id is not None and clim_can_heat) else None,
             shading_cover_ids=covers,
         )
         raw_fan_pct = data.get(CONF_STANDBY_BASELINE_FAN_PCT)
@@ -275,7 +312,7 @@ class LungRoomDomainCoordinator:
         for entity_id, role in (
             (dehum_id, ActuatorRole.DEHUMIDIFIER),
             (hum_id, ActuatorRole.HUMIDIFIER),
-            (clim_id, ActuatorRole.COOLER),
+            (clim_id, clim_role),
         ):
             if entity_id is not None and entity_id not in adapters:
                 act_power = room_power_map.get(entity_id)
@@ -286,6 +323,10 @@ class LungRoomDomainCoordinator:
                     and reused.role is role
                     and reused.power_sensor_entity_id == act_power
                     and reused.power_sensor_shared == act_power_shared
+                    and (
+                        not isinstance(reused, ClimateActuatorAdapter)
+                        or reused.is_dual_mode == clim_dual_mode
+                    )
                 ):
                     room_tracker.register_actuator(
                         reused.actuator_id,
@@ -293,6 +334,17 @@ class LungRoomDomainCoordinator:
                         convergence_check=reused.is_converged_with_last_command,
                     )
                     adapters[entity_id] = reused
+                elif entity_id == clim_id:
+                    adapters[entity_id] = ClimateActuatorAdapter(
+                        self._hass,
+                        actuator_id=entity_id,
+                        role=role,
+                        entity_id=entity_id,
+                        dual_mode=clim_dual_mode,
+                        override_tracker=room_tracker,
+                        power_sensor_entity_id=act_power,
+                        power_sensor_shared=act_power_shared,
+                    )
                 else:
                     adapters[entity_id] = create_entity_adapter(
                         self._hass,
@@ -333,6 +385,7 @@ class LungRoomDomainCoordinator:
             targets=targets,
             override_tracker=room_tracker,
             adapters=adapters,
+            room_climate_id=clim_id,
             ventilation_adapter=vent_adapter,
             standby_policy=policy,
             standby_preset=standby_preset,
@@ -463,6 +516,44 @@ class LungRoomDomainCoordinator:
         if scoped:
             room.override_tracker.restore_exclusions(scoped, now_utc=now_utc)
 
+    def room_targets(self, room_key: str | None) -> SharedLungRoomTargets | None:
+        """Return resolved hardware targets for ``room_key``."""
+        if room_key is not None and (room := self._rooms.get(room_key)) is not None:
+            return room.targets
+        return None
+
+    def unavailable_room_actuator_ids(self, room_key: str | None) -> frozenset[str]:
+        """Return logical actuator IDs in ``room_key`` whose watched entities are unavailable."""
+        if room_key is None or (room := self._rooms.get(room_key)) is None:
+            return frozenset()
+        offline: set[str] = set()
+        for act_id, adapter in room.adapters.items():
+            for eid in adapter.watched_entity_ids:
+                st = self._hass.states.get(eid)
+                if st is None or st.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+                    offline.add(act_id)
+                    break
+        return frozenset(offline)
+
+    def _sync_room_climate_capabilities(self, room: _SharedRoomRuntime) -> None:
+        """Refresh ``CONF_ROOM_CLIMATE`` heat/cool capability once live state becomes available."""
+        clim_id = room.room_climate_id
+        if clim_id is None:
+            return
+        can_heat, can_cool = resolve_climate_capabilities(self._hass, clim_id)
+        desired_heater = clim_id if can_heat else None
+        desired_cooler = clim_id if can_cool else None
+        if room.targets.heater_id != desired_heater or room.targets.cooler_id != desired_cooler:
+            room.targets = replace(
+                room.targets,
+                heater_id=desired_heater,
+                cooler_id=desired_cooler,
+            )
+            adapter = room.adapters.get(clim_id)
+            if isinstance(adapter, ClimateActuatorAdapter):
+                new_role, dual_mode = _climate_adapter_role(can_heat, can_cool)
+                adapter.update_climate_role(new_role, dual_mode=dual_mode)
+
     def unavailable_room_entities(self, room_key: str | None) -> tuple[str, ...]:
         """Return watched entity IDs on shared Lung-Room actuators that are unavailable."""
         if room_key is None or (room := self._rooms.get(room_key)) is None:
@@ -539,6 +630,7 @@ class LungRoomDomainCoordinator:
         else:
             room.demands[entry_id] = demand
 
+        self._sync_room_climate_capabilities(room)
         result = arbitrate_lung_room(tuple(room.demands.values()), room.targets)
         room.last_result = result
 

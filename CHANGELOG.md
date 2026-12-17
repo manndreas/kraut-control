@@ -31,6 +31,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Hardware Dispatch Timeout Logging:** Logged `TimeoutError (15s)` (and the
   exception class name for message-less errors) instead of a blank string when
   an actuator service call times out.
+- **Lung-Room Assist Status & Unmet Demand:** Evaluated shared Lung-Room
+  arbitration before finalizing growbox status and `unmet_demand` counters,
+  reporting active Lung-Room assistance (`heating` / `cooling_active` /
+  `humidifying` / `dehumidifying` via Lung Room) instead of false
+  `out_of_range` warnings and adding differentiated Lung-Room block reasons
+  (paused, unavailable, mold guard, quiet hours, temperature/humidity limit).
+- **Cold-Boot Room-Thermostat Typing & Safe Setback:** Resolved `room_climate`
+  heat/cool capabilities cold-boot-safely from live states with
+  `entity_registry` fallback and runtime refresh so heat-only TRVs appear as
+  heaters (`mdi:radiator`), report accurate active state, and never receive a
+  30 °C cooling setback.
+- **Cold-Boot Non-Dimmable Light Cleanup:** Updated `has_dimmable_grow_light()`
+  to consult `entity_registry` `supported_color_modes` during cold boot and
+  automatically remove orphaned dimmable-light helper entities when the linked
+  grow light is demonstrably on/off-only.
+- **AC Infinity UIS German Discovery & Cloud Backoff:** Extended
+  `discover_uis_mode_select()` with German suffixes (`_einschaltstufe`,
+  `_leistungsstufe`, `_stufe`, `_modus`, `_betriebsmodus`) plus `unique_id` and
+  port-token matching, and added safe exponential dispatch backoff
+  (`30 s → 60 s → 120 s`, immediately bypassed on `turn_on` flips or `P0`–`P2`
+  escalations) while keeping fault state stable.
 
 ## [0.11.0] - 2026-12-15
 

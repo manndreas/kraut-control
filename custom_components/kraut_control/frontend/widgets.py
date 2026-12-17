@@ -13,7 +13,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
-from ..adapters import AcInfinityUisAdapter, HardwareAdapter
+from ..adapters import AcInfinityUisAdapter, ClimateActuatorAdapter, HardwareAdapter
 from ..const import (
     API_SNAPSHOTS_BASE_URL,
     CONF_ELECTRICITY_PRICE_PER_KWH,
@@ -446,14 +446,37 @@ def _serialize_device_row(
     else:
         reason_label = t_or(lang, "logbook.reasons.idle", "Idle")
 
+    display_role = adapter.role.value
+    display_role_label = t_or(lang, f"logbook.roles.{adapter.role.value}", adapter.role.value)
+    display_icon = _ROLE_ICONS.get(adapter.role, "mdi:cog-outline")
+    if isinstance(adapter, ClimateActuatorAdapter) and adapter.is_dual_mode:
+        live_st = hass.states.get(adapter.actuator_id)
+        live_mode = live_st.state if live_st is not None else None
+        if (cmd is not None and cmd.turn_on and cmd.role is ActuatorRole.HEATER) or (
+            live_mode == "heat"
+        ):
+            display_role = ActuatorRole.HEATER.value
+            display_role_label = t_or(lang, "logbook.roles.heater", "Heater")
+            display_icon = _ROLE_ICONS[ActuatorRole.HEATER]
+        elif (cmd is not None and cmd.turn_on and cmd.role is ActuatorRole.COOLER) or (
+            live_mode == "cool"
+        ):
+            display_role = ActuatorRole.COOLER.value
+            display_role_label = t_or(lang, "logbook.roles.cooler", "Cooler")
+            display_icon = _ROLE_ICONS[ActuatorRole.COOLER]
+        else:
+            display_role = "room_climate"
+            display_role_label = t_or(lang, "logbook.roles.room_climate", "Room climate")
+            display_icon = "mdi:thermostat"
+
     return {
         "actuator_id": adapter.actuator_id,
         "name": _friendly_name(hass, adapter.actuator_id),
         "scope": scope,
         "scope_label": scope_label,
-        "role": adapter.role.value,
-        "role_label": t_or(lang, f"logbook.roles.{adapter.role.value}", adapter.role.value),
-        "icon": _ROLE_ICONS.get(adapter.role, "mdi:cog-outline"),
+        "role": display_role,
+        "role_label": display_role_label,
+        "icon": display_icon,
         "actual_is_on": snap.is_on,
         "actual_level_pct": round(snap.level_pct, 1) if snap.level_pct is not None else None,
         "actual_label": _format_actual_state(

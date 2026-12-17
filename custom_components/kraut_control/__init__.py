@@ -34,6 +34,7 @@ from .lung_room import LungRoomDomainCoordinator
 from .media_source import clear_ephemeral_ai_photos
 from .migration import async_migrate_entry
 from .models import KrautControlConfigEntry, KrautControlRuntimeData
+from .number import cleanup_orphaned_dimmable_light_entities
 from .repairs import delete_entry_repair_issues
 from .services import async_setup_services
 from .store import KrautControlStore, PhaseRecord
@@ -162,6 +163,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
         adapters=adapters,
         coordinator=coordinator,
     )
+    cleanup_orphaned_dimmable_light_entities(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await async_sync_sidebar_dashboard(hass)
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))

@@ -920,3 +920,61 @@ async def test_widget_formatting_and_lung_room_exclusion_edge_cases(hass: HomeAs
     not_found = build_actuator_overview_response(hass, growbox="No Such Tent", language="de")
     assert not_found["found"] is False
     assert "No Such Tent" in not_found["empty_message"]
+
+    # Dual-mode ClimateActuatorAdapter displays dynamic icon/role (idle / heat / cool)
+    from custom_components.kraut_control.adapters import ClimateActuatorAdapter
+    from custom_components.kraut_control.frontend.widgets import _serialize_device_row
+
+    dual_clim = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.wt_dual",
+        role=ActuatorRole.COOLER,
+        entity_id="climate.wt_dual",
+        dual_mode=True,
+    )
+    now_u = dt_util.utcnow()
+    hass.states.async_set("climate.wt_dual", "off", {"hvac_modes": ["off", "heat", "cool"]})
+    row_idle = _serialize_device_row(
+        hass,
+        dual_clim,
+        scope="lung_room",
+        scope_label="Room",
+        cmd=None,
+        operating_mode="autopilot",
+        now_utc=now_u,
+        lang="de",
+        labels=labels,
+    )
+    assert row_idle["role"] == "room_climate"
+    assert row_idle["icon"] == "mdi:thermostat"
+    assert row_idle["role_label"] == "Raum-Klima"
+
+    hass.states.async_set("climate.wt_dual", "heat", {"hvac_modes": ["off", "heat", "cool"]})
+    row_heat = _serialize_device_row(
+        hass,
+        dual_clim,
+        scope="lung_room",
+        scope_label="Room",
+        cmd=ActuatorCommand("climate.wt_dual", ActuatorRole.HEATER, True),
+        operating_mode="autopilot",
+        now_utc=now_u,
+        lang="de",
+        labels=labels,
+    )
+    assert row_heat["role"] == "heater"
+    assert row_heat["icon"] == "mdi:radiator"
+
+    hass.states.async_set("climate.wt_dual", "cool", {"hvac_modes": ["off", "heat", "cool"]})
+    row_cool = _serialize_device_row(
+        hass,
+        dual_clim,
+        scope="lung_room",
+        scope_label="Room",
+        cmd=ActuatorCommand("climate.wt_dual", ActuatorRole.COOLER, True),
+        operating_mode="autopilot",
+        now_utc=now_u,
+        lang="de",
+        labels=labels,
+    )
+    assert row_cool["role"] == "cooler"
+    assert row_cool["icon"] == "mdi:snowflake"

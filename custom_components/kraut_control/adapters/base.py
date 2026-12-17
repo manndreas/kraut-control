@@ -10,6 +10,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Final
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Context, HomeAssistant, State
@@ -30,6 +31,9 @@ from .override import ManualOverrideTracker
 
 _LOGGER = logging.getLogger(__name__)
 
+_DISPATCH_BACKOFF_BASE_SECONDS: Final = 30.0
+_DISPATCH_BACKOFF_MAX_SECONDS: Final = 120.0
+
 
 @dataclass(frozen=True, slots=True)
 class WriteGuardConfig:
@@ -37,6 +41,8 @@ class WriteGuardConfig:
 
     min_command_interval_s: float = DEFAULT_COMMAND_MIN_INTERVAL_SECONDS
     level_deadband_pct: float = DEFAULT_LEVEL_DEADBAND_PCT
+    failure_backoff_base_s: float | None = None
+    failure_backoff_max_s: float = _DISPATCH_BACKOFF_MAX_SECONDS
 
 
 DEFAULT_WRITE_GUARD = WriteGuardConfig()
@@ -81,6 +87,9 @@ class HardwareAdapter(ABC):
         self._last_write_monotonic: float | None = None
         self._last_applied_command: ActuatorCommand | None = None
         self._last_dispatch_failed: bool = False
+        self._consecutive_dispatch_failures: int = 0
+        self._last_failed_monotonic: float | None = None
+        self._last_failed_command: ActuatorCommand | None = None
 
         if self._override_tracker is not None:
             self._override_tracker.register_actuator(
@@ -190,7 +199,7 @@ class HardwareAdapter(ABC):
 
         if self._is_already_converged(command):
             self._last_applied_command = command
-            self._last_dispatch_failed = False
+            self._clear_dispatch_failure_state()
             return AdapterWriteResult(
                 dispatched=False,
                 coalesced=True,
@@ -198,6 +207,28 @@ class HardwareAdapter(ABC):
             )
 
         now_mono = self._monotonic()
+        if (
+            self._consecutive_dispatch_failures > 0
+            and self._last_failed_monotonic is not None
+            and self._last_failed_command is not None
+            and (base_backoff_s := self._effective_failure_backoff_base_s()) > 0.0
+        ):
+            backoff_s = min(
+                self._write_guard.failure_backoff_max_s,
+                base_backoff_s * (2 ** (self._consecutive_dispatch_failures - 1)),
+            )
+            bypass_backoff = (
+                command.turn_on != self._last_failed_command.turn_on
+                or command.priority.outranks_or_equals(PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD)
+            )
+            if not bypass_backoff and (now_mono - self._last_failed_monotonic) < backoff_s:
+                return AdapterWriteResult(
+                    dispatched=False,
+                    coalesced=True,
+                    failed=True,
+                    reason="dispatch_backoff",
+                )
+
         is_mode_or_priority_shift = self._last_applied_command is not None and (
             self._last_applied_command.preset_mode != command.preset_mode
             or (
@@ -231,6 +262,9 @@ class HardwareAdapter(ABC):
             )
         except (HomeAssistantError, TimeoutError) as err:
             self._last_dispatch_failed = True
+            self._consecutive_dispatch_failures += 1
+            self._last_failed_monotonic = now_mono
+            self._last_failed_command = command
             err_detail = (
                 f"{type(err).__name__} ({DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS:g}s)"
                 if isinstance(err, TimeoutError) and not str(err)
@@ -251,10 +285,25 @@ class HardwareAdapter(ABC):
         if result.dispatched:
             self._last_write_monotonic = now_mono
             self._last_applied_command = command
-            self._last_dispatch_failed = False
+            self._clear_dispatch_failure_state()
             if is_emergency and self._override_tracker is not None:
                 self._override_tracker.clear_hold(self._actuator_id)
         return result
+
+    def _effective_failure_backoff_base_s(self) -> float:
+        if self._write_guard.failure_backoff_base_s is not None:
+            return max(0.0, self._write_guard.failure_backoff_base_s)
+        return (
+            _DISPATCH_BACKOFF_BASE_SECONDS
+            if self._write_guard.min_command_interval_s > 0.0
+            else 0.0
+        )
+
+    def _clear_dispatch_failure_state(self) -> None:
+        self._last_dispatch_failed = False
+        self._consecutive_dispatch_failures = 0
+        self._last_failed_monotonic = None
+        self._last_failed_command = None
 
     def _new_context(self, *, expected_state: str | tuple[str, ...] | None = None) -> Context:
         """Create a tracked Home Assistant service call context."""
