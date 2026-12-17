@@ -1,0 +1,451 @@
+"""Pure Lung-Room demand generation and post-arbitration assist reconciliation."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+
+from ..const import (
+    RECOVERY_FROST_SHUTOFF_TEMP_C,
+    RECOVERY_UNHEATED_CHILL_MARGIN_C,
+)
+from .arbiter import LungRoomArbitrationResult, SharedLungRoomTargets
+from .models import (
+    ActuatorRole,
+    ControllerStatus,
+    GrowthPhase,
+    LungRoomDemand,
+    LungRoomStatus,
+    OperatingMode,
+    PriorityTier,
+    PsychrometricMetrics,
+    SafetyEvent,
+    TickResult,
+    TickSnapshot,
+    UnmetDemandCounters,
+    VentilationFeasibility,
+    VentilationRecoveryType,
+    ZoneKind,
+)
+from .photoperiod import is_time_in_window
+from .psychrometrics import evaluate_ventilation_feasibility
+
+
+@dataclass(frozen=True, slots=True)
+class LungDemandSignals:
+    """Tent climate-need signals passed into ``build_lung_room_demand``."""
+
+    growbox_id: str
+    is_lights_on: bool
+    lung_metrics: PsychrometricMetrics | None
+    window_open: bool
+    need_cooling: bool
+    need_heating: bool
+    need_drying: bool
+    need_humidifying: bool
+    mold_risk: bool
+    dehum_heat_blocked: bool
+    cooling_saturated: bool
+    drying_saturated: bool
+
+
+@dataclass(frozen=True, slots=True)
+class LungRoomAssistContext:
+    """Pure-engine snapshot of shared Lung-Room capabilities and runtime availability."""
+
+    targets: SharedLungRoomTargets
+    arbitration: LungRoomArbitrationResult
+    paused_actuator_ids: frozenset[str] = frozenset()
+    unavailable_actuator_ids: frozenset[str] = frozenset()
+
+
+def _is_cold_outdoor_blocked(
+    snapshot: TickSnapshot,
+    *,
+    lung_metrics: PsychrometricMetrics | None,
+    outdoor_feas: VentilationFeasibility | None,
+    room_at_or_below_min_temp: bool,
+) -> bool:
+    if not room_at_or_below_min_temp:
+        return False
+    cfg = snapshot.config
+    if cfg.lung_room_ventilation_recovery_type is VentilationRecoveryType.NONE:
+        return outdoor_feas is not None and outdoor_feas.can_cool_target
+
+    outdoor_temp_c = snapshot.outdoor.temperature_c if snapshot.outdoor is not None else None
+    deep_frost = outdoor_temp_c is not None and outdoor_temp_c <= RECOVERY_FROST_SHUTOFF_TEMP_C
+    unheated_chill = (
+        not cfg.lung_room_has_heater
+        and lung_metrics is not None
+        and outdoor_temp_c is not None
+        and outdoor_temp_c < lung_metrics.air_temp_c
+        and lung_metrics.air_temp_c <= (cfg.lung_room_min_temp_c - RECOVERY_UNHEATED_CHILL_MARGIN_C)
+    )
+    return deep_frost or unheated_chill
+
+
+def _select_desired_room_vent_pct(
+    *,
+    room_mold_breach: bool,
+    throttle_vent: bool,
+    req_dehum: bool,
+    req_cool: bool,
+    cold_outdoor_blocked: bool,
+    outdoor_feas: VentilationFeasibility | None,
+    min_vent: float,
+    max_vent: float,
+) -> float | None:
+    if room_mold_breach and (outdoor_feas is None or outdoor_feas.can_dehumidify_target):
+        # P1 mold guard overrides comfort KWL ceiling up to 100%
+        return 100.0
+    if throttle_vent:
+        return min_vent
+    if (
+        req_dehum
+        and not cold_outdoor_blocked
+        and outdoor_feas is not None
+        and outdoor_feas.can_dehumidify_target
+    ):
+        return max_vent
+    if (
+        req_cool
+        and not cold_outdoor_blocked
+        and outdoor_feas is not None
+        and outdoor_feas.can_cool_target
+    ):
+        return max_vent
+    return None
+
+
+def build_lung_room_demand(
+    snapshot: TickSnapshot,
+    signals: LungDemandSignals,
+    safety_events: list[SafetyEvent],
+) -> LungRoomDemand | None:
+    """Compute a growbox's coupled Lung-Room demand for domain-level arbitration."""
+    if snapshot.lung_room is None:
+        return None
+
+    cfg = snapshot.config
+    targets = snapshot.targets
+    lung_metrics = signals.lung_metrics
+
+    room_mold_breach = lung_metrics is not None and (
+        lung_metrics.relative_humidity_pct > cfg.lung_room_max_rh_pct
+        or lung_metrics.condensation_risk
+    )
+    if room_mold_breach:
+        safety_events.append(
+            SafetyEvent(
+                code="lung_room_mold_ceiling",
+                priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                message_key="lung_room_humidity_ceiling_exceeded",
+                zone=ZoneKind.LUNG_ROOM,
+            )
+        )
+
+    outdoor_feas = (
+        evaluate_ventilation_feasibility(
+            source_zone=ZoneKind.OUTDOOR,
+            source_temp_c=snapshot.outdoor.temperature_c,
+            source_rh_pct=snapshot.outdoor.relative_humidity_pct,
+            target_zone=ZoneKind.LUNG_ROOM,
+            target_temp_c=lung_metrics.air_temp_c,
+            target_rh_pct=lung_metrics.relative_humidity_pct,
+            recovery_type=cfg.lung_room_ventilation_recovery_type,
+        )
+        if lung_metrics is not None
+        and snapshot.outdoor is not None
+        and snapshot.outdoor.temperature_c is not None
+        and snapshot.outdoor.relative_humidity_pct is not None
+        else None
+    )
+
+    req_dehum = (
+        room_mold_breach
+        or signals.mold_risk
+        or (
+            signals.need_drying
+            and (
+                signals.drying_saturated
+                or (
+                    signals.dehum_heat_blocked
+                    and (
+                        lung_metrics is None
+                        or lung_metrics.relative_humidity_pct >= targets.target_rh_pct.low
+                    )
+                )
+            )
+        )
+    )
+    room_at_or_below_min_temp = (
+        lung_metrics is not None and lung_metrics.air_temp_c <= cfg.lung_room_min_temp_c
+    )
+    room_at_or_above_max_temp = (
+        lung_metrics is not None and lung_metrics.air_temp_c >= cfg.lung_room_max_temp_c
+    )
+    cold_outdoor_blocked = _is_cold_outdoor_blocked(
+        snapshot,
+        lung_metrics=lung_metrics,
+        outdoor_feas=outdoor_feas,
+        room_at_or_below_min_temp=room_at_or_below_min_temp,
+    )
+
+    req_hum = signals.need_humidifying and not room_mold_breach and not req_dehum
+    req_cool = signals.need_cooling and signals.cooling_saturated and not room_at_or_below_min_temp
+    req_heat = signals.need_heating and not req_cool and not room_at_or_above_max_temp
+
+    # Prevent exhausting expensive humidifier moisture outdoors when outdoor air is drier
+    throttle_vent = req_hum and (outdoor_feas is None or outdoor_feas.can_dehumidify_target)
+    min_vent = max(0.0, min(100.0, cfg.min_room_ventilation_pct))
+    max_vent = max(min_vent, min(100.0, cfg.max_room_ventilation_pct))
+    in_room_quiet = cfg.lung_room_quiet_hours_enabled and is_time_in_window(
+        snapshot.local_time,
+        cfg.lung_room_quiet_hours_start,
+        cfg.lung_room_quiet_hours_end,
+    )
+    quiet_max_vent = max(
+        min_vent,
+        min(max_vent, max(0.0, min(100.0, cfg.lung_room_quiet_max_ventilation_pct))),
+    )
+
+    desired_vent_pct = _select_desired_room_vent_pct(
+        room_mold_breach=room_mold_breach,
+        throttle_vent=throttle_vent,
+        req_dehum=req_dehum,
+        req_cool=req_cool,
+        cold_outdoor_blocked=cold_outdoor_blocked,
+        outdoor_feas=outdoor_feas,
+        min_vent=min_vent,
+        max_vent=max_vent,
+    )
+    close_shading = (
+        req_cool
+        and snapshot.outdoor is not None
+        and snapshot.outdoor.temperature_c is not None
+        and snapshot.outdoor.temperature_c >= 24.0
+    )
+
+    prio = (
+        PriorityTier.P1_CROP_AND_MOLD_GUARD
+        if (
+            room_mold_breach
+            or signals.mold_risk
+            or (req_dehum and targets.phase in (GrowthPhase.LATE_FLOWER, GrowthPhase.DRYING))
+        )
+        else PriorityTier.P3_AGRONOMIC_TARGET
+    )
+
+    temp_band = targets.day_temp_c if signals.is_lights_on else targets.night_temp_c
+    target_room_temp_c: float | None = None
+    if req_cool:
+        target_room_temp_c = round(max(cfg.lung_room_min_temp_c, temp_band.low - 1.5), 1)
+    elif req_heat:
+        target_room_temp_c = round(min(cfg.lung_room_max_temp_c, temp_band.midpoint), 1)
+
+    target_room_rh_pct = (
+        round(min(cfg.lung_room_max_rh_pct - 3.0, targets.target_rh_pct.midpoint), 1)
+        if req_hum
+        else None
+    )
+
+    return LungRoomDemand(
+        growbox_id=signals.growbox_id,
+        operating_mode=snapshot.operating_mode,
+        phase=targets.phase,
+        priority=prio,
+        window_open=signals.window_open,
+        request_dehumidify=req_dehum and not signals.window_open,
+        request_humidify=req_hum and not signals.window_open,
+        request_cool=req_cool and not signals.window_open,
+        request_heat=req_heat and not signals.window_open,
+        throttle_ventilation=throttle_vent,
+        desired_ventilation_pct=desired_vent_pct,
+        close_shading=close_shading,
+        room_mold_breach=room_mold_breach,
+        max_room_rh_pct=cfg.lung_room_max_rh_pct,
+        min_room_temp_c=cfg.lung_room_min_temp_c,
+        max_room_temp_c=cfg.lung_room_max_temp_c,
+        min_room_ventilation_pct=min_vent,
+        max_room_ventilation_pct=max_vent,
+        quiet_hours_active=in_room_quiet,
+        quiet_max_room_ventilation_pct=quiet_max_vent,
+        quiet_pause_appliances=cfg.lung_room_quiet_pause_appliances,
+        target_room_temp_c=target_room_temp_c,
+        target_room_rh_pct=target_room_rh_pct,
+        reason_key="window_open_pause" if signals.window_open else "coupled_room_assist",
+    )
+
+
+def standby_lung_demand(
+    growbox_id: str,
+    phase: GrowthPhase,
+    max_room_rh_pct: float,
+    *,
+    window_open: bool = False,
+) -> LungRoomDemand:
+    """Return a passive standby Lung-Room demand."""
+    return LungRoomDemand(
+        growbox_id=growbox_id,
+        operating_mode=OperatingMode.STANDBY,
+        phase=phase,
+        priority=PriorityTier.P4_COMFORT_AND_EFFICIENCY,
+        window_open=window_open,
+        max_room_rh_pct=max_room_rh_pct,
+        reason_key="standby",
+    )
+
+
+def reconcile_lung_room_assist(
+    result: TickResult,
+    *,
+    snapshot: TickSnapshot,
+    assist: LungRoomAssistContext,
+) -> TickResult:
+    """Reconcile growbox headline status & unmet demand against live Lung-Room arbitration.
+
+    Pure, clock-free engine step executed after domain-level Lung-Room arbitration so that
+    a growbox assisted by its linked Lung Room reports honest active status (e.g.
+    ``HEATING`` / ``lung_room_heating_assist``) instead of ``OUT_OF_RANGE`` ("no active
+    heater") and does not falsely accumulate ``unmet_demand`` hours.
+    """
+    if (
+        snapshot.operating_mode is OperatingMode.STANDBY
+        or snapshot.targets.phase is GrowthPhase.CURING
+    ):
+        return result
+
+    arb = assist.arbitration
+    blocked_ids = assist.paused_actuator_ids | assist.unavailable_actuator_ids
+    active_roles: set[ActuatorRole] = set()
+    if not arb.all_standby and not arb.window_open_paused:
+        for cmd in arb.commands:
+            if cmd.turn_on and cmd.actuator_id not in blocked_ids:
+                active_roles.add(cmd.role)
+
+    heat_assisted = ActuatorRole.HEATER in active_roles
+    cool_assisted = ActuatorRole.COOLER in active_roles
+    hum_assisted = ActuatorRole.HUMIDIFIER in active_roles
+    dehum_assisted = ActuatorRole.DEHUMIDIFIER in active_roles
+
+    # Roll back this tick's unmet-demand increment for any axis actively assisted by the Lung Room
+    prev_unmet = snapshot.counters.unmet_demand
+    cur_unmet = result.counters.unmet_demand
+    new_unmet = UnmetDemandCounters(
+        observed_hours=cur_unmet.observed_hours,
+        unmet_dehumidify_hours=(
+            prev_unmet.unmet_dehumidify_hours
+            if dehum_assisted
+            else cur_unmet.unmet_dehumidify_hours
+        ),
+        unmet_humidify_hours=(
+            prev_unmet.unmet_humidify_hours if hum_assisted else cur_unmet.unmet_humidify_hours
+        ),
+        unmet_heating_hours=(
+            prev_unmet.unmet_heating_hours if heat_assisted else cur_unmet.unmet_heating_hours
+        ),
+        unmet_cooling_hours=(
+            prev_unmet.unmet_cooling_hours if cool_assisted else cur_unmet.unmet_cooling_hours
+        ),
+    )
+    new_counters = (
+        replace(result.counters, unmet_demand=new_unmet)
+        if new_unmet != cur_unmet
+        else result.counters
+    )
+
+    new_status = result.status
+    new_reason = result.reason_key
+
+    axis_map: dict[str, tuple[str | None, ControllerStatus, str, bool]] = {
+        "out_of_range_too_cold": (
+            assist.targets.heater_id,
+            ControllerStatus.HEATING,
+            "lung_room_heating_assist",
+            heat_assisted,
+        ),
+        "out_of_range_too_warm": (
+            assist.targets.cooler_id,
+            ControllerStatus.COOLING_ACTIVE,
+            "lung_room_cooling_assist",
+            cool_assisted,
+        ),
+        "out_of_range_too_dry": (
+            assist.targets.humidifier_id,
+            ControllerStatus.HUMIDIFYING,
+            "lung_room_humidifying_assist",
+            hum_assisted,
+        ),
+        "out_of_range_too_humid": (
+            assist.targets.dehumidifier_id,
+            ControllerStatus.DEHUMIDIFYING,
+            "lung_room_dehumidifying_assist",
+            dehum_assisted,
+        ),
+    }
+
+    if result.status is ControllerStatus.OUT_OF_RANGE and result.reason_key in axis_map:
+        target_id, assist_status, assist_reason, is_assisted = axis_map[result.reason_key]
+        if is_assisted:
+            new_status = assist_status
+            new_reason = assist_reason
+        elif target_id is not None:
+            new_reason = _resolve_lung_room_unassisted_reason(
+                original_reason=result.reason_key,
+                target_id=target_id,
+                result=result,
+                snapshot=snapshot,
+                assist=assist,
+            )
+
+    if (
+        new_status is result.status
+        and new_reason == result.reason_key
+        and new_counters == result.counters
+    ):
+        return result
+    return replace(
+        result,
+        status=new_status,
+        reason_key=new_reason,
+        counters=new_counters,
+    )
+
+
+def _resolve_lung_room_unassisted_reason(
+    *,
+    original_reason: str,
+    target_id: str,
+    result: TickResult,
+    snapshot: TickSnapshot,
+    assist: LungRoomAssistContext,
+) -> str:
+    """Explain why a configured Lung-Room actuator is currently unable to assist the tent."""
+    if target_id in assist.paused_actuator_ids:
+        return "out_of_range_lung_room_actuator_paused"
+    if target_id in assist.unavailable_actuator_ids:
+        return "out_of_range_lung_room_actuator_unavailable"
+    arb = assist.arbitration
+    if arb.status is LungRoomStatus.MOLD_GUARD or (
+        original_reason == "out_of_range_too_dry" and arb.status is LungRoomStatus.DEHUMIDIFYING
+    ):
+        return "out_of_range_lung_room_mold_guard"
+    if any(
+        c.actuator_id == target_id and c.reason_key == "arbiter_quiet_hours_paused"
+        for c in arb.commands
+    ):
+        return "out_of_range_lung_room_quiet_hours"
+    lm = result.lung_room_metrics
+    cfg = snapshot.config
+    if lm is not None:
+        if (
+            original_reason == "out_of_range_too_cold" and lm.air_temp_c >= cfg.lung_room_max_temp_c
+        ) or (
+            original_reason == "out_of_range_too_warm" and lm.air_temp_c <= cfg.lung_room_min_temp_c
+        ):
+            return "out_of_range_lung_room_temp_limit"
+        if (
+            original_reason == "out_of_range_too_dry"
+            and lm.relative_humidity_pct >= cfg.lung_room_max_rh_pct
+        ):
+            return "out_of_range_lung_room_humidity_limit"
+    return original_reason
