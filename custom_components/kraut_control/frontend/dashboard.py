@@ -22,28 +22,17 @@ from ..const import (
     CONF_BURP_ALERT_RH_PCT,
     CONF_CAMERA_VIEW,
     CONF_CARBON_FILTER_INSTALLED,
-    CONF_CIRCULATION_FANS,
     CONF_CONTAINER_NAME,
-    CONF_COOLER,
     CONF_DAY_LEAF_TEMP_OFFSET_C,
-    CONF_DEHUMIDIFIER,
-    CONF_EXHAUST_FAN,
     CONF_GENETICS_TYPE,
     CONF_GROW_LIGHT,
-    CONF_HEATER,
-    CONF_HUMIDIFIER,
     CONF_NIGHT_LEAF_TEMP_OFFSET_C,
+    CONF_POWER_SENSOR,
     CONF_PPFD_SENSOR,
     CONF_PROPAGATION_DOME_USED,
     CONF_PULSE_SECONDS,
     CONF_RECIPE_NAME,
-    CONF_ROOM_CLIMATE,
-    CONF_ROOM_DEHUMIDIFIER,
-    CONF_ROOM_EXTRACT_FAN,
-    CONF_ROOM_HUMIDIFIER,
     CONF_ROOM_NAME,
-    CONF_ROOM_VENTILATION_ENTITY,
-    CONF_SHADING_COVERS,
     CONF_SHOW_FIELD_GUIDE,
     CONF_SUBSTRATE_TYPE,
     CONF_TENT_CAMERA,
@@ -416,6 +405,16 @@ def _build_shared_room_status_eids(
     return shared_room_status_eids
 
 
+def _subview_paths_for(view_path: str) -> tuple[str, str]:
+    """Return the Journal and Devices subview URL paths for a growbox view path."""
+    return (f"{view_path}-journal", f"{view_path}-devices")
+
+
+def _paths_available(base: str, used_paths: set[str]) -> bool:
+    journal_p, devices_p = _subview_paths_for(base)
+    return base not in used_paths and journal_p not in used_paths and devices_p not in used_paths
+
+
 def _build_entry_paths(
     loaded_entries: list[KrautControlConfigEntry],
     *,
@@ -434,16 +433,17 @@ def _build_entry_paths(
     for entry in loaded_entries:
         name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
         base_path = slugify(name) or entry.entry_id.lower()
-        if base_path not in used_paths:
+        if _paths_available(base_path, used_paths):
             view_path = base_path
         else:
             suffix_candidate = f"{base_path}-{entry.entry_id[-6:].lower()}"
             view_path = (
                 suffix_candidate
-                if suffix_candidate not in used_paths
+                if _paths_available(suffix_candidate, used_paths)
                 else f"{base_path}-{entry.entry_id.lower()}"
             )
-        used_paths.add(view_path)
+        journal_p, devices_p = _subview_paths_for(view_path)
+        used_paths.update((view_path, journal_p, devices_p))
         entry_paths[entry.entry_id] = view_path
     return entry_paths
 
@@ -578,14 +578,33 @@ def build_dashboard_config(
         shared_room_status_eids = _build_shared_room_status_eids(entity_reg, loaded_entries)
 
         for entry in loaded_entries:
+            v_path = entry_paths[entry.entry_id]
             views.append(
                 _build_growbox_view(
                     entity_reg,
                     entry,
-                    view_path=entry_paths[entry.entry_id],
+                    view_path=v_path,
+                    labels=labels,
+                    language=resolved_lang,
+                )
+            )
+            views.append(
+                _build_growbox_journal_subview(
+                    entity_reg,
+                    entry,
+                    view_path=v_path,
                     labels=labels,
                     language=resolved_lang,
                     shared_room_status_eids=shared_room_status_eids,
+                )
+            )
+            views.append(
+                _build_growbox_devices_subview(
+                    entity_reg,
+                    entry,
+                    view_path=v_path,
+                    labels=labels,
+                    language=resolved_lang,
                 )
             )
 
@@ -595,6 +614,7 @@ def build_dashboard_config(
                     entity_reg,
                     loaded_entries,
                     labels=labels,
+                    language=resolved_lang,
                     shared_room_status_eids=shared_room_status_eids,
                 )
             )
@@ -794,10 +814,11 @@ def build_view_config(
             entity_reg,
             loaded_entries,
             labels=labels,
+            language=resolved_lang,
             shared_room_status_eids=shared_room_status_eids,
         )
 
-    if view_key == "growbox":
+    if view_key in ("growbox", "journal", "devices"):
         entry = _resolve_entry(loaded_entries, growbox)
         if entry is None:
             return {
@@ -811,13 +832,30 @@ def build_view_config(
                     )
                 ],
             }
+        v_path = entry_paths[entry.entry_id]
+        if view_key == "journal":
+            return _build_growbox_journal_subview(
+                entity_reg,
+                entry,
+                view_path=v_path,
+                labels=labels,
+                language=resolved_lang,
+                shared_room_status_eids=shared_room_status_eids,
+            )
+        if view_key == "devices":
+            return _build_growbox_devices_subview(
+                entity_reg,
+                entry,
+                view_path=v_path,
+                labels=labels,
+                language=resolved_lang,
+            )
         return _build_growbox_view(
             entity_reg,
             entry,
-            view_path=entry_paths[entry.entry_id],
+            view_path=v_path,
             labels=labels,
             language=resolved_lang,
-            shared_room_status_eids=shared_room_status_eids,
         )
 
     return {
@@ -905,14 +943,14 @@ def build_section_config(
                 entity_reg,
                 target_entries,
                 labels=labels,
+                language=resolved_lang,
                 shared_room_status_eids=shared_room_status_eids,
+                include_activity=False,
+                show_single_room_heading=True,
             )
         merged_cards: list[dict[str, Any]] = []
         for sec in lung_view["sections"]:
-            cards = list(sec.get("cards") or ())
-            if any(c.get("type") == "logbook" for c in cards):
-                continue
-            merged_cards.extend(cards)
+            merged_cards.extend(list(sec.get("cards") or ()))
         return {"type": "grid", "cards": merged_cards}
 
     entry = _resolve_entry(loaded_entries, growbox)
@@ -924,7 +962,7 @@ def build_section_config(
     name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
     built: dict[str, Any] | None
     if section_key == "cockpit":
-        built = _build_cockpit_section(entity_reg, entry, name=name, labels=labels)
+        built = _build_cockpit_section(entity_reg, entry, name=name, labels=labels, show_name=True)
     elif section_key == "canopy":
         built = _build_canopy_physics_section(
             entity_reg, entry, labels=labels, language=resolved_lang
@@ -939,14 +977,16 @@ def build_section_config(
         built = _build_airflow_section(entity_reg, entry, labels=labels)
     elif section_key == "actuators":
         built = _build_actuators_section(entry, name=name, labels=labels, language=resolved_lang)
+    elif section_key == "offsets":
+        built = _build_fine_offsets_section(entity_reg, entry, labels=labels)
     elif section_key == "irrigation":
         built = _build_irrigation_section(entity_reg, entry, labels=labels)
     elif section_key == "drying_curing":
         built = _build_drying_and_curing_section(entity_reg, entry, labels=labels)
     elif section_key == "telemetry":
-        built = _build_run_telemetry_section(
-            entity_reg, entry, name=name, labels=labels, language=resolved_lang
-        )
+        built = _build_run_lifecycle_section(entity_reg, entry, name=name, labels=labels)
+    elif section_key == "energy":
+        built = _build_energy_section(entity_reg, entry, labels=labels)
     elif section_key == "journal":
         built = _build_journal_section(name=name, labels=labels, language=resolved_lang)
     elif section_key == "phase_tip":
@@ -1374,7 +1414,10 @@ def _build_lung_rooms_view(
     entries: list[KrautControlConfigEntry],
     *,
     labels: dict[str, str],
+    language: str,
     shared_room_status_eids: dict[str, list[str]],
+    include_activity: bool = True,
+    show_single_room_heading: bool = False,
 ) -> dict[str, Any]:
     """Build a capability-gated, room-key-deduplicated Lung Room(s) dashboard tab."""
     groups: dict[str, list[tuple[KrautControlConfigEntry, Any]]] = {}
@@ -1387,19 +1430,23 @@ def _build_lung_rooms_view(
 
     sections: list[dict[str, Any]] = []
     single_room_title: str | None = None
+    multi_room = len(groups) > 1 or show_single_room_heading
     for room_key, members in groups.items():
         primary_entry, primary_sub = members[0]
         psid = primary_sub.subentry_id
         room_title = str(primary_sub.data.get(CONF_ROOM_NAME, primary_sub.title))
         single_room_title = room_title
+        primary_tent_name = str(
+            primary_entry.data.get(CONF_NAME, primary_entry.title or DEFAULT_NAME)
+        )
         tent_names = ", ".join(
             str(e.data.get(CONF_NAME, e.title or DEFAULT_NAME)) for e, _ in members
         )
 
-        # 1) Arbiter Status, Mold Alert, Participating Tents & Window Contacts
+        # 1) Arbiter Status, Mold Alert, Participating Tents, Window Contacts & Activity
         status_heading: dict[str, Any] = {
             "type": "heading",
-            "heading": room_title,
+            "heading": room_title if multi_room else labels["lung_room_overview"],
             "heading_style": "title",
             "icon": "mdi:home-thermometer-outline",
         }
@@ -1444,6 +1491,23 @@ def _build_lung_rooms_view(
                 if isinstance(win_eid, str) and win_eid.strip():
                     window_cards.append(_external_entity_tile(win_eid.strip()))
         status_cards.extend(_pack_variable_tiles(window_cards))
+        if include_activity and (room_logbook_eids := shared_room_status_eids.get(room_key)):
+            status_cards.extend(
+                [
+                    {
+                        "type": "heading",
+                        "heading": labels["activity"],
+                        "heading_style": "title",
+                        "icon": "mdi:history",
+                    },
+                    {
+                        "type": "logbook",
+                        "entities": list(room_logbook_eids),
+                        "hours_to_show": 24,
+                        "grid_options": {"columns": "full", "rows": _LOGBOOK_ROWS},
+                    },
+                ]
+            )
         sections.append({"type": "grid", "cards": status_cards})
 
         # 2) Room Climate Telemetry & 24 h History (no duplicate temp/RH tiles)
@@ -1496,37 +1560,30 @@ def _build_lung_rooms_view(
         climate_cards.extend(_pack_variable_tiles(diag_tiles))
         sections.append({"type": "grid", "cards": climate_cards})
 
-        # 3) Linked Room Hardware & Live CONFIG Tuning Controls
-        hw_cards: list[dict[str, Any]] = [
-            {
-                "type": "heading",
-                "heading": labels["lung_room_actuators"],
-                "heading_style": "title",
-                "icon": "mdi:tune-vertical",
-            }
-        ]
-        ext_hw_cards: list[dict[str, Any]] = []
-        seen_hw: set[str] = set()
-        for hw_key in (
-            CONF_ROOM_VENTILATION_ENTITY,
-            CONF_ROOM_EXTRACT_FAN,
-            CONF_ROOM_DEHUMIDIFIER,
-            CONF_ROOM_HUMIDIFIER,
-            CONF_ROOM_CLIMATE,
-        ):
-            raw_eid = primary_sub.data.get(hw_key)
-            if isinstance(raw_eid, str) and raw_eid.strip() and raw_eid.strip() not in seen_hw:
-                seen_hw.add(raw_eid.strip())
-                ext_hw_cards.append(_external_entity_tile(raw_eid.strip()))
-        raw_covers = primary_sub.data.get(CONF_SHADING_COVERS)
-        if isinstance(raw_covers, (list, tuple)):
-            for cov_eid in raw_covers:
-                if isinstance(cov_eid, str) and cov_eid.strip() and cov_eid.strip() not in seen_hw:
-                    seen_hw.add(cov_eid.strip())
-                    ext_hw_cards.append(_external_entity_tile(cov_eid.strip()))
-        hw_cards.extend(_pack_variable_tiles(ext_hw_cards))
+        # 3) Regulated Room Devices (scope: lung_room) & Live CONFIG Tuning Controls
+        hw_cards: list[dict[str, Any]] = []
+        if primary_entry.runtime_data.coordinator.room_adapters:
+            hw_cards.extend(
+                [
+                    {
+                        "type": "heading",
+                        "heading": labels["lung_room_devices"],
+                        "heading_style": "title",
+                        "icon": "mdi:devices",
+                    },
+                    {
+                        "type": "custom:kraut-control-actuators-card",
+                        "growbox": primary_tent_name,
+                        "scope": "lung_room",
+                        "language": language,
+                        "show_header": False,
+                        "grid_options": {"columns": "full", "rows": "auto"},
+                    },
+                ]
+            )
 
-        hw_cards.extend(
+        tuning_cards: list[dict[str, Any]] = []
+        tuning_cards.extend(
             _tile_if_present(
                 entity_reg,
                 primary_entry.entry_id,
@@ -1559,7 +1616,7 @@ def _build_lung_rooms_view(
                         label_override=labels[tune_label],
                     )
                 )
-            hw_cards.extend(_pack_tile_pair(pair_cards))
+            tuning_cards.extend(_pack_tile_pair(pair_cards))
         quiet_pair: list[dict[str, Any]] = [
             *_tile_if_present(
                 entity_reg,
@@ -1578,29 +1635,19 @@ def _build_lung_rooms_view(
                 label_override=labels["tile_quiet_max_vent"],
             ),
         ]
-        hw_cards.extend(_pack_tile_pair(quiet_pair))
-        sections.append({"type": "grid", "cards": hw_cards})
-
-        if room_logbook_eids := shared_room_status_eids.get(room_key):
-            sections.append(
+        tuning_cards.extend(_pack_tile_pair(quiet_pair))
+        if tuning_cards:
+            hw_cards.append(
                 {
-                    "type": "grid",
-                    "cards": [
-                        {
-                            "type": "heading",
-                            "heading": labels["activity"],
-                            "heading_style": "title",
-                            "icon": "mdi:history",
-                        },
-                        {
-                            "type": "logbook",
-                            "entities": list(room_logbook_eids),
-                            "hours_to_show": 24,
-                            "grid_options": {"columns": "full", "rows": _LOGBOOK_ROWS},
-                        },
-                    ],
+                    "type": "heading",
+                    "heading": labels["lung_room_tuning"],
+                    "heading_style": "title",
+                    "icon": "mdi:tune-vertical",
                 }
             )
+            hw_cards.extend(tuning_cards)
+        if hw_cards:
+            sections.append({"type": "grid", "cards": hw_cards})
 
     title = (
         single_room_title
@@ -1624,11 +1671,12 @@ def _build_cockpit_section(
     *,
     name: str,
     labels: dict[str, str],
+    show_name: bool = False,
 ) -> dict[str, Any]:
-    """Build Section 1: Mobile-first Cockpit (Alerts, Status, Vitals, Mode/Phase, Tending, Camera)."""
+    """Build Section 1: Mobile-first Cockpit (Alerts, Status, Mode/Phase, Tending, Camera)."""
     cockpit_heading: dict[str, Any] = {
         "type": "heading",
-        "heading": labels["cockpit"].format(name=name),
+        "heading": labels["cockpit"].format(name=name) if show_name else labels["cockpit_short"],
         "heading_style": "title",
         "icon": "mdi:sprout",
     }
@@ -1639,7 +1687,7 @@ def _build_cockpit_section(
     control_cards.extend(_build_tent_alert_tiles(entity_reg, entry))
     control_cards.extend(_build_status_tiles(entity_reg, entry.entry_id))
 
-    # Conditional alert timers & Resume Autopilot (hidden during clean normal operation)
+    # Conditional alert timers (hidden during clean normal operation)
     if (
         maint_end_eid := _lookup_entity_id(entity_reg, entry.entry_id, "maintenance_pause_ends_at")
     ) is not None:
@@ -1676,22 +1724,6 @@ def _build_cockpit_section(
                         "state_not": ["unknown", "unavailable"],
                     }
                 ],
-            )
-        )
-    # 3-up Live Vitals immediately above the fold on mobile & desktop
-    for vkey, vlabel in (
-        ("canopy_temperature", "tile_temp"),
-        ("canopy_humidity", "tile_humidity"),
-        ("leaf_vpd", None),
-    ):
-        control_cards.extend(
-            _tile_if_present(
-                entity_reg,
-                entry.entry_id,
-                vkey,
-                columns=4,
-                vertical=True,
-                label_override=labels[vlabel] if vlabel is not None else None,
             )
         )
     control_cards.extend(
@@ -1742,8 +1774,30 @@ def _build_canopy_physics_section(
         "heading_style": "title",
         "icon": "mdi:leaf-circle-outline",
     }
-    if canopy_badges := _heading_badges(entity_reg, entry.entry_id, ("dew_point",)):
-        canopy_heading["badges"] = canopy_badges
+    # W-05: Context-sensitive leaf dew-point spread badge (ΔT), hidden when relaxed in veg/seedling
+    if (
+        dp_spread_eid := _lookup_entity_id(entity_reg, entry.entry_id, "dew_point_spread")
+    ) is not None:
+        warn_threshold = round(eff_targets.min_dew_point_spread_c + 1.0, 1)
+        dp_conditions: list[dict[str, Any]] = [
+            {
+                "condition": "numeric_state",
+                "entity": dp_spread_eid,
+                "below": warn_threshold,
+            }
+        ]
+        if (phase_eid := _lookup_entity_id(entity_reg, entry.entry_id, "growth_phase")) is not None:
+            for risk_phase in ("stretch", "early_flower", "late_flower", "drying"):
+                dp_conditions.append(
+                    {"condition": "state", "entity": phase_eid, "state": risk_phase}
+                )
+        canopy_heading["badges"] = [
+            {
+                "type": "entity",
+                "entity": dp_spread_eid,
+                "visibility": [{"condition": "or", "conditions": dp_conditions}],
+            }
+        ]
     canopy_cards: list[dict[str, Any]] = [canopy_heading]
 
     vpd_item = _lookup_entity_entry(entity_reg, entry.entry_id, "leaf_vpd")
@@ -1799,43 +1853,7 @@ def _build_canopy_physics_section(
             vpd_sensor_card["name"] = vpd_name
         canopy_cards.append(vpd_sensor_card)
 
-    canopy_cards.extend(
-        _tile_if_present(
-            entity_reg,
-            entry.entry_id,
-            "growbox_climate",
-            color="teal",
-            columns="full",
-            features=[{"type": "target-temperature"}],
-        )
-    )
     return {"type": "grid", "cards": canopy_cards}
-
-
-def _linked_airflow_and_climate_tiles(
-    entry: KrautControlConfigEntry,
-) -> list[dict[str, Any]]:
-    """Build live status tiles for non-lighting growbox hardware actuators."""
-    tiles: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for single_key in (
-        CONF_EXHAUST_FAN,
-        CONF_HUMIDIFIER,
-        CONF_DEHUMIDIFIER,
-        CONF_HEATER,
-        CONF_COOLER,
-    ):
-        raw_eid = entry.data.get(single_key)
-        if isinstance(raw_eid, str) and raw_eid.strip() and raw_eid.strip() not in seen:
-            seen.add(raw_eid.strip())
-            tiles.append(_external_entity_tile(raw_eid.strip()))
-    raw_circ = entry.data.get(CONF_CIRCULATION_FANS)
-    if isinstance(raw_circ, (list, tuple)):
-        for circ_eid in raw_circ:
-            if isinstance(circ_eid, str) and circ_eid.strip() and circ_eid.strip() not in seen:
-                seen.add(circ_eid.strip())
-                tiles.append(_external_entity_tile(circ_eid.strip()))
-    return tiles
 
 
 def _build_lighting_section(
@@ -1846,7 +1864,7 @@ def _build_lighting_section(
     labels: dict[str, str],
     language: str,
 ) -> dict[str, Any] | None:
-    """Build capability-gated Lighting section (24h cycle bar, grow light, mode, intensity, DLI)."""
+    """Build capability-gated Lighting section (24h cycle bar, dimmable controls, DLI; W-60)."""
     light_cards: list[dict[str, Any]] = []
     raw_light = entry.data.get(CONF_GROW_LIGHT)
     if isinstance(raw_light, str) and raw_light.strip():
@@ -1859,7 +1877,6 @@ def _build_lighting_section(
                 "grid_options": {"columns": "full", "rows": "auto"},
             }
         )
-        light_cards.append(_external_entity_tile(raw_light.strip(), columns="full"))
     light_cards.extend(
         _tile_if_present(
             entity_reg,
@@ -1931,12 +1948,26 @@ def _build_actuators_section(
     name: str,
     labels: dict[str, str],
     language: str,
+    scope: str | None = None,
+    column_span: int | None = None,
 ) -> dict[str, Any] | None:
-    """Build Live Regulated Devices & Exclusion section when any actuators are managed."""
+    """Build Live Regulated Devices & Exclusion section when matching actuators exist."""
     coord = entry.runtime_data.coordinator
-    if not coord.adapters and not coord.room_adapters:
+    has_devices = (
+        bool(coord.adapters) if scope == "tent" else bool(coord.adapters or coord.room_adapters)
+    )
+    if not has_devices:
         return None
-    return {
+    card: dict[str, Any] = {
+        "type": "custom:kraut-control-actuators-card",
+        "growbox": name,
+        "language": language,
+        "show_header": False,
+        "grid_options": {"columns": "full", "rows": "auto"},
+    }
+    if scope is not None:
+        card["scope"] = scope
+    section: dict[str, Any] = {
         "type": "grid",
         "cards": [
             {
@@ -1945,15 +1976,12 @@ def _build_actuators_section(
                 "heading_style": "title",
                 "icon": "mdi:devices",
             },
-            {
-                "type": "custom:kraut-control-actuators-card",
-                "growbox": name,
-                "language": language,
-                "show_header": False,
-                "grid_options": {"columns": "full", "rows": "auto"},
-            },
+            card,
         ],
     }
+    if column_span is not None:
+        section["column_span"] = column_span
+    return section
 
 
 def _build_airflow_section(
@@ -1962,53 +1990,124 @@ def _build_airflow_section(
     *,
     labels: dict[str, str],
 ) -> dict[str, Any] | None:
-    """Build Airflow & Climate Actuators section with strictly aligned min/max tuning pairs."""
-    hw_cards: list[dict[str, Any]] = _pack_variable_tiles(_linked_airflow_and_climate_tiles(entry))
-    for pair_specs, color in (
-        (
-            (("min_exhaust_speed", "tile_min_exhaust"), ("max_exhaust_speed", "tile_max_exhaust")),
-            "cyan",
-        ),
-        (
-            (
-                ("min_circulation_speed", "tile_min_circ"),
-                ("max_circulation_speed", "tile_max_circ"),
-            ),
-            "teal",
-        ),
+    """Build compact Autopilot Airflow tuning section cleanly grouped by function (W-04, W-60)."""
+    exhaust_pair: list[dict[str, Any]] = []
+    for tune_key, tune_label in (
+        ("min_exhaust_speed", "tile_min_exhaust"),
+        ("max_exhaust_speed", "tile_max_exhaust"),
     ):
-        pair_cards: list[dict[str, Any]] = []
-        for tune_key, tune_label in pair_specs:
-            pair_cards.extend(
-                _tile_if_present(
-                    entity_reg,
-                    entry.entry_id,
-                    tune_key,
-                    color=color,
-                    features=_NUMERIC_INPUT_FEATURE,
-                    label_override=labels[tune_label],
-                )
+        exhaust_pair.extend(
+            _tile_if_present(
+                entity_reg,
+                entry.entry_id,
+                tune_key,
+                color="cyan",
+                features=_NUMERIC_INPUT_FEATURE,
+                label_override=labels[tune_label],
             )
-        hw_cards.extend(_pack_tile_pair(pair_cards))
-    hw_cards.extend(
-        _tile_if_present(
-            entity_reg,
-            entry.entry_id,
-            "quiet_hours_enabled",
-            color="indigo",
-            columns="full",
         )
+    circ_pair: list[dict[str, Any]] = []
+    for tune_key, tune_label in (
+        ("min_circulation_speed", "tile_min_circ"),
+        ("max_circulation_speed", "tile_max_circ"),
+    ):
+        circ_pair.extend(
+            _tile_if_present(
+                entity_reg,
+                entry.entry_id,
+                tune_key,
+                color="teal",
+                features=_NUMERIC_INPUT_FEATURE,
+                label_override=labels[tune_label],
+            )
+        )
+    quiet_tiles = _tile_if_present(
+        entity_reg,
+        entry.entry_id,
+        "quiet_hours_enabled",
+        color="indigo",
+        columns="full",
     )
+
+    hw_cards: list[dict[str, Any]] = []
+    both_groups = bool(exhaust_pair and circ_pair)
+    if exhaust_pair:
+        if both_groups:
+            hw_cards.append(
+                {
+                    "type": "heading",
+                    "heading": labels["subgroup_exhaust"],
+                    "heading_style": "subtitle",
+                }
+            )
+        hw_cards.extend(_pack_tile_pair(exhaust_pair))
+    if circ_pair:
+        if both_groups:
+            hw_cards.append(
+                {
+                    "type": "heading",
+                    "heading": labels["subgroup_circulation"],
+                    "heading_style": "subtitle",
+                }
+            )
+        hw_cards.extend(_pack_tile_pair(circ_pair))
+    hw_cards.extend(quiet_tiles)
 
     if not hw_cards:
         return None
     hw_heading: dict[str, Any] = {
         "type": "heading",
-        "heading": labels["airflow_climate"],
+        "heading": labels["airflow"],
         "heading_style": "title",
         "icon": "mdi:fan",
     }
     return {"type": "grid", "cards": [hw_heading, *hw_cards]}
+
+
+def _build_fine_offsets_section(
+    entity_reg: er.EntityRegistry,
+    entry: KrautControlConfigEntry,
+    *,
+    labels: dict[str, str],
+) -> dict[str, Any] | None:
+    """Build Fine Offsets section for the Devices & Control subview (W-60)."""
+    cards: list[dict[str, Any]] = []
+    cards.extend(
+        _tile_if_present(
+            entity_reg,
+            entry.entry_id,
+            "growbox_climate",
+            color="teal",
+            columns="full",
+            features=[{"type": "target-temperature"}],
+            label_override=labels["tile_temp_offset_climate"],
+        )
+    )
+    offset_tiles: list[dict[str, Any]] = []
+    for off_key in ("day_temp_offset", "night_temp_offset", "vpd_offset"):
+        offset_tiles.extend(
+            _tile_if_present(
+                entity_reg,
+                entry.entry_id,
+                off_key,
+                features=_NUMERIC_INPUT_FEATURE,
+            )
+        )
+    cards.extend(_pack_variable_tiles(offset_tiles))
+    if not cards:
+        return None
+    return {
+        "type": "grid",
+        "cards": [
+            {
+                "type": "heading",
+                "heading": labels["fine_offsets"],
+                "heading_style": "title",
+                "icon": "mdi:tune-variant",
+            },
+            *cards,
+        ],
+    }
 
 
 def _build_irrigation_section(
@@ -2204,17 +2303,16 @@ def _build_drying_and_curing_section(
     return {"type": "grid", "cards": cure_cards}
 
 
-def _build_run_telemetry_section(
+def _build_run_lifecycle_section(
     entity_reg: er.EntityRegistry,
     entry: KrautControlConfigEntry,
     *,
     name: str,
     labels: dict[str, str],
-    language: str,
 ) -> dict[str, Any] | None:
-    """Build Run Progress, Energy Telemetry & Confirmation-Protected Lifecycle buttons."""
-    telemetry_cards: list[dict[str, Any]] = []
-    telemetry_cards.extend(
+    """Build Run Progress & Confirmation-Protected Lifecycle section (W-32, W-49)."""
+    lifecycle_cards: list[dict[str, Any]] = []
+    lifecycle_cards.extend(
         _pack_tile_pair(
             [
                 *_tile_if_present(entity_reg, entry.entry_id, "phase_day"),
@@ -2222,7 +2320,7 @@ def _build_run_telemetry_section(
             ]
         )
     )
-    telemetry_cards.extend(
+    lifecycle_cards.extend(
         _tile_if_present(
             entity_reg,
             entry.entry_id,
@@ -2231,35 +2329,8 @@ def _build_run_telemetry_section(
             label_override=labels["tile_stability"],
         )
     )
-    telemetry_cards.extend(
-        _pack_tile_pair(
-            [
-                *_tile_if_present(
-                    entity_reg,
-                    entry.entry_id,
-                    "run_energy",
-                    label_override=labels["tile_run_energy"],
-                ),
-                *_tile_if_present(
-                    entity_reg,
-                    entry.entry_id,
-                    "lifetime_energy",
-                    label_override=labels["tile_total_energy"],
-                ),
-            ]
-        )
-    )
-    telemetry_cards.extend(
-        _tile_if_present(
-            entity_reg,
-            entry.entry_id,
-            "run_electricity_cost",
-            columns="full",
-            label_override=labels["tile_run_cost"],
-        )
-    )
     if (phase_eid := _lookup_entity_id(entity_reg, entry.entry_id, "growth_phase")) is not None:
-        telemetry_cards.extend(
+        lifecycle_cards.extend(
             [
                 {
                     "type": "button",
@@ -2322,29 +2393,80 @@ def _build_run_telemetry_section(
                 },
             ]
         )
-    if (status_eid := _lookup_entity_id(entity_reg, entry.entry_id, "status")) is not None:
-        telemetry_cards.append(
-            {
-                "type": "custom:kraut-control-report-download-card",
-                "entity": status_eid,
-                "name": name,
-                "language": language,
-                "grid_options": {"columns": "full", "rows": "auto"},
-            }
-        )
-    if not telemetry_cards:
+    if not lifecycle_cards:
         return None
     return {
         "type": "grid",
         "cards": [
             {
                 "type": "heading",
-                "heading": labels["telemetry"],
+                "heading": labels["run_lifecycle"],
                 "heading_style": "title",
                 "icon": "mdi:chart-box-outline",
             },
-            *telemetry_cards,
+            *lifecycle_cards,
         ],
+    }
+
+
+def _build_energy_section(
+    entity_reg: er.EntityRegistry,
+    entry: KrautControlConfigEntry,
+    *,
+    labels: dict[str, str],
+) -> dict[str, Any] | None:
+    """Build dedicated Energy & Cost section with projected run cost (W-32, W-33)."""
+    energy_cards: list[dict[str, Any]] = []
+    energy_cards.extend(
+        _pack_tile_pair(
+            [
+                *_tile_if_present(
+                    entity_reg,
+                    entry.entry_id,
+                    "run_energy",
+                    label_override=labels["tile_run_energy"],
+                ),
+                *_tile_if_present(
+                    entity_reg,
+                    entry.entry_id,
+                    "lifetime_energy",
+                    label_override=labels["tile_total_energy"],
+                ),
+            ]
+        )
+    )
+    energy_cards.extend(
+        _pack_tile_pair(
+            [
+                *_tile_if_present(
+                    entity_reg,
+                    entry.entry_id,
+                    "run_electricity_cost",
+                    label_override=labels["tile_run_cost"],
+                ),
+                *_tile_if_present(
+                    entity_reg,
+                    entry.entry_id,
+                    "projected_run_electricity_cost",
+                    label_override=labels["tile_projected_cost"],
+                ),
+            ]
+        )
+    )
+    if not energy_cards:
+        return None
+    heading: dict[str, Any] = {
+        "type": "heading",
+        "heading": labels["energy"],
+        "heading_style": "title",
+        "icon": "mdi:lightning-bolt-outline",
+    }
+    raw_power = entry.options.get(CONF_POWER_SENSOR)
+    if isinstance(raw_power, str) and raw_power.strip():
+        heading["badges"] = [{"type": "entity", "entity": raw_power.strip()}]
+    return {
+        "type": "grid",
+        "cards": [heading, *energy_cards],
     }
 
 
@@ -2353,9 +2475,10 @@ def _build_journal_section(
     name: str,
     labels: dict[str, str],
     language: str,
+    column_span: int | None = None,
 ) -> dict[str, Any]:
     """Build Grow Journal & Photo Timeline section."""
-    return {
+    section: dict[str, Any] = {
         "type": "grid",
         "cards": [
             {
@@ -2373,6 +2496,9 @@ def _build_journal_section(
             },
         ],
     }
+    if column_span is not None:
+        section["column_span"] = column_span
+    return section
 
 
 def _build_field_guide_tip_section(
@@ -2496,29 +2622,40 @@ def _build_growbox_view(
     view_path: str,
     labels: dict[str, str],
     language: str,
-    shared_room_status_eids: dict[str, list[str]],
 ) -> dict[str, Any]:
+    """Build the clean 1-screen Growbox main tab with live subview jump tiles (W-51)."""
     name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
-    candidate_sections = (
-        _build_cockpit_section(entity_reg, entry, name=name, labels=labels),
+    journal_path, devices_path = _subview_paths_for(view_path)
+
+    # Column 3 combines Lighting + compact Airflow + reactive Subview Navigation
+    # so standard growboxes fill 3 balanced desktop columns on a single screen.
+    col3_cards: list[dict[str, Any]] = []
+    if (
+        lighting_sec := _build_lighting_section(
+            entity_reg, entry, name=name, labels=labels, language=language
+        )
+    ) is not None:
+        col3_cards.extend(lighting_sec["cards"])
+    if (airflow_sec := _build_airflow_section(entity_reg, entry, labels=labels)) is not None:
+        col3_cards.extend(airflow_sec["cards"])
+    col3_cards.append(
+        {
+            "type": "custom:kraut-control-nav-card",
+            "growbox": name,
+            "language": language,
+            "journal_path": journal_path,
+            "devices_path": devices_path,
+            "grid_options": {"columns": "full", "rows": "auto"},
+        }
+    )
+
+    candidate_sections: list[dict[str, Any] | None] = [
+        _build_cockpit_section(entity_reg, entry, name=name, labels=labels, show_name=False),
         _build_canopy_physics_section(entity_reg, entry, labels=labels, language=language),
-        _build_lighting_section(entity_reg, entry, name=name, labels=labels, language=language),
-        _build_airflow_section(entity_reg, entry, labels=labels),
-        _build_actuators_section(entry, name=name, labels=labels, language=language),
+        {"type": "grid", "cards": col3_cards},
         _build_irrigation_section(entity_reg, entry, labels=labels),
         _build_drying_and_curing_section(entity_reg, entry, labels=labels),
-        _build_run_telemetry_section(
-            entity_reg, entry, name=name, labels=labels, language=language
-        ),
-        _build_journal_section(name=name, labels=labels, language=language),
-        _build_field_guide_tip_section(entry, language=language),
-        _build_activity_log_section(
-            entity_reg,
-            entry,
-            labels=labels,
-            shared_room_status_eids=shared_room_status_eids,
-        ),
-    )
+    ]
     return {
         "type": "sections",
         "title": name,
@@ -2527,4 +2664,86 @@ def _build_growbox_view(
         "show_icon_and_title": True,
         "max_columns": 3,
         "sections": [sec for sec in candidate_sections if sec is not None],
+    }
+
+
+def _build_growbox_journal_subview(
+    entity_reg: er.EntityRegistry,
+    entry: KrautControlConfigEntry,
+    *,
+    view_path: str,
+    labels: dict[str, str],
+    language: str,
+    shared_room_status_eids: dict[str, list[str]],
+) -> dict[str, Any]:
+    """Build Subview 1: Journal & History (wide 2-col Journal + right sidebar, W-51)."""
+    name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    journal_path, _ = _subview_paths_for(view_path)
+
+    journal_sec = _build_journal_section(name=name, labels=labels, language=language, column_span=2)
+
+    sidebar_cards: list[dict[str, Any]] = []
+    for sub_sec in (
+        _build_field_guide_tip_section(entry, language=language),
+        _build_run_lifecycle_section(entity_reg, entry, name=name, labels=labels),
+        _build_energy_section(entity_reg, entry, labels=labels),
+        _build_activity_log_section(
+            entity_reg,
+            entry,
+            labels=labels,
+            shared_room_status_eids=shared_room_status_eids,
+        ),
+    ):
+        if sub_sec is not None:
+            sidebar_cards.extend(sub_sec["cards"])
+
+    sections: list[dict[str, Any]] = [journal_sec]
+    if sidebar_cards:
+        sections.append({"type": "grid", "cards": sidebar_cards})
+
+    return {
+        "type": "sections",
+        "subview": True,
+        "back_path": view_path,
+        "title": f"{name} · {labels['subview_journal']}",
+        "path": journal_path,
+        "icon": "mdi:notebook-edit-outline",
+        "max_columns": 3,
+        "sections": sections,
+    }
+
+
+def _build_growbox_devices_subview(
+    entity_reg: er.EntityRegistry,
+    entry: KrautControlConfigEntry,
+    *,
+    view_path: str,
+    labels: dict[str, str],
+    language: str,
+) -> dict[str, Any]:
+    """Build Subview 2: Devices & Control (wide tent-scoped actuators + fine offsets, W-51)."""
+    name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    _, devices_path = _subview_paths_for(view_path)
+
+    candidate_sections = (
+        _build_actuators_section(
+            entry,
+            name=name,
+            labels=labels,
+            language=language,
+            scope="tent",
+            column_span=2,
+        ),
+        _build_fine_offsets_section(entity_reg, entry, labels=labels),
+    )
+    sections = [sec for sec in candidate_sections if sec is not None]
+    return {
+        "type": "sections",
+        "subview": True,
+        "back_path": view_path,
+        "title": f"{name} · {labels['subview_devices']}",
+        "path": devices_path,
+        "icon": "mdi:devices",
+        "max_columns": 2,
+        "sections": sections,
     }

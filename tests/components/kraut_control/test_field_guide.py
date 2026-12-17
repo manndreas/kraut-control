@@ -485,15 +485,20 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     await hass.async_block_till_done()
 
     # German Home Assistant language renders localized Kraut-Guide tab & effective AKF-capped RH
+    # Single tent produces main view + 2 subviews (-journal, -devices) + Field Guide (= 4 views)
     hass.config.language = "de"
     dash_de = build_dashboard_config(hass)
     paths = [v["path"] for v in dash_de["views"]]
-    assert len(paths) == len(set(paths)) == 2
+    assert len(paths) == len(set(paths)) == 4
     assert paths[-1] == FIELD_GUIDE_VIEW_PATH
     assert dash_de["views"][-1]["title"] == "Kraut-Guide"
-    assert dash_de["views"][0]["sections"][-2]["cards"][0]["heading"] == "Kraut-Guide · Phasen-Tipp"
-    tip_md = dash_de["views"][0]["sections"][-2]["cards"][1]["content"]
-    assert dash_de["views"][0]["sections"][-1]["cards"][0]["heading"] == "Aktivität"
+    journal_sub = next(v for v in dash_de["views"] if str(v["path"]).endswith("-journal"))
+    assert journal_sub["subview"] is True
+    assert journal_sub["back_path"] == dash_de["views"][0]["path"]
+    sidebar_cards = journal_sub["sections"][1]["cards"]
+    assert sidebar_cards[0]["heading"] == "Kraut-Guide · Phasen-Tipp"
+    tip_md = sidebar_cards[1]["content"]
+    assert any(c.get("heading") == "Aktivität" for c in sidebar_cards)
     assert "65–68% rF" in tip_md
     assert "(Clone Boost)" in tip_md
 
@@ -587,11 +592,13 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     await hass.async_block_till_done()
 
     dash_hidden = build_dashboard_config(hass)
-    assert len(dash_hidden["views"]) == 1
+    assert len(dash_hidden["views"]) == 3
     assert all(v["path"] != FIELD_GUIDE_VIEW_PATH for v in dash_hidden["views"])
+    hidden_journal = next(v for v in dash_hidden["views"] if str(v["path"]).endswith("-journal"))
     assert all(
-        sec["cards"][0].get("heading") != "Kraut-Guide · Phasen-Tipp"
-        for sec in dash_hidden["views"][0]["sections"]
+        c.get("heading") != "Kraut-Guide · Phasen-Tipp"
+        for sec in hidden_journal["sections"]
+        for c in sec["cards"]
     )
 
     # Also verify non-string/unknown substrate & None coordinator data fallback safely
@@ -871,12 +878,10 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
     assert "Dripper 1" in water_tile["tap_action"]["confirmation"]["text"]
     assert water_tile["icon_tap_action"] == water_tile["tap_action"]
 
-    # 1-click report download card appears full-width in Run Telemetry & Energy
-    dl_card = next(
-        c for c in all_tent_cards if c.get("type") == "custom:kraut-control-report-download-card"
-    )
-    assert dl_card["entity"].endswith("_controller_status")
-    assert dl_card["grid_options"]["columns"] == "full"
+    # Report download is centralized inside Grow Journal (no duplicate card in Telemetry, W-49)
+    all_dash_cards = [c for v in dash["views"] for sec in v["sections"] for c in sec["cards"]]
+    assert all(c.get("type") != "custom:kraut-control-report-download-card" for c in all_dash_cards)
+    assert any(c.get("type") == "custom:kraut-control-journal-card" for c in all_dash_cards)
 
     # 2) Legacy stored AlexxIT WebRTC options are ignored gracefully; native picture-entity stays
     hass.config_entries.async_update_entry(
@@ -1107,6 +1112,14 @@ async def test_modular_view_section_strategies_and_hydration_websockets(
 
     assert build_view_config(hass, view="overview")["path"] == "overview"
     assert build_view_config(hass, view="lung_rooms")["path"] == "lung-rooms"
+    j_view = build_view_config(hass, view="journal", growbox="Full Tent", language="de")
+    assert j_view["subview"] is True
+    assert j_view["path"] == "full_tent-journal"
+    assert j_view["back_path"] == "full_tent"
+    d_view = build_view_config(hass, view="devices", growbox="Full Tent", language="de")
+    assert d_view["subview"] is True
+    assert d_view["path"] == "full_tent-devices"
+    assert d_view["back_path"] == "full_tent"
     fg_view = build_view_config(hass, view="field_guide", growbox="Full Tent", language="de")
     assert fg_view["path"] == FIELD_GUIDE_VIEW_PATH
     assert fg_view["sections"][0]["cards"][0]["tent_contexts"][0]["name"] == "Full Tent"
@@ -1127,9 +1140,11 @@ async def test_modular_view_section_strategies_and_hydration_websockets(
         "canopy",
         "lighting",
         "airflow",
+        "offsets",
         "irrigation",
         "drying_curing",
         "telemetry",
+        "energy",
         "phase_tip",
         "activity",
         "field_guide",

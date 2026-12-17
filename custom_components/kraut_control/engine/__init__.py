@@ -76,10 +76,13 @@ from .photoperiod import (
 from .profiles import (
     PHASE_PROFILES,
     SUBSTRATE_PROFILES,
+    ProjectedRunCost,
     dli_from_ppfd,
+    estimate_remaining_run_days,
     get_phase_profile,
     get_substrate_profile,
     ppfd_from_dli,
+    project_run_electricity_cost,
     resolve_effective_targets,
 )
 from .psychrometrics import (
@@ -132,6 +135,7 @@ __all__ = [
     "PhaseProfile",
     "PhotoperiodWindow",
     "PriorityTier",
+    "ProjectedRunCost",
     "PsychrometricMetrics",
     "RangeBand",
     "SafetyEvent",
@@ -162,6 +166,7 @@ __all__ = [
     "dew_point_c",
     "dli_from_ppfd",
     "effective_leaf_temperature_c",
+    "estimate_remaining_run_days",
     "estimate_rh_at_temperature_pct",
     "evaluate_actuator_power_faults",
     "evaluate_irrigation_zone",
@@ -177,6 +182,7 @@ __all__ = [
     "is_time_in_window",
     "leaf_vpd_kpa",
     "ppfd_from_dli",
+    "project_run_electricity_cost",
     "reconcile_lung_room_assist",
     "resolve_effective_targets",
     "resolve_zone_vwc_band",

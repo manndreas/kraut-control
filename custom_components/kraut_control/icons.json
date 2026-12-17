@@ -231,6 +231,9 @@
       "phase_day": {
         "default": "mdi:calendar-today"
       },
+      "projected_run_electricity_cost": {
+        "default": "mdi:cash-clock"
+      },
       "reservoir_ec": {
         "default": "mdi:flash-triangle-outline"
       },

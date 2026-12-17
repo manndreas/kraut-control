@@ -34,6 +34,7 @@ from ..const import (
     WS_TYPE_FIELD_GUIDE_CONFIG,
     WS_TYPE_JOURNAL,
     WS_TYPE_LIGHT_CYCLE,
+    WS_TYPE_NAV_SUMMARY,
     WS_TYPE_PHASE_TIP,
 )
 from ..media_source import store_ephemeral_ai_photo
@@ -51,6 +52,7 @@ from .widgets import (
     build_actuator_overview_response,
     build_journal_response,
     build_light_cycle_response,
+    build_nav_summary_response,
     resolve_active_timelapse_rel_path,
 )
 
@@ -64,6 +66,7 @@ __all__ = [
     "build_field_guide_payload",
     "build_journal_response",
     "build_light_cycle_response",
+    "build_nav_summary_response",
     "build_phase_tip_response",
     "build_section_config",
     "build_view_config",
@@ -214,6 +217,19 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
                 vol.Optional("growbox"): str,
                 vol.Optional("entity_id"): str,
                 vol.Optional("run_id"): str,
+            }
+        ),
+    )
+    websocket_api.async_register_command(
+        hass,
+        WS_TYPE_NAV_SUMMARY,
+        _ws_handle_nav_summary,
+        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+            {
+                vol.Required("type"): WS_TYPE_NAV_SUMMARY,
+                vol.Optional("language"): str,
+                vol.Optional("growbox"): str,
+                vol.Optional("entity_id"): str,
             }
         ),
     )
@@ -534,5 +550,23 @@ async def _ws_handle_journal(
             entity_id=entity_id,
             run_id=_clean_opt_str(msg.get("run_id")),
             active_timelapse_exists=active_tl_exists,
+        ),
+    )
+
+
+@callback
+def _ws_handle_nav_summary(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Serve live subview navigation counters for ``custom:kraut-control-nav-card``."""
+    connection.send_result(
+        msg["id"],
+        build_nav_summary_response(
+            hass,
+            language=_clean_opt_str(msg.get("language")),
+            growbox=_clean_opt_str(msg.get("growbox")),
+            entity_id=_clean_opt_str(msg.get("entity_id")),
         ),
     )

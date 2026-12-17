@@ -12,6 +12,7 @@ const {
   splitWindowSegments,
   computeLightCycleGeometry,
   formatCountdownMinutes,
+  formatLightLiveReadout,
   formatRampWindows,
   computeLiveLocalMinutes,
   computeMinutesUntilTransition,
@@ -317,6 +318,112 @@ test("Lit Light Cycle card avoids hass churn re-renders, handles asymmetric ramp
     await settle(el);
     assert.equal(wsCalls, 2);
     assert.equal(updates, 0);
+  } finally {
+    el.remove();
+  }
+});
+
+test("formatLightLiveReadout formats read-only grow-light state & live wattage (W-60)", async () => {
+  const onBinary = formatLightLiveReadout({
+    found: true,
+    language: "de",
+    has_grow_light: true,
+    is_dimmable: false,
+    is_lights_on: true,
+    actual_light_is_on: true,
+    current_light_power_w: 74.6,
+    labels: { state_on: "An", state_off: "Aus" },
+  });
+  assert.deepEqual(onBinary, { isOn: true, text: "An · 75 W" });
+
+  const onDim = formatLightLiveReadout({
+    found: true,
+    language: "en",
+    has_grow_light: true,
+    is_dimmable: true,
+    actual_light_is_on: true,
+    current_light_pct: 60,
+    current_light_power_w: 148.2,
+    labels: { state_on: "On", state_off: "Off" },
+  });
+  assert.deepEqual(onDim, { isOn: true, text: "On · 60% · 148 W" });
+
+  const offReadout = formatLightLiveReadout({
+    found: true,
+    language: "de",
+    has_grow_light: true,
+    actual_light_is_on: false,
+    current_light_power_w: 0.0,
+    labels: { state_on: "An", state_off: "Aus" },
+  });
+  assert.deepEqual(offReadout, { isOn: false, text: "Aus" });
+
+  assert.equal(
+    formatLightLiveReadout({ found: true, language: "en", has_grow_light: false }),
+    null,
+  );
+
+  // Card renders read-only lamp chip and refreshes when quantized power sensor changes
+  let wsCalls = 0;
+  let watt = 75.0;
+  const makeHass = (powerStr: string): HomeAssistant => ({
+    language: "de",
+    states: {
+      "sensor.t_status": { state: "optimal", attributes: { is_lights_on: true } },
+      "sensor.light_w": { state: powerStr },
+    },
+    callWS: async <T,>(): Promise<T> => {
+      wsCalls += 1;
+      return {
+        found: true,
+        entry_id: "e1",
+        growbox: "Tent",
+        language: "de",
+        has_grow_light: true,
+        is_dimmable: false,
+        status_entity_id: "sensor.t_status",
+        light_power_sensor_entity_id: "sensor.light_w",
+        mode: "normal",
+        is_lights_on: true,
+        actual_light_is_on: true,
+        current_light_power_w: watt,
+        lights_on_time: "10:00",
+        lights_off_time: "04:00",
+        lights_on_minutes: 600,
+        lights_off_minutes: 240,
+        hours_on: 18,
+        hours_off: 6,
+        server_now_utc: "2026-12-17T12:00:00+00:00",
+        server_local_minutes: 720,
+        labels: { lamp_label: "Lampe", state_on: "An", state_off: "Aus" },
+      } as T;
+    },
+  });
+
+  const el = document.createElement(
+    "kraut-control-light-cycle-card",
+  ) as InstanceType<typeof KrautControlLightCycleCard>;
+  document.body.appendChild(el);
+  try {
+    el.setConfig({ growbox: "Tent", show_header: false });
+    el.hass = makeHass("75.0");
+    await settle(el);
+    assert.equal(wsCalls, 1);
+    const chip = el.shadowRoot!.querySelector(".lc-chip.is-lamp.is-on");
+    assert.ok(chip, "expected read-only lamp chip");
+    assert.match(chip.textContent || "", /Lampe:\s*An · 75 W/);
+
+    // Tiny sub-0.25 W noise does NOT refetch
+    el.hass = makeHass("75.1");
+    await settle(el);
+    assert.equal(wsCalls, 1);
+
+    // Meaningful wattage change refreshes readout live
+    watt = 112.0;
+    el.hass = makeHass("112.0");
+    await settle(el);
+    assert.equal(wsCalls, 2);
+    assert.match(el.shadowRoot!.textContent || "", /Lampe:\s*An · 112 W/);
   } finally {
     el.remove();
   }

@@ -1016,6 +1016,9 @@
       "run_electricity_cost": {
         "name": "Stromkosten (Run)"
       },
+      "projected_run_electricity_cost": {
+        "name": "Stromkosten-Prognose (Run)"
+      },
       "lung_room_status": {
         "name": "Raum-Status",
         "state": {

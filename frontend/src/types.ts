@@ -625,7 +625,10 @@ export interface LightCyclePayload {
   quiet_hours_entity_id?: string | null;
   mode?: LightCycleMode;
   is_lights_on?: boolean;
+  actual_light_is_on?: boolean | null;
   current_light_pct?: number | null;
+  current_light_power_w?: number | null;
+  light_power_sensor_entity_id?: string | null;
   lights_on_time?: string;
   lights_off_time?: string | null;
   lights_on_minutes?: number;
@@ -799,6 +802,27 @@ export interface JournalPayload {
   snapshots: JournalSnapshotItem[];
   timeline: JournalTimelineItem[];
   categories?: JournalCategoryMeta[];
+  labels?: Record<string, string>;
+  empty_message?: string;
+}
+
+export interface NavSummaryPayload {
+  found: boolean;
+  language: string;
+  entry_id?: string;
+  growbox?: string;
+  status_entity_id?: string | null;
+  run_day_entity_id?: string | null;
+  phase_entity_id?: string | null;
+  run_day?: number;
+  snapshot_count?: number;
+  journal_count?: number;
+  has_camera?: boolean;
+  devices_total?: number;
+  devices_active?: number;
+  devices_paused?: number;
+  devices_fault?: number;
+  actuator_entity_ids?: string[];
   labels?: Record<string, string>;
   empty_message?: string;
 }

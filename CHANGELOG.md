@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Per-Tent Subview Architecture & Reactive Navigation Card (`custom:kraut-control-nav-card`):**
+  Split each growbox into a clean 1-screen main tab (`Cockpit`, `Canopy & Leaf VPD`,
+  and a balanced `Lighting` / `Airflow` / `Navigation` column) plus two dedicated
+  Home Assistant subviews (`<tent>-journal` for wide Grow Journal, Phase Tip,
+  Run Lifecycle, Energy & Cost, and Activity; `<tent>-devices` for wide tent-scoped
+  Regulated Devices and Fine Offsets) with collision-free path reservation,
+  explicit `back_path` navigation, `view: "journal" | "devices"` view-strategy
+  support, `section: "energy" | "offsets"` section-strategy support, and a new
+  `kraut_control/nav_summary` WebSocket endpoint powering live photo, note,
+  active, paused, and fault counters without page reloads.
+- **Projected Run Electricity Cost Sensor (`projected_run_electricity_cost`):**
+  Added a capability-gated `MONETARY` diagnostic sensor (`state_class = None`)
+  estimating total electricity cost for the active run from observed daily
+  consumption and genetics-aware remaining phase days (`CURING` = `0` remaining
+  days, gated on `>= 24 h` elapsed runtime and positive energy consumption).
 - **Multi-Line Controller Status Card (`custom:kraut-control-status-card`):**
   Replaced the single-line truncated status tile in the Cockpit and Overview
   with a sleek custom status card featuring wrapping multi-line status reasons,
@@ -23,6 +38,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Decluttered Main Tabs, Lung Room & Safer Autopilot Controls:** Removed
+  redundant growbox-name prefixes from the main Cockpit heading (kept on
+  standalone `section: cockpit`), removed duplicate Temp/RH/VPD tiles from the
+  main Cockpit, centralized report downloads inside the Grow Journal (removing
+  the duplicate download card from Telemetry), replaced the raw dew-point
+  heading badge with a context-sensitive leaf dew-point spread (`ΔT`) badge
+  dynamically thresholded against `effective_targets.min_dew_point_spread_c`
+  (automatically shown in flowering/drying or below threshold, with
+  `dew_point_spread` now enabled by default), moved direct hardware toggles and
+  `climate.growbox_climate` (framed as `Temporary phase offset`) out of the
+  Autopilot main tab into the `Devices & Control` subview, added a read-only
+  live grow-light status/wattage chip (`On · 75 W`) to the 24h Light Cycle card,
+  cleanly grouped exhaust and circulation tuning controls, and upgraded the Lung
+  Room tab to 3 balanced columns with `scope: "lung_room"` Regulated Room
+  Devices and no duplicate single-room heading prefix.
 - **24-Hour Light Cycle Readability & Ramps:** Replaced shrunken SVG axis and
   clock labels with crisp HTML labels, raised chip and countdown font sizes to
   the shared HA-native scale, enforced a minimum visual width with clearer

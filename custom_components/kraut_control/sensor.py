@@ -35,6 +35,7 @@ from .const import (
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_EXHAUST_FAN,
     CONF_EXHAUST_POWER_SENSOR,
+    CONF_GENETICS_TYPE,
     CONF_GROW_LIGHT,
     CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_NOMINAL_PPFD_UMOL,
@@ -54,11 +55,15 @@ from .coordinator import (
 )
 from .engine import (
     ControllerStatus,
+    GeneticsType,
     IrrigationZoneStatus,
     LungRoomStatus,
+    ProjectedRunCost,
     ZoneKind,
+    estimate_remaining_run_days,
     evaluate_photoperiod_window,
     evaluate_ventilation_feasibility,
+    project_run_electricity_cost,
 )
 from .entity import KrautControlEntity
 from .i18n import normalize_language, t_or
@@ -420,7 +425,6 @@ GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         state_class=SensorStateClass.MEASUREMENT,
         entity_category=EntityCategory.DIAGNOSTIC,
-        entity_registry_enabled_default=False,
         suggested_display_precision=1,
         value_fn=lambda d: (
             d.result.growbox_metrics.leaf_dew_point_spread_c
@@ -585,6 +589,7 @@ async def async_setup_entry(
             [
                 KrautControlLifetimeEnergySensor(coordinator),
                 KrautControlRunCostSensor(coordinator),
+                KrautControlProjectedRunCostSensor(coordinator),
             ]
         )
     async_add_entities(tent_entities)
@@ -799,6 +804,85 @@ class KrautControlRunCostSensor(KrautControlEntity, SensorEntity):
             "last_run_cost": archived_cost,
             "last_run_stability_score": summary.average_stability_score,
             "archived_runs_count": len(state.run_history) if state.run_history else 1,
+        }
+
+
+class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
+    """Projected total electricity cost for the active grow run (W-33)."""
+
+    _attr_translation_key = "projected_run_electricity_cost"
+    _attr_device_class = SensorDeviceClass.MONETARY
+    _attr_state_class = None
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, coordinator: KrautControlCoordinator) -> None:
+        super().__init__(coordinator, "projected_run_electricity_cost")
+
+    def _entry_genetics(self) -> GeneticsType:
+        raw = self.coordinator.entry.data.get(CONF_GENETICS_TYPE)
+        if raw == GeneticsType.AUTOFLOWER.value:
+            return GeneticsType.AUTOFLOWER
+        return GeneticsType.PHOTOPERIOD
+
+    def _compute_projection(self) -> tuple[ProjectedRunCost | None, float]:
+        data = self.coordinator.data
+        counters = data.result.counters
+        run_started = counters.run_started_at
+        elapsed_hours = (
+            max(0.0, (data.snapshot.now_utc - run_started).total_seconds() / 3600.0)
+            if run_started is not None
+            else 0.0
+        )
+        price = float(
+            self.coordinator.entry.options.get(
+                CONF_ELECTRICITY_PRICE_PER_KWH,
+                DEFAULT_ELECTRICITY_PRICE_PER_KWH,
+            )
+        )
+        projection = project_run_electricity_cost(
+            current_energy_kwh=counters.energy_kwh_current_run,
+            elapsed_hours=elapsed_hours,
+            price_per_kwh=price,
+            phase=self.coordinator.stored_state.active_phase,
+            genetics=self._entry_genetics(),
+        )
+        return projection, elapsed_hours
+
+    @property
+    def native_unit_of_measurement(self) -> str:
+        """Use the Home Assistant instance's configured currency."""
+        return self.hass.config.currency
+
+    @property
+    def native_value(self) -> float | None:
+        """Return projected total electricity cost once >= 24 h elapsed (or in Curing)."""
+        projection, _ = self._compute_projection()
+        return projection.projected_total_cost if projection is not None else None
+
+    @property
+    def extra_state_attributes(self) -> Mapping[str, Any]:
+        """Expose transparent forecast assumptions and daily average rate."""
+        phase = self.coordinator.stored_state.active_phase
+        genetics = self._entry_genetics()
+        projection, elapsed_hours = self._compute_projection()
+        if projection is None:
+            return {
+                "warmup_complete": False,
+                "elapsed_hours": round(elapsed_hours, 1),
+                "assumed_remaining_days": estimate_remaining_run_days(phase, genetics),
+                "phase": phase.value,
+                "genetics": genetics.value,
+            }
+        return {
+            "warmup_complete": True,
+            "avg_daily_kwh": projection.avg_daily_kwh,
+            "avg_daily_cost": projection.avg_daily_cost,
+            "projected_total_kwh": projection.projected_total_kwh,
+            "assumed_remaining_days": projection.assumed_remaining_days,
+            "elapsed_days": projection.elapsed_days,
+            "phase": phase.value,
+            "genetics": genetics.value,
         }
 
 

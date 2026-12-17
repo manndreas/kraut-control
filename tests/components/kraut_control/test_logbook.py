@@ -438,12 +438,14 @@ async def test_logbook_platform_and_end_to_end_activity_events(
             if "entity_id" in ev.data:
                 assert row[LOGBOOK_ENTRY_ENTITY_ID] == ev.data["entity_id"]
 
-        # Dashboard cockpit contains native Lovelace type: logbook card (24 h)
+        # Dashboard Journal & History subview contains native Lovelace type: logbook card (24 h)
         dash = build_dashboard_config(hass)
-        tent_view = dash["views"][0]
+        journal_subview = next(
+            v for v in dash["views"] if v.get("subview") and str(v["path"]).endswith("-journal")
+        )
         logbook_cards = [
             card
-            for sec in tent_view["sections"]
+            for sec in journal_subview["sections"]
             for card in sec["cards"]
             if card.get("type") == "logbook"
         ]

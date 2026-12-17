@@ -27,9 +27,9 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | **W-01** | Cockpit | 2. Zeile im Regler-Status wird abgeschnitten | `S` | `Niedrig` | `Hoch` | `P2` | Ja |
 | **W-02** | Cockpit / Engine | Falschmeldung „keine aktive Heizung / kein aktiver Befeuchter“ trotz aktivem Lung Room | `M` | `Mittel` | `Hoch` | `P1b` | Ja |
-| **W-03** | Cockpit | Redundanter Growbox-Name vor „Cockpit“ | `XS` | `Niedrig` | `Mittel` | `P3` | Nein |
-| **W-04** | Luftstrom & Klima | Abluft und Umluft sauber gruppieren & Labels kürzen | `S` | `Niedrig` | `Mittel` | `P3` | Nein |
-| **W-05** | Blätterdach & VPD | Nutzen von Taupunkt vs. Taupunktabstand (Spread) | `XS` | `Niedrig` | `Mittel` | `P3` | Nein |
+| **W-03** | Cockpit | Redundanter Growbox-Name vor „Cockpit“ | `XS` | `Niedrig` | `Mittel` | `P3` | Ja |
+| **W-04** | Luftstrom & Klima | Abluft und Umluft sauber gruppieren & Labels kürzen | `S` | `Niedrig` | `Mittel` | `P3` | Ja |
+| **W-05** | Blätterdach & VPD | Nutzen von Taupunkt vs. Taupunktabstand (Spread) | `XS` | `Niedrig` | `Mittel` | `P3` | Ja |
 | **W-06** | Blätterdach & VPD | Echte Temp-/rF-/VPD-Graphen (1 Tab-Card mit Live-Pills & Idealbereich) | `L` | `Mittel` | `Hoch` | `P5` | Nein |
 | **W-07** | Beleuchtung / Guide | „Pre-Dark-Purge“ erklären, Tooltips + Glossar-Suche & Ausbau | `M` | `Niedrig` | `Hoch` | `P2` / `P7` | Teilweise (`P2` erledigt) |
 | **W-08** | Beleuchtung | Sonnenauf-/untergang als Farbverlauf im Balken | `XS` | `Niedrig` | `Mittel` | `P2` | Ja |
@@ -45,7 +45,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-18** | Geregelte Geräte | Meltem zeigt nur Zuluft, nicht Abluft | `S` | `Niedrig` | `Hoch` | `P4` | Nein |
 | **W-19** | Geregelte Geräte / Global | Trennstriche statt verschachtelter Box-in-Box-Cards | `S` | `Niedrig` | `Hoch` | `P2` / `P4` | Teilweise (`P2` erledigt) |
 | **W-20** | Geregelte Geräte | Bestehende Haltezeit / Pause verlängern können | `S` | `Niedrig` | `Mittel` | `P4` | Nein |
-| **W-21** | Tagebuch & Timeline | Breiteres 2–3-Spalten-Layout (im Subview) | `M` | `Niedrig` | `Hoch` | `P3` / `P6b` | Nein |
+| **W-21** | Tagebuch & Timeline | Breiteres 2–3-Spalten-Layout (im Subview) | `M` | `Niedrig` | `Hoch` | `P3` / `P6b` | Teilweise (`P3` erledigt) |
 | **W-22** | Tagebuch & Timeline | Notizen bearbeiten, löschen & rückwirkend für vergangene Tage anlegen | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Nein |
 | **W-23** | Tagebuch & Timeline | Direkter Button „Snapshot jetzt“ | `S` | `Niedrig` | `Hoch` | `P6b` | Nein |
 | **W-24** | Tagebuch & Timeline | Fotos/Snapshots & Einträge wieder löschen können | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Nein |
@@ -56,8 +56,8 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-29** | Tagebuch / Runs | Grow-Metadaten (Name, Genetik, Sorte/Breeder, Substrat, Trockenertrag `g` / `g/kWh`) | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Nein |
 | **W-30** | Tagebuch & Timeline | Kalender-/Datums-Timeline mit Tagesansicht | `M` | `Niedrig` | `Mittel` | `P6b` | Nein |
 | **W-31** | Tagebuch / Kamera | 4×/Tag Snapshots + Speicheranalyse (kein Stündlich nötig) | `S` | `Niedrig` | `Mittel` | `P6a` | Nein |
-| **W-32** | Durchgang & Energie | Separate Energie-Kachel / Strukturierung | `S` | `Niedrig` | `Mittel` | `P3` | Nein |
-| **W-33** | Durchgang & Energie | Stromkosten-Hochrechnung für den gesamten Grow | `S` | `Niedrig` | `Mittel` | `P3` | Nein |
+| **W-32** | Durchgang & Energie | Separate Energie-Kachel / Strukturierung | `S` | `Niedrig` | `Mittel` | `P3` | Ja |
+| **W-33** | Durchgang & Energie | Stromkosten-Hochrechnung für den gesamten Grow | `S` | `Niedrig` | `Mittel` | `P3` | Ja |
 | **W-34** | Kraut-Guide | Schriftgrößen überall prüfen und anheben | `S` | `Niedrig` | `Hoch` | `P2` / `P7` | Teilweise (`P2` erledigt) |
 | **W-35** | Kraut-Guide | Rechner einzeln umschaltbar statt 2×2-Wand | `S` | `Niedrig` | `Hoch` | `P7` | Nein |
 | **W-36** | Kraut-Guide | AI Grow Check als eigener Tab / Pill | `S` | `Niedrig` | `Hoch` | `P7` | Nein |
@@ -72,10 +72,10 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-45** | Alle Dashboards | Unabhängiges UX-Audit aller Dashboards & Karten | `—` | `—` | `Hoch` | `P2`–`P7` | Analysiert (s. Abschnitt 3) |
 | **W-46** | Alle Dashboards | Systemweites Typografie-Audit & Mindest-Schriftgrößen | `S` | `Niedrig` | `Hoch` | `P2` | Ja |
 | **W-47** | Alle Dashboards | `<select>`-Boxen einheitlich und ausreichend hoch stylen | `S` | `Niedrig` | `Hoch` | `P2` | Ja |
-| **W-48** | Alle Dashboards | Doppelte Informationen systemweit eliminieren | `M` | `Niedrig` | `Hoch` | `P3` | Nein |
-| **W-49** | Alle Dashboards | „Grow-Bericht herunterladen“ zentral ins Tagebuch verlagern | `S` | `Niedrig` | `Mittel` | `P3` / `P6b` | Nein |
+| **W-48** | Alle Dashboards | Doppelte Informationen systemweit eliminieren | `M` | `Niedrig` | `Hoch` | `P3` | Ja |
+| **W-49** | Alle Dashboards | „Grow-Bericht herunterladen“ zentral ins Tagebuch verlagern | `S` | `Niedrig` | `Mittel` | `P3` / `P6b` | Teilweise (`P3` erledigt) |
 | **W-50** | Alle Dashboards | „Heruntergeladen“-Meldung als Snackbar/Toast statt inline | `S` | `Niedrig` | `Mittel` | `P2` | Ja |
-| **W-51** | Alle Dashboards | Overcrowded Dashboards per Subviews pro Zelt lösen | `M` | `Niedrig` | `Hoch` | `P3` | Nein |
+| **W-51** | Alle Dashboards | Overcrowded Dashboards per Subviews pro Zelt lösen | `M` | `Niedrig` | `Hoch` | `P3` | Ja |
 | **W-52** | Funktional / Hardware | AC Infinity Umluftventilatoren: `ON`-Modus, Live-Bindung & Cloud-Timeouts | `M` | `Mittel` | `Hoch` | `P1b` | Ja |
 | **W-53** | Funktional / Konsole | Browser-Konsole: `probe` (restricted port) & `401` bei Snapshot-JPEGs | `S` | `Niedrig` | `Hoch` | `P1a` | Ja |
 | **W-54** | Funktional / Auth | HA-Benachrichtigung „Login attempt failed“ (23× im Live-Log) | `S` | `Mittel` | `Hoch` | `P1a` | Ja |
@@ -84,7 +84,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-57** | Generelles / Genetik | Autoflower vs. Photoperiodisch sichtbar & pro Run wählbar machen | `S` | `Niedrig` | `Hoch` | `P6a` / `P6b` | Nein |
 | **W-58** | Generelles / Tooling | Screenshot-Suite auf alle Features erweitern + TinyPNG-ähnliche lokale Kompression | `M` | `Niedrig` | `Mittel` | `P8` | Nein |
 | **W-59** | Generelles / Docs | README auf 4–5 Hero-Screenshots verschlanken | `XS` | `Niedrig` | `Mittel` | `P8` | Nein |
-| **W-60** | Generelles / UX | Direkte Geräte-Regler im Autopilot & Rolle von `climate.growbox_climate` | `S` | `Niedrig` | `Hoch` | `P3` | Nein |
+| **W-60** | Generelles / UX | Direkte Geräte-Regler im Autopilot & Rolle von `climate.growbox_climate` | `S` | `Niedrig` | `Hoch` | `P3` | Ja |
 | **B-01** | Bonus-Fund (Kritisch!) | `climate.andi_room_thermostat` (nur `heat`) wird als `COOLER` (❄️ Kühlung) geführt, meldet `is_on=False` & riskiert `30 °C` Setback | `S` | `Mittel` | `Hoch` | `P1b` | Ja |
 | **B-02** | Bonus-Fund (DX) | `adapters/base.py` loggt `TimeoutError` als leeren String (`…: `) | `XS` | `Niedrig` | `Mittel` | `P1a` | Ja |
 | **B-03** | Bonus-Fund (Cold-Boot-Bug) | `has_dimmable_grow_light()` legt `switch.*_pflege_dimmlicht` & Dimm-Entities beim Kaltstart fälschlich neu an | `S` | `Niedrig` | `Mittel` | `P1b` | Ja |
@@ -940,18 +940,18 @@ Die Pakete sind so geschnitten, dass jedes Paket einen **eigenen, kompakt review
 
 **Ziel:** Jedes Zelt passt auf dem Desktop auf einen aufgeräumten Bildschirm; Duplikate und versehentliche Autopilot-Eingriffe verschwinden.
 
-- [ ] **W-51:** Subviews pro Zelt in `frontend/dashboard.py` (inkl. `back_path`, Pfad-Reservierung in `used_paths` und `view: "journal" | "devices"` in `KrautControlViewStrategy`) einführen:
+- [x] **W-51:** Subviews pro Zelt in `frontend/dashboard.py` (inkl. `back_path`, Pfad-Reservierung in `used_paths` und `view: "journal" | "devices"` in `KrautControlViewStrategy`) einführen:
   - Haupt-Tab `<Zelt>` (Cockpit, Blätterdach & VPD mit numerischen Live-Werten bis `P5`, Beleuchtung, Luftstrom kompakt, 2 reaktive Live-Sprungkacheln `Tagebuch & Verlauf` & `Geräte & Regelung` ohne F5-Lag).
   - Subview `Tagebuch & Verlauf` (Journal breit, Phasen-Tipp, Durchgang, Energie, Aktivität).
   - Subview `Geräte & Regelung` (`scope: "tent"` breit + optionale Fein-Offsets).
   - Lung-Room-Tab um `Geregelte Raum-Geräte` (`scope: "lung_room"`) ergänzen und Spalten ausbalancieren.
-- [ ] **W-03 / W-48:** Redundanten Zelt-Namen vor „Cockpit“ entfernen; doppelte Temp/rF/VPD-Tiles aus Cockpit entfernen; Report-Download nur noch 1× im Tagebuch (**W-49**).
-- [ ] **W-04:** Abluft und Umluft sauber gruppieren.
-- [ ] **W-05:** Taupunkt-Badge durch kontextsensitiven Taupunktabstand (`ΔT`) ersetzen (dynamische Schwelle relativ zu `effective_targets.min_dew_point_spread_c`, sichtbar ab Blüte/Spätblüte/Trocknung oder bei Unterschreitung).
-- [ ] **W-60:** Direkte Hardware-Toggles & `climate.growbox_climate` aus dem Autopilot-Haupttab in den Subview *Geräte & Regelung* verlagern; Lampen-Live-Status (`An · 75 W`) dezent read-only in die Beleuchtungs-Card integrieren.
-- [ ] **W-32 / W-33:** Energie als eigene Sektion im Subview + neuer capability-gegated Sensor „Stromkosten-Prognose (Run)“ (`SensorDeviceClass.MONETARY`, `state_class = None`, `CURING` = `0` Resttage).
+- [x] **W-03 / W-48:** Redundanten Zelt-Namen vor „Cockpit“ entfernen; doppelte Temp/rF/VPD-Tiles aus Cockpit entfernen; Report-Download nur noch 1× im Tagebuch (**W-49**).
+- [x] **W-04:** Abluft und Umluft sauber gruppieren.
+- [x] **W-05:** Taupunkt-Badge durch kontextsensitiven Taupunktabstand (`ΔT`) ersetzen (dynamische Schwelle relativ zu `effective_targets.min_dew_point_spread_c`, sichtbar ab Blüte/Spätblüte/Trocknung oder bei Unterschreitung).
+- [x] **W-60:** Direkte Hardware-Toggles & `climate.growbox_climate` aus dem Autopilot-Haupttab in den Subview *Geräte & Regelung* verlagern; Lampen-Live-Status (`An · 75 W`) dezent read-only in die Beleuchtungs-Card integrieren.
+- [x] **W-32 / W-33:** Energie als eigene Sektion im Subview + neuer capability-gegated Sensor „Stromkosten-Prognose (Run)“ (`SensorDeviceClass.MONETARY`, `state_class = None`, `CURING` = `0` Resttage).
 
-- **Geschätzter Gesamtaufwand `P3`:** `M` · **Risiko:** `Niedrig` (Dashboard-Snapshots + Strategy-Tests aktualisieren) · **Nutzen:** `Hoch` · **Status:** `Offen`
+- **Geschätzter Gesamtaufwand `P3`:** `M` · **Risiko:** `Niedrig` (Dashboard-Snapshots + Strategy-Tests aktualisieren) · **Nutzen:** `Hoch` · **Status:** `Umgesetzt`
 
 ---
 

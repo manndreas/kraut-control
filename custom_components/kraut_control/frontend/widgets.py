@@ -241,14 +241,21 @@ def build_light_cycle_response(
     )
     is_dimmable = _is_grow_light_dimmable(hass, grow_light_eid)
     current_light_pct: float | None = None
+    actual_light_is_on: bool | None = None
+    current_light_power_w: float | None = None
+    light_power_sensor_entity_id: str | None = None
     if grow_light_eid is not None and (light_adapter := coord.adapters.get(grow_light_eid)):
         light_snap = light_adapter.read_snapshot(now_utc=now_utc)
+        actual_light_is_on = light_snap.is_on
         if light_snap.is_on:
             current_light_pct = (
                 round(light_snap.level_pct, 1) if light_snap.level_pct is not None else 100.0
             )
         else:
             current_light_pct = 0.0
+        if light_snap.power_w is not None:
+            current_light_power_w = round(light_snap.power_w, 1)
+        light_power_sensor_entity_id = light_adapter.power_sensor_entity_id
 
     lights_on_min = round(time_to_minutes(cfg.lights_on_time), 2)
     lights_off_min = (
@@ -289,7 +296,10 @@ def build_light_cycle_response(
         ),
         "mode": mode,
         "is_lights_on": photo_win.is_lights_on,
+        "actual_light_is_on": actual_light_is_on,
         "current_light_pct": current_light_pct,
+        "current_light_power_w": current_light_power_w,
+        "light_power_sensor_entity_id": light_power_sensor_entity_id,
         "lights_on_time": _format_hhmm(lights_on_min),
         "lights_off_time": _format_hhmm(lights_off_min) if lights_off_min is not None else None,
         "lights_on_minutes": lights_on_min,
@@ -996,4 +1006,92 @@ def build_journal_response(
         ),
         "categories": categories,
         "labels": card_labels,
+    }
+
+
+def build_nav_summary_response(
+    hass: HomeAssistant,
+    *,
+    language: str | None = None,
+    growbox: str | None = None,
+    entity_id: str | None = None,
+) -> dict[str, Any]:
+    """Build compact live summary counters for ``custom:kraut-control-nav-card`` (W-51)."""
+    resolved_lang = normalize_language(language or getattr(hass.config, "language", "en"))
+    dash_labels: dict[str, str] = t_section(resolved_lang, "dashboard")
+    nav_labels: dict[str, str] = t_section(resolved_lang, "nav_card")
+
+    entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
+    if entry is None:
+        empty_msg = (
+            dash_labels["strategy_growbox_not_found"].format(growbox=growbox.strip())
+            if growbox and growbox.strip()
+            else dash_labels["empty_md"]
+        )
+        return {
+            "found": False,
+            "language": resolved_lang,
+            "empty_message": empty_msg,
+            "labels": nav_labels,
+        }
+
+    coord = entry.runtime_data.coordinator
+    state = coord.stored_state
+    counters = coord.data.result.counters if coord.data is not None else state.counters
+    now_utc = dt_util.utcnow()
+    run_day = (
+        max(1, int((now_utc - counters.run_started_at).total_seconds() // 86400) + 1)
+        if counters.run_started_at is not None
+        else 1
+    )
+    raw_cam = entry.options.get(CONF_TENT_CAMERA)
+    has_camera = isinstance(raw_cam, str) and bool(raw_cam.strip())
+
+    devices_total = 0
+    devices_active = 0
+    devices_paused = 0
+    devices_fault = 0
+    actuator_entity_ids: list[str] = []
+    for adapter in coord.adapters.values():
+        devices_total += 1
+        actuator_entity_ids.append(adapter.actuator_id)
+        snap = adapter.read_snapshot(now_utc=now_utc)
+        is_unavail = _is_adapter_unavailable(hass, adapter)
+        mode_conflict = (
+            isinstance(adapter, AcInfinityUisAdapter) and adapter.has_controller_mode_conflict()
+        )
+        hold_active = snap.manual_hold_until is not None and snap.manual_hold_until > now_utc
+        if snap.excluded or hold_active:
+            devices_paused += 1
+        if is_unavail or mode_conflict:
+            devices_fault += 1
+        elif snap.is_on:
+            devices_active += 1
+
+    entity_reg = er.async_get(hass)
+    entity_map = _build_entry_entity_map(entity_reg, entry.entry_id)
+    return {
+        "found": True,
+        "entry_id": entry.entry_id,
+        "growbox": str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME)),
+        "language": resolved_lang,
+        "status_entity_id": _lookup_entity_id(
+            entity_reg, entry.entry_id, "status", entity_map=entity_map
+        ),
+        "run_day_entity_id": _lookup_entity_id(
+            entity_reg, entry.entry_id, "run_day", entity_map=entity_map
+        ),
+        "phase_entity_id": _lookup_entity_id(
+            entity_reg, entry.entry_id, "growth_phase", entity_map=entity_map
+        ),
+        "run_day": run_day,
+        "snapshot_count": len(state.current_run_snapshots),
+        "journal_count": len(state.current_run_journal),
+        "has_camera": has_camera,
+        "devices_total": devices_total,
+        "devices_active": devices_active,
+        "devices_paused": devices_paused,
+        "devices_fault": devices_fault,
+        "actuator_entity_ids": actuator_entity_ids,
+        "labels": nav_labels,
     }

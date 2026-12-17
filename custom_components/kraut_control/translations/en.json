@@ -1016,6 +1016,9 @@
       "run_electricity_cost": {
         "name": "Grow run electricity cost"
       },
+      "projected_run_electricity_cost": {
+        "name": "Projected run electricity cost"
+      },
       "lung_room_status": {
         "name": "Room status",
         "state": {

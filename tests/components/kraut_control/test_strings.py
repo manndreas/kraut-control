@@ -156,6 +156,7 @@ def test_translations_match_strings_and_enum_options() -> None:
         *(d.key for d in LUNG_ROOM_SENSOR_DESCRIPTIONS),
         "curing_jar_humidity",
         "lifetime_energy",
+        "projected_run_electricity_cost",
         "run_electricity_cost",
     }
     assert set(ent["binary_sensor"]) == {

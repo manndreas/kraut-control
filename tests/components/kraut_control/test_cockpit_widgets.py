@@ -978,3 +978,39 @@ async def test_widget_formatting_and_lung_room_exclusion_edge_cases(hass: HomeAs
     )
     assert row_cool["role"] == "cooler"
     assert row_cool["icon"] == "mdi:snowflake"
+
+    # W-51 & W-60: nav_summary WS endpoint + live grow-light power in light_cycle payload
+    from custom_components.kraut_control.const import WS_TYPE_NAV_SUMMARY
+    from custom_components.kraut_control.frontend import build_nav_summary_response
+
+    nav_missing = build_nav_summary_response(hass, growbox="Ghost Tent", language="de")
+    assert nav_missing["found"] is False
+    assert "Ghost Tent" in nav_missing["empty_message"]
+
+    # Mark one tent actuator excluded and one unavailable to cover all nav_summary counters
+    hass.states.async_set("switch.wt_circ", STATE_UNAVAILABLE)
+    await coord.async_set_actuator_exclusion("light.wt_lamp", excluded=True, duration_minutes=30)
+    ws_handlers = hass.data["websocket_api"]
+    nav_ws_handler, _ = ws_handlers[WS_TYPE_NAV_SUMMARY]
+    nav_conn = MagicMock()
+    nav_ws_handler(
+        hass,
+        nav_conn,
+        {"id": 99, "type": WS_TYPE_NAV_SUMMARY, "growbox": "Edge Tent", "language": "de"},
+    )
+    nav_res = nav_conn.send_result.call_args[0][1]
+    assert nav_res["found"] is True
+    assert nav_res["devices_total"] >= 2
+    assert nav_res["devices_paused"] >= 1
+    assert nav_res["devices_fault"] >= 1
+    assert nav_res["run_day"] >= 1
+    assert "journal_title" in nav_res["labels"]
+
+    # Grow-light power readout in light_cycle payload (W-60)
+    hass.states.async_set("sensor.wt_light_w", "75.4")
+    coord.adapters["light.wt_lamp"]._power_sensor_entity_id = "sensor.wt_light_w"
+    lc_power = build_light_cycle_response(hass, growbox="Edge Tent", language="de")
+    assert lc_power["actual_light_is_on"] is True
+    assert lc_power["current_light_power_w"] == 75.4
+    assert lc_power["light_power_sensor_entity_id"] == "sensor.wt_light_w"
+    assert lc_power["labels"]["lamp_label"] == "Lampe"

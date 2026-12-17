@@ -232,6 +232,48 @@ export function formatRampWindows(geom: LightCycleGeometry): string {
     .join(" · ");
 }
 
+export interface LightLiveReadout {
+  isOn: boolean;
+  text: string;
+}
+
+/** Format a subtle read-only live grow-light status chip (`On · 75 W` / `Off`, W-60). */
+export function formatLightLiveReadout(
+  data: LightCyclePayload,
+): LightLiveReadout | null {
+  if (!data.has_grow_light) return null;
+  const labels = data.labels ?? {};
+  const isOn =
+    typeof data.actual_light_is_on === "boolean"
+      ? data.actual_light_is_on
+      : Boolean(data.is_lights_on);
+  const stateLabel = isOn
+    ? (labels.state_on ?? "On")
+    : (labels.state_off ?? "Off");
+  const parts: string[] = [stateLabel];
+  if (
+    isOn &&
+    data.is_dimmable &&
+    typeof data.current_light_pct === "number" &&
+    Number.isFinite(data.current_light_pct) &&
+    data.current_light_pct > 0
+  ) {
+    parts.push(`${Math.round(data.current_light_pct)}%`);
+  }
+  if (
+    typeof data.current_light_power_w === "number" &&
+    Number.isFinite(data.current_light_power_w) &&
+    (isOn || data.current_light_power_w >= 0.5)
+  ) {
+    const rounded =
+      data.current_light_power_w >= 10
+        ? Math.round(data.current_light_power_w).toString()
+        : data.current_light_power_w.toFixed(1);
+    parts.push(`${rounded} W`);
+  }
+  return { isOn, text: parts.join(" · ") };
+}
+
 export class KrautControlLightCycleCard extends LitElement {
   static override styles = [
     KC_TOKENS,
@@ -396,6 +438,21 @@ export class KrautControlLightCycleCard extends LitElement {
         );
         color: var(--error-color, #e53935);
       }
+      .lc-chip.is-lamp {
+        color: var(--primary-text-color);
+        font-variant-numeric: tabular-nums;
+      }
+      .lc-chip.is-lamp.is-on {
+        background: color-mix(in srgb, #f59e0b 12%, transparent);
+        border-color: color-mix(in srgb, #f59e0b 38%, transparent);
+      }
+      .lc-chip ha-icon {
+        --mdc-icon-size: 15px;
+        color: var(--secondary-text-color);
+      }
+      .lc-chip.is-lamp.is-on ha-icon {
+        color: #f59e0b;
+      }
       .lc-dot {
         width: 8px;
         height: 8px;
@@ -523,6 +580,7 @@ export class KrautControlLightCycleCard extends LitElement {
     const transEid = this._data?.next_transition_entity_id || "";
     const quietEid = this._data?.quiet_hours_entity_id || "";
     const lightEid = this._data?.grow_light_entity_id || "";
+    const powerEid = this._data?.light_power_sensor_entity_id || "";
     const stPhase = phaseEid && states ? states[phaseEid]?.state ?? "" : "";
     const stStatus = statusEid && states ? states[statusEid]?.state ?? "" : "";
     const stLights =
@@ -532,7 +590,12 @@ export class KrautControlLightCycleCard extends LitElement {
     const stTrans = transEid && states ? states[transEid]?.state ?? "" : "";
     const stQuiet = quietEid && states ? states[quietEid]?.state ?? "" : "";
     const stLight = lightEid && states ? states[lightEid]?.state ?? "" : "";
-    return `${lang}|${growbox}|${cfgEntity}|${stPhase}|${stStatus}|${stLights}|${stTrans}|${stQuiet}|${stLight}`;
+    const rawPower = powerEid && states ? states[powerEid]?.state : undefined;
+    const parsedPower = rawPower !== undefined ? Number(rawPower) : NaN;
+    const stPower = Number.isFinite(parsedPower)
+      ? String(Math.round(parsedPower * 2) / 2)
+      : (rawPower ?? "");
+    return `${lang}|${growbox}|${cfgEntity}|${stPhase}|${stStatus}|${stLights}|${stTrans}|${stQuiet}|${stLight}|${stPower}`;
   }
 
   private async _maybeRefresh(): Promise<void> {
@@ -840,6 +903,7 @@ export class KrautControlLightCycleCard extends LitElement {
         ? `${sunriseMin} / ${sunsetMin} min`
         : `${sunriseMin > 0 ? sunriseMin : sunsetMin} min`;
     const hasPurge = mode === "normal" && (d.pre_dark_purge_minutes ?? 0) > 0;
+    const lightReadout = formatLightLiveReadout(d);
 
     return html`
       <ha-card>
@@ -870,6 +934,20 @@ export class KrautControlLightCycleCard extends LitElement {
         ${this._renderTimelineSvg(d, geom, liveMin)}
 
         <div class="lc-badges">
+          ${lightReadout
+            ? html`
+                <span
+                  class="lc-chip is-lamp ${lightReadout.isOn ? "is-on" : ""}"
+                >
+                  <ha-icon
+                    icon="${lightReadout.isOn
+                      ? "mdi:lightbulb-on-outline"
+                      : "mdi:lightbulb-outline"}"
+                  ></ha-icon>
+                  ${this._lbl("lamp_label", "Lamp")}: ${lightReadout.text}
+                </span>
+              `
+            : nothing}
           ${mode === "normal" && d.lights_on_time && d.lights_off_time
             ? html`
                 <span class="lc-chip">

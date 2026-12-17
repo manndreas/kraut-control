@@ -197,13 +197,13 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
     tent1 = await _create_tent(hass, "Bloom Tent")
     tent2 = await _create_tent(hass, "Veg Tent")
 
-    # WebSocket handler returns Multi-Tent Overview + 2 per-tent views + Field Guide (= 4 views!)
+    # WebSocket handler returns Multi-Tent Overview + 2*(main + journal + devices) + Field Guide (= 8 views!)
     ws_handlers = hass.data["websocket_api"]
     ws_handler, _ = ws_handlers[WS_TYPE_DASHBOARD_CONFIG]
     mock_conn = MagicMock()
     ws_handler(hass, mock_conn, {"id": 42, "type": WS_TYPE_DASHBOARD_CONFIG})
     ws_payload = mock_conn.send_result.call_args[0][1]
-    assert len(ws_payload["views"]) == 4
+    assert len(ws_payload["views"]) == 8
     assert ws_payload["views"][0]["path"] == "overview"
     assert ws_payload["views"][-1]["path"] == "field-guide"
 
@@ -243,6 +243,46 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
     cost_state = hass.states.get("sensor.bloom_tent_grow_run_electricity_cost")
     assert cost_state is not None
     assert float(cost_state.state) == pytest.approx(40.0, rel=0.1)
+
+    # W-33: Projected run electricity cost sensor (MONETARY, state_class=None, >= 24h warmup)
+    proj_state = hass.states.get("sensor.bloom_tent_projected_run_electricity_cost")
+    assert proj_state is not None
+    assert proj_state.attributes.get("state_class") is None
+    assert proj_state.attributes["warmup_complete"] is True
+    assert proj_state.attributes["assumed_remaining_days"] == 35
+    assert float(proj_state.state) > float(cost_state.state)
+
+    # Under 24h elapsed on Tent 2 -> state is unknown (warmup_complete=False)
+    coord2 = tent2.runtime_data.coordinator
+    coord2.stored_state.counters = coord2.stored_state.counters.__class__(
+        run_started_at=datetime.now(tz=UTC) - timedelta(hours=2),
+        phase_started_at=datetime.now(tz=UTC) - timedelta(hours=2),
+        energy_kwh_current_run=0.5,
+        last_tick_utc=datetime.now(tz=UTC) - timedelta(seconds=60),
+    )
+    await coord2.async_refresh()
+    proj_t2 = hass.states.get("sensor.veg_tent_projected_run_electricity_cost")
+    assert proj_t2 is not None
+    assert proj_t2.state == "unknown"
+    assert proj_t2.attributes["warmup_complete"] is False
+
+    # Autoflower genetics branch on projected run cost sensor
+    hass.config_entries.async_update_entry(
+        tent2, data={**tent2.data, CONF_GENETICS_TYPE: "autoflower"}
+    )
+    await hass.async_block_till_done()
+    coord2 = tent2.runtime_data.coordinator
+    coord2.stored_state.counters = coord2.stored_state.counters.__class__(
+        run_started_at=datetime.now(tz=UTC) - timedelta(days=5),
+        phase_started_at=datetime.now(tz=UTC) - timedelta(days=5),
+        energy_kwh_current_run=10.0,
+        last_tick_utc=datetime.now(tz=UTC) - timedelta(seconds=60),
+    )
+    await coord2.async_refresh()
+    proj_t2_auto = hass.states.get("sensor.veg_tent_projected_run_electricity_cost")
+    assert proj_t2_auto is not None
+    assert proj_t2_auto.attributes["genetics"] == "autoflower"
+    assert proj_t2_auto.attributes["assumed_remaining_days"] == 26
 
     # Target by entity_id: set_phase_day -> 30, then finish_run -> drying
     await hass.services.async_call(
@@ -381,12 +421,19 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     )
     await hass.async_block_till_done()
 
-    # Single-tent dashboard: Growbox + dedicated Lung Room tab + Field Guide tab!
+    # Single-tent dashboard: Growbox + 2 subviews (-journal, -devices) + Lung Room tab + Field Guide (= 5 views)
     single_dash = build_dashboard_config(hass)
-    assert len(single_dash["views"]) == 3
-    assert single_dash["views"][1]["path"] == "lung-rooms"
-    assert single_dash["views"][2]["path"] == "field-guide"
-    assert len(single_dash["views"][0]["sections"]) == 11
+    assert len(single_dash["views"]) == 5
+    assert single_dash["views"][1]["subview"] is True
+    assert single_dash["views"][1]["path"] == "repair_tent-journal"
+    assert single_dash["views"][1]["back_path"] == "repair_tent"
+    assert single_dash["views"][2]["subview"] is True
+    assert single_dash["views"][2]["path"] == "repair_tent-devices"
+    assert single_dash["views"][2]["back_path"] == "repair_tent"
+    assert single_dash["views"][3]["path"] == "lung-rooms"
+    assert single_dash["views"][4]["path"] == "field-guide"
+    # Main tab stays compact: Cockpit + Canopy + Col3(Lighting/Airflow/Nav) + Irrigation + Drying/Curing = 5 sections
+    assert len(single_dash["views"][0]["sections"]) == 5
 
     # Redacted diagnostics hides outdoor_weather_entity!
     diag = await async_get_config_entry_diagnostics(hass, entry)
@@ -556,12 +603,12 @@ async def test_device_targeted_automations_frontend_loader_area_service_and_sub6
         u.startswith("/kraut_control_static/kraut-control-strategy.js?v=") for u in url_mgr.urls
     )
 
-    # 2) Dashboard view path collision guard when a tent is named "Overview"
+    # 2) Dashboard view path collision guard when a tent is named "Overview" (1 overview + 2*3 tent views + 1 guide = 8)
     t_over1 = await _create_tent(hass, "Overview", with_uis=True)
     t_over2 = await _create_tent(hass, "Tent Two")
     dash = build_dashboard_config(hass)
     paths = [v["path"] for v in dash["views"]]
-    assert len(paths) == len(set(paths)) == 4
+    assert len(paths) == len(set(paths)) == 8
 
     # 3) Area-targeted service action (area_id on both device and entity)
     from homeassistant.helpers import entity_registry as er
@@ -892,7 +939,7 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
     assert isinstance(kc_dash, KrautControlLovelaceDashboard)
     assert kc_dash.mode == "yaml"
     info = await kc_dash.async_get_info()
-    assert info["views"] == 4
+    assert info["views"] == 8
     loaded_cfg = await kc_dash.async_load(False)
     assert loaded_cfg["title"] == "KrautControl"
     frag = await kc_dash.async_json(False)
@@ -1042,7 +1089,7 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
     for item in list(er.async_entries_for_config_entry(ent_reg, t2.entry_id)):
         ent_reg.async_remove(item.entity_id)
     sparse_dash = build_dashboard_config(hass)
-    assert len(sparse_dash["views"]) == 5
+    assert len(sparse_dash["views"]) == 9
     lung_view = next(v for v in sparse_dash["views"] if v["path"] == "lung-rooms")
     assert lung_view["title"] == "Cam Room"
 
@@ -2237,17 +2284,28 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
     ent_reg.async_update_entity("select.growbox_andi_operating_mode", name="Custom Mode")
 
     dash = build_dashboard_config(hass)
-    assert len(dash["views"]) == 4
+    # Overview + 2*(main + journal + devices) + Field Guide = 8 views (4 top-level tabs + 4 subviews)
+    assert len(dash["views"]) == 8
     for view in dash["views"]:
         assert view.get("icon")
         assert view.get("title")
-        assert view.get("show_icon_and_title") is True
+        if not view.get("subview"):
+            assert view.get("show_icon_and_title") is True
 
     tent_view = dash["views"][1]
+    devices_subview = dash["views"][3]
     all_cards = [card for sec in tent_view["sections"] for card in sec["cards"]]
     by_entity = {
         (c.get("type"), c.get("entity")): c for c in all_cards if isinstance(c.get("entity"), str)
     }
+
+    # W-03: Main tent Cockpit heading omits redundant growbox name prefix
+    assert tent_view["sections"][0]["cards"][0]["heading"] == "Cockpit"
+    # W-48: No duplicate Temp/RH/VPD tiles in Cockpit (kept in Multi-Tent Overview & Canopy)
+    cockpit_entities = {c.get("entity") for c in tent_view["sections"][0]["cards"]}
+    assert "sensor.growbox_andi_canopy_temperature" not in cockpit_entities
+    assert "sensor.growbox_andi_canopy_humidity" not in cockpit_entities
+    assert "sensor.growbox_andi_leaf_vpd" not in cockpit_entities
 
     status_card = by_entity[
         ("custom:kraut-control-status-card", "sensor.growbox_andi_controller_status")
@@ -2260,10 +2318,15 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
     assert by_entity[("tile", "select.growbox_andi_operating_mode")]["name"] == "Custom Mode"
     assert by_entity[("gauge", "sensor.growbox_andi_leaf_vpd")]["name"] == "Leaf VPD (1.20–1.40)"
     assert by_entity[("sensor", "sensor.growbox_andi_canopy_temperature")]["name"] == "Temperature"
-    assert by_entity[("tile", "climate.growbox_andi_climate")]["name"] == "Climate"
-    assert by_entity[("tile", "climate.growbox_andi_climate")]["features"] == [
-        {"type": "target-temperature"}
-    ]
+
+    # W-60: growbox_climate moved to Devices & Control subview with clear temporary offset framing
+    assert ("tile", "climate.growbox_andi_climate") not in by_entity
+    devices_cards = [card for sec in devices_subview["sections"] for card in sec["cards"]]
+    climate_card = next(
+        c for c in devices_cards if c.get("entity") == "climate.growbox_andi_climate"
+    )
+    assert climate_card["name"] == "Temporary phase offset"
+    assert climate_card["features"] == [{"type": "target-temperature"}]
 
     # Per-user language override produces German headings & labels regardless of hass.config.language
     dash_de_override = build_dashboard_config(hass, language="de")
@@ -2285,7 +2348,8 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
     await t2.runtime_data.coordinator.async_select_phase_option("curing")
     await hass.async_block_till_done()
     dash_curing = build_dashboard_config(hass)
-    t2_canopy_cards = dash_curing["views"][2]["sections"][1]["cards"]
+    t2_view = next(v for v in dash_curing["views"] if v["title"] == "Drying Tent")
+    t2_canopy_cards = t2_view["sections"][1]["cards"]
     assert all(c.get("type") != "gauge" for c in t2_canopy_cards)
     assert all(
         not (c.get("type") == "sensor" and "leaf_vpd" in str(c.get("entity")))
@@ -2800,26 +2864,44 @@ async def test_dashboard_grid_alignment_external_names_split_sections_and_dedup(
     dash = build_dashboard_config(hass, language="de")
     views_by_title = {v["title"]: v for v in dash["views"]}
     t1_view = views_by_title["Flower Box"]
+    t1_journal = next(v for v in dash["views"] if v["path"] == "flower_box-journal")
+    t1_devices = next(v for v in dash["views"] if v["path"] == "flower_box-devices")
     t2_view = views_by_title["Dry Box"]
     room_view = next(v for v in dash["views"] if v["path"] == "lung-rooms")
 
-    # 1) External tiles MUST NOT override `name` (HA displays full friendly_name)
+    # 1) External window contact tiles MUST NOT override `name` (HA displays full friendly_name),
+    # while direct hardware actuator toggles are removed from Autopilot main tabs (W-60) and
+    # represented via Regulated Devices cards in Devices subview (scope=tent) & Lung Room (scope=lung_room).
     all_dash_cards = [card for v in dash["views"] for sec in v["sections"] for card in sec["cards"]]
-    for ext_eid in (
-        "light.ap3_led",
-        "number.exhaust_lvl",
-        "fan.ap3_circ_1",
-        "switch.ap3_hum",
-        "select.ap3_kwl",
-        "switch.ap3_room_dehum",
+    for win_eid in (
         "binary_sensor.win_left",
         "binary_sensor.win_right",
         "binary_sensor.balcony_door",
     ):
-        ext_cards = [c for c in all_dash_cards if c.get("entity") == ext_eid]
-        assert ext_cards, f"Missing external tile for {ext_eid}"
+        ext_cards = [c for c in all_dash_cards if c.get("entity") == win_eid]
+        assert ext_cards, f"Missing external tile for {win_eid}"
         for c in ext_cards:
-            assert "name" not in c, f"External tile {ext_eid} must not strip device name"
+            assert "name" not in c, f"External tile {win_eid} must not strip device name"
+
+    for hw_eid in ("light.ap3_led", "number.exhaust_lvl", "fan.ap3_circ_1", "switch.ap3_hum"):
+        assert not any(c.get("entity") == hw_eid for c in all_dash_cards)
+
+    # Devices subview uses wide scope="tent" actuators card; Lung Room uses scope="lung_room"
+    t1_act_card = next(
+        c
+        for sec in t1_devices["sections"]
+        for c in sec["cards"]
+        if c.get("type") == "custom:kraut-control-actuators-card"
+    )
+    assert t1_act_card["scope"] == "tent"
+    assert t1_devices["sections"][0]["column_span"] == 2
+    room_act_card = next(
+        c
+        for sec in room_view["sections"]
+        for c in sec["cards"]
+        if c.get("type") == "custom:kraut-control-actuators-card"
+    )
+    assert room_act_card["scope"] == "lung_room"
 
     # 2) No invalid numeric-input style: "box" anywhere in dashboard
     for card in all_dash_cards:
@@ -2827,20 +2909,41 @@ async def test_dashboard_grid_alignment_external_names_split_sections_and_dedup(
             if feat.get("type") == "numeric-input":
                 assert feat.get("style") == "buttons"
 
-    # 3) Split Lighting & Airflow sections on Flower Box; Lighting omitted on Dry Box
-    t1_headings = [sec["cards"][0].get("heading") for sec in t1_view["sections"]]
-    assert "Beleuchtung" in t1_headings
-    assert "Luftstrom & Klima" in t1_headings
-    assert all("Lung Room" not in str(h) for h in t1_headings)
+    # 3) Column 3 combines Lighting + Airflow + reactive Nav Card on Flower Box; Lighting omitted on Dry Box
+    t1_all_headings = [
+        c.get("heading")
+        for sec in t1_view["sections"]
+        for c in sec["cards"]
+        if c.get("type") == "heading"
+    ]
+    assert "Cockpit" in t1_all_headings
+    assert "Beleuchtung" in t1_all_headings
+    assert "Luftstrom" in t1_all_headings
+    assert "Abluft" in t1_all_headings
+    assert "Umluft" in t1_all_headings
+    assert all("Lung Room" not in str(h) for h in t1_all_headings)
+    t1_nav = next(
+        c
+        for sec in t1_view["sections"]
+        for c in sec["cards"]
+        if c.get("type") == "custom:kraut-control-nav-card"
+    )
+    assert t1_nav["journal_path"] == "flower_box-journal"
+    assert t1_nav["devices_path"] == "flower_box-devices"
 
-    t2_headings = [sec["cards"][0].get("heading") for sec in t2_view["sections"]]
-    assert "Beleuchtung" not in t2_headings
-    assert "Luftstrom & Klima" in t2_headings
+    t2_all_headings = [
+        c.get("heading")
+        for sec in t2_view["sections"]
+        for c in sec["cards"]
+        if c.get("type") == "heading"
+    ]
+    assert "Beleuchtung" not in t2_all_headings
+    assert "Luftstrom" in t2_all_headings
     # Pause button expands to full width when no inspection_light exists on Dry Box
     t2_cockpit_pos = _simulate_section_rows(t2_view["sections"][0]["cards"])
     assert t2_cockpit_pos["button.dry_box_maintenance_pause_30_min"][2] == 12
 
-    # 4) Conditional Lung Room mold alert moved into Cockpit with navigation to lung-rooms
+    # 4) Conditional Lung Room mold alert in Cockpit with navigation to lung-rooms
     t1_cockpit_cards = t1_view["sections"][0]["cards"]
     room_mold_alert = next(
         c
@@ -2856,14 +2959,20 @@ async def test_dashboard_grid_alignment_external_names_split_sections_and_dedup(
     ]
     assert room_mold_alert["tap_action"] == {"action": "navigate", "navigation_path": "lung-rooms"}
 
-    # 5) Zero duplicates: DLI & dew point appear at most once on Flower Box; moisture delta once on Lung Room
+    # 5) Zero duplicates & W-05 context-sensitive dew-point spread badge (ΔT)
     t1_json = str(t1_view)
     assert t1_json.count("sensor.flower_box_daily_light_integral_dli") == 1
-    assert t1_json.count("sensor.flower_box_dew_point") == 1
+    assert "sensor.flower_box_dew_point'" not in t1_json
+    canopy_heading = t1_view["sections"][1]["cards"][0]
+    assert canopy_heading["badges"][0]["entity"] == "sensor.flower_box_leaf_dew_point_spread"
+    dp_vis = canopy_heading["badges"][0]["visibility"][0]
+    assert dp_vis["condition"] == "or"
+    assert dp_vis["conditions"][0]["condition"] == "numeric_state"
+    assert dp_vis["conditions"][0]["below"] == 4.0
     room_json = str(room_view)
     assert room_json.count("sensor.andis_room_tent_to_room_moisture_delta") == 1
 
-    # 6) Taller Activity logbook cards (rows == 8) on both Growbox and Lung Room tabs
+    # 6) Taller Activity logbook cards (rows == 8) on Journal subviews and Lung Room tab
     logbook_cards = [c for c in all_dash_cards if c.get("type") == "logbook"]
     assert len(logbook_cards) >= 3
     assert all(c["grid_options"]["rows"] == 8 for c in logbook_cards)
@@ -2881,22 +2990,22 @@ async def test_dashboard_grid_alignment_external_names_split_sections_and_dedup(
 
     t1_by_heading = {sec["cards"][0]["heading"]: sec["cards"] for sec in t1_view["sections"]}
     _assert_pair_aligned(
-        t1_by_heading["Flower Box · Cockpit"],
+        t1_by_heading["Cockpit"],
         "select.flower_box_operating_mode",
         "select.flower_box_growth_phase",
     )
     _assert_pair_aligned(
-        t1_by_heading["Flower Box · Cockpit"],
+        t1_by_heading["Cockpit"],
         "button.flower_box_maintenance_pause_30_min",
         "button.flower_box_inspection_light_10_min",
     )
     _assert_pair_aligned(
-        t1_by_heading["Luftstrom & Klima"],
+        t1_view["sections"][2]["cards"],
         "number.flower_box_minimum_exhaust_speed",
         "number.flower_box_maximum_exhaust_speed",
     )
     _assert_pair_aligned(
-        t1_by_heading["Luftstrom & Klima"],
+        t1_view["sections"][2]["cards"],
         "number.flower_box_minimum_circulation_speed",
         "number.flower_box_maximum_circulation_speed",
     )
@@ -2915,28 +3024,43 @@ async def test_dashboard_grid_alignment_external_names_split_sections_and_dedup(
         "sensor.bed_a_reservoir_ec",
         "sensor.bed_a_reservoir_ph",
     )
+
+    # Journal subview: wide column_span=2 journal + right sidebar with separated Run Lifecycle & Energy (W-32/W-33)
+    assert t1_journal["sections"][0]["column_span"] == 2
+    journal_sidebar_cards = t1_journal["sections"][1]["cards"]
+    sidebar_headings = [
+        c.get("heading") for c in journal_sidebar_cards if c.get("type") == "heading"
+    ]
+    assert "Durchgang & Lebenszyklus" in sidebar_headings
+    assert "Energie & Kosten" in sidebar_headings
     _assert_pair_aligned(
-        t1_by_heading["Durchgang & Energie"],
+        journal_sidebar_cards,
         "sensor.flower_box_phase_day",
         "sensor.flower_box_grow_run_day",
     )
     _assert_pair_aligned(
-        t1_by_heading["Durchgang & Energie"],
+        journal_sidebar_cards,
         "sensor.flower_box_grow_run_energy",
         "sensor.flower_box_lifetime_energy",
     )
+    _assert_pair_aligned(
+        journal_sidebar_cards,
+        "sensor.flower_box_grow_run_electricity_cost",
+        "sensor.flower_box_projected_run_electricity_cost",
+    )
 
-    # Lung Room: 3 window contacts pack cleanly (2 on row + 1 full-width) & tuning pairs align
+    # Lung Room: single room omits redundant tab-name prefix, 3 balanced columns, window & tuning pairs align
+    assert len(room_view["sections"]) == 3
     room_by_heading = {sec["cards"][0]["heading"]: sec["cards"] for sec in room_view["sections"]}
-    room_status_pos = _simulate_section_rows(room_by_heading["Andis Room"])
+    room_status_pos = _simulate_section_rows(room_by_heading["Raum-Status"])
     assert room_status_pos["binary_sensor.balcony_door"][2] == 12
     _assert_pair_aligned(
-        room_by_heading["Raum-Hardware & Feintuning"],
+        room_by_heading["Geregelte Raum-Geräte"],
         "number.andis_room_minimum_room_comfort_temperature",
         "number.andis_room_maximum_room_comfort_temperature",
     )
     _assert_pair_aligned(
-        room_by_heading["Raum-Hardware & Feintuning"],
+        room_by_heading["Geregelte Raum-Geräte"],
         "number.andis_room_minimum_room_ventilation_speed",
         "number.andis_room_maximum_room_ventilation_speed",
     )

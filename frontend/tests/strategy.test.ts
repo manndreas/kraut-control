@@ -60,4 +60,27 @@ test("Dashboard, View, and Section Strategies dispatch kraut_control/dashboard_c
     growbox: "Flower Tent",
     language: "de-DE",
   });
+
+  // Subview views ("journal" and "devices") pass through cleanly (W-51)
+  await KrautControlViewStrategy.generate(
+    { view: "journal", growbox: "Flower Tent" },
+    mockHass,
+  );
+  assert.deepEqual(calls[3], {
+    type: "kraut_control/dashboard_config",
+    view: "journal",
+    growbox: "Flower Tent",
+    language: "de-DE",
+  });
+
+  await KrautControlViewStrategy.generate(
+    { view: "devices", growbox: "Flower Tent" },
+    mockHass,
+  );
+  assert.deepEqual(calls[4], {
+    type: "kraut_control/dashboard_config",
+    view: "devices",
+    growbox: "Flower Tent",
+    language: "de-DE",
+  });
 });
