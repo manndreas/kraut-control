@@ -598,14 +598,13 @@ async def test_service_failure_isolation_priority_order_delayed_save_and_lung_ro
     assert coord_a._domain_arbiter.has_config_mismatch(coord_a._room_key) is False
 
 
-async def test_end_to_end_uis_conflict_power_faults_and_lung_room_quiet_hours(
+async def _setup_uis_and_quiet_room_tents(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
-) -> None:
-    """Verify AP 4 end-to-end: UIS circulation conflict, actuator power-loss Repairs, & room quiet."""
+) -> tuple[Any, Any, Any, Any]:
+    """Set up two sibling growboxes sharing a Bedroom Lung Room with UIS + smart-plug power sensors."""
     from homeassistant.components.sensor import SensorDeviceClass
     from homeassistant.helpers import device_registry as dr
-    from homeassistant.helpers import issue_registry as ir
     from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.const import (
@@ -619,11 +618,6 @@ async def test_end_to_end_uis_conflict_power_faults_and_lung_room_quiet_hours(
         CONFIG_ENTRY_VERSION,
     )
     from custom_components.kraut_control.engine import OperatingMode
-    from custom_components.kraut_control.frontend import build_dashboard_config
-    from custom_components.kraut_control.repairs import (
-        ISSUE_ACTUATOR_POWER_FAULT_PREFIX,
-        ISSUE_UIS_CONFLICT_PREFIX,
-    )
 
     await hass.config.async_set_time_zone("UTC")
     freezer.move_to("2026-07-15T23:00:00+00:00")
@@ -848,8 +842,24 @@ async def test_end_to_end_uis_conflict_power_faults_and_lung_room_quiet_hours(
     freezer.tick(timedelta(seconds=120))
     await coord_a.async_refresh()
     await hass.async_block_till_done()
+    return entry_a, entry_b, coord_a, coord_b
 
-    # 1) UIS circulation fan mode conflict + exhaust/circ/heater/room power faults + Repairs
+
+async def test_end_to_end_uis_conflict_and_power_loss_fault_repairs(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify UIS circulation conflict, actuator power-loss Repairs, and auto-clear on recovery."""
+    from homeassistant.helpers import issue_registry as ir
+
+    from custom_components.kraut_control.repairs import (
+        ISSUE_ACTUATOR_POWER_FAULT_PREFIX,
+        ISSUE_UIS_CONFLICT_PREFIX,
+    )
+
+    entry_a, _entry_b, coord_a, _coord_b = await _setup_uis_and_quiet_room_tents(hass, freezer)
+
+    # UIS circulation fan mode conflict + exhaust/circ/heater/room power faults + Repairs
     fault_st = require_state(hass, "binary_sensor.ap4_tent_a_device_or_sensor_fault")
     assert fault_st.state == "on"
     reasons = set(fault_st.attributes["fault_reasons"])
@@ -915,7 +925,21 @@ async def test_end_to_end_uis_conflict_power_faults_and_lung_room_quiet_hours(
         is not None
     )
 
-    # 3) Live Lung-Room quiet hours switch & max-vent slider sync across sharing sibling growboxes
+
+async def test_lung_room_quiet_hours_sync_across_siblings_and_dashboard(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify live Lung-Room quiet hours switch/slider sync across sharing siblings and dashboard."""
+    from custom_components.kraut_control.const import (
+        CONF_LUNG_ROOM_QUIET_HOURS_ENABLED,
+        CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
+    )
+    from custom_components.kraut_control.frontend import build_dashboard_config
+
+    _entry_a, _entry_b, _coord_a, coord_b = await _setup_uis_and_quiet_room_tents(hass, freezer)
+
+    # Live Lung-Room quiet hours switch & max-vent slider sync across sharing sibling growboxes
     sw_eid = "switch.bedroom_ap4_room_quiet_hours"
     num_eid = "number.bedroom_ap4_maximum_room_ventilation_quiet_hours"
     assert require_state(hass, sw_eid).state == "off"

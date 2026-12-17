@@ -120,13 +120,10 @@ def test_photoperiod_windows_ramps_thermal_protection_and_guards() -> None:
     }
 
 
-def test_contact_debounce_light_modes_circulation_bounds_inspection_and_lung_statuses() -> None:
-    """Verify door/window open-delay, light modes (phase & PPFD), circ caps, & LungRoomStatus."""
-    from custom_components.kraut_control.engine import LightIntensityMode, LungRoomStatus
-
+def test_contact_debounce_window_and_door_delays_and_dark_leak_immediacy() -> None:
+    """Verify room window/door open-delay debouncing and immediate dark-period light-leak alerts."""
     now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
     flower_targets = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
-    seedling_targets = resolve_effective_targets(GrowthPhase.SEEDLING)
 
     # 1) Room window/door opened 5s ago (< 30s delay): NOT paused yet, schedules exact wakeup!
     win_opened_at = now - timedelta(seconds=5)
@@ -217,7 +214,13 @@ def test_contact_debounce_light_modes_circulation_bounds_inspection_and_lung_sta
         ev.code == "flowering_dark_period_door_open" for ev in dark_leak_instant.safety_events
     )
 
-    # 2) Grow-light modes: PHASE_PRESET (35% in Seedling) & PPFD_TARGET (slew + shadow clamp!)
+
+def test_grow_light_phase_preset_and_ppfd_target_slew_and_shadow_clamp() -> None:
+    """Verify PHASE_PRESET and PPFD_TARGET slew limits, shadow clamp, and frozen loop behavior."""
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    seedling_targets = resolve_effective_targets(GrowthPhase.SEEDLING)
+
+    # Grow-light modes: PHASE_PRESET (35% in Seedling) & PPFD_TARGET (slew + shadow clamp!)
     light_seedling = evaluate_tick(
         TickSnapshot(
             now_utc=now,
@@ -294,7 +297,13 @@ def test_contact_debounce_light_modes_circulation_bounds_inspection_and_lung_sta
     )
     assert dec_frozen.level_pct == pytest.approx(35.0)
 
-    # 3) Circulation quiet-hours cap (Late Veg: target 55-60%, hard_max 65%, RH=63.5% -> boost
+
+def test_circulation_quiet_hours_mold_override_and_inspection_status() -> None:
+    """Verify circulation quiet-hours caps, P1 mold override, inspection status, and drying floor."""
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    flower_targets = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+
+    # Circulation quiet-hours cap (Late Veg: target 55-60%, hard_max 65%, RH=63.5% -> boost
     # capped to 35% in quiet hours!) vs P1 mold override + Inspection Light headline status!
     quiet_circ = evaluate_tick(
         TickSnapshot(
@@ -353,7 +362,48 @@ def test_contact_debounce_light_modes_circulation_bounds_inspection_and_lung_sta
     )
     assert insp_tick.status is ControllerStatus.INSPECTION_LIGHT
 
-    # 4) Exercise all LungRoomStatus enum branches in arbitrate_lung_room
+    # Tending active with circulation fan at 0% min_circulation_pct turns circulation off cleanly
+    tend_zero_circ = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower_targets,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
+            config=ControllerConfig(min_circulation_pct=0.0),
+            actuators=(
+                ActuatorStateSnapshot("fan.clip", ActuatorRole.CIRCULATION_FAN, True, 30.0),
+            ),
+            maintenance_pause_until=now + timedelta(minutes=15),
+        )
+    )
+    assert (
+        next(c for c in tend_zero_circ.commands if c.role is ActuatorRole.CIRCULATION_FAN).turn_on
+        is False
+    )
+    # Drying with mold_risk enforces 20% anti-stagnation floor even if drying_circulation_pct=10%
+    dry_mold_circ = evaluate_tick(
+        TickSnapshot(
+            now_utc=now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=resolve_effective_targets(GrowthPhase.DRYING),
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 75.0),
+            config=ControllerConfig(drying_circulation_pct=10.0),
+            actuators=(
+                ActuatorStateSnapshot("fan.clip", ActuatorRole.CIRCULATION_FAN, True, 10.0),
+            ),
+        )
+    )
+    assert next(
+        c for c in dry_mold_circ.commands if c.role is ActuatorRole.CIRCULATION_FAN
+    ).level_pct == pytest.approx(20.0)
+
+
+def test_lung_room_status_enum_branches_in_arbiter() -> None:
+    """Exercise all LungRoomStatus enum branches in arbitrate_lung_room."""
+    from custom_components.kraut_control.engine import LungRoomStatus
+
     full_room = SharedLungRoomTargets(
         ventilation_id="fan.rv",
         dehumidifier_id="hum.dehum",
@@ -498,42 +548,6 @@ def test_contact_debounce_light_modes_circulation_bounds_inspection_and_lung_sta
         ).status
         is LungRoomStatus.IDLE
     )
-    # Tending active with circulation fan at 0% min_circulation_pct turns circulation off cleanly
-    tend_zero_circ = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=flower_targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 50.0),
-            config=ControllerConfig(min_circulation_pct=0.0),
-            actuators=(
-                ActuatorStateSnapshot("fan.clip", ActuatorRole.CIRCULATION_FAN, True, 30.0),
-            ),
-            maintenance_pause_until=now + timedelta(minutes=15),
-        )
-    )
-    assert (
-        next(c for c in tend_zero_circ.commands if c.role is ActuatorRole.CIRCULATION_FAN).turn_on
-        is False
-    )
-    # Drying with mold_risk enforces 20% anti-stagnation floor even if drying_circulation_pct=10%
-    dry_mold_circ = evaluate_tick(
-        TickSnapshot(
-            now_utc=now,
-            local_time=time(12, 0),
-            operating_mode=OperatingMode.AUTOPILOT,
-            targets=resolve_effective_targets(GrowthPhase.DRYING),
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 19.0, 75.0),
-            config=ControllerConfig(drying_circulation_pct=10.0),
-            actuators=(
-                ActuatorStateSnapshot("fan.clip", ActuatorRole.CIRCULATION_FAN, True, 10.0),
-            ),
-        )
-    )
-    assert next(
-        c for c in dry_mold_circ.commands if c.role is ActuatorRole.CIRCULATION_FAN
-    ).level_pct == pytest.approx(20.0)
 
 
 def test_ppfd_ramps_thermal_quantization_inspection_and_drying_quiet() -> None:

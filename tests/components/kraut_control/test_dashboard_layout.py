@@ -671,10 +671,37 @@ async def test_dashboard_omits_disabled_entities(hass: HomeAssistant) -> None:
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
-async def test_dashboard_grid_alignment_external_names_split_sections_and_dedup(
+def _simulate_section_rows(cards: list[dict[str, Any]]) -> dict[str, tuple[int, int, int]]:
+    """Map entity_id -> (row_idx, col_offset, col_span) for non-visibility-gated cards."""
+    positions: dict[str, tuple[int, int, int]] = {}
+    row = 0
+    col = 0
+    for card in cards:
+        if card.get("visibility") is not None:
+            continue
+        ctype = card.get("type")
+        if ctype in ("heading", "markdown", "gauge", "logbook", "picture-entity"):
+            span = 12
+        else:
+            raw_cols = card.get("grid_options", {}).get("columns", 6)
+            span = 12 if raw_cols == "full" else int(raw_cols)
+        if col + span > 12:
+            row += 1
+            col = 0
+        eid = card.get("entity")
+        if isinstance(eid, str):
+            positions[eid] = (row, col, span)
+        col += span
+        if col >= 12:
+            row += 1
+            col = 0
+    return positions
+
+
+async def _build_two_tent_layout_dashboard(
     hass: HomeAssistant,
-) -> None:
-    """Verify AP 3: external friendly names, split lighting/airflow, 12-col grid pairs, & dedup."""
+) -> tuple[dict[str, Any], Any, Any]:
+    """Set up Flower Box + Dry Box + shared Lung Room and return generated DE dashboard config."""
     from homeassistant.helpers import entity_registry as er
     from pytest_homeassistant.common import MockConfigEntry
 
@@ -699,32 +726,6 @@ async def test_dashboard_grid_alignment_external_names_split_sections_and_dedup(
         SUBENTRY_TYPE_LUNG_ROOM,
     )
     from custom_components.kraut_control.frontend import build_dashboard_config
-
-    def _simulate_section_rows(cards: list[dict[str, Any]]) -> dict[str, tuple[int, int, int]]:
-        """Map entity_id -> (row_idx, col_offset, col_span) for non-visibility-gated cards."""
-        positions: dict[str, tuple[int, int, int]] = {}
-        row = 0
-        col = 0
-        for card in cards:
-            if card.get("visibility") is not None:
-                continue
-            ctype = card.get("type")
-            if ctype in ("heading", "markdown", "gauge", "logbook", "picture-entity"):
-                span = 12
-            else:
-                raw_cols = card.get("grid_options", {}).get("columns", 6)
-                span = 12 if raw_cols == "full" else int(raw_cols)
-            if col + span > 12:
-                row += 1
-                col = 0
-            eid = card.get("entity")
-            if isinstance(eid, str):
-                positions[eid] = (row, col, span)
-            col += span
-            if col >= 12:
-                row += 1
-                col = 0
-        return positions
 
     # Register external entities in entity registry with generic sub-names to verify no stripping
     ent_reg = er.async_get(hass)
@@ -846,11 +847,16 @@ async def test_dashboard_grid_alignment_external_names_split_sections_and_dedup(
     t2.add_to_hass(hass)
     assert await hass.config_entries.async_setup(t2.entry_id)
     await hass.async_block_till_done()
+    return build_dashboard_config(hass, language="de"), t1, t2
 
-    dash = build_dashboard_config(hass, language="de")
+
+async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
+    hass: HomeAssistant,
+) -> None:
+    """Verify external friendly names, split lighting/airflow sections, dew-point badge, and dedup."""
+    dash, _t1, _t2 = await _build_two_tent_layout_dashboard(hass)
     views_by_title = {v["title"]: v for v in dash["views"]}
     t1_view = views_by_title["Flower Box"]
-    t1_journal = next(v for v in dash["views"] if v["path"] == "flower_box-journal")
     t1_devices = next(v for v in dash["views"] if v["path"] == "flower_box-devices")
     t2_view = views_by_title["Dry Box"]
     room_view = next(v for v in dash["views"] if v["path"] == "lung-rooms")
@@ -963,7 +969,18 @@ async def test_dashboard_grid_alignment_external_names_split_sections_and_dedup(
     assert len(logbook_cards) >= 3
     assert all(c["grid_options"]["rows"] == 8 for c in logbook_cards)
 
-    # 7) Systemic 12-column grid alignment: every semantic pair sits side-by-side at col 0 & 6
+
+async def test_dashboard_12col_grid_alignment_and_lung_room_layout(
+    hass: HomeAssistant,
+) -> None:
+    """Verify systemic 12-column grid alignment across Cockpit, Journal, and Lung Room tabs."""
+    dash, t1, t2 = await _build_two_tent_layout_dashboard(hass)
+    views_by_title = {v["title"]: v for v in dash["views"]}
+    t1_view = views_by_title["Flower Box"]
+    t1_journal = next(v for v in dash["views"] if v["path"] == "flower_box-journal")
+    room_view = next(v for v in dash["views"] if v["path"] == "lung-rooms")
+
+    # Systemic 12-column grid alignment: every semantic pair sits side-by-side at col 0 & 6
     def _assert_pair_aligned(
         sec_cards: list[dict[str, Any]], left_eid: str, right_eid: str
     ) -> None:

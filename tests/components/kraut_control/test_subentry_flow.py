@@ -628,24 +628,8 @@ async def test_irrigation_recipe_and_curing_subentries(hass: HomeAssistant) -> N
     assert unloaded_done.get("reason") == "reconfigure_successful"
 
 
-async def test_subentry_duplicate_names_options_ux_reconfigure_and_flower_days(
-    hass: HomeAssistant,
-) -> None:
-    """Verify subentry duplicate errors, dynamic defaults, options UX, and lifecycle fixes."""
-    from datetime import UTC, datetime, timedelta
-
-    from custom_components.kraut_control.const import (
-        CONF_CAMERA_SNAPSHOTS_PER_DAY,
-        CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
-    )
-    from custom_components.kraut_control.engine import GrowthPhase
-    from custom_components.kraut_control.run_lifecycle import (
-        apply_phase_change,
-        apply_set_phase_day,
-    )
-    from custom_components.kraut_control.store import StoredGrowboxState
-
-    # 1) Autoflower tent exposes autoflower_hours_on in Tuning; camera rejects snapshots w/o cam
+async def _create_autoflower_tent(hass: HomeAssistant) -> config_entries.ConfigEntry[object]:
+    """Create an autoflower growbox entry via the 3-step ConfigFlow."""
     init_af = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
@@ -665,7 +649,19 @@ async def test_subentry_duplicate_names_options_ux_reconfigure_and_flower_days(
         str(s3["flow_id"]), {CONF_OPERATING_MODE: "autopilot"}
     )
     await hass.async_block_till_done()
-    af_entry = hass.config_entries.async_entries(DOMAIN)[-1]
+    return hass.config_entries.async_entries(DOMAIN)[-1]
+
+
+async def test_options_flow_autoflower_door_debounce_and_camera_guard(
+    hass: HomeAssistant,
+) -> None:
+    """Verify autoflower tuning hours, tent door debounce delay, and camera snapshot guard."""
+    from custom_components.kraut_control.const import (
+        CONF_CAMERA_SNAPSHOTS_PER_DAY,
+        CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
+    )
+
+    af_entry = await _create_autoflower_tent(hass)
 
     opt_m = await hass.config_entries.options.async_init(af_entry.entry_id)
     af_tune = await hass.config_entries.options.async_configure(
@@ -701,7 +697,14 @@ async def test_subentry_duplicate_names_options_ux_reconfigure_and_flower_days(
     )
     assert cam_err.get("errors") == {CONF_CAMERA_SNAPSHOTS_PER_DAY: "camera_required_for_snapshots"}
 
-    # 2) Subentry duplicate name detection (user + reconfigure) & dynamic default ("Zone 2", "Jar 2")
+
+async def test_subentry_duplicate_name_guards_and_dynamic_defaults(
+    hass: HomeAssistant,
+) -> None:
+    """Verify subentry duplicate name errors (user + reconfigure) and dynamic Zone/Jar defaults."""
+    af_entry = await _create_autoflower_tent(hass)
+
+    # Subentry duplicate name detection (user + reconfigure) & dynamic default ("Zone 2", "Jar 2")
     z1_init = await hass.config_entries.subentries.async_init(
         (af_entry.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
         context={"source": config_entries.SOURCE_USER},
@@ -946,7 +949,23 @@ async def test_subentry_duplicate_names_options_ux_reconfigure_and_flower_days(
     )
     assert j2_rec_dup.get("errors") == {CONF_CONTAINER_NAME: "name_already_exists"}
 
-    # 3) Reconfigure reverting phase back to original entry.data refreshes live coordinator
+
+async def test_reconfigure_phase_revert_and_flower_day_clamping(
+    hass: HomeAssistant,
+) -> None:
+    """Verify reconfigure phase revert refreshes live coordinator and flower-day bounds clamp safely."""
+    from datetime import UTC, datetime, timedelta
+
+    from custom_components.kraut_control.engine import GrowthPhase
+    from custom_components.kraut_control.run_lifecycle import (
+        apply_phase_change,
+        apply_set_phase_day,
+    )
+    from custom_components.kraut_control.store import StoredGrowboxState
+
+    af_entry = await _create_autoflower_tent(hass)
+
+    # Reconfigure reverting phase back to original entry.data refreshes live coordinator
     coord = af_entry.runtime_data.coordinator
     await coord.async_select_phase_option("late_flower")
     assert coord.stored_state.active_phase is GrowthPhase.LATE_FLOWER

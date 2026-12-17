@@ -287,54 +287,12 @@ async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(
     assert "max 8 bullet points" not in str(ai_calls[-1]["instructions"])
 
 
-async def test_ai_grow_check_v2_context_sections_ephemeral_photos_and_blueprint(
-    hass: HomeAssistant,
-    freezer: FrozenDateTimeFactory,
-) -> None:
-    """Verify AI Grow Check 2.0: rich context, section filtering, ephemeral photos, & blueprint."""
-    import base64
-    from pathlib import Path
-
+async def test_ephemeral_ai_photo_media_source_validation_and_ttl(hass: HomeAssistant) -> None:
+    """Verify MediaSource magic bytes, size limits, TTL expiry, and browse/resolve guards."""
     from homeassistant.components.media_player import BrowseError
     from homeassistant.components.media_source import MediaSourceItem, Unresolvable
-    from homeassistant.exceptions import HomeAssistantError
 
-    from custom_components.kraut_control.ai_advisor import (
-        available_ai_sections,
-        build_live_context_markdown,
-    )
-    from custom_components.kraut_control.const import (
-        AI_SECTION_CAMERA,
-        AI_SECTION_ENERGY,
-        AI_SECTION_HARDWARE,
-        AI_SECTION_IRRIGATION,
-        AI_SECTION_LIVE_CLIMATE,
-        AI_SECTION_LUNG_ROOM,
-        AI_SECTION_STATISTICS,
-        AI_UPLOAD_MAX_BYTES,
-        CONF_CONTAINER_HUMIDITY_SENSOR,
-        CONF_CONTAINER_NAME,
-        CONF_EC_SENSOR,
-        CONF_IRRIGATION_ACTUATOR,
-        CONF_IRRIGATION_MODE,
-        CONF_NOMINAL_PPFD_UMOL,
-        CONF_PH_SENSOR,
-        CONF_POWER_SENSOR,
-        CONF_PPFD_SENSOR,
-        CONF_ROOM_HUMIDITY_SENSORS,
-        CONF_ROOM_NAME,
-        CONF_ROOM_TEMP_SENSORS,
-        CONF_SOIL_MOISTURE_SENSOR,
-        CONF_SUBSTRATE_TYPE,
-        CONF_WATER_TEMP_SENSOR,
-        CONF_WINDOW_SENSORS,
-        CONF_ZONE_NAME,
-        OPT_DAY_TEMP_OFFSET_C,
-        SUBENTRY_TYPE_CURING_CONTAINER,
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
-        SUBENTRY_TYPE_LUNG_ROOM,
-        WS_TYPE_AI_UPLOAD_PHOTO,
-    )
+    from custom_components.kraut_control.const import AI_UPLOAD_MAX_BYTES
     from custom_components.kraut_control.media_source import (
         KrautControlMediaSource,
         async_get_media_source,
@@ -344,10 +302,6 @@ async def test_ai_grow_check_v2_context_sections_ephemeral_photos_and_blueprint(
         validate_image_magic_bytes,
     )
 
-    await hass.config.async_set_time_zone("UTC")
-    freezer.move_to("2026-06-15T12:00:00+00:00")
-
-    # 1) MediaSource magic bytes, size limit, TTL, browse/resolve rejections
     jpeg_bytes = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01"
     png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
     webp_bytes = b"RIFF\x24\x00\x00\x00WEBPVP8 "
@@ -395,7 +349,36 @@ async def test_ai_grow_check_v2_context_sections_ephemeral_photos_and_blueprint(
     assert purge_expired_ephemeral_photos(hass, now=1e18) >= 1
     assert delete_ephemeral_ai_photo(hass, ttl_id) is False
 
-    # 2) Full-featured growbox (Lung Room + Irrigation + Curing + Energy + PPFD + Camera + AI)
+
+async def _setup_full_ai_tent(
+    hass: HomeAssistant,
+    *,
+    entry_id: str = "01KRAUTAIV20000000000001",
+) -> MockConfigEntry:
+    """Create a full-featured growbox with Lung Room, Irrigation, Curing, PPFD, Energy, Camera, AI."""
+    from custom_components.kraut_control.const import (
+        CONF_CONTAINER_HUMIDITY_SENSOR,
+        CONF_CONTAINER_NAME,
+        CONF_EC_SENSOR,
+        CONF_IRRIGATION_ACTUATOR,
+        CONF_IRRIGATION_MODE,
+        CONF_PH_SENSOR,
+        CONF_POWER_SENSOR,
+        CONF_PPFD_SENSOR,
+        CONF_ROOM_HUMIDITY_SENSORS,
+        CONF_ROOM_NAME,
+        CONF_ROOM_TEMP_SENSORS,
+        CONF_SOIL_MOISTURE_SENSOR,
+        CONF_SUBSTRATE_TYPE,
+        CONF_WATER_TEMP_SENSOR,
+        CONF_WINDOW_SENSORS,
+        CONF_ZONE_NAME,
+        OPT_DAY_TEMP_OFFSET_C,
+        SUBENTRY_TYPE_CURING_CONTAINER,
+        SUBENTRY_TYPE_IRRIGATION_ZONE,
+        SUBENTRY_TYPE_LUNG_ROOM,
+    )
+
     hass.states.async_set("sensor.ai_t", "25.4")
     hass.states.async_set("sensor.ai_h", "54.0")
     hass.states.async_set("sensor.ai_ppfd", "780")
@@ -416,8 +399,8 @@ async def test_ai_grow_check_v2_context_sections_ephemeral_photos_and_blueprint(
         domain=DOMAIN,
         version=CONFIG_ENTRY_VERSION,
         minor_version=CONFIG_ENTRY_MINOR_VERSION,
-        entry_id="01KRAUTAIV20000000000001",
-        unique_id="01krautaiv20000000000001",
+        entry_id=entry_id,
+        unique_id=entry_id.lower(),
         title="Full AI Tent",
         data={
             CONF_NAME: "Full AI Tent",
@@ -480,6 +463,40 @@ async def test_ai_grow_check_v2_context_sections_ephemeral_photos_and_blueprint(
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
+    return entry
+
+
+async def test_ai_grow_check_ws_upload_context_sections_and_filtering(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify AI Grow Check WS upload, full context assembly, section filtering, and cleanup."""
+    import base64
+
+    from homeassistant.components.media_source import MediaSourceItem
+
+    from custom_components.kraut_control.ai_advisor import available_ai_sections
+    from custom_components.kraut_control.const import (
+        AI_SECTION_CAMERA,
+        AI_SECTION_ENERGY,
+        AI_SECTION_HARDWARE,
+        AI_SECTION_IRRIGATION,
+        AI_SECTION_LIVE_CLIMATE,
+        AI_SECTION_LUNG_ROOM,
+        AI_SECTION_STATISTICS,
+        WS_TYPE_AI_UPLOAD_PHOTO,
+    )
+    from custom_components.kraut_control.media_source import (
+        async_get_media_source,
+        delete_ephemeral_ai_photo,
+    )
+
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-06-15T12:00:00+00:00")
+    jpeg_bytes = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01"
+
+    entry = await _setup_full_ai_tent(hass)
+    source = await async_get_media_source(hass)
 
     # All 7 AI sections are detected and exposed in dashboard context
     sections = available_ai_sections(entry)
@@ -496,7 +513,7 @@ async def test_ai_grow_check_v2_context_sections_ephemeral_photos_and_blueprint(
     ctx_full = dash["views"][-1]["sections"][0]["cards"][0]["tent_contexts"][0]
     assert ctx_full["ai_sections"] == sections
 
-    # 3) Authenticated WS upload: valid JPEG + data-URL + error cases
+    # Authenticated WS upload: valid JPEG + data-URL + error cases
     ws_upload_handler, ws_upload_schema = hass.data["websocket_api"][WS_TYPE_AI_UPLOAD_PHOTO]
 
     class _FakeWSConn:
@@ -558,15 +575,11 @@ async def test_ai_grow_check_v2_context_sections_ephemeral_photos_and_blueprint(
     await hass.async_block_till_done(wait_background_tasks=True)
     assert conn.errors[-1][:2] == (4, "photo_size_exceeded")
 
-    # 4) Register fake ai_task.generate_data and test full context + section filtering + cleanup
+    # Register fake ai_task.generate_data and test full context + section filtering + cleanup
     ai_calls: list[dict[str, Any]] = []
-    should_fail = False
 
     async def _fake_ai_v2(call: ServiceCall) -> ServiceResponse:
         ai_calls.append(dict(call.data))
-        if should_fail:
-            raise HomeAssistantError("LLM backend timeout")
-        # While call is executing, ephemeral photo must be readable from MediaSource!
         for att in call.data.get("attachments", ()):
             cid = str(att["media_content_id"])
             if cid.startswith("media-source://kraut_control/ai_upload/"):
@@ -614,11 +627,9 @@ async def test_ai_grow_check_v2_context_sections_ephemeral_photos_and_blueprint(
     assert "Jar A: 61.0% RH" in instr
     assert "day temp offset +0.5 °C" in instr
     assert len(ai_calls[-1]["attachments"]) == 2
-
-    # Ephemeral photo was immediately deleted in finally: after service returned!
     assert delete_ephemeral_ai_photo(hass, uploaded_id) is False
 
-    # 5) Selective include_sections omits unchecked sections cleanly
+    # Selective include_sections omits unchecked sections cleanly
     resp_sel = await hass.services.async_call(
         DOMAIN,
         SERVICE_ANALYZE_GROWBOX,
@@ -641,10 +652,49 @@ async def test_ai_grow_check_v2_context_sections_ephemeral_photos_and_blueprint(
     assert "### Energy & Power" not in sel_instr
     assert "## Historical Run Report & Statistics" not in sel_instr
 
-    # 6) Flowering dark period blocks tent camera, YET still attaches user-uploaded photo,
-    #    AND deletes ephemeral photo even when ai_task raises!
+
+async def test_ai_grow_check_dark_period_photo_cleanup_dli_and_blueprint(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify dark-period guard allows user photos, cleans up on error, reports DLI honesty, and blueprint."""
+    from pathlib import Path
+
+    from homeassistant.exceptions import HomeAssistantError
+
+    from custom_components.kraut_control.ai_advisor import build_live_context_markdown
+    from custom_components.kraut_control.const import (
+        AI_SECTION_CAMERA,
+        AI_SECTION_LIVE_CLIMATE,
+        CONF_NOMINAL_PPFD_UMOL,
+    )
+    from custom_components.kraut_control.media_source import (
+        delete_ephemeral_ai_photo,
+        store_ephemeral_ai_photo,
+    )
+
+    await hass.config.async_set_time_zone("UTC")
     freezer.move_to("2026-06-15T23:00:00+00:00")
-    await entry.runtime_data.coordinator.async_refresh()
+    jpeg_bytes = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01"
+
+    entry = await _setup_full_ai_tent(hass, entry_id="01KRAUTAIV20000000000002")
+
+    ai_calls: list[dict[str, Any]] = []
+    should_fail = False
+
+    async def _fake_ai_dark(call: ServiceCall) -> ServiceResponse:
+        ai_calls.append(dict(call.data))
+        if should_fail:
+            raise HomeAssistantError("LLM backend timeout")
+        return {"data": "### Overall Check\n\n- **VPD:** on target."}
+
+    hass.services.async_register(
+        "ai_task",
+        "generate_data",
+        _fake_ai_dark,
+        supports_response=SupportsResponse.ONLY,
+    )
+
     dark_photo_id, _ = store_ephemeral_ai_photo(hass, jpeg_bytes)
     resp_dark_user = await hass.services.async_call(
         DOMAIN,
@@ -686,7 +736,7 @@ async def test_ai_grow_check_v2_context_sections_ephemeral_photos_and_blueprint(
         )
     assert delete_ephemeral_ai_photo(hass, err_photo_id) is False
 
-    # 7) DLI status honesty: estimated nominal PPFD vs not configured
+    # DLI status honesty: estimated nominal PPFD vs not configured
     hass.config_entries.async_update_entry(
         entry,
         options={
@@ -708,7 +758,7 @@ async def test_ai_grow_check_v2_context_sections_ephemeral_photos_and_blueprint(
     )
     assert "DLI/PPFD source: **not configured**" in md_none
 
-    # 8) Unified blueprint calls kraut_control.analyze_growbox directly (no prompt duplication)
+    # Unified blueprint calls kraut_control.analyze_growbox directly (no prompt duplication)
     bp_path = (
         Path(__file__).parents[3]
         / "blueprints"
@@ -1002,7 +1052,7 @@ async def test_ai_advisor_edge_branches_and_fallbacks(
     assert "12.5 h stable" in md_dry
 
 
-async def test_ap_r2_ai_privacy_dark_attachment_guard_caps_and_prompt_hardening(
+async def test_ai_privacy_dark_attachment_guard_caps_and_prompt_hardening(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
 ) -> None:

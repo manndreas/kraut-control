@@ -686,17 +686,10 @@ async def test_run_metadata_genetics_yield_and_options_flow(
     assert entry.data[CONF_GENETICS_TYPE] == GeneticsType.PHOTOPERIOD.value
 
 
-async def test_journal_crud_backdating_recorder_backfill_and_archive_sync(
+async def test_journal_timestamp_parsing_history_pickers_and_bounds(
     hass: HomeAssistant,
-    tmp_path: Path,
 ) -> None:
-    """Verify W-22: backdated notes, Recorder history + LTS fallback, edit, delete, and bounds."""
-    hass.config.config_dir = str(tmp_path)
-    entry = await _setup_p6a_tent(hass, name="Journal CRUD Tent")
-    status_eid = _status_eid(hass, entry.entry_id)
-    coord = entry.runtime_data.coordinator
-
-    # Helper unit checks for journal.py
+    """Verify journal timestamp parsing, history/LTS pickers, context resolution, and entry bounds."""
     assert parse_journal_timestamp(None) is None
     assert parse_journal_timestamp("   ") is None
     naive_dt = datetime(2026, 6, 10, 12, 0)
@@ -705,7 +698,6 @@ async def test_journal_crud_backdating_recorder_backfill_and_archive_sync(
     with pytest.raises(ServiceValidationError):
         parse_journal_timestamp("not-a-timestamp")
 
-    # _pick_closest_history_value and _pick_closest_stat_mean edge cases
     t_ref = datetime(2026, 6, 10, 12, 0, tzinfo=UTC)
     assert (
         _pick_closest_history_value(
@@ -742,7 +734,66 @@ async def test_journal_crud_backdating_recorder_backfill_and_archive_sync(
         == 23.8
     )
 
-    # Set up multi-segment phase timeline on active run
+    now = datetime(2026, 6, 20, 12, 0, tzinfo=UTC)
+    run_start = now - timedelta(days=15)
+    flower_start = now - timedelta(days=5)
+    phase_history = [
+        PhaseRecord(
+            phase=GrowthPhase.EARLY_VEG.value,
+            started_at=run_start,
+            ended_at=flower_start,
+            duration_days=10,
+        ),
+        PhaseRecord(phase=GrowthPhase.EARLY_FLOWER.value, started_at=flower_start),
+    ]
+    assert (
+        resolve_run_context_for_timestamp(
+            timestamp_utc=run_start - timedelta(hours=1),
+            run_started_at=run_start,
+            phase_history=phase_history,
+            fallback_phase="early_veg",
+            fallback_phase_started_at=run_start,
+        )[1]
+        == GrowthPhase.EARLY_VEG.value
+    )
+    assert resolve_run_context_for_timestamp(
+        timestamp_utc=now,
+        run_started_at=run_start,
+        phase_history=[],
+        fallback_phase="early_flower",
+        fallback_phase_started_at=flower_start,
+    ) == (16, "early_flower", 6)
+
+    assert await async_backfill_climate_context(hass, "nonexistent-entry", now) == (
+        None,
+        None,
+        None,
+    )
+    many = [
+        RunJournalEntry(
+            entry_id=f"id-{i}",
+            timestamp_utc=now + timedelta(seconds=i),
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            category="note",
+            text=f"note {i}",
+        )
+        for i in range(210)
+    ]
+    assert len(sort_and_bound_journal(many)) == 200
+
+
+async def test_journal_backdating_recorder_backfill_and_active_crud(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify backdated notes, Recorder history + LTS fallback, live sort, edit, and delete."""
+    hass.config.config_dir = str(tmp_path)
+    entry = await _setup_p6a_tent(hass, name="Journal CRUD Tent")
+    status_eid = _status_eid(hass, entry.entry_id)
+    coord = entry.runtime_data.coordinator
+
     now = datetime(2026, 6, 20, 12, 0, tzinfo=UTC)
     run_start = now - timedelta(days=15)
     flower_start = now - timedelta(days=5)
@@ -761,25 +812,6 @@ async def test_journal_crud_backdating_recorder_backfill_and_archive_sync(
         ),
         PhaseRecord(phase=GrowthPhase.EARLY_FLOWER.value, started_at=flower_start),
     ]
-
-    # Phase context lookup before first segment & without history
-    assert (
-        resolve_run_context_for_timestamp(
-            timestamp_utc=run_start - timedelta(hours=1),
-            run_started_at=run_start,
-            phase_history=coord.stored_state.current_run_phase_history,
-            fallback_phase="early_veg",
-            fallback_phase_started_at=run_start,
-        )[1]
-        == GrowthPhase.EARLY_VEG.value
-    )
-    assert resolve_run_context_for_timestamp(
-        timestamp_utc=now,
-        run_started_at=run_start,
-        phase_history=[],
-        fallback_phase="early_flower",
-        fallback_phase_started_at=flower_start,
-    ) == (16, "early_flower", 6)
 
     # 1) Backdated entry during early_veg (12 days ago -> raw history has temp, LTS has rh + vpd!)
     back_ts = run_start + timedelta(days=3, hours=2)
@@ -935,7 +967,37 @@ async def test_journal_crud_backdating_recorder_backfill_and_archive_sync(
     assert isinstance(del_resp, dict)
     assert len(coord.stored_state.current_run_journal) == 1
 
-    # 5) Archive run-001, start run-002, then add/edit/delete journal note on archived run-001!
+
+async def test_journal_crud_on_archived_runs_syncs_summary(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify add, update, and delete on archived runs sync both run_history and last_run_summary."""
+    hass.config.config_dir = str(tmp_path)
+    entry = await _setup_p6a_tent(hass, name="Journal Archive Tent")
+    status_eid = _status_eid(hass, entry.entry_id)
+    coord = entry.runtime_data.coordinator
+
+    now = datetime(2026, 6, 20, 12, 0, tzinfo=UTC)
+    run_start = now - timedelta(days=15)
+    flower_start = now - timedelta(days=5)
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        run_started_at=run_start,
+        phase_started_at=flower_start,
+    )
+    coord.stored_state.active_phase = GrowthPhase.EARLY_FLOWER
+    coord.stored_state.current_run_phase_history = [
+        PhaseRecord(
+            phase=GrowthPhase.EARLY_VEG.value,
+            started_at=run_start,
+            ended_at=flower_start,
+            duration_days=10,
+        ),
+        PhaseRecord(phase=GrowthPhase.EARLY_FLOWER.value, started_at=flower_start),
+    ]
+
+    # Archive run-001, start run-002, then add/edit/delete journal note on archived run-001!
     with patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=now):
         await coord.async_finish_run(next_phase=GrowthPhase.CURING)
         await coord.async_start_new_run(initial_phase=GrowthPhase.SEEDLING)
@@ -996,27 +1058,6 @@ async def test_journal_crud_backdating_recorder_backfill_and_archive_sync(
             {"entity_id": status_eid, "run_id": "run-999", "text": "Nope"},
             blocking=True,
         )
-
-    # Direct backfill with no registered entities returns (None, None, None)
-    assert await async_backfill_climate_context(hass, "nonexistent-entry", now) == (
-        None,
-        None,
-        None,
-    )
-    # sort_and_bound_journal caps at MAX_JOURNAL_ENTRIES_PER_RUN
-    many = [
-        RunJournalEntry(
-            entry_id=f"id-{i}",
-            timestamp_utc=now + timedelta(seconds=i),
-            run_day=1,
-            phase="early_veg",
-            phase_day=1,
-            category="note",
-            text=f"note {i}",
-        )
-        for i in range(210)
-    ]
-    assert len(sort_and_bound_journal(many)) == 200
 
 
 async def test_delete_snapshot_and_streaming_zip_export(
@@ -1219,19 +1260,18 @@ async def test_delete_snapshot_and_streaming_zip_export(
     assert timelapse_rel_path_for_run("Tent", "run-001") == "snapshots/tent/run_001/timelapse.gif"
 
 
-async def test_p6a_edge_cases_and_error_paths(
+async def test_journal_recorder_backfill_edge_cases_and_lts_short_circuit(
     hass: HomeAssistant,
     tmp_path: Path,
 ) -> None:
-    """Cover remaining error paths and edge branches across journal, coordinator, snapshots, and ZIP."""
+    """Cover journal parsing, Recorder exception fallbacks, raw/hour LTS short-circuits, and solo metadata."""
     from custom_components.kraut_control.journal import _parse_numeric_state
+    from custom_components.kraut_control.run_lifecycle import apply_update_run_metadata
 
     hass.config.config_dir = str(tmp_path)
-    entry = await _setup_p6a_tent(hass, name="Edge Tent", with_camera=True)
-    status_eid = _status_eid(hass, entry.entry_id)
-    coord = entry.runtime_data.coordinator
+    entry = await _setup_p6a_tent(hass, name="Backfill Edge Tent", with_camera=True)
 
-    # 1) journal.py parsing & Recorder exception branches
+    # journal.py parsing & Recorder exception branches
     aware_dt = datetime(2026, 6, 10, 12, 0, tzinfo=UTC)
     assert parse_journal_timestamp(aware_dt) == aware_dt
     assert _parse_numeric_state(True) is None
@@ -1281,7 +1321,74 @@ async def test_p6a_edge_cases_and_error_paths(
         assert (t_c, rh_p, vpd_k) == (22.0, 22.0, 22.0)
         assert full_hist_rec.async_add_executor_job.await_count == 1
 
-    # 2) snapshots.py error / edge branches
+    # Hour-only LTS fills all 3 metrics and breaks before day loop
+    hour_rec = MagicMock()
+
+    async def _hour_only(fn: Any, *args: Any) -> dict[str, Any]:
+        fn_name = getattr(fn, "__name__", "")
+        if "significant_states" in fn_name:
+            return {}
+        return {sid: [{"start": aware_dt.timestamp(), "mean": 23.0}] for sid in args[3]}
+
+    hour_rec.async_add_executor_job = AsyncMock(side_effect=_hour_only)
+    with patch("homeassistant.components.recorder.get_instance", return_value=hour_rec):
+        assert await async_backfill_climate_context(hass, entry.entry_id, aware_dt) == (
+            23.0,
+            23.0,
+            23.0,
+        )
+        assert hour_rec.async_add_executor_job.await_count == 2
+
+    solo_arch = LastRunSummary(
+        finished_at=aware_dt,
+        total_days=50,
+        flower_days=30,
+        total_energy_kwh=40.0,
+        run_id="run-001",
+    )
+    solo_state = StoredGrowboxState(run_counter=2, run_history=[], last_run_summary=solo_arch)
+    is_act, rid, meta_res, new_gen = apply_update_run_metadata(
+        entry,
+        solo_state,
+        run_id="run-001",
+        genetics_type="invalid_value",
+        cultivar="Solo Haze",
+    )
+    assert is_act is False and rid == "run-001" and new_gen is None
+    assert meta_res.cultivar == "Solo Haze"
+
+    # Timestamp after last closed phase falls back to last phase segment
+    closed_hist = [
+        PhaseRecord(
+            phase="early_veg",
+            started_at=aware_dt - timedelta(days=10),
+            ended_at=aware_dt - timedelta(days=5),
+            duration_days=5,
+        )
+    ]
+    assert (
+        resolve_run_context_for_timestamp(
+            timestamp_utc=aware_dt,
+            run_started_at=aware_dt - timedelta(days=10),
+            phase_history=closed_hist,
+            fallback_phase="early_veg",
+            fallback_phase_started_at=aware_dt - timedelta(days=10),
+        )[1]
+        == "early_veg"
+    )
+
+
+async def test_archived_snapshot_deletion_timelapse_regen_and_zip_plan(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Cover snapshot error paths, archived auto-discovery deletion, timelapse regen, and ZIP dedup."""
+    hass.config.config_dir = str(tmp_path)
+    entry = await _setup_p6a_tent(hass, name="Edge Tent", with_camera=True)
+    status_eid = _status_eid(hass, entry.entry_id)
+    coord = entry.runtime_data.coordinator
+
+    # snapshots.py error / edge branches
     export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
     assert delete_snapshot_file_safe(export_dir, "") is False
     assert delete_snapshot_file_safe(export_dir, "other_dir/not_a_snapshot.jpg") is False
@@ -1409,66 +1516,18 @@ async def test_p6a_edge_cases_and_error_paths(
     assert plan3["snapshots/d/j.jpg"] == "photos/j.jpg"
     assert len(files3) == 4
 
-    # 5) Remaining branches: hour-only LTS fills all 3 metrics (breaks before day loop),
-    #    apply_update_run_metadata with last_run_summary-only state, resolve after closed phase,
-    #    and update_journal_entry with omitted text/category/same timestamp
-    hour_rec = MagicMock()
 
-    async def _hour_only(fn: Any, *args: Any) -> dict[str, Any]:
-        fn_name = getattr(fn, "__name__", "")
-        if "significant_states" in fn_name:
-            return {}
-        return {sid: [{"start": aware_dt.timestamp(), "mean": 23.0}] for sid in args[3]}
+async def test_journal_category_only_edit_breeder_markdown_and_light_cycle_genetics(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify category-only journal edits, breeder Markdown rows, and live genetics badge payload."""
+    from custom_components.kraut_control.frontend.widgets import build_light_cycle_response
 
-    hour_rec.async_add_executor_job = AsyncMock(side_effect=_hour_only)
-    with patch("homeassistant.components.recorder.get_instance", return_value=hour_rec):
-        assert await async_backfill_climate_context(hass, entry.entry_id, aware_dt) == (
-            23.0,
-            23.0,
-            23.0,
-        )
-        # 1 raw call + 1 hour call -> breaks before day call!
-        assert hour_rec.async_add_executor_job.await_count == 2
-
-    from custom_components.kraut_control.run_lifecycle import apply_update_run_metadata
-
-    solo_arch = LastRunSummary(
-        finished_at=aware_dt,
-        total_days=50,
-        flower_days=30,
-        total_energy_kwh=40.0,
-        run_id="run-001",
-    )
-    solo_state = StoredGrowboxState(run_counter=2, run_history=[], last_run_summary=solo_arch)
-    is_act, rid, meta_res, new_gen = apply_update_run_metadata(
-        entry,
-        solo_state,
-        run_id="run-001",
-        genetics_type="invalid_value",
-        cultivar="Solo Haze",
-    )
-    assert is_act is False and rid == "run-001" and new_gen is None
-    assert meta_res.cultivar == "Solo Haze"
-
-    # Timestamp after last closed phase falls back to last phase segment
-    closed_hist = [
-        PhaseRecord(
-            phase="early_veg",
-            started_at=aware_dt - timedelta(days=10),
-            ended_at=aware_dt - timedelta(days=5),
-            duration_days=5,
-        )
-    ]
-    assert (
-        resolve_run_context_for_timestamp(
-            timestamp_utc=aware_dt,
-            run_started_at=aware_dt - timedelta(days=10),
-            phase_history=closed_hist,
-            fallback_phase="early_veg",
-            fallback_phase_started_at=aware_dt - timedelta(days=10),
-        )[1]
-        == "early_veg"
-    )
+    hass.config.config_dir = str(tmp_path)
+    entry = await _setup_p6a_tent(hass, name="Edge Tent")
+    coord = entry.runtime_data.coordinator
+    aware_dt = datetime(2026, 6, 10, 12, 0, tzinfo=UTC)
 
     # Update journal entry keeping text & timestamp unchanged (category-only edit)
     live_entry, _ = await coord.async_add_journal_entry(text="Keep this text")
@@ -1506,9 +1565,7 @@ async def test_p6a_edge_cases_and_error_paths(
     )
     assert "| Breeder | Sensi Seeds |" in md_breeder
 
-    # P6b (W-57): Light Cycle widget payload exposes live genetics_type for badge rendering
-    from custom_components.kraut_control.frontend.widgets import build_light_cycle_response
-
+    # Light Cycle widget payload exposes live genetics_type for badge rendering
     lc_before = build_light_cycle_response(hass, growbox="Edge Tent", language="de")
     assert lc_before["found"] is True
     assert lc_before["genetics_type"] == "photoperiod"
@@ -1516,5 +1573,6 @@ async def test_p6a_edge_cases_and_error_paths(
 
     await coord.async_update_run_metadata(genetics_type="autoflower")
     lc_after = build_light_cycle_response(hass, growbox="Edge Tent", language="en")
+    assert lc_after["found"] is True
     assert lc_after["genetics_type"] == "autoflower"
     assert lc_after["labels"]["genetics_autoflower"] == "Autoflower"

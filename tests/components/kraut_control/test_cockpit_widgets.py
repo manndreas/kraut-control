@@ -1016,10 +1016,10 @@ async def test_widget_formatting_and_lung_room_exclusion_edge_cases(hass: HomeAs
     assert lc_power["labels"]["lamp_label"] == "Lampe"
 
 
-async def test_p4_capability_honest_formatting_composite_kwl_and_extend_pause(
+async def test_capability_honest_actuator_formatting(
     hass: HomeAssistant,
 ) -> None:
-    """Verify W-14 capability-honest formatting, W-18 composite KWL, and W-20 extend=True."""
+    """Verify capability-honest actuator formatting across binary, humidity, climate, valve, cover, and light adapters."""
     from homeassistant.components.cover import CoverEntityFeature
     from homeassistant.components.fan import FanEntityFeature
     from homeassistant.components.valve import ValveEntityFeature
@@ -1030,7 +1030,6 @@ async def test_p4_capability_honest_formatting_composite_kwl_and_extend_pause(
         FanActuatorAdapter,
         HumidifierActuatorAdapter,
         LightActuatorAdapter,
-        RoomVentilationAdapter,
         SwitchActuatorAdapter,
         ValveActuatorAdapter,
     )
@@ -1039,7 +1038,6 @@ async def test_p4_capability_honest_formatting_composite_kwl_and_extend_pause(
         _format_actual_state,
         _format_composite_vent_target,
         _format_target_state,
-        _read_vent_channel_pct,
         _serialize_device_row,
     )
     from custom_components.kraut_control.i18n import t_section
@@ -1280,7 +1278,24 @@ async def test_p4_capability_honest_formatting_composite_kwl_and_extend_pause(
     )
     assert _adapter_capability_kind(hass, light_bin) == "binary"
 
-    # 4. Composite Meltem KWL ventilation row (W-18)
+
+async def test_composite_kwl_ventilation_row_and_channel_helpers(hass: HomeAssistant) -> None:
+    """Verify composite Meltem KWL ventilation rows and channel percentage helper edge cases."""
+    from homeassistant.components.fan import FanEntityFeature
+
+    from custom_components.kraut_control.adapters import RoomVentilationAdapter
+    from custom_components.kraut_control.frontend.widgets import (
+        _adapter_capability_kind,
+        _read_vent_channel_pct,
+        _serialize_device_row,
+    )
+    from custom_components.kraut_control.i18n import t_section
+
+    labels_de = t_section("de", "actuators_card")
+    labels_en = t_section("en", "actuators_card")
+    now = dt_util.utcnow()
+
+    # Composite Meltem KWL ventilation row (W-18)
     hass.states.async_set(
         "fan.kwl_supply",
         "on",
@@ -1374,7 +1389,12 @@ async def test_p4_capability_honest_formatting_composite_kwl_and_extend_pause(
     assert _read_vent_channel_pct(hass, "fan.kwl_bin_off") == (False, 0.0)
     assert _read_vent_channel_pct(hass, "fan.does_not_exist") == (False, None)
 
-    # 5. W-20: Extend existing pause & manual hold on tent and shared Lung-Room actuators
+
+async def test_extend_pause_and_manual_hold_on_tent_and_shared_lung_room(
+    hass: HomeAssistant,
+) -> None:
+    """Verify extending existing pauses and manual holds on tent and shared Lung-Room actuators."""
+    # Extend existing pause & manual hold on tent and shared Lung-Room actuators
     entry = await _setup_widget_tent(hass, name="Extend Tent")
     sibling = await _setup_widget_tent(
         hass,
@@ -1447,7 +1467,7 @@ async def test_p4_capability_honest_formatting_composite_kwl_and_extend_pause(
     )
 
 
-async def test_p5_climate_targets_ws_and_dark_intervals(hass: HomeAssistant) -> None:
+async def test_climate_targets_ws_and_dark_intervals(hass: HomeAssistant) -> None:
     """Verify W-06 climate_targets WS endpoint, DST-safe dark intervals, and edge modes."""
     from datetime import UTC, datetime, time
     from zoneinfo import ZoneInfo

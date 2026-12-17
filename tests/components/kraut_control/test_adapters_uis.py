@@ -34,8 +34,10 @@ from custom_components.kraut_control.engine.models import (
 from ._helpers import register_recording_services
 
 
-async def test_uis_and_power_sensor_auto_discovery(hass: HomeAssistant) -> None:
-    """Verify EntityRegistry auto-discovery for UIS mode selects and smart-plug power sensors."""
+async def test_uis_mode_select_auto_discovery_single_and_multi_port_hub(
+    hass: HomeAssistant,
+) -> None:
+    """Verify EntityRegistry auto-discovery for single UIS devices, unloaded fallbacks, and multi-port hubs."""
     from homeassistant.components.sensor import SensorDeviceClass
     from homeassistant.helpers import device_registry as dr
     from homeassistant.helpers import entity_registry as er
@@ -44,10 +46,6 @@ async def test_uis_and_power_sensor_auto_discovery(hass: HomeAssistant) -> None:
     from custom_components.kraut_control.adapters import (
         discover_device_power_sensor,
         discover_uis_mode_select,
-    )
-    from custom_components.kraut_control.const import (
-        CONF_GROW_LIGHT,
-        CONF_GROW_LIGHT_POWER_SWITCH,
     )
 
     entry = MockConfigEntry(domain="ac_infinity", title="AC Infinity Mock")
@@ -188,7 +186,80 @@ async def test_uis_and_power_sensor_auto_discovery(hass: HomeAssistant) -> None:
     )
     assert discover_uis_mode_select(hass, "number.plain_fan_speed") is None
 
-    # 6) Smart-plug power sensor discovery (unique match via original_device_class & state fallback)
+
+async def test_power_sensor_auto_discovery_and_tent_adapter_uis_wiring(
+    hass: HomeAssistant,
+) -> None:
+    """Verify smart-plug power sensor auto-discovery, shared-strip flagging, and build_tent_adapters UIS wiring."""
+    from homeassistant.components.sensor import SensorDeviceClass
+    from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.adapters import discover_device_power_sensor
+    from custom_components.kraut_control.const import (
+        CONF_GROW_LIGHT,
+        CONF_GROW_LIGHT_POWER_SWITCH,
+    )
+
+    entry = MockConfigEntry(domain="ac_infinity", title="AC Infinity Mock")
+    entry.add_to_hass(hass)
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+
+    # Register UIS circulation fans & hub so build_tent_adapters wires them automatically
+    for key, obj_prefix, with_state in (
+        ("port_circ_1", "lower_fan", True),
+        ("port_circ_2", "upper_fan", False),
+    ):
+        dev = dev_reg.async_get_or_create(
+            config_entry_id=entry.entry_id,
+            identifiers={("ac_infinity", key)},
+            name=obj_prefix,
+        )
+        ent_reg.async_get_or_create(
+            "number",
+            "ac_infinity",
+            f"{key}_speed",
+            suggested_object_id=f"{obj_prefix}_on_power_level",
+            device_id=dev.id,
+        )
+        ent_reg.async_get_or_create(
+            "select",
+            "ac_infinity",
+            f"{key}_mode",
+            suggested_object_id=f"{obj_prefix}_mode",
+            device_id=dev.id,
+        )
+        if with_state:
+            hass.states.async_set(
+                f"select.{obj_prefix}_mode",
+                "On",
+                {"options": ["Off", "On", "Auto", "VPD", "Cycle", "Schedule"]},
+            )
+
+    dev_hub = dev_reg.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={("ac_infinity", "multi_hub")},
+        name="UIS Hub",
+    )
+    ent_reg.async_get_or_create(
+        "number",
+        "ac_infinity",
+        "hub_p1_speed",
+        suggested_object_id="hub_p1_on_power_level",
+        device_id=dev_hub.id,
+    )
+    ent_reg.async_get_or_create(
+        "select",
+        "ac_infinity",
+        "hub_p1_mode",
+        suggested_object_id="hub_p1_mode",
+        device_id=dev_hub.id,
+    )
+    hass.states.async_set("select.hub_p1_mode", "On", {"options": ["Off", "On", "Auto", "VPD"]})
+
+    # Smart-plug power sensor discovery (unique match via original_device_class & state fallback)
     dev_plug_relay = dev_reg.async_get_or_create(
         config_entry_id=entry.entry_id,
         identifiers={("shelly", "plug_light")},

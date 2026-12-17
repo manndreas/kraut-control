@@ -47,10 +47,10 @@ from custom_components.kraut_control.engine.models import (
 from ._helpers import register_recording_services
 
 
-async def test_quantized_and_binary_adapter_convergence_and_climate_dry_safety(
+async def test_quantized_and_binary_adapter_convergence(
     hass: HomeAssistant,
 ) -> None:
-    """Verify quantized/binary adapters coalesce without 30s write loops and DRY skips RH°C."""
+    """Verify quantized/binary fan, light, number, select, UIS, and room-vent adapters coalesce."""
     calls = register_recording_services(
         hass,
         {
@@ -58,7 +58,6 @@ async def test_quantized_and_binary_adapter_convergence_and_climate_dry_safety(
             "light": ("turn_on", "turn_off"),
             "number": ("set_value",),
             "select": ("select_option",),
-            "climate": ("set_hvac_mode", "set_temperature"),
         },
     )
     now = datetime(2026, 12, 9, 21, 0, tzinfo=UTC)
@@ -232,7 +231,66 @@ async def test_quantized_and_binary_adapter_convergence_and_climate_dry_safety(
         )
     ).coalesced is True
 
-    # 7) ClimateActuatorAdapter: DEHUMIDIFIER never passes RH% to set_temperature,
+    hass.states.async_set("number.uis_conv", "0", {"min": 0, "max": 10})
+    hass.states.async_set("select.uis_conv_mode", "Off")
+    assert (
+        await uis_conv.async_apply(
+            ActuatorCommand("uis_conv", ActuatorRole.EXHAUST_FAN, False),
+            now_utc=now,
+        )
+    ).coalesced is True
+    hass.states.async_set("number.uis_conv", "bad")
+    assert (
+        uis_conv._is_already_converged(ActuatorCommand("uis_conv", ActuatorRole.EXHAUST_FAN, False))
+        is False
+    )
+    hass.states.async_set("number.uis_conv", "nan")
+    assert (
+        uis_conv._is_already_converged(ActuatorCommand("uis_conv", ActuatorRole.EXHAUST_FAN, False))
+        is False
+    )
+    hass.states.async_set("number.ec_fan", "bad")
+    assert (
+        num_fan._is_already_converged(
+            ActuatorCommand("number.ec_fan", ActuatorRole.EXHAUST_FAN, True, level_pct=20.0)
+        )
+        is False
+    )
+    hass.states.async_set("number.ec_fan", "nan")
+    assert (
+        num_fan._is_already_converged(
+            ActuatorCommand("number.ec_fan", ActuatorRole.EXHAUST_FAN, True, level_pct=20.0)
+        )
+        is False
+    )
+    hass.states.async_set("light.dim_no_attr", "on", {"supported_color_modes": ["brightness"]})
+    dim_no_attr = LightActuatorAdapter(
+        hass,
+        actuator_id="light.dim_no_attr",
+        role=ActuatorRole.GROW_LIGHT,
+        entity_id="light.dim_no_attr",
+        write_guard=no_guard,
+    )
+    assert (
+        await dim_no_attr.async_apply(
+            ActuatorCommand("light.dim_no_attr", ActuatorRole.GROW_LIGHT, True, level_pct=50.0),
+            now_utc=now,
+        )
+    ).dispatched is True
+
+
+async def test_climate_mode_mismatch_dry_safety_and_shared_entity_ids(
+    hass: HomeAssistant,
+) -> None:
+    """Verify ClimateActuatorAdapter DRY safety, HEAT/COOL mismatch detection, and shared IDs."""
+    calls = register_recording_services(
+        hass,
+        {"climate": ("set_hvac_mode", "set_temperature")},
+    )
+    now = datetime(2026, 12, 9, 21, 0, tzinfo=UTC)
+    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
+
+    # ClimateActuatorAdapter: DEHUMIDIFIER never passes RH% to set_temperature,
     # and COOLER command detects when shared mini-split is currently in HEAT mode!
     before_len = len(calls)
     hass.states.async_set("climate.split", HVACMode.HEAT, {"temperature": 23.0})
@@ -295,58 +353,11 @@ async def test_quantized_and_binary_adapter_convergence_and_climate_dry_safety(
         )
     ).coalesced is True
 
-    hass.states.async_set("number.uis_conv", "0", {"min": 0, "max": 10})
-    hass.states.async_set("select.uis_conv_mode", "Off")
-    assert (
-        await uis_conv.async_apply(
-            ActuatorCommand("uis_conv", ActuatorRole.EXHAUST_FAN, False),
-            now_utc=now,
-        )
-    ).coalesced is True
-    hass.states.async_set("number.uis_conv", "bad")
-    assert (
-        uis_conv._is_already_converged(ActuatorCommand("uis_conv", ActuatorRole.EXHAUST_FAN, False))
-        is False
-    )
-    hass.states.async_set("number.uis_conv", "nan")
-    assert (
-        uis_conv._is_already_converged(ActuatorCommand("uis_conv", ActuatorRole.EXHAUST_FAN, False))
-        is False
-    )
-    hass.states.async_set("number.ec_fan", "bad")
-    assert (
-        num_fan._is_already_converged(
-            ActuatorCommand("number.ec_fan", ActuatorRole.EXHAUST_FAN, True, level_pct=20.0)
-        )
-        is False
-    )
-    hass.states.async_set("number.ec_fan", "nan")
-    assert (
-        num_fan._is_already_converged(
-            ActuatorCommand("number.ec_fan", ActuatorRole.EXHAUST_FAN, True, level_pct=20.0)
-        )
-        is False
-    )
-    hass.states.async_set("light.dim_no_attr", "on", {"supported_color_modes": ["brightness"]})
-    dim_no_attr = LightActuatorAdapter(
-        hass,
-        actuator_id="light.dim_no_attr",
-        role=ActuatorRole.GROW_LIGHT,
-        entity_id="light.dim_no_attr",
-        write_guard=no_guard,
-    )
-    assert (
-        await dim_no_attr.async_apply(
-            ActuatorCommand("light.dim_no_attr", ActuatorRole.GROW_LIGHT, True, level_pct=50.0),
-            now_utc=now,
-        )
-    ).dispatched is True
 
-
-async def test_shared_climate_role_state_fahrenheit_units_convergence_and_composite_hardening(
+async def test_power_unit_normalization_shared_climate_roles_and_fahrenheit_units(
     hass: HomeAssistant,
 ) -> None:
-    """Verify kW/mW power scaling, role-aware Climate state, °F units, and adapter convergence."""
+    """Verify kW/mW power scaling, role-aware Climate state, and Fahrenheit unit conversions."""
     from homeassistant.const import UnitOfTemperature
     from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 
@@ -354,13 +365,7 @@ async def test_shared_climate_role_state_fahrenheit_units_convergence_and_compos
         hass,
         {
             "switch": ("turn_on", "turn_off"),
-            "fan": ("turn_on", "turn_off", "set_percentage", "set_preset_mode"),
-            "number": ("set_value",),
-            "select": ("select_option",),
-            "humidifier": ("turn_on", "turn_off", "set_humidity", "set_mode"),
             "climate": ("set_hvac_mode", "set_temperature"),
-            "valve": ("open_valve", "close_valve", "set_valve_position"),
-            "cover": ("open_cover", "close_cover", "set_cover_position"),
         },
     )
     now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
@@ -441,7 +446,23 @@ async def test_shared_climate_role_state_fahrenheit_units_convergence_and_compos
     finally:
         hass.config.units = orig_units
 
-    # 3) Humidifier min/max clamping & mode attribute convergence
+
+async def test_humidifier_cover_valve_and_nullable_number_convergence(
+    hass: HomeAssistant,
+) -> None:
+    """Verify humidifier clamping/modes, binary & positioned cover/valve, and nullable number bounds."""
+    calls = register_recording_services(
+        hass,
+        {
+            "humidifier": ("turn_on", "turn_off", "set_humidity", "set_mode"),
+            "valve": ("open_valve", "close_valve", "set_valve_position"),
+            "cover": ("open_cover", "close_cover", "set_cover_position"),
+        },
+    )
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
+
+    # Humidifier min/max clamping & mode attribute convergence
     hass.states.async_set(
         "humidifier.clamp",
         "on",
@@ -595,7 +616,23 @@ async def test_shared_climate_role_state_fahrenheit_units_convergence_and_compos
     )
     assert num_null.read_snapshot(now_utc=now).level_pct == pytest.approx(50.0)
 
-    # 5) AcInfinityUisAdapter lowercase option resolution & RoomVentilationAdapter hardening
+
+async def test_uis_lowercase_options_and_room_ventilation_hardening(
+    hass: HomeAssistant,
+) -> None:
+    """Verify AcInfinityUisAdapter lowercase option resolution and RoomVentilationAdapter hardening."""
+    calls = register_recording_services(
+        hass,
+        {
+            "fan": ("turn_on", "turn_off", "set_percentage", "set_preset_mode"),
+            "number": ("set_value",),
+            "select": ("select_option",),
+        },
+    )
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
+
+    # AcInfinityUisAdapter lowercase option resolution & RoomVentilationAdapter hardening
     hass.states.async_set("number.uis_lc", "0", {"min": 0, "max": 10})
     hass.states.async_set("select.uis_lc_mode", "off", {"options": ["off", "on", "auto"]})
     uis_lc = AcInfinityUisAdapter(

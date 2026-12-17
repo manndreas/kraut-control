@@ -240,13 +240,12 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
     assert tent2 is not None
 
 
-async def test_drying_safe_run_lifecycle_and_export_run_data_service(
+async def test_drying_safe_run_lifecycle_and_standby_auto_resume(
     hass: HomeAssistant,
     tmp_path: Any,
 ) -> None:
-    """Verify drying-safe archiving, standby auto-resume, phase history, and export_run_data."""
+    """Verify drying-safe archiving, phase history, drying enrichment, and standby auto-resume."""
     from pathlib import Path
-    from unittest.mock import patch
 
     hass.config.config_dir = str(tmp_path)
     tent = await create_tent(hass, "Export Tent")
@@ -327,6 +326,8 @@ async def test_drying_safe_run_lifecycle_and_export_run_data_service(
         },
         blocking=True,
     )
+    archived = coord.stored_state.last_run_summary
+    assert archived is not None
     assert coord.stored_state.operating_mode.value == "standby"
     enriched = coord.stored_state.last_run_summary
     assert enriched is not None
@@ -369,6 +370,73 @@ async def test_drying_safe_run_lifecycle_and_export_run_data_service(
         blocking=True,
     )
     assert coord.stored_state.operating_mode.value == "advisor"
+
+
+async def test_export_run_data_recorder_lts_formats_and_edge_cases(
+    hass: HomeAssistant,
+    tmp_path: Any,
+) -> None:
+    """Verify export_run_data across Recorder LTS, JSON/Markdown saves, subentries, and fallbacks."""
+    from pathlib import Path
+    from unittest.mock import patch
+
+    hass.config.config_dir = str(tmp_path)
+    tent = await create_tent(hass, "Export Tent")
+    coord = tent.runtime_data.coordinator
+    now = datetime.now(tz=UTC)
+
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_START_NEW_RUN,
+        {
+            ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
+            "initial_phase": "early_flower",
+            "run_name": "Amnesia Haze #1",
+            "phase_day": 14,
+        },
+        blocking=True,
+    )
+    coord.stored_state.counters = coord.stored_state.counters.__class__(
+        run_started_at=now - timedelta(days=88),
+        phase_started_at=now - timedelta(days=20),
+        energy_kwh_current_run=145.0,
+        last_tick_utc=now - timedelta(seconds=30),
+        stability_score_ema=96.4,
+    )
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_FINISH_RUN,
+        {
+            ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
+            "next_phase": "drying",
+            "notes": "Dense resinous colas",
+            "save_export": False,
+        },
+        blocking=True,
+    )
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_FINISH_RUN,
+        {
+            ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
+            "next_phase": "curing",
+            "notes": "Jarred at 61% RH",
+            "save_export": False,
+        },
+        blocking=True,
+    )
+    archived = coord.stored_state.last_run_summary
+    assert archived is not None
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_START_NEW_RUN,
+        {
+            ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
+            "initial_phase": "early_veg",
+            "run_name": "Advisor Test Run",
+        },
+        blocking=True,
+    )
 
     async def _call_export(data: dict[str, Any]) -> dict[str, Any]:
         resp: Any = await hass.services.async_call(
@@ -641,18 +709,15 @@ def _install_blueprint_for_test(config_dir: str, bp_rel: str) -> dict[str, Any]:
     return bp_raw
 
 
-async def test_device_fault_detection_and_critical_safety_alerts_blueprint(
+async def _setup_blueprint_alert_tent(
     hass: HomeAssistant,
     freezer: Any,
     tmp_path: Any,
     monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Verify device_fault branches, lung-room mold targeting, and end-to-end blueprint alerts."""
+) -> tuple[Any, Any, Any, Any, list[dict[str, Any]], list[dict[str, Any]], str]:
+    """Install critical_safety_alerts blueprint, create tent + Lung Room, and wire automation."""
     from homeassistant.components.blueprint.schemas import BLUEPRINT_SCHEMA
     from homeassistant.components.fan import FanEntityFeature
-    from homeassistant.const import STATE_UNAVAILABLE
-    from homeassistant.helpers.condition import async_from_config as async_cond_from_config
-    from homeassistant.helpers.trigger import async_validate_trigger_config
     from homeassistant.setup import async_setup_component
     from homeassistant.util import dt as dt_util
     from pytest_homeassistant.common import MockConfigEntry
@@ -670,7 +735,6 @@ async def test_device_fault_detection_and_critical_safety_alerts_blueprint(
     monkeypatch.setattr(hass.config, "config_dir", str(tmp_path))
     freezer.move_to(datetime(2026, 6, 15, 9, 0, tzinfo=dt_util.get_default_time_zone()))
 
-    # 1) Validate blueprint YAML schema directly against Home Assistant's BLUEPRINT_SCHEMA
     bp_rel = "kraut_control/critical_safety_alerts.yaml"
     bp_raw = await hass.async_add_executor_job(
         _install_blueprint_for_test,
@@ -762,7 +826,74 @@ async def test_device_fault_detection_and_critical_safety_alerts_blueprint(
     await hass.async_block_till_done()
 
     coord = entry.runtime_data.coordinator
-    fault_eid = "binary_sensor.blueprint_tent_device_or_sensor_fault"
+    dev_reg = dr.async_get(hass)
+    tent_dev = dev_reg.async_get_device_by_identifier((DOMAIN, entry.entry_id), entry.entry_id)
+    assert tent_dev is not None
+    lung_sub = coord.lung_room_subentry
+    assert lung_sub is not None
+    room_dev = dev_reg.async_get_device_by_identifier(
+        (DOMAIN, f"{entry.entry_id}_{lung_sub.subentry_id}"),
+        entry.entry_id,
+    )
+    assert room_dev is not None
+
+    assert await async_setup_component(
+        hass,
+        "automation",
+        {
+            "automation": [
+                {
+                    "alias": "KrautControl Critical Alerts Test",
+                    "use_blueprint": {
+                        "path": bp_rel,
+                        "input": {
+                            "monitored_devices": [tent_dev.id, room_dev.id],
+                            "notify_entities": ["notify.grower_phone"],
+                            "create_persistent_notification": True,
+                            "include_device_fault": True,
+                            "fault_for": "00:00:00",
+                            "include_mold_risk": True,
+                            "mold_for": "00:00:00",
+                            "include_irrigation_lockout": True,
+                        },
+                    },
+                }
+            ]
+        },
+    )
+    await hass.async_block_till_done()
+    return (
+        entry,
+        coord,
+        tent_dev,
+        room_dev,
+        persistent_calls,
+        notify_calls,
+        "binary_sensor.blueprint_tent_device_or_sensor_fault",
+    )
+
+
+async def test_device_fault_and_condensation_blueprint_alerts(
+    hass: HomeAssistant,
+    freezer: Any,
+    tmp_path: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify startup grace suppression, lung-room condensation triggers, and blueprint outage alerts."""
+    from homeassistant.components.fan import FanEntityFeature
+    from homeassistant.const import STATE_UNAVAILABLE
+    from homeassistant.helpers.condition import async_from_config as async_cond_from_config
+    from homeassistant.helpers.trigger import async_validate_trigger_config
+
+    (
+        entry,
+        coord,
+        tent_dev,
+        room_dev,
+        persistent_calls,
+        notify_calls,
+        fault_eid,
+    ) = await _setup_blueprint_alert_tent(hass, freezer, tmp_path, monkeypatch)
 
     # During startup grace window, even unavailable sensors do NOT trip device_fault!
     hass.states.async_set("sensor.bp_t", STATE_UNAVAILABLE)
@@ -775,18 +906,6 @@ async def test_device_fault_detection_and_critical_safety_alerts_blueprint(
     entry.runtime_data.startup_grace._started_monotonic = -1000.0
     await coord.async_refresh()
     assert hass.states.get(fault_eid).state == "off"  # type: ignore[union-attr]
-
-    # Resolve devices for Blueprint Tent and Blueprint Room
-    dev_reg = dr.async_get(hass)
-    tent_dev = dev_reg.async_get_device_by_identifier((DOMAIN, entry.entry_id), entry.entry_id)
-    assert tent_dev is not None
-    lung_sub = coord.lung_room_subentry
-    assert lung_sub is not None
-    room_dev = dev_reg.async_get_device_by_identifier(
-        (DOMAIN, f"{entry.entry_id}_{lung_sub.subentry_id}"),
-        entry.entry_id,
-    )
-    assert room_dev is not None
 
     # Validate condensation_risk trigger & condition also target Lung-Room devices
     lung_trigs = await async_validate_trigger_config(
@@ -825,33 +944,6 @@ async def test_device_fault_detection_and_critical_safety_alerts_blueprint(
     assert fault_cond(hass) is False
     assert room_mold_cond(hass) is False
 
-    # Set up real Home Assistant automation using our blueprint!
-    assert await async_setup_component(
-        hass,
-        "automation",
-        {
-            "automation": [
-                {
-                    "alias": "KrautControl Critical Alerts Test",
-                    "use_blueprint": {
-                        "path": bp_rel,
-                        "input": {
-                            "monitored_devices": [tent_dev.id, room_dev.id],
-                            "notify_entities": ["notify.grower_phone"],
-                            "create_persistent_notification": True,
-                            "include_device_fault": True,
-                            "fault_for": "00:00:00",
-                            "include_mold_risk": True,
-                            "mold_for": "00:00:00",
-                            "include_irrigation_lockout": True,
-                        },
-                    },
-                }
-            ]
-        },
-    )
-    await hass.async_block_till_done()
-
     # A) Actuator outage fires device_fault trigger & sends blueprint notification!
     hass.states.async_set("fan.bp_exhaust", STATE_UNAVAILABLE)
     await coord.async_refresh()
@@ -885,7 +977,27 @@ async def test_device_fault_detection_and_critical_safety_alerts_blueprint(
     assert room_mold_cond(hass) is True
     assert any("Condensation / mold risk" in c["title"] for c in persistent_calls)
     assert any("mold" in c["title"].lower() for c in notify_calls)
-    hass.states.async_set("sensor.bp_rh", "50.0")
+
+
+async def test_device_fault_branches_and_dark_period_light_leak_alert(
+    hass: HomeAssistant,
+    freezer: Any,
+    tmp_path: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify remaining device_fault branches (degraded, empty_tank, stuck_on) and dark light-leak alerts."""
+    from homeassistant.const import STATE_UNAVAILABLE
+
+    (
+        entry,
+        coord,
+        _tent_dev,
+        _room_dev,
+        persistent_calls,
+        notify_calls,
+        fault_eid,
+    ) = await _setup_blueprint_alert_tent(hass, freezer, tmp_path, monkeypatch)
+    entry.runtime_data.startup_grace._started_monotonic = -1000.0
     await coord.async_refresh()
 
     # C) Cover remaining device_fault branches: sensor_degraded, lung room sensor/actuator,
