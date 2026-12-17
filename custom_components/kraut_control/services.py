@@ -32,6 +32,8 @@ from .ai_advisor import (
 from .const import (
     AI_SECTION_CAMERA,
     AI_SECTION_ENERGY,
+    AI_SECTION_IRRIGATION,
+    AI_SECTION_LUNG_ROOM,
     AI_SECTION_STATISTICS,
     AI_UPLOAD_MAX_PHOTOS,
     AI_UPLOAD_MEDIA_SOURCE_PREFIX,
@@ -617,8 +619,8 @@ async def _async_build_ai_statistics_markdown(
         include_statistics=True,
         include_timelapse=False,
     )
-    # Keep section opt-outs airtight: hardware, journal, snapshots, notes & energy
-    # are only sent when explicitly enabled via their dedicated AI sections.
+    # Keep section opt-outs airtight: hardware, journal, snapshots, notes, energy,
+    # lung room, and irrigation are only sent when explicitly enabled via their sections.
     gb_payload.pop("setup_advisor", None)
     for run_item in gb_payload.get("runs") or ():
         if isinstance(run_item, dict):
@@ -626,10 +628,21 @@ async def _async_build_ai_statistics_markdown(
             run_item.pop("snapshots", None)
             run_item.pop("timelapse_path", None)
             run_item.pop("notes", None)
+            stats = run_item.get("statistics")
             if AI_SECTION_ENERGY not in selected:
                 run_item.pop("total_energy_kwh", None)
                 run_item.pop("estimated_cost", None)
                 run_item.pop("drying_energy_kwh", None)
+                run_item.pop("yield_grams_per_kwh", None)
+                if isinstance(stats, dict):
+                    stats.pop("run_energy", None)
+            if isinstance(stats, dict):
+                if AI_SECTION_LUNG_ROOM not in selected:
+                    stats.pop("lung_room_temperature", None)
+                    stats.pop("lung_room_humidity", None)
+                if AI_SECTION_IRRIGATION not in selected:
+                    for key in [k for k in stats if k.startswith("soil_moisture_")]:
+                        stats.pop(key, None)
     return format_export_markdown([gb_payload])
 
 
@@ -647,8 +660,11 @@ def _resolve_ai_attachments(
         if isinstance(cam_raw, str) and cam_raw.strip().startswith("camera.")
         else None
     )
-    is_lights_on = coord.is_currently_lights_on() and bool(
-        coord.data is not None and coord.data.result.is_lights_on
+    is_lights_on = (
+        coord.stored_state.operating_mode is not OperatingMode.STANDBY
+        and not coord.stored_state.counters.thermal_shutoff_latched
+        and coord.is_currently_lights_on()
+        and bool(coord.data is not None and coord.data.result.is_lights_on)
     )
     if not is_lights_on and any(
         att["media_content_id"].lower().startswith("media-source://camera/")

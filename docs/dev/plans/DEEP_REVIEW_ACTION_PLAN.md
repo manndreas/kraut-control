@@ -106,7 +106,7 @@ Für den Slice entsteht eine kompakte, durchnummerierte Finding-Liste (`R<n>-01`
 | **R6** | 2 | HA Entity-Plattformen (7 Plattformen) & Recorder-Hygiene | ~2.500 | Mittel | Erledigt | 9/9 umgesetzt (`R6-01`–`R6-09`) |
 | **R7** | 2 | Services, Trigger/Conditions, Blueprints, Repairs, Logbook & Diagnostics | ~3.820 | Mittel | Erledigt | 9/9 umgesetzt (`R7-01`–`R7-09`; schließt `R7`-Teil von `XB-03`; **Meilenstein 2 erreicht**) |
 | **R8** | 3 | Run-Lifecycle, Grow-Journal, Kamera/Media & ZIP-Export (inkl. Security) | ~3.830 | Mittel–Hoch | Erledigt | 10/10 umgesetzt (`R8-01`–`R8-10`) |
-| **R9** | 3 | AI Grow Check (`ai_advisor`), Setup-Advisor & Field-Guide-Backend | ~2.310 | Mittel | Offen | — |
+| **R9** | 3 | AI Grow Check (`ai_advisor`), Setup-Advisor & Field-Guide-Backend | ~2.310 | Mittel | Erledigt | 8/8 umgesetzt (`R9-01`–`R9-08`) |
 | **R10** | 3 | Python-Dashboard-Generator, Cockpit-Widgets, WS-API, `schemas` & `subscriptions` | ~6.485 | Mittel–Hoch | Offen | — |
 | **R11** | 4 | Frontend-Core (TS/Lit), Code-Splitting, `WsSubscriptionController`, Nav, Status & Export | ~4.750 (1) | Mittel | Offen | — |
 | **R12** | 4 | Cockpit-Widgets (TS/Lit): Actuators, Climate-Chart & 24h-Light-Cycle | ~5.000 | Mittel | Offen | — |

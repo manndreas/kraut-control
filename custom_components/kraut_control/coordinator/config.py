@@ -316,7 +316,9 @@ def build_effective_targets(
     return resolve_effective_targets(
         phase_or_profile,
         genetics=genetics,
-        autoflower_hours_on=float(opts.get(CONF_AUTOFLOWER_HOURS_ON, DEFAULT_AUTOFLOWER_HOURS_ON)),
+        autoflower_hours_on=_safe_float(
+            opts.get(CONF_AUTOFLOWER_HOURS_ON), DEFAULT_AUTOFLOWER_HOURS_ON
+        ),
         hours_on_override=hours_override,
         carbon_filter_installed=bool(
             data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)

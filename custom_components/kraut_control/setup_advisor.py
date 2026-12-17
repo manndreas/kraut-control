@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
 from homeassistant.components.fan import FanEntityFeature
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
-from homeassistant.const import CONF_NAME
+from homeassistant.const import CONF_NAME, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 
 from .adapters import discover_device_power_sensor, discover_uis_mode_select
 from .const import (
@@ -29,6 +31,7 @@ from .const import (
     CONF_HUMIDIFIER,
     CONF_HUMIDIFIER_POWER_SENSOR,
     CONF_IR_LEAF_TEMP_SENSOR,
+    CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
     CONF_LEAK_SENSOR,
     CONF_OUTDOOR_WEATHER_ENTITY,
@@ -36,8 +39,10 @@ from .const import (
     CONF_POWER_SENSOR,
     CONF_PPFD_SENSOR,
     CONF_PROPAGATION_DOME_USED,
+    CONF_PUMP_POWER_SENSOR,
     CONF_ROOM_CLIMATE,
     CONF_ROOM_DEHUMIDIFIER,
+    CONF_ROOM_EXTRACT_FAN,
     CONF_ROOM_HUMIDIFIER,
     CONF_ROOM_VENTILATION_ENTITY,
     CONF_SHADING_COVERS,
@@ -224,7 +229,7 @@ class SetupAdvisorReport:
     @property
     def warmup_complete(self) -> bool:
         """Return True once enough tending-free runtime has accumulated for climate advice."""
-        return self.observed_hours >= self.warmup_hours
+        return self.observed_hours > 0.0 and self.observed_hours >= self.warmup_hours
 
     def to_dict(self, *, lang: str = "en") -> dict[str, Any]:
         """Serialize full report for JSON grow-run exports."""
@@ -250,34 +255,70 @@ def _opt_str(val: Any) -> str | None:
     return None
 
 
+def _safe_nonneg(val: float) -> float:
+    return max(0.0, float(val)) if math.isfinite(val) else 0.0
+
+
+def _bounded_pct(hours: float, observed: float) -> float:
+    if not (math.isfinite(hours) and math.isfinite(observed) and observed > 0.0):
+        return 0.0
+    return min(100.0, max(0.0, round((hours / observed) * 100.0, 1)))
+
+
+def _registry_capability(hass: HomeAssistant, entity_id: str, key: str) -> Any:
+    reg_entry = er.async_get(hass).async_get(entity_id)
+    if reg_entry is not None and isinstance(reg_entry.capabilities, Mapping):
+        return reg_entry.capabilities.get(key)
+    return None
+
+
 def _number_control_tier(hass: HomeAssistant, entity_id: str) -> str:
     state = hass.states.get(entity_id)
-    if state is not None:
+    if state is not None and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
         try:
             n_min = float(state.attributes.get("min", 0.0))
             n_max = float(state.attributes.get("max", 100.0))
             n_step = float(state.attributes.get("step", 1.0))
         except TypeError, ValueError:
             return TIER_VARIABLE
-        if n_step >= 1.0 and 0.0 < (n_max - n_min) / n_step <= 12.0:
+        if (
+            math.isfinite(n_min)
+            and math.isfinite(n_max)
+            and math.isfinite(n_step)
+            and n_step >= 1.0
+            and 0.0 < (n_max - n_min) / n_step <= 12.0
+        ):
             return TIER_STEPPED
     return TIER_VARIABLE
 
 
 def _light_control_tier(hass: HomeAssistant, entity_id: str) -> str:
+    raw_modes: Any = None
     state = hass.states.get(entity_id)
-    if state is not None:
+    if state is not None and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
         raw_modes = state.attributes.get("supported_color_modes")
-        if isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes:
-            if not any(m not in ("onoff", "unknown") for m in raw_modes):
-                return TIER_ON_OFF
+    if not (isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes):
+        raw_modes = _registry_capability(hass, entity_id, "supported_color_modes")
+    if isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes:
+        if not any(m not in ("onoff", "unknown") for m in raw_modes):
+            return TIER_ON_OFF
     return TIER_VARIABLE
 
 
 def _fan_control_tier(hass: HomeAssistant, entity_id: str) -> str:
+    raw_feats: Any = None
     state = hass.states.get(entity_id)
-    if state is not None and "supported_features" in state.attributes:
-        feats = int(state.attributes["supported_features"])
+    if state is not None and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        raw_feats = state.attributes.get("supported_features")
+    if raw_feats is None:
+        reg_entry = er.async_get(hass).async_get(entity_id)
+        if reg_entry is not None:
+            raw_feats = reg_entry.supported_features
+    if raw_feats is not None and not isinstance(raw_feats, bool):
+        try:
+            feats = int(raw_feats)
+        except TypeError, ValueError:
+            return TIER_VARIABLE
         if feats & FanEntityFeature.SET_SPEED:
             return TIER_VARIABLE
         if feats & FanEntityFeature.PRESET_MODE:
@@ -315,13 +356,15 @@ def _subentries_of(entry: ConfigEntry[Any], sub_type: str) -> list[ConfigSubentr
 
 
 def _climate_supports_mode(hass: HomeAssistant, entity_id: str | None, mode: str) -> bool:
-    """Return True if ``climate.*`` entity supports ``mode`` (or modes are unavailable)."""
+    """Return True if ``climate.*`` entity supports ``mode`` (cold-boot-safe via registry)."""
     if not entity_id:
         return False
+    raw_modes: Any = None
     state = hass.states.get(entity_id)
-    if state is None:
-        return True
-    raw_modes = state.attributes.get("hvac_modes")
+    if state is not None and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        raw_modes = state.attributes.get("hvac_modes")
+    if not (isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes):
+        raw_modes = _registry_capability(hass, entity_id, "hvac_modes")
     if not isinstance(raw_modes, (list, tuple, set, frozenset)) or not raw_modes:
         return True
     normalized = {str(m).strip().lower() for m in raw_modes}
@@ -402,6 +445,7 @@ def _build_safety_sensor_details(
     opts: Mapping[str, Any],
     *,
     tent_power_candidates: list[str],
+    irr_subs: Sequence[ConfigSubentry] = (),
 ) -> tuple[DetailSpec, ...]:
     sec_details: list[DetailSpec] = []
     for opt_key, spec_key in (
@@ -416,6 +460,7 @@ def _build_safety_sensor_details(
         or _opt_str(data.get(CONF_EXHAUST_POWER_SENSOR))
         or _opt_str(opts.get(CONF_HUMIDIFIER_POWER_SENSOR))
         or _opt_str(opts.get(CONF_DEHUMIDIFIER_POWER_SENSOR))
+        or any(_opt_str(sub.data.get(CONF_PUMP_POWER_SENSOR)) for sub in irr_subs)
         or any(discover_device_power_sensor(hass, eid) is not None for eid in tent_power_candidates)
     ):
         sec_details.append(DetailSpec("power_kwh"))
@@ -504,6 +549,8 @@ def build_capability_matrix(
         light_details.append(DetailSpec("zero_watt_relay"))
     if _opt_str(opts.get(CONF_PPFD_SENSOR)):
         light_details.append(DetailSpec("ppfd_sensor"))
+    if light_eid is not None and discover_uis_mode_select(hass, light_eid) is not None:
+        light_details.append(DetailSpec("controller_guard"))
 
     # 2. Exhaust
     exh_eid = _opt_str(data.get(CONF_EXHAUST_FAN))
@@ -567,18 +614,32 @@ def build_capability_matrix(
         lr_details: tuple[DetailSpec, ...] = ()
     else:
         vent_eid = _opt_str(lung_sub.data.get(CONF_ROOM_VENTILATION_ENTITY))
+        extract_eid = _opt_str(lung_sub.data.get(CONF_ROOM_EXTRACT_FAN))
+        raw_shades = lung_sub.data.get(CONF_SHADING_COVERS)
+        has_room_shades = isinstance(raw_shades, (list, tuple)) and any(
+            isinstance(c, str) and c.strip() for c in raw_shades
+        )
         lr_tier = _best_tier(
             [
                 TIER_PASSIVE,
                 _entity_control_tier(hass, vent_eid),
+                _entity_control_tier(hass, extract_eid),
                 _entity_control_tier(hass, room_dehum),
                 _entity_control_tier(hass, room_hum),
                 _entity_control_tier(hass, room_clim),
+                TIER_ON_OFF if has_room_shades else TIER_NONE,
             ]
         )
-        lr_details = (DetailSpec("kwl_linked" if vent_eid else "room_sensors_gm3"),)
+        lr_details = (
+            DetailSpec("kwl_linked" if (vent_eid or extract_eid) else "room_sensors_gm3"),
+        )
 
     # 10. Safety & Auxiliary Sensors
+    irr_actuators = [
+        act_id
+        for sub in irr_subs
+        if (act_id := _opt_str(sub.data.get(CONF_IRRIGATION_ACTUATOR))) is not None
+    ]
     tent_power_candidates = [
         eid
         for eid in (
@@ -590,11 +651,16 @@ def build_capability_matrix(
             tent_dehum,
             tent_heat,
             tent_cool,
+            *irr_actuators,
         )
         if eid is not None
     ]
     sec_details = _build_safety_sensor_details(
-        hass, data, opts, tent_power_candidates=tent_power_candidates
+        hass,
+        data,
+        opts,
+        tent_power_candidates=tent_power_candidates,
+        irr_subs=irr_subs,
     )
 
     raw_items = (
@@ -669,12 +735,14 @@ def _collect_climate_recommendations(
     unmet_demand: UnmetDemandCounters,
     active_phase: GrowthPhase,
     observed: float,
-) -> list[HardwareRecommendation]:
+) -> tuple[list[HardwareRecommendation], set[str]]:
     recs: list[HardwareRecommendation] = []
-    dehum_pct = round((unmet_demand.unmet_dehumidify_hours / observed) * 100.0, 1)
-    hum_pct = round((unmet_demand.unmet_humidify_hours / observed) * 100.0, 1)
-    heat_pct = round((unmet_demand.unmet_heating_hours / observed) * 100.0, 1)
-    cool_pct = round((unmet_demand.unmet_cooling_hours / observed) * 100.0, 1)
+    suppressed_room_ok: set[str] = set()
+    dehum_pct = _bounded_pct(unmet_demand.unmet_dehumidify_hours, observed)
+    hum_pct = _bounded_pct(unmet_demand.unmet_humidify_hours, observed)
+    heat_pct = _bounded_pct(unmet_demand.unmet_heating_hours, observed)
+    cool_pct = _bounded_pct(unmet_demand.unmet_cooling_hours, observed)
+    is_post_harvest = active_phase in (GrowthPhase.DRYING, GrowthPhase.CURING)
 
     if dehum_pct >= 10.0 and cap_by_key["dehumidification"].tier == TIER_NONE:
         recs.append(
@@ -710,7 +778,9 @@ def _collect_climate_recommendations(
             )
         )
     if cool_pct >= 8.0:
-        if cap_by_key["light"].tier == TIER_ON_OFF:
+        suppressed_room_ok.add("cooling")
+        suppressed_room_ok.add("lung_room")
+        if not is_post_harvest and cap_by_key["light"].tier == TIER_ON_OFF:
             recs.append(
                 HardwareRecommendation(
                     code="upgrade_dimmable_light",
@@ -737,9 +807,11 @@ def _collect_climate_recommendations(
                     observed_hours=observed,
                 )
             )
+    if max(dehum_pct, hum_pct, heat_pct) >= 10.0:
+        suppressed_room_ok.add("lung_room")
     if cap_by_key["lung_room"].tier == TIER_NONE and max(dehum_pct, hum_pct, cool_pct) >= 10.0:
         recs.append(HardwareRecommendation(code="add_lung_room_sensors", priority="P3"))
-    return recs
+    return recs, suppressed_room_ok
 
 
 def evaluate_setup_advisor(
@@ -755,6 +827,7 @@ def evaluate_setup_advisor(
     capabilities = build_capability_matrix(hass, entry, active_phase=active_phase)
     cap_by_key = {c.key: c for c in capabilities}
     recs: list[HardwareRecommendation] = []
+    suppressed_room_ok: set[str] = set()
 
     # 1) Immediate P0 safety check (never waits for 72 h climate warmup)
     if cap_by_key["irrigation"].tier != TIER_NONE and not _opt_str(
@@ -762,17 +835,18 @@ def evaluate_setup_advisor(
     ):
         recs.append(HardwareRecommendation(code="add_leak_sensor", priority="P0"))
 
-    observed = max(0.0, unmet_demand.observed_hours)
-    if observed >= warmup_hours and observed > 0.0:
-        recs.extend(
-            _collect_climate_recommendations(
-                entry,
-                cap_by_key,
-                unmet_demand=unmet_demand,
-                active_phase=active_phase,
-                observed=observed,
-            )
+    observed = _safe_nonneg(unmet_demand.observed_hours)
+    safe_warmup = _safe_nonneg(warmup_hours)
+    warmup_complete = observed > 0.0 and observed >= safe_warmup
+    if warmup_complete:
+        climate_recs, suppressed_room_ok = _collect_climate_recommendations(
+            entry,
+            cap_by_key,
+            unmet_demand=unmet_demand,
+            active_phase=active_phase,
+            observed=observed,
         )
+        recs.extend(climate_recs)
 
     rec_by_subsystem: dict[str, HardwareRecommendation] = {}
     for rec in recs:
@@ -780,7 +854,6 @@ def evaluate_setup_advisor(
         if target_sub and target_sub not in rec_by_subsystem:
             rec_by_subsystem[target_sub] = rec
 
-    warmup_complete = observed >= warmup_hours
     annotated_caps: list[CapabilityItem] = []
     for cap in capabilities:
         linked_rec = rec_by_subsystem.get(cap.key)
@@ -795,6 +868,7 @@ def evaluate_setup_advisor(
             warmup_complete
             and cap.tier == TIER_NONE
             and cap.importance in (IMPORTANCE_SITUATIONAL, IMPORTANCE_HIGH)
+            and cap.key not in suppressed_room_ok
         ):
             row_status = ADVISOR_STATUS_ROOM_OK
         annotated_caps.append(
@@ -819,7 +893,7 @@ def evaluate_setup_advisor(
         capabilities=tuple(annotated_caps),
         recommendations=tuple(recs),
         observed_hours=observed,
-        warmup_hours=warmup_hours,
+        warmup_hours=safe_warmup,
         setup_stage=setup_stage,
         active_phase=active_phase.value,
         status_entity_id=status_entity_id,
@@ -840,7 +914,8 @@ def format_setup_advisor_markdown(
     for rep in reports:
         stage_label = t(lang, f"advisor.stages.{rep.setup_stage}")
         if len(reports) > 1:
-            lines.append(f"### {rep.growbox_name} — {stage_label}")
+            safe_name = " ".join(rep.growbox_name.splitlines()).strip()
+            lines.append(f"### {safe_name} — {stage_label}")
             lines.append("")
         else:
             lines.append(f"**{t(lang, 'advisor.ui.stage_label')}:** `{stage_label}`")

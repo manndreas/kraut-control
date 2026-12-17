@@ -1868,9 +1868,11 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
     orphan_zip = tmp_path / "cancelled_export.zip"
     orphan_zip.write_bytes(b"PK\x05\x06" + b"\x00" * 18)
     cancelled_fut: asyncio.Future[tuple[Path, int]] = hass.loop.create_future()
+    build_started = asyncio.Event()
 
     def _fake_exec(fn: Any, *args: Any) -> Any:
         if getattr(fn, "func", fn) is _write_export_zip_to_tempfile:
+            build_started.set()
             return cancelled_fut
         return hass.loop.run_in_executor(None, fn, *args)
 
@@ -1879,6 +1881,7 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
         task = hass.async_create_task(
             zip_view.get(_CaptureStreamRequest(hass), entry.entry_id, "run-001")  # type: ignore[arg-type]
         )
+        await build_started.wait()
         await asyncio.sleep(0)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):

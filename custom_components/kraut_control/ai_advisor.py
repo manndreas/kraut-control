@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import math
+import re
 from collections.abc import Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.const import CONF_NAME, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 
 from .const import (
@@ -48,15 +50,50 @@ from .engine.psychrometrics import evaluate_ventilation_feasibility
 from .i18n import t
 from .identifiers import friendly_entity_name
 from .setup_advisor import evaluate_setup_advisor
-from .telemetry import read_standalone_power_watts
+from .telemetry import read_numeric, read_standalone_power_watts, safe_float
 
 if TYPE_CHECKING:
     from .coordinator import KrautControlCoordinator
     from .models import KrautControlConfigEntry
+    from .store import RunJournalEntry
+
+_PROMPT_WRAPPER_TAG_RE = re.compile(
+    r"</?\s*(?:user_question|journal_notes)\b[^>]*>",
+    re.IGNORECASE,
+)
 
 
 def _opt_str(value: Any) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _sanitize_prompt_block(text: str) -> str:
+    """Neutralize prompt wrapper closing/opening tags while preserving normal `<` / `>` text."""
+    return _PROMPT_WRAPPER_TAG_RE.sub(
+        lambda match: match.group(0).replace("<", "[").replace(">", "]"),
+        text,
+    )
+
+
+def _sanitize_prompt_label(value: Any) -> str:
+    """Normalize a user-defined label to a single backtick-free line safe for AI prompts."""
+    single_line = " ".join(str(value).split()).replace("`", "'")
+    return _sanitize_prompt_block(single_line)
+
+
+def _active_run_journal_entries(coord: KrautControlCoordinator) -> list[RunJournalEntry]:
+    """Return journal entries for the active run, including archived cultivation notes in post-harvest."""
+    state = coord.stored_state
+    current_entries = list(state.current_run_journal)
+    if state.active_phase not in (GrowthPhase.DRYING, GrowthPhase.CURING):
+        return current_entries
+    latest = state.last_run_summary or (state.run_history[-1] if state.run_history else None)
+    if latest is None or latest.run_id != state.current_run_id or not latest.journal:
+        return current_entries
+    merged: dict[str, RunJournalEntry] = {item.entry_id: item for item in latest.journal}
+    for item in current_entries:
+        merged[item.entry_id] = item
+    return sorted(merged.values(), key=lambda item: (item.timestamp_utc, item.entry_id))
 
 
 def _days_since(start: datetime | None, now: datetime | None) -> int:
@@ -106,7 +143,7 @@ def available_ai_sections(entry: KrautControlConfigEntry) -> list[str]:
         sections.append(AI_SECTION_ENERGY)
     if has_tent_camera(entry):
         sections.append(AI_SECTION_CAMERA)
-    if coord.stored_state.current_run_journal:
+    if _active_run_journal_entries(coord):
         sections.append(AI_SECTION_JOURNAL)
     return sections
 
@@ -143,6 +180,7 @@ def _dli_status_line(coord: KrautControlCoordinator) -> str:
         float(raw_nom)
         if isinstance(raw_nom, (int, float))
         and not isinstance(raw_nom, bool)
+        and math.isfinite(float(raw_nom))
         and float(raw_nom) > 0
         else None
     )
@@ -224,7 +262,7 @@ def _format_active_warnings_line(hass: HomeAssistant, data: Any) -> str:
     if data.device_fault_reasons:
         warnings.append(f"device_fault({', '.join(data.device_fault_reasons)})")
     held = [
-        friendly_entity_name(hass, a.actuator_id)
+        _sanitize_prompt_label(friendly_entity_name(hass, a.actuator_id))
         for a in snap.actuators
         if a.manual_hold_until is not None and a.manual_hold_until > snap.now_utc
     ]
@@ -232,7 +270,7 @@ def _format_active_warnings_line(hass: HomeAssistant, data: Any) -> str:
         warnings.append(f"manual_override({', '.join(held)})")
     excluded = sorted(
         {
-            friendly_entity_name(hass, eid)
+            _sanitize_prompt_label(friendly_entity_name(hass, eid))
             for eid in (
                 {a.actuator_id for a in snap.actuators if a.excluded} | set(data.room_exclusions)
             )
@@ -256,7 +294,8 @@ def _collect_active_target_modifiers(
     modifiers: list[str] = []
     recipe_id = coord.stored_state.custom_recipe_subentry_id
     if recipe_id is not None and (sub := coord.custom_recipe_subentries.get(recipe_id)):
-        modifiers.append(f"custom recipe `{sub.data.get(CONF_RECIPE_NAME, sub.title)}`")
+        recipe_label = _sanitize_prompt_label(sub.data.get(CONF_RECIPE_NAME, sub.title))
+        modifiers.append(f"custom recipe `{recipe_label}`")
     if targets.akf_rh_cap_active:
         modifiers.append(f"AKF RH cap <= {targets.effective_max_rh_pct:.0f}%")
     elif not bool(entry.data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)):
@@ -269,14 +308,19 @@ def _collect_active_target_modifiers(
         (OPT_VPD_OFFSET_KPA, "VPD offset", "kPa"),
     ):
         raw_off = entry.options.get(opt_key)
-        if isinstance(raw_off, (int, float)) and abs(float(raw_off)) > 1e-6:
+        if (
+            isinstance(raw_off, (int, float))
+            and not isinstance(raw_off, bool)
+            and math.isfinite(float(raw_off))
+            and abs(float(raw_off)) > 1e-6
+        ):
             modifiers.append(f"{label} {float(raw_off):+.2g} {unit}")
     return modifiers
 
 
 def _render_live_climate_section(hass: HomeAssistant, coord: KrautControlCoordinator) -> list[str]:
     entry = coord.entry
-    gb_name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
+    gb_name = _sanitize_prompt_label(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
     state = coord.stored_state
     data = coord.data
     lines = ["### Live Telemetry & Active Targets", ""]
@@ -340,9 +384,9 @@ def _render_live_climate_section(hass: HomeAssistant, coord: KrautControlCoordin
         )
     if snap.curing_containers:
         jars = [
-            f"{c.name}: {c.humidity_pct:.1f}% RH (burp > {c.burp_alert_rh_pct:.0f}%)"
+            f"{_sanitize_prompt_label(c.name)}: {c.humidity_pct:.1f}% RH (burp > {c.burp_alert_rh_pct:.0f}%)"
             if c.humidity_pct is not None
-            else f"{c.name}: unavailable"
+            else f"{_sanitize_prompt_label(c.name)}: unavailable"
             for c in snap.curing_containers
         ]
         lines.append(f"- **Curing containers:** {'; '.join(jars)}")
@@ -391,7 +435,7 @@ def _render_lung_room_section(hass: HomeAssistant, coord: KrautControlCoordinato
     lung_sub = coord.lung_room_subentry
     if lung_sub is None:
         return []
-    room_name = str(lung_sub.data.get(CONF_ROOM_NAME, lung_sub.title))
+    room_name = _sanitize_prompt_label(lung_sub.data.get(CONF_ROOM_NAME, lung_sub.title))
     lines = [f"### Coupled Lung Room ({room_name})", ""]
     data = coord.data
     if data is None or data.snapshot.lung_room is None:
@@ -437,7 +481,9 @@ def _render_lung_room_section(hass: HomeAssistant, coord: KrautControlCoordinato
         if arb.winning_growbox_id:
             win_entry = hass.config_entries.async_get_entry(arb.winning_growbox_id)
             win_label = (
-                str(win_entry.data.get(CONF_NAME, win_entry.title or DEFAULT_NAME))
+                _sanitize_prompt_label(
+                    win_entry.data.get(CONF_NAME, win_entry.title or DEFAULT_NAME)
+                )
                 if win_entry is not None
                 else "shared tent"
             )
@@ -481,7 +527,7 @@ def _render_irrigation_section(coord: KrautControlCoordinator) -> list[str]:
             parts.append(f"Water {tel.water_temp_c:.1f} °C")
         if res.nutrient_drift_detected:
             parts.append("**nutrient_drift_detected**")
-        lines.append(f"- **{cfg.name}:** {' | '.join(parts)}")
+        lines.append(f"- **{_sanitize_prompt_label(cfg.name)}:** {' | '.join(parts)}")
     return lines
 
 
@@ -503,12 +549,8 @@ def _render_energy_section(
         adapter.power_sensor_entity_id == standalone_eid for adapter in coord.adapters.values()
     )
     if standalone_eid is not None and not owned_by_adapter:
-        standalone_state = hass.states.get(standalone_eid)
-        standalone_available = standalone_state is not None and standalone_state.state not in (
-            STATE_UNKNOWN,
-            STATE_UNAVAILABLE,
-        )
-        if standalone_available:
+        raw_standalone = read_numeric(hass, standalone_eid)
+        if raw_standalone is not None and raw_standalone >= 0.0:
             standalone_w = read_standalone_power_watts(hass, coord.entry.options, coord.adapters)
             total_w += standalone_w
             has_live_w = True
@@ -524,8 +566,12 @@ def _render_energy_section(
             total_w += act.power_w
             has_live_w = True
 
-    price = float(
-        coord.entry.options.get(CONF_ELECTRICITY_PRICE_PER_KWH, DEFAULT_ELECTRICITY_PRICE_PER_KWH)
+    price = max(
+        0.0,
+        safe_float(
+            coord.entry.options.get(CONF_ELECTRICITY_PRICE_PER_KWH),
+            DEFAULT_ELECTRICITY_PRICE_PER_KWH,
+        ),
     )
     currency = str(getattr(hass.config, "currency", None) or "EUR")
     run_kwh = counters.energy_kwh_current_run
@@ -540,7 +586,7 @@ def _render_energy_section(
 
 
 def _render_journal_section(coord: KrautControlCoordinator) -> list[str]:
-    entries = coord.stored_state.current_run_journal
+    entries = _active_run_journal_entries(coord)
     if not entries:
         return []
     recent = entries[-12:]
@@ -560,7 +606,7 @@ def _render_journal_section(coord: KrautControlCoordinator) -> list[str]:
             climate.append(f"{item.leaf_vpd_kpa:.2f} kPa VPD")
         if climate:
             meta.append(" / ".join(climate))
-        clean_text = " ".join(item.text.splitlines()).strip()
+        clean_text = _sanitize_prompt_block(" ".join(item.text.splitlines()).strip())
         lines.append(f"- **{' · '.join(meta)}:** {clean_text}")
     lines.append("</journal_notes>")
     return lines
@@ -595,6 +641,7 @@ def build_live_context_markdown(
 _AI_MAX_TOKENS_MARKERS: tuple[str, ...] = (
     "max output tokens",
     "max_output_tokens",
+    "max_completion_tokens",
     "max_tokens",
     "output token limit",
     "finish_reason: length",
@@ -658,7 +705,7 @@ def build_ai_grow_check_instructions(
         " ".join(photo_notes),
     ]
 
-    clean_focus = " ".join(focus.split())[:AI_FOCUS_MAX_LENGTH].strip()
+    clean_focus = _sanitize_prompt_block(" ".join(focus.split())[:AI_FOCUS_MAX_LENGTH].strip())
     if not clean_focus:
         rules.append(
             "Cover: (1) current status & climate/VPD/DLI alignment with active targets, "

@@ -1221,3 +1221,102 @@ async def test_modular_view_section_strategies_and_hydration_websockets(
     missing_tip = build_phase_tip_response(hass, growbox="Ghost")
     assert missing_tip["found"] is False
     assert "Ghost" in missing_tip["empty_message"]
+
+
+async def test_r9_field_guide_phase_tip_effective_targets_safe_floats_and_vpd_none_mismatch(
+    hass: HomeAssistant,
+) -> None:
+    """Verify R9-04 & R9-08: live effective_targets when data=None, safe_float resilience, VPD diff."""
+    from dataclasses import replace as _dc_replace
+
+    from custom_components.kraut_control.const import DOCS_GUIDE_BASE_URL as CONST_GUIDE_URL
+    from custom_components.kraut_control.engine.models import RangeBand
+    from custom_components.kraut_control.frontend.field_guide import (
+        DOCS_GUIDE_BASE_URL as FG_GUIDE_URL,
+    )
+
+    assert FG_GUIDE_URL == CONST_GUIDE_URL
+
+    # R9-08: VPD deviation reported even when baseline is None (curing) and custom recipe sets VPD
+    curing_base = resolve_effective_targets(GrowthPhase.CURING)
+    curing_custom_vpd = _dc_replace(curing_base, target_leaf_vpd_kpa=RangeBand(0.7, 0.9))
+    vpd_devs = compute_tent_guide_deviations(
+        GrowthPhase.CURING,
+        genetics=GeneticsType.PHOTOPERIOD,
+        effective_targets=curing_custom_vpd,
+        custom_recipe_name="Custom\nCure",
+    )
+    assert any(d["key"] == "leaf_vpd" for d in vpd_devs)
+
+    # R9-08: Multiline recipe / zone / jar names stay single-line in phase tip Markdown
+    md_safe = build_phase_tip_markdown(
+        GrowthPhase.CURING,
+        genetics=GeneticsType.PHOTOPERIOD,
+        substrates=[],
+        language="en",
+        effective_targets=curing_custom_vpd,
+        custom_recipe_name="Custom\nCure",
+        curing_burp_thresholds=[("Jar\n1", 60.0)],
+    )
+    first_line = md_safe.splitlines()[0]
+    assert "Custom Cure" in first_line
+    assert "Jar 1" in md_safe
+
+    # R9-04: build_phase_tip_response uses coord.effective_targets() even when coord.data is None
+    #        and tolerates None numeric options without crashing!
+    hass.states.async_set("sensor.r9_t", "24.0")
+    hass.states.async_set("sensor.r9_h", "52.0")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        title="R9 Tip Tent",
+        unique_id="r9_tip_tent",
+        data={
+            CONF_NAME: "R9 Tip Tent",
+            CONF_TEMP_SENSORS: ["sensor.r9_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.r9_h"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_flower",
+            CONF_PHASE_DAY: 10,
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_CIRCULATION_FANS: [],
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        options={
+            CONF_SHOW_FIELD_GUIDE: True,
+            OPT_DAY_TEMP_OFFSET_C: 2.0,
+            CONF_AUTOFLOWER_HOURS_ON: None,
+            CONF_DAY_LEAF_TEMP_OFFSET_C: None,
+            CONF_NIGHT_LEAF_TEMP_OFFSET_C: None,
+        },
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_CURING_CONTAINER,
+                "title": "Jar None",
+                "unique_id": "jar_none",
+                "data": MappingProxyType(
+                    {
+                        CONF_CONTAINER_NAME: "Jar None",
+                        CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.r9_h",
+                        CONF_BURP_ALERT_RH_PCT: None,
+                    }
+                ),
+            }
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # Clear coord.data (simulates pre-first-tick / reload) -> must STILL reflect +2.0°C offset!
+    entry.runtime_data.coordinator.data = None
+    tip_resp = build_phase_tip_response(hass, growbox="R9 Tip Tent", language="en")
+    assert tip_resp["found"] is True
+    assert "26–27 °C" in tip_resp["targets_summary"]
+    assert any(d["label"] == "Day temp" for d in tip_resp["deviations"])
+
+    # Field guide payload must also survive None numeric options cleanly
+    fg_payload = build_field_guide_payload(hass, growbox="R9 Tip Tent", language="en")
+    assert fg_payload["type"] == "custom:kraut-control-field-guide-card"

@@ -44,6 +44,7 @@ from .store import (
     RunSnapshotRecord,
     StoredGrowboxState,
 )
+from .telemetry import safe_float
 
 _LOGGER = logging.getLogger(__name__)
 UNSET: Any = object()
@@ -252,11 +253,9 @@ def archive_active_cultivation_run(
     )
     price = max(
         0.0,
-        float(
-            entry.options.get(
-                CONF_ELECTRICITY_PRICE_PER_KWH,
-                DEFAULT_ELECTRICITY_PRICE_PER_KWH,
-            )
+        safe_float(
+            entry.options.get(CONF_ELECTRICITY_PRICE_PER_KWH),
+            DEFAULT_ELECTRICITY_PRICE_PER_KWH,
         ),
     )
     meta = state.current_run_metadata

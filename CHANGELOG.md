@@ -215,6 +215,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **AI Grow Check, Setup Advisor & Field Guide Backend Hardening (`R9` Review):**
+  - Closed section opt-out privacy leaks in `kraut_control.analyze_growbox`
+    statistics reports (`_async_build_ai_statistics_markdown`), stripping
+    `yield_grams_per_kwh` and `run_energy` when `energy` is unchecked,
+    `lung_room_temperature`/`lung_room_humidity` when `lung_room` is unchecked,
+    and `soil_moisture_*` when `irrigation` is unchecked.
+  - Hardened AI Grow Check prompts (`ai_advisor.py`) against delimiter breakout
+    by neutralizing `<user_question>`/`<journal_notes>` tags inside untrusted
+    focus/journal blocks (while preserving normal `<`/`>` climate comparisons)
+    and normalizing multiline/backtick user labels, added `max_completion_tokens`
+    detection, fixed non-numeric/negative standalone power sensors reporting
+    `0.0 W` instead of `n/a`, preserved archived current-run journal entries
+    during `DRYING`/`CURING`, and extended `_resolve_ai_attachments` to block
+    tent camera attachments immediately in `OperatingMode.STANDBY` or active
+    `thermal_shutoff_latched`.
+  - Fixed `setup_advisor.py` crashes on `supported_features: None` / malformed
+    numeric entity attributes, added cold-boot `EntityRegistry` capability
+    fallbacks (`hvac_modes`, `supported_features`, `supported_color_modes`),
+    stopped recommending `upgrade_dimmable_light` during dark `DRYING`/`CURING`
+    phases, prevented contradictory `"Not needed for your room ✓"` (`room_ok`)
+    badges on `cooling`/`lung_room` during active thermal or climate bottlenecks,
+    clamped unmet-demand percentages to finite `0–100%` with `observed > 0`
+    warmup gating, and detected split-KWL `CONF_ROOM_EXTRACT_FAN`, shading
+    covers, Grow-Light UIS controller guards, and irrigation pump power sensors.
+  - Fixed `build_phase_tip_response` in `frontend/dashboard/guide_context.py`
+    to evaluate live `coordinator.effective_targets()` even before the first
+    tick or immediately after offset/recipe changes, hardened all numeric option
+    and subentry coercions with `safe_float` (including `coordinator/config.py`,
+    `telemetry.py`, and `run_lifecycle.py`), reported VPD deviations when only
+    one side is `None`, deduplicated `DOCS_GUIDE_BASE_URL` from `const.py`, and
+    normalized multiline names in Setup Advisor and Phase Tip Markdown.
 - **Run Lifecycle, Grow Journal, Camera Snapshots & Export Security Hardening (`R8` Review):**
   - Validated `snapshot_path` in `kraut_control.update_journal_entry` strictly
     against the target run's persisted snapshots (blocking cross-growbox HTTP

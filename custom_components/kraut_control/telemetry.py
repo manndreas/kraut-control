@@ -257,11 +257,11 @@ def read_growbox_zone(
         strategy=strategy,
         is_lights_on=is_lights_on,
         ir_leaf_samples=ir_samples,
-        day_leaf_offset_c=float(
-            options.get(CONF_DAY_LEAF_TEMP_OFFSET_C, DEFAULT_DAY_LEAF_TEMP_OFFSET_C)
+        day_leaf_offset_c=safe_float(
+            options.get(CONF_DAY_LEAF_TEMP_OFFSET_C), DEFAULT_DAY_LEAF_TEMP_OFFSET_C
         ),
-        night_leaf_offset_c=float(
-            options.get(CONF_NIGHT_LEAF_TEMP_OFFSET_C, DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C)
+        night_leaf_offset_c=safe_float(
+            options.get(CONF_NIGHT_LEAF_TEMP_OFFSET_C), DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C
         ),
         minutes_since_light_transition=minutes_into_period,
         co2_ppm=read_numeric(hass, opt_str(options.get(CONF_CO2_SENSOR))),
@@ -360,8 +360,8 @@ def read_curing_containers(
             temperature_c=read_temperature_c(
                 hass, opt_str(sub.data.get(CONF_CONTAINER_TEMP_SENSOR))
             ),
-            burp_alert_rh_pct=float(
-                sub.data.get(CONF_BURP_ALERT_RH_PCT, DEFAULT_CURING_JAR_BURP_RH_PCT)
+            burp_alert_rh_pct=safe_float(
+                sub.data.get(CONF_BURP_ALERT_RH_PCT), DEFAULT_CURING_JAR_BURP_RH_PCT
             ),
         )
         for sub in subentries

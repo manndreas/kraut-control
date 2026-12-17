@@ -38,6 +38,7 @@ from ...engine.models import GeneticsType, SubstrateType
 from ...i18n import available_locales, normalize_language, t_section
 from ...models import KrautControlConfigEntry
 from ...setup_advisor import evaluate_setup_advisor, serialize_setup_advisor_reports
+from ...telemetry import safe_float
 from ..field_guide import (
     build_field_guide_card_config,
     build_phase_tip_payload,
@@ -110,7 +111,7 @@ def _entry_irrigation_pulses(
         raw_sub = sub.data.get(CONF_SUBSTRATE_TYPE)
         if isinstance(raw_sub, str) and (sub_enum := _VALID_SUBSTRATES.get(raw_sub)) is not None:
             zone_name = str(sub.data.get(CONF_ZONE_NAME, sub.title))
-            pulse_s = float(sub.data.get(CONF_PULSE_SECONDS, DEFAULT_PULSE_SECONDS))
+            pulse_s = safe_float(sub.data.get(CONF_PULSE_SECONDS), float(DEFAULT_PULSE_SECONDS))
             pulses.append((zone_name, sub_enum, pulse_s))
     return pulses
 
@@ -119,7 +120,7 @@ def _entry_curing_burps(entry: KrautControlConfigEntry) -> list[tuple[str, float
     return [
         (
             str(sub.data.get(CONF_CONTAINER_NAME, sub.title)),
-            float(sub.data.get(CONF_BURP_ALERT_RH_PCT, DEFAULT_CURING_JAR_BURP_RH_PCT)),
+            safe_float(sub.data.get(CONF_BURP_ALERT_RH_PCT), DEFAULT_CURING_JAR_BURP_RH_PCT),
         )
         for sub in entry.runtime_data.coordinator.curing_container_subentries
     ]
@@ -145,11 +146,11 @@ def _entry_guide_deviations(entry: KrautControlConfigEntry) -> list[dict[str, st
         custom_recipe_name=_entry_custom_recipe_name(entry),
         carbon_filter_installed=akf_installed,
         propagation_dome_used=dome_used,
-        day_leaf_offset_c=float(
-            entry.options.get(CONF_DAY_LEAF_TEMP_OFFSET_C, DEFAULT_DAY_LEAF_TEMP_OFFSET_C)
+        day_leaf_offset_c=safe_float(
+            entry.options.get(CONF_DAY_LEAF_TEMP_OFFSET_C), DEFAULT_DAY_LEAF_TEMP_OFFSET_C
         ),
-        night_leaf_offset_c=float(
-            entry.options.get(CONF_NIGHT_LEAF_TEMP_OFFSET_C, DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C)
+        night_leaf_offset_c=safe_float(
+            entry.options.get(CONF_NIGHT_LEAF_TEMP_OFFSET_C), DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C
         ),
         irrigation_pulses=_entry_irrigation_pulses(entry),
         curing_burp_thresholds=_entry_curing_burps(entry),
@@ -180,7 +181,7 @@ def _entry_live_telemetry(entry: KrautControlConfigEntry) -> dict[str, float] | 
             if coord.data.result.is_lights_on
             else DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C
         )
-        live["leaf_offset_c"] = round(float(entry.options.get(offset_key, offset_default)), 1)
+        live["leaf_offset_c"] = round(safe_float(entry.options.get(offset_key), offset_default), 1)
     if gb.ppfd_umol is not None and gb.ppfd_umol > 0.0:
         live["ppfd"] = round(gb.ppfd_umol)
     if snap.targets.hours_on > 0.0:
@@ -233,8 +234,8 @@ def _collect_jar_guide_entities(
                 {
                     "name": str(jar_sub.data.get(CONF_CONTAINER_NAME, jar_sub.title)),
                     "rh": jar_rh,
-                    "burp_threshold": float(
-                        jar_sub.data.get(CONF_BURP_ALERT_RH_PCT, DEFAULT_CURING_JAR_BURP_RH_PCT)
+                    "burp_threshold": safe_float(
+                        jar_sub.data.get(CONF_BURP_ALERT_RH_PCT), DEFAULT_CURING_JAR_BURP_RH_PCT
                     ),
                 }
             )
@@ -306,12 +307,14 @@ def _build_tent_guide_context(
         "genetics": _entry_genetics(entry).value,
         "substrates": [s.value for s in _entry_substrates(entry)],
         "day_leaf_offset_c": round(
-            float(entry.options.get(CONF_DAY_LEAF_TEMP_OFFSET_C, DEFAULT_DAY_LEAF_TEMP_OFFSET_C)),
+            safe_float(
+                entry.options.get(CONF_DAY_LEAF_TEMP_OFFSET_C), DEFAULT_DAY_LEAF_TEMP_OFFSET_C
+            ),
             1,
         ),
         "night_leaf_offset_c": round(
-            float(
-                entry.options.get(CONF_NIGHT_LEAF_TEMP_OFFSET_C, DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C)
+            safe_float(
+                entry.options.get(CONF_NIGHT_LEAF_TEMP_OFFSET_C), DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C
             ),
             1,
         ),
@@ -358,7 +361,11 @@ def _build_field_guide_kwargs(
         evaluate_setup_advisor(
             hass,
             e,
-            unmet_demand=e.runtime_data.coordinator.stored_state.counters.unmet_demand,
+            unmet_demand=(
+                e.runtime_data.coordinator.data.result.counters.unmet_demand
+                if e.runtime_data.coordinator.data is not None
+                else e.runtime_data.coordinator.stored_state.counters.unmet_demand
+            ),
             active_phase=e.runtime_data.coordinator.stored_state.active_phase,
             status_entity_id=_lookup_entity_id(entity_reg, e.entry_id, "status"),
         )
@@ -370,8 +377,8 @@ def _build_field_guide_kwargs(
         "active_phase": first_entry.runtime_data.coordinator.stored_state.active_phase,
         "active_substrate": first_subs[0] if first_subs else None,
         "active_genetics": _entry_genetics(first_entry),
-        "autoflower_hours_on": float(
-            first_entry.options.get(CONF_AUTOFLOWER_HOURS_ON, DEFAULT_AUTOFLOWER_HOURS_ON)
+        "autoflower_hours_on": safe_float(
+            first_entry.options.get(CONF_AUTOFLOWER_HOURS_ON), DEFAULT_AUTOFLOWER_HOURS_ON
         ),
         "carbon_filter_installed": bool(
             first_entry.data.get(
@@ -453,7 +460,7 @@ def build_phase_tip_response(
         }
 
     coord = entry.runtime_data.coordinator
-    eff_targets = coord.data.snapshot.targets if coord.data is not None else None
+    eff_targets = coord.effective_targets()
     payload = build_phase_tip_payload(
         coord.stored_state.active_phase,
         genetics=_entry_genetics(entry),
@@ -461,18 +468,18 @@ def build_phase_tip_response(
         language=resolved_lang,
         effective_targets=eff_targets,
         custom_recipe_name=_entry_custom_recipe_name(entry),
-        autoflower_hours_on=float(
-            entry.options.get(CONF_AUTOFLOWER_HOURS_ON, DEFAULT_AUTOFLOWER_HOURS_ON)
+        autoflower_hours_on=safe_float(
+            entry.options.get(CONF_AUTOFLOWER_HOURS_ON), DEFAULT_AUTOFLOWER_HOURS_ON
         ),
         carbon_filter_installed=bool(
             entry.data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)
         ),
         propagation_dome_used=bool(entry.options.get(CONF_PROPAGATION_DOME_USED, False)),
-        day_leaf_offset_c=float(
-            entry.options.get(CONF_DAY_LEAF_TEMP_OFFSET_C, DEFAULT_DAY_LEAF_TEMP_OFFSET_C)
+        day_leaf_offset_c=safe_float(
+            entry.options.get(CONF_DAY_LEAF_TEMP_OFFSET_C), DEFAULT_DAY_LEAF_TEMP_OFFSET_C
         ),
-        night_leaf_offset_c=float(
-            entry.options.get(CONF_NIGHT_LEAF_TEMP_OFFSET_C, DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C)
+        night_leaf_offset_c=safe_float(
+            entry.options.get(CONF_NIGHT_LEAF_TEMP_OFFSET_C), DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C
         ),
         irrigation_pulses=_entry_irrigation_pulses(entry),
         curing_burp_thresholds=_entry_curing_burps(entry),
