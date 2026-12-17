@@ -319,6 +319,7 @@ Hinweise zu den Umfangsangaben: (1) inkl. generierter `ws_types.ts` (539 LOC); (
 - **Zugehörige Tests:** `test_strings.py`, `test_i18n.py`, `test_field_guide.py`
 - **Spezifische Prüfpunkte:**
   - **Hassfest-String-Regeln & Sync-Tool:** Keine gequoteten `{placeholder}`, gültige Key-Syntax, vollständige `data_description`-Qualität, Robustheit von `tools/sync_translations.py` (z. B. Platzhalter-Parität zwischen EN und DE).
+  - **Zentrale Frontend-Card-i18n (`XB-04`):** Generierter, typisierter Card-Übersetzungskatalog aus den Frontend-Sektionen von `locale/{en,de}.json` (z. B. `frontend/src/generated/card_i18n.ts` + `tCard(...)`) als Single Source of Truth für alle Lit-Cards — ersetzt verstreute `isDe ? ... : ...`-Fallbacks und englische Inline-Defaults.
   - **Sprach- & Fachqualität (EN/DE):** Konsistente Fachbegriffe, keine unübersetzten Rest-Keys, strikte „Kraut“-Terminologie, Abgleich der User-Doku (`CONTROLS.md`, `SETUP.md`, `DASHBOARD.md`, `AUTOMATION_EXAMPLES.md`, `PHASES_AND_VPD.md`, `IRRIGATION.md`, `DRYING_AND_CURING.md`) mit dem aktuellen Stand inkl. `[Unreleased]`-Features (WRG/ERV, Unterdruck, Journal 2.0, Activity Attribution, WS-Subscriptions).
 
 #### R16 — Test-Architektur, CI/CD, Tooling, Security & Integration Quality Scale (Abschluss)
@@ -345,6 +346,7 @@ Findings, die mehrere Slices gleichzeitig betreffen (z. B. ein gemeinsames Refac
 | `XB-01` | `R1-01` | Im Coordinator `stored_state.inspection_light_until` sofort auf `None` zurücksetzen, sobald `dark_period_light_leak_guard` das Inspektionslicht beim Eintritt in die Dunkelphase abbricht (ergänzt den sofortigen Engine-Cutoff im Standby). | `R1`, `R4` | `P1` | Erledigt (`R4-02`) |
 | `XB-02` | `R2` | In `coordinator/irrigation.py` (`rollover_daily_budget_if_needed`) prüfen, ob `LOCKED_DAILY_CAP` beim lokalen Mitternachts-Rollover bewusst gelatcht bleiben soll (manuelle Sicherheitsbestätigung) oder explizit dokumentiert/behandelt werden muss. | `R2`, `R4` | `P2` | Erledigt (`R4-03`: bleibt gelatcht + Clear Lockout setzt Tagesbudget gezielt zurück) |
 | `XB-03` | `R3-09` | Telemetrie (`coordinator/telemetry.py`), Repairs (`repairs.py`) und Cockpit-Widgets (`frontend/widgets/{actuators,nav}.py`) prüfen aktuell `isinstance(adapter, AcInfinityUisAdapter)` statt auch `SwitchedDimmerAdapter` (mit innerem UIS-Dimmer über `has_controller_mode_conflict()` / `mode_entity_id`) zu berücksichtigen. | `R3`, `R4`, `R7`, `R10` | `P2` | Erledigt (`R4-08`, `R7-03` & `R10-05`) |
+| `XB-04` | `R12` | Zentralen, typisierten Frontend-i18n-Helper (z. B. generiertes `frontend/src/generated/card_i18n.ts` aus den Card-Sektionen von `locale/{en,de}.json` + `tCard(...)`) einführen, um alle Inline-Fallbacks (`isDe ? ... : ...` und englische `_lbl`-Defaults) in sämtlichen Lit-Cards durch eine einzige JSON-Quelle zu ersetzen. | `R11`–`R15` | `P2` | Offen (geplant für `R15`) |
 
 ---
 
