@@ -13,7 +13,7 @@ import {
   formatShortDate,
   type GrowDayBucket,
   type MacroTimelineModel,
-} from "../journal_timeline.ts";
+} from "./timeline.ts";
 import type {
   JournalPayload,
   JournalRunSummary,

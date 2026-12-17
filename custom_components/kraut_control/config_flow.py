@@ -32,21 +32,19 @@ from .const import (
     SUBENTRY_TYPE_PHASE_RECIPE,
 )
 from .engine.models import GrowthPhase, OperatingMode
-from .flow_helpers import (
+from .flows import (
+    CuringContainerSubentryFlow,
+    IrrigationZoneSubentryFlow,
+    KrautControlOptionsFlow,
+    LungRoomSubentryFlow,
+    PhaseRecipeSubentryFlow,
     build_step_actuators_schema,
     build_step_climate_schema,
     build_step_user_schema,
 )
 from .identifiers import config_entry_unique_id
-from .options_flow import KrautControlOptionsFlow
 from .run_lifecycle import apply_phase_change, apply_set_phase_day
 from .store import KrautControlStore, StoredGrowboxState
-from .subentry_flow import (
-    CuringContainerSubentryFlow,
-    IrrigationZoneSubentryFlow,
-    LungRoomSubentryFlow,
-    PhaseRecipeSubentryFlow,
-)
 
 
 class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):

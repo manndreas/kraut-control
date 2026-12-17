@@ -10,7 +10,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
 
-from .const import (
+from ..const import (
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_BASE_PHASE,
     CONF_CARBON_FILTER_INSTALLED,
@@ -84,7 +84,7 @@ from .const import (
     OPT_VPD_OFFSET_KPA,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
-from .engine import (
+from ..engine import (
     ControllerConfig,
     EffectivePhaseTargets,
     GeneticsType,
@@ -96,13 +96,13 @@ from .engine import (
     get_phase_profile,
     resolve_effective_targets,
 )
-from .identifiers import config_entry_unique_id, strip_actuator_role_prefix
-from .logbook import async_fire_activity_event, resolve_device_and_status_entity
-from .store import StoredGrowboxState
-from .telemetry import safe_enum as _safe_enum
+from ..identifiers import config_entry_unique_id, strip_actuator_role_prefix
+from ..logbook import async_fire_activity_event, resolve_device_and_status_entity
+from ..store import StoredGrowboxState
+from ..telemetry import safe_enum as _safe_enum
 
 if TYPE_CHECKING:
-    from .coordinator import KrautControlCoordinator
+    from . import KrautControlCoordinator
 
 
 def parse_time_value(raw: Any, *, default_str: str) -> time:

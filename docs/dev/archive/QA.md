@@ -134,7 +134,7 @@ Aktuell taucht „60/60“ an vielen Stellen direkt in der Home-Assistant-UI auf
 
 Im aktuellen Stand gibt es drei konkrete Engstellen für WebRTC-Setups:
 
-1. **Nur `camera.*` / `image.*`-Entities auswählbar ([`flow_helpers.py`](../../../custom_components/kraut_control/flow_helpers.py)):** Wer `AlexxIT/WebRTC` (`custom:webrtc-camera`) direkt mit einer `rtsp://`-URL oder einem `go2rtc`-Streamnamen ohne HA-Kamera-Entity nutzt, kann gar nichts auswählen.
+1. **Nur `camera.*` / `image.*`-Entities auswählbar ([`flow_helpers.py`](../../../custom_components/kraut_control/flows/helpers.py)):** Wer `AlexxIT/WebRTC` (`custom:webrtc-camera`) direkt mit einer `rtsp://`-URL oder einem `go2rtc`-Streamnamen ohne HA-Kamera-Entity nutzt, kann gar nichts auswählen.
 2. **Hart verdrahtetes `picture-entity` mit `camera_view: "auto"` ([`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard/__init__.py)):**
    - `camera_view: "auto"` zeigt in Home Assistant standardmäßig nur periodische Standbilder — das eingebaute HA-Core-WebRTC startet erst bei `camera_view: "live"`.
    - Wer zwingend `custom:webrtc-camera` braucht (z. B. wegen H.265/HEVC, MSE-Fallback, speziellem `go2rtc`-Routing oder direkter Stream-URL), kann diese Karte aktuell nicht über die Dashboard-Strategy nutzen.
@@ -173,7 +173,7 @@ Falls `go2rtc` (als Add-on, in HA Core oder via `AlexxIT/WebRTC`) im Einsatz ist
 
 ### Aktueller Stand im Code
 
-- Im Lung-Room-Subentry ([`flow_helpers.py`](../../../custom_components/kraut_control/flow_helpers.py), `build_lung_room_schema`) ist derzeit **nur die Feuchte-Obergrenze** konfigurierbar: `max_room_rh_pct` (Standard: `62,0 %`).
+- Im Lung-Room-Subentry ([`flow_helpers.py`](../../../custom_components/kraut_control/flows/helpers.py), `build_lung_room_schema`) ist derzeit **nur die Feuchte-Obergrenze** konfigurierbar: `max_room_rh_pct` (Standard: `62,0 %`).
 - Für die **Raumtemperatur** sind in [`engine/controller.py`](../../../custom_components/kraut_control/engine/controller.py) (`_build_lung_room_demand`) aktuell feste Werte hardcodiert:
   - **Beim Kühlen (`req_cool`):** `target_room_temp_c = max(16.0, temp_band.low - 1.5)` — ein Schlafzimmer kann also bis auf **`16,0 °C`** heruntergekühlt werden.
   - **Beim Heizen (`req_heat`):** `target_room_temp_c = min(26.0, temp_band.midpoint)` — der Raum kann bis auf **`26,0 °C`** aufgeheizt werden.
@@ -187,7 +187,7 @@ Der Use Case „Growbox im Schlaf- oder Wohnzimmer“ ist absolut typisch — im
 1. **Zwei optionale Felder im `lung_room`-Subentry:**
    - `min_room_temp_c` (Standard `16,0 °C` → rückwärtskompatibel)
    - `max_room_temp_c` (Standard `26,0 °C` → rückwärtskompatibel)
-   Beide werden über `_sync_shared_lung_room_siblings` in [`subentry_flow.py`](../../../custom_components/kraut_control/subentry_flow.py) automatisch zwischen Zelten im selben Lung Room synchronisiert.
+   Beide werden über `_sync_shared_lung_room_siblings` in [`subentry_flow.py`](../../../custom_components/kraut_control/flows/subentry.py) automatisch zwischen Zelten im selben Lung Room synchronisiert.
 2. **Wirkung als passiver Komfort-Guardrail (empfohlen statt aktiver Raumheizung):**
    - **Kühlung / AC (`req_cool`):** Unterdrücken, sobald der Lung Room bereits `<= min_room_temp_c` ist; Zieltemperatur nach unten auf `min_room_temp_c` begrenzen.
    - **Heizung (`req_heat`):** Unterdrücken, sobald der Lung Room bereits `>= max_room_temp_c` ist; Zieltemperatur nach oben auf `max_room_temp_c` begrenzen.
@@ -286,7 +286,7 @@ Der Use Case „Growbox im Schlaf- oder Wohnzimmer“ ist absolut typisch — im
    Wer HA gerade erst aufgesetzt hat, stolpert schon über *HACS installieren → Custom Repository hinzufügen → vorher Sensoren/Steckdosen in HA anlegen*.
    - **Verbesserung:** In [`README.md`](../../../README.md) / [`docs/SETUP.md`](../../SETUP.md) einen kompakten Abschnitt *„Neu bei Home Assistant?“* ergänzen (kurzer Starter-Pfad mit 2–3 typischen Beispiel-Geräten + Hinweis, warum Sensoren zuerst in HA auftauchen müssen) — und mittelfristig die Aufnahme ins offizielle **HACS Default Repository** anstreben, damit der *Custom Repository*-Schritt ganz wegfällt.
 2. **Profi-Felder aus Schritt 2 des Setup-Wizards ausblenden:**
-   In [`flow_helpers.py`](../../../custom_components/kraut_control/flow_helpers.py) (`build_step_actuators_schema`) erscheinen `exhaust_mode_select` (*Controller-Modus-Auswahl*) und `exhaust_power_sensor` direkt auf oberster Ebene. Für Einsteiger mit normalem Lüfter am Smart-Plug ist das verwirrend.
+   In [`flow_helpers.py`](../../../custom_components/kraut_control/flows/helpers.py) (`build_step_actuators_schema`) erscheinen `exhaust_mode_select` (*Controller-Modus-Auswahl*) und `exhaust_power_sensor` direkt auf oberster Ebene. Für Einsteiger mit normalem Lüfter am Smart-Plug ist das verwirrend.
    - **Verbesserung:** Beide Felder in eine eingeklappte `Erweitert`-Sektion packen (oder erst in den Options / Reconfigure anbieten), sodass Schritt 2 nur noch *Lampe, Licht-Startzeit, Abluft, AKF, Umluft* zeigt.
 3. **Sichererer Einstiegs-Hinweis beim Start-Betriebsmodus:**
    In Schritt 3 steht `operating_mode` standardmäßig auf `Autopilot`. Klickt ein Anfänger schnell durch (und übersieht z. B. die voreingestellte Licht-Startzeit `06:00`), schaltet KrautControl sofort Geräte.
@@ -385,7 +385,7 @@ Beides lässt sich glasklar und ehrlich nebeneinander positionieren:
 
 ### Was heute schon funktioniert (`0..N` Bewässerungszonen pro Growbox)
 
-Pro Growbox lassen sich beliebig viele separate **`irrigation_zone`-Subentries** anlegen (z. B. eine Zone pro Pflanze oder pro Gruppe mit ähnlichem Wasserbedarf). In [`coordinator.py`](../../../custom_components/kraut_control/coordinator.py) (`_evaluate_all_irrigation_zones`) wird jede Zone **völlig eigenständig** gesteuert und bekommt ein eigenes Child-Device in Home Assistant:
+Pro Growbox lassen sich beliebig viele separate **`irrigation_zone`-Subentries** anlegen (z. B. eine Zone pro Pflanze oder pro Gruppe mit ähnlichem Wasserbedarf). In [`coordinator.py`](../../../custom_components/kraut_control/coordinator/__init__.py) (`_evaluate_all_irrigation_zones`) wird jede Zone **völlig eigenständig** gesteuert und bekommt ein eigenes Child-Device in Home Assistant:
 
 - **Eigener Aktor pro Zone:** eigene kleine Pumpe (`switch.*`) oder eigenes Magnetventil (`valve.*` / `switch.*`).
 - **Eigener Modus & eigene Parameter:** pro Zone frei wählbar zwischen *Intervall* (mit eigenem `interval_hours`, `pulse_seconds`, `daily_max_seconds`) und *Bodenfeuchte-Autopilot (Pulse & Soak)* mit eigenem `soil_moisture_sensor`.
@@ -456,7 +456,7 @@ Pro Growbox lassen sich beliebig viele separate **`irrigation_zone`-Subentries**
 ### 1. Was KrautControl heute schon berücksichtigt (und was noch nicht)
 
 - **CO₂-Sensor (`CONF_CO2_SENSOR`) existiert bereits als optionales Feld:**
-  In [`options_flow.py`](../../../custom_components/kraut_control/options_flow.py) / [`flow_helpers.py`](../../../custom_components/kraut_control/flow_helpers.py) lässt sich ein Zelt-CO₂-Sensor (`SensorDeviceClass.CO2`) verknüpfen, und [`coordinator.py`](../../../custom_components/kraut_control/coordinator.py) liest ihn in `snapshot.growbox.co2_ppm` ein. Im Dashboard und in den abgeleiteten Sensoren wird er aktuell allerdings noch nicht sichtbar genutzt.
+  In [`options_flow.py`](../../../custom_components/kraut_control/flows/options.py) / [`flow_helpers.py`](../../../custom_components/kraut_control/flows/helpers.py) lässt sich ein Zelt-CO₂-Sensor (`SensorDeviceClass.CO2`) verknüpfen, und [`coordinator.py`](../../../custom_components/kraut_control/coordinator/__init__.py) liest ihn in `snapshot.growbox.co2_ppm` ein. Im Dashboard und in den abgeleiteten Sensoren wird er aktuell allerdings noch nicht sichtbar genutzt.
 - **Ein erster Engine-Hook für ein CO₂-Ventil existiert bereits — aber nur in eine Richtung:**
   In [`engine/controller.py`](../../../custom_components/kraut_control/engine/controller.py) ist `ActuatorRole.CO2_VALVE` als Prototyp angelegt:
   - CO₂ wird nur freigegeben, wenn Licht an ist, die Zelttür geschlossen ist, kein Tending/Wartungsmodus aktiv ist, `co2_ppm < 800.0` liegt **und** die Zelt-Abluft ruhig läuft (`desired_exhaust <= min_exhaust + 15.0`). Läuft die Abluft stärker hoch, pausiert das Ventil (`co2_suspended_for_exhaust`), damit kein Gas sofort abgesaugt wird.
@@ -909,12 +909,12 @@ Zusätzlich zu den ~8–10 fehlenden Klassikern bringt eine knappe 1-Zeilen-Rubr
 
 **Antwort:**
 
-**Ja, absolut — dein Gefühl täuscht nicht!** Ein genauer Blick in [`flow_helpers.py`](../../../custom_components/kraut_control/flow_helpers.py), [`config_flow.py`](../../../custom_components/kraut_control/config_flow.py) und [`options_flow.py`](../../../custom_components/kraut_control/options_flow.py) bestätigt das sehr deutlich:
+**Ja, absolut — dein Gefühl täuscht nicht!** Ein genauer Blick in [`flow_helpers.py`](../../../custom_components/kraut_control/flows/helpers.py), [`config_flow.py`](../../../custom_components/kraut_control/config_flow.py) und [`options_flow.py`](../../../custom_components/kraut_control/flows/options.py) bestätigt das sehr deutlich:
 
 ### 1. Bestandsaufnahme der aktuellen Feldzahlen
 
 - **Reconfigure ([`config_flow.py`](../../../custom_components/kraut_control/config_flow.py), 3-Schritt-Setup):** Ist weiterhin angenehm schlank — Schritt 1 (`6` Felder), Schritt 2 (`5` Felder + `2` eingeklappte `section`-Blöcke), Schritt 3 (`5` Felder).
-- **Konfigurieren ([`options_flow.py`](../../../custom_components/kraut_control/options_flow.py), OptionsFlow) — hier ist es tatsächlich zu voll geworden:**
+- **Konfigurieren ([`options_flow.py`](../../../custom_components/kraut_control/flows/options.py), OptionsFlow) — hier ist es tatsächlich zu voll geworden:**
   - **`tuning`: 18 Felder** in einer einzigen, ungruppierten Liste (Sensor-Fusion, Blatt-Offsets, Dimmer-Floor, Autoflower-Stunden, Anzuchthaube, Manual-Hold, 5 Ruhezeit-Felder, Tür-Verzögerung, Strompreis, 2 Dashboard-/Guide-Schalter, 2 Auto-Export-Felder).
   - **`auxiliary_sensors`: 16 Felder** in einer Liste — **davon allein 6 reine Kamera-/WebRTC-/Timelapse-Felder** (`tent_camera`, `camera_view`, `camera_card_type`, `camera_stream_url`, `camera_snapshots_per_day`, `camera_timelapse_gif`). Wer keine Kamera hat, sieht trotzdem 6 Kamera-Felder; wer nur schnell die Kamera umstellen will, scrollt erst an 10 Sensoren vorbei.
   - **`manage_run`:** 2 kurze, sehr saubere Formulare (`4` bzw. `3` Felder).

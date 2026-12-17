@@ -54,7 +54,7 @@ import {
   toLocalDateKey,
   type GrowDayBucket,
   type MacroTimelineModel,
-} from "../journal_timeline.ts";
+} from "../journal/timeline.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
 import { downloadGrowReport, downloadGrowZip } from "../report_download.ts";
 import {

@@ -10,27 +10,27 @@ from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 
-from .adapters import AcInfinityUisAdapter, HardwareAdapter
-from .const import (
+from ..adapters import AcInfinityUisAdapter, HardwareAdapter
+from ..const import (
     CONF_GROW_LIGHT,
     CONF_PPFD_SENSOR,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_TEMP_SENSORS,
 )
-from .engine import ControllerStatus, FusedChannelResult, PriorityTier, TickResult
-from .identifiers import strip_actuator_role_prefix
-from .logbook import (
+from ..engine import ControllerStatus, FusedChannelResult, PriorityTier, TickResult
+from ..identifiers import strip_actuator_role_prefix
+from ..logbook import (
     ActivityDebouncer,
     async_fire_activity_event,
     priority_code,
     resolve_device_and_status_entity,
 )
-from .lung_room import LungRoomDomainCoordinator
-from .repairs import collect_referenced_sensor_entities
-from .telemetry import opt_str as _opt_str
+from ..lung_room import LungRoomDomainCoordinator
+from ..repairs import collect_referenced_sensor_entities
+from ..telemetry import opt_str as _opt_str
 
 if TYPE_CHECKING:
-    from .coordinator import IrrigationZoneRuntime
+    from . import IrrigationZoneRuntime
 
 _TARGETED_SAFETY_FAULT_CODES: frozenset[str] = frozenset(
     {

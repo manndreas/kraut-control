@@ -8,6 +8,7 @@ stays concise and focused.
 
 | Artifact | Scope / Release | Description |
 | --- | --- | --- |
+| [plans/WISHLIST_ACTION_PLAN.md](./plans/WISHLIST_ACTION_PLAN.md) | `v0.12.0` (overhaul) | UX Overhaul Wishlist action plan (`P1a`–`P8`) and structural refactoring pass (`R1`–`R5`) |
 | [IDEAS_ARCHIVE.md](./IDEAS_ARCHIVE.md) | `v0.8.0`–`v0.10.0` | All `14` implemented feature ideas (`#1`, `#4`, `#6`, `#9–#19`) moved out of [IDEAS.md](../IDEAS.md) |
 | [QA_ROUND3.md](./QA_ROUND3.md) | `v0.11.0` | Design & architecture Q&A Round 3 (Questions `#1–#38`) |
 | [QA.md](./QA.md) | `v0.9.0`–`v0.10.0` | Design & architecture Q&A Rounds 1 & 2 (Questions `#1–#26`) |

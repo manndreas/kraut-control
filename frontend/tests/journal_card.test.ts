@@ -685,7 +685,7 @@ test("P6b pure timeline & calendar helpers compute macro segments, day climate s
     toLocalDateKey,
     isoToDatetimeLocal,
     datetimeLocalToIso,
-  } = await import("../src/journal_timeline.ts");
+  } = await import("../src/journal/timeline.ts");
   const { parseContentDispositionFilename } = await import(
     "../src/report_download.ts"
   );

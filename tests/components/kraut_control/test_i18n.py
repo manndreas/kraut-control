@@ -160,8 +160,8 @@ def test_locale_files_parity_placeholders_enums_and_terminology() -> None:
         _LOCALE_DIR.parent / "engine"
     ) | _collect_fault_reason_literals(
         (
-            _LOCALE_DIR.parent / "coordinator.py",
-            _LOCALE_DIR.parent / "coordinator_telemetry.py",
+            _LOCALE_DIR.parent / "coordinator" / "__init__.py",
+            _LOCALE_DIR.parent / "coordinator" / "telemetry.py",
         )
     )
     missing_reasons = discovered_reasons - known_reasons

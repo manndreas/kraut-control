@@ -1894,7 +1894,7 @@ def test_subentry_sections_collapse_defaults_and_flat_storage() -> None:
         CONF_TARGET_LIGHT_INTENSITY_PCT,
         SECTION_LUNG_ROOM_QUIET_HOURS,
     )
-    from custom_components.kraut_control.flow_helpers import (
+    from custom_components.kraut_control.flows import (
         build_irrigation_zone_schema,
         build_lung_room_schema,
         build_phase_recipe_schema,

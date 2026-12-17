@@ -2082,7 +2082,7 @@ async def test_ap_r1_dual_role_exclusion_and_shared_room_standby_guards(
         CONFIG_ENTRY_MINOR_VERSION,
         CONFIG_ENTRY_VERSION,
     )
-    from custom_components.kraut_control.coordinator_config import parse_time_value as _parse_time
+    from custom_components.kraut_control.coordinator.config import parse_time_value as _parse_time
     from custom_components.kraut_control.engine import OperatingMode
     from custom_components.kraut_control.repairs import ISSUE_ACTUATOR_POWER_FAULT_PREFIX
 

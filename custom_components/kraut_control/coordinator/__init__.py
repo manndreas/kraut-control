@@ -21,12 +21,12 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from .adapters import (
+from ..adapters import (
     HardwareAdapter,
     ManualOverrideTracker,
     StartupGraceTracker,
 )
-from .const import (
+from ..const import (
     CONF_BASE_PHASE,
     CONF_DAILY_MAX_SECONDS,
     CONF_EC_SENSOR,
@@ -63,31 +63,7 @@ from .const import (
     SUBENTRY_TYPE_LUNG_ROOM,
     SUBENTRY_TYPE_PHASE_RECIPE,
 )
-from .coordinator_config import (
-    async_set_actuator_exclusion as _async_set_actuator_exclusion_impl,
-)
-from .coordinator_config import (
-    async_sync_room_exclusions_to_siblings as _async_sync_room_exclusions_impl,
-)
-from .coordinator_config import (
-    async_update_lung_room_setting as _async_update_lung_room_setting_impl,
-)
-from .coordinator_config import (
-    build_controller_config as _build_controller_config_impl,
-)
-from .coordinator_config import (
-    build_effective_targets as _build_effective_targets_impl,
-)
-from .coordinator_config import (
-    compute_clamped_option_update,
-)
-from .coordinator_telemetry import (
-    collect_device_faults as _collect_device_faults_impl,
-)
-from .coordinator_telemetry import (
-    emit_safety_and_hold_activities as _emit_safety_and_hold_activities_impl,
-)
-from .engine import (
+from ..engine import (
     ActuatorCommand,
     ActuatorStateSnapshot,
     ControllerConfig,
@@ -114,38 +90,38 @@ from .engine import (
     evaluate_tick,
     reconcile_lung_room_assist,
 )
-from .frontend import async_sync_sidebar_dashboard
-from .journal_service import (
+from ..frontend import async_sync_sidebar_dashboard
+from ..journal_service import (
     async_add_journal_entry as _async_add_journal_entry_impl,
 )
-from .journal_service import (
+from ..journal_service import (
     async_capture_snapshot as _async_capture_snapshot_impl,
 )
-from .journal_service import (
+from ..journal_service import (
     async_delete_journal_entry as _async_delete_journal_entry_impl,
 )
-from .journal_service import (
+from ..journal_service import (
     async_delete_snapshot as _async_delete_snapshot_impl,
 )
-from .journal_service import (
+from ..journal_service import (
     async_maybe_capture_scheduled_snapshot as _async_maybe_capture_scheduled_snapshot_impl,
 )
-from .journal_service import (
+from ..journal_service import (
     async_update_journal_entry as _async_update_journal_entry_impl,
 )
-from .journal_service import (
+from ..journal_service import (
     locate_journal_entry as _locate_journal_entry_impl,
 )
-from .logbook import (
+from ..logbook import (
     ActivityDebouncer,
     async_fire_activity_event,
     command_state_transition,
     priority_code,
     resolve_device_and_status_entity,
 )
-from .lung_room import LungRoomDomainCoordinator
-from .repairs import sync_coordinator_repairs
-from .run_lifecycle import (
+from ..lung_room import LungRoomDomainCoordinator
+from ..repairs import sync_coordinator_repairs
+from ..run_lifecycle import (
     UNSET,
     apply_finish_run,
     apply_phase_change,
@@ -154,7 +130,7 @@ from .run_lifecycle import (
     apply_update_run_metadata,
     async_maybe_auto_export,
 )
-from .store import (
+from ..store import (
     KrautControlStore,
     LastRunSummary,
     RunJournalEntry,
@@ -162,7 +138,7 @@ from .store import (
     RunSnapshotRecord,
     StoredGrowboxState,
 )
-from .telemetry import (
+from ..telemetry import (
     is_binary_unavailable,
     read_binary,
     read_curing_containers,
@@ -173,11 +149,35 @@ from .telemetry import (
     read_standalone_power_watts,
     read_temperature_c,
 )
-from .telemetry import (
+from ..telemetry import (
     opt_str as _opt_str,
 )
-from .telemetry import (
+from ..telemetry import (
     safe_enum as _safe_enum,
+)
+from .config import (
+    async_set_actuator_exclusion as _async_set_actuator_exclusion_impl,
+)
+from .config import (
+    async_sync_room_exclusions_to_siblings as _async_sync_room_exclusions_impl,
+)
+from .config import (
+    async_update_lung_room_setting as _async_update_lung_room_setting_impl,
+)
+from .config import (
+    build_controller_config as _build_controller_config_impl,
+)
+from .config import (
+    build_effective_targets as _build_effective_targets_impl,
+)
+from .config import (
+    compute_clamped_option_update,
+)
+from .telemetry import (
+    collect_device_faults as _collect_device_faults_impl,
+)
+from .telemetry import (
+    emit_safety_and_hold_activities as _emit_safety_and_hold_activities_impl,
 )
 
 __all__ = [
@@ -823,7 +823,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         else:
             matched = self._find_archived_run(target_run_id)
             total_kwh = matched.total_energy_kwh if matched is not None else 0.0
-        from .store import compute_yield_grams_per_kwh
+        from ..store import compute_yield_grams_per_kwh
 
         g_per_kwh = compute_yield_grams_per_kwh(updated_meta.dry_yield_grams, total_kwh)
         return target_run_id, updated_meta, g_per_kwh

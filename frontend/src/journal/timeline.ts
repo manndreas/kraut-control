@@ -8,7 +8,7 @@ import type {
   JournalRunSummary,
   JournalSnapshotItem,
   JournalTimelineItem,
-} from "./types.ts";
+} from "../types.ts";
 
 export const PHASE_COLORS: Readonly<Record<string, string>> = {
   seedling: "#84cc16",

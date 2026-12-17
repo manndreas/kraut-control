@@ -56,7 +56,7 @@ from custom_components.kraut_control.export import (
     async_build_growbox_export,
     format_export_markdown,
 )
-from custom_components.kraut_control.flow_helpers import build_options_tuning_schema
+from custom_components.kraut_control.flows import build_options_tuning_schema
 from custom_components.kraut_control.frontend import (
     KrautControlExportZipView,
     KrautControlSnapshotView,

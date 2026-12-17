@@ -48,7 +48,7 @@ Sammlung aller **offenen Fragen & Entscheidungen** zum schrittweisen Abarbeiten.
 ### 1.1 OptionsFlow aufräumen (`#19`)
 
 - **Aufwand / Risiko:** `S` / `Niedrig` · **Bezug:** [QA.md #25](../QA.md#25-kamera-als-eigenen-menüpunkt-auslagern--sind-die-konfigurations-dialoge-mittlerweile-zu-voll)
-- [x] Eigenen Options-Menüpunkt `camera` (*Kamera, WebRTC & Timelapse*) in [`options_flow.py`](../../../../custom_components/kraut_control/options_flow.py) & [`flow_helpers.py`](../../../../custom_components/kraut_control/flow_helpers.py) ausgliedern (`6` Kamera-Felder aus `auxiliary_sensors` verschieben).
+- [x] Eigenen Options-Menüpunkt `camera` (*Kamera, WebRTC & Timelapse*) in [`options_flow.py`](../../../../custom_components/kraut_control/flows/options.py) & [`flow_helpers.py`](../../../../custom_components/kraut_control/flows/helpers.py) ausgliedern (`6` Kamera-Felder aus `auxiliary_sensors` verschieben).
 - [x] `tuning` (aktuell `18` Felder) mit nativen einklappbaren `section(..., {"collapsed": ...})`-Blöcken gliedern (Kern, Ruhezeiten, Experten-Offsets/Verzögerungen, Dashboard/Guide & Auto-Export) sowie Leistungssensoren/Lux-Faktor in `auxiliary_sensors` sauber gruppieren.
 - [x] Alle `entry.options`-Keys flach & 100 % rückwärtskompatibel behalten; `strings.json`, alle 10 `translations/*.json`, Flow-Tests & Snapshots aktualisieren.
 
@@ -79,7 +79,7 @@ Sammlung aller **offenen Fragen & Entscheidungen** zum schrittweisen Abarbeiten.
 ### 2.1 Natives Home Assistant Activity Log (`#12`)
 
 - **Aufwand / Risiko:** `M` / `Niedrig–Mittel` · **Bezug:** [QA.md #17](../QA.md#17-activity-log-der-integration-mit-nachvollziehbaren-gründen--gibt-es-das-schon-und-wäre-es-was-fürs-dashboard)
-- [x] Kompaktes Event `kraut_control_activity` aus [`coordinator.py`](../../../../custom_components/kraut_control/coordinator.py) & [`lung_room.py`](../../../../custom_components/kraut_control/lung_room.py) feuern — streng gefiltert auf `AdapterWriteResult.dispatched == True` (plus `P0/P1`-Trips, Lockouts, Manual Holds, Wartungspausen, Phasenwechsel) und mit Entprellung für stufenlose Lüfter/Dimmer (`reason_key`-Wechsel oder signifikanter Stufensprung; Rampen nur Start/Ende).
+- [x] Kompaktes Event `kraut_control_activity` aus [`coordinator.py`](../../../../custom_components/kraut_control/coordinator/__init__.py) & [`lung_room.py`](../../../../custom_components/kraut_control/lung_room.py) feuern — streng gefiltert auf `AdapterWriteResult.dispatched == True` (plus `P0/P1`-Trips, Lockouts, Manual Holds, Wartungspausen, Phasenwechsel) und mit Entprellung für stufenlose Lüfter/Dimmer (`reason_key`-Wechsel oder signifikanter Stufensprung; Rampen nur Start/Ende).
 - [x] Native Plattform `custom_components/kraut_control/logbook.py` (`async_describe_events`) implementieren, `logbook` in `manifest.json` (`after_dependencies`) deklarieren und 10-sprachige Satzbausteine anbinden.
 - [x] Native Lovelace-`type: logbook`-Card in einer *Aktivität*-Section in [`frontend/dashboard.py`](../../../../custom_components/kraut_control/frontend/dashboard/__init__.py) einbauen (Zero-JS) + Tests & Snapshots.
 

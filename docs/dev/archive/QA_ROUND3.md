@@ -99,10 +99,10 @@ KrautControl **schätzt** den Wert aktuell blind über eine fest einprogrammiert
 
 1. **Engine kann es längst:** [`engine/controller.py`](../../../custom_components/kraut_control/engine/controller.py) berechnet für Umluftlüfter bereits feingranulare Prozentwerte (Grundumluft, Nachtruhe-Cap `quiet_max_circulation_pct`, sanfte Trocknungs-Umluft `25 %`, Pflege-Drosselung, Feuchte-Boost `75 %`).
 2. **Aktuelle Lücke in [`adapters/factory.py`](../../../custom_components/kraut_control/adapters/factory.py):**
-   - `CONF_CIRCULATION_FANS` erlaubt im Selector ([`flow_helpers.py`](../../../custom_components/kraut_control/flow_helpers.py)) zwar schon `number.*`, aber `build_tent_adapters()` instanziiert `AcInfinityUisAdapter` aktuell **nur für `CONF_EXHAUST_FAN`** — für `CONF_CIRCULATION_FANS` wird lediglich der generische `create_entity_adapter()` aufgerufen.
+   - `CONF_CIRCULATION_FANS` erlaubt im Selector ([`flow_helpers.py`](../../../custom_components/kraut_control/flows/helpers.py)) zwar schon `number.*`, aber `build_tent_adapters()` instanziiert `AcInfinityUisAdapter` aktuell **nur für `CONF_EXHAUST_FAN`** — für `CONF_CIRCULATION_FANS` wird lediglich der generische `create_entity_adapter()` aufgerufen.
    - Ohne den zugehörigen UIS-Modus (`select.*_mode`, z. B. `select.andi_growbox_lower_fan_mode` / `select.andi_growbox_upper_fan_mode`) schaltet ein bloßer `NumberActuatorAdapter` einen auf `"Off"` stehenden Port nicht ein und erkennt keinen Konflikt mit autonomen Controller-Modi (`Auto`, `VPD`, `Cycle`, `Schedule`).
    - Deshalb sind in deiner Live-Instanz aktuell wohl die Smart-Plug-`fan.*`-Entities (`fan.andi_growbox_lower_fan` / `fan.andi_growbox_upper_fan`, ohne `SET_SPEED`) verknüpft — die `setup_advisor.py` korrekt nur als **An / Aus** erkennt.
-   - Zusätzlich liest [`coordinator.py`](../../../custom_components/kraut_control/coordinator.py) (Zeilen 1357–1360) bei einem `controller_mode_conflict` aktuell hart nur `CONF_EXHAUST_MODE_SELECT` aus statt der `mode_entity_id` des betroffenen Adapters.
+   - Zusätzlich liest [`coordinator.py`](../../../custom_components/kraut_control/coordinator/__init__.py) (Zeilen 1357–1360) bei einem `controller_mode_conflict` aktuell hart nur `CONF_EXHAUST_MODE_SELECT` aus statt der `mode_entity_id` des betroffenen Adapters.
 
 ### Saubere Architektur-Lösung (ohne Formular-Bloat bei `1..N` Lüftern)
 
@@ -292,7 +292,7 @@ Alle drei Beobachtungen treffen **echte Bugs** im Zusammenspiel aus `engine/cont
 
 **Antwort:**
 
-**Ja, absolut — das ist eine sehr sinnvolle UX-Verbesserung!** Während `config_flow.py` und `options_flow.py` in `v0.10.0` bereits sauber auf einklappbare `section(...)`-Blöcke umgestellt wurden, sind die Subentry-Formulare in [`flow_helpers.py`](../../../custom_components/kraut_control/flow_helpers.py) noch lange flache Listen.
+**Ja, absolut — das ist eine sehr sinnvolle UX-Verbesserung!** Während `config_flow.py` und `options_flow.py` in `v0.10.0` bereits sauber auf einklappbare `section(...)`-Blöcke umgestellt wurden, sind die Subentry-Formulare in [`flow_helpers.py`](../../../custom_components/kraut_control/flows/helpers.py) noch lange flache Listen.
 
 ### Bestandsaufnahme aller Formulare
 
