@@ -6,6 +6,8 @@ import { css } from "lit";
 
 export const JOURNAL_CARD_STYLES = css`
   ha-card {
+    display: block;
+    box-sizing: border-box;
     container-type: inline-size;
     padding: 14px 16px;
     color: var(--primary-text-color);
@@ -47,10 +49,15 @@ export const JOURNAL_CARD_STYLES = css`
     gap: 6px;
     flex: 1 1 280px;
     min-width: 0;
+    max-width: 100%;
   }
   .jr-select {
     flex: 1 1 200px;
+    width: 100%;
     min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-weight: 600;
   }
   .jr-actions-right {
@@ -212,6 +219,7 @@ export const JOURNAL_CARD_STYLES = css`
   }
   .jr-panel-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
@@ -412,7 +420,7 @@ export const JOURNAL_CARD_STYLES = css`
     height: 100%;
     color: #fff;
     font-family: inherit;
-    font-size: 0.75rem;
+    font-size: var(--kc-font-xs);
     font-weight: 700;
     cursor: pointer;
     display: flex;
@@ -452,6 +460,11 @@ export const JOURNAL_CARD_STYLES = css`
     background: var(--primary-color, #03a9f4);
     cursor: pointer;
     transition: transform 0.12s ease;
+  }
+  .jr-marker-btn::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
   }
   .jr-marker-btn:hover,
   .jr-marker-btn.is-selected {
@@ -706,8 +719,9 @@ export const JOURNAL_CARD_STYLES = css`
     background: rgba(127, 127, 127, 0.12);
   }
   .jr-thumb-meta {
+    display: block;
     padding: 4px 6px;
-    font-size: 0.74rem;
+    font-size: var(--kc-font-xs);
     line-height: 1.25;
     color: var(--secondary-text-color);
     white-space: nowrap;
@@ -870,9 +884,9 @@ export const JOURNAL_CARD_STYLES = css`
   .jr-lightbox-dialog {
     max-width: min(920px, 96vw);
     max-height: 92vh;
-    background: var(--ha-card-background, #1e1e1e);
+    background: var(--kc-surface-card);
     color: var(--primary-text-color, #fff);
-    border-radius: 12px;
+    border-radius: var(--kc-radius-l);
     overflow: hidden;
     display: flex;
     flex-direction: column;
@@ -885,7 +899,7 @@ export const JOURNAL_CARD_STYLES = css`
     flex-wrap: wrap;
     gap: 10px;
     padding: 10px 14px;
-    border-bottom: 1px solid var(--divider-color, rgba(255, 255, 255, 0.15));
+    border-bottom: 1px solid var(--kc-divider);
   }
   .jr-lightbox-head-actions {
     display: inline-flex;
@@ -893,11 +907,11 @@ export const JOURNAL_CARD_STYLES = css`
     gap: 6px;
   }
   .jr-lightbox-title {
-    font-size: 0.92rem;
+    font-size: var(--kc-font-m);
     font-weight: 600;
   }
   .jr-lightbox-sub {
-    font-size: 0.78rem;
+    font-size: var(--kc-font-xs);
     color: var(--secondary-text-color);
   }
   .jr-lightbox-stage {
@@ -923,7 +937,16 @@ export const JOURNAL_CARD_STYLES = css`
   }
   .jr-lightbox-confirm {
     padding: 8px 14px;
-    border-top: 1px solid var(--divider-color, rgba(255, 255, 255, 0.15));
+    border-top: 1px solid var(--kc-divider);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .jr-chip-btn,
+    .jr-icon-btn,
+    .jr-macro-seg,
+    .jr-marker-btn,
+    .jr-item {
+      transition: none;
+    }
   }
   @container (min-width: 680px) {
     .jr-form-grid {

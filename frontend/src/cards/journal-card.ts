@@ -29,7 +29,6 @@ import {
   updateJournalEntryService,
 } from "../journal/actions.ts";
 import {
-  CAT_COLORS,
   type EntryEditDraft,
   type ExportScope,
   formatClimateContext,
@@ -45,6 +44,7 @@ import {
   MAX_CACHED_OBJECT_URLS,
   MAX_CONCURRENT_MEDIA_FETCHES,
 } from "../journal/media_loader.ts";
+import { renderTimelineItem } from "../journal/render_items.ts";
 import { renderComposer, renderEditRunPanel, renderLightbox } from "../journal/render_panels.ts";
 import {
   renderDaySummary,
@@ -61,12 +61,7 @@ import {
 } from "../journal/timeline.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
 import { downloadGrowReport, downloadGrowZip } from "../report_download.ts";
-import {
-  KC_ALERT_STYLES,
-  KC_DIVIDER_LIST_STYLES,
-  KC_SELECT_STYLES,
-  KC_TOKENS,
-} from "../styles/tokens.ts";
+import { KC_ALERT_STYLES, KC_SELECT_STYLES, KC_TOKENS } from "../styles/tokens.ts";
 import { showToast } from "../toast.ts";
 import type {
   HomeAssistant,
@@ -87,13 +82,7 @@ export {
 };
 
 export class KrautControlJournalCard extends LitElement {
-  static override styles = [
-    KC_TOKENS,
-    KC_SELECT_STYLES,
-    KC_DIVIDER_LIST_STYLES,
-    KC_ALERT_STYLES,
-    JOURNAL_CARD_STYLES,
-  ];
+  static override styles = [KC_TOKENS, KC_SELECT_STYLES, KC_ALERT_STYLES, JOURNAL_CARD_STYLES];
 
   static override properties = {
     _config: { state: true },
@@ -137,7 +126,11 @@ export class KrautControlJournalCard extends LitElement {
   private _loading = false;
   private _fetchSeq = 0;
   private _lastSignature = "";
+  private _lastPushKey = "";
+  private _lastPushConnection: HomeAssistant["connection"] | null = null;
   private _retryAfterMs = 0;
+  private _macroCachePayload: JournalPayload | null = null;
+  private _macroCacheModel: MacroTimelineModel | null = null;
   private _wsSub: WsSubscriptionController<JournalPayload>;
   private readonly _mediaLoader: JournalMediaLoader = new JournalMediaLoader({
     getHass: () => this._hass,
@@ -151,13 +144,25 @@ export class KrautControlJournalCard extends LitElement {
   });
   private _lightboxTrigger: HTMLElement | null = null;
   private _onKeyDownBound = (ev: KeyboardEvent): void => {
-    if (ev.key === "Escape" && this._lightbox) {
+    if (!this._lightbox) return;
+    if (ev.key === "Escape") {
       ev.preventDefault();
+      if (this._confirmLightboxDelete) {
+        this._confirmLightboxDelete = false;
+        return;
+      }
       this._closeLightbox();
-    } else if (ev.key === "ArrowLeft" && this._lightbox?.snapshotIndex != null) {
+      return;
+    }
+    if (ev.key === "Tab") {
+      this._trapLightboxFocus(ev);
+      return;
+    }
+    if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
+    if (ev.key === "ArrowLeft" && this._lightbox.snapshotIndex != null) {
       ev.preventDefault();
       this._stepLightbox(-1);
-    } else if (ev.key === "ArrowRight" && this._lightbox?.snapshotIndex != null) {
+    } else if (ev.key === "ArrowRight" && this._lightbox.snapshotIndex != null) {
       ev.preventDefault();
       this._stepLightbox(1);
     }
@@ -269,6 +274,10 @@ export class KrautControlJournalCard extends LitElement {
     if (typeof window !== "undefined") {
       window.removeEventListener("keydown", this._onKeyDownBound);
     }
+    this._fetchSeq += 1;
+    this._loading = false;
+    this._lastPushKey = "";
+    this._lastPushConnection = null;
     this._teardownMediaLoader();
   }
 
@@ -287,7 +296,15 @@ export class KrautControlJournalCard extends LitElement {
 
   set hass(hass: HomeAssistant | null) {
     this._hass = hass;
-    if (!hass) return;
+    if (!hass) {
+      this._fetchSeq += 1;
+      this._loading = false;
+      this._lastPushKey = "";
+      this._lastPushConnection = null;
+      this._wsSub.sync(null, "", {});
+      this._teardownMediaLoader();
+      return;
+    }
     const sig = this._stateSignature(hass);
     if (
       sig !== this._lastSignature ||
@@ -331,18 +348,106 @@ export class KrautControlJournalCard extends LitElement {
     this._calendarMonth0 = d.getMonth();
   }
 
+  private _getMacroTimeline(payload: JournalPayload, run: JournalRunSummary): MacroTimelineModel {
+    if (this._macroCachePayload === payload && this._macroCacheModel) {
+      return this._macroCacheModel;
+    }
+    const model = buildMacroTimeline(run, payload.phases, payload.snapshots, payload.timeline);
+    this._macroCachePayload = payload;
+    this._macroCacheModel = model;
+    return model;
+  }
+
+  private _resetRunScopedState(): void {
+    this._composerOpen = false;
+    this._noteText = "";
+    this._noteTimestamp = "";
+    this._photoMode = "none";
+    this._editRunOpen = false;
+    this._runDraft = null;
+    this._selectedDateKey = null;
+    this._selectedPhaseFilter = null;
+    this._editingEntry = null;
+    this._confirmDeleteEntryId = null;
+    this._confirmDeleteSnapshotPath = null;
+    this._lightbox = null;
+    this._confirmLightboxDelete = false;
+    this._lightboxTrigger = null;
+  }
+
+  private _reconcileUiState(payload: JournalPayload, run: JournalRunSummary): void {
+    const macro = this._getMacroTimeline(payload, run);
+    const timeline = payload.timeline || [];
+    const snapshots = payload.snapshots || [];
+
+    if (this._selectedDateKey && !macro.daysByDate.has(this._selectedDateKey)) {
+      this._selectedDateKey = null;
+    }
+    if (
+      this._selectedPhaseFilter &&
+      !macro.segments.some((seg) => seg.phase === this._selectedPhaseFilter) &&
+      !timeline.some((item) => item.phase === this._selectedPhaseFilter)
+    ) {
+      this._selectedPhaseFilter = null;
+    }
+    if (
+      this._editingEntry &&
+      !timeline.some(
+        (item) => item.kind === "journal" && item.entry_id === this._editingEntry?.entryId,
+      )
+    ) {
+      this._editingEntry = null;
+    }
+    if (
+      this._confirmDeleteEntryId &&
+      !timeline.some(
+        (item) => item.kind === "journal" && item.entry_id === this._confirmDeleteEntryId,
+      )
+    ) {
+      this._confirmDeleteEntryId = null;
+    }
+    if (
+      this._confirmDeleteSnapshotPath &&
+      !snapshots.some((snap) => snap.file_path === this._confirmDeleteSnapshotPath) &&
+      !timeline.some((item) => item.file_path === this._confirmDeleteSnapshotPath)
+    ) {
+      this._confirmDeleteSnapshotPath = null;
+    }
+    if (this._lightbox) {
+      const lb = this._lightbox;
+      if (lb.snapshotIndex != null) {
+        const nextIdx = snapshots.findIndex(
+          (snap) =>
+            (lb.filePath && snap.file_path === lb.filePath) ||
+            (snap.image_url && snap.image_url === lb.path),
+        );
+        if (nextIdx < 0) {
+          this._closeLightbox();
+        } else if (nextIdx !== lb.snapshotIndex) {
+          this._lightbox = { ...lb, snapshotIndex: nextIdx };
+        }
+      } else if (lb.filePath) {
+        const stillExists =
+          snapshots.some((snap) => snap.file_path === lb.filePath) ||
+          timeline.some(
+            (item) => item.file_path === lb.filePath || item.snapshot_path === lb.filePath,
+          );
+        if (!stillExists) {
+          this._closeLightbox();
+        }
+      }
+    }
+  }
+
   private _applyJournalPayload(payload: JournalPayload): void {
     const prevRunId = this._payload?.selected_run?.run_id || null;
     const nextRunId = payload.selected_run?.run_id || null;
     if (prevRunId && nextRunId && prevRunId !== nextRunId) {
       this._teardownMediaLoader();
-      this._selectedDateKey = null;
-      this._selectedPhaseFilter = null;
-      this._editRunOpen = false;
-      this._editingEntry = null;
-      this._confirmDeleteEntryId = null;
-      this._confirmDeleteSnapshotPath = null;
+      this._resetRunScopedState();
     }
+    this._macroCachePayload = null;
+    this._macroCacheModel = null;
     this._payload = payload;
     this._error = null;
     this._retryAfterMs = 0;
@@ -357,6 +462,7 @@ export class KrautControlJournalCard extends LitElement {
       if (!payload.has_latest_snapshot && this._photoMode === "latest") {
         this._photoMode = "none";
       }
+      this._reconcileUiState(payload, payload.selected_run);
       if (typeof IntersectionObserver !== "function") {
         this._hydrateMediaUrls(payload);
       }
@@ -366,26 +472,36 @@ export class KrautControlJournalCard extends LitElement {
     }
   }
 
-  private _syncPushSubscription(runIdOverride?: string | null, force = false): boolean {
-    if (!this._hass?.connection?.subscribeMessage) return false;
+  private async _syncPushSubscription(runIdOverride?: string | null, force = false): Promise<void> {
+    if (!this._hass?.connection?.subscribeMessage) return;
     const lang = this._resolvedLang();
-    const targetRunId = runIdOverride !== undefined ? runIdOverride : this._selectedRunId;
+    const rawRunId = runIdOverride !== undefined ? runIdOverride : this._selectedRunId;
+    const activeRunId =
+      this._payload?.runs?.find((item) => item.status === "active")?.run_id ||
+      (this._payload?.selected_run?.status === "active" ? this._payload.selected_run.run_id : null);
+    const targetRunId = rawRunId && activeRunId && rawRunId === activeRunId ? null : rawRunId;
     const params: Record<string, unknown> = { language: lang };
     if (this._config.growbox) params.growbox = this._config.growbox;
     if (this._config.entity) params.entity_id = this._config.entity;
     if (targetRunId) params.run_id = targetRunId;
     const key = `${lang}|${this._config.growbox || ""}|${this._config.entity || ""}|${targetRunId || ""}`;
+    const conn = this._hass.connection;
+    const changed = key !== this._lastPushKey || conn !== this._lastPushConnection;
+    this._lastPushKey = key;
+    this._lastPushConnection = conn;
     this._wsSub.sync(this._hass, key, params);
-    if (force) {
-      void this._wsSub.refresh();
+    if (force && !changed) {
+      await this._wsSub.refresh();
     }
-    return true;
   }
 
   private async _loadJournal(runIdOverride?: string | null, force = false): Promise<void> {
-    if (this._syncPushSubscription(runIdOverride, force)) {
+    if (this._hass?.connection?.subscribeMessage) {
+      await this._syncPushSubscription(runIdOverride, force);
       return;
     }
+    this._lastPushKey = "";
+    this._lastPushConnection = null;
     if (!this._hass || typeof this._hass.callWS !== "function") {
       return;
     }
@@ -437,19 +553,17 @@ export class KrautControlJournalCard extends LitElement {
     this._mediaLoader.onImageError(path);
   }
 
+  private _isActiveMutationTarget(runId: string): boolean {
+    return this.isConnected && (this._selectedRunId === null || this._selectedRunId === runId);
+  }
+
   private _onRunSwitch(ev: Event): void {
     const sel = ev.target as HTMLSelectElement | null;
     const nextRun = sel?.value || null;
     this._selectedRunId = nextRun;
     this._feedbackText = "";
     this._feedbackKind = "";
-    this._composerOpen = false;
-    this._editRunOpen = false;
-    this._selectedDateKey = null;
-    this._selectedPhaseFilter = null;
-    this._editingEntry = null;
-    this._confirmDeleteEntryId = null;
-    this._confirmDeleteSnapshotPath = null;
+    this._resetRunScopedState();
     this._teardownMediaLoader();
     void this._loadJournal(nextRun, true);
   }
@@ -496,13 +610,17 @@ export class KrautControlJournalCard extends LitElement {
     this._feedbackKind = "";
     try {
       await saveRunMetadataService(this._hass, entityId, run.run_id, draft);
-      this._editRunOpen = false;
+      if (!this.isConnected) return;
       showToast(L.run_updated || "Run metadata saved.", {
         host: this,
         kind: "success",
       });
+      if (!this._isActiveMutationTarget(run.run_id)) return;
+      this._editRunOpen = false;
+      this._runDraft = null;
       await this._loadJournal(run.run_id, true);
     } catch (err) {
+      if (!this._isActiveMutationTarget(run.run_id)) return;
       const msg = extractHaErrorMessage(err);
       this._feedbackText = `${L.save_error || "Could not save:"} ${msg}`;
       this._feedbackKind = "is-error";
@@ -537,23 +655,31 @@ export class KrautControlJournalCard extends LitElement {
         },
       );
 
-      this._noteText = "";
-      this._noteTimestamp = "";
-      this._photoMode = "none";
-      this._composerOpen = false;
+      if (!this.isConnected) return;
+      const stillActiveRun = this._isActiveMutationTarget(run.run_id);
+      if (stillActiveRun) {
+        this._noteText = "";
+        this._noteTimestamp = "";
+        this._photoMode = "none";
+        this._composerOpen = false;
+      }
 
       if (snapStatus === "dark_period_flowering_guard") {
         const warnMsg =
           L.saved_photo_blocked_flower ||
           "Entry saved — live photo blocked during flowering dark period.";
-        this._feedbackText = warnMsg;
-        this._feedbackKind = "is-warn";
+        if (stillActiveRun) {
+          this._feedbackText = warnMsg;
+          this._feedbackKind = "is-warn";
+        }
         showToast(warnMsg, { host: this, kind: "warning", durationMs: 5500 });
       } else if (snapStatus === "dark_period_guard") {
         const warnMsg =
           L.saved_photo_blocked_dark || "Entry saved — live photo skipped during lights-off.";
-        this._feedbackText = warnMsg;
-        this._feedbackKind = "is-warn";
+        if (stillActiveRun) {
+          this._feedbackText = warnMsg;
+          this._feedbackKind = "is-warn";
+        }
         showToast(warnMsg, { host: this, kind: "warning", durationMs: 5500 });
       } else if (snapStatus === "captured") {
         showToast(L.saved_with_photo || "Entry & photo saved.", {
@@ -572,8 +698,11 @@ export class KrautControlJournalCard extends LitElement {
         });
       }
 
-      await this._loadJournal(run.run_id, true);
+      if (stillActiveRun) {
+        await this._loadJournal(run.run_id, true);
+      }
     } catch (err) {
+      if (!this._isActiveMutationTarget(run.run_id)) return;
       const msg = extractHaErrorMessage(err);
       this._feedbackText = `${L.save_error || "Could not save entry:"} ${msg}`;
       this._feedbackKind = "is-error";
@@ -609,13 +738,16 @@ export class KrautControlJournalCard extends LitElement {
     this._feedbackKind = "";
     try {
       await updateJournalEntryService(this._hass, entityId, run.run_id, draft, trimmed);
-      this._editingEntry = null;
+      if (!this.isConnected) return;
       showToast(L.entry_updated || "Journal entry updated.", {
         host: this,
         kind: "success",
       });
+      if (!this._isActiveMutationTarget(run.run_id)) return;
+      this._editingEntry = null;
       await this._loadJournal(run.run_id, true);
     } catch (err) {
+      if (!this._isActiveMutationTarget(run.run_id)) return;
       const msg = extractHaErrorMessage(err);
       this._feedbackText = `${L.save_error || "Could not save entry:"} ${msg}`;
       this._feedbackKind = "is-error";
@@ -636,16 +768,19 @@ export class KrautControlJournalCard extends LitElement {
     this._feedbackKind = "";
     try {
       await deleteJournalEntryService(this._hass, entityId, run.run_id, entryId);
-      this._confirmDeleteEntryId = null;
-      if (this._editingEntry?.entryId === entryId) {
-        this._editingEntry = null;
-      }
+      if (!this.isConnected) return;
       showToast(L.entry_deleted || "Journal entry deleted.", {
         host: this,
         kind: "success",
       });
+      if (!this._isActiveMutationTarget(run.run_id)) return;
+      this._confirmDeleteEntryId = null;
+      if (this._editingEntry?.entryId === entryId) {
+        this._editingEntry = null;
+      }
       await this._loadJournal(run.run_id, true);
     } catch (err) {
+      if (!this._isActiveMutationTarget(run.run_id)) return;
       const msg = extractHaErrorMessage(err);
       this._feedbackText = `${L.delete_error || "Delete failed:"} ${msg}`;
       this._feedbackKind = "is-error";
@@ -674,12 +809,15 @@ export class KrautControlJournalCard extends LitElement {
     this._feedbackKind = "";
     try {
       await captureSnapshotService(this._hass, entityId);
+      if (!this.isConnected) return;
       showToast(L.snapshot_captured || "Snapshot captured.", {
         host: this,
         kind: "success",
       });
+      if (!this._isActiveMutationTarget(run.run_id)) return;
       await this._loadJournal(run.run_id, true);
     } catch (err) {
+      if (!this._isActiveMutationTarget(run.run_id)) return;
       const msg = extractHaErrorMessage(err);
       this._feedbackText = `${L.snapshot_capture_error || "Snapshot failed:"} ${msg}`;
       this._feedbackKind = "is-error";
@@ -700,17 +838,20 @@ export class KrautControlJournalCard extends LitElement {
     this._feedbackKind = "";
     try {
       await deleteSnapshotService(this._hass, entityId, run.run_id, filePath);
+      if (!this.isConnected) return;
+      showToast(L.snapshot_deleted || "Photo deleted.", {
+        host: this,
+        kind: "success",
+      });
+      if (!this._isActiveMutationTarget(run.run_id)) return;
       this._confirmDeleteSnapshotPath = null;
       this._confirmLightboxDelete = false;
       if (this._lightbox?.filePath === filePath) {
         this._closeLightbox();
       }
-      showToast(L.snapshot_deleted || "Photo deleted.", {
-        host: this,
-        kind: "success",
-      });
       await this._loadJournal(run.run_id, true);
     } catch (err) {
+      if (!this._isActiveMutationTarget(run.run_id)) return;
       const msg = extractHaErrorMessage(err);
       this._feedbackText = `${L.delete_error || "Delete failed:"} ${msg}`;
       this._feedbackKind = "is-error";
@@ -788,14 +929,47 @@ export class KrautControlJournalCard extends LitElement {
     });
   }
 
+  private _trapLightboxFocus(ev: KeyboardEvent): void {
+    const dialog = this.shadowRoot?.querySelector<HTMLElement>(".jr-lightbox-dialog");
+    if (!dialog) return;
+    const focusables = Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    );
+    if (!focusables.length) {
+      ev.preventDefault();
+      return;
+    }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = this.shadowRoot?.activeElement as HTMLElement | null;
+    if (ev.shiftKey) {
+      if (!active || active === first || !dialog.contains(active)) {
+        ev.preventDefault();
+        last.focus();
+      }
+    } else if (!active || active === last || !dialog.contains(active)) {
+      ev.preventDefault();
+      first.focus();
+    }
+  }
+
   private _closeLightbox(): void {
     this._lightbox = null;
     this._confirmLightboxDelete = false;
     const prev = this._lightboxTrigger;
     this._lightboxTrigger = null;
-    if (prev && typeof prev.focus === "function") {
-      void this.updateComplete.then(() => prev.focus());
-    }
+    void this.updateComplete.then(() => {
+      if (prev?.isConnected && typeof prev.focus === "function") {
+        prev.focus();
+        return;
+      }
+      const fallback = this.shadowRoot?.querySelector<HTMLElement>(
+        '[data-capture-snapshot="true"], #jr-run-select, [data-toggle-composer="true"]',
+      );
+      fallback?.focus?.();
+    });
   }
 
   private _openSnapshotLightbox(index: number): void {
@@ -1022,337 +1196,56 @@ export class KrautControlJournalCard extends LitElement {
     payload: JournalPayload,
     L: Record<string, string>,
   ): TemplateResult {
-    const lang = this._resolvedLang();
-    const ts = formatJournalTimestamp(item.timestamp_utc, lang);
-    const dayPrefix = L.day_prefix || "Day";
-    const climate = formatClimateContext(item);
-    const thumbSrc = item.image_url ? this._mediaUrls[item.image_url] : null;
-
-    if (item.kind === "phase") {
-      const durText =
-        item.duration_days != null
-          ? `${item.duration_days} ${L.days_unit || "d"}`
-          : L.phase_ongoing || "ongoing";
-      return html`
-        <div class="jr-item is-phase" data-timeline-kind="phase">
-          <div class="jr-item-body">
-            <div class="jr-item-top">
-              <span class="jr-badge">
-                <ha-icon icon="mdi:sprout-outline"></ha-icon>
-                ${item.phase_label} · ${durText}
-              </span>
-              <span>${ts}</span>
-            </div>
-            ${
-              item.custom_recipe_name
-                ? html`<div class="jr-climate-line">
-                  ${L.recipe_label || "Recipe"}: ${item.custom_recipe_name}
-                </div>`
-                : nothing
-            }
-          </div>
-        </div>
-      `;
-    }
-
-    if (item.kind === "snapshot") {
-      const fp = item.file_path || "";
-      const isConfirmingSnap = Boolean(fp) && this._confirmDeleteSnapshotPath === fp;
-      return html`
-        <div class="jr-item is-snapshot" data-timeline-kind="snapshot">
-          <div class="jr-item-body">
-            <div class="jr-item-top">
-              <span class="jr-badge">
-                <ha-icon icon="mdi:camera-outline"></ha-icon>
-                ${dayPrefix} ${item.run_day ?? 1} · ${item.phase_label}
-              </span>
-              <span class="jr-item-right">
-                <span>${ts}</span>
-                ${
-                  fp
-                    ? html`
-                      <button
-                        type="button"
-                        class="jr-icon-btn is-danger"
-                        data-delete-snapshot=${fp}
-                        aria-label=${L.delete_snapshot_btn || "Delete photo"}
-                        title=${L.delete_snapshot_btn || "Delete photo"}
-                        @click=${() => {
-                          this._confirmDeleteSnapshotPath = isConfirmingSnap ? null : fp;
-                        }}
-                      >
-                        <ha-icon icon="mdi:trash-can-outline"></ha-icon>
-                      </button>
-                    `
-                    : nothing
-                }
-              </span>
-            </div>
-            ${climate ? html`<div class="jr-climate-line">${climate}</div>` : nothing}
-            ${
-              isConfirmingSnap
-                ? html`
-                  <div class="jr-confirm-bar" data-confirm-delete-snapshot=${fp}>
-                    <span>${L.confirm_delete_snapshot || "Delete this photo permanently?"}</span>
-                    <span class="jr-confirm-actions">
-                      <button
-                        type="button"
-                        class="jr-chip-btn"
-                        @click=${() => {
-                          this._confirmDeleteSnapshotPath = null;
-                        }}
-                      >
-                        ${L.cancel_btn || "Cancel"}
-                      </button>
-                      <button
-                        type="button"
-                        class="jr-chip-btn is-danger"
-                        data-confirm-snapshot-yes=${fp}
-                        ?disabled=${this._submitting}
-                        @click=${() => this._onDeleteSnapshot(fp)}
-                      >
-                        ${L.confirm_yes || "Delete"}
-                      </button>
-                    </span>
-                  </div>
-                `
-                : nothing
-            }
-          </div>
-          ${
-            item.image_url
-              ? html`
-                <button
-                  type="button"
-                  class="jr-inline-photo"
-                  data-media-path=${item.image_url}
-                  aria-label=${L.open_photo || "Open photo"}
-                  @click=${() => this._openPhotoUrlLightbox(item)}
-                >
-                  ${
-                    thumbSrc
-                      ? html`<img
-                        src=${thumbSrc}
-                        alt=${item.phase_label}
-                        @error=${() => this._onImageError(item.image_url)}
-                      />`
-                      : html`<ha-icon icon="mdi:camera-outline"></ha-icon>`
-                  }
-                </button>
-              `
-              : nothing
-          }
-        </div>
-      `;
-    }
-
-    const catColor = CAT_COLORS[item.category || "note"] || "#607d8b";
-    const entryId = item.entry_id || "";
-    const isEditing = Boolean(entryId) && this._editingEntry?.entryId === entryId;
-    const isConfirmingDel = Boolean(entryId) && this._confirmDeleteEntryId === entryId;
-    const categories = payload.categories || [];
-
-    return html`
-      <div
-        class="jr-item is-journal"
-        style="--cat-color: ${catColor}"
-        data-timeline-kind="journal"
-        data-entry-id=${entryId || nothing}
-      >
-        <div class="jr-item-body">
-          <div class="jr-item-top">
-            <span class="jr-badge">
-              <span class="jr-dot" style="--cat-color: ${catColor}"></span>
-              ${item.category_label || item.category} · ${dayPrefix} ${item.run_day ?? 1} ·
-              ${item.phase_label}
-            </span>
-            <span class="jr-item-right">
-              <span>${ts}</span>
-              ${
-                entryId
-                  ? html`
-                    <button
-                      type="button"
-                      class="jr-icon-btn"
-                      data-edit-entry=${entryId}
-                      aria-label=${L.edit_entry_btn || "Edit entry"}
-                      title=${L.edit_entry_btn || "Edit entry"}
-                      @click=${() => {
-                        if (isEditing) {
-                          this._editingEntry = null;
-                        } else {
-                          this._startEditEntry(item);
-                        }
-                      }}
-                    >
-                      <ha-icon icon="mdi:pencil-outline"></ha-icon>
-                    </button>
-                    <button
-                      type="button"
-                      class="jr-icon-btn is-danger"
-                      data-delete-entry=${entryId}
-                      aria-label=${L.delete_entry_btn || "Delete entry"}
-                      title=${L.delete_entry_btn || "Delete entry"}
-                      @click=${() => {
-                        this._editingEntry = null;
-                        this._confirmDeleteEntryId = isConfirmingDel ? null : entryId;
-                      }}
-                    >
-                      <ha-icon icon="mdi:trash-can-outline"></ha-icon>
-                    </button>
-                  `
-                  : nothing
-              }
-            </span>
-          </div>
-
-          ${
-            isEditing && this._editingEntry
-              ? html`
-                <form
-                  class="jr-panel"
-                  data-edit-entry-form=${entryId}
-                  @submit=${this._onSaveEntryEdit}
-                >
-                  <div class="jr-cat-pills">
-                    ${categories.map((cat) => {
-                      const cColor = CAT_COLORS[cat.id] || "#607d8b";
-                      const sel = this._editingEntry?.category === cat.id;
-                      return html`
-                        <button
-                          type="button"
-                          class="jr-cat-pill ${sel ? "is-selected" : ""}"
-                          style="--cat-color: ${cColor}"
-                          data-edit-cat=${cat.id}
-                          @click=${() => {
-                            if (this._editingEntry) {
-                              this._editingEntry = {
-                                ...this._editingEntry,
-                                category: cat.id,
-                              };
-                            }
-                          }}
-                        >
-                          <span class="jr-dot"></span>
-                          ${cat.label}
-                        </button>
-                      `;
-                    })}
-                  </div>
-                  <textarea
-                    class="jr-textarea"
-                    data-edit-text=${entryId}
-                    maxlength="1000"
-                    .value=${this._editingEntry.text}
-                    @input=${(ev: Event) => {
-                      if (this._editingEntry) {
-                        this._editingEntry = {
-                          ...this._editingEntry,
-                          text: (ev.target as HTMLTextAreaElement).value,
-                        };
-                      }
-                    }}
-                  ></textarea>
-                  <div class="jr-field">
-                    <label>${L.date_time_label || "Date & time"}</label>
-                    <input
-                      class="jr-input"
-                      type="datetime-local"
-                      data-edit-ts=${entryId}
-                      .value=${this._editingEntry.timestampLocal}
-                      @input=${(ev: Event) => {
-                        if (this._editingEntry) {
-                          this._editingEntry = {
-                            ...this._editingEntry,
-                            timestampLocal: (ev.target as HTMLInputElement).value,
-                          };
-                        }
-                      }}
-                    />
-                  </div>
-                  <div class="jr-composer-foot">
-                    <div class="jr-form-btns">
-                      <button
-                        type="button"
-                        class="jr-chip-btn"
-                        @click=${() => {
-                          this._editingEntry = null;
-                        }}
-                      >
-                        ${L.cancel_btn || "Cancel"}
-                      </button>
-                      <button
-                        type="submit"
-                        class="jr-submit-btn"
-                        data-save-entry-edit=${entryId}
-                        ?disabled=${this._submitting || !this._editingEntry.text.trim()}
-                      >
-                        ${L.save_changes_btn || "Save changes"}
-                      </button>
-                    </div>
-                  </div>
-                </form>
-              `
-              : html`<div class="jr-item-text">${item.text}</div>`
-          }
-
-          ${climate ? html`<div class="jr-climate-line">${climate}</div>` : nothing}
-
-          ${
-            isConfirmingDel
-              ? html`
-                <div class="jr-confirm-bar" data-confirm-delete-entry=${entryId}>
-                  <span>${L.confirm_delete_entry || "Delete this journal entry?"}</span>
-                  <span class="jr-confirm-actions">
-                    <button
-                      type="button"
-                      class="jr-chip-btn"
-                      @click=${() => {
-                        this._confirmDeleteEntryId = null;
-                      }}
-                    >
-                      ${L.cancel_btn || "Cancel"}
-                    </button>
-                    <button
-                      type="button"
-                      class="jr-chip-btn is-danger"
-                      data-confirm-entry-yes=${entryId}
-                      ?disabled=${this._submitting}
-                      @click=${() => this._onDeleteEntry(entryId)}
-                    >
-                      ${L.confirm_yes || "Delete"}
-                    </button>
-                  </span>
-                </div>
-              `
-              : nothing
-          }
-        </div>
-        ${
-          item.image_url
-            ? html`
-              <button
-                type="button"
-                class="jr-inline-photo"
-                data-media-path=${item.image_url}
-                aria-label=${L.open_photo || "Open photo"}
-                @click=${() => this._openPhotoUrlLightbox(item)}
-              >
-                ${
-                  thumbSrc
-                    ? html`<img
-                      src=${thumbSrc}
-                      alt=${item.phase_label}
-                      @error=${() => this._onImageError(item.image_url)}
-                    />`
-                    : html`<ha-icon icon="mdi:camera-outline"></ha-icon>`
-                }
-              </button>
-            `
-            : nothing
+    return renderTimelineItem({
+      item,
+      payload,
+      lang: this._resolvedLang(),
+      labels: L,
+      mediaUrls: this._mediaUrls,
+      editingEntry: this._editingEntry,
+      confirmDeleteEntryId: this._confirmDeleteEntryId,
+      confirmDeleteSnapshotPath: this._confirmDeleteSnapshotPath,
+      submitting: this._submitting,
+      onToggleConfirmDeleteSnapshot: (fp) => {
+        this._confirmDeleteSnapshotPath = this._confirmDeleteSnapshotPath === fp ? null : fp;
+      },
+      onCancelDeleteSnapshot: () => {
+        this._confirmDeleteSnapshotPath = null;
+      },
+      onConfirmDeleteSnapshot: (fp) => {
+        void this._onDeleteSnapshot(fp);
+      },
+      onToggleEditEntry: (targetItem) => {
+        const entryId = targetItem.entry_id || "";
+        if (entryId && this._editingEntry?.entryId === entryId) {
+          this._editingEntry = null;
+        } else {
+          this._startEditEntry(targetItem);
         }
-      </div>
-    `;
+      },
+      onCancelEditEntry: () => {
+        this._editingEntry = null;
+      },
+      onUpdateEditField: (key, value) => {
+        if (!this._editingEntry) return;
+        this._editingEntry = { ...this._editingEntry, [key]: value };
+      },
+      onSubmitEditEntry: (ev) => {
+        void this._onSaveEntryEdit(ev);
+      },
+      onToggleConfirmDeleteEntry: (entryId) => {
+        this._editingEntry = null;
+        this._confirmDeleteEntryId = this._confirmDeleteEntryId === entryId ? null : entryId;
+      },
+      onCancelDeleteEntry: () => {
+        this._confirmDeleteEntryId = null;
+      },
+      onConfirmDeleteEntry: (entryId) => {
+        void this._onDeleteEntry(entryId);
+      },
+      onOpenPhotoLightbox: (targetItem) => this._openPhotoUrlLightbox(targetItem),
+      onImageError: (path) => this._onImageError(path),
+    });
   }
 
   private _renderLightbox(L: Record<string, string>): TemplateResult | typeof nothing {
@@ -1400,7 +1293,7 @@ export class KrautControlJournalCard extends LitElement {
 
     const run = payload.selected_run;
     const runs = payload.runs || [run];
-    const macro = buildMacroTimeline(run, payload.phases, payload.snapshots, payload.timeline);
+    const macro = this._getMacroTimeline(payload, run);
     const activeDayBucket = this._selectedDateKey
       ? macro.daysByDate.get(this._selectedDateKey)
       : undefined;
@@ -1675,7 +1568,7 @@ export class KrautControlJournalCard extends LitElement {
               <button
                 type="button"
                 class="kc-alert-dismiss"
-                aria-label="Dismiss"
+                aria-label=${L.close || "Close"}
                 @click=${() => {
                   this._feedbackText = "";
                   this._feedbackKind = "";

@@ -83,13 +83,56 @@ export function isoToDatetimeLocal(iso: string | null | undefined): string {
   return `${yyyy}-${mm}-${dd}T${hh}:${mi}`;
 }
 
+const _LOCAL_DATETIME_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
+const _LOCAL_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const _EXPLICIT_TZ_RE = /(?:Z|[+-]\d{2}:?\d{2})$/i;
+
 /** Convert an HTML ``datetime-local`` value (``YYYY-MM-DDTHH:mm``) into an ISO-8601 UTC string. */
 export function datetimeLocalToIso(value: string | null | undefined): string | null {
   const raw = String(value || "").trim();
   if (!raw) return null;
-  const ms = Date.parse(raw);
-  if (!Number.isFinite(ms)) return null;
-  return new Date(ms).toISOString();
+
+  const dtMatch = _LOCAL_DATETIME_RE.exec(raw);
+  if (dtMatch) {
+    const year = Number(dtMatch[1]);
+    const month = Number(dtMatch[2]);
+    const day = Number(dtMatch[3]);
+    const hour = Number(dtMatch[4]);
+    const minute = Number(dtMatch[5]);
+    const second = dtMatch[6] ? Number(dtMatch[6]) : 0;
+    const d = new Date(year, month - 1, day, hour, minute, second, 0);
+    if (
+      d.getFullYear() !== year ||
+      d.getMonth() !== month - 1 ||
+      d.getDate() !== day ||
+      d.getHours() !== hour ||
+      d.getMinutes() !== minute ||
+      d.getSeconds() !== second
+    ) {
+      return null;
+    }
+    return d.toISOString();
+  }
+
+  const dateMatch = _LOCAL_DATE_RE.exec(raw);
+  if (dateMatch) {
+    const year = Number(dateMatch[1]);
+    const month = Number(dateMatch[2]);
+    const day = Number(dateMatch[3]);
+    const d = new Date(year, month - 1, day, 0, 0, 0, 0);
+    if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) {
+      return null;
+    }
+    return d.toISOString();
+  }
+
+  if (_EXPLICIT_TZ_RE.test(raw)) {
+    const ms = Date.parse(raw);
+    if (Number.isFinite(ms)) {
+      return new Date(ms).toISOString();
+    }
+  }
+  return null;
 }
 
 export interface DayClimateSummary {
@@ -214,7 +257,11 @@ export function buildMacroTimeline(
 
   // Build proportional macro phase segments
   const rawPhases: JournalPhaseSegment[] = safePhases.length
-    ? [...safePhases].sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at))
+    ? [...safePhases].sort((a, b) => {
+        const sa = Date.parse(a.started_at);
+        const sb = Date.parse(b.started_at);
+        return (Number.isFinite(sa) ? sa : 0) - (Number.isFinite(sb) ? sb : 0);
+      })
     : run.active_phase
       ? [
           {
@@ -278,6 +325,7 @@ export function buildMacroTimeline(
   interface DayAcc {
     dateKey: string;
     runDay: number;
+    hasExplicitRunDay: boolean;
     phase: string;
     phaseLabel: string;
     firstTsMs: number;
@@ -302,14 +350,15 @@ export function buildMacroTimeline(
     phaseLabel: string,
   ): DayAcc => {
     let acc = accMap.get(dateKey);
-    const derivedDay =
-      typeof runDayHint === "number" && runDayHint > 0
-        ? runDayHint
-        : Math.max(1, Math.floor((tsMs - startMs) / DAY_MS) + 1);
+    const hasExplicit = typeof runDayHint === "number" && runDayHint > 0;
+    const derivedDay = hasExplicit
+      ? runDayHint
+      : Math.max(1, Math.floor((tsMs - startMs) / DAY_MS) + 1);
     if (!acc) {
       acc = {
         dateKey,
         runDay: derivedDay,
+        hasExplicitRunDay: hasExplicit,
         phase,
         phaseLabel,
         firstTsMs: tsMs,
@@ -326,6 +375,10 @@ export function buildMacroTimeline(
       accMap.set(dateKey, acc);
     } else {
       if (tsMs < acc.firstTsMs) acc.firstTsMs = tsMs;
+      if (hasExplicit && !acc.hasExplicitRunDay) {
+        acc.runDay = runDayHint;
+        acc.hasExplicitRunDay = true;
+      }
       if (phase && !acc.phase) {
         acc.phase = phase;
         acc.phaseLabel = phaseLabel;

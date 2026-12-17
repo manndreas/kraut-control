@@ -65,7 +65,8 @@ test("kc-tooltip renders within viewport bounds and dismisses on Escape in real 
   host.remove();
 });
 
-test("kraut-control-journal-card responds to @container width in real Chromium", async () => {
+test("kraut-control-journal-card responds to @container width, zero overflow, and lightbox focus trap in real Chromium", async () => {
+  const snapUrl = "/api/kraut_control/snapshots/e1/snapshots/browser_tent/run_001/day015.jpg";
   const payload: JournalPayload = {
     found: true,
     language: "en",
@@ -73,16 +74,16 @@ test("kraut-control-journal-card responds to @container width in real Chromium",
     growbox: "Browser Tent",
     status_entity_id: "sensor.browser_tent_status",
     phase_entity_id: "select.browser_tent_phase",
-    has_camera: false,
+    has_camera: true,
     is_lights_on: true,
     dark_period_light_leak_guard: false,
-    can_capture_snapshot_now: false,
-    has_latest_snapshot: false,
+    can_capture_snapshot_now: true,
+    has_latest_snapshot: true,
     runs: [
       {
         run_id: "run-001",
         run_number: 1,
-        run_name: "Chromium Run",
+        run_name: "Chromium Ultra Long Run Name For Mobile Select Overflow Check",
         status: "active",
         active_phase: "early_flower",
         active_phase_label: "Early Flower",
@@ -96,7 +97,7 @@ test("kraut-control-journal-card responds to @container width in real Chromium",
         currency: "EUR",
         average_stability_score: 95.4,
         journal_count: 1,
-        snapshot_count: 0,
+        snapshot_count: 1,
         has_timelapse: false,
         timelapse_url: null,
         notes: null,
@@ -105,7 +106,7 @@ test("kraut-control-journal-card responds to @container width in real Chromium",
     selected_run: {
       run_id: "run-001",
       run_number: 1,
-      run_name: "Chromium Run",
+      run_name: "Chromium Ultra Long Run Name For Mobile Select Overflow Check",
       status: "active",
       active_phase: "early_flower",
       active_phase_label: "Early Flower",
@@ -119,7 +120,7 @@ test("kraut-control-journal-card responds to @container width in real Chromium",
       currency: "EUR",
       average_stability_score: 95.4,
       journal_count: 1,
-      snapshot_count: 0,
+      snapshot_count: 1,
       has_timelapse: false,
       timelapse_url: null,
       notes: null,
@@ -133,7 +134,21 @@ test("kraut-control-journal-card responds to @container width in real Chromium",
         duration_days: 28,
       },
     ],
-    snapshots: [],
+    snapshots: [
+      {
+        captured_at: "2026-06-15T12:00:00+00:00",
+        file_path: "snapshots/browser_tent/run_001/day015.jpg",
+        image_url: snapUrl,
+        run_day: 15,
+        phase: "early_flower",
+        phase_label: "Early Flower",
+        phase_day: 15,
+        slot_key: "morning",
+        canopy_temp_c: 24.5,
+        canopy_rh_pct: 55,
+        leaf_vpd_kpa: 1.15,
+      },
+    ],
     timeline: [
       {
         id: "j-1",
@@ -157,6 +172,8 @@ test("kraut-control-journal-card responds to @container width in real Chromium",
   const hass: HomeAssistant = {
     language: "en",
     callWS: async <T>() => payload as unknown as T,
+    fetchWithAuth: async () =>
+      new Response(new Blob(["fake-img"], { type: "image/png" }), { status: 200 }),
   };
 
   const wrapper = document.createElement("div");
@@ -170,15 +187,51 @@ test("kraut-control-journal-card responds to @container width in real Chromium",
   await new Promise((r) => setTimeout(r, 30));
   await nextFrame(card);
 
+  const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
+  expect(haCard).not.toBeNull();
   const cardRect = card.getBoundingClientRect();
   expect(cardRect.width).toBeGreaterThanOrEqual(700);
   expect(cardRect.height).toBeGreaterThan(100);
   expect(card.shadowRoot?.textContent || "").toContain("Canopy looks healthy in real Chromium.");
+  expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
 
-  // Switch to mobile width and ensure clean reflow without overflow
+  // Open Edit Run panel and verify 2-column @container grid on desktop
+  const editRunBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+    '[data-toggle-edit-run="true"]',
+  );
+  editRunBtn!.click();
+  await nextFrame(card);
+  const formGrid = card.shadowRoot?.querySelector<HTMLElement>(".jr-form-grid");
+  expect(formGrid).not.toBeNull();
+  expect(getComputedStyle(formGrid!).gridTemplateColumns.split(" ").length).toBe(2);
+
+  // Open Calendar and switch to mobile 360px width -> zero horizontal overflow & 1-column form
+  card.shadowRoot?.querySelector<HTMLButtonElement>('[data-toggle-calendar="true"]')?.click();
+  await nextFrame(card);
   wrapper.style.width = "360px";
   await nextFrame(card);
   expect(card.getBoundingClientRect().width).toBeLessThanOrEqual(365);
+  expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+  expect(getComputedStyle(formGrid!).gridTemplateColumns.split(" ").length).toBe(1);
+
+  // Open Lightbox -> verify focus trap & Escape close in real Chromium
+  const thumbBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-snap-idx="0"]');
+  expect(thumbBtn).not.toBeNull();
+  thumbBtn!.click();
+  await nextFrame(card);
+  const lbDialog = card.shadowRoot?.querySelector<HTMLElement>(".jr-lightbox-dialog");
+  expect(lbDialog).not.toBeNull();
+  const lbButtons = Array.from(
+    lbDialog!.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
+  );
+  expect(lbButtons.length).toBeGreaterThanOrEqual(2);
+  lbButtons[lbButtons.length - 1].focus();
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", cancelable: true }));
+  await nextFrame(card);
+  expect(card.shadowRoot?.activeElement).toBe(lbButtons[0]);
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+  await nextFrame(card);
+  expect(card.shadowRoot?.querySelector(".jr-lightbox-dialog")).toBeNull();
 
   wrapper.remove();
 });

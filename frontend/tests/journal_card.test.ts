@@ -2455,3 +2455,267 @@ test("Lit Journal exports Markdown, JSON, fallback ZIP URLs, scope toggling, and
     dismissFallbackToast();
   }
 });
+
+test("Lit Journal reconciles day filter, lightbox index, inline edit, and run-switch state on push updates (R13-01, R13-02, R13-05, R13-07)", async () => {
+  const origCreate = URL.createObjectURL;
+  const origRevoke = URL.revokeObjectURL;
+  const revoked: string[] = [];
+  let blobIdx = 0;
+  URL.createObjectURL = () => `blob:r13-${++blobIdx}`;
+  URL.revokeObjectURL = (u: string) => revoked.push(u);
+
+  let pushCb: ((payload: unknown) => void) | undefined;
+  let unsubCount = 0;
+  const subMsgs: Record<string, unknown>[] = [];
+  const journalWsCalls: Record<string, unknown>[] = [];
+  let resolveService!: () => void;
+  let resolveRefresh!: () => void;
+  let holdRefresh = false;
+
+  const snap1 = {
+    captured_at: "2026-06-10T12:00:00+00:00",
+    file_path: "snapshots/main_tent/run_002/day010.jpg",
+    image_url: "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day010.jpg",
+    run_day: 10,
+    phase: "early_veg",
+    phase_label: "Early Veg",
+    phase_day: 10,
+    slot_key: "morning",
+    canopy_temp_c: 24.0,
+    canopy_rh_pct: 60,
+    leaf_vpd_kpa: 1.0,
+  };
+  const snap2 = {
+    captured_at: "2026-06-12T12:00:00+00:00",
+    file_path: "snapshots/main_tent/run_002/day012.jpg",
+    image_url: "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day012.jpg",
+    run_day: 12,
+    phase: "early_veg",
+    phase_label: "Early Veg",
+    phase_day: 12,
+    slot_key: "morning",
+    canopy_temp_c: 24.5,
+    canopy_rh_pct: 58,
+    leaf_vpd_kpa: 1.05,
+  };
+  const basePayload = makeJournalPayload({
+    snapshots: [snap1, snap2],
+    timeline: [
+      {
+        id: "journal-e1",
+        entry_id: "e1",
+        kind: "journal",
+        timestamp_utc: "2026-06-14T12:00:00+00:00",
+        run_day: 14,
+        phase: "early_veg",
+        phase_label: "Early Veg",
+        category: "note",
+        category_label: "Note",
+        text: "Only entry on day 14",
+      },
+      {
+        id: "journal-e2",
+        entry_id: "e2",
+        kind: "journal",
+        timestamp_utc: "2026-06-12T10:00:00+00:00",
+        run_day: 12,
+        phase: "early_veg",
+        phase_label: "Early Veg",
+        category: "training",
+        category_label: "Training",
+        text: "Entry on day 12",
+      },
+    ],
+  });
+
+  try {
+    const hass: HomeAssistant = {
+      language: "en",
+      states: { "sensor.main_tent_controller_status": { state: "optimal" } },
+      fetchWithAuth: async () =>
+        ({ ok: true, blob: async () => new Blob(["img"]) }) as unknown as Response,
+      connection: {
+        async subscribeMessage(cb, msg) {
+          pushCb = cb as (payload: unknown) => void;
+          subMsgs.push(msg);
+          return () => {
+            unsubCount += 1;
+          };
+        },
+      },
+      callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
+        if (msg.type === "kraut_control/journal") {
+          journalWsCalls.push(msg);
+          if (holdRefresh) {
+            return new Promise<T>((resolve) => {
+              resolveRefresh = () => resolve(basePayload as T);
+            });
+          }
+          return Promise.resolve(basePayload as T);
+        }
+        if (msg.type === "call_service") {
+          return new Promise<T>((resolve) => {
+            resolveService = () => resolve({ response: { entry: { entry_id: "e1" } } } as T);
+          });
+        }
+        return Promise.resolve({} as T);
+      },
+    };
+
+    const card = new KrautControlJournalCard();
+    card.setConfig({ growbox: "Main Tent" });
+    document.body.appendChild(card);
+    card.hass = hass;
+    await settle(card);
+    pushCb!(basePayload);
+    await settle(card);
+    const root = card.shadowRoot!;
+
+    // Verify valid HTML5 inside .jr-thumb-card (no <div> inside <button>)
+    const thumbBtn = root.querySelector("button.jr-thumb-card");
+    assert.ok(thumbBtn);
+    assert.equal(thumbBtn!.querySelector("div"), null);
+
+    // 1) Selecting day 14 then push removes day 14's only entry -> day filter resets automatically
+    const day14Chip = root.querySelector('[data-day-chip="2026-06-14"]') as HTMLButtonElement;
+    assert.ok(day14Chip);
+    day14Chip.click();
+    await settle(card);
+    assert.equal(root.querySelectorAll('[data-timeline-kind="journal"]').length, 1);
+
+    // Open inline edit on e1 (verify A11y attributes too)
+    (root.querySelector('[data-edit-entry="e1"]') as HTMLButtonElement).click();
+    await settle(card);
+    const editForm = root.querySelector('[data-edit-entry-form="e1"]') as HTMLFormElement;
+    assert.ok(editForm);
+    assert.equal(editForm.querySelector(".jr-cat-pills")?.getAttribute("role"), "group");
+    assert.ok(editForm.querySelector("textarea")?.getAttribute("aria-label"));
+    const editTsInput = editForm.querySelector('[data-edit-ts="e1"]') as HTMLInputElement;
+    const editTsLabel = editForm.querySelector("label") as HTMLLabelElement;
+    assert.equal(editTsLabel.getAttribute("for"), editTsInput.id);
+
+    // Push removes e1 -> day filter AND orphaned inline edit reset, day 12 entry becomes visible!
+    pushCb!({
+      ...basePayload,
+      timeline: basePayload.timeline.filter((item) => item.entry_id !== "e1"),
+    });
+    await settle(card);
+    assert.equal(root.querySelector('[data-edit-entry-form="e1"]'), null);
+    assert.equal(root.querySelector('[data-day-summary="true"]'), null);
+    assert.equal(root.querySelectorAll('[data-timeline-kind="journal"]').length, 1);
+    assert.ok((root.textContent || "").includes("Entry on day 12"));
+
+    // Restore basePayload and open lightbox on snap2 (index 1)
+    pushCb!(basePayload);
+    await settle(card);
+    (root.querySelector('[data-snap-idx="1"]') as HTMLButtonElement).click();
+    await settle(card);
+    assert.ok((root.querySelector(".jr-lightbox-nav")?.textContent || "").includes("2 / 2"));
+
+    // Alt+ArrowLeft must NOT navigate lightbox
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowLeft", altKey: true, cancelable: true }),
+    );
+    await settle(card);
+    assert.ok((root.querySelector(".jr-lightbox-nav")?.textContent || "").includes("2 / 2"));
+
+    // Tab focus trap inside lightbox wraps between last and first focusable
+    const lbDialog = root.querySelector(".jr-lightbox-dialog") as HTMLElement;
+    const focusables = Array.from(lbDialog.querySelectorAll<HTMLElement>("button:not([disabled])"));
+    assert.ok(focusables.length >= 2);
+    focusables[focusables.length - 1].focus();
+    const tabEv = new KeyboardEvent("keydown", { key: "Tab", cancelable: true });
+    window.dispatchEvent(tabEv);
+    assert.equal(tabEv.defaultPrevented, true);
+    assert.equal(root.activeElement, focusables[0]);
+
+    const shiftTabEv = new KeyboardEvent("keydown", {
+      key: "Tab",
+      shiftKey: true,
+      cancelable: true,
+    });
+    window.dispatchEvent(shiftTabEv);
+    assert.equal(shiftTabEv.defaultPrevented, true);
+    assert.equal(root.activeElement, focusables[focusables.length - 1]);
+
+    // Escape closes delete confirmation first, then lightbox on second Escape
+    (root.querySelector('[data-lightbox-delete="true"]') as HTMLButtonElement).click();
+    await settle(card);
+    assert.ok(root.querySelector('[data-confirm-lightbox-delete="true"]'));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+    await settle(card);
+    assert.equal(root.querySelector('[data-confirm-lightbox-delete="true"]'), null);
+    assert.ok(root.querySelector(".jr-lightbox-dialog"));
+
+    // Push removes snap1 while lightbox is on snap2 -> snapshotIndex re-indexes to 0 (single snap)
+    pushCb!({ ...basePayload, snapshots: [snap2] });
+    await settle(card);
+    assert.ok(root.querySelector(".jr-lightbox-dialog"));
+    assert.equal(root.querySelector(".jr-lightbox-nav"), null);
+
+    // Push removes snap2 -> lightbox closes automatically
+    pushCb!({ ...basePayload, snapshots: [] });
+    await settle(card);
+    assert.equal(root.querySelector(".jr-lightbox-dialog"), null);
+
+    // 2) Push-mode CRUD awaits wsSub.refresh() before clearing submitting flag
+    pushCb!(basePayload);
+    await settle(card);
+    holdRefresh = true;
+    (root.querySelector('[data-edit-entry="e1"]') as HTMLButtonElement).click();
+    await settle(card);
+    const saveForm = root.querySelector('[data-edit-entry-form="e1"]') as HTMLFormElement;
+    saveForm.dispatchEvent(new Event("submit", { cancelable: true }));
+    await settle(card);
+    assert.ok(
+      (root.querySelector('[data-save-entry-edit="e1"]')?.textContent || "").includes("Saving"),
+    );
+    resolveService();
+    await settle(card);
+    // Still waiting for wsSub.refresh() -> callWS was invoked once and refresh hasn't finished
+    assert.equal(journalWsCalls.length, 1);
+    resolveRefresh();
+    await settle(card);
+    holdRefresh = false;
+
+    // 3) Switching run during in-flight mutation does NOT fire duplicate callWS or reload old run
+    const callsBeforeSwitch = journalWsCalls.length;
+    (root.querySelector('[data-toggle-composer="true"]') as HTMLButtonElement).click();
+    await settle(card);
+    const noteTa = root.querySelector("#jr-note-input") as HTMLTextAreaElement;
+    noteTa.value = "Draft on run-002";
+    noteTa.dispatchEvent(new Event("input"));
+    await settle(card);
+    (root.querySelector("form.jr-composer") as HTMLFormElement).dispatchEvent(
+      new Event("submit", { cancelable: true }),
+    );
+    await settle(card);
+
+    // User switches to archived run-001 while submit is still in flight
+    const runSel = root.querySelector("#jr-run-select") as HTMLSelectElement;
+    runSel.value = "run-001";
+    runSel.dispatchEvent(new Event("change"));
+    await settle(card);
+    // Run switch uses subscribeMessage without firing an extra one-shot callWS
+    assert.equal(journalWsCalls.length, callsBeforeSwitch);
+    assert.ok(subMsgs.some((m) => m.run_id === "run-001"));
+    // Composer was cleared on run switch
+    assert.equal(root.querySelector("form.jr-composer"), null);
+
+    // Resolve old mutation -> must NOT reload run-002
+    resolveService();
+    await settle(card);
+    assert.equal(journalWsCalls.length, callsBeforeSwitch);
+
+    // 4) Setting hass = null tears down push subscription and revokes cached media
+    card.hass = null;
+    assert.ok(unsubCount >= 1);
+    assert.ok(revoked.length >= 1);
+
+    card.remove();
+  } finally {
+    URL.createObjectURL = origCreate;
+    URL.revokeObjectURL = origRevoke;
+    dismissFallbackToast();
+  }
+});

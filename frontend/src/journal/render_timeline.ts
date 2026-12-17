@@ -342,13 +342,13 @@ export function renderDaySummary(props: DaySummaryProps): TemplateResult | typeo
                           alt=${`${dayPrefix} ${snap.run_day}`}
                           @error=${() => props.onImageError(snap.image_url)}
                         />`
-                        : html`<div class="jr-thumb-placeholder">
+                        : html`<span class="jr-thumb-placeholder">
                           <ha-icon icon="mdi:camera-outline"></ha-icon>
-                        </div>`
+                        </span>`
                     }
-                    <div class="jr-thumb-meta">
+                    <span class="jr-thumb-meta">
                       ${formatJournalTimestamp(snap.captured_at, lang)}
-                    </div>
+                    </span>
                   </button>
                 `;
               })}
@@ -461,14 +461,14 @@ export function renderGallery(props: GalleryProps): TemplateResult | typeof noth
                           alt=${`${dayPrefix} ${snap.run_day} ${snap.phase_label}`}
                           @error=${() => props.onImageError(snap.image_url)}
                         />`
-                        : html`<div class="jr-thumb-placeholder">
+                        : html`<span class="jr-thumb-placeholder">
                           <ha-icon icon="mdi:camera-outline"></ha-icon>
-                        </div>`
+                        </span>`
                     }
-                    <div class="jr-thumb-meta">
+                    <span class="jr-thumb-meta">
                       <strong>${dayPrefix} ${snap.run_day}</strong> · ${snap.phase_label}
-                    </div>
-                    ${climate ? html`<div class="jr-thumb-meta">${climate}</div>` : nothing}
+                    </span>
+                    ${climate ? html`<span class="jr-thumb-meta">${climate}</span>` : nothing}
                   </button>
                 `;
               })}

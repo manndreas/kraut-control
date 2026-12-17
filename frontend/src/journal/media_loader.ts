@@ -24,12 +24,14 @@ export interface JournalMediaHost {
 export class JournalMediaLoader {
   private readonly _host: JournalMediaHost;
   private _objectUrls = new Map<string, string>();
+  private _signedUrls = new Map<string, string>();
   private _mediaExpiry = new Map<string, number>();
   private _retriedPaths = new Set<string>();
   private _fetchQueue: string[] = [];
   private _queuedPaths = new Set<string>();
   private _inFlightPaths = new Set<string>();
   private _mediaGeneration = 0;
+  private _abortController: AbortController | null = null;
   private _visiblePaths = new Set<string>();
   private _intersectionObserver: IntersectionObserver | null = null;
   private _observedElementPaths = new WeakMap<Element, string>();
@@ -40,6 +42,10 @@ export class JournalMediaLoader {
 
   teardown(): void {
     this._mediaGeneration += 1;
+    if (this._abortController) {
+      this._abortController.abort();
+      this._abortController = null;
+    }
     this._fetchQueue.length = 0;
     this._queuedPaths.clear();
     this._inFlightPaths.clear();
@@ -50,7 +56,7 @@ export class JournalMediaLoader {
       this._intersectionObserver = null;
     }
     this._observedElementPaths = new WeakMap<Element, string>();
-    this._revokeObjectUrls();
+    this._revokeAndClearMedia();
   }
 
   observeOrHydrate(payload: JournalPayload | null): void {
@@ -62,9 +68,11 @@ export class JournalMediaLoader {
     }
     const nodes = this._host.getShadowRoot()?.querySelectorAll("[data-media-path]");
     if (!nodes) return;
+    const presentPaths = new Set<string>();
     for (const el of nodes) {
       const path = el.getAttribute("data-media-path");
       if (!path) continue;
+      presentPaths.add(path);
       const prevPath = this._observedElementPaths.get(el);
       if (prevPath !== path) {
         if (prevPath !== undefined) {
@@ -72,6 +80,11 @@ export class JournalMediaLoader {
         }
         this._observedElementPaths.set(el, path);
         observer.observe(el);
+      }
+    }
+    for (const visiblePath of this._visiblePaths) {
+      if (!presentPaths.has(visiblePath)) {
+        this._visiblePaths.delete(visiblePath);
       }
     }
   }
@@ -123,20 +136,37 @@ export class JournalMediaLoader {
     this.enqueue(path, { priority: true, forceRefresh: true });
   }
 
-  private _revokeObjectUrls(): void {
-    if (this._objectUrls.size === 0) return;
+  private _revokeAndClearMedia(): void {
+    if (
+      this._objectUrls.size === 0 &&
+      this._signedUrls.size === 0 &&
+      this._mediaExpiry.size === 0
+    ) {
+      return;
+    }
     const nextMedia = { ...this._host.getMediaUrls() };
+    let mediaChanged = false;
     for (const [path, blobUrl] of this._objectUrls.entries()) {
       if (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
         URL.revokeObjectURL(blobUrl);
       }
       if (nextMedia[path] === blobUrl) {
         delete nextMedia[path];
+        mediaChanged = true;
       }
-      this._mediaExpiry.delete(path);
+    }
+    for (const [path, signedUrl] of this._signedUrls.entries()) {
+      if (nextMedia[path] === signedUrl) {
+        delete nextMedia[path];
+        mediaChanged = true;
+      }
     }
     this._objectUrls.clear();
-    this._host.setMediaUrls(nextMedia);
+    this._signedUrls.clear();
+    this._mediaExpiry.clear();
+    if (mediaChanged) {
+      this._host.setMediaUrls(nextMedia);
+    }
   }
 
   private _isMediaFresh(path: string): boolean {
@@ -151,6 +181,30 @@ export class JournalMediaLoader {
       this._objectUrls.delete(path);
       this._objectUrls.set(path, existing);
     }
+    const existingSigned = this._signedUrls.get(path);
+    if (existingSigned !== undefined) {
+      this._signedUrls.delete(path);
+      this._signedUrls.set(path, existingSigned);
+    }
+  }
+
+  private _pickEvictKey(map: Map<string, string>, skipPath: string): string | null {
+    const protectedPath = this._host.getProtectedPath();
+    for (const candidate of map.keys()) {
+      if (
+        candidate !== skipPath &&
+        candidate !== protectedPath &&
+        !this._visiblePaths.has(candidate)
+      ) {
+        return candidate;
+      }
+    }
+    for (const candidate of map.keys()) {
+      if (candidate !== skipPath && candidate !== protectedPath) {
+        return candidate;
+      }
+    }
+    return null;
   }
 
   private _storeObjectUrl(path: string, objUrl: string): void {
@@ -161,33 +215,15 @@ export class JournalMediaLoader {
       }
       this._objectUrls.delete(path);
     }
+    this._signedUrls.delete(path);
     this._objectUrls.set(path, objUrl);
     const nextMedia: Record<string, string> = {
       ...this._host.getMediaUrls(),
       [path]: objUrl,
     };
-    const protectedPath = this._host.getProtectedPath();
 
     while (this._objectUrls.size > MAX_CACHED_OBJECT_URLS) {
-      let evictKey: string | null = null;
-      for (const candidate of this._objectUrls.keys()) {
-        if (
-          candidate !== path &&
-          candidate !== protectedPath &&
-          !this._visiblePaths.has(candidate)
-        ) {
-          evictKey = candidate;
-          break;
-        }
-      }
-      if (evictKey === null) {
-        for (const candidate of this._objectUrls.keys()) {
-          if (candidate !== path && candidate !== protectedPath) {
-            evictKey = candidate;
-            break;
-          }
-        }
-      }
+      const evictKey = this._pickEvictKey(this._objectUrls, path);
       if (evictKey === null) break;
       const evictedUrl = this._objectUrls.get(evictKey);
       this._objectUrls.delete(evictKey);
@@ -201,6 +237,30 @@ export class JournalMediaLoader {
     }
 
     this._mediaExpiry.delete(path);
+    this._retriedPaths.delete(path);
+    this._host.setMediaUrls(nextMedia);
+  }
+
+  private _storeSignedUrl(path: string, signedUrl: string): void {
+    this._signedUrls.delete(path);
+    this._signedUrls.set(path, signedUrl);
+    this._mediaExpiry.set(path, Date.now() + _SIGNED_URL_TTL_SECONDS * 1000);
+    const nextMedia: Record<string, string> = {
+      ...this._host.getMediaUrls(),
+      [path]: signedUrl,
+    };
+
+    while (this._signedUrls.size > MAX_CACHED_OBJECT_URLS) {
+      const evictKey = this._pickEvictKey(this._signedUrls, path);
+      if (evictKey === null) break;
+      const evictedUrl = this._signedUrls.get(evictKey);
+      this._signedUrls.delete(evictKey);
+      this._mediaExpiry.delete(evictKey);
+      if (nextMedia[evictKey] === evictedUrl) {
+        delete nextMedia[evictKey];
+      }
+    }
+
     this._retriedPaths.delete(path);
     this._host.setMediaUrls(nextMedia);
   }
@@ -229,6 +289,16 @@ export class JournalMediaLoader {
     return this._intersectionObserver;
   }
 
+  private _ensureAbortSignal(): AbortSignal | undefined {
+    if (typeof AbortController !== "function") {
+      return undefined;
+    }
+    if (!this._abortController) {
+      this._abortController = new AbortController();
+    }
+    return this._abortController.signal;
+  }
+
   private _drainFetchQueue(): void {
     if (!this._host.getHass() || !this._host.isConnected()) return;
     while (this._inFlightPaths.size < MAX_CONCURRENT_MEDIA_FETCHES && this._fetchQueue.length > 0) {
@@ -238,9 +308,11 @@ export class JournalMediaLoader {
       this._inFlightPaths.add(path);
       const gen = this._mediaGeneration;
       void this._fetchMediaPath(path, gen).finally(() => {
-        this._inFlightPaths.delete(path);
-        if (gen === this._mediaGeneration && this._host.isConnected()) {
-          this._drainFetchQueue();
+        if (gen === this._mediaGeneration) {
+          this._inFlightPaths.delete(path);
+          if (this._host.isConnected()) {
+            this._drainFetchQueue();
+          }
         }
       });
     }
@@ -253,7 +325,10 @@ export class JournalMediaLoader {
     }
     try {
       if (typeof hass.fetchWithAuth === "function") {
-        const resp = await hass.fetchWithAuth(path);
+        const signal = this._ensureAbortSignal();
+        const resp = signal
+          ? await hass.fetchWithAuth(path, { signal })
+          : await hass.fetchWithAuth(path);
         if (!resp.ok || gen !== this._mediaGeneration || !this._host.isConnected()) {
           return null;
         }
@@ -288,12 +363,7 @@ export class JournalMediaLoader {
           typeof signed.path === "string" &&
           signed.path
         ) {
-          this._mediaExpiry.set(path, Date.now() + _SIGNED_URL_TTL_SECONDS * 1000);
-          this._retriedPaths.delete(path);
-          this._host.setMediaUrls({
-            ...this._host.getMediaUrls(),
-            [path]: signed.path,
-          });
+          this._storeSignedUrl(path, signed.path);
           return signed.path;
         }
       }

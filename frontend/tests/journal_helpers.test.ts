@@ -870,7 +870,10 @@ describe("journal/media_loader", () => {
       { target: img1, isIntersecting: true },
     ]);
     await flushMicrotasks();
-    expect(fetchWithAuth).toHaveBeenCalledWith("/media/2.jpg");
+    expect(fetchWithAuth).toHaveBeenCalledWith(
+      "/media/2.jpg",
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
     expect(state.mediaUrls["/media/2.jpg"]).toBe("blob:io-1");
 
     io.trigger([{ target: img1, isIntersecting: false }]);
@@ -1175,5 +1178,199 @@ describe("journal/media_loader", () => {
       language: "en",
       runs: [],
     } as unknown as JournalPayload);
+  });
+
+  it("aborts in-flight fetches, guards generation race on _inFlightPaths, cleans signed URLs & prunes removed visible paths", async () => {
+    (globalThis as Record<string, unknown>).IntersectionObserver = FakeIntersectionObserver;
+    let blobSeq = 0;
+    URL.createObjectURL = vi.fn(() => `blob:race-${++blobSeq}`);
+    URL.revokeObjectURL = vi.fn();
+
+    const signals: AbortSignal[] = [];
+    const resolvers: Array<() => void> = [];
+    const fetchWithAuth = vi.fn((_path: string, init?: RequestInit) => {
+      if (init?.signal) signals.push(init.signal);
+      return new Promise<Response>((resolve) => {
+        resolvers.push(() =>
+          resolve({
+            ok: true,
+            blob: async () => new Blob(["ok"]),
+          } as Response),
+        );
+      });
+    });
+
+    const state = createMediaHost({ callWS: vi.fn(), fetchWithAuth });
+    const loader = new JournalMediaLoader(state.host);
+
+    // Start gen 0 fetch for /media/same.jpg
+    loader.enqueue("/media/same.jpg");
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+    expect(signals[0]?.aborted).toBe(false);
+
+    // Teardown aborts gen 0 AbortSignal and starts gen 1 fetch for the same path
+    loader.teardown();
+    expect(signals[0]?.aborted).toBe(true);
+
+    loader.enqueue("/media/same.jpg");
+    expect(fetchWithAuth).toHaveBeenCalledTimes(2);
+    expect(signals[1]?.aborted).toBe(false);
+
+    // Resolving stale gen 0 fetch must NOT clear gen 1's _inFlightPaths entry
+    resolvers[0]();
+    await flushMicrotasks();
+    loader.enqueue("/media/same.jpg");
+    expect(fetchWithAuth).toHaveBeenCalledTimes(2);
+
+    // Finish gen 1 cleanly
+    resolvers[1]();
+    await flushMicrotasks();
+    expect(state.mediaUrls["/media/same.jpg"]).toBe("blob:race-1");
+
+    // Signed URL LRU cap + teardown cleanup (preserving external overrides)
+    const callWS = vi.fn(async (msg: Record<string, unknown>) => ({
+      path: `${String(msg.path)}?authSig=sig`,
+    }));
+    state.hass = { callWS: callWS as unknown as HomeAssistant["callWS"] };
+    loader.teardown();
+    state.mediaUrls = { "/external/keep.jpg": "/external/keep.jpg" };
+    for (let i = 0; i < MAX_CACHED_OBJECT_URLS + 3; i += 1) {
+      loader.enqueue(`/signed/${i}.jpg`);
+      await flushMicrotasks();
+    }
+    expect(Object.keys(state.mediaUrls).filter((k) => k.startsWith("/signed/")).length).toBe(
+      MAX_CACHED_OBJECT_URLS,
+    );
+    loader.teardown();
+    expect(Object.keys(state.mediaUrls)).toEqual(["/external/keep.jpg"]);
+
+    // IntersectionObserver prunes removed nodes from _visiblePaths on re-observe
+    state.hass = {
+      callWS: vi.fn(),
+      fetchWithAuth: vi.fn(async () => ({
+        ok: true,
+        blob: async () => new Blob(["x"]),
+      })) as unknown as NonNullable<HomeAssistant["fetchWithAuth"]>,
+    };
+    const hostEl = document.createElement("div");
+    const shadow = hostEl.attachShadow({ mode: "open" });
+    const imgA = document.createElement("img");
+    imgA.setAttribute("data-media-path", "/media/a.jpg");
+    shadow.append(imgA);
+    state.shadowRoot = shadow;
+    loader.observeOrHydrate(makePayload());
+    const io = FakeIntersectionObserver.instances.at(-1)!;
+    io.trigger([{ target: imgA, isIntersecting: true }]);
+    await flushMicrotasks();
+    // Remove imgA from DOM without firing isIntersecting: false -> observeOrHydrate prunes it
+    imgA.remove();
+    loader.observeOrHydrate(makePayload());
+    loader.teardown();
+  });
+});
+
+describe("R13 input validation & timeline edge cases", () => {
+  it("clamps non-finite, decimal-comma, and out-of-range run metadata values", async () => {
+    const callWS = vi.fn(async () => ({}));
+    const hass: HomeAssistant = { callWS: callWS as unknown as HomeAssistant["callWS"] };
+    await saveRunMetadataService(hass, "sensor.tent_status", "run-1", {
+      runName: "  Run  ",
+      cultivar: "  Kraut  ",
+      breeder: "",
+      geneticsType: "autoflower",
+      plantCount: "abc",
+      substrateNote: "",
+      dryYieldGrams: "125,5",
+    });
+    expect(callWS).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        service: "update_run_metadata",
+        service_data: expect.objectContaining({
+          plant_count: 0,
+          dry_yield_grams: 125.5,
+        }),
+      }),
+    );
+
+    await saveRunMetadataService(hass, "sensor.tent_status", "run-1", {
+      runName: "",
+      cultivar: "",
+      breeder: "",
+      geneticsType: "",
+      plantCount: "9999",
+      substrateNote: "",
+      dryYieldGrams: "999999",
+    });
+    expect(callWS).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        service_data: expect.objectContaining({
+          plant_count: 500,
+          dry_yield_grams: 10_000,
+        }),
+      }),
+    );
+  });
+
+  it("rejects calendar rollover dates and parses local/TZ strings safely in datetimeLocalToIso", () => {
+    expect(datetimeLocalToIso("2026-02-31T12:00")).toBeNull();
+    expect(datetimeLocalToIso("2026-04-31")).toBeNull();
+    expect(datetimeLocalToIso("not-a-date")).toBeNull();
+    const localDt = datetimeLocalToIso("2026-06-15T14:30:15");
+    expect(localDt).not.toBeNull();
+    expect(new Date(localDt!).getFullYear()).toBe(2026);
+    const localDate = datetimeLocalToIso("2026-06-15");
+    expect(localDate).not.toBeNull();
+    expect(datetimeLocalToIso("2026-06-15T14:30:00Z")).toBe("2026-06-15T14:30:00.000Z");
+  });
+
+  it("adopts explicit backend run_day over estimated phase run_day and sorts corrupt phase timestamps safely", () => {
+    const run = makeRun({
+      started_at: "2026-06-01T00:00:00Z",
+      finished_at: "2026-06-20T00:00:00Z",
+      total_days: 20,
+    });
+    const model = buildMacroTimeline(
+      run,
+      [
+        {
+          phase: "early_veg",
+          phase_label: "Early Veg",
+          started_at: "not-a-date",
+          ended_at: null,
+          duration_days: 5,
+        },
+        {
+          phase: "late_veg",
+          phase_label: "Late Veg",
+          started_at: "2026-06-10T08:00:00Z",
+          ended_at: null,
+          duration_days: 10,
+        },
+      ],
+      [],
+      [
+        {
+          id: "phase-1",
+          kind: "phase",
+          timestamp_utc: "2026-06-10T08:00:00Z",
+          phase: "late_veg",
+          phase_label: "Late Veg",
+        },
+        {
+          id: "journal-1",
+          entry_id: "j1",
+          kind: "journal",
+          timestamp_utc: "2026-06-10T10:00:00Z",
+          run_day: 12,
+          phase: "late_veg",
+          phase_label: "Late Veg",
+          category: "note",
+          text: "Explicit day 12",
+        },
+      ],
+    );
+    expect(model.segments).toHaveLength(2);
+    const dayKey = toLocalDateKey("2026-06-10T10:00:00Z");
+    expect(model.daysByDate.get(dayKey)?.runDay).toBe(12);
   });
 });

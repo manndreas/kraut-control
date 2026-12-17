@@ -73,6 +73,7 @@ export class KrautControlTooltip extends LitElement {
       white-space: normal;
       overflow-wrap: anywhere;
       pointer-events: none;
+      display: none;
       opacity: 0;
       visibility: hidden;
       transition: opacity 0.14s ease, transform 0.14s ease;
@@ -89,6 +90,7 @@ export class KrautControlTooltip extends LitElement {
     }
 
     .kc-tip-bubble.is-open {
+      display: block;
       opacity: 1;
       visibility: visible;
       pointer-events: auto;

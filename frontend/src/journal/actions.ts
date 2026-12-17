@@ -22,14 +22,24 @@ async function callKrautService(
   })) as Record<string, unknown> | undefined;
 }
 
+function parseClampedNumber(
+  raw: string,
+  opts: { min: number; max: number; integer?: boolean },
+): number {
+  const cleaned = raw.trim().replace(",", ".");
+  if (!cleaned) return 0;
+  const parsed = Number(cleaned);
+  if (!Number.isFinite(parsed)) return 0;
+  const normalized = opts.integer ? Math.round(parsed) : parsed;
+  return Math.min(opts.max, Math.max(opts.min, normalized));
+}
+
 export async function saveRunMetadataService(
   hass: HomeAssistant,
   entityId: string,
   runId: string,
   draft: RunMetadataDraft,
 ): Promise<void> {
-  const plantVal = draft.plantCount.trim();
-  const yieldVal = draft.dryYieldGrams.trim();
   await callKrautService(hass, "update_run_metadata", entityId, {
     run_id: runId,
     run_name: draft.runName.trim(),
@@ -37,8 +47,8 @@ export async function saveRunMetadataService(
     breeder: draft.breeder.trim(),
     genetics_type: draft.geneticsType || "photoperiod",
     substrate_note: draft.substrateNote.trim(),
-    plant_count: plantVal === "" ? 0 : Math.max(0, Math.round(Number(plantVal))),
-    dry_yield_grams: yieldVal === "" ? 0 : Math.max(0, Number(yieldVal)),
+    plant_count: parseClampedNumber(draft.plantCount, { min: 0, max: 500, integer: true }),
+    dry_yield_grams: parseClampedNumber(draft.dryYieldGrams, { min: 0, max: 10_000 }),
   });
 }
 

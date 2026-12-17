@@ -215,6 +215,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Grow Journal Card, Media Loader, Timeline & Tooltip Overflow Hardening (`R13` Review):**
+  - Reconciled `<kraut-control-journal-card>` UI state against live push updates
+    and run switches: automatically cleared orphaned day/phase filters (fixing
+    empty-timeline lockouts when a selected day's last entry is deleted),
+    re-indexed or closed the photo lightbox when `snapshots` change remotely,
+    cleared stale inline-edit/delete-confirmation states, and reset composer
+    drafts and open lightboxes on both user- and server-initiated run switches.
+  - Hardened push/mutation lifecycles in `<kraut-control-journal-card>`: awaited
+    `_wsSub.refresh()` after CRUD mutations without firing duplicate `callWS`
+    requests on run switches (normalizing the active run subscription key so
+    editing on the active run refreshes in place without resubscribing), guarded
+    in-flight mutations against run switches or disconnects so stale completions
+    never reload an old run, and tore down push subscriptions, fetches, and
+    cached media on `hass = null` and `disconnectedCallback()`.
+  - Hardened `JournalMediaLoader` (`frontend/src/journal/media_loader.ts`):
+    guarded `_inFlightPaths.delete(path)` by media generation to prevent
+    duplicate concurrent downloads across teardowns, added per-generation
+    `AbortController` cancellation for `fetchWithAuth`, cleaned up and LRU-capped
+    `auth/sign_path` fallback URLs alongside Blob URLs on teardown, and pruned
+    removed DOM paths from `_visiblePaths` on re-observation.
+  - Hardened numeric run-metadata parsing (`saveRunMetadataService`: decimal
+    comma normalization, `Number.isFinite` fallback, `[0, 500]` / `[0, 10000]`
+    clamping), strict local/rollover-safe date parsing (`datetimeLocalToIso`),
+    memoized `buildMacroTimeline()` on payload identity with `NaN`-safe phase
+    sorting and explicit backend `run_day` preference, extracted
+    `frontend/src/journal/render_items.ts` (~336 LOC) from `journal-card.ts`,
+    and added full keyboard focus trapping (`Tab`/`Shift+Tab`), two-stage
+    `Escape` (dismiss delete confirm first), modifier-key guards (`Alt`/`Ctrl`/
+    `Meta` + arrows), and detached-trigger focus fallback in the lightbox.
+  - Fixed HTML5/A11y/CSS issues discovered in review and real-Chromium testing:
+    added `display: block; box-sizing: border-box` on `ha-card` (enabling
+    `@container (min-width: 680px)` before custom-element upgrade) and
+    `display: none` on closed `<kc-tooltip>` bubbles (eliminating `+115 px`
+    invisible horizontal card overflow on right-aligned tooltips), replaced
+    `<div>` inside `<button class="jr-thumb-card">` with `<span>`, completed
+    inline-edit ARIA/label wiring and localized alert-dismiss labels, removed
+    unused `KC_DIVIDER_LIST_STYLES`, added `prefers-reduced-motion` and 24 px
+    touch hit targets on timeline markers, and expanded real-Chromium layout
+    and lightbox focus-trap verification in `cards.browser.test.ts`.
 - **Interactive Cockpit Widgets Hardening — Actuators, Climate Chart & 24h Light Cycle (`R12` Review):**
   - Fixed `<kraut-control-climate-chart-card>` periodic 5-minute refresh to skip
     hidden tabs (`document.hidden`), refresh `climate_targets` metadata together
