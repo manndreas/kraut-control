@@ -9,6 +9,7 @@ from typing import Final
 from ..const import (
     DEFAULT_FLOWER_MIN_SAFE_CIRCULATION_PCT,
     DEFAULT_LIGHT_POWER_SETTLE_SECONDS,
+    DEFAULT_TICK_INTERVAL_SECONDS,
 )
 from .lung_demand import LungDemandSignals, build_lung_room_demand, standby_lung_demand
 from .models import (
@@ -66,6 +67,7 @@ class _ClimateNeeds:
     temp_err: float
     vpd_err: float
     mold_risk: bool
+    high_temp_override: bool
     need_cooling: bool
     need_heating: bool
     need_drying: bool
@@ -143,6 +145,7 @@ def append_light_power_and_dark_guards(
             dark_period_light_leak_guard=snapshot.targets.dark_period_light_leak_guard,
             tent_door_open=snapshot.growbox.contact_open,
             maintenance_pause_active=manual_maint_active,
+            in_dark_period=not photo_win.is_lights_on,
             target_level_pct=light_decision.level_pct,
             power_sensor_shared=light_power_shared,
         )
@@ -307,8 +310,9 @@ def _build_tending_plan(
     )
 
 
-def _evaluate_climate_needs(ctx: TickContext) -> _ClimateNeeds:
+def _evaluate_climate_needs(ctx: TickContext, *, has_exhaust: bool) -> _ClimateNeeds:
     snapshot = ctx.snapshot
+    cfg = snapshot.config
     targets = snapshot.targets
     temp_band = targets.day_temp_c if ctx.photo_win.is_lights_on else targets.night_temp_c
     t_tent = snapshot.growbox.temperature_c
@@ -347,6 +351,13 @@ def _evaluate_climate_needs(ctx: TickContext) -> _ClimateNeeds:
                 )
             )
 
+    high_temp_override = ctx.light_decision.thermal_dimming_active or (
+        t_tent is not None
+        and not ctx.light_decision.thermal_shutoff_active
+        and t_tent > cfg.thermal_dim_start_c
+        and cfg.thermal_critical_shutoff_c > cfg.thermal_dim_start_c
+    )
+
     temp_err = temp_band.signed_error(t_tent) if t_tent is not None else 0.0
     vpd_err = (
         targets.target_leaf_vpd_kpa.signed_error(ctx.grow_metrics.leaf_vpd_kpa)
@@ -375,14 +386,22 @@ def _evaluate_climate_needs(ctx: TickContext) -> _ClimateNeeds:
     )
 
     can_vent_cool = (
-        True
-        if feasibility is None
-        else (feasibility.can_cool_target and not feasibility.cooling_authority_exhausted)
+        False
+        if not has_exhaust
+        else (
+            True
+            if feasibility is None
+            else (feasibility.can_cool_target and not feasibility.cooling_authority_exhausted)
+        )
     )
     can_vent_dry = (
-        True
-        if feasibility is None
-        else (feasibility.can_dehumidify_target and not feasibility.drying_authority_exhausted)
+        False
+        if not has_exhaust
+        else (
+            True
+            if feasibility is None
+            else (feasibility.can_dehumidify_target and not feasibility.drying_authority_exhausted)
+        )
     )
     return _ClimateNeeds(
         temp_band=temp_band,
@@ -391,6 +410,7 @@ def _evaluate_climate_needs(ctx: TickContext) -> _ClimateNeeds:
         temp_err=temp_err,
         vpd_err=vpd_err,
         mold_risk=mold_risk,
+        high_temp_override=high_temp_override,
         need_cooling=need_cooling,
         need_heating=need_heating,
         need_drying=need_drying,
@@ -409,38 +429,48 @@ def _compute_exhaust_plan(
     min_exhaust: float,
     max_exhaust: float,
     comfort_max_exhaust: float,
-) -> tuple[list[ActuatorCommand], float, float, float]:
+) -> tuple[list[ActuatorCommand], float, float, float, str]:
     """Compute PI-modulated exhaust fan commands with asymptotic anti-windup freeze."""
     snapshot = ctx.snapshot
     targets = snapshot.targets
     now = snapshot.now_utc
     pi_integral = snapshot.counters.pi_integral_error
     proportional = 0.0
+    rh_excess = (
+        max(0.0, (needs.rh_tent or 0.0) - targets.target_rh_pct.high)
+        if needs.need_drying and needs.can_vent_dry
+        else 0.0
+    )
     if needs.need_cooling and needs.can_vent_cool:
         proportional = max(proportional, needs.temp_err * _KP_TEMP)
     if needs.need_drying and needs.can_vent_dry:
         vpd_deficit = abs(min(0.0, needs.vpd_err))
-        rh_excess = max(0.0, (needs.rh_tent or 0.0) - targets.target_rh_pct.high)
         proportional = max(proportional, vpd_deficit * _KP_VPD_LOW, rh_excess * 4.0)
 
-    authority_saturated = needs.cooling_saturated or needs.drying_saturated
+    can_integrate = (needs.need_cooling and needs.can_vent_cool) or (
+        needs.need_drying and needs.can_vent_dry
+    )
     exhaust_held = any(
-        a.manual_hold_until is not None and a.manual_hold_until > now
+        a.excluded or (a.manual_hold_until is not None and a.manual_hold_until > now)
         for a in by_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN)
     )
-    if proportional > 0.0 and not authority_saturated and not exhaust_held:
+    dt_scale = (
+        min(4.0, max(0.1, ctx.dt_seconds / DEFAULT_TICK_INTERVAL_SECONDS))
+        if ctx.dt_seconds > 0.0
+        else 1.0
+    )
+    if proportional > 0.0 and can_integrate and not exhaust_held:
         raw_err = max(
             needs.temp_err if needs.can_vent_cool else 0.0,
-            abs(min(0.0, needs.vpd_err)) * 3.0,
+            abs(min(0.0, needs.vpd_err)) * 3.0 if needs.can_vent_dry else 0.0,
+            rh_excess * 0.2 if needs.can_vent_dry else 0.0,
         )
-        pi_integral = min(_MAX_PI_INTEGRAL, pi_integral + raw_err * 0.25)
+        pi_integral = min(_MAX_PI_INTEGRAL, pi_integral + raw_err * 0.25 * dt_scale)
     elif not needs.need_cooling and not needs.need_drying:
-        pi_integral = max(0.0, pi_integral * 0.6 - 0.5)
+        pi_integral = max(0.0, pi_integral * (0.6**dt_scale) - 0.5 * dt_scale)
 
     is_safety_override = (
-        ctx.light_decision.thermal_shutoff_active
-        or ctx.light_decision.thermal_dimming_active
-        or needs.mold_risk
+        ctx.light_decision.thermal_shutoff_active or needs.high_temp_override or needs.mold_risk
     )
     effective_fan_cap = max_exhaust if is_safety_override else comfort_max_exhaust
     proportional_exhaust = (
@@ -473,7 +503,7 @@ def _compute_exhaust_plan(
         )
         for exh in by_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN)
     ]
-    return exhaust_cmds, desired_exhaust, effective_fan_cap, pi_integral
+    return exhaust_cmds, desired_exhaust, effective_fan_cap, pi_integral, exhaust_reason
 
 
 def _select_exhaust_setpoint(
@@ -490,13 +520,15 @@ def _select_exhaust_setpoint(
         return max_exhaust, PriorityTier.P0_LIFE_AND_FLOOD_SAFETY, "emergency_thermal_purge"
     if needs.mold_risk and needs.can_vent_dry:
         return max_exhaust, PriorityTier.P1_CROP_AND_MOLD_GUARD, "mold_guard_purge"
-    if ctx.light_decision.thermal_dimming_active and proportional > 0.0:
+    if needs.high_temp_override and proportional > 0.0:
         return (
             proportional_exhaust,
             PriorityTier.P1_CROP_AND_MOLD_GUARD,
             "passive_exhaust_modulation",
         )
     if ctx.photo_win.in_pre_dark_purge and needs.can_vent_dry:
+        # Preventive pre-dark purge intentionally respects quiet-hours comfort_max_exhaust
+        # via effective_fan_cap unless an acute P0/P1 thermal or mold override is active.
         purge_floor = min(effective_fan_cap, max(min_exhaust, 70.0))
         return (
             max(purge_floor, proportional_exhaust),
@@ -560,9 +592,7 @@ def _compute_circulation_commands(
         circ_reason = "canopy_baseline_breeze"
 
     circ_prio = (
-        PriorityTier.P1_CROP_AND_MOLD_GUARD
-        if mold_risk and targets.allow_circulation_humidity_boost
-        else PriorityTier.P3_AGRONOMIC_TARGET
+        PriorityTier.P1_CROP_AND_MOLD_GUARD if mold_risk else PriorityTier.P3_AGRONOMIC_TARGET
     )
     return [
         ActuatorCommand(
@@ -575,6 +605,25 @@ def _compute_circulation_commands(
         )
         for circ in by_role(snapshot.actuators, ActuatorRole.CIRCULATION_FAN)
     ]
+
+
+def _opposing_blocks_start(
+    actuators: tuple[ActuatorStateSnapshot, ...],
+    cmds: list[ActuatorCommand],
+    *,
+    now: datetime,
+    requester_prio: PriorityTier,
+) -> bool:
+    """Return True if an opposing actuator remains ON (via cycle guard or P3 hold/exclusion)."""
+    if any(c.turn_on for c in cmds):
+        return True
+    if requester_prio.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
+        return False
+    return any(
+        act.is_on
+        and (act.excluded or (act.manual_hold_until is not None and act.manual_hold_until > now))
+        for act in actuators
+    )
 
 
 def _compute_mutually_exclusive_pair(
@@ -603,7 +652,9 @@ def _compute_mutually_exclusive_pair(
             )
             for act in secondaries
         ]
-        eff_primary = not any(c.turn_on for c in secondary_cmds)
+        eff_primary = not _opposing_blocks_start(
+            secondaries, secondary_cmds, now=now, requester_prio=spec.primary_prio
+        )
         primary_cmds = [
             _guarded_appliance_command(
                 act,
@@ -636,7 +687,9 @@ def _compute_mutually_exclusive_pair(
         )
         for act in primaries
     ]
-    eff_secondary = spec.want_secondary and not any(c.turn_on for c in primary_cmds)
+    eff_secondary = spec.want_secondary and not _opposing_blocks_start(
+        primaries, primary_cmds, now=now, requester_prio=spec.secondary_prio
+    )
     secondary_cmds = [
         _guarded_appliance_command(
             act,
@@ -707,13 +760,16 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
     ):
         return _build_tending_plan(ctx, base_commands=commands, min_exhaust=min_exhaust)
 
-    needs = _evaluate_climate_needs(ctx)
-    exhaust_cmds, desired_exhaust, effective_fan_cap, pi_integral = _compute_exhaust_plan(
-        ctx,
-        needs,
-        min_exhaust=min_exhaust,
-        max_exhaust=max_exhaust,
-        comfort_max_exhaust=comfort_max_exhaust,
+    has_exhaust = any(not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN))
+    needs = _evaluate_climate_needs(ctx, has_exhaust=has_exhaust)
+    exhaust_cmds, desired_exhaust, effective_fan_cap, pi_integral, exhaust_reason = (
+        _compute_exhaust_plan(
+            ctx,
+            needs,
+            min_exhaust=min_exhaust,
+            max_exhaust=max_exhaust,
+            comfort_max_exhaust=comfort_max_exhaust,
+        )
     )
     commands.extend(exhaust_cmds)
     commands.extend(
@@ -787,14 +843,14 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
         if (ctx.light_decision.thermal_shutoff_active and not want_heater)
         else PriorityTier.P1_CROP_AND_MOLD_GUARD
-        if (ctx.light_decision.thermal_dimming_active and not want_heater)
+        if (needs.high_temp_override and not want_heater)
         else PriorityTier.P3_AGRONOMIC_TARGET
     )
     cooler_prio = (
         PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
         if (ctx.light_decision.thermal_shutoff_active and want_cooler)
         else PriorityTier.P1_CROP_AND_MOLD_GUARD
-        if (ctx.light_decision.thermal_dimming_active and want_cooler)
+        if (needs.high_temp_override and want_cooler)
         else PriorityTier.P3_AGRONOMIC_TARGET
     )
     heater_cmds, cooler_cmds = _compute_mutually_exclusive_pair(
@@ -843,16 +899,16 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         ctx.safety_events,
     )
 
-    has_exhaust = bool(by_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN))
-    has_cooler = bool(by_role(snapshot.actuators, ActuatorRole.COOLER))
-    has_heater = bool(by_role(snapshot.actuators, ActuatorRole.HEATER))
-    has_dehum = bool(by_role(snapshot.actuators, ActuatorRole.DEHUMIDIFIER))
-    has_hum = bool(by_role(snapshot.actuators, ActuatorRole.HUMIDIFIER))
+    has_cooler = any(not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.COOLER))
+    has_heater = any(not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.HEATER))
+    has_dehum = any(not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.DEHUMIDIFIER))
+    has_hum = any(not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.HUMIDIFIER))
 
     actual_cooler_on = any(c.turn_on for c in cooler_cmds)
     actual_heater_on = any(c.turn_on for c in heater_cmds)
     actual_dehum_on = any(c.turn_on for c in dehum_cmds)
     actual_hum_on = any(c.turn_on for c in hum_cmds)
+    exhaust_retaining = exhaust_reason == "retain_heat_or_moisture"
 
     status, reason, prio = resolve_headline_status(
         HeadlineSignals(
@@ -865,15 +921,16 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
             in_pre_dark_purge=ctx.photo_win.in_pre_dark_purge and needs.can_vent_dry,
             want_cooler=has_cooler and (want_cooler or actual_cooler_on),
             need_cooling=needs.need_cooling,
-            can_vent_cool=needs.can_vent_cool and has_exhaust,
+            can_vent_cool=needs.can_vent_cool and not exhaust_retaining,
             want_heater=has_heater and (want_heater or actual_heater_on),
             need_heating=needs.need_heating,
             want_dehum=has_dehum and (want_dehum or actual_dehum_on),
             need_drying=needs.need_drying,
-            can_vent_dry=needs.can_vent_dry and has_exhaust,
+            can_vent_dry=needs.can_vent_dry and not exhaust_retaining,
             mold_risk=needs.mold_risk,
             want_hum=has_hum and (want_hum or actual_hum_on),
             need_humidifying=needs.need_humidifying,
+            has_grow_metrics=ctx.grow_metrics is not None,
         )
     )
     return ClimatePlanResult(
@@ -885,12 +942,12 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         lung_demand=lung_demand,
         active_moisture_intervention=actual_hum_on or actual_dehum_on,
         unmet_flags=(
-            needs.drying_saturated or needs.mold_risk,
+            (needs.drying_saturated or needs.mold_risk) and not actual_dehum_on,
             needs.need_humidifying and not actual_hum_on,
             needs.need_heating and not actual_heater_on,
             (
-                needs.cooling_saturated
-                or ctx.light_decision.thermal_dimming_active
+                (needs.cooling_saturated and not actual_cooler_on)
+                or needs.high_temp_override
                 or ctx.light_decision.thermal_shutoff_active
             ),
         ),

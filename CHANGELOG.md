@@ -215,6 +215,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Pure Climate & Photoperiod Engine Hardening (`R1` Review):**
+  - Enforced the flowering dark-period light-leak guard across Standby
+    inspection-light transitions by scheduling exact wakeup at `lights_off` and
+    immediately emitting a `P1` `turn_on=False` (`dark_period_light_leak_guard`)
+    command once a protected dark period begins.
+  - Extended `P1` high-temperature protection (`> thermal_dim_start_c`) to work
+    independently of grow-light state (nighttime & Drying), preventing `P4`
+    Quiet Hours and cycle guards from throttling emergency exhaust or delaying
+    heater shutoff / cooler engagement; elevated Drying `mold_risk` circulation
+    to `P1` and blocked `P3` opposing-appliance fights against manually held or
+    excluded actuators.
+  - Corrected headline status priority and honesty: `P1` `mold_risk` now
+    outranks `P2` manual holds and empty-tank faults, reports `OUT_OF_RANGE`
+    (`P1`) when no dehumidifying hardware or dry exhaust is available, avoids
+    reporting `OPTIMAL` during total sensor outages (`sensor_degraded`), avoids
+    reporting `passive_exhaust_dehumidifying` while exhaust is throttled to
+    retain heat, and respects excluded or absent exhaust fans so tent
+    dehumidifiers and coolers engage without waiting on nonexistent exhaust.
+  - Fixed daytime `P0` thermal-shutoff door openings falsely triggering
+    `flowering_dark_period_door_open`, preserved `0.0%` reported dimmer levels
+    instead of coercing them to `100%` in PPFD-loop/Standby/Advisor DLI
+    tracking, prevented phantom DLI at lights-off when lights were already off,
+    kept Standby nighttime inspection light stability aligned to the night
+    temperature band, prevented active tent dehumidifiers/coolers from accruing
+    `unmet_demand` hours, suppressed false empty-tank alarms in `STANDBY`,
+    added `rh_excess`, split-authority, and `dt_seconds` scaling to the exhaust
+    PI integrator, aligned DST 23 h spring-forward windows with
+    `compute_next_light_transition_utc`, and hardened non-finite (`NaN`/`inf`)
+    bounds across psychrometrics, profiles, DLI, and energy counters.
 - **Grow Journal Photos & Auth Hygiene:** Switched authenticated snapshot
   loading in the Grow Journal card from short-lived `auth/sign_path` URLs to
   `fetchWithAuth` Blob ObjectURLs with viewport lazy loading

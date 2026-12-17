@@ -47,6 +47,7 @@
       "ppfd_target_loop": "PPFD-Zielregelung",
       "ppfd_closed_loop": "PPFD-Zielregelung",
       "dark_period": "Dunkelphase",
+      "dark_period_light_leak_guard": "Dunkelphasen-Lichtschutz",
       "drying_light_locked": "Trocknungs-Dunkelsperre",
       "inspection_light_dim": "Inspektionslicht",
       "inspection_light_active": "Inspektionslicht aktiv",

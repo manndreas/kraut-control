@@ -22,6 +22,7 @@ from .lung_demand import (
 from .models import (
     ActuatorCommand,
     ActuatorRole,
+    ActuatorStateSnapshot,
     ControllerStatus,
     GrowthPhase,
     OperatingMode,
@@ -58,6 +59,14 @@ __all__ = [
     "evaluate_tick",
     "reconcile_lung_room_assist",
 ]
+
+
+def _observed_light_level_pct(
+    light_actuators: tuple[ActuatorStateSnapshot, ...],
+) -> float | None:
+    """Return the highest reported dim level among currently ON grow lights, preserving 0.0%."""
+    lit_levels = [100.0 if a.level_pct is None else a.level_pct for a in light_actuators if a.is_on]
+    return max(lit_levels) if lit_levels else None
 
 
 def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickContext:
@@ -160,7 +169,7 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
             debounced_tent_door_open
             or (
                 last_door_open is not None
-                and (now - last_door_open).total_seconds() <= cfg.auto_tending_linger_seconds
+                and 0.0 <= (now - last_door_open).total_seconds() <= cfg.auto_tending_linger_seconds
             )
         )
     )
@@ -168,6 +177,11 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
 
     # Photoperiod flowering dark periods must never be interrupted by inspection light.
     inspection_dark_blocked = targets.dark_period_light_leak_guard and not photo_win.is_lights_on
+    inspection_dark_cancelled = (
+        snapshot.inspection_light_until is not None
+        and snapshot.inspection_light_until > now
+        and inspection_dark_blocked
+    )
     manual_inspection_active = (
         snapshot.inspection_light_until is not None
         and snapshot.inspection_light_until > now
@@ -176,12 +190,18 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
     inspection_just_expired = (
         snapshot.inspection_light_until is not None and snapshot.inspection_light_until <= now
     )
-    if (
-        manual_inspection_active
-        and snapshot.inspection_light_until is not None
-        and snapshot.inspection_light_until < next_wakeup
-    ):
-        next_wakeup = snapshot.inspection_light_until
+    if manual_inspection_active:
+        if (
+            snapshot.inspection_light_until is not None
+            and snapshot.inspection_light_until < next_wakeup
+        ):
+            next_wakeup = snapshot.inspection_light_until
+        if (
+            targets.dark_period_light_leak_guard
+            and next_light_transition_utc is not None
+            and now < next_light_transition_utc < next_wakeup
+        ):
+            next_wakeup = next_light_transition_utc
     inspection_active = manual_inspection_active or (
         tending_active and photo_win.is_lights_on and cfg.inspection_dim_enabled
     )
@@ -199,11 +219,7 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
         )
 
     light_actuators = by_role(snapshot.actuators, ActuatorRole.GROW_LIGHT)
-    current_light_pct = (
-        max((a.level_pct or 100.0) for a in light_actuators if a.is_on)
-        if any(a.is_on for a in light_actuators)
-        else None
-    )
+    current_light_pct = _observed_light_level_pct(light_actuators)
 
     light_decision = compute_light_schedule_decision(
         photo_win,
@@ -272,7 +288,12 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
             safety_events=safety_events,
         )
 
-    empty_tank_actuator_ids = check_empty_tank_wattage(snapshot.actuators, now, safety_events)
+    empty_tank_actuator_ids = (
+        check_empty_tank_wattage(snapshot.actuators, now, safety_events)
+        if snapshot.operating_mode is not OperatingMode.STANDBY
+        and targets.phase is not GrowthPhase.CURING
+        else frozenset()
+    )
     return TickContext(
         snapshot=snapshot,
         growbox_id=growbox_id,
@@ -292,6 +313,7 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
         manual_maint_active=manual_maint_active,
         manual_inspection_active=manual_inspection_active,
         inspection_just_expired=inspection_just_expired,
+        inspection_dark_cancelled=inspection_dark_cancelled,
         leak_detected=leak_detected,
         empty_tank_detected=bool(empty_tank_actuator_ids),
         empty_tank_actuator_ids=empty_tank_actuator_ids,
@@ -320,7 +342,9 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
             )
             for valve in by_role(snapshot.actuators, ActuatorRole.IRRIGATION_VALVE)
         )
-    if ctx.light_actuators and (ctx.manual_inspection_active or ctx.inspection_just_expired):
+    if ctx.light_actuators and (
+        ctx.manual_inspection_active or ctx.inspection_just_expired or ctx.inspection_dark_cancelled
+    ):
         standby_cmd_list.extend(
             ActuatorCommand(
                 actuator_id=light.actuator_id,
@@ -330,11 +354,15 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
                 priority=(
                     ctx.light_decision.priority
                     if ctx.manual_inspection_active
+                    else PriorityTier.P1_CROP_AND_MOLD_GUARD
+                    if ctx.inspection_dark_cancelled
                     else PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
                 ),
                 reason_key=(
                     ctx.light_decision.reason_key
                     if ctx.manual_inspection_active
+                    else "dark_period_light_leak_guard"
+                    if ctx.inspection_dark_cancelled
                     else "inspection_light_expired"
                 ),
             )
@@ -356,11 +384,7 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
     standby_light_pct = (
         ctx.light_decision.level_pct
         if standby_insp_on
-        else (
-            max((a.level_pct or 100.0) for a in ctx.light_actuators if a.is_on)
-            if any(a.is_on for a in ctx.light_actuators)
-            else 0.0
-        )
+        else (0.0 if ctx.current_light_pct is None else ctx.current_light_pct)
     )
     standby_exhaust_on = any(a.is_on for a in by_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN))
     updated_counters, stability_breakdown = update_counters(
@@ -372,7 +396,7 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
             elapsed_into_dark_s=ctx.elapsed_into_dark_s,
             prev_light_level_pct=ctx.current_light_pct,
             is_lights_on=standby_live_light_on,
-            photo_is_day=standby_insp_on or ctx.photo_win.is_lights_on,
+            photo_is_day=ctx.photo_win.is_lights_on,
             light_level_pct=standby_light_pct,
             grow_metrics=ctx.grow_metrics,
             exhaust_on=standby_exhaust_on,
@@ -451,9 +475,9 @@ def _resolve_observed_operating_state(
             else ctx.light_decision.turn_on
         )
         observed_light_level = (
-            max((a.level_pct or 100.0) for a in ctx.light_actuators if a.is_on)
-            if (ctx.light_actuators and observed_light_on)
-            else (0.0 if ctx.light_actuators else ctx.light_decision.level_pct)
+            (0.0 if ctx.current_light_pct is None else ctx.current_light_pct)
+            if ctx.light_actuators
+            else ctx.light_decision.level_pct
         )
         observed_exhaust_on = any(
             a.is_on for a in by_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN)

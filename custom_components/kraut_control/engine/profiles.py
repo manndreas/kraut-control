@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -191,7 +192,12 @@ def get_substrate_profile(substrate: SubstrateType) -> SubstrateProfile:
 
 def dli_from_ppfd(ppfd_umol: float, hours_on: float) -> float:
     """Compute Daily Light Integral (``mol/m²/d``) from instantaneous PPFD and hours on."""
-    if ppfd_umol <= 0.0 or hours_on <= 0.0:
+    if (
+        not math.isfinite(ppfd_umol)
+        or not math.isfinite(hours_on)
+        or ppfd_umol <= 0.0
+        or hours_on <= 0.0
+    ):
         return 0.0
     clamped_hours = min(24.0, hours_on)
     return round((ppfd_umol * clamped_hours * _SECONDS_PER_HOUR) / _UMOL_PER_MOL, 3)
@@ -199,7 +205,12 @@ def dli_from_ppfd(ppfd_umol: float, hours_on: float) -> float:
 
 def ppfd_from_dli(dli_mol_m2_d: float, hours_on: float) -> float:
     """Compute target canopy PPFD (``µmol/m²/s``) required to reach ``dli_mol_m2_d``."""
-    if dli_mol_m2_d <= 0.0 or hours_on <= 0.0:
+    if (
+        not math.isfinite(dli_mol_m2_d)
+        or not math.isfinite(hours_on)
+        or dli_mol_m2_d <= 0.0
+        or hours_on <= 0.0
+    ):
         return 0.0
     clamped_hours = min(24.0, hours_on)
     return round((dli_mol_m2_d * _UMOL_PER_MOL) / (clamped_hours * _SECONDS_PER_HOUR), 1)
@@ -278,7 +289,9 @@ def resolve_effective_targets(
         day_temp_c=day_temp,
         night_temp_c=night_temp,
         target_rh_pct=target_rh,
-        effective_max_rh_pct=round(effective_max_rh, 2),
+        effective_max_rh_pct=min(
+            MAX_VALID_RH_PCT, max(MIN_VALID_RH_PCT, round(effective_max_rh, 2))
+        ),
         akf_rh_cap_active=akf_cap_active,
         target_leaf_vpd_kpa=target_vpd,
         target_dli_mol_m2_d=profile.target_dli_mol_m2_d,
@@ -355,6 +368,13 @@ def project_run_electricity_cost(
     Returns ``None`` before ``min_warmup_hours`` of runtime have elapsed (except in
     ``CURING``, where ``assumed_remaining_days == 0`` so actual accrued cost is final).
     """
+    if not (
+        math.isfinite(current_energy_kwh)
+        and math.isfinite(elapsed_hours)
+        and math.isfinite(price_per_kwh)
+        and math.isfinite(min_warmup_hours)
+    ):
+        return None
     remaining_days = estimate_remaining_run_days(phase, genetics)
     safe_kwh = max(0.0, float(current_energy_kwh))
     safe_price = max(0.0, float(price_per_kwh))

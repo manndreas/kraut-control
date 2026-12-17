@@ -1087,3 +1087,170 @@ def test_advisor_power_faults_standby_photo_quiet_early_returns_and_dst() -> Non
     )
     expected_next_on = datetime(2026, 3, 30, 0, 0, tzinfo=tz).astimezone(UTC)
     assert next_sw == expected_next_on + timedelta(hours=23.5)
+
+
+def test_r1_standby_inspection_dark_transition_zero_dim_dli_and_dst_window() -> None:
+    """Regression tests for R1-01, R1-05, R1-06, R1-08, and R1-11 lighting/DLI edge cases."""
+    import math
+    from zoneinfo import ZoneInfo
+
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+    veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
+
+    # R1-01: Standby inspection light started before lights-off must schedule wakeup at lights-off
+    # and immediately emit P1 turn_on=False once the protected dark period begins!
+    pre_dark = datetime(2026, 6, 15, 17, 59, 45, tzinfo=UTC)
+    insp_until = datetime(2026, 6, 15, 18, 5, 0, tzinfo=UTC)
+    t_before = evaluate_tick(
+        TickSnapshot(
+            now_utc=pre_dark,
+            local_time=time(17, 59, 45),
+            operating_mode=OperatingMode.STANDBY,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 50.0),
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 15.0),),
+            inspection_light_until=insp_until,
+        )
+    )
+    assert t_before.next_wakeup_utc == datetime(2026, 6, 15, 18, 0, 0, tzinfo=UTC)
+
+    at_dark = datetime(2026, 6, 15, 18, 0, 0, tzinfo=UTC)
+    t_at_dark = evaluate_tick(
+        TickSnapshot(
+            now_utc=at_dark,
+            local_time=time(18, 0, 0),
+            operating_mode=OperatingMode.STANDBY,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 50.0),
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 15.0),),
+            inspection_light_until=insp_until,
+        )
+    )
+    dark_cmds = [c for c in t_at_dark.commands if c.role is ActuatorRole.GROW_LIGHT]
+    assert len(dark_cmds) == 1
+    assert dark_cmds[0].turn_on is False
+    assert dark_cmds[0].priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert dark_cmds[0].reason_key == "dark_period_light_leak_guard"
+
+    # R1-05: Opening tent door during daytime P0 thermal shutoff must NOT fire flowering dark alert
+    day_now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    t_hot_door = evaluate_tick(
+        TickSnapshot(
+            now_utc=day_now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 44.0, 45.0, contact_open=True),
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),),
+        )
+    )
+    assert not any(ev.code == "flowering_dark_period_door_open" for ev in t_hot_door.safety_events)
+
+    # R1-06: Dimmer reporting is_on=True with level_pct=0.0 must NOT be coerced to 100.0%
+    t_zero_dim_ppfd = evaluate_tick(
+        TickSnapshot(
+            now_utc=day_now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.AUTOPILOT,
+            targets=resolve_effective_targets(GrowthPhase.SEEDLING),
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.5, 66.0, ppfd_umol=250.0),
+            config=ControllerConfig(
+                light_intensity_mode=LightIntensityMode.PPFD_TARGET,
+                sunrise_ramp_minutes=0.0,
+                sunset_ramp_minutes=0.0,
+            ),
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 0.0),),
+        )
+    )
+    assert t_zero_dim_ppfd.counters.ppfd_target_dim_pct is not None
+    assert t_zero_dim_ppfd.counters.ppfd_target_dim_pct < 50.0
+
+    t_zero_dim_adv = evaluate_tick(
+        TickSnapshot(
+            now_utc=day_now,
+            local_time=time(12, 0),
+            operating_mode=OperatingMode.ADVISOR,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 50.0),
+            config=ControllerConfig(nominal_ppfd_umol=1000.0),
+            counters=PersistentCounters(
+                accumulated_dli_mol_m2_d=0.0,
+                last_tick_utc=day_now - timedelta(minutes=10),
+            ),
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 0.0),),
+        )
+    )
+    assert t_zero_dim_adv.counters.accumulated_dli_mol_m2_d == 0.0
+
+    # R1-08: Standby with OFF light crossing lights-off must not integrate phantom DLI,
+    # and nighttime standby inspection light must evaluate stability against night temp band.
+    t_standby_off_cross = evaluate_tick(
+        TickSnapshot(
+            now_utc=datetime(2026, 6, 15, 18, 0, 15, tzinfo=UTC),
+            local_time=time(18, 0, 15),
+            operating_mode=OperatingMode.STANDBY,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 50.0),
+            config=ControllerConfig(nominal_ppfd_umol=1000.0),
+            counters=PersistentCounters(
+                accumulated_dli_mol_m2_d=0.0,
+                last_tick_utc=datetime(2026, 6, 15, 17, 59, 45, tzinfo=UTC),
+            ),
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),),
+        )
+    )
+    assert t_standby_off_cross.counters.accumulated_dli_mol_m2_d == 0.0
+
+    night_now = datetime(2026, 6, 15, 2, 0, tzinfo=UTC)
+    t_standby_insp_night = evaluate_tick(
+        TickSnapshot(
+            now_utc=night_now,
+            local_time=time(2, 0),
+            operating_mode=OperatingMode.STANDBY,
+            targets=veg,  # night temp 21.0-22.0 °C, day temp 24.5-25.5 °C
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 21.5, 62.0),
+            inspection_light_until=night_now + timedelta(minutes=5),
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),),
+        )
+    )
+    assert t_standby_insp_night.stability_breakdown is not None
+    assert t_standby_insp_night.stability_breakdown.temp_penalty == 0.0
+
+    # R1-11: Non-finite PPFD must not poison DLI or step PPFD closed-loop;
+    # DST spring-forward 23h day with hours_on=23.2 must not trigger false sunset/pre-dark purge.
+    assert (
+        integrate_dli_step(
+            5.0,
+            dt_seconds=60.0,
+            is_lights_on=True,
+            measured_ppfd_umol=math.inf,
+            nominal_ppfd_umol=None,
+            dim_level_pct=100.0,
+        )
+        == 5.0
+    )
+    win_mid = evaluate_photoperiod_window(time(12, 0), lights_on_time=time(6, 0), hours_on=18.0)
+    dec_inf_ppfd = compute_light_schedule_decision(
+        win_mid,
+        hours_on=18.0,
+        intensity_mode=LightIntensityMode.PPFD_TARGET,
+        phase_default_pct=55.0,
+        measured_ppfd_umol=math.inf,
+        target_ppfd_band=veg.target_ppfd_umol,
+        current_light_pct=55.0,
+        ppfd_target_dim_pct=55.0,
+    )
+    assert dec_inf_ppfd.level_pct == pytest.approx(55.0)
+
+    tz = ZoneInfo("Europe/Berlin")
+    spring_late = datetime(2026, 3, 29, 23, 50, tzinfo=tz)
+    win_spring = evaluate_photoperiod_window(
+        spring_late.time(),
+        lights_on_time=time(0, 0),
+        hours_on=23.2,
+        pre_dark_purge_minutes=20.0,
+        local_dt=spring_late,
+    )
+    assert win_spring.is_lights_on is True
+    assert win_spring.in_pre_dark_purge is False
+    assert win_spring.minutes_until_transition > 60.0

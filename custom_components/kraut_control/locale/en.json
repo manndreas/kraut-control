@@ -47,6 +47,7 @@
       "ppfd_target_loop": "PPFD target loop",
       "ppfd_closed_loop": "PPFD target loop",
       "dark_period": "dark period",
+      "dark_period_light_leak_guard": "dark period light-leak guard",
       "drying_light_locked": "drying dark lock",
       "inspection_light_dim": "inspection light",
       "inspection_light_active": "inspection light active",

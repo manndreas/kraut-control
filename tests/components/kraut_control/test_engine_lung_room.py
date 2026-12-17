@@ -232,14 +232,14 @@ def test_split_authority_saturation_pre_dark_purge_co2_tending_and_arbiter_dedup
     assert cool_sat_res.lung_room_demand.request_dehumidify is False
 
     # 2) Pre-dark purge (17:50 with 06:00-18:00 schedule):
-    # Strong cooling (34 °C) must not be capped at 70%, and P1 thermal dimming (38 °C) outranks P2!
+    # Strong cooling (30.5 °C) must not be capped at 70%, and P1 thermal override (38 °C) outranks P2!
     pre_dark_warm = evaluate_tick(
         TickSnapshot(
             now_utc=now,
             local_time=time(17, 50),
             operating_mode=OperatingMode.AUTOPILOT,
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 34.0, 48.0),
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 30.5, 48.0),
             lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, 40.0),
             actuators=full_actuators(now),
         )

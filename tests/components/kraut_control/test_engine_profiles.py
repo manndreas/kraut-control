@@ -41,7 +41,15 @@ def test_engine_and_const_are_pure_and_clock_free() -> None:
     files = [Path(const_mod.__file__).resolve(), *sorted(engine_dir.glob("*.py"))]
 
     forbidden_roots = {"homeassistant", "asyncio", "probatio", "voluptuous"}
-    forbidden_calls = {("datetime", "now"), ("datetime", "utcnow"), ("time", "monotonic")}
+    forbidden_calls = {
+        ("datetime", "now"),
+        ("datetime", "utcnow"),
+        ("datetime", "today"),
+        ("date", "today"),
+        ("time", "monotonic"),
+        ("time", "time"),
+        ("time", "perf_counter"),
+    }
 
     for path in files:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
@@ -150,6 +158,7 @@ def test_seedling_carbon_filter_moisture_protection_cap() -> None:
         akf_max_rh_pct=0.2,
     )
     assert zero_akf.target_rh_pct == RangeBand(1.0, 1.0)
+    assert zero_akf.effective_max_rh_pct == 1.0
 
     with_dome = resolve_effective_targets(
         GrowthPhase.SEEDLING,
@@ -282,3 +291,43 @@ def test_projected_run_electricity_cost_model() -> None:
     assert proj_curing.assumed_remaining_days == 0
     assert proj_curing.projected_total_cost == 38.4
     assert proj_curing.avg_daily_kwh == 0.0
+
+
+def test_non_finite_guards_and_immutable_fault_policy_table() -> None:
+    """Reject non-finite RangeBand/DLI/cost inputs and keep policy tables read-only."""
+    import math
+    from types import MappingProxyType
+
+    from custom_components.kraut_control.engine import project_run_electricity_cost
+    from custom_components.kraut_control.engine.tick_status import _ACTUATOR_POWER_FAULT_POLICIES
+
+    with pytest.raises(ValueError, match="finite"):
+        RangeBand(math.nan, 25.0)
+    with pytest.raises(ValueError, match="finite"):
+        RangeBand(20.0, math.inf)
+
+    assert dli_from_ppfd(math.nan, 18.0) == 0.0
+    assert dli_from_ppfd(math.inf, 18.0) == 0.0
+    assert ppfd_from_dli(math.nan, 18.0) == 0.0
+    assert ppfd_from_dli(35.0, math.inf) == 0.0
+    assert (
+        project_run_electricity_cost(
+            current_energy_kwh=math.nan,
+            elapsed_hours=48.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.EARLY_VEG,
+            genetics=GeneticsType.PHOTOPERIOD,
+        )
+        is None
+    )
+    assert (
+        project_run_electricity_cost(
+            current_energy_kwh=10.0,
+            elapsed_hours=48.0,
+            price_per_kwh=math.inf,
+            phase=GrowthPhase.CURING,
+            genetics=GeneticsType.PHOTOPERIOD,
+        )
+        is None
+    )
+    assert isinstance(_ACTUATOR_POWER_FAULT_POLICIES, MappingProxyType)

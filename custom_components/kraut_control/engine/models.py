@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from datetime import datetime, time
 from enum import IntEnum, StrEnum
@@ -216,6 +217,9 @@ class RangeBand:
     high: float
 
     def __post_init__(self) -> None:
+        if not (math.isfinite(self.low) and math.isfinite(self.high)):
+            msg = f"RangeBand bounds ({self.low}, {self.high}) must be finite"
+            raise ValueError(msg)
         if self.low > self.high:
             msg = f"RangeBand low ({self.low}) must be <= high ({self.high})"
             raise ValueError(msg)

@@ -162,3 +162,12 @@ def test_actuator_side_effects_and_carbon_filter_humidity_wear() -> None:
     assert carbon_filter_wear_multiplier(60.0) == 1.0
     assert carbon_filter_wear_multiplier(70.0) == pytest.approx(2.0)
     assert carbon_filter_wear_multiplier(80.0) == pytest.approx(5.0)
+
+
+def test_psychrometrics_non_finite_rh_clamps_safely() -> None:
+    """Non-finite RH inputs must clamp safely without relying on NaN comparison order."""
+    from custom_components.kraut_control.engine import clamp_rh_pct
+
+    assert clamp_rh_pct(math.nan) == 1.0
+    assert clamp_rh_pct(math.inf) == 100.0
+    assert clamp_rh_pct(-math.inf) == 1.0

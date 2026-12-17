@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import math
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from types import MappingProxyType
 from typing import Final
 
 from ..const import (
@@ -23,6 +25,7 @@ from .models import (
     ControllerStatus,
     CuringContainerSnapshot,
     GrowthPhase,
+    OperatingMode,
     PersistentCounters,
     PriorityTier,
     PsychrometricMetrics,
@@ -65,6 +68,7 @@ class TickContext:
     manual_maint_active: bool
     manual_inspection_active: bool
     inspection_just_expired: bool
+    inspection_dark_cancelled: bool
     leak_detected: bool
     empty_tank_detected: bool
     empty_tank_actuator_ids: frozenset[str]
@@ -96,6 +100,7 @@ class HeadlineSignals:
     mold_risk: bool
     want_hum: bool
     need_humidifying: bool
+    has_grow_metrics: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,63 +127,65 @@ class CounterUpdateInput:
 
 
 _ACTUATOR_POWER_FAULT_POLICIES: Final[
-    dict[tuple[ZoneKind, ActuatorRole], tuple[float, float, str, str]]
-] = {
-    (ZoneKind.GROWBOX, ActuatorRole.EXHAUST_FAN): (
-        DEFAULT_FAN_FAULT_MIN_WATTS,
-        DEFAULT_ACTUATOR_POWER_SETTLE_SECONDS,
-        "exhaust_fan_failure",
-        "exhaust_fan_zero_wattage_while_active",
-    ),
-    (ZoneKind.GROWBOX, ActuatorRole.CIRCULATION_FAN): (
-        DEFAULT_FAN_FAULT_MIN_WATTS,
-        DEFAULT_ACTUATOR_POWER_SETTLE_SECONDS,
-        "circulation_fan_failure",
-        "circulation_fan_zero_wattage_while_active",
-    ),
-    (ZoneKind.GROWBOX, ActuatorRole.HEATER): (
-        DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
-        DEFAULT_APPLIANCE_POWER_SETTLE_SECONDS,
-        "heater_no_power",
-        "heater_zero_wattage_while_active",
-    ),
-    (ZoneKind.GROWBOX, ActuatorRole.COOLER): (
-        DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
-        DEFAULT_APPLIANCE_POWER_SETTLE_SECONDS,
-        "cooler_no_power",
-        "cooler_zero_wattage_while_active",
-    ),
-    (ZoneKind.LUNG_ROOM, ActuatorRole.ROOM_VENTILATION): (
-        DEFAULT_FAN_FAULT_MIN_WATTS,
-        DEFAULT_ACTUATOR_POWER_SETTLE_SECONDS,
-        "lung_room_actuator_no_power",
-        "lung_room_actuator_zero_wattage_while_active",
-    ),
-    (ZoneKind.LUNG_ROOM, ActuatorRole.DEHUMIDIFIER): (
-        DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
-        DEFAULT_APPLIANCE_POWER_SETTLE_SECONDS,
-        "lung_room_actuator_no_power",
-        "lung_room_actuator_zero_wattage_while_active",
-    ),
-    (ZoneKind.LUNG_ROOM, ActuatorRole.HUMIDIFIER): (
-        DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
-        DEFAULT_APPLIANCE_POWER_SETTLE_SECONDS,
-        "lung_room_actuator_no_power",
-        "lung_room_actuator_zero_wattage_while_active",
-    ),
-    (ZoneKind.LUNG_ROOM, ActuatorRole.COOLER): (
-        DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
-        DEFAULT_APPLIANCE_POWER_SETTLE_SECONDS,
-        "lung_room_actuator_no_power",
-        "lung_room_actuator_zero_wattage_while_active",
-    ),
-    (ZoneKind.LUNG_ROOM, ActuatorRole.HEATER): (
-        DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
-        DEFAULT_APPLIANCE_POWER_SETTLE_SECONDS,
-        "lung_room_actuator_no_power",
-        "lung_room_actuator_zero_wattage_while_active",
-    ),
-}
+    Mapping[tuple[ZoneKind, ActuatorRole], tuple[float, float, str, str]]
+] = MappingProxyType(
+    {
+        (ZoneKind.GROWBOX, ActuatorRole.EXHAUST_FAN): (
+            DEFAULT_FAN_FAULT_MIN_WATTS,
+            DEFAULT_ACTUATOR_POWER_SETTLE_SECONDS,
+            "exhaust_fan_failure",
+            "exhaust_fan_zero_wattage_while_active",
+        ),
+        (ZoneKind.GROWBOX, ActuatorRole.CIRCULATION_FAN): (
+            DEFAULT_FAN_FAULT_MIN_WATTS,
+            DEFAULT_ACTUATOR_POWER_SETTLE_SECONDS,
+            "circulation_fan_failure",
+            "circulation_fan_zero_wattage_while_active",
+        ),
+        (ZoneKind.GROWBOX, ActuatorRole.HEATER): (
+            DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
+            DEFAULT_APPLIANCE_POWER_SETTLE_SECONDS,
+            "heater_no_power",
+            "heater_zero_wattage_while_active",
+        ),
+        (ZoneKind.GROWBOX, ActuatorRole.COOLER): (
+            DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
+            DEFAULT_APPLIANCE_POWER_SETTLE_SECONDS,
+            "cooler_no_power",
+            "cooler_zero_wattage_while_active",
+        ),
+        (ZoneKind.LUNG_ROOM, ActuatorRole.ROOM_VENTILATION): (
+            DEFAULT_FAN_FAULT_MIN_WATTS,
+            DEFAULT_ACTUATOR_POWER_SETTLE_SECONDS,
+            "lung_room_actuator_no_power",
+            "lung_room_actuator_zero_wattage_while_active",
+        ),
+        (ZoneKind.LUNG_ROOM, ActuatorRole.DEHUMIDIFIER): (
+            DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
+            DEFAULT_APPLIANCE_POWER_SETTLE_SECONDS,
+            "lung_room_actuator_no_power",
+            "lung_room_actuator_zero_wattage_while_active",
+        ),
+        (ZoneKind.LUNG_ROOM, ActuatorRole.HUMIDIFIER): (
+            DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
+            DEFAULT_APPLIANCE_POWER_SETTLE_SECONDS,
+            "lung_room_actuator_no_power",
+            "lung_room_actuator_zero_wattage_while_active",
+        ),
+        (ZoneKind.LUNG_ROOM, ActuatorRole.COOLER): (
+            DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
+            DEFAULT_APPLIANCE_POWER_SETTLE_SECONDS,
+            "lung_room_actuator_no_power",
+            "lung_room_actuator_zero_wattage_while_active",
+        ),
+        (ZoneKind.LUNG_ROOM, ActuatorRole.HEATER): (
+            DEFAULT_THERMOSTAT_APPLIANCE_MIN_WATTS,
+            DEFAULT_APPLIANCE_POWER_SETTLE_SECONDS,
+            "lung_room_actuator_no_power",
+            "lung_room_actuator_zero_wattage_while_active",
+        ),
+    }
+)
 
 
 def compute_raw_dt_seconds(now_utc: datetime, last_tick_utc: datetime | None) -> float:
@@ -295,7 +302,8 @@ def check_empty_tank_wattage(
             and act.power_w < DEFAULT_EMPTY_TANK_MIN_WATTS
             and (
                 act.last_changed_at is None
-                or (now_utc - act.last_changed_at).total_seconds() >= 60.0
+                or (now_utc - act.last_changed_at).total_seconds()
+                >= DEFAULT_ACTUATOR_POWER_SETTLE_SECONDS
             )
         ):
             fault_ids.add(act.actuator_id)
@@ -350,6 +358,18 @@ def resolve_headline_status(
             PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
         ),
         (
+            s.mold_risk and (s.want_dehum or s.can_vent_dry),
+            ControllerStatus.DEHUMIDIFYING,
+            "mold_ceiling_guard",
+            PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        ),
+        (
+            s.mold_risk,
+            ControllerStatus.OUT_OF_RANGE,
+            "out_of_range_too_humid",
+            PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        ),
+        (
             has_manual_hold,
             ControllerStatus.MANUAL_OVERRIDE,
             "manual_actuator_hold_active",
@@ -362,10 +382,10 @@ def resolve_headline_status(
             PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
         ),
         (
-            s.mold_risk,
-            ControllerStatus.DEHUMIDIFYING,
-            "mold_ceiling_guard",
-            PriorityTier.P1_CROP_AND_MOLD_GUARD,
+            not s.has_grow_metrics,
+            ControllerStatus.OUT_OF_RANGE,
+            "sensor_degraded",
+            PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
         ),
         (
             s.manual_inspection_active,
@@ -518,6 +538,13 @@ def _integrate_tick_dli(snapshot: TickSnapshot, inp: CounterUpdateInput) -> floa
         )
         else snapshot.counters.accumulated_dli_mol_m2_d
     )
+    was_lit_before_dark = (
+        inp.prev_light_level_pct is not None and inp.prev_light_level_pct > 0.0
+    ) or (
+        not by_role(snapshot.actuators, ActuatorRole.GROW_LIGHT)
+        and snapshot.operating_mode is OperatingMode.AUTOPILOT
+        and not snapshot.counters.thermal_shutoff_latched
+    )
     if inp.is_lights_on:
         dli_dt_seconds = (
             min(inp.dt_seconds, inp.elapsed_since_lights_on_s)
@@ -528,6 +555,7 @@ def _integrate_tick_dli(snapshot: TickSnapshot, inp: CounterUpdateInput) -> floa
         dli_level_pct = inp.light_level_pct
     elif (
         not inp.crossed_lights_on
+        and was_lit_before_dark
         and inp.elapsed_into_dark_s is not None
         and 0.0 < inp.elapsed_into_dark_s < inp.dt_seconds
     ):
@@ -557,7 +585,7 @@ def _compute_delta_kwh(actuators: tuple[ActuatorStateSnapshot, ...], dt_hours: f
     seen_power_sensors: set[str] = set()
     total_watts = 0.0
     for act in actuators:
-        if act.power_w is None:
+        if act.power_w is None or not math.isfinite(act.power_w):
             continue
         if act.power_sensor_id is not None:
             if act.power_sensor_id in seen_power_sensors:

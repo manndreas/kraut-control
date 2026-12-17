@@ -115,6 +115,8 @@ _SIDE_EFFECT_PROFILES: Final[Mapping[ActuatorRole, ActuatorSideEffectProfile]] =
 
 def clamp_rh_pct(rh_pct: float) -> float:
     """Clamp relative humidity into the valid psychrometric domain ``[1.0, 100.0]%``."""
+    if math.isnan(rh_pct):
+        return MIN_VALID_RH_PCT
     return min(MAX_VALID_RH_PCT, max(MIN_VALID_RH_PCT, rh_pct))
 
 
