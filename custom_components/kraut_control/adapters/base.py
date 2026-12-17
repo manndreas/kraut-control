@@ -90,6 +90,8 @@ class HardwareAdapter(ABC):
         self._consecutive_dispatch_failures: int = 0
         self._last_failed_monotonic: float | None = None
         self._last_failed_command: ActuatorCommand | None = None
+        self._active_dispatch_context: Context | None = None
+        self._pending_before_dispatch: Callable[[Context], None] | None = None
 
         if self._override_tracker is not None:
             self._override_tracker.register_actuator(
@@ -168,6 +170,7 @@ class HardwareAdapter(ABC):
         command: ActuatorCommand,
         *,
         now_utc: datetime,
+        before_dispatch: Callable[[Context], None] | None = None,
     ) -> AdapterWriteResult:
         """Apply ``command`` while enforcing exclusions, manual holds, safety overrides, and coalescing."""
         is_p0_cutoff = (
@@ -250,6 +253,8 @@ class HardwareAdapter(ABC):
                 reason="rate_limited",
             )
 
+        self._active_dispatch_context = None
+        self._pending_before_dispatch = before_dispatch
         try:
             async with asyncio.timeout(DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS):
                 result = await self._async_dispatch_command(command)
@@ -282,6 +287,9 @@ class HardwareAdapter(ABC):
                 failed=True,
                 reason="service_call_failed",
             )
+        finally:
+            self._active_dispatch_context = None
+            self._pending_before_dispatch = None
         if result.dispatched:
             self._last_write_monotonic = now_mono
             self._last_applied_command = command
@@ -306,13 +314,29 @@ class HardwareAdapter(ABC):
         self._last_failed_command = None
 
     def _new_context(self, *, expected_state: str | tuple[str, ...] | None = None) -> Context:
-        """Create a tracked Home Assistant service call context."""
+        """Create (or reuse within one dispatch) a tracked Home Assistant service call context."""
+        if self._active_dispatch_context is not None:
+            if self._override_tracker is not None:
+                self._override_tracker.register_echo_window(
+                    self.watched_entity_ids,
+                    expected_state=expected_state,
+                )
+            return self._active_dispatch_context
+
         if self._override_tracker is not None:
-            return self._override_tracker.create_command_context(
+            ctx = self._override_tracker.create_command_context(
                 self.watched_entity_ids,
                 expected_state=expected_state,
             )
-        return Context()
+        else:
+            ctx = Context()
+
+        if self._pending_before_dispatch is not None:
+            hook = self._pending_before_dispatch
+            self._pending_before_dispatch = None
+            self._active_dispatch_context = ctx
+            hook(ctx)
+        return ctx
 
     def sync_sibling_command(self, command: ActuatorCommand) -> None:
         """Record a command applied to the same underlying entity by a sibling role adapter."""

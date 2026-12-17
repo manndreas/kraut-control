@@ -195,19 +195,29 @@ class ManualOverrideTracker:
         self._issued_context_queue.append(ctx.id)
         self._issued_context_set.add(ctx.id)
 
-        if self._echo_suppression_s > 0.0:
-            expires = self._monotonic() + self._echo_suppression_s
-            expected_states: frozenset[str] | None
-            if expected_state is None:
-                expected_states = None
-            elif isinstance(expected_state, str):
-                expected_states = frozenset({expected_state})
-            else:
-                expected_states = frozenset(expected_state)
-            echo = _PendingEcho(expected_states=expected_states, expires_monotonic=expires)
-            for entity_id in entity_ids:
-                self._pending_echo_by_entity[entity_id] = echo
+        self.register_echo_window(entity_ids, expected_state=expected_state)
         return ctx
+
+    def register_echo_window(
+        self,
+        entity_ids: Iterable[str],
+        *,
+        expected_state: str | Iterable[str] | None = None,
+    ) -> None:
+        """Refresh the short echo-suppression window for entities touched by a command."""
+        if self._echo_suppression_s <= 0.0:
+            return
+        expires = self._monotonic() + self._echo_suppression_s
+        expected_states: frozenset[str] | None
+        if expected_state is None:
+            expected_states = None
+        elif isinstance(expected_state, str):
+            expected_states = frozenset({expected_state})
+        else:
+            expected_states = frozenset(expected_state)
+        echo = _PendingEcho(expected_states=expected_states, expires_monotonic=expires)
+        for entity_id in entity_ids:
+            self._pending_echo_by_entity[entity_id] = echo
 
     def hold_until(self, actuator_id: str, *, now_utc: datetime | None = None) -> datetime | None:
         """Return the active UTC hold expiration for ``actuator_id``, pruning expired holds."""

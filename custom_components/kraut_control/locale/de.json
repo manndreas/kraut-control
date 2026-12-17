@@ -16,6 +16,7 @@
   },
   "logbook": {
     "fallback_actuator": "Aktor",
+    "manual_suffix": "Manuell",
     "roles": {
       "grow_light": "Grow-Lampe",
       "exhaust_fan": "Abluft",
@@ -172,7 +173,10 @@
       "lung_room_actuator_unavailable": "Lung-Room-Aktor nicht verfügbar",
       "lung_room_config_mismatch": "abweichende Lung-Room-Konfiguration",
       "sensor_unavailable": "optionaler Sensor nicht verfügbar",
-      "empty_tank": "Wassertank leer oder voll"
+      "empty_tank": "Wassertank leer oder voll",
+      "standby_baseline": "Standby-Grundstufe",
+      "restore_transient_snapshot": "vorheriger Zustand wiederhergestellt",
+      "ac_infinity_mode_takeover": "UIS-Modus auf Ein umgestellt"
     },
     "templates": {
       "on": "eingeschaltet",
@@ -193,7 +197,10 @@
       "resume_autopilot": "Autopilot fortgesetzt (Haltezeiten & Pausen gelöscht)",
       "run_started": "Neuer Grow-Durchgang gestartet ({to_state})",
       "run_finished": "Grow-Durchgang abgeschlossen → {to_state}",
-      "journal_entry": "Tagebuch ({category}): {detail}"
+      "journal_entry": "Tagebuch ({category}): {detail}",
+      "command_adjusted": "{subject} angepasst",
+      "command_adjusted_reason": "{subject} angepasst ({reason})",
+      "command_sent": "Steuerbefehl gesendet"
     }
   },
   "dashboard": {

@@ -16,6 +16,7 @@
   },
   "logbook": {
     "fallback_actuator": "Actuator",
+    "manual_suffix": "Manual",
     "roles": {
       "grow_light": "Grow light",
       "exhaust_fan": "Exhaust fan",
@@ -172,7 +173,10 @@
       "lung_room_actuator_unavailable": "Lung-Room actuator unavailable",
       "lung_room_config_mismatch": "shared Lung-Room configuration mismatch",
       "sensor_unavailable": "optional sensor unavailable",
-      "empty_tank": "water tank empty or full"
+      "empty_tank": "water tank empty or full",
+      "standby_baseline": "standby baseline",
+      "restore_transient_snapshot": "previous state restored",
+      "ac_infinity_mode_takeover": "UIS mode switched to On"
     },
     "templates": {
       "on": "turned on",
@@ -193,7 +197,10 @@
       "resume_autopilot": "Autopilot resumed (holds & pauses cleared)",
       "run_started": "New grow run started ({to_state})",
       "run_finished": "Grow run finished → {to_state}",
-      "journal_entry": "Journal ({category}): {detail}"
+      "journal_entry": "Journal ({category}): {detail}",
+      "command_adjusted": "{subject} adjusted",
+      "command_adjusted_reason": "{subject} adjusted ({reason})",
+      "command_sent": "command sent"
     }
   },
   "dashboard": {

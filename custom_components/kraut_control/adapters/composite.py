@@ -289,37 +289,42 @@ class SwitchedDimmerAdapter(HardwareAdapter):
         want_off = not command.turn_on or (
             command.level_pct is not None and command.level_pct <= 0.0
         )
-        if want_off:
-            dim_err: Exception | None = None
-            dim_on, dim_pct, _ = self._dimmer_adapter._read_hardware_state()
-            if dim_on or (dim_pct is not None and dim_pct > 0.0):
-                try:
-                    await self._dimmer_adapter._async_dispatch_command(command)
-                except (HomeAssistantError, TimeoutError, ServiceNotFound) as err:
-                    dim_err = err
-            await self._hass.services.async_call(
-                "switch",
-                SERVICE_TURN_OFF,
-                {ATTR_ENTITY_ID: self._power_switch_entity_id},
-                blocking=True,
-                context=self._new_context(expected_state=STATE_OFF),
-            )
-            if dim_err is not None:
-                _LOGGER.warning(
-                    "Dimmer off call failed for %s (%s), but power relay %s was turned off",
-                    self._actuator_id,
-                    dim_err,
-                    self._power_switch_entity_id,
+        ctx = self._new_context(expected_state=STATE_OFF if want_off else STATE_ON)
+        self._dimmer_adapter._active_dispatch_context = ctx
+        try:
+            if want_off:
+                dim_err: Exception | None = None
+                dim_on, dim_pct, _ = self._dimmer_adapter._read_hardware_state()
+                if dim_on or (dim_pct is not None and dim_pct > 0.0):
+                    try:
+                        await self._dimmer_adapter._async_dispatch_command(command)
+                    except (HomeAssistantError, TimeoutError, ServiceNotFound) as err:
+                        dim_err = err
+                await self._hass.services.async_call(
+                    "switch",
+                    SERVICE_TURN_OFF,
+                    {ATTR_ENTITY_ID: self._power_switch_entity_id},
+                    blocking=True,
+                    context=ctx,
                 )
-            return AdapterWriteResult(dispatched=True)
+                if dim_err is not None:
+                    _LOGGER.warning(
+                        "Dimmer off call failed for %s (%s), but power relay %s was turned off",
+                        self._actuator_id,
+                        dim_err,
+                        self._power_switch_entity_id,
+                    )
+                return AdapterWriteResult(dispatched=True)
 
-        sw_state = self._hass.states.get(self._power_switch_entity_id)
-        if sw_state is None or sw_state.state != STATE_ON:
-            await self._hass.services.async_call(
-                "switch",
-                SERVICE_TURN_ON,
-                {ATTR_ENTITY_ID: self._power_switch_entity_id},
-                blocking=True,
-                context=self._new_context(expected_state=STATE_ON),
-            )
-        return await self._dimmer_adapter._async_dispatch_command(command)
+            sw_state = self._hass.states.get(self._power_switch_entity_id)
+            if sw_state is None or sw_state.state != STATE_ON:
+                await self._hass.services.async_call(
+                    "switch",
+                    SERVICE_TURN_ON,
+                    {ATTR_ENTITY_ID: self._power_switch_entity_id},
+                    blocking=True,
+                    context=ctx,
+                )
+            return await self._dimmer_adapter._async_dispatch_command(command)
+        finally:
+            self._dimmer_adapter._active_dispatch_context = None

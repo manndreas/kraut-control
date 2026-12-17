@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 from .adapters import (
@@ -60,6 +60,7 @@ from .identifiers import config_entry_unique_id
 from .logbook import (
     ActivityDebouncer,
     async_fire_activity_event,
+    async_fire_command_event,
     command_state_transition,
     priority_code,
     resolve_device_and_status_entity,
@@ -685,6 +686,17 @@ class LungRoomDomainCoordinator:
             return False
         return len(set(room.member_configs.values())) > 1
 
+    @staticmethod
+    def _room_display_name(
+        room: _SharedRoomRuntime,
+        primary_entry_id: str | None = None,
+    ) -> str | None:
+        if primary_entry_id is not None and primary_entry_id in room.member_subentries:
+            return room.member_subentries[primary_entry_id][1]
+        if room.member_subentries:
+            return next(iter(room.member_subentries.values()))[1]
+        return None
+
     async def _async_apply_room_standby(
         self,
         room: _SharedRoomRuntime,
@@ -705,10 +717,24 @@ class LungRoomDomainCoordinator:
         if vent_blocked:
             room.ventilation_adapter.clear_transient_snapshot()
         else:
+            room_name = self._room_display_name(room)
+            reason = (
+                "restore_transient_snapshot"
+                if room.standby_policy is StandbyReleasePolicy.RELEASE_ONLY
+                else "standby_baseline"
+            )
             await room.ventilation_adapter.async_apply_standby(
                 room.standby_policy,
                 baseline_preset=room.standby_preset,
                 baseline_fan_pct=room.standby_fan_pct,
+                before_dispatch=lambda ctx: async_fire_command_event(
+                    self._hass,
+                    name=room_name,
+                    role=ActuatorRole.ROOM_VENTILATION.value,
+                    reason_key=reason,
+                    target_entity_id=vent_id,
+                    context=ctx,
+                ),
             )
 
     async def _async_sync_ventilation_transient_snapshot(
@@ -738,8 +764,68 @@ class LungRoomDomainCoordinator:
             if vent_held:
                 room.ventilation_adapter.clear_transient_snapshot()
             else:
-                await room.ventilation_adapter.async_restore_transient_snapshot()
+                room_name = self._room_display_name(room)
+                await room.ventilation_adapter.async_restore_transient_snapshot(
+                    before_dispatch=lambda ctx: async_fire_command_event(
+                        self._hass,
+                        name=room_name,
+                        role=ActuatorRole.ROOM_VENTILATION.value,
+                        reason_key="restore_transient_snapshot",
+                        target_entity_id=vent_id,
+                        context=ctx,
+                    )
+                )
                 room.activity_debouncer.forget(vent_id)
+
+    def _build_room_before_dispatch(
+        self,
+        room: _SharedRoomRuntime,
+        cmd: Any,
+        prev_snap: Any,
+        *,
+        primary_entry_id: str | None,
+    ) -> tuple[bool, Callable[[Context], None]]:
+        """Create a pre-dispatch attribution hook for a shared Lung-Room actuator command."""
+        log_full = primary_entry_id is not None and room.activity_debouncer.will_log_command(cmd)
+        room_title = self._room_display_name(room, primary_entry_id)
+
+        def _before_dispatch(ctx: Context) -> None:
+            if log_full and primary_entry_id is not None:
+                sub_id, entry_room_title = room.member_subentries[primary_entry_id]
+                dev_id, status_eid = resolve_device_and_status_entity(
+                    self._hass,
+                    entry_id=primary_entry_id,
+                    status_key="lung_room_status",
+                    subentry_id=sub_id,
+                )
+                from_st, to_st = command_state_transition(cmd, prev_snap)
+                resumed_from_hold = cmd.actuator_id in room.pending_hold_release_log
+                async_fire_activity_event(
+                    self._hass,
+                    name=entry_room_title,
+                    kind="actuator",
+                    reason_key=cmd.reason_key,
+                    entity_id=status_eid,
+                    device_id=dev_id,
+                    role=cmd.role.value,
+                    target_entity_id=cmd.actuator_id,
+                    from_state=from_st,
+                    to_state=to_st,
+                    priority=priority_code(cmd.priority),
+                    from_manual_hold=resumed_from_hold,
+                    context=ctx,
+                )
+            else:
+                async_fire_command_event(
+                    self._hass,
+                    name=room_title,
+                    role=cmd.role.value,
+                    reason_key=cmd.reason_key,
+                    target_entity_id=cmd.actuator_id,
+                    context=ctx,
+                )
+
+        return log_full, _before_dispatch
 
     async def _async_dispatch_room_commands(
         self,
@@ -754,38 +840,21 @@ class LungRoomDomainCoordinator:
             if adapter is None:
                 continue
             prev_snap = adapter.read_snapshot(now_utc=now_utc)
-            apply_res = await adapter.async_apply(cmd, now_utc=now_utc)
-            if apply_res.coalesced:
+            log_full, before_dispatch = self._build_room_before_dispatch(
+                room,
+                cmd,
+                prev_snap,
+                primary_entry_id=primary_entry_id,
+            )
+            apply_res = await adapter.async_apply(
+                cmd,
+                now_utc=now_utc,
+                before_dispatch=before_dispatch,
+            )
+            if apply_res.dispatched or apply_res.coalesced:
                 room.pending_hold_release_log.discard(cmd.actuator_id)
-            if (
-                apply_res.dispatched
-                and primary_entry_id is not None
-                and room.activity_debouncer.should_log_command(cmd)
-            ):
-                sub_id, room_title = room.member_subentries[primary_entry_id]
-                dev_id, status_eid = resolve_device_and_status_entity(
-                    self._hass,
-                    entry_id=primary_entry_id,
-                    status_key="lung_room_status",
-                    subentry_id=sub_id,
-                )
-                from_st, to_st = command_state_transition(cmd, prev_snap)
-                resumed_from_hold = cmd.actuator_id in room.pending_hold_release_log
-                room.pending_hold_release_log.discard(cmd.actuator_id)
-                async_fire_activity_event(
-                    self._hass,
-                    name=room_title,
-                    kind="actuator",
-                    reason_key=cmd.reason_key,
-                    entity_id=status_eid,
-                    device_id=dev_id,
-                    role=cmd.role.value,
-                    target_entity_id=cmd.actuator_id,
-                    from_state=from_st,
-                    to_state=to_st,
-                    priority=priority_code(cmd.priority),
-                    from_manual_hold=resumed_from_hold,
-                )
+            if apply_res.dispatched and log_full:
+                room.activity_debouncer.record_logged_command(cmd)
 
     def _log_new_room_manual_holds(
         self,

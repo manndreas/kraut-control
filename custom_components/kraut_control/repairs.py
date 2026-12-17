@@ -9,12 +9,13 @@ import probatio as vol
 from homeassistant.components.repairs import ConfirmRepairFlow, RepairsFlow, RepairsFlowResult
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_ENTITY_ID, CONF_NAME
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers import selector
 
 from .adapters import AcInfinityUisAdapter
+from .logbook import async_fire_command_event
 from .const import (
     CONF_CIRCULATION_FANS,
     CONF_CO2_SENSOR,
@@ -71,6 +72,7 @@ from .identifiers import (
     friendly_entity_name,
     strip_actuator_role_prefix,
 )
+from .logbook import async_fire_command_event
 from .store import KrautControlStore
 
 if TYPE_CHECKING:
@@ -704,7 +706,16 @@ class AcInfinityConflictRepairFlow(RepairsFlow):
                         expected_state=on_option,
                     )
                     if runtime_data is not None
-                    else None
+                    else Context()
+                )
+                entry_name = str(entry.data.get(CONF_NAME) or entry.title or "")
+                async_fire_command_event(
+                    self.hass,
+                    name=entry_name or None,
+                    reason_key="ac_infinity_mode_takeover",
+                    target_entity_id=mode_entity_id,
+                    manual=True,
+                    context=ctx,
                 )
                 try:
                     await self.hass.services.async_call(

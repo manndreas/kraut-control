@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import CONF_NAME
-from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, Context, Event, HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.event import (
     EventStateChangedData,
@@ -115,7 +115,9 @@ from ..journal_service import (
 from ..logbook import (
     ActivityDebouncer,
     async_fire_activity_event,
+    async_fire_command_event,
     command_state_transition,
+    is_manual_command_reason,
     priority_code,
     resolve_device_and_status_entity,
 )
@@ -1041,11 +1043,20 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             return
         if any(winning_by_entity.get(eid) is not cmd for eid in adapter.watched_entity_ids):
             return
-        apply_res = await adapter.async_apply(cmd, now_utc=now_utc)
-        if apply_res.coalesced:
+        log_full, before_dispatch = self._build_command_before_dispatch(
+            cmd,
+            prev_by_actuator.get(cmd.actuator_id),
+            now_utc=now_utc,
+        )
+        apply_res = await adapter.async_apply(
+            cmd,
+            now_utc=now_utc,
+            before_dispatch=before_dispatch,
+        )
+        if apply_res.dispatched or apply_res.coalesced:
             self._pending_hold_release_log.discard(cmd.actuator_id)
-        if apply_res.dispatched:
-            self._emit_command_activity(cmd, prev_by_actuator.get(cmd.actuator_id))
+        if apply_res.dispatched and log_full:
+            self._activity_debouncer.record_logged_command(cmd)
         if apply_res.dispatched or apply_res.coalesced:
             watched_set = set(adapter.watched_entity_ids)
             for other in self.adapters.values():
@@ -1063,15 +1074,21 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         adapter = self.adapters.get(cmd.actuator_id)
         if adapter is None:
             return
-        irr_res = await adapter.async_apply(cmd, now_utc=now_utc)
-        if irr_res.dispatched:
-            self._emit_command_activity(
-                cmd,
-                prev_by_actuator.get(cmd.actuator_id),
-                subentry_id=z_id,
-                status_key="irrigation_status",
-                detail=z_name,
-            )
+        log_full, before_dispatch = self._build_command_before_dispatch(
+            cmd,
+            prev_by_actuator.get(cmd.actuator_id),
+            now_utc=now_utc,
+            subentry_id=z_id,
+            status_key="irrigation_status",
+            detail=z_name,
+        )
+        irr_res = await adapter.async_apply(
+            cmd,
+            now_utc=now_utc,
+            before_dispatch=before_dispatch,
+        )
+        if irr_res.dispatched and log_full:
+            self._activity_debouncer.record_logged_command(cmd)
 
     async def _async_dispatch_tick_commands(
         self,
@@ -1411,6 +1428,49 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             detail=detail,
         )
 
+    def _build_command_before_dispatch(
+        self,
+        cmd: ActuatorCommand,
+        prev_snap: ActuatorStateSnapshot | None,
+        *,
+        now_utc: datetime,
+        subentry_id: str | None = None,
+        status_key: str = "status",
+        detail: str | None = None,
+    ) -> tuple[bool, Callable[[Context], None]]:
+        """Create a pre-dispatch Logbook attribution hook sharing the service call ``Context``."""
+        log_full = self._activity_debouncer.will_log_command(cmd)
+        maint_until = self.stored_state.maintenance_pause_until
+        manual = is_manual_command_reason(
+            cmd.reason_key,
+            maintenance_pause_active=maint_until is not None and maint_until > now_utc,
+        )
+
+        def _before_dispatch(ctx: Context) -> None:
+            if log_full:
+                self._emit_command_activity(
+                    cmd,
+                    prev_snap,
+                    subentry_id=subentry_id,
+                    status_key=status_key,
+                    detail=detail,
+                    manual=manual,
+                    context=ctx,
+                )
+            else:
+                async_fire_command_event(
+                    self.hass,
+                    name=self.growbox_display_name(),
+                    role=cmd.role.value,
+                    reason_key=cmd.reason_key,
+                    target_entity_id=cmd.actuator_id,
+                    detail=detail,
+                    manual=manual,
+                    context=ctx,
+                )
+
+        return log_full, _before_dispatch
+
     def _emit_command_activity(
         self,
         cmd: ActuatorCommand,
@@ -1419,9 +1479,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         subentry_id: str | None = None,
         status_key: str = "status",
         detail: str | None = None,
+        manual: bool = False,
+        context: Context | None = None,
     ) -> None:
-        if not self._activity_debouncer.should_log_command(cmd):
-            return
         device_id, status_eid = resolve_device_and_status_entity(
             self.hass,
             entry_id=self.entry.entry_id,
@@ -1430,7 +1490,6 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         )
         from_st, to_st = command_state_transition(cmd, prev_snap)
         resumed_from_hold = cmd.actuator_id in self._pending_hold_release_log
-        self._pending_hold_release_log.discard(cmd.actuator_id)
         async_fire_activity_event(
             self.hass,
             name=self.growbox_display_name(),
@@ -1445,6 +1504,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             priority=priority_code(cmd.priority),
             detail=detail,
             from_manual_hold=resumed_from_hold,
+            manual=manual,
+            context=context,
         )
 
     def _emit_safety_and_hold_activities(

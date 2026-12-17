@@ -39,6 +39,7 @@ from custom_components.kraut_control.const import (
     CONFIG_ENTRY_VERSION,
     DOMAIN,
     EVENT_KRAUT_CONTROL_ACTIVITY,
+    EVENT_KRAUT_CONTROL_COMMAND,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
 from custom_components.kraut_control.engine.models import (
@@ -54,6 +55,9 @@ from custom_components.kraut_control.logbook import (
     async_describe_events,
     command_state_transition,
     format_activity_message,
+    format_attribution_name,
+    format_command_message,
+    is_manual_command_reason,
 )
 
 
@@ -857,5 +861,825 @@ async def test_meltem_inactive_and_manual_hold_release_logbook_wording(
         assert tent_resumed[0].data.get("from_state") == 30
         assert room_resumed and room_resumed[0].data.get("from_manual_hold") is True
         assert "from_state" not in room_resumed[0].data
+    finally:
+        unsub()
+
+
+def test_attribution_name_manual_detection_and_command_formatting() -> None:
+    """Verify KrautControl attribution labels, manual flags, and command message formatting."""
+    assert format_attribution_name(None) == "KrautControl"
+    assert format_attribution_name("") == "KrautControl"
+    assert format_attribution_name("Zelt 1") == "KrautControl · Zelt 1"
+    assert format_attribution_name("KrautControl · Zelt 1") == "KrautControl · Zelt 1"
+    assert (
+        format_attribution_name("Zelt 1", manual=True, language="de")
+        == "KrautControl · Zelt 1 (Manuell)"
+    )
+    assert (
+        format_attribution_name("Tent 1", manual=True, language="en")
+        == "KrautControl · Tent 1 (Manual)"
+    )
+
+    assert is_manual_command_reason("manual_water_now_pulse") is True
+    assert is_manual_command_reason("inspection_light_dim") is True
+    assert is_manual_command_reason("ac_infinity_mode_takeover") is True
+    assert is_manual_command_reason("paused_tending", maintenance_pause_active=False) is False
+    assert is_manual_command_reason("paused_tending", maintenance_pause_active=True) is True
+    assert is_manual_command_reason("passive_exhaust_modulation") is False
+
+    assert (
+        format_command_message(
+            {"role": "exhaust_fan", "reason_key": "passive_exhaust_modulation"},
+            language="de",
+        )
+        == "Abluft angepasst (passive VPD-/Feuchteregelung)"
+    )
+    assert (
+        format_command_message(
+            {
+                "role": "irrigation_valve",
+                "detail": "Zone A",
+                "reason_key": "manual_water_now_pulse",
+            },
+            language="en",
+        )
+        == "Irrigation Zone A adjusted (manual Water Now pulse)"
+    )
+    assert format_command_message({"role": "exhaust_fan"}, language="en") == "Exhaust fan adjusted"
+    assert (
+        format_command_message({"reason_key": "ac_infinity_mode_takeover"}, language="de")
+        == "UIS-Modus auf Ein umgestellt"
+    )
+    assert format_command_message({}, language="de") == "Steuerbefehl gesendet"
+    assert format_command_message({}, language="en") == "command sent"
+
+
+async def test_device_activity_context_attribution_hybrid_and_manual(
+    hass: HomeAssistant,
+) -> None:
+    """Verify HA ContextAugmenter attributes both full and debounced service calls to KrautControl."""
+    from homeassistant.components.logbook.const import CONTEXT_DOMAIN, CONTEXT_NAME
+    from homeassistant.components.logbook.models import async_event_to_row
+    from homeassistant.components.logbook.processor import (
+        ContextAugmenter,
+        EntityNameCache,
+        EventCache,
+        LogbookRun,
+    )
+    from homeassistant.const import EVENT_STATE_CHANGED
+
+    hass.config.language = "de"
+
+    recorded_calls: list[tuple[str, str, dict[str, Any], Any]] = []
+
+    async def _apply_state(call: ServiceCall) -> None:
+        recorded_calls.append((call.domain, call.service, dict(call.data), call.context))
+        entity_id = call.data.get("entity_id")
+        if call.domain == "fan" and call.service == "set_percentage" and entity_id:
+            hass.states.async_set(
+                entity_id,
+                "on",
+                {"percentage": call.data["percentage"], "supported_features": 1},
+                context=call.context,
+            )
+        elif call.domain == "light" and call.service == "turn_on" and entity_id:
+            attrs: dict[str, Any] = {"supported_color_modes": ["brightness"]}
+            if "brightness_pct" in call.data:
+                attrs["brightness"] = round(call.data["brightness_pct"] * 2.55)
+            hass.states.async_set(entity_id, "on", attrs, context=call.context)
+        elif call.domain == "switch" and entity_id:
+            hass.states.async_set(
+                entity_id,
+                "on" if call.service == "turn_on" else "off",
+                context=call.context,
+            )
+
+    for dom, srvs in (
+        ("fan", ("turn_on", "turn_off", "set_percentage")),
+        ("light", ("turn_on", "turn_off")),
+        ("switch", ("turn_on", "turn_off")),
+    ):
+        for srv in srvs:
+            hass.services.async_register(dom, srv, _apply_state)
+
+    hass.states.async_set("sensor.ctx_t", "26.0")
+    hass.states.async_set("sensor.ctx_h", "60.0")
+    hass.states.async_set("fan.ctx_exh", "on", {"percentage": 30, "supported_features": 1})
+    hass.states.async_set("light.ctx_led", "off", {"supported_color_modes": ["brightness"]})
+
+    activity_events: list[Event[dict[str, Any]]] = []
+    command_events: list[Event[dict[str, Any]]] = []
+    state_events: list[Event[Any]] = []
+    unsubs = [
+        hass.bus.async_listen(EVENT_KRAUT_CONTROL_ACTIVITY, activity_events.append),
+        hass.bus.async_listen(EVENT_KRAUT_CONTROL_COMMAND, command_events.append),
+        hass.bus.async_listen(EVENT_STATE_CHANGED, state_events.append),
+    ]
+
+    try:
+        entry = MockConfigEntry(
+            domain=DOMAIN,
+            version=CONFIG_ENTRY_VERSION,
+            minor_version=CONFIG_ENTRY_MINOR_VERSION,
+            entry_id="01KRAUTCTXATTRIB00000001",
+            unique_id="ctx_tent",
+            title="Zelt 1",
+            data={
+                CONF_NAME: "Zelt 1",
+                CONF_TEMP_SENSORS: ["sensor.ctx_t"],
+                CONF_HUMIDITY_SENSORS: ["sensor.ctx_h"],
+                CONF_GENETICS_TYPE: "photoperiod",
+                CONF_INITIAL_PHASE: "early_veg",
+                CONF_PHASE_DAY: 5,
+                CONF_GROW_LIGHT: "light.ctx_led",
+                CONF_LIGHTS_ON_TIME: "00:00:00",
+                CONF_EXHAUST_FAN: "fan.ctx_exh",
+                CONF_CARBON_FILTER_INSTALLED: True,
+                CONF_CIRCULATION_FANS: [],
+                CONF_OPERATING_MODE: "autopilot",
+            },
+        )
+        entry.add_to_hass(hass)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+        coord = entry.runtime_data.coordinator
+
+        # Register both logbook event describers with HA's ContextAugmenter
+        external_events: dict[
+            str, tuple[str, Callable[[LazyEventPartialState], dict[str, Any]]]
+        ] = {}
+
+        def _reg(
+            domain: str,
+            event_type: str,
+            cb: Callable[[LazyEventPartialState], dict[str, Any]],
+        ) -> None:
+            external_events[event_type] = (domain, cb)
+
+        async_describe_events(hass, _reg)
+        assert EVENT_KRAUT_CONTROL_ACTIVITY in external_events
+        assert EVENT_KRAUT_CONTROL_COMMAND in external_events
+
+        run = LogbookRun(
+            context_lookup={None: None},
+            external_events=external_events,
+            event_cache=EventCache({}),
+            entity_name_cache=EntityNameCache(hass),
+            include_entity_name=True,
+            timestamp=False,
+        )
+        augmenter = ContextAugmenter(run)
+
+        # 1) Initial fan command emitted EVENT_KRAUT_CONTROL_ACTIVITY sharing Context with fan call
+        fan_calls = [
+            c for c in recorded_calls if c[0] == "fan" and c[2].get("entity_id") == "fan.ctx_exh"
+        ]
+        assert fan_calls
+        first_fan_ctx = fan_calls[0][3]
+        assert first_fan_ctx.origin_event is not None
+        assert first_fan_ctx.origin_event.event_type == EVENT_KRAUT_CONTROL_ACTIVITY
+        matching_act = [e for e in activity_events if e.context.id == first_fan_ctx.id]
+        assert len(matching_act) == 1
+
+        fan_state_ev = next(
+            e
+            for e in state_events
+            if e.data.get("entity_id") == "fan.ctx_exh" and e.context.id == first_fan_ctx.id
+        )
+        ctx_row = augmenter.get_context(None, async_event_to_row(fan_state_ev))
+        assert ctx_row is not None
+        augmented: dict[str, Any] = {}
+        augmenter.augment(augmented, ctx_row)
+        assert augmented[CONTEXT_DOMAIN] == DOMAIN
+        assert augmented[CONTEXT_NAME] == "KrautControl · Zelt 1"
+
+        # 2) Small <10% fan adjustment suppresses Growbox activity but still emits command context
+        activity_events.clear()
+        command_events.clear()
+        recorded_calls.clear()
+        state_events.clear()
+        fan_adapter = coord.adapters["fan.ctx_exh"]
+        fan_adapter._last_write_monotonic = -1000.0
+        current_pct = int(hass.states.get("fan.ctx_exh").attributes["percentage"])  # type: ignore[union-attr]
+        nudge_pct = current_pct + 4 if current_pct <= 90 else current_pct - 4
+        nudge_cmd = _cmd(
+            actuator_id="fan.ctx_exh",
+            level_pct=float(nudge_pct),
+            reason_key=coord._activity_debouncer._last_by_actuator["fan.ctx_exh"].reason_key,
+        )
+        await coord._async_dispatch_tent_command(
+            nudge_cmd,
+            now_utc=datetime(2026, 6, 15, 12, 0, tzinfo=UTC),
+            winning_by_entity={"fan.ctx_exh": nudge_cmd},
+            prev_by_actuator={},
+        )
+        await hass.async_block_till_done()
+
+        assert not [e for e in activity_events if e.data.get("kind") == "actuator"]
+        assert len(command_events) == 1
+        assert "entity_id" not in command_events[0].data
+        assert "device_id" not in command_events[0].data
+        assert recorded_calls and recorded_calls[0][3].id == command_events[0].context.id
+        assert recorded_calls[0][3].origin_event.event_type == EVENT_KRAUT_CONTROL_COMMAND
+
+        nudge_state_ev = next(
+            e
+            for e in state_events
+            if e.data.get("entity_id") == "fan.ctx_exh"
+            and e.context.id == command_events[0].context.id
+        )
+        nudge_ctx_row = augmenter.get_context(None, async_event_to_row(nudge_state_ev))
+        assert nudge_ctx_row is not None
+        nudge_aug: dict[str, Any] = {}
+        augmenter.augment(nudge_aug, nudge_ctx_row)
+        assert nudge_aug[CONTEXT_DOMAIN] == DOMAIN
+        assert nudge_aug[CONTEXT_NAME] == "KrautControl · Zelt 1"
+
+        # 3) Manual KrautControl command (e.g. inspection light) gets "(Manuell)" attribution
+        activity_events.clear()
+        state_events.clear()
+        light_adapter = coord.adapters["light.ctx_led"]
+        light_adapter._last_write_monotonic = -1000.0
+        manual_light_cmd = _cmd(
+            actuator_id="light.ctx_led",
+            role=ActuatorRole.GROW_LIGHT,
+            turn_on=True,
+            level_pct=20.0,
+            reason_key="inspection_light_dim",
+        )
+        await coord._async_dispatch_tent_command(
+            manual_light_cmd,
+            now_utc=datetime(2026, 6, 15, 12, 5, tzinfo=UTC),
+            winning_by_entity={"light.ctx_led": manual_light_cmd},
+            prev_by_actuator={},
+        )
+        await hass.async_block_till_done()
+
+        manual_act = [
+            e for e in activity_events if e.data.get("reason_key") == "inspection_light_dim"
+        ]
+        assert len(manual_act) == 1
+        assert manual_act[0].data.get("manual") is True
+        manual_state_ev = next(
+            e
+            for e in state_events
+            if e.data.get("entity_id") == "light.ctx_led"
+            and e.context.id == manual_act[0].context.id
+        )
+        manual_ctx_row = augmenter.get_context(None, async_event_to_row(manual_state_ev))
+        assert manual_ctx_row is not None
+        manual_aug: dict[str, Any] = {}
+        augmenter.augment(manual_aug, manual_ctx_row)
+        assert manual_aug[CONTEXT_DOMAIN] == DOMAIN
+        assert manual_aug[CONTEXT_NAME] == "KrautControl · Zelt 1 (Manuell)"
+    finally:
+        for unsub in unsubs:
+            unsub()
+
+
+async def test_composite_ventilation_and_repair_context_attribution(
+    hass: HomeAssistant,
+) -> None:
+    """Verify SwitchedDimmer, RoomVentilation restore/standby, and AC Infinity repair attribution."""
+    from custom_components.kraut_control.adapters.composite import (
+        RoomVentilationAdapter,
+        SwitchedDimmerAdapter,
+    )
+    from custom_components.kraut_control.adapters.entities import LightActuatorAdapter
+    from custom_components.kraut_control.adapters.override import ManualOverrideTracker
+    from custom_components.kraut_control.engine import StandbyReleasePolicy
+    from custom_components.kraut_control.logbook import async_fire_command_event
+    from custom_components.kraut_control.repairs import AcInfinityConflictRepairFlow
+
+    recorded_calls: list[tuple[str, str, dict[str, Any], Any]] = []
+
+    async def _record(call: ServiceCall) -> None:
+        recorded_calls.append((call.domain, call.service, dict(call.data), call.context))
+
+    for dom, srvs in (
+        ("light", ("turn_on", "turn_off")),
+        ("switch", ("turn_on", "turn_off")),
+        ("select", ("select_option",)),
+    ):
+        for srv in srvs:
+            hass.services.async_register(dom, srv, _record)
+
+    # 1) SwitchedDimmerAdapter shares ONE context & ONE hook across relay + dimmer
+    hass.states.async_set("switch.ctx_relay", "off")
+    hass.states.async_set("light.ctx_dim", "off", {"supported_color_modes": ["brightness"]})
+    tracker = ManualOverrideTracker(hass)
+    dim_adapter = LightActuatorAdapter(
+        hass,
+        actuator_id="light.ctx_dim",
+        role=ActuatorRole.GROW_LIGHT,
+        entity_id="light.ctx_dim",
+    )
+    sw_dim = SwitchedDimmerAdapter(
+        hass,
+        actuator_id="light.ctx_dim",
+        role=ActuatorRole.GROW_LIGHT,
+        power_switch_entity_id="switch.ctx_relay",
+        dimmer_adapter=dim_adapter,
+        override_tracker=tracker,
+    )
+    hook_contexts: list[str] = []
+    sw_cmd = _cmd(
+        actuator_id="light.ctx_dim",
+        role=ActuatorRole.GROW_LIGHT,
+        turn_on=True,
+        level_pct=60.0,
+        reason_key="photoperiod_day",
+    )
+    res = await sw_dim.async_apply(
+        sw_cmd,
+        now_utc=datetime(2026, 6, 15, 12, 10, tzinfo=UTC),
+        before_dispatch=lambda ctx: hook_contexts.append(ctx.id),
+    )
+    assert res.dispatched is True
+    assert len(hook_contexts) == 1
+    assert len(recorded_calls) == 2
+    assert recorded_calls[0][3].id == hook_contexts[0]
+    assert recorded_calls[1][3].id == hook_contexts[0]
+
+    # 2) RoomVentilationAdapter transient restore & standby baseline invoke before_dispatch
+    hass.states.async_set(
+        "select.ctx_kwl",
+        "low",
+        {"options": ["inactive", "low", "medium", "high"]},
+    )
+    vent = RoomVentilationAdapter(
+        hass,
+        actuator_id="select.ctx_kwl",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="select.ctx_kwl",
+        override_tracker=tracker,
+    )
+    cmd_events: list[Event[dict[str, Any]]] = []
+    unsub = hass.bus.async_listen(EVENT_KRAUT_CONTROL_COMMAND, cmd_events.append)
+    try:
+        recorded_calls.clear()
+        vent.capture_transient_snapshot()
+        restored = await vent.async_restore_transient_snapshot(
+            before_dispatch=lambda ctx: async_fire_command_event(
+                hass,
+                name="Lungenraum",
+                role=ActuatorRole.ROOM_VENTILATION.value,
+                reason_key="restore_transient_snapshot",
+                target_entity_id="select.ctx_kwl",
+                context=ctx,
+            )
+        )
+        await hass.async_block_till_done()
+        assert restored is True
+        assert len(cmd_events) == 1
+        assert recorded_calls[-1][3].id == cmd_events[0].context.id
+
+        recorded_calls.clear()
+        cmd_events.clear()
+        standby_ok = await vent.async_apply_standby(
+            StandbyReleasePolicy.APPLY_BASELINE_PRESET,
+            baseline_preset="medium",
+            before_dispatch=lambda ctx: async_fire_command_event(
+                hass,
+                name="Lungenraum",
+                role=ActuatorRole.ROOM_VENTILATION.value,
+                reason_key="standby_baseline",
+                target_entity_id="select.ctx_kwl",
+                context=ctx,
+            ),
+        )
+        await hass.async_block_till_done()
+        assert standby_ok is True
+        assert len(cmd_events) == 1
+        assert recorded_calls[-1][3].id == cmd_events[0].context.id
+
+        # 3) AC Infinity repair confirmation emits manual command event sharing select context
+        hass.states.async_set("select.uis_mode", "Auto", {"options": ["Off", "On", "Auto"]})
+        repair_entry = MockConfigEntry(
+            domain=DOMAIN,
+            entry_id="01KRAUTREPAIRCTX00000001",
+            title="Zelt 2",
+            data={CONF_NAME: "Zelt 2"},
+        )
+        repair_entry.add_to_hass(hass)
+        recorded_calls.clear()
+        cmd_events.clear()
+        flow = AcInfinityConflictRepairFlow(
+            {"entry_id": repair_entry.entry_id, "mode_entity_id": "select.uis_mode"}
+        )
+        flow.hass = hass
+        result = await flow.async_step_init(user_input={})
+        await hass.async_block_till_done()
+        assert result["type"] == "create_entry"
+        assert len(cmd_events) == 1
+        assert cmd_events[0].data.get("manual") is True
+        assert cmd_events[0].data.get("name") == "Zelt 2"
+        assert recorded_calls[-1][3].id == cmd_events[0].context.id
+    finally:
+        unsub()
+
+
+def test_attribution_name_manual_detection_and_command_formatting() -> None:
+    """Verify KrautControl attribution labels, manual flags, and command message formatting."""
+    assert format_attribution_name(None) == "KrautControl"
+    assert format_attribution_name("") == "KrautControl"
+    assert format_attribution_name("Zelt 1") == "KrautControl · Zelt 1"
+    assert format_attribution_name("KrautControl · Zelt 1") == "KrautControl · Zelt 1"
+    assert (
+        format_attribution_name("Zelt 1", manual=True, language="de")
+        == "KrautControl · Zelt 1 (Manuell)"
+    )
+    assert (
+        format_attribution_name("Tent 1", manual=True, language="en")
+        == "KrautControl · Tent 1 (Manual)"
+    )
+
+    assert is_manual_command_reason("manual_water_now_pulse") is True
+    assert is_manual_command_reason("inspection_light_dim") is True
+    assert is_manual_command_reason("ac_infinity_mode_takeover") is True
+    assert is_manual_command_reason("paused_tending", maintenance_pause_active=False) is False
+    assert is_manual_command_reason("paused_tending", maintenance_pause_active=True) is True
+    assert is_manual_command_reason("passive_exhaust_modulation") is False
+
+    assert (
+        format_command_message(
+            {"role": "exhaust_fan", "reason_key": "passive_exhaust_modulation"},
+            language="de",
+        )
+        == "Abluft angepasst (passive VPD-/Feuchteregelung)"
+    )
+    assert (
+        format_command_message(
+            {"role": "irrigation_valve", "detail": "Zone A", "reason_key": "manual_water_now_pulse"},
+            language="en",
+        )
+        == "Irrigation Zone A adjusted (manual Water Now pulse)"
+    )
+    assert format_command_message({"role": "exhaust_fan"}, language="en") == "Exhaust fan adjusted"
+    assert (
+        format_command_message({"reason_key": "ac_infinity_mode_takeover"}, language="de")
+        == "UIS-Modus auf Ein umgestellt"
+    )
+    assert format_command_message({}, language="de") == "Steuerbefehl gesendet"
+    assert format_command_message({}, language="en") == "command sent"
+
+
+async def test_device_activity_context_attribution_hybrid_and_manual(
+    hass: HomeAssistant,
+) -> None:
+    """Verify HA ContextAugmenter attributes both full and debounced service calls to KrautControl."""
+    from homeassistant.components.logbook.const import CONTEXT_DOMAIN, CONTEXT_NAME
+    from homeassistant.components.logbook.models import async_event_to_row
+    from homeassistant.components.logbook.processor import (
+        ContextAugmenter,
+        EntityNameCache,
+        EventCache,
+        LogbookRun,
+    )
+    from homeassistant.const import EVENT_STATE_CHANGED
+
+    hass.config.language = "de"
+
+    recorded_calls: list[tuple[str, str, dict[str, Any], Any]] = []
+
+    async def _apply_state(call: ServiceCall) -> None:
+        recorded_calls.append((call.domain, call.service, dict(call.data), call.context))
+        entity_id = call.data.get("entity_id")
+        if call.domain == "fan" and call.service == "set_percentage" and entity_id:
+            hass.states.async_set(
+                entity_id,
+                "on",
+                {"percentage": call.data["percentage"], "supported_features": 1},
+                context=call.context,
+            )
+        elif call.domain == "light" and call.service == "turn_on" and entity_id:
+            attrs: dict[str, Any] = {"supported_color_modes": ["brightness"]}
+            if "brightness_pct" in call.data:
+                attrs["brightness"] = round(call.data["brightness_pct"] * 2.55)
+            hass.states.async_set(entity_id, "on", attrs, context=call.context)
+        elif call.domain == "switch" and entity_id:
+            hass.states.async_set(
+                entity_id,
+                "on" if call.service == "turn_on" else "off",
+                context=call.context,
+            )
+
+    for dom, srvs in (
+        ("fan", ("turn_on", "turn_off", "set_percentage")),
+        ("light", ("turn_on", "turn_off")),
+        ("switch", ("turn_on", "turn_off")),
+    ):
+        for srv in srvs:
+            hass.services.async_register(dom, srv, _apply_state)
+
+    hass.states.async_set("sensor.ctx_t", "26.0")
+    hass.states.async_set("sensor.ctx_h", "60.0")
+    hass.states.async_set("fan.ctx_exh", "on", {"percentage": 30, "supported_features": 1})
+    hass.states.async_set("light.ctx_led", "off", {"supported_color_modes": ["brightness"]})
+
+    activity_events: list[Event[dict[str, Any]]] = []
+    command_events: list[Event[dict[str, Any]]] = []
+    state_events: list[Event[Any]] = []
+    unsubs = [
+        hass.bus.async_listen(EVENT_KRAUT_CONTROL_ACTIVITY, activity_events.append),
+        hass.bus.async_listen(EVENT_KRAUT_CONTROL_COMMAND, command_events.append),
+        hass.bus.async_listen(EVENT_STATE_CHANGED, state_events.append),
+    ]
+
+    try:
+        entry = MockConfigEntry(
+            domain=DOMAIN,
+            version=CONFIG_ENTRY_VERSION,
+            minor_version=CONFIG_ENTRY_MINOR_VERSION,
+            entry_id="01KRAUTCTXATTRIB00000001",
+            unique_id="ctx_tent",
+            title="Zelt 1",
+            data={
+                CONF_NAME: "Zelt 1",
+                CONF_TEMP_SENSORS: ["sensor.ctx_t"],
+                CONF_HUMIDITY_SENSORS: ["sensor.ctx_h"],
+                CONF_GENETICS_TYPE: "photoperiod",
+                CONF_INITIAL_PHASE: "early_veg",
+                CONF_PHASE_DAY: 5,
+                CONF_GROW_LIGHT: "light.ctx_led",
+                CONF_LIGHTS_ON_TIME: "00:00:00",
+                CONF_EXHAUST_FAN: "fan.ctx_exh",
+                CONF_CARBON_FILTER_INSTALLED: True,
+                CONF_CIRCULATION_FANS: [],
+                CONF_OPERATING_MODE: "autopilot",
+            },
+        )
+        entry.add_to_hass(hass)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+        coord = entry.runtime_data.coordinator
+
+        # Register both logbook event describers with HA's ContextAugmenter
+        external_events: dict[str, tuple[str, Callable[[LazyEventPartialState], dict[str, Any]]]] = {}
+
+        def _reg(
+            domain: str,
+            event_type: str,
+            cb: Callable[[LazyEventPartialState], dict[str, Any]],
+        ) -> None:
+            external_events[event_type] = (domain, cb)
+
+        async_describe_events(hass, _reg)
+        assert EVENT_KRAUT_CONTROL_ACTIVITY in external_events
+        assert EVENT_KRAUT_CONTROL_COMMAND in external_events
+
+        run = LogbookRun(
+            context_lookup={None: None},
+            external_events=external_events,
+            event_cache=EventCache({}),
+            entity_name_cache=EntityNameCache(hass),
+            include_entity_name=True,
+            timestamp=False,
+        )
+        augmenter = ContextAugmenter(run)
+
+        # 1) Initial fan command emitted EVENT_KRAUT_CONTROL_ACTIVITY sharing Context with fan call
+        fan_calls = [c for c in recorded_calls if c[0] == "fan" and c[2].get("entity_id") == "fan.ctx_exh"]
+        assert fan_calls
+        first_fan_ctx = fan_calls[0][3]
+        assert first_fan_ctx.origin_event is not None
+        assert first_fan_ctx.origin_event.event_type == EVENT_KRAUT_CONTROL_ACTIVITY
+        matching_act = [e for e in activity_events if e.context.id == first_fan_ctx.id]
+        assert len(matching_act) == 1
+
+        fan_state_ev = next(
+            e
+            for e in state_events
+            if e.data.get("entity_id") == "fan.ctx_exh" and e.context.id == first_fan_ctx.id
+        )
+        ctx_row = augmenter.get_context(None, async_event_to_row(fan_state_ev))
+        assert ctx_row is not None
+        augmented: dict[str, Any] = {}
+        augmenter.augment(augmented, ctx_row)
+        assert augmented[CONTEXT_DOMAIN] == DOMAIN
+        assert augmented[CONTEXT_NAME] == "KrautControl · Zelt 1"
+
+        # 2) Small <10% fan adjustment suppresses Growbox activity but still emits command context
+        activity_events.clear()
+        command_events.clear()
+        recorded_calls.clear()
+        state_events.clear()
+        fan_adapter = coord.adapters["fan.ctx_exh"]
+        fan_adapter._last_write_monotonic = -1000.0
+        current_pct = int(hass.states.get("fan.ctx_exh").attributes["percentage"])  # type: ignore[union-attr]
+        nudge_pct = current_pct + 4 if current_pct <= 90 else current_pct - 4
+        nudge_cmd = _cmd(
+            actuator_id="fan.ctx_exh",
+            level_pct=float(nudge_pct),
+            reason_key=coord._activity_debouncer._last_by_actuator["fan.ctx_exh"].reason_key,
+        )
+        await coord._async_dispatch_tent_command(
+            nudge_cmd,
+            now_utc=datetime(2026, 6, 15, 12, 0, tzinfo=UTC),
+            winning_by_entity={"fan.ctx_exh": nudge_cmd},
+            prev_by_actuator={},
+        )
+        await hass.async_block_till_done()
+
+        assert not [e for e in activity_events if e.data.get("kind") == "actuator"]
+        assert len(command_events) == 1
+        assert "entity_id" not in command_events[0].data
+        assert "device_id" not in command_events[0].data
+        assert recorded_calls and recorded_calls[0][3].id == command_events[0].context.id
+        assert recorded_calls[0][3].origin_event.event_type == EVENT_KRAUT_CONTROL_COMMAND
+
+        nudge_state_ev = next(
+            e
+            for e in state_events
+            if e.data.get("entity_id") == "fan.ctx_exh"
+            and e.context.id == command_events[0].context.id
+        )
+        nudge_ctx_row = augmenter.get_context(None, async_event_to_row(nudge_state_ev))
+        assert nudge_ctx_row is not None
+        nudge_aug: dict[str, Any] = {}
+        augmenter.augment(nudge_aug, nudge_ctx_row)
+        assert nudge_aug[CONTEXT_DOMAIN] == DOMAIN
+        assert nudge_aug[CONTEXT_NAME] == "KrautControl · Zelt 1"
+
+        # 3) Manual KrautControl command (e.g. inspection light) gets "(Manuell)" attribution
+        activity_events.clear()
+        state_events.clear()
+        light_adapter = coord.adapters["light.ctx_led"]
+        light_adapter._last_write_monotonic = -1000.0
+        manual_light_cmd = _cmd(
+            actuator_id="light.ctx_led",
+            role=ActuatorRole.GROW_LIGHT,
+            turn_on=True,
+            level_pct=20.0,
+            reason_key="inspection_light_dim",
+        )
+        await coord._async_dispatch_tent_command(
+            manual_light_cmd,
+            now_utc=datetime(2026, 6, 15, 12, 5, tzinfo=UTC),
+            winning_by_entity={"light.ctx_led": manual_light_cmd},
+            prev_by_actuator={},
+        )
+        await hass.async_block_till_done()
+
+        manual_act = [e for e in activity_events if e.data.get("reason_key") == "inspection_light_dim"]
+        assert len(manual_act) == 1
+        assert manual_act[0].data.get("manual") is True
+        manual_state_ev = next(
+            e
+            for e in state_events
+            if e.data.get("entity_id") == "light.ctx_led"
+            and e.context.id == manual_act[0].context.id
+        )
+        manual_ctx_row = augmenter.get_context(None, async_event_to_row(manual_state_ev))
+        assert manual_ctx_row is not None
+        manual_aug: dict[str, Any] = {}
+        augmenter.augment(manual_aug, manual_ctx_row)
+        assert manual_aug[CONTEXT_DOMAIN] == DOMAIN
+        assert manual_aug[CONTEXT_NAME] == "KrautControl · Zelt 1 (Manuell)"
+    finally:
+        for unsub in unsubs:
+            unsub()
+
+
+async def test_composite_ventilation_and_repair_context_attribution(
+    hass: HomeAssistant,
+) -> None:
+    """Verify SwitchedDimmer, RoomVentilation restore/standby, and AC Infinity repair attribution."""
+    from custom_components.kraut_control.adapters.composite import (
+        RoomVentilationAdapter,
+        SwitchedDimmerAdapter,
+    )
+    from custom_components.kraut_control.adapters.entities import LightActuatorAdapter
+    from custom_components.kraut_control.adapters.override import ManualOverrideTracker
+    from custom_components.kraut_control.engine import StandbyReleasePolicy
+    from custom_components.kraut_control.logbook import async_fire_command_event
+    from custom_components.kraut_control.repairs import AcInfinityConflictRepairFlow
+
+    recorded_calls: list[tuple[str, str, dict[str, Any], Any]] = []
+
+    async def _record(call: ServiceCall) -> None:
+        recorded_calls.append((call.domain, call.service, dict(call.data), call.context))
+
+    for dom, srvs in (
+        ("light", ("turn_on", "turn_off")),
+        ("switch", ("turn_on", "turn_off")),
+        ("select", ("select_option",)),
+    ):
+        for srv in srvs:
+            hass.services.async_register(dom, srv, _record)
+
+    # 1) SwitchedDimmerAdapter shares ONE context & ONE hook across relay + dimmer
+    hass.states.async_set("switch.ctx_relay", "off")
+    hass.states.async_set("light.ctx_dim", "off", {"supported_color_modes": ["brightness"]})
+    tracker = ManualOverrideTracker(hass)
+    dim_adapter = LightActuatorAdapter(
+        hass,
+        actuator_id="light.ctx_dim",
+        role=ActuatorRole.GROW_LIGHT,
+        entity_id="light.ctx_dim",
+    )
+    sw_dim = SwitchedDimmerAdapter(
+        hass,
+        actuator_id="light.ctx_dim",
+        role=ActuatorRole.GROW_LIGHT,
+        power_switch_entity_id="switch.ctx_relay",
+        dimmer_adapter=dim_adapter,
+        override_tracker=tracker,
+    )
+    hook_contexts: list[str] = []
+    sw_cmd = _cmd(
+        actuator_id="light.ctx_dim",
+        role=ActuatorRole.GROW_LIGHT,
+        turn_on=True,
+        level_pct=60.0,
+        reason_key="photoperiod_day",
+    )
+    res = await sw_dim.async_apply(
+        sw_cmd,
+        now_utc=datetime(2026, 6, 15, 12, 10, tzinfo=UTC),
+        before_dispatch=lambda ctx: hook_contexts.append(ctx.id),
+    )
+    assert res.dispatched is True
+    assert len(hook_contexts) == 1
+    assert len(recorded_calls) == 2
+    assert recorded_calls[0][3].id == hook_contexts[0]
+    assert recorded_calls[1][3].id == hook_contexts[0]
+
+    # 2) RoomVentilationAdapter transient restore & standby baseline invoke before_dispatch
+    hass.states.async_set(
+        "select.ctx_kwl",
+        "low",
+        {"options": ["inactive", "low", "medium", "high"]},
+    )
+    vent = RoomVentilationAdapter(
+        hass,
+        actuator_id="select.ctx_kwl",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="select.ctx_kwl",
+        override_tracker=tracker,
+    )
+    cmd_events: list[Event[dict[str, Any]]] = []
+    unsub = hass.bus.async_listen(EVENT_KRAUT_CONTROL_COMMAND, cmd_events.append)
+    try:
+        recorded_calls.clear()
+        vent.capture_transient_snapshot()
+        restored = await vent.async_restore_transient_snapshot(
+            before_dispatch=lambda ctx: async_fire_command_event(
+                hass,
+                name="Lungenraum",
+                role=ActuatorRole.ROOM_VENTILATION.value,
+                reason_key="restore_transient_snapshot",
+                target_entity_id="select.ctx_kwl",
+                context=ctx,
+            )
+        )
+        await hass.async_block_till_done()
+        assert restored is True
+        assert len(cmd_events) == 1
+        assert recorded_calls[-1][3].id == cmd_events[0].context.id
+
+        recorded_calls.clear()
+        cmd_events.clear()
+        standby_ok = await vent.async_apply_standby(
+            StandbyReleasePolicy.APPLY_BASELINE_PRESET,
+            baseline_preset="medium",
+            before_dispatch=lambda ctx: async_fire_command_event(
+                hass,
+                name="Lungenraum",
+                role=ActuatorRole.ROOM_VENTILATION.value,
+                reason_key="standby_baseline",
+                target_entity_id="select.ctx_kwl",
+                context=ctx,
+            ),
+        )
+        await hass.async_block_till_done()
+        assert standby_ok is True
+        assert len(cmd_events) == 1
+        assert recorded_calls[-1][3].id == cmd_events[0].context.id
+
+        # 3) AC Infinity repair confirmation emits manual command event sharing select context
+        hass.states.async_set("select.uis_mode", "Auto", {"options": ["Off", "On", "Auto"]})
+        repair_entry = MockConfigEntry(
+            domain=DOMAIN,
+            entry_id="01KRAUTREPAIRCTX00000001",
+            title="Zelt 2",
+            data={CONF_NAME: "Zelt 2"},
+        )
+        repair_entry.add_to_hass(hass)
+        recorded_calls.clear()
+        cmd_events.clear()
+        flow = AcInfinityConflictRepairFlow(
+            {"entry_id": repair_entry.entry_id, "mode_entity_id": "select.uis_mode"}
+        )
+        flow.hass = hass
+        result = await flow.async_step_init(user_input={})
+        await hass.async_block_till_done()
+        assert result["type"] == "create_entry"
+        assert len(cmd_events) == 1
+        assert cmd_events[0].data.get("manual") is True
+        assert cmd_events[0].data.get("name") == "Zelt 2"
+        assert recorded_calls[-1][3].id == cmd_events[0].context.id
     finally:
         unsub()

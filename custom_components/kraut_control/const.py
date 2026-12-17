@@ -6,6 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "kraut_control"
 EVENT_KRAUT_CONTROL_ACTIVITY: Final = "kraut_control_activity"
+EVENT_KRAUT_CONTROL_COMMAND: Final = "kraut_control_command"
 ACTIVITY_CONTINUOUS_MIN_DELTA_PCT: Final = 10.0
 DEFAULT_NAME: Final = "Growbox"
 

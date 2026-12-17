@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -19,7 +20,7 @@ from homeassistant.const import (
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
 )
-from homeassistant.core import HomeAssistant, State
+from homeassistant.core import Context, HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
 
 from ..const import (
@@ -129,12 +130,18 @@ class RoomVentilationAdapter(HardwareAdapter):
         self._transient_snapshot = snap
         return snap
 
-    async def async_restore_transient_snapshot(self) -> bool:
+    async def async_restore_transient_snapshot(
+        self,
+        *,
+        before_dispatch: Callable[[Context], None] | None = None,
+    ) -> bool:
         """Restore the previously captured transient room ventilation state and clear it."""
         snap = self._transient_snapshot
         if snap is None:
             return False
         ctx = self._new_context()
+        if before_dispatch is not None:
+            before_dispatch(ctx)
 
         try:
             async with asyncio.timeout(DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS):
@@ -237,15 +244,22 @@ class RoomVentilationAdapter(HardwareAdapter):
         *,
         baseline_preset: str = DEFAULT_STANDBY_BASELINE_PRESET,
         baseline_fan_pct: float | None = None,
+        before_dispatch: Callable[[Context], None] | None = None,
     ) -> bool:
         """Execute ADR-2 standby behavior when no active growbox claims the lung room."""
         if policy is StandbyReleasePolicy.RELEASE_ONLY:
             if self._transient_snapshot is not None:
-                return await self.async_restore_transient_snapshot()
+                return await self.async_restore_transient_snapshot(before_dispatch=before_dispatch)
             return False
 
         self._transient_snapshot = None
+        if self._primary_entity_id.startswith("select."):
+            primary_check = self._hass.states.get(self._primary_entity_id)
+            if _match_option(primary_check, "options", baseline_preset) is None:
+                return False
         ctx = self._new_context()
+        if before_dispatch is not None:
+            before_dispatch(ctx)
         try:
             async with asyncio.timeout(DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS):
                 if self._primary_entity_id.startswith("select."):
