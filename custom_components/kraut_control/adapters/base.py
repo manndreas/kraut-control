@@ -231,12 +231,17 @@ class HardwareAdapter(ABC):
             )
         except (HomeAssistantError, TimeoutError) as err:
             self._last_dispatch_failed = True
+            err_detail = (
+                f"{type(err).__name__} ({DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS:g}s)"
+                if isinstance(err, TimeoutError) and not str(err)
+                else (str(err) or type(err).__name__)
+            )
             _LOGGER.warning(
                 "Failed to dispatch %s command to %s (%s): %s",
                 command.role.value,
                 self._actuator_id,
                 command.reason_key,
-                err,
+                err_detail,
             )
             return AdapterWriteResult(
                 dispatched=False,

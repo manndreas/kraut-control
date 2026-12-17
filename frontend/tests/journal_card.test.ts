@@ -8,6 +8,8 @@ setupDom();
 
 const {
   KrautControlJournalCard,
+  MAX_CACHED_OBJECT_URLS,
+  MAX_CONCURRENT_MEDIA_FETCHES,
   formatClimateContext,
   formatJournalTimestamp,
 } = await import("../src/cards/journal-card.ts");
@@ -465,5 +467,173 @@ test("Lit Journal card handles fetchWithAuth disconnect/reconnect, config.langua
   } finally {
     URL.createObjectURL = origCreate;
     URL.revokeObjectURL = origRevoke;
+  }
+});
+
+test("Lit Journal card prefers fetchWithAuth over auth/sign_path, uses IntersectionObserver, caps concurrency & LRU blobs", async () => {
+  const revoked: string[] = [];
+  let blobSeq = 0;
+  const origCreate = URL.createObjectURL;
+  const origRevoke = URL.revokeObjectURL;
+  const origIO = globalThis.IntersectionObserver;
+
+  URL.createObjectURL = () => `blob:lru-${++blobSeq}`;
+  URL.revokeObjectURL = (u: string) => {
+    revoked.push(u);
+  };
+
+  // Controllable IntersectionObserver mock
+  const observed = new Set<Element>();
+  let ioCallback: IntersectionObserverCallback | null = null;
+  class MockIntersectionObserver implements IntersectionObserver {
+    readonly root = null;
+    readonly rootMargin = "200px 0px";
+    readonly scrollMargin = "0px";
+    readonly thresholds = [0];
+    constructor(cb: IntersectionObserverCallback) {
+      ioCallback = cb;
+    }
+    observe(target: Element): void {
+      observed.add(target);
+    }
+    unobserve(target: Element): void {
+      observed.delete(target);
+    }
+    disconnect(): void {
+      observed.clear();
+    }
+    takeRecords(): IntersectionObserverEntry[] {
+      return [];
+    }
+  }
+  globalThis.IntersectionObserver = MockIntersectionObserver as unknown as typeof IntersectionObserver;
+
+  try {
+    let signPathCalls = 0;
+    let activeFetches = 0;
+    let peakConcurrentFetches = 0;
+    const fetchedPaths: string[] = [];
+
+    // Build a 70-snapshot run (> MAX_CACHED_OBJECT_URLS = 64)
+    const manySnapshots = Array.from({ length: 70 }, (_, idx) => ({
+      captured_at: `2026-06-${String(1 + (idx % 28)).padStart(2, "0")}T12:00:00+00:00`,
+      file_path: `snapshots/main_tent/run_002/day${String(idx + 1).padStart(3, "0")}.jpg`,
+      image_url: `/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day${String(idx + 1).padStart(3, "0")}.jpg`,
+      run_day: idx + 1,
+      phase: "early_veg",
+      phase_label: "Early Veg",
+      phase_day: idx + 1,
+      slot_key: null,
+      canopy_temp_c: 24.5,
+      canopy_rh_pct: 60,
+      leaf_vpd_kpa: 1.05,
+    }));
+
+    const payload = makeJournalPayload({
+      snapshots: manySnapshots,
+      timeline: [],
+    });
+
+    const hass: HomeAssistant = {
+      language: "en",
+      states: { "sensor.main_tent_controller_status": { state: "optimal" } },
+      async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
+        if (msg.type === "kraut_control/journal") return payload as T;
+        if (msg.type === "auth/sign_path") {
+          signPathCalls += 1;
+          return { path: `${String(msg.path)}?authSig=should-not-be-used` } as T;
+        }
+        if (msg.type === "call_service" && msg.service === "add_journal_entry") {
+          throw { code: "home_assistant_error", message: "Journal write rejected" };
+        }
+        return {} as T;
+      },
+      fetchWithAuth: async (path: string) => {
+        activeFetches += 1;
+        peakConcurrentFetches = Math.max(peakConcurrentFetches, activeFetches);
+        fetchedPaths.push(path);
+        await new Promise((r) => setTimeout(r, 2));
+        activeFetches -= 1;
+        return {
+          ok: true,
+          blob: async () => new Blob([new Uint8Array([0xff, 0xd8, 0xff])]),
+        } as unknown as Response;
+      },
+    };
+
+    const card = new KrautControlJournalCard();
+    card.setConfig({ growbox: "Main Tent" });
+    document.body.appendChild(card);
+    card.hass = hass;
+    await settle(card);
+
+    // 1) Before any thumbnail intersects, zero images are fetched and auth/sign_path is never called
+    assert.equal(observed.size, 70);
+    assert.equal(fetchedPaths.length, 0);
+    assert.equal(signPathCalls, 0);
+
+    // 2) Trigger intersection for all 70 thumbnails (first 10 leave viewport, remaining stay visible)
+    const entries = Array.from(observed).map((target, idx) => ({
+      target,
+      isIntersecting: true,
+      intersectionRatio: 1,
+      boundingClientRect: target.getBoundingClientRect(),
+      intersectionRect: target.getBoundingClientRect(),
+      rootBounds: null,
+      time: idx,
+    })) as unknown as IntersectionObserverEntry[];
+    ioCallback!(entries, new MockIntersectionObserver(() => {}));
+
+    // Mark the first 10 as scrolled out of view so LRU evicts non-visible entries first
+    const leaveEntries = Array.from(observed)
+      .slice(0, 10)
+      .map((target) => ({
+        target,
+        isIntersecting: false,
+        intersectionRatio: 0,
+        boundingClientRect: target.getBoundingClientRect(),
+        intersectionRect: target.getBoundingClientRect(),
+        rootBounds: null,
+        time: 100,
+      })) as unknown as IntersectionObserverEntry[];
+    ioCallback!(leaveEntries, new MockIntersectionObserver(() => {}));
+
+    // Wait for bounded concurrency queue to finish all 70 fetches
+    const deadline = Date.now() + 3000;
+    while (fetchedPaths.length < 70 && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    await settle(card);
+
+    // 3) auth/sign_path was NEVER called; concurrency stayed <= 4; LRU evicted >= 6 oldest ObjectURLs
+    assert.equal(signPathCalls, 0);
+    assert.equal(fetchedPaths.length, 70);
+    assert.ok(
+      peakConcurrentFetches >= 2 && peakConcurrentFetches <= MAX_CONCURRENT_MEDIA_FETCHES,
+      `Expected peak concurrency in [2, ${MAX_CONCURRENT_MEDIA_FETCHES}], got ${peakConcurrentFetches}`,
+    );
+    assert.equal(revoked.length, 70 - MAX_CACHED_OBJECT_URLS);
+    assert.equal(
+      card.shadowRoot!.querySelectorAll('img[src^="blob:lru-"]').length,
+      MAX_CACHED_OBJECT_URLS,
+    );
+
+    // 4) Plain HA WS error object on note submit renders readable error (never "[object Object]")
+    const textarea = card.shadowRoot!.querySelector("#jr-note-input") as HTMLTextAreaElement;
+    textarea.value = "Test error formatting";
+    textarea.dispatchEvent(new Event("input"));
+    await settle(card);
+    const form = card.shadowRoot!.querySelector("form.jr-composer") as HTMLFormElement;
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    await settle(card);
+    const fb = card.shadowRoot!.querySelector(".jr-feedback")?.textContent || "";
+    assert.ok(fb.includes("Journal write rejected"));
+    assert.ok(!fb.includes("[object Object]"));
+
+    card.remove();
+  } finally {
+    URL.createObjectURL = origCreate;
+    URL.revokeObjectURL = origRevoke;
+    globalThis.IntersectionObserver = origIO;
   }
 });

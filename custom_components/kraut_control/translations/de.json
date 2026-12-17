@@ -1605,6 +1605,9 @@
     "ai_task_unavailable": {
       "message": "Der Home-Assistant-Dienst ai_task.generate_data ist nicht verfügbar. Bitte zuerst eine AI-Task-Integration einrichten."
     },
+    "ai_max_output_tokens_reached": {
+      "message": "Das Ausgabe-Token-Limit von {ai_entity} wurde erreicht, bevor die Analyse fertig war. Erhöhe Max tokens in den Einstellungen deiner AI-Task-Integration (z. B. 2000–4000 bei Reasoning-Modellen) oder wähle weniger Datenquellen."
+    },
     "actuator_not_managed": {
       "message": "Das Gerät {actuator} wird nicht von Growbox {growbox} oder ihrem verknüpften Lung Room geregelt."
     },

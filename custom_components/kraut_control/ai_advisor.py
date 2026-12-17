@@ -565,6 +565,22 @@ def build_live_context_markdown(
     return "\n\n".join(blocks).strip()
 
 
+_AI_MAX_TOKENS_MARKERS: tuple[str, ...] = (
+    "max output tokens",
+    "max_output_tokens",
+    "max_tokens",
+    "output token limit",
+    "finish_reason: length",
+    "length limit",
+)
+
+
+def is_ai_max_tokens_error(err: BaseException) -> bool:
+    """Return True when an AI Task provider error indicates the output-token cap was hit."""
+    msg = str(err).lower()
+    return any(marker in msg for marker in _AI_MAX_TOKENS_MARKERS)
+
+
 def build_ai_grow_check_instructions(
     *,
     language: str | None,
@@ -600,8 +616,9 @@ def build_ai_grow_check_instructions(
         f"Respond in {response_lang}. Stay strictly advisory (read-only) — never claim to "
         "change entities or hardware settings.",
         "Format your answer in clean Markdown (`###` headings, concise bullet points, **bold** "
-        "key metrics and actions, optional compact tables). Be thorough where it helps, without "
-        "unnecessary filler.",
+        "key metrics and actions, optional compact tables). Keep the response focused and concise "
+        "(~250–450 words) without unnecessary filler so it fits comfortably within AI Task "
+        "output-token limits.",
         "Ground every finding strictly in the provided telemetry. Clearly separate verified "
         "facts from hypotheses and state uncertainty honestly.",
         "Respect the Installed Hardware Capability Matrix: never advise tuning or toggling "

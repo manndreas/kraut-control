@@ -11,6 +11,7 @@
 
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 
+import { extractHaErrorMessage } from "../errors.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
 import type {
   ActuatorOverviewDevice,
@@ -64,6 +65,19 @@ function priorityClass(priority: string | null): string {
     default:
       return "prio-none";
   }
+}
+
+const _POWER_REFRESH_THROTTLE_MS = 2500;
+const _PERIODIC_REFRESH_MS = 30000;
+
+/** Quantize numeric power sensor readings to 0.5 W buckets so sub-0.5 W jitter does not spam WS calls. */
+export function quantizePowerState(rawState: string | undefined): string {
+  if (rawState === undefined) return "";
+  const num = Number(rawState);
+  if (Number.isFinite(num)) {
+    return String(Math.round(num * 2) / 2);
+  }
+  return rawState;
 }
 
 export class KrautControlActuatorsCard extends LitElement {
@@ -400,7 +414,10 @@ export class KrautControlActuatorsCard extends LitElement {
   }
 
   private _hass: HomeAssistant | null = null;
-  private _lastFetchKey = "";
+  private _lastCoreWatchKey = "";
+  private _lastPowerWatchKey = "";
+  private _lastPowerRefreshMs = 0;
+  private _powerDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private _fetchSeq = 0;
   private _retryAfterMs = 0;
   private _timerId: ReturnType<typeof setInterval> | null = null;
@@ -431,7 +448,15 @@ export class KrautControlActuatorsCard extends LitElement {
     if (this._timerId === null) {
       this._timerId = setInterval(() => {
         this._nowMs = Date.now();
-      }, 30000);
+        if (
+          this._hass &&
+          !this._loading &&
+          Date.now() >= this._retryAfterMs &&
+          (typeof document === "undefined" || !document.hidden)
+        ) {
+          void this._maybeRefresh(true);
+        }
+      }, _PERIODIC_REFRESH_MS);
     }
   }
 
@@ -441,11 +466,16 @@ export class KrautControlActuatorsCard extends LitElement {
       clearInterval(this._timerId);
       this._timerId = null;
     }
+    if (this._powerDebounceTimer !== null) {
+      clearTimeout(this._powerDebounceTimer);
+      this._powerDebounceTimer = null;
+    }
   }
 
   setConfig(config: ActuatorsCardConfig): void {
     this._config = config || {};
-    this._lastFetchKey = "";
+    this._lastCoreWatchKey = "";
+    this._lastPowerWatchKey = "";
     this._retryAfterMs = 0;
     if (this._hass) {
       void this._maybeRefresh();
@@ -481,7 +511,7 @@ export class KrautControlActuatorsCard extends LitElement {
     );
   }
 
-  private _computeWatchKey(): string {
+  private _computeCoreWatchKey(): string {
     const lang = this._resolvedLang();
     const growbox = this._config.growbox || "";
     const cfgEntity = this._config.entity || "";
@@ -494,20 +524,22 @@ export class KrautControlActuatorsCard extends LitElement {
       const s = states[statusEid];
       parts.push(
         s?.state ?? "",
+        String(s?.last_updated ?? ""),
         String(s?.attributes?.reason_key ?? ""),
         String(s?.attributes?.excluded_actuators_count ?? ""),
         String(s?.attributes?.manual_override_active ?? ""),
       );
     }
     if (roomEid && states && states[roomEid]) {
-      parts.push(states[roomEid]?.state ?? "");
+      const rs = states[roomEid];
+      parts.push(rs?.state ?? "", String(rs?.last_updated ?? ""));
     }
     if (this._data?.devices && states) {
       for (const dev of this._data.devices) {
         const ds = states[dev.actuator_id];
         if (ds) {
           parts.push(
-            `${dev.actuator_id}=${ds.state}:${String(ds.attributes?.percentage ?? ds.attributes?.brightness ?? "")}`,
+            `${dev.actuator_id}=${ds.state}:${String(ds.attributes?.percentage ?? ds.attributes?.brightness ?? "")}:${String(ds.attributes?.hvac_action ?? "")}:${String(ds.attributes?.temperature ?? "")}`,
           );
         }
       }
@@ -515,17 +547,62 @@ export class KrautControlActuatorsCard extends LitElement {
     return parts.join("|");
   }
 
+  private _computePowerWatchKey(): string {
+    const states = this._hass?.states;
+    if (!this._data?.devices || !states) return "";
+    const parts: string[] = [];
+    const seen = new Set<string>();
+    for (const dev of this._data.devices) {
+      const pid = dev.power_sensor_entity_id;
+      if (!pid || seen.has(pid)) continue;
+      seen.add(pid);
+      const ps = states[pid];
+      if (ps) {
+        parts.push(`${pid}=${quantizePowerState(ps.state)}`);
+      }
+    }
+    return parts.join("|");
+  }
+
   private async _maybeRefresh(force = false): Promise<void> {
     if (!this._hass || typeof this._hass.callWS !== "function") return;
-    const nextKey = this._computeWatchKey();
-    if (
-      !force &&
-      nextKey === this._lastFetchKey &&
-      (this._data !== null || this._loading || Date.now() < this._retryAfterMs)
-    ) {
-      return;
+    const nextCoreKey = this._computeCoreWatchKey();
+    const nextPowerKey = this._computePowerWatchKey();
+    const coreChanged = nextCoreKey !== this._lastCoreWatchKey;
+    const powerChanged = nextPowerKey !== this._lastPowerWatchKey;
+
+    if (!force && !coreChanged && !powerChanged) {
+      if (
+        this._data !== null ||
+        this._loading ||
+        Date.now() < this._retryAfterMs
+      ) {
+        return;
+      }
     }
-    this._lastFetchKey = nextKey;
+
+    if (!force && !coreChanged && powerChanged && this._data !== null) {
+      const now = Date.now();
+      const elapsed = now - this._lastPowerRefreshMs;
+      if (elapsed < _POWER_REFRESH_THROTTLE_MS) {
+        if (this._powerDebounceTimer === null) {
+          this._powerDebounceTimer = setTimeout(() => {
+            this._powerDebounceTimer = null;
+            this._lastPowerRefreshMs = Date.now();
+            void this._maybeRefresh(true);
+          }, _POWER_REFRESH_THROTTLE_MS - elapsed);
+        }
+        return;
+      }
+      this._lastPowerRefreshMs = now;
+    }
+
+    if (this._powerDebounceTimer !== null) {
+      clearTimeout(this._powerDebounceTimer);
+      this._powerDebounceTimer = null;
+    }
+    this._lastCoreWatchKey = nextCoreKey;
+    this._lastPowerWatchKey = nextPowerKey;
 
     const seq = ++this._fetchSeq;
     this._loading = true;
@@ -549,10 +626,11 @@ export class KrautControlActuatorsCard extends LitElement {
       this._data = payload;
       this._nowMs = Date.now();
       this._retryAfterMs = 0;
-      this._lastFetchKey = this._computeWatchKey();
+      this._lastCoreWatchKey = this._computeCoreWatchKey();
+      this._lastPowerWatchKey = this._computePowerWatchKey();
     } catch (err) {
       if (seq !== this._fetchSeq) return;
-      this._error = err instanceof Error ? err.message : String(err);
+      this._error = extractHaErrorMessage(err);
       this._retryAfterMs = Date.now() + 15000;
     } finally {
       if (seq === this._fetchSeq) {
@@ -613,7 +691,7 @@ export class KrautControlActuatorsCard extends LitElement {
       }
       await this._maybeRefresh(true);
     } catch (err) {
-      this._actionError = err instanceof Error ? err.message : String(err);
+      this._actionError = extractHaErrorMessage(err);
     } finally {
       const doneBusy = new Set(this._busyIds);
       doneBusy.delete(actuatorId);

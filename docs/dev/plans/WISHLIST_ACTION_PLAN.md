@@ -34,7 +34,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-07** | Beleuchtung / Guide | „Pre-Dark-Purge“ erklären, Tooltips + Glossar-Suche & Ausbau | `M` | `Niedrig` | `Hoch` | `P2` / `P7` | Nein |
 | **W-08** | Beleuchtung | Sonnenauf-/untergang als Farbverlauf im Balken | `XS` | `Niedrig` | `Mittel` | `P2` | Teilweise |
 | **W-09** | Beleuchtung | Zu kleine Fonts im 24h-Lichtzyklus-SVG & Chips | `S` | `Niedrig` | `Hoch` | `P2` | Nein |
-| **W-10** | Geregelte Geräte | Keine Auto-Aktualisierung (v. a. Wattzahl) ohne F5 | `S` | `Niedrig` | `Hoch` | `P1a` | Nein |
+| **W-10** | Geregelte Geräte | Keine Auto-Aktualisierung (v. a. Wattzahl) ohne F5 | `S` | `Niedrig` | `Hoch` | `P1a` | Ja |
 | **W-11** | Geregelte Geräte | Pause-Button nur als Icon (ohne Text) | `XS` | `Niedrig` | `Mittel` | `P4` | Nein |
 | **W-12** | Geregelte Geräte | Geräte gleicher Funktion gruppieren (z. B. Umluft) | `M` | `Niedrig` | `Mittel` | `P4` | Nein |
 | **W-13** | Geregelte Geräte | An/Aus platzsparend über Icon-Farbe + animierten Dot | `S` | `Niedrig` | `Mittel` | `P4` | Nein |
@@ -50,7 +50,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-23** | Tagebuch & Timeline | Direkter Button „Snapshot jetzt“ | `S` | `Niedrig` | `Hoch` | `P6b` | Nein |
 | **W-24** | Tagebuch & Timeline | Fotos/Snapshots & Einträge wieder löschen können | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Nein |
 | **W-25** | Tagebuch & Timeline | Download als ZIP inkl. Fotos & Timelapse-GIF | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Nein |
-| **W-26** | Tagebuch / Snapshots | Bug: 3. Bild um 0:00 Uhr bei 2 Bilder/Tag & Nacht-Lichtplan | `S` | `Mittel` | `Hoch` | `P1a` | Nein |
+| **W-26** | Tagebuch / Snapshots | Bug: 3. Bild um 0:00 Uhr bei 2 Bilder/Tag & Nacht-Lichtplan | `S` | `Mittel` | `Hoch` | `P1a` | Ja |
 | **W-27** | Tagebuch & Timeline | Grafische Grow-Timeline mit Phasen- & Event-Markern | `M` | `Niedrig` | `Hoch` | `P6b` | Nein |
 | **W-28** | Tagebuch / Export | CSV-Export komplett entfernen (UI + Service + Options-Migration; MD, JSON & ZIP reichen) | `S` | `Niedrig` | `Mittel` | `P6a` | Nein |
 | **W-29** | Tagebuch / Runs | Grow-Metadaten (Name, Genetik, Sorte/Breeder, Substrat, Trockenertrag `g` / `g/kWh`) | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Nein |
@@ -68,7 +68,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-41** | Kraut-Guide | „Grow-Bericht herunterladen“ aus „Mein Setup“ entfernen | `XS` | `Niedrig` | `Mittel` | `P7` | Nein |
 | **W-42** | Kraut-Guide | Kapitelübersicht einspaltig (1 breite Karte pro Zeile) | `XS` | `Niedrig` | `Mittel` | `P7` | Nein |
 | **W-43** | Kraut-Guide | Glossar einspaltig, alphabetisch sortiert & Suche normalisiert | `S` | `Niedrig` | `Hoch` | `P7` | Nein |
-| **W-44** | AI Grow Check | Fehler `[object Object]` + Live-Ursache `max output tokens reached` | `S` | `Niedrig` | `Hoch` | `P1a` | Nein (markiert `[x]` in Wishlist, Code-Fix noch offen) |
+| **W-44** | AI Grow Check | Fehler `[object Object]` + Live-Ursache `max output tokens reached` | `S` | `Niedrig` | `Hoch` | `P1a` | Ja |
 | **W-45** | Alle Dashboards | Unabhängiges UX-Audit aller Dashboards & Karten | `—` | `—` | `Hoch` | `P2`–`P7` | Analysiert (s. Abschnitt 3) |
 | **W-46** | Alle Dashboards | Systemweites Typografie-Audit & Mindest-Schriftgrößen | `S` | `Niedrig` | `Hoch` | `P2` | Nein |
 | **W-47** | Alle Dashboards | `<select>`-Boxen einheitlich und ausreichend hoch stylen | `S` | `Niedrig` | `Hoch` | `P2` | Nein |
@@ -77,8 +77,8 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-50** | Alle Dashboards | „Heruntergeladen“-Meldung als Snackbar/Toast statt inline | `S` | `Niedrig` | `Mittel` | `P2` | Nein |
 | **W-51** | Alle Dashboards | Overcrowded Dashboards per Subviews pro Zelt lösen | `M` | `Niedrig` | `Hoch` | `P3` | Nein |
 | **W-52** | Funktional / Hardware | AC Infinity Umluftventilatoren: `ON`-Modus, Live-Bindung & Cloud-Timeouts | `M` | `Mittel` | `Hoch` | `P1b` | Nein |
-| **W-53** | Funktional / Konsole | Browser-Konsole: `probe` (restricted port) & `401` bei Snapshot-JPEGs | `S` | `Niedrig` | `Hoch` | `P1a` | Nein |
-| **W-54** | Funktional / Auth | HA-Benachrichtigung „Login attempt failed“ (23× im Live-Log) | `S` | `Mittel` | `Hoch` | `P1a` | Nein |
+| **W-53** | Funktional / Konsole | Browser-Konsole: `probe` (restricted port) & `401` bei Snapshot-JPEGs | `S` | `Niedrig` | `Hoch` | `P1a` | Ja |
+| **W-54** | Funktional / Auth | HA-Benachrichtigung „Login attempt failed“ (23× im Live-Log) | `S` | `Mittel` | `Hoch` | `P1a` | Ja |
 | **W-55** | Generelles | Strukturierte UX- & Review-/Bugfix-Passes als fester Prozess | `—` | `—` | `Hoch` | `P1a`–`P8` | Definiert |
 | **W-56** | Generelles / KWL | Meltem KWL: WRG/Enthalpie-Physik + opt-in Geruchsschutz-Unterdruck | `L` | `Mittel` | `Hoch` | `P8` | Nein |
 | **W-57** | Generelles / Genetik | Autoflower vs. Photoperiodisch sichtbar & pro Run wählbar machen | `S` | `Niedrig` | `Hoch` | `P6a` / `P6b` | Nein |
@@ -86,7 +86,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-59** | Generelles / Docs | README auf 4–5 Hero-Screenshots verschlanken | `XS` | `Niedrig` | `Mittel` | `P8` | Nein |
 | **W-60** | Generelles / UX | Direkte Geräte-Regler im Autopilot & Rolle von `climate.growbox_climate` | `S` | `Niedrig` | `Hoch` | `P3` | Nein |
 | **B-01** | Bonus-Fund (Kritisch!) | `climate.andi_room_thermostat` (nur `heat`) wird als `COOLER` (❄️ Kühlung) geführt, meldet `is_on=False` & riskiert `30 °C` Setback | `S` | `Mittel` | `Hoch` | `P1b` | Nein |
-| **B-02** | Bonus-Fund (DX) | `adapters/base.py` loggt `TimeoutError` als leeren String (`…: `) | `XS` | `Niedrig` | `Mittel` | `P1a` | Nein |
+| **B-02** | Bonus-Fund (DX) | `adapters/base.py` loggt `TimeoutError` als leeren String (`…: `) | `XS` | `Niedrig` | `Mittel` | `P1a` | Ja |
 | **B-03** | Bonus-Fund (Cold-Boot-Bug) | `has_dimmable_grow_light()` legt `switch.*_pflege_dimmlicht` & Dimm-Entities beim Kaltstart fälschlich neu an | `S` | `Niedrig` | `Mittel` | `P1b` | Nein |
 
 ---
@@ -898,13 +898,13 @@ Die Pakete sind so geschnitten, dass jedes Paket einen **eigenen, kompakt review
 
 **Ziel:** Akute `401`-/IP-Ban-Warnungen, den 0:00-Uhr-Snapshot-Bug, eingefrorene Wattzahlen und `[object Object]`-Fehler klein, schnell und risikoarm beheben.
 
-- [ ] **W-53 / W-54:** `journal-card.ts` von ablaufenden `auth/sign_path`-URLs auf `fetchWithAuth` → `Blob` ObjectURL + `IntersectionObserver` + Concurrency-Limit (max. 4 parallele Requests) + LRU-Eviction (`revokeObjectURL`, max. ~60–80 aktive Blobs) umstellen → beendet `401`-Fehler & HA-„Login attempt failed“-Benachrichtigungen dauerhaft und schont Mobile-WebView-RAM.
-- [ ] **W-26:** `snapshots.py` + `engine/photoperiod.py`: Slot-Key bei `hours_on < 24.0` auf das DST-exakte Startdatum des Lichtzyklus (`anchor_utc` → lokale TZ, keine `ZoneInfo`-Wall-Clock-Subtraktion; bei `24/0` bleibt `local_date`) umstellen → beendet den 0:00-Uhr-Zusatzsnapshot bei Nacht-Lichtplänen.
-- [ ] **W-10:** `actuators-card.ts` + `widgets.py`: Power-Sensoren (`power_sensor_entity_id`, gerundet/debounced) + Tick-Signatur in `_computeWatchKey()` beobachten → Wattzahlen & Sollwerte aktualisieren sich automatisch ohne F5.
-- [ ] **W-44:** Zentrale `extractHaErrorMessage()` in `frontend/src/errors.ts` für alle 5 Custom Cards → nie wieder `[object Object]`; plus concise Prompt + lokalisierter Token-Limit-Fehlerhinweis in `ai_advisor.py`.
-- [ ] **B-02:** `adapters/base.py` loggt `str(err) or type(err).__name__` (z. B. `TimeoutError`) statt leerem String.
+- [x] **W-53 / W-54:** `journal-card.ts` von ablaufenden `auth/sign_path`-URLs auf `fetchWithAuth` → `Blob` ObjectURL + `IntersectionObserver` + Concurrency-Limit (max. 4 parallele Requests) + LRU-Eviction (`revokeObjectURL`, max. ~60–80 aktive Blobs) umstellen → beendet `401`-Fehler & HA-„Login attempt failed“-Benachrichtigungen dauerhaft und schont Mobile-WebView-RAM.
+- [x] **W-26:** `snapshots.py` + `engine/photoperiod.py`: Slot-Key bei `hours_on < 24.0` auf das DST-exakte Startdatum des Lichtzyklus (`anchor_utc` → lokale TZ, keine `ZoneInfo`-Wall-Clock-Subtraktion; bei `24/0` bleibt `local_date`) umstellen → beendet den 0:00-Uhr-Zusatzsnapshot bei Nacht-Lichtplänen.
+- [x] **W-10:** `actuators-card.ts` + `widgets.py`: Power-Sensoren (`power_sensor_entity_id`, gerundet/debounced) + Tick-Signatur in `_computeWatchKey()` beobachten → Wattzahlen & Sollwerte aktualisieren sich automatisch ohne F5.
+- [x] **W-44:** Zentrale `extractHaErrorMessage()` in `frontend/src/errors.ts` für alle 5 Custom Cards → nie wieder `[object Object]`; plus concise Prompt + lokalisierter Token-Limit-Fehlerhinweis in `ai_advisor.py`.
+- [x] **B-02:** `adapters/base.py` loggt `str(err) or type(err).__name__` (z. B. `TimeoutError`) statt leerem String.
 
-- **Geschätzter Gesamtaufwand `P1a`:** `M` · **Risiko:** `Niedrig`–`Mittel` · **Nutzen:** `Sehr hoch` · **Status:** `Offen`
+- **Geschätzter Gesamtaufwand `P1a`:** `M` · **Risiko:** `Niedrig`–`Mittel` · **Nutzen:** `Sehr hoch` · **Status:** `Umgesetzt`
 
 ---
 

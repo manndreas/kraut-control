@@ -15,7 +15,7 @@ from homeassistant.core import (
     SupportsResponse,
     callback,
 )
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -26,6 +26,7 @@ from .ai_advisor import (
     available_ai_sections,
     build_ai_grow_check_instructions,
     build_live_context_markdown,
+    is_ai_max_tokens_error,
     resolve_selected_ai_sections,
 )
 from .const import (
@@ -573,14 +574,23 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
             if attachments:
                 svc_data["attachments"] = attachments
 
-            ai_resp = await hass.services.async_call(
-                "ai_task",
-                "generate_data",
-                svc_data,
-                blocking=True,
-                return_response=True,
-                context=call.context,
-            )
+            try:
+                ai_resp = await hass.services.async_call(
+                    "ai_task",
+                    "generate_data",
+                    svc_data,
+                    blocking=True,
+                    return_response=True,
+                    context=call.context,
+                )
+            except HomeAssistantError as err:
+                if is_ai_max_tokens_error(err):
+                    raise HomeAssistantError(
+                        translation_domain=DOMAIN,
+                        translation_key="ai_max_output_tokens_reached",
+                        translation_placeholders={"ai_entity": ai_entity},
+                    ) from err
+                raise
             raw_data = ai_resp.get("data") if isinstance(ai_resp, dict) else None
             analysis_text = (
                 str(raw_data).strip() if raw_data is not None else "No AI response returned."

@@ -6,9 +6,8 @@ import { settle, setupDom } from "./dom_helper.ts";
 
 setupDom();
 
-const { KrautControlActuatorsCard, formatRemainingUntil } = await import(
-  "../src/cards/actuators-card.ts"
-);
+const { KrautControlActuatorsCard, formatRemainingUntil, quantizePowerState } =
+  await import("../src/cards/actuators-card.ts");
 
 test("formatRemainingUntil formats minutes, hours, and days cleanly", () => {
   const now = Date.parse("2026-06-01T12:00:00Z");
@@ -287,6 +286,130 @@ test("Lit Actuators card guards unrelated hass churn, exposes aria-expanded, and
     assert.equal(svcCalls, 1);
     resolveSvc();
     await settle(el);
+  } finally {
+    el.remove();
+  }
+});
+
+test("Lit Actuators card auto-refreshes on power-sensor and status last_updated changes and formats HA errors", async () => {
+  assert.equal(quantizePowerState("75.2"), "75");
+  assert.equal(quantizePowerState("75.4"), "75.5");
+  assert.equal(quantizePowerState("unavailable"), "unavailable");
+  assert.equal(quantizePowerState(undefined), "");
+
+  let wsCalls = 0;
+  let livePower = 0.0;
+  let failNextWs = false;
+
+  const makePayload = (): ActuatorOverviewPayload => ({
+    found: true,
+    language: "en",
+    entry_id: "e1",
+    growbox: "Main Tent",
+    operating_mode: "autopilot",
+    status_entity_id: "sensor.main_tent_controller_status",
+    excluded_count: 0,
+    manual_hold_count: 0,
+    devices: [
+      {
+        actuator_id: "light.grow_led",
+        name: "Grow Light",
+        scope: "tent",
+        scope_label: "Growbox",
+        role: "grow_light",
+        role_label: "Grow light",
+        icon: "mdi:lightbulb",
+        actual_is_on: true,
+        actual_level_pct: null,
+        actual_label: "On",
+        is_unavailable: false,
+        has_command: true,
+        target_turn_on: true,
+        target_level_pct: null,
+        target_preset_mode: null,
+        target_label: "On",
+        priority: "P3",
+        reason_key: "photoperiod_day",
+        reason_label: "Photoperiod day",
+        control_state: "active",
+        control_state_label: "Autopilot",
+        excluded: false,
+        excluded_until: null,
+        manual_hold_until: null,
+        power_w: livePower,
+        power_sensor_entity_id: "sensor.grow_led_power",
+      },
+    ],
+    labels: { heading: "Regulated Devices", pause_btn: "Pause" },
+  });
+
+  const baseStates = {
+    "sensor.main_tent_controller_status": {
+      state: "optimal",
+      last_updated: "2026-12-15T10:00:00Z",
+      attributes: {},
+    },
+    "light.grow_led": { state: "on", attributes: {} },
+    "sensor.grow_led_power": { state: "0.0", attributes: {} },
+  };
+
+  const makeHass = (states: HomeAssistant["states"]): HomeAssistant => ({
+    language: "en",
+    states,
+    callWS: async <T,>(_msg: Record<string, unknown>): Promise<T> => {
+      wsCalls += 1;
+      if (failNextWs) {
+        throw { code: "home_assistant_error", message: "Backend temporarily busy" };
+      }
+      return makePayload() as T;
+    },
+  });
+
+  const el = document.createElement(
+    "kraut-control-actuators-card",
+  ) as InstanceType<typeof KrautControlActuatorsCard>;
+  document.body.appendChild(el);
+  try {
+    el.setConfig({ growbox: "Main Tent" });
+    el.hass = makeHass(baseStates);
+    await settle(el);
+    assert.equal(wsCalls, 1);
+    assert.ok(el.shadowRoot!.textContent!.includes("0 W"));
+
+    // Power jumps from 0.0 -> 75.0 W -> triggers immediate live refresh (leading edge)
+    livePower = 75.0;
+    el.hass = makeHass({
+      ...baseStates,
+      "sensor.grow_led_power": { state: "75.0", attributes: {} },
+    });
+    await settle(el);
+    assert.equal(wsCalls, 2);
+    assert.ok(el.shadowRoot!.textContent!.includes("75 W"));
+
+    // Sub-0.5 W jitter (75.0 -> 75.2) quantizes to 75 -> zero redundant WS calls
+    el.hass = makeHass({
+      ...baseStates,
+      "sensor.grow_led_power": { state: "75.2", attributes: {} },
+    });
+    await settle(el);
+    assert.equal(wsCalls, 2);
+
+    // Status last_updated change (new controller tick) triggers immediate refresh & formats plain HA error object
+    failNextWs = true;
+    el.hass = makeHass({
+      ...baseStates,
+      "sensor.main_tent_controller_status": {
+        state: "optimal",
+        last_updated: "2026-12-15T10:00:30Z",
+        attributes: {},
+      },
+      "sensor.grow_led_power": { state: "75.2", attributes: {} },
+    });
+    await settle(el);
+    assert.equal(wsCalls, 3);
+    const errText = el.shadowRoot!.querySelector(".ac-error")?.textContent || "";
+    assert.ok(errText.includes("Backend temporarily busy"));
+    assert.ok(!errText.includes("[object Object]"));
   } finally {
     el.remove();
   }

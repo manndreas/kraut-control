@@ -34,6 +34,7 @@ class PhotoperiodWindow:
     minutes_into_period: float
     minutes_until_transition: float
     in_pre_dark_purge: bool
+    cycle_start_date: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,6 +119,7 @@ def evaluate_photoperiod_window(
                 tzinfo=tz,
             ).astimezone(UTC)
             next_on_utc = today_on_utc
+        cycle_start_date = anchor_utc.astimezone(tz).date().isoformat()
         elapsed_since_on = max(0.0, (now_utc - anchor_utc).total_seconds() / 60.0)
         if elapsed_since_on < on_duration_m:
             until_off = on_duration_m - elapsed_since_on
@@ -127,6 +129,7 @@ def evaluate_photoperiod_window(
                 minutes_into_period=round(elapsed_since_on, 3),
                 minutes_until_transition=round(until_off, 3),
                 in_pre_dark_purge=in_purge,
+                cycle_start_date=cycle_start_date,
             )
         into_dark = elapsed_since_on - on_duration_m
         until_on = max(0.0, (next_on_utc - now_utc).total_seconds() / 60.0)
@@ -135,6 +138,7 @@ def evaluate_photoperiod_window(
             minutes_into_period=round(into_dark, 3),
             minutes_until_transition=round(until_on, 3),
             in_pre_dark_purge=False,
+            cycle_start_date=cycle_start_date,
         )
 
     elapsed_since_on = (time_to_minutes(local_time) - time_to_minutes(lights_on_time)) % (

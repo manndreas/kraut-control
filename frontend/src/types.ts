@@ -6,6 +6,8 @@
 export interface HassEntityState {
   state: string;
   attributes?: Record<string, unknown>;
+  last_updated?: string;
+  last_changed?: string;
 }
 
 export interface HomeAssistant {
@@ -688,6 +690,7 @@ export interface ActuatorOverviewDevice {
   excluded_until: string | null;
   manual_hold_until: string | null;
   power_w: number | null;
+  power_sensor_entity_id?: string | null;
 }
 
 export interface ActuatorOverviewPayload {

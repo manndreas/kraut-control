@@ -12,6 +12,7 @@
 
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 
+import { extractHaErrorMessage } from "../errors.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
 import { downloadGrowReport } from "../report_download.ts";
 import type {
@@ -40,6 +41,9 @@ interface LightboxMedia {
   subtitle: string;
   snapshotIndex: number | null;
 }
+
+export const MAX_CONCURRENT_MEDIA_FETCHES = 4;
+export const MAX_CACHED_OBJECT_URLS = 64;
 
 const _SIGNED_URL_TTL_SECONDS = 300;
 const _SIGNED_URL_REFRESH_BUFFER_MS = 20_000;
@@ -572,7 +576,13 @@ export class KrautControlJournalCard extends LitElement {
   private _objectUrls = new Map<string, string>();
   private _mediaExpiry = new Map<string, number>();
   private _retriedPaths = new Set<string>();
-  private _pendingAuthPaths = new Set<string>();
+  private _fetchQueue: string[] = [];
+  private _queuedPaths = new Set<string>();
+  private _inFlightPaths = new Set<string>();
+  private _mediaGeneration = 0;
+  private _visiblePaths = new Set<string>();
+  private _intersectionObserver: IntersectionObserver | null = null;
+  private _observedElementPaths = new WeakMap<Element, string>();
   private _lightboxTrigger: HTMLElement | null = null;
   private _onKeyDownBound = (ev: KeyboardEvent): void => {
     if (ev.key === "Escape" && this._lightbox) {
@@ -628,7 +638,17 @@ export class KrautControlJournalCard extends LitElement {
       window.addEventListener("keydown", this._onKeyDownBound);
     }
     if (this._payload?.found) {
-      this._hydrateMediaUrls(this._payload);
+      void this.updateComplete.then(() => {
+        if (this.isConnected) {
+          this._observeOrHydrateMedia();
+        }
+      });
+    }
+  }
+
+  protected override updated(): void {
+    if (this.isConnected && this._payload?.found) {
+      this._observeOrHydrateMedia();
     }
   }
 
@@ -637,6 +657,21 @@ export class KrautControlJournalCard extends LitElement {
     if (typeof window !== "undefined") {
       window.removeEventListener("keydown", this._onKeyDownBound);
     }
+    this._teardownMediaLoader();
+  }
+
+  private _teardownMediaLoader(): void {
+    this._mediaGeneration += 1;
+    this._fetchQueue.length = 0;
+    this._queuedPaths.clear();
+    this._inFlightPaths.clear();
+    this._retriedPaths.clear();
+    this._visiblePaths.clear();
+    if (this._intersectionObserver) {
+      this._intersectionObserver.disconnect();
+      this._intersectionObserver = null;
+    }
+    this._observedElementPaths = new WeakMap<Element, string>();
     this._revokeObjectUrls();
   }
 
@@ -736,7 +771,7 @@ export class KrautControlJournalCard extends LitElement {
       const prevRunId = this._payload?.selected_run?.run_id || null;
       const nextRunId = payload.selected_run?.run_id || null;
       if (prevRunId && nextRunId && prevRunId !== nextRunId) {
-        this._revokeObjectUrls();
+        this._teardownMediaLoader();
       }
       this._payload = payload;
       this._error = null;
@@ -749,14 +784,16 @@ export class KrautControlJournalCard extends LitElement {
         if (!payload.has_latest_snapshot && this._photoMode === "latest") {
           this._photoMode = "none";
         }
-        this._hydrateMediaUrls(payload);
+        if (typeof IntersectionObserver !== "function") {
+          this._hydrateMediaUrls(payload);
+        }
       }
       if (this._hass) {
         this._lastSignature = this._stateSignature(this._hass);
       }
     } catch (err) {
       if (seq !== this._fetchSeq) return;
-      this._error = err instanceof Error ? err.message : String(err);
+      this._error = extractHaErrorMessage(err);
       this._retryAfterMs = Date.now() + 15000;
     } finally {
       if (seq === this._fetchSeq) {
@@ -771,6 +808,114 @@ export class KrautControlJournalCard extends LitElement {
     return exp === undefined || Date.now() < exp - _SIGNED_URL_REFRESH_BUFFER_MS;
   }
 
+  private _touchObjectUrl(path: string): void {
+    const existing = this._objectUrls.get(path);
+    if (existing !== undefined) {
+      this._objectUrls.delete(path);
+      this._objectUrls.set(path, existing);
+    }
+  }
+
+  private _storeObjectUrl(path: string, objUrl: string): void {
+    const prevBlob = this._objectUrls.get(path);
+    if (prevBlob) {
+      if (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+        URL.revokeObjectURL(prevBlob);
+      }
+      this._objectUrls.delete(path);
+    }
+    this._objectUrls.set(path, objUrl);
+    const nextMedia: Record<string, string> = { ...this._mediaUrls, [path]: objUrl };
+    const activeLightboxPath = this._lightbox?.path ?? null;
+
+    while (this._objectUrls.size > MAX_CACHED_OBJECT_URLS) {
+      let evictKey: string | null = null;
+      for (const candidate of this._objectUrls.keys()) {
+        if (
+          candidate !== path &&
+          candidate !== activeLightboxPath &&
+          !this._visiblePaths.has(candidate)
+        ) {
+          evictKey = candidate;
+          break;
+        }
+      }
+      if (evictKey === null) {
+        for (const candidate of this._objectUrls.keys()) {
+          if (candidate !== path && candidate !== activeLightboxPath) {
+            evictKey = candidate;
+            break;
+          }
+        }
+      }
+      if (evictKey === null) break;
+      const evictedUrl = this._objectUrls.get(evictKey);
+      this._objectUrls.delete(evictKey);
+      if (
+        evictedUrl &&
+        typeof URL !== "undefined" &&
+        typeof URL.revokeObjectURL === "function"
+      ) {
+        URL.revokeObjectURL(evictedUrl);
+      }
+      if (nextMedia[evictKey] === evictedUrl) {
+        delete nextMedia[evictKey];
+      }
+      this._mediaExpiry.delete(evictKey);
+    }
+
+    this._mediaExpiry.delete(path);
+    this._retriedPaths.delete(path);
+    this._mediaUrls = nextMedia;
+  }
+
+  private _ensureIntersectionObserver(): IntersectionObserver | null {
+    if (typeof IntersectionObserver !== "function") {
+      return null;
+    }
+    if (!this._intersectionObserver) {
+      this._intersectionObserver = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            const path = entry.target.getAttribute("data-media-path");
+            if (!path) continue;
+            if (entry.isIntersecting) {
+              this._visiblePaths.add(path);
+              this._enqueueMediaFetch(path);
+            } else {
+              this._visiblePaths.delete(path);
+            }
+          }
+        },
+        { root: null, rootMargin: "200px 0px" },
+      );
+    }
+    return this._intersectionObserver;
+  }
+
+  private _observeOrHydrateMedia(): void {
+    if (!this.isConnected || !this._payload?.found) return;
+    const observer = this._ensureIntersectionObserver();
+    if (!observer) {
+      this._hydrateMediaUrls(this._payload);
+      return;
+    }
+    const nodes = this.shadowRoot?.querySelectorAll("[data-media-path]");
+    if (!nodes) return;
+    for (const el of nodes) {
+      const path = el.getAttribute("data-media-path");
+      if (!path) continue;
+      const prevPath = this._observedElementPaths.get(el);
+      if (prevPath !== path) {
+        if (prevPath !== undefined) {
+          observer.unobserve(el);
+        }
+        this._observedElementPaths.set(el, path);
+        observer.observe(el);
+      }
+    }
+  }
+
   private _hydrateMediaUrls(payload: JournalPayload): void {
     const paths = new Set<string>();
     for (const snap of payload.snapshots || []) {
@@ -780,77 +925,127 @@ export class KrautControlJournalCard extends LitElement {
       if (item.image_url) paths.add(item.image_url);
     }
     for (const path of paths) {
-      if (!this._isMediaFresh(path) && !this._pendingAuthPaths.has(path)) {
-        void this._resolveAuthUrl(path);
-      }
+      this._enqueueMediaFetch(path);
     }
   }
 
-  private async _resolveAuthUrl(
+  private _enqueueMediaFetch(
     path: string,
-    forceRefresh = false,
+    opts?: { priority?: boolean; forceRefresh?: boolean },
+  ): void {
+    if (!this._hass || !this.isConnected || !path) return;
+    const priority = Boolean(opts?.priority);
+    const forceRefresh = Boolean(opts?.forceRefresh);
+    if (!forceRefresh && this._isMediaFresh(path)) {
+      this._touchObjectUrl(path);
+      return;
+    }
+    if (this._inFlightPaths.has(path)) return;
+    if (this._queuedPaths.has(path)) {
+      if (priority) {
+        const idx = this._fetchQueue.indexOf(path);
+        if (idx > 0) {
+          this._fetchQueue.splice(idx, 1);
+          this._fetchQueue.unshift(path);
+        }
+      }
+      return;
+    }
+    this._queuedPaths.add(path);
+    if (priority) {
+      this._fetchQueue.unshift(path);
+    } else {
+      this._fetchQueue.push(path);
+    }
+    this._drainFetchQueue();
+  }
+
+  private _drainFetchQueue(): void {
+    if (!this._hass || !this.isConnected) return;
+    while (
+      this._inFlightPaths.size < MAX_CONCURRENT_MEDIA_FETCHES &&
+      this._fetchQueue.length > 0
+    ) {
+      const path = this._fetchQueue.shift()!;
+      this._queuedPaths.delete(path);
+      if (this._inFlightPaths.has(path)) continue;
+      this._inFlightPaths.add(path);
+      const gen = this._mediaGeneration;
+      void this._fetchMediaPath(path, gen).finally(() => {
+        this._inFlightPaths.delete(path);
+        if (gen === this._mediaGeneration && this.isConnected) {
+          this._drainFetchQueue();
+        }
+      });
+    }
+  }
+
+  private async _fetchMediaPath(
+    path: string,
+    gen: number,
   ): Promise<string | null> {
-    if (!forceRefresh && this._isMediaFresh(path)) return this._mediaUrls[path];
-    if (!this._hass || this._pendingAuthPaths.has(path)) return null;
-    this._pendingAuthPaths.add(path);
+    if (!this._hass || gen !== this._mediaGeneration || !this.isConnected) {
+      return null;
+    }
     try {
-      let resolved: string | null = null;
-      let expiresAt: number | undefined;
-      if (typeof this._hass.callWS === "function") {
-        try {
-          const signed = await this._hass.callWS<{ path?: string }>({
-            type: "auth/sign_path",
-            path,
-            expires: _SIGNED_URL_TTL_SECONDS,
-          });
-          if (signed && typeof signed.path === "string" && signed.path) {
-            resolved = signed.path;
-            expiresAt = Date.now() + _SIGNED_URL_TTL_SECONDS * 1000;
-          }
-        } catch {
-          // Fallback to fetchWithAuth below when auth/sign_path is unavailable.
-        }
-      }
-      if (!resolved && typeof this._hass.fetchWithAuth === "function") {
+      // Primary path: fetch with Home Assistant's auto-refreshed Bearer token
+      // into a local Blob ObjectURL — immune to expiring ?authSig= 401s & http.ban.
+      if (typeof this._hass.fetchWithAuth === "function") {
         const resp = await this._hass.fetchWithAuth(path);
-        if (resp.ok && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
-          const blob = await resp.blob();
-          const objUrl = URL.createObjectURL(blob);
-          if (!this.isConnected) {
-            if (typeof URL.revokeObjectURL === "function") {
-              URL.revokeObjectURL(objUrl);
-            }
-            return null;
+        if (!resp.ok || gen !== this._mediaGeneration || !this.isConnected) {
+          return null;
+        }
+        if (
+          typeof URL === "undefined" ||
+          typeof URL.createObjectURL !== "function"
+        ) {
+          return null;
+        }
+        const blob = await resp.blob();
+        if (gen !== this._mediaGeneration || !this.isConnected) {
+          return null;
+        }
+        const objUrl = URL.createObjectURL(blob);
+        if (gen !== this._mediaGeneration || !this.isConnected) {
+          if (typeof URL.revokeObjectURL === "function") {
+            URL.revokeObjectURL(objUrl);
           }
-          const prevBlob = this._objectUrls.get(path);
-          if (prevBlob && typeof URL.revokeObjectURL === "function") {
-            URL.revokeObjectURL(prevBlob);
-          }
-          this._objectUrls.set(path, objUrl);
-          resolved = objUrl;
+          return null;
+        }
+        this._storeObjectUrl(path, objUrl);
+        return objUrl;
+      }
+
+      // Last-resort fallback only for environments without hass.fetchWithAuth.
+      if (typeof this._hass.callWS === "function") {
+        const signed = await this._hass.callWS<{ path?: string }>({
+          type: "auth/sign_path",
+          path,
+          expires: _SIGNED_URL_TTL_SECONDS,
+        });
+        if (
+          gen === this._mediaGeneration &&
+          this.isConnected &&
+          signed &&
+          typeof signed.path === "string" &&
+          signed.path
+        ) {
+          this._mediaExpiry.set(path, Date.now() + _SIGNED_URL_TTL_SECONDS * 1000);
+          this._retriedPaths.delete(path);
+          this._mediaUrls = { ...this._mediaUrls, [path]: signed.path };
+          return signed.path;
         }
       }
-      if (resolved) {
-        if (expiresAt !== undefined) {
-          this._mediaExpiry.set(path, expiresAt);
-        } else {
-          this._mediaExpiry.delete(path);
-        }
-        this._retriedPaths.delete(path);
-        this._mediaUrls = { ...this._mediaUrls, [path]: resolved };
-      }
-      return resolved;
+      return null;
     } catch {
       return null;
-    } finally {
-      this._pendingAuthPaths.delete(path);
     }
   }
 
   private _onImageError(path: string | null | undefined): void {
     if (!path || this._retriedPaths.has(path)) return;
     this._retriedPaths.add(path);
-    void this._resolveAuthUrl(path, true);
+    this._enqueueMediaFetch(path, { priority: true, forceRefresh: true });
   }
 
   private _onRunSwitch(ev: Event): void {
@@ -859,7 +1054,7 @@ export class KrautControlJournalCard extends LitElement {
     this._selectedRunId = nextRun;
     this._feedbackText = "";
     this._feedbackKind = "";
-    this._revokeObjectUrls();
+    this._teardownMediaLoader();
     void this._loadJournal(nextRun, true);
   }
 
@@ -916,7 +1111,7 @@ export class KrautControlJournalCard extends LitElement {
 
       await this._loadJournal(payload?.runs?.[0]?.run_id || null, true);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = extractHaErrorMessage(err);
       this._feedbackText = `${L.save_error || "Could not save entry:"} ${msg}`;
       this._feedbackKind = "is-error";
     } finally {
@@ -948,7 +1143,7 @@ export class KrautControlJournalCard extends LitElement {
       );
       this._feedbackKind = "is-ok";
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = extractHaErrorMessage(err);
       this._feedbackText = `${L.download_error || "Download failed:"} ${msg}`;
       this._feedbackKind = "is-error";
     } finally {
@@ -987,9 +1182,7 @@ export class KrautControlJournalCard extends LitElement {
     const snaps = this._payload?.snapshots || [];
     const snap = snaps[index];
     if (!snap || !snap.image_url) return;
-    if (!this._isMediaFresh(snap.image_url)) {
-      void this._resolveAuthUrl(snap.image_url, true);
-    }
+    this._enqueueMediaFetch(snap.image_url, { priority: true });
     const L = this._payload?.labels || {};
     const dayPrefix = L.day_prefix || "Day";
     const climate = formatClimateContext(snap);
@@ -1010,9 +1203,7 @@ export class KrautControlJournalCard extends LitElement {
       this._openSnapshotLightbox(matchIdx);
       return;
     }
-    if (!this._isMediaFresh(item.image_url)) {
-      void this._resolveAuthUrl(item.image_url, true);
-    }
+    this._enqueueMediaFetch(item.image_url, { priority: true });
     const L = this._payload?.labels || {};
     const dayPrefix = L.day_prefix || "Day";
     const climate = formatClimateContext(item);
@@ -1027,9 +1218,7 @@ export class KrautControlJournalCard extends LitElement {
 
   private _openTimelapseLightbox(run: JournalRunSummary): void {
     if (!run.timelapse_url) return;
-    if (!this._isMediaFresh(run.timelapse_url)) {
-      void this._resolveAuthUrl(run.timelapse_url, true);
-    }
+    this._enqueueMediaFetch(run.timelapse_url, { priority: true });
     const L = this._payload?.labels || {};
     this._setLightbox({
       path: run.timelapse_url,
@@ -1187,6 +1376,7 @@ export class KrautControlJournalCard extends LitElement {
                       type="button"
                       class="jr-thumb-card"
                       data-snap-idx=${String(idx)}
+                      data-media-path=${snap.image_url || nothing}
                       @click=${() => this._openSnapshotLightbox(idx)}
                     >
                       ${src
@@ -1194,7 +1384,6 @@ export class KrautControlJournalCard extends LitElement {
                             class="jr-thumb-img"
                             src=${src}
                             alt=${`${dayPrefix} ${snap.run_day} ${snap.phase_label}`}
-                            loading="lazy"
                             @error=${() => this._onImageError(snap.image_url)}
                           />`
                         : html`<div class="jr-thumb-placeholder">📷 …</div>`}
@@ -1261,6 +1450,7 @@ export class KrautControlJournalCard extends LitElement {
                 <button
                   type="button"
                   class="jr-inline-photo"
+                  data-media-path=${item.image_url}
                   aria-label=${L.open_photo || "Open photo"}
                   @click=${() => this._openPhotoUrlLightbox(item)}
                 >
@@ -1268,7 +1458,6 @@ export class KrautControlJournalCard extends LitElement {
                     ? html`<img
                         src=${thumbSrc}
                         alt=${item.phase_label}
-                        loading="lazy"
                         @error=${() => this._onImageError(item.image_url)}
                       />`
                     : html`<span>📷</span>`}
@@ -1303,11 +1492,16 @@ export class KrautControlJournalCard extends LitElement {
               <button
                 type="button"
                 class="jr-inline-photo"
+                data-media-path=${item.image_url}
                 aria-label=${L.open_photo || "Open photo"}
                 @click=${() => this._openPhotoUrlLightbox(item)}
               >
                 ${thumbSrc
-                  ? html`<img src=${thumbSrc} alt=${item.phase_label} loading="lazy" />`
+                  ? html`<img
+                      src=${thumbSrc}
+                      alt=${item.phase_label}
+                      @error=${() => this._onImageError(item.image_url)}
+                    />`
                   : html`<span>📷</span>`}
               </button>
             `

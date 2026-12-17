@@ -7,6 +7,7 @@
 
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 
+import { extractHaErrorMessage } from "./errors.ts";
 import { defineElementOnce, registerCustomCard } from "./registry.ts";
 import type {
   HomeAssistant,
@@ -453,7 +454,7 @@ export class KrautControlReportDownloadCard extends LitElement {
       this._statusText = t.done.replace("{filename}", res.filename);
       this._statusKind = "is-ok";
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = extractHaErrorMessage(err);
       this._statusText = `${t.error} ${message}`;
       this._statusKind = "is-error";
     } finally {

@@ -12,6 +12,7 @@
 
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 
+import { extractHaErrorMessage } from "../errors.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
 import { downloadGrowReport } from "../report_download.ts";
 import type {
@@ -435,7 +436,7 @@ export class KrautControlFieldGuideCard extends LitElement {
         });
         ai.error = null;
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const msg = extractHaErrorMessage(err);
         ai.error = `${t?.ai_photo_error || "Could not attach photo:"} ${msg}`;
       }
     }
@@ -544,7 +545,7 @@ export class KrautControlFieldGuideCard extends LitElement {
       })
       .catch((err) => {
         this._failedLocaleKeys.add(key);
-        this._localeError = err instanceof Error ? err.message : String(err);
+        this._localeError = extractHaErrorMessage(err);
         this.requestUpdate();
       });
   }
@@ -1016,7 +1017,7 @@ export class KrautControlFieldGuideCard extends LitElement {
       ).replace("{filename}", res.filename);
       state.statusKind = "is-ok";
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = extractHaErrorMessage(err);
       state.statusText = `${t?.setup_report_error || "Download failed:"} ${message}`;
       state.statusKind = "is-error";
     } finally {
@@ -1086,7 +1087,7 @@ export class KrautControlFieldGuideCard extends LitElement {
       ai.result = resp?.response || resp || null;
       ai.photos = ai.photos.filter((p) => !uploadedPhotoIds.has(p.id));
     } catch (err) {
-      ai.error = err instanceof Error ? err.message : String(err);
+      ai.error = extractHaErrorMessage(err);
     } finally {
       ai.busy = false;
       this._persistSessionState();

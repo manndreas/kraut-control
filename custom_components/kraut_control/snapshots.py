@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 import logging
 from collections.abc import Iterable, Sequence
-from datetime import datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 
 from homeassistant.core import HomeAssistant
@@ -26,6 +26,26 @@ from .store import RunSnapshotRecord
 _LOGGER = logging.getLogger(__name__)
 
 
+def _resolve_cycle_slot_date(
+    *,
+    photoperiod: PhotoperiodWindow,
+    local_time: time,
+    local_date: str,
+    local_dt: datetime | None,
+) -> str:
+    """Return the DST-safe local start date of the active lights-on cycle."""
+    if photoperiod.cycle_start_date is not None:
+        return photoperiod.cycle_start_date
+    if local_dt is not None and local_dt.tzinfo is not None and local_dt.utcoffset() is not None:
+        cycle_start_utc = local_dt.astimezone(UTC) - timedelta(
+            minutes=photoperiod.minutes_into_period
+        )
+        return cycle_start_utc.astimezone(local_dt.tzinfo).date().isoformat()
+    if time_to_minutes(local_time) < photoperiod.minutes_into_period:
+        return (date.fromisoformat(local_date) - timedelta(days=1)).isoformat()
+    return local_date
+
+
 def select_due_snapshot_slot(
     *,
     snapshots_per_day: int,
@@ -36,6 +56,7 @@ def select_due_snapshot_slot(
     sunrise_ramp_minutes: float,
     captured_slot_keys: Iterable[str],
     hours_on: float,
+    local_dt: datetime | None = None,
 ) -> str | None:
     """Return a due ``YYYY-MM-DD:<slot>`` key during lights-on, or ``None`` if none is due."""
     if snapshots_per_day <= 0 or active_phase is GrowthPhase.CURING:
@@ -65,14 +86,20 @@ def select_due_snapshot_slot(
     if photoperiod.minutes_until_transition < margin_end_m:
         return None
 
+    slot_date = _resolve_cycle_slot_date(
+        photoperiod=photoperiod,
+        local_time=local_time,
+        local_date=local_date,
+        local_dt=local_dt,
+    )
     if snapshots_per_day == 1:
-        key = f"{local_date}:solar_noon"
+        key = f"{slot_date}:solar_noon"
         return key if elapsed_m >= total_on_m * 0.5 and key not in captured else None
 
     morning_start = max(min(max(0.0, sunrise_ramp_minutes), total_on_m * 0.25), total_on_m * 0.15)
     afternoon_start = max(morning_start + 30.0, total_on_m * 0.72)
-    morning_key = f"{local_date}:morning"
-    afternoon_key = f"{local_date}:afternoon"
+    morning_key = f"{slot_date}:morning"
+    afternoon_key = f"{slot_date}:afternoon"
     if morning_start <= elapsed_m < afternoon_start and morning_key not in captured:
         return morning_key
     if elapsed_m >= afternoon_start and afternoon_key not in captured:

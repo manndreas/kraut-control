@@ -1605,6 +1605,9 @@
     "ai_task_unavailable": {
       "message": "Home Assistant's ai_task.generate_data service is not available. Configure an AI Task integration first."
     },
+    "ai_max_output_tokens_reached": {
+      "message": "The output token limit of {ai_entity} was reached before the analysis completed. Increase Max tokens in your AI Task integration settings (e.g. 2000–4000 for reasoning models) or select fewer data sources."
+    },
     "actuator_not_managed": {
       "message": "Actuator {actuator} is not managed by growbox {growbox} or its linked Lung Room."
     },

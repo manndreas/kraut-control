@@ -485,6 +485,7 @@ def _serialize_device_row(
             else None
         ),
         "power_w": round(snap.power_w, 1) if snap.power_w is not None else None,
+        "power_sensor_entity_id": adapter.power_sensor_entity_id,
     }
 
 

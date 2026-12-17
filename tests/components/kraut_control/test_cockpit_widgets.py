@@ -742,6 +742,8 @@ async def test_actuator_overview_ws_exclusion_service_reload_and_shared_room(
     assert by_id["switch.wt_circ"]["excluded"] is True
     assert by_id["switch.wt_circ"]["excluded_until"] is not None
     assert by_id["cover.wt_shade"]["actual_label"].startswith("Offen")
+    assert "power_sensor_entity_id" in by_id["light.wt_lamp"]
+    assert by_id["light.wt_lamp"]["power_sensor_entity_id"] is None
 
     # Scope filtering & invalid scope fallback
     tent_only = build_actuator_overview_response(hass, growbox="Main Tent", scope="tent")

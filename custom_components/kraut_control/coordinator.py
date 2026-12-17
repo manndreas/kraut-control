@@ -1176,6 +1176,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 if rec.slot_key is not None
             ),
             hours_on=targets.hours_on,
+            local_dt=local_dt,
         )
         if due_slot is None:
             return False

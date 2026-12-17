@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Grow Journal Photos & Auth Hygiene:** Switched authenticated snapshot
+  loading in the Grow Journal card from short-lived `auth/sign_path` URLs to
+  `fetchWithAuth` Blob ObjectURLs with viewport lazy loading
+  (`IntersectionObserver`), bounded concurrency (max. 4 parallel requests), and
+  LRU Blob cleanup (max. 64 cached ObjectURLs) — eliminating `401` console
+  errors and Home Assistant `Login attempt failed` notifications.
+- **Overnight Photoperiod Snapshots:** Anchored scheduled camera snapshot slot
+  keys (`morning`, `afternoon`, `solar_noon`) to the DST-safe local start date
+  of the active light cycle instead of the calendar date, fixing an extra
+  midnight snapshot on overnight schedules (e.g. `10:00–04:00`).
+- **Live Regulated Devices Auto-Refresh:** Observed linked smart-plug power
+  sensors (with 0.5 W quantization and 2.5 s throttling) plus controller tick
+  updates in the Regulated Devices card so live wattages and targets stay
+  current without reloading the page.
+- **Readable Frontend Errors & AI Grow Check Token Limit:** Added a shared
+  Home Assistant error extractor across all custom cards (eliminating
+  `[object Object]` error messages), tightened AI Grow Check prompt conciseness
+  (`~250–450` words), and translated provider `max output tokens` failures into
+  an actionable hint.
+- **Hardware Dispatch Timeout Logging:** Logged `TimeoutError (15s)` (and the
+  exception class name for message-less errors) instead of a blank string when
+  an actuator service call times out.
+
 ## [0.11.0] - 2026-12-15
 
 ### Added

@@ -1213,3 +1213,73 @@ async def test_ap_r2_ai_privacy_dark_attachment_guard_caps_and_prompt_hardening(
     )
     assert "## PRIMARY USER FOCUS" not in no_focus_instr
     assert "prioritized practical next checks" in no_focus_instr
+    assert "~250–450 words" in no_focus_instr
+
+
+async def test_analyze_growbox_translates_max_output_tokens_error(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify max-output-tokens errors raise a localized, actionable HomeAssistantError (W-44)."""
+    from homeassistant.exceptions import HomeAssistantError
+
+    from custom_components.kraut_control.ai_advisor import is_ai_max_tokens_error
+
+    assert is_ai_max_tokens_error(
+        HomeAssistantError("OpenAI response incomplete: max output tokens reached")
+    )
+    assert is_ai_max_tokens_error(HomeAssistantError("finish_reason: length"))
+    assert not is_ai_max_tokens_error(HomeAssistantError("connection timed out"))
+
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-06-15T12:00:00+00:00")
+    await _setup_tent(
+        hass,
+        "Token Limit Tent",
+        entry_id="01KRAUTAITOKENTENT000001",
+        options={CONF_AI_TASK_ENTITY: "ai_task.openai_ai_task"},
+    )
+
+    err_mode = {"kind": "tokens"}
+
+    async def _failing_ai(_call: ServiceCall) -> ServiceResponse:
+        if err_mode["kind"] == "tokens":
+            raise HomeAssistantError("OpenAI response incomplete: max output tokens reached")
+        raise HomeAssistantError("upstream 502 bad gateway")
+
+    hass.services.async_register(
+        "ai_task",
+        "generate_data",
+        _failing_ai,
+        supports_response=SupportsResponse.ONLY,
+    )
+
+    with pytest.raises(HomeAssistantError) as tok_err:
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_ANALYZE_GROWBOX,
+            {
+                ATTR_ENTITY_ID: "sensor.token_limit_tent_controller_status",
+                "include_camera": False,
+                "include_statistics": False,
+            },
+            blocking=True,
+            return_response=True,
+        )
+    assert tok_err.value.translation_key == "ai_max_output_tokens_reached"
+    assert tok_err.value.translation_placeholders == {"ai_entity": "ai_task.openai_ai_task"}
+
+    # Unrelated HomeAssistantError passes through untouched
+    err_mode["kind"] = "other"
+    with pytest.raises(HomeAssistantError, match="upstream 502 bad gateway"):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_ANALYZE_GROWBOX,
+            {
+                ATTR_ENTITY_ID: "sensor.token_limit_tent_controller_status",
+                "include_camera": False,
+                "include_statistics": False,
+            },
+            blocking=True,
+            return_response=True,
+        )

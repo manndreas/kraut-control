@@ -10,6 +10,7 @@
 
 import { css, html, LitElement, nothing, svg, type TemplateResult } from "lit";
 
+import { extractHaErrorMessage } from "../errors.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
 import type { HomeAssistant, LightCyclePayload } from "../types.ts";
 
@@ -531,7 +532,7 @@ export class KrautControlLightCycleCard extends LitElement {
       this._lastFetchKey = this._computeWatchKey();
     } catch (err) {
       if (seq !== this._fetchSeq) return;
-      this._error = err instanceof Error ? err.message : String(err);
+      this._error = extractHaErrorMessage(err);
       this._retryAfterMs = Date.now() + 15000;
     } finally {
       if (seq === this._fetchSeq) {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime, timedelta
 from types import MappingProxyType
 from typing import Any
@@ -2539,6 +2540,7 @@ async def test_switched_dimmer_adapter_and_factory_wiring(hass: HomeAssistant) -
 
 async def test_adapter_catches_home_assistant_error_and_timeout_on_dispatch_and_standby(
     hass: HomeAssistant,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Service-call errors and timeouts must be caught cleanly and tracked as dispatch faults."""
     from homeassistant.exceptions import HomeAssistantError
@@ -2578,12 +2580,30 @@ async def test_adapter_catches_home_assistant_error_and_timeout_on_dispatch_and_
     assert sw.last_dispatch_failed is True
 
     mode["err"] = "timeout"
-    res_to = await sw.async_apply(
-        ActuatorCommand("switch.flaky", ActuatorRole.HEATER, True),
-        now_utc=now,
-    )
+    with caplog.at_level(logging.WARNING):
+        caplog.clear()
+        res_to = await sw.async_apply(
+            ActuatorCommand("switch.flaky", ActuatorRole.HEATER, True),
+            now_utc=now,
+        )
     assert res_to.failed is True
     assert sw.last_dispatch_failed is True
+    assert "TimeoutError (15s)" in caplog.text
+
+    # Message-less HomeAssistantError logs its exception class name instead of trailing ': '
+    async def _empty_ha_err(_call: ServiceCall) -> None:
+        raise HomeAssistantError
+
+    hass.services.async_register("switch", "turn_on", _empty_ha_err)
+    with caplog.at_level(logging.WARNING):
+        caplog.clear()
+        res_empty = await sw.async_apply(
+            ActuatorCommand("switch.flaky", ActuatorRole.HEATER, True),
+            now_utc=now,
+        )
+    assert res_empty.failed is True
+    assert "HomeAssistantError" in caplog.text
+    hass.services.async_register("switch", "turn_on", _flaky_switch)
 
     # Succeeding dispatch clears last_dispatch_failed
     mode["err"] = "ok"
