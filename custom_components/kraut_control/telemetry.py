@@ -74,6 +74,17 @@ def safe_enum[EnumT: Enum](cls: type[EnumT], raw: Any, fallback: EnumT) -> EnumT
     return fallback
 
 
+def safe_float(raw: Any, default: float) -> float:
+    """Coerce a stored numeric setting safely, falling back on ``None``/bool/non-finite."""
+    if isinstance(raw, bool) or raw is None:
+        return default
+    try:
+        val = float(raw)
+    except TypeError, ValueError:
+        return default
+    return val if math.isfinite(val) else default
+
+
 def convert_to_celsius(value: float, unit: Any) -> float:
     """Convert Fahrenheit or Kelvin numeric readings to Celsius."""
     if unit == UnitOfTemperature.FAHRENHEIT:

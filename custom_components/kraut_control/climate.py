@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from homeassistant.components.climate import (
@@ -14,13 +15,15 @@ from homeassistant.components.climate import (
 )
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import OPT_DAY_TEMP_OFFSET_C, OPT_NIGHT_TEMP_OFFSET_C
+from .const import DOMAIN, OPT_DAY_TEMP_OFFSET_C, OPT_NIGHT_TEMP_OFFSET_C
 from .coordinator import KrautControlCoordinator
 from .engine import ActuatorRole, ControllerStatus, OperatingMode
 from .entity import KrautControlEntity
 from .models import KrautControlConfigEntry
+from .telemetry import safe_float as _safe_float
 
 PARALLEL_UPDATES = 0
 
@@ -67,14 +70,20 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
             return HVACAction.OFF
         res = self.coordinator.data.result
         status = res.status
-        if status is ControllerStatus.STANDBY:
+        if status in (ControllerStatus.STANDBY, ControllerStatus.EMERGENCY_LEAK_LOCKOUT):
             return HVACAction.OFF
-        if status in (ControllerStatus.COOLING_ACTIVE, ControllerStatus.COOLING_PASSIVE):
+        if status in (
+            ControllerStatus.COOLING_ACTIVE,
+            ControllerStatus.COOLING_PASSIVE,
+            ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
+        ):
             return HVACAction.COOLING
         if status is ControllerStatus.HEATING:
             return HVACAction.HEATING
         if status is ControllerStatus.DEHUMIDIFYING:
             return HVACAction.DRYING
+        if status is ControllerStatus.PRE_DARK_PURGE:
+            return HVACAction.FAN
         if status is ControllerStatus.INSPECTION_LIGHT:
             if any(
                 c.role is ActuatorRole.DEHUMIDIFIER
@@ -138,10 +147,19 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         """Switch between Standby (``OFF``) and Autopilot (``AUTO``)."""
-        if hvac_mode is HVACMode.OFF:
+        if hvac_mode == HVACMode.OFF:
             await self.coordinator.async_set_operating_mode(OperatingMode.STANDBY)
-        else:
+        elif hvac_mode == HVACMode.AUTO:
             await self.coordinator.async_set_operating_mode(OperatingMode.AUTOPILOT)
+        else:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="invalid_hvac_mode",
+                translation_placeholders={
+                    "growbox": self.coordinator.growbox_display_name(),
+                    "hvac_mode": str(hvac_mode),
+                },
+            )
 
     async def async_turn_on(self) -> None:
         """Engage Autopilot mode."""
@@ -151,25 +169,49 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
         """Enter Standby mode."""
         await self.async_set_hvac_mode(HVACMode.OFF)
 
+    def _parse_finite_temp(self, raw: Any) -> float:
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="invalid_temperature_range",
+                translation_placeholders={"growbox": self.coordinator.growbox_display_name()},
+            )
+        val = float(raw)
+        if not math.isfinite(val):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="invalid_temperature_range",
+                translation_placeholders={"growbox": self.coordinator.growbox_display_name()},
+            )
+        return val
+
     async def async_set_temperature(self, **kwargs: Any) -> None:
         """Synchronize thermostat adjustments directly with the active day/night offset."""
         d = self.coordinator.data
         is_day = d.result.is_lights_on
         opt_key = OPT_DAY_TEMP_OFFSET_C if is_day else OPT_NIGHT_TEMP_OFFSET_C
-        current_offset = float(self.coordinator.entry.options.get(opt_key, 0.0))
+        current_offset = _safe_float(self.coordinator.entry.options.get(opt_key, 0.0), 0.0)
         band = d.snapshot.targets.day_temp_c if is_day else d.snapshot.targets.night_temp_c
         base_mid = band.midpoint - current_offset
 
         if ATTR_TARGET_TEMP_LOW in kwargs and ATTR_TARGET_TEMP_HIGH in kwargs:
-            desired_mid = (
-                float(kwargs[ATTR_TARGET_TEMP_LOW]) + float(kwargs[ATTR_TARGET_TEMP_HIGH])
-            ) / 2.0
+            low = self._parse_finite_temp(kwargs[ATTR_TARGET_TEMP_LOW])
+            high = self._parse_finite_temp(kwargs[ATTR_TARGET_TEMP_HIGH])
+            if low > high:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="invalid_temperature_range",
+                    translation_placeholders={"growbox": self.coordinator.growbox_display_name()},
+                )
+            desired_mid = (low + high) / 2.0
         elif ATTR_TARGET_TEMP_LOW in kwargs:
-            desired_mid = band.midpoint + (float(kwargs[ATTR_TARGET_TEMP_LOW]) - band.low)
+            low = self._parse_finite_temp(kwargs[ATTR_TARGET_TEMP_LOW])
+            desired_mid = band.midpoint + (low - band.low)
         elif ATTR_TARGET_TEMP_HIGH in kwargs:
-            desired_mid = band.midpoint + (float(kwargs[ATTR_TARGET_TEMP_HIGH]) - band.high)
+            high = self._parse_finite_temp(kwargs[ATTR_TARGET_TEMP_HIGH])
+            desired_mid = band.midpoint + (high - band.high)
         elif ATTR_TEMPERATURE in kwargs:
-            desired_mid = float(kwargs[ATTR_TEMPERATURE])
+            desired_mid = self._parse_finite_temp(kwargs[ATTR_TEMPERATURE])
         else:
             return
 

@@ -342,25 +342,34 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
             )
             for valve in by_role(snapshot.actuators, ActuatorRole.IRRIGATION_VALVE)
         )
+    standby_insp_allowed = ctx.manual_inspection_active and not ctx.leak_detected
+    standby_insp_leak_cancel = ctx.manual_inspection_active and ctx.leak_detected
     if ctx.light_actuators and (
-        ctx.manual_inspection_active or ctx.inspection_just_expired or ctx.inspection_dark_cancelled
+        standby_insp_allowed
+        or standby_insp_leak_cancel
+        or ctx.inspection_just_expired
+        or ctx.inspection_dark_cancelled
     ):
         standby_cmd_list.extend(
             ActuatorCommand(
                 actuator_id=light.actuator_id,
                 role=ActuatorRole.GROW_LIGHT,
-                turn_on=ctx.light_decision.turn_on if ctx.manual_inspection_active else False,
-                level_pct=ctx.light_decision.level_pct if ctx.manual_inspection_active else 0.0,
+                turn_on=ctx.light_decision.turn_on if standby_insp_allowed else False,
+                level_pct=ctx.light_decision.level_pct if standby_insp_allowed else 0.0,
                 priority=(
                     ctx.light_decision.priority
-                    if ctx.manual_inspection_active
+                    if standby_insp_allowed
+                    else PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+                    if standby_insp_leak_cancel
                     else PriorityTier.P1_CROP_AND_MOLD_GUARD
                     if ctx.inspection_dark_cancelled
                     else PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
                 ),
                 reason_key=(
                     ctx.light_decision.reason_key
-                    if ctx.manual_inspection_active
+                    if standby_insp_allowed
+                    else "emergency_leak_lockout"
+                    if standby_insp_leak_cancel
                     else "dark_period_light_leak_guard"
                     if ctx.inspection_dark_cancelled
                     else "inspection_light_expired"
@@ -370,7 +379,7 @@ def _evaluate_standby_tick(ctx: TickContext) -> TickResult:
         )
 
     standby_insp_on = (
-        ctx.manual_inspection_active and bool(ctx.light_actuators) and ctx.light_decision.turn_on
+        standby_insp_allowed and bool(ctx.light_actuators) and ctx.light_decision.turn_on
     )
     standby_live_light_on = (
         standby_insp_on

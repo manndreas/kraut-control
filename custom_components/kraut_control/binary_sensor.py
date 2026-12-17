@@ -12,7 +12,7 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntityDescription,
 )
 from homeassistant.config_entries import ConfigSubentry
-from homeassistant.const import EntityCategory
+from homeassistant.const import MATCH_ALL, EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -46,7 +46,7 @@ def _device_fault_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any
 class KrautControlBinarySensorDescription(BinarySensorEntityDescription):
     """Declarative binary sensor description."""
 
-    is_on_fn: Callable[[GrowboxCoordinatorData], bool]
+    is_on_fn: Callable[[GrowboxCoordinatorData], bool | None]
     capability_fn: Callable[[KrautControlCoordinator], bool] = lambda _c: True
     extra_attrs_fn: Callable[[KrautControlCoordinator], Mapping[str, Any]] | None = None
 
@@ -57,9 +57,10 @@ GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, .
         translation_key="condensation_risk",
         device_class=BinarySensorDeviceClass.PROBLEM,
         entity_category=EntityCategory.DIAGNOSTIC,
-        is_on_fn=lambda d: bool(
-            d.result.growbox_metrics is not None
-            and (
+        is_on_fn=lambda d: (
+            None
+            if d.result.growbox_metrics is None
+            else (
                 d.result.growbox_metrics.condensation_risk
                 or d.result.growbox_metrics.relative_humidity_pct
                 > d.snapshot.targets.effective_max_rh_pct
@@ -143,6 +144,7 @@ class KrautControlBinarySensor(KrautControlEntity, BinarySensorEntity):
     """Growbox diagnostic binary sensor."""
 
     entity_description: KrautControlBinarySensorDescription
+    _unrecorded_attributes = frozenset({MATCH_ALL})
 
     def __init__(
         self,
@@ -153,8 +155,8 @@ class KrautControlBinarySensor(KrautControlEntity, BinarySensorEntity):
         self.entity_description = description
 
     @property
-    def is_on(self) -> bool:
-        """Return True when the diagnostic condition is active."""
+    def is_on(self) -> bool | None:
+        """Return True when the diagnostic condition is active, or None if unknown."""
         return self.entity_description.is_on_fn(self.coordinator.data)
 
     @property
@@ -181,9 +183,14 @@ class KrautControlCuringBurpBinarySensor(KrautControlEntity, BinarySensorEntity)
         self._subentry_id = subentry.subentry_id
 
     @property
-    def is_on(self) -> bool:
-        """Return True when this jar requires burping to prevent mold."""
-        return self._subentry_id in self.coordinator.data.result.curing_burp_container_ids
+    def is_on(self) -> bool | None:
+        """Return True when this jar requires burping, or None when humidity is unavailable."""
+        for jar in self.coordinator.data.snapshot.curing_containers:
+            if jar.container_id == self._subentry_id:
+                if jar.humidity_pct is None:
+                    return None
+                return self._subentry_id in self.coordinator.data.result.curing_burp_container_ids
+        return None
 
 
 class KrautControlIrrigationLockoutBinarySensor(KrautControlEntity, BinarySensorEntity):
@@ -202,10 +209,12 @@ class KrautControlIrrigationLockoutBinarySensor(KrautControlEntity, BinarySensor
         self._subentry_id = subentry.subentry_id
 
     @property
-    def is_on(self) -> bool:
+    def is_on(self) -> bool | None:
         """Return True when any of the 5 flood/hardware safety interlocks latched."""
         rt = self.coordinator.data.irrigation_zones.get(self._subentry_id)
-        return bool(rt is not None and rt.result.state.locked_status is not None)
+        if rt is None:
+            return None
+        return rt.result.state.locked_status is not None
 
 
 class KrautControlIrrigationNutrientDriftBinarySensor(KrautControlEntity, BinarySensorEntity):
@@ -225,10 +234,15 @@ class KrautControlIrrigationNutrientDriftBinarySensor(KrautControlEntity, Binary
         self._subentry_id = subentry.subentry_id
 
     @property
-    def is_on(self) -> bool:
+    def is_on(self) -> bool | None:
         """Return True when reservoir EC, pH, or water temperature drifted out of bounds."""
         rt = self.coordinator.data.irrigation_zones.get(self._subentry_id)
-        return bool(rt is not None and rt.result.nutrient_drift_detected)
+        if rt is None:
+            return None
+        tel = rt.telemetry
+        if tel.ec_ms_cm is None and tel.ph is None and tel.water_temp_c is None:
+            return None
+        return rt.result.nutrient_drift_detected
 
 
 class KrautControlLungRoomMoldRiskBinarySensor(KrautControlEntity, BinarySensorEntity):
@@ -246,12 +260,12 @@ class KrautControlLungRoomMoldRiskBinarySensor(KrautControlEntity, BinarySensorE
         )
 
     @property
-    def is_on(self) -> bool:
+    def is_on(self) -> bool | None:
         """Return True when room RH breaches effective max_room_rh_pct or condensation risk."""
         d = self.coordinator.data
         m = d.result.lung_room_metrics
         if m is None:
-            return False
+            return None
         max_rh = (
             d.room_arbitration.effective_max_room_rh_pct
             if d.room_arbitration is not None

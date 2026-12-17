@@ -1789,6 +1789,33 @@
     },
     "snapshot_not_found": {
       "message": "No snapshot with path {file_path} was found for the targeted growbox."
+    },
+    "advisor_mode_irrigation_blocked": {
+      "message": "Manual watering refused in {growbox}: Advisor mode is strictly read-only and never switches irrigation pumps or valves. Switch to Autopilot or Standby first."
+    },
+    "irrigation_zone_not_found": {
+      "message": "Irrigation zone {zone} was not found in {growbox}."
+    },
+    "irrigation_zone_locked_blocked": {
+      "message": "Manual watering refused for {zone} in {growbox}: a safety lockout or active leak/empty-reservoir condition is blocking irrigation ({reason}). Resolve the cause and clear the lockout first."
+    },
+    "irrigation_lockout_condition_active": {
+      "message": "Cannot reset irrigation lockout for {zone} in {growbox}: the underlying leak or empty-reservoir sensor is still active. Clear the physical fault first."
+    },
+    "emergency_lockout_action_blocked": {
+      "message": "Action refused in {growbox}: a critical safety lockout ({reason}) is currently active."
+    },
+    "maintenance_pause_requires_autopilot": {
+      "message": "Maintenance pause refused in {growbox}: switch operating mode to Autopilot first."
+    },
+    "invalid_hvac_mode": {
+      "message": "Unsupported HVAC mode '{hvac_mode}' for {growbox}."
+    },
+    "invalid_temperature_range": {
+      "message": "Invalid temperature target for {growbox}: lower bound must not exceed upper bound and values must be finite."
+    },
+    "invalid_numeric_value": {
+      "message": "Numeric value for {entity} must be a finite number."
     }
   },
   "system_health": {

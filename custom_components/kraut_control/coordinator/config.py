@@ -101,6 +101,7 @@ from ..identifiers import config_entry_unique_id, strip_actuator_role_prefix
 from ..logbook import async_fire_activity_event, resolve_device_and_status_entity
 from ..store import StoredGrowboxState
 from ..telemetry import safe_enum as _safe_enum
+from ..telemetry import safe_float as _safe_float
 
 if TYPE_CHECKING:
     from . import KrautControlCoordinator
@@ -176,7 +177,9 @@ def profile_from_recipe_subentry(subentry: ConfigSubentry) -> PhaseProfile:
 
 
 def _lung_float(lung_sub: ConfigSubentry | None, key: str, default: float) -> float:
-    return float(lung_sub.data.get(key, default)) if lung_sub is not None else default
+    return (
+        _safe_float(lung_sub.data.get(key, default), default) if lung_sub is not None else default
+    )
 
 
 def _lung_bool(lung_sub: ConfigSubentry | None, key: str, default: bool = False) -> bool:
@@ -319,9 +322,9 @@ def build_effective_targets(
             data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED)
         ),
         propagation_dome_used=bool(opts.get(CONF_PROPAGATION_DOME_USED, False)),
-        day_temp_offset_c=float(opts.get(OPT_DAY_TEMP_OFFSET_C, 0.0)),
-        night_temp_offset_c=float(opts.get(OPT_NIGHT_TEMP_OFFSET_C, 0.0)),
-        vpd_offset_kpa=float(opts.get(OPT_VPD_OFFSET_KPA, 0.0)),
+        day_temp_offset_c=_safe_float(opts.get(OPT_DAY_TEMP_OFFSET_C, 0.0), 0.0),
+        night_temp_offset_c=_safe_float(opts.get(OPT_NIGHT_TEMP_OFFSET_C, 0.0), 0.0),
+        vpd_offset_kpa=_safe_float(opts.get(OPT_VPD_OFFSET_KPA, 0.0), 0.0),
     )
 
 

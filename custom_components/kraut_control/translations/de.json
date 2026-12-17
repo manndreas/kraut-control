@@ -1789,6 +1789,33 @@
     },
     "snapshot_not_found": {
       "message": "Es wurde kein Snapshot mit dem Pfad {file_path} für die gewählte Growbox gefunden."
+    },
+    "advisor_mode_irrigation_blocked": {
+      "message": "Manuelle Bewässerung in {growbox} abgelehnt: Der Berater-Modus (Advisor) arbeitet streng im Nur-Lesen-Betrieb und schaltet niemals Pumpen oder Ventile. Bitte zuerst auf Autopilot oder Standby wechseln."
+    },
+    "irrigation_zone_not_found": {
+      "message": "Die Bewässerungszone {zone} wurde in {growbox} nicht gefunden."
+    },
+    "irrigation_zone_locked_blocked": {
+      "message": "Manuelle Bewässerung für {zone} in {growbox} abgelehnt: Eine Sicherheits-Sperre oder ein aktives Leck-/Leertank-Signal blockiert die Bewässerung ({reason}). Ursache zuerst beheben und Sperre zurücksetzen."
+    },
+    "irrigation_lockout_condition_active": {
+      "message": "Bewässerungs-Sperre für {zone} in {growbox} kann nicht zurückgesetzt werden: Der zugehörige Leck- oder Leertank-Sensor ist noch aktiv. Physische Ursache zuerst beheben."
+    },
+    "emergency_lockout_action_blocked": {
+      "message": "Aktion in {growbox} abgelehnt: Eine kritische Sicherheits-Notabschaltung ({reason}) ist derzeit aktiv."
+    },
+    "maintenance_pause_requires_autopilot": {
+      "message": "Wartungspause in {growbox} abgelehnt: Betriebsmodus zuerst auf Autopilot stellen."
+    },
+    "invalid_hvac_mode": {
+      "message": "Nicht unterstützter HVAC-Modus '{hvac_mode}' für {growbox}."
+    },
+    "invalid_temperature_range": {
+      "message": "Ungültiger Temperatur-Zielwert für {growbox}: Untergrenze darf Obergrenze nicht überschreiten und Werte müssen endlich sein."
+    },
+    "invalid_numeric_value": {
+      "message": "Zahlenwert für {entity} muss eine endliche Zahl sein."
     }
   },
   "system_health": {

@@ -215,6 +215,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Home Assistant Entity Platforms, Safety Guards & Recorder Hygiene (`R6` Review):**
+  - Enforced strict user-action safety guards across coordinator buttons:
+    refused `Water Now` in read-only `Advisor` mode, unknown zones, latched
+    lockouts, or active leak/empty-reservoir signals with translated
+    `ServiceValidationError`s (`advisor_mode_irrigation_blocked`,
+    `irrigation_zone_not_found`, `irrigation_zone_locked_blocked`), refused
+    `reset_irrigation_lockout` while the underlying leak or empty-reservoir
+    sensor is still active (`irrigation_lockout_condition_active`), refused
+    `inspection_light` and `maintenance_pause` during active `P0` emergencies
+    (`emergency_lockout_action_blocked`, plus pure-engine Standby leak guard),
+    and refused `maintenance_pause` outside `Autopilot`
+    (`maintenance_pause_requires_autopilot`).
+  - Added `_unrecorded_attributes = frozenset({MATCH_ALL})` to
+    `KrautControlSensor`, `KrautControlRunCostSensor`,
+    `KrautControlProjectedRunCostSensor`, and `KrautControlBinarySensor` to
+    prevent Recorder database bloat from volatile live attributes (e.g.
+    `stability_score` penalties, `controller_status` diagnostics, and
+    `projected_run_electricity_cost` estimates) while preserving live UI/WS
+    attributes.
+  - Fixed Home Assistant Long-Term Statistics reset spikes by switching
+    `daily_light_integral` and `irrigation_daily_runtime` to
+    `SensorStateClass.TOTAL_INCREASING` and exposing `last_reset`
+    (`run_started_at`) on `run_energy` and `run_electricity_cost`.
+  - Gated `min_exhaust_speed`/`max_exhaust_speed` on variable-speed exhaust
+    fans (`has_variable_exhaust_fan`), hardened `fan_variable_speed_status`
+    against `supported_features: None` with cold-boot `entity_registry`
+    fallback, expanded orphan cleanup to `cleanup_orphaned_capability_entities`
+    across growbox, Lung-Room, and irrigation capabilities, and passed
+    `subentry_model="Coupled Lung Room"` in `KrautControlLungRoomNumber` and
+    `KrautControlLungRoomSwitch` so the Device Registry model is preserved.
+  - Made `maintenance_pause_ends_at`, `inspection_light_active`, DST-aware
+    `_next_light_transition_attributes`, and problem binary sensors honest
+    (clearing expired timers immediately and reporting `unknown` instead of
+    `off` when source sensors are offline), hardened `ClimateEntity`
+    (`==` HVAC-mode check, finite/ordered temperature validation, `P0` and
+    `pre_dark_purge` `HVACAction` mappings), and protected
+    `KrautControlLifetimeEnergySensor`, cost sensors, and number entities
+    against `None`/`NaN`/`inf`/corrupt stored values.
 - **Config/Options/Subentry Flows, Persistent Store & Migration Hardening (`R5` Review):**
   - Routed live `ConfigFlow` reconfigure state mutations through a new
     `_tick_lock`-serialized `KrautControlCoordinator.async_sync_reconfigured_state`

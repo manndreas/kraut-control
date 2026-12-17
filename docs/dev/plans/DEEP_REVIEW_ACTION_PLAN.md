@@ -103,7 +103,7 @@ Für den Slice entsteht eine kompakte, durchnummerierte Finding-Liste (`R<n>-01`
 | **R3** | 1 | Hardware-Adapter, Composite-Geräte, Manual Override & KWL-Dispatch | ~3.445 | Hoch | Erledigt | 9/9 umgesetzt (`R3-01`–`R3-09`; **Meilenstein 1 erreicht**) |
 | **R4** | 2 | Integration Lifecycle, Coordinator (6 Module), Telemetrie & Lung-Room Runtime | ~4.625 | Hoch | Erledigt | 9/9 umgesetzt (`R4-01`–`R4-09`; schließt `XB-01`, `XB-02` & `R4`-Teil von `XB-03`) |
 | **R5** | 2 | Config-/Options-/Subentry-Flows, `Store` & Migrationen | ~4.290 | Mittel | Erledigt | 9/9 umgesetzt (`R5-01`–`R5-09`) |
-| **R6** | 2 | HA Entity-Plattformen (7 Plattformen) & Recorder-Hygiene | ~2.500 | Mittel | Offen | — |
+| **R6** | 2 | HA Entity-Plattformen (7 Plattformen) & Recorder-Hygiene | ~2.500 | Mittel | Erledigt | 9/9 umgesetzt (`R6-01`–`R6-09`) |
 | **R7** | 2 | Services, Trigger/Conditions, Blueprints, Repairs, Logbook & Diagnostics | ~3.820 | Mittel | Offen | — |
 | **R8** | 3 | Run-Lifecycle, Grow-Journal, Kamera/Media & ZIP-Export (inkl. Security) | ~3.830 | Mittel–Hoch | Offen | — |
 | **R9** | 3 | AI Grow Check (`ai_advisor`), Setup-Advisor & Field-Guide-Backend | ~2.310 | Mittel | Offen | — |

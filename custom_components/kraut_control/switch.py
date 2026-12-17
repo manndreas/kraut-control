@@ -177,7 +177,12 @@ class KrautControlLungRoomSwitch(KrautControlEntity, SwitchEntity):
         description: KrautControlSwitchDescription,
         subentry: ConfigSubentry,
     ) -> None:
-        super().__init__(coordinator, description.key, subentry=subentry)
+        super().__init__(
+            coordinator,
+            description.key,
+            subentry=subentry,
+            subentry_model="Coupled Lung Room",
+        )
         self.entity_description = description
 
     @property
