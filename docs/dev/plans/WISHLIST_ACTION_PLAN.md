@@ -1,10 +1,10 @@
 # KrautControl Wishlist, UX-Audit & Aktionsplan
 
-> **Status:** Abgenommen — bereit zur Umsetzung (`P1`–`P8`)
-> **Basis:** Repo-Stand `v0.11.0` + Read-Only-Prüfung der produktiven Home-Assistant-Instanz (Dezember 2026)
-> **Perspektive:** Softwarearchitektur (Clean Code & DX), UX/UI-Design und Indoor-Grow-Praxis
+> **Status:** Abgenommen & architekturgeprüft — bereit zur Umsetzung (`P1a` / `P1b`–`P8`)
+> **Basis:** Repo-Stand `v0.11.0` + Read-Only-Prüfung der produktiven Home-Assistant-Instanz + Code-/Invarianten-Review (Dezember 2026)
+> **Perspektive:** Softwarearchitektur (Clean Code, `AGENTS.md`-Invarianten & DX), UX/UI-Design und Indoor-Grow-Praxis
 
-Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der Wishlist, ergänzt sie um **eigene Funde aus Code-Review, Screenshot-Analyse und Live-Instanz** sowie ein **unabhängiges UX-Audit**, und strukturiert alles in **abgegrenzte, risikoarme Umsetzungspakete (`P1`–`P8`)**.
+Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der Wishlist, ergänzt sie um **eigene Funde aus Code-Review, Screenshot-Analyse und Live-Instanz** sowie ein **unabhängiges UX- & Architektur-Audit**, und strukturiert alles in **abgegrenzte, risikoarme Umsetzungspakete (`P1a`, `P1b`, `P2`–`P5`, `P6a`, `P6b`, `P7`, `P8`)**.
 
 ---
 
@@ -26,7 +26,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | ID | Bereich | Thema | Aufwand | Risiko | Nutzen | Paket | Umgesetzt |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | **W-01** | Cockpit | 2. Zeile im Regler-Status wird abgeschnitten | `S` | `Niedrig` | `Hoch` | `P2` | Nein |
-| **W-02** | Cockpit / Engine | Falschmeldung „keine aktive Heizung / kein aktiver Befeuchter“ trotz aktivem Lung Room | `M` | `Mittel` | `Hoch` | `P1` | Nein |
+| **W-02** | Cockpit / Engine | Falschmeldung „keine aktive Heizung / kein aktiver Befeuchter“ trotz aktivem Lung Room | `M` | `Mittel` | `Hoch` | `P1b` | Nein |
 | **W-03** | Cockpit | Redundanter Growbox-Name vor „Cockpit“ | `XS` | `Niedrig` | `Mittel` | `P3` | Nein |
 | **W-04** | Luftstrom & Klima | Abluft und Umluft sauber gruppieren & Labels kürzen | `S` | `Niedrig` | `Mittel` | `P3` | Nein |
 | **W-05** | Blätterdach & VPD | Nutzen von Taupunkt vs. Taupunktabstand (Spread) | `XS` | `Niedrig` | `Mittel` | `P3` | Nein |
@@ -34,7 +34,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-07** | Beleuchtung / Guide | „Pre-Dark-Purge“ erklären, Tooltips + Glossar-Suche & Ausbau | `M` | `Niedrig` | `Hoch` | `P2` / `P7` | Nein |
 | **W-08** | Beleuchtung | Sonnenauf-/untergang als Farbverlauf im Balken | `XS` | `Niedrig` | `Mittel` | `P2` | Teilweise |
 | **W-09** | Beleuchtung | Zu kleine Fonts im 24h-Lichtzyklus-SVG & Chips | `S` | `Niedrig` | `Hoch` | `P2` | Nein |
-| **W-10** | Geregelte Geräte | Keine Auto-Aktualisierung (v. a. Wattzahl) ohne F5 | `S` | `Niedrig` | `Hoch` | `P1` | Nein |
+| **W-10** | Geregelte Geräte | Keine Auto-Aktualisierung (v. a. Wattzahl) ohne F5 | `S` | `Niedrig` | `Hoch` | `P1a` | Nein |
 | **W-11** | Geregelte Geräte | Pause-Button nur als Icon (ohne Text) | `XS` | `Niedrig` | `Mittel` | `P4` | Nein |
 | **W-12** | Geregelte Geräte | Geräte gleicher Funktion gruppieren (z. B. Umluft) | `M` | `Niedrig` | `Mittel` | `P4` | Nein |
 | **W-13** | Geregelte Geräte | An/Aus platzsparend über Icon-Farbe + animierten Dot | `S` | `Niedrig` | `Mittel` | `P4` | Nein |
@@ -45,17 +45,17 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-18** | Geregelte Geräte | Meltem zeigt nur Zuluft, nicht Abluft | `S` | `Niedrig` | `Hoch` | `P4` | Nein |
 | **W-19** | Geregelte Geräte / Global | Trennstriche statt verschachtelter Box-in-Box-Cards | `S` | `Niedrig` | `Hoch` | `P2` / `P4` | Nein |
 | **W-20** | Geregelte Geräte | Bestehende Haltezeit / Pause verlängern können | `S` | `Niedrig` | `Mittel` | `P4` | Nein |
-| **W-21** | Tagebuch & Timeline | Breiteres 2–3-Spalten-Layout (im Subview) | `M` | `Niedrig` | `Hoch` | `P3` / `P6` | Nein |
-| **W-22** | Tagebuch & Timeline | Notizen bearbeiten, löschen & rückwirkend für vergangene Tage anlegen | `M` | `Mittel` | `Hoch` | `P6` | Nein |
-| **W-23** | Tagebuch & Timeline | Direkter Button „Snapshot jetzt“ | `S` | `Niedrig` | `Hoch` | `P6` | Nein |
-| **W-24** | Tagebuch & Timeline | Fotos/Snapshots & Einträge wieder löschen können | `M` | `Mittel` | `Hoch` | `P6` | Nein |
-| **W-25** | Tagebuch & Timeline | Download als ZIP inkl. Fotos & Timelapse-GIF | `M` | `Mittel` | `Hoch` | `P6` | Nein |
-| **W-26** | Tagebuch / Snapshots | Bug: 3. Bild um 0:00 Uhr bei 2 Bilder/Tag & Nacht-Lichtplan | `S` | `Mittel` | `Hoch` | `P1` | Nein |
-| **W-27** | Tagebuch & Timeline | Grafische Grow-Timeline mit Phasen- & Event-Markern | `M` | `Niedrig` | `Hoch` | `P6` | Nein |
-| **W-28** | Tagebuch / Export | CSV-Export komplett entfernen (UI + Service; MD, JSON & ZIP reichen) | `S` | `Niedrig` | `Mittel` | `P6` | Nein |
-| **W-29** | Tagebuch / Runs | Grow-Metadaten (Name, Genetik, Sorte/Breeder, Substrat, Trockenertrag `g` / `g/kWh`) | `M` | `Mittel` | `Hoch` | `P6` | Nein |
-| **W-30** | Tagebuch & Timeline | Kalender-/Datums-Timeline mit Tagesansicht | `M` | `Niedrig` | `Mittel` | `P6` | Nein |
-| **W-31** | Tagebuch / Kamera | 4×/Tag Snapshots + Speicheranalyse (kein Stündlich nötig) | `S` | `Niedrig` | `Mittel` | `P6` | Nein |
+| **W-21** | Tagebuch & Timeline | Breiteres 2–3-Spalten-Layout (im Subview) | `M` | `Niedrig` | `Hoch` | `P3` / `P6b` | Nein |
+| **W-22** | Tagebuch & Timeline | Notizen bearbeiten, löschen & rückwirkend für vergangene Tage anlegen | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Nein |
+| **W-23** | Tagebuch & Timeline | Direkter Button „Snapshot jetzt“ | `S` | `Niedrig` | `Hoch` | `P6b` | Nein |
+| **W-24** | Tagebuch & Timeline | Fotos/Snapshots & Einträge wieder löschen können | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Nein |
+| **W-25** | Tagebuch & Timeline | Download als ZIP inkl. Fotos & Timelapse-GIF | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Nein |
+| **W-26** | Tagebuch / Snapshots | Bug: 3. Bild um 0:00 Uhr bei 2 Bilder/Tag & Nacht-Lichtplan | `S` | `Mittel` | `Hoch` | `P1a` | Nein |
+| **W-27** | Tagebuch & Timeline | Grafische Grow-Timeline mit Phasen- & Event-Markern | `M` | `Niedrig` | `Hoch` | `P6b` | Nein |
+| **W-28** | Tagebuch / Export | CSV-Export komplett entfernen (UI + Service + Options-Migration; MD, JSON & ZIP reichen) | `S` | `Niedrig` | `Mittel` | `P6a` | Nein |
+| **W-29** | Tagebuch / Runs | Grow-Metadaten (Name, Genetik, Sorte/Breeder, Substrat, Trockenertrag `g` / `g/kWh`) | `M` | `Mittel` | `Hoch` | `P6a` / `P6b` | Nein |
+| **W-30** | Tagebuch & Timeline | Kalender-/Datums-Timeline mit Tagesansicht | `M` | `Niedrig` | `Mittel` | `P6b` | Nein |
+| **W-31** | Tagebuch / Kamera | 4×/Tag Snapshots + Speicheranalyse (kein Stündlich nötig) | `S` | `Niedrig` | `Mittel` | `P6a` | Nein |
 | **W-32** | Durchgang & Energie | Separate Energie-Kachel / Strukturierung | `S` | `Niedrig` | `Mittel` | `P3` | Nein |
 | **W-33** | Durchgang & Energie | Stromkosten-Hochrechnung für den gesamten Grow | `S` | `Niedrig` | `Mittel` | `P3` | Nein |
 | **W-34** | Kraut-Guide | Schriftgrößen überall prüfen und anheben | `S` | `Niedrig` | `Hoch` | `P2` / `P7` | Nein |
@@ -68,26 +68,26 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-41** | Kraut-Guide | „Grow-Bericht herunterladen“ aus „Mein Setup“ entfernen | `XS` | `Niedrig` | `Mittel` | `P7` | Nein |
 | **W-42** | Kraut-Guide | Kapitelübersicht einspaltig (1 breite Karte pro Zeile) | `XS` | `Niedrig` | `Mittel` | `P7` | Nein |
 | **W-43** | Kraut-Guide | Glossar einspaltig, alphabetisch sortiert & Suche normalisiert | `S` | `Niedrig` | `Hoch` | `P7` | Nein |
-| **W-44** | AI Grow Check | Fehler `[object Object]` + Live-Ursache `max output tokens reached` | `S` | `Niedrig` | `Hoch` | `P1` | Nein (markiert `[x]` in Wishlist, Code-Fix noch offen) |
+| **W-44** | AI Grow Check | Fehler `[object Object]` + Live-Ursache `max output tokens reached` | `S` | `Niedrig` | `Hoch` | `P1a` | Nein (markiert `[x]` in Wishlist, Code-Fix noch offen) |
 | **W-45** | Alle Dashboards | Unabhängiges UX-Audit aller Dashboards & Karten | `—` | `—` | `Hoch` | `P2`–`P7` | Analysiert (s. Abschnitt 3) |
 | **W-46** | Alle Dashboards | Systemweites Typografie-Audit & Mindest-Schriftgrößen | `S` | `Niedrig` | `Hoch` | `P2` | Nein |
 | **W-47** | Alle Dashboards | `<select>`-Boxen einheitlich und ausreichend hoch stylen | `S` | `Niedrig` | `Hoch` | `P2` | Nein |
 | **W-48** | Alle Dashboards | Doppelte Informationen systemweit eliminieren | `M` | `Niedrig` | `Hoch` | `P3` | Nein |
-| **W-49** | Alle Dashboards | „Grow-Bericht herunterladen“ zentral ins Tagebuch verlagern | `S` | `Niedrig` | `Mittel` | `P3` / `P6` | Nein |
+| **W-49** | Alle Dashboards | „Grow-Bericht herunterladen“ zentral ins Tagebuch verlagern | `S` | `Niedrig` | `Mittel` | `P3` / `P6b` | Nein |
 | **W-50** | Alle Dashboards | „Heruntergeladen“-Meldung als Snackbar/Toast statt inline | `S` | `Niedrig` | `Mittel` | `P2` | Nein |
 | **W-51** | Alle Dashboards | Overcrowded Dashboards per Subviews pro Zelt lösen | `M` | `Niedrig` | `Hoch` | `P3` | Nein |
-| **W-52** | Funktional / Hardware | AC Infinity Umluftventilatoren: `ON`-Modus, Live-Bindung & Cloud-Timeouts | `M` | `Mittel` | `Hoch` | `P1` | Nein |
-| **W-53** | Funktional / Konsole | Browser-Konsole: `probe` (restricted port) & `401` bei Snapshot-JPEGs | `S` | `Niedrig` | `Hoch` | `P1` | Nein |
-| **W-54** | Funktional / Auth | HA-Benachrichtigung „Login attempt failed“ (23× im Live-Log) | `S` | `Mittel` | `Hoch` | `P1` | Nein |
-| **W-55** | Generelles | Strukturierte UX- & Review-/Bugfix-Passes als fester Prozess | `—` | `—` | `Hoch` | `P1`–`P8` | Definiert |
+| **W-52** | Funktional / Hardware | AC Infinity Umluftventilatoren: `ON`-Modus, Live-Bindung & Cloud-Timeouts | `M` | `Mittel` | `Hoch` | `P1b` | Nein |
+| **W-53** | Funktional / Konsole | Browser-Konsole: `probe` (restricted port) & `401` bei Snapshot-JPEGs | `S` | `Niedrig` | `Hoch` | `P1a` | Nein |
+| **W-54** | Funktional / Auth | HA-Benachrichtigung „Login attempt failed“ (23× im Live-Log) | `S` | `Mittel` | `Hoch` | `P1a` | Nein |
+| **W-55** | Generelles | Strukturierte UX- & Review-/Bugfix-Passes als fester Prozess | `—` | `—` | `Hoch` | `P1a`–`P8` | Definiert |
 | **W-56** | Generelles / KWL | Meltem KWL: WRG/Enthalpie-Physik + opt-in Geruchsschutz-Unterdruck | `L` | `Mittel` | `Hoch` | `P8` | Nein |
-| **W-57** | Generelles / Genetik | Autoflower vs. Photoperiodisch sichtbar & pro Run wählbar machen | `S` | `Niedrig` | `Hoch` | `P6` | Nein |
+| **W-57** | Generelles / Genetik | Autoflower vs. Photoperiodisch sichtbar & pro Run wählbar machen | `S` | `Niedrig` | `Hoch` | `P6a` / `P6b` | Nein |
 | **W-58** | Generelles / Tooling | Screenshot-Suite auf alle Features erweitern + TinyPNG-ähnliche lokale Kompression | `M` | `Niedrig` | `Mittel` | `P8` | Nein |
 | **W-59** | Generelles / Docs | README auf 4–5 Hero-Screenshots verschlanken | `XS` | `Niedrig` | `Mittel` | `P8` | Nein |
 | **W-60** | Generelles / UX | Direkte Geräte-Regler im Autopilot & Rolle von `climate.growbox_climate` | `S` | `Niedrig` | `Hoch` | `P3` | Nein |
-| **B-01** | Bonus-Fund (Kritisch!) | `climate.andi_room_thermostat` (nur `heat`) wird als `COOLER` (❄️ Kühlung) geführt und meldet `is_on=False` beim Heizen | `S` | `Mittel` | `Hoch` | `P1` | Nein |
-| **B-02** | Bonus-Fund (DX) | `adapters/base.py` loggt `TimeoutError` als leeren String (`…: `) | `XS` | `Niedrig` | `Mittel` | `P1` | Nein |
-| **B-03** | Bonus-Fund (Live-Hygiene) | Verwaiste Entity `switch.*_pflege_dimmlicht` (`unavailable`) bei nicht-dimmbarer Lampe | `XS` | `Niedrig` | `Niedrig` | `P1` | Nein |
+| **B-01** | Bonus-Fund (Kritisch!) | `climate.andi_room_thermostat` (nur `heat`) wird als `COOLER` (❄️ Kühlung) geführt, meldet `is_on=False` & riskiert `30 °C` Setback | `S` | `Mittel` | `Hoch` | `P1b` | Nein |
+| **B-02** | Bonus-Fund (DX) | `adapters/base.py` loggt `TimeoutError` als leeren String (`…: `) | `XS` | `Niedrig` | `Mittel` | `P1a` | Nein |
+| **B-03** | Bonus-Fund (Cold-Boot-Bug) | `has_dimmable_grow_light()` legt `switch.*_pflege_dimmlicht` & Dimm-Entities beim Kaltstart fälschlich neu an | `S` | `Niedrig` | `Mittel` | `P1b` | Nein |
 
 ---
 
@@ -108,11 +108,11 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
   - In `engine/controller.py` (Z. 1336–1366) prüft `_resolve_headline_status()` ausschließlich **Zelt-interne Aktoren** (`snapshot.actuators`). Die Engine weiß beim Berechnen des Zelt-Status überhaupt nicht, ob der gekoppelte Lung Room eine Heizung, Kühlung, einen Befeuchter oder Entfeuchter besitzt und gerade aktiv gegensteuert!
   - Dasselbe passiert auf deinem Screenshot #1 auch für die Luftfeuchte: `Außerhalb Zielband · zu trocken (kein aktiver B…)`, während Screenshot #4 gleichzeitig `Steckdose Luftbefeuchter · Andis Zimmer · An · Lung-Room-Befeuchtung` zeigt!
   - **Zusätzliche Auswirkung:** Auch `unmet_flags` (Z. 1375–1384) zählt `need_heating and not actual_heater_on` bzw. `need_humidifying and not actual_hum_on` hoch, obwohl der Lung Room bereits aktiv hilft — das verfälscht perspektivisch die Empfehlungen im Hardware-Advisor („Mein Setup“)!
-- **Lösung:**
-  1. Dem `TickSnapshot` (oder dem Status-Resolver im Coordinator nach der Lung-Room-Arbitrierung) die verfügbaren/aktiven Lung-Room-Fähigkeiten mitgeben (`lung_room_heating_active`, `lung_room_humidifying_active`, `lung_room_dehumidifying_active`, `lung_room_cooling_active`).
-  2. Ist das Zelt z. B. zu kalt und der Lung Room heizt aktiv auf Anforderung dieses Zelts, wechselt der Status ehrlich auf `HEATING` mit Grund `lung_room_heating_assist` („Heizen über Lung Room“) statt `OUT_OF_RANGE` („keine aktive Heizung“). Analog für `HUMIDIFYING` („Befeuchten über Lung Room“), `DEHUMIDIFYING` und `COOLING_ACTIVE`.
-  3. Erst wenn **weder** Zelt-Aktor **noch** Lung-Room-Aktor aktiv eingreifen können (z. B. Raum-Komfortgrenze erreicht oder kein Gerät vorhanden), wird `OUT_OF_RANGE` gemeldet — und dann mit der ehrlichen Begründung (z. B. „Raum-Temperaturlimit 26 °C erreicht“ vs. „keine Heizung konfiguriert“).
-- **Aufwand:** `M` · **Risiko:** `Mittel` (Engine + Coordinator + Tests + i18n) · **Nutzen:** `Hoch` · **Paket:** `P1` · **Umgesetzt:** Nein
+- **Lösung (deterministisch & konform zu Pure-Engine-Invariante #2):**
+  1. **Reihenfolge in `coordinator.py` begradigen:** Aktuell läuft `evaluate_tick()` in Z. 1394, speichert `unmet_demand` bereits in Z. 1422 / 1472 und ruft `_domain_arbiter.async_update_demand()` erst danach in Z. 1497 auf. Künftig wird die Lung-Room-Arbitrierung **vor** der finalen Counter-Persistierung ausgewertet und das Ergebnis über eine reine Engine-Funktion `reconcile_lung_room_assist(...)` in `engine/` zurückgeführt (kein 1-Tick-Lag und keine falsche Anzeige bei Multi-Tent-Konflikten!).
+  2. Ist das Zelt z. B. zu kalt und der Arbiter steuert die Lung-Room-Heizung aktiv (und nicht pausiert/gehalten) zugunsten dieses Zelts an, wechselt der Status ehrlich auf `HEATING` mit Grund `lung_room_heating_assist` („Heizen über Lung Room“) statt `OUT_OF_RANGE` („keine aktive Heizung“) — und `unmet_demand` wird für diesen Tick **nicht** fälschlich inkrementiert. Analog für `HUMIDIFYING` („Befeuchten über Lung Room“), `DEHUMIDIFYING` und `COOLING_ACTIVE`.
+  3. Erst wenn **weder** Zelt-Aktor **noch** Lung-Room-Aktor aktiv helfen können, wird `OUT_OF_RANGE` gemeldet — mit differenzierter, ehrlicher Ursache (z. B. „Raum-Temperaturlimit erreicht“, „Raumgerät pausiert“, „Lung Room durch Schimmelschutz belegt“ vs. „keine Heizung konfiguriert“; bilingual in `locale/{de,en}.json` & `strings.json`/`translations/{de,en}.json`).
+- **Aufwand:** `M` · **Risiko:** `Mittel` (Engine + Coordinator + Arbiter-Reihenfolge + Tests + i18n) · **Nutzen:** `Hoch` · **Paket:** `P1b` · **Umgesetzt:** Nein
 
 #### W-03 — Vor dem „Cockpit“-Titel steht redundant der Growbox-Name
 
@@ -146,7 +146,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
   - Ein isolierter **Taupunkt** (`14,6 °C`) oben rechts in der Heading-Badge zwingt den Nutzer zum Kopfrechnen (`26,4 °C − 1,5 °C − 14,6 °C = 10,3 °C Abstand`). Im täglichen Blick aufs Cockpit liefert der Rohwert kaum sofortige Handlungsrelevanz — besonders nicht in Sämlings-/Vegiphase.
   - **Deutlich nützlicher** für Grower ist der **Taupunktabstand (Dew-Point Spread `ΔT = T_Blatt − T_Taupunkt`)** — und zwar kontextsensitiv:
     - Ab `≥ 3,5 °C` (oder in Sämling/Vegi) ist alles entspannt; im Badge reicht der Wert oder er wird erst als Hinweis/Warnung prominent, wenn der Abstand unter `4,0 °C` fällt (bzw. in **Blüte / Spätblüte / Trocknung**, wo *Botrytis* real droht).
-  - **Entscheidung:** Den rohen Taupunkt-Badge aus der Überschrift durch den **kontextsensitiven Taupunktabstand (`ΔT … °C`)** ersetzen — in Sämling/Vegi ruhig ausgeblendet (solange `ΔT ≥ 4,0 °C`), und automatisch sichtbar ab **Blüte / Spätblüte / Trocknung** sowie sofort als Warnung, sobald `ΔT < 4,0 °C` fällt. Der Roh-Taupunkt bleibt als Sensor für Details/Tooltips erhalten.
+  - **Entscheidung:** Den rohen Taupunkt-Badge aus der Überschrift durch den **kontextsensitiven Taupunktabstand (`ΔT … °C`)** ersetzen — die Warnschwelle berechnet sich dynamisch relativ zu `effective_targets.min_dew_point_spread_c` (z. B. `min_dew_point_spread_c + 1,0 °C`, Default `4,0 °C`, damit auch Custom Phase Recipes respektiert werden!): in Sämling/Vegi ruhig ausgeblendet (solange oberhalb der Schwelle), und automatisch sichtbar ab **Blüte / Spätblüte / Trocknung** sowie sofort als Warnung unterhalb der Schwelle. Der Roh-Taupunkt bleibt als Sensor für Details/Tooltips erhalten.
 - **Aufwand:** `XS` · **Risiko:** `Niedrig` · **Nutzen:** `Mittel` · **Paket:** `P3` · **Umgesetzt:** Nein
 
 #### W-06 — Echte Graphen für Temperatur, Luftfeuchte und VPD mit eingezeichnetem Idealbereich
@@ -159,10 +159,11 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
     - **Entschiedenes Layout (1 kompakte Card mit Metrik-Tabs):** Eine einzige aufgeräumte Card mit **3 Tab-Pills inkl. Live-Werten** (`Blatt-VPD 1,25 kPa` | `Temp 25,4 °C` | `rF 54 %`) + Zeitraum-Pills (`6h` / `24h` / `7d`). So sind alle 3 Live-Werte immer auf einen Blick sichtbar, während der aktive Graph maximale Höhe & Klarheit ohne Scrollen erhält!
     - **Grünes Idealbereich-Band** (bei Temperatur sogar getrennt nach **Tag-Band** und **Nacht-Band** passend zum Lichtzyklus!).
     - **Dezente Dunkelphasen-Schattierung** im Hintergrund, sodass man sofort sieht, ob ein rF-Spike exakt beim Licht-Aus entsteht!
-    - **Rote gestrichelte Linie** für die Schimmel-/AKF-Obergrenze (bei rF) bzw. Taupunkt-Schwelle.
+    - **Rote gestrichelte Linie** für die Schimmel-/AKF-Obergrenze (bei rF) bzw. Taupunkt-Schwelle sowie klare Legenden-Kennzeichnung („Aktuelles Zielband“ über `24h`/`7d`).
     - **Interaktiver Hover-/Touch-Crosshair** mit exaktem Zeitstempel & Wert.
+    - **Technische Guardrails:** Unterstützt sowohl das komprimierte HA-History-Format (`s` / `lu` bei `minimal_response: true`) als auch unkomprimierte Payloads, nutzt Downsampling (z. B. Bucket-Min/Max oder LTTB für flüssiges Mobile-SVG bei 2.880 Punkten/24h) und degradiert sauber mit freundlichem Leerzustand, falls die optionale `recorder`-Integration deaktiviert oder frisch gestartet ist.
     - Passt optimal in den 1-Screen-Haupttab (und optional breit auf Custom Dashboards)!
-- **Aufwand:** `L` · **Risiko:** `Mittel` (HA Recorder/History WS Edge-Cases bei frischen Installationen abfangen) · **Nutzen:** `Hoch` · **Paket:** `P5` · **Umgesetzt:** Nein
+- **Aufwand:** `L` · **Risiko:** `Mittel` (HA Recorder/History WS Edge-Cases & Downsampling abfangen) · **Nutzen:** `Hoch` · **Paket:** `P5` · **Umgesetzt:** Nein
 
 ---
 
@@ -178,8 +179,8 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
   - Der Begriff **ist** im Glossar (`locale/field_guide/de.json`), dort aber geschrieben als **`Pre-Dark Purge`** (mit Leerzeichen), während die Beleuchtungs-Card (`locale/de.json` Z. 261) **`Pre-Dark-Purge`** (mit Bindestrich) anzeigt! Die einfache `.includes(q)`-Suche findet deshalb 0 Treffer!
 - **Lösung:**
   1. **Schreibweise vereinheitlichen** (`Pre-Dark Purge` überall) + **Glossar-Suche normalisieren** (Bindestriche/Leerzeichen/Umlaute tolerant matchen).
-  2. **Systemweites leichtgewichtiges Tooltip-Konzept** (Hover auf Desktop + Tap/Info-Icon `?` auf Touch-Geräten, barrierefrei via `aria-describedby`) für Fachbegriffe in allen Custom Cards: `Pre-Dark Purge`, `P0`–`P4`, `Blatt-VPD`, `DLI`, `Haltezeit`, `Nachtruhe`, `Ist → Soll`, `T0`–`T4`, `Stabilitätswert`.
-  3. **Glossar deutlich ausbauen** (von 54 auf ~75–85 Einträge): fehlende KrautControl- & Grow-Begriffe ergänzen (z. B. *Sonnenauf-/untergangs-Rampe*, *Manual Hold / Haltezeit*, *P0–P4 Prioritätsstufen*, *Enthalpiewärmetauscher / ERV*, *WRG*, *Runoff EC/pH*, *VWC / Dryback*, *Case Hardening*, *Burpen*, *Autopilot / Advisor / Standby*, *Lichtstress / Foxtailing*, *Hysterese*, *PI-Regler*).
+  2. **Systemweites leichtgewichtiges Tooltip-Konzept** (Hover/Focus auf Desktop + Tap/Info-Icon `?` mit `Escape`-/Outside-Tap-Schließen auf Touch-Geräten, barrierefrei via Shadow-DOM-lokalem `aria-describedby`) für Fachbegriffe in allen Custom Cards: `Pre-Dark Purge`, `P0`–`P4`, `Blatt-VPD`, `DLI`, `Haltezeit`, `Nachtruhe`, `Ist → Soll`, `T0`–`T4`, `Stabilitätswert`.
+  3. **Glossar deutlich ausbauen** (von 54 auf ~75–85 Einträge, **strukturell 1:1 synchron in `locale/field_guide/{de,en}.json`** und strikt unter Wahrung der *„Kraut“*-Terminologie nach `AGENTS.md`-Invariante #6): fehlende KrautControl- & Grow-Begriffe ergänzen (z. B. *Sonnenauf-/untergangs-Rampe*, *Manual Hold / Haltezeit*, *P0–P4 Prioritätsstufen*, *Enthalpiewärmetauscher / ERV*, *WRG*, *Runoff EC/pH*, *VWC / Dryback*, *Case Hardening*, *Burpen*, *Autopilot / Advisor / Standby*, *Lichtstress / Foxtailing*, *Hysterese*, *PI-Regler*).
 - **Aufwand:** `M` · **Risiko:** `Niedrig` · **Nutzen:** `Hoch` · **Paket:** `P2` (Tooltips + Schreibweise) & `P7` (Glossar-Ausbau) · **Umgesetzt:** Nein
 
 #### W-08 — Stellt der Balken die Übergangsphase (Sonnenauf-/untergang) als Farbverlauf dar?
@@ -217,7 +218,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 - **Lösung:**
   1. Backend `widgets.py` liefert pro Gerät optional `power_sensor_entity_id` sowie einen kompakten `tick_signature`-Wert (bzw. `last_updated` des Status-Sensors / `canopy_temperature`) mit.
   2. `_computeWatchKey()` beobachtet zusätzlich alle `power_sensor_entity_id`-States (gerundet auf 0,5 W oder mit leichtem Debounce von ~2–3 s, damit kein WS-Spam entsteht) **und** die `last_updated`-Timestamp des Status-Sensors (oder einen 30s-Refresh im bestehenden Timer), sodass Live-Wattzahlen, Ist/Soll und Gründe jederzeit ohne F5 aktuell bleiben!
-- **Aufwand:** `S` · **Risiko:** `Niedrig` · **Nutzen:** `Hoch` · **Paket:** `P1` · **Umgesetzt:** Nein
+- **Aufwand:** `S` · **Risiko:** `Niedrig` · **Nutzen:** `Hoch` · **Paket:** `P1a` · **Umgesetzt:** Nein
 
 #### W-11 — Pause-Button ohne Text (nur Pause-Icon)
 
@@ -269,7 +270,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 #### W-16 — Button „Alle Pausen aufheben“ neben „X pausiert“
 
 - **Bewertung:** Sehr sinnvoll! Wenn mehrere Geräte manuell pausiert oder gehalten sind, muss man sonst jedes einzeln anklicken.
-- **Lösung:** Sobald `excluded_count + manual_hold_count > 0`, erscheint direkt neben dem Summary-Badge ein kompakter Button **`Alle fortsetzen`** (ruft `button.press` auf `resume_autopilot` oder iteriert sauber über die pausierten Geräte dieses Scopes — wichtig: wenn `scope: "tent"`, nur Zelt-Pausen aufheben, nicht versehentlich Lung-Room-Pausen!).
+- **Lösung:** Sobald `excluded_count + manual_hold_count > 0`, erscheint direkt neben dem Summary-Badge ein kompakter Button **`Alle fortsetzen`**. **Wichtig (Scope-Isolation):** Er ruft **nicht** `button.press` auf `resume_autopilot` auf (da `async_resume_autopilot()` auch Zelt-Wartungspausen, Pflege-Dimmlicht und Lung-Room-Pausen über Geschwister-Zelte hinweg löscht!), sondern gibt gezielt per `kraut_control.set_actuator_exclusion(excluded=False)` ausschließlich die pausierten/gehaltenen `actuator_id`s des aktuellen Card-Scopes (`tent` vs. `lung_room`) frei (`clear_exclusion` + `clear_hold` greifen dabei sowohl im Zelt als auch im Lung Room sauber).
 - **Aufwand:** `S` · **Risiko:** `Niedrig` · **Nutzen:** `Mittel` · **Paket:** `P4` · **Umgesetzt:** Nein
 
 #### W-17 — Brauchen wir einen „Alles pausieren“-Button?
@@ -285,7 +286,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
   - In `lung_room.py` (Z. 261–273) bündelt `RoomVentilationAdapter` sowohl `primary_entity_id` (`fan.andi_room_ventilation_supply`, „Lüftung Zuluft“) als auch `extract_fan_entity_id` (`fan.andi_room_ventilation_extract`, „Lüftung Abluft“) in **einem einzigen Adapter** mit `actuator_id = primary_entity_id`.
   - `widgets.py` (Z. 450–451) zeigt deshalb nur eine Zeile mit dem Namen der ersten Entity („Lüftung Zuluft“). Das erweckt den falschen Eindruck, die Abluft werde nicht geregelt — tatsächlich steuert `RoomVentilationAdapter` beide synchron!
 - **Entschiedene Lösung:**
-  - In `widgets.py` & `actuators-card.ts` wird `RoomVentilationAdapter` mit gesetztem `extract_entity_id` als **1 kompakte Verbund-Zeile** dargestellt: z. B. `Raumlüftung (Zu-/Abluft)` mit beiden Werten **`Zu 20 % · Ab 20 %`** (bzw. bei aktivem Geruchsschutz-Unterdruck aus `P8` **`Zu 20 % · Ab 30 %`**) und einem gemeinsamen Pause-Icon für das Gesamtgerät. Das spart Platz und bleibt in `P4` und `P8` konsistent.
+  - In `widgets.py` & `actuators-card.ts` wird `RoomVentilationAdapter` mit gesetztem `extract_entity_id` als **1 kompakte Verbund-Zeile** dargestellt: z. B. `Raumlüftung (Zu-/Abluft)` mit beiden Werten **`Zu 20 % · Ab 20 %`** (bzw. bei aktivem Geruchsschutz-Unterdruck aus `P8` **`Zu 20 % · Ab 30 %`**) und einem gemeinsamen Pause-Icon für das Gesamtgerät. Das WS-Payload-Schema in `widgets.py` liefert bereits in `P4` getrennte Felder (`supply_level_pct` / `extract_level_pct` sowie `target_supply_pct` / `target_extract_pct`), sodass `P8` ohne erneuten Frontend-Umbau andockt.
 - **Aufwand:** `S` · **Risiko:** `Niedrig` · **Nutzen:** `Hoch` · **Paket:** `P4` · **Umgesetzt:** Nein
 
 #### W-19 — Trennstriche statt Box-in-Box-Cards (auch im Tagebuch/Timeline etc.)
@@ -312,52 +313,54 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 
 - **Bewertung:** Im aktuellen 3-Spalten-Haupttab quetscht sich das Tagebuch in eine ~350 px schmale Spalte: Kategorie-Pills brechen auf 3 Zeilen um, Fotostreifen zeigt kaum 2,5 Bilder, Text-Notizen wirken gedrängt.
 - **Lösung:** Im neuen Subview **„Tagebuch & Verlauf“** (siehe W-51) bekommt die Journal-Card **`column_span: 2`** (Desktop ~800–1100 px Breite!). Dadurch können wir ein sauberes 2-Spalten-Innenlayout (oder breiten Fotostreifen + Timeline + aufklappbaren Composer) nutzen.
-- **Aufwand:** `M` · **Risiko:** `Niedrig` · **Nutzen:** `Hoch` · **Paket:** `P3` / `P6` · **Umgesetzt:** Nein
+- **Aufwand:** `M` · **Risiko:** `Niedrig` · **Nutzen:** `Hoch` · **Paket:** `P3` / `P6b` · **Umgesetzt:** Nein
 
 #### W-22 — Grow-Notizen erstellen, bearbeiten, löschen & rückwirkend für vergangene Tage anlegen
 
 - **Befund:** Aktuell gibt es nur `kraut_control.add_journal_entry` (append-only, immer mit `now_utc`). Es gibt kein Bearbeiten, kein Löschen und keinen wählbaren Zeitstempel.
 - **Lösung:**
-  1. **Backend-Services & Store:**
-     - `add_journal_entry` um optionales `timestamp` (ISO/Datum+Uhrzeit, validiert innerhalb `[run_started_at, now]`, inkl. automatischer Berechnung von `run_day`, `phase` aus `phase_history` und optionalem Klimakontext aus HA-Recorder-History für diesen Zeitpunkt!) und optionales `run_id` (auch nachträglich in archivierten Runs) erweitern.
-     - Neue Services `update_journal_entry` (`entry_id`, `text`, `category`, `timestamp`, `snapshot_path`) und `delete_journal_entry` (`entry_id`, optional `run_id`).
-     - Einträge in `current_run_journal` sauber chronologisch sortiert halten.
-  2. **Frontend (`journal-card.ts`):**
+  1. **Backend-Services & Store (`P6a`):**
+     - `add_journal_entry` um optionales `timestamp` und optionales `run_id` (auch nachträglich in archivierten Runs!) erweitern:
+       - **Zeitstempel-Validierung:** Beim aktiven Run gegen `[run_started_at, now_utc]`, bei archivierten Runs gegen `[run.started_at, run.drying_finished_at or run.finished_at]`, inkl. automatischer Berechnung von `run_day` und `phase` aus `phase_history`.
+       - **Klimakontext-Backfill aus HA-Recorder:** Über `recorder.get_instance(hass).async_add_executor_job(...)` abfragen; da HA Roh-States standardmäßig nach 10 Tagen (`purge_keep_days`) löscht, für ältere Rückdatierungen automatisch auf die unbegrenzt gespeicherte Langzeitstatistik (`statistics_during_period`) zurückfallen (und bei deaktiviertem `recorder` sauber `None` liefern).
+     - Neue Services `update_journal_entry` (`entry_id`, `text`, `category`, `timestamp`, `snapshot_path`, optional `run_id`) und `delete_journal_entry` (`entry_id`, optional `run_id`).
+     - Einträge chronologisch sortiert halten; bei Mutationen des jüngsten archivierten Runs **zwingend `run_history[i]` und `last_run_summary` synchron via `dataclasses.replace(...)` aktualisieren**!
+  2. **Frontend (`journal-card.ts`, `P6b`):**
      - **Eingeklappter Composer (`+ Neuer Eintrag`)** — spart im Normalzustand ~260 px Höhe!
      - Im Composer optionales Feld **Datum/Uhrzeit** (Default: „Jetzt“, per Klick änderbar für Rückdatierung).
      - An jeder Notiz dezente Icon-Aktionen `✎` (Inline-Edit) und `🗑` (mit Bestätigung).
-- **Aufwand:** `M` · **Risiko:** `Mittel` (Store-Mutationen + Recorder-Lookup für Rückdatierung) · **Nutzen:** `Hoch` · **Paket:** `P6` · **Umgesetzt:** Nein
+- **Aufwand:** `M` · **Risiko:** `Mittel` (Store-Mutationen + Recorder-Fallback für > 10 Tage) · **Nutzen:** `Hoch` · **Paket:** `P6a` / `P6b` · **Umgesetzt:** Nein
 
 #### W-23 — Direkter Button „Snapshot jetzt“
 
 - **Befund:** Der Service `kraut_control.capture_snapshot` existiert im Backend längst! Im UI musste man bisher aber eine Notiz schreiben und „Live-Foto anhängen“ anhaken, um manuell ein Foto auszulösen.
 - **Lösung:** Ein direkter Button **`📷 Snapshot jetzt`** in der Foto-Timeline-Kopfzeile (nur sichtbar wenn `has_camera`, deaktiviert mit erklärendem Tooltip bei Dunkelphasen-Schutz → Invariant #4 bleibt 100 % gewahrt!). Nach Auslösen lädt die Galerie sofort neu und zeigt eine kurze Snackbar-Bestätigung.
-- **Aufwand:** `S` · **Risiko:** `Niedrig` · **Nutzen:** `Hoch` · **Paket:** `P6` · **Umgesetzt:** Nein
+- **Aufwand:** `S` · **Risiko:** `Niedrig` · **Nutzen:** `Hoch` · **Paket:** `P6b` · **Umgesetzt:** Nein
 
 #### W-24 — Fotos / Snapshots wieder löschen können
 
 - **Befund:** Aktuell gibt es keine Löschfunktion für Snapshots (weder im UI noch als Service). Verwackelte oder versehentliche Fotos bleiben dauerhaft im Run und im Timelapse-GIF.
 - **Lösung:**
-  1. Neuer Service `kraut_control.delete_snapshot` (`file_path`, optional `run_id`):
-     - Entfernt den Eintrag aus `current_run_snapshots` (bzw. `run_history`),
+  1. Neuer Service `kraut_control.delete_snapshot` (`file_path`, optional `run_id`, in `P6a`):
+     - Entfernt den Eintrag aus `current_run_snapshots` bzw. aus `run_history` **und synchron aus `last_run_summary`** (damit `collect_entry_allowed_snapshot_paths()` in `snapshots_view.py` gelöschte Archiv-Fotos sofort aus der HTTP-Whitelist entfernt!),
      - löst ggf. Referenzen `snapshot_path` in `RunJournalEntry` sauber auf `None` auf,
      - löscht die zugehörige JPEG-Datei sicher (Path-Traversal-geschützt innerhalb `kraut_control_exports/snapshots/`),
      - markiert/regeneriert bei Bedarf das `timelapse.gif` (falls noch `≥ 2` Fotos übrig sind, sonst löscht es das veraltete GIF).
-  2. Im UI: Lösch-Icon (`🗑`) in der Lightbox und an Snapshot-Timeline-Einträgen mit Bestätigungsdialog.
-- **Aufwand:** `M` · **Risiko:** `Mittel` (Dateisystem-Löschung → strikte Pfad-Validierung wie in `snapshots_view.py`) · **Nutzen:** `Hoch` · **Paket:** `P6` · **Umgesetzt:** Nein
+  2. Im UI (`P6b`): Lösch-Icon (`🗑`) in der Lightbox und an Snapshot-Timeline-Einträgen mit Bestätigungsdialog.
+- **Aufwand:** `M` · **Risiko:** `Mittel` (Dateisystem-Löschung + Store-Sync → strikte Pfad-Validierung wie in `snapshots_view.py`) · **Nutzen:** `Hoch` · **Paket:** `P6a` / `P6b` · **Umgesetzt:** Nein
 
 #### W-25 — Download als ZIP inkl. Bildern & Timelapse-GIF
 
 - **Befund:** Bisherige Browser-Downloads laufen als Text über WebSocket (`export_run_data` → MD/JSON/CSV), was für Binärdaten (JPEGs + GIFs, leicht 10–100 MB) ungeeignet ist.
 - **Lösung (sauber, streaming-/speicherschonend, zero-dependency):**
-  - Neuer authentifizierter HTTP-Endpoint `/api/kraut_control/export_zip/{entry_id}/{run_selection}` (analog `KrautControlSnapshotView`, `requires_auth = True`).
-  - Baut im Executor mit Python-Stdlib `zipfile.ZipFile(..., compression=ZIP_DEFLATED)` (JPEGs mit `ZIP_STORED`, da bereits komprimiert → blitzschnell!) ein sauberes Archiv:
+  - Neuer authentifizierter HTTP-Endpoint `/api/kraut_control/export_zip/{entry_id}/{run_selection}` (analog `KrautControlSnapshotView`, `requires_auth = True`, strikte Pfad-Prüfung über `collect_entry_allowed_snapshot_paths()`, in `P6a`).
+  - Schreibt das Archiv im Executor mit Python-Stdlib `zipfile.ZipFile` in eine **temporäre Datei auf Disk** (kein voller RAM-Buffer bei ~110-MB-Runs!) und liefert es per File-Streaming aus (JPEGs/GIF mit `ZIP_STORED`, Textdateien mit `ZIP_DEFLATED`):
     - `report.md` (human-readable Bericht inkl. relativer Bild-Links `photos/day006_….jpg`!)
     - `report.json` (machine-readable Komplettdaten)
     - `photos/*.jpg` (alle Snapshots des Durchgangs)
-    - `timelapse.gif` (falls vorhanden, ggf. on-the-fly erzeugt)
-  - Download im Frontend über `hass.fetchWithAuth(...)` → `Blob` → Browser-Download (kein `authSig`-Problem!).
-- **Aufwand:** `M` · **Risiko:** `Mittel` (Memory/Größenbegrenzung über Temp-Datei statt RAM-Buffer bei großen Runs) · **Nutzen:** `Hoch` · **Paket:** `P6` · **Umgesetzt:** Nein
+    - `timelapse.gif` (falls bereits auf Disk vorhanden — kein ungedrosseltes On-the-fly-PIL-Rendering über 400 Frames während des HTTP-Requests, um CPU-/RAM-Spikes auf Raspberry-Pi-Systemen zu vermeiden!)
+  - Download im Frontend (`P6b`) über `hass.fetchWithAuth(...)` → `Blob` → Browser-Download (kein `authSig`-Problem!).
+- **Aufwand:** `M` · **Risiko:** `Mittel` (Temp-Datei + Streaming statt RAM-Buffer bei großen Runs) · **Nutzen:** `Hoch` · **Paket:** `P6a` / `P6b` · **Umgesetzt:** Nein
 
 #### W-26 — Bug: 2 Bilder/Tag eingestellt, aber um 0:00 (15.12.) kam ein 3. Bild
 
@@ -369,11 +372,11 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
     - 14.12. 22:57 CET → `2026-12-14:afternoon` (OK)
     - **15.12. 00:00:14 CET** → Licht läuft noch im **selben** Lichtzyklus (`elapsed_m = 840 min ≥ 777 min`), aber `local_date` ist auf `2026-12-15` gesprungen! Da `2026-12-15:afternoon` noch nicht existiert, löst er **sofort um 00:00 Uhr** ein 3. Foto aus!
     - Seitdem verschieben sich im Live-Log **jeden Abend** alle Nachmittags-Shots auf exakt `00:00 CET` (`2026-12-15:afternoon`, `2026-12-16:afternoon`, `2026-12-17:afternoon`)!
-- **Lösung:**
-  - In `select_due_snapshot_slot()` den Slot-Key nicht auf `local_date`, sondern auf das **Startdatum des laufenden Lichttags** (`cycle_date = (local_dt - timedelta(minutes=photoperiod.minutes_into_period)).date().isoformat()`) beziehen!
+- **Lösung (DST- & `24/0`-sicher!):**
+  - In `evaluate_photoperiod_window()` (`engine/photoperiod.py` Z. 106–120) wird `anchor_utc` des laufenden Lichttags bereits DST-exakt berechnet. Wir beziehen den Slot-Key in `select_due_snapshot_slot()` bei `hours_on < 24.0` auf dieses **DST-exakte Startdatum des laufenden Lichttags** (`cycle_date = anchor_utc.astimezone(local_dt.tzinfo).date().isoformat()`, bzw. `(now_utc - timedelta(minutes=photoperiod.minutes_into_period)).astimezone(local_dt.tzinfo).date().isoformat()` — **niemals** Wall-Clock-Subtraktion `local_dt - timedelta(...)` auf `ZoneInfo`-Objekten, und bei `hours_on >= 24.0` bleibt `local_date` erhalten, da `minutes_into_period` dort `1440.0` beträgt!).
   - Dadurch gehören `10:00–04:00` eindeutig zu **einem** Lichtzyklus-Tag (`2026-12-14:morning` um ~12:42, `2026-12-14:afternoon` um ~22:57, und um `00:00` bleibt `cycle_date` noch `2026-12-14` → kein doppelter Shot!).
-  - Plus gezielter Unit-Test in `test_snapshots.py` für Overnight-Lichtpläne (`10:00–04:00`, `20:00–14:00`, `18:00–06:00`).
-- **Aufwand:** `S` · **Risiko:** `Mittel` (Regressionstest für Tag- und Nacht-Lichtpläne) · **Nutzen:** `Hoch` · **Paket:** `P1` · **Umgesetzt:** Nein
+  - Plus gezielte Unit-Tests in `test_snapshots.py` für Overnight-Lichtpläne (`10:00–04:00`, `20:00–14:00`, `18:00–06:00`), `24/0`-Dauerlicht und Sommer-/Winterzeit-Umstellungsnächte.
+- **Aufwand:** `S` · **Risiko:** `Mittel` (Regressionstests für Tag-, Nacht-, `24/0`- und DST-Lichtpläne) · **Nutzen:** `Hoch` · **Paket:** `P1a` · **Umgesetzt:** Nein
 
 #### W-27 & W-30 — Echte grafische Grow-Timeline & interaktive Datums-/Kalender-Timeline
 
@@ -382,7 +385,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
     1. **Makro-Balken (Gesamt-Durchgang, analog Beleuchtungs-Card):** Horizontaler Balken von Tag 1 bis Heute (bzw. Ernte), farbig segmentiert nach **Wachstumsphasen** (`Sämling`, `Frühe Vegi`, `Späte Vegi`, `Stretch`, `Blüte`, `Trocknung`). Darauf kleine Marker-Punkte/Icons für Tage mit Fotos (`📷`), Notizen (`📝`) oder Meilensteinen (`★`).
     2. **Mikro-Ansicht / Tag-Leiste (oder aufklappbarer Monatskalender):** Klick auf einen Tag (oder Phasen-Segment) filtert die Timeline darunter auf genau diesen Tag (mit aktivem Chip `Tag 7 · 15.12. ✕` zum Zurücksetzen auf „Alle Tage“) und zeigt eine kompakte **Tages-Karte**: Fotos dieses Tages, Notizen dieses Tages und (sofern verfügbar) Tages-Klima-Kontext (Min/Ø/Max Temp, rF, VPD).
   - **Vorteil:** Fühlt sich wie eine native App an, bleibt ohne Overload (Kalender-Grid optional per Toggle `📅 Kalender` einblendbar, Makro-Timeline immer kompakt sichtbar) und löst beide Wünsche aus einem Guss!
-- **Aufwand:** `M` (Makro-Timeline) + `M` (Tages-/Kalender-Filter) · **Risiko:** `Niedrig` · **Nutzen:** `Hoch` · **Paket:** `P6` · **Umgesetzt:** Nein
+- **Aufwand:** `M` (Makro-Timeline) + `M` (Tages-/Kalender-Filter) · **Risiko:** `Niedrig` · **Nutzen:** `Hoch` · **Paket:** `P6b` · **Umgesetzt:** Nein
 
 #### W-28 — CSV-Export entfernen (MD + JSON reichen)
 
@@ -390,14 +393,15 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
   - **Markdown (`.md`)** deckt *human-readable* perfekt ab.
   - **JSON (`.json`)** deckt *machine-readable* / Weiterverarbeitung / KI-Analyse perfekt ab.
   - **ZIP (`.zip`, aus W-25)** deckt das Komplettpaket inkl. Fotos & Timelapse ab.
-- **Entscheidung (Clean Code):** CSV wird **komplett entfernt** — aus allen UI-Buttons (`journal-card.ts`, `report_download.ts`), aus `export.py`, aus dem Service `kraut_control.export_run_data` (`services.yaml`, `services.py`), aus den Tests und aus den Docs (sauber im `CHANGELOG.md` dokumentiert).
-- **Aufwand:** `S` · **Risiko:** `Niedrig` · **Nutzen:** `Mittel` · **Paket:** `P6` · **Umgesetzt:** Nein
+- **Entscheidung (Clean Code & saubere Options-Migration):** CSV wird **komplett entfernt** — aus allen UI-Buttons (`journal-card.ts`, `report_download.ts`), aus `export.py`, aus `EXPORT_FORMATS` (`const.py`), aus dem Service `kraut_control.export_run_data` (`services.yaml`, `services.py`), aus `strings.json` + `translations/{en,de}.json`, aus den Tests und aus den Docs.
+  - **Wichtig für Bestandsinstallationen:** `CONFIG_ENTRY_MINOR_VERSION` bumpen und in `migration.py` gespeicherte Optionen `entry.options[CONF_AUTO_EXPORT_FORMAT] == "csv"` automatisch auf `"markdown"` migrieren (plus defensiver Fallback in `flow_helpers.py` / `run_lifecycle.py`), damit der OptionsFlow niemals an einem veralteten `"csv"`-Wert scheitert. Im `CHANGELOG.md` explizit unter `Removed` (Breaking Change für `export_run_data`) dokumentieren.
+- **Aufwand:** `S` · **Risiko:** `Niedrig` · **Nutzen:** `Mittel` · **Paket:** `P6a` · **Umgesetzt:** Nein
 
 #### W-29 — Grow-Metadaten angeben & bearbeiten (Name, Genetik, Sorte/Breeder, Substrat …)
 
 - **Befund:** `StoredGrowboxState` hat bereits `current_run_name: str | None`, aber man konnte ihn bisher nur beim Start eines neuen Runs über OptionsFlow/Service setzen — **nicht** im laufenden Run und **nicht** direkt im Tagebuch! Weitere Metadaten (Sorte/Strain, Züchter/Breeder, Genetik pro Run, Pflanzenanzahl, Topfgröße/Substrat, Notiz) fehlen noch.
 - **Lösung:**
-  - `RunMetadata` (optionales Dataclass-Feld an `StoredGrowboxState` & `LastRunSummary`, `STORAGE_MINOR_VERSION` +1):
+  - `RunMetadata` (optionales Dataclass-Feld an `StoredGrowboxState` & `LastRunSummary`, `STORAGE_MINOR_VERSION` +1, in `P6a`):
     - `run_name` (z. B. `Winter-Run #1 — Northern Lights`)
     - `cultivar` / Sorte (z. B. `Northern Lights #5`)
     - `breeder` (optional)
@@ -405,9 +409,9 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
     - `plant_count` (optional)
     - `substrate_note` (z. B. `11 L Bio-Erde`, optional)
     - `dry_yield_grams` (`Trockenertrag (g)`, optional — beim Abschließen oder nachträglich im Archiv pflegbar → berechnet automatisch die Effizienz **`g/kWh`** im Archiv-Header sowie in MD/JSON-Exporten!)
-  - Neuer Service `kraut_control.update_run_metadata` + ein dezenter **„✎ Run bearbeiten“**-Dialog/Inline-Panel direkt neben dem Run-Dropdown im Tagebuch!
-  - Auch für **archivierte Runs** editierbar (damit man im Nachhinein z. B. Erntedaten/Notizen pflegen kann).
-- **Aufwand:** `M` · **Risiko:** `Mittel` (Store-Migration + Export-Integration) · **Nutzen:** `Hoch` · **Paket:** `P6` · **Umgesetzt:** Nein
+  - Neuer Service `kraut_control.update_run_metadata` (`P6a`) + ein dezenter **„✎ Run bearbeiten“**-Dialog/Inline-Panel direkt neben dem Run-Dropdown im Tagebuch (`P6b`)!
+  - Auch für **archivierte Runs** editierbar (wobei Änderungen am jüngsten Archiv-Run synchron `run_history` **und** `last_run_summary` aktualisieren und das Editieren eines archivierten `genetics_type` niemals `entry.data[CONF_GENETICS_TYPE]` des aktuell laufenden Runs überschreibt!).
+- **Aufwand:** `M` · **Risiko:** `Mittel` (Store-Migration + Archiv-Sync + Export-Integration) · **Nutzen:** `Hoch` · **Paket:** `P6a` / `P6b` · **Umgesetzt:** Nein
 
 #### W-31 — 4×/Tag oder stündliche Snapshots + echte Speicherberechnung
 
@@ -422,8 +426,8 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | `4× / Tag` | 4 | 400 | **~111 MB** | ~555 MB | 500 (reicht für 125 Tage) |
 | `Stündlich` (nur Licht an) | ~14,1 | ~1.410 | **~390 MB** | ~1,95 GB | **500 → würde älteste 910 Fotos abschneiden!** |
 
-- **Entscheidung:** `CAMERA_SNAPSHOTS_PER_DAY_OPTIONS` auf **`0`, `1`, `2`, `4`** erweitern (**kein** `Stündlich` — `4× / Tag` liefert bei ~111 MB/Run den optimalen Sweet Spot für Timelapse-Qualität & schlanke HA-Backups; `MAX_SNAPSHOTS_PER_RUN = 500` reicht damit für bis zu 125 Tage locker aus).
-- **Aufwand:** `S` · **Risiko:** `Niedrig` · **Nutzen:** `Mittel` · **Paket:** `P6` · **Umgesetzt:** Nein
+- **Entscheidung:** `CAMERA_SNAPSHOTS_PER_DAY_OPTIONS` auf **`0`, `1`, `2`, `4`** erweitern (**kein** `Stündlich` — `4× / Tag` liefert bei ~111 MB/Run den optimalen Sweet Spot für Timelapse-Qualität & schlanke HA-Backups; `MAX_SNAPSHOTS_PER_RUN = 500` reicht damit für bis zu 125 Tage locker aus). In `snapshots.py` **beide** Zweige von `select_due_snapshot_slot()` (`hours_on < 24.0` photoperioden-relativ **und** `hours_on >= 24.0` Dauerlicht-Uhrzeiten) um die 4 Slots ergänzen.
+- **Aufwand:** `S` · **Risiko:** `Niedrig` · **Nutzen:** `Mittel` · **Paket:** `P6a` · **Umgesetzt:** Nein
 
 ---
 
@@ -444,9 +448,10 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 - **Grow-Experten- & Rechenmodell:**
   - Eine rein lineare Hochrechnung (`bisherige Kosten / Tag × 100`) ist am Anfang (Sämling mit gedimmter oder kleiner Leistung, bei dir aktuell 36–75 W) oft zu niedrig, weil in der Blüte mehr Lichtleistung läuft, während bei `12/12` die Lichtstunden um 33 % sinken.
   - **Ehrliches, nachvollziehbares Modell (ohne Magie):**
-    - Standard-Restdauer nach Genetik & aktueller Phase abschätzen (z. B. typische Richtwerte: Photoperiodisch ~105 Tage gesamt / Autoflower ~80 Tage gesamt — oder Resttage ab aktueller Phase, z. B. Sämling +95 d, Frühe Vegi +80 d, Späte Vegi +65 d, Stretch +55 d, Frühe Blüte +35 d, Späte Blüte +14 d, Trocknung +7 d).
+    - Standard-Restdauer nach Genetik & aktueller Phase abschätzen (z. B. typische Richtwerte: Photoperiodisch ~105 Tage gesamt / Autoflower ~80 Tage gesamt — oder Resttage ab aktueller Phase, z. B. Sämling +95 d, Frühe Vegi +80 d, Späte Vegi +65 d, Stretch +55 d, Frühe Blüte +35 d, Späte Blüte +14 d, Trocknung +7 d, **Curing +0 d**).
     - Berechnung: `geschätzte Gesamtkosten = bisherige_kosten + (Ø_kWh_pro_Tag_der_letzten_Tage × erwartete_Resttage × Strompreis)`.
     - Optional erst ab `≥ 24 h` Laufzeit anzeigen (sonst `unknown` / „Sammelt Daten…“), und in den Sensor-Attributen transparent `avg_daily_kwh`, `avg_daily_cost`, `assumed_remaining_days` ausgeben (mit klarem Label „Prognose (Ø aktuell)“).
+    - **HA-Entity-Guardrail (`AGENTS.md`-Invarianten #1 & #5):** Strikt über `_has_power_telemetry` capability-gaten und `device_class = SensorDeviceClass.MONETARY` zwingend mit **`state_class = None`** konfigurieren (da Home Assistant `MEASUREMENT` bei `MONETARY` verbietet und sinkende Prognosewerte auf `TOTAL` unzulässig sind).
 - **Aufwand:** `S` · **Risiko:** `Niedrig` · **Nutzen:** `Mittel` · **Paket:** `P3` · **Umgesetzt:** Nein
 
 ---
@@ -565,7 +570,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
   1. Zentrale Utility `extractHaErrorMessage(err: unknown): string` in `frontend/src/errors.ts` erstellen (liest `err.message`, `err.error?.message`, `err.code`, Fallback `JSON.stringify`) und in **allen** Custom Cards einsetzen → nie wieder `[object Object]`!
   2. In `ai_advisor.py` die Prompt-Instruktion um eine klare Längen-Richtlinie ergänzen („Keep the response focused and concise (~250–450 words)“) und bei einem Fehler mit `max output tokens` eine hilfreiche, lokalisierte Erklärung einblenden („Das Ausgabe-Token-Limit deiner AI-Task-Integration wurde erreicht — erhöhe `Max tokens` in den Einstellungen der OpenAI-/AI-Integration oder wähle weniger Datenquellen.“).
   3. **Sofort-Tipp für deine Live-Instanz:** In Home Assistant unter *Einstellungen → Geräte & Dienste → OpenAI Conversation → OpenAI AI Task → Konfigurieren* das Feld **Maximale Anzahl von Tokens** erhöhen (z. B. auf `2000`–`4000`, besonders bei Reasoning-Modellen).
-- **Aufwand:** `S` · **Risiko:** `Niedrig` · **Nutzen:** `Hoch` · **Paket:** `P1` · **Umgesetzt:** Nein (Code-Fix ausstehend)
+- **Aufwand:** `S` · **Risiko:** `Niedrig` · **Nutzen:** `Hoch` · **Paket:** `P1a` · **Umgesetzt:** Nein (Code-Fix ausstehend)
 
 ---
 
@@ -603,7 +608,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 - **Lösung:**
   - Die separate `custom:kraut-control-report-download-card` aus *Durchgang & Energie* und den Download-Block aus *Mein Setup* entfernen (die Standalone-Card bleibt für User mit eigenen Dashboards im Card-Picker erhalten!).
   - Im **Grow-Tagebuch** die Export-Leiste sauber bündeln: **`⬇ MD`** · **`⬇ JSON`** · **`⬇ ZIP (inkl. Fotos)`** — bezogen auf den im Dropdown gewählten Run (plus eine Option `Alle Durchgänge` im Export-Menü/Popover, falls man das Gesamtarchiv ziehen will).
-- **Aufwand:** `S` · **Risiko:** `Niedrig` · **Nutzen:** `Mittel` · **Paket:** `P3` / `P6` · **Umgesetzt:** Nein
+- **Aufwand:** `S` · **Risiko:** `Niedrig` · **Nutzen:** `Mittel` · **Paket:** `P3` / `P6b` · **Umgesetzt:** Nein
 
 #### W-50 — „Heruntergeladen“-Meldungen als Snackbar/Toast statt inline unten in der Card
 
@@ -642,20 +647,25 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
        - **2 kompakte Navigations-Kacheln (Sprungziele mit Live-Kurzinfo):**
          - `📔 Tagebuch & Verlauf` · `Tag 9 · 8 Fotos · 2 Notizen ›`
          - `⚙️ Geräte & Regelung` · `4 aktiv · 0 pausiert ›` *(zeigt bei Warnung/Pause sofort Amber-Badge!)*
-  2. **Subview 1 — `Tagebuch & Verlauf` (`path: <tent>-journal`, `subview: true`, `max_columns: 3`):**
+         - *Technische Umsetzung ohne F5-Lag:* Als schlanke reaktive Lit-Komponente `custom:kraut-control-nav-card` (bzw. Modus der Status-Card aus `P2`), die die Live-Zähler und Pausen-/Warn-Badges direkt über `hass`/WS aktuell hält (da keine einzelne native HA-Entity diese kombinierten Live-Strings führt).
+  2. **Subview 1 — `Tagebuch & Verlauf` (`path: <tent>-journal`, `subview: true`, `back_path: <tent>`, `max_columns: 3`):**
      - **Oben (Spalte 1–2, breit):** **Grow-Tagebuch & Foto-Timeline** (W-21..W-30) mit eingeklapptem `+ Neuer Eintrag`, grafischer Grow-Timeline, Fotostreifen + `Snapshot jetzt`, zentralem Download (`MD` / `JSON` / `ZIP`) und Timeline-Liste mit Trennstrichen.
      - **Rechts (Spalte 3):**
        - **Phasen-Tipp („Was jetzt wichtig ist“)** — lesen & direkt links notieren!
        - **Durchgang & Lebenszyklus** (`Phasentag`, `Grow-Tag`, `Stabilität`, `Abschließen`, `Neuer Durchgang`)
        - **Energie & Kosten** (separate Sektion, W-32 + Kosten-Prognose, W-33)
      - **Unten (oder Spalte 3):** **Aktivität (Logbook)** — kompakt 24h-Historie.
-  3. **Subview 2 — `Geräte & Regelung` (`path: <tent>-devices`, `subview: true`, `max_columns: 2`):**
+  3. **Subview 2 — `Geräte & Regelung` (`path: <tent>-devices`, `subview: true`, `back_path: <tent>`, `max_columns: 2`):**
      - **Volle Breite (`column_span: 2`):** **Geregelte Geräte (`scope: "tent"`)** im neuen Tabellen-Layout (W-11..W-20) — hier sind alle Zelt-Geräte mit Ist/Soll, Watt, Regelgrund, Prio und Pause/Verlängern auf einen Blick!
      - **Darunter (2 Spalten):** Fein-Offsets / Experten-Regler (falls man bewusst Offset-Tuning will: z. B. Tag-/Nacht-Temp-Offset bzw. `climate.growbox_climate` mit klarem Untertitel „Temporärer Phasen-Offset“, siehe W-60!).
   4. **Tab `Andis Zimmer` (Lung Room) — ebenfalls entrümpeln & vervollständigen:**
      - Heading ohne Doppelung des Tab-Namens.
      - `Geregelte Raum-Geräte` (`scope: "lung_room"`) hier integrieren (ersetzt die nackten externen Hardware-Tiles im Autopilot, zeigt Meltem Zu-/Abluft, Luftbefeuchter, Heizthermostat sauber mit Grund, Prio, Watt & Pause!).
      - `Aktivität` nicht mehr verloren in Zeile 2 links unter leerem Raum, sondern harmonisch in die 3 Spalten einpassen.
+  5. **Routing- & Übergangs-Guardrails:**
+     - Explizites `"back_path": view_path` auf jedem Subview setzen (damit der `←`-Button in Multi-Tent-Setups und nach F5 immer ins richtige Zelt zurückspringt) und `<view_path>-journal` / `<view_path>-devices` in `_build_entry_paths()` (`used_paths`) gegen Namenskollisionen reservieren.
+     - `KrautControlViewStrategy` (`ll-strategy-view-kraut-control`) um `view: "journal"` und `view: "devices"` für eigene User-Dashboards erweitern.
+     - Übergang `P3` → `P5`: Solange `P5` (`climate-chart-card` mit Live-Wert-Tabs) noch nicht aktiv ist, behalten die 3 Standard-`sensor`-Cards in *Blätterdach & Blatt-VPD* klare numerische Live-Werte für Temp/rF/VPD.
 - **Aufwand:** `M` · **Risiko:** `Niedrig` (Dashboard-Snapshots in Tests aktualisieren) · **Nutzen:** `Hoch` · **Paket:** `P3` · **Umgesetzt:** Nein
 
 ---
@@ -685,9 +695,9 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
      - Deshalb steht `Abluft Einschaltstufe` im Live-System aktuell bei `Stufe 2 (20 %)` obwohl KrautControl `50 %` anfordert, **und** `binary_sensor.andis_growbox_growbox_andi_gerate_oder_sensorausfall` ist **`on`**!
      - **Ursache:** Die `ac_infinity`-Integration spricht über die AC-Infinity-Cloud-API; bei jedem `number.set_value` + `select.select_option` hintereinander oder bei Cloud-Rate-Limits/Timeouts überschreitet deren 4×-Retry den 15s-Timeout von KrautControl (`DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS = 15.0`).
      - **Lösung in KrautControl:**
-       - `adapters/base.py`: `TimeoutError` sauber mit Klassennamen loggen (B-02), und bei Cloud-Adaptern Backoff/Retry-Hygiene verbessern (nicht alle 30 s neu in den Cloud-Rate-Limit hämmern, wenn ein Befehl gerade fehlgeschlagen ist — z. B. exponentieller Backoff 30s → 60s → 120s bei wiederholtem Dispatch-Fehler, außer P0/P1!).
+       - `adapters/base.py`: `TimeoutError` sauber mit Klassennamen loggen (B-02), und bei Cloud-Adaptern Backoff/Retry-Hygiene verbessern (nicht alle 30 s neu in den 15s-Cloud-Timeout laufen, wenn ein identischer Befehl gerade fehlgeschlagen ist — exponentieller Backoff `30 s → 60 s → 120 s` bei wiederholtem Dispatch-Fehler). **Sicherheits-Guardrails:** Der Backoff wird **sofort durchbrochen**, sobald sich `turn_on` ändert (z. B. Licht-Aus!) oder die Priorität auf `P0`–`P2` eskaliert; während übersprungener Backoff-Ticks bleibt `last_dispatch_failed = True` stabil gesetzt, damit `binary_sensor.*_device_fault` nicht flattert.
        - Prüfen, warum in deiner Live-Instanz Port 2 der AC-Infinity-Integration dauerhaft ablehnt (oft hilft ein Reload der `ac_infinity`-Integration oder das Abmelden einer 2. offenen AC-Infinity-App-Session, da die AC-Infinity-Cloud-API parallele Sessions kickt).
-- **Aufwand:** `M` · **Risiko:** `Mittel` · **Nutzen:** `Hoch` · **Paket:** `P1` · **Umgesetzt:** Nein
+- **Aufwand:** `M` · **Risiko:** `Mittel` · **Nutzen:** `Hoch` · **Paket:** `P1b` · **Umgesetzt:** Nein
 
 #### W-53 & W-54 — Browser-Konsole (`probe` & `401`) + HA-Benachrichtigung „Login attempt failed“
 
@@ -701,14 +711,14 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
        - Weil die Journal-Card weit unten auf dem Dashboard liegt (oder der Browser-Tab > 5 Minuten offen/im Hintergrund ist), lädt der Browser das Bild erst, **nachdem die 5-Minuten-`authSig` längst abgelaufen ist**!
        - Home Assistant weist die abgelaufene `authSig` mit `401 Unauthorized` ab → `http.ban` wertet **jedes einzelne Bild** als fehlgeschlagenen Login-Versuch → **dauerhafte HA-Benachrichtigung „Login attempt failed“** (und bei aktivierter `ip_ban_enabled`-Konfiguration droht sogar eine IP-Sperre des eigenen Laptops/Handys!!).
      - **Saubere Lösung (100 % immun gegen abgelaufene `authSig`):**
-       - In `journal-card.ts` **primär `hass.fetchWithAuth(path)` → `Blob` → `URL.createObjectURL(blob)`** verwenden (der Code dafür existiert in Z. 814–832 sogar schon als Fallback!), kombiniert mit einem **`IntersectionObserver`** (erst laden, wenn die Card/Thumbnails sichtbar werden).
+       - In `journal-card.ts` **primär `hass.fetchWithAuth(path)` → `Blob` → `URL.createObjectURL(blob)`** verwenden (der Code dafür existiert in Z. 814–832 sogar schon als Fallback!), kombiniert mit einem **`IntersectionObserver`** (erst laden, wenn die Card/Thumbnails sichtbar werden), einer **Fetch-Concurrency-Begrenzung** (max. 4 parallele Requests) und einem **LRU-Limit für aktive ObjectURLs** (z. B. max. 60–80 Blobs gleichzeitig im RAM mit automatischem `URL.revokeObjectURL`, damit auch 400-Foto-Runs aus `W-31` in der mobilen iOS-HA-App speicherschonend laufen).
        - `hass.fetchWithAuth` nutzt immer das automatisch aktualisierte Bearer-Token im `Authorization`-Header — **niemals** ein ablaufendes `?authSig=` in einem `<img src>`! Dadurch können weder `loading="lazy"`, noch Schlafmodus-Tabs, noch Browser-Cache-Revalidierungen jemals wieder ein `401` oder `http.ban` auslösen!
        - `auth/sign_path` komplett entfernen (bzw. nur noch als allerletzten Not-Fallback, falls `fetchWithAuth` nicht existiert).
   2. **`Failed to load resource: Not allowed to use restricted network port (probe, line 0)`:**
      - **Kommt NICHT aus KrautControl!** (Im gesamten `frontend/src/` existiert kein einziges `probe`.)
      - Ursache ist Home Assistants eigene **WebRTC / `go2rtc` Kamera-Stream-Erkennung** (Safari/WebKit blockiert HTTP/ICE-Probes auf als „restricted“ eingestuften Ports wie 554/8554 beim Laden der `picture-entity`-Kamera-Card; im Live-Log taucht zudem ein `401 Unauthorized` auf `rtsp://<IP>:554/live0` der `camera.andis_growbox_growbox_cam` auf).
      - *Tipp:* In den KrautControl-Kamera-Optionen steht `camera_view` auf `auto` oder `live` — bei Problemen mit dem RTSP/WebRTC-Stream hilft oft das Prüfen der Kamera-Credentials in HA oder `camera_view: auto`.
-- **Aufwand:** `S` · **Risiko:** `Mittel` (Memory-Cleanup der ObjectURLs bei Unmount/Run-Switch ist bereits sauber vorhanden) · **Nutzen:** `Hoch` (verhindert auch potenzielle IP-Bans!) · **Paket:** `P1` · **Umgesetzt:** Nein
+- **Aufwand:** `S` · **Risiko:** `Mittel` (Concurrency-Limit + LRU-ObjectURL-Cleanup für 400-Foto-Runs) · **Nutzen:** `Hoch` (verhindert auch potenzielle IP-Bans!) · **Paket:** `P1a` · **Umgesetzt:** Nein
 
 ---
 
@@ -717,7 +727,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 #### W-55 — Noch mehr UX- und Review-/Bugfixing-Passes
 
 - **Vorschlag für den Workflow:**
-  - Nach jedem größeren Umsetzungspaket (`P1`–`P8`) einen verpflichtenden **2-stufigen Review-Pass** fahren:
+  - Nach jedem größeren Umsetzungspaket (`P1a`–`P8`) einen verpflichtenden **2-stufigen Review-Pass** fahren:
     1. **Technik-/Code-Pass:** `make check` (Ruff, Mypy strict, Pyright, TypeScript, Unit-Tests ≥ 98 % Branch-Coverage, Markdownlint) + Edge-Case-Audit (Dark-Period-Guard, Multi-Tent, Standby, Unavailable-Entities).
     2. **Visueller UX-Pass (Desktop + Mobile, Dark + Light):** Frische Screenshots mit `capture_screenshots.py` erzeugen und gezielt auf Textabschneidung, Kontrast, Schriftgrößen, Redundanzen und Touch-Targets prüfen, bevor gemerged wird.
 
@@ -749,7 +759,9 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
        - **WRG-Wirkungsgrad bricht ein:** Bei 20/40 arbeitet der Wärmetauscher stark unausgeglichen, Wärmerückgewinnung sinkt deutlich; zudem pfeift Luft unter geschlossenen Zimmertüren.
        - **Meltem-spezifisch:** Schau auf dein eigenes Live-Log (Z. 813): `meltem_ventilation` hat bereits Schutzlogik für balanced vs. unbalanced modes.
      - **Entscheidung (beide Bausteine in `P8`):**
-       - **Baustein 1 — `ventilation_recovery_type` (`none` / `heat_recovery` / `enthalpy`):** Im Lung-Room-Subentry einführen und in die Outdoor→Lung-Room-Physik (`evaluate_ventilation_feasibility()`) integrieren.
+       - **Baustein 1 — `ventilation_recovery_type` (`none` / `heat_recovery` / `enthalpy`):** Im Lung-Room-Subentry einführen (inkl. Sync im „Share existing Lung Room“-Preset in `subentry_flow.py` und Aufnahme in `_RoomConfigSignature` in `lung_room.py` für Multi-Tent-Konsistenz!) und in die Outdoor→Lung-Room-Physik integrieren:
+         - Effektive Nach-Wärmetauscher-Zuluftwerte berechnen ($T_{\text{eff}} = T_{\text{out}} + \eta_T \cdot (T_{\text{room}} - T_{\text{out}})$ und $AH_{\text{eff}} = AH_{\text{out}} + \eta_H \cdot (AH_{\text{room}} - AH_{\text{out}})$),
+         - **Thermische Gating-Regeln explizit anpassen** (da ein einfaches `1,0 °C`-Deadband auch bei 88 % WRG im Winter `15,6 + 1,0 < 18,0` noch als `can_cool_target = True` werten würde!): Bei `heat_recovery`/`enthalpy` ohne Sommer-Bypass keine aktive Sommer-Kühlung (`req_cool`) über die KWL anfordern, und `cold_outdoor_blocked` im Winter erst unterhalb einer echten Frost-/Auskühlschwelle (bzw. nur wenn **keine** Raumheizung die minimalen ~50 W Lüftungswärmeverluste kompensieren kann) aktivieren!
        - **Baustein 2 — Optionaler Geruchsschutz-Unterdruck (Opt-in):** Begrenztes, konservatives Abluft-Offset über Zuluft (z. B. +10 % bis +20 % Abluft-Überschuss, nur aktivierbar wenn `extract_fan` separat konfiguriert ist und mit deutlichem Sicherheitshinweis zu raumluftabhängigen Feuerstätten). Greift **automatisch nur in Blüte / Spätblüte / Trocknung** (schont den WRG-Wirkungsgrad in Sämling/Vegi). Kein automatischer Überdruck im Wohnraum.
 - **Aufwand:** `L` (Phase 1 `M` + Tests/Docs, Phase 2 optional `M`) · **Risiko:** `Mittel` · **Nutzen:** `Mittel` (WRG/ERV: `Hoch` für KWL-Besitzer!) · **Paket:** `P8` · **Umgesetzt:** Nein
 
@@ -759,10 +771,10 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
   - Im Dashboard, in *Optionen → Durchgang verwalten → Neuen Durchgang starten* und im Service `start_new_run` kommt das Feld **gar nicht** vor!
   - Wer im nächsten Durchgang von Photoperiodisch auf Autoflower (oder umgekehrt) wechselt, merkt gar nicht, wo das umzustellen ist — und fährt dann versehentlich `12/12` auf eine Autoflower oder `18/6` auf eine Photoperiodische!
 - **Lösung:**
-  1. `genetics_type` **sichtbar anzeigen** (als kleiner Badge im Tagebuch-Header und im Lichtzyklus-Header: z. B. `Photoperiodisch` / `Autoflower`).
-  2. Im Dialog **„Neuen Durchgang starten“** (`options_flow.py` + `start_new_run`-Service) und in den neuen **Run-Metadaten** (W-29, direkt im Tagebuch editierbar!) wählbar machen.
-  3. Änderung aktualisiert sauber `entry.data[CONF_GENETICS_TYPE]` (bzw. wird pro Run im Store + ConfigEntry synchron gehalten), sodass die Lichtsteuerung sofort den passenden Plan (`12/12` in Blüte vs. `autoflower_hours_on`) fährt!
-- **Aufwand:** `S` · **Risiko:** `Niedrig` · **Nutzen:** `Hoch` · **Paket:** `P6` · **Umgesetzt:** Nein
+  1. `genetics_type` **sichtbar anzeigen** (als kleiner Badge im Tagebuch-Header und im Lichtzyklus-Header: z. B. `Photoperiodisch` / `Autoflower`, `P6b`).
+  2. Im Dialog **„Neuen Durchgang starten“** (`options_flow.py` + `start_new_run`-Service, `P6a`) und in den neuen **Run-Metadaten** (W-29, direkt im Tagebuch editierbar, `P6b`) wählbar machen.
+  3. **Reload-sicherer ConfigEntry-Sync (`P6a`):** Nur Änderungen am **aktuell laufenden** Run (oder `start_new_run`) aktualisieren `entry.data[CONF_GENETICS_TYPE]` — und zwar **nach** `store.async_save(...)` unter Nutzung von `coordinator.suppress_next_reload()`, damit der Update-Listener `_async_reload_entry` (`__init__.py` Z. 207) keinen Unload-Save mit veraltetem In-Memory-State auslöst! Änderungen an **archivierten** Runs bleiben strikt auf das Archiv (`run_history` + `last_run_summary`) beschränkt.
+- **Aufwand:** `S` · **Risiko:** `Niedrig` · **Nutzen:** `Hoch` · **Paket:** `P6a` / `P6b` · **Umgesetzt:** Nein
 
 #### W-58 & W-59 — Screenshot-Funktion updaten (alle Features + leichtgewichtige Optimierung) & README auf 4–5 Hero-Screenshots reduzieren
 
@@ -805,33 +817,39 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 
 ### 2.13 Eigene Bonus-Funde (aus Code-Review & Live-Instanz)
 
-#### B-01 (Kritischer Bug!) — Lung-Room-Heizthermostat wird als `COOLER` (❄️ „Kühlung“) geführt & meldet `Aus` beim Heizen
+#### B-01 (Kritischer Bug!) — Lung-Room-Heizthermostat wird als `COOLER` (❄️ „Kühlung“) geführt, meldet `Aus` beim Heizen & riskiert `30 °C` Setback
 
-- **Fundort:** `custom_components/kraut_control/lung_room.py` Z. 169–170 & Z. 278, `adapters/entities.py` Z. 667–688, Live-Screenshot #4 (`❄️ Heizthermostat · Kühlung · Andis Zimmer`).
+- **Fundort:** `custom_components/kraut_control/lung_room.py` Z. 169–170 & Z. 278, `adapters/entities.py` Z. 651–688, Live-Screenshot #4 (`❄️ Heizthermostat · Kühlung · Andis Zimmer`).
 - **Root Cause:**
   1. `lung_room.py` weist jedem `CONF_ROOM_CLIMATE` pauschal `cooler_id = clim_id`, `heater_id = clim_id` und dem Adapter hart `role = ActuatorRole.COOLER` zu — auch wenn `climate.andi_room_thermostat` laut HA-State nur `hvac_modes: ["off", "heat"]` unterstützt (reines Heizkörper-Thermostat)!
   2. Dadurch zeigt `Geregelte Geräte` eine **Schneeflocke + „Kühlung“** für dein Heizthermostat!
-  3. **Noch gravierender:** In `ClimateActuatorAdapter._read_hardware_state()` (Z. 671) wird `is_on` gegen `self._target_hvac_mode()` (= `"cool"`) geprüft! Wenn das Thermostat also tatsächlich auf `state == "heat"` steht und heizt, liest KrautControl **`is_on = False` („Aus“)**!!
-- **Lösung:**
-  - In `lung_room.py` anhand von `hvac_modes` prüfen, ob `clim_id` `heat`, `cool` oder beides unterstützt:
+  3. **Gravierend #1:** In `ClimateActuatorAdapter._read_hardware_state()` (Z. 671) wird `is_on` gegen `self._target_hvac_mode()` (= `"cool"`) geprüft! Wenn das Thermostat also tatsächlich auf `state == "heat"` steht und heizt, liest KrautControl **`is_on = False` („Aus“)**!!
+  4. **Gravierend #2 (Sicherheits-Fund im Code-Review):** In `ClimateActuatorAdapter._idle_setback_ha_temp()` (Z. 664) wird bei Thermostaten ohne `HVACMode.OFF` (typisch für viele Zigbee-/Homematic-TRVs) `idle_c = 15.0 if self._role is ActuatorRole.HEATER else 30.0` gesetzt — ein Ausschaltbefehl würde ein falsch als `COOLER` (oder kombiniert) geführtes Heizthermostat ohne `off`-Modus auf **`30,0 °C`** hochdrehen!
+- **Lösung (kaltstart- & laufzeitsicher!):**
+  - `hvac_modes` **kaltstartsicher** bestimmen: primär aus `hass.states.get(clim_id)`, und falls beim HA-Kaltstart der State noch `None` oder `unavailable` ohne Attribute ist, als Fallback aus `er.async_get(hass).async_get(clim_id).capabilities["hvac_modes"]` (persistent in `.storage/core.entity_registry`!) sowie dynamisch bei jedem Tick aktualisieren:
     - Nur `heat` → `heater_id = clim_id`, `cooler_id = None`, Adapter-Role = `ActuatorRole.HEATER` (Heizkörper-Icon + „Heizung“)!
     - Nur `cool` → `cooler_id = clim_id`, `heater_id = None`, Adapter-Role = `ActuatorRole.COOLER`.
     - Beides (`heat` & `cool`) → kombinierte Behandlung in `ClimateActuatorAdapter._read_hardware_state()` (prüft `state in ("heat", "cool", "heat_cool", "auto")`) und dynamisches Icon/Rollenlabel in `widgets.py` je nach aktivem Modus („Raum-Klima“ / Heizen / Kühlen).
-- **Aufwand:** `S` · **Risiko:** `Mittel` · **Nutzen:** `Hoch` · **Paket:** `P1` · **Umgesetzt:** Nein
+  - `_idle_setback_ha_temp()` strikt vom aktiven bzw. angeforderten `HVACMode` (`HEAT` → `15,0 °C`, `COOL` → `30,0 °C`) abhängig machen — niemals blind `30,0 °C` auf einem heizenden Thermostat!
+- **Aufwand:** `S` · **Risiko:** `Mittel` · **Nutzen:** `Hoch` · **Paket:** `P1b` · **Umgesetzt:** Nein
 
 #### B-02 (DX-Bug) — Leere Fehlermeldung im Log bei `TimeoutError`
 
 - **Fundort:** `adapters/base.py` (und Live-Log Z. 808: `Failed to dispatch exhaust_fan command …: `).
 - **Root Cause:** `str(TimeoutError())` ist in Python der leere String `""`, daher endet die Logzeile mit `: ` ohne Ursache.
 - **Lösung:** `err_detail = str(err) or type(err).__name__` (z. B. `TimeoutError (15s)`).
-- **Aufwand:** `XS` · **Risiko:** `Niedrig` · **Nutzen:** `Mittel` · **Paket:** `P1` · **Umgesetzt:** Nein
+- **Aufwand:** `XS` · **Risiko:** `Niedrig` · **Nutzen:** `Mittel` · **Paket:** `P1a` · **Umgesetzt:** Nein
 
-#### B-03 (Live-Hygiene) — Verwaiste `unavailable` Entity `switch.*_pflege_dimmlicht`
+#### B-03 (Cold-Boot-Bug) — Nicht-dimmbare `light.*`-Lampe legt `switch.*_pflege_dimmlicht` beim Kaltstart immer wieder neu an
 
-- **Fundort:** Live-Instanz Z. 801: `switch.andis_growbox_growbox_andi_pflege_dimmlicht` steht dauerhaft auf `unavailable`.
-- **Ursache:** In `v0.11.0` wurde das *Pflege-Dimmlicht* für nicht-dimmbare Lampen (wie deine Schaltsteckdose) richtigerweise capability-gegated, alte Entity-Registry-Einträge aus früheren Versionen bleiben aber in HA als `unavailable` stehen, bis sie entfernt werden.
-- **Lösung:** Optionaler Migrations-/Cleanup-Schritt (oder einmaliges manuelles Löschen der verwaisten Entity in der HA-UI unter Geräte → Growbox Andi).
-- **Aufwand:** `XS` · **Risiko:** `Niedrig` · **Nutzen:** `Niedrig` · **Paket:** `P1` · **Umgesetzt:** Nein
+- **Fundort:** Live-Instanz Z. 801 (`switch.andis_growbox_growbox_andi_pflege_dimmlicht` dauerhaft `unavailable`) + `custom_components/kraut_control/number.py` Z. 71–89 (`has_dimmable_grow_light()`).
+- **Exakte Root Cause (aus Code-Review):**
+  - `has_dimmable_grow_light()` gibt für `light.*`-Entities **`True`** zurück, sobald `hass.states.get(entity_id)` beim HA-Kaltstart noch `None` ist (Z. 84) oder während `unavailable` noch keine `supported_color_modes` trägt (Z. 88)!
+  - Dadurch legt KrautControl beim Kaltstart fälschlich `switch.*_pflege_dimmlicht` (sowie `max_light_intensity_pct`, `sunrise_ramp_minutes`, `light_intensity_mode`) in der Entity-Registry an; beim späteren Reload mit geladenem State (`supported_color_modes: ["onoff"]`) werden sie nicht mehr instanziiert und bleiben als `unavailable`-Leichen zurück (manuelles Löschen würde beim nächsten HA-Reboot sofort wieder überschrieben!).
+- **Lösung:**
+  1. In `has_dimmable_grow_light()` bei fehlendem/unvollständigem Live-State als Kaltstart-Fallback `er.async_get(hass).async_get(entity_id).capabilities.get("supported_color_modes")` auswerten (und im Zweifel ohne bekannten Dimm-Modus konservativ `False` liefern bzw. nach State-Bereitschaft synchronisieren).
+  2. Wenn eine konfigurierte `light.*`-Entity nachweislich **nicht** dimmbar ist (`onoff`-only), verwaiste Dimm-Entities (`inspection_dim_enabled`, `max_light_intensity_pct`, `sunrise_ramp_minutes`, `light_intensity_mode`) beim Setup automatisch aus der Entity-Registry bereinigen.
+- **Aufwand:** `S` · **Risiko:** `Niedrig` · **Nutzen:** `Mittel` · **Paket:** `P1b` · **Umgesetzt:** Nein
 
 ---
 
@@ -863,24 +881,43 @@ Unabhängig von den konkreten Einzelwünschen zeigt der Blick auf das Gesamtsyst
 
 ---
 
-## 4. Aktionsplan & Umsetzungspakete (`P1`–`P8`)
+## 4. Aktionsplan & Umsetzungspakete (`P1a`, `P1b`, `P2`–`P5`, `P6a`, `P6b`, `P7`, `P8`)
 
-Die Pakete sind so geschnitten, dass jedes Paket einen **eigenen, sauber testbaren PR** (Branch ab `main`, inkl. `make check` ≥ 98 % Coverage, Changelog & Docs) ergibt und der größte Schmerz sofort zuerst behoben wird.
+Die Pakete sind so geschnitten, dass jedes Paket einen **eigenen, kompakt review- und testbaren PR** (Branch ab `main`, inkl. `make check` ≥ 98 % Statement- & Branch-Coverage, Changelog & Docs) ergibt und akute Live-Fehler ohne Blockade durch tiefere Engine-/Store-Änderungen sofort zuerst ausgeliefert werden.
 
-### Paket `P1` — Kritische Bugfixes & Live-Stabilität *(Sofort zuerst!)*
+### Übergreifende Architektur- & Qualitäts-Guardrails *(gelten für alle Pakete)*
 
-**Ziel:** Alle echten Funktions-, Log-, Auth- und Datenbugs aus dem Live-Betrieb eliminieren.
+- **Pure Engine (`AGENTS.md` Invariante #2):** `engine/` und `const.py` importieren niemals `homeassistant`, `asyncio`, `datetime.now()` oder `time.monotonic()`.
+- **Safety Stack & Blüte-Nachtschutz (Invarianten #3 & #4):** `P0`–`P4`-Prioritäten und `dark_period_light_leak_guard` (kein Störlicht, kein Kamera-Snapshot in geschützter Dunkelphase) bleiben in jedem UI- und Service-Pfad unangetastet.
+- **Bilinguale 1:1-Synchronität & „Kraut“-Terminologie (Invariante #6):** Jede Text-, Service-, Status- oder Glossar-Änderung erfolgt synchron in `strings.json` == `translations/en.json` + `translations/de.json`, `locale/{en,de}.json`, `locale/field_guide/{en,de}.json` und `docs/guide/{en,de}/` — ausschließlich mit *„Kraut“*-Terminologie (`test_strings.py`, `test_i18n.py`, `test_field_guide.py`).
+- **Hassfest- & Bundle-Disziplin (Invariante #7):** Keine gequoteten `{placeholder}`-Tokens, nur `[a-z0-9_-]+`-Keys, keine `device`-Filter in `services.yaml`, und nach jeder Änderung unter `frontend/src/` das Bundle `kraut-control-strategy.js` per `npm run build` aktuell halten.
 
-- [ ] **W-53 / W-54:** `journal-card.ts` von ablaufenden `auth/sign_path`-URLs auf `fetchWithAuth` → `Blob` ObjectURL + `IntersectionObserver` umstellen → beendet `401`-Fehler & HA-„Login attempt failed“-Benachrichtigungen dauerhaft.
-- [ ] **W-26:** `snapshots.py` Slot-Key auf Startdatum des Lichtzyklus (`cycle_date`) statt `local_date` umstellen → beendet den 0:00-Uhr-Zusatzsnapshot bei Nacht-Lichtplänen.
-- [ ] **W-02:** `engine/controller.py` + `coordinator.py`: Lung-Room-Heizung/Befeuchtung/Entfeuchtung/Kühlung im Zelt-Status & `unmet_demand` berücksichtigen → keine falsche „keine aktive Heizung / kein aktiver Befeuchter“-Meldung mehr.
-- [ ] **B-01:** `lung_room.py` + `adapters/entities.py` + `widgets.py`: `CONF_ROOM_CLIMATE` anhand `hvac_modes` korrekt als `HEATER` / `COOLER` / kombiniertes Raum-Klima typisieren → Heizthermostat zeigt Radiator + „Heizung“ und meldet `is_on=True` beim Heizen.
-- [ ] **W-10:** `actuators-card.ts` + `widgets.py`: Power-Sensoren + Live-Tick-Refresh in `_computeWatchKey()` beobachten → Wattzahlen & Sollwerte aktualisieren sich automatisch ohne F5.
-- [ ] **W-44:** Zentrale `extractHaErrorMessage()` in allen 5 Custom Cards → nie wieder `[object Object]`; plus concise Prompt + Token-Limit-Fehlerhinweis in `ai_advisor.py`.
-- [ ] **W-52:** `discover_uis_mode_select()` um deutsche Suffixe erweitern, sicheren Konfliktschutz beibehalten (kein Auto-Takeover), Dispatch-Backoff bei wiederholten Cloud-API-Timeouts (z. B. AC Infinity).
-- [ ] **B-02 / B-03:** `adapters/base.py` loggt `type(err).__name__` bei leerem `str(err)`; Hinweis/Cleanup für verwaiste `pflege_dimmlicht`-Entity.
+---
 
-- **Geschätzter Gesamtaufwand `P1`:** `M`–`L` · **Risiko:** `Mittel` · **Nutzen:** `Sehr hoch` · **Status:** `Offen`
+### Paket `P1a` — Sofort-Hotfixes: Auth/`401`, Mitternachts-Snapshots, Auto-Refresh & Error-UX *(Sofort zuerst!)*
+
+**Ziel:** Akute `401`-/IP-Ban-Warnungen, den 0:00-Uhr-Snapshot-Bug, eingefrorene Wattzahlen und `[object Object]`-Fehler klein, schnell und risikoarm beheben.
+
+- [ ] **W-53 / W-54:** `journal-card.ts` von ablaufenden `auth/sign_path`-URLs auf `fetchWithAuth` → `Blob` ObjectURL + `IntersectionObserver` + Concurrency-Limit (max. 4 parallele Requests) + LRU-Eviction (`revokeObjectURL`, max. ~60–80 aktive Blobs) umstellen → beendet `401`-Fehler & HA-„Login attempt failed“-Benachrichtigungen dauerhaft und schont Mobile-WebView-RAM.
+- [ ] **W-26:** `snapshots.py` + `engine/photoperiod.py`: Slot-Key bei `hours_on < 24.0` auf das DST-exakte Startdatum des Lichtzyklus (`anchor_utc` → lokale TZ, keine `ZoneInfo`-Wall-Clock-Subtraktion; bei `24/0` bleibt `local_date`) umstellen → beendet den 0:00-Uhr-Zusatzsnapshot bei Nacht-Lichtplänen.
+- [ ] **W-10:** `actuators-card.ts` + `widgets.py`: Power-Sensoren (`power_sensor_entity_id`, gerundet/debounced) + Tick-Signatur in `_computeWatchKey()` beobachten → Wattzahlen & Sollwerte aktualisieren sich automatisch ohne F5.
+- [ ] **W-44:** Zentrale `extractHaErrorMessage()` in `frontend/src/errors.ts` für alle 5 Custom Cards → nie wieder `[object Object]`; plus concise Prompt + lokalisierter Token-Limit-Fehlerhinweis in `ai_advisor.py`.
+- [ ] **B-02:** `adapters/base.py` loggt `str(err) or type(err).__name__` (z. B. `TimeoutError`) statt leerem String.
+
+- **Geschätzter Gesamtaufwand `P1a`:** `M` · **Risiko:** `Niedrig`–`Mittel` · **Nutzen:** `Sehr hoch` · **Status:** `Offen`
+
+---
+
+### Paket `P1b` — Engine-, Arbiter- & Hardware-Stabilität (Lung-Room-Status, Cold-Boot & Cloud-Backoff)
+
+**Ziel:** Falsche Lung-Room-Statusmeldungen, Kaltstart-Races bei Klima-/Licht-Capabilities und Cloud-API-Timeouts sauber im Backend lösen.
+
+- [ ] **W-02:** `coordinator.py` + `engine/`: Lung-Room-Arbitrierung **vor** dem Counter-Save ausführen und über reine Engine-Logik `status`, `headline_reason` und `unmet_demand` mit dem tatsächlichen `LungRoomArbitrationResult` + Raum-Pausenstatus abgleichen → ehrliches „Heizen / Befeuchten über Lung Room“ statt falscher „keine aktive Heizung / kein aktiver Befeuchter“-Meldung.
+- [ ] **B-01:** `lung_room.py` + `adapters/entities.py` + `widgets.py`: `CONF_ROOM_CLIMATE` kaltstartsicher (Live-State mit Fallback auf `entity_registry`-`capabilities["hvac_modes"]` + dynamische Tick-Prüfung) als `HEATER` / `COOLER` / kombiniertes Raum-Klima typisieren; `_idle_setback_ha_temp()` strikt an aktiven/angeforderten `HVACMode` (`HEAT` → `15 °C`, `COOL` → `30 °C`) binden.
+- [ ] **B-03:** `number.py` (`has_dimmable_grow_light()`) + Setup-Cleanup: Bei `state is None` / `unavailable` beim HA-Kaltstart auf `entity_registry`-`capabilities["supported_color_modes"]` zurückfallen und verwaiste Dimm-Entities bei nachweislich nicht-dimmbaren `onoff`-Lampen automatisch bereinigen.
+- [ ] **W-52:** `discover_uis_mode_select()` um deutsche Suffixe + Port-Matching erweitern, sicheren Konfliktschutz beibehalten (kein Auto-Takeover), exponentiellen Dispatch-Backoff (`30 s → 60 s → 120 s`) bei wiederholten Cloud-API-Timeouts einführen (sofortiger Durchbruch bei `turn_on`-Wechsel oder `P0`–`P2`; `last_dispatch_failed = True` bleibt während Backoff-Ticks stabil).
+
+- **Geschätzter Gesamtaufwand `P1b`:** `M` · **Risiko:** `Mittel` · **Nutzen:** `Sehr hoch` · **Status:** `Offen`
 
 ---
 
@@ -891,9 +928,9 @@ Die Pakete sind so geschnitten, dass jedes Paket einen **eigenen, sauber testbar
 - [ ] **W-46 / W-34:** Gemeinsames `frontend/src/styles/tokens.ts` ausgerichtet an den **HA-nativen Schriftgrößen** (`--ha-font-size-s/m/l/xl`, `--ha-card-header-font-size`), konsistente Radien, Trennstrich-Listen nach **W-19**, Focus-Rings.
 - [ ] **W-47:** Einheitliches `.kc-select`-Styling (`appearance: none`, `40 px` Höhe, Custom-Chevron) für alle Dropdowns (Journal, Report, Field Guide).
 - [ ] **W-50:** Zentrale Toast-/Snackbar-Helper (`hass-notification` Event + Fallback) für Download-, Speicher- und Snapshot-Rückmeldungen.
-- [ ] **W-07 (Teil 1):** Leichtgewichtige Tooltip-Komponente (Desktop Hover + Mobile Tap `?`) + einheitliche Schreibweise `Pre-Dark Purge`.
+- [ ] **W-07 (Teil 1):** Leichtgewichtige, Shadow-DOM-lokale Tooltip-Komponente (`aria-describedby`, Desktop Hover/Focus + Mobile Tap `?` mit `Escape`-/Outside-Tap-Dismiss) + einheitliche Schreibweise `Pre-Dark Purge`.
 - [ ] **W-08 / W-09:** `light-cycle-card.ts` Typografie überarbeiten (HTML-Achsenlabels statt mitschrumpen-der SVG-Texte, größere Chips, klarere Rampen-Darstellung mit Tooltip).
-- [ ] **W-01:** Neue schlanke `custom:kraut-control-status-card` für den Regler-Status im Cockpit (2-zeiliger Umbruch ohne Abschneiden, farbiger Status-Akzent, direkter „Fortsetzen“-Button bei Hold/Pause) + prägnantere `status_reason`-Strings.
+- [ ] **W-01:** Neue schlanke `custom:kraut-control-status-card` für den Regler-Status im Cockpit (2-zeiliger Umbruch ohne Abschneiden, farbiger Status-Akzent, direkter „Fortsetzen“-Button bei Hold/Pause) + prägnantere `status_reason`-Strings (`de` & `en`).
 
 - **Geschätzter Gesamtaufwand `P2`:** `M` · **Risiko:** `Niedrig` · **Nutzen:** `Hoch` · **Status:** `Offen`
 
@@ -903,16 +940,16 @@ Die Pakete sind so geschnitten, dass jedes Paket einen **eigenen, sauber testbar
 
 **Ziel:** Jedes Zelt passt auf dem Desktop auf einen aufgeräumten Bildschirm; Duplikate und versehentliche Autopilot-Eingriffe verschwinden.
 
-- [ ] **W-51:** Subviews pro Zelt in `frontend/dashboard.py` einführen:
-  - Haupt-Tab `<Zelt>` (Cockpit, Blätterdach & VPD, Beleuchtung, Luftstrom kompakt, 2 Live-Sprungkacheln `Tagebuch & Verlauf` & `Geräte & Regelung`).
+- [ ] **W-51:** Subviews pro Zelt in `frontend/dashboard.py` (inkl. `back_path`, Pfad-Reservierung in `used_paths` und `view: "journal" | "devices"` in `KrautControlViewStrategy`) einführen:
+  - Haupt-Tab `<Zelt>` (Cockpit, Blätterdach & VPD mit numerischen Live-Werten bis `P5`, Beleuchtung, Luftstrom kompakt, 2 reaktive Live-Sprungkacheln `Tagebuch & Verlauf` & `Geräte & Regelung` ohne F5-Lag).
   - Subview `Tagebuch & Verlauf` (Journal breit, Phasen-Tipp, Durchgang, Energie, Aktivität).
   - Subview `Geräte & Regelung` (`scope: "tent"` breit + optionale Fein-Offsets).
   - Lung-Room-Tab um `Geregelte Raum-Geräte` (`scope: "lung_room"`) ergänzen und Spalten ausbalancieren.
 - [ ] **W-03 / W-48:** Redundanten Zelt-Namen vor „Cockpit“ entfernen; doppelte Temp/rF/VPD-Tiles aus Cockpit entfernen; Report-Download nur noch 1× im Tagebuch (**W-49**).
 - [ ] **W-04:** Abluft und Umluft sauber gruppieren.
-- [ ] **W-05:** Taupunkt-Badge durch kontextsensitiven Taupunktabstand (`ΔT`) ersetzen (nur sichtbar ab Blüte/Spätblüte/Trocknung oder bei Warnung `ΔT < 4 °C`).
+- [ ] **W-05:** Taupunkt-Badge durch kontextsensitiven Taupunktabstand (`ΔT`) ersetzen (dynamische Schwelle relativ zu `effective_targets.min_dew_point_spread_c`, sichtbar ab Blüte/Spätblüte/Trocknung oder bei Unterschreitung).
 - [ ] **W-60:** Direkte Hardware-Toggles & `climate.growbox_climate` aus dem Autopilot-Haupttab in den Subview *Geräte & Regelung* verlagern; Lampen-Live-Status (`An · 75 W`) dezent read-only in die Beleuchtungs-Card integrieren.
-- [ ] **W-32 / W-33:** Energie als eigene Sektion im Subview + neuer Sensor/Kachel „Stromkosten-Prognose (Run)“.
+- [ ] **W-32 / W-33:** Energie als eigene Sektion im Subview + neuer capability-gegated Sensor „Stromkosten-Prognose (Run)“ (`SensorDeviceClass.MONETARY`, `state_class = None`, `CURING` = `0` Resttage).
 
 - **Geschätzter Gesamtaufwand `P3`:** `M` · **Risiko:** `Niedrig` (Dashboard-Snapshots + Strategy-Tests aktualisieren) · **Nutzen:** `Hoch` · **Status:** `Offen`
 
@@ -923,12 +960,12 @@ Die Pakete sind so geschnitten, dass jedes Paket einen **eigenen, sauber testbar
 **Ziel:** Ruhige, selbsterklärende, platzsparende Übersicht für alle geregelten Geräte (Desktop-Tabelle + Mobile-Liste).
 
 - [ ] **W-15 / W-19:** Container-Query-basiertes Tabellen-Layout (`≥ 680 px`) mit feinen Trennstrichen statt Box-in-Box.
-- [ ] **W-13:** Status-Visualisierung über farbige Rollen-Icons + dezenten (animierten) Status-Dot.
+- [ ] **W-13:** Status-Visualisierung über farbige Rollen-Icons + dezenten (animierten) Status-Dot (`prefers-reduced-motion` beachten).
 - [ ] **W-14:** Fähigkeitsgerechte `Ist / Soll`-Anzeige (keine Fake-Prozente auf binären Steckdosen; Pfeil nur bei echter Abweichung; klare Spaltenköpfe + Tooltip).
 - [ ] **W-11:** Pause/Resume als reine Icon-Buttons (`36×36 px` mit Tooltip & `aria-label`).
 - [ ] **W-12:** Optische Gruppierung gleicher Rollen (z. B. `Umluft (2)`).
-- [ ] **W-16:** `Alle fortsetzen`-Button neben dem `X pausiert`-Badge (scope-bewusst!).
-- [ ] **W-18:** Meltem als **1 kompakte Verbund-Zeile** (`Raumlüftung · Zu 20 % / Ab 20 %`, später mit Unterdruck `Zu 20 % / Ab 30 %`) mit einem gemeinsamen Pause-Icon statt nur „Lüftung Zuluft“.
+- [ ] **W-16:** `Alle fortsetzen`-Button neben dem `X pausiert`-Badge (strikt scope-isoliert via `set_actuator_exclusion(excluded=False)` pro pausiertem Gerät des Scopes — **kein** globales `resume_autopilot`!).
+- [ ] **W-18:** Meltem als **1 kompakte Verbund-Zeile** (`Raumlüftung · Zu 20 % / Ab 20 %`, Payload bereits mit getrennten Zu-/Abluft-Feldern für `P8`) mit einem gemeinsamen Pause-Icon statt nur „Lüftung Zuluft“.
 - [ ] **W-20:** Haltezeit/Pause direkt verlängern (`+30 Min.`, `+2 h`, `+24 h`, `Bis auf Widerruf`).
 
 - **Geschätzter Gesamtaufwand `P4`:** `M` · **Risiko:** `Niedrig` · **Nutzen:** `Hoch` · **Status:** `Offen`
@@ -940,8 +977,8 @@ Die Pakete sind so geschnitten, dass jedes Paket einen **eigenen, sauber testbar
 **Ziel:** Aussagekräftige 24h-/7d-Verlaufsdiagramme für Leaf-VPD, Temperatur und Luftfeuchte mit eingezeichnetem grünen Zielband und Nacht-Schattierung.
 
 - [ ] **W-06:** Neue zero-dependency Lit-SVG-Card `custom:kraut-control-climate-chart-card`:
-  - Lädt `24h`-History (`history/history_during_period`) und `7d`-Statistiken (`recorder/statistics_during_period`).
-  - Zeigt grünes Zielband (bei Temp getrennt nach Tag/Nacht!), Dunkelphasen-Hintergrund, rote Schimmel-/AKF-Obergrenze und interaktiven Hover-/Touch-Tooltip.
+  - Lädt `24h`-History (`history/history_during_period`, kompatibel mit komprimiertem `s`/`lu`- und Standard-Format + Downsampling) und `7d`-Statistiken (`recorder/statistics_during_period`), inkl. sauberem Leerzustand ohne `recorder`.
+  - Zeigt grünes aktuelles Zielband (bei Temp getrennt nach Tag/Nacht!), Dunkelphasen-Hintergrund, rote Schimmel-/AKF-Obergrenze und interaktiven Hover-/Touch-Tooltip.
   - **1 kompakte Card mit Metrik-Tabs inkl. Live-Werten** (`Blatt-VPD 1,25 kPa` | `Temp 25,4 °C` | `rF 54 %`) + Zeitraum (`6h | 24h | 7d`).
   - Integration in *Blätterdach & Blatt-VPD* direkt unterhalb der **bestehenden Leaf-VPD-Gauge** (ersetzt die 3 namenlosen Standard-Sparklines) + verfügbar im Lovelace Card Picker.
 
@@ -949,18 +986,29 @@ Die Pakete sind so geschnitten, dass jedes Paket einen **eigenen, sauber testbar
 
 ---
 
-### Paket `P6` — Grow-Tagebuch 2.0, Run-Metadaten, Genetik & ZIP-Export
+### Paket `P6a` — Tagebuch-Backend, Store-Migration, Run-Metadaten, Genetik & ZIP/CSV-Export
 
-**Ziel:** Vom simplen Notiz-Feed zu einem vollwertigen, editierbaren Grow-Logbuch mit grafischer Timeline, Metadaten und Komplett-Export.
+**Ziel:** Alle Store-, Service-, Recorder-, Migrations- und HTTP-Export-Erweiterungen sauber gekapselt und mit ≥ 98 % Coverage absichern.
 
-- [ ] **W-21 / W-22:** Breites Subview-Layout, eingeklappter Composer (`+ Neuer Eintrag`), Notizen bearbeiten, löschen und rückwirkend für vergangene Tage anlegen (inkl. Klimakontext aus HA-History).
-- [ ] **W-23 / W-24:** Direkter `📷 Snapshot jetzt`-Button + Fotos/Snapshots sicher löschen können (inkl. Disk-Cleanup & Timelapse-Update).
-- [ ] **W-27 / W-30:** Grafische Grow-Timeline (Phasen-Balken + Event-Marker) gekoppelt mit interaktiver Tages-/Kalender-Auswahl.
-- [ ] **W-29 / W-57:** Run-Metadaten (Name, Sorte/Cultivar, Breeder, Genetik Photoperiodisch/Autoflower, Pflanzenzahl, Substrat-Notiz, optional **`Trockenertrag (g)`** mit automatischer `g/kWh`-Auswertung im Archiv & Export) bei Run-Start/Abschluss und jederzeit im Tagebuch bearbeitbar; Genetik-Badge sichtbar im UI.
-- [ ] **W-25 / W-28:** Authentifizierter ZIP-Download-Endpoint (MD + JSON + Fotos + Timelapse-GIF) + CSV-Export komplett entfernen (UI, `export.py`, Service `export_run_data`, Tests & Docs).
-- [ ] **W-31:** Snapshot-Intervall auf `0`, `1`, `2`, `4× / Tag` erweitern (kein Stündlich — `MAX_SNAPSHOTS_PER_RUN = 500` bleibt schlank & HA-Backup-freundlich).
+- [ ] **W-29 / W-57 (Backend & Store):** `RunMetadata` (`STORAGE_MINOR_VERSION` +1) inkl. `run_name`, `cultivar`, `breeder`, `genetics_type`, `plant_count`, `substrate_note`, `dry_yield_grams` (`g/kWh` in Archiv & Export); neuer Service `update_run_metadata` + Genetik-Auswahl in `start_new_run` / `options_flow.py` (mit `coordinator.suppress_next_reload()` nur beim aktiven Run; synchroner Update von `run_history` **und** `last_run_summary` bei Archiv-Runs).
+- [ ] **W-22 / W-24 (Services):** `add_journal_entry` (Rückdatierung + Recorder-History mit Fallback auf Langzeit-Statistiken für > 10 Tage via `recorder`-Executor), `update_journal_entry`, `delete_journal_entry` und `delete_snapshot` (inkl. sicherem Disk-Cleanup, HTTP-Whitelist-Sync & Timelapse-Pflege).
+- [ ] **W-25 / W-28:** Authentifizierter Streaming-ZIP-Endpoint (`/api/kraut_control/export_zip/...` über Disk-Tempfile + `collect_entry_allowed_snapshot_paths`) + CSV-Export komplett entfernen (inkl. `CONFIG_ENTRY_MINOR_VERSION`-Bump & Migration von `CONF_AUTO_EXPORT_FORMAT == "csv"` → `"markdown"` in `migration.py`).
+- [ ] **W-31:** Snapshot-Intervall auf `0`, `1`, `2`, `4× / Tag` erweitern (in `snapshots.py` sowohl für `hours_on < 24.0` als auch für `24/0`-Dauerlicht).
 
-- **Geschätzter Gesamtaufwand `P6`:** `L` · **Risiko:** `Mittel` (Store-Version-Bump + neue Services + HTTP-Endpoint) · **Nutzen:** `Hoch` · **Status:** `Offen`
+- **Geschätzter Gesamtaufwand `P6a`:** `M`–`L` · **Risiko:** `Mittel` (Store- & Options-Migration + neue Services + HTTP-Endpoint) · **Nutzen:** `Hoch` · **Status:** `Offen`
+
+---
+
+### Paket `P6b` — Grow-Tagebuch UI 2.0 & Interaktive Grow-/Kalender-Timeline
+
+**Ziel:** Das neue Tagebuch-Backend in einem ruhigen, breiten Subview-Layout mit grafischer Phasen-/Kalender-Timeline erlebbar machen.
+
+- [ ] **W-21 / W-22 (UI):** Breites Subview-Layout, eingeklappter Composer (`+ Neuer Eintrag` mit optionalem Rückdatierungs-Feld), Inline-Edit (`✎`) und Löschen (`🗑`) für Notizen.
+- [ ] **W-23 / W-24 (UI):** Direkter `📷 Snapshot jetzt`-Button (respektiert Dunkelphasen-Guard mit Tooltip) + Lösch-Aktion in Lightbox & Timeline.
+- [ ] **W-27 / W-30:** Zweistufige interaktive Grow-Timeline (farbiger Phasen-Makrobalken mit Foto-/Notiz-/Meilenstein-Markern + Tages-/Kalender-Filter mit Tages-Klimaübersicht).
+- [ ] **W-29 / W-57 / W-25 / W-49 (UI):** Inline-Dialog „✎ Run bearbeiten“ (inkl. Trockenertrag `g` / `g/kWh`), sichtbarer Genetik-Badge (`Photoperiodisch` / `Autoflower`) im Tagebuch- & Lichtzyklus-Header sowie gebündelte Export-Leiste (`⬇ MD` · `⬇ JSON` · `⬇ ZIP`).
+
+- **Geschätzter Gesamtaufwand `P6b`:** `M`–`L` · **Risiko:** `Niedrig` · **Nutzen:** `Hoch` · **Status:** `Offen`
 
 ---
 
@@ -972,7 +1020,7 @@ Die Pakete sind so geschnitten, dass jedes Paket einen **eigenen, sauber testbar
 - [ ] **W-35:** Rechner per Sub-Pills einzeln umschalten + großzügiges 2-Spalten-Layout (Slider links, großes Chart rechts).
 - [ ] **W-37 / W-38:** Große `Live in Growbox`-Box aus *Zielwerte* entfernen (Live-Werte dezent in aktiver Tabellenzeile) + `tr:hover`-Highlighting für alle Tabellen.
 - [ ] **W-39 / W-40 / W-41:** Klare 5-Farben-Palette für `T0`–`T4`, einheitliche `14×14 px` SVG-Icons für Kern/Hoch/Bedarf/Komfort, doppelten Report-Download entfernen.
-- [ ] **W-42 / W-43 / W-07 (Teil 2):** Kapitel & Glossar einspaltig mit Trennstrichen, Glossar automatisch alphabetisch (`localeCompare`) sortiert + Kategorie-Pills + fehlertolerante Suche (`Pre-Dark-Purge` = `Pre-Dark Purge`) + Glossar auf ~75–85 Begriffe ausbauen.
+- [ ] **W-42 / W-43 / W-07 (Teil 2):** Kapitel & Glossar einspaltig mit Trennstrichen, Glossar automatisch alphabetisch (`localeCompare`) sortiert + Kategorie-Pills + fehlertolerante Suche (`Pre-Dark-Purge` = `Pre-Dark Purge`) + Glossar bilingual (`de` & `en`, strikt *„Kraut“*-konform) auf ~75–85 Begriffe ausbauen.
 
 - **Geschätzter Gesamtaufwand `P7`:** `M` · **Risiko:** `Niedrig` · **Nutzen:** `Hoch` · **Status:** `Offen`
 
@@ -982,7 +1030,7 @@ Die Pakete sind so geschnitten, dass jedes Paket einen **eigenen, sauber testbar
 
 **Ziel:** Fortgeschrittene KWL-Bauphysik sauber modellieren und die gesamte Dokumentation/Visualisierung auf den neuen Stand bringen.
 
-- [ ] **W-56:** `ventilation_recovery_type` (`none` / `heat_recovery` / `enthalpy`) im Lung-Room-Subentry einführen und in die Outdoor→Lung-Room-Machbarkeitsprüfung (Winter-Kälteschutz, Sommer-Kühlung, ERV-Trocknungsfaktor) integrieren; **zusätzlich** opt-in **Geruchsschutz-Unterdruck** (begrenztes Abluft-Offset über Zuluft bei getrennter Zu-/Abluft-Ansteuerung, **automatisch nur in Blüte / Spätblüte / Trocknung**, inkl. Feuerstätten-Sicherheitshinweis).
+- [ ] **W-56:** `ventilation_recovery_type` (`none` / `heat_recovery` / `enthalpy`) im Lung-Room-Subentry (inkl. `_RoomConfigSignature` & „Share existing Lung Room“-Preset) einführen und über effektive Nach-Wärmetauscher-Zuluftformeln ($T_{\text{eff}}, AH_{\text{eff}}$) + explizite Sommer-Kühlungs- und Winter-Frostschutz-Schwellen in die Outdoor→Lung-Room-Physik integrieren; **zusätzlich** opt-in **Geruchsschutz-Unterdruck** (begrenztes Abluft-Offset über Zuluft bei getrennter Zu-/Abluft-Ansteuerung, **automatisch nur in Blüte / Spätblüte / Trocknung**, inkl. Feuerstätten-Sicherheitshinweis).
 - [ ] **W-58:** `tools/capture_screenshots.py` auf alle neuen Features & Subviews erweitern + lokale `pngquant` + `oxipng`-Optimierung (TinyPNG-Niveau, 100 % offline).
 - [ ] **W-59:** `README.md` auf 4–5 prägnante Hero-Screenshots verschlanken; restliche Feature-Screenshots in `docs/DASHBOARD.md` / `docs/SETUP.md`.
 - [ ] **W-55:** Abschließender ganzheitlicher UX-, Accessibility-, Mobile- und Dark/Light-Review-Pass über alle Dashboards.
@@ -993,23 +1041,23 @@ Die Pakete sind so geschnitten, dass jedes Paket einen **eigenen, sauber testbar
 
 ## 5. Empfohlene Reihenfolge & abgestimmte Design-Entscheidungen
 
-**Empfohlene Reihenfolge:** `P1` → `P2` → `P3` → `P4` → `P7` → `P5` → `P6` → `P8`
-*(Begründung: `P1` fixt alle akuten Live-Bugs inkl. `401`/Login-Warnungen und falscher Heizungs-/Snapshot-Logik; `P2`+`P3`+`P4`+`P7` bringen sofort das größte sichtbare UX-Upgrade mit kleinem Risiko; `P5`+`P6` liefern die großen neuen Features; `P8` rundet Physik & Screenshots final ab.)*
+**Empfohlene Reihenfolge:** `P1a` → `P1b` → `P2` → `P3` → `P4` → `P7` → `P5` → `P6a` → `P6b` → `P8`
+*(Begründung: `P1a` stoppt sofort `401`/Login-Warnungen, den 0:00-Snapshot-Bug und `[object Object]`; `P1b` zieht Lung-Room-Status, Cold-Boot-Capabilities und Cloud-Backoff sauber nach; `P2`+`P3`+`P4`+`P7` liefern das große sichtbare UX-Upgrade mit kleinem Risiko [wobei `P3` numerische Live-Werte auf den Standard-`sensor`-Cards behält, bis `P5` sie ablöst — alternativ kann `P5` direkt vor `P7` gezogen werden]; `P6a`+`P6b` trennen Tagebuch-Backend/Migration sauber vom Timeline-UI; `P8` rundet KWL-Physik & Screenshots final ab.)*
 
-### Alle abgestimmten Entscheidungen (`P1`–`P8`)
+### Alle abgestimmten Entscheidungen (`P1a`–`P8`)
 
-1. **AC Infinity Auto-Takeover (`W-52`, `P1`):** **Konfliktschutz reicht** (kein automatisches Überschreiben von `Auto`/`VPD`-Modi; Umluft-Ventilatoren werden auf die echten UIS-`number.*_on_power_level`-Entities umgestellt; deutsche Suffixe + Cloud-Backoff werden in `P1` umgesetzt).
+1. **AC Infinity Auto-Takeover (`W-52`, `P1b`):** **Konfliktschutz reicht** (kein automatisches Überschreiben von `Auto`/`VPD`-Modi; Umluft-Ventilatoren werden auf die echten UIS-`number.*_on_power_level`-Entities umgestellt; deutsche Suffixe + sicherer Cloud-Backoff mit sofortigem Durchbruch bei `turn_on`-Wechsel/`P0`–`P2` werden in `P1b` umgesetzt).
 2. **Cockpit Regler-Status & Typografie (`W-01`, `W-34`, `W-46`, `P2`):**
    - Eigene schlanke **`custom:kraut-control-status-card`** (2-zeiliger Umbruch ohne Abschneiden, farbige Status-Leiste, direkter „Fortsetzen“-Button bei Hold/Pause).
    - Alle Schriftgrößen in Custom Cards orientieren sich direkt an den **HA-nativen Schriftgrößen** (`--ha-font-size-s/m/l/xl`, `--ha-card-header-font-size`) für ein nahtloses Gesamtbild mit nativen HA-Cards und Themes.
 3. **Blätterdach-Spalte (`W-05` & `W-06`, `P3`/`P5`):**
    - **Leaf-VPD-Gauge bleibt** oberhalb der neuen Klima-Chart-Card.
-   - **Taupunktabstand (`ΔT`) kontextsensitiv** — erst sichtbar ab **Blüte / Spätblüte / Trocknung** oder sofort als Warnung bei `ΔT < 4 °C`.
-4. **Meltem-Anzeige in „Geregelte Geräte“ (`W-18`, `P4`/`P8`):** **1 kompakte Verbund-Zeile** (`Raumlüftung · Zu 20 % / Ab 30 %`) mit einem gemeinsamen Pause-Icon fürs Gesamtgerät.
-5. **Klima-Graphen (`W-06`, `P5`):** **1 kompakte Card mit Metrik-Tabs inkl. Live-Werten** (`Blatt-VPD | Temp | rF` direkt in den Tab-Pills) + grünem Zielband + Nacht-Schattierung.
-6. **CSV-Export (`W-28`, `P6`):** **Komplett entfernen** (UI, `export.py`, Service `export_run_data`, Tests & Docs) — `MD`, `JSON` und `ZIP` reichen vollständig.
-7. **Tagebuch-Snapshots (`W-31`, `P6`):** **`0 / 1 / 2 / 4× pro Tag` reichen** (kein `Stündlich` nötig; max. ~111 MB/Run, HA-Backup-freundlich).
-8. **Run-Metadaten & Ertrag (`W-29`, `P6`):** `Name`, `Sorte/Cultivar`, `Breeder`, `Genetik`, `Pflanzenzahl`, `Substrat-Notiz` **plus optionales Feld `Trockenertrag (g)`** beim Abschließen/Bearbeiten (inkl. automatischer `g/kWh`-Auswertung im Archiv & Export).
-9. **KWL-Physik & Geruchsschutz (`W-56`, `P8`):** Physikalische Unterscheidung **`Ohne WRG / WRG / Enthalpie (ERV)`** **und** opt-in **Geruchsschutz-Unterdruck** (mit Feuerstätten-Hinweis), der **automatisch nur in Blüte / Spätblüte / Trocknung** greift.
+   - **Taupunktabstand (`ΔT`) kontextsensitiv** — erst sichtbar ab **Blüte / Spätblüte / Trocknung** oder sofort als Warnung relativ zu `effective_targets.min_dew_point_spread_c` (Default `< 4 °C`).
+4. **Meltem-Anzeige in „Geregelte Geräte“ (`W-18`, `P4`/`P8`):** **1 kompakte Verbund-Zeile** (`Raumlüftung · Zu 20 % / Ab 30 %`, bereits in `P4` mit getrennten Zu-/Abluft-Payload-Feldern) mit einem gemeinsamen Pause-Icon fürs Gesamtgerät.
+5. **Klima-Graphen (`W-06`, `P5`):** **1 kompakte Card mit Metrik-Tabs inkl. Live-Werten** (`Blatt-VPD | Temp | rF` direkt in den Tab-Pills) + grünem aktuellem Zielband + Nacht-Schattierung + Downsampling & optionalem `recorder`-Fallback.
+6. **CSV-Export (`W-28`, `P6a`):** **Komplett entfernen** (UI, `export.py`, Service `export_run_data`, Tests & Docs, inkl. `CONFIG_ENTRY_MINOR_VERSION`-Migration von `auto_export_format: "csv"` → `"markdown"`) — `MD`, `JSON` und `ZIP` reichen vollständig.
+7. **Tagebuch-Snapshots (`W-31`, `P6a`):** **`0 / 1 / 2 / 4× pro Tag` reichen** (für Tag-/Nacht- wie `24/0`-Pläne, kein `Stündlich` nötig; max. ~111 MB/Run, HA-Backup-freundlich).
+8. **Run-Metadaten & Ertrag (`W-29` & `W-57`, `P6a`/`P6b`):** `Name`, `Sorte/Cultivar`, `Breeder`, `Genetik`, `Pflanzenzahl`, `Substrat-Notiz` **plus optionales Feld `Trockenertrag (g)`** beim Abschließen/Bearbeiten (inkl. automatischer `g/kWh`-Auswertung, synchroner Pflege von `run_history` + `last_run_summary` und reload-sicherem `suppress_next_reload()`-Sync nur für den aktiven Run).
+9. **KWL-Physik & Geruchsschutz (`W-56`, `P8`):** Physikalische Unterscheidung **`Ohne WRG / WRG / Enthalpie (ERV)`** (mit effektiver Nach-WT-Zuluftphysik & angepassten Sommer-/Winter-Schwellen) **und** opt-in **Geruchsschutz-Unterdruck** (mit Feuerstätten-Hinweis), der **automatisch nur in Blüte / Spätblüte / Trocknung** greift.
 
-> **Alle offenen Designfragen sind geklärt.** Nächster Schritt: Umsetzung von **Paket `P1`** auf diesem Branch.
+> **Alle offenen Design- und Architekturfragen sind geklärt.** Nächster Schritt: Umsetzung von **Paket `P1a`** auf einem dedizierten Topic-Branch ab `main`.
