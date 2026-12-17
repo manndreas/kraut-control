@@ -139,6 +139,8 @@ async def async_dispatch_irrigation_entry(
         now_utc=now_utc,
         before_dispatch=before_dispatch,
     )
+    if irr_res.dispatched or irr_res.coalesced:
+        coordinator._pending_hold_release_log.discard(cmd.actuator_id)
     if irr_res.dispatched and log_full:
         coordinator._activity_debouncer.record_logged_command(cmd)
 

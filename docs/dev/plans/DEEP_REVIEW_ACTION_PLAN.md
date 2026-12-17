@@ -101,7 +101,7 @@ Für den Slice entsteht eine kompakte, durchnummerierte Finding-Liste (`R<n>-01`
 | **R1** | 1 | Pure Engine Teil 1: Psychrometrie, Fusion, Profile, Photoperiode, Klima-Regler | ~4.825 | Hoch | Erledigt | 12/12 umgesetzt (`R1-01`–`R1-12`; `pre_dark_purge` bleibt unter Ruhezeit) |
 | **R2** | 1 | Pure Engine Teil 2: Lung-Room-Arbiter, WRG/ERV-Physik & Bewässerung | ~2.280 | Hoch | Erledigt | 10/10 umgesetzt (`R2-01`–`R2-10`; WRG/ERV-Tiefstfrost blockiert Normal-Entfeuchtung immer, `P1` `room_mold_breach` behält KWL-Schimmelschutz) |
 | **R3** | 1 | Hardware-Adapter, Composite-Geräte, Manual Override & KWL-Dispatch | ~3.445 | Hoch | Erledigt | 9/9 umgesetzt (`R3-01`–`R3-09`; **Meilenstein 1 erreicht**) |
-| **R4** | 2 | Integration Lifecycle, Coordinator (6 Module), Telemetrie & Lung-Room Runtime | ~4.625 | Hoch | Offen | — |
+| **R4** | 2 | Integration Lifecycle, Coordinator (6 Module), Telemetrie & Lung-Room Runtime | ~4.625 | Hoch | Erledigt | 9/9 umgesetzt (`R4-01`–`R4-09`; schließt `XB-01`, `XB-02` & `R4`-Teil von `XB-03`) |
 | **R5** | 2 | Config-/Options-/Subentry-Flows, `Store` & Migrationen | ~4.290 | Mittel | Offen | — |
 | **R6** | 2 | HA Entity-Plattformen (7 Plattformen) & Recorder-Hygiene | ~2.500 | Mittel | Offen | — |
 | **R7** | 2 | Services, Trigger/Conditions, Blueprints, Repairs, Logbook & Diagnostics | ~3.820 | Mittel | Offen | — |
@@ -342,9 +342,9 @@ Findings, die mehrere Slices gleichzeitig betreffen (z. B. ein gemeinsames Refac
 
 | ID | Herkunft | Beschreibung | Betroffene Slices | Priorität | Status |
 | :---: | :---: | --- | --- | :---: | :---: |
-| `XB-01` | `R1-01` | Im Coordinator `stored_state.inspection_light_until` sofort auf `None` zurücksetzen, sobald `dark_period_light_leak_guard` das Inspektionslicht beim Eintritt in die Dunkelphase abbricht (ergänzt den sofortigen Engine-Cutoff im Standby). | `R1`, `R4` | `P1` | Offen (für `R4`) |
-| `XB-02` | `R2` | In `coordinator/irrigation.py` (`rollover_daily_budget_if_needed`) prüfen, ob `LOCKED_DAILY_CAP` beim lokalen Mitternachts-Rollover bewusst gelatcht bleiben soll (manuelle Sicherheitsbestätigung) oder explizit dokumentiert/behandelt werden muss. | `R2`, `R4` | `P2` | Offen (für `R4`) |
-| `XB-03` | `R3-09` | Telemetrie (`coordinator/telemetry.py`), Repairs (`repairs.py`) und Cockpit-Widgets (`frontend/widgets/{actuators,nav}.py`) prüfen aktuell `isinstance(adapter, AcInfinityUisAdapter)` statt auch `SwitchedDimmerAdapter` (mit innerem UIS-Dimmer über `has_controller_mode_conflict()` / `mode_entity_id`) zu berücksichtigen. | `R3`, `R4`, `R7`, `R10` | `P2` | Offen (für `R4`/`R7`/`R10`) |
+| `XB-01` | `R1-01` | Im Coordinator `stored_state.inspection_light_until` sofort auf `None` zurücksetzen, sobald `dark_period_light_leak_guard` das Inspektionslicht beim Eintritt in die Dunkelphase abbricht (ergänzt den sofortigen Engine-Cutoff im Standby). | `R1`, `R4` | `P1` | Erledigt (`R4-02`) |
+| `XB-02` | `R2` | In `coordinator/irrigation.py` (`rollover_daily_budget_if_needed`) prüfen, ob `LOCKED_DAILY_CAP` beim lokalen Mitternachts-Rollover bewusst gelatcht bleiben soll (manuelle Sicherheitsbestätigung) oder explizit dokumentiert/behandelt werden muss. | `R2`, `R4` | `P2` | Erledigt (`R4-03`: bleibt gelatcht + Clear Lockout setzt Tagesbudget gezielt zurück) |
+| `XB-03` | `R3-09` | Telemetrie (`coordinator/telemetry.py`), Repairs (`repairs.py`) und Cockpit-Widgets (`frontend/widgets/{actuators,nav}.py`) prüfen aktuell `isinstance(adapter, AcInfinityUisAdapter)` statt auch `SwitchedDimmerAdapter` (mit innerem UIS-Dimmer über `has_controller_mode_conflict()` / `mode_entity_id`) zu berücksichtigen. | `R3`, `R4`, `R7`, `R10` | `P2` | Teilweise erledigt (`R4-08`: Telemetrie erledigt; offen für `R7`/`R10`) |
 
 ---
 

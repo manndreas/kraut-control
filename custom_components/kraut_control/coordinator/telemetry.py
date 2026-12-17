@@ -10,7 +10,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 
-from ..adapters import AcInfinityUisAdapter, HardwareAdapter
+from ..adapters import AcInfinityUisAdapter, HardwareAdapter, SwitchedDimmerAdapter
 from ..const import (
     CONF_GROW_LIGHT,
     CONF_PPFD_SENSOR,
@@ -95,7 +95,10 @@ def _collect_sensor_and_adapter_faults(
             acc.add_reason("actuator_command_failed")
             for eid in adapter.watched_entity_ids:
                 acc.add_entity(eid)
-        if isinstance(adapter, AcInfinityUisAdapter) and adapter.has_controller_mode_conflict():
+        if (
+            isinstance(adapter, (AcInfinityUisAdapter, SwitchedDimmerAdapter))
+            and adapter.has_controller_mode_conflict()
+        ):
             acc.add("controller_mode_conflict", adapter.mode_entity_id or act_id)
 
 

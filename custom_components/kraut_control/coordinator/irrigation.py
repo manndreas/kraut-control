@@ -67,8 +67,13 @@ def rollover_daily_budget_if_needed(
     coordinator: KrautControlCoordinator,
     today_iso: str,
 ) -> bool:
-    """Reset daily irrigation runtime caps on local midnight rollover."""
-    if coordinator.stored_state.daily_budget_date == today_iso:
+    """Reset daily irrigation runtime caps monotonically on local midnight rollover.
+
+    Latched safety lockouts (including ``LOCKED_DAILY_CAP``) intentionally remain
+    active across midnight until explicitly cleared after grower inspection.
+    """
+    prev_date = coordinator.stored_state.daily_budget_date
+    if prev_date and prev_date >= today_iso:
         return False
     coordinator.stored_state.daily_budget_date = today_iso
     coordinator.stored_state.counters = replace(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from datetime import datetime, time, timedelta
 from typing import TYPE_CHECKING, Any
@@ -105,6 +106,28 @@ if TYPE_CHECKING:
     from . import KrautControlCoordinator
 
 
+def sanitize_duration_minutes(
+    value: float,
+    *,
+    minimum: float = 1.0,
+    maximum: float = 525_600.0,
+) -> float:
+    """Return a finite clamped minute duration safe for ``timedelta(minutes=...)``."""
+    if isinstance(value, bool) or not math.isfinite(value):
+        return minimum
+    return min(maximum, max(minimum, float(value)))
+
+
+def _ordered_band(raw_low: Any, raw_high: Any, fallback: RangeBand) -> RangeBand:
+    low = float(raw_low) if raw_low is not None else fallback.low
+    high = float(raw_high) if raw_high is not None else fallback.high
+    if not math.isfinite(low):
+        low = fallback.low
+    if not math.isfinite(high):
+        high = fallback.high
+    return RangeBand(min(low, high), max(low, high))
+
+
 def parse_time_value(raw: Any, *, default_str: str) -> time:
     """Parse an HH:MM[:SS] string into ``time`` with a safe fallback."""
     if isinstance(raw, str) and raw:
@@ -121,26 +144,24 @@ def profile_from_recipe_subentry(subentry: ConfigSubentry) -> PhaseProfile:
     base = get_phase_profile(
         _safe_enum(GrowthPhase, d.get(CONF_BASE_PHASE), GrowthPhase.EARLY_FLOWER)
     )
-    rh_high = float(d.get(CONF_TARGET_RH_HIGH_PCT, base.target_rh_pct.high))
+    rh_band = _ordered_band(
+        d.get(CONF_TARGET_RH_LOW_PCT), d.get(CONF_TARGET_RH_HIGH_PCT), base.target_rh_pct
+    )
     return PhaseProfile(
         phase=base.phase,
         photoperiod_hours_on=float(d.get(CONF_PHOTOPERIOD_HOURS_ON, base.photoperiod_hours_on)),
-        day_temp_c=RangeBand(
-            float(d.get(CONF_DAY_TEMP_LOW_C, base.day_temp_c.low)),
-            float(d.get(CONF_DAY_TEMP_HIGH_C, base.day_temp_c.high)),
+        day_temp_c=_ordered_band(
+            d.get(CONF_DAY_TEMP_LOW_C), d.get(CONF_DAY_TEMP_HIGH_C), base.day_temp_c
         ),
-        night_temp_c=RangeBand(
-            float(d.get(CONF_NIGHT_TEMP_LOW_C, base.night_temp_c.low)),
-            float(d.get(CONF_NIGHT_TEMP_HIGH_C, base.night_temp_c.high)),
+        night_temp_c=_ordered_band(
+            d.get(CONF_NIGHT_TEMP_LOW_C), d.get(CONF_NIGHT_TEMP_HIGH_C), base.night_temp_c
         ),
-        target_rh_pct=RangeBand(
-            float(d.get(CONF_TARGET_RH_LOW_PCT, base.target_rh_pct.low)),
-            rh_high,
-        ),
-        hard_max_rh_pct=max(rh_high + 4.0, base.hard_max_rh_pct),
-        target_leaf_vpd_kpa=RangeBand(
-            float(d.get(CONF_TARGET_VPD_LOW_KPA, 1.0)),
-            float(d.get(CONF_TARGET_VPD_HIGH_KPA, 1.4)),
+        target_rh_pct=rh_band,
+        hard_max_rh_pct=max(rh_band.high + 4.0, base.hard_max_rh_pct),
+        target_leaf_vpd_kpa=_ordered_band(
+            d.get(CONF_TARGET_VPD_LOW_KPA),
+            d.get(CONF_TARGET_VPD_HIGH_KPA),
+            RangeBand(1.0, 1.4),
         ),
         target_dli_mol_m2_d=base.target_dli_mol_m2_d,
         min_dew_point_spread_c=base.min_dew_point_spread_c,
@@ -346,26 +367,33 @@ def compute_clamped_lung_room_update(
     value: float | bool,
 ) -> tuple[dict[str, Any], dict[str, float | bool]]:
     """Return updated lung-room data and changed keys keeping min/max pairs ordered."""
-    stored_val: float | bool = value if isinstance(value, bool) else float(value)
-    new_data: dict[str, Any] = {**lung_data, key: stored_val}
-    changed_keys: dict[str, float | bool] = {key: stored_val}
     if isinstance(value, bool):
-        return new_data, changed_keys
+        return {**lung_data, key: value}, {key: value}
 
     val_f = float(value)
+    if not math.isfinite(val_f):
+        return dict(lung_data), {}
+
+    new_data: dict[str, Any] = {**lung_data, key: val_f}
+    changed_keys: dict[str, float | bool] = {key: val_f}
+
     if key == CONF_MIN_ROOM_TEMP_C:
+        val_f = round(min(31.5, max(12.0, val_f)), 1)
+        new_data[key] = changed_keys[key] = val_f
         cur_max = float(new_data.get(CONF_MAX_ROOM_TEMP_C, DEFAULT_LUNG_ROOM_MAX_TEMP_C))
         if val_f >= cur_max:
             clamped = min(32.0, round(val_f + 0.5, 1))
-            new_data[CONF_MAX_ROOM_TEMP_C] = clamped
-            changed_keys[CONF_MAX_ROOM_TEMP_C] = clamped
+            new_data[CONF_MAX_ROOM_TEMP_C] = changed_keys[CONF_MAX_ROOM_TEMP_C] = clamped
     elif key == CONF_MAX_ROOM_TEMP_C:
+        val_f = round(min(32.0, max(12.5, val_f)), 1)
+        new_data[key] = changed_keys[key] = val_f
         cur_min = float(new_data.get(CONF_MIN_ROOM_TEMP_C, DEFAULT_LUNG_ROOM_MIN_TEMP_C))
         if val_f <= cur_min:
             clamped = max(12.0, round(val_f - 0.5, 1))
-            new_data[CONF_MIN_ROOM_TEMP_C] = clamped
-            changed_keys[CONF_MIN_ROOM_TEMP_C] = clamped
+            new_data[CONF_MIN_ROOM_TEMP_C] = changed_keys[CONF_MIN_ROOM_TEMP_C] = clamped
     elif key == CONF_MIN_ROOM_VENTILATION_PCT:
+        val_f = min(100.0, max(0.0, val_f))
+        new_data[key] = changed_keys[key] = val_f
         cur_max_v = float(
             new_data.get(CONF_MAX_ROOM_VENTILATION_PCT, DEFAULT_MAX_ROOM_VENTILATION_PCT)
         )
@@ -374,6 +402,8 @@ def compute_clamped_lung_room_update(
             new_data[CONF_MAX_ROOM_VENTILATION_PCT] = clamped_v
             changed_keys[CONF_MAX_ROOM_VENTILATION_PCT] = clamped_v
     elif key == CONF_MAX_ROOM_VENTILATION_PCT:
+        val_f = min(100.0, max(10.0, val_f))
+        new_data[key] = changed_keys[key] = val_f
         cur_min_v = float(
             new_data.get(CONF_MIN_ROOM_VENTILATION_PCT, DEFAULT_MIN_ROOM_VENTILATION_PCT)
         )
@@ -465,7 +495,7 @@ def _resolve_exclusion_until(
     """Calculate the expiry timestamp for a new or extended actuator exclusion."""
     if duration_minutes is None:
         return None
-    add_delta = timedelta(minutes=max(1.0, float(duration_minutes)))
+    add_delta = timedelta(minutes=sanitize_duration_minutes(duration_minutes))
     if not extend:
         return now_utc + add_delta
 
@@ -514,16 +544,18 @@ async def async_sync_room_exclusions_to_siblings(
         )
         if other_coord is None or other_coord.room_key != coordinator.room_key:
             continue
-        changed = _apply_sibling_room_exclusion_delta(
-            other_coord.stored_state.excluded_actuators,
-            room_adapter_ids=room_adapter_ids,
-            actuator_id=actuator_id,
-            excluded=excluded,
-            until_utc=until_utc,
-            cleared_all_room=cleared_all_room,
-        )
+        async with other_coord.tick_lock:
+            changed = _apply_sibling_room_exclusion_delta(
+                other_coord.stored_state.excluded_actuators,
+                room_adapter_ids=room_adapter_ids,
+                actuator_id=actuator_id,
+                excluded=excluded,
+                until_utc=until_utc,
+                cleared_all_room=cleared_all_room,
+            )
+            if changed:
+                await other_coord.store.async_save(other_coord.stored_state)
         if changed:
-            await other_coord.store.async_save(other_coord.stored_state)
             siblings.append(other_coord)
     return siblings
 
@@ -602,21 +634,25 @@ async def async_set_actuator_exclusion(
     )
 
     siblings_to_refresh: list[KrautControlCoordinator] = []
-    if is_tent_act:
-        coordinator.apply_tent_actuator_exclusion(
-            matching_tent_ids,
-            excluded=excluded,
-            until_utc=until_utc,
-        )
-    else:
-        if excluded:
-            coordinator.domain_arbiter.set_room_exclusion(
-                coordinator.room_key, target_id, until_utc
+    async with coordinator.tick_lock:
+        if is_tent_act:
+            coordinator.apply_tent_actuator_exclusion(
+                matching_tent_ids,
+                excluded=excluded,
+                until_utc=until_utc,
             )
-            coordinator.stored_state.excluded_actuators[target_id] = until_utc
         else:
-            coordinator.domain_arbiter.clear_room_exclusion(coordinator.room_key, target_id)
-            coordinator.stored_state.excluded_actuators.pop(target_id, None)
+            if excluded:
+                coordinator.domain_arbiter.set_room_exclusion(
+                    coordinator.room_key, target_id, until_utc
+                )
+                coordinator.stored_state.excluded_actuators[target_id] = until_utc
+            else:
+                coordinator.domain_arbiter.clear_room_exclusion(coordinator.room_key, target_id)
+                coordinator.stored_state.excluded_actuators.pop(target_id, None)
+        await coordinator.store.async_save(coordinator.stored_state)
+
+    if not is_tent_act:
         siblings_to_refresh = await async_sync_room_exclusions_to_siblings(
             coordinator,
             actuator_id=target_id,
@@ -647,7 +683,6 @@ async def async_set_actuator_exclusion(
         target_entity_id=target_id,
         detail=detail,
     )
-    await coordinator.store.async_save(coordinator.stored_state)
     await coordinator.async_refresh()
     for sibling_coord in siblings_to_refresh:
         await sibling_coord.async_refresh()

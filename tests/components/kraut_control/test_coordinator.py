@@ -1349,3 +1349,472 @@ async def test_cold_boot_dimmable_cleanup_and_lung_room_assist_end_to_end(
     assert cleanup_orphaned_dimmable_light_entities(hass, entry_unknown) == 0
 
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_r4_concurrency_dark_guard_irrigation_cap_cold_boot_and_hardening(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify R4-01, R4-02 (XB-01), R4-03 (XB-02), R4-05, R4-06, R4-07, R4-08 (XB-03), and R4-09."""
+    import asyncio
+    from unittest.mock import patch
+
+    from homeassistant.core import Context
+    from homeassistant.exceptions import HomeAssistantError
+    from homeassistant.helpers import device_registry as dr
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.const import (
+        CONF_BASE_PHASE,
+        CONF_DAILY_MAX_SECONDS,
+        CONF_DAY_TEMP_HIGH_C,
+        CONF_DAY_TEMP_LOW_C,
+        CONF_GROW_LIGHT_POWER_SWITCH,
+        CONF_INTERVAL_HOURS,
+        CONF_IRRIGATION_ACTUATOR,
+        CONF_IRRIGATION_MODE,
+        CONF_MAX_PULSE_WATCHDOG_SECONDS,
+        CONF_MAX_ROOM_TEMP_C,
+        CONF_MIN_ROOM_TEMP_C,
+        CONF_PULSE_SECONDS,
+        CONF_RECIPE_NAME,
+        CONF_SUBSTRATE_TYPE,
+        CONF_ZONE_NAME,
+        IRRIGATION_MODE_INTERVAL,
+        SUBENTRY_TYPE_IRRIGATION_ZONE,
+        SUBENTRY_TYPE_PHASE_RECIPE,
+    )
+    from custom_components.kraut_control.coordinator.config import (
+        compute_clamped_lung_room_update,
+        profile_from_recipe_subentry,
+    )
+    from custom_components.kraut_control.coordinator.irrigation import (
+        rollover_daily_budget_if_needed,
+    )
+    from custom_components.kraut_control.engine import (
+        GrowthPhase,
+        IrrigationZonePersistentState,
+        IrrigationZoneStatus,
+        OperatingMode,
+    )
+    from custom_components.kraut_control.lung_room import LungRoomDomainCoordinator
+
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-06-15T22:05:00+00:00")  # Dark period when lights_on=06:00 (12/12)
+
+    # Register services (including controllable failure flags)
+    room_call_order: list[str] = []
+    fail_standby = {"flag": False}
+
+    async def _srv_switch(call: ServiceCall) -> None:
+        room_call_order.append(f"{call.domain}.{call.service}:{call.data.get('entity_id')}")
+
+    async def _srv_climate(call: ServiceCall) -> None:
+        room_call_order.append(f"{call.domain}.{call.service}:{call.data.get('entity_id')}")
+
+    async def _srv_select(call: ServiceCall) -> None:
+        if fail_standby["flag"]:
+            raise HomeAssistantError("kwl offline")
+        room_call_order.append(f"{call.domain}.{call.service}:{call.data.get('entity_id')}")
+
+    async def _srv_number(_call: ServiceCall) -> None:
+        return None
+
+    async def _srv_fan(_call: ServiceCall) -> None:
+        return None
+
+    hass.services.async_register("switch", "turn_on", _srv_switch)
+    hass.services.async_register("switch", "turn_off", _srv_switch)
+    hass.services.async_register("climate", "set_hvac_mode", _srv_climate)
+    hass.services.async_register("climate", "set_temperature", _srv_climate)
+    hass.services.async_register("select", "select_option", _srv_select)
+    hass.services.async_register("number", "set_value", _srv_number)
+    hass.services.async_register("fan", "turn_on", _srv_fan)
+    hass.services.async_register("fan", "turn_off", _srv_fan)
+    hass.services.async_register("fan", "set_percentage", _srv_fan)
+
+    # Set up UIS grow light behind a power switch (XB-03)
+    ext_entry = MockConfigEntry(domain="ac_infinity", title="UIS R4")
+    ext_entry.add_to_hass(hass)
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+    dev_uis = dev_reg.async_get_or_create(
+        config_entry_id=ext_entry.entry_id,
+        identifiers={("ac_infinity", "uis_r4_light")},
+        name="UIS R4 Light",
+    )
+    ent_reg.async_get_or_create(
+        "number",
+        "ac_infinity",
+        "uis_r4_spd",
+        suggested_object_id="r4_light_on_power",
+        device_id=dev_uis.id,
+    )
+    ent_reg.async_get_or_create(
+        "select",
+        "ac_infinity",
+        "uis_r4_mod",
+        suggested_object_id="r4_light_active_mode",
+        device_id=dev_uis.id,
+    )
+    hass.states.async_set("switch.r4_light_relay", "off")
+    hass.states.async_set("number.r4_light_on_power", "0", {"min": 0, "max": 10})
+    hass.states.async_set(
+        "select.r4_light_active_mode",
+        "Schedule",
+        {"options": ["Off", "On", "Schedule"]},
+    )
+
+    hass.states.async_set("sensor.r4_t", "24.0")
+    hass.states.async_set("sensor.r4_h", "55.0")
+    hass.states.async_set("fan.r4_exh", "off", {"supported_features": 1})
+    hass.states.async_set("switch.r4_pump", "off")
+    hass.states.async_set("sensor.r4_rt", "22.0")
+    hass.states.async_set("sensor.r4_rh", "50.0")
+    hass.states.async_set(
+        "select.r4_hrv", "medium", {"options": ["inactive", "low", "medium", "high"]}
+    )
+    hass.states.async_set("switch.r4_dehum", "off")
+    # Climate starts UNAVAILABLE for Tent A cold-boot test (R4-05)
+    hass.states.async_set("climate.r4_trv", "unavailable")
+
+    entry_a = MockConfigEntry(
+        domain=DOMAIN,
+        title="R4 Tent A",
+        unique_id="r4_tent_a",
+        data={
+            CONF_NAME: "R4 Tent A",
+            CONF_TEMP_SENSORS: ["sensor.r4_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.r4_h"],
+            CONF_GROW_LIGHT: "number.r4_light_on_power",
+            CONF_GROW_LIGHT_POWER_SWITCH: "switch.r4_light_relay",
+            CONF_EXHAUST_FAN: "fan.r4_exh",
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_flower",
+            CONF_PHASE_DAY: 10,
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "R4 Zone 1",
+                "unique_id": "r4_zone_1",
+                "data": MappingProxyType(
+                    {
+                        CONF_ZONE_NAME: "R4 Zone 1",
+                        CONF_IRRIGATION_ACTUATOR: "switch.r4_pump",
+                        CONF_SUBSTRATE_TYPE: "standard_soil",
+                        CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+                        CONF_INTERVAL_HOURS: 24.0,
+                        CONF_PULSE_SECONDS: 20.0,
+                        CONF_MAX_PULSE_WATCHDOG_SECONDS: 60.0,
+                        CONF_DAILY_MAX_SECONDS: 180.0,
+                    }
+                ),
+            },
+            {
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "R4 Shared Room",
+                "unique_id": "r4_shared_room_a",
+                "data": MappingProxyType(
+                    {
+                        CONF_ROOM_NAME: "R4 Shared Room",
+                        CONF_ROOM_TEMP_SENSORS: ["sensor.r4_rt"],
+                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.r4_rh"],
+                        CONF_ROOM_CLIMATE: "climate.r4_trv",
+                        CONF_ROOM_DEHUMIDIFIER: "switch.r4_dehum",
+                        CONF_ROOM_VENTILATION_ENTITY: "select.r4_hrv",
+                        CONF_MAX_ROOM_RH_PCT: 62.0,
+                        CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
+                        CONF_STANDBY_BASELINE_PRESET: "low",
+                    }
+                ),
+            },
+            {
+                "subentry_type": SUBENTRY_TYPE_PHASE_RECIPE,
+                "title": "Inverted Recipe",
+                "unique_id": "r4_bad_recipe",
+                "data": MappingProxyType(
+                    {
+                        CONF_RECIPE_NAME: "Inverted Recipe",
+                        CONF_BASE_PHASE: "not_a_real_phase",
+                        CONF_DAY_TEMP_LOW_C: 28.0,
+                        CONF_DAY_TEMP_HIGH_C: 22.0,
+                    }
+                ),
+            },
+        ],
+    )
+    entry_a.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry_a.entry_id) is True
+    await hass.async_block_till_done()
+
+    coord_a = entry_a.runtime_data.coordinator
+    coord_a.startup_grace._started_monotonic = -1000.0
+    domain_arbiter = LungRoomDomainCoordinator.async_get(hass)
+
+    # R4-05: Now climate.r4_trv boots as heat-only BEFORE Tent B registers with IDENTICAL config!
+    hass.states.async_set(
+        "climate.r4_trv",
+        "off",
+        {"hvac_modes": ["off", "heat"], "supported_features": 1, "temperature": 20.0},
+    )
+    entry_b = MockConfigEntry(
+        domain=DOMAIN,
+        title="R4 Tent B",
+        unique_id="r4_tent_b",
+        data={
+            CONF_NAME: "R4 Tent B",
+            CONF_TEMP_SENSORS: ["sensor.r4_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.r4_h"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 5,
+            CONF_LIGHTS_ON_TIME: "06:00:00",
+            CONF_OPERATING_MODE: "standby",
+        },
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "R4 Shared Room",
+                "unique_id": "r4_shared_room_b",
+                "data": MappingProxyType(
+                    {
+                        CONF_ROOM_NAME: "R4 Shared Room",
+                        CONF_ROOM_TEMP_SENSORS: ["sensor.r4_rt"],
+                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.r4_rh"],
+                        CONF_ROOM_CLIMATE: "climate.r4_trv",
+                        CONF_ROOM_DEHUMIDIFIER: "switch.r4_dehum",
+                        CONF_ROOM_VENTILATION_ENTITY: "select.r4_hrv",
+                        CONF_MAX_ROOM_RH_PCT: 62.0,
+                        CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
+                        CONF_STANDBY_BASELINE_PRESET: "low",
+                    }
+                ),
+            }
+        ],
+    )
+    entry_b.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry_b.entry_id) is True
+    await hass.async_block_till_done()
+    assert domain_arbiter.has_config_mismatch(coord_a.room_key) is False
+
+    # Re-register mock service handlers after platform setups load built-in HA domains
+    hass.services.async_register("switch", "turn_on", _srv_switch)
+    hass.services.async_register("switch", "turn_off", _srv_switch)
+    hass.services.async_register("climate", "set_hvac_mode", _srv_climate)
+    hass.services.async_register("climate", "set_temperature", _srv_climate)
+    hass.services.async_register("select", "select_option", _srv_select)
+    hass.services.async_register("number", "set_value", _srv_number)
+    hass.services.async_register("fan", "turn_on", _srv_fan)
+    hass.services.async_register("fan", "turn_off", _srv_fan)
+    hass.services.async_register("fan", "set_percentage", _srv_fan)
+
+    # R4-08 (XB-03): SwitchedDimmerAdapter wrapping UIS light reports controller_mode_conflict!
+    await coord_a.async_refresh()
+    assert "controller_mode_conflict" in coord_a.data.device_fault_reasons
+    assert "select.r4_light_active_mode" in coord_a.data.device_fault_entities
+
+    # R4-02 (XB-01): inspection_light_until is cleared immediately during guarded dark period!
+    coord_a.stored_state.inspection_light_until = dt_util.utcnow() + timedelta(minutes=8)
+    await coord_a.async_refresh()
+    assert coord_a.stored_state.inspection_light_until is None
+
+    # R4-03 (XB-02): Backward NTP midnight jump does NOT reset daily_runtime_seconds,
+    # while Clear Lockout DOES reset daily_runtime_seconds specifically for LOCKED_DAILY_CAP!
+    zone_sub = coord_a.irrigation_zone_subentries[0]
+    coord_a.stored_state.daily_budget_date = "2026-06-16"
+    coord_a.stored_state.irrigation_zones[zone_sub.subentry_id] = IrrigationZonePersistentState(
+        daily_runtime_seconds=182.0,
+        locked_status=IrrigationZoneStatus.LOCKED_DAILY_CAP,
+    )
+    assert rollover_daily_budget_if_needed(coord_a, "2026-06-15") is False
+    assert (
+        coord_a.stored_state.irrigation_zones[zone_sub.subentry_id].daily_runtime_seconds == 182.0
+    )
+    # Forward rollover resets daily_runtime_seconds to 0.0 but intentionally keeps LOCKED_DAILY_CAP
+    assert rollover_daily_budget_if_needed(coord_a, "2026-06-17") is True
+    assert coord_a.stored_state.irrigation_zones[zone_sub.subentry_id].daily_runtime_seconds == 0.0
+    assert (
+        coord_a.stored_state.irrigation_zones[zone_sub.subentry_id].locked_status
+        is IrrigationZoneStatus.LOCKED_DAILY_CAP
+    )
+    # Same-day LOCKED_DAILY_CAP (182s > 180s): async_clear_zone_lockout resets daily_runtime_seconds
+    # so the next tick does NOT immediately re-lock!
+    coord_a.stored_state.irrigation_zones[zone_sub.subentry_id] = IrrigationZonePersistentState(
+        daily_runtime_seconds=182.0,
+        locked_status=IrrigationZoneStatus.LOCKED_DAILY_CAP,
+        last_completed_watering_at=dt_util.utcnow(),
+    )
+    await coord_a.async_clear_zone_lockout(zone_sub.subentry_id)
+    z_after_cap = coord_a.data.irrigation_zones[zone_sub.subentry_id]
+    assert z_after_cap.result.state.locked_status is None
+    assert z_after_cap.result.state.daily_runtime_seconds == 0.0
+
+    # Non-cap lockout (LOCKED_LEAK) preserves daily_runtime_seconds when cleared
+    coord_a.stored_state.irrigation_zones[zone_sub.subentry_id] = IrrigationZonePersistentState(
+        daily_runtime_seconds=60.0,
+        locked_status=IrrigationZoneStatus.LOCKED_LEAK,
+        last_completed_watering_at=dt_util.utcnow(),
+    )
+    await coord_a.async_clear_zone_lockout(zone_sub.subentry_id)
+    assert coord_a.stored_state.irrigation_zones[zone_sub.subentry_id].daily_runtime_seconds == 60.0
+
+    # R4-06a: P1 emergency dispatch clears manual hold and immediately syncs stored_state.manual_holds
+    future_hold = dt_util.utcnow() + timedelta(minutes=25)
+    coord_a.override_tracker._holds_until_utc["fan.r4_exh"] = future_hold
+    coord_a.stored_state.manual_holds["fan.r4_exh"] = future_hold
+    hass.states.async_set("sensor.r4_t", "34.0")  # P1 high_temp_override on exhaust!
+    await coord_a.async_refresh()
+    assert "fan.r4_exh" not in coord_a.override_tracker.active_holds()
+    assert "fan.r4_exh" not in coord_a.stored_state.manual_holds
+
+    # R4-06c: Lung-Room commands dispatch P1 mold breach BEFORE P3 climate
+    hass.states.async_set("sensor.r4_t", "17.0")  # Cold tent -> P3 room heat demand
+    hass.states.async_set("sensor.r4_rt", "16.0")  # Cold room -> P3 room heat demand
+    hass.states.async_set("sensor.r4_rh", "75.0")  # P1 room_mold_breach dehumidify + KWL!
+    room_call_order.clear()
+    await coord_a.async_refresh()
+    dehum_idx = next(i for i, c in enumerate(room_call_order) if "switch.r4_dehum" in c)
+    clim_idx = next(i for i, c in enumerate(room_call_order) if "climate.r4_trv" in c)
+    assert dehum_idx < clim_idx
+
+    # R4-06b: Transient KWL standby failure leaves was_standby=False so next tick retries!
+    fail_standby["flag"] = True
+    await coord_a.async_set_operating_mode(OperatingMode.STANDBY)
+    room_rt = domain_arbiter._rooms[coord_a.room_key]  # type: ignore[index]
+    assert room_rt.was_standby is False
+    fail_standby["flag"] = False
+    room_call_order.clear()
+    await coord_a.async_refresh()
+    assert room_rt.was_standby is True
+    assert any("select.r4_hrv" in c for c in room_call_order)
+
+    # R4-08b: Irrigation dispatch clears _pending_hold_release_log
+    await coord_a.async_set_operating_mode(OperatingMode.AUTOPILOT)
+    coord_a._pending_hold_release_log.add("switch.r4_pump")
+    await coord_a.async_water_zone_now(zone_sub.subentry_id)
+    assert "switch.r4_pump" not in coord_a._pending_hold_release_log
+
+    # R4-08c: Manual override on Lung-Room actuator triggers immediate member refresh callback
+    room_rt.override_tracker._started_monotonic = -1000.0
+    refresh_hits = 0
+    orig_req_refresh = coord_a.async_request_refresh
+
+    async def _count_refresh() -> None:
+        nonlocal refresh_hits
+        refresh_hits += 1
+        await orig_req_refresh()
+
+    with patch.object(coord_a, "async_request_refresh", side_effect=_count_refresh):
+        hass.states.async_set(
+            "switch.r4_dehum",
+            "on",
+            context=Context(user_id="grower"),
+        )
+        await hass.async_block_till_done()
+    assert refresh_hits >= 1
+
+    # R4-07: Interval wakeup > 30s does NOT arm a useless 24h pulse timer
+    coord_a.stored_state.irrigation_zones[zone_sub.subentry_id] = IrrigationZonePersistentState(
+        last_completed_watering_at=dt_util.utcnow()
+    )
+    await coord_a.async_refresh()
+    assert coord_a._unsub_pulse_timer is None
+
+    # R4-01: Concurrent async_water_zone_now during an in-flight tick waits for _tick_lock
+    assert hasattr(room_rt, "lock") and isinstance(room_rt.lock, asyncio.Lock)
+    gate = asyncio.Event()
+    in_tick = asyncio.Event()
+    orig_exec = coord_a._async_execute_tick
+
+    async def _slow_tick():
+        in_tick.set()
+        await gate.wait()
+        return await orig_exec()
+
+    with patch.object(coord_a, "_async_execute_tick", side_effect=_slow_tick):
+        tick_task = asyncio.create_task(coord_a._async_update_data())
+        await in_tick.wait()
+        water_task = asyncio.create_task(coord_a.async_water_zone_now(zone_sub.subentry_id))
+        await asyncio.sleep(0)
+        # While tick holds _tick_lock, water_task must NOT have mutated stored_state yet!
+        assert (
+            coord_a.stored_state.irrigation_zones[zone_sub.subentry_id].manual_pulse_requested
+            is False
+        )
+        gate.set()
+        await tick_task
+        await water_task
+    assert coord_a.data.irrigation_zones[zone_sub.subentry_id].result.status is (
+        IrrigationZoneStatus.MANUAL_PULSE
+    )
+
+    # R4-09: Non-finite durations, inverted recipe bands, boundary temp clamping, bad recipe phase
+    await coord_a.async_start_maintenance_pause(minutes=float("inf"))
+    assert coord_a.stored_state.maintenance_pause_until is not None
+    await coord_a.async_set_actuator_exclusion(
+        "fan.r4_exh", excluded=True, duration_minutes=float("nan")
+    )
+    assert "fan.r4_exh" in coord_a.stored_state.excluded_actuators
+
+    recipe_sub = next(iter(coord_a.custom_recipe_subentries.values()))
+    prof = profile_from_recipe_subentry(recipe_sub)
+    assert prof.day_temp_c.low <= prof.day_temp_c.high
+    await coord_a.async_select_phase_option(f"recipe:{recipe_sub.subentry_id}")
+    assert coord_a.stored_state.active_phase is GrowthPhase.EARLY_FLOWER
+
+    clamped_hi, _ = compute_clamped_lung_room_update(
+        {CONF_MIN_ROOM_TEMP_C: 18.0, CONF_MAX_ROOM_TEMP_C: 26.0},
+        CONF_MIN_ROOM_TEMP_C,
+        35.0,
+    )
+    assert clamped_hi[CONF_MIN_ROOM_TEMP_C] < clamped_hi[CONF_MAX_ROOM_TEMP_C]
+    clamped_lo, _ = compute_clamped_lung_room_update(
+        {CONF_MIN_ROOM_TEMP_C: 18.0, CONF_MAX_ROOM_TEMP_C: 26.0},
+        CONF_MAX_ROOM_TEMP_C,
+        10.0,
+    )
+    assert clamped_lo[CONF_MIN_ROOM_TEMP_C] < clamped_lo[CONF_MAX_ROOM_TEMP_C]
+
+    assert await hass.config_entries.async_unload(entry_b.entry_id) is True
+    assert await hass.config_entries.async_unload(entry_a.entry_id) is True
+
+    # R4-05b: Unloading conflicting Tent 1 reconciles room hardware to surviving Tent 2's config
+    from homeassistant.config_entries import ConfigSubentry
+
+    from custom_components.kraut_control.adapters import ManualOverrideTracker
+
+    sub_conflict_1 = ConfigSubentry(
+        data=MappingProxyType(
+            {
+                CONF_ROOM_NAME: "Reconcile Room",
+                CONF_ROOM_DEHUMIDIFIER: "switch.reconcile_dehum_a",
+            }
+        ),
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+        title="Reconcile Room",
+        unique_id="reconcile_1",
+    )
+    sub_conflict_2 = ConfigSubentry(
+        data=MappingProxyType(
+            {
+                CONF_ROOM_NAME: "Reconcile Room",
+                CONF_ROOM_DEHUMIDIFIER: "switch.reconcile_dehum_b",
+            }
+        ),
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+        title="Reconcile Room",
+        unique_id="reconcile_2",
+    )
+    rec_tracker = ManualOverrideTracker(hass)
+    rec_key = domain_arbiter.register_growbox_room("rec_e1", sub_conflict_1, rec_tracker)
+    domain_arbiter.register_growbox_room("rec_e2", sub_conflict_2, rec_tracker)
+    assert domain_arbiter.has_config_mismatch(rec_key) is True
+    assert "switch.reconcile_dehum_a" in domain_arbiter.room_adapters(rec_key)
+    await domain_arbiter.async_unregister_growbox(rec_key, "rec_e1", now_utc=dt_util.utcnow())
+    assert domain_arbiter.has_config_mismatch(rec_key) is False
+    assert "switch.reconcile_dehum_b" in domain_arbiter.room_adapters(rec_key)
+    assert "switch.reconcile_dehum_a" not in domain_arbiter.room_adapters(rec_key)
+    await domain_arbiter.async_unregister_growbox(rec_key, "rec_e2", now_utc=dt_util.utcnow())

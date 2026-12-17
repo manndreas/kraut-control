@@ -215,6 +215,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Lifecycle, Coordinator Concurrency, Shared Lung-Room & Irrigation Lockout Hardening (`R4` Review):**
+  - Added per-room `asyncio.Lock` serialization to `LungRoomDomainCoordinator`
+    (`async_update_demand` / `async_unregister_growbox`) and serialized all
+    `KrautControlCoordinator` / `async_set_actuator_exclusion` state mutations
+    under `_tick_lock` (releasing before refreshes and using deadlock-free
+    per-sibling locking) so overlapping ticks or concurrent user actions
+    (`Water Now`, `Clear Lockout`, `Start New Run`) never race or clobber state.
+  - Cleared `stored_state.inspection_light_until` immediately when
+    `dark_period_light_leak_guard` cancels an inspection light upon entering a
+    protected flowering dark period (`XB-01`), preventing stale UI state or
+    accidental re-illumination after a phase switch.
+  - Hardened daily irrigation budget & lockout handling (`XB-02`): made
+    `rollover_daily_budget_if_needed` strictly monotonic (`>=`) so backward NTP
+    clock jumps across midnight never reset `daily_runtime_seconds`, kept
+    `LOCKED_DAILY_CAP` intentionally latched across midnight for flood safety,
+    and updated `async_clear_zone_lockout` to reset `daily_runtime_seconds`
+    specifically when clearing `LOCKED_DAILY_CAP` (preserving daily totals for
+    leak/reservoir/watchdog lockouts) so clearing a daily-cap lockout no longer
+    re-locks on the very next tick.
+  - Prevented `LungRoomDomainCoordinator` registration and tracker leaks when
+    `async_setup_entry` fails during first refresh or platform setup; filtered
+    persisted `manual_holds` to active adapters on boot.
+  - Decoupled `_RoomConfigSignature` from boot-time `climate.*` capability
+    availability so identically configured multi-tent Lung Rooms never emit a
+    false `lung_room_config_mismatch` during cold boot, and reconciled room
+    adapters automatically when unloading a conflicting tent leaves surviving
+    members in agreement.
+  - Re-synced and persisted `stored_state.manual_holds` immediately after
+    `P0`/`P1` emergency dispatches clear holds, retried transient Lung-Room KWL
+    standby dispatch failures instead of latching `was_standby=True`, dispatched
+    shared Lung-Room commands in priority order (`P0`/`P1` first), filtered
+    wakeup timers against the 30s tick interval with a 500ms floor against
+    past-timestamp spin loops, detected UIS mode conflicts behind
+    `SwitchedDimmerAdapter` in `coordinator/telemetry.py` (`XB-03`), cleared
+    `_pending_hold_release_log` after irrigation dispatches, wired instant
+    member refresh callbacks on Lung-Room manual holds, and sanitized non-finite
+    durations, inverted recipe bands, boundary Lung-Room temperature clamps, and
+    sensor canopy placement.
 - **Hardware Adapter, Composite Device, KWL & Manual-Override Hardening (`R3` Review):**
   - Made `AcInfinityUisAdapter` shutoffs resilient (`P0` thermal light cutoff and
     regular OFF): even when `select.select_option("Off")` fails or times out,

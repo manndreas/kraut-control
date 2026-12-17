@@ -58,6 +58,7 @@ from ..engine import (
     FusedChannelResult,
     GrowthPhase,
     IrrigationZonePersistentState,
+    IrrigationZoneStatus,
     LungRoomArbitrationResult,
     LungRoomAssistContext,
     OperatingMode,
@@ -121,6 +122,9 @@ from ..telemetry import (
     read_outdoor_zone,
     read_standalone_power_watts,
 )
+from ..telemetry import (
+    safe_enum as _safe_enum,
+)
 from .activity import (
     build_command_before_dispatch as _build_command_before_dispatch_impl,
 )
@@ -147,6 +151,7 @@ from .config import (
 )
 from .config import (
     compute_clamped_option_update,
+    sanitize_duration_minutes,
 )
 from .dispatch import (
     async_dispatch_irrigation_entry as _async_dispatch_irrigation_entry_impl,
@@ -412,8 +417,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
     async def async_set_operating_mode(self, mode: OperatingMode) -> None:
         """Switch between ``Autopilot``, ``Advisor``, and ``Standby`` immediately."""
-        self.stored_state.operating_mode = mode
-        await self.store.async_save(self.stored_state)
+        async with self._tick_lock:
+            self.stored_state.operating_mode = mode
+            await self.store.async_save(self.stored_state)
         await self.async_refresh()
         await async_sync_sidebar_dashboard(self.hass)
 
@@ -430,26 +436,30 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 raise ValueError(msg)
             recipe_id = sub_id
             recipe_name = str(sub.data.get(CONF_RECIPE_NAME, sub.title))
-            base_raw = str(sub.data.get(CONF_BASE_PHASE, GrowthPhase.EARLY_FLOWER.value))
-            next_phase = GrowthPhase(base_raw)
+            next_phase = _safe_enum(
+                GrowthPhase,
+                sub.data.get(CONF_BASE_PHASE),
+                GrowthPhase.EARLY_FLOWER,
+            )
         else:
             next_phase = GrowthPhase(option)
 
-        prev_phase = apply_phase_change(
-            self.stored_state,
-            now=now,
-            next_phase=next_phase,
-            custom_recipe_subentry_id=recipe_id,
-            custom_recipe_name=recipe_name,
-        )
-        if prev_phase is not next_phase:
-            self._emit_lifecycle_activity(
-                kind="phase_change",
-                reason_key="phase_change",
-                from_state=prev_phase.value,
-                to_state=next_phase.value,
+        async with self._tick_lock:
+            prev_phase = apply_phase_change(
+                self.stored_state,
+                now=now,
+                next_phase=next_phase,
+                custom_recipe_subentry_id=recipe_id,
+                custom_recipe_name=recipe_name,
             )
-        await self.store.async_save(self.stored_state)
+            if prev_phase is not next_phase:
+                self._emit_lifecycle_activity(
+                    kind="phase_change",
+                    reason_key="phase_change",
+                    from_state=prev_phase.value,
+                    to_state=next_phase.value,
+                )
+            await self.store.async_save(self.stored_state)
         await self.async_refresh()
         await async_sync_sidebar_dashboard(self.hass)
 
@@ -459,36 +469,40 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         minutes: float = DEFAULT_MAINTENANCE_PAUSE_MINUTES,
     ) -> None:
         """Engage a timed tending pause and gentle inspection dim."""
-        duration = max(1.0, minutes)
-        self.stored_state.maintenance_pause_until = dt_util.utcnow() + timedelta(minutes=duration)
-        self._emit_lifecycle_activity(
-            kind="maintenance",
-            reason_key="paused_tending",
-            detail=str(round(duration)),
-        )
-        await self.store.async_save(self.stored_state)
+        duration = sanitize_duration_minutes(minutes)
+        async with self._tick_lock:
+            self.stored_state.maintenance_pause_until = dt_util.utcnow() + timedelta(
+                minutes=duration
+            )
+            self._emit_lifecycle_activity(
+                kind="maintenance",
+                reason_key="paused_tending",
+                detail=str(round(duration)),
+            )
+            await self.store.async_save(self.stored_state)
         await self.async_refresh()
 
     async def async_resume_autopilot(self) -> None:
         """Clear Maintenance Pause, Inspection Light, Manual Holds, and Actuator Exclusions."""
-        self.stored_state.maintenance_pause_until = None
-        self.stored_state.inspection_light_until = None
-        self.stored_state.manual_holds.clear()
-        self.stored_state.excluded_actuators.clear()
-        self._logged_manual_holds.clear()
-        self._pending_hold_release_log.clear()
-        self._activity_debouncer.clear()
-        self.override_tracker.clear_hold()
-        self.override_tracker.clear_exclusion()
-        self._domain_arbiter.clear_room_holds(self._room_key)
+        async with self._tick_lock:
+            self.stored_state.maintenance_pause_until = None
+            self.stored_state.inspection_light_until = None
+            self.stored_state.manual_holds.clear()
+            self.stored_state.excluded_actuators.clear()
+            self._logged_manual_holds.clear()
+            self._pending_hold_release_log.clear()
+            self._activity_debouncer.clear()
+            self.override_tracker.clear_hold()
+            self.override_tracker.clear_exclusion()
+            self._domain_arbiter.clear_room_holds(self._room_key)
+            self._emit_lifecycle_activity(
+                kind="resume_autopilot",
+                reason_key="optimal",
+            )
+            await self.store.async_save(self.stored_state)
         siblings_to_refresh = await self._async_sync_room_exclusions_to_siblings(
             cleared_all_room=True
         )
-        self._emit_lifecycle_activity(
-            kind="resume_autopilot",
-            reason_key="optimal",
-        )
-        await self.store.async_save(self.stored_state)
         await self.async_refresh()
         for sibling_coord in siblings_to_refresh:
             await sibling_coord.async_refresh()
@@ -593,10 +607,12 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                     translation_key="dark_period_inspection_blocked",
                     translation_placeholders={"growbox": growbox_name},
                 )
-        self.stored_state.inspection_light_until = dt_util.utcnow() + timedelta(
-            minutes=max(1.0, minutes)
-        )
-        await self.store.async_save(self.stored_state)
+        duration = sanitize_duration_minutes(minutes)
+        async with self._tick_lock:
+            self.stored_state.inspection_light_until = dt_util.utcnow() + timedelta(
+                minutes=duration
+            )
+            await self.store.async_save(self.stored_state)
         await self.async_refresh()
 
     def suppress_next_reload(self) -> None:
@@ -639,31 +655,34 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
     async def async_water_zone_now(self, subentry_id: str) -> None:
         """Trigger a single watchdog-bounded manual watering pulse on ``subentry_id``."""
-        sub = self.entry.subentries.get(subentry_id)
-        if sub is not None and (act_id := _opt_str(sub.data.get(CONF_IRRIGATION_ACTUATOR))):
-            self.override_tracker.clear_hold(act_id)
-        prev = self.stored_state.irrigation_zones.get(
-            subentry_id,
-            IrrigationZonePersistentState(),
-        )
-        self.stored_state.irrigation_zones[subentry_id] = replace(
-            prev,
-            manual_pulse_requested=True,
-        )
-        await self.store.async_save(self.stored_state)
+        async with self._tick_lock:
+            sub = self.entry.subentries.get(subentry_id)
+            if sub is not None and (act_id := _opt_str(sub.data.get(CONF_IRRIGATION_ACTUATOR))):
+                self.override_tracker.clear_hold(act_id)
+            prev = self.stored_state.irrigation_zones.get(
+                subentry_id,
+                IrrigationZonePersistentState(),
+            )
+            self.stored_state.irrigation_zones[subentry_id] = replace(
+                prev,
+                manual_pulse_requested=True,
+            )
+            await self.store.async_save(self.stored_state)
         await self.async_refresh()
 
     async def async_clear_zone_lockout(self, subentry_id: str) -> None:
         """Reset a latched irrigation lockout on ``subentry_id`` after grower inspection."""
-        prev = self.stored_state.irrigation_zones.get(
-            subentry_id,
-            IrrigationZonePersistentState(),
-        )
-        self.stored_state.irrigation_zones[subentry_id] = IrrigationZonePersistentState(
-            daily_runtime_seconds=prev.daily_runtime_seconds,
-            last_completed_watering_at=prev.last_completed_watering_at,
-        )
-        await self.store.async_save(self.stored_state)
+        async with self._tick_lock:
+            prev = self.stored_state.irrigation_zones.get(
+                subentry_id,
+                IrrigationZonePersistentState(),
+            )
+            reset_daily_cap = prev.locked_status is IrrigationZoneStatus.LOCKED_DAILY_CAP
+            self.stored_state.irrigation_zones[subentry_id] = IrrigationZonePersistentState(
+                daily_runtime_seconds=0.0 if reset_daily_cap else prev.daily_runtime_seconds,
+                last_completed_watering_at=prev.last_completed_watering_at,
+            )
+            await self.store.async_save(self.stored_state)
         await self.async_refresh()
 
     async def async_start_new_run(
@@ -681,49 +700,53 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
     ) -> None:
         """Archive any active run (without clobbering post-harvest archives) and start a fresh run."""
         now = dt_util.utcnow()
-        prev_unmet_demand = self.stored_state.counters.unmet_demand
-        prev_phase = self.stored_state.active_phase
-        archived_summary = apply_start_new_run(
-            self.hass,
-            self.entry,
-            self.stored_state,
-            now=now,
-            initial_phase=initial_phase,
-            run_name=run_name,
-            phase_day=phase_day,
-            operating_mode=operating_mode,
-            genetics_type=genetics_type,
-            cultivar=cultivar,
-            breeder=breeder,
-            plant_count=plant_count,
-            substrate_note=substrate_note,
-        )
-        if self.stored_state.current_run_metadata.genetics_type:
-            self._sync_active_entry_genetics(self.stored_state.current_run_metadata.genetics_type)
-        if archived_summary is not None:
-            await async_maybe_auto_export(
+        async with self._tick_lock:
+            prev_unmet_demand = self.stored_state.counters.unmet_demand
+            prev_phase = self.stored_state.active_phase
+            archived_summary = apply_start_new_run(
                 self.hass,
                 self.entry,
                 self.stored_state,
-                archived_summary,
-                save_export=None,
                 now=now,
-                unmet_demand_override=prev_unmet_demand,
-                advisor_phase_override=prev_phase,
+                initial_phase=initial_phase,
+                run_name=run_name,
+                phase_day=phase_day,
+                operating_mode=operating_mode,
+                genetics_type=genetics_type,
+                cultivar=cultivar,
+                breeder=breeder,
+                plant_count=plant_count,
+                substrate_note=substrate_note,
             )
-        self._emit_lifecycle_activity(
-            kind="run_started",
-            reason_key="run_started",
-            to_state=initial_phase.value,
-        )
-        await self.store.async_save(self.stored_state)
+            if self.stored_state.current_run_metadata.genetics_type:
+                self._sync_active_entry_genetics(
+                    self.stored_state.current_run_metadata.genetics_type
+                )
+            if archived_summary is not None:
+                await async_maybe_auto_export(
+                    self.hass,
+                    self.entry,
+                    self.stored_state,
+                    archived_summary,
+                    save_export=None,
+                    now=now,
+                    unmet_demand_override=prev_unmet_demand,
+                    advisor_phase_override=prev_phase,
+                )
+            self._emit_lifecycle_activity(
+                kind="run_started",
+                reason_key="run_started",
+                to_state=initial_phase.value,
+            )
+            await self.store.async_save(self.stored_state)
         await self.async_refresh()
         await async_sync_sidebar_dashboard(self.hass)
 
     async def async_set_phase_day(self, phase_day: int) -> None:
         """Adjust the current phase day (1..365) for mid-grow onboarding or corrections."""
-        apply_set_phase_day(self.stored_state, now=dt_util.utcnow(), phase_day=phase_day)
-        await self.store.async_save(self.stored_state)
+        async with self._tick_lock:
+            apply_set_phase_day(self.stored_state, now=dt_util.utcnow(), phase_day=phase_day)
+            await self.store.async_save(self.stored_state)
         await self.async_refresh()
 
     async def async_finish_run(
@@ -736,30 +759,31 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
     ) -> LastRunSummary | None:
         """Finish the active cultivation run, archive telemetry, and enter Drying or Curing."""
         now = dt_util.utcnow()
-        summary = apply_finish_run(
-            self.hass,
-            self.entry,
-            self.stored_state,
-            now=now,
-            next_phase=next_phase,
-            notes=notes,
-            dry_yield_grams=dry_yield_grams,
-        )
-        if summary is not None:
-            await async_maybe_auto_export(
+        async with self._tick_lock:
+            summary = apply_finish_run(
                 self.hass,
                 self.entry,
                 self.stored_state,
-                summary,
-                save_export=save_export,
                 now=now,
+                next_phase=next_phase,
+                notes=notes,
+                dry_yield_grams=dry_yield_grams,
             )
-        self._emit_lifecycle_activity(
-            kind="run_finished",
-            reason_key="run_finished",
-            to_state=next_phase.value,
-        )
-        await self.store.async_save(self.stored_state)
+            if summary is not None:
+                await async_maybe_auto_export(
+                    self.hass,
+                    self.entry,
+                    self.stored_state,
+                    summary,
+                    save_export=save_export,
+                    now=now,
+                )
+            self._emit_lifecycle_activity(
+                kind="run_finished",
+                reason_key="run_finished",
+                to_state=next_phase.value,
+            )
+            await self.store.async_save(self.stored_state)
         await self.async_refresh()
         await async_sync_sidebar_dashboard(self.hass)
         return self.stored_state.last_run_summary
@@ -1175,9 +1199,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         ):
             self.stored_state.maintenance_pause_until = None
             needs_immediate_save = True
-        if (
-            self.stored_state.inspection_light_until is not None
-            and self.stored_state.inspection_light_until <= now_utc
+        if self.stored_state.inspection_light_until is not None and (
+            self.stored_state.inspection_light_until <= now_utc
+            or (targets.dark_period_light_leak_guard and not photo_win.is_lights_on)
         ):
             self.stored_state.inspection_light_until = None
             needs_immediate_save = True
@@ -1208,12 +1232,24 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
         self._emit_safety_and_hold_activities(result, irrigation_runtimes, now_utc=now_utc)
 
+        # Re-sync manual holds immediately if a P0/P1 emergency command cleared a hold
+        post_holds = self.override_tracker.active_holds(now_utc=now_utc)
+        if post_holds != self.stored_state.manual_holds:
+            self.stored_state.manual_holds = post_holds
+            self._logged_manual_holds &= set(post_holds)
+            await self.store.async_save(self.stored_state)
+
         default_next = now_utc + timedelta(seconds=DEFAULT_TICK_INTERVAL_SECONDS)
         contact_wakeup = result.next_wakeup_utc if result.next_wakeup_utc < default_next else None
+        irr_wakeup = (
+            next_irr_wakeup
+            if next_irr_wakeup is not None and next_irr_wakeup < default_next
+            else None
+        )
         combined_wakeup = (
-            min(next_irr_wakeup, contact_wakeup)
-            if (next_irr_wakeup is not None and contact_wakeup is not None)
-            else (next_irr_wakeup or contact_wakeup)
+            min(irr_wakeup, contact_wakeup)
+            if (irr_wakeup is not None and contact_wakeup is not None)
+            else (irr_wakeup or contact_wakeup)
         )
         self._schedule_pulse_wakeup(combined_wakeup)
 
@@ -1404,10 +1440,11 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             self._unsub_pulse_timer = None
             self.hass.async_create_task(self.async_refresh())
 
+        min_fire = dt_util.utcnow() + timedelta(milliseconds=500)
         self._unsub_pulse_timer = async_track_point_in_utc_time(
             self.hass,
             _on_timer,
-            next_utc,
+            max(next_utc, min_fire),
         )
 
     def _evaluate_all_irrigation_zones(

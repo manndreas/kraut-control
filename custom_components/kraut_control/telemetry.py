@@ -131,7 +131,8 @@ def read_ppfd_or_lux(
         dev_class = str(state.attributes.get("device_class", "")).strip().lower()
         unit = str(state.attributes.get("unit_of_measurement", "")).strip().lower()
         if dev_class == "illuminance" or unit in ("lx", "lux"):
-            factor = float(options.get(CONF_LUX_TO_PPFD_FACTOR, DEFAULT_LUX_TO_PPFD_FACTOR))
+            raw_factor = float(options.get(CONF_LUX_TO_PPFD_FACTOR, DEFAULT_LUX_TO_PPFD_FACTOR))
+            factor = raw_factor if math.isfinite(raw_factor) else DEFAULT_LUX_TO_PPFD_FACTOR
             return round(max(0.0, val) * max(0.0001, factor), 2)
     return val
 
@@ -173,10 +174,13 @@ def read_sensor_list(
 ) -> tuple[SensorSample, ...]:
     """Read a multi-probe sensor list into typed ``SensorSample`` objects."""
     samples: list[SensorSample] = []
-    for idx, entity_id in enumerate(entity_ids or ()):
-        if not isinstance(entity_id, str) or not entity_id:
+    for raw_entity_id in entity_ids or ():
+        if not isinstance(raw_entity_id, str):
             continue
-        placement = SensorPlacement.CANOPY if idx == 0 else SensorPlacement.LOWER
+        entity_id = raw_entity_id.strip()
+        if not entity_id:
+            continue
+        placement = SensorPlacement.CANOPY if not samples else SensorPlacement.LOWER
         val = (
             read_temperature_c(hass, entity_id) if is_temperature else read_numeric(hass, entity_id)
         )
