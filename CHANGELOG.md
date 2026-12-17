@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Home Assistant Activity Attribution on Controlled Devices (`Via KrautControl`):**
+  Linked outgoing actuator service calls across tent, irrigation, shared Lung-Room
+  (including transient snapshot restores and standby baseline releases), composite
+  `SwitchedDimmerAdapter`, and AC Infinity UIS repair flows to a shared Home Assistant
+  `Context` fired ahead of `services.async_call`. Full debounced activity entries reuse
+  `kraut_control_activity`, while sub-10% continuous fine adjustments and ramp steps
+  emit a lightweight `kraut_control_command` context event (omitting growbox
+  `entity_id`/`device_id` to keep Growbox Activity cards noise-free), so native
+  device Activity cards show **`Via KrautControl · <Name>`** (or **`(Manual)`** /
+  **`(Manuell)`** for user-triggered KrautControl actions such as Water Now, Inspection
+  Light, Maintenance Pause, and AC Infinity mode takeover) whenever the underlying
+  device integration propagates service call contexts.
 - **Lung-Room Heat/Enthalpy Recovery Physics (WRG / ERV) & Opt-In Odor Negative Pressure (`W-56`):**
   Added `ventilation_recovery_type` (`none` / `heat_recovery` WRG ~88% heat / `enthalpy`
   ERV ~82% heat & ~58% moisture) to the Lung Room subentry (synced across 1-click room
