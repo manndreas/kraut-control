@@ -695,5 +695,34 @@
       "locked_pulse_watchdog": "pulse watchdog tripped",
       "locked_no_moisture_response": "no soil moisture rise after watering"
     }
+  },
+  "climate_chart": {
+    "heading": "Climate history",
+    "tab_vpd": "Leaf VPD",
+    "tab_temp": "Temp",
+    "tab_rh": "RH",
+    "range_6h": "6h",
+    "range_24h": "24h",
+    "range_7d": "7d",
+    "legend_target_band": "Current target band",
+    "legend_day_night_band": "Current target band (day / night)",
+    "legend_dark_period": "Dark period",
+    "legend_hard_max_rh": "Mold ceiling",
+    "legend_akf_max_rh": "Mold / AKF ceiling",
+    "legend_min_max": "Min–Max range",
+    "tooltip_day": "Day",
+    "tooltip_night": "Night",
+    "tooltip_target": "Target",
+    "tooltip_min_max": "Range",
+    "target_prefix": "Target",
+    "day_short": "Day",
+    "night_short": "Night",
+    "status_in_range": "In target band",
+    "status_above": "Above target",
+    "status_below": "Below target",
+    "no_history": "No history data yet — waiting for Recorder samples.",
+    "recorder_unavailable": "History unavailable — enable the Home Assistant Recorder integration to display climate charts.",
+    "loading": "Loading climate history…",
+    "no_sensors": "No canopy climate sensors configured."
   }
 }

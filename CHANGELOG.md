@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Interactive Climate History Card with Target Bands & Dark-Period Shading (`custom:kraut-control-climate-chart-card`):**
+  Added a zero-dependency Lit SVG trend chart card (registered in the Lovelace
+  Card Picker and placed in *Canopy & Leaf VPD* directly below the Leaf-VPD
+  gauge, replacing the 3 unnamed standard `sensor` sparklines) with metric tabs
+  showing live values and target-status dots (`Leaf VPD` | `Temp` | `RH`),
+  `6h` / `24h` / `7d` timeframe toggles, green ideal target bands (split into
+  day & night bands for Temperature), DST-safe dark-period background shading
+  via the new `kraut_control/climate_targets` WebSocket endpoint, a dashed red
+  mold / AKF humidity ceiling line, peak-preserving min/max downsampling for
+  compressed and uncompressed `history/history_during_period` payloads,
+  long-term `recorder/statistics_during_period` (`7d`) with min–max envelope,
+  an interactive pointer/touch/keyboard crosshair tooltip, and graceful empty
+  or recorder-unavailable states.
 - **Kraut-Guide Standalone AI Check Tab & 80-Term Bilingual Glossary:**
   Promoted `✨ AI Check` / `✨ KI-Check` out of the bottom of Diagnostics into
   its own top-level Field Guide tab (with a direct **Ask AI about this

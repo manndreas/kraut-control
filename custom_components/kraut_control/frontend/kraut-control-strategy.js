@@ -1,7 +1,7 @@
 // KrautControl Frontend Bundle (TypeScript + Lit + esbuild). Edit frontend/src/ and run `npm run build`.
-function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElements.define(a,i)}function X(a){typeof window>"u"||(window.customCards=window.customCards||[],window.customCards.some(i=>i.type===a.type)||window.customCards.push(a))}function ae(a,i){let t=a?.language||i?.locale?.language||i?.language;return typeof t=="string"&&t.trim()?t.trim():void 0}var ee=class extends HTMLElement{static async generate(i,t){let e={type:"kraut_control/dashboard_config"},r=ae(i,t);r&&(e.language=r);let s=await t.callWS(e);return i?.title?{...s,title:i.title}:s}},re=class extends HTMLElement{static async generate(i,t){let e={type:"kraut_control/dashboard_config",view:i?.view||"growbox"};i?.growbox&&(e.growbox=i.growbox);let r=ae(i,t);return r&&(e.language=r),{...await t.callWS(e),...i?.title?{title:i.title}:{},...i?.icon?{icon:i.icon}:{},...i?.path?{path:i.path}:{}}}},ie=class extends HTMLElement{static async generate(i,t){let e={type:"kraut_control/dashboard_config",section:i?.section||"cockpit"};i?.growbox&&(e.growbox=i.growbox),i?.room&&(e.room=i.room);let r=ae(i,t);r&&(e.language=r);let s=await t.callWS(e);return typeof i?.column_span=="number"&&Number.isInteger(i.column_span)&&i.column_span>0?{...s,column_span:i.column_span}:s}};H("ll-strategy-dashboard-kraut-control",ee);H("ll-strategy-view-kraut-control",re);H("ll-strategy-section-kraut-control",ie);var Wt=globalThis,qt=Wt.ShadowRoot&&(Wt.ShadyCSS===void 0||Wt.ShadyCSS.nativeShadow)&&"adoptedStyleSheets"in Document.prototype&&"replace"in CSSStyleSheet.prototype,se=Symbol(),De=new WeakMap,Ft=class{constructor(i,t,e){if(this._$cssResult$=!0,e!==se)throw Error("CSSResult is not constructable. Use `unsafeCSS` or `css` instead.");this.cssText=i,this.t=t}get styleSheet(){let i=this.o,t=this.t;if(qt&&i===void 0){let e=t!==void 0&&t.length===1;e&&(i=De.get(t)),i===void 0&&((this.o=i=new CSSStyleSheet).replaceSync(this.cssText),e&&De.set(t,i))}return i}toString(){return this.cssText}},ze=a=>new Ft(typeof a=="string"?a:a+"",void 0,se),D=(a,...i)=>{let t=a.length===1?a[0]:i.reduce((e,r,s)=>e+(o=>{if(o._$cssResult$===!0)return o.cssText;if(typeof o=="number")return o;throw Error("Value passed to 'css' function must be a 'css' function result: "+o+". Use 'unsafeCSS' to pass non-literal values, but take care to ensure page security.")})(r)+a[s+1],a[0]);return new Ft(t,a,se)},Ne=(a,i)=>{if(qt)a.adoptedStyleSheets=i.map(t=>t instanceof CSSStyleSheet?t:t.styleSheet);else for(let t of i){let e=document.createElement("style"),r=Wt.litNonce;r!==void 0&&e.setAttribute("nonce",r),e.textContent=t.cssText,a.appendChild(e)}},oe=qt?a=>a:a=>a instanceof CSSStyleSheet?(i=>{let t="";for(let e of i.cssRules)t+=e.cssText;return ze(t)})(a):a;var{is:ei,defineProperty:ri,getOwnPropertyDescriptor:ii,getOwnPropertyNames:ai,getOwnPropertySymbols:si,getPrototypeOf:oi}=Object,Vt=globalThis,He=Vt.trustedTypes,ni=He?He.emptyScript:"",li=Vt.reactiveElementPolyfillSupport,Dt=(a,i)=>a,ne={toAttribute(a,i){switch(i){case Boolean:a=a?ni:null;break;case Object:case Array:a=a==null?a:JSON.stringify(a)}return a},fromAttribute(a,i){let t=a;switch(i){case Boolean:t=a!==null;break;case Number:t=a===null?null:Number(a);break;case Object:case Array:try{t=JSON.parse(a)}catch{t=null}}return t}},Ke=(a,i)=>!ei(a,i),Oe={attribute:!0,type:String,converter:ne,reflect:!1,useDefault:!1,hasChanged:Ke};Symbol.metadata??=Symbol("metadata"),Vt.litPropertyMetadata??=new WeakMap;var ut=class extends HTMLElement{static addInitializer(i){this._$Ei(),(this.l??=[]).push(i)}static get observedAttributes(){return this.finalize(),this._$Eh&&[...this._$Eh.keys()]}static createProperty(i,t=Oe){if(t.state&&(t.attribute=!1),this._$Ei(),this.prototype.hasOwnProperty(i)&&((t=Object.create(t)).wrapped=!0),this.elementProperties.set(i,t),!t.noAccessor){let e=Symbol(),r=this.getPropertyDescriptor(i,e,t);r!==void 0&&ri(this.prototype,i,r)}}static getPropertyDescriptor(i,t,e){let{get:r,set:s}=ii(this.prototype,i)??{get(){return this[t]},set(o){this[t]=o}};return{get:r,set(o){let l=r?.call(this);s?.call(this,o),this.requestUpdate(i,l,e)},configurable:!0,enumerable:!0}}static getPropertyOptions(i){return this.elementProperties.get(i)??Oe}static _$Ei(){if(this.hasOwnProperty(Dt("elementProperties")))return;let i=oi(this);i.finalize(),i.l!==void 0&&(this.l=[...i.l]),this.elementProperties=new Map(i.elementProperties)}static finalize(){if(this.hasOwnProperty(Dt("finalized")))return;if(this.finalized=!0,this._$Ei(),this.hasOwnProperty(Dt("properties"))){let t=this.properties,e=[...ai(t),...si(t)];for(let r of e)this.createProperty(r,t[r])}let i=this[Symbol.metadata];if(i!==null){let t=litPropertyMetadata.get(i);if(t!==void 0)for(let[e,r]of t)this.elementProperties.set(e,r)}this._$Eh=new Map;for(let[t,e]of this.elementProperties){let r=this._$Eu(t,e);r!==void 0&&this._$Eh.set(r,t)}this.elementStyles=this.finalizeStyles(this.styles)}static finalizeStyles(i){let t=[];if(Array.isArray(i)){let e=new Set(i.flat(1/0).reverse());for(let r of e)t.unshift(oe(r))}else i!==void 0&&t.push(oe(i));return t}static _$Eu(i,t){let e=t.attribute;return e===!1?void 0:typeof e=="string"?e:typeof i=="string"?i.toLowerCase():void 0}constructor(){super(),this._$Ep=void 0,this.isUpdatePending=!1,this.hasUpdated=!1,this._$Em=null,this._$Ev()}_$Ev(){this._$ES=new Promise(i=>this.enableUpdating=i),this._$AL=new Map,this._$E_(),this.requestUpdate(),this.constructor.l?.forEach(i=>i(this))}addController(i){(this._$EO??=new Set).add(i),this.renderRoot!==void 0&&this.isConnected&&i.hostConnected?.()}removeController(i){this._$EO?.delete(i)}_$E_(){let i=new Map,t=this.constructor.elementProperties;for(let e of t.keys())this.hasOwnProperty(e)&&(i.set(e,this[e]),delete this[e]);i.size>0&&(this._$Ep=i)}createRenderRoot(){let i=this.shadowRoot??this.attachShadow(this.constructor.shadowRootOptions);return Ne(i,this.constructor.elementStyles),i}connectedCallback(){this.renderRoot??=this.createRenderRoot(),this.enableUpdating(!0),this._$EO?.forEach(i=>i.hostConnected?.())}enableUpdating(i){}disconnectedCallback(){this._$EO?.forEach(i=>i.hostDisconnected?.())}attributeChangedCallback(i,t,e){this._$AK(i,e)}_$ET(i,t){let e=this.constructor.elementProperties.get(i),r=this.constructor._$Eu(i,e);if(r!==void 0&&e.reflect===!0){let s=(e.converter?.toAttribute!==void 0?e.converter:ne).toAttribute(t,e.type);this._$Em=i,s==null?this.removeAttribute(r):this.setAttribute(r,s),this._$Em=null}}_$AK(i,t){let e=this.constructor,r=e._$Eh.get(i);if(r!==void 0&&this._$Em!==r){let s=e.getPropertyOptions(r),o=typeof s.converter=="function"?{fromAttribute:s.converter}:s.converter?.fromAttribute!==void 0?s.converter:ne;this._$Em=r;let l=o.fromAttribute(t,s.type);this[r]=l??this._$Ej?.get(r)??l,this._$Em=null}}requestUpdate(i,t,e,r=!1,s){if(i!==void 0){let o=this.constructor;if(r===!1&&(s=this[i]),e??=o.getPropertyOptions(i),!((e.hasChanged??Ke)(s,t)||e.useDefault&&e.reflect&&s===this._$Ej?.get(i)&&!this.hasAttribute(o._$Eu(i,e))))return;this.C(i,t,e)}this.isUpdatePending===!1&&(this._$ES=this._$EP())}C(i,t,{useDefault:e,reflect:r,wrapped:s},o){e&&!(this._$Ej??=new Map).has(i)&&(this._$Ej.set(i,o??t??this[i]),s!==!0||o!==void 0)||(this._$AL.has(i)||(this.hasUpdated||e||(t=void 0),this._$AL.set(i,t)),r===!0&&this._$Em!==i&&(this._$Eq??=new Set).add(i))}async _$EP(){this.isUpdatePending=!0;try{await this._$ES}catch(t){Promise.reject(t)}let i=this.scheduleUpdate();return i!=null&&await i,!this.isUpdatePending}scheduleUpdate(){return this.performUpdate()}performUpdate(){if(!this.isUpdatePending)return;if(!this.hasUpdated){if(this.renderRoot??=this.createRenderRoot(),this._$Ep){for(let[r,s]of this._$Ep)this[r]=s;this._$Ep=void 0}let e=this.constructor.elementProperties;if(e.size>0)for(let[r,s]of e){let{wrapped:o}=s,l=this[r];o!==!0||this._$AL.has(r)||l===void 0||this.C(r,void 0,s,l)}}let i=!1,t=this._$AL;try{i=this.shouldUpdate(t),i?(this.willUpdate(t),this._$EO?.forEach(e=>e.hostUpdate?.()),this.update(t)):this._$EM()}catch(e){throw i=!1,this._$EM(),e}i&&this._$AE(t)}willUpdate(i){}_$AE(i){this._$EO?.forEach(t=>t.hostUpdated?.()),this.hasUpdated||(this.hasUpdated=!0,this.firstUpdated(i)),this.updated(i)}_$EM(){this._$AL=new Map,this.isUpdatePending=!1}get updateComplete(){return this.getUpdateComplete()}getUpdateComplete(){return this._$ES}shouldUpdate(i){return!0}update(i){this._$Eq&&=this._$Eq.forEach(t=>this._$ET(t,this[t])),this._$EM()}updated(i){}firstUpdated(i){}};ut.elementStyles=[],ut.shadowRootOptions={mode:"open"},ut[Dt("elementProperties")]=new Map,ut[Dt("finalized")]=new Map,li?.({ReactiveElement:ut}),(Vt.reactiveElementVersions??=[]).push("2.1.2");var ge=globalThis,Ue=a=>a,Zt=ge.trustedTypes,Be=Zt?Zt.createPolicy("lit-html",{createHTML:a=>a}):void 0,Qe="$lit$",mt=`lit$${Math.random().toFixed(9).slice(2)}$`,Ye="?"+mt,ci=`<${Ye}>`,wt=document,Nt=()=>wt.createComment(""),Ht=a=>a===null||typeof a!="object"&&typeof a!="function",fe=Array.isArray,di=a=>fe(a)||typeof a?.[Symbol.iterator]=="function",le=`[ 	
-\f\r]`,zt=/<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g,Ge=/-->/g,We=/>/g,xt=RegExp(`>|${le}(?:([^\\s"'>=/]+)(${le}*=${le}*(?:[^ 	
-\f\r"'\`<>=]|("|')|))|$)`,"g"),qe=/'/g,Ve=/"/g,Je=/^(?:script|style|textarea|title)$/i,me=a=>(i,...t)=>({_$litType$:a,strings:i,values:t}),p=me(1),st=me(2),La=me(3),ht=Symbol.for("lit-noChange"),f=Symbol.for("lit-nothing"),Ze=new WeakMap,yt=wt.createTreeWalker(wt,129);function Xe(a,i){if(!fe(a)||!a.hasOwnProperty("raw"))throw Error("invalid template strings array");return Be!==void 0?Be.createHTML(i):i}var pi=(a,i)=>{let t=a.length-1,e=[],r,s=i===2?"<svg>":i===3?"<math>":"",o=zt;for(let l=0;l<t;l++){let n=a[l],c,u,d=-1,h=0;for(;h<n.length&&(o.lastIndex=h,u=o.exec(n),u!==null);)h=o.lastIndex,o===zt?u[1]==="!--"?o=Ge:u[1]!==void 0?o=We:u[2]!==void 0?(Je.test(u[2])&&(r=RegExp("</"+u[2],"g")),o=xt):u[3]!==void 0&&(o=xt):o===xt?u[0]===">"?(o=r??zt,d=-1):u[1]===void 0?d=-2:(d=o.lastIndex-u[2].length,c=u[1],o=u[3]===void 0?xt:u[3]==='"'?Ve:qe):o===Ve||o===qe?o=xt:o===Ge||o===We?o=zt:(o=xt,r=void 0);let g=o===xt&&a[l+1].startsWith("/>")?" ":"";s+=o===zt?n+ci:d>=0?(e.push(c),n.slice(0,d)+Qe+n.slice(d)+mt+g):n+mt+(d===-2?l:g)}return[Xe(a,s+(a[t]||"<?>")+(i===2?"</svg>":i===3?"</math>":"")),e]},Ot=class a{constructor({strings:i,_$litType$:t},e){let r;this.parts=[];let s=0,o=0,l=i.length-1,n=this.parts,[c,u]=pi(i,t);if(this.el=a.createElement(c,e),yt.currentNode=this.el.content,t===2||t===3){let d=this.el.content.firstChild;d.replaceWith(...d.childNodes)}for(;(r=yt.nextNode())!==null&&n.length<l;){if(r.nodeType===1){if(r.hasAttributes())for(let d of r.getAttributeNames())if(d.endsWith(Qe)){let h=u[o++],g=r.getAttribute(d).split(mt),_=/([.?@])?(.*)/.exec(h);n.push({type:1,index:s,name:_[2],strings:g,ctor:_[1]==="."?de:_[1]==="?"?pe:_[1]==="@"?ue:At}),r.removeAttribute(d)}else d.startsWith(mt)&&(n.push({type:6,index:s}),r.removeAttribute(d));if(Je.test(r.tagName)){let d=r.textContent.split(mt),h=d.length-1;if(h>0){r.textContent=Zt?Zt.emptyScript:"";for(let g=0;g<h;g++)r.append(d[g],Nt()),yt.nextNode(),n.push({type:2,index:++s});r.append(d[h],Nt())}}}else if(r.nodeType===8)if(r.data===Ye)n.push({type:2,index:s});else{let d=-1;for(;(d=r.data.indexOf(mt,d+1))!==-1;)n.push({type:7,index:s}),d+=mt.length-1}s++}}static createElement(i,t){let e=wt.createElement("template");return e.innerHTML=i,e}};function Tt(a,i,t=a,e){if(i===ht)return i;let r=e!==void 0?t._$Co?.[e]:t._$Cl,s=Ht(i)?void 0:i._$litDirective$;return r?.constructor!==s&&(r?._$AO?.(!1),s===void 0?r=void 0:(r=new s(a),r._$AT(a,t,e)),e!==void 0?(t._$Co??=[])[e]=r:t._$Cl=r),r!==void 0&&(i=Tt(a,r._$AS(a,i.values),r,e)),i}var ce=class{constructor(i,t){this._$AV=[],this._$AN=void 0,this._$AD=i,this._$AM=t}get parentNode(){return this._$AM.parentNode}get _$AU(){return this._$AM._$AU}u(i){let{el:{content:t},parts:e}=this._$AD,r=(i?.creationScope??wt).importNode(t,!0);yt.currentNode=r;let s=yt.nextNode(),o=0,l=0,n=e[0];for(;n!==void 0;){if(o===n.index){let c;n.type===2?c=new Kt(s,s.nextSibling,this,i):n.type===1?c=new n.ctor(s,n.name,n.strings,this,i):n.type===6&&(c=new he(s,this,i)),this._$AV.push(c),n=e[++l]}o!==n?.index&&(s=yt.nextNode(),o++)}return yt.currentNode=wt,r}p(i){let t=0;for(let e of this._$AV)e!==void 0&&(e.strings!==void 0?(e._$AI(i,e,t),t+=e.strings.length-2):e._$AI(i[t])),t++}},Kt=class a{get _$AU(){return this._$AM?._$AU??this._$Cv}constructor(i,t,e,r){this.type=2,this._$AH=f,this._$AN=void 0,this._$AA=i,this._$AB=t,this._$AM=e,this.options=r,this._$Cv=r?.isConnected??!0}get parentNode(){let i=this._$AA.parentNode,t=this._$AM;return t!==void 0&&i?.nodeType===11&&(i=t.parentNode),i}get startNode(){return this._$AA}get endNode(){return this._$AB}_$AI(i,t=this){i=Tt(this,i,t),Ht(i)?i===f||i==null||i===""?(this._$AH!==f&&this._$AR(),this._$AH=f):i!==this._$AH&&i!==ht&&this._(i):i._$litType$!==void 0?this.$(i):i.nodeType!==void 0?this.T(i):di(i)?this.k(i):this._(i)}O(i){return this._$AA.parentNode.insertBefore(i,this._$AB)}T(i){this._$AH!==i&&(this._$AR(),this._$AH=this.O(i))}_(i){this._$AH!==f&&Ht(this._$AH)?this._$AA.nextSibling.data=i:this.T(wt.createTextNode(i)),this._$AH=i}$(i){let{values:t,_$litType$:e}=i,r=typeof e=="number"?this._$AC(i):(e.el===void 0&&(e.el=Ot.createElement(Xe(e.h,e.h[0]),this.options)),e);if(this._$AH?._$AD===r)this._$AH.p(t);else{let s=new ce(r,this),o=s.u(this.options);s.p(t),this.T(o),this._$AH=s}}_$AC(i){let t=Ze.get(i.strings);return t===void 0&&Ze.set(i.strings,t=new Ot(i)),t}k(i){fe(this._$AH)||(this._$AH=[],this._$AR());let t=this._$AH,e,r=0;for(let s of i)r===t.length?t.push(e=new a(this.O(Nt()),this.O(Nt()),this,this.options)):e=t[r],e._$AI(s),r++;r<t.length&&(this._$AR(e&&e._$AB.nextSibling,r),t.length=r)}_$AR(i=this._$AA.nextSibling,t){for(this._$AP?.(!1,!0,t);i!==this._$AB;){let e=Ue(i).nextSibling;Ue(i).remove(),i=e}}setConnected(i){this._$AM===void 0&&(this._$Cv=i,this._$AP?.(i))}},At=class{get tagName(){return this.element.tagName}get _$AU(){return this._$AM._$AU}constructor(i,t,e,r,s){this.type=1,this._$AH=f,this._$AN=void 0,this.element=i,this.name=t,this._$AM=r,this.options=s,e.length>2||e[0]!==""||e[1]!==""?(this._$AH=Array(e.length-1).fill(new String),this.strings=e):this._$AH=f}_$AI(i,t=this,e,r){let s=this.strings,o=!1;if(s===void 0)i=Tt(this,i,t,0),o=!Ht(i)||i!==this._$AH&&i!==ht,o&&(this._$AH=i);else{let l=i,n,c;for(i=s[0],n=0;n<s.length-1;n++)c=Tt(this,l[e+n],t,n),c===ht&&(c=this._$AH[n]),o||=!Ht(c)||c!==this._$AH[n],c===f?i=f:i!==f&&(i+=(c??"")+s[n+1]),this._$AH[n]=c}o&&!r&&this.j(i)}j(i){i===f?this.element.removeAttribute(this.name):this.element.setAttribute(this.name,i??"")}},de=class extends At{constructor(){super(...arguments),this.type=3}j(i){this.element[this.name]=i===f?void 0:i}},pe=class extends At{constructor(){super(...arguments),this.type=4}j(i){this.element.toggleAttribute(this.name,!!i&&i!==f)}},ue=class extends At{constructor(i,t,e,r,s){super(i,t,e,r,s),this.type=5}_$AI(i,t=this){if((i=Tt(this,i,t,0)??f)===ht)return;let e=this._$AH,r=i===f&&e!==f||i.capture!==e.capture||i.once!==e.once||i.passive!==e.passive,s=i!==f&&(e===f||r);r&&this.element.removeEventListener(this.name,this,e),s&&this.element.addEventListener(this.name,this,i),this._$AH=i}handleEvent(i){typeof this._$AH=="function"?this._$AH.call(this.options?.host??this.element,i):this._$AH.handleEvent(i)}},he=class{constructor(i,t,e){this.element=i,this.type=6,this._$AN=void 0,this._$AM=t,this.options=e}get _$AU(){return this._$AM._$AU}_$AI(i){Tt(this,i)}};var ui=ge.litHtmlPolyfillSupport;ui?.(Ot,Kt),(ge.litHtmlVersions??=[]).push("3.3.3");var tr=(a,i,t)=>{let e=t?.renderBefore??i,r=e._$litPart$;if(r===void 0){let s=t?.renderBefore??null;e._$litPart$=r=new Kt(i.insertBefore(Nt(),s),s,void 0,t??{})}return r._$AI(a),r};var _e=globalThis,z=class extends ut{constructor(){super(...arguments),this.renderOptions={host:this},this._$Do=void 0}createRenderRoot(){let i=super.createRenderRoot();return this.renderOptions.renderBefore??=i.firstChild,i}update(i){let t=this.render();this.hasUpdated||(this.renderOptions.isConnected=this.isConnected),super.update(i),this._$Do=tr(t,this.renderRoot,this.renderOptions)}connectedCallback(){super.connectedCallback(),this._$Do?.setConnected(!0)}disconnectedCallback(){super.disconnectedCallback(),this._$Do?.setConnected(!1)}render(){return ht}};z._$litElement$=!0,z.finalized=!0,_e.litElementHydrateSupport?.({LitElement:z});var hi=_e.litElementPolyfillSupport;hi?.({LitElement:z});(_e.litElementVersions??=[]).push("4.2.2");function O(a,i="Unknown error"){if(a instanceof Error)return a.message.trim()||a.name||i;if(typeof a=="string")return a.trim()||i;if(a&&typeof a=="object"){let t=a;if(typeof t.message=="string"&&t.message.trim())return t.message.trim();let e=t.error;if(e&&typeof e=="object"){let r=e.message;if(typeof r=="string"&&r.trim())return r.trim()}if(typeof e=="string"&&e.trim())return e.trim();if(typeof t.code=="string"&&t.code.trim())return t.code.trim();try{let r=JSON.stringify(a);if(r&&r!=="{}")return r}catch{}}return i}var tt=D`
+function q(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElements.define(a,i)}function rt(a){typeof window>"u"||(window.customCards=window.customCards||[],window.customCards.some(i=>i.type===a.type)||window.customCards.push(a))}function pe(a,i){let t=a?.language||i?.locale?.language||i?.language;return typeof t=="string"&&t.trim()?t.trim():void 0}var le=class extends HTMLElement{static async generate(i,t){let e={type:"kraut_control/dashboard_config"},r=pe(i,t);r&&(e.language=r);let s=await t.callWS(e);return i?.title?{...s,title:i.title}:s}},ce=class extends HTMLElement{static async generate(i,t){let e={type:"kraut_control/dashboard_config",view:i?.view||"growbox"};i?.growbox&&(e.growbox=i.growbox);let r=pe(i,t);return r&&(e.language=r),{...await t.callWS(e),...i?.title?{title:i.title}:{},...i?.icon?{icon:i.icon}:{},...i?.path?{path:i.path}:{}}}},de=class extends HTMLElement{static async generate(i,t){let e={type:"kraut_control/dashboard_config",section:i?.section||"cockpit"};i?.growbox&&(e.growbox=i.growbox),i?.room&&(e.room=i.room);let r=pe(i,t);r&&(e.language=r);let s=await t.callWS(e);return typeof i?.column_span=="number"&&Number.isInteger(i.column_span)&&i.column_span>0?{...s,column_span:i.column_span}:s}};q("ll-strategy-dashboard-kraut-control",le);q("ll-strategy-view-kraut-control",ce);q("ll-strategy-section-kraut-control",de);var Jt=globalThis,Xt=Jt.ShadowRoot&&(Jt.ShadyCSS===void 0||Jt.ShadyCSS.nativeShadow)&&"adoptedStyleSheets"in Document.prototype&&"replace"in CSSStyleSheet.prototype,he=Symbol(),Ge=new WeakMap,Ht=class{constructor(i,t,e){if(this._$cssResult$=!0,e!==he)throw Error("CSSResult is not constructable. Use `unsafeCSS` or `css` instead.");this.cssText=i,this.t=t}get styleSheet(){let i=this.o,t=this.t;if(Xt&&i===void 0){let e=t!==void 0&&t.length===1;e&&(i=Ge.get(t)),i===void 0&&((this.o=i=new CSSStyleSheet).replaceSync(this.cssText),e&&Ge.set(t,i))}return i}toString(){return this.cssText}},We=a=>new Ht(typeof a=="string"?a:a+"",void 0,he),K=(a,...i)=>{let t=a.length===1?a[0]:i.reduce((e,r,s)=>e+(o=>{if(o._$cssResult$===!0)return o.cssText;if(typeof o=="number")return o;throw Error("Value passed to 'css' function must be a 'css' function result: "+o+". Use 'unsafeCSS' to pass non-literal values, but take care to ensure page security.")})(r)+a[s+1],a[0]);return new Ht(t,a,he)},qe=(a,i)=>{if(Xt)a.adoptedStyleSheets=i.map(t=>t instanceof CSSStyleSheet?t:t.styleSheet);else for(let t of i){let e=document.createElement("style"),r=Jt.litNonce;r!==void 0&&e.setAttribute("nonce",r),e.textContent=t.cssText,a.appendChild(e)}},ue=Xt?a=>a:a=>a instanceof CSSStyleSheet?(i=>{let t="";for(let e of i.cssRules)t+=e.cssText;return We(t)})(a):a;var{is:pi,defineProperty:hi,getOwnPropertyDescriptor:ui,getOwnPropertyNames:gi,getOwnPropertySymbols:mi,getPrototypeOf:fi}=Object,te=globalThis,Ve=te.trustedTypes,_i=Ve?Ve.emptyScript:"",bi=te.reactiveElementPolyfillSupport,Ot=(a,i)=>a,ge={toAttribute(a,i){switch(i){case Boolean:a=a?_i:null;break;case Object:case Array:a=a==null?a:JSON.stringify(a)}return a},fromAttribute(a,i){let t=a;switch(i){case Boolean:t=a!==null;break;case Number:t=a===null?null:Number(a);break;case Object:case Array:try{t=JSON.parse(a)}catch{t=null}}return t}},Ye=(a,i)=>!pi(a,i),Ze={attribute:!0,type:String,converter:ge,reflect:!1,useDefault:!1,hasChanged:Ye};Symbol.metadata??=Symbol("metadata"),te.litPropertyMetadata??=new WeakMap;var gt=class extends HTMLElement{static addInitializer(i){this._$Ei(),(this.l??=[]).push(i)}static get observedAttributes(){return this.finalize(),this._$Eh&&[...this._$Eh.keys()]}static createProperty(i,t=Ze){if(t.state&&(t.attribute=!1),this._$Ei(),this.prototype.hasOwnProperty(i)&&((t=Object.create(t)).wrapped=!0),this.elementProperties.set(i,t),!t.noAccessor){let e=Symbol(),r=this.getPropertyDescriptor(i,e,t);r!==void 0&&hi(this.prototype,i,r)}}static getPropertyDescriptor(i,t,e){let{get:r,set:s}=ui(this.prototype,i)??{get(){return this[t]},set(o){this[t]=o}};return{get:r,set(o){let n=r?.call(this);s?.call(this,o),this.requestUpdate(i,n,e)},configurable:!0,enumerable:!0}}static getPropertyOptions(i){return this.elementProperties.get(i)??Ze}static _$Ei(){if(this.hasOwnProperty(Ot("elementProperties")))return;let i=fi(this);i.finalize(),i.l!==void 0&&(this.l=[...i.l]),this.elementProperties=new Map(i.elementProperties)}static finalize(){if(this.hasOwnProperty(Ot("finalized")))return;if(this.finalized=!0,this._$Ei(),this.hasOwnProperty(Ot("properties"))){let t=this.properties,e=[...gi(t),...mi(t)];for(let r of e)this.createProperty(r,t[r])}let i=this[Symbol.metadata];if(i!==null){let t=litPropertyMetadata.get(i);if(t!==void 0)for(let[e,r]of t)this.elementProperties.set(e,r)}this._$Eh=new Map;for(let[t,e]of this.elementProperties){let r=this._$Eu(t,e);r!==void 0&&this._$Eh.set(r,t)}this.elementStyles=this.finalizeStyles(this.styles)}static finalizeStyles(i){let t=[];if(Array.isArray(i)){let e=new Set(i.flat(1/0).reverse());for(let r of e)t.unshift(ue(r))}else i!==void 0&&t.push(ue(i));return t}static _$Eu(i,t){let e=t.attribute;return e===!1?void 0:typeof e=="string"?e:typeof i=="string"?i.toLowerCase():void 0}constructor(){super(),this._$Ep=void 0,this.isUpdatePending=!1,this.hasUpdated=!1,this._$Em=null,this._$Ev()}_$Ev(){this._$ES=new Promise(i=>this.enableUpdating=i),this._$AL=new Map,this._$E_(),this.requestUpdate(),this.constructor.l?.forEach(i=>i(this))}addController(i){(this._$EO??=new Set).add(i),this.renderRoot!==void 0&&this.isConnected&&i.hostConnected?.()}removeController(i){this._$EO?.delete(i)}_$E_(){let i=new Map,t=this.constructor.elementProperties;for(let e of t.keys())this.hasOwnProperty(e)&&(i.set(e,this[e]),delete this[e]);i.size>0&&(this._$Ep=i)}createRenderRoot(){let i=this.shadowRoot??this.attachShadow(this.constructor.shadowRootOptions);return qe(i,this.constructor.elementStyles),i}connectedCallback(){this.renderRoot??=this.createRenderRoot(),this.enableUpdating(!0),this._$EO?.forEach(i=>i.hostConnected?.())}enableUpdating(i){}disconnectedCallback(){this._$EO?.forEach(i=>i.hostDisconnected?.())}attributeChangedCallback(i,t,e){this._$AK(i,e)}_$ET(i,t){let e=this.constructor.elementProperties.get(i),r=this.constructor._$Eu(i,e);if(r!==void 0&&e.reflect===!0){let s=(e.converter?.toAttribute!==void 0?e.converter:ge).toAttribute(t,e.type);this._$Em=i,s==null?this.removeAttribute(r):this.setAttribute(r,s),this._$Em=null}}_$AK(i,t){let e=this.constructor,r=e._$Eh.get(i);if(r!==void 0&&this._$Em!==r){let s=e.getPropertyOptions(r),o=typeof s.converter=="function"?{fromAttribute:s.converter}:s.converter?.fromAttribute!==void 0?s.converter:ge;this._$Em=r;let n=o.fromAttribute(t,s.type);this[r]=n??this._$Ej?.get(r)??n,this._$Em=null}}requestUpdate(i,t,e,r=!1,s){if(i!==void 0){let o=this.constructor;if(r===!1&&(s=this[i]),e??=o.getPropertyOptions(i),!((e.hasChanged??Ye)(s,t)||e.useDefault&&e.reflect&&s===this._$Ej?.get(i)&&!this.hasAttribute(o._$Eu(i,e))))return;this.C(i,t,e)}this.isUpdatePending===!1&&(this._$ES=this._$EP())}C(i,t,{useDefault:e,reflect:r,wrapped:s},o){e&&!(this._$Ej??=new Map).has(i)&&(this._$Ej.set(i,o??t??this[i]),s!==!0||o!==void 0)||(this._$AL.has(i)||(this.hasUpdated||e||(t=void 0),this._$AL.set(i,t)),r===!0&&this._$Em!==i&&(this._$Eq??=new Set).add(i))}async _$EP(){this.isUpdatePending=!0;try{await this._$ES}catch(t){Promise.reject(t)}let i=this.scheduleUpdate();return i!=null&&await i,!this.isUpdatePending}scheduleUpdate(){return this.performUpdate()}performUpdate(){if(!this.isUpdatePending)return;if(!this.hasUpdated){if(this.renderRoot??=this.createRenderRoot(),this._$Ep){for(let[r,s]of this._$Ep)this[r]=s;this._$Ep=void 0}let e=this.constructor.elementProperties;if(e.size>0)for(let[r,s]of e){let{wrapped:o}=s,n=this[r];o!==!0||this._$AL.has(r)||n===void 0||this.C(r,void 0,s,n)}}let i=!1,t=this._$AL;try{i=this.shouldUpdate(t),i?(this.willUpdate(t),this._$EO?.forEach(e=>e.hostUpdate?.()),this.update(t)):this._$EM()}catch(e){throw i=!1,this._$EM(),e}i&&this._$AE(t)}willUpdate(i){}_$AE(i){this._$EO?.forEach(t=>t.hostUpdated?.()),this.hasUpdated||(this.hasUpdated=!0,this.firstUpdated(i)),this.updated(i)}_$EM(){this._$AL=new Map,this.isUpdatePending=!1}get updateComplete(){return this.getUpdateComplete()}getUpdateComplete(){return this._$ES}shouldUpdate(i){return!0}update(i){this._$Eq&&=this._$Eq.forEach(t=>this._$ET(t,this[t])),this._$EM()}updated(i){}firstUpdated(i){}};gt.elementStyles=[],gt.shadowRootOptions={mode:"open"},gt[Ot("elementProperties")]=new Map,gt[Ot("finalized")]=new Map,bi?.({ReactiveElement:gt}),(te.reactiveElementVersions??=[]).push("2.1.2");var ye=globalThis,Qe=a=>a,ee=ye.trustedTypes,Je=ee?ee.createPolicy("lit-html",{createHTML:a=>a}):void 0,ar="$lit$",vt=`lit$${Math.random().toFixed(9).slice(2)}$`,sr="?"+vt,vi=`<${sr}>`,St=document,Ut=()=>St.createComment(""),Bt=a=>a===null||typeof a!="object"&&typeof a!="function",we=Array.isArray,xi=a=>we(a)||typeof a?.[Symbol.iterator]=="function",me=`[ 	
+\f\r]`,Kt=/<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g,Xe=/-->/g,tr=/>/g,$t=RegExp(`>|${me}(?:([^\\s"'>=/]+)(${me}*=${me}*(?:[^ 	
+\f\r"'\`<>=]|("|')|))|$)`,"g"),er=/'/g,rr=/"/g,or=/^(?:script|style|textarea|title)$/i,$e=a=>(i,...t)=>({_$litType$:a,strings:i,values:t}),p=$e(1),Q=$e(2),Ja=$e(3),mt=Symbol.for("lit-noChange"),m=Symbol.for("lit-nothing"),ir=new WeakMap,kt=St.createTreeWalker(St,129);function nr(a,i){if(!we(a)||!a.hasOwnProperty("raw"))throw Error("invalid template strings array");return Je!==void 0?Je.createHTML(i):i}var yi=(a,i)=>{let t=a.length-1,e=[],r,s=i===2?"<svg>":i===3?"<math>":"",o=Kt;for(let n=0;n<t;n++){let l=a[n],c,h,d=-1,u=0;for(;u<l.length&&(o.lastIndex=u,h=o.exec(l),h!==null);)u=o.lastIndex,o===Kt?h[1]==="!--"?o=Xe:h[1]!==void 0?o=tr:h[2]!==void 0?(or.test(h[2])&&(r=RegExp("</"+h[2],"g")),o=$t):h[3]!==void 0&&(o=$t):o===$t?h[0]===">"?(o=r??Kt,d=-1):h[1]===void 0?d=-2:(d=o.lastIndex-h[2].length,c=h[1],o=h[3]===void 0?$t:h[3]==='"'?rr:er):o===rr||o===er?o=$t:o===Xe||o===tr?o=Kt:(o=$t,r=void 0);let g=o===$t&&a[n+1].startsWith("/>")?" ":"";s+=o===Kt?l+vi:d>=0?(e.push(c),l.slice(0,d)+ar+l.slice(d)+vt+g):l+vt+(d===-2?n:g)}return[nr(a,s+(a[t]||"<?>")+(i===2?"</svg>":i===3?"</math>":"")),e]},Gt=class a{constructor({strings:i,_$litType$:t},e){let r;this.parts=[];let s=0,o=0,n=i.length-1,l=this.parts,[c,h]=yi(i,t);if(this.el=a.createElement(c,e),kt.currentNode=this.el.content,t===2||t===3){let d=this.el.content.firstChild;d.replaceWith(...d.childNodes)}for(;(r=kt.nextNode())!==null&&l.length<n;){if(r.nodeType===1){if(r.hasAttributes())for(let d of r.getAttributeNames())if(d.endsWith(ar)){let u=h[o++],g=r.getAttribute(d).split(vt),f=/([.?@])?(.*)/.exec(u);l.push({type:1,index:s,name:f[2],strings:g,ctor:f[1]==="."?_e:f[1]==="?"?be:f[1]==="@"?ve:Pt}),r.removeAttribute(d)}else d.startsWith(vt)&&(l.push({type:6,index:s}),r.removeAttribute(d));if(or.test(r.tagName)){let d=r.textContent.split(vt),u=d.length-1;if(u>0){r.textContent=ee?ee.emptyScript:"";for(let g=0;g<u;g++)r.append(d[g],Ut()),kt.nextNode(),l.push({type:2,index:++s});r.append(d[u],Ut())}}}else if(r.nodeType===8)if(r.data===sr)l.push({type:2,index:s});else{let d=-1;for(;(d=r.data.indexOf(vt,d+1))!==-1;)l.push({type:7,index:s}),d+=vt.length-1}s++}}static createElement(i,t){let e=St.createElement("template");return e.innerHTML=i,e}};function Et(a,i,t=a,e){if(i===mt)return i;let r=e!==void 0?t._$Co?.[e]:t._$Cl,s=Bt(i)?void 0:i._$litDirective$;return r?.constructor!==s&&(r?._$AO?.(!1),s===void 0?r=void 0:(r=new s(a),r._$AT(a,t,e)),e!==void 0?(t._$Co??=[])[e]=r:t._$Cl=r),r!==void 0&&(i=Et(a,r._$AS(a,i.values),r,e)),i}var fe=class{constructor(i,t){this._$AV=[],this._$AN=void 0,this._$AD=i,this._$AM=t}get parentNode(){return this._$AM.parentNode}get _$AU(){return this._$AM._$AU}u(i){let{el:{content:t},parts:e}=this._$AD,r=(i?.creationScope??St).importNode(t,!0);kt.currentNode=r;let s=kt.nextNode(),o=0,n=0,l=e[0];for(;l!==void 0;){if(o===l.index){let c;l.type===2?c=new Wt(s,s.nextSibling,this,i):l.type===1?c=new l.ctor(s,l.name,l.strings,this,i):l.type===6&&(c=new xe(s,this,i)),this._$AV.push(c),l=e[++n]}o!==l?.index&&(s=kt.nextNode(),o++)}return kt.currentNode=St,r}p(i){let t=0;for(let e of this._$AV)e!==void 0&&(e.strings!==void 0?(e._$AI(i,e,t),t+=e.strings.length-2):e._$AI(i[t])),t++}},Wt=class a{get _$AU(){return this._$AM?._$AU??this._$Cv}constructor(i,t,e,r){this.type=2,this._$AH=m,this._$AN=void 0,this._$AA=i,this._$AB=t,this._$AM=e,this.options=r,this._$Cv=r?.isConnected??!0}get parentNode(){let i=this._$AA.parentNode,t=this._$AM;return t!==void 0&&i?.nodeType===11&&(i=t.parentNode),i}get startNode(){return this._$AA}get endNode(){return this._$AB}_$AI(i,t=this){i=Et(this,i,t),Bt(i)?i===m||i==null||i===""?(this._$AH!==m&&this._$AR(),this._$AH=m):i!==this._$AH&&i!==mt&&this._(i):i._$litType$!==void 0?this.$(i):i.nodeType!==void 0?this.T(i):xi(i)?this.k(i):this._(i)}O(i){return this._$AA.parentNode.insertBefore(i,this._$AB)}T(i){this._$AH!==i&&(this._$AR(),this._$AH=this.O(i))}_(i){this._$AH!==m&&Bt(this._$AH)?this._$AA.nextSibling.data=i:this.T(St.createTextNode(i)),this._$AH=i}$(i){let{values:t,_$litType$:e}=i,r=typeof e=="number"?this._$AC(i):(e.el===void 0&&(e.el=Gt.createElement(nr(e.h,e.h[0]),this.options)),e);if(this._$AH?._$AD===r)this._$AH.p(t);else{let s=new fe(r,this),o=s.u(this.options);s.p(t),this.T(o),this._$AH=s}}_$AC(i){let t=ir.get(i.strings);return t===void 0&&ir.set(i.strings,t=new Gt(i)),t}k(i){we(this._$AH)||(this._$AH=[],this._$AR());let t=this._$AH,e,r=0;for(let s of i)r===t.length?t.push(e=new a(this.O(Ut()),this.O(Ut()),this,this.options)):e=t[r],e._$AI(s),r++;r<t.length&&(this._$AR(e&&e._$AB.nextSibling,r),t.length=r)}_$AR(i=this._$AA.nextSibling,t){for(this._$AP?.(!1,!0,t);i!==this._$AB;){let e=Qe(i).nextSibling;Qe(i).remove(),i=e}}setConnected(i){this._$AM===void 0&&(this._$Cv=i,this._$AP?.(i))}},Pt=class{get tagName(){return this.element.tagName}get _$AU(){return this._$AM._$AU}constructor(i,t,e,r,s){this.type=1,this._$AH=m,this._$AN=void 0,this.element=i,this.name=t,this._$AM=r,this.options=s,e.length>2||e[0]!==""||e[1]!==""?(this._$AH=Array(e.length-1).fill(new String),this.strings=e):this._$AH=m}_$AI(i,t=this,e,r){let s=this.strings,o=!1;if(s===void 0)i=Et(this,i,t,0),o=!Bt(i)||i!==this._$AH&&i!==mt,o&&(this._$AH=i);else{let n=i,l,c;for(i=s[0],l=0;l<s.length-1;l++)c=Et(this,n[e+l],t,l),c===mt&&(c=this._$AH[l]),o||=!Bt(c)||c!==this._$AH[l],c===m?i=m:i!==m&&(i+=(c??"")+s[l+1]),this._$AH[l]=c}o&&!r&&this.j(i)}j(i){i===m?this.element.removeAttribute(this.name):this.element.setAttribute(this.name,i??"")}},_e=class extends Pt{constructor(){super(...arguments),this.type=3}j(i){this.element[this.name]=i===m?void 0:i}},be=class extends Pt{constructor(){super(...arguments),this.type=4}j(i){this.element.toggleAttribute(this.name,!!i&&i!==m)}},ve=class extends Pt{constructor(i,t,e,r,s){super(i,t,e,r,s),this.type=5}_$AI(i,t=this){if((i=Et(this,i,t,0)??m)===mt)return;let e=this._$AH,r=i===m&&e!==m||i.capture!==e.capture||i.once!==e.once||i.passive!==e.passive,s=i!==m&&(e===m||r);r&&this.element.removeEventListener(this.name,this,e),s&&this.element.addEventListener(this.name,this,i),this._$AH=i}handleEvent(i){typeof this._$AH=="function"?this._$AH.call(this.options?.host??this.element,i):this._$AH.handleEvent(i)}},xe=class{constructor(i,t,e){this.element=i,this.type=6,this._$AN=void 0,this._$AM=t,this.options=e}get _$AU(){return this._$AM._$AU}_$AI(i){Et(this,i)}};var wi=ye.litHtmlPolyfillSupport;wi?.(Gt,Wt),(ye.litHtmlVersions??=[]).push("3.3.3");var lr=(a,i,t)=>{let e=t?.renderBefore??i,r=e._$litPart$;if(r===void 0){let s=t?.renderBefore??null;e._$litPart$=r=new Wt(i.insertBefore(Ut(),s),s,void 0,t??{})}return r._$AI(a),r};var ke=globalThis,U=class extends gt{constructor(){super(...arguments),this.renderOptions={host:this},this._$Do=void 0}createRenderRoot(){let i=super.createRenderRoot();return this.renderOptions.renderBefore??=i.firstChild,i}update(i){let t=this.render();this.hasUpdated||(this.renderOptions.isConnected=this.isConnected),super.update(i),this._$Do=lr(t,this.renderRoot,this.renderOptions)}connectedCallback(){super.connectedCallback(),this._$Do?.setConnected(!0)}disconnectedCallback(){super.disconnectedCallback(),this._$Do?.setConnected(!1)}render(){return mt}};U._$litElement$=!0,U.finalized=!0,ke.litElementHydrateSupport?.({LitElement:U});var $i=ke.litElementPolyfillSupport;$i?.({LitElement:U});(ke.litElementVersions??=[]).push("4.2.2");function B(a,i="Unknown error"){if(a instanceof Error)return a.message.trim()||a.name||i;if(typeof a=="string")return a.trim()||i;if(a&&typeof a=="object"){let t=a;if(typeof t.message=="string"&&t.message.trim())return t.message.trim();let e=t.error;if(e&&typeof e=="object"){let r=e.message;if(typeof r=="string"&&r.trim())return r.trim()}if(typeof e=="string"&&e.trim())return e.trim();if(typeof t.code=="string"&&t.code.trim())return t.code.trim();try{let r=JSON.stringify(a);if(r&&r!=="{}")return r}catch{}}return i}var it=K`
   :host {
     display: block;
 
@@ -38,7 +38,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
     outline: var(--kc-focus-ring);
     outline-offset: 2px;
   }
-`,Rt=D`
+`,It=K`
   .kc-select {
     appearance: none;
     -webkit-appearance: none;
@@ -76,7 +76,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
     opacity: 0.55;
     cursor: not-allowed;
   }
-`,_t=D`
+`,xt=K`
   .kc-divider-list {
     display: flex;
     flex-direction: column;
@@ -115,7 +115,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 8%, transparent);
     border-radius: var(--kc-radius-s, 6px);
   }
-`,dt=D`
+`,dt=K`
   .kc-alert {
     display: flex;
     align-items: flex-start;
@@ -161,8 +161,8 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
     opacity: 1;
     background: rgba(127, 127, 127, 0.16);
   }
-`;var er="kc-fallback-toast",Et=null;function gi(){return typeof document>"u"?!1:!!document.querySelector("home-assistant")}function fi(){Et!==null&&(clearTimeout(Et),Et=null),typeof document<"u"&&document.getElementById(er)?.remove()}function mi(a,i,t){if(typeof document>"u"||!document.body)return;fi();let e=document.createElement("div");e.id=er,e.className=`kc-fallback-toast is-${i}`,e.setAttribute("role","status"),e.setAttribute("aria-live","polite"),e.textContent=a;let r=i==="success"?"var(--success-color, #2e7d32)":i==="warning"?"var(--warning-color, #ed6c02)":i==="error"?"var(--error-color, #d32f2f)":"var(--primary-color, #03a9f4)";e.style.cssText=["position: fixed","bottom: 20px","left: 50%","transform: translateX(-50%)","z-index: 9999","max-width: min(92vw, 460px)","padding: 10px 16px","border-radius: 10px","background: var(--card-background-color, #1f242c)","color: var(--primary-text-color, #f5f5f5)",`border-left: 4px solid ${r}`,"box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28)","font-size: 0.875rem","line-height: 1.4","pointer-events: auto"].join("; "),document.body.appendChild(e),t>0&&typeof setTimeout=="function"&&(Et=setTimeout(()=>{Et=null,e.remove()},t),Et.unref?.())}function ot(a,i={}){let t=String(a??"").trim();if(!t)return;let e=typeof i.durationMs=="number"&&i.durationMs>=0?i.durationMs:4e3,r=i.kind??"info",s=()=>typeof CustomEvent>"u"?null:new CustomEvent("hass-notification",{bubbles:!0,composed:!0,detail:{message:t,duration:e}}),o=!1,l=i.host;if(l&&typeof l.dispatchEvent=="function"){let n=s();n&&(l.dispatchEvent(n),typeof Node<"u"&&l instanceof Node&&l.isConnected&&(o=!0))}if(!o&&typeof window<"u"&&typeof window.dispatchEvent=="function"){let n=s();n&&window.dispatchEvent(n)}!i.disableFallback&&!gi()&&mi(t,r,e)}var rr={en:{title:"Download Grow Report",scope_label:"Run scope",scope_current:"Current run (interim)",scope_latest:"Latest finished run",scope_all:"All runs (archive + current)",btn_markdown:"Markdown",btn_json:"JSON",btn_csv:"CSV",busy:"Preparing report\u2026",done:"Downloaded {filename}",error:"Download failed:"},de:{title:"Grow-Bericht herunterladen",scope_label:"Zeitraum",scope_current:"Aktueller Durchgang (Zwischenbericht)",scope_latest:"Letzter abgeschlossener Durchgang",scope_all:"Alle Durchg\xE4nge (Archiv + aktuell)",btn_markdown:"Markdown",btn_json:"JSON",btn_csv:"CSV",busy:"Bericht wird erstellt\u2026",done:"Heruntergeladen: {filename}",error:"Download fehlgeschlagen:"}},sr={markdown:{ext:"md",mimeType:"text/markdown;charset=utf-8"},json:{ext:"json",mimeType:"application/json;charset=utf-8"},csv:{ext:"csv",mimeType:"text/csv;charset=utf-8"}};function ir(a){let i=String(a||"en").trim().toLowerCase().replace("_","-").split("-")[0];return rr[i]||rr.en}function ar(a){return String(a||"growbox").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"")||"growbox"}function _i(a,i="current",t="markdown",e=new Date){let s=sr[t==="json"||t==="csv"?t:"markdown"],o=e.toISOString().slice(0,10),l=ar(a),n=ar(i);return`kraut-control-${l}-${n}-${o}.${s.ext}`}function bi(a,i="markdown"){let t=a,e=t?.response??t??{},r=i==="json"||i==="csv"?i:"markdown",s=sr[r],o="";return r==="markdown"?o=String(e.content??e.markdown??""):r==="csv"?o=String(e.content??e.csv??""):o=`${JSON.stringify(e,null,2)}
-`,{content:o,mimeType:s.mimeType,ext:s.ext}}function vi({content:a,mimeType:i,filename:t}){if(typeof Blob>"u"||typeof URL>"u"||typeof URL.createObjectURL!="function"||typeof document>"u")throw new Error("Browser download API unavailable");let e=new Blob([a],{type:i}),r=URL.createObjectURL(e);try{let s=document.createElement("a");s.href=r,s.download=t,s.rel="noopener",s.style.display="none",document.body?.appendChild?.(s),s.click(),s.remove?.()}finally{typeof setTimeout=="function"?setTimeout(()=>URL.revokeObjectURL?.(r),1e3):URL.revokeObjectURL?.(r)}}async function ve(a,{entityId:i,growboxName:t="Growbox",runSelection:e="current",format:r="markdown"}){if(!a||typeof a.callWS!="function")throw new Error("Home Assistant WebSocket connection unavailable");if(!i)throw new Error("Missing growbox status entity");let s=r==="json"||r==="csv"?r:"markdown",o=String(e||"current").trim(),l=o==="latest"||o==="all"||/^run-\d+$/i.test(o)?o:"current",n=await a.callWS({type:"call_service",domain:"kraut_control",service:"export_run_data",target:{entity_id:i},service_data:{run_selection:l,format:s,include_statistics:!0,include_timelapse:!1,save_to_file:!1},return_response:!0}),c=bi(n,s),u=_i(t,l,s);return vi({content:c.content,mimeType:c.mimeType,filename:u}),{filename:u,bytes:c.content.length}}var be=class extends z{constructor(){super();this._hass=null;this._hydrating=!1;this._hydrateSeq=0;this._hydrateAttemptedKey="";this._hydrateRetryAfterMs=0;this._config={},this._scope="current",this._busy=!1,this._statusText="",this._statusKind="",this._resolvedEntity=null,this._resolvedName=null,this._langKey="en"}static{this.styles=[tt,Rt,dt,D`
+`;var cr="kc-fallback-toast",Ft=null;function ki(){return typeof document>"u"?!1:!!document.querySelector("home-assistant")}function Si(){Ft!==null&&(clearTimeout(Ft),Ft=null),typeof document<"u"&&document.getElementById(cr)?.remove()}function Ci(a,i,t){if(typeof document>"u"||!document.body)return;Si();let e=document.createElement("div");e.id=cr,e.className=`kc-fallback-toast is-${i}`,e.setAttribute("role","status"),e.setAttribute("aria-live","polite"),e.textContent=a;let r=i==="success"?"var(--success-color, #2e7d32)":i==="warning"?"var(--warning-color, #ed6c02)":i==="error"?"var(--error-color, #d32f2f)":"var(--primary-color, #03a9f4)";e.style.cssText=["position: fixed","bottom: 20px","left: 50%","transform: translateX(-50%)","z-index: 9999","max-width: min(92vw, 460px)","padding: 10px 16px","border-radius: 10px","background: var(--card-background-color, #1f242c)","color: var(--primary-text-color, #f5f5f5)",`border-left: 4px solid ${r}`,"box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28)","font-size: 0.875rem","line-height: 1.4","pointer-events: auto"].join("; "),document.body.appendChild(e),t>0&&typeof setTimeout=="function"&&(Ft=setTimeout(()=>{Ft=null,e.remove()},t),Ft.unref?.())}function ot(a,i={}){let t=String(a??"").trim();if(!t)return;let e=typeof i.durationMs=="number"&&i.durationMs>=0?i.durationMs:4e3,r=i.kind??"info",s=()=>typeof CustomEvent>"u"?null:new CustomEvent("hass-notification",{bubbles:!0,composed:!0,detail:{message:t,duration:e}}),o=!1,n=i.host;if(n&&typeof n.dispatchEvent=="function"){let l=s();l&&(n.dispatchEvent(l),typeof Node<"u"&&n instanceof Node&&n.isConnected&&(o=!0))}if(!o&&typeof window<"u"&&typeof window.dispatchEvent=="function"){let l=s();l&&window.dispatchEvent(l)}!i.disableFallback&&!ki()&&Ci(t,r,e)}var dr={en:{title:"Download Grow Report",scope_label:"Run scope",scope_current:"Current run (interim)",scope_latest:"Latest finished run",scope_all:"All runs (archive + current)",btn_markdown:"Markdown",btn_json:"JSON",btn_csv:"CSV",busy:"Preparing report\u2026",done:"Downloaded {filename}",error:"Download failed:"},de:{title:"Grow-Bericht herunterladen",scope_label:"Zeitraum",scope_current:"Aktueller Durchgang (Zwischenbericht)",scope_latest:"Letzter abgeschlossener Durchgang",scope_all:"Alle Durchg\xE4nge (Archiv + aktuell)",btn_markdown:"Markdown",btn_json:"JSON",btn_csv:"CSV",busy:"Bericht wird erstellt\u2026",done:"Heruntergeladen: {filename}",error:"Download fehlgeschlagen:"}},ur={markdown:{ext:"md",mimeType:"text/markdown;charset=utf-8"},json:{ext:"json",mimeType:"application/json;charset=utf-8"},csv:{ext:"csv",mimeType:"text/csv;charset=utf-8"}};function pr(a){let i=String(a||"en").trim().toLowerCase().replace("_","-").split("-")[0];return dr[i]||dr.en}function hr(a){return String(a||"growbox").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"")||"growbox"}function Mi(a,i="current",t="markdown",e=new Date){let s=ur[t==="json"||t==="csv"?t:"markdown"],o=e.toISOString().slice(0,10),n=hr(a),l=hr(i);return`kraut-control-${n}-${l}-${o}.${s.ext}`}function Li(a,i="markdown"){let t=a,e=t?.response??t??{},r=i==="json"||i==="csv"?i:"markdown",s=ur[r],o="";return r==="markdown"?o=String(e.content??e.markdown??""):r==="csv"?o=String(e.content??e.csv??""):o=`${JSON.stringify(e,null,2)}
+`,{content:o,mimeType:s.mimeType,ext:s.ext}}function Ti({content:a,mimeType:i,filename:t}){if(typeof Blob>"u"||typeof URL>"u"||typeof URL.createObjectURL!="function"||typeof document>"u")throw new Error("Browser download API unavailable");let e=new Blob([a],{type:i}),r=URL.createObjectURL(e);try{let s=document.createElement("a");s.href=r,s.download=t,s.rel="noopener",s.style.display="none",document.body?.appendChild?.(s),s.click(),s.remove?.()}finally{typeof setTimeout=="function"?setTimeout(()=>URL.revokeObjectURL?.(r),1e3):URL.revokeObjectURL?.(r)}}async function Ce(a,{entityId:i,growboxName:t="Growbox",runSelection:e="current",format:r="markdown"}){if(!a||typeof a.callWS!="function")throw new Error("Home Assistant WebSocket connection unavailable");if(!i)throw new Error("Missing growbox status entity");let s=r==="json"||r==="csv"?r:"markdown",o=String(e||"current").trim(),n=o==="latest"||o==="all"||/^run-\d+$/i.test(o)?o:"current",l=await a.callWS({type:"call_service",domain:"kraut_control",service:"export_run_data",target:{entity_id:i},service_data:{run_selection:n,format:s,include_statistics:!0,include_timelapse:!1,save_to_file:!1},return_response:!0}),c=Li(l,s),h=Mi(t,n,s);return Ti({content:c.content,mimeType:c.mimeType,filename:h}),{filename:h,bytes:c.content.length}}var Se=class extends U{constructor(){super();this._hass=null;this._hydrating=!1;this._hydrateSeq=0;this._hydrateAttemptedKey="";this._hydrateRetryAfterMs=0;this._config={},this._scope="current",this._busy=!1,this._statusText="",this._statusKind="",this._resolvedEntity=null,this._resolvedName=null,this._langKey="en"}static{this.styles=[it,It,dt,K`
       ha-card {
         padding: 14px 16px;
         color: var(--primary-text-color);
@@ -221,7 +221,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
         font-size: var(--kc-font-s);
         color: var(--secondary-text-color);
       }
-    `]}static{this.properties={_config:{state:!0},_scope:{state:!0},_busy:{state:!0},_statusText:{state:!0},_statusKind:{state:!0},_resolvedEntity:{state:!0},_resolvedName:{state:!0},_langKey:{state:!0}}}static getStubConfig(){return{type:"custom:kraut-control-report-download-card"}}setConfig(t){this._config=t||{},this._resolvedEntity=this._config.entity||null,this._resolvedName=this._config.name||this._config.growbox||null,this._langKey=this._resolvedLang(),this._hydrateSeq+=1,this._hydrating=!1,this._hydrateAttemptedKey="",this._hydrateRetryAfterMs=0,!this._resolvedEntity&&this._hass&&this._hydrateEntity()}set hass(t){let e=this._langKey;this._hass=t;let r=this._resolvedLang();r!==e&&(this._langKey=r),!this._resolvedEntity&&t&&!this._hydrating&&(`${this._config.growbox||""}|${this._resolvedLang()}`!==this._hydrateAttemptedKey||Date.now()>=this._hydrateRetryAfterMs)&&this._hydrateEntity()}get hass(){return this._hass}getCardSize(){return 2}getGridOptions(){return{columns:"full",rows:"auto",min_columns:6}}_resolvedLang(){return this._config.language||this._hass?.locale?.language||this._hass?.language||"en"}async _hydrateEntity(){if(!this._hass||typeof this._hass.callWS!="function"||this._hydrating)return;let t=++this._hydrateSeq;this._hydrating=!0,this._hydrateAttemptedKey=`${this._config.growbox||""}|${this._resolvedLang()}`;try{let e={type:"kraut_control/phase_tip",language:this._resolvedLang()};this._config.growbox&&(e.growbox=this._config.growbox);let r=await this._hass.callWS(e);if(t!==this._hydrateSeq)return;r?.found&&r.status_entity_id?(this._resolvedEntity=r.status_entity_id,this._hydrateRetryAfterMs=0,!this._resolvedName&&r.growbox&&(this._resolvedName=r.growbox)):this._hydrateRetryAfterMs=Date.now()+15e3}catch{if(t!==this._hydrateSeq)return;this._hydrateRetryAfterMs=Date.now()+15e3}finally{t===this._hydrateSeq&&(this._hydrating=!1)}}async _handleDownload(t){let e=this._config.entity||this._resolvedEntity;if(this._busy||!this._hass||!e)return;let r=ir(this._resolvedLang());this._busy=!0,this._statusText=r.busy,this._statusKind="";try{let s=await ve(this._hass,{entityId:e,growboxName:this._config.name||this._resolvedName||"Growbox",runSelection:this._scope,format:t}),o=r.done.replace("{filename}",s.filename);this._statusText="",this._statusKind="",ot(o,{host:this,kind:"success"})}catch(s){let o=O(s);this._statusText=`${r.error} ${o}`,this._statusKind="is-error"}finally{this._busy=!1}}_onScopeChange(t){let r=t.target?.value;(r==="current"||r==="latest"||r==="all")&&(this._scope=r)}render(){let t=ir(this._langKey),e=!!(this._config.entity||this._resolvedEntity),r=this._busy||!e;return p`
+    `]}static{this.properties={_config:{state:!0},_scope:{state:!0},_busy:{state:!0},_statusText:{state:!0},_statusKind:{state:!0},_resolvedEntity:{state:!0},_resolvedName:{state:!0},_langKey:{state:!0}}}static getStubConfig(){return{type:"custom:kraut-control-report-download-card"}}setConfig(t){this._config=t||{},this._resolvedEntity=this._config.entity||null,this._resolvedName=this._config.name||this._config.growbox||null,this._langKey=this._resolvedLang(),this._hydrateSeq+=1,this._hydrating=!1,this._hydrateAttemptedKey="",this._hydrateRetryAfterMs=0,!this._resolvedEntity&&this._hass&&this._hydrateEntity()}set hass(t){let e=this._langKey;this._hass=t;let r=this._resolvedLang();r!==e&&(this._langKey=r),!this._resolvedEntity&&t&&!this._hydrating&&(`${this._config.growbox||""}|${this._resolvedLang()}`!==this._hydrateAttemptedKey||Date.now()>=this._hydrateRetryAfterMs)&&this._hydrateEntity()}get hass(){return this._hass}getCardSize(){return 2}getGridOptions(){return{columns:"full",rows:"auto",min_columns:6}}_resolvedLang(){return this._config.language||this._hass?.locale?.language||this._hass?.language||"en"}async _hydrateEntity(){if(!this._hass||typeof this._hass.callWS!="function"||this._hydrating)return;let t=++this._hydrateSeq;this._hydrating=!0,this._hydrateAttemptedKey=`${this._config.growbox||""}|${this._resolvedLang()}`;try{let e={type:"kraut_control/phase_tip",language:this._resolvedLang()};this._config.growbox&&(e.growbox=this._config.growbox);let r=await this._hass.callWS(e);if(t!==this._hydrateSeq)return;r?.found&&r.status_entity_id?(this._resolvedEntity=r.status_entity_id,this._hydrateRetryAfterMs=0,!this._resolvedName&&r.growbox&&(this._resolvedName=r.growbox)):this._hydrateRetryAfterMs=Date.now()+15e3}catch{if(t!==this._hydrateSeq)return;this._hydrateRetryAfterMs=Date.now()+15e3}finally{t===this._hydrateSeq&&(this._hydrating=!1)}}async _handleDownload(t){let e=this._config.entity||this._resolvedEntity;if(this._busy||!this._hass||!e)return;let r=pr(this._resolvedLang());this._busy=!0,this._statusText=r.busy,this._statusKind="";try{let s=await Ce(this._hass,{entityId:e,growboxName:this._config.name||this._resolvedName||"Growbox",runSelection:this._scope,format:t}),o=r.done.replace("{filename}",s.filename);this._statusText="",this._statusKind="",ot(o,{host:this,kind:"success"})}catch(s){let o=B(s);this._statusText=`${r.error} ${o}`,this._statusKind="is-error"}finally{this._busy=!1}}_onScopeChange(t){let r=t.target?.value;(r==="current"||r==="latest"||r==="all")&&(this._scope=r)}render(){let t=pr(this._langKey),e=!!(this._config.entity||this._resolvedEntity),r=this._busy||!e;return p`
       <ha-card>
         <div class="dl-head">
           <div class="dl-title">⬇ ${t.title}</div>
@@ -285,9 +285,9 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
               >
                 ✕
               </button>
-            </div>`:this._statusText?p`<div class="dl-status" role="status">${this._statusText}</div>`:f}
+            </div>`:this._statusText?p`<div class="dl-status" role="status">${this._statusText}</div>`:m}
       </ha-card>
-    `}};H("kraut-control-report-download-card",be);X({type:"kraut-control-report-download-card",name:"KrautControl Grow Report Download",description:"Authenticated 1-click browser downloads for interim and finished grow reports (Markdown, JSON, CSV).",preview:!0});var xe=class extends z{constructor(){super();this._pinned=!1;this._outsideListening=!1;this._onDocPointerDown=t=>{(typeof t.composedPath=="function"?t.composedPath():[]).includes(this)||this._close()};this._onKeyDown=t=>{t.key==="Escape"&&this._open&&(t.stopPropagation(),this._close())};this.text="",this.label="",this.position="top",this._open=!1}static{this.styles=D`
+    `}};q("kraut-control-report-download-card",Se);rt({type:"kraut-control-report-download-card",name:"KrautControl Grow Report Download",description:"Authenticated 1-click browser downloads for interim and finished grow reports (Markdown, JSON, CSV).",preview:!0});var Me=class extends U{constructor(){super();this._pinned=!1;this._outsideListening=!1;this._onDocPointerDown=t=>{(typeof t.composedPath=="function"?t.composedPath():[]).includes(this)||this._close()};this._onKeyDown=t=>{t.key==="Escape"&&this._open&&(t.stopPropagation(),this._close())};this.text="",this.label="",this.position="top",this._open=!1}static{this.styles=K`
     :host {
       display: inline-flex;
       align-items: center;
@@ -375,13 +375,13 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
         transition: none;
       }
     }
-  `}static{this.properties={text:{type:String},label:{type:String},position:{type:String},_open:{state:!0}}}disconnectedCallback(){super.disconnectedCallback(),this._removeGlobalListeners()}_addGlobalListeners(){this._outsideListening||typeof document>"u"||(this._outsideListening=!0,document.addEventListener("pointerdown",this._onDocPointerDown,!0),document.addEventListener("keydown",this._onKeyDown,!0))}_removeGlobalListeners(){!this._outsideListening||typeof document>"u"||(this._outsideListening=!1,document.removeEventListener("pointerdown",this._onDocPointerDown,!0),document.removeEventListener("keydown",this._onKeyDown,!0))}_openTip(){this.text&&(this._open=!0,this._addGlobalListeners())}_close(){this._pinned=!1,this._open=!1,this._removeGlobalListeners()}_onMouseEnter(){this._openTip()}_onMouseLeave(){this._pinned||this._close()}_onFocus(){this._openTip()}_onBlur(){this._pinned||this._close()}_onToggleClick(t){t.stopPropagation(),this._pinned&&this._open?this._close():(this._pinned=!0,this._openTip())}render(){if(!this.text)return f;let t=this.position==="bottom"?"bottom":"top";return p`
+  `}static{this.properties={text:{type:String},label:{type:String},position:{type:String},_open:{state:!0}}}disconnectedCallback(){super.disconnectedCallback(),this._removeGlobalListeners()}_addGlobalListeners(){this._outsideListening||typeof document>"u"||(this._outsideListening=!0,document.addEventListener("pointerdown",this._onDocPointerDown,!0),document.addEventListener("keydown",this._onKeyDown,!0))}_removeGlobalListeners(){!this._outsideListening||typeof document>"u"||(this._outsideListening=!1,document.removeEventListener("pointerdown",this._onDocPointerDown,!0),document.removeEventListener("keydown",this._onKeyDown,!0))}_openTip(){this.text&&(this._open=!0,this._addGlobalListeners())}_close(){this._pinned=!1,this._open=!1,this._removeGlobalListeners()}_onMouseEnter(){this._openTip()}_onMouseLeave(){this._pinned||this._close()}_onFocus(){this._openTip()}_onBlur(){this._pinned||this._close()}_onToggleClick(t){t.stopPropagation(),this._pinned&&this._open?this._close():(this._pinned=!0,this._openTip())}render(){if(!this.text)return m;let t=this.position==="bottom"?"bottom":"top";return p`
       <button
         type="button"
         class="kc-tip-btn"
         aria-label=${this.label||"Info"}
         aria-expanded=${this._open?"true":"false"}
-        aria-describedby=${this._open?"kc-tip-bubble":f}
+        aria-describedby=${this._open?"kc-tip-bubble":m}
         @mouseenter=${this._onMouseEnter}
         @mouseleave=${this._onMouseLeave}
         @focus=${this._onFocus}
@@ -398,7 +398,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
       >
         ${this.text}
       </span>
-    `}};H("kc-tooltip",xe);var or={en:{headingFallback:"Controller status",resumeBtn:"Resume Autopilot",resumedToast:"Autopilot resumed",resumeError:"Could not resume Autopilot:",waiting:"Waiting for KrautControl status\u2026",unavailable:"Status unavailable",heldPrefix:"Manual hold:",pausedDevices:"{count} paused",states:{optimal:"Optimal",out_of_range:"Out of target",cooling_passive:"Cooling (passive exhaust)",cooling_active:"Cooling (active)",heating:"Heating",humidifying:"Humidifying",dehumidifying:"Dehumidifying",pre_dark_purge:"Pre-Dark Purge",paused_door_open:"Paused (door open)",paused_window_open:"Paused (room window open)",paused_maintenance:"Maintenance pause",inspection_light:"Inspection light active",manual_override:"Manual override hold",advisor_observing:"Advisor observing",standby:"Standby",fault_empty_tank:"Check appliance water tank",emergency_thermal_cutoff:"Emergency thermal light cutoff",emergency_leak_lockout:"Emergency water-leak lockout",unknown:"Unknown",unavailable:"Unavailable"},priorities:{P0:"P0 Safety: Emergency cutoffs (over-temperature, water leak, flowering dark guard) \u2014 highest priority.",P1:"P1 Mold Guard: Botrytis dew-point & high-RH ceiling protection.",P2:"P2 Climate: Active temperature, humidity, and Leaf-VPD regulation.",P3:"P3 Optimization: Passive exhaust, baseline airflow, and CO2 enrichment.",P4:"P4 Convenience: Quiet hours and comfort limits."}},de:{headingFallback:"Regler-Status",resumeBtn:"Autopilot fortsetzen",resumedToast:"Autopilot fortgesetzt",resumeError:"Autopilot konnte nicht fortgesetzt werden:",waiting:"Warte auf KrautControl-Status\u2026",unavailable:"Status nicht verf\xFCgbar",heldPrefix:"Manuelle Haltezeit:",pausedDevices:"{count} pausiert",states:{optimal:"Optimal",out_of_range:"Au\xDFerhalb Zielband",cooling_passive:"K\xFChlung (Passive Abluft)",cooling_active:"K\xFChlung (Aktiv)",heating:"Heizen",humidifying:"Befeuchten",dehumidifying:"Entfeuchten",pre_dark_purge:"Pre-Dark Purge",paused_door_open:"Pausiert (Zeltt\xFCr offen)",paused_window_open:"Pausiert (Raumfenster offen)",paused_maintenance:"Wartungspause",inspection_light:"Inspektionslicht aktiv",manual_override:"Manuelle \xDCbersteuerung",advisor_observing:"Advisor beobachtet",standby:"Standby",fault_empty_tank:"Wassertank pr\xFCfen",emergency_thermal_cutoff:"Thermische Licht-Notabschaltung",emergency_leak_lockout:"Not-Aus Wasserleck",unknown:"Unbekannt",unavailable:"Nicht verf\xFCgbar"},priorities:{P0:"P0 Sicherheit: Notabschaltungen (\xDCbertemperatur, Wasserleck, Bl\xFCte-Nachtschutz) \u2014 h\xF6chste Priorit\xE4t.",P1:"P1 Schimmelschutz: Schutz vor Kondensation, Taupunkt-Unterschreitung und Schimmel-Feuchtegrenze.",P2:"P2 Klima: Aktive Temperatur-, Luftfeuchte- und Blatt-VPD-Regelung.",P3:"P3 Optimierung: Passive Abluft, Grundumluft und CO2-Anreicherung.",P4:"P4 Komfort: Nachtruhe und Komfort-Begrenzungen."}}},xi=new Set(["paused_maintenance","paused_door_open","paused_window_open","manual_override","inspection_light"]);function yi(a){switch(a){case"optimal":return{tone:"green",icon:"mdi:check-circle-outline"};case"cooling_passive":return{tone:"blue",icon:"mdi:fan"};case"cooling_active":return{tone:"blue",icon:"mdi:snowflake"};case"heating":return{tone:"blue",icon:"mdi:fire"};case"humidifying":return{tone:"blue",icon:"mdi:water-plus"};case"dehumidifying":return{tone:"blue",icon:"mdi:water-minus"};case"pre_dark_purge":return{tone:"blue",icon:"mdi:weather-sunset-down"};case"out_of_range":return{tone:"amber",icon:"mdi:alert-outline"};case"paused_door_open":return{tone:"amber",icon:"mdi:door-open"};case"paused_window_open":return{tone:"amber",icon:"mdi:window-open-variant"};case"paused_maintenance":return{tone:"amber",icon:"mdi:pause-circle-outline"};case"inspection_light":return{tone:"amber",icon:"mdi:flashlight"};case"manual_override":return{tone:"orange",icon:"mdi:hand-back-left-outline"};case"emergency_leak_lockout":return{tone:"red",icon:"mdi:water-alert"};case"emergency_thermal_cutoff":return{tone:"red",icon:"mdi:thermometer-alert"};case"fault_empty_tank":return{tone:"red",icon:"mdi:cup-off-outline"};case"advisor_observing":return{tone:"cyan",icon:"mdi:eye-outline"};default:return{tone:"grey",icon:"mdi:power-standby"}}}function wi(a){if(typeof a!="string"||!a.trim())return null;let i=/^P([0-4])/i.exec(a.trim());return i?`P${i[1]}`:null}function $i(a,i){if(!i||!a)return!1;if(xi.has(a.state))return!0;let t=a.attributes??{};if(t.maintenance_pause_active===!0||t.inspection_light_active===!0||t.manual_override_active===!0)return!0;let e=Number(t.excluded_actuators_count??0);return Number.isFinite(e)&&e>0}function nr(a){return String(a||"en").trim().toLowerCase().replace("_","-").split("-")[0]==="de"?"de":"en"}var ye=class extends z{constructor(){super();this._hass=null;this._hydrating=!1;this._hydrateSeq=0;this._hydrateAttemptedKey="";this._hydrateRetryAfterMs=0;this._config={},this._resolvedEntity=null,this._busy=!1,this._error=null,this._stateSig=""}static{this.styles=[tt,dt,D`
+    `}};q("kc-tooltip",Me);var gr={en:{headingFallback:"Controller status",resumeBtn:"Resume Autopilot",resumedToast:"Autopilot resumed",resumeError:"Could not resume Autopilot:",waiting:"Waiting for KrautControl status\u2026",unavailable:"Status unavailable",heldPrefix:"Manual hold:",pausedDevices:"{count} paused",states:{optimal:"Optimal",out_of_range:"Out of target",cooling_passive:"Cooling (passive exhaust)",cooling_active:"Cooling (active)",heating:"Heating",humidifying:"Humidifying",dehumidifying:"Dehumidifying",pre_dark_purge:"Pre-Dark Purge",paused_door_open:"Paused (door open)",paused_window_open:"Paused (room window open)",paused_maintenance:"Maintenance pause",inspection_light:"Inspection light active",manual_override:"Manual override hold",advisor_observing:"Advisor observing",standby:"Standby",fault_empty_tank:"Check appliance water tank",emergency_thermal_cutoff:"Emergency thermal light cutoff",emergency_leak_lockout:"Emergency water-leak lockout",unknown:"Unknown",unavailable:"Unavailable"},priorities:{P0:"P0 Safety: Emergency cutoffs (over-temperature, water leak, flowering dark guard) \u2014 highest priority.",P1:"P1 Mold Guard: Botrytis dew-point & high-RH ceiling protection.",P2:"P2 Climate: Active temperature, humidity, and Leaf-VPD regulation.",P3:"P3 Optimization: Passive exhaust, baseline airflow, and CO2 enrichment.",P4:"P4 Convenience: Quiet hours and comfort limits."}},de:{headingFallback:"Regler-Status",resumeBtn:"Autopilot fortsetzen",resumedToast:"Autopilot fortgesetzt",resumeError:"Autopilot konnte nicht fortgesetzt werden:",waiting:"Warte auf KrautControl-Status\u2026",unavailable:"Status nicht verf\xFCgbar",heldPrefix:"Manuelle Haltezeit:",pausedDevices:"{count} pausiert",states:{optimal:"Optimal",out_of_range:"Au\xDFerhalb Zielband",cooling_passive:"K\xFChlung (Passive Abluft)",cooling_active:"K\xFChlung (Aktiv)",heating:"Heizen",humidifying:"Befeuchten",dehumidifying:"Entfeuchten",pre_dark_purge:"Pre-Dark Purge",paused_door_open:"Pausiert (Zeltt\xFCr offen)",paused_window_open:"Pausiert (Raumfenster offen)",paused_maintenance:"Wartungspause",inspection_light:"Inspektionslicht aktiv",manual_override:"Manuelle \xDCbersteuerung",advisor_observing:"Advisor beobachtet",standby:"Standby",fault_empty_tank:"Wassertank pr\xFCfen",emergency_thermal_cutoff:"Thermische Licht-Notabschaltung",emergency_leak_lockout:"Not-Aus Wasserleck",unknown:"Unbekannt",unavailable:"Nicht verf\xFCgbar"},priorities:{P0:"P0 Sicherheit: Notabschaltungen (\xDCbertemperatur, Wasserleck, Bl\xFCte-Nachtschutz) \u2014 h\xF6chste Priorit\xE4t.",P1:"P1 Schimmelschutz: Schutz vor Kondensation, Taupunkt-Unterschreitung und Schimmel-Feuchtegrenze.",P2:"P2 Klima: Aktive Temperatur-, Luftfeuchte- und Blatt-VPD-Regelung.",P3:"P3 Optimierung: Passive Abluft, Grundumluft und CO2-Anreicherung.",P4:"P4 Komfort: Nachtruhe und Komfort-Begrenzungen."}}},Ai=new Set(["paused_maintenance","paused_door_open","paused_window_open","manual_override","inspection_light"]);function Ri(a){switch(a){case"optimal":return{tone:"green",icon:"mdi:check-circle-outline"};case"cooling_passive":return{tone:"blue",icon:"mdi:fan"};case"cooling_active":return{tone:"blue",icon:"mdi:snowflake"};case"heating":return{tone:"blue",icon:"mdi:fire"};case"humidifying":return{tone:"blue",icon:"mdi:water-plus"};case"dehumidifying":return{tone:"blue",icon:"mdi:water-minus"};case"pre_dark_purge":return{tone:"blue",icon:"mdi:weather-sunset-down"};case"out_of_range":return{tone:"amber",icon:"mdi:alert-outline"};case"paused_door_open":return{tone:"amber",icon:"mdi:door-open"};case"paused_window_open":return{tone:"amber",icon:"mdi:window-open-variant"};case"paused_maintenance":return{tone:"amber",icon:"mdi:pause-circle-outline"};case"inspection_light":return{tone:"amber",icon:"mdi:flashlight"};case"manual_override":return{tone:"orange",icon:"mdi:hand-back-left-outline"};case"emergency_leak_lockout":return{tone:"red",icon:"mdi:water-alert"};case"emergency_thermal_cutoff":return{tone:"red",icon:"mdi:thermometer-alert"};case"fault_empty_tank":return{tone:"red",icon:"mdi:cup-off-outline"};case"advisor_observing":return{tone:"cyan",icon:"mdi:eye-outline"};default:return{tone:"grey",icon:"mdi:power-standby"}}}function Ei(a){if(typeof a!="string"||!a.trim())return null;let i=/^P([0-4])/i.exec(a.trim());return i?`P${i[1]}`:null}function Pi(a,i){if(!i||!a)return!1;if(Ai.has(a.state))return!0;let t=a.attributes??{};if(t.maintenance_pause_active===!0||t.inspection_light_active===!0||t.manual_override_active===!0)return!0;let e=Number(t.excluded_actuators_count??0);return Number.isFinite(e)&&e>0}function mr(a){return String(a||"en").trim().toLowerCase().replace("_","-").split("-")[0]==="de"?"de":"en"}var Le=class extends U{constructor(){super();this._hass=null;this._hydrating=!1;this._hydrateSeq=0;this._hydrateAttemptedKey="";this._hydrateRetryAfterMs=0;this._config={},this._resolvedEntity=null,this._busy=!1,this._error=null,this._stateSig=""}static{this.styles=[it,dt,K`
       ha-card {
         position: relative;
         overflow: visible;
@@ -574,11 +574,11 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
         font-size: var(--kc-font-m);
         color: var(--secondary-text-color);
       }
-    `]}static{this.properties={_config:{state:!0},_resolvedEntity:{state:!0},_busy:{state:!0},_error:{state:!0},_stateSig:{state:!0}}}static getStubConfig(){return{type:"custom:kraut-control-status-card"}}setConfig(t){this._config=t||{},this._resolvedEntity=this._config.entity||null,this._hydrateSeq+=1,this._hydrating=!1,this._hydrateAttemptedKey="",this._hydrateRetryAfterMs=0,this._error=null,this._syncStateSignature(),!this._resolvedEntity&&this._hass&&this._hydrateEntity()}set hass(t){this._hass=t,this._syncStateSignature(),!this._resolvedEntity&&t&&!this._hydrating&&(`${this._config.growbox||""}|${this._resolvedLang()}`!==this._hydrateAttemptedKey||Date.now()>=this._hydrateRetryAfterMs)&&this._hydrateEntity()}get hass(){return this._hass}getCardSize(){return 2}getGridOptions(){return{columns:"full",rows:"auto"}}_resolvedLang(){return this._config.language||this._hass?.locale?.language||this._hass?.language||"en"}_entityId(){return this._config.entity||this._resolvedEntity||null}_syncStateSignature(){let t=this._resolvedLang(),e=this._entityId(),r=e&&this._hass?.states?this._hass.states[e]:void 0,s=r?.attributes??{},o=[t,e||"",r?.state??"",String(s.status_reason??""),String(s.active_priority??""),String(s.advisor_recommendation??""),String(s.excluded_actuators_count??""),String(s.maintenance_pause_active??""),String(s.inspection_light_active??""),String(s.manual_override_active??""),Array.isArray(s.manual_override_names)?s.manual_override_names.join(","):""].join("|");o!==this._stateSig&&(this._stateSig=o)}async _hydrateEntity(){if(!this._hass||typeof this._hass.callWS!="function"||this._hydrating)return;let t=++this._hydrateSeq;this._hydrating=!0,this._hydrateAttemptedKey=`${this._config.growbox||""}|${this._resolvedLang()}`;try{let e={type:"kraut_control/phase_tip",language:this._resolvedLang()};this._config.growbox&&(e.growbox=this._config.growbox);let r=await this._hass.callWS(e);if(t!==this._hydrateSeq)return;r?.found&&r.status_entity_id?(this._resolvedEntity=r.status_entity_id,this._hydrateRetryAfterMs=0,this._syncStateSignature()):this._hydrateRetryAfterMs=Date.now()+15e3}catch{if(t!==this._hydrateSeq)return;this._hydrateRetryAfterMs=Date.now()+15e3}finally{t===this._hydrateSeq&&(this._hydrating=!1)}}_openMoreInfo(){let t=this._entityId();t&&this.dispatchEvent(new CustomEvent("hass-more-info",{bubbles:!0,composed:!0,detail:{entityId:t}}))}_onBodyKeyDown(t){(t.key==="Enter"||t.key===" ")&&(t.preventDefault(),this._openMoreInfo())}async _onResumeClick(t){t.stopPropagation();let e=this._config.resume_entity;if(!this._hass||!e||this._busy)return;let r=or[nr(this._resolvedLang())];this._busy=!0,this._error=null;try{typeof this._hass.callService=="function"?await this._hass.callService("button","press",{entity_id:e}):typeof this._hass.callWS=="function"&&await this._hass.callWS({type:"call_service",domain:"button",service:"press",service_data:{entity_id:e}}),ot(r.resumedToast,{host:this,kind:"success"})}catch(s){this._error=`${r.resumeError} ${O(s)}`}finally{this._busy=!1}}_formatStateTitle(t,e){if(typeof this._hass?.formatEntityState=="function")try{let r=this._hass.formatEntityState(t);if(r&&r!==t.state)return r}catch{}return e.states[t.state]||t.state}_buildSubtitle(t,e){let r=t.attributes??{},s=t.state;if(s==="advisor_observing"){let n=String(r.advisor_recommendation??"").trim();if(n)return n}let o=Array.isArray(r.manual_override_names)?r.manual_override_names.map(n=>String(n)).filter(Boolean):[];if(s==="manual_override"&&o.length>0)return`${e.heldPrefix} ${o.join(", ")}`;let l=String(r.status_reason??"").trim();return l||(s==="unavailable"||s==="unknown"?e.unavailable:"")}render(){let t=or[nr(this._resolvedLang())],e=this._entityId(),r=e&&this._hass?.states?this._hass.states[e]:void 0;if(!r)return p`
+    `]}static{this.properties={_config:{state:!0},_resolvedEntity:{state:!0},_busy:{state:!0},_error:{state:!0},_stateSig:{state:!0}}}static getStubConfig(){return{type:"custom:kraut-control-status-card"}}setConfig(t){this._config=t||{},this._resolvedEntity=this._config.entity||null,this._hydrateSeq+=1,this._hydrating=!1,this._hydrateAttemptedKey="",this._hydrateRetryAfterMs=0,this._error=null,this._syncStateSignature(),!this._resolvedEntity&&this._hass&&this._hydrateEntity()}set hass(t){this._hass=t,this._syncStateSignature(),!this._resolvedEntity&&t&&!this._hydrating&&(`${this._config.growbox||""}|${this._resolvedLang()}`!==this._hydrateAttemptedKey||Date.now()>=this._hydrateRetryAfterMs)&&this._hydrateEntity()}get hass(){return this._hass}getCardSize(){return 2}getGridOptions(){return{columns:"full",rows:"auto"}}_resolvedLang(){return this._config.language||this._hass?.locale?.language||this._hass?.language||"en"}_entityId(){return this._config.entity||this._resolvedEntity||null}_syncStateSignature(){let t=this._resolvedLang(),e=this._entityId(),r=e&&this._hass?.states?this._hass.states[e]:void 0,s=r?.attributes??{},o=[t,e||"",r?.state??"",String(s.status_reason??""),String(s.active_priority??""),String(s.advisor_recommendation??""),String(s.excluded_actuators_count??""),String(s.maintenance_pause_active??""),String(s.inspection_light_active??""),String(s.manual_override_active??""),Array.isArray(s.manual_override_names)?s.manual_override_names.join(","):""].join("|");o!==this._stateSig&&(this._stateSig=o)}async _hydrateEntity(){if(!this._hass||typeof this._hass.callWS!="function"||this._hydrating)return;let t=++this._hydrateSeq;this._hydrating=!0,this._hydrateAttemptedKey=`${this._config.growbox||""}|${this._resolvedLang()}`;try{let e={type:"kraut_control/phase_tip",language:this._resolvedLang()};this._config.growbox&&(e.growbox=this._config.growbox);let r=await this._hass.callWS(e);if(t!==this._hydrateSeq)return;r?.found&&r.status_entity_id?(this._resolvedEntity=r.status_entity_id,this._hydrateRetryAfterMs=0,this._syncStateSignature()):this._hydrateRetryAfterMs=Date.now()+15e3}catch{if(t!==this._hydrateSeq)return;this._hydrateRetryAfterMs=Date.now()+15e3}finally{t===this._hydrateSeq&&(this._hydrating=!1)}}_openMoreInfo(){let t=this._entityId();t&&this.dispatchEvent(new CustomEvent("hass-more-info",{bubbles:!0,composed:!0,detail:{entityId:t}}))}_onBodyKeyDown(t){(t.key==="Enter"||t.key===" ")&&(t.preventDefault(),this._openMoreInfo())}async _onResumeClick(t){t.stopPropagation();let e=this._config.resume_entity;if(!this._hass||!e||this._busy)return;let r=gr[mr(this._resolvedLang())];this._busy=!0,this._error=null;try{typeof this._hass.callService=="function"?await this._hass.callService("button","press",{entity_id:e}):typeof this._hass.callWS=="function"&&await this._hass.callWS({type:"call_service",domain:"button",service:"press",service_data:{entity_id:e}}),ot(r.resumedToast,{host:this,kind:"success"})}catch(s){this._error=`${r.resumeError} ${B(s)}`}finally{this._busy=!1}}_formatStateTitle(t,e){if(typeof this._hass?.formatEntityState=="function")try{let r=this._hass.formatEntityState(t);if(r&&r!==t.state)return r}catch{}return e.states[t.state]||t.state}_buildSubtitle(t,e){let r=t.attributes??{},s=t.state;if(s==="advisor_observing"){let l=String(r.advisor_recommendation??"").trim();if(l)return l}let o=Array.isArray(r.manual_override_names)?r.manual_override_names.map(l=>String(l)).filter(Boolean):[];if(s==="manual_override"&&o.length>0)return`${e.heldPrefix} ${o.join(", ")}`;let n=String(r.status_reason??"").trim();return n||(s==="unavailable"||s==="unknown"?e.unavailable:"")}render(){let t=gr[mr(this._resolvedLang())],e=this._entityId(),r=e&&this._hass?.states?this._hass.states[e]:void 0;if(!r)return p`
         <ha-card class="tone-grey">
           <div class="st-hint">${t.waiting}</div>
         </ha-card>
-      `;let s=r.attributes??{},o=yi(r.state),l=this._formatStateTitle(r,t),n=this._buildSubtitle(r,t),c=wi(s.active_priority),u=c&&t.priorities[c]||"",d=Number(s.excluded_actuators_count??0),h=Array.isArray(s.excluded_actuator_names)?s.excluded_actuator_names.map(_=>String(_)).filter(Boolean):[],g=$i(r,this._config.resume_entity);return p`
+      `;let s=r.attributes??{},o=Ri(r.state),n=this._formatStateTitle(r,t),l=this._buildSubtitle(r,t),c=Ei(s.active_priority),h=c&&t.priorities[c]||"",d=Number(s.excluded_actuators_count??0),u=Array.isArray(s.excluded_actuator_names)?s.excluded_actuator_names.map(f=>String(f)).filter(Boolean):[],g=Pi(r,this._config.resume_entity);return p`
       <ha-card class="tone-${o.tone}">
         <div class="st-main">
           <button
@@ -598,29 +598,29 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
             @keydown=${this._onBodyKeyDown}
           >
             <div class="st-top-row">
-              <span class="st-state-title">${l}</span>
+              <span class="st-state-title">${n}</span>
               <span class="st-meta-badges">
                 ${Number.isFinite(d)&&d>0?p`
                       <span
                         class="st-paused-chip"
-                        title=${h.join(", ")}
+                        title=${u.join(", ")}
                       >
                         ${t.pausedDevices.replace("{count}",String(d))}
                       </span>
-                    `:f}
+                    `:m}
                 ${c?p`
                       <span class="st-prio prio-${c.toLowerCase()}">
                         ${c}
-                        ${u?p`<kc-tooltip
+                        ${h?p`<kc-tooltip
                               label=${c}
-                              text=${u}
-                            ></kc-tooltip>`:f}
+                              text=${h}
+                            ></kc-tooltip>`:m}
                       </span>
-                    `:f}
+                    `:m}
               </span>
             </div>
 
-            ${n?p`<div class="st-reason">${n}</div>`:f}
+            ${l?p`<div class="st-reason">${l}</div>`:m}
           </div>
         </div>
 
@@ -637,7 +637,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                   ${t.resumeBtn}
                 </button>
               </div>
-            `:f}
+            `:m}
 
         ${this._error?p`
               <div class="kc-alert is-error" role="alert">
@@ -651,9 +651,9 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                   ✕
                 </button>
               </div>
-            `:f}
+            `:m}
       </ha-card>
-    `}};H("kraut-control-status-card",ye);X({type:"kraut-control-status-card",name:"KrautControl Controller Status",description:"Multi-line growbox controller status card with semantic accent bar, P0\u2013P4 priority context, and direct Resume Autopilot action.",preview:!0});var ki=6e4;function Si(a,i){let t=i.trim();if(!t)return a||"/";if(t.startsWith("/"))return t;let r=(a||"").replace(/\/+$/,"").split("/").filter(Boolean);return r.length>=2?`/${r.slice(0,-1).join("/")}/${t}`:r.length===1?`/${r[0]}/${t}`:`/${t}`}function Ci(a){let i=a.labels??{},t=Math.max(1,Number(a.run_day??1)),e=Math.max(0,Number(a.snapshot_count??0)),r=Math.max(0,Number(a.journal_count??0)),s=[(i.day_count??"Day {count}").replace("{count}",String(t))];if(a.has_camera||e>0){let l=e===1?i.photo_singular??"{count} photo":i.photo_plural??"{count} photos";s.push(l.replace("{count}",String(e)))}let o=r===1?i.note_singular??"{count} note":i.note_plural??"{count} notes";return s.push(o.replace("{count}",String(r))),s.join(" \xB7 ")}function Li(a){let i=a.labels??{},t=Math.max(0,Number(a.devices_total??0)),e=Math.max(0,Number(a.devices_active??0)),r=Math.max(0,Number(a.devices_paused??0));if(t===0)return i.no_devices??"Offsets & tuning";let s=(i.active_count??"{count} active").replace("{count}",String(e)),o=(i.paused_count??"{count} paused").replace("{count}",String(r));return`${s} \xB7 ${o}`}var we=class extends z{constructor(){super();this._hass=null;this._lastFetchKey="";this._fetchSeq=0;this._retryAfterMs=0;this._timerId=null;this._config={},this._data=null,this._loading=!1,this._error=null}static{this.styles=[tt,_t,dt,D`
+    `}};q("kraut-control-status-card",Le);rt({type:"kraut-control-status-card",name:"KrautControl Controller Status",description:"Multi-line growbox controller status card with semantic accent bar, P0\u2013P4 priority context, and direct Resume Autopilot action.",preview:!0});var Ii=6e4;function Fi(a,i){let t=i.trim();if(!t)return a||"/";if(t.startsWith("/"))return t;let r=(a||"").replace(/\/+$/,"").split("/").filter(Boolean);return r.length>=2?`/${r.slice(0,-1).join("/")}/${t}`:r.length===1?`/${r[0]}/${t}`:`/${t}`}function ji(a){let i=a.labels??{},t=Math.max(1,Number(a.run_day??1)),e=Math.max(0,Number(a.snapshot_count??0)),r=Math.max(0,Number(a.journal_count??0)),s=[(i.day_count??"Day {count}").replace("{count}",String(t))];if(a.has_camera||e>0){let n=e===1?i.photo_singular??"{count} photo":i.photo_plural??"{count} photos";s.push(n.replace("{count}",String(e)))}let o=r===1?i.note_singular??"{count} note":i.note_plural??"{count} notes";return s.push(o.replace("{count}",String(r))),s.join(" \xB7 ")}function Di(a){let i=a.labels??{},t=Math.max(0,Number(a.devices_total??0)),e=Math.max(0,Number(a.devices_active??0)),r=Math.max(0,Number(a.devices_paused??0));if(t===0)return i.no_devices??"Offsets & tuning";let s=(i.active_count??"{count} active").replace("{count}",String(e)),o=(i.paused_count??"{count} paused").replace("{count}",String(r));return`${s} \xB7 ${o}`}var Te=class extends U{constructor(){super();this._hass=null;this._lastFetchKey="";this._fetchSeq=0;this._retryAfterMs=0;this._timerId=null;this._config={},this._data=null,this._loading=!1,this._error=null}static{this.styles=[it,xt,dt,K`
       ha-card {
         overflow: hidden;
         padding: 4px 0;
@@ -817,7 +817,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
       .nav-err-wrap {
         padding: 10px 14px;
       }
-    `]}static{this.properties={_config:{state:!0},_data:{state:!0},_loading:{state:!0},_error:{state:!0}}}static getStubConfig(){return{type:"custom:kraut-control-nav-card",journal_path:"growbox-journal",devices_path:"growbox-devices"}}connectedCallback(){if(super.connectedCallback(),this._timerId===null){let t=setInterval(()=>{typeof document<"u"&&document.visibilityState==="hidden"||(this._lastFetchKey="",this._maybeRefresh())},ki);typeof t=="object"&&t!==null&&"unref"in t&&t.unref?.(),this._timerId=t}}disconnectedCallback(){super.disconnectedCallback(),this._timerId!==null&&(clearInterval(this._timerId),this._timerId=null)}setConfig(t){this._config=t||{},this._lastFetchKey="",this._retryAfterMs=0,this._hass&&this._maybeRefresh()}set hass(t){this._hass=t,t&&this._maybeRefresh()}get hass(){return this._hass}getCardSize(){return 2}getGridOptions(){return{columns:"full",rows:"auto"}}_resolvedLang(){return this._config.language||this._hass?.locale?.language||this._hass?.language||"en"}_computeWatchKey(){let t=this._resolvedLang(),e=this._config.growbox||"",r=this._config.entity||"",s=this._hass?.states,o=this._data?.status_entity_id||r,l=this._data?.run_day_entity_id||"",n=this._data?.phase_entity_id||"",c=o&&s?s[o]:void 0,u=c?`${c.state}|${String(c.attributes?.excluded_actuators_count??"")}|${String(c.attributes?.manual_override_active??"")}|${c.last_updated??""}`:"",d=l&&s?s[l]?.state??"":"",h=n&&s?s[n]?.state??"":"",g=(this._data?.actuator_entity_ids??[]).map(_=>s?s[_]?.state??"":"").join(",");return`${t}|${e}|${r}|${u}|${d}|${h}|${g}`}async _maybeRefresh(){if(!this._hass||typeof this._hass.callWS!="function")return;let t=this._computeWatchKey();if(t===this._lastFetchKey&&(this._data!==null||this._loading||Date.now()<this._retryAfterMs))return;this._lastFetchKey=t;let e=++this._fetchSeq;this._loading=!0,this._error=null;try{let r={type:"kraut_control/nav_summary",language:this._resolvedLang()};this._config.growbox&&(r.growbox=this._config.growbox),this._config.entity&&(r.entity_id=this._config.entity);let s=await this._hass.callWS(r);if(e!==this._fetchSeq)return;this._data=s,this._retryAfterMs=0,this._lastFetchKey=this._computeWatchKey()}catch(r){if(e!==this._fetchSeq)return;this._error=O(r),this._retryAfterMs=Date.now()+15e3}finally{e===this._fetchSeq&&(this._loading=!1)}}_lbl(t,e){return this._data?.labels?.[t]??e}_navigate(t){if(!t||typeof window>"u")return;let e=Si(window.location?.pathname??"",t);window.history&&typeof window.history.pushState=="function"&&window.history.pushState(null,"",e),window.dispatchEvent(new CustomEvent("location-changed",{detail:{replace:!1}}))}render(){if(this._error)return p`
+    `]}static{this.properties={_config:{state:!0},_data:{state:!0},_loading:{state:!0},_error:{state:!0}}}static getStubConfig(){return{type:"custom:kraut-control-nav-card",journal_path:"growbox-journal",devices_path:"growbox-devices"}}connectedCallback(){if(super.connectedCallback(),this._timerId===null){let t=setInterval(()=>{typeof document<"u"&&document.visibilityState==="hidden"||(this._lastFetchKey="",this._maybeRefresh())},Ii);typeof t=="object"&&t!==null&&"unref"in t&&t.unref?.(),this._timerId=t}}disconnectedCallback(){super.disconnectedCallback(),this._timerId!==null&&(clearInterval(this._timerId),this._timerId=null)}setConfig(t){this._config=t||{},this._lastFetchKey="",this._retryAfterMs=0,this._hass&&this._maybeRefresh()}set hass(t){this._hass=t,t&&this._maybeRefresh()}get hass(){return this._hass}getCardSize(){return 2}getGridOptions(){return{columns:"full",rows:"auto"}}_resolvedLang(){return this._config.language||this._hass?.locale?.language||this._hass?.language||"en"}_computeWatchKey(){let t=this._resolvedLang(),e=this._config.growbox||"",r=this._config.entity||"",s=this._hass?.states,o=this._data?.status_entity_id||r,n=this._data?.run_day_entity_id||"",l=this._data?.phase_entity_id||"",c=o&&s?s[o]:void 0,h=c?`${c.state}|${String(c.attributes?.excluded_actuators_count??"")}|${String(c.attributes?.manual_override_active??"")}|${c.last_updated??""}`:"",d=n&&s?s[n]?.state??"":"",u=l&&s?s[l]?.state??"":"",g=(this._data?.actuator_entity_ids??[]).map(f=>s?s[f]?.state??"":"").join(",");return`${t}|${e}|${r}|${h}|${d}|${u}|${g}`}async _maybeRefresh(){if(!this._hass||typeof this._hass.callWS!="function")return;let t=this._computeWatchKey();if(t===this._lastFetchKey&&(this._data!==null||this._loading||Date.now()<this._retryAfterMs))return;this._lastFetchKey=t;let e=++this._fetchSeq;this._loading=!0,this._error=null;try{let r={type:"kraut_control/nav_summary",language:this._resolvedLang()};this._config.growbox&&(r.growbox=this._config.growbox),this._config.entity&&(r.entity_id=this._config.entity);let s=await this._hass.callWS(r);if(e!==this._fetchSeq)return;this._data=s,this._retryAfterMs=0,this._lastFetchKey=this._computeWatchKey()}catch(r){if(e!==this._fetchSeq)return;this._error=B(r),this._retryAfterMs=Date.now()+15e3}finally{e===this._fetchSeq&&(this._loading=!1)}}_lbl(t,e){return this._data?.labels?.[t]??e}_navigate(t){if(!t||typeof window>"u")return;let e=Fi(window.location?.pathname??"",t);window.history&&typeof window.history.pushState=="function"&&window.history.pushState(null,"",e),window.dispatchEvent(new CustomEvent("location-changed",{detail:{replace:!1}}))}render(){if(this._error)return p`
         <ha-card>
           <div class="nav-err-wrap">
             <div class="kc-alert is-error" role="alert">
@@ -831,7 +831,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
             ${this._data.empty_message||"No active KrautControl growbox found."}
           </div>
         </ha-card>
-      `;let t=this._data,e=this._config.journal_path,r=this._config.devices_path,s=this._config.show_devices!==!1&&!!r,o=Number(t?.devices_paused??0),l=Number(t?.devices_fault??0),n=t?Ci(t):this._lbl("loading","Loading\u2026"),c=t?Li(t):this._lbl("loading","Loading\u2026"),u=l>0?"is-danger":o>0?"is-warn":"";return p`
+      `;let t=this._data,e=this._config.journal_path,r=this._config.devices_path,s=this._config.show_devices!==!1&&!!r,o=Number(t?.devices_paused??0),n=Number(t?.devices_fault??0),l=t?ji(t):this._lbl("loading","Loading\u2026"),c=t?Di(t):this._lbl("loading","Loading\u2026"),h=n>0?"is-danger":o>0?"is-warn":"";return p`
       <ha-card>
         <div class="nav-list">
           ${e?p`
@@ -848,7 +848,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                     <span class="nav-title">
                       ${this._lbl("journal_title","Journal & History")}
                     </span>
-                    <span class="nav-sub">${n}</span>
+                    <span class="nav-sub">${l}</span>
                   </span>
                   <span class="nav-right" aria-hidden="true">
                     <ha-icon
@@ -857,7 +857,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                     ></ha-icon>
                   </span>
                 </button>
-              `:f}
+              `:m}
           ${s?p`
                 <button
                   type="button"
@@ -866,7 +866,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                   @click=${()=>this._navigate(r)}
                 >
                   <span
-                    class="nav-icon-wrap ${u}"
+                    class="nav-icon-wrap ${h}"
                     aria-hidden="true"
                   >
                     <ha-icon icon="mdi:devices"></ha-icon>
@@ -878,15 +878,15 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                     <span class="nav-sub">${c}</span>
                   </span>
                   <span class="nav-right">
-                    ${l>0?p`
+                    ${n>0?p`
                           <span class="nav-badge is-danger">
-                            ${this._lbl("fault_badge","{count} fault").replace("{count}",String(l))}
+                            ${this._lbl("fault_badge","{count} fault").replace("{count}",String(n))}
                           </span>
                         `:o>0?p`
                             <span class="nav-badge is-warn">
                               ${this._lbl("paused_badge","{count} paused").replace("{count}",String(o))}
                             </span>
-                          `:f}
+                          `:m}
                     <ha-icon
                       class="nav-chevron"
                       icon="mdi:chevron-right"
@@ -894,18 +894,641 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                     ></ha-icon>
                   </span>
                 </button>
-              `:f}
+              `:m}
         </div>
       </ha-card>
-    `}};H("kraut-control-nav-card",we);X({type:"kraut-control-nav-card",name:"KrautControl Subview Navigation",description:"Reactive live navigation rows linking to a growbox's Journal & History and Devices & Control subviews with live photo, note, and pause counters.",preview:!0});var lr=[{phase:"seedling",names:{en:"Seedling / Clone",de:"S\xE4mling / Steckling"},photoperiod_h:18,autoflower_h:18,day_temp_c:[24,25],night_temp_c:[21.5,22.5],target_rh_pct:[65,68],unclipped_rh_pct:[65,72],akf_rh_cap_active:!0,hard_max_rh_pct:68,leaf_vpd_kpa:[.4,.8],dli_mol_m2_d:[12,18],ppfd_18h:[185,278],ppfd_auto:[185,278],ppfd_12h:null,dew_point_spread_c:2.5,default_light_pct:35},{phase:"early_veg",names:{en:"Early Veg",de:"Fr\xFChe Vegi"},photoperiod_h:18,day_temp_c:[24.5,25.5],night_temp_c:[21,22],target_rh_pct:[60,65],hard_max_rh_pct:68,leaf_vpd_kpa:[.8,1],dli_mol_m2_d:[20,30],ppfd_18h:[309,463],ppfd_12h:null,dew_point_spread_c:2.5,default_light_pct:55},{phase:"late_veg",names:{en:"Late Veg",de:"Sp\xE4te Vegi"},photoperiod_h:18,day_temp_c:[24.5,25.5],night_temp_c:[20.5,21.5],target_rh_pct:[55,60],hard_max_rh_pct:65,leaf_vpd_kpa:[.9,1.2],dli_mol_m2_d:[30,40],ppfd_18h:[463,617],ppfd_12h:null,dew_point_spread_c:2.5,default_light_pct:75},{phase:"stretch",names:{en:"Stretch / Transition",de:"Stretch / \xDCbergang"},photoperiod_h:12,day_temp_c:[24,25],night_temp_c:[22,23],target_rh_pct:[52,58],hard_max_rh_pct:62,leaf_vpd_kpa:[1,1.3],dli_mol_m2_d:[35,45],ppfd_18h:[540,694],ppfd_12h:[810,1042],dew_point_spread_c:3,default_light_pct:85},{phase:"early_flower",names:{en:"Early / Mid Flower",de:"Fr\xFChe / Mittlere Bl\xFCte"},photoperiod_h:12,day_temp_c:[24,25],night_temp_c:[20,21],target_rh_pct:[48,52],hard_max_rh_pct:58,leaf_vpd_kpa:[1.2,1.4],dli_mol_m2_d:[40,50],ppfd_18h:[617,772],ppfd_12h:[926,1157],dew_point_spread_c:3,default_light_pct:100},{phase:"late_flower",names:{en:"Late Flower / Ripening",de:"Sp\xE4te Bl\xFCte / Reife"},photoperiod_h:12,day_temp_c:[22,24],night_temp_c:[18,20],target_rh_pct:[42,48],hard_max_rh_pct:52,leaf_vpd_kpa:[1.3,1.6],dli_mol_m2_d:[35,45],ppfd_18h:[540,694],ppfd_12h:[810,1042],dew_point_spread_c:3.5,default_light_pct:95},{phase:"drying",names:{en:"Drying (60/60)",de:"Trocknung (60/60)"},photoperiod_h:0,day_temp_c:[18,20],night_temp_c:[18,20],target_rh_pct:[55,60],hard_max_rh_pct:62,leaf_vpd_kpa:[.75,1.05],dli_mol_m2_d:null,ppfd_18h:null,ppfd_12h:null,dew_point_spread_c:3,default_light_pct:0},{phase:"curing",names:{en:"Curing / Standby",de:"Curing / Standby"},photoperiod_h:0,day_temp_c:[17,21],night_temp_c:[17,21],target_rh_pct:[58,62],hard_max_rh_pct:64,leaf_vpd_kpa:null,dli_mol_m2_d:null,ppfd_18h:null,ppfd_12h:null,dew_point_spread_c:3,default_light_pct:0}],cr=[{substrate:"standard_soil",names:{en:"Standard Soil",de:"Standard-Erde"},veg_vwc_pct:[38,62],flower_vwc_pct:[32,58],pulse_seconds:20,soak_minutes:5,lights_on_delay_min:30,lights_off_cutoff_min:120,i18n:{en:{ph_range:"6.0\u20136.8",ec_veg:"0.8\u20131.5",ec_flower:"1.2\u20132.0"},de:{ph_range:"6,0\u20136,8",ec_veg:"0,8\u20131,5",ec_flower:"1,2\u20132,0"}}},{substrate:"living_soil",names:{en:"Living Soil",de:"Living Soil"},veg_vwc_pct:[48,60],flower_vwc_pct:[45,56],pulse_seconds:15,soak_minutes:8,lights_on_delay_min:30,lights_off_cutoff_min:150,i18n:{en:{ph_range:"6.2\u20136.8",ec_veg:"Water / Organic",ec_flower:"Water / Organic"},de:{ph_range:"6,2\u20136,8",ec_veg:"Wasser / Organisch",ec_flower:"Wasser / Organisch"}}},{substrate:"coco_rockwool",names:{en:"Coco / Rockwool",de:"Coco / Steinwolle"},veg_vwc_pct:[50,68],flower_vwc_pct:[35,62],pulse_seconds:12,soak_minutes:4,lights_on_delay_min:90,lights_off_cutoff_min:180,i18n:{en:{ph_range:"5.6\u20136.2",ec_veg:"1.0\u20131.8",ec_flower:"1.6\u20132.4"},de:{ph_range:"5,6\u20136,2",ec_veg:"1,0\u20131,8",ec_flower:"1,6\u20132,4"}}}],dr={light_stress:"light_heat",foxtailing:"light_heat",ca_def:"nutrients_vpd",ph_fluct:"nutrients_vpd",fe_lock:"nutrients_vpd",mg_def:"nutrients_vpd",k_def:"nutrients_vpd",n_def:"nutrients_vpd",p_def:"nutrients_vpd",s_def:"nutrients_vpd",ec_burn:"nutrients_vpd",n_tox:"nutrients_vpd",botrytis:"mold",pm:"mold",damping_off:"mold",overwater:"roots",underwater:"roots",pythium:"roots",mites:"pests",broad_mites:"pests",thrips:"pests",aphids:"pests",whiteflies:"pests",gnats:"pests",wind_burn:"light_heat",hermie:"light_heat",hlvd:"roots"};function Mi(a,i,t=1600){if(!Number.isFinite(a)||!Number.isFinite(i)||a<=0||i<=0)return{width:0,height:0};let e=Math.max(1,Math.round(t)),r=Math.max(a,i);if(r<=e)return{width:Math.round(a),height:Math.round(i)};let s=e/r;return{width:Math.max(1,Math.round(a*s)),height:Math.max(1,Math.round(i*s))}}function Ti(a){let i=[];for(let e=0;e<a.length;e+=32768)i.push(String.fromCharCode(...a.subarray(e,e+32768)));return btoa(i.join(""))}async function Ai(a){if(typeof FileReader<"u")return await new Promise((e,r)=>{let s=new FileReader;s.onload=()=>{typeof s.result=="string"?e(s.result):r(new Error("Could not read image file."))},s.onerror=()=>r(new Error("Could not read image file.")),s.readAsDataURL(a)});let i=await a.arrayBuffer();return`data:${a.type||"image/jpeg"};base64,${Ti(new Uint8Array(i))}`}function pr(a){let i=/^data:([^;]*);base64,(.*)$/i.exec(a);return i?{mimeType:(i[1]||"image/jpeg").toLowerCase(),base64:i[2]}:{mimeType:"image/jpeg",base64:""}}function Ri(a){return new Promise((i,t)=>{let e=new Image;e.onload=()=>i(e),e.onerror=()=>t(new Error("Failed to decode image.")),e.src=a})}async function ur(a,i=1600,t=.84){if(!a||a.size<=0)throw new Error("Image file is empty.");if(a.type&&!a.type.toLowerCase().startsWith("image/"))throw new Error(`Unsupported file type (${a.type}).`);let e=await Ai(a),r=pr(e);if(!r.base64)throw new Error("Image file could not be encoded.");if(typeof document<"u"&&typeof Image<"u")try{let s=await Ri(e),o=s.naturalWidth||s.width,l=s.naturalHeight||s.height,n=Mi(o,l,i);if(n.width>0&&n.height>0){let c=document.createElement("canvas");c.width=n.width,c.height=n.height;let u=c.getContext?.("2d");if(u){u.drawImage(s,0,0,n.width,n.height);let d=c.toDataURL("image/jpeg",t),h=pr(d);if(h.base64&&h.mimeType==="image/jpeg")return{base64:h.base64,previewUrl:d,mimeType:"image/jpeg"}}}}catch{}if(a.size>2097152)throw new Error("Image exceeds the 2 MB upload limit.");return{base64:r.base64,previewUrl:e,mimeType:r.mimeType}}function Qt(a){return .61094*Math.exp(17.625*a/(a+243.04))}function m(a,i=".",t=null){let e=Number(a);if(!Number.isFinite(e))return String(a??"");let r;if(t!==null)r=e.toFixed(t);else{let s=Math.round(e*10)/10;r=Number.isInteger(s)?String(s):s.toFixed(1)}return i&&i!=="."?r.replace(".",i):r}function $e(a,i){return Qt(a)*(i/100)*2166.74/(a+273.15)}function Ei(a,i,t){let r=$e(a,i)*(t+273.15)/2166.74,s=Qt(t);return Math.min(100,Math.max(1,r/s*100))}function Pi(a,i,t){if(a<=0||a<=i)return{tapL:t,roL:0,tapPct:100,roPct:0,noRoNeeded:!0};let e=Math.min(1,Math.max(0,i/a)),r=t*e,s=Math.max(0,t-r),o=Math.round(e*100);return{tapL:r,roL:s,tapPct:o,roPct:100-o,noRoNeeded:!1}}function Pt(a,i,t){let e=Math.min(100,Math.max(.1,i)),r=a+t,s=Qt(a)*(e/100),o=Math.max(0,Qt(r)-s),l=Math.log(e/100)+17.625*a/(243.04+a),n=243.04*l/(17.625-l),c=r-n;return{leafTempC:r,leafVpd:o,dewPointC:n,spreadC:c}}function V(a,i,t){return!Array.isArray(i)||i.length<2||!Number.isFinite(a)?"badge-soft":a>=i[0]&&a<=i[1]?"badge-ok":a>=i[0]-t&&a<=i[1]+t?"badge-warn":"badge-danger"}function hr(a,i,t,e,r,s,o){if(!o||!Array.isArray(i)||i.length<2||!Number.isFinite(a))return null;let l=`${m(i[0],s,e)}\u2013${m(i[1],s,e)} ${t}`.trim();return a<i[0]?{text:r.calc_tent_low.replace("{tent}",o).replace("{band}",l),cls:"badge-warn"}:a>i[1]?{text:r.calc_tent_high.replace("{tent}",o).replace("{band}",l),cls:"badge-warn"}:{text:r.calc_tent_in.replace("{tent}",o).replace("{band}",l),cls:"badge-ok"}}function Ii(a,i){return a<12?{cls:"badge-info",text:i.dli_bands.low}:a<=18?{cls:"badge-info",text:i.dli_bands.seedling}:a<=40?{cls:"badge-ok",text:i.dli_bands.veg}:a<=50?{cls:"badge-ok",text:i.dli_bands.flower}:{cls:"badge-warn",text:i.dli_bands.high}}function ji(a,i){return a<.4?{cls:"badge-danger",text:i.vpd_bands.low}:a<=.8?{cls:"badge-info",text:i.vpd_bands.seedling}:a<=1.2?{cls:"badge-ok",text:i.vpd_bands.veg}:a<=1.6?{cls:"badge-ok",text:i.vpd_bands.flower}:{cls:"badge-warn",text:i.vpd_bands.high}}function Fi(a,i){return a>=3?{cls:"badge-ok",text:i.mold_safe}:a>=2?{cls:"badge-warn",text:i.mold_watch}:{cls:"badge-danger",text:i.mold_risk}}function Di(a,i){return a>=75?{text:i.calc_night_risk,cls:"badge-danger"}:a>=62?{text:i.calc_night_watch,cls:"badge-warn"}:{text:i.calc_night_safe,cls:"badge-ok"}}function zi(a,i){return a>=1?{text:i.calc_intake_dry,cls:"badge-ok"}:a>.2?{text:i.calc_intake_marginal,cls:"badge-warn"}:{text:i.calc_intake_wet,cls:"badge-danger"}}function gr(a,i,t){let e=i.ui,r=i.decimal_sep||".",s=i.number_locale||"en-US",o=a.dliMode==="dli_to_ppfd",l=o?a.targetDli:a.ppfd*a.hours*3600/1e6,n=o?Math.round(a.targetDli*1e6/(a.hours*3600)):a.ppfd,c=Math.round(n/.0185),u=Pt(a.airTemp,a.rh,a.leafOffset),d=Ei(a.airTemp,a.rh,a.nightTemp),h=$e(a.airTemp,a.rh),g=$e(a.roomTemp,a.roomRh),_=h-g,v=Pi(a.tapEc,a.baseEc,a.mixLiters),y=v.noRoNeeded?e.calc_ro_none:e.calc_ro_ratio.replace("{tap}",String(v.tapPct)).replace("{ro}",String(v.roPct)).replace("{ec}",m(a.baseEc,r,2));return{sep:r,numLocale:s,isRev:o,dli:l,effPpfd:n,luxEst:c,luxStr:c.toLocaleString(s),dliState:Ii(l,e),dliTentBadge:hr(l,t?.targets?.dli,"mol/m\xB2/d",0,e,r,t?.name),metrics:u,vpdState:ji(u.leafVpd,e),moldState:Fi(u.spreadC,e),vpdTentBadge:hr(u.leafVpd,t?.targets?.vpd_kpa,"kPa",2,e,r,t?.name),nightRh:d,tentAh:h,roomAh:g,deltaAh:_,nightState:Di(d,e),intakeState:zi(_,e),ppm500:Math.round(a.ecVal*500),ppm640:Math.round(a.ecVal*640),ppm700:Math.round(a.ecVal*700),mix:v,mixNote:y}}function S(a){return String(a??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")}function nt(a,i){if(!i||!a?.states)return null;let t=a.states[i];if(!t||t.state==="unavailable"||t.state==="unknown")return null;let e=Number(t.state);return Number.isFinite(e)?e:null}function fr(a,i){if(!i||!a?.states)return null;let t=a.states[i];return!t||t.state==="unavailable"||t.state==="unknown"?null:t.state==="on"}function mr(a,i){if(!a)return null;let t=a.entities||{},e=a.snapshot||{},r=nt(i,t.temp)??(Number.isFinite(e.air_temp_c)?Number(e.air_temp_c):null),s=nt(i,t.rh)??(Number.isFinite(e.rh_pct)?Number(e.rh_pct):null),o=nt(i,t.vpd),l=nt(i,t.dp_spread),n=fr(i,t.condensation_risk),c=nt(i,t.dli),u=nt(i,t.ppfd)??(Number.isFinite(e.ppfd)?Number(e.ppfd):null),d=fr(i,t.drying_eq),h=nt(i,t.room_temp)??(Number.isFinite(e.room_temp_c)?Number(e.room_temp_c):null),g=nt(i,t.room_rh)??(Number.isFinite(e.room_rh_pct)?Number(e.room_rh_pct):null),v=(t.status&&i?.states?i.states[t.status]:void 0)?.attributes?.is_lights_on,y=typeof v=="boolean"?v:typeof a.is_lights_on=="boolean"?a.is_lights_on:!0,L=y?Number.isFinite(a.day_leaf_offset_c)?Number(a.day_leaf_offset_c):-1.5:Number.isFinite(a.night_leaf_offset_c)?Number(a.night_leaf_offset_c):0,E=Number.isFinite(e.leaf_offset_c)?Number(e.leaf_offset_c):L,M=l!==null?l:r!==null&&s!==null&&s>0?Pt(r,s,E).spreadC:null,b=(Array.isArray(t.zones)?t.zones:[]).map(T=>({name:T.name,substrate:T.substrate,vwc:nt(i,T.vwc),ec:nt(i,T.ec),ph:nt(i,T.ph),waterTemp:nt(i,T.water_temp)})),$=(Array.isArray(t.jars)?t.jars:[]).map(T=>({name:T.name,rh:nt(i,T.rh),burpThreshold:T.burp_threshold??64}));return{temp:r,rh:s,vpd:o,dpSpread:M,condRisk:n,dli:c,ppfd:u,dryingEq:d,roomTemp:h,roomRh:g,isLightsOn:y,leafOffset:E,hoursOn:a.targets?.hours_on??e.hours_on??null,zones:b,jars:$,tentName:a.name}}function Ni(a){return p`
+    `}};q("kraut-control-nav-card",Te);rt({type:"kraut-control-nav-card",name:"KrautControl Subview Navigation",description:"Reactive live navigation rows linking to a growbox's Journal & History and Devices & Control subviews with live photo, note, and pause counters.",preview:!0});var ft=400,pt=160,_r=90,Ni=300*1e3,zi={"6h":6,"24h":24,"7d":168},fr={vpd:"#0ea5e9",temp:"#f59e0b",rh:"#3b82f6"};function Vt(a){if(typeof a=="number")return Number.isFinite(a)?Math.abs(a)<1e12?a*1e3:a:null;if(typeof a=="string"){let i=a.trim();if(!i)return null;let t=Number(i);if(Number.isFinite(t))return Math.abs(t)<1e12?t*1e3:t;let e=Date.parse(i);return Number.isFinite(e)?e:null}return null}function jt(a){if(typeof a=="number")return Number.isFinite(a)?a:null;if(typeof a=="string"){let i=a.trim();if(!i||i==="unknown"||i==="unavailable"||i==="none")return null;let t=Number(i);return Number.isFinite(t)?t:null}return null}function Hi(a,i){if(!a||typeof a!="object")return[];let t=a[i];if(!Array.isArray(t))return[];let e=[];for(let s of t){if(!s||typeof s!="object")continue;let o=s,n="s"in o?o.s:o.state,l=jt(n);if(l===null)continue;let c=o.lu??o.lc??o.last_updated??o.last_changed??null,h=Vt(c);h!==null&&e.push({t:h,v:l})}e.sort((s,o)=>s.t-o.t);let r=[];for(let s of e)r.length>0&&r[r.length-1].t===s.t?r[r.length-1]=s:r.push(s);return r}function Oi(a,i){if(!a||typeof a!="object")return[];let t=a[i];if(!Array.isArray(t))return[];let e=[];for(let r of t){if(!r||typeof r!="object")continue;let s=r,o=Vt(s.start??s.end??null);if(o===null)continue;let n=jt(s.mean),l=jt(s.state),c=n??l;if(c===null)continue;let h={t:o,v:c},d=jt(s.min),u=jt(s.max);d!==null&&u!==null&&(h.min=Math.min(d,c),h.max=Math.max(u,c)),e.push(h)}return e.sort((r,s)=>r.t-s.t),e}function Ki(a,i=_r){if(a.length<=i*2||i<2)return[...a];let t=a[0],e=a[a.length-1],r=a.length-2,s=Math.max(1,i-1),o=r/s,n=[t];for(let l=0;l<s;l++){let c=1+Math.floor(l*o),h=Math.min(a.length-1,1+Math.floor((l+1)*o));if(c>=h)continue;let d=c,u=c;for(let g=c+1;g<h;g++)a[g].v<a[d].v&&(d=g),a[g].v>a[u].v&&(u=g);d===u?n.push(a[d]):d<u?n.push(a[d],a[u]):n.push(a[u],a[d])}return n.push(e),n}function Ui(a,i,t){if(!t||i<=a)return[];if(Array.isArray(t.dark_intervals)){let h=[];for(let d of t.dark_intervals){if(!Array.isArray(d)||d.length<2)continue;let u=Vt(d[0]),g=Vt(d[1]);if(u===null||g===null||g<=u)continue;let f=Math.max(u,a),b=Math.min(g,i);b>f&&h.push({startMs:f,endMs:b})}return h.sort((d,u)=>d.startMs-u.startMs),h}let e=t.photoperiod;if(!e)return[];if(e.mode==="continuous_dark"||e.hours_on<=0)return[{startMs:a,endMs:i}];if(e.mode==="continuous_light"||e.hours_on>=24)return[];let r=864e5,s=(e.tz_offset_minutes??0)*6e4,o=(e.lights_on_minutes%1440+1440)%1440*6e4,n=Math.max(0,Math.min(24,e.hours_on))*36e5,l=Math.floor((a+s)/r)*r-s-r,c=[];for(let h=l;h<=i+r;h+=r){let d=h+o,u=d+n,g=d+r,f=Math.max(u,a),b=Math.min(g,i);b>f&&c.push({startMs:f,endMs:b})}return c}function Bi(a,i,t){if(i<=a)return[];let e=[],r=a;for(let s of t){let o=Math.max(s.startMs,a),n=Math.min(s.endMs,i);n<=o||(o>r&&e.push({startMs:r,endMs:o,isDark:!1}),e.push({startMs:o,endMs:n,isDark:!0}),r=Math.max(r,n))}return r<i&&e.push({startMs:r,endMs:i,isDark:!1}),e}function Gi(a,i){for(let t of i)if(a>=t.startMs&&a<=t.endMs)return!0;return!1}function Wi(a){if(!Number.isFinite(a)||a<=0)return 1;let t=10**Math.floor(Math.log10(a)),e=a/t,r=1;return e<=1?r=1:e<=2?r=2:e<=2.5?r=2.5:e<=5?r=5:r=10,r*t}function qi(a,i,t){let e=[];for(let g of i)e.push(g.v),g.min!==void 0&&e.push(g.min),g.max!==void 0&&e.push(g.max);if(t&&(a==="vpd"&&t.vpd_kpa?e.push(t.vpd_kpa[0],t.vpd_kpa[1]):a==="temp"?e.push(t.day_temp_c[0],t.day_temp_c[1],t.night_temp_c[0],t.night_temp_c[1]):a==="rh"&&e.push(t.rh_pct[0],t.rh_pct[1],t.hard_max_rh_pct)),e.length===0)return a==="vpd"?{min:.4,max:1.8,ticks:[.4,.8,1.2,1.6]}:a==="temp"?{min:18,max:28,ticks:[18,20,22,24,26,28]}:{min:40,max:80,ticks:[40,50,60,70,80]};let r=Math.min(...e),s=Math.max(...e),o=a==="vpd"?.6:a==="temp"?6:20;if(s-r<o){let g=(r+s)/2;r=g-o/2,s=g+o/2}let n=(s-r)*.12;r-=n,s+=n,a==="vpd"?r=Math.max(0,r):a==="rh"&&(r=Math.max(0,r),s=Math.min(100,s));let l=Wi((s-r)/4),c=a==="vpd"||a==="rh"?Math.max(0,Math.floor(r/l)*l):Math.floor(r/l)*l,h=a==="rh"?Math.min(100,Math.ceil(s/l)*l):Math.ceil(s/l)*l,d=[],u=a==="vpd"?2:1;for(let g=c;g<=h+l*.001;g+=l){let f=Number(g.toFixed(u));if((d.length===0||d[d.length-1]!==f)&&d.push(f),d.length>8)break}return{min:d[0]??c,max:d[d.length-1]??h,ticks:d}}function Vi(a,i){if(a.length===0)return-1;let t=0,e=a.length-1;for(;t<e;){let r=t+e>>1;a[r].t<i?t=r+1:e=r}if(t>0){let r=Math.abs(a[t-1].t-i),s=Math.abs(a[t].t-i);if(r<=s)return t-1}return t}function Zi(a,i,t,e=!0){if(a===null||!Number.isFinite(a)||!t)return"neutral";let r=null;return i==="vpd"?r=t.vpd_kpa:i==="temp"?r=e?t.day_temp_c:t.night_temp_c:i==="rh"&&(r=t.rh_pct),r?a<r[0]?"below":a>r[1]?"above":"in_range":"neutral"}function Yi(a){if(a&&typeof a=="object"&&a.code==="unknown_command")return!0;let i=B(a).toLowerCase();return i.includes("unknown command")||i.includes("unknown_command")||i.includes("recorder")}function ht(a,i,t){let e=a.toFixed(t);return i.toLowerCase().startsWith("de")?e.replace(".",","):e}function re(a,i,t){return a===null||!Number.isFinite(a)?"\u2014":i==="vpd"?`${ht(a,t,2)} kPa`:i==="temp"?`${ht(a,t,1)} \xB0C`:`${ht(a,t,0)} %`}function qt(a,i,t){return i==="vpd"?`${ht(a[0],t,2)}\u2013${ht(a[1],t,2)} kPa`:i==="temp"?`${ht(a[0],t,1)}\u2013${ht(a[1],t,1)} \xB0C`:`${ht(a[0],t,0)}\u2013${ht(a[1],t,0)} %`}function Qi(a,i,t){let e=t.toLowerCase().startsWith("de")?"de-DE":"en-GB",r=new Date(a);return i==="7d"?new Intl.DateTimeFormat(e,{weekday:"short",day:"numeric"}).format(r):new Intl.DateTimeFormat(e,{hour:"2-digit",minute:"2-digit",hour12:!1}).format(r)}function Ji(a,i,t){let e=t.toLowerCase().startsWith("de")?"de-DE":"en-GB",r=new Date(a);return i==="7d"?new Intl.DateTimeFormat(e,{weekday:"short",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hour12:!1}).format(r):new Intl.DateTimeFormat(e,{hour:"2-digit",minute:"2-digit",hour12:!1}).format(r)}var Ae=class extends U{constructor(){super();this._hass=null;this._lastMetaKey="";this._lastLiveKey="";this._lastSeriesKey="";this._metaSeq=0;this._seriesSeq=0;this._retryAfterMs=0;this._metricChosenByUser=!1;this._timerId=null;this._config={},this._meta=null,this._metric="vpd",this._range="24h",this._series=[];let t=Date.now();this._windowEndMs=t,this._windowStartMs=t-24*36e5,this._loadingMeta=!1,this._loadingSeries=!1,this._recorderUnavailable=!1,this._error=null,this._hoverIdx=null,this._liveTick=0}static{this.styles=[it,K`
+      ha-card {
+        padding: 12px 14px 14px;
+        color: var(--primary-text-color);
+      }
+      .cc-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+      .cc-title {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: var(--kc-card-title-size, 1rem);
+        font-weight: 600;
+        color: var(--primary-text-color);
+      }
+      .cc-title ha-icon {
+        --mdc-icon-size: 20px;
+        color: var(--primary-color, #03a9f4);
+      }
+      .cc-tabs {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+        gap: 6px;
+        margin-bottom: 10px;
+      }
+      .cc-tab {
+        appearance: none;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 2px;
+        padding: 7px 10px;
+        border-radius: var(--kc-radius-m, 10px);
+        border: 1px solid var(--kc-divider, rgba(127, 127, 127, 0.24));
+        background: var(--kc-surface-subtle, rgba(127, 127, 127, 0.08));
+        color: var(--primary-text-color);
+        font-family: inherit;
+        cursor: pointer;
+        text-align: left;
+        transition: border-color 0.15s ease, background-color 0.15s ease;
+      }
+      .cc-tab:hover {
+        background: var(--kc-hover-bg);
+      }
+      .cc-tab.is-active {
+        border-color: var(--cc-accent, var(--primary-color, #03a9f4));
+        background: color-mix(
+          in srgb,
+          var(--cc-accent, var(--primary-color, #03a9f4)) 12%,
+          transparent
+        );
+      }
+      .cc-tab-top {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: var(--kc-font-xs, 0.78rem);
+        font-weight: 600;
+        color: var(--secondary-text-color);
+        line-height: 1.2;
+      }
+      .cc-tab.is-active .cc-tab-top {
+        color: var(--primary-text-color);
+      }
+      .cc-tab-val {
+        font-size: var(--kc-font-m, 0.875rem);
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        color: var(--primary-text-color);
+        line-height: 1.25;
+      }
+      .cc-status-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        display: inline-block;
+        flex-shrink: 0;
+        background: var(--secondary-text-color);
+      }
+      .cc-status-dot.is-in_range {
+        background: #22c55e;
+      }
+      .cc-status-dot.is-above {
+        background: #f59e0b;
+      }
+      .cc-status-dot.is-below {
+        background: #3b82f6;
+      }
+      .cc-toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 6px 10px;
+        margin-bottom: 8px;
+      }
+      .cc-target-summary {
+        font-size: var(--kc-font-xs, 0.78rem);
+        color: var(--secondary-text-color);
+        font-variant-numeric: tabular-nums;
+        line-height: 1.3;
+      }
+      .cc-ranges {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        padding: 2px;
+        border-radius: var(--kc-radius-pill, 999px);
+        background: var(--kc-surface-subtle, rgba(127, 127, 127, 0.08));
+        border: 1px solid var(--kc-divider, rgba(127, 127, 127, 0.2));
+      }
+      .cc-range-btn {
+        appearance: none;
+        border: none;
+        background: transparent;
+        color: var(--secondary-text-color);
+        font-family: inherit;
+        font-size: var(--kc-font-xs, 0.78rem);
+        font-weight: 600;
+        padding: 3px 9px;
+        min-height: 26px;
+        border-radius: var(--kc-radius-pill, 999px);
+        cursor: pointer;
+        transition: background-color 0.14s ease, color 0.14s ease;
+      }
+      .cc-range-btn:hover {
+        color: var(--primary-text-color);
+      }
+      .cc-range-btn.is-active {
+        background: var(--primary-color, #03a9f4);
+        color: #fff;
+      }
+      .cc-chart-shell {
+        display: grid;
+        grid-template-columns: 42px 1fr;
+        grid-template-rows: 168px auto;
+        column-gap: 6px;
+        row-gap: 4px;
+        align-items: stretch;
+      }
+      .cc-y-axis {
+        position: relative;
+        height: 168px;
+        user-select: none;
+      }
+      .cc-y-tick {
+        position: absolute;
+        right: 0;
+        transform: translateY(-50%);
+        font-size: var(--kc-font-xs, 0.78rem);
+        color: var(--secondary-text-color);
+        font-variant-numeric: tabular-nums;
+        line-height: 1;
+        white-space: nowrap;
+      }
+      .cc-plot-wrap {
+        position: relative;
+        height: 168px;
+        border-radius: var(--kc-radius-s, 6px);
+        overflow: visible;
+        touch-action: pan-y;
+        cursor: crosshair;
+      }
+      .cc-plot-svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+        border-radius: var(--kc-radius-s, 6px);
+        background: color-mix(
+          in srgb,
+          var(--secondary-background-color, rgba(127, 127, 127, 0.08)) 65%,
+          transparent
+        );
+        border: 1px solid var(--kc-divider, rgba(127, 127, 127, 0.2));
+        box-sizing: border-box;
+      }
+      .cc-x-axis {
+        grid-column: 2;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: var(--kc-font-xs, 0.78rem);
+        color: var(--secondary-text-color);
+        font-variant-numeric: tabular-nums;
+        user-select: none;
+        padding: 0 2px;
+      }
+      .cc-dot-marker {
+        position: absolute;
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: var(--cc-accent, #0ea5e9);
+        border: 2px solid var(--ha-card-background, var(--card-background-color, #fff));
+        box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+        transform: translate(-50%, -50%);
+        pointer-events: none;
+        z-index: 3;
+      }
+      .cc-dot-marker.is-live {
+        width: 7px;
+        height: 7px;
+        border-width: 1.5px;
+      }
+      .cc-tooltip {
+        position: absolute;
+        top: 6px;
+        z-index: 5;
+        pointer-events: none;
+        min-width: 132px;
+        max-width: 196px;
+        padding: 7px 9px;
+        border-radius: var(--kc-radius-s, 6px);
+        background: var(--ha-card-background, var(--card-background-color, #1c1c1c));
+        border: 1px solid var(--kc-border-strong, rgba(127, 127, 127, 0.4));
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);
+        font-size: var(--kc-font-xs, 0.78rem);
+        line-height: 1.35;
+        color: var(--primary-text-color);
+      }
+      .cc-tt-time {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        color: var(--secondary-text-color);
+        font-variant-numeric: tabular-nums;
+        margin-bottom: 2px;
+      }
+      .cc-tt-val {
+        font-size: var(--kc-font-m, 0.875rem);
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+      }
+      .cc-tt-meta {
+        color: var(--secondary-text-color);
+        font-variant-numeric: tabular-nums;
+      }
+      .cc-legend {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 14px;
+        margin-top: 8px;
+        font-size: var(--kc-font-xs, 0.78rem);
+        color: var(--secondary-text-color);
+      }
+      .cc-leg-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .cc-swatch {
+        width: 11px;
+        height: 11px;
+        border-radius: 3px;
+        display: inline-block;
+        flex-shrink: 0;
+      }
+      .cc-swatch.is-band {
+        background: rgba(34, 197, 94, 0.24);
+        border: 1px solid rgba(34, 197, 94, 0.65);
+      }
+      .cc-swatch.is-dark {
+        background: rgba(99, 102, 241, 0.18);
+        border: 1px solid rgba(99, 102, 241, 0.45);
+      }
+      .cc-swatch.is-minmax {
+        background: color-mix(
+          in srgb,
+          var(--cc-accent, #0ea5e9) 24%,
+          transparent
+        );
+        border: 1px solid
+          color-mix(in srgb, var(--cc-accent, #0ea5e9) 55%, transparent);
+      }
+      .cc-swatch.is-ceil {
+        width: 14px;
+        height: 0;
+        border-radius: 0;
+        border-top: 2px dashed rgba(239, 68, 68, 0.85);
+      }
+      .cc-empty-box {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 14px 12px;
+        border-radius: var(--kc-radius-m, 10px);
+        background: var(--kc-surface-subtle, rgba(127, 127, 127, 0.08));
+        border: 1px dashed var(--kc-divider, rgba(127, 127, 127, 0.3));
+        font-size: var(--kc-font-s, 0.8125rem);
+        color: var(--secondary-text-color);
+        line-height: 1.4;
+      }
+      .cc-empty-box ha-icon {
+        --mdc-icon-size: 18px;
+        flex-shrink: 0;
+      }
+      .cc-error {
+        font-size: var(--kc-font-s, 0.8125rem);
+        color: var(--error-color, #d9534f);
+        margin-top: 6px;
+      }
+    `]}static{this.properties={_config:{state:!0},_meta:{state:!0},_metric:{state:!0},_range:{state:!0},_series:{state:!0},_windowStartMs:{state:!0},_windowEndMs:{state:!0},_loadingMeta:{state:!0},_loadingSeries:{state:!0},_recorderUnavailable:{state:!0},_error:{state:!0},_hoverIdx:{state:!0},_liveTick:{state:!0}}}static getStubConfig(){return{type:"custom:kraut-control-climate-chart-card",default_metric:"vpd",default_range:"24h",show_header:!0}}connectedCallback(){if(super.connectedCallback(),this._timerId===null){this._timerId=setInterval(()=>{this._meta?.found&&this._fetchSeries(!0)},Ni);let t=this._timerId;typeof t?.unref=="function"&&t.unref()}}disconnectedCallback(){super.disconnectedCallback(),this._timerId!==null&&(clearInterval(this._timerId),this._timerId=null)}setConfig(t){this._config=t||{},(this._config.default_metric==="vpd"||this._config.default_metric==="temp"||this._config.default_metric==="rh")&&(this._metric=this._config.default_metric,this._metricChosenByUser=!1),(this._config.default_range==="6h"||this._config.default_range==="24h"||this._config.default_range==="7d")&&(this._range=this._config.default_range),this._lastMetaKey="",this._lastSeriesKey="",this._retryAfterMs=0,this._hoverIdx=null,this._hass&&this._maybeRefreshMeta()}set hass(t){if(this._hass=t,!t)return;let e=this._computeLiveKey();e!==this._lastLiveKey&&(this._lastLiveKey=e,this._liveTick+=1),this._maybeRefreshMeta()}get hass(){return this._hass}getCardSize(){return 4}getGridOptions(){return{columns:12,rows:"auto"}}_resolvedLang(){return this._config.language||this._hass?.locale?.language||this._hass?.language||"en"}_lbl(t,e){return this._meta?.labels?.[t]??e}_computeMetaKey(){let t=this._resolvedLang(),e=this._config.growbox||"",r=this._config.entity||"",s=this._hass?.states,o=this._meta?.entities?.phase||"",n=this._meta?.entities?.status||r,l=o&&s?s[o]?.state??"":"",c=n&&s?String(s[n]?.attributes?.is_lights_on??""):"";return`${t}|${e}|${r}|${l}|${c}`}_computeLiveKey(){let t=this._hass?.states,e=this._meta?.entities;if(!t||!e)return"";let r=e.vpd?t[e.vpd]?.state??"":"",s=e.temp?t[e.temp]?.state??"":"",o=e.rh?t[e.rh]?.state??"":"";return`${r}|${s}|${o}`}_availableMetrics(){let t=this._meta?.entities,e=[];return t?.vpd&&e.push("vpd"),t?.temp&&e.push("temp"),t?.rh&&e.push("rh"),e}_liveValueFor(t){let e=this._meta?.entities?.[t];if(e&&this._hass?.states?.[e]){let s=jt(this._hass.states[e]?.state);if(s!==null)return s}let r=this._meta?.live;return r?t==="vpd"?r.vpd_kpa??null:t==="temp"?r.temp_c??null:r.rh_pct??null:null}async _maybeRefreshMeta(){if(!this._hass||typeof this._hass.callWS!="function")return;let t=this._computeMetaKey();if(t===this._lastMetaKey&&(this._meta!==null||this._loadingMeta||Date.now()<this._retryAfterMs))return;this._lastMetaKey=t;let e=++this._metaSeq;this._loadingMeta=!0,this._error=null;try{let r={type:"kraut_control/climate_targets",language:this._resolvedLang()};this._config.growbox&&(r.growbox=this._config.growbox),this._config.entity&&(r.entity_id=this._config.entity);let s=await this._hass.callWS(r);if(e!==this._metaSeq)return;if(this._meta=s,this._retryAfterMs=0,this._lastMetaKey=this._computeMetaKey(),this._lastLiveKey=this._computeLiveKey(),s.found){let o=this._availableMetrics();o.length>0&&!o.includes(this._metric)?this._metric=o[0]:!this._metricChosenByUser&&!this._config.default_metric&&this._metric==="vpd"&&!s.targets?.vpd_kpa&&o.includes("temp")&&(this._metric="temp"),await this._fetchSeries(!1)}}catch(r){if(e!==this._metaSeq)return;this._error=B(r),this._retryAfterMs=Date.now()+15e3}finally{e===this._metaSeq&&(this._loadingMeta=!1)}}async _fetchSeries(t){if(!this._hass||typeof this._hass.callWS!="function"||!this._meta?.found)return;let e=this._meta.entities?.[this._metric];if(!e){this._series=[];return}let r=`${e}|${this._range}`;if(!t&&r===this._lastSeriesKey&&this._series.length>0)return;this._lastSeriesKey=r;let s=++this._seriesSeq;this._loadingSeries=!0,this._recorderUnavailable=!1,this._error=null,this._hoverIdx=null;let o=this._meta.server_now_utc?Vt(this._meta.server_now_utc)??Date.now():Date.now(),n=Math.max(o,Date.now()),l=n-zi[this._range]*36e5;this._windowStartMs=l,this._windowEndMs=n;try{let c;if(this._range==="7d"){let h=await this._hass.callWS({type:"recorder/statistics_during_period",start_time:new Date(l).toISOString(),end_time:new Date(n).toISOString(),statistic_ids:[e],period:"hour",types:["mean","min","max","state"]});if(s!==this._seriesSeq)return;c=Oi(h,e)}else{let h=await this._hass.callWS({type:"history/history_during_period",start_time:new Date(l).toISOString(),end_time:new Date(n).toISOString(),entity_ids:[e],minimal_response:!0,no_attributes:!0,significant_changes_only:!1});if(s!==this._seriesSeq)return;c=Ki(Hi(h,e),_r)}this._series=c}catch(c){if(s!==this._seriesSeq)return;this._series=[],Yi(c)?this._recorderUnavailable=!0:this._error=B(c)}finally{s===this._seriesSeq&&(this._loadingSeries=!1)}}_selectMetric(t){this._metric!==t&&(this._metric=t,this._metricChosenByUser=!0,this._hoverIdx=null,this._fetchSeries(!1))}_selectRange(t){this._range!==t&&(this._range=t,this._hoverIdx=null,this._fetchSeries(!1))}_effectiveSeries(){let t=[...this._series],e=this._liveValueFor(this._metric);if(e!==null&&t.length>0){let r=t[t.length-1],s=Math.max(this._windowEndMs,r.t);s-r.t>15e3&&t.push({t:s,v:e})}return t}_handlePointer(t,e){if(e.length===0)return;let r=t.currentTarget;if(!r)return;let s=r.getBoundingClientRect();if(s.width<=0)return;let o=Math.max(0,Math.min(1,(t.clientX-s.left)/s.width)),n=this._windowStartMs+o*(this._windowEndMs-this._windowStartMs);this._hoverIdx=Vi(e,n)}_handlePlotKeydown(t,e){if(e.length!==0){if(t.key==="Escape"){this._hoverIdx=null;return}t.key==="ArrowLeft"?(t.preventDefault(),this._hoverIdx=this._hoverIdx===null?e.length-1:Math.max(0,this._hoverIdx-1)):t.key==="ArrowRight"&&(t.preventDefault(),this._hoverIdx=this._hoverIdx===null?0:Math.min(e.length-1,this._hoverIdx+1))}}_renderTargetSummary(t){let e=this._meta?.targets;if(!e)return"";let r=this._lbl("target_prefix","Target");if(this._metric==="vpd")return e.vpd_kpa?`${r}: ${qt(e.vpd_kpa,"vpd",t)}`:"";if(this._metric==="rh")return`${r}: ${qt(e.rh_pct,"rh",t)}`;let s=this._lbl("day_short","Day"),o=this._lbl("night_short","Night"),n=qt(e.day_temp_c,"temp",t),l=qt(e.night_temp_c,"temp",t);return n===l?`${r}: ${n}`:`${s} ${n} \xB7 ${o} ${l}`}_renderChart(t){let e=this._meta,r=this._effectiveSeries(),s=fr[this._metric];if(this._recorderUnavailable)return p`
+        <div class="cc-empty-box" data-state="recorder-unavailable">
+          <ha-icon icon="mdi:database-off-outline"></ha-icon>
+          <span>
+            ${this._lbl("recorder_unavailable","History unavailable \u2014 enable the Home Assistant Recorder integration to display climate charts.")}
+          </span>
+        </div>
+      `;if(this._loadingSeries&&r.length===0)return p`
+        <div class="cc-empty-box" data-state="loading">
+          <ha-icon icon="mdi:chart-line"></ha-icon>
+          <span>${this._lbl("loading","Loading climate history\u2026")}</span>
+        </div>
+      `;if(r.length===0)return p`
+        <div class="cc-empty-box" data-state="empty">
+          <ha-icon icon="mdi:chart-timeline-variant"></ha-icon>
+          <span>
+            ${this._lbl("no_history","No history data yet \u2014 waiting for Recorder samples.")}
+          </span>
+        </div>
+      `;let o=this._windowStartMs,n=Math.max(this._windowEndMs,r[r.length-1].t),l=Math.max(1,n-o),c=qi(this._metric,r,e.targets),h=Math.max(1e-4,c.max-c.min),d=w=>Math.max(0,Math.min(ft,(w-o)/l*ft)),u=w=>Math.max(0,Math.min(pt,pt-(w-c.min)/h*pt)),g=Ui(o,n,e),f=Bi(o,n,g),b=[],v=e.targets;if(v)if(this._metric==="temp")for(let w of f){let P=w.isDark?v.night_temp_c:v.day_temp_c,z=d(w.startMs),tt=d(w.endMs),R=u(P[1]),Z=u(P[0]);tt>z&&Z>R&&b.push({x:z,w:tt-z,yTop:R,h:Z-R,isNight:w.isDark})}else{let w=this._metric==="vpd"?v.vpd_kpa:v.rh_pct;if(w){let P=u(w[1]),z=u(w[0]);z>P&&b.push({x:0,w:ft,yTop:P,h:z-P,isNight:!1})}}let L=r.map((w,P)=>`${P===0?"M":"L"}${d(w.t).toFixed(1)},${u(w.v).toFixed(1)}`).join(" "),I=d(r[0].t).toFixed(1),T=r[r.length-1],x=d(T.t),k=u(T.v),A=x.toFixed(1),S=`${L} L${A},${pt} L${I},${pt} Z`,F=this._range==="7d"&&r.some(w=>w.min!==void 0&&w.max!==void 0),C="";if(F){let w=r.map((z,tt)=>`${tt===0?"M":"L"}${d(z.t).toFixed(1)},${u(z.max??z.v).toFixed(1)}`),P=[...r].reverse().map(z=>`L${d(z.t).toFixed(1)},${u(z.min??z.v).toFixed(1)}`);C=`${w.join(" ")} ${P.join(" ")} Z`}let O=this._metric==="rh"&&v?v.hard_max_rh_pct:null,G=O!==null&&O>=c.min&&O<=c.max?u(O):null,j=this._hoverIdx!==null&&this._hoverIdx>=0&&this._hoverIdx<r.length?r[this._hoverIdx]:null,W=j?d(j.t):0,et=j?u(j.v):0,y=j?Gi(j.t,g):!1,V=v?this._metric==="vpd"?v.vpd_kpa:this._metric==="rh"?v.rh_pct:y?v.night_temp_c:v.day_temp_c:null,X=W>ft*.55,Y=[],$=5;for(let w=0;w<$;w++){let P=o+l*w/($-1);Y.push(Qi(P,this._range,t))}let E=this._metric==="vpd"?1:0,D=`cc-area-${this._metric}`,N=this._metric==="temp"&&v&&(v.day_temp_c[0]!==v.night_temp_c[0]||v.day_temp_c[1]!==v.night_temp_c[1]);return p`
+      <div class="cc-chart-shell" style="--cc-accent:${s}">
+        <div class="cc-y-axis" aria-hidden="true">
+          ${c.ticks.map(w=>{let P=(c.max-w)/h*100;return p`
+              <span class="cc-y-tick" style="top:${P.toFixed(1)}%">
+                ${ht(w,t,E)}
+              </span>
+            `})}
+        </div>
+
+        <div
+          class="cc-plot-wrap"
+          tabindex="0"
+          role="img"
+          aria-label="${this._lbl(`tab_${this._metric}`,this._metric)} (${this._range})"
+          @pointermove=${w=>this._handlePointer(w,r)}
+          @pointerdown=${w=>this._handlePointer(w,r)}
+          @pointerleave=${()=>{this._hoverIdx=null}}
+          @pointercancel=${()=>{this._hoverIdx=null}}
+          @keydown=${w=>this._handlePlotKeydown(w,r)}
+        >
+          <svg
+            class="cc-plot-svg"
+            viewBox="0 0 ${ft} ${pt}"
+            preserveAspectRatio="none"
+          >
+            <defs>
+              <linearGradient id=${D} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color=${s} stop-opacity="0.24" />
+                <stop offset="100%" stop-color=${s} stop-opacity="0.01" />
+              </linearGradient>
+            </defs>
+
+            ${g.map(w=>{let P=d(w.startMs),z=d(w.endMs);return Q`
+                <rect
+                  class="cc-dark-band"
+                  x=${P.toFixed(1)}
+                  y="0"
+                  width=${Math.max(0,z-P).toFixed(1)}
+                  height=${pt}
+                  fill="rgba(99, 102, 241, 0.11)"
+                />
+              `})}
+
+            ${c.ticks.map(w=>{let P=u(w);return Q`
+                <line
+                  x1="0"
+                  y1=${P.toFixed(1)}
+                  x2=${ft}
+                  y2=${P.toFixed(1)}
+                  stroke="rgba(127, 127, 127, 0.22)"
+                  stroke-width="1"
+                  vector-effect="non-scaling-stroke"
+                />
+              `})}
+
+            ${b.map(w=>Q`
+                <rect
+                  class="cc-target-band ${w.isNight?"is-night":"is-day"}"
+                  x=${w.x.toFixed(1)}
+                  y=${w.yTop.toFixed(1)}
+                  width=${w.w.toFixed(1)}
+                  height=${w.h.toFixed(1)}
+                  fill="rgba(34, 197, 94, 0.17)"
+                />
+                <line
+                  x1=${w.x.toFixed(1)}
+                  y1=${w.yTop.toFixed(1)}
+                  x2=${(w.x+w.w).toFixed(1)}
+                  y2=${w.yTop.toFixed(1)}
+                  stroke="rgba(34, 197, 94, 0.55)"
+                  stroke-width="1"
+                  vector-effect="non-scaling-stroke"
+                />
+                <line
+                  x1=${w.x.toFixed(1)}
+                  y1=${(w.yTop+w.h).toFixed(1)}
+                  x2=${(w.x+w.w).toFixed(1)}
+                  y2=${(w.yTop+w.h).toFixed(1)}
+                  stroke="rgba(34, 197, 94, 0.55)"
+                  stroke-width="1"
+                  vector-effect="non-scaling-stroke"
+                />
+              `)}
+
+            ${G!==null?Q`
+                  <line
+                    class="cc-hard-max-line"
+                    x1="0"
+                    y1=${G.toFixed(1)}
+                    x2=${ft}
+                    y2=${G.toFixed(1)}
+                    stroke="rgba(239, 68, 68, 0.85)"
+                    stroke-width="1.5"
+                    stroke-dasharray="5 4"
+                    vector-effect="non-scaling-stroke"
+                  />
+                `:m}
+
+            ${C?Q`
+                  <path
+                    class="cc-minmax-area"
+                    d=${C}
+                    fill=${s}
+                    fill-opacity="0.18"
+                  />
+                `:m}
+
+            <path class="cc-area" d=${S} fill="url(#${D})" />
+            <path
+              class="cc-line"
+              d=${L}
+              fill="none"
+              stroke=${s}
+              stroke-width="2"
+              stroke-linejoin="round"
+              stroke-linecap="round"
+              vector-effect="non-scaling-stroke"
+            />
+
+            ${j?Q`
+                  <line
+                    class="cc-crosshair"
+                    x1=${W.toFixed(1)}
+                    y1="0"
+                    x2=${W.toFixed(1)}
+                    y2=${pt}
+                    stroke="var(--primary-text-color)"
+                    stroke-opacity="0.45"
+                    stroke-width="1"
+                    stroke-dasharray="3 3"
+                    vector-effect="non-scaling-stroke"
+                  />
+                `:m}
+          </svg>
+
+          ${j?p`
+                <span
+                  class="cc-dot-marker is-hover"
+                  style="left:${(W/ft*100).toFixed(2)}%;top:${(et/pt*100).toFixed(2)}%;"
+                  aria-hidden="true"
+                ></span>
+                <div
+                  class="cc-tooltip"
+                  style=${X?"left: 8px;":"right: 8px;"}
+                >
+                  <div class="cc-tt-time">
+                    <span>${Ji(j.t,this._range,t)}</span>
+                    <span>
+                      ${y?`\u263E ${this._lbl("tooltip_night","Night")}`:`\u2600 ${this._lbl("tooltip_day","Day")}`}
+                    </span>
+                  </div>
+                  <div class="cc-tt-val">
+                    ${re(j.v,this._metric,t)}
+                  </div>
+                  ${j.min!==void 0&&j.max!==void 0?p`
+                        <div class="cc-tt-meta">
+                          ${this._lbl("tooltip_min_max","Range")}:
+                          ${re(j.min,this._metric,t)} –
+                          ${re(j.max,this._metric,t)}
+                        </div>
+                      `:m}
+                  ${V?p`
+                        <div class="cc-tt-meta">
+                          ${this._lbl("tooltip_target","Target")}:
+                          ${qt(V,this._metric,t)}
+                        </div>
+                      `:m}
+                </div>
+              `:p`
+                <span
+                  class="cc-dot-marker is-live"
+                  style="left:${(x/ft*100).toFixed(2)}%;top:${(k/pt*100).toFixed(2)}%;"
+                  aria-hidden="true"
+                ></span>
+              `}
+        </div>
+
+        <div class="cc-x-axis" aria-hidden="true">
+          ${Y.map(w=>p`<span>${w}</span>`)}
+        </div>
+      </div>
+
+      <div class="cc-legend" style="--cc-accent:${s}">
+        ${b.length>0?p`
+              <span class="cc-leg-item">
+                <span class="cc-swatch is-band"></span>
+                <span>
+                  ${N?this._lbl("legend_day_night_band","Current target band (day / night)"):this._lbl("legend_target_band","Current target band")}
+                </span>
+              </span>
+            `:m}
+        ${g.length>0?p`
+              <span class="cc-leg-item">
+                <span class="cc-swatch is-dark"></span>
+                <span>${this._lbl("legend_dark_period","Dark period")}</span>
+              </span>
+            `:m}
+        ${G!==null?p`
+              <span class="cc-leg-item">
+                <span class="cc-swatch is-ceil"></span>
+                <span>
+                  ${v?.akf_cap_active?this._lbl("legend_akf_max_rh","Mold / AKF ceiling"):this._lbl("legend_hard_max_rh","Mold ceiling")}
+                </span>
+              </span>
+            `:m}
+        ${F?p`
+              <span class="cc-leg-item">
+                <span class="cc-swatch is-minmax"></span>
+                <span>${this._lbl("legend_min_max","Min\u2013Max range")}</span>
+              </span>
+            `:m}
+      </div>
+    `}render(){this._liveTick;let t=this._config.show_header!==!1,e=this._meta?.language||this._resolvedLang();if(!this._meta)return this._error?p`
+          <ha-card>
+            <div class="cc-error">${this._error}</div>
+          </ha-card>
+        `:p`
+        <ha-card>
+          <div class="cc-empty-box">
+            <ha-icon icon="mdi:chart-line"></ha-icon>
+            <span>${this._lbl("loading","Loading climate history\u2026")}</span>
+          </div>
+        </ha-card>
+      `;if(!this._meta.found)return p`
+        <ha-card>
+          <div class="cc-empty-box">
+            <ha-icon icon="mdi:information-outline"></ha-icon>
+            <span>${this._meta.empty_message||"No growbox found."}</span>
+          </div>
+        </ha-card>
+      `;let r=this._availableMetrics();if(r.length===0)return p`
+        <ha-card>
+          <div class="cc-empty-box">
+            <ha-icon icon="mdi:thermometer-off"></ha-icon>
+            <span>
+              ${this._lbl("no_sensors","No canopy climate sensors configured.")}
+            </span>
+          </div>
+        </ha-card>
+      `;let s=this._meta.photoperiod?.is_lights_on??!0,o=this._renderTargetSummary(e);return p`
+      <ha-card>
+        ${t?p`
+              <div class="cc-head">
+                <span class="cc-title">
+                  <ha-icon icon="mdi:chart-bell-curve-cumulative"></ha-icon>
+                  <span>${this._lbl("heading","Climate history")}</span>
+                </span>
+              </div>
+            `:m}
+
+        <div class="cc-tabs" role="tablist">
+          ${r.map(n=>{let l=this._liveValueFor(n),c=Zi(l,n,this._meta?.targets,s),h=this._metric===n,d=this._lbl(`tab_${n}`,n==="vpd"?"Leaf VPD":n==="temp"?"Temp":"RH");return p`
+              <button
+                type="button"
+                role="tab"
+                class="cc-tab ${h?"is-active":""}"
+                style="--cc-accent:${fr[n]}"
+                aria-selected=${h?"true":"false"}
+                data-metric=${n}
+                @click=${()=>this._selectMetric(n)}
+              >
+                <span class="cc-tab-top">
+                  <span
+                    class="cc-status-dot is-${c}"
+                    title=${this._lbl(`status_${c}`,"")}
+                  ></span>
+                  <span>${d}</span>
+                </span>
+                <span class="cc-tab-val">
+                  ${re(l,n,e)}
+                </span>
+              </button>
+            `})}
+        </div>
+
+        <div class="cc-toolbar">
+          <span class="cc-target-summary">${o}</span>
+          <div class="cc-ranges" role="group">
+            ${["6h","24h","7d"].map(n=>{let l=this._range===n;return p`
+                <button
+                  type="button"
+                  class="cc-range-btn ${l?"is-active":""}"
+                  aria-pressed=${l?"true":"false"}
+                  data-range=${n}
+                  @click=${()=>this._selectRange(n)}
+                >
+                  ${this._lbl(`range_${n}`,n)}
+                </button>
+              `})}
+          </div>
+        </div>
+
+        ${this._renderChart(e)}
+        ${this._error?p`<div class="cc-error">${this._error}</div>`:m}
+      </ha-card>
+    `}};q("kraut-control-climate-chart-card",Ae);rt({type:"kraut-control-climate-chart-card",name:"KrautControl Climate History",description:"Interactive Leaf VPD, Temperature, and Humidity trend chart with green target bands and dark-period shading.",preview:!1,documentationURL:"https://github.com/hahn-andreas/kraut-control/blob/main/docs/DASHBOARD.md"});var br=[{phase:"seedling",names:{en:"Seedling / Clone",de:"S\xE4mling / Steckling"},photoperiod_h:18,autoflower_h:18,day_temp_c:[24,25],night_temp_c:[21.5,22.5],target_rh_pct:[65,68],unclipped_rh_pct:[65,72],akf_rh_cap_active:!0,hard_max_rh_pct:68,leaf_vpd_kpa:[.4,.8],dli_mol_m2_d:[12,18],ppfd_18h:[185,278],ppfd_auto:[185,278],ppfd_12h:null,dew_point_spread_c:2.5,default_light_pct:35},{phase:"early_veg",names:{en:"Early Veg",de:"Fr\xFChe Vegi"},photoperiod_h:18,day_temp_c:[24.5,25.5],night_temp_c:[21,22],target_rh_pct:[60,65],hard_max_rh_pct:68,leaf_vpd_kpa:[.8,1],dli_mol_m2_d:[20,30],ppfd_18h:[309,463],ppfd_12h:null,dew_point_spread_c:2.5,default_light_pct:55},{phase:"late_veg",names:{en:"Late Veg",de:"Sp\xE4te Vegi"},photoperiod_h:18,day_temp_c:[24.5,25.5],night_temp_c:[20.5,21.5],target_rh_pct:[55,60],hard_max_rh_pct:65,leaf_vpd_kpa:[.9,1.2],dli_mol_m2_d:[30,40],ppfd_18h:[463,617],ppfd_12h:null,dew_point_spread_c:2.5,default_light_pct:75},{phase:"stretch",names:{en:"Stretch / Transition",de:"Stretch / \xDCbergang"},photoperiod_h:12,day_temp_c:[24,25],night_temp_c:[22,23],target_rh_pct:[52,58],hard_max_rh_pct:62,leaf_vpd_kpa:[1,1.3],dli_mol_m2_d:[35,45],ppfd_18h:[540,694],ppfd_12h:[810,1042],dew_point_spread_c:3,default_light_pct:85},{phase:"early_flower",names:{en:"Early / Mid Flower",de:"Fr\xFChe / Mittlere Bl\xFCte"},photoperiod_h:12,day_temp_c:[24,25],night_temp_c:[20,21],target_rh_pct:[48,52],hard_max_rh_pct:58,leaf_vpd_kpa:[1.2,1.4],dli_mol_m2_d:[40,50],ppfd_18h:[617,772],ppfd_12h:[926,1157],dew_point_spread_c:3,default_light_pct:100},{phase:"late_flower",names:{en:"Late Flower / Ripening",de:"Sp\xE4te Bl\xFCte / Reife"},photoperiod_h:12,day_temp_c:[22,24],night_temp_c:[18,20],target_rh_pct:[42,48],hard_max_rh_pct:52,leaf_vpd_kpa:[1.3,1.6],dli_mol_m2_d:[35,45],ppfd_18h:[540,694],ppfd_12h:[810,1042],dew_point_spread_c:3.5,default_light_pct:95},{phase:"drying",names:{en:"Drying (60/60)",de:"Trocknung (60/60)"},photoperiod_h:0,day_temp_c:[18,20],night_temp_c:[18,20],target_rh_pct:[55,60],hard_max_rh_pct:62,leaf_vpd_kpa:[.75,1.05],dli_mol_m2_d:null,ppfd_18h:null,ppfd_12h:null,dew_point_spread_c:3,default_light_pct:0},{phase:"curing",names:{en:"Curing / Standby",de:"Curing / Standby"},photoperiod_h:0,day_temp_c:[17,21],night_temp_c:[17,21],target_rh_pct:[58,62],hard_max_rh_pct:64,leaf_vpd_kpa:null,dli_mol_m2_d:null,ppfd_18h:null,ppfd_12h:null,dew_point_spread_c:3,default_light_pct:0}],vr=[{substrate:"standard_soil",names:{en:"Standard Soil",de:"Standard-Erde"},veg_vwc_pct:[38,62],flower_vwc_pct:[32,58],pulse_seconds:20,soak_minutes:5,lights_on_delay_min:30,lights_off_cutoff_min:120,i18n:{en:{ph_range:"6.0\u20136.8",ec_veg:"0.8\u20131.5",ec_flower:"1.2\u20132.0"},de:{ph_range:"6,0\u20136,8",ec_veg:"0,8\u20131,5",ec_flower:"1,2\u20132,0"}}},{substrate:"living_soil",names:{en:"Living Soil",de:"Living Soil"},veg_vwc_pct:[48,60],flower_vwc_pct:[45,56],pulse_seconds:15,soak_minutes:8,lights_on_delay_min:30,lights_off_cutoff_min:150,i18n:{en:{ph_range:"6.2\u20136.8",ec_veg:"Water / Organic",ec_flower:"Water / Organic"},de:{ph_range:"6,2\u20136,8",ec_veg:"Wasser / Organisch",ec_flower:"Wasser / Organisch"}}},{substrate:"coco_rockwool",names:{en:"Coco / Rockwool",de:"Coco / Steinwolle"},veg_vwc_pct:[50,68],flower_vwc_pct:[35,62],pulse_seconds:12,soak_minutes:4,lights_on_delay_min:90,lights_off_cutoff_min:180,i18n:{en:{ph_range:"5.6\u20136.2",ec_veg:"1.0\u20131.8",ec_flower:"1.6\u20132.4"},de:{ph_range:"5,6\u20136,2",ec_veg:"1,0\u20131,8",ec_flower:"1,6\u20132,4"}}}],xr={light_stress:"light_heat",foxtailing:"light_heat",ca_def:"nutrients_vpd",ph_fluct:"nutrients_vpd",fe_lock:"nutrients_vpd",mg_def:"nutrients_vpd",k_def:"nutrients_vpd",n_def:"nutrients_vpd",p_def:"nutrients_vpd",s_def:"nutrients_vpd",ec_burn:"nutrients_vpd",n_tox:"nutrients_vpd",botrytis:"mold",pm:"mold",damping_off:"mold",overwater:"roots",underwater:"roots",pythium:"roots",mites:"pests",broad_mites:"pests",thrips:"pests",aphids:"pests",whiteflies:"pests",gnats:"pests",wind_burn:"light_heat",hermie:"light_heat",hlvd:"roots"};function Xi(a,i,t=1600){if(!Number.isFinite(a)||!Number.isFinite(i)||a<=0||i<=0)return{width:0,height:0};let e=Math.max(1,Math.round(t)),r=Math.max(a,i);if(r<=e)return{width:Math.round(a),height:Math.round(i)};let s=e/r;return{width:Math.max(1,Math.round(a*s)),height:Math.max(1,Math.round(i*s))}}function ta(a){let i=[];for(let e=0;e<a.length;e+=32768)i.push(String.fromCharCode(...a.subarray(e,e+32768)));return btoa(i.join(""))}async function ea(a){if(typeof FileReader<"u")return await new Promise((e,r)=>{let s=new FileReader;s.onload=()=>{typeof s.result=="string"?e(s.result):r(new Error("Could not read image file."))},s.onerror=()=>r(new Error("Could not read image file.")),s.readAsDataURL(a)});let i=await a.arrayBuffer();return`data:${a.type||"image/jpeg"};base64,${ta(new Uint8Array(i))}`}function yr(a){let i=/^data:([^;]*);base64,(.*)$/i.exec(a);return i?{mimeType:(i[1]||"image/jpeg").toLowerCase(),base64:i[2]}:{mimeType:"image/jpeg",base64:""}}function ra(a){return new Promise((i,t)=>{let e=new Image;e.onload=()=>i(e),e.onerror=()=>t(new Error("Failed to decode image.")),e.src=a})}async function wr(a,i=1600,t=.84){if(!a||a.size<=0)throw new Error("Image file is empty.");if(a.type&&!a.type.toLowerCase().startsWith("image/"))throw new Error(`Unsupported file type (${a.type}).`);let e=await ea(a),r=yr(e);if(!r.base64)throw new Error("Image file could not be encoded.");if(typeof document<"u"&&typeof Image<"u")try{let s=await ra(e),o=s.naturalWidth||s.width,n=s.naturalHeight||s.height,l=Xi(o,n,i);if(l.width>0&&l.height>0){let c=document.createElement("canvas");c.width=l.width,c.height=l.height;let h=c.getContext?.("2d");if(h){h.drawImage(s,0,0,l.width,l.height);let d=c.toDataURL("image/jpeg",t),u=yr(d);if(u.base64&&u.mimeType==="image/jpeg")return{base64:u.base64,previewUrl:d,mimeType:"image/jpeg"}}}}catch{}if(a.size>2097152)throw new Error("Image exceeds the 2 MB upload limit.");return{base64:r.base64,previewUrl:e,mimeType:r.mimeType}}function ie(a){return .61094*Math.exp(17.625*a/(a+243.04))}function _(a,i=".",t=null){let e=Number(a);if(!Number.isFinite(e))return String(a??"");let r;if(t!==null)r=e.toFixed(t);else{let s=Math.round(e*10)/10;r=Number.isInteger(s)?String(s):s.toFixed(1)}return i&&i!=="."?r.replace(".",i):r}function Re(a,i){return ie(a)*(i/100)*2166.74/(a+273.15)}function ia(a,i,t){let r=Re(a,i)*(t+273.15)/2166.74,s=ie(t);return Math.min(100,Math.max(1,r/s*100))}function aa(a,i,t){if(a<=0||a<=i)return{tapL:t,roL:0,tapPct:100,roPct:0,noRoNeeded:!0};let e=Math.min(1,Math.max(0,i/a)),r=t*e,s=Math.max(0,t-r),o=Math.round(e*100);return{tapL:r,roL:s,tapPct:o,roPct:100-o,noRoNeeded:!1}}function Dt(a,i,t){let e=Math.min(100,Math.max(.1,i)),r=a+t,s=ie(a)*(e/100),o=Math.max(0,ie(r)-s),n=Math.log(e/100)+17.625*a/(243.04+a),l=243.04*n/(17.625-n),c=r-l;return{leafTempC:r,leafVpd:o,dewPointC:l,spreadC:c}}function J(a,i,t){return!Array.isArray(i)||i.length<2||!Number.isFinite(a)?"badge-soft":a>=i[0]&&a<=i[1]?"badge-ok":a>=i[0]-t&&a<=i[1]+t?"badge-warn":"badge-danger"}function $r(a,i,t,e,r,s,o){if(!o||!Array.isArray(i)||i.length<2||!Number.isFinite(a))return null;let n=`${_(i[0],s,e)}\u2013${_(i[1],s,e)} ${t}`.trim();return a<i[0]?{text:r.calc_tent_low.replace("{tent}",o).replace("{band}",n),cls:"badge-warn"}:a>i[1]?{text:r.calc_tent_high.replace("{tent}",o).replace("{band}",n),cls:"badge-warn"}:{text:r.calc_tent_in.replace("{tent}",o).replace("{band}",n),cls:"badge-ok"}}function sa(a,i){return a<12?{cls:"badge-info",text:i.dli_bands.low}:a<=18?{cls:"badge-info",text:i.dli_bands.seedling}:a<=40?{cls:"badge-ok",text:i.dli_bands.veg}:a<=50?{cls:"badge-ok",text:i.dli_bands.flower}:{cls:"badge-warn",text:i.dli_bands.high}}function oa(a,i){return a<.4?{cls:"badge-danger",text:i.vpd_bands.low}:a<=.8?{cls:"badge-info",text:i.vpd_bands.seedling}:a<=1.2?{cls:"badge-ok",text:i.vpd_bands.veg}:a<=1.6?{cls:"badge-ok",text:i.vpd_bands.flower}:{cls:"badge-warn",text:i.vpd_bands.high}}function na(a,i){return a>=3?{cls:"badge-ok",text:i.mold_safe}:a>=2?{cls:"badge-warn",text:i.mold_watch}:{cls:"badge-danger",text:i.mold_risk}}function la(a,i){return a>=75?{text:i.calc_night_risk,cls:"badge-danger"}:a>=62?{text:i.calc_night_watch,cls:"badge-warn"}:{text:i.calc_night_safe,cls:"badge-ok"}}function ca(a,i){return a>=1?{text:i.calc_intake_dry,cls:"badge-ok"}:a>.2?{text:i.calc_intake_marginal,cls:"badge-warn"}:{text:i.calc_intake_wet,cls:"badge-danger"}}function kr(a,i,t){let e=i.ui,r=i.decimal_sep||".",s=i.number_locale||"en-US",o=a.dliMode==="dli_to_ppfd",n=o?a.targetDli:a.ppfd*a.hours*3600/1e6,l=o?Math.round(a.targetDli*1e6/(a.hours*3600)):a.ppfd,c=Math.round(l/.0185),h=Dt(a.airTemp,a.rh,a.leafOffset),d=ia(a.airTemp,a.rh,a.nightTemp),u=Re(a.airTemp,a.rh),g=Re(a.roomTemp,a.roomRh),f=u-g,b=aa(a.tapEc,a.baseEc,a.mixLiters),v=b.noRoNeeded?e.calc_ro_none:e.calc_ro_ratio.replace("{tap}",String(b.tapPct)).replace("{ro}",String(b.roPct)).replace("{ec}",_(a.baseEc,r,2));return{sep:r,numLocale:s,isRev:o,dli:n,effPpfd:l,luxEst:c,luxStr:c.toLocaleString(s),dliState:sa(n,e),dliTentBadge:$r(n,t?.targets?.dli,"mol/m\xB2/d",0,e,r,t?.name),metrics:h,vpdState:oa(h.leafVpd,e),moldState:na(h.spreadC,e),vpdTentBadge:$r(h.leafVpd,t?.targets?.vpd_kpa,"kPa",2,e,r,t?.name),nightRh:d,tentAh:u,roomAh:g,deltaAh:f,nightState:la(d,e),intakeState:ca(f,e),ppm500:Math.round(a.ecVal*500),ppm640:Math.round(a.ecVal*640),ppm700:Math.round(a.ecVal*700),mix:b,mixNote:v}}function M(a){return String(a??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")}function nt(a,i){if(!i||!a?.states)return null;let t=a.states[i];if(!t||t.state==="unavailable"||t.state==="unknown")return null;let e=Number(t.state);return Number.isFinite(e)?e:null}function Sr(a,i){if(!i||!a?.states)return null;let t=a.states[i];return!t||t.state==="unavailable"||t.state==="unknown"?null:t.state==="on"}function Cr(a,i){if(!a)return null;let t=a.entities||{},e=a.snapshot||{},r=nt(i,t.temp)??(Number.isFinite(e.air_temp_c)?Number(e.air_temp_c):null),s=nt(i,t.rh)??(Number.isFinite(e.rh_pct)?Number(e.rh_pct):null),o=nt(i,t.vpd),n=nt(i,t.dp_spread),l=Sr(i,t.condensation_risk),c=nt(i,t.dli),h=nt(i,t.ppfd)??(Number.isFinite(e.ppfd)?Number(e.ppfd):null),d=Sr(i,t.drying_eq),u=nt(i,t.room_temp)??(Number.isFinite(e.room_temp_c)?Number(e.room_temp_c):null),g=nt(i,t.room_rh)??(Number.isFinite(e.room_rh_pct)?Number(e.room_rh_pct):null),b=(t.status&&i?.states?i.states[t.status]:void 0)?.attributes?.is_lights_on,v=typeof b=="boolean"?b:typeof a.is_lights_on=="boolean"?a.is_lights_on:!0,L=v?Number.isFinite(a.day_leaf_offset_c)?Number(a.day_leaf_offset_c):-1.5:Number.isFinite(a.night_leaf_offset_c)?Number(a.night_leaf_offset_c):0,I=Number.isFinite(e.leaf_offset_c)?Number(e.leaf_offset_c):L,T=n!==null?n:r!==null&&s!==null&&s>0?Dt(r,s,I).spreadC:null,x=(Array.isArray(t.zones)?t.zones:[]).map(A=>({name:A.name,substrate:A.substrate,vwc:nt(i,A.vwc),ec:nt(i,A.ec),ph:nt(i,A.ph),waterTemp:nt(i,A.water_temp)})),k=(Array.isArray(t.jars)?t.jars:[]).map(A=>({name:A.name,rh:nt(i,A.rh),burpThreshold:A.burp_threshold??64}));return{temp:r,rh:s,vpd:o,dpSpread:T,condRisk:l,dli:c,ppfd:h,dryingEq:d,roomTemp:u,roomRh:g,isLightsOn:v,leafOffset:I,hoursOn:a.targets?.hours_on??e.hours_on??null,zones:x,jars:k,tentName:a.name}}function da(a){return p`
     <div class="live-chip">
       <div class="live-chip-head">
         <span>${a.label}</span>
         <span class="badge ${a.cls}">${a.valStr}</span>
       </div>
-      ${a.targetStr?p`<div class="hint">${a.targetStr}</div>`:f}
+      ${a.targetStr?p`<div class="hint">${a.targetStr}</div>`:m}
     </div>
-  `}function _r(a,i){return!Array.isArray(i)||i.length<2||!Number.isFinite(a)?"badge-soft":a>i[1]+5?"badge-danger":a>i[1]?"badge-warn":a>=i[0]?"badge-ok":"badge-soft"}function br(a,i,t,e){if(!a||!i)return f;let r=a.targets||{},s=[];if(i.dpSpread!==null){let o=r.dp_spread_c??2.5,l=i.dpSpread>=o?"badge-ok":i.dpSpread>=o-.8?"badge-warn":"badge-danger";s.push({label:t.calc_dp_spread,valStr:`${m(i.dpSpread,e,1)} \xB0C`,cls:l,title:`${t.live_target_prefix}: \u2265 ${m(o,e,1)} \xB0C`})}for(let o of i.zones){if(o.vwc!==null&&s.push({label:`${o.name} \xB7 VWC`,valStr:`${m(o.vwc,e,1)}%`,cls:"badge-soft",title:""}),o.ph!==null){let l=o.substrate==="coco_rockwool"?[5.6,6.2]:[6,6.8];s.push({label:`${o.name} \xB7 pH`,valStr:m(o.ph,e,2),cls:V(o.ph,l,.3),title:`${t.live_target_prefix}: ${m(l[0],e,1)}\u2013${m(l[1],e,1)}`})}o.ec!==null&&s.push({label:`${o.name} \xB7 EC`,valStr:`${m(o.ec,e,2)} mS/cm`,cls:"badge-soft",title:""}),o.waterTemp!==null&&s.push({label:`${o.name} \xB7 H\u2082O`,valStr:`${m(o.waterTemp,e,1)} \xB0C`,cls:V(o.waterTemp,[18,22],2),title:`${t.live_target_prefix}: 18\u201322 \xB0C`})}a.phase==="drying"&&i.dryingEq!==null&&s.push({label:"60/60",valStr:i.dryingEq?t.live_eq_ready:t.live_eq_pending,cls:i.dryingEq?"badge-ok":"badge-soft",title:""});for(let o of i.jars)if(o.rh!==null){let l=o.rh>=o.burpThreshold?"badge-danger":V(o.rh,[58,62],2),n=o.rh>=o.burpThreshold?t.live_burp_due:t.live_jar_ok;s.push({label:o.name,valStr:`${m(o.rh,e,1)}%`,cls:l,title:n})}return s.length?p`
+  `}function Mr(a,i){return!Array.isArray(i)||i.length<2||!Number.isFinite(a)?"badge-soft":a>i[1]+5?"badge-danger":a>i[1]?"badge-warn":a>=i[0]?"badge-ok":"badge-soft"}function Lr(a,i,t,e){if(!a||!i)return m;let r=a.targets||{},s=[];if(i.dpSpread!==null){let o=r.dp_spread_c??2.5,n=i.dpSpread>=o?"badge-ok":i.dpSpread>=o-.8?"badge-warn":"badge-danger";s.push({label:t.calc_dp_spread,valStr:`${_(i.dpSpread,e,1)} \xB0C`,cls:n,title:`${t.live_target_prefix}: \u2265 ${_(o,e,1)} \xB0C`})}for(let o of i.zones){if(o.vwc!==null&&s.push({label:`${o.name} \xB7 VWC`,valStr:`${_(o.vwc,e,1)}%`,cls:"badge-soft",title:""}),o.ph!==null){let n=o.substrate==="coco_rockwool"?[5.6,6.2]:[6,6.8];s.push({label:`${o.name} \xB7 pH`,valStr:_(o.ph,e,2),cls:J(o.ph,n,.3),title:`${t.live_target_prefix}: ${_(n[0],e,1)}\u2013${_(n[1],e,1)}`})}o.ec!==null&&s.push({label:`${o.name} \xB7 EC`,valStr:`${_(o.ec,e,2)} mS/cm`,cls:"badge-soft",title:""}),o.waterTemp!==null&&s.push({label:`${o.name} \xB7 H\u2082O`,valStr:`${_(o.waterTemp,e,1)} \xB0C`,cls:J(o.waterTemp,[18,22],2),title:`${t.live_target_prefix}: 18\u201322 \xB0C`})}a.phase==="drying"&&i.dryingEq!==null&&s.push({label:"60/60",valStr:i.dryingEq?t.live_eq_ready:t.live_eq_pending,cls:i.dryingEq?"badge-ok":"badge-soft",title:""});for(let o of i.jars)if(o.rh!==null){let n=o.rh>=o.burpThreshold?"badge-danger":J(o.rh,[58,62],2),l=o.rh>=o.burpThreshold?t.live_burp_due:t.live_jar_ok;s.push({label:o.name,valStr:`${_(o.rh,e,1)}%`,cls:n,title:l})}return s.length?p`
     <div class="targets-extra-live" data-live-slot="targets-extra">
       <span class="targets-extra-tent">${a.name}:</span>
       ${s.map(o=>p`
@@ -915,14 +1538,14 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
           </span>
         `)}
     </div>
-  `:f}function vr(a,i,t,e,r){if(!a||!i)return f;let s=dr[t]||"light_heat",o=a.targets||{},l=i.isLightsOn===!1&&o.night_temp_c?o.night_temp_c:o.day_temp_c,n=[];if(s==="light_heat")i.temp!==null&&n.push({label:e.calc_air_temp.replace(" (\xB0C)",""),valStr:`${m(i.temp,r,1)} \xB0C`,targetStr:"",cls:V(i.temp,l,1.5)}),i.vpd!==null&&n.push({label:e.col_vpd,valStr:`${m(i.vpd,r,2)} kPa`,targetStr:"",cls:V(i.vpd,o.vpd_kpa,.2)}),i.ppfd!==null?n.push({label:e.col_ppfd,valStr:`${Math.round(i.ppfd)} \xB5mol`,targetStr:"",cls:V(i.ppfd,o.ppfd,100)}):i.dli!==null&&n.push({label:e.col_dli,valStr:`${m(i.dli,r,1)} mol/m\xB2/d`,targetStr:"",cls:V(i.dli,o.dli,5)});else if(s==="nutrients_vpd"){i.vpd!==null&&n.push({label:e.col_vpd,valStr:`${m(i.vpd,r,2)} kPa`,targetStr:"",cls:V(i.vpd,o.vpd_kpa,.2)});for(let c of i.zones){if(c.ph!==null){let u=c.substrate==="coco_rockwool"?[5.6,6.2]:[6,6.8];n.push({label:`${c.name} \xB7 pH`,valStr:m(c.ph,r,2),targetStr:"",cls:V(c.ph,u,.3)})}c.ec!==null&&n.push({label:`${c.name} \xB7 EC`,valStr:`${m(c.ec,r,2)} mS/cm`,targetStr:"",cls:"badge-soft"})}}else if(s==="mold"){if(i.rh!==null){let c=Number.isFinite(o.max_rh_pct)&&i.rh>Number(o.max_rh_pct)?"badge-danger":V(i.rh,o.rh_pct,5);n.push({label:e.col_rh,valStr:`${m(i.rh,r,0)}%`,targetStr:"",cls:c})}if(i.dpSpread!==null){let c=o.dp_spread_c??2.5;n.push({label:e.calc_dp_spread,valStr:`${m(i.dpSpread,r,1)} \xB0C`,targetStr:"",cls:i.dpSpread>=c?"badge-ok":"badge-danger"})}i.condRisk!==null&&n.push({label:"Dew / Mold",valStr:i.condRisk?e.condensation_on:e.condensation_off,targetStr:"",cls:i.condRisk?"badge-danger":"badge-ok"})}else if(s==="roots"){for(let c of i.zones)c.vwc!==null&&n.push({label:`${c.name} \xB7 VWC`,valStr:`${m(c.vwc,r,1)}%`,targetStr:"",cls:"badge-soft"}),c.waterTemp!==null&&n.push({label:`${c.name} \xB7 H\u2082O`,valStr:`${m(c.waterTemp,r,1)} \xB0C`,targetStr:"",cls:V(c.waterTemp,[18,22],2)});!n.length&&i.temp!==null&&n.push({label:e.calc_air_temp.replace(" (\xB0C)",""),valStr:`${m(i.temp,r,1)} \xB0C`,targetStr:"",cls:V(i.temp,l,1.5)})}else s==="pests"&&(i.temp!==null&&n.push({label:e.calc_air_temp.replace(" (\xB0C)",""),valStr:`${m(i.temp,r,1)} \xB0C`,targetStr:"",cls:V(i.temp,l,1.5)}),i.rh!==null&&n.push({label:e.col_rh,valStr:`${m(i.rh,r,0)}%`,targetStr:"",cls:V(i.rh,o.rh_pct,5)}));return n.length?p`
+  `:m}function Tr(a,i,t,e,r){if(!a||!i)return m;let s=xr[t]||"light_heat",o=a.targets||{},n=i.isLightsOn===!1&&o.night_temp_c?o.night_temp_c:o.day_temp_c,l=[];if(s==="light_heat")i.temp!==null&&l.push({label:e.calc_air_temp.replace(" (\xB0C)",""),valStr:`${_(i.temp,r,1)} \xB0C`,targetStr:"",cls:J(i.temp,n,1.5)}),i.vpd!==null&&l.push({label:e.col_vpd,valStr:`${_(i.vpd,r,2)} kPa`,targetStr:"",cls:J(i.vpd,o.vpd_kpa,.2)}),i.ppfd!==null?l.push({label:e.col_ppfd,valStr:`${Math.round(i.ppfd)} \xB5mol`,targetStr:"",cls:J(i.ppfd,o.ppfd,100)}):i.dli!==null&&l.push({label:e.col_dli,valStr:`${_(i.dli,r,1)} mol/m\xB2/d`,targetStr:"",cls:J(i.dli,o.dli,5)});else if(s==="nutrients_vpd"){i.vpd!==null&&l.push({label:e.col_vpd,valStr:`${_(i.vpd,r,2)} kPa`,targetStr:"",cls:J(i.vpd,o.vpd_kpa,.2)});for(let c of i.zones){if(c.ph!==null){let h=c.substrate==="coco_rockwool"?[5.6,6.2]:[6,6.8];l.push({label:`${c.name} \xB7 pH`,valStr:_(c.ph,r,2),targetStr:"",cls:J(c.ph,h,.3)})}c.ec!==null&&l.push({label:`${c.name} \xB7 EC`,valStr:`${_(c.ec,r,2)} mS/cm`,targetStr:"",cls:"badge-soft"})}}else if(s==="mold"){if(i.rh!==null){let c=Number.isFinite(o.max_rh_pct)&&i.rh>Number(o.max_rh_pct)?"badge-danger":J(i.rh,o.rh_pct,5);l.push({label:e.col_rh,valStr:`${_(i.rh,r,0)}%`,targetStr:"",cls:c})}if(i.dpSpread!==null){let c=o.dp_spread_c??2.5;l.push({label:e.calc_dp_spread,valStr:`${_(i.dpSpread,r,1)} \xB0C`,targetStr:"",cls:i.dpSpread>=c?"badge-ok":"badge-danger"})}i.condRisk!==null&&l.push({label:"Dew / Mold",valStr:i.condRisk?e.condensation_on:e.condensation_off,targetStr:"",cls:i.condRisk?"badge-danger":"badge-ok"})}else if(s==="roots"){for(let c of i.zones)c.vwc!==null&&l.push({label:`${c.name} \xB7 VWC`,valStr:`${_(c.vwc,r,1)}%`,targetStr:"",cls:"badge-soft"}),c.waterTemp!==null&&l.push({label:`${c.name} \xB7 H\u2082O`,valStr:`${_(c.waterTemp,r,1)} \xB0C`,targetStr:"",cls:J(c.waterTemp,[18,22],2)});!l.length&&i.temp!==null&&l.push({label:e.calc_air_temp.replace(" (\xB0C)",""),valStr:`${_(i.temp,r,1)} \xB0C`,targetStr:"",cls:J(i.temp,n,1.5)})}else s==="pests"&&(i.temp!==null&&l.push({label:e.calc_air_temp.replace(" (\xB0C)",""),valStr:`${_(i.temp,r,1)} \xB0C`,targetStr:"",cls:J(i.temp,n,1.5)}),i.rh!==null&&l.push({label:e.col_rh,valStr:`${_(i.rh,r,0)}%`,targetStr:"",cls:J(i.rh,o.rh_pct,5)}));return l.length?p`
     <div class="live-diag-box">
       <div class="hint" style="font-weight: 600; margin-bottom: 6px;">
         ⚡ ${e.live_diag_title.replace("{tent}",a.name)}
       </div>
-      <div class="live-grid">${n.map(Ni)}</div>
+      <div class="live-grid">${l.map(da)}</div>
     </div>
-  `:f}var xr=D`
+  `:m}var Ar=K`
   :host {
     display: block;
   }
@@ -2007,39 +2630,39 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
     border-top: 2px dashed var(--swatch);
     border-radius: 0;
   }
-`;var yr={ATTRIBUTE:1,CHILD:2,PROPERTY:3,BOOLEAN_ATTRIBUTE:4,EVENT:5,ELEMENT:6},Jt=a=>(...i)=>({_$litDirective$:a,values:i}),Yt=class{constructor(i){}get _$AU(){return this._$AM._$AU}_$AT(i,t,e){this._$Ct=i,this._$AM=t,this._$Ci=e}_$AS(i,t){return this.update(i,t)}update(i,t){return this.render(...t)}};var $t=class extends Yt{constructor(i){if(super(i),this.it=f,i.type!==yr.CHILD)throw Error(this.constructor.directiveName+"() can only be used in child bindings")}render(i){if(i===f||i==null)return this._t=void 0,this.it=i;if(i===ht)return i;if(typeof i!="string")throw Error(this.constructor.directiveName+"() called with a non-string value");if(i===this.it)return this._t;this.it=i;let t=[i];return t.raw=t,this._t={_$litType$:this.constructor.resultType,strings:t,values:[]}}};$t.directiveName="unsafeHTML",$t.resultType=1;var gt=Jt($t);var Hi=/^https?:\/\/[^\s<>"']+$/i;function kt(a){let i=S(a),t=[],e=o=>{let l=t.length;return t.push(o),`\0TOK${l}\0`},s=i.replace(/`([^`\n]+)`/g,(o,l)=>e(`<code>${l}</code>`)).replace(/\[([^\]]+)\]\(([^)\s]+)\)/g,(o,l,n)=>{let c=n.replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">");if(!Hi.test(c))return l;let u=S(c),d=l.replace(/\*\*([^*\n]+)\*\*/g,"<strong>$1</strong>").replace(/__([^_\n]+)__/g,"<strong>$1</strong>").replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g,"$1<em>$2</em>");return e(`<a href="${u}" target="_blank" rel="noopener noreferrer">${d}</a>`)});s=s.replace(/\*\*([^*\n]+)\*\*/g,"<strong>$1</strong>"),s=s.replace(/__([^_\n]+)__/g,"<strong>$1</strong>"),s=s.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g,"$1<em>$2</em>");for(let o=0;o<2;o+=1)s=s.replace(/\u0000TOK(\d+)\u0000/g,(l,n)=>{let c=Number(n);return t[c]??""});return s}function ke(a){return a.trim().replace(/^\|/,"").replace(/\|$/,"").split("|").map(t=>t.trim())}function wr(a){let i=ke(a);return i.length>=2&&i.every(t=>/^:?-{3,}:?$/.test(t))}function $r(a){let i=String(a||"").replace(/\r\n?/g,`
+`;var Rr={ATTRIBUTE:1,CHILD:2,PROPERTY:3,BOOLEAN_ATTRIBUTE:4,EVENT:5,ELEMENT:6},se=a=>(...i)=>({_$litDirective$:a,values:i}),ae=class{constructor(i){}get _$AU(){return this._$AM._$AU}_$AT(i,t,e){this._$Ct=i,this._$AM=t,this._$Ci=e}_$AS(i,t){return this.update(i,t)}update(i,t){return this.render(...t)}};var Ct=class extends ae{constructor(i){if(super(i),this.it=m,i.type!==Rr.CHILD)throw Error(this.constructor.directiveName+"() can only be used in child bindings")}render(i){if(i===m||i==null)return this._t=void 0,this.it=i;if(i===mt)return i;if(typeof i!="string")throw Error(this.constructor.directiveName+"() called with a non-string value");if(i===this.it)return this._t;this.it=i;let t=[i];return t.raw=t,this._t={_$litType$:this.constructor.resultType,strings:t,values:[]}}};Ct.directiveName="unsafeHTML",Ct.resultType=1;var _t=se(Ct);var pa=/^https?:\/\/[^\s<>"']+$/i;function Mt(a){let i=M(a),t=[],e=o=>{let n=t.length;return t.push(o),`\0TOK${n}\0`},s=i.replace(/`([^`\n]+)`/g,(o,n)=>e(`<code>${n}</code>`)).replace(/\[([^\]]+)\]\(([^)\s]+)\)/g,(o,n,l)=>{let c=l.replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">");if(!pa.test(c))return n;let h=M(c),d=n.replace(/\*\*([^*\n]+)\*\*/g,"<strong>$1</strong>").replace(/__([^_\n]+)__/g,"<strong>$1</strong>").replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g,"$1<em>$2</em>");return e(`<a href="${h}" target="_blank" rel="noopener noreferrer">${d}</a>`)});s=s.replace(/\*\*([^*\n]+)\*\*/g,"<strong>$1</strong>"),s=s.replace(/__([^_\n]+)__/g,"<strong>$1</strong>"),s=s.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g,"$1<em>$2</em>");for(let o=0;o<2;o+=1)s=s.replace(/\u0000TOK(\d+)\u0000/g,(n,l)=>{let c=Number(l);return t[c]??""});return s}function Ee(a){return a.trim().replace(/^\|/,"").replace(/\|$/,"").split("|").map(t=>t.trim())}function Er(a){let i=Ee(a);return i.length>=2&&i.every(t=>/^:?-{3,}:?$/.test(t))}function Pr(a){let i=String(a||"").replace(/\r\n?/g,`
 `).trim();if(!i)return"";let t=i.split(`
-`),e=[],r=0;for(;r<t.length;){let s=t[r],o=s.trim();if(!o){r+=1;continue}if(/^```/.test(o)){let c=[];for(r+=1;r<t.length&&!/^```/.test(t[r].trim());)c.push(t[r]),r+=1;r<t.length&&(r+=1),e.push(`<pre class="ai-md-code"><code>${S(c.join(`
-`))}</code></pre>`);continue}if(/^([-*_])\1{2,}$/.test(o)){e.push("<hr>"),r+=1;continue}let l=/^(#{1,6})\s+(.+?)\s*#*$/.exec(o);if(l){let u=l[1].length<=2?"h3":"h4";e.push(`<${u}>${kt(l[2])}</${u}>`),r+=1;continue}if(o.includes("|")&&r+1<t.length&&wr(t[r+1])){let c=ke(s);r+=2;let u=[];for(;r<t.length&&t[r].trim()!==""&&t[r].includes("|");)u.push(ke(t[r])),r+=1;let d=`<thead><tr>${c.map(g=>`<th>${kt(g)}</th>`).join("")}</tr></thead>`,h=u.length?`<tbody>${u.map(g=>`<tr>${c.map((_,v)=>`<td>${kt(g[v]??"")}</td>`).join("")}</tr>`).join("")}</tbody>`:"";e.push(`<div class="ai-md-table-wrap"><table>${d}${h}</table></div>`);continue}if(/^>\s?/.test(o)){let c=[];for(;r<t.length&&/^>\s?/.test(t[r].trim());)c.push(t[r].trim().replace(/^>\s?/,"")),r+=1;e.push(`<blockquote>${c.map(u=>kt(u)).join("<br>")}</blockquote>`);continue}if(/^[-*•]\s+/.test(o)){let c=[];for(;r<t.length&&/^[-*•]\s+/.test(t[r].trim());)c.push(`<li>${kt(t[r].trim().replace(/^[-*•]\s+/,""))}</li>`),r+=1;e.push(`<ul>${c.join("")}</ul>`);continue}if(/^\d+[.)]\s+/.test(o)){let c=[];for(;r<t.length&&/^\d+[.)]\s+/.test(t[r].trim());)c.push(`<li>${kt(t[r].trim().replace(/^\d+[.)]\s+/,""))}</li>`),r+=1;e.push(`<ol>${c.join("")}</ol>`);continue}let n=[];for(;r<t.length&&t[r].trim()!==""&&!/^(#{1,6}\s+|```|>\s?|[-*•]\s+|\d+[.)]\s+|([-*_])\2{2,}$)/.test(t[r].trim())&&!(t[r].includes("|")&&r+1<t.length&&wr(t[r+1]));)n.push(kt(t[r].trim())),r+=1;n.length&&e.push(`<p>${n.join("<br>")}</p>`)}return e.join(`
-`)}var Oi=["live_climate","statistics","hardware"];function Ki(a){return Array.isArray(a.ai_sections)&&a.ai_sections.length>0?a.ai_sections:[...Oi]}function Ui(a,i){if(i.selectedSections===null)return[...a];let t=new Set(i.selectedSections);return a.filter(e=>t.has(e))}function Se(a,i){let t=i.ai_prompts?.symptom_text;return t?t.replace("{cause}",a.cause).replace("{symptom}",a.label):`${a.cause} (${a.label})`}function Bi(a,i,t,e,r){let s=r.ai_prompts;if(!s)return[];let o=[];return s.overall_label&&s.overall_text&&o.push({id:"overall",label:s.overall_label,text:s.overall_text}),s.climate_label&&s.climate_text&&o.push({id:"climate",label:s.climate_label,text:s.climate_text}),(t.includes("camera")||i.photos.length>0)&&s.leaf_photo_label&&s.leaf_photo_text&&o.push({id:"leaf_photo",label:s.leaf_photo_label,text:s.leaf_photo_text}),a.phase==="drying"||a.phase==="curing"?s.drying_label&&s.drying_text&&o.push({id:"drying",label:s.drying_label,text:s.drying_text}):s.phase_label&&s.phase_text&&o.push({id:"phase",label:s.phase_label,text:s.phase_text}),t.includes("energy")&&s.energy_label&&s.energy_text&&o.push({id:"energy",label:s.energy_label,text:s.energy_text}),e&&s.symptom_label&&s.symptom_text&&e.cause&&o.push({id:`symptom_${e.id}`,label:s.symptom_label.replace("{cause}",e.cause),text:Se(e,r)}),o}function kr({loc:a,activeCtx:i,aiState:t,activeSymptom:e,callbacks:r}){let s=a.ui;if(!i||!i.ai_task_entity||!i.entities?.status||!t){let g=i?.name||"Growbox",_=(s.ai_setup_hint||"Configure an AI Task entity in KrautControl options to enable the read-only AI Grow Check for {tent}.").replace("{tent}",g);return p`
+`),e=[],r=0;for(;r<t.length;){let s=t[r],o=s.trim();if(!o){r+=1;continue}if(/^```/.test(o)){let c=[];for(r+=1;r<t.length&&!/^```/.test(t[r].trim());)c.push(t[r]),r+=1;r<t.length&&(r+=1),e.push(`<pre class="ai-md-code"><code>${M(c.join(`
+`))}</code></pre>`);continue}if(/^([-*_])\1{2,}$/.test(o)){e.push("<hr>"),r+=1;continue}let n=/^(#{1,6})\s+(.+?)\s*#*$/.exec(o);if(n){let h=n[1].length<=2?"h3":"h4";e.push(`<${h}>${Mt(n[2])}</${h}>`),r+=1;continue}if(o.includes("|")&&r+1<t.length&&Er(t[r+1])){let c=Ee(s);r+=2;let h=[];for(;r<t.length&&t[r].trim()!==""&&t[r].includes("|");)h.push(Ee(t[r])),r+=1;let d=`<thead><tr>${c.map(g=>`<th>${Mt(g)}</th>`).join("")}</tr></thead>`,u=h.length?`<tbody>${h.map(g=>`<tr>${c.map((f,b)=>`<td>${Mt(g[b]??"")}</td>`).join("")}</tr>`).join("")}</tbody>`:"";e.push(`<div class="ai-md-table-wrap"><table>${d}${u}</table></div>`);continue}if(/^>\s?/.test(o)){let c=[];for(;r<t.length&&/^>\s?/.test(t[r].trim());)c.push(t[r].trim().replace(/^>\s?/,"")),r+=1;e.push(`<blockquote>${c.map(h=>Mt(h)).join("<br>")}</blockquote>`);continue}if(/^[-*•]\s+/.test(o)){let c=[];for(;r<t.length&&/^[-*•]\s+/.test(t[r].trim());)c.push(`<li>${Mt(t[r].trim().replace(/^[-*•]\s+/,""))}</li>`),r+=1;e.push(`<ul>${c.join("")}</ul>`);continue}if(/^\d+[.)]\s+/.test(o)){let c=[];for(;r<t.length&&/^\d+[.)]\s+/.test(t[r].trim());)c.push(`<li>${Mt(t[r].trim().replace(/^\d+[.)]\s+/,""))}</li>`),r+=1;e.push(`<ol>${c.join("")}</ol>`);continue}let l=[];for(;r<t.length&&t[r].trim()!==""&&!/^(#{1,6}\s+|```|>\s?|[-*•]\s+|\d+[.)]\s+|([-*_])\2{2,}$)/.test(t[r].trim())&&!(t[r].includes("|")&&r+1<t.length&&Er(t[r+1]));)l.push(Mt(t[r].trim())),r+=1;l.length&&e.push(`<p>${l.join("<br>")}</p>`)}return e.join(`
+`)}var ha=["live_climate","statistics","hardware"];function ua(a){return Array.isArray(a.ai_sections)&&a.ai_sections.length>0?a.ai_sections:[...ha]}function ga(a,i){if(i.selectedSections===null)return[...a];let t=new Set(i.selectedSections);return a.filter(e=>t.has(e))}function Pe(a,i){let t=i.ai_prompts?.symptom_text;return t?t.replace("{cause}",a.cause).replace("{symptom}",a.label):`${a.cause} (${a.label})`}function ma(a,i,t,e,r){let s=r.ai_prompts;if(!s)return[];let o=[];return s.overall_label&&s.overall_text&&o.push({id:"overall",label:s.overall_label,text:s.overall_text}),s.climate_label&&s.climate_text&&o.push({id:"climate",label:s.climate_label,text:s.climate_text}),(t.includes("camera")||i.photos.length>0)&&s.leaf_photo_label&&s.leaf_photo_text&&o.push({id:"leaf_photo",label:s.leaf_photo_label,text:s.leaf_photo_text}),a.phase==="drying"||a.phase==="curing"?s.drying_label&&s.drying_text&&o.push({id:"drying",label:s.drying_label,text:s.drying_text}):s.phase_label&&s.phase_text&&o.push({id:"phase",label:s.phase_label,text:s.phase_text}),t.includes("energy")&&s.energy_label&&s.energy_text&&o.push({id:"energy",label:s.energy_label,text:s.energy_text}),e&&s.symptom_label&&s.symptom_text&&e.cause&&o.push({id:`symptom_${e.id}`,label:s.symptom_label.replace("{cause}",e.cause),text:Pe(e,r)}),o}function Ir({loc:a,activeCtx:i,aiState:t,activeSymptom:e,callbacks:r}){let s=a.ui;if(!i||!i.ai_task_entity||!i.entities?.status||!t){let g=i?.name||"Growbox",f=(s.ai_setup_hint||"Configure an AI Task entity in KrautControl options to enable the read-only AI Grow Check for {tent}.").replace("{tent}",g);return p`
       <div class="section-block">
         <div class="panel-card ai-panel">
           <div class="ai-panel-head">
             <div class="panel-title" style="margin-bottom: 0;">✨ ${s.ai_title}</div>
             <span class="badge badge-soft">${s.ai_readonly_badge||"Read-Only"}</span>
           </div>
-          <p class="result-text">${_}</p>
+          <p class="result-text">${f}</p>
         </div>
       </div>
-    `}let o=Ki(i),l=Ui(o,t),n=new Set(l),c=Bi(i,t,o,e,s),u=l.length===o.length?(s.ai_sources_all||"Data: All ({total}/{total})").replace(/\{total\}/g,String(o.length)):(s.ai_sources_btn||"Data: {selected}/{total}").replace("{selected}",String(l.length)).replace("{total}",String(o.length)),d=t.photos.length>=3,h=f;if(t.error)h=p`
+    `}let o=ua(i),n=ga(o,t),l=new Set(n),c=ma(i,t,o,e,s),h=n.length===o.length?(s.ai_sources_all||"Data: All ({total}/{total})").replace(/\{total\}/g,String(o.length)):(s.ai_sources_btn||"Data: {selected}/{total}").replace("{selected}",String(n.length)).replace("{total}",String(o.length)),d=t.photos.length>=3,u=m;if(t.error)u=p`
       <p class="hint" role="alert" style="color: var(--error-color, #d9534f); margin-top: 8px;">
         ${s.ai_error} ${t.error}
       </p>
-    `;else if(t.result){let g=t.result.camera_attached?s.ai_cam_yes:t.result.camera_skipped_reason==="dark_period_guard"?s.ai_cam_dark:t.result.camera_skipped_reason==="disabled"&&s.ai_cam_disabled||s.ai_cam_no,_=Number(t.result.user_photos_attached||0),v=$r(t.result.analysis||"");h=p`
+    `;else if(t.result){let g=t.result.camera_attached?s.ai_cam_yes:t.result.camera_skipped_reason==="dark_period_guard"?s.ai_cam_dark:t.result.camera_skipped_reason==="disabled"&&s.ai_cam_disabled||s.ai_cam_no,f=Number(t.result.user_photos_attached||0),b=Pr(t.result.analysis||"");u=p`
       <div class="ai-result-box">
         <div class="status-row" style="margin-bottom: 8px;">
           <span class="badge badge-soft">${i.name}</span>
           <span class="badge ${t.result.camera_attached?"badge-ok":"badge-soft"}">
             ${g}
           </span>
-          ${_>0?p`
+          ${f>0?p`
                 <span class="badge badge-ok">
                   📷
-                  ${(s.ai_photo_badge||"+{count} photo(s)").replace("{count}",String(_))}
+                  ${(s.ai_photo_badge||"+{count} photo(s)").replace("{count}",String(f))}
                 </span>
-              `:f}
+              `:m}
         </div>
-        <div class="ai-md">${gt(v)}</div>
+        <div class="ai-md">${_t(b)}</div>
       </div>
     `}return p`
     <div class="section-block">
@@ -2063,7 +2686,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                     </button>
                   `)}
               </div>
-            `:f}
+            `:m}
         <form
           class="ai-input-row"
           id="form-ai-check"
@@ -2077,7 +2700,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
             aria-label=${s.ai_focus_placeholder}
             placeholder=${s.ai_focus_placeholder}
             .value=${t.focus}
-            @input=${g=>{let _=g.target;_&&r.onAiFocusInput(_.value)}}
+            @input=${g=>{let f=g.target;f&&r.onAiFocusInput(f.value)}}
           />
           <button
             type="submit"
@@ -2094,22 +2717,22 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
               class="ai-tool-btn"
               aria-label=${s.ai_sources_title||"Context data sources"}
             >
-              <span>${u}</span>
+              <span>${h}</span>
               <span aria-hidden="true">▾</span>
             </summary>
             <div class="ai-sources-menu">
               <div class="ai-sources-menu-title">
                 ${s.ai_sources_title||"Context data sources"}
               </div>
-              ${o.map(g=>{let _=s.ai_sources?.[g]||g;return p`
+              ${o.map(g=>{let f=s.ai_sources?.[g]||g;return p`
                   <label class="ai-source-option">
                     <input
                       type="checkbox"
                       data-ai-section=${g}
-                      .checked=${n.has(g)}
+                      .checked=${l.has(g)}
                       @change=${()=>r.onToggleAiSection(g)}
                     />
-                    <span>${_}</span>
+                    <span>${f}</span>
                   </label>
                 `})}
             </div>
@@ -2120,7 +2743,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
             type="file"
             accept="image/*"
             multiple
-            @change=${g=>{let _=g.target;_?.files&&_.files.length>0&&(r.onAddAiPhotos(_.files),_.value="")}}
+            @change=${g=>{let f=g.target;f?.files&&f.files.length>0&&(r.onAddAiPhotos(f.files),f.value="")}}
           />
           <button
             type="button"
@@ -2150,152 +2773,152 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                     </div>
                   `)}
               </div>
-            `:f}
-        ${h}
+            `:m}
+        ${u}
       </div>
     </div>
-  `}var Sr=["var(--primary-color, #03a9f4)","#9c27b0","#e91e63","#009688","#ff5722","#3f51b5"];function Ce(a){return Sr[a%Sr.length]}function ft(a,i,t){return Math.min(t,Math.max(i,a))}function Gi(a){let i=String(a||"").split("/")[0].split("(")[0].trim();return i.length>13?`${i.slice(0,12)}\u2026`:i}function Cr({phases:a,metric:i="vpd",lang:t="en",sep:e=".",activePhase:r=null,activeEntries:s=null,live:o=null,liveEntries:l=null,t:n={}}){let c=Array.isArray(a)?a:[];if(c.length===0)return"";let u=640,d=204,h=44,g=16,_=16,v=40,y=u-h-g,L=d-_-v,E=y/c.length,M={vpd:{min:.2,max:1.8,ticks:[.4,.8,1.2,1.6],unit:"kPa",dec:2,key:"vpd"},temp:{min:15,max:28,ticks:[16,20,24,28],unit:"\xB0C",dec:1,key:"temp"},rh:{min:35,max:75,ticks:[40,50,60,70],unit:"%",dec:0,key:"rh"},dli:{min:0,max:55,ticks:[0,15,30,45],unit:"mol/m\xB2/d",dec:0,key:"dli"}},b=M[i]||M.vpd,$=w=>h+E*(w+.5),T=w=>_+L*(1-(ft(w,b.min,b.max)-b.min)/(b.max-b.min)),k=b.ticks.map(w=>{let A=T(w).toFixed(1);return`
-        <line x1="${h}" y1="${A}" x2="${u-g}" y2="${A}" stroke="var(--divider-color, rgba(127,127,127,0.22))" stroke-width="1" />
-        <text x="${h-6}" y="${(Number(A)+3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--secondary-text-color, #888)">${S(m(w,e,i==="vpd"?1:0))}</text>
-      `}).join(""),P=new Set;if(Array.isArray(s)&&s.length>0)for(let w of s)w?.phase&&P.add(w.phase);else r&&P.add(r);let C=c.map((w,A)=>{if(!P.has(w.phase))return"";let I=(h+E*A+2).toFixed(1),j=Math.max(4,E-4).toFixed(1);return`<rect x="${I}" y="${_}" width="${j}" height="${L}" rx="6" fill="var(--primary-color, #03a9f4)" fill-opacity="0.11" />`}).join(""),N=(w,A,I,j=0,Q=10)=>{let K=[],it=[];for(let R=0;R<c.length;R++){let q=w(c[R]);if(!Array.isArray(q)||q.length<2)continue;let et=$(R)+j,bt=T(q[1]),vt=T(q[0]);K.push({x:et,yHi:bt,yLo:vt});let jt=Math.max(3,vt-bt),ti=`${c[R].names?.[t]||c[R].names?.en||c[R].phase}: ${m(q[0],e,b.dec)}\u2013${m(q[1],e,b.dec)} ${b.unit}`;it.push(`<rect x="${(et-Q/2).toFixed(1)}" y="${bt.toFixed(1)}" width="${Q}" height="${jt.toFixed(1)}" rx="3" fill="${A}" stroke="${I}" stroke-width="1.2"><title>${S(ti)}</title></rect>`)}let at="";if(K.length>=2){let R=K.map(et=>`${et.x.toFixed(1)},${et.yHi.toFixed(1)}`).join(" "),q=[...K].reverse().map(et=>`${et.x.toFixed(1)},${et.yLo.toFixed(1)}`).join(" ");at=`<polygon points="${R} ${q}" fill="${A}" fill-opacity="0.28" />`}return`${at}${it.join("")}`},U="",B=[];if(i==="temp")U+=N(w=>w.day_temp_c,"rgba(255, 152, 0, 0.45)","rgba(230, 126, 0, 0.9)",-6,9),U+=N(w=>w.night_temp_c,"rgba(33, 150, 243, 0.42)","rgba(30, 136, 229, 0.9)",6,9),B=[{color:"rgba(255, 152, 0, 0.85)",label:n.chart_day_temp||"Day \xB0C"},{color:"rgba(33, 150, 243, 0.85)",label:n.chart_night_temp||"Night \xB0C"}];else if(i==="rh"){U+=N(A=>A.target_rh_pct,"rgba(33, 150, 243, 0.42)","rgba(30, 136, 229, 0.9)",0,12);let w=c.map((A,I)=>Number.isFinite(A.hard_max_rh_pct)?`${$(I).toFixed(1)},${T(A.hard_max_rh_pct).toFixed(1)}`:null).filter(A=>!!A);w.length>=2&&(U+=`<polyline points="${w.join(" ")}" fill="none" stroke="rgba(244, 67, 54, 0.78)" stroke-width="1.5" stroke-dasharray="4 3" />`),B=[{color:"rgba(33, 150, 243, 0.85)",label:n.chart_target_band||"Target band"},{color:"rgba(244, 67, 54, 0.85)",label:n.chart_rh_cap||"Max RH cap",dashed:!0}]}else i==="dli"?(U+=N(w=>w.dli_mol_m2_d,"rgba(255, 193, 7, 0.48)","rgba(230, 162, 0, 0.92)",0,12),B=[{color:"rgba(230, 162, 0, 0.92)",label:n.chart_target_band||"Target band"}]):(U+=N(w=>w.leaf_vpd_kpa,"rgba(76, 175, 80, 0.42)","rgba(56, 142, 60, 0.92)",0,12),B=[{color:"rgba(76, 175, 80, 0.88)",label:n.chart_target_band||"Target band"}]);let G="",J=[];if(Array.isArray(l)&&l.length>0)l.forEach((w,A)=>{let I=w?.phase?c.findIndex(Q=>Q.phase===w.phase):-1,j=w?.live?.[b.key];I>=0&&typeof j=="number"&&Number.isFinite(j)&&J.push({name:w.name||n.chart_live_marker||"Live",phaseIdx:I,val:j,color:Ce(A)})});else{let w=r?c.findIndex(I=>I.phase===r):-1,A=o?.[b.key];w>=0&&typeof A=="number"&&Number.isFinite(A)&&J.push({name:o?.tentName||n.chart_live_marker||"Live",phaseIdx:w,val:A,color:Ce(0)})}let x=new Map;for(let w of J){let A=x.get(w.phaseIdx)||[];A.push(w),x.set(w.phaseIdx,A)}for(let w of x.values()){let A=Math.min(16,(E-10)/Math.max(1,w.length));w.forEach((I,j)=>{let Q=(j-(w.length-1)/2)*A,K=$(I.phaseIdx)+Q,it=T(I.val),at=`${m(I.val,e,b.dec)} ${b.unit}`,q=it<_+22||w.length>1&&j%2===1?Math.min(_+L-4,it+16):Math.max(_+10,it-10);G+=`
+  `}var Fr=["var(--primary-color, #03a9f4)","#9c27b0","#e91e63","#009688","#ff5722","#3f51b5"];function Ie(a){return Fr[a%Fr.length]}function bt(a,i,t){return Math.min(t,Math.max(i,a))}function fa(a){let i=String(a||"").split("/")[0].split("(")[0].trim();return i.length>13?`${i.slice(0,12)}\u2026`:i}function jr({phases:a,metric:i="vpd",lang:t="en",sep:e=".",activePhase:r=null,activeEntries:s=null,live:o=null,liveEntries:n=null,t:l={}}){let c=Array.isArray(a)?a:[];if(c.length===0)return"";let h=640,d=204,u=44,g=16,f=16,b=40,v=h-u-g,L=d-f-b,I=v/c.length,T={vpd:{min:.2,max:1.8,ticks:[.4,.8,1.2,1.6],unit:"kPa",dec:2,key:"vpd"},temp:{min:15,max:28,ticks:[16,20,24,28],unit:"\xB0C",dec:1,key:"temp"},rh:{min:35,max:75,ticks:[40,50,60,70],unit:"%",dec:0,key:"rh"},dli:{min:0,max:55,ticks:[0,15,30,45],unit:"mol/m\xB2/d",dec:0,key:"dli"}},x=T[i]||T.vpd,k=$=>u+I*($+.5),A=$=>f+L*(1-(bt($,x.min,x.max)-x.min)/(x.max-x.min)),S=x.ticks.map($=>{let E=A($).toFixed(1);return`
+        <line x1="${u}" y1="${E}" x2="${h-g}" y2="${E}" stroke="var(--divider-color, rgba(127,127,127,0.22))" stroke-width="1" />
+        <text x="${u-6}" y="${(Number(E)+3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--secondary-text-color, #888)">${M(_($,e,i==="vpd"?1:0))}</text>
+      `}).join(""),F=new Set;if(Array.isArray(s)&&s.length>0)for(let $ of s)$?.phase&&F.add($.phase);else r&&F.add(r);let C=c.map(($,E)=>{if(!F.has($.phase))return"";let D=(u+I*E+2).toFixed(1),N=Math.max(4,I-4).toFixed(1);return`<rect x="${D}" y="${f}" width="${N}" height="${L}" rx="6" fill="var(--primary-color, #03a9f4)" fill-opacity="0.11" />`}).join(""),O=($,E,D,N=0,w=10)=>{let P=[],z=[];for(let R=0;R<c.length;R++){let Z=$(c[R]);if(!Array.isArray(Z)||Z.length<2)continue;let at=k(R)+N,yt=A(Z[1]),wt=A(Z[0]);P.push({x:at,yHi:yt,yLo:wt});let zt=Math.max(3,wt-yt),di=`${c[R].names?.[t]||c[R].names?.en||c[R].phase}: ${_(Z[0],e,x.dec)}\u2013${_(Z[1],e,x.dec)} ${x.unit}`;z.push(`<rect x="${(at-w/2).toFixed(1)}" y="${yt.toFixed(1)}" width="${w}" height="${zt.toFixed(1)}" rx="3" fill="${E}" stroke="${D}" stroke-width="1.2"><title>${M(di)}</title></rect>`)}let tt="";if(P.length>=2){let R=P.map(at=>`${at.x.toFixed(1)},${at.yHi.toFixed(1)}`).join(" "),Z=[...P].reverse().map(at=>`${at.x.toFixed(1)},${at.yLo.toFixed(1)}`).join(" ");tt=`<polygon points="${R} ${Z}" fill="${E}" fill-opacity="0.28" />`}return`${tt}${z.join("")}`},G="",j=[];if(i==="temp")G+=O($=>$.day_temp_c,"rgba(255, 152, 0, 0.45)","rgba(230, 126, 0, 0.9)",-6,9),G+=O($=>$.night_temp_c,"rgba(33, 150, 243, 0.42)","rgba(30, 136, 229, 0.9)",6,9),j=[{color:"rgba(255, 152, 0, 0.85)",label:l.chart_day_temp||"Day \xB0C"},{color:"rgba(33, 150, 243, 0.85)",label:l.chart_night_temp||"Night \xB0C"}];else if(i==="rh"){G+=O(E=>E.target_rh_pct,"rgba(33, 150, 243, 0.42)","rgba(30, 136, 229, 0.9)",0,12);let $=c.map((E,D)=>Number.isFinite(E.hard_max_rh_pct)?`${k(D).toFixed(1)},${A(E.hard_max_rh_pct).toFixed(1)}`:null).filter(E=>!!E);$.length>=2&&(G+=`<polyline points="${$.join(" ")}" fill="none" stroke="rgba(244, 67, 54, 0.78)" stroke-width="1.5" stroke-dasharray="4 3" />`),j=[{color:"rgba(33, 150, 243, 0.85)",label:l.chart_target_band||"Target band"},{color:"rgba(244, 67, 54, 0.85)",label:l.chart_rh_cap||"Max RH cap",dashed:!0}]}else i==="dli"?(G+=O($=>$.dli_mol_m2_d,"rgba(255, 193, 7, 0.48)","rgba(230, 162, 0, 0.92)",0,12),j=[{color:"rgba(230, 162, 0, 0.92)",label:l.chart_target_band||"Target band"}]):(G+=O($=>$.leaf_vpd_kpa,"rgba(76, 175, 80, 0.42)","rgba(56, 142, 60, 0.92)",0,12),j=[{color:"rgba(76, 175, 80, 0.88)",label:l.chart_target_band||"Target band"}]);let W="",et=[];if(Array.isArray(n)&&n.length>0)n.forEach(($,E)=>{let D=$?.phase?c.findIndex(w=>w.phase===$.phase):-1,N=$?.live?.[x.key];D>=0&&typeof N=="number"&&Number.isFinite(N)&&et.push({name:$.name||l.chart_live_marker||"Live",phaseIdx:D,val:N,color:Ie(E)})});else{let $=r?c.findIndex(D=>D.phase===r):-1,E=o?.[x.key];$>=0&&typeof E=="number"&&Number.isFinite(E)&&et.push({name:o?.tentName||l.chart_live_marker||"Live",phaseIdx:$,val:E,color:Ie(0)})}let y=new Map;for(let $ of et){let E=y.get($.phaseIdx)||[];E.push($),y.set($.phaseIdx,E)}for(let $ of y.values()){let E=Math.min(16,(I-10)/Math.max(1,$.length));$.forEach((D,N)=>{let w=(N-($.length-1)/2)*E,P=k(D.phaseIdx)+w,z=A(D.val),tt=`${_(D.val,e,x.dec)} ${x.unit}`,Z=z<f+22||$.length>1&&N%2===1?Math.min(f+L-4,z+16):Math.max(f+10,z-10);W+=`
         <g>
-          <title>${S(I.name)}: ${S(at)}</title>
-          <circle cx="${K.toFixed(1)}" cy="${it.toFixed(1)}" r="6" fill="var(--ha-card-background, var(--card-background-color, #fff))" stroke="${I.color}" stroke-width="2.5" />
-          <circle cx="${K.toFixed(1)}" cy="${it.toFixed(1)}" r="2.6" fill="${I.color}" />
-          <text x="${K.toFixed(1)}" y="${q.toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--primary-text-color, #222)">${S(at)}</text>
+          <title>${M(D.name)}: ${M(tt)}</title>
+          <circle cx="${P.toFixed(1)}" cy="${z.toFixed(1)}" r="6" fill="var(--ha-card-background, var(--card-background-color, #fff))" stroke="${D.color}" stroke-width="2.5" />
+          <circle cx="${P.toFixed(1)}" cy="${z.toFixed(1)}" r="2.6" fill="${D.color}" />
+          <text x="${P.toFixed(1)}" y="${Z.toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--primary-text-color, #222)">${M(tt)}</text>
         </g>
-      `,B.push({color:I.color,label:I.name,dot:!0})})}let W=c.map((w,A)=>{let I=w.names?.[t]||w.names?.en||w.phase,j=Gi(I),Q=P.has(w.phase);return`<text x="${$(A).toFixed(1)}" y="${d-22}" text-anchor="middle" font-size="10" font-weight="${Q?"700":"500"}" fill="${Q?"var(--primary-text-color, #222)":"var(--secondary-text-color, #888)"}"><title>${S(I)}</title>${S(j)}</text>`}).join(""),Y=B.map(w=>`
+      `,j.push({color:D.color,label:D.name,dot:!0})})}let V=c.map(($,E)=>{let D=$.names?.[t]||$.names?.en||$.phase,N=fa(D),w=F.has($.phase);return`<text x="${k(E).toFixed(1)}" y="${d-22}" text-anchor="middle" font-size="10" font-weight="${w?"700":"500"}" fill="${w?"var(--primary-text-color, #222)":"var(--secondary-text-color, #888)"}"><title>${M(D)}</title>${M(N)}</text>`}).join(""),X=j.map($=>`
         <span class="chart-legend-item">
-          <span class="chart-swatch ${w.dot?"chart-swatch-dot":""} ${w.dashed?"chart-swatch-dashed":""}" style="--swatch: ${w.color};"></span>
-          ${S(w.label)}
+          <span class="chart-swatch ${$.dot?"chart-swatch-dot":""} ${$.dashed?"chart-swatch-dashed":""}" style="--swatch: ${$.color};"></span>
+          ${M($.label)}
         </span>
-      `).join(""),Z=`${n.chart_phase_title||"Phase targets"} (${b.unit})`;return`
+      `).join(""),Y=`${l.chart_phase_title||"Phase targets"} (${x.unit})`;return`
     <div class="chart-box">
-      <svg class="guide-svg-chart" viewBox="0 0 ${u} ${d}" role="img" aria-label="${S(Z)}">
-        ${k}
+      <svg class="guide-svg-chart" viewBox="0 0 ${h} ${d}" role="img" aria-label="${M(Y)}">
+        ${S}
         ${C}
-        ${U}
         ${G}
         ${W}
-        <text x="${h}" y="11" font-size="10" font-weight="600" fill="var(--secondary-text-color, #888)">${S(b.unit)}</text>
+        ${V}
+        <text x="${u}" y="11" font-size="10" font-weight="600" fill="var(--secondary-text-color, #888)">${M(x.unit)}</text>
       </svg>
-      <div class="chart-legend">${Y}</div>
+      <div class="chart-legend">${X}</div>
     </div>
-  `}function Lr({airTemp:a,rh:i,leafOffset:t,sep:e=".",live:r=null,tentName:s=null,t:o={}}){let T=12.363636363636363,k=(R,q)=>R<.4||q<2?"rgba(244, 67, 54, 0.34)":R<=.8?"rgba(33, 150, 243, 0.32)":R<=1.2?"rgba(76, 175, 80, 0.36)":R<=1.6?"rgba(0, 150, 136, 0.38)":"rgba(255, 152, 0, 0.36)",P="";for(let R=0;R<11;R++){let q=85-(R+.5)*5;for(let et=0;et<10;et++){let bt=14+(et+.5)*2,vt=Pt(bt,q,t),jt=(36+et*31.4).toFixed(1),Mt=(12+R*T).toFixed(1);P+=`<rect x="${jt}" y="${Mt}" width="${(31.4+.4).toFixed(1)}" height="${(T+.4).toFixed(1)}" fill="${k(vt.leafVpd,vt.spreadC)}" />`}}let C=R=>36+(ft(R,14,34)-14)/20*314,N=R=>12+(1-(ft(R,30,85)-30)/55)*136,U=[14,18,22,26,30,34].map(R=>`<text x="${C(R).toFixed(1)}" y="164" text-anchor="middle" font-size="9.5" fill="var(--secondary-text-color, #888)">${R}\xB0</text>`).join(""),B=[30,50,70,85].map(R=>`<text x="31" y="${(N(R)+3).toFixed(1)}" text-anchor="end" font-size="9.5" fill="var(--secondary-text-color, #888)">${R}%</text>`).join(""),G=s||o.chart_live_marker||"Live",J="",x=r?.temp,W=r?.rh,Y=typeof x=="number"&&Number.isFinite(x)&&typeof W=="number"&&Number.isFinite(W);if(Y){let R=C(x).toFixed(1),q=N(W).toFixed(1);J=`<circle cx="${R}" cy="${q}" r="4.5" fill="none" stroke="var(--primary-text-color, #222)" stroke-width="1.8" stroke-dasharray="2 1.5"><title>${S(G)}: ${S(m(x,e,1))} \xB0C / ${S(m(W,e,0))}%</title></circle>`}let Z=C(a),w=N(i),A=Pt(a,i,t),I=`${m(A.leafVpd,e,2)} kPa`,j=54,Q=Z+8+j>350?Z-8-j:Z+8,K=ft(w-9,14,130),at=[{color:"rgba(244, 67, 54, 0.55)",label:o.chart_vpd_low||"<0.4"},{color:"rgba(33, 150, 243, 0.55)",label:o.chart_vpd_seedling||"0.4\u20130.8"},{color:"rgba(76, 175, 80, 0.6)",label:o.chart_vpd_veg||"0.8\u20131.2"},{color:"rgba(0, 150, 136, 0.62)",label:o.chart_vpd_flower||"1.2\u20131.6"},{color:"rgba(255, 152, 0, 0.6)",label:o.chart_vpd_high||">1.6"},...Y?[{color:"var(--primary-color, #03a9f4)",label:G,dot:!0}]:[]].map(R=>`<span class="chart-legend-item"><span class="chart-swatch ${R.dot?"chart-swatch-dot":""}" style="--swatch: ${R.color};"></span>${S(R.label)}</span>`).join("");return`
+  `}function Dr({airTemp:a,rh:i,leafOffset:t,sep:e=".",live:r=null,tentName:s=null,t:o={}}){let A=12.363636363636363,S=(R,Z)=>R<.4||Z<2?"rgba(244, 67, 54, 0.34)":R<=.8?"rgba(33, 150, 243, 0.32)":R<=1.2?"rgba(76, 175, 80, 0.36)":R<=1.6?"rgba(0, 150, 136, 0.38)":"rgba(255, 152, 0, 0.36)",F="";for(let R=0;R<11;R++){let Z=85-(R+.5)*5;for(let at=0;at<10;at++){let yt=14+(at+.5)*2,wt=Dt(yt,Z,t),zt=(36+at*31.4).toFixed(1),Rt=(12+R*A).toFixed(1);F+=`<rect x="${zt}" y="${Rt}" width="${(31.4+.4).toFixed(1)}" height="${(A+.4).toFixed(1)}" fill="${S(wt.leafVpd,wt.spreadC)}" />`}}let C=R=>36+(bt(R,14,34)-14)/20*314,O=R=>12+(1-(bt(R,30,85)-30)/55)*136,G=[14,18,22,26,30,34].map(R=>`<text x="${C(R).toFixed(1)}" y="164" text-anchor="middle" font-size="9.5" fill="var(--secondary-text-color, #888)">${R}\xB0</text>`).join(""),j=[30,50,70,85].map(R=>`<text x="31" y="${(O(R)+3).toFixed(1)}" text-anchor="end" font-size="9.5" fill="var(--secondary-text-color, #888)">${R}%</text>`).join(""),W=s||o.chart_live_marker||"Live",et="",y=r?.temp,V=r?.rh,X=typeof y=="number"&&Number.isFinite(y)&&typeof V=="number"&&Number.isFinite(V);if(X){let R=C(y).toFixed(1),Z=O(V).toFixed(1);et=`<circle cx="${R}" cy="${Z}" r="4.5" fill="none" stroke="var(--primary-text-color, #222)" stroke-width="1.8" stroke-dasharray="2 1.5"><title>${M(W)}: ${M(_(y,e,1))} \xB0C / ${M(_(V,e,0))}%</title></circle>`}let Y=C(a),$=O(i),E=Dt(a,i,t),D=`${_(E.leafVpd,e,2)} kPa`,N=54,w=Y+8+N>350?Y-8-N:Y+8,P=bt($-9,14,130),tt=[{color:"rgba(244, 67, 54, 0.55)",label:o.chart_vpd_low||"<0.4"},{color:"rgba(33, 150, 243, 0.55)",label:o.chart_vpd_seedling||"0.4\u20130.8"},{color:"rgba(76, 175, 80, 0.6)",label:o.chart_vpd_veg||"0.8\u20131.2"},{color:"rgba(0, 150, 136, 0.62)",label:o.chart_vpd_flower||"1.2\u20131.6"},{color:"rgba(255, 152, 0, 0.6)",label:o.chart_vpd_high||">1.6"},...X?[{color:"var(--primary-color, #03a9f4)",label:W,dot:!0}]:[]].map(R=>`<span class="chart-legend-item"><span class="chart-swatch ${R.dot?"chart-swatch-dot":""}" style="--swatch: ${R.color};"></span>${M(R.label)}</span>`).join("");return`
     <div class="chart-box chart-box-compact">
-      <svg class="guide-svg-chart" viewBox="0 0 360 176" role="img" aria-label="${S(o.chart_vpd_map_title||"Leaf VPD map")}">
+      <svg class="guide-svg-chart" viewBox="0 0 360 176" role="img" aria-label="${M(o.chart_vpd_map_title||"Leaf VPD map")}">
         <rect x="36" y="12" width="314" height="136" rx="4" fill="none" stroke="var(--divider-color, rgba(127,127,127,0.3))" />
-        ${P}
-        <line x1="${Z.toFixed(1)}" y1="12" x2="${Z.toFixed(1)}" y2="148" stroke="var(--primary-text-color, #222)" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="3 2" />
-        <line x1="36" y1="${w.toFixed(1)}" x2="350" y2="${w.toFixed(1)}" stroke="var(--primary-text-color, #222)" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="3 2" />
-        ${J}
-        <circle cx="${Z.toFixed(1)}" cy="${w.toFixed(1)}" r="5" fill="var(--ha-card-background, var(--card-background-color, #fff))" stroke="var(--primary-color, #03a9f4)" stroke-width="2.4" />
-        <rect x="${Q.toFixed(1)}" y="${K.toFixed(1)}" width="${j}" height="16" rx="4" fill="var(--ha-card-background, var(--card-background-color, #fff))" fill-opacity="0.92" stroke="var(--divider-color, rgba(127,127,127,0.35))" stroke-width="0.8" />
-        <text x="${(Q+j/2).toFixed(1)}" y="${(K+11.5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--primary-text-color, #222)">${S(I)}</text>
-        ${U}
-        ${B}
+        ${F}
+        <line x1="${Y.toFixed(1)}" y1="12" x2="${Y.toFixed(1)}" y2="148" stroke="var(--primary-text-color, #222)" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="3 2" />
+        <line x1="36" y1="${$.toFixed(1)}" x2="350" y2="${$.toFixed(1)}" stroke="var(--primary-text-color, #222)" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="3 2" />
+        ${et}
+        <circle cx="${Y.toFixed(1)}" cy="${$.toFixed(1)}" r="5" fill="var(--ha-card-background, var(--card-background-color, #fff))" stroke="var(--primary-color, #03a9f4)" stroke-width="2.4" />
+        <rect x="${w.toFixed(1)}" y="${P.toFixed(1)}" width="${N}" height="16" rx="4" fill="var(--ha-card-background, var(--card-background-color, #fff))" fill-opacity="0.92" stroke="var(--divider-color, rgba(127,127,127,0.35))" stroke-width="0.8" />
+        <text x="${(w+N/2).toFixed(1)}" y="${(P+11.5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--primary-text-color, #222)">${M(D)}</text>
+        ${G}
+        ${j}
       </svg>
-      <div class="chart-legend">${at}</div>
+      <div class="chart-legend">${tt}</div>
     </div>
-  `}function Mr({dli:a,targetBand:i=null,liveDli:t=null,tentName:e=null,sep:r=".",t:s={}}){let _=P=>10+ft(P,0,60)/60*340,v=[{from:0,to:12,color:"rgba(33, 150, 243, 0.25)",label:"<12"},{from:12,to:18,color:"rgba(33, 150, 243, 0.42)",label:"12\u201318"},{from:18,to:40,color:"rgba(76, 175, 80, 0.42)",label:"18\u201340"},{from:40,to:50,color:"rgba(0, 150, 136, 0.48)",label:"40\u201350"},{from:50,to:60,color:"rgba(255, 152, 0, 0.45)",label:"50+"}],y=v.map(P=>{let C=_(P.from),N=_(P.to)-C;return`<rect x="${C.toFixed(1)}" y="24" width="${N.toFixed(1)}" height="16" fill="${P.color}" />`}).join(""),L="";if(Array.isArray(i)&&i.length>=2){let P=_(i[0]),C=_(i[1]);L=`<rect x="${P.toFixed(1)}" y="22" width="${Math.max(4,C-P).toFixed(1)}" height="20" rx="3" fill="none" stroke="var(--primary-color, #03a9f4)" stroke-width="2" />`}let E=e||s.chart_live_marker||"Live",M="",b=typeof t=="number"&&Number.isFinite(t);b&&(M=`<circle cx="${_(t).toFixed(1)}" cy="${24+16/2}" r="4" fill="none" stroke="var(--primary-text-color, #222)" stroke-width="1.6"><title>${S(E)}: ${S(m(t,r,1))} mol/m\xB2/d</title></circle>`);let $=_(a),T=`${m(a,r,1)} mol/m\xB2/d`,k=b?`<div class="chart-legend"><span class="chart-legend-item"><span class="chart-swatch chart-swatch-dot" style="--swatch: var(--primary-color, #03a9f4);"></span>${S(E)}</span></div>`:"";return`
+  `}function Nr({dli:a,targetBand:i=null,liveDli:t=null,tentName:e=null,sep:r=".",t:s={}}){let f=F=>10+bt(F,0,60)/60*340,b=[{from:0,to:12,color:"rgba(33, 150, 243, 0.25)",label:"<12"},{from:12,to:18,color:"rgba(33, 150, 243, 0.42)",label:"12\u201318"},{from:18,to:40,color:"rgba(76, 175, 80, 0.42)",label:"18\u201340"},{from:40,to:50,color:"rgba(0, 150, 136, 0.48)",label:"40\u201350"},{from:50,to:60,color:"rgba(255, 152, 0, 0.45)",label:"50+"}],v=b.map(F=>{let C=f(F.from),O=f(F.to)-C;return`<rect x="${C.toFixed(1)}" y="24" width="${O.toFixed(1)}" height="16" fill="${F.color}" />`}).join(""),L="";if(Array.isArray(i)&&i.length>=2){let F=f(i[0]),C=f(i[1]);L=`<rect x="${F.toFixed(1)}" y="22" width="${Math.max(4,C-F).toFixed(1)}" height="20" rx="3" fill="none" stroke="var(--primary-color, #03a9f4)" stroke-width="2" />`}let I=e||s.chart_live_marker||"Live",T="",x=typeof t=="number"&&Number.isFinite(t);x&&(T=`<circle cx="${f(t).toFixed(1)}" cy="${24+16/2}" r="4" fill="none" stroke="var(--primary-text-color, #222)" stroke-width="1.6"><title>${M(I)}: ${M(_(t,r,1))} mol/m\xB2/d</title></circle>`);let k=f(a),A=`${_(a,r,1)} mol/m\xB2/d`,S=x?`<div class="chart-legend"><span class="chart-legend-item"><span class="chart-swatch chart-swatch-dot" style="--swatch: var(--primary-color, #03a9f4);"></span>${M(I)}</span></div>`:"";return`
     <div class="chart-box chart-box-compact">
-      <svg class="guide-svg-chart" viewBox="0 0 360 68" role="img" aria-label="${S(s.chart_dli_band_title||"DLI target band")}">
+      <svg class="guide-svg-chart" viewBox="0 0 360 68" role="img" aria-label="${M(s.chart_dli_band_title||"DLI target band")}">
         <clipPath id="dli-bar-clip"><rect x="10" y="24" width="340" height="16" rx="6" /></clipPath>
-        <g clip-path="url(#dli-bar-clip)">${y}</g>
-        ${v.map(P=>`<text x="${((_(P.from)+_(P.to))/2).toFixed(1)}" y="54" text-anchor="middle" font-size="9" fill="var(--secondary-text-color, #888)">${P.label}</text>`).join("")}
+        <g clip-path="url(#dli-bar-clip)">${v}</g>
+        ${b.map(F=>`<text x="${((f(F.from)+f(F.to))/2).toFixed(1)}" y="54" text-anchor="middle" font-size="9" fill="var(--secondary-text-color, #888)">${F.label}</text>`).join("")}
         ${L}
-        ${M}
-        <line x1="${$.toFixed(1)}" y1="19" x2="${$.toFixed(1)}" y2="42" stroke="var(--primary-text-color, #222)" stroke-width="2" />
-        <circle cx="${$.toFixed(1)}" cy="${24+16/2}" r="4.5" fill="var(--primary-color, #03a9f4)" stroke="var(--ha-card-background, var(--card-background-color, #fff))" stroke-width="1.5" />
-        <text x="${ft($,48,312).toFixed(1)}" y="14" text-anchor="middle" font-size="10" font-weight="700" fill="var(--primary-text-color, #222)">${S(T)}</text>
+        ${T}
+        <line x1="${k.toFixed(1)}" y1="19" x2="${k.toFixed(1)}" y2="42" stroke="var(--primary-text-color, #222)" stroke-width="2" />
+        <circle cx="${k.toFixed(1)}" cy="${24+16/2}" r="4.5" fill="var(--primary-color, #03a9f4)" stroke="var(--ha-card-background, var(--card-background-color, #fff))" stroke-width="1.5" />
+        <text x="${bt(k,48,312).toFixed(1)}" y="14" text-anchor="middle" font-size="10" font-weight="700" fill="var(--primary-text-color, #222)">${M(A)}</text>
       </svg>
-      ${k}
+      ${S}
     </div>
-  `}function Tr({dayRh:a,nightRh:i,tentAh:t,roomAh:e,sep:r=".",t:s={}}){let d=T=>82-ft(T,0,100)/100*64,h=i>=75?"rgba(244, 67, 54, 0.72)":i>=62?"rgba(255, 152, 0, 0.72)":"rgba(76, 175, 80, 0.72)",g=d(70),_=Math.max(20,t*1.15,e*1.15),v=T=>82-ft(T,0,_)/_*64,y=t-e,L=y>=1?"rgba(76, 175, 80, 0.72)":y>.2?"rgba(255, 152, 0, 0.72)":"rgba(244, 67, 54, 0.72)",E=Math.max(2,82-d(a)),M=Math.max(2,82-d(i)),b=Math.max(2,82-v(t)),$=Math.max(2,82-v(e));return`
+  `}function zr({dayRh:a,nightRh:i,tentAh:t,roomAh:e,sep:r=".",t:s={}}){let d=A=>82-bt(A,0,100)/100*64,u=i>=75?"rgba(244, 67, 54, 0.72)":i>=62?"rgba(255, 152, 0, 0.72)":"rgba(76, 175, 80, 0.72)",g=d(70),f=Math.max(20,t*1.15,e*1.15),b=A=>82-bt(A,0,f)/f*64,v=t-e,L=v>=1?"rgba(76, 175, 80, 0.72)":v>.2?"rgba(255, 152, 0, 0.72)":"rgba(244, 67, 54, 0.72)",I=Math.max(2,82-d(a)),T=Math.max(2,82-d(i)),x=Math.max(2,82-b(t)),k=Math.max(2,82-b(e));return`
     <div class="chart-box chart-box-compact">
-      <svg class="guide-svg-chart" viewBox="0 0 360 104" role="img" aria-label="${S(s.chart_night_title||"Night RH spike and absolute humidity")}">
+      <svg class="guide-svg-chart" viewBox="0 0 360 104" role="img" aria-label="${M(s.chart_night_title||"Night RH spike and absolute humidity")}">
         <line x1="180" y1="8" x2="180" y2="96" stroke="var(--divider-color, rgba(127,127,127,0.22))" stroke-width="1" />
-        <text x="90" y="12" text-anchor="middle" font-size="9.5" font-weight="600" fill="var(--secondary-text-color, #888)">${S(s.chart_night_rh_panel||"RH Spike (%)")}</text>
+        <text x="90" y="12" text-anchor="middle" font-size="9.5" font-weight="600" fill="var(--secondary-text-color, #888)">${M(s.chart_night_rh_panel||"RH Spike (%)")}</text>
         <line x1="18" y1="${g.toFixed(1)}" x2="164" y2="${g.toFixed(1)}" stroke="rgba(244, 67, 54, 0.7)" stroke-width="1.2" stroke-dasharray="3 2" />
         <text x="164" y="${(g-3).toFixed(1)}" text-anchor="end" font-size="8.5" fill="rgba(244, 67, 54, 0.85)">70%</text>
-        <rect x="34" y="${d(a).toFixed(1)}" width="36" height="${E.toFixed(1)}" rx="4" fill="rgba(33, 150, 243, 0.55)" />
-        <text x="52" y="${(d(a)-4).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--primary-text-color, #222)">${S(m(a,r,0))}%</text>
-        <text x="52" y="96" text-anchor="middle" font-size="9" fill="var(--secondary-text-color, #888)">${S(s.chart_day_short||"Day")}</text>
-        <rect x="98" y="${d(i).toFixed(1)}" width="36" height="${M.toFixed(1)}" rx="4" fill="${h}" />
-        <text x="116" y="${(d(i)-4).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--primary-text-color, #222)">${S(m(i,r,0))}%</text>
-        <text x="116" y="96" text-anchor="middle" font-size="9" fill="var(--secondary-text-color, #888)">${S(s.chart_night_short||"Night")}</text>
+        <rect x="34" y="${d(a).toFixed(1)}" width="36" height="${I.toFixed(1)}" rx="4" fill="rgba(33, 150, 243, 0.55)" />
+        <text x="52" y="${(d(a)-4).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--primary-text-color, #222)">${M(_(a,r,0))}%</text>
+        <text x="52" y="96" text-anchor="middle" font-size="9" fill="var(--secondary-text-color, #888)">${M(s.chart_day_short||"Day")}</text>
+        <rect x="98" y="${d(i).toFixed(1)}" width="36" height="${T.toFixed(1)}" rx="4" fill="${u}" />
+        <text x="116" y="${(d(i)-4).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--primary-text-color, #222)">${M(_(i,r,0))}%</text>
+        <text x="116" y="96" text-anchor="middle" font-size="9" fill="var(--secondary-text-color, #888)">${M(s.chart_night_short||"Night")}</text>
 
-        <text x="270" y="12" text-anchor="middle" font-size="9.5" font-weight="600" fill="var(--secondary-text-color, #888)">${S(s.chart_ah_panel||"Abs. Humidity (g/m\xB3)")}</text>
-        <rect x="214" y="${v(t).toFixed(1)}" width="36" height="${b.toFixed(1)}" rx="4" fill="rgba(33, 150, 243, 0.55)" />
-        <text x="232" y="${(v(t)-4).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--primary-text-color, #222)">${S(m(t,r,1))}</text>
-        <text x="232" y="96" text-anchor="middle" font-size="9" fill="var(--secondary-text-color, #888)">${S(s.chart_tent_short||"Tent")}</text>
-        <rect x="278" y="${v(e).toFixed(1)}" width="36" height="${$.toFixed(1)}" rx="4" fill="${L}" />
-        <text x="296" y="${(v(e)-4).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--primary-text-color, #222)">${S(m(e,r,1))}</text>
-        <text x="296" y="96" text-anchor="middle" font-size="9" fill="var(--secondary-text-color, #888)">${S(s.chart_room_short||"Room")}</text>
+        <text x="270" y="12" text-anchor="middle" font-size="9.5" font-weight="600" fill="var(--secondary-text-color, #888)">${M(s.chart_ah_panel||"Abs. Humidity (g/m\xB3)")}</text>
+        <rect x="214" y="${b(t).toFixed(1)}" width="36" height="${x.toFixed(1)}" rx="4" fill="rgba(33, 150, 243, 0.55)" />
+        <text x="232" y="${(b(t)-4).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--primary-text-color, #222)">${M(_(t,r,1))}</text>
+        <text x="232" y="96" text-anchor="middle" font-size="9" fill="var(--secondary-text-color, #888)">${M(s.chart_tent_short||"Tent")}</text>
+        <rect x="278" y="${b(e).toFixed(1)}" width="36" height="${k.toFixed(1)}" rx="4" fill="${L}" />
+        <text x="296" y="${(b(e)-4).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--primary-text-color, #222)">${M(_(e,r,1))}</text>
+        <text x="296" y="96" text-anchor="middle" font-size="9" fill="var(--secondary-text-color, #888)">${M(s.chart_room_short||"Room")}</text>
       </svg>
     </div>
-  `}function Ar({substrates:a,lang:i="en",sep:t=".",activeSub:e=null,activeEntries:r=null,liveZones:s=null,t:o={}}){let l=Array.isArray(a)?a:[];if(l.length===0)return"";let n=640,c=30,u=152,d=20,h=14,g=24,_=h+l.length*c+g,v=n-u-d,y=C=>u+ft(C,0,100)/100*v,L=new Set;if(Array.isArray(r)&&r.length>0){for(let C of r)if(Array.isArray(C?.substrates))for(let N of C.substrates)L.add(N)}else e&&L.add(e);let E=Array.isArray(s)?s:[],M=[0,25,50,75,100].map(C=>{let N=y(C).toFixed(1);return`
-        <line x1="${N}" y1="${h}" x2="${N}" y2="${_-g}" stroke="var(--divider-color, rgba(127,127,127,0.2))" stroke-width="1" />
-        <text x="${N}" y="${_-8}" text-anchor="middle" font-size="9.5" fill="var(--secondary-text-color, #888)">${C}%</text>
-      `}).join(""),b=[],$=0,T=l.map((C,N)=>{let U=h+N*c,B=L.has(C.substrate),G=C.names?.[i]||C.names?.en||C.substrate,J=Array.isArray(C.veg_vwc_pct)?C.veg_vwc_pct:[0,0],x=Array.isArray(C.flower_vwc_pct)?C.flower_vwc_pct:[0,0],W=y(J[0]),Y=Math.max(4,y(J[1])-W),Z=y(x[0]),w=Math.max(4,y(x[1])-Z),A=E.filter(j=>j.substrate===C.substrate&&typeof j.vwc=="number"&&Number.isFinite(j.vwc)),I=A.map((j,Q)=>{let K=Ce($++),it=j.label||j.name||o.chart_live_marker||"Live";b.push({color:K,label:it,dot:!0});let at=y(j.vwc).toFixed(1),R=A.length>1?(Q-(A.length-1)/2)*5:0,q=(U+c/2+R).toFixed(1);return`<circle cx="${at}" cy="${q}" r="5" fill="var(--ha-card-background, var(--card-background-color, #fff))" stroke="${K}" stroke-width="2.2"><title>${S(it)}: ${S(m(j.vwc,t,1))}% VWC</title></circle>`}).join("");return`
-        ${B?`<rect x="2" y="${U+2}" width="${n-4}" height="${c-4}" rx="6" fill="var(--primary-color, #03a9f4)" fill-opacity="0.09" />`:""}
-        <text x="${u-8}" y="${U+18}" text-anchor="end" font-size="10.5" font-weight="${B?"700":"500"}" fill="${B?"var(--primary-text-color, #222)":"var(--secondary-text-color, #666)"}">${S(G)}</text>
-        <rect x="${W.toFixed(1)}" y="${U+6}" width="${Y.toFixed(1)}" height="8" rx="3" fill="rgba(76, 175, 80, 0.52)" stroke="rgba(56, 142, 60, 0.85)" stroke-width="1"><title>${S(o.chart_vwc_veg||"Veg VWC")}: ${S(m(J[0],t))}\u2013${S(m(J[1],t))}%</title></rect>
-        <rect x="${Z.toFixed(1)}" y="${U+16}" width="${w.toFixed(1)}" height="8" rx="3" fill="rgba(255, 152, 0, 0.52)" stroke="rgba(230, 126, 0, 0.85)" stroke-width="1"><title>${S(o.chart_vwc_flower||"Flower VWC")}: ${S(m(x[0],t))}\u2013${S(m(x[1],t))}%</title></rect>
-        ${I}
-      `}).join(""),P=[{color:"rgba(76, 175, 80, 0.72)",label:o.chart_vwc_veg||"Veg VWC"},{color:"rgba(255, 152, 0, 0.72)",label:o.chart_vwc_flower||"Flower VWC"},...b].map(C=>`<span class="chart-legend-item"><span class="chart-swatch ${C.dot?"chart-swatch-dot":""}" style="--swatch: ${C.color};"></span>${S(C.label)}</span>`).join("");return`
+  `}function Hr({substrates:a,lang:i="en",sep:t=".",activeSub:e=null,activeEntries:r=null,liveZones:s=null,t:o={}}){let n=Array.isArray(a)?a:[];if(n.length===0)return"";let l=640,c=30,h=152,d=20,u=14,g=24,f=u+n.length*c+g,b=l-h-d,v=C=>h+bt(C,0,100)/100*b,L=new Set;if(Array.isArray(r)&&r.length>0){for(let C of r)if(Array.isArray(C?.substrates))for(let O of C.substrates)L.add(O)}else e&&L.add(e);let I=Array.isArray(s)?s:[],T=[0,25,50,75,100].map(C=>{let O=v(C).toFixed(1);return`
+        <line x1="${O}" y1="${u}" x2="${O}" y2="${f-g}" stroke="var(--divider-color, rgba(127,127,127,0.2))" stroke-width="1" />
+        <text x="${O}" y="${f-8}" text-anchor="middle" font-size="9.5" fill="var(--secondary-text-color, #888)">${C}%</text>
+      `}).join(""),x=[],k=0,A=n.map((C,O)=>{let G=u+O*c,j=L.has(C.substrate),W=C.names?.[i]||C.names?.en||C.substrate,et=Array.isArray(C.veg_vwc_pct)?C.veg_vwc_pct:[0,0],y=Array.isArray(C.flower_vwc_pct)?C.flower_vwc_pct:[0,0],V=v(et[0]),X=Math.max(4,v(et[1])-V),Y=v(y[0]),$=Math.max(4,v(y[1])-Y),E=I.filter(N=>N.substrate===C.substrate&&typeof N.vwc=="number"&&Number.isFinite(N.vwc)),D=E.map((N,w)=>{let P=Ie(k++),z=N.label||N.name||o.chart_live_marker||"Live";x.push({color:P,label:z,dot:!0});let tt=v(N.vwc).toFixed(1),R=E.length>1?(w-(E.length-1)/2)*5:0,Z=(G+c/2+R).toFixed(1);return`<circle cx="${tt}" cy="${Z}" r="5" fill="var(--ha-card-background, var(--card-background-color, #fff))" stroke="${P}" stroke-width="2.2"><title>${M(z)}: ${M(_(N.vwc,t,1))}% VWC</title></circle>`}).join("");return`
+        ${j?`<rect x="2" y="${G+2}" width="${l-4}" height="${c-4}" rx="6" fill="var(--primary-color, #03a9f4)" fill-opacity="0.09" />`:""}
+        <text x="${h-8}" y="${G+18}" text-anchor="end" font-size="10.5" font-weight="${j?"700":"500"}" fill="${j?"var(--primary-text-color, #222)":"var(--secondary-text-color, #666)"}">${M(W)}</text>
+        <rect x="${V.toFixed(1)}" y="${G+6}" width="${X.toFixed(1)}" height="8" rx="3" fill="rgba(76, 175, 80, 0.52)" stroke="rgba(56, 142, 60, 0.85)" stroke-width="1"><title>${M(o.chart_vwc_veg||"Veg VWC")}: ${M(_(et[0],t))}\u2013${M(_(et[1],t))}%</title></rect>
+        <rect x="${Y.toFixed(1)}" y="${G+16}" width="${$.toFixed(1)}" height="8" rx="3" fill="rgba(255, 152, 0, 0.52)" stroke="rgba(230, 126, 0, 0.85)" stroke-width="1"><title>${M(o.chart_vwc_flower||"Flower VWC")}: ${M(_(y[0],t))}\u2013${M(_(y[1],t))}%</title></rect>
+        ${D}
+      `}).join(""),F=[{color:"rgba(76, 175, 80, 0.72)",label:o.chart_vwc_veg||"Veg VWC"},{color:"rgba(255, 152, 0, 0.72)",label:o.chart_vwc_flower||"Flower VWC"},...x].map(C=>`<span class="chart-legend-item"><span class="chart-swatch ${C.dot?"chart-swatch-dot":""}" style="--swatch: ${C.color};"></span>${M(C.label)}</span>`).join("");return`
     <div class="chart-box">
-      <svg class="guide-svg-chart" viewBox="0 0 ${n} ${_}" role="img" aria-label="${S(o.chart_vwc_title||"Substrate VWC corridors")}">
-        ${M}
+      <svg class="guide-svg-chart" viewBox="0 0 ${l} ${f}" role="img" aria-label="${M(o.chart_vwc_title||"Substrate VWC corridors")}">
         ${T}
+        ${A}
       </svg>
-      <div class="chart-legend">${P}</div>
+      <div class="chart-legend">${F}</div>
     </div>
-  `}var Le=["dli","vpd","night","ec"];function Rr({loc:a,calcKind:i,inputs:t,activeCtx:e,hasLive:r,calcDirty:s,live:o,callbacks:l}){let n=a.ui,c=gr(t,a,e),{sep:u,isRev:d,metrics:h,mix:g}=c,_=e?.name||null,v=Le.includes(i)?i:"dli",y=b=>$=>{let T=$.target;if(!T)return;let k=Number(T.value);Number.isFinite(k)&&l.onSliderInput(b,k)},L=e?.name?` (${e.name})`:"",E=[{key:"dli",label:n.calc_tabs?.dli||"\u2600\uFE0F PPFD \u2194 DLI"},{key:"vpd",label:n.calc_tabs?.vpd||"\u{1F321}\uFE0F Leaf VPD & Dew Point"},{key:"night",label:n.calc_tabs?.night||"\u{1F319} Night-Spike & Intake"},{key:"ec",label:n.calc_tabs?.ec||"\u{1F4A7} EC / PPM & RO Mix"}],M;if(v==="dli"){let b=Mr({dli:c.dli,targetBand:e?.targets?.dli,liveDli:o?.dli,tentName:_,sep:u,t:n});M=p`
+  `}var Fe=["dli","vpd","night","ec"];function Or({loc:a,calcKind:i,inputs:t,activeCtx:e,hasLive:r,calcDirty:s,live:o,callbacks:n}){let l=a.ui,c=kr(t,a,e),{sep:h,isRev:d,metrics:u,mix:g}=c,f=e?.name||null,b=Fe.includes(i)?i:"dli",v=x=>k=>{let A=k.target;if(!A)return;let S=Number(A.value);Number.isFinite(S)&&n.onSliderInput(x,S)},L=e?.name?` (${e.name})`:"",I=[{key:"dli",label:l.calc_tabs?.dli||"\u2600\uFE0F PPFD \u2194 DLI"},{key:"vpd",label:l.calc_tabs?.vpd||"\u{1F321}\uFE0F Leaf VPD & Dew Point"},{key:"night",label:l.calc_tabs?.night||"\u{1F319} Night-Spike & Intake"},{key:"ec",label:l.calc_tabs?.ec||"\u{1F4A7} EC / PPM & RO Mix"}],T;if(b==="dli"){let x=Nr({dli:c.dli,targetBand:e?.targets?.dli,liveDli:o?.dli,tentName:f,sep:h,t:l});T=p`
       <div class="panel-card calc-single-panel" data-calc-panel="dli">
         <div class="targets-bar">
-          <div class="panel-title" style="margin-bottom: 0;">${n.calc_dli_title}</div>
+          <div class="panel-title" style="margin-bottom: 0;">${l.calc_dli_title}</div>
           <div class="preset-row" style="margin-bottom: 0;">
             <button
               type="button"
               class="mini-btn ${d?"":"active"}"
               aria-pressed=${d?"false":"true"}
               data-dlimode="ppfd_to_dli"
-              @click=${()=>l.onSelectDliMode("ppfd_to_dli")}
+              @click=${()=>n.onSelectDliMode("ppfd_to_dli")}
             >
-              ${n.calc_mode_ppfd}
+              ${l.calc_mode_ppfd}
             </button>
             <button
               type="button"
               class="mini-btn ${d?"active":""}"
               aria-pressed=${d?"true":"false"}
               data-dlimode="dli_to_ppfd"
-              @click=${()=>l.onSelectDliMode("dli_to_ppfd")}
+              @click=${()=>n.onSelectDliMode("dli_to_ppfd")}
             >
-              ${n.calc_mode_dli}
+              ${l.calc_mode_dli}
             </button>
           </div>
         </div>
         <div class="calc-split">
           <div class="calc-controls">
             <div class="preset-row">
-              ${[12,18,20].map($=>{let T=$===12?n.calc_preset_12:$===18?n.calc_preset_18:n.calc_preset_20;return p`
+              ${[12,18,20].map(k=>{let A=k===12?l.calc_preset_12:k===18?l.calc_preset_18:l.calc_preset_20;return p`
                   <button
                     type="button"
-                    class="mini-btn ${t.hours===$?"active":""}"
-                    aria-pressed=${t.hours===$?"true":"false"}
-                    data-hours=${$}
-                    @click=${()=>l.onSelectHoursPreset($)}
+                    class="mini-btn ${t.hours===k?"active":""}"
+                    aria-pressed=${t.hours===k?"true":"false"}
+                    data-hours=${k}
+                    @click=${()=>n.onSelectHoursPreset(k)}
                   >
-                    ${T}
+                    ${A}
                   </button>
                 `})}
             </div>
             ${d?p`
                   <label class="slider-row" for="in-target-dli">
-                    <span>${n.calc_target_dli}</span>
+                    <span>${l.calc_target_dli}</span>
                     <strong id="out-target-dli">
-                      ${m(t.targetDli,u,0)} mol/m²/d
+                      ${_(t.targetDli,h,0)} mol/m²/d
                     </strong>
                   </label>
                   <input
@@ -2305,11 +2928,11 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                     max="60"
                     step="1"
                     .value=${String(t.targetDli)}
-                    @input=${y("targetDli")}
+                    @input=${v("targetDli")}
                   />
                 `:p`
                   <label class="slider-row" for="in-ppfd">
-                    <span>${n.calc_ppfd}</span>
+                    <span>${l.calc_ppfd}</span>
                     <strong id="out-ppfd">${t.ppfd}</strong>
                   </label>
                   <input
@@ -2319,12 +2942,12 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                     max="1400"
                     step="10"
                     .value=${String(t.ppfd)}
-                    @input=${y("ppfd")}
+                    @input=${v("ppfd")}
                   />
                 `}
             <label class="slider-row" for="in-hours">
-              <span>${n.calc_hours}</span>
-              <strong id="out-hours">${m(t.hours,u)} h</strong>
+              <span>${l.calc_hours}</span>
+              <strong id="out-hours">${_(t.hours,h)} h</strong>
             </label>
             <input
               id="in-hours"
@@ -2333,17 +2956,17 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
               max="24"
               step="1"
               .value=${String(t.hours)}
-              @input=${y("hours")}
+              @input=${v("hours")}
             />
             <div class="metric-grid">
               <div class="metric-tile">
-                <div class="metric-label">${d?n.calc_req_ppfd:n.calc_dli_out}</div>
+                <div class="metric-label">${d?l.calc_req_ppfd:l.calc_dli_out}</div>
                 <div class="metric-value" id="out-dli">
-                  ${d?p`${c.effPpfd} <small>µmol/m²/s</small>`:p`${m(c.dli,u,1)} <small>mol/m²/d</small>`}
+                  ${d?p`${c.effPpfd} <small>µmol/m²/s</small>`:p`${_(c.dli,h,1)} <small>mol/m²/d</small>`}
                 </div>
               </div>
               <div class="metric-tile">
-                <div class="metric-label">${n.calc_lux_est}</div>
+                <div class="metric-label">${l.calc_lux_est}</div>
                 <div class="metric-value" id="out-lux">${c.luxStr} <small>lx</small></div>
               </div>
             </div>
@@ -2353,20 +2976,20 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
               </span>
               ${c.dliTentBadge?p`<span id="out-dli-tent-badge" class="badge ${c.dliTentBadge.cls}">
                     ${c.dliTentBadge.text}
-                  </span>`:f}
+                  </span>`:m}
             </div>
           </div>
-          <div class="calc-visual" data-chart-slot="dli">${gt(b)}</div>
+          <div class="calc-visual" data-chart-slot="dli">${_t(x)}</div>
         </div>
       </div>
-    `}else if(v==="vpd"){let b=Lr({airTemp:t.airTemp,rh:t.rh,leafOffset:t.leafOffset,sep:u,live:o,tentName:_,t:n});M=p`
+    `}else if(b==="vpd"){let x=Dr({airTemp:t.airTemp,rh:t.rh,leafOffset:t.leafOffset,sep:h,live:o,tentName:f,t:l});T=p`
       <div class="panel-card calc-single-panel" data-calc-panel="vpd">
-        <div class="panel-title">${n.calc_vpd_title}</div>
+        <div class="panel-title">${l.calc_vpd_title}</div>
         <div class="calc-split">
           <div class="calc-controls">
             <label class="slider-row" for="in-air-temp">
-              <span>${n.calc_air_temp}</span>
-              <strong id="out-air-temp">${m(t.airTemp,u,1)} °C</strong>
+              <span>${l.calc_air_temp}</span>
+              <strong id="out-air-temp">${_(t.airTemp,h,1)} °C</strong>
             </label>
             <input
               id="in-air-temp"
@@ -2375,10 +2998,10 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
               max="34"
               step="0.5"
               .value=${String(t.airTemp)}
-              @input=${y("airTemp")}
+              @input=${v("airTemp")}
             />
             <label class="slider-row" for="in-rh">
-              <span>${n.calc_rh}</span>
+              <span>${l.calc_rh}</span>
               <strong id="out-rh">${t.rh}%</strong>
             </label>
             <input
@@ -2388,12 +3011,12 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
               max="85"
               step="1"
               .value=${String(t.rh)}
-              @input=${y("rh")}
+              @input=${v("rh")}
             />
             <label class="slider-row" for="in-leaf-offset">
-              <span>${n.calc_leaf_offset}</span>
+              <span>${l.calc_leaf_offset}</span>
               <strong id="out-leaf-offset">
-                ${t.leafOffset>0?"+":""}${m(t.leafOffset,u,1)} °C
+                ${t.leafOffset>0?"+":""}${_(t.leafOffset,h,1)} °C
               </strong>
             </label>
             <input
@@ -2403,31 +3026,31 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
               max="1"
               step="0.5"
               .value=${String(t.leafOffset)}
-              @input=${y("leafOffset")}
+              @input=${v("leafOffset")}
             />
             <div class="metric-grid">
               <div class="metric-tile">
-                <div class="metric-label">${n.calc_leaf_vpd}</div>
+                <div class="metric-label">${l.calc_leaf_vpd}</div>
                 <div class="metric-value" id="out-vpd">
-                  ${m(h.leafVpd,u,2)} <small>kPa</small>
+                  ${_(u.leafVpd,h,2)} <small>kPa</small>
                 </div>
               </div>
               <div class="metric-tile">
-                <div class="metric-label">${n.calc_leaf_temp}</div>
+                <div class="metric-label">${l.calc_leaf_temp}</div>
                 <div class="metric-value" id="out-leaf-temp">
-                  ${m(h.leafTempC,u,1)} <small>°C</small>
+                  ${_(u.leafTempC,h,1)} <small>°C</small>
                 </div>
               </div>
               <div class="metric-tile">
-                <div class="metric-label">${n.calc_dew_point}</div>
+                <div class="metric-label">${l.calc_dew_point}</div>
                 <div class="metric-value" id="out-dp">
-                  ${m(h.dewPointC,u,1)} <small>°C</small>
+                  ${_(u.dewPointC,h,1)} <small>°C</small>
                 </div>
               </div>
               <div class="metric-tile">
-                <div class="metric-label">${n.calc_dp_spread}</div>
+                <div class="metric-label">${l.calc_dp_spread}</div>
                 <div class="metric-value" id="out-spread">
-                  ${m(h.spreadC,u,1)} <small>°C</small>
+                  ${_(u.spreadC,h,1)} <small>°C</small>
                 </div>
               </div>
             </div>
@@ -2440,20 +3063,20 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
               </span>
               ${c.vpdTentBadge?p`<span id="out-vpd-tent-badge" class="badge ${c.vpdTentBadge.cls}">
                     ${c.vpdTentBadge.text}
-                  </span>`:f}
+                  </span>`:m}
             </div>
           </div>
-          <div class="calc-visual" data-chart-slot="vpd">${gt(b)}</div>
+          <div class="calc-visual" data-chart-slot="vpd">${_t(x)}</div>
         </div>
       </div>
-    `}else if(v==="night"){let b=Tr({dayRh:t.rh,nightRh:c.nightRh,tentAh:c.tentAh,roomAh:c.roomAh,sep:u,t:n});M=p`
+    `}else if(b==="night"){let x=zr({dayRh:t.rh,nightRh:c.nightRh,tentAh:c.tentAh,roomAh:c.roomAh,sep:h,t:l});T=p`
       <div class="panel-card calc-single-panel" data-calc-panel="night">
-        <div class="panel-title">${n.calc_night_title}</div>
+        <div class="panel-title">${l.calc_night_title}</div>
         <div class="calc-split">
           <div class="calc-controls">
             <label class="slider-row" for="in-night-temp">
-              <span>${n.calc_night_temp}</span>
-              <strong id="out-night-temp">${m(t.nightTemp,u,1)} °C</strong>
+              <span>${l.calc_night_temp}</span>
+              <strong id="out-night-temp">${_(t.nightTemp,h,1)} °C</strong>
             </label>
             <input
               id="in-night-temp"
@@ -2462,11 +3085,11 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
               max="26"
               step="0.5"
               .value=${String(t.nightTemp)}
-              @input=${y("nightTemp")}
+              @input=${v("nightTemp")}
             />
             <label class="slider-row" for="in-room-temp">
-              <span>${n.calc_room_temp}</span>
-              <strong id="out-room-temp">${m(t.roomTemp,u,1)} °C</strong>
+              <span>${l.calc_room_temp}</span>
+              <strong id="out-room-temp">${_(t.roomTemp,h,1)} °C</strong>
             </label>
             <input
               id="in-room-temp"
@@ -2475,10 +3098,10 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
               max="30"
               step="0.5"
               .value=${String(t.roomTemp)}
-              @input=${y("roomTemp")}
+              @input=${v("roomTemp")}
             />
             <label class="slider-row" for="in-room-rh">
-              <span>${n.calc_room_rh}</span>
+              <span>${l.calc_room_rh}</span>
               <strong id="out-room-rh">${t.roomRh}%</strong>
             </label>
             <input
@@ -2488,32 +3111,32 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
               max="85"
               step="1"
               .value=${String(t.roomRh)}
-              @input=${y("roomRh")}
+              @input=${v("roomRh")}
             />
             <div class="metric-grid">
               <div class="metric-tile">
-                <div class="metric-label">${n.calc_night_rh_out}</div>
+                <div class="metric-label">${l.calc_night_rh_out}</div>
                 <div class="metric-value" id="out-night-rh">
-                  ${m(c.nightRh,u,1)} <small>%</small>
+                  ${_(c.nightRh,h,1)} <small>%</small>
                 </div>
               </div>
               <div class="metric-tile">
-                <div class="metric-label">${n.calc_delta_ah}</div>
+                <div class="metric-label">${l.calc_delta_ah}</div>
                 <div class="metric-value" id="out-delta-ah">
-                  ${c.deltaAh>=0?"+":""}${m(c.deltaAh,u,1)}
+                  ${c.deltaAh>=0?"+":""}${_(c.deltaAh,h,1)}
                   <small>g/m³</small>
                 </div>
               </div>
               <div class="metric-tile">
-                <div class="metric-label">${n.calc_tent_ah}</div>
+                <div class="metric-label">${l.calc_tent_ah}</div>
                 <div class="metric-value" id="out-tent-ah">
-                  ${m(c.tentAh,u,1)} <small>g/m³</small>
+                  ${_(c.tentAh,h,1)} <small>g/m³</small>
                 </div>
               </div>
               <div class="metric-tile">
-                <div class="metric-label">${n.calc_room_ah}</div>
+                <div class="metric-label">${l.calc_room_ah}</div>
                 <div class="metric-value" id="out-room-ah">
-                  ${m(c.roomAh,u,1)} <small>g/m³</small>
+                  ${_(c.roomAh,h,1)} <small>g/m³</small>
                 </div>
               </div>
             </div>
@@ -2526,20 +3149,20 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
               </span>
             </div>
           </div>
-          <div class="calc-visual" data-chart-slot="night">${gt(b)}</div>
+          <div class="calc-visual" data-chart-slot="night">${_t(x)}</div>
         </div>
       </div>
-    `}else{let b=Math.max(0,Math.min(100,Math.round(g.tapPct))),$=Math.max(0,100-b);M=p`
+    `}else{let x=Math.max(0,Math.min(100,Math.round(g.tapPct))),k=Math.max(0,100-x);T=p`
       <div class="panel-card calc-single-panel" data-calc-panel="ec">
-        <div class="panel-title">${n.calc_ec_title}</div>
+        <div class="panel-title">${l.calc_ec_title}</div>
         <div class="calc-split">
           <div class="calc-controls">
             <div class="result-subhead" style="margin-top: 0;">
-              ${n.calc_ec_ppm_heading||"EC \u2194 PPM Converter"}
+              ${l.calc_ec_ppm_heading||"EC \u2194 PPM Converter"}
             </div>
             <label class="slider-row" for="in-ec">
-              <span>${n.calc_ec_in}</span>
-              <strong id="out-ec">${m(t.ecVal,u,2)} mS/cm</strong>
+              <span>${l.calc_ec_in}</span>
+              <strong id="out-ec">${_(t.ecVal,h,2)} mS/cm</strong>
             </label>
             <input
               id="in-ec"
@@ -2548,7 +3171,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
               max="3.2"
               step="0.05"
               .value=${String(t.ecVal)}
-              @input=${y("ecVal")}
+              @input=${v("ecVal")}
             />
             <div
               class="metric-grid"
@@ -2570,11 +3193,11 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
           </div>
           <div class="calc-visual">
             <div class="result-subhead" style="margin-top: 0;">
-              ${n.calc_ec_mix_heading||"Tap / RO Water Mix"}
+              ${l.calc_ec_mix_heading||"Tap / RO Water Mix"}
             </div>
             <label class="slider-row" for="in-tap-ec">
-              <span>${n.calc_tap_ec}</span>
-              <strong id="out-tap-ec">${m(t.tapEc,u,2)} mS/cm</strong>
+              <span>${l.calc_tap_ec}</span>
+              <strong id="out-tap-ec">${_(t.tapEc,h,2)} mS/cm</strong>
             </label>
             <input
               id="in-tap-ec"
@@ -2583,11 +3206,11 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
               max="1.5"
               step="0.05"
               .value=${String(t.tapEc)}
-              @input=${y("tapEc")}
+              @input=${v("tapEc")}
             />
             <label class="slider-row" for="in-base-ec">
-              <span>${n.calc_base_ec}</span>
-              <strong id="out-base-ec">${m(t.baseEc,u,2)} mS/cm</strong>
+              <span>${l.calc_base_ec}</span>
+              <strong id="out-base-ec">${_(t.baseEc,h,2)} mS/cm</strong>
             </label>
             <input
               id="in-base-ec"
@@ -2596,10 +3219,10 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
               max="0.8"
               step="0.05"
               .value=${String(t.baseEc)}
-              @input=${y("baseEc")}
+              @input=${v("baseEc")}
             />
             <label class="slider-row" for="in-mix-l">
-              <span>${n.calc_volume_l}</span>
+              <span>${l.calc_volume_l}</span>
               <strong id="out-mix-l">${t.mixLiters} L</strong>
             </label>
             <input
@@ -2609,27 +3232,27 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
               max="100"
               step="1"
               .value=${String(t.mixLiters)}
-              @input=${y("mixLiters")}
+              @input=${v("mixLiters")}
             />
             <div class="mix-ratio-bar" aria-hidden="true">
-              <div class="mix-seg-tap" style=${`width: ${b}%`}>
-                ${b>=18?`${b}%`:""}
+              <div class="mix-seg-tap" style=${`width: ${x}%`}>
+                ${x>=18?`${x}%`:""}
               </div>
-              <div class="mix-seg-ro" style=${`width: ${$}%`}>
-                ${$>=18?`${$}%`:""}
+              <div class="mix-seg-ro" style=${`width: ${k}%`}>
+                ${k>=18?`${k}%`:""}
               </div>
             </div>
             <div class="metric-grid">
               <div class="metric-tile">
-                <div class="metric-label">${n.calc_tap_out}</div>
+                <div class="metric-label">${l.calc_tap_out}</div>
                 <div class="metric-value" id="out-tap-l">
-                  ${m(g.tapL,u,1)} <small>L</small>
+                  ${_(g.tapL,h,1)} <small>L</small>
                 </div>
               </div>
               <div class="metric-tile">
-                <div class="metric-label">${n.calc_ro_out}</div>
+                <div class="metric-label">${l.calc_ro_out}</div>
                 <div class="metric-value" id="out-ro-l">
-                  ${m(g.roL,u,1)} <small>L</small>
+                  ${_(g.roL,h,1)} <small>L</small>
                 </div>
               </div>
             </div>
@@ -2641,16 +3264,16 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
       </div>
     `}return p`
     <div class="calc-toolbar" data-calc-toolbar>
-      <div class="calc-subnav" role="group" aria-label=${n.tabs.calculators||"Calculators"}>
-        ${E.map(b=>p`
+      <div class="calc-subnav" role="group" aria-label=${l.tabs.calculators||"Calculators"}>
+        ${I.map(x=>p`
             <button
               type="button"
-              class="pill ${v===b.key?"active":""}"
-              aria-pressed=${v===b.key?"true":"false"}
-              data-calc=${b.key}
-              @click=${()=>l.onSelectCalcKind(b.key)}
+              class="pill ${b===x.key?"active":""}"
+              aria-pressed=${b===x.key?"true":"false"}
+              data-calc=${x.key}
+              @click=${()=>n.onSelectCalcKind(x.key)}
             >
-              ${b.label}
+              ${x.label}
             </button>
           `)}
       </div>
@@ -2659,47 +3282,47 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
               type="button"
               class="mini-btn"
               id="btn-reset-live"
-              @click=${()=>l.onResetLive()}
+              @click=${()=>n.onResetLive()}
             >
-              ↺ ${n.calc_reset_live||"Reset to live values"}${L}
+              ↺ ${l.calc_reset_live||"Reset to live values"}${L}
             </button>
-          `:f}
+          `:m}
     </div>
-    ${M}
-  `}function Er(a){return a.toLowerCase().replace(/[-–—_/\u00a0]+/g," ").replace(/\s+/g," ").trim()}function Pr(a){return a.replace(/ä/g,"ae").replace(/ö/g,"oe").replace(/ü/g,"ue").replace(/ß/g,"ss").normalize("NFD").replace(/[\u0300-\u036f]/g,"")}function Ir(a){return a.normalize("NFD").replace(/[\u0300-\u036f]/g,"")}function Xt(a,i){let t=Er(i);if(!t)return!0;let e=Er(a);if(e.includes(t))return!0;let r=Pr(t);if(Pr(e).includes(r))return!0;let s=Ir(t);return Ir(e).includes(s)}function jr(a){let i=Array.isArray(a.glossary)?a.glossary:[],t=new Set,e=[];for(let r of i)r.cat&&!t.has(r.cat)&&(t.add(r.cat),e.push(r.cat));return e}function Wi(a,i){let t=i||"en";return[...a].sort((e,r)=>e.term.localeCompare(r.term,t,{sensitivity:"base"}))}function qi({loc:a,handbookMode:i,search:t,glossaryCategoryIdx:e=null}){if(i==="glossary"){let o=Array.isArray(a.glossary)?a.glossary:[],l=jr(a),n=e!==null&&e>=0&&e<l.length?l[e]:null;return{matched:o.filter(u=>n&&u.cat!==n?!1:Xt([u.term,u.def,u.cat].join(" "),t)).length,total:o.length}}let r=Array.isArray(a.chapters)?a.chapters:[];return{matched:r.filter(o=>Xt([o.num,o.title,o.keywords||"",...o.points||[]].join(" "),t)).length,total:r.length}}function Fr({loc:a,handbookMode:i,search:t,glossaryCategoryIdx:e,docsUrl:r,callbacks:s}){let o=a.ui,l=i==="glossary",n=Array.isArray(a.chapters)?a.chapters:[],c=Array.isArray(a.glossary)?a.glossary:[],u=jr(a),d=e!==null&&e>=0&&e<u.length?e:null,h=d!==null?u[d]:null,g=l?o.glossary_search_placeholder.replace("{count}",String(c.length)):o.search_placeholder,_=o.hb_chapters.replace("{count}",String(n.length)),v=o.hb_glossary.replace("{count}",String(c.length)),y=a.glossary_file||"glossary.md",L=qi({loc:a,handbookMode:i,search:t,glossaryCategoryIdx:d}),E;if(l){let b=Wi(c,a.number_locale).filter($=>h&&$.cat!==h?!1:Xt([$.term,$.def,$.cat].join(" "),t));E=b.length>0?b.map($=>p`
-              <article class="glossary-row" data-glossary-term=${$.term}>
+    ${T}
+  `}function Kr(a){return a.toLowerCase().replace(/[-–—_/\u00a0]+/g," ").replace(/\s+/g," ").trim()}function Ur(a){return a.replace(/ä/g,"ae").replace(/ö/g,"oe").replace(/ü/g,"ue").replace(/ß/g,"ss").normalize("NFD").replace(/[\u0300-\u036f]/g,"")}function Br(a){return a.normalize("NFD").replace(/[\u0300-\u036f]/g,"")}function oe(a,i){let t=Kr(i);if(!t)return!0;let e=Kr(a);if(e.includes(t))return!0;let r=Ur(t);if(Ur(e).includes(r))return!0;let s=Br(t);return Br(e).includes(s)}function Gr(a){let i=Array.isArray(a.glossary)?a.glossary:[],t=new Set,e=[];for(let r of i)r.cat&&!t.has(r.cat)&&(t.add(r.cat),e.push(r.cat));return e}function _a(a,i){let t=i||"en";return[...a].sort((e,r)=>e.term.localeCompare(r.term,t,{sensitivity:"base"}))}function ba({loc:a,handbookMode:i,search:t,glossaryCategoryIdx:e=null}){if(i==="glossary"){let o=Array.isArray(a.glossary)?a.glossary:[],n=Gr(a),l=e!==null&&e>=0&&e<n.length?n[e]:null;return{matched:o.filter(h=>l&&h.cat!==l?!1:oe([h.term,h.def,h.cat].join(" "),t)).length,total:o.length}}let r=Array.isArray(a.chapters)?a.chapters:[];return{matched:r.filter(o=>oe([o.num,o.title,o.keywords||"",...o.points||[]].join(" "),t)).length,total:r.length}}function Wr({loc:a,handbookMode:i,search:t,glossaryCategoryIdx:e,docsUrl:r,callbacks:s}){let o=a.ui,n=i==="glossary",l=Array.isArray(a.chapters)?a.chapters:[],c=Array.isArray(a.glossary)?a.glossary:[],h=Gr(a),d=e!==null&&e>=0&&e<h.length?e:null,u=d!==null?h[d]:null,g=n?o.glossary_search_placeholder.replace("{count}",String(c.length)):o.search_placeholder,f=o.hb_chapters.replace("{count}",String(l.length)),b=o.hb_glossary.replace("{count}",String(c.length)),v=a.glossary_file||"glossary.md",L=ba({loc:a,handbookMode:i,search:t,glossaryCategoryIdx:d}),I;if(n){let x=_a(c,a.number_locale).filter(k=>u&&k.cat!==u?!1:oe([k.term,k.def,k.cat].join(" "),t));I=x.length>0?x.map(k=>p`
+              <article class="glossary-row" data-glossary-term=${k.term}>
                 <div class="glossary-row-head">
                   <div class="glossary-row-title">
-                    <strong class="glossary-term">${$.term}</strong>
-                    <span class="badge badge-soft">${$.cat}</span>
+                    <strong class="glossary-term">${k.term}</strong>
+                    <span class="badge badge-soft">${k.cat}</span>
                   </div>
                   <a
                     class="link-btn glossary-row-link"
-                    href=${r($.file)}
+                    href=${r(k.file)}
                     target="_blank"
                     rel="noopener noreferrer"
                     >${o.read_chapter} ↗</a
                   >
                 </div>
-                <p class="glossary-def">${$.def}</p>
+                <p class="glossary-def">${k.def}</p>
               </article>
-            `):p`<p class="hint" style="padding: 10px 0;">${o.no_glossary_matches}</p>`}else{let M=n.filter(b=>Xt([b.num,b.title,b.keywords||"",...b.points||[]].join(" "),t));E=M.length>0?M.map(b=>p`
-              <article class="chapter-row" data-chapter-num=${b.num}>
+            `):p`<p class="hint" style="padding: 10px 0;">${o.no_glossary_matches}</p>`}else{let T=l.filter(x=>oe([x.num,x.title,x.keywords||"",...x.points||[]].join(" "),t));I=T.length>0?T.map(x=>p`
+              <article class="chapter-row" data-chapter-num=${x.num}>
                 <div class="chapter-head">
                   <span class="chapter-head-title">
-                    <span class="chapter-num">${b.num}</span>
-                    <strong>${b.title}</strong>
+                    <span class="chapter-num">${x.num}</span>
+                    <strong>${x.title}</strong>
                   </span>
                   <a
                     class="link-btn"
-                    href=${r(b.file)}
+                    href=${r(x.file)}
                     target="_blank"
                     rel="noopener noreferrer"
                     >${o.read_chapter} ↗</a
                   >
                 </div>
                 <ul class="clean-list chapter-points">
-                  ${(b.points||[]).map($=>p`<li>${$}</li>`)}
+                  ${(x.points||[]).map(k=>p`<li>${k}</li>`)}
                 </ul>
               </article>
             `):p`<p class="hint" style="padding: 10px 0;">${o.no_matches}</p>`}return p`
@@ -2707,21 +3330,21 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
       <div class="pill-row" style="margin-bottom: 10px;">
         <button
           type="button"
-          class="pill ${l?"":"active"}"
-          aria-pressed=${l?"false":"true"}
+          class="pill ${n?"":"active"}"
+          aria-pressed=${n?"false":"true"}
           data-hbmode="chapters"
           @click=${()=>s.onSelectHandbookMode("chapters")}
         >
-          ${_}
+          ${f}
         </button>
         <button
           type="button"
-          class="pill ${l?"active":""}"
-          aria-pressed=${l?"true":"false"}
+          class="pill ${n?"active":""}"
+          aria-pressed=${n?"true":"false"}
           data-hbmode="glossary"
           @click=${()=>s.onSelectHandbookMode("glossary")}
         >
-          ${v}
+          ${b}
         </button>
       </div>
       <div class="search-bar-row">
@@ -2732,13 +3355,13 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
           aria-label=${g}
           placeholder=${g}
           .value=${t}
-          @input=${M=>{let b=M.target;b&&s.onSearchInput(b.value)}}
+          @input=${T=>{let x=T.target;x&&s.onSearchInput(x.value)}}
         />
         <span class="search-count" data-search-count aria-live="polite">
           ${L.matched} / ${L.total}
         </span>
       </div>
-      ${l&&u.length>1?p`
+      ${n&&h.length>1?p`
             <div
               class="glossary-cat-pills"
               role="group"
@@ -2753,39 +3376,39 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
               >
                 ${o.glossary_cat_all||"All"}
               </button>
-              ${u.map((M,b)=>p`
+              ${h.map((T,x)=>p`
                   <button
                     type="button"
-                    class="mini-btn ${d===b?"active":""}"
-                    aria-pressed=${d===b?"true":"false"}
-                    data-glossary-cat=${String(b)}
-                    @click=${()=>s.onSelectGlossaryCategory(b)}
+                    class="mini-btn ${d===x?"active":""}"
+                    aria-pressed=${d===x?"true":"false"}
+                    data-glossary-cat=${String(x)}
+                    @click=${()=>s.onSelectGlossaryCategory(x)}
                   >
-                    ${M}
+                    ${T}
                   </button>
                 `)}
             </div>
-          `:f}
-      <div class="chapter-list" data-search-results>${E}</div>
-      ${l?p`
+          `:m}
+      <div class="chapter-list" data-search-results>${I}</div>
+      ${n?p`
             <p class="hint" style="margin-top: 12px;">
               <a
                 class="link-btn"
-                href=${r(y)}
+                href=${r(v)}
                 target="_blank"
                 rel="noopener noreferrer"
                 >${o.open_glossary} ↗</a
               >
             </p>
-          `:f}
+          `:m}
     </div>
-  `}var Ut=class extends $t{};Ut.directiveName="unsafeSVG",Ut.resultType=2;var Me=Jt(Ut);var Vi=["M60 74 C56 64 53 56 51 50 L54 48 L50 40 L54 38 L52 30 L56 28 L55 21 L58 19 L60 11 L62 19 L65 21 L64 28 L68 30 L66 38 L70 40 L66 48 L69 50 C67 56 64 64 60 74 Z","M58 74 C49 66 42 58 37 52 L40 50 L33 43 L36 41 L29 34 L32 32 L26 28 L21 24 L29 26 L31 23 L37 29 L39 27 L45 34 L47 32 L52 42 L54 41 C56 50 58 62 58 74 Z","M62 74 C71 66 78 58 83 52 L80 50 L87 43 L84 41 L91 34 L88 32 L94 28 L99 24 L91 26 L89 23 L83 29 L81 27 L75 34 L73 32 L68 42 L66 41 C64 50 62 62 62 74 Z","M57 75 C46 74 36 71 28 67 L30 65 L22 62 L24 59 L17 57 L11 53 L19 53 L21 51 L29 53 L31 51 L39 55 L41 53 C48 58 53 66 57 75 Z","M63 75 C74 74 84 71 92 67 L90 65 L98 62 L96 59 L103 57 L109 53 L101 53 L99 51 L91 53 L89 51 L81 55 L79 53 C72 58 67 66 63 75 Z"],Zi=["M60 73 Q60 44 60 15","M58 73 Q42 51 24 27","M62 73 Q78 51 96 27","M57 74 Q36 65 15 54","M63 74 Q84 65 105 54"],Qi=["M60 58 L54 51 M60 58 L66 51","M60 47 L53 40 M60 47 L67 40","M60 36 L55 30 M60 36 L65 30","M60 26 L57 21 M60 26 L63 21","M47 58 L39 54 M47 58 L46 49","M39 47 L31 44 M39 47 L38 38","M31 36 L26 34 M31 36 L32 30","M73 58 L81 54 M73 58 L74 49","M81 47 L89 44 M81 47 L82 38","M89 36 L94 34 M89 36 L88 30","M41 66 L34 66 M41 66 L38 60","M28 60 L22 60 M28 60 L26 55","M79 66 L86 66 M79 66 L82 60","M92 60 L98 60 M92 60 L94 55"];function rt(a){let i=a.veinWidth??1.25,t=a.lateralWidth??.65,e=a.lateralOpacity??.68,r=a.petioleColor??a.stroke,s=a.defs?`<defs>${a.defs}</defs>`:"",o=Vi.map(c=>`<path d="${c}" fill="${a.fill}" stroke="${a.stroke}" stroke-width="1.15" stroke-linejoin="round"/>`).join(""),l=Zi.map(c=>`<path d="${c}" stroke="${a.veinColor}" stroke-width="${i}" stroke-linecap="round" fill="none"/>`).join(""),n=Qi.map(c=>`<path d="${c}" stroke="${a.veinColor}" stroke-width="${t}" stroke-linecap="round" fill="none" opacity="${e}"/>`).join("");return`${s}${a.underlay??""}<path d="M60 73 Q60.5 83 59.5 91" stroke="${r}" stroke-width="2.5" stroke-linecap="round" fill="none"/>${o}${l}${n}${a.extra??""}`}function Dr(a){let i="#2e9e5b",t="rgba(46, 158, 91, 0.22)",e="#7b8d81",r=a==="lower"||a==="whole"?i:e,s=a==="upper"||a==="whole"?i:e,o=a==="flowers"||a==="whole"?"#d99b26":e,l=a==="whole"?i:e,n="";return a==="lower"?n=`<ellipse cx="24" cy="40" rx="20" ry="7.5" fill="${t}"/>`:a==="upper"?n=`<ellipse cx="24" cy="24" rx="18" ry="7" fill="${t}"/>`:a==="flowers"?n='<ellipse cx="24" cy="11.5" rx="9" ry="9" fill="rgba(217, 155, 38, 0.24)"/>':a==="whole"&&(n=`<ellipse cx="24" cy="28" rx="20" ry="22" fill="${t}"/>`),`
+  `}var Zt=class extends Ct{};Zt.directiveName="unsafeSVG",Zt.resultType=2;var je=se(Zt);var va=["M60 74 C56 64 53 56 51 50 L54 48 L50 40 L54 38 L52 30 L56 28 L55 21 L58 19 L60 11 L62 19 L65 21 L64 28 L68 30 L66 38 L70 40 L66 48 L69 50 C67 56 64 64 60 74 Z","M58 74 C49 66 42 58 37 52 L40 50 L33 43 L36 41 L29 34 L32 32 L26 28 L21 24 L29 26 L31 23 L37 29 L39 27 L45 34 L47 32 L52 42 L54 41 C56 50 58 62 58 74 Z","M62 74 C71 66 78 58 83 52 L80 50 L87 43 L84 41 L91 34 L88 32 L94 28 L99 24 L91 26 L89 23 L83 29 L81 27 L75 34 L73 32 L68 42 L66 41 C64 50 62 62 62 74 Z","M57 75 C46 74 36 71 28 67 L30 65 L22 62 L24 59 L17 57 L11 53 L19 53 L21 51 L29 53 L31 51 L39 55 L41 53 C48 58 53 66 57 75 Z","M63 75 C74 74 84 71 92 67 L90 65 L98 62 L96 59 L103 57 L109 53 L101 53 L99 51 L91 53 L89 51 L81 55 L79 53 C72 58 67 66 63 75 Z"],xa=["M60 73 Q60 44 60 15","M58 73 Q42 51 24 27","M62 73 Q78 51 96 27","M57 74 Q36 65 15 54","M63 74 Q84 65 105 54"],ya=["M60 58 L54 51 M60 58 L66 51","M60 47 L53 40 M60 47 L67 40","M60 36 L55 30 M60 36 L65 30","M60 26 L57 21 M60 26 L63 21","M47 58 L39 54 M47 58 L46 49","M39 47 L31 44 M39 47 L38 38","M31 36 L26 34 M31 36 L32 30","M73 58 L81 54 M73 58 L74 49","M81 47 L89 44 M81 47 L82 38","M89 36 L94 34 M89 36 L88 30","M41 66 L34 66 M41 66 L38 60","M28 60 L22 60 M28 60 L26 55","M79 66 L86 66 M79 66 L82 60","M92 60 L98 60 M92 60 L94 55"];function st(a){let i=a.veinWidth??1.25,t=a.lateralWidth??.65,e=a.lateralOpacity??.68,r=a.petioleColor??a.stroke,s=a.defs?`<defs>${a.defs}</defs>`:"",o=va.map(c=>`<path d="${c}" fill="${a.fill}" stroke="${a.stroke}" stroke-width="1.15" stroke-linejoin="round"/>`).join(""),n=xa.map(c=>`<path d="${c}" stroke="${a.veinColor}" stroke-width="${i}" stroke-linecap="round" fill="none"/>`).join(""),l=ya.map(c=>`<path d="${c}" stroke="${a.veinColor}" stroke-width="${t}" stroke-linecap="round" fill="none" opacity="${e}"/>`).join("");return`${s}${a.underlay??""}<path d="M60 73 Q60.5 83 59.5 91" stroke="${r}" stroke-width="2.5" stroke-linecap="round" fill="none"/>${o}${n}${l}${a.extra??""}`}function qr(a){let i="#2e9e5b",t="rgba(46, 158, 91, 0.22)",e="#7b8d81",r=a==="lower"||a==="whole"?i:e,s=a==="upper"||a==="whole"?i:e,o=a==="flowers"||a==="whole"?"#d99b26":e,n=a==="whole"?i:e,l="";return a==="lower"?l=`<ellipse cx="24" cy="40" rx="20" ry="7.5" fill="${t}"/>`:a==="upper"?l=`<ellipse cx="24" cy="24" rx="18" ry="7" fill="${t}"/>`:a==="flowers"?l='<ellipse cx="24" cy="11.5" rx="9" ry="9" fill="rgba(217, 155, 38, 0.24)"/>':a==="whole"&&(l=`<ellipse cx="24" cy="28" rx="20" ry="22" fill="${t}"/>`),`
     <svg class="zone-svg" viewBox="0 0 48 64" width="44" height="58" aria-hidden="true">
-      ${n}
+      ${l}
       <path d="M13 51 L15.5 61 H32.5 L35 51 Z" fill="none" stroke="${e}" stroke-width="1.5" stroke-linejoin="round"/>
       <line x1="11.5" y1="51" x2="36.5" y2="51" stroke="${e}" stroke-width="1.7" stroke-linecap="round"/>
-      <path d="M24 51 L24 14" stroke="${l}" stroke-width="2" stroke-linecap="round"/>
-      <path d="M24 39 L15 34 M24 39 L33 34 M24 25 L16 21 M24 25 L32 21" stroke="${l}" stroke-width="1.2" stroke-linecap="round"/>
+      <path d="M24 51 L24 14" stroke="${n}" stroke-width="2" stroke-linecap="round"/>
+      <path d="M24 39 L15 34 M24 39 L33 34 M24 25 L16 21 M24 25 L32 21" stroke="${n}" stroke-width="1.2" stroke-linecap="round"/>
       <path d="M24 4 C27 7 29.5 11 28 16 C26.5 18 21.5 18 20 16 C18.5 11 21 7 24 4 Z" fill="${o}" opacity="0.95"/>
       <path d="M21 13 C18 11 17 13 19 16 M27 13 C30 11 31 13 29 16" stroke="${o}" stroke-width="1.3" stroke-linecap="round" fill="none"/>
       <path d="M23 24 C15 19 10 20 7 24 L11 25 L9 27 C14 27 19 26 23 24 Z" fill="${s}"/>
@@ -2798,53 +3421,53 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
          <circle cx="35" cy="36" r="1.2" fill="#d9534f"/>
          <circle cx="29" cy="37" r="1" fill="#d9534f"/>`:""}
     </svg>
-  `}function zr(a){let i=`fg-${a}`,t="";switch(a){case"n_def":t=rt({defs:`<radialGradient id="${i}-bg" cx="50%" cy="76%" r="72%">
+  `}function Vr(a){let i=`fg-${a}`,t="";switch(a){case"n_def":t=st({defs:`<radialGradient id="${i}-bg" cx="50%" cy="76%" r="72%">
           <stop offset="0%" stop-color="#a8ba45"/>
           <stop offset="55%" stop-color="#d8cd4e"/>
           <stop offset="100%" stop-color="#efe06a"/>
-        </radialGradient>`,fill:`url(#${i}-bg)`,stroke:"#8c8427",veinColor:"#a89f36",veinWidth:1.15});break;case"mg_def":t=rt({defs:`<radialGradient id="${i}-bg" cx="50%" cy="68%" r="68%">
+        </radialGradient>`,fill:`url(#${i}-bg)`,stroke:"#8c8427",veinColor:"#a89f36",veinWidth:1.15});break;case"mg_def":t=st({defs:`<radialGradient id="${i}-bg" cx="50%" cy="68%" r="68%">
           <stop offset="0%" stop-color="#87b848"/>
           <stop offset="48%" stop-color="#dfc443"/>
           <stop offset="100%" stop-color="#e5b835"/>
-        </radialGradient>`,fill:`url(#${i}-bg)`,stroke:"#296935",veinColor:"#1d6b2f",veinWidth:2.05,lateralWidth:1.1,lateralOpacity:.92});break;case"k_def":t=rt({defs:`<radialGradient id="${i}-bg" cx="50%" cy="64%" r="62%">
+        </radialGradient>`,fill:`url(#${i}-bg)`,stroke:"#296935",veinColor:"#1d6b2f",veinWidth:2.05,lateralWidth:1.1,lateralOpacity:.92});break;case"k_def":t=st({defs:`<radialGradient id="${i}-bg" cx="50%" cy="64%" r="62%">
           <stop offset="0%" stop-color="#3c8e4b"/>
           <stop offset="68%" stop-color="#589f52"/>
           <stop offset="86%" stop-color="#d49635"/>
           <stop offset="100%" stop-color="#b84a1c"/>
-        </radialGradient>`,fill:`url(#${i}-bg)`,stroke:"#8f3714",veinColor:"#286432",petioleColor:"#316939",extra:'<path d="M51 50 L54 48 L50 40 L54 38 L52 30 L56 28 L55 21 L58 19 L60 11 L62 19 L65 21 L64 28 L68 30 L66 38 L70 40 L66 48 L69 50 M29 34 L26 28 L21 24 L29 26 L31 23 M91 34 L94 28 L99 24 L91 26 L89 23 M17 57 L11 53 L19 53 M103 57 L109 53 L101 53" stroke="#9e3d14" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round" fill="none"/>'});break;case"p_def":t=rt({defs:`<linearGradient id="${i}-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+        </radialGradient>`,fill:`url(#${i}-bg)`,stroke:"#8f3714",veinColor:"#286432",petioleColor:"#316939",extra:'<path d="M51 50 L54 48 L50 40 L54 38 L52 30 L56 28 L55 21 L58 19 L60 11 L62 19 L65 21 L64 28 L68 30 L66 38 L70 40 L66 48 L69 50 M29 34 L26 28 L21 24 L29 26 L31 23 M91 34 L94 28 L99 24 L91 26 L89 23 M17 57 L11 53 L19 53 M103 57 L109 53 L101 53" stroke="#9e3d14" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round" fill="none"/>'});break;case"p_def":t=st({defs:`<linearGradient id="${i}-bg" x1="0%" y1="0%" x2="100%" y2="100%">
           <stop offset="0%" stop-color="#225247"/>
           <stop offset="55%" stop-color="#2b6152"/>
           <stop offset="100%" stop-color="#1e4942"/>
-        </linearGradient>`,fill:`url(#${i}-bg)`,stroke:"#183832",veinColor:"#48375c",petioleColor:"#6d3b6e",extra:'<g opacity="0.82"><ellipse cx="59" cy="39" rx="5.5" ry="7.5" fill="#6f3e73"/><ellipse cx="42" cy="49" rx="5" ry="3.8" fill="#7c4738"/><ellipse cx="77" cy="48" rx="5.2" ry="3.8" fill="#6f3e73"/><ellipse cx="32" cy="60" rx="4" ry="2.8" fill="#5e3263"/><ellipse cx="86" cy="59" rx="4.2" ry="2.8" fill="#7c4738"/></g>'});break;case"ca_def":t=rt({defs:`<linearGradient id="${i}-bg" x1="0%" y1="0%" x2="0%" y2="100%">
+        </linearGradient>`,fill:`url(#${i}-bg)`,stroke:"#183832",veinColor:"#48375c",petioleColor:"#6d3b6e",extra:'<g opacity="0.82"><ellipse cx="59" cy="39" rx="5.5" ry="7.5" fill="#6f3e73"/><ellipse cx="42" cy="49" rx="5" ry="3.8" fill="#7c4738"/><ellipse cx="77" cy="48" rx="5.2" ry="3.8" fill="#6f3e73"/><ellipse cx="32" cy="60" rx="4" ry="2.8" fill="#5e3263"/><ellipse cx="86" cy="59" rx="4.2" ry="2.8" fill="#7c4738"/></g>'});break;case"ca_def":t=st({defs:`<linearGradient id="${i}-bg" x1="0%" y1="0%" x2="0%" y2="100%">
           <stop offset="0%" stop-color="#53a458"/>
           <stop offset="100%" stop-color="#3c8646"/>
-        </linearGradient>`,fill:`url(#${i}-bg)`,stroke:"#265c2e",veinColor:"#2d6d37",extra:'<g><circle cx="57" cy="33" r="4.1" fill="#d9c64a" opacity="0.55"/><circle cx="57" cy="33" r="2.7" fill="#8f3816"/><circle cx="63" cy="46" r="3.6" fill="#d9c64a" opacity="0.5"/><circle cx="63" cy="46" r="2.3" fill="#7d2f12"/><circle cx="42" cy="47" r="3.8" fill="#d9c64a" opacity="0.5"/><circle cx="42" cy="47" r="2.5" fill="#993e1a"/><circle cx="77" cy="43" r="3.5" fill="#d9c64a" opacity="0.5"/><circle cx="77" cy="43" r="2.2" fill="#8f3816"/><circle cx="30" cy="59" r="3.1" fill="#d9c64a" opacity="0.5"/><circle cx="30" cy="59" r="2.0" fill="#7d2f12"/><circle cx="88" cy="58" r="3.2" fill="#d9c64a" opacity="0.5"/><circle cx="88" cy="58" r="2.1" fill="#943b18"/></g>'});break;case"fe_lock":t=rt({defs:`<radialGradient id="${i}-bg" cx="50%" cy="62%" r="62%">
+        </linearGradient>`,fill:`url(#${i}-bg)`,stroke:"#265c2e",veinColor:"#2d6d37",extra:'<g><circle cx="57" cy="33" r="4.1" fill="#d9c64a" opacity="0.55"/><circle cx="57" cy="33" r="2.7" fill="#8f3816"/><circle cx="63" cy="46" r="3.6" fill="#d9c64a" opacity="0.5"/><circle cx="63" cy="46" r="2.3" fill="#7d2f12"/><circle cx="42" cy="47" r="3.8" fill="#d9c64a" opacity="0.5"/><circle cx="42" cy="47" r="2.5" fill="#993e1a"/><circle cx="77" cy="43" r="3.5" fill="#d9c64a" opacity="0.5"/><circle cx="77" cy="43" r="2.2" fill="#8f3816"/><circle cx="30" cy="59" r="3.1" fill="#d9c64a" opacity="0.5"/><circle cx="30" cy="59" r="2.0" fill="#7d2f12"/><circle cx="88" cy="58" r="3.2" fill="#d9c64a" opacity="0.5"/><circle cx="88" cy="58" r="2.1" fill="#943b18"/></g>'});break;case"fe_lock":t=st({defs:`<radialGradient id="${i}-bg" cx="50%" cy="62%" r="62%">
           <stop offset="0%" stop-color="#f7ea59"/>
           <stop offset="70%" stop-color="#f2dd46"/>
           <stop offset="100%" stop-color="#e3ca36"/>
-        </radialGradient>`,fill:`url(#${i}-bg)`,stroke:"#1d6b2d",veinColor:"#146627",veinWidth:2.15,lateralWidth:1.2,lateralOpacity:.95});break;case"s_def":t=rt({defs:`<radialGradient id="${i}-bg" cx="50%" cy="74%" r="68%">
+        </radialGradient>`,fill:`url(#${i}-bg)`,stroke:"#1d6b2d",veinColor:"#146627",veinWidth:2.15,lateralWidth:1.2,lateralOpacity:.95});break;case"s_def":t=st({defs:`<radialGradient id="${i}-bg" cx="50%" cy="74%" r="68%">
           <stop offset="0%" stop-color="#f0ec65"/>
           <stop offset="52%" stop-color="#d2e45c"/>
           <stop offset="100%" stop-color="#8ec458"/>
-        </radialGradient>`,fill:`url(#${i}-bg)`,stroke:"#6f8f2d",veinColor:"#a2b842",veinWidth:1.1});break;case"ph_fluct":t=rt({defs:`<linearGradient id="${i}-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+        </radialGradient>`,fill:`url(#${i}-bg)`,stroke:"#6f8f2d",veinColor:"#a2b842",veinWidth:1.1});break;case"ph_fluct":t=st({defs:`<linearGradient id="${i}-bg" x1="0%" y1="0%" x2="100%" y2="100%">
           <stop offset="0%" stop-color="#5da357"/>
           <stop offset="100%" stop-color="#428246"/>
-        </linearGradient>`,fill:`url(#${i}-bg)`,stroke:"#2d5c30",veinColor:"#2c6132",extra:'<path d="M55 26 Q64 29 63 42 Q54 39 55 26 Z" fill="#e0b234" opacity="0.9"/><path d="M38 42 Q49 41 47 51 Q37 51 38 42 Z" fill="#9c451d" opacity="0.85"/><path d="M72 41 Q84 39 83 50 Q72 52 72 41 Z" fill="#e0b234" opacity="0.88"/><circle cx="62" cy="54" r="3.4" fill="#823716" opacity="0.88"/><path d="M22 57 Q31 54 32 62 Q24 64 22 57 Z" fill="#c77a28" opacity="0.85"/>'});break;case"ec_burn":t=rt({defs:`<linearGradient id="${i}-bg" x1="0%" y1="0%" x2="0%" y2="100%">
+        </linearGradient>`,fill:`url(#${i}-bg)`,stroke:"#2d5c30",veinColor:"#2c6132",extra:'<path d="M55 26 Q64 29 63 42 Q54 39 55 26 Z" fill="#e0b234" opacity="0.9"/><path d="M38 42 Q49 41 47 51 Q37 51 38 42 Z" fill="#9c451d" opacity="0.85"/><path d="M72 41 Q84 39 83 50 Q72 52 72 41 Z" fill="#e0b234" opacity="0.88"/><circle cx="62" cy="54" r="3.4" fill="#823716" opacity="0.88"/><path d="M22 57 Q31 54 32 62 Q24 64 22 57 Z" fill="#c77a28" opacity="0.85"/>'});break;case"ec_burn":t=st({defs:`<linearGradient id="${i}-bg" x1="0%" y1="0%" x2="0%" y2="100%">
           <stop offset="0%" stop-color="#3c8f49"/>
           <stop offset="100%" stop-color="#2c7539"/>
-        </linearGradient>`,fill:`url(#${i}-bg)`,stroke:"#1f5428",veinColor:"#266330",extra:'<g><path d="M57.5 20 L60 11 L62.5 20 Z" fill="#d9b23a"/><path d="M58.4 17.5 L60 11 L61.6 17.5 Z" fill="#7c2f10"/><path d="M27 29 L21 24 L29 25 Z" fill="#d9b23a"/><path d="M25.5 27.5 L21 24 L27.5 25 Z" fill="#7c2f10"/><path d="M93 29 L99 24 L91 25 Z" fill="#d9b23a"/><path d="M94.5 27.5 L99 24 L92.5 25 Z" fill="#7c2f10"/><path d="M18 56 L11 53 L19 52.5 Z" fill="#7c2f10"/><path d="M102 56 L109 53 L101 52.5 Z" fill="#7c2f10"/></g>'});break;case"pm":t=rt({defs:`<radialGradient id="${i}-pm" cx="50%" cy="50%" r="50%">
+        </linearGradient>`,fill:`url(#${i}-bg)`,stroke:"#1f5428",veinColor:"#266330",extra:'<g><path d="M57.5 20 L60 11 L62.5 20 Z" fill="#d9b23a"/><path d="M58.4 17.5 L60 11 L61.6 17.5 Z" fill="#7c2f10"/><path d="M27 29 L21 24 L29 25 Z" fill="#d9b23a"/><path d="M25.5 27.5 L21 24 L27.5 25 Z" fill="#7c2f10"/><path d="M93 29 L99 24 L91 25 Z" fill="#d9b23a"/><path d="M94.5 27.5 L99 24 L92.5 25 Z" fill="#7c2f10"/><path d="M18 56 L11 53 L19 52.5 Z" fill="#7c2f10"/><path d="M102 56 L109 53 L101 52.5 Z" fill="#7c2f10"/></g>'});break;case"pm":t=st({defs:`<radialGradient id="${i}-pm" cx="50%" cy="50%" r="50%">
           <stop offset="0%" stop-color="#ffffff" stop-opacity="0.96"/>
           <stop offset="62%" stop-color="#ecf2ed" stop-opacity="0.85"/>
           <stop offset="100%" stop-color="#dce6de" stop-opacity="0"/>
-        </radialGradient>`,fill:"#428b4d",stroke:"#23542b",veinColor:"#2a6333",extra:`<g><ellipse cx="59" cy="36" rx="9" ry="6.8" fill="url(#${i}-pm)"/><ellipse cx="44" cy="49" rx="8" ry="5.6" fill="url(#${i}-pm)"/><ellipse cx="77" cy="46" rx="8.5" ry="5.8" fill="url(#${i}-pm)"/><ellipse cx="30" cy="59" rx="6" ry="4" fill="url(#${i}-pm)"/><circle cx="59" cy="36" r="2.2" fill="#f7faf7"/><circle cx="77" cy="46" r="1.8" fill="#f7faf7"/></g>`});break;case"mites":t=rt({fill:"#468d4f",stroke:"#24572c",veinColor:"#2c6634",extra:`<g fill="#f5e678"><circle cx="57" cy="27" r="1.1"/><circle cx="62" cy="31" r="1.2"/><circle cx="58" cy="36" r="1.0"/><circle cx="63" cy="41" r="1.1"/><circle cx="44" cy="43" r="1.1"/><circle cx="48" cy="48" r="1.2"/><circle cx="41" cy="49" r="1.0"/><circle cx="74" cy="43" r="1.1"/><circle cx="79" cy="48" r="1.2"/><circle cx="73" cy="51" r="1.0"/><circle cx="32" cy="58" r="1.1"/><circle cx="87" cy="58" r="1.1"/></g>
+        </radialGradient>`,fill:"#428b4d",stroke:"#23542b",veinColor:"#2a6333",extra:`<g><ellipse cx="59" cy="36" rx="9" ry="6.8" fill="url(#${i}-pm)"/><ellipse cx="44" cy="49" rx="8" ry="5.6" fill="url(#${i}-pm)"/><ellipse cx="77" cy="46" rx="8.5" ry="5.8" fill="url(#${i}-pm)"/><ellipse cx="30" cy="59" rx="6" ry="4" fill="url(#${i}-pm)"/><circle cx="59" cy="36" r="2.2" fill="#f7faf7"/><circle cx="77" cy="46" r="1.8" fill="#f7faf7"/></g>`});break;case"mites":t=st({fill:"#468d4f",stroke:"#24572c",veinColor:"#2c6634",extra:`<g fill="#f5e678"><circle cx="57" cy="27" r="1.1"/><circle cx="62" cy="31" r="1.2"/><circle cx="58" cy="36" r="1.0"/><circle cx="63" cy="41" r="1.1"/><circle cx="44" cy="43" r="1.1"/><circle cx="48" cy="48" r="1.2"/><circle cx="41" cy="49" r="1.0"/><circle cx="74" cy="43" r="1.1"/><circle cx="79" cy="48" r="1.2"/><circle cx="73" cy="51" r="1.0"/><circle cx="32" cy="58" r="1.1"/><circle cx="87" cy="58" r="1.1"/></g>
         <g stroke="#e6f0e9" stroke-width="0.75" opacity="0.86" fill="none"><path d="M46 62 Q60 56 74 62"/><path d="M48 66 Q60 61 72 66"/><path d="M51 56 L69 68 M69 56 L51 68"/></g>
-        <g transform="translate(86, 14)"><circle cx="12" cy="12" r="10" fill="#f4f8f4" stroke="#2c6b36" stroke-width="1.3"/><ellipse cx="12" cy="12.5" rx="3.2" ry="4" fill="#c97228"/><circle cx="10.8" cy="11.5" r="0.9" fill="#4f290d"/><circle cx="13.2" cy="11.5" r="0.9" fill="#4f290d"/><path d="M9 10 L6 8 M9 12 L5.5 12 M9 14 L6 16 M15 10 L18 8 M15 12 L18.5 12 M15 14 L18 16" stroke="#7d4416" stroke-width="0.9" stroke-linecap="round"/></g>`});break;case"thrips":t=rt({fill:"#438c4d",stroke:"#22542a",veinColor:"#2a6432",extra:`<path d="M56 26 Q63 32 58 41 Q64 47 59 55 M37 44 Q46 47 48 56 M76 41 Q82 47 74 56" stroke="#dce6ed" stroke-width="3.4" stroke-linecap="round" fill="none" opacity="0.88"/>
+        <g transform="translate(86, 14)"><circle cx="12" cy="12" r="10" fill="#f4f8f4" stroke="#2c6b36" stroke-width="1.3"/><ellipse cx="12" cy="12.5" rx="3.2" ry="4" fill="#c97228"/><circle cx="10.8" cy="11.5" r="0.9" fill="#4f290d"/><circle cx="13.2" cy="11.5" r="0.9" fill="#4f290d"/><path d="M9 10 L6 8 M9 12 L5.5 12 M9 14 L6 16 M15 10 L18 8 M15 12 L18.5 12 M15 14 L18 16" stroke="#7d4416" stroke-width="0.9" stroke-linecap="round"/></g>`});break;case"thrips":t=st({fill:"#438c4d",stroke:"#22542a",veinColor:"#2a6432",extra:`<path d="M56 26 Q63 32 58 41 Q64 47 59 55 M37 44 Q46 47 48 56 M76 41 Q82 47 74 56" stroke="#dce6ed" stroke-width="3.4" stroke-linecap="round" fill="none" opacity="0.88"/>
         <g fill="#1c2226"><circle cx="59" cy="31" r="1.0"/><circle cx="61" cy="44" r="1.1"/><circle cx="58" cy="52" r="0.9"/><circle cx="44" cy="49" r="1.0"/><circle cx="77" cy="48" r="1.0"/></g>
-        <g transform="translate(86, 14)"><circle cx="12" cy="12" r="10" fill="#f4f8f4" stroke="#2c6b36" stroke-width="1.3"/><ellipse cx="12" cy="12" rx="1.6" ry="5.5" transform="rotate(28 12 12)" fill="#c9a536" stroke="#755c14" stroke-width="0.7"/></g>`});break;case"aphids":t=rt({fill:"#489151",stroke:"#25592c",veinColor:"#2c6834",extra:`<g fill="#b5e346" stroke="#3c691c" stroke-width="0.75">
+        <g transform="translate(86, 14)"><circle cx="12" cy="12" r="10" fill="#f4f8f4" stroke="#2c6b36" stroke-width="1.3"/><ellipse cx="12" cy="12" rx="1.6" ry="5.5" transform="rotate(28 12 12)" fill="#c9a536" stroke="#755c14" stroke-width="0.7"/></g>`});break;case"aphids":t=st({fill:"#489151",stroke:"#25592c",veinColor:"#2c6834",extra:`<g fill="#b5e346" stroke="#3c691c" stroke-width="0.75">
           <ellipse cx="59" cy="61" rx="2.4" ry="3.3"/><ellipse cx="64" cy="66" rx="2.3" ry="3.1"/><ellipse cx="55" cy="68" rx="2.2" ry="3.0"/><ellipse cx="61" cy="54" rx="2.1" ry="2.8"/><ellipse cx="57" cy="76" rx="1.9" ry="2.6"/>
         </g>
         <path d="M58 58 L56 56 M60 58 L62 56 M63 63 L61 61 M65 63 L67 61" stroke="#3c691c" stroke-width="0.7" stroke-linecap="round"/>
-        <ellipse cx="75" cy="52" rx="3.2" ry="2.4" fill="#d9f0ff" stroke="#7fb9e0" stroke-width="0.7" opacity="0.9"/>`});break;case"whiteflies":t=rt({fill:"#468f4f",stroke:"#25592c",veinColor:"#2b6734",extra:`<g fill="#ffffff" stroke="#8597a6" stroke-width="0.8" stroke-linejoin="round">
+        <ellipse cx="75" cy="52" rx="3.2" ry="2.4" fill="#d9f0ff" stroke="#7fb9e0" stroke-width="0.7" opacity="0.9"/>`});break;case"whiteflies":t=st({fill:"#468f4f",stroke:"#25592c",veinColor:"#2b6734",extra:`<g fill="#ffffff" stroke="#8597a6" stroke-width="0.8" stroke-linejoin="round">
           <path d="M84 22 L93 16 L90 25 Z M84 22 L93 28 L90 19 Z"/>
           <path d="M25 22 L16 16 L19 25 Z M25 22 L16 28 L19 19 Z"/>
           <path d="M95 40 L103 35 L101 43 Z M95 40 L103 45 L101 37 Z"/>
@@ -2952,97 +3575,97 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
       </g>
       <g stroke="#788591" stroke-width="0.9" fill="none">
         <path d="M35 36 L31 32 M41 36 L45 32 M53 27 L49 23 M59 27 L63 23"/>
-      </g>`;break;default:t=rt({fill:"#489451",stroke:"#25592c",veinColor:"#2c6834"})}return`<svg class="symptom-svg" viewBox="0 0 120 96" width="120" height="96" aria-hidden="true"><rect x="2" y="2" width="116" height="92" rx="10" fill="var(--secondary-background-color, rgba(127,127,127,0.08))" stroke="var(--divider-color, rgba(127,127,127,0.28))" stroke-width="1.2"/>${t}</svg>`}function Nr({loc:a,zoneId:i,symptomId:t,docsUrl:e,activeCtx:r,live:s,canAskAi:o,callbacks:l}){let n=a.ui,c=a.decimal_sep||".",u=Array.isArray(a.triage_zones)?a.triage_zones:[],d=u.find(v=>v.id===i)||u[0];if(!d)return{template:f,zoneId:i,symptomId:t};let h=Array.isArray(d.symptoms)?d.symptoms:[],g=h.find(v=>v.id===t)||h[0];return g?{template:p`
+      </g>`;break;default:t=st({fill:"#489451",stroke:"#25592c",veinColor:"#2c6834"})}return`<svg class="symptom-svg" viewBox="0 0 120 96" width="120" height="96" aria-hidden="true"><rect x="2" y="2" width="116" height="92" rx="10" fill="var(--secondary-background-color, rgba(127,127,127,0.08))" stroke="var(--divider-color, rgba(127,127,127,0.28))" stroke-width="1.2"/>${t}</svg>`}function Zr({loc:a,zoneId:i,symptomId:t,docsUrl:e,activeCtx:r,live:s,canAskAi:o,callbacks:n}){let l=a.ui,c=a.decimal_sep||".",h=Array.isArray(a.triage_zones)?a.triage_zones:[],d=h.find(b=>b.id===i)||h[0];if(!d)return{template:m,zoneId:i,symptomId:t};let u=Array.isArray(d.symptoms)?d.symptoms:[],g=u.find(b=>b.id===t)||u[0];return g?{template:p`
     <div class="section-block">
-      <div class="step-label">${n.diag_step1}</div>
+      <div class="step-label">${l.diag_step1}</div>
       <div class="zone-picker-wrap">
-        ${Me(Dr(d.id))}
+        ${je(qr(d.id))}
         <div class="pill-row" style="margin-bottom: 0; flex: 1;">
-          ${u.map(v=>p`
+          ${h.map(b=>p`
               <button
                 type="button"
-                class="pill ${v.id===d.id?"active":""}"
-                aria-pressed=${v.id===d.id?"true":"false"}
-                data-zone=${v.id}
-                @click=${()=>l.onSelectZone(v.id,v.symptoms[0]?.id??"")}
+                class="pill ${b.id===d.id?"active":""}"
+                aria-pressed=${b.id===d.id?"true":"false"}
+                data-zone=${b.id}
+                @click=${()=>n.onSelectZone(b.id,b.symptoms[0]?.id??"")}
               >
-                ${v.label}
+                ${b.label}
               </button>
             `)}
         </div>
       </div>
-      <div class="step-label">${n.diag_step2}</div>
+      <div class="step-label">${l.diag_step2}</div>
       <div class="pill-row">
-        ${h.map(v=>p`
+        ${u.map(b=>p`
             <button
               type="button"
-              class="pill pill-sub ${v.id===g.id?"active":""}"
-              aria-pressed=${v.id===g.id?"true":"false"}
-              data-symptom=${v.id}
-              @click=${()=>l.onSelectSymptom(v.id)}
+              class="pill pill-sub ${b.id===g.id?"active":""}"
+              aria-pressed=${b.id===g.id?"true":"false"}
+              data-symptom=${b.id}
+              @click=${()=>n.onSelectSymptom(b.id)}
             >
-              ${v.label}
+              ${b.label}
             </button>
           `)}
       </div>
       <div class="result-box">
         <div class="result-header">
           <div>
-            <div class="eyebrow">${n.diag_cause}</div>
+            <div class="eyebrow">${l.diag_cause}</div>
             <div class="result-title">${g.cause}</div>
           </div>
           <span class="badge badge-accent">${g.tag}</span>
         </div>
         <div class="diag-visual-row">
           <div class="symptom-svg-card">
-            ${Me(zr(g.id))}
-            <div class="symptom-svg-caption">${n.diag_svg_caption}</div>
+            ${je(Vr(g.id))}
+            <div class="symptom-svg-caption">${l.diag_svg_caption}</div>
           </div>
           <div style="flex: 1; min-width: 210px;">
             <p class="result-text" style="margin-top: 0;">
-              <strong>${n.diag_why}:</strong> ${g.why}
+              <strong>${l.diag_why}:</strong> ${g.why}
             </p>
-            <div class="result-subhead">${n.diag_check}</div>
+            <div class="result-subhead">${l.diag_check}</div>
             <div data-live-slot="diag-live">
-              ${vr(r,s,g.id,n,c)}
+              ${Tr(r,s,g.id,l,c)}
             </div>
             <ul class="clean-list">
-              ${g.check.map(v=>p`<li>${v}</li>`)}
+              ${g.check.map(b=>p`<li>${b}</li>`)}
             </ul>
           </div>
         </div>
-        <div class="result-subhead">${n.diag_action}</div>
+        <div class="result-subhead">${l.diag_action}</div>
         <p class="result-text">${g.action}</p>
         ${g.confused?p`
               <p class="result-text">
-                <strong>${n.diag_confused}:</strong> ${g.confused}
+                <strong>${l.diag_confused}:</strong> ${g.confused}
               </p>
-            `:f}
+            `:m}
         <div class="result-footer">
-          <span class="hint">${n.diag_note}</span>
+          <span class="hint">${l.diag_note}</span>
           <div class="diag-footer-actions">
-            ${o&&l.onAskAiAboutSymptom?p`
+            ${o&&n.onAskAiAboutSymptom?p`
                   <button
                     type="button"
                     class="mini-btn diag-ask-ai-btn"
                     data-ask-ai-symptom=${g.id}
-                    @click=${()=>l.onAskAiAboutSymptom?.(g)}
+                    @click=${()=>n.onAskAiAboutSymptom?.(g)}
                   >
-                    ✨ ${n.diag_ask_ai_btn||"Ask AI about this symptom \u2192"}
+                    ✨ ${l.diag_ask_ai_btn||"Ask AI about this symptom \u2192"}
                   </button>
-                `:f}
+                `:m}
             <a
               class="link-btn"
               href=${e(g.chapter)}
               target="_blank"
               rel="noopener noreferrer"
-              >${n.read_chapter} ↗</a
+              >${l.read_chapter} ↗</a
             >
           </div>
         </div>
       </div>
     </div>
-  `,zoneId:d.id,symptomId:g.id}:{template:f,zoneId:d.id,symptomId:""}}function Hr(a){return a==="variable"?"badge-tier-4":a==="stepped"?"badge-tier-3":a==="on_off"?"badge-tier-2":a==="passive"?"badge-tier-1":"badge-tier-0"}function Yi(a){return a==="P0"?"badge-danger":a==="P1"?"badge-warn":a==="P2"?"badge-info":"badge-soft"}function Ji(a){return a==="core"?"imp-core":a==="high"?"imp-high":a==="situational"?"imp-situational":a==="not_needed"?"imp-not-needed":"imp-optional"}function Xi(a){return a==="full"?"badge-tier-4":a==="precision"?"badge-tier-3":a==="starter"?"badge-tier-2":"badge-tier-0"}function ta(a){return String(a||"\u2014").replace(/^[★●◐○—–-]\s*/u,"").trim()||"\u2014"}function ea(a){return a==="core"?p`
+  `,zoneId:d.id,symptomId:g.id}:{template:m,zoneId:d.id,symptomId:""}}function Yr(a){return a==="variable"?"badge-tier-4":a==="stepped"?"badge-tier-3":a==="on_off"?"badge-tier-2":a==="passive"?"badge-tier-1":"badge-tier-0"}function wa(a){return a==="P0"?"badge-danger":a==="P1"?"badge-warn":a==="P2"?"badge-info":"badge-soft"}function $a(a){return a==="core"?"imp-core":a==="high"?"imp-high":a==="situational"?"imp-situational":a==="not_needed"?"imp-not-needed":"imp-optional"}function ka(a){return a==="full"?"badge-tier-4":a==="precision"?"badge-tier-3":a==="starter"?"badge-tier-2":"badge-tier-0"}function Sa(a){return String(a||"\u2014").replace(/^[★●◐○—–-]\s*/u,"").trim()||"\u2014"}function Ca(a){return a==="core"?p`
       <svg
         class="imp-icon"
         width="14"
@@ -3051,7 +3674,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
         aria-hidden="true"
         data-imp-icon="core"
       >
-        ${st`<path d="M8 1.6l1.9 3.85 4.25.62-3.08 3 .73 4.23L8 11.3l-3.8 2 .73-4.23-3.08-3 4.25-.62z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" />`}
+        ${Q`<path d="M8 1.6l1.9 3.85 4.25.62-3.08 3 .73 4.23L8 11.3l-3.8 2 .73-4.23-3.08-3 4.25-.62z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" />`}
       </svg>
     `:a==="high"?p`
       <svg
@@ -3062,7 +3685,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
         aria-hidden="true"
         data-imp-icon="high"
       >
-        ${st`<circle cx="8" cy="8" r="5" fill="currentColor" stroke="currentColor" stroke-width="1.8" />`}
+        ${Q`<circle cx="8" cy="8" r="5" fill="currentColor" stroke="currentColor" stroke-width="1.8" />`}
       </svg>
     `:a==="situational"?p`
       <svg
@@ -3073,7 +3696,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
         aria-hidden="true"
         data-imp-icon="situational"
       >
-        ${st`<circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.8" /><path d="M8 3a5 5 0 0 0 0 10z" fill="currentColor" />`}
+        ${Q`<circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.8" /><path d="M8 3a5 5 0 0 0 0 10z" fill="currentColor" />`}
       </svg>
     `:a==="not_needed"?p`
       <svg
@@ -3084,7 +3707,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
         aria-hidden="true"
         data-imp-icon="not_needed"
       >
-        ${st`<line x1="3.5" y1="8" x2="12.5" y2="8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />`}
+        ${Q`<line x1="3.5" y1="8" x2="12.5" y2="8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />`}
       </svg>
     `:p`
     <svg
@@ -3095,36 +3718,36 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
       aria-hidden="true"
       data-imp-icon="optional"
     >
-      ${st`<circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.8" />`}
+      ${Q`<circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.8" />`}
     </svg>
-  `}function Or({loc:a,lang:i,reports:t,recipesUrl:e,docsUrl:r,callbacks:s}){let o=a.ui,l=a.decimal_sep||".",n=Array.isArray(t)?t:[],c=n.length>1,u=Array.isArray(a.chapters)&&a.chapters[0]?.file||"00-planning-and-setup-basics.md",d=o.setup_tiers||{},h=[{code:"T0",tier:"none",label:d.none||"Not configured"},{code:"T1",tier:"passive",label:d.passive||"Monitor only"},{code:"T2",tier:"on_off",label:d.on_off||"On / Off"},{code:"T3",tier:"stepped",label:d.stepped||"Stepped"},{code:"T4",tier:"variable",label:d.variable||"Variable / Loop"}];return p`
+  `}function Qr({loc:a,lang:i,reports:t,recipesUrl:e,docsUrl:r,callbacks:s}){let o=a.ui,n=a.decimal_sep||".",l=Array.isArray(t)?t:[],c=l.length>1,h=Array.isArray(a.chapters)&&a.chapters[0]?.file||"00-planning-and-setup-basics.md",d=o.setup_tiers||{},u=[{code:"T0",tier:"none",label:d.none||"Not configured"},{code:"T1",tier:"passive",label:d.passive||"Monitor only"},{code:"T2",tier:"on_off",label:d.on_off||"On / Off"},{code:"T3",tier:"stepped",label:d.stepped||"Stepped"},{code:"T4",tier:"variable",label:d.variable||"Variable / Loop"}];return p`
     <div class="section-block">
-      ${c?p`<div class="panel-title">${o.setup_title}</div>`:f}
+      ${c?p`<div class="panel-title">${o.setup_title}</div>`:m}
       <div class="tier-legend" aria-label=${o.setup_legend_title||"Control tiers"}>
         <span class="tier-legend-title">
           ${o.setup_legend_title||"Control tiers:"}
         </span>
-        ${h.map(g=>p`
+        ${u.map(g=>p`
             <span class="tier-legend-item">
-              <span class="badge ${Hr(g.tier)}">${g.code}</span>
+              <span class="badge ${Yr(g.tier)}">${g.code}</span>
               ${g.label}
             </span>
           `)}
       </div>
 
-      ${n.map((g,_)=>{let v=g.i18n?.[i]||g.i18n?.en||g,y=Array.isArray(v.capabilities)?v.capabilities:[],L=Array.isArray(v.recommendations)?v.recommendations:[],E=m(Number(g.observed_hours||0),l,1),M=m(Number(g.observed_hours||0),l,0),b=m(Number(g.warmup_hours||72),l,0),$;L.length>0?$=p`<span class="badge badge-warn">
+      ${l.map((g,f)=>{let b=g.i18n?.[i]||g.i18n?.en||g,v=Array.isArray(b.capabilities)?b.capabilities:[],L=Array.isArray(b.recommendations)?b.recommendations:[],I=_(Number(g.observed_hours||0),n,1),T=_(Number(g.observed_hours||0),n,0),x=_(Number(g.warmup_hours||72),n,0),k;L.length>0?k=p`<span class="badge badge-warn">
             ${o.setup_status_recs.replace("{count}",String(L.length))}
-          </span>`:g.warmup_complete?$=p`<span class="badge badge-ok">${o.setup_status_ok}</span>`:$=p`<span class="badge badge-soft">
-            ${o.setup_status_warmup.replace("{observed}",E).replace("{warmup}",b)}
-          </span>`;let T=c?g.growbox:o.setup_title;return p`
+          </span>`:g.warmup_complete?k=p`<span class="badge badge-ok">${o.setup_status_ok}</span>`:k=p`<span class="badge badge-soft">
+            ${o.setup_status_warmup.replace("{observed}",I).replace("{warmup}",x)}
+          </span>`;let A=c?g.growbox:o.setup_title;return p`
           <div class="setup-report">
             <div class="targets-bar">
-              <div class="panel-title" style="margin-bottom: 0;">${T}</div>
+              <div class="panel-title" style="margin-bottom: 0;">${A}</div>
               <div class="setup-header-badges">
-                ${v.setup_stage_label?p`<span class="badge ${Xi(g.setup_stage)}">
-                      ${v.setup_stage_label}
-                    </span>`:f}
-                ${$}
+                ${b.setup_stage_label?p`<span class="badge ${ka(g.setup_stage)}">
+                      ${b.setup_stage_label}
+                    </span>`:m}
+                ${k}
               </div>
             </div>
 
@@ -3139,35 +3762,35 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                   </tr>
                 </thead>
                 <tbody>
-                  ${y.map(k=>{let P=!!(k.tier&&k.tier!=="none"),C=k.importance==="not_needed"&&!P,N=k.tier_code?`${k.tier_code} \xB7 `:"",U=ta(k.importance_label),B=f;if(k.advisor_status==="bottleneck"&&k.recommendation_code){let G=`rec-${_}-${k.recommendation_code}`;B=p`<button
+                  ${v.map(S=>{let F=!!(S.tier&&S.tier!=="none"),C=S.importance==="not_needed"&&!F,O=S.tier_code?`${S.tier_code} \xB7 `:"",G=Sa(S.importance_label),j=m;if(S.advisor_status==="bottleneck"&&S.recommendation_code){let W=`rec-${f}-${S.recommendation_code}`;j=p`<button
                         type="button"
                         class="setup-rec-link"
-                        data-scroll-rec=${G}
-                        @click=${()=>s.onScrollToRecommendation(G)}
+                        data-scroll-rec=${W}
+                        @click=${()=>s.onScrollToRecommendation(W)}
                       >
                         ${o.setup_row_see_rec||"See recommendation \u2193"}
-                      </button>`}else k.advisor_status==="room_ok"&&k.advisor_status_label?B=p`<span class="setup-row-status setup-row-ok">
-                        ${k.advisor_status_label}
-                      </span>`:k.advisor_status==="not_needed"&&k.advisor_status_label&&(B=p`<span class="hint">
-                        ${k.advisor_status_label}
+                      </button>`}else S.advisor_status==="room_ok"&&S.advisor_status_label?j=p`<span class="setup-row-status setup-row-ok">
+                        ${S.advisor_status_label}
+                      </span>`:S.advisor_status==="not_needed"&&S.advisor_status_label&&(j=p`<span class="hint">
+                        ${S.advisor_status_label}
                       </span>`);return p`
-                      <tr class=${P?"":"setup-row-muted"}>
-                        <td class="setup-imp-cell ${Ji(k.importance)}">
+                      <tr class=${F?"":"setup-row-muted"}>
+                        <td class="setup-imp-cell ${$a(S.importance)}">
                           <span class="setup-imp-wrap">
-                            ${ea(k.importance)}
-                            <span>${U}</span>
+                            ${Ca(S.importance)}
+                            <span>${G}</span>
                           </span>
                         </td>
-                        <td><strong>${k.label||k.subsystem||""}</strong></td>
+                        <td><strong>${S.label||S.subsystem||""}</strong></td>
                         <td>
                           ${C?p`<span class="badge badge-tier-0">
-                                ${U}
-                              </span>`:p`<span class="badge ${Hr(k.tier)}">
-                                ${`${N}${k.tier_label||k.tier||""}`}
+                                ${G}
+                              </span>`:p`<span class="badge ${Yr(S.tier)}">
+                                ${`${O}${S.tier_label||S.tier||""}`}
                               </span>`}
                         </td>
                         <td class="setup-detail-cell">
-                          ${k.detail||B!==f?p`${k.detail||""}${B}`:p`<span class="hint">—</span>`}
+                          ${S.detail||j!==m?p`${S.detail||""}${j}`:p`<span class="hint">—</span>`}
                         </td>
                       </tr>
                     `})}
@@ -3179,34 +3802,34 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                   <div class="panel-card" style="margin-top: 12px;">
                     <div class="panel-title">${o.setup_rec_heading}</div>
                     <ul class="setup-rec-list">
-                      ${L.map(k=>p`
+                      ${L.map(S=>p`
                           <li
                             class="setup-rec-item"
-                            id=${`rec-${_}-${k.code||""}`}
+                            id=${`rec-${f}-${S.code||""}`}
                           >
-                            <span class="badge ${Yi(k.priority)}">
-                              ${k.priority||""}
+                            <span class="badge ${wa(S.priority)}">
+                              ${S.priority||""}
                             </span>
                             <div>
-                              <strong>${k.title||""}:</strong>
-                              <span>${k.reason||""}</span>
+                              <strong>${S.title||""}:</strong>
+                              <span>${S.reason||""}</span>
                             </div>
                           </li>
                         `)}
                     </ul>
                   </div>
-                `:f}
+                `:m}
 
             ${g.warmup_complete?L.length===0?p`
                     <div class="checklist-box">
                       <span class="badge badge-ok">
-                        ${o.setup_all_good.replace("{observed}",M)}
+                        ${o.setup_all_good.replace("{observed}",T)}
                       </span>
                     </div>
-                  `:f:p`
+                  `:m:p`
                   <div class="checklist-box">
                     <span class="hint">
-                      ${o.setup_warmup_note.replace("{observed}",E).replaceAll("{warmup}",b)}
+                      ${o.setup_warmup_note.replace("{observed}",I).replaceAll("{warmup}",x)}
                     </span>
                   </div>
                 `}
@@ -3220,34 +3843,34 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
               target="_blank"
               rel="noopener noreferrer"
               >${o.setup_recipes_link} ↗</a
-            >`:f}
+            >`:m}
         <a
           class="link-btn"
-          href=${r(u)}
+          href=${r(h)}
           target="_blank"
           rel="noopener noreferrer"
           >${o.setup_ch00_link} ↗</a
         >
       </div>
     </div>
-  `}function Kr({loc:a,lang:i,config:t,genetics:e,phaseMetric:r,phases:s,substrates:o,activeCtx:l,live:n,liveEntries:c,allLiveZones:u,callbacks:d}){let h=a.ui,g=a.decimal_sep||".",_=l?.phase||t.active_phase||null,v=t.active_substrate||null,y=Array.isArray(t.active_entries)?t.active_entries:null,L=!!(y&&y.length>=2),E=y?y.filter(x=>Array.isArray(x.deviations)&&x.deviations.length>0):[],M=e==="autoflower",b=Number(t.autoflower_hours_on)||18,$=Math.max(0,Math.round((24-b)*10)/10),T=`${m(b,g)}/${m($,g)}`,k=h.targets_genetics_auto.replace("{sched}",T),P=s.some(x=>!!x.akf_rh_cap_active),C=h.live_actual_prefix||"Live",N=[{key:"vpd",label:h.chart_metric_vpd||"Leaf VPD"},{key:"temp",label:h.chart_metric_temp||"Temp \xB0C"},{key:"rh",label:h.chart_metric_rh||"RH %"},{key:"dli",label:h.chart_metric_dli||"DLI"}],U=Cr({phases:s,metric:r,lang:i,sep:g,activePhase:_,activeEntries:y,live:n,liveEntries:c,t:h}),B=Ar({substrates:o,lang:i,sep:g,activeSub:v,activeEntries:y,liveZones:u.length?u:n?.zones||[],t:h}),G=l?.targets||{},J=n?.isLightsOn===!1&&G.night_temp_c?G.night_temp_c:G.day_temp_c;return p`
+  `}function Jr({loc:a,lang:i,config:t,genetics:e,phaseMetric:r,phases:s,substrates:o,activeCtx:n,live:l,liveEntries:c,allLiveZones:h,callbacks:d}){let u=a.ui,g=a.decimal_sep||".",f=n?.phase||t.active_phase||null,b=t.active_substrate||null,v=Array.isArray(t.active_entries)?t.active_entries:null,L=!!(v&&v.length>=2),I=v?v.filter(y=>Array.isArray(y.deviations)&&y.deviations.length>0):[],T=e==="autoflower",x=Number(t.autoflower_hours_on)||18,k=Math.max(0,Math.round((24-x)*10)/10),A=`${_(x,g)}/${_(k,g)}`,S=u.targets_genetics_auto.replace("{sched}",A),F=s.some(y=>!!y.akf_rh_cap_active),C=u.live_actual_prefix||"Live",O=[{key:"vpd",label:u.chart_metric_vpd||"Leaf VPD"},{key:"temp",label:u.chart_metric_temp||"Temp \xB0C"},{key:"rh",label:u.chart_metric_rh||"RH %"},{key:"dli",label:u.chart_metric_dli||"DLI"}],G=jr({phases:s,metric:r,lang:i,sep:g,activePhase:f,activeEntries:v,live:l,liveEntries:c,t:u}),j=Hr({substrates:o,lang:i,sep:g,activeSub:b,activeEntries:v,liveZones:h.length?h:l?.zones||[],t:u}),W=n?.targets||{},et=l?.isLightsOn===!1&&W.night_temp_c?W.night_temp_c:W.day_temp_c;return p`
     <div class="section-block">
-      ${E.length>0?p`
+      ${I.length>0?p`
             <div class="deviations-box">
               <div class="panel-title" style="margin-bottom: 6px;">
-                ${h.deviations_title}
+                ${u.deviations_title}
               </div>
-              ${E.map(x=>p`
+              ${I.map(y=>p`
                   <div class="deviation-group">
-                    <div class="deviation-tent">${x.name}</div>
+                    <div class="deviation-tent">${y.name}</div>
                     <ul class="clean-list">
-                      ${(x.deviations||[]).map(W=>{let Y=W.i18n?.[i]||W.i18n?.en||{};return p`
+                      ${(y.deviations||[]).map(V=>{let X=V.i18n?.[i]||V.i18n?.en||{};return p`
                           <li>
-                            <strong>${Y.label||""}:</strong>
-                            <code>${Y.configured||""}</code>
+                            <strong>${X.label||""}:</strong>
+                            <code>${X.configured||""}</code>
                             <span class="hint">
-                              (${h.deviations_rec} ${Y.recommended||""} ·
-                              ${Y.source||""})
+                              (${u.deviations_rec} ${X.recommended||""} ·
+                              ${X.source||""})
                             </span>
                           </li>
                         `})}
@@ -3255,48 +3878,48 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                   </div>
                 `)}
             </div>
-          `:f}
+          `:m}
 
       <div class="targets-bar">
         <div class="panel-title" style="margin-bottom: 0;">
-          ${h.chart_phase_title||h.targets_phases}
+          ${u.chart_phase_title||u.targets_phases}
         </div>
         <div class="preset-row" style="margin-bottom: 0;">
-          ${N.map(x=>p`
+          ${O.map(y=>p`
               <button
                 type="button"
-                class="mini-btn ${r===x.key?"active":""}"
-                aria-pressed=${r===x.key?"true":"false"}
-                data-chart-metric=${x.key}
-                @click=${()=>d.onSelectPhaseMetric(x.key)}
+                class="mini-btn ${r===y.key?"active":""}"
+                aria-pressed=${r===y.key?"true":"false"}
+                data-chart-metric=${y.key}
+                @click=${()=>d.onSelectPhaseMetric(y.key)}
               >
-                ${x.label}
+                ${y.label}
               </button>
             `)}
         </div>
       </div>
-      <div data-chart-slot="phase-profile">${gt(U)}</div>
+      <div data-chart-slot="phase-profile">${_t(G)}</div>
 
       <div class="targets-bar" style="margin-top: 14px;">
-        <div class="panel-title">${h.targets_phases}</div>
+        <div class="panel-title">${u.targets_phases}</div>
         <div class="preset-row">
           <button
             type="button"
-            class="mini-btn ${M?"":"active"}"
-            aria-pressed=${M?"false":"true"}
+            class="mini-btn ${T?"":"active"}"
+            aria-pressed=${T?"false":"true"}
             data-genetics="photoperiod"
             @click=${()=>d.onSelectGenetics("photoperiod")}
           >
-            ${h.targets_genetics_photo}
+            ${u.targets_genetics_photo}
           </button>
           <button
             type="button"
-            class="mini-btn ${M?"active":""}"
-            aria-pressed=${M?"true":"false"}
+            class="mini-btn ${T?"active":""}"
+            aria-pressed=${T?"true":"false"}
             data-genetics="autoflower"
             @click=${()=>d.onSelectGenetics("autoflower")}
           >
-            ${k}
+            ${S}
           </button>
         </div>
       </div>
@@ -3305,104 +3928,104 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
         <table>
           <thead>
             <tr>
-              <th>${h.col_phase}</th>
-              <th>${h.col_light}</th>
-              <th>${h.col_temp}</th>
-              <th>${h.col_rh}</th>
-              <th>${h.col_vpd}</th>
-              <th>${h.col_dli}</th>
-              <th>${h.col_ppfd}</th>
+              <th>${u.col_phase}</th>
+              <th>${u.col_light}</th>
+              <th>${u.col_temp}</th>
+              <th>${u.col_rh}</th>
+              <th>${u.col_vpd}</th>
+              <th>${u.col_dli}</th>
+              <th>${u.col_ppfd}</th>
             </tr>
           </thead>
           <tbody>
-            ${s.map(x=>{let W=y?y.filter(Mt=>Mt.phase===x.phase).map(Mt=>Mt.name):[],Y=y?W.length>0:x.phase===_,Z=!!(n&&l&&l.phase===x.phase),w=L&&W.length>0?`${h.active_badge} \xB7 ${W.join(", ")}`:h.active_badge,A=x.names?.[i]||x.names?.en||x.phase,I=x.photoperiod_h===0?"0/24":M?T:`${m(x.photoperiod_h,g)}/${m(24-x.photoperiod_h,g)}`,j=`${m(x.day_temp_c[0],g)}\u2013${m(x.day_temp_c[1],g)}\xB0 / ${m(x.night_temp_c[0],g)}\u2013${m(x.night_temp_c[1],g)}\xB0`,Q=`${m(x.target_rh_pct[0],g)}\u2013${m(x.target_rh_pct[1],g)}%${x.akf_rh_cap_active?"*":""}`,K=x.leaf_vpd_kpa?`${m(x.leaf_vpd_kpa[0],g,2)}\u2013${m(x.leaf_vpd_kpa[1],g,2)}`:"\u2014",it=x.dli_mol_m2_d?`${m(x.dli_mol_m2_d[0],g)}\u2013${m(x.dli_mol_m2_d[1],g)}`:"\u2014",at=M?x.ppfd_auto||x.ppfd_18h:x.ppfd_12h||x.ppfd_18h,R=at?`${at[0]}\u2013${at[1]}`:"\u2014",q=Z&&n&&n.temp!==null?p`
+            ${s.map(y=>{let V=v?v.filter(Rt=>Rt.phase===y.phase).map(Rt=>Rt.name):[],X=v?V.length>0:y.phase===f,Y=!!(l&&n&&n.phase===y.phase),$=L&&V.length>0?`${u.active_badge} \xB7 ${V.join(", ")}`:u.active_badge,E=y.names?.[i]||y.names?.en||y.phase,D=y.photoperiod_h===0?"0/24":T?A:`${_(y.photoperiod_h,g)}/${_(24-y.photoperiod_h,g)}`,N=`${_(y.day_temp_c[0],g)}\u2013${_(y.day_temp_c[1],g)}\xB0 / ${_(y.night_temp_c[0],g)}\u2013${_(y.night_temp_c[1],g)}\xB0`,w=`${_(y.target_rh_pct[0],g)}\u2013${_(y.target_rh_pct[1],g)}%${y.akf_rh_cap_active?"*":""}`,P=y.leaf_vpd_kpa?`${_(y.leaf_vpd_kpa[0],g,2)}\u2013${_(y.leaf_vpd_kpa[1],g,2)}`:"\u2014",z=y.dli_mol_m2_d?`${_(y.dli_mol_m2_d[0],g)}\u2013${_(y.dli_mol_m2_d[1],g)}`:"\u2014",tt=T?y.ppfd_auto||y.ppfd_18h:y.ppfd_12h||y.ppfd_18h,R=tt?`${tt[0]}\u2013${tt[1]}`:"\u2014",Z=Y&&l&&l.temp!==null?p`
                       <div class="target-live-row">
                         <span
-                          class="badge live-inline ${V(n.temp,J??x.day_temp_c,1.5)}"
-                          title=${J?`${h.live_target_prefix}: ${m(J[0],g,1)}\u2013${m(J[1],g,1)} \xB0C`:""}
+                          class="badge live-inline ${J(l.temp,et??y.day_temp_c,1.5)}"
+                          title=${et?`${u.live_target_prefix}: ${_(et[0],g,1)}\u2013${_(et[1],g,1)} \xB0C`:""}
                         >
-                          ${C}: ${m(n.temp,g,1)} °C
+                          ${C}: ${_(l.temp,g,1)} °C
                         </span>
                       </div>
-                    `:f,et=Z&&n&&n.rh!==null?p`
+                    `:m,at=Y&&l&&l.rh!==null?p`
                       <div class="target-live-row">
                         <span
-                          class="badge live-inline ${Number.isFinite(G.max_rh_pct)&&n.rh>Number(G.max_rh_pct)?"badge-danger":V(n.rh,G.rh_pct??x.target_rh_pct,5)}"
+                          class="badge live-inline ${Number.isFinite(W.max_rh_pct)&&l.rh>Number(W.max_rh_pct)?"badge-danger":J(l.rh,W.rh_pct??y.target_rh_pct,5)}"
                         >
-                          ${C}: ${m(n.rh,g,0)}%
+                          ${C}: ${_(l.rh,g,0)}%
                         </span>
                       </div>
-                    `:f,bt=Z&&n&&n.vpd!==null?p`
+                    `:m,yt=Y&&l&&l.vpd!==null?p`
                       <div class="target-live-row">
                         <span
-                          class="badge live-inline ${V(n.vpd,G.vpd_kpa??x.leaf_vpd_kpa,.2)}"
+                          class="badge live-inline ${J(l.vpd,W.vpd_kpa??y.leaf_vpd_kpa,.2)}"
                         >
-                          ${C}: ${m(n.vpd,g,2)} kPa
+                          ${C}: ${_(l.vpd,g,2)} kPa
                         </span>
                       </div>
-                    `:f,vt=Z&&n&&n.dli!==null?p`
+                    `:m,wt=Y&&l&&l.dli!==null?p`
                       <div class="target-live-row">
                         <span
-                          class="badge live-inline ${_r(n.dli,G.dli??x.dli_mol_m2_d)}"
+                          class="badge live-inline ${Mr(l.dli,W.dli??y.dli_mol_m2_d)}"
                         >
-                          ${C}: ${m(n.dli,g,1)} mol/m²/d
+                          ${C}: ${_(l.dli,g,1)} mol/m²/d
                         </span>
                       </div>
-                    `:f,jt=Z&&n&&n.ppfd!==null?p`
+                    `:m,zt=Y&&l&&l.ppfd!==null?p`
                       <div class="target-live-row">
                         <span
-                          class="badge live-inline ${V(n.ppfd,G.ppfd??at,100)}"
+                          class="badge live-inline ${J(l.ppfd,W.ppfd??tt,100)}"
                         >
-                          ${C}: ${Math.round(n.ppfd)}
+                          ${C}: ${Math.round(l.ppfd)}
                         </span>
                       </div>
-                    `:f;return p`
-                <tr class=${Y?"row-active":""}>
+                    `:m;return p`
+                <tr class=${X?"row-active":""}>
                   <td>
-                    <strong>${A}</strong>
-                    ${Y?p` <span class="badge badge-ok">${w}</span>`:f}
+                    <strong>${E}</strong>
+                    ${X?p` <span class="badge badge-ok">${$}</span>`:m}
                   </td>
-                  <td><code>${I}</code></td>
-                  <td>${j}${q}</td>
-                  <td>${Q}${et}</td>
-                  <td>${K}${bt}</td>
-                  <td>${it}${vt}</td>
-                  <td>${R}${jt}</td>
+                  <td><code>${D}</code></td>
+                  <td>${N}${Z}</td>
+                  <td>${w}${at}</td>
+                  <td>${P}${yt}</td>
+                  <td>${z}${wt}</td>
+                  <td>${R}${zt}</td>
                 </tr>
               `})}
           </tbody>
         </table>
       </div>
-      ${br(l,n,h,g)}
-      ${P?p`<div class="hint" style="margin-top: 6px;">${h.targets_akf_note}</div>`:f}
+      ${Lr(n,l,u,g)}
+      ${F?p`<div class="hint" style="margin-top: 6px;">${u.targets_akf_note}</div>`:m}
 
-      <div class="panel-title" style="margin-top: 16px;">${h.targets_substrates}</div>
-      <div data-chart-slot="substrate-vwc">${gt(B)}</div>
+      <div class="panel-title" style="margin-top: 16px;">${u.targets_substrates}</div>
+      <div data-chart-slot="substrate-vwc">${_t(j)}</div>
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>${h.col_sub}</th>
-              <th>${h.col_vwc}</th>
-              <th>${h.col_pulse}</th>
-              <th>${h.col_ph}</th>
-              <th>${h.col_ec}</th>
+              <th>${u.col_sub}</th>
+              <th>${u.col_vwc}</th>
+              <th>${u.col_pulse}</th>
+              <th>${u.col_ph}</th>
+              <th>${u.col_ec}</th>
             </tr>
           </thead>
           <tbody>
-            ${o.map(x=>{let W=y?y.filter(K=>Array.isArray(K.substrates)&&K.substrates.includes(x.substrate)).map(K=>K.name):[],Y=y?W.length>0:x.substrate===v,Z=L&&W.length>0?`${h.active_badge} \xB7 ${W.join(", ")}`:h.active_badge,w=x.names?.[i]||x.names?.en||x.substrate,A=x.i18n?.[i]||x.i18n?.en||{},I=A.ec_veg||"",j=A.ec_flower||"",Q=I===j?I:`${I} / ${j}`;return p`
-                <tr class=${Y?"row-active":""}>
+            ${o.map(y=>{let V=v?v.filter(P=>Array.isArray(P.substrates)&&P.substrates.includes(y.substrate)).map(P=>P.name):[],X=v?V.length>0:y.substrate===b,Y=L&&V.length>0?`${u.active_badge} \xB7 ${V.join(", ")}`:u.active_badge,$=y.names?.[i]||y.names?.en||y.substrate,E=y.i18n?.[i]||y.i18n?.en||{},D=E.ec_veg||"",N=E.ec_flower||"",w=D===N?D:`${D} / ${N}`;return p`
+                <tr class=${X?"row-active":""}>
                   <td>
-                    <strong>${w}</strong>
-                    ${Y?p` <span class="badge badge-ok">${Z}</span>`:f}
+                    <strong>${$}</strong>
+                    ${X?p` <span class="badge badge-ok">${Y}</span>`:m}
                   </td>
                   <td>
-                    ${m(x.veg_vwc_pct[0],g)}–${m(x.veg_vwc_pct[1],g)}% /
-                    ${m(x.flower_vwc_pct[0],g)}–${m(x.flower_vwc_pct[1],g)}%
+                    ${_(y.veg_vwc_pct[0],g)}–${_(y.veg_vwc_pct[1],g)}% /
+                    ${_(y.flower_vwc_pct[0],g)}–${_(y.flower_vwc_pct[1],g)}%
                   </td>
-                  <td>${x.pulse_seconds}s / ${x.soak_minutes}m</td>
-                  <td><code>${A.ph_range||""}</code></td>
-                  <td><code>${Q}</code></td>
+                  <td>${y.pulse_seconds}s / ${y.soak_minutes}m</td>
+                  <td><code>${E.ph_range||""}</code></td>
+                  <td><code>${w}</code></td>
                 </tr>
               `})}
           </tbody>
@@ -3411,15 +4034,15 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
 
       <div class="checklist-box">
         <div class="panel-title" style="margin-bottom: 4px;">
-          ${h.drying_checklist_title}
+          ${u.drying_checklist_title}
         </div>
-        <div class="hint" style="margin-bottom: 6px;">${h.drying_checklist_note}</div>
+        <div class="hint" style="margin-bottom: 6px;">${u.drying_checklist_note}</div>
         <ul class="clean-list">
-          ${h.drying_checklist_items.map(x=>p`<li>${x}</li>`)}
+          ${u.drying_checklist_items.map(y=>p`<li>${y}</li>`)}
         </ul>
       </div>
     </div>
-  `}var Ur="https://github.com/manndreas/kraut-control/blob/main/docs/guide",ra="https://github.com/manndreas/kraut-control/blob/main/docs/HARDWARE_RECIPES.md",ia="/kraut_control_static/field_guide_locale",aa=typeof import.meta<"u"&&import.meta.url?new URL(import.meta.url).search:"",St=new Map,Te=new Map,Br="kraut_control_field_guide_state_v1",Gr=["diagnostics","ai_check","calculators","targets","chapters","setup"];function Ae(a){return a.trim().toLowerCase().replace(/[^a-z0-9]+/g,"_").replace(/^_+|_+$/g,"")}var Re=class extends z{constructor(){super();this._rawConfig={};this._hass=null;this._langManual=!1;this._geneticsManual=!1;this._restoredTabFromSession=!1;this._aiStateByTent={};this._lastLiveSig="";this._hydrated=!1;this._hydrating=!1;this._hydrateSeq=0;this._failedLocaleKeys=new Set;this._config={},this._lang="en",this._loadedLang=null,this._localeError=null,this._tab="diagnostics",this._calcKind="dli",this._handbookMode="chapters",this._glossaryCategoryIdx=null,this._selectedTentIdx=0,this._zoneId="lower",this._symptomId="n_def",this._genetics="photoperiod",this._phaseChartMetric="vpd",this._search="",this._ppfd=750,this._dliMode="ppfd_to_dli",this._targetDli=35,this._hours=12,this._airTemp=24.5,this._rh=52,this._leafOffset=-1.5,this._nightTemp=19,this._roomTemp=21,this._roomRh=48,this._ecVal=1.4,this._tapEc=.75,this._baseEc=.35,this._mixLiters=10,this._calcDirty=!1,this._liveTick=0,this._aiRev=0,this._restoreSessionState()}static{this.styles=[tt,Rt,_t,dt,xr]}static{this.properties={_config:{state:!0},_lang:{state:!0},_loadedLang:{state:!0},_localeError:{state:!0},_tab:{state:!0},_calcKind:{state:!0},_handbookMode:{state:!0},_glossaryCategoryIdx:{state:!0},_selectedTentIdx:{state:!0},_zoneId:{state:!0},_symptomId:{state:!0},_genetics:{state:!0},_phaseChartMetric:{state:!0},_search:{state:!0},_dliMode:{state:!0},_ppfd:{state:!0},_targetDli:{state:!0},_hours:{state:!0},_airTemp:{state:!0},_rh:{state:!0},_leafOffset:{state:!0},_nightTemp:{state:!0},_roomTemp:{state:!0},_roomRh:{state:!0},_ecVal:{state:!0},_tapEc:{state:!0},_baseEc:{state:!0},_mixLiters:{state:!0},_calcDirty:{state:!0},_liveTick:{state:!0},_aiRev:{state:!0}}}static getStubConfig(){return{type:"custom:kraut-control-field-guide-card",initial_tab:"diagnostics"}}_sessionStorageKey(){let t=String(this._rawConfig.growbox||"").trim();return t?`${Br}:${Ae(t)}`:Br}_restoreSessionState(){try{let e=(typeof window<"u"?window.sessionStorage:null)?.getItem?.(this._sessionStorageKey());if(!e)return;let r=JSON.parse(e);if(!r||typeof r!="object")return;if(typeof r.tab=="string"&&Gr.includes(r.tab)&&(this._tab=r.tab,this._restoredTabFromSession=!0),typeof r.calcKind=="string"&&Le.includes(r.calcKind)&&(this._calcKind=r.calcKind),(r.handbookMode==="chapters"||r.handbookMode==="glossary")&&(this._handbookMode=r.handbookMode),(r.glossaryCategoryIdx===null||typeof r.glossaryCategoryIdx=="number"&&Number.isInteger(r.glossaryCategoryIdx)&&r.glossaryCategoryIdx>=0)&&(this._glossaryCategoryIdx=r.glossaryCategoryIdx),typeof r.selectedTentIdx=="number"&&Number.isInteger(r.selectedTentIdx)&&r.selectedTentIdx>=0&&(this._selectedTentIdx=r.selectedTentIdx),typeof r.zoneId=="string"&&r.zoneId&&(this._zoneId=r.zoneId),typeof r.symptomId=="string"&&r.symptomId&&(this._symptomId=r.symptomId),typeof r.search=="string"&&(this._search=r.search),r.langManual&&typeof r.lang=="string"&&r.lang&&(this._lang=r.lang,this._langManual=!0),r.geneticsManual&&(r.genetics==="photoperiod"||r.genetics==="autoflower")&&(this._genetics=r.genetics,this._geneticsManual=!0),(r.dliMode==="ppfd_to_dli"||r.dliMode==="dli_to_ppfd")&&(this._dliMode=r.dliMode),(r.phaseChartMetric==="vpd"||r.phaseChartMetric==="temp"||r.phaseChartMetric==="rh"||r.phaseChartMetric==="dli")&&(this._phaseChartMetric=r.phaseChartMetric),typeof r.calcDirty=="boolean"&&(this._calcDirty=r.calcDirty),this._calcDirty){let s=o=>{let l=r[o];return typeof l=="number"&&Number.isFinite(l)?l:null};this._ppfd=s("_ppfd")??this._ppfd,this._targetDli=s("_targetDli")??this._targetDli,this._hours=s("_hours")??this._hours,this._airTemp=s("_airTemp")??this._airTemp,this._rh=s("_rh")??this._rh,this._leafOffset=s("_leafOffset")??this._leafOffset,this._nightTemp=s("_nightTemp")??this._nightTemp,this._roomTemp=s("_roomTemp")??this._roomTemp,this._roomRh=s("_roomRh")??this._roomRh,this._ecVal=s("_ecVal")??this._ecVal,this._tapEc=s("_tapEc")??this._tapEc,this._baseEc=s("_baseEc")??this._baseEc,this._mixLiters=s("_mixLiters")??this._mixLiters}if(r.aiStateByTent&&typeof r.aiStateByTent=="object"){for(let[s,o]of Object.entries(r.aiStateByTent))if(o&&typeof o=="object"){let l=o;this._aiStateByTent[s]={focus:typeof l.focus=="string"?l.focus:"",busy:!1,result:l.result??null,error:typeof l.error=="string"?l.error:null,selectedSections:Array.isArray(l.selectedSections)?l.selectedSections.filter(n=>typeof n=="string"):null,photos:[]}}}}catch{}}_persistSessionState(){try{let t=typeof window<"u"?window.sessionStorage:null;if(!t?.setItem)return;let e={};for(let[s,o]of Object.entries(this._aiStateByTent))e[s]={focus:o.focus||"",result:o.result??null,error:o.error??null,selectedSections:o.selectedSections?[...o.selectedSections]:null};let r={tab:this._tab,calcKind:this._calcKind,handbookMode:this._handbookMode,glossaryCategoryIdx:this._glossaryCategoryIdx,selectedTentIdx:this._selectedTentIdx,zoneId:this._zoneId,symptomId:this._symptomId,search:this._search,lang:this._lang,langManual:this._langManual,genetics:this._genetics,geneticsManual:this._geneticsManual,phaseChartMetric:this._phaseChartMetric,dliMode:this._dliMode,calcDirty:this._calcDirty,aiStateByTent:e,_ppfd:this._ppfd,_targetDli:this._targetDli,_hours:this._hours,_airTemp:this._airTemp,_rh:this._rh,_leafOffset:this._leafOffset,_nightTemp:this._nightTemp,_roomTemp:this._roomTemp,_roomRh:this._roomRh,_ecVal:this._ecVal,_tapEc:this._tapEc,_baseEc:this._baseEc,_mixLiters:this._mixLiters};t.setItem(this._sessionStorageKey(),JSON.stringify(r))}catch{}}_aiState(t){let e=t?.entry_id||t?.name||"default";return this._aiStateByTent[e]||(this._aiStateByTent[e]={focus:"",busy:!1,result:null,error:null,selectedSections:null,photos:[]}),this._aiStateByTent[e]}_availableAiSections(t){return Array.isArray(t.ai_sections)&&t.ai_sections.length>0?t.ai_sections:["live_climate","statistics","hardware"]}_toggleAiSection(t,e){let r=this._aiState(t),s=this._availableAiSections(t),o=new Set(r.selectedSections!==null?r.selectedSections:s);o.has(e)?o.delete(e):o.add(e);let l=s.filter(n=>o.has(n));r.selectedSections=l.length===s.length?null:l,this._persistSessionState(),this._aiRev+=1}async _addAiPhotos(t,e){let r=this._aiState(t),s=Math.max(0,3-r.photos.length);if(s===0)return;let o=Array.from(e).slice(0,s),l=this._localeData()?.ui;for(let n of o){if(r.photos.length>=3)break;try{let c=await ur(n);if(r.photos.length>=3)break;r.photos.push({id:`${Date.now()}-${Math.random().toString(36).slice(2,8)}`,name:n.name||"photo.jpg",previewUrl:c.previewUrl,base64:c.base64,mimeType:c.mimeType}),r.error=null}catch(c){let u=O(c);r.error=`${l?.ai_photo_error||"Could not attach photo:"} ${u}`}}this._aiRev+=1}_removeAiPhoto(t,e){let r=this._aiState(t);r.busy||(r.photos=r.photos.filter(s=>s.id!==e),this._aiRev+=1)}_availableLocales(){return Array.isArray(this._config.available_locales)&&this._config.available_locales.length>0?this._config.available_locales.map(t=>String(t).trim().toLowerCase()):["en","de"]}_normalizeLang(t){let e=this._availableLocales(),r=String(t||"en").trim().toLowerCase().replace("_","-").split("-")[0];return e.includes(r)?r:e[0]||"en"}_localeBaseUrl(){return String(this._config.locale_base_url||ia).replace(/\/+$/,"")}_localeCacheKey(t){return`${this._localeBaseUrl()}|${t}`}_localeData(){return St.get(this._localeCacheKey(this._lang))||(this._loadedLang?St.get(this._localeCacheKey(this._loadedLang)):null)||St.get(this._localeCacheKey("en"))||null}_ensureLocale(t,e=!1){let r=this._localeCacheKey(t);if(St.has(r)){this._loadedLang=t,this._localeError=null,this._failedLocaleKeys.delete(r);return}if(!e&&this._failedLocaleKeys.has(r))return;this._failedLocaleKeys.delete(r);let s=Te.get(r);if(!s){let o=this._localeBaseUrl(),l=async n=>{let c=`${o}/${encodeURIComponent(n)}.json${aa}`,u=await fetch(c);if(!u.ok)throw new Error(`HTTP ${u.status} (${n}.json)`);return await u.json()};s=(async()=>{try{let n=await l(t);return St.set(r,n),n}catch(n){if(t!=="en"){let c=await l("en");return St.set(this._localeCacheKey("en"),c),c}throw n}finally{Te.delete(r)}})(),Te.set(r,s)}s.then(()=>{this._localeError=null,this._failedLocaleKeys.delete(r),this._lang===t&&(this._loadedLang=St.has(r)?t:"en"),this.requestUpdate()}).catch(o=>{this._failedLocaleKeys.add(r),this._localeError=O(o),this.requestUpdate()})}_needsConfigHydration(t){let e=Array.isArray(t.tent_contexts)&&t.tent_contexts.length>0,r=Array.isArray(t.phases)&&t.phases.length>0;return!e&&!r}_applyEffectiveConfig(t){if(this._config=t,!this._langManual&&t.language&&(this._lang=this._normalizeLang(t.language)),t.initial_tab&&Gr.includes(t.initial_tab)&&t.initial_tab===this._rawConfig.initial_tab&&(!this._restoredTabFromSession||t.initial_tab!=="diagnostics")&&(this._tab=t.initial_tab),typeof t.growbox=="string"&&t.growbox.trim()){let r=Ae(t.growbox),o=this._tentContexts().findIndex(l=>l.entry_id===t.growbox||Ae(l.name||"")===r);o>=0&&(this._selectedTentIdx=o)}let e=this._activeTent();if(!this._geneticsManual){let r=e?.genetics||t.active_genetics;r&&(this._genetics=r==="autoflower"?"autoflower":"photoperiod")}this._calcDirty||this._syncLiveIntoCalculators(),this._ensureLocale(this._lang)}async _hydrateFromBackend(){if(!this._hass||typeof this._hass.callWS!="function"||this._hydrated)return;let t=++this._hydrateSeq;this._hydrating=!0;try{let e={type:"kraut_control/field_guide_config"},r=this._rawConfig.language||this._hass.locale?.language||this._hass.language;typeof r=="string"&&r.trim()&&(e.language=r.trim()),this._rawConfig.growbox&&(e.growbox=this._rawConfig.growbox);let s=await this._hass.callWS(e);if(t!==this._hydrateSeq)return;if(this._hydrated=!0,s&&typeof s=="object"){let o={...s,...this._rawConfig,phases:this._rawConfig.phases??s.phases,substrates:this._rawConfig.substrates??s.substrates,tent_contexts:this._rawConfig.tent_contexts??s.tent_contexts,setup_advisor:this._rawConfig.setup_advisor??s.setup_advisor,active_entries:this._rawConfig.active_entries??s.active_entries,live_telemetry:this._rawConfig.live_telemetry??s.live_telemetry};this._applyEffectiveConfig(o),this._lastLiveSig=this._computeLiveSignature(this._hass)}}catch{if(t!==this._hydrateSeq)return;this._hydrated=!0}finally{t===this._hydrateSeq&&(this._hydrating=!1)}}setConfig(t){let e=String(this._rawConfig.growbox||"").trim();this._rawConfig=t||{},String(this._rawConfig.growbox||"").trim()!==e&&(this._restoredTabFromSession=!1,this._restoreSessionState()),this._hydrateSeq+=1,this._hydrating=!1,this._hydrated=!this._needsConfigHydration(this._rawConfig),this._applyEffectiveConfig(this._rawConfig),!this._hydrated&&this._hass&&this._hydrateFromBackend()}_computeLiveSignature(t){if(!t?.states)return"";let e=[];for(let r of this._tentContexts()){let s=r.entities;if(!s)continue;let o=[s.status,s.phase,s.temp,s.rh,s.vpd,s.dp_spread,s.condensation_risk,s.dli,s.ppfd,s.drying_eq,s.room_temp,s.room_rh];for(let l of s.zones||[])o.push(l.vwc,l.ec,l.ph,l.water_temp);for(let l of s.jars||[])o.push(l.rh);for(let l of o){if(!l)continue;let n=t.states[l],c=l===s.status?String(n?.attributes?.is_lights_on??""):"";e.push(`${l}=${n?.state??""}:${c}`)}}return e.join("|")}set hass(t){if(this._hass=t,!this._hydrated&&t&&!this._hydrating&&this._hydrateFromBackend(),!this._langManual&&t){let r=t.locale?.language||t.language;if(r){let s=this._normalizeLang(r);if(s!==this._lang){this._lang=s,this._calcDirty||this._syncLiveIntoCalculators(),this._ensureLocale(this._lang),this._lastLiveSig=this._computeLiveSignature(t);return}}}let e=this._computeLiveSignature(t);e!==this._lastLiveSig&&(this._lastLiveSig=e,this._calcDirty||this._syncLiveIntoCalculators(),this._liveTick+=1)}get hass(){return this._hass}getCardSize(){return 7}getGridOptions(){return{columns:"full",rows:"auto",min_columns:6}}_tentContexts(){return Array.isArray(this._config.tent_contexts)?this._config.tent_contexts:[]}_activeTent(){let t=this._tentContexts();if(!t.length)return null;let e=this._selectedTentIdx>=t.length||this._selectedTentIdx<0?0:this._selectedTentIdx;return t[e]}_readLive(t){return mr(t,this._hass)}_docsUrl(t){let r=this._localeData()?.docs_lang||this._lang,s=String(this._config.docs_base_url||Ur).replace(/\/+$/,"");return`${/^https?:\/\//i.test(s)?s:Ur}/${r}/${t}`}_phases(){return Array.isArray(this._config.phases)&&this._config.phases.length>0?this._config.phases:lr}_substrates(){return Array.isArray(this._config.substrates)&&this._config.substrates.length>0?this._config.substrates:cr}_calcInputs(){return{dliMode:this._dliMode,ppfd:this._ppfd,targetDli:this._targetDli,hours:this._hours,airTemp:this._airTemp,rh:this._rh,leafOffset:this._leafOffset,nightTemp:this._nightTemp,roomTemp:this._roomTemp,roomRh:this._roomRh,ecVal:this._ecVal,tapEc:this._tapEc,baseEc:this._baseEc,mixLiters:this._mixLiters}}_allLiveEntries(){return this._tentContexts().map(t=>({name:t.name,phase:t.phase,live:this._readLive(t)}))}_allLiveZones(){let t=this._tentContexts(),e=t.length>=2,r=[];for(let s of t){let o=this._readLive(s);for(let l of o?.zones||[])r.push({...l,label:e&&s.name?`${s.name} \xB7 ${l.name}`:l.name})}return r}_hasReadableLiveValues(t){let e=t?this._readLive(t):null,r=this._config.live_telemetry||{};return[e?.temp??r.air_temp_c,e?.rh??r.rh_pct,e?.ppfd??r.ppfd,e?.roomTemp??r.room_temp_c,e?.roomRh??r.room_rh_pct].some(o=>typeof o=="number"&&Number.isFinite(o))}_hasAiTask(){return this._tentContexts().some(t=>!!(t.ai_task_entity&&t.entities?.status))}_hasSetupAdvisor(){return Array.isArray(this._config.setup_advisor)&&this._config.setup_advisor.length>0}_tabKeys(){let t=["diagnostics"];return this._hasAiTask()&&t.push("ai_check"),t.push("calculators","targets"),this._hasSetupAdvisor()&&t.push("setup"),t.push("chapters"),t}_activeSymptom(t){let e=Array.isArray(t.triage_zones)?t.triage_zones:[],r=e.find(o=>o.id===this._zoneId)||e[0];if(!r)return null;let s=Array.isArray(r.symptoms)?r.symptoms:[];return s.find(o=>o.id===this._symptomId)||s[0]||null}_askAiAboutSymptom(t){let e=this._activeTent(),r=this._localeData();!e||!r||(this._aiState(e).focus=Se(t,r.ui),this._tab="ai_check",this._persistSessionState(),this._aiRev+=1,this.updateComplete.then(()=>{let s=this.shadowRoot?.getElementById("in-ai-focus");s&&typeof s.focus=="function"&&s.focus()}))}_syncLiveIntoCalculators(){let t=this._activeTent(),e=t?this._readLive(t):null,r=this._config.live_telemetry||{},s=(n,c,u,d)=>{let h=Math.round(n/d)*d;return Math.min(u,Math.max(c,Number(h.toFixed(2))))},o=!1,l=(n,c,u,d,h,g)=>{if(typeof c!="number"||!Number.isFinite(c))return;let _=s(c,u,d,h);n!==_&&(g(_),o=!0)};return l(this._airTemp,e?.temp??r.air_temp_c,14,34,.5,n=>{this._airTemp=n}),l(this._rh,e?.rh??r.rh_pct,30,85,1,n=>{this._rh=n}),l(this._leafOffset,e?.leafOffset??r.leaf_offset_c,-3,1,.5,n=>{this._leafOffset=n}),l(this._ppfd,e?.ppfd??r.ppfd,100,1400,10,n=>{this._ppfd=n}),l(this._hours,e?.hoursOn??r.hours_on,6,24,1,n=>{this._hours=n}),l(this._roomTemp,e?.roomTemp??r.room_temp_c,12,30,.5,n=>{this._roomTemp=n}),l(this._roomRh,e?.roomRh??r.room_rh_pct,25,85,1,n=>{this._roomRh=n}),o}_resetCalculatorsToLive(){this._calcDirty=!1,this._syncLiveIntoCalculators(),this._persistSessionState()}_setCalcSliderValue(t,e){switch(t){case"ppfd":this._ppfd=e;break;case"targetDli":this._targetDli=e;break;case"hours":this._hours=e;break;case"airTemp":this._airTemp=e;break;case"rh":this._rh=e;break;case"leafOffset":this._leafOffset=e;break;case"nightTemp":this._nightTemp=e;break;case"roomTemp":this._roomTemp=e;break;case"roomRh":this._roomRh=e;break;case"ecVal":this._ecVal=e;break;case"tapEc":this._tapEc=e;break;case"baseEc":this._baseEc=e;break;case"mixLiters":this._mixLiters=e;break}this._calcDirty=!0,this._persistSessionState()}async _runAiCheck(){let t=this._activeTent();if(!t||!t.entities?.status||!this._hass)return;let e=this._aiState(t);if(e.busy)return;let r=[...e.photos],s=new Set(r.map(o=>o.id));e.busy=!0,e.error=null,this._aiRev+=1;try{let o=[];for(let c of r){let u=await this._hass.callWS({type:"kraut_control/ai_upload_photo",data:c.base64});u?.media_content_id&&o.push({media_content_id:u.media_content_id,media_content_type:u.media_content_type||c.mimeType})}let l={};if(e.focus.trim()&&(l.focus=e.focus.trim()),e.selectedSections!==null){let c=this._availableAiSections(t),u=new Set(e.selectedSections),d=c.filter(h=>u.has(h));l.include_sections=d,l.include_statistics=d.includes("statistics"),c.includes("camera")&&(l.include_camera=d.includes("camera"))}o.length>0&&(l.attachments=o);let n=await this._hass.callWS({type:"call_service",domain:"kraut_control",service:"analyze_growbox",target:{entity_id:t.entities.status},service_data:l,return_response:!0});e.result=n?.response||n||null,e.photos=e.photos.filter(c=>!s.has(c.id))}catch(o){e.error=O(o)}finally{e.busy=!1,this._persistSessionState(),this._aiRev+=1}}_onTabKeydown(t){let r=t.currentTarget?.getAttribute("data-tab");if(!r)return;let s=this._tabKeys(),o=s.indexOf(r);if(o<0)return;let l=-1;if(t.key==="ArrowRight"?l=(o+1)%s.length:t.key==="ArrowLeft"?l=(o-1+s.length)%s.length:t.key==="Home"?l=0:t.key==="End"&&(l=s.length-1),l<0)return;t.preventDefault();let n=s[l];this._tab=n,this._persistSessionState(),this.updateComplete.then(()=>{let c=this.shadowRoot?.getElementById(`tab-${n}`);c instanceof HTMLElement&&c.focus()})}_onTentSelectChange(t){let e=t.target;if(!e)return;let r=Number(e.value);if(!Number.isInteger(r)||r<0)return;this._selectedTentIdx=r,this._calcDirty=!1;let s=this._activeTent();!this._geneticsManual&&s?.genetics&&(this._genetics=s.genetics==="autoflower"?"autoflower":"photoperiod"),this._syncLiveIntoCalculators(),this._persistSessionState()}willUpdate(){let t=this._tentContexts();t.length>0&&(this._selectedTentIdx>=t.length||this._selectedTentIdx<0)&&(this._selectedTentIdx=0);let e=this._localeData();if(!e){this._ensureLocale(this._lang);return}let r=e.triage_zones||[];if(r.length>0){let s=r.find(l=>l.id===this._zoneId)||r[0];s.id!==this._zoneId&&(this._zoneId=s.id);let o=s.symptoms||[];o.length>0&&!o.some(l=>l.id===this._symptomId)&&(this._symptomId=o[0].id)}this._tab==="calculators"&&!this._calcDirty&&this._syncLiveIntoCalculators()}render(){this._liveTick,this._aiRev;let t=this._localeData();if(!t)return this._localeError?p`
+  `}var Xr="https://github.com/manndreas/kraut-control/blob/main/docs/guide",Ma="https://github.com/manndreas/kraut-control/blob/main/docs/HARDWARE_RECIPES.md",La="/kraut_control_static/field_guide_locale",Ta=typeof import.meta<"u"&&import.meta.url?new URL(import.meta.url).search:"",Lt=new Map,De=new Map,ti="kraut_control_field_guide_state_v1",ei=["diagnostics","ai_check","calculators","targets","chapters","setup"];function Ne(a){return a.trim().toLowerCase().replace(/[^a-z0-9]+/g,"_").replace(/^_+|_+$/g,"")}var ze=class extends U{constructor(){super();this._rawConfig={};this._hass=null;this._langManual=!1;this._geneticsManual=!1;this._restoredTabFromSession=!1;this._aiStateByTent={};this._lastLiveSig="";this._hydrated=!1;this._hydrating=!1;this._hydrateSeq=0;this._failedLocaleKeys=new Set;this._config={},this._lang="en",this._loadedLang=null,this._localeError=null,this._tab="diagnostics",this._calcKind="dli",this._handbookMode="chapters",this._glossaryCategoryIdx=null,this._selectedTentIdx=0,this._zoneId="lower",this._symptomId="n_def",this._genetics="photoperiod",this._phaseChartMetric="vpd",this._search="",this._ppfd=750,this._dliMode="ppfd_to_dli",this._targetDli=35,this._hours=12,this._airTemp=24.5,this._rh=52,this._leafOffset=-1.5,this._nightTemp=19,this._roomTemp=21,this._roomRh=48,this._ecVal=1.4,this._tapEc=.75,this._baseEc=.35,this._mixLiters=10,this._calcDirty=!1,this._liveTick=0,this._aiRev=0,this._restoreSessionState()}static{this.styles=[it,It,xt,dt,Ar]}static{this.properties={_config:{state:!0},_lang:{state:!0},_loadedLang:{state:!0},_localeError:{state:!0},_tab:{state:!0},_calcKind:{state:!0},_handbookMode:{state:!0},_glossaryCategoryIdx:{state:!0},_selectedTentIdx:{state:!0},_zoneId:{state:!0},_symptomId:{state:!0},_genetics:{state:!0},_phaseChartMetric:{state:!0},_search:{state:!0},_dliMode:{state:!0},_ppfd:{state:!0},_targetDli:{state:!0},_hours:{state:!0},_airTemp:{state:!0},_rh:{state:!0},_leafOffset:{state:!0},_nightTemp:{state:!0},_roomTemp:{state:!0},_roomRh:{state:!0},_ecVal:{state:!0},_tapEc:{state:!0},_baseEc:{state:!0},_mixLiters:{state:!0},_calcDirty:{state:!0},_liveTick:{state:!0},_aiRev:{state:!0}}}static getStubConfig(){return{type:"custom:kraut-control-field-guide-card",initial_tab:"diagnostics"}}_sessionStorageKey(){let t=String(this._rawConfig.growbox||"").trim();return t?`${ti}:${Ne(t)}`:ti}_restoreSessionState(){try{let e=(typeof window<"u"?window.sessionStorage:null)?.getItem?.(this._sessionStorageKey());if(!e)return;let r=JSON.parse(e);if(!r||typeof r!="object")return;if(typeof r.tab=="string"&&ei.includes(r.tab)&&(this._tab=r.tab,this._restoredTabFromSession=!0),typeof r.calcKind=="string"&&Fe.includes(r.calcKind)&&(this._calcKind=r.calcKind),(r.handbookMode==="chapters"||r.handbookMode==="glossary")&&(this._handbookMode=r.handbookMode),(r.glossaryCategoryIdx===null||typeof r.glossaryCategoryIdx=="number"&&Number.isInteger(r.glossaryCategoryIdx)&&r.glossaryCategoryIdx>=0)&&(this._glossaryCategoryIdx=r.glossaryCategoryIdx),typeof r.selectedTentIdx=="number"&&Number.isInteger(r.selectedTentIdx)&&r.selectedTentIdx>=0&&(this._selectedTentIdx=r.selectedTentIdx),typeof r.zoneId=="string"&&r.zoneId&&(this._zoneId=r.zoneId),typeof r.symptomId=="string"&&r.symptomId&&(this._symptomId=r.symptomId),typeof r.search=="string"&&(this._search=r.search),r.langManual&&typeof r.lang=="string"&&r.lang&&(this._lang=r.lang,this._langManual=!0),r.geneticsManual&&(r.genetics==="photoperiod"||r.genetics==="autoflower")&&(this._genetics=r.genetics,this._geneticsManual=!0),(r.dliMode==="ppfd_to_dli"||r.dliMode==="dli_to_ppfd")&&(this._dliMode=r.dliMode),(r.phaseChartMetric==="vpd"||r.phaseChartMetric==="temp"||r.phaseChartMetric==="rh"||r.phaseChartMetric==="dli")&&(this._phaseChartMetric=r.phaseChartMetric),typeof r.calcDirty=="boolean"&&(this._calcDirty=r.calcDirty),this._calcDirty){let s=o=>{let n=r[o];return typeof n=="number"&&Number.isFinite(n)?n:null};this._ppfd=s("_ppfd")??this._ppfd,this._targetDli=s("_targetDli")??this._targetDli,this._hours=s("_hours")??this._hours,this._airTemp=s("_airTemp")??this._airTemp,this._rh=s("_rh")??this._rh,this._leafOffset=s("_leafOffset")??this._leafOffset,this._nightTemp=s("_nightTemp")??this._nightTemp,this._roomTemp=s("_roomTemp")??this._roomTemp,this._roomRh=s("_roomRh")??this._roomRh,this._ecVal=s("_ecVal")??this._ecVal,this._tapEc=s("_tapEc")??this._tapEc,this._baseEc=s("_baseEc")??this._baseEc,this._mixLiters=s("_mixLiters")??this._mixLiters}if(r.aiStateByTent&&typeof r.aiStateByTent=="object"){for(let[s,o]of Object.entries(r.aiStateByTent))if(o&&typeof o=="object"){let n=o;this._aiStateByTent[s]={focus:typeof n.focus=="string"?n.focus:"",busy:!1,result:n.result??null,error:typeof n.error=="string"?n.error:null,selectedSections:Array.isArray(n.selectedSections)?n.selectedSections.filter(l=>typeof l=="string"):null,photos:[]}}}}catch{}}_persistSessionState(){try{let t=typeof window<"u"?window.sessionStorage:null;if(!t?.setItem)return;let e={};for(let[s,o]of Object.entries(this._aiStateByTent))e[s]={focus:o.focus||"",result:o.result??null,error:o.error??null,selectedSections:o.selectedSections?[...o.selectedSections]:null};let r={tab:this._tab,calcKind:this._calcKind,handbookMode:this._handbookMode,glossaryCategoryIdx:this._glossaryCategoryIdx,selectedTentIdx:this._selectedTentIdx,zoneId:this._zoneId,symptomId:this._symptomId,search:this._search,lang:this._lang,langManual:this._langManual,genetics:this._genetics,geneticsManual:this._geneticsManual,phaseChartMetric:this._phaseChartMetric,dliMode:this._dliMode,calcDirty:this._calcDirty,aiStateByTent:e,_ppfd:this._ppfd,_targetDli:this._targetDli,_hours:this._hours,_airTemp:this._airTemp,_rh:this._rh,_leafOffset:this._leafOffset,_nightTemp:this._nightTemp,_roomTemp:this._roomTemp,_roomRh:this._roomRh,_ecVal:this._ecVal,_tapEc:this._tapEc,_baseEc:this._baseEc,_mixLiters:this._mixLiters};t.setItem(this._sessionStorageKey(),JSON.stringify(r))}catch{}}_aiState(t){let e=t?.entry_id||t?.name||"default";return this._aiStateByTent[e]||(this._aiStateByTent[e]={focus:"",busy:!1,result:null,error:null,selectedSections:null,photos:[]}),this._aiStateByTent[e]}_availableAiSections(t){return Array.isArray(t.ai_sections)&&t.ai_sections.length>0?t.ai_sections:["live_climate","statistics","hardware"]}_toggleAiSection(t,e){let r=this._aiState(t),s=this._availableAiSections(t),o=new Set(r.selectedSections!==null?r.selectedSections:s);o.has(e)?o.delete(e):o.add(e);let n=s.filter(l=>o.has(l));r.selectedSections=n.length===s.length?null:n,this._persistSessionState(),this._aiRev+=1}async _addAiPhotos(t,e){let r=this._aiState(t),s=Math.max(0,3-r.photos.length);if(s===0)return;let o=Array.from(e).slice(0,s),n=this._localeData()?.ui;for(let l of o){if(r.photos.length>=3)break;try{let c=await wr(l);if(r.photos.length>=3)break;r.photos.push({id:`${Date.now()}-${Math.random().toString(36).slice(2,8)}`,name:l.name||"photo.jpg",previewUrl:c.previewUrl,base64:c.base64,mimeType:c.mimeType}),r.error=null}catch(c){let h=B(c);r.error=`${n?.ai_photo_error||"Could not attach photo:"} ${h}`}}this._aiRev+=1}_removeAiPhoto(t,e){let r=this._aiState(t);r.busy||(r.photos=r.photos.filter(s=>s.id!==e),this._aiRev+=1)}_availableLocales(){return Array.isArray(this._config.available_locales)&&this._config.available_locales.length>0?this._config.available_locales.map(t=>String(t).trim().toLowerCase()):["en","de"]}_normalizeLang(t){let e=this._availableLocales(),r=String(t||"en").trim().toLowerCase().replace("_","-").split("-")[0];return e.includes(r)?r:e[0]||"en"}_localeBaseUrl(){return String(this._config.locale_base_url||La).replace(/\/+$/,"")}_localeCacheKey(t){return`${this._localeBaseUrl()}|${t}`}_localeData(){return Lt.get(this._localeCacheKey(this._lang))||(this._loadedLang?Lt.get(this._localeCacheKey(this._loadedLang)):null)||Lt.get(this._localeCacheKey("en"))||null}_ensureLocale(t,e=!1){let r=this._localeCacheKey(t);if(Lt.has(r)){this._loadedLang=t,this._localeError=null,this._failedLocaleKeys.delete(r);return}if(!e&&this._failedLocaleKeys.has(r))return;this._failedLocaleKeys.delete(r);let s=De.get(r);if(!s){let o=this._localeBaseUrl(),n=async l=>{let c=`${o}/${encodeURIComponent(l)}.json${Ta}`,h=await fetch(c);if(!h.ok)throw new Error(`HTTP ${h.status} (${l}.json)`);return await h.json()};s=(async()=>{try{let l=await n(t);return Lt.set(r,l),l}catch(l){if(t!=="en"){let c=await n("en");return Lt.set(this._localeCacheKey("en"),c),c}throw l}finally{De.delete(r)}})(),De.set(r,s)}s.then(()=>{this._localeError=null,this._failedLocaleKeys.delete(r),this._lang===t&&(this._loadedLang=Lt.has(r)?t:"en"),this.requestUpdate()}).catch(o=>{this._failedLocaleKeys.add(r),this._localeError=B(o),this.requestUpdate()})}_needsConfigHydration(t){let e=Array.isArray(t.tent_contexts)&&t.tent_contexts.length>0,r=Array.isArray(t.phases)&&t.phases.length>0;return!e&&!r}_applyEffectiveConfig(t){if(this._config=t,!this._langManual&&t.language&&(this._lang=this._normalizeLang(t.language)),t.initial_tab&&ei.includes(t.initial_tab)&&t.initial_tab===this._rawConfig.initial_tab&&(!this._restoredTabFromSession||t.initial_tab!=="diagnostics")&&(this._tab=t.initial_tab),typeof t.growbox=="string"&&t.growbox.trim()){let r=Ne(t.growbox),o=this._tentContexts().findIndex(n=>n.entry_id===t.growbox||Ne(n.name||"")===r);o>=0&&(this._selectedTentIdx=o)}let e=this._activeTent();if(!this._geneticsManual){let r=e?.genetics||t.active_genetics;r&&(this._genetics=r==="autoflower"?"autoflower":"photoperiod")}this._calcDirty||this._syncLiveIntoCalculators(),this._ensureLocale(this._lang)}async _hydrateFromBackend(){if(!this._hass||typeof this._hass.callWS!="function"||this._hydrated)return;let t=++this._hydrateSeq;this._hydrating=!0;try{let e={type:"kraut_control/field_guide_config"},r=this._rawConfig.language||this._hass.locale?.language||this._hass.language;typeof r=="string"&&r.trim()&&(e.language=r.trim()),this._rawConfig.growbox&&(e.growbox=this._rawConfig.growbox);let s=await this._hass.callWS(e);if(t!==this._hydrateSeq)return;if(this._hydrated=!0,s&&typeof s=="object"){let o={...s,...this._rawConfig,phases:this._rawConfig.phases??s.phases,substrates:this._rawConfig.substrates??s.substrates,tent_contexts:this._rawConfig.tent_contexts??s.tent_contexts,setup_advisor:this._rawConfig.setup_advisor??s.setup_advisor,active_entries:this._rawConfig.active_entries??s.active_entries,live_telemetry:this._rawConfig.live_telemetry??s.live_telemetry};this._applyEffectiveConfig(o),this._lastLiveSig=this._computeLiveSignature(this._hass)}}catch{if(t!==this._hydrateSeq)return;this._hydrated=!0}finally{t===this._hydrateSeq&&(this._hydrating=!1)}}setConfig(t){let e=String(this._rawConfig.growbox||"").trim();this._rawConfig=t||{},String(this._rawConfig.growbox||"").trim()!==e&&(this._restoredTabFromSession=!1,this._restoreSessionState()),this._hydrateSeq+=1,this._hydrating=!1,this._hydrated=!this._needsConfigHydration(this._rawConfig),this._applyEffectiveConfig(this._rawConfig),!this._hydrated&&this._hass&&this._hydrateFromBackend()}_computeLiveSignature(t){if(!t?.states)return"";let e=[];for(let r of this._tentContexts()){let s=r.entities;if(!s)continue;let o=[s.status,s.phase,s.temp,s.rh,s.vpd,s.dp_spread,s.condensation_risk,s.dli,s.ppfd,s.drying_eq,s.room_temp,s.room_rh];for(let n of s.zones||[])o.push(n.vwc,n.ec,n.ph,n.water_temp);for(let n of s.jars||[])o.push(n.rh);for(let n of o){if(!n)continue;let l=t.states[n],c=n===s.status?String(l?.attributes?.is_lights_on??""):"";e.push(`${n}=${l?.state??""}:${c}`)}}return e.join("|")}set hass(t){if(this._hass=t,!this._hydrated&&t&&!this._hydrating&&this._hydrateFromBackend(),!this._langManual&&t){let r=t.locale?.language||t.language;if(r){let s=this._normalizeLang(r);if(s!==this._lang){this._lang=s,this._calcDirty||this._syncLiveIntoCalculators(),this._ensureLocale(this._lang),this._lastLiveSig=this._computeLiveSignature(t);return}}}let e=this._computeLiveSignature(t);e!==this._lastLiveSig&&(this._lastLiveSig=e,this._calcDirty||this._syncLiveIntoCalculators(),this._liveTick+=1)}get hass(){return this._hass}getCardSize(){return 7}getGridOptions(){return{columns:"full",rows:"auto",min_columns:6}}_tentContexts(){return Array.isArray(this._config.tent_contexts)?this._config.tent_contexts:[]}_activeTent(){let t=this._tentContexts();if(!t.length)return null;let e=this._selectedTentIdx>=t.length||this._selectedTentIdx<0?0:this._selectedTentIdx;return t[e]}_readLive(t){return Cr(t,this._hass)}_docsUrl(t){let r=this._localeData()?.docs_lang||this._lang,s=String(this._config.docs_base_url||Xr).replace(/\/+$/,"");return`${/^https?:\/\//i.test(s)?s:Xr}/${r}/${t}`}_phases(){return Array.isArray(this._config.phases)&&this._config.phases.length>0?this._config.phases:br}_substrates(){return Array.isArray(this._config.substrates)&&this._config.substrates.length>0?this._config.substrates:vr}_calcInputs(){return{dliMode:this._dliMode,ppfd:this._ppfd,targetDli:this._targetDli,hours:this._hours,airTemp:this._airTemp,rh:this._rh,leafOffset:this._leafOffset,nightTemp:this._nightTemp,roomTemp:this._roomTemp,roomRh:this._roomRh,ecVal:this._ecVal,tapEc:this._tapEc,baseEc:this._baseEc,mixLiters:this._mixLiters}}_allLiveEntries(){return this._tentContexts().map(t=>({name:t.name,phase:t.phase,live:this._readLive(t)}))}_allLiveZones(){let t=this._tentContexts(),e=t.length>=2,r=[];for(let s of t){let o=this._readLive(s);for(let n of o?.zones||[])r.push({...n,label:e&&s.name?`${s.name} \xB7 ${n.name}`:n.name})}return r}_hasReadableLiveValues(t){let e=t?this._readLive(t):null,r=this._config.live_telemetry||{};return[e?.temp??r.air_temp_c,e?.rh??r.rh_pct,e?.ppfd??r.ppfd,e?.roomTemp??r.room_temp_c,e?.roomRh??r.room_rh_pct].some(o=>typeof o=="number"&&Number.isFinite(o))}_hasAiTask(){return this._tentContexts().some(t=>!!(t.ai_task_entity&&t.entities?.status))}_hasSetupAdvisor(){return Array.isArray(this._config.setup_advisor)&&this._config.setup_advisor.length>0}_tabKeys(){let t=["diagnostics"];return this._hasAiTask()&&t.push("ai_check"),t.push("calculators","targets"),this._hasSetupAdvisor()&&t.push("setup"),t.push("chapters"),t}_activeSymptom(t){let e=Array.isArray(t.triage_zones)?t.triage_zones:[],r=e.find(o=>o.id===this._zoneId)||e[0];if(!r)return null;let s=Array.isArray(r.symptoms)?r.symptoms:[];return s.find(o=>o.id===this._symptomId)||s[0]||null}_askAiAboutSymptom(t){let e=this._activeTent(),r=this._localeData();!e||!r||(this._aiState(e).focus=Pe(t,r.ui),this._tab="ai_check",this._persistSessionState(),this._aiRev+=1,this.updateComplete.then(()=>{let s=this.shadowRoot?.getElementById("in-ai-focus");s&&typeof s.focus=="function"&&s.focus()}))}_syncLiveIntoCalculators(){let t=this._activeTent(),e=t?this._readLive(t):null,r=this._config.live_telemetry||{},s=(l,c,h,d)=>{let u=Math.round(l/d)*d;return Math.min(h,Math.max(c,Number(u.toFixed(2))))},o=!1,n=(l,c,h,d,u,g)=>{if(typeof c!="number"||!Number.isFinite(c))return;let f=s(c,h,d,u);l!==f&&(g(f),o=!0)};return n(this._airTemp,e?.temp??r.air_temp_c,14,34,.5,l=>{this._airTemp=l}),n(this._rh,e?.rh??r.rh_pct,30,85,1,l=>{this._rh=l}),n(this._leafOffset,e?.leafOffset??r.leaf_offset_c,-3,1,.5,l=>{this._leafOffset=l}),n(this._ppfd,e?.ppfd??r.ppfd,100,1400,10,l=>{this._ppfd=l}),n(this._hours,e?.hoursOn??r.hours_on,6,24,1,l=>{this._hours=l}),n(this._roomTemp,e?.roomTemp??r.room_temp_c,12,30,.5,l=>{this._roomTemp=l}),n(this._roomRh,e?.roomRh??r.room_rh_pct,25,85,1,l=>{this._roomRh=l}),o}_resetCalculatorsToLive(){this._calcDirty=!1,this._syncLiveIntoCalculators(),this._persistSessionState()}_setCalcSliderValue(t,e){switch(t){case"ppfd":this._ppfd=e;break;case"targetDli":this._targetDli=e;break;case"hours":this._hours=e;break;case"airTemp":this._airTemp=e;break;case"rh":this._rh=e;break;case"leafOffset":this._leafOffset=e;break;case"nightTemp":this._nightTemp=e;break;case"roomTemp":this._roomTemp=e;break;case"roomRh":this._roomRh=e;break;case"ecVal":this._ecVal=e;break;case"tapEc":this._tapEc=e;break;case"baseEc":this._baseEc=e;break;case"mixLiters":this._mixLiters=e;break}this._calcDirty=!0,this._persistSessionState()}async _runAiCheck(){let t=this._activeTent();if(!t||!t.entities?.status||!this._hass)return;let e=this._aiState(t);if(e.busy)return;let r=[...e.photos],s=new Set(r.map(o=>o.id));e.busy=!0,e.error=null,this._aiRev+=1;try{let o=[];for(let c of r){let h=await this._hass.callWS({type:"kraut_control/ai_upload_photo",data:c.base64});h?.media_content_id&&o.push({media_content_id:h.media_content_id,media_content_type:h.media_content_type||c.mimeType})}let n={};if(e.focus.trim()&&(n.focus=e.focus.trim()),e.selectedSections!==null){let c=this._availableAiSections(t),h=new Set(e.selectedSections),d=c.filter(u=>h.has(u));n.include_sections=d,n.include_statistics=d.includes("statistics"),c.includes("camera")&&(n.include_camera=d.includes("camera"))}o.length>0&&(n.attachments=o);let l=await this._hass.callWS({type:"call_service",domain:"kraut_control",service:"analyze_growbox",target:{entity_id:t.entities.status},service_data:n,return_response:!0});e.result=l?.response||l||null,e.photos=e.photos.filter(c=>!s.has(c.id))}catch(o){e.error=B(o)}finally{e.busy=!1,this._persistSessionState(),this._aiRev+=1}}_onTabKeydown(t){let r=t.currentTarget?.getAttribute("data-tab");if(!r)return;let s=this._tabKeys(),o=s.indexOf(r);if(o<0)return;let n=-1;if(t.key==="ArrowRight"?n=(o+1)%s.length:t.key==="ArrowLeft"?n=(o-1+s.length)%s.length:t.key==="Home"?n=0:t.key==="End"&&(n=s.length-1),n<0)return;t.preventDefault();let l=s[n];this._tab=l,this._persistSessionState(),this.updateComplete.then(()=>{let c=this.shadowRoot?.getElementById(`tab-${l}`);c instanceof HTMLElement&&c.focus()})}_onTentSelectChange(t){let e=t.target;if(!e)return;let r=Number(e.value);if(!Number.isInteger(r)||r<0)return;this._selectedTentIdx=r,this._calcDirty=!1;let s=this._activeTent();!this._geneticsManual&&s?.genetics&&(this._genetics=s.genetics==="autoflower"?"autoflower":"photoperiod"),this._syncLiveIntoCalculators(),this._persistSessionState()}willUpdate(){let t=this._tentContexts();t.length>0&&(this._selectedTentIdx>=t.length||this._selectedTentIdx<0)&&(this._selectedTentIdx=0);let e=this._localeData();if(!e){this._ensureLocale(this._lang);return}let r=e.triage_zones||[];if(r.length>0){let s=r.find(n=>n.id===this._zoneId)||r[0];s.id!==this._zoneId&&(this._zoneId=s.id);let o=s.symptoms||[];o.length>0&&!o.some(n=>n.id===this._symptomId)&&(this._symptomId=o[0].id)}this._tab==="calculators"&&!this._calcDirty&&this._syncLiveIntoCalculators()}render(){this._liveTick,this._aiRev;let t=this._localeData();if(!t)return this._localeError?p`
           <ha-card>
             <div class="hint" role="alert">
               Failed to load Field Guide translations (${this._localeError}).
@@ -3433,7 +4056,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
               </button>
             </div>
           </ha-card>
-        `:p`<ha-card><div class="hint">Loading Kraut Field Guide…</div></ha-card>`;let e=this._lang,r=t.ui,s=this._tabKeys(),o=s.includes(this._tab)?this._tab:"diagnostics",l=this._activeTent(),n=this._readLive(l),c=f;if(o==="diagnostics"){let d=!!(l?.ai_task_entity&&l.entities?.status);c=Nr({loc:t,zoneId:this._zoneId,symptomId:this._symptomId,docsUrl:g=>this._docsUrl(g),activeCtx:l,live:n,canAskAi:d,callbacks:{onSelectZone:(g,_)=>{this._zoneId=g,this._symptomId=_,this._persistSessionState()},onSelectSymptom:g=>{this._symptomId=g,this._persistSessionState()},onAskAiAboutSymptom:g=>{this._askAiAboutSymptom(g)}}}).template}else o==="ai_check"?c=kr({loc:t,activeCtx:l,aiState:l?this._aiState(l):null,activeSymptom:this._activeSymptom(t),callbacks:{onAiFocusInput:d=>{let h=this._activeTent();h&&(this._aiState(h).focus=d,this._persistSessionState(),this._aiRev+=1)},onSelectAiPrompt:d=>{let h=this._activeTent();h&&(this._aiState(h).focus=d,this._persistSessionState(),this._aiRev+=1,this.updateComplete.then(()=>{let g=this.shadowRoot?.getElementById("in-ai-focus");g&&typeof g.focus=="function"&&g.focus()}))},onToggleAiSection:d=>{let h=this._activeTent();h&&this._toggleAiSection(h,d)},onAddAiPhotos:d=>{let h=this._activeTent();h&&this._addAiPhotos(h,d)},onRemoveAiPhoto:d=>{let h=this._activeTent();h&&this._removeAiPhoto(h,d)},onRunAiCheck:()=>{this._runAiCheck()}}}):o==="calculators"?c=Rr({loc:t,calcKind:this._calcKind,inputs:this._calcInputs(),activeCtx:l,hasLive:this._hasReadableLiveValues(l),calcDirty:this._calcDirty,live:n,callbacks:{onSelectCalcKind:d=>{this._calcKind=d,this._persistSessionState()},onSliderInput:(d,h)=>this._setCalcSliderValue(d,h),onSelectDliMode:d=>{this._dliMode=d,this._persistSessionState()},onSelectHoursPreset:d=>{this._hours=d,this._calcDirty=!0,this._persistSessionState()},onResetLive:()=>this._resetCalculatorsToLive()}}):o==="targets"?c=Kr({loc:t,lang:e,config:this._config,genetics:this._genetics,phaseMetric:this._phaseChartMetric,phases:this._phases(),substrates:this._substrates(),activeCtx:l,live:n,liveEntries:this._allLiveEntries(),allLiveZones:this._allLiveZones(),callbacks:{onSelectPhaseMetric:d=>{this._phaseChartMetric=d,this._persistSessionState()},onSelectGenetics:d=>{this._genetics=d,this._geneticsManual=!0,this._persistSessionState()}}}):o==="setup"?c=Or({loc:t,lang:e,reports:this._config.setup_advisor||[],recipesUrl:this._config.hardware_recipes_url||ra,docsUrl:d=>this._docsUrl(d),callbacks:{onScrollToRecommendation:d=>{this.shadowRoot?.getElementById(d)?.scrollIntoView?.({behavior:"smooth",block:"center"})}}}):c=Fr({loc:t,handbookMode:this._handbookMode,search:this._search,glossaryCategoryIdx:this._glossaryCategoryIdx,docsUrl:d=>this._docsUrl(d),callbacks:{onSelectHandbookMode:d=>{this._handbookMode=d,this._persistSessionState()},onSearchInput:d=>{this._search=d,this._persistSessionState()},onSelectGlossaryCategory:d=>{this._glossaryCategoryIdx=d,this._persistSessionState()}}});let u=this._tentContexts();return p`
+        `:p`<ha-card><div class="hint">Loading Kraut Field Guide…</div></ha-card>`;let e=this._lang,r=t.ui,s=this._tabKeys(),o=s.includes(this._tab)?this._tab:"diagnostics",n=this._activeTent(),l=this._readLive(n),c=m;if(o==="diagnostics"){let d=!!(n?.ai_task_entity&&n.entities?.status);c=Zr({loc:t,zoneId:this._zoneId,symptomId:this._symptomId,docsUrl:g=>this._docsUrl(g),activeCtx:n,live:l,canAskAi:d,callbacks:{onSelectZone:(g,f)=>{this._zoneId=g,this._symptomId=f,this._persistSessionState()},onSelectSymptom:g=>{this._symptomId=g,this._persistSessionState()},onAskAiAboutSymptom:g=>{this._askAiAboutSymptom(g)}}}).template}else o==="ai_check"?c=Ir({loc:t,activeCtx:n,aiState:n?this._aiState(n):null,activeSymptom:this._activeSymptom(t),callbacks:{onAiFocusInput:d=>{let u=this._activeTent();u&&(this._aiState(u).focus=d,this._persistSessionState(),this._aiRev+=1)},onSelectAiPrompt:d=>{let u=this._activeTent();u&&(this._aiState(u).focus=d,this._persistSessionState(),this._aiRev+=1,this.updateComplete.then(()=>{let g=this.shadowRoot?.getElementById("in-ai-focus");g&&typeof g.focus=="function"&&g.focus()}))},onToggleAiSection:d=>{let u=this._activeTent();u&&this._toggleAiSection(u,d)},onAddAiPhotos:d=>{let u=this._activeTent();u&&this._addAiPhotos(u,d)},onRemoveAiPhoto:d=>{let u=this._activeTent();u&&this._removeAiPhoto(u,d)},onRunAiCheck:()=>{this._runAiCheck()}}}):o==="calculators"?c=Or({loc:t,calcKind:this._calcKind,inputs:this._calcInputs(),activeCtx:n,hasLive:this._hasReadableLiveValues(n),calcDirty:this._calcDirty,live:l,callbacks:{onSelectCalcKind:d=>{this._calcKind=d,this._persistSessionState()},onSliderInput:(d,u)=>this._setCalcSliderValue(d,u),onSelectDliMode:d=>{this._dliMode=d,this._persistSessionState()},onSelectHoursPreset:d=>{this._hours=d,this._calcDirty=!0,this._persistSessionState()},onResetLive:()=>this._resetCalculatorsToLive()}}):o==="targets"?c=Jr({loc:t,lang:e,config:this._config,genetics:this._genetics,phaseMetric:this._phaseChartMetric,phases:this._phases(),substrates:this._substrates(),activeCtx:n,live:l,liveEntries:this._allLiveEntries(),allLiveZones:this._allLiveZones(),callbacks:{onSelectPhaseMetric:d=>{this._phaseChartMetric=d,this._persistSessionState()},onSelectGenetics:d=>{this._genetics=d,this._geneticsManual=!0,this._persistSessionState()}}}):o==="setup"?c=Qr({loc:t,lang:e,reports:this._config.setup_advisor||[],recipesUrl:this._config.hardware_recipes_url||Ma,docsUrl:d=>this._docsUrl(d),callbacks:{onScrollToRecommendation:d=>{this.shadowRoot?.getElementById(d)?.scrollIntoView?.({behavior:"smooth",block:"center"})}}}):c=Wr({loc:t,handbookMode:this._handbookMode,search:this._search,glossaryCategoryIdx:this._glossaryCategoryIdx,docsUrl:d=>this._docsUrl(d),callbacks:{onSelectHandbookMode:d=>{this._handbookMode=d,this._persistSessionState()},onSearchInput:d=>{this._search=d,this._persistSessionState()},onSelectGlossaryCategory:d=>{this._glossaryCategoryIdx=d,this._persistSessionState()}}});let h=this._tentContexts();return p`
       <ha-card>
         <div class="header">
           <div>
@@ -3441,7 +4064,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
             <div class="subtitle">${r.subtitle}</div>
           </div>
           <div class="header-controls">
-            ${u.length>=2?p`
+            ${h.length>=2?p`
                   <select
                     id="sel-tent"
                     class="tent-select kc-select"
@@ -3449,16 +4072,16 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                     .value=${String(this._selectedTentIdx)}
                     @change=${this._onTentSelectChange}
                   >
-                    ${u.map((d,h)=>p`
+                    ${h.map((d,u)=>p`
                         <option
-                          value=${h}
-                          ?selected=${h===this._selectedTentIdx}
+                          value=${u}
+                          ?selected=${u===this._selectedTentIdx}
                         >
                           ${d.name}
                         </option>
                       `)}
                   </select>
-                `:f}
+                `:m}
             <div
               class="lang-switch"
               role="group"
@@ -3479,15 +4102,15 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
           </div>
         </div>
         <div class="tab-bar" role="tablist">
-          ${s.map(d=>{let h=o===d;return p`
+          ${s.map(d=>{let u=o===d;return p`
               <button
                 type="button"
-                class="tab-btn ${h?"active":""}"
+                class="tab-btn ${u?"active":""}"
                 id=${`tab-${d}`}
                 role="tab"
-                aria-selected=${h?"true":"false"}
+                aria-selected=${u?"true":"false"}
                 aria-controls=${`panel-${d}`}
-                tabindex=${h?"0":"-1"}
+                tabindex=${u?"0":"-1"}
                 data-tab=${d}
                 @click=${()=>{this._tab=d,this._persistSessionState()}}
                 @keydown=${this._onTabKeydown}
@@ -3522,7 +4145,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
           >
         </div>
       </ha-card>
-    `}};H("kraut-control-field-guide-card",Re);X({type:"kraut-control-field-guide-card",name:"KrautControl Field Guide",description:"Bilingual (EN/DE) interactive leaf-symptom triage, auto-live PPFD/DLI & Leaf-VPD calculators, setup advisor, and growing reference.",preview:!0});var Ee=class extends z{constructor(){super();this._hass=null;this._lastFetchKey="";this._fetchSeq=0;this._retryAfterMs=0;this._config={},this._data=null,this._loading=!1,this._error=null}static{this.styles=[tt,D`
+    `}};q("kraut-control-field-guide-card",ze);rt({type:"kraut-control-field-guide-card",name:"KrautControl Field Guide",description:"Bilingual (EN/DE) interactive leaf-symptom triage, auto-live PPFD/DLI & Leaf-VPD calculators, setup advisor, and growing reference.",preview:!0});var He=class extends U{constructor(){super();this._hass=null;this._lastFetchKey="";this._fetchSeq=0;this._retryAfterMs=0;this._config={},this._data=null,this._loading=!1,this._error=null}static{this.styles=[it,K`
       ha-card {
         padding: 14px 16px;
         color: var(--primary-text-color);
@@ -3617,7 +4240,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
         font-size: var(--kc-font-m);
         color: var(--error-color, #d9534f);
       }
-    `]}static{this.properties={_config:{state:!0},_data:{state:!0},_loading:{state:!0},_error:{state:!0}}}static getStubConfig(){return{type:"custom:kraut-control-phase-tip-card",show_header:!0}}setConfig(t){this._config=t||{},this._lastFetchKey="",this._retryAfterMs=0,this._hass&&this._maybeRefresh()}set hass(t){this._hass=t,t&&this._maybeRefresh()}get hass(){return this._hass}getCardSize(){return 4}getGridOptions(){return{columns:12,rows:"auto"}}_resolvedLang(){return this._config.language||this._hass?.locale?.language||this._hass?.language||"en"}_computeWatchKey(){let t=this._resolvedLang(),e=this._config.growbox||"",r=this._config.entity||"",s=this._hass?.states,o=this._data?.phase_entity_id||r,l=this._data?.status_entity_id||"",n=o&&s?s[o]?.state??"":"",c=l&&s?String(s[l]?.attributes?.phase??""):"";return`${t}|${e}|${r}|${n}|${c}`}async _maybeRefresh(){if(!this._hass||typeof this._hass.callWS!="function")return;let t=this._computeWatchKey();if(t===this._lastFetchKey&&(this._data!==null||this._loading||Date.now()<this._retryAfterMs))return;this._lastFetchKey=t;let e=++this._fetchSeq;this._loading=!0,this._error=null;try{let r={type:"kraut_control/phase_tip",language:this._resolvedLang()};this._config.growbox&&(r.growbox=this._config.growbox),this._config.entity&&(r.entity_id=this._config.entity);let s=await this._hass.callWS(r);if(e!==this._fetchSeq)return;this._data=s,this._retryAfterMs=0,this._lastFetchKey=this._computeWatchKey()}catch(r){if(e!==this._fetchSeq)return;this._error=O(r),this._retryAfterMs=Date.now()+15e3}finally{e===this._fetchSeq&&(this._loading=!1)}}render(){if(this._error)return p`
+    `]}static{this.properties={_config:{state:!0},_data:{state:!0},_loading:{state:!0},_error:{state:!0}}}static getStubConfig(){return{type:"custom:kraut-control-phase-tip-card",show_header:!0}}setConfig(t){this._config=t||{},this._lastFetchKey="",this._retryAfterMs=0,this._hass&&this._maybeRefresh()}set hass(t){this._hass=t,t&&this._maybeRefresh()}get hass(){return this._hass}getCardSize(){return 4}getGridOptions(){return{columns:12,rows:"auto"}}_resolvedLang(){return this._config.language||this._hass?.locale?.language||this._hass?.language||"en"}_computeWatchKey(){let t=this._resolvedLang(),e=this._config.growbox||"",r=this._config.entity||"",s=this._hass?.states,o=this._data?.phase_entity_id||r,n=this._data?.status_entity_id||"",l=o&&s?s[o]?.state??"":"",c=n&&s?String(s[n]?.attributes?.phase??""):"";return`${t}|${e}|${r}|${l}|${c}`}async _maybeRefresh(){if(!this._hass||typeof this._hass.callWS!="function")return;let t=this._computeWatchKey();if(t===this._lastFetchKey&&(this._data!==null||this._loading||Date.now()<this._retryAfterMs))return;this._lastFetchKey=t;let e=++this._fetchSeq;this._loading=!0,this._error=null;try{let r={type:"kraut_control/phase_tip",language:this._resolvedLang()};this._config.growbox&&(r.growbox=this._config.growbox),this._config.entity&&(r.entity_id=this._config.entity);let s=await this._hass.callWS(r);if(e!==this._fetchSeq)return;this._data=s,this._retryAfterMs=0,this._lastFetchKey=this._computeWatchKey()}catch(r){if(e!==this._fetchSeq)return;this._error=B(r),this._retryAfterMs=Date.now()+15e3}finally{e===this._fetchSeq&&(this._loading=!1)}}render(){if(this._error)return p`
         <ha-card>
           <div class="pt-error" role="alert">${this._error}</div>
         </ha-card>
@@ -3638,36 +4261,36 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
         ${e?p`
               <div class="pt-header">
                 <div class="pt-heading">📖 ${t.heading}</div>
-                ${t.growbox?p`<span class="pt-tent-badge">${t.growbox}</span>`:f}
+                ${t.growbox?p`<span class="pt-tent-badge">${t.growbox}</span>`:m}
               </div>
-            `:f}
+            `:m}
 
         <div class="pt-summary">
           <strong>${t.phase_title}</strong>
           ${t.targets_summary?p` · ${t.targets_label}:
-                <span class="pt-targets">${t.targets_summary}</span>`:f}
+                <span class="pt-targets">${t.targets_summary}</span>`:m}
         </div>
 
         ${r.length>0?p`
               <div class="pt-deviations">
                 <em>${t.deviates_label}:</em>
-                ${r.map((l,n)=>p`
-                    ${n>0?" \xB7 ":" "}
-                    ${l.label} <code>${l.configured}</code>
-                    (${t.rec_short} <code>${l.recommended}</code>,
-                    ${l.source})
+                ${r.map((n,l)=>p`
+                    ${l>0?" \xB7 ":" "}
+                    ${n.label} <code>${n.configured}</code>
+                    (${t.rec_short} <code>${n.recommended}</code>,
+                    ${n.source})
                   `)}
               </div>
-            `:f}
+            `:m}
 
         <ul class="pt-list">
-          ${s.map(l=>p`<li>${l}</li>`)}
-          ${o.map(l=>p`
+          ${s.map(n=>p`<li>${n}</li>`)}
+          ${o.map(n=>p`
               <li>
                 <strong>
-                  ${l.label} (${l.name}, VWC <code>${l.vwc_band}%</code>):
+                  ${n.label} (${n.name}, VWC <code>${n.vwc_band}%</code>):
                 </strong>
-                ${l.tip}
+                ${n.tip}
               </li>
             `)}
         </ul>
@@ -3683,9 +4306,9 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                   ${t.chapter_label} ↗
                 </a>
               </div>
-            `:f}
+            `:m}
       </ha-card>
-    `}};H("kraut-control-phase-tip-card",Ee);X({type:"kraut-control-phase-tip-card",name:"KrautControl Phase Tip",description:"Live contextual phase targets, custom-recipe deviations, and substrate tips that update automatically on phase changes.",preview:!0});var F=1440,Ct=4,Bt=592,lt=7,pt=26,Wr=18;function Gt(a,i){if(!Number.isFinite(i)||i<=0)return[];let t=(a%F+F)%F;if(i>=F)return[{startMin:0,endMin:F}];let e=t+i;return e<=F?[{startMin:t,endMin:e}]:[{startMin:t,endMin:F},{startMin:0,endMin:e-F}]}function sa(a,i){let t=(a%F+F)%F,e=(i%F+F)%F,r=t===e?F:(e-t+F)%F;return Gt(t,r)}function oa(a){let i=a.mode??"normal",t=a.quiet_hours_enabled?sa(a.quiet_hours_start_minutes??1320,a.quiet_hours_end_minutes??420):[];if(i==="continuous_dark")return{litSegments:[],sunriseSegments:[],sunsetSegments:[],purgeSegments:[],quietSegments:t};if(i==="continuous_light")return{litSegments:[{startMin:0,endMin:F}],sunriseSegments:[],sunsetSegments:[],purgeSegments:[],quietSegments:t};let e=a.lights_on_minutes??360,s=Math.max(0,Math.min(24,a.hours_on??18))*60,o=Gt(e,s),l=Math.min(s/2,Math.max(0,a.sunrise_ramp_minutes??0)),n=Math.min(s/2,Math.max(0,a.sunset_ramp_minutes??0)),c=Math.min(s,Math.max(0,a.pre_dark_purge_minutes??0)),u=a.is_dimmable&&l>0?Gt(e,l):[],d=a.is_dimmable&&n>0?Gt(e+s-n,n):[],h=c>0?Gt(e+s-c,c):[];return{litSegments:o,sunriseSegments:u,sunsetSegments:d,purgeSegments:h,quietSegments:t}}function na(a){let i=Math.max(0,Math.round(a)),t=Math.floor(i/60),e=i%60;return t<=0?`${e} min`:e===0?`${t} h`:`${t} h ${e} min`}function la(a,i,t){let e=a.server_local_minutes??0,r=typeof t=="number"&&Number.isFinite(t)?t:a.server_now_utc?Date.parse(a.server_now_utc):Number.NaN;if(!Number.isFinite(r))return(e%F+F)%F;let s=Math.max(0,(i-r)/6e4);return((e+s)%F+F)%F}function ca(a,i){if(a.mode!=="normal")return null;if(a.next_transition_utc){let t=Date.parse(a.next_transition_utc);if(Number.isFinite(t))return Math.max(0,(t-i)/6e4)}return a.minutes_until_transition??null}function ct(a){let i=Math.max(0,Math.min(F,a));return Ct+i/F*Bt}function Lt(a){let i=(Math.floor(a)%F+F)%F,t=String(Math.floor(i/60)).padStart(2,"0"),e=String(i%60).padStart(2,"0");return`${t}:${e}`}function da(a,i){let t=e=>Number.isInteger(e)?String(e):String(Number(e.toFixed(1)));return`${t(a)}/${t(i)}`}function pa(a){let i=t=>{if(t.length===0)return"";let e=t[0],r=t[t.length-1];return`${Lt(e.startMin)}\u2013${Lt(r.endMin)}`};return[i(a.sunriseSegments),i(a.sunsetSegments)].filter(Boolean).join(" \xB7 ")}function ua(a){if(!a.has_grow_light)return null;let i=a.labels??{},t=typeof a.actual_light_is_on=="boolean"?a.actual_light_is_on:!!a.is_lights_on,r=[t?i.state_on??"On":i.state_off??"Off"];if(t&&a.is_dimmable&&typeof a.current_light_pct=="number"&&Number.isFinite(a.current_light_pct)&&a.current_light_pct>0&&r.push(`${Math.round(a.current_light_pct)}%`),typeof a.current_light_power_w=="number"&&Number.isFinite(a.current_light_power_w)&&(t||a.current_light_power_w>=.5)){let s=a.current_light_power_w>=10?Math.round(a.current_light_power_w).toString():a.current_light_power_w.toFixed(1);r.push(`${s} W`)}return{isOn:t,text:r.join(" \xB7 ")}}var Pe=class extends z{constructor(){super();this._hass=null;this._lastFetchKey="";this._fetchSeq=0;this._retryAfterMs=0;this._fetchedAtMs=null;this._timerId=null;this._config={},this._data=null,this._loading=!1,this._error=null,this._nowMs=Date.now()}static{this.styles=[tt,D`
+    `}};q("kraut-control-phase-tip-card",He);rt({type:"kraut-control-phase-tip-card",name:"KrautControl Phase Tip",description:"Live contextual phase targets, custom-recipe deviations, and substrate tips that update automatically on phase changes.",preview:!0});var H=1440,Tt=4,Yt=592,lt=7,ut=26,ri=18;function Qt(a,i){if(!Number.isFinite(i)||i<=0)return[];let t=(a%H+H)%H;if(i>=H)return[{startMin:0,endMin:H}];let e=t+i;return e<=H?[{startMin:t,endMin:e}]:[{startMin:t,endMin:H},{startMin:0,endMin:e-H}]}function Aa(a,i){let t=(a%H+H)%H,e=(i%H+H)%H,r=t===e?H:(e-t+H)%H;return Qt(t,r)}function Ra(a){let i=a.mode??"normal",t=a.quiet_hours_enabled?Aa(a.quiet_hours_start_minutes??1320,a.quiet_hours_end_minutes??420):[];if(i==="continuous_dark")return{litSegments:[],sunriseSegments:[],sunsetSegments:[],purgeSegments:[],quietSegments:t};if(i==="continuous_light")return{litSegments:[{startMin:0,endMin:H}],sunriseSegments:[],sunsetSegments:[],purgeSegments:[],quietSegments:t};let e=a.lights_on_minutes??360,s=Math.max(0,Math.min(24,a.hours_on??18))*60,o=Qt(e,s),n=Math.min(s/2,Math.max(0,a.sunrise_ramp_minutes??0)),l=Math.min(s/2,Math.max(0,a.sunset_ramp_minutes??0)),c=Math.min(s,Math.max(0,a.pre_dark_purge_minutes??0)),h=a.is_dimmable&&n>0?Qt(e,n):[],d=a.is_dimmable&&l>0?Qt(e+s-l,l):[],u=c>0?Qt(e+s-c,c):[];return{litSegments:o,sunriseSegments:h,sunsetSegments:d,purgeSegments:u,quietSegments:t}}function Ea(a){let i=Math.max(0,Math.round(a)),t=Math.floor(i/60),e=i%60;return t<=0?`${e} min`:e===0?`${t} h`:`${t} h ${e} min`}function Pa(a,i,t){let e=a.server_local_minutes??0,r=typeof t=="number"&&Number.isFinite(t)?t:a.server_now_utc?Date.parse(a.server_now_utc):Number.NaN;if(!Number.isFinite(r))return(e%H+H)%H;let s=Math.max(0,(i-r)/6e4);return((e+s)%H+H)%H}function Ia(a,i){if(a.mode!=="normal")return null;if(a.next_transition_utc){let t=Date.parse(a.next_transition_utc);if(Number.isFinite(t))return Math.max(0,(t-i)/6e4)}return a.minutes_until_transition??null}function ct(a){let i=Math.max(0,Math.min(H,a));return Tt+i/H*Yt}function At(a){let i=(Math.floor(a)%H+H)%H,t=String(Math.floor(i/60)).padStart(2,"0"),e=String(i%60).padStart(2,"0");return`${t}:${e}`}function Fa(a,i){let t=e=>Number.isInteger(e)?String(e):String(Number(e.toFixed(1)));return`${t(a)}/${t(i)}`}function ja(a){let i=t=>{if(t.length===0)return"";let e=t[0],r=t[t.length-1];return`${At(e.startMin)}\u2013${At(r.endMin)}`};return[i(a.sunriseSegments),i(a.sunsetSegments)].filter(Boolean).join(" \xB7 ")}function Da(a){if(!a.has_grow_light)return null;let i=a.labels??{},t=typeof a.actual_light_is_on=="boolean"?a.actual_light_is_on:!!a.is_lights_on,r=[t?i.state_on??"On":i.state_off??"Off"];if(t&&a.is_dimmable&&typeof a.current_light_pct=="number"&&Number.isFinite(a.current_light_pct)&&a.current_light_pct>0&&r.push(`${Math.round(a.current_light_pct)}%`),typeof a.current_light_power_w=="number"&&Number.isFinite(a.current_light_power_w)&&(t||a.current_light_power_w>=.5)){let s=a.current_light_power_w>=10?Math.round(a.current_light_power_w).toString():a.current_light_power_w.toFixed(1);r.push(`${s} W`)}return{isOn:t,text:r.join(" \xB7 ")}}var Oe=class extends U{constructor(){super();this._hass=null;this._lastFetchKey="";this._fetchSeq=0;this._retryAfterMs=0;this._fetchedAtMs=null;this._timerId=null;this._config={},this._data=null,this._loading=!1,this._error=null,this._nowMs=Date.now()}static{this.styles=[it,K`
       ha-card {
         padding: 14px 16px 12px;
         color: var(--primary-text-color);
@@ -3876,14 +4499,14 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
         font-size: var(--kc-font-m);
         color: var(--error-color, #d9534f);
       }
-    `]}static{this.properties={_config:{state:!0},_data:{state:!0},_loading:{state:!0},_error:{state:!0},_nowMs:{state:!0}}}static getStubConfig(){return{type:"custom:kraut-control-light-cycle-card",show_header:!0}}connectedCallback(){super.connectedCallback(),this._timerId===null&&(this._timerId=setInterval(()=>{if(this._nowMs=Date.now(),this._data?.next_transition_utc){let t=Date.parse(this._data.next_transition_utc);Number.isFinite(t)&&this._nowMs>=t+2e3&&(this._lastFetchKey="",this._maybeRefresh())}},3e4))}disconnectedCallback(){super.disconnectedCallback(),this._timerId!==null&&(clearInterval(this._timerId),this._timerId=null)}setConfig(t){this._config=t||{},this._lastFetchKey="",this._retryAfterMs=0,this._hass&&this._maybeRefresh()}set hass(t){this._hass=t,t&&this._maybeRefresh()}get hass(){return this._hass}getCardSize(){return 2}getGridOptions(){return{columns:12,rows:"auto"}}_resolvedLang(){return this._config.language||this._hass?.locale?.language||this._hass?.language||"en"}_computeWatchKey(){let t=this._resolvedLang(),e=this._config.growbox||"",r=this._config.entity||"",s=this._hass?.states,o=this._data?.phase_entity_id||"",l=this._data?.status_entity_id||r,n=this._data?.next_transition_entity_id||"",c=this._data?.quiet_hours_entity_id||"",u=this._data?.grow_light_entity_id||"",d=this._data?.light_power_sensor_entity_id||"",h=o&&s?s[o]?.state??"":"",g=l&&s?s[l]?.state??"":"",_=l&&s?String(s[l]?.attributes?.is_lights_on??""):"",v=n&&s?s[n]?.state??"":"",y=c&&s?s[c]?.state??"":"",L=u&&s?s[u]?.state??"":"",E=d&&s?s[d]?.state:void 0,M=E!==void 0?Number(E):NaN,b=Number.isFinite(M)?String(Math.round(M*2)/2):E??"";return`${t}|${e}|${r}|${h}|${g}|${_}|${v}|${y}|${L}|${b}`}async _maybeRefresh(){if(!this._hass||typeof this._hass.callWS!="function")return;let t=this._computeWatchKey();if(t===this._lastFetchKey&&(this._data!==null||this._loading||Date.now()<this._retryAfterMs))return;this._lastFetchKey=t;let e=++this._fetchSeq;this._loading=!0,this._error=null;try{let r={type:"kraut_control/light_cycle",language:this._resolvedLang()};this._config.growbox&&(r.growbox=this._config.growbox),this._config.entity&&(r.entity_id=this._config.entity);let s=await this._hass.callWS(r);if(e!==this._fetchSeq)return;this._data=s;let o=Date.now();this._fetchedAtMs=o,this._nowMs=o,this._retryAfterMs=0,this._lastFetchKey=this._computeWatchKey()}catch(r){if(e!==this._fetchSeq)return;this._error=O(r),this._retryAfterMs=Date.now()+15e3}finally{e===this._fetchSeq&&(this._loading=!1)}}_lbl(t,e){return this._data?.labels?.[t]??e}_renderTimelineSvg(t,e,r){let s=`lc-clip-${t.entry_id||"default"}`,o=ct(r),l=Math.max(0,Math.min(100,r/F*100)),n=Lt(r),c=l<8?"is-start":l>92?"is-end":"",u=this._lbl("ramp_label","Sunrise/Sunset ramp");return p`
+    `]}static{this.properties={_config:{state:!0},_data:{state:!0},_loading:{state:!0},_error:{state:!0},_nowMs:{state:!0}}}static getStubConfig(){return{type:"custom:kraut-control-light-cycle-card",show_header:!0}}connectedCallback(){super.connectedCallback(),this._timerId===null&&(this._timerId=setInterval(()=>{if(this._nowMs=Date.now(),this._data?.next_transition_utc){let t=Date.parse(this._data.next_transition_utc);Number.isFinite(t)&&this._nowMs>=t+2e3&&(this._lastFetchKey="",this._maybeRefresh())}},3e4))}disconnectedCallback(){super.disconnectedCallback(),this._timerId!==null&&(clearInterval(this._timerId),this._timerId=null)}setConfig(t){this._config=t||{},this._lastFetchKey="",this._retryAfterMs=0,this._hass&&this._maybeRefresh()}set hass(t){this._hass=t,t&&this._maybeRefresh()}get hass(){return this._hass}getCardSize(){return 2}getGridOptions(){return{columns:12,rows:"auto"}}_resolvedLang(){return this._config.language||this._hass?.locale?.language||this._hass?.language||"en"}_computeWatchKey(){let t=this._resolvedLang(),e=this._config.growbox||"",r=this._config.entity||"",s=this._hass?.states,o=this._data?.phase_entity_id||"",n=this._data?.status_entity_id||r,l=this._data?.next_transition_entity_id||"",c=this._data?.quiet_hours_entity_id||"",h=this._data?.grow_light_entity_id||"",d=this._data?.light_power_sensor_entity_id||"",u=o&&s?s[o]?.state??"":"",g=n&&s?s[n]?.state??"":"",f=n&&s?String(s[n]?.attributes?.is_lights_on??""):"",b=l&&s?s[l]?.state??"":"",v=c&&s?s[c]?.state??"":"",L=h&&s?s[h]?.state??"":"",I=d&&s?s[d]?.state:void 0,T=I!==void 0?Number(I):NaN,x=Number.isFinite(T)?String(Math.round(T*2)/2):I??"";return`${t}|${e}|${r}|${u}|${g}|${f}|${b}|${v}|${L}|${x}`}async _maybeRefresh(){if(!this._hass||typeof this._hass.callWS!="function")return;let t=this._computeWatchKey();if(t===this._lastFetchKey&&(this._data!==null||this._loading||Date.now()<this._retryAfterMs))return;this._lastFetchKey=t;let e=++this._fetchSeq;this._loading=!0,this._error=null;try{let r={type:"kraut_control/light_cycle",language:this._resolvedLang()};this._config.growbox&&(r.growbox=this._config.growbox),this._config.entity&&(r.entity_id=this._config.entity);let s=await this._hass.callWS(r);if(e!==this._fetchSeq)return;this._data=s;let o=Date.now();this._fetchedAtMs=o,this._nowMs=o,this._retryAfterMs=0,this._lastFetchKey=this._computeWatchKey()}catch(r){if(e!==this._fetchSeq)return;this._error=B(r),this._retryAfterMs=Date.now()+15e3}finally{e===this._fetchSeq&&(this._loading=!1)}}_lbl(t,e){return this._data?.labels?.[t]??e}_renderTimelineSvg(t,e,r){let s=`lc-clip-${t.entry_id||"default"}`,o=ct(r),n=Math.max(0,Math.min(100,r/H*100)),l=At(r),c=n<8?"is-start":n>92?"is-end":"",h=this._lbl("ramp_label","Sunrise/Sunset ramp");return p`
       <div class="lc-timeline">
         <div class="lc-now-track" aria-hidden="true">
           <span
             class="lc-now-lbl ${c}"
-            style="left:${l.toFixed(2)}%"
+            style="left:${n.toFixed(2)}%"
           >
-            ${n}
+            ${l}
           </span>
         </div>
         <div class="lc-svg-wrap">
@@ -3896,10 +4519,10 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
             <defs>
               <clipPath id="${s}">
                 <rect
-                  x="${Ct}"
+                  x="${Tt}"
                   y="${lt}"
-                  width="${Bt}"
-                  height="${pt}"
+                  width="${Yt}"
+                  height="${ut}"
                   rx="7"
                   ry="7"
                 ></rect>
@@ -3923,35 +4546,35 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
             <!-- Dark-period base track -->
             <g clip-path="url(#${s})">
               <rect
-                x="${Ct}"
+                x="${Tt}"
                 y="${lt}"
-                width="${Bt}"
-                height="${pt}"
+                width="${Yt}"
+                height="${ut}"
                 fill="#263159"
               ></rect>
 
               <!-- Lit segments (supports overnight wrap) -->
-              ${e.litSegments.map(d=>{let h=ct(d.startMin),g=Math.max(1,ct(d.endMin)-h);return st`<rect x="${h}" y="${lt}" width="${g}" height="${pt}" fill="url(#lc-lit-grad)"></rect>`})}
+              ${e.litSegments.map(d=>{let u=ct(d.startMin),g=Math.max(1,ct(d.endMin)-u);return Q`<rect x="${u}" y="${lt}" width="${g}" height="${ut}" fill="url(#lc-lit-grad)"></rect>`})}
 
               <!-- Sunrise ramp overlay (enforces visual minimum width for 15-20 min ramps, W-08) -->
-              ${e.sunriseSegments.map(d=>{let h=ct(d.startMin),g=ct(d.endMin)-h,_=Ct+Bt-h,v=Math.min(_,Math.max(Wr,g)),y=`${Lt(d.startMin)}\u2013${Lt(d.endMin)}`;return st`<rect x="${h}" y="${lt}" width="${v}" height="${pt}" fill="url(#lc-sunrise-grad)"><title>${u}: ${y}</title></rect>`})}
+              ${e.sunriseSegments.map(d=>{let u=ct(d.startMin),g=ct(d.endMin)-u,f=Tt+Yt-u,b=Math.min(f,Math.max(ri,g)),v=`${At(d.startMin)}\u2013${At(d.endMin)}`;return Q`<rect x="${u}" y="${lt}" width="${b}" height="${ut}" fill="url(#lc-sunrise-grad)"><title>${h}: ${v}</title></rect>`})}
 
               <!-- Sunset ramp overlay -->
-              ${e.sunsetSegments.map(d=>{let h=ct(d.endMin),g=h-ct(d.startMin),_=h-Ct,v=Math.min(_,Math.max(Wr,g)),y=Math.max(Ct,h-v),L=`${Lt(d.startMin)}\u2013${Lt(d.endMin)}`;return st`<rect x="${y}" y="${lt}" width="${v}" height="${pt}" fill="url(#lc-sunset-grad)"><title>${u}: ${L}</title></rect>`})}
+              ${e.sunsetSegments.map(d=>{let u=ct(d.endMin),g=u-ct(d.startMin),f=u-Tt,b=Math.min(f,Math.max(ri,g)),v=Math.max(Tt,u-b),L=`${At(d.startMin)}\u2013${At(d.endMin)}`;return Q`<rect x="${v}" y="${lt}" width="${b}" height="${ut}" fill="url(#lc-sunset-grad)"><title>${h}: ${L}</title></rect>`})}
 
               <!-- Pre-Dark Purge band (top ribbon before lights-off) -->
-              ${e.purgeSegments.map(d=>{let h=ct(d.startMin),g=Math.max(4,ct(d.endMin)-h);return st`<rect x="${h}" y="${lt}" width="${g}" height="6" fill="#00acc1" fill-opacity="0.95"></rect>`})}
+              ${e.purgeSegments.map(d=>{let u=ct(d.startMin),g=Math.max(4,ct(d.endMin)-u);return Q`<rect x="${u}" y="${lt}" width="${g}" height="6" fill="#00acc1" fill-opacity="0.95"></rect>`})}
 
               <!-- Quiet hours overlay (bottom ribbon) -->
-              ${e.quietSegments.map(d=>{let h=ct(d.startMin),g=Math.max(3,ct(d.endMin)-h);return st`<rect x="${h}" y="${lt+pt-5}" width="${g}" height="5" fill="#9575cd" fill-opacity="0.92"></rect>`})}
+              ${e.quietSegments.map(d=>{let u=ct(d.startMin),g=Math.max(3,ct(d.endMin)-u);return Q`<rect x="${u}" y="${lt+ut-5}" width="${g}" height="5" fill="#9575cd" fill-opacity="0.92"></rect>`})}
             </g>
 
             <!-- Subtle outer border -->
             <rect
-              x="${Ct}"
+              x="${Tt}"
               y="${lt}"
-              width="${Bt}"
-              height="${pt}"
+              width="${Yt}"
+              height="${ut}"
               rx="7"
               ry="7"
               fill="none"
@@ -3960,8 +4583,8 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
             ></rect>
 
             <!-- Hour grid ticks -->
-            ${[0,360,720,1080,1440].map(d=>{let h=ct(d);return st`
-                <line x1="${h}" y1="${lt+pt}" x2="${h}" y2="${lt+pt+5}" stroke="var(--divider-color, rgba(127, 127, 127, 0.55))" stroke-width="1"></line>
+            ${[0,360,720,1080,1440].map(d=>{let u=ct(d);return Q`
+                <line x1="${u}" y1="${lt+ut}" x2="${u}" y2="${lt+ut+5}" stroke="var(--divider-color, rgba(127, 127, 127, 0.55))" stroke-width="1"></line>
               `})}
 
             <!-- Live wall-clock marker -->
@@ -3969,7 +4592,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
               x1="${o}"
               y1="${lt-3}"
               x2="${o}"
-              y2="${lt+pt+4}"
+              y2="${lt+ut+4}"
               stroke="var(--primary-text-color, #111)"
               stroke-width="2"
             ></line>
@@ -4008,20 +4631,20 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
             ${this._data.empty_message||"No active KrautControl growbox found."}
           </div>
         </ha-card>
-      `;let t=this._data,e=this._config.show_header!==!1,r=t.mode??"normal",s=oa(t),o=la(t,this._nowMs,this._fetchedAtMs),l=da(t.hours_on??0,t.hours_off??24),n=ca(t,this._nowMs),c,u=f;if(r==="continuous_dark")c=`\u{1F319} ${this._lbl("continuous_dark","Continuous dark (0/24) \u2014 no scheduled switch")}`;else if(r==="continuous_light")c=`\u2600\uFE0F ${this._lbl("continuous_light","Continuous light (24/0) \u2014 no scheduled switch")}`;else{let L=!!t.is_lights_on,E=L?`\u2600\uFE0F ${this._lbl("day_period","Day period")}`:t.dark_period_light_leak_guard?`\u{1F6E1}\uFE0F ${this._lbl("dark_period_protected","Dark period protected")}`:`\u{1F319} ${this._lbl("dark_period","Dark period")}`,M=L&&t.is_dimmable&&typeof t.current_light_pct=="number"&&t.current_light_pct>0?` \xB7 ${Math.round(t.current_light_pct)}%`:"";c=`${E} (${l})${M}`;let b=t.next_transition_local||(t.next_transition_action==="off"?t.lights_off_time:t.lights_on_time)||"";if(b){let T=(t.next_transition_action==="off"?this._lbl("lights_off_at","Lights off at {time}"):this._lbl("lights_on_at","Lights on at {time}")).replace("{time}",b),k=n!==null?this._lbl("in_duration","in {duration}").replace("{duration}",na(n)):"";u=p`
+      `;let t=this._data,e=this._config.show_header!==!1,r=t.mode??"normal",s=Ra(t),o=Pa(t,this._nowMs,this._fetchedAtMs),n=Fa(t.hours_on??0,t.hours_off??24),l=Ia(t,this._nowMs),c,h=m;if(r==="continuous_dark")c=`\u{1F319} ${this._lbl("continuous_dark","Continuous dark (0/24) \u2014 no scheduled switch")}`;else if(r==="continuous_light")c=`\u2600\uFE0F ${this._lbl("continuous_light","Continuous light (24/0) \u2014 no scheduled switch")}`;else{let L=!!t.is_lights_on,I=L?`\u2600\uFE0F ${this._lbl("day_period","Day period")}`:t.dark_period_light_leak_guard?`\u{1F6E1}\uFE0F ${this._lbl("dark_period_protected","Dark period protected")}`:`\u{1F319} ${this._lbl("dark_period","Dark period")}`,T=L&&t.is_dimmable&&typeof t.current_light_pct=="number"&&t.current_light_pct>0?` \xB7 ${Math.round(t.current_light_pct)}%`:"";c=`${I} (${n})${T}`;let x=t.next_transition_local||(t.next_transition_action==="off"?t.lights_off_time:t.lights_on_time)||"";if(x){let A=(t.next_transition_action==="off"?this._lbl("lights_off_at","Lights off at {time}"):this._lbl("lights_on_at","Lights on at {time}")).replace("{time}",x),S=l!==null?this._lbl("in_duration","in {duration}").replace("{duration}",Ea(l)):"";h=p`
           <span class="lc-countdown">
-            <strong>${T}</strong>${k?` (${k})`:""}
+            <strong>${A}</strong>${S?` (${S})`:""}
           </span>
-        `}}let d=Math.round(t.sunrise_ramp_minutes??0),h=Math.round(t.sunset_ramp_minutes??0),g=r==="normal"&&!!t.is_dimmable&&(d>0||h>0),_=d>0&&h>0&&d!==h?`${d} / ${h} min`:`${d>0?d:h} min`,v=r==="normal"&&(t.pre_dark_purge_minutes??0)>0,y=ua(t);return p`
+        `}}let d=Math.round(t.sunrise_ramp_minutes??0),u=Math.round(t.sunset_ramp_minutes??0),g=r==="normal"&&!!t.is_dimmable&&(d>0||u>0),f=d>0&&u>0&&d!==u?`${d} / ${u} min`:`${d>0?d:u} min`,b=r==="normal"&&(t.pre_dark_purge_minutes??0)>0,v=Da(t);return p`
       <ha-card>
         ${e?p`
               <div class="lc-header">
                 <div class="lc-title">
                   ☀️ ${this._lbl("heading","24h Light Cycle")}
                 </div>
-                ${t.growbox?p`<span class="lc-tent-badge">${t.growbox}</span>`:f}
+                ${t.growbox?p`<span class="lc-tent-badge">${t.growbox}</span>`:m}
               </div>
-            `:f}
+            `:m}
 
         <div class="lc-status-row">
           <span
@@ -4029,28 +4652,28 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
           >
             ${c}
           </span>
-          ${u}
+          ${h}
         </div>
 
         ${this._renderTimelineSvg(t,s,o)}
 
         <div class="lc-badges">
-          ${y?p`
+          ${v?p`
                 <span
-                  class="lc-chip is-lamp ${y.isOn?"is-on":""}"
+                  class="lc-chip is-lamp ${v.isOn?"is-on":""}"
                 >
                   <ha-icon
-                    icon="${y.isOn?"mdi:lightbulb-on-outline":"mdi:lightbulb-outline"}"
+                    icon="${v.isOn?"mdi:lightbulb-on-outline":"mdi:lightbulb-outline"}"
                   ></ha-icon>
-                  ${this._lbl("lamp_label","Lamp")}: ${y.text}
+                  ${this._lbl("lamp_label","Lamp")}: ${v.text}
                 </span>
-              `:f}
+              `:m}
           ${r==="normal"&&t.lights_on_time&&t.lights_off_time?p`
                 <span class="lc-chip">
                   <span class="lc-dot" style="background:#f59e0b"></span>
                   ${t.lights_on_time}–${t.lights_off_time}
                 </span>
-              `:f}
+              `:m}
           ${t.dark_period_light_leak_guard?p`
                 <span class="lc-chip is-guard">
                   🛡️ ${this._lbl("flowering_guard","Flowering dark guard")}
@@ -4059,18 +4682,18 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                     text=${this._lbl("flowering_guard_tooltip","Blocks light leaks, inspection lights, and camera snapshots during the flowering dark period.")}
                   ></kc-tooltip>
                 </span>
-              `:f}
+              `:m}
           ${g?p`
                 <span class="lc-chip">
                   ${this._lbl("ramp_label","Sunrise/Sunset ramp")}:
-                  ${_}
+                  ${f}
                   <kc-tooltip
                     label=${this._lbl("ramp_label","Sunrise/Sunset ramp")}
-                    text=${[pa(s),this._lbl("ramp_tooltip","Gently ramps grow-light intensity up at lights-on and down before lights-off to reduce light stress.")].filter(Boolean).join(" \u2014 ")}
+                    text=${[ja(s),this._lbl("ramp_tooltip","Gently ramps grow-light intensity up at lights-on and down before lights-off to reduce light stress.")].filter(Boolean).join(" \u2014 ")}
                   ></kc-tooltip>
                 </span>
-              `:f}
-          ${v?p`
+              `:m}
+          ${b?p`
                 <span class="lc-chip ${t.in_pre_dark_purge?"is-purge":""}">
                   <span class="lc-dot" style="background:#00acc1"></span>
                   ${this._lbl("purge_label","Pre-Dark Purge")}:
@@ -4080,7 +4703,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                     text=${this._lbl("purge_tooltip","Boosts exhaust shortly before lights-off to lower absolute humidity ahead of the dark-period temperature drop.")}
                   ></kc-tooltip>
                 </span>
-              `:f}
+              `:m}
           ${t.quiet_hours_enabled?p`
                 <span class="lc-chip">
                   <span class="lc-dot" style="background:#9575cd"></span>
@@ -4091,12 +4714,12 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                     text=${this._lbl("quiet_hours_tooltip","Caps maximum fan speed during the configured quiet window (P0\u2013P1 safety guards still take priority).")}
                   ></kc-tooltip>
                 </span>
-              `:f}
+              `:m}
           ${t.inspection_light_active?p`
                 <span class="lc-chip is-warn">
                   🔦 ${this._lbl("inspection_active","Inspection light active")}
                 </span>
-              `:f}
+              `:m}
           ${t.thermal_shutoff_active?p`
                 <span class="lc-chip is-danger">
                   🌡️ ${this._lbl("thermal_shutoff","Thermal shutoff (P0)")}
@@ -4105,10 +4728,10 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                   <span class="lc-chip is-warn">
                     🌡️ ${this._lbl("thermal_dim","Thermal dimming")}
                   </span>
-                `:f}
+                `:m}
         </div>
       </ha-card>
-    `}};H("kraut-control-light-cycle-card",Pe);X({type:"kraut-control-light-cycle-card",name:"KrautControl 24h Light Cycle",description:"Graphical 24-hour photoperiod bar with live time marker, ramps, pre-dark purge, quiet hours, flowering guard, and DST-safe next switch countdown.",preview:!0});function qr(a,i){if(!a)return null;let t=Date.parse(a);if(!Number.isFinite(t))return null;let e=Math.max(1,Math.ceil((t-i)/6e4));if(e<60)return`${e} min`;let r=Math.floor(e/60),s=e%60;if(r<24)return s>0?`${r} h ${s} min`:`${r} h`;let o=Math.floor(r/24),l=r%24;return l>0?`${o} d ${l} h`:`${o} d`}function Vr(a){switch(a){case"grow_light":return"#f59e0b";case"exhaust_fan":case"circulation_fan":case"room_ventilation":return"#06b6d4";case"humidifier":case"dehumidifier":case"irrigation_valve":return"#3b82f6";case"heater":return"#f97316";case"cooler":return"#38bdf8";case"shading_cover":return"#6366f1";case"co2_valve":return"#10b981";default:return"var(--primary-color, #03a9f4)"}}function ha(a){if(a.is_unavailable)return{primary:a.actual_label,target:null,hint:null,diverging:!1};let i=!!(a.has_command&&a.target_label&&a.target_label!=="\u2014"),t=typeof a.is_converged=="boolean"?a.is_converged:!i||a.actual_label===a.target_label;return i&&!t&&a.actual_label!==a.target_label?{primary:a.actual_label,target:a.target_label,hint:a.target_hint??null,diverging:!0}:{primary:a.actual_label,target:null,hint:a.actual_is_on?a.target_hint??null:null,diverging:!1}}function ga(a){let i=[],t=new Map;for(let r of a){let s=r.scope||"tent",o=t.get(s);o||(o={label:r.scope_label||s,devs:[]},t.set(s,o),i.push(s)),o.devs.push(r)}let e=i.length>1;return i.map(r=>{let s=t.get(r),o=[],l=new Map;for(let c of s.devs){let u=c.role||c.actuator_id,d=l.get(u);d||(d=[],l.set(u,d),o.push(u)),d.push(c)}let n=o.map(c=>{let u=l.get(c);if(u.length===1)return{kind:"single",device:u[0]};let d=u[0],h=!!d.reason_label&&u.every(_=>_.reason_label===d.reason_label),g=!!d.priority&&u.every(_=>_.priority===d.priority);return{kind:"group",role:c,roleLabel:d.role_label||c,icon:d.icon,devices:u,sharedReason:h?d.reason_label:null,sharedPriority:g?d.priority:null}});return{scope:r,scopeLabel:s.label,showHeading:e,items:n}})}function Zr(a){switch(a){case"P0":return"prio-p0";case"P1":return"prio-p1";case"P2":return"prio-p2";case"P3":return"prio-p3";case"P4":return"prio-p4";default:return"prio-none"}}var Qr=2500,fa=3e4;function ma(a){if(a===void 0)return"";let i=Number(a);return Number.isFinite(i)?String(Math.round(i*2)/2):a}function Yr(a){a?.unref?.()}var Ie=class extends z{constructor(){super();this._hass=null;this._lastCoreWatchKey="";this._lastPowerWatchKey="";this._lastPowerRefreshMs=0;this._powerDebounceTimer=null;this._fetchSeq=0;this._retryAfterMs=0;this._timerId=null;this._config={},this._data=null,this._loading=!1,this._error=null,this._actionError=null,this._openMenuId=null,this._openMenuMode="pause",this._busyIds=new Set,this._resumingAll=!1,this._nowMs=Date.now()}static{this.styles=[tt,_t,D`
+    `}};q("kraut-control-light-cycle-card",Oe);rt({type:"kraut-control-light-cycle-card",name:"KrautControl 24h Light Cycle",description:"Graphical 24-hour photoperiod bar with live time marker, ramps, pre-dark purge, quiet hours, flowering guard, and DST-safe next switch countdown.",preview:!0});function ii(a,i){if(!a)return null;let t=Date.parse(a);if(!Number.isFinite(t))return null;let e=Math.max(1,Math.ceil((t-i)/6e4));if(e<60)return`${e} min`;let r=Math.floor(e/60),s=e%60;if(r<24)return s>0?`${r} h ${s} min`:`${r} h`;let o=Math.floor(r/24),n=r%24;return n>0?`${o} d ${n} h`:`${o} d`}function ai(a){switch(a){case"grow_light":return"#f59e0b";case"exhaust_fan":case"circulation_fan":case"room_ventilation":return"#06b6d4";case"humidifier":case"dehumidifier":case"irrigation_valve":return"#3b82f6";case"heater":return"#f97316";case"cooler":return"#38bdf8";case"shading_cover":return"#6366f1";case"co2_valve":return"#10b981";default:return"var(--primary-color, #03a9f4)"}}function Na(a){if(a.is_unavailable)return{primary:a.actual_label,target:null,hint:null,diverging:!1};let i=!!(a.has_command&&a.target_label&&a.target_label!=="\u2014"),t=typeof a.is_converged=="boolean"?a.is_converged:!i||a.actual_label===a.target_label;return i&&!t&&a.actual_label!==a.target_label?{primary:a.actual_label,target:a.target_label,hint:a.target_hint??null,diverging:!0}:{primary:a.actual_label,target:null,hint:a.actual_is_on?a.target_hint??null:null,diverging:!1}}function za(a){let i=[],t=new Map;for(let r of a){let s=r.scope||"tent",o=t.get(s);o||(o={label:r.scope_label||s,devs:[]},t.set(s,o),i.push(s)),o.devs.push(r)}let e=i.length>1;return i.map(r=>{let s=t.get(r),o=[],n=new Map;for(let c of s.devs){let h=c.role||c.actuator_id,d=n.get(h);d||(d=[],n.set(h,d),o.push(h)),d.push(c)}let l=o.map(c=>{let h=n.get(c);if(h.length===1)return{kind:"single",device:h[0]};let d=h[0],u=!!d.reason_label&&h.every(f=>f.reason_label===d.reason_label),g=!!d.priority&&h.every(f=>f.priority===d.priority);return{kind:"group",role:c,roleLabel:d.role_label||c,icon:d.icon,devices:h,sharedReason:u?d.reason_label:null,sharedPriority:g?d.priority:null}});return{scope:r,scopeLabel:s.label,showHeading:e,items:l}})}function si(a){switch(a){case"P0":return"prio-p0";case"P1":return"prio-p1";case"P2":return"prio-p2";case"P3":return"prio-p3";case"P4":return"prio-p4";default:return"prio-none"}}var oi=2500,Ha=3e4;function Oa(a){if(a===void 0)return"";let i=Number(a);return Number.isFinite(i)?String(Math.round(i*2)/2):a}function ni(a){a?.unref?.()}var Ke=class extends U{constructor(){super();this._hass=null;this._lastCoreWatchKey="";this._lastPowerWatchKey="";this._lastPowerRefreshMs=0;this._powerDebounceTimer=null;this._fetchSeq=0;this._retryAfterMs=0;this._timerId=null;this._config={},this._data=null,this._loading=!1,this._error=null,this._actionError=null,this._openMenuId=null,this._openMenuMode="pause",this._busyIds=new Set,this._resumingAll=!1,this._nowMs=Date.now()}static{this.styles=[it,xt,K`
       ha-card {
         padding: 14px 16px;
         color: var(--primary-text-color);
@@ -4868,7 +5491,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
           margin-top: 6px;
         }
       }
-    `]}static{this.properties={_config:{state:!0},_data:{state:!0},_loading:{state:!0},_error:{state:!0},_actionError:{state:!0},_openMenuId:{state:!0},_openMenuMode:{state:!0},_busyIds:{state:!0},_resumingAll:{state:!0},_nowMs:{state:!0}}}static getStubConfig(){return{type:"custom:kraut-control-actuators-card",show_header:!0}}connectedCallback(){super.connectedCallback(),this._timerId===null&&(this._timerId=setInterval(()=>{this._nowMs=Date.now(),this._hass&&!this._loading&&Date.now()>=this._retryAfterMs&&(typeof document>"u"||!document.hidden)&&this._maybeRefresh(!0)},fa),Yr(this._timerId))}disconnectedCallback(){super.disconnectedCallback(),this._timerId!==null&&(clearInterval(this._timerId),this._timerId=null),this._powerDebounceTimer!==null&&(clearTimeout(this._powerDebounceTimer),this._powerDebounceTimer=null)}setConfig(t){this._config=t||{},this._lastCoreWatchKey="",this._lastPowerWatchKey="",this._retryAfterMs=0,this._hass&&this._maybeRefresh()}set hass(t){this._hass=t,t&&this._maybeRefresh()}get hass(){return this._hass}getCardSize(){let t=this._data?.devices?.length??3;return Math.max(3,Math.min(8,1+Math.ceil(t*.7)))}getGridOptions(){return{columns:12,rows:"auto"}}_resolvedLang(){return this._config.language||this._hass?.locale?.language||this._hass?.language||"en"}_computeCoreWatchKey(){let t=this._resolvedLang(),e=this._config.growbox||"",r=this._config.entity||"",s=this._config.scope||"all",o=this._hass?.states,l=this._data?.status_entity_id||r,n=this._data?.lung_room_status_entity_id||"",c=[t,e,r,s];if(l&&o&&o[l]){let u=o[l];c.push(u?.state??"",String(u?.last_updated??""),String(u?.attributes?.reason_key??""),String(u?.attributes?.excluded_actuators_count??""),String(u?.attributes?.manual_override_active??""))}if(n&&o&&o[n]){let u=o[n];c.push(u?.state??"",String(u?.last_updated??""))}if(this._data?.devices&&o)for(let u of this._data.devices){let d=o[u.actuator_id];if(d&&c.push(`${u.actuator_id}=${d.state}:${String(d.attributes?.percentage??d.attributes?.brightness??"")}:${String(d.attributes?.hvac_action??"")}:${String(d.attributes?.temperature??"")}`),u.extract_entity_id){let h=o[u.extract_entity_id];h&&c.push(`${u.extract_entity_id}=${h.state}:${String(h.attributes?.percentage??"")}`)}}return c.join("|")}_computePowerWatchKey(){let t=this._hass?.states;if(!this._data?.devices||!t)return"";let e=[],r=new Set;for(let s of this._data.devices){let o=s.power_sensor_entity_id;if(!o||r.has(o))continue;r.add(o);let l=t[o];l&&e.push(`${o}=${ma(l.state)}`)}return e.join("|")}async _maybeRefresh(t=!1){if(!this._hass||typeof this._hass.callWS!="function")return;let e=this._computeCoreWatchKey(),r=this._computePowerWatchKey(),s=e!==this._lastCoreWatchKey,o=r!==this._lastPowerWatchKey;if(!t&&!s&&!o&&(this._data!==null||this._loading||Date.now()<this._retryAfterMs))return;if(!t&&!s&&o&&this._data!==null){let n=Date.now(),c=n-this._lastPowerRefreshMs;if(c<Qr){this._powerDebounceTimer===null&&(this._powerDebounceTimer=setTimeout(()=>{this._powerDebounceTimer=null,this._lastPowerRefreshMs=Date.now(),this._maybeRefresh(!0)},Qr-c),Yr(this._powerDebounceTimer));return}this._lastPowerRefreshMs=n}this._powerDebounceTimer!==null&&(clearTimeout(this._powerDebounceTimer),this._powerDebounceTimer=null),this._lastCoreWatchKey=e,this._lastPowerWatchKey=r;let l=++this._fetchSeq;this._loading=!0,this._error=null;try{let n={type:"kraut_control/actuator_overview",language:this._resolvedLang()};this._config.growbox&&(n.growbox=this._config.growbox),this._config.entity&&(n.entity_id=this._config.entity),this._config.scope&&(n.scope=this._config.scope);let c=await this._hass.callWS(n);if(l!==this._fetchSeq)return;this._data=c,this._nowMs=Date.now(),this._retryAfterMs=0,this._lastCoreWatchKey=this._computeCoreWatchKey(),this._lastPowerWatchKey=this._computePowerWatchKey()}catch(n){if(l!==this._fetchSeq)return;this._error=O(n),this._retryAfterMs=Date.now()+15e3}finally{l===this._fetchSeq&&(this._loading=!1)}}_lbl(t,e){return this._data?.labels?.[t]??e}_openMoreInfo(t){this.dispatchEvent(new CustomEvent("hass-more-info",{bubbles:!0,composed:!0,detail:{entityId:t}}))}async _callExclusionService(t,e){this._hass&&(typeof this._hass.callService=="function"?await this._hass.callService("kraut_control","set_actuator_exclusion",e,{entity_id:t}):await this._hass.callWS({type:"call_service",domain:"kraut_control",service:"set_actuator_exclusion",service_data:e,target:{entity_id:t}}))}async _setExclusion(t,e,r,s=!1){let o=this._data?.status_entity_id||this._config.entity;if(!this._hass||!o||this._busyIds.has(t))return;let l=new Set(this._busyIds);l.add(t),this._busyIds=l,this._actionError=null,this._openMenuId=null;let n={actuator_entity_id:t,excluded:e};e&&typeof r=="number"&&(n.duration_minutes=r,s&&(n.extend=!0));try{await this._callExclusionService(o,n),e&&s&&ot(this._lbl("extended_toast","Pause extended."),{host:this,kind:"success"}),await this._maybeRefresh(!0)}catch(c){this._actionError=O(c)}finally{let c=new Set(this._busyIds);c.delete(t),this._busyIds=c}}async _resumeAllInScope(){let t=this._data?.status_entity_id||this._config.entity,e=this._data?.devices??[];if(!this._hass||!t||this._resumingAll)return;let r=e.filter(l=>l.excluded||l.control_state==="manual_hold").map(l=>l.actuator_id);if(r.length===0)return;this._resumingAll=!0,this._actionError=null,this._openMenuId=null;let s=new Set(this._busyIds);for(let l of r)s.add(l);this._busyIds=s;let o=0;try{for(let l of r)await this._callExclusionService(t,{actuator_entity_id:l,excluded:!1}),o+=1;o>0&&ot(this._lbl("resumed_all_toast","Resumed {count} paused device(s).").replace("{count}",String(o)),{host:this,kind:"success"}),await this._maybeRefresh(!0)}catch(l){this._actionError=O(l),o>0&&await this._maybeRefresh(!0)}finally{let l=new Set(this._busyIds);for(let n of r)l.delete(n);this._busyIds=l,this._resumingAll=!1}}_toggleMenu(t,e){if(this._openMenuId===t&&this._openMenuMode===e){this._openMenuId=null;return}this._openMenuId=t,this._openMenuMode=e}_renderDurationMenu(t,e){let r=this._openMenuMode==="extend";return p`
+    `]}static{this.properties={_config:{state:!0},_data:{state:!0},_loading:{state:!0},_error:{state:!0},_actionError:{state:!0},_openMenuId:{state:!0},_openMenuMode:{state:!0},_busyIds:{state:!0},_resumingAll:{state:!0},_nowMs:{state:!0}}}static getStubConfig(){return{type:"custom:kraut-control-actuators-card",show_header:!0}}connectedCallback(){super.connectedCallback(),this._timerId===null&&(this._timerId=setInterval(()=>{this._nowMs=Date.now(),this._hass&&!this._loading&&Date.now()>=this._retryAfterMs&&(typeof document>"u"||!document.hidden)&&this._maybeRefresh(!0)},Ha),ni(this._timerId))}disconnectedCallback(){super.disconnectedCallback(),this._timerId!==null&&(clearInterval(this._timerId),this._timerId=null),this._powerDebounceTimer!==null&&(clearTimeout(this._powerDebounceTimer),this._powerDebounceTimer=null)}setConfig(t){this._config=t||{},this._lastCoreWatchKey="",this._lastPowerWatchKey="",this._retryAfterMs=0,this._hass&&this._maybeRefresh()}set hass(t){this._hass=t,t&&this._maybeRefresh()}get hass(){return this._hass}getCardSize(){let t=this._data?.devices?.length??3;return Math.max(3,Math.min(8,1+Math.ceil(t*.7)))}getGridOptions(){return{columns:12,rows:"auto"}}_resolvedLang(){return this._config.language||this._hass?.locale?.language||this._hass?.language||"en"}_computeCoreWatchKey(){let t=this._resolvedLang(),e=this._config.growbox||"",r=this._config.entity||"",s=this._config.scope||"all",o=this._hass?.states,n=this._data?.status_entity_id||r,l=this._data?.lung_room_status_entity_id||"",c=[t,e,r,s];if(n&&o&&o[n]){let h=o[n];c.push(h?.state??"",String(h?.last_updated??""),String(h?.attributes?.reason_key??""),String(h?.attributes?.excluded_actuators_count??""),String(h?.attributes?.manual_override_active??""))}if(l&&o&&o[l]){let h=o[l];c.push(h?.state??"",String(h?.last_updated??""))}if(this._data?.devices&&o)for(let h of this._data.devices){let d=o[h.actuator_id];if(d&&c.push(`${h.actuator_id}=${d.state}:${String(d.attributes?.percentage??d.attributes?.brightness??"")}:${String(d.attributes?.hvac_action??"")}:${String(d.attributes?.temperature??"")}`),h.extract_entity_id){let u=o[h.extract_entity_id];u&&c.push(`${h.extract_entity_id}=${u.state}:${String(u.attributes?.percentage??"")}`)}}return c.join("|")}_computePowerWatchKey(){let t=this._hass?.states;if(!this._data?.devices||!t)return"";let e=[],r=new Set;for(let s of this._data.devices){let o=s.power_sensor_entity_id;if(!o||r.has(o))continue;r.add(o);let n=t[o];n&&e.push(`${o}=${Oa(n.state)}`)}return e.join("|")}async _maybeRefresh(t=!1){if(!this._hass||typeof this._hass.callWS!="function")return;let e=this._computeCoreWatchKey(),r=this._computePowerWatchKey(),s=e!==this._lastCoreWatchKey,o=r!==this._lastPowerWatchKey;if(!t&&!s&&!o&&(this._data!==null||this._loading||Date.now()<this._retryAfterMs))return;if(!t&&!s&&o&&this._data!==null){let l=Date.now(),c=l-this._lastPowerRefreshMs;if(c<oi){this._powerDebounceTimer===null&&(this._powerDebounceTimer=setTimeout(()=>{this._powerDebounceTimer=null,this._lastPowerRefreshMs=Date.now(),this._maybeRefresh(!0)},oi-c),ni(this._powerDebounceTimer));return}this._lastPowerRefreshMs=l}this._powerDebounceTimer!==null&&(clearTimeout(this._powerDebounceTimer),this._powerDebounceTimer=null),this._lastCoreWatchKey=e,this._lastPowerWatchKey=r;let n=++this._fetchSeq;this._loading=!0,this._error=null;try{let l={type:"kraut_control/actuator_overview",language:this._resolvedLang()};this._config.growbox&&(l.growbox=this._config.growbox),this._config.entity&&(l.entity_id=this._config.entity),this._config.scope&&(l.scope=this._config.scope);let c=await this._hass.callWS(l);if(n!==this._fetchSeq)return;this._data=c,this._nowMs=Date.now(),this._retryAfterMs=0,this._lastCoreWatchKey=this._computeCoreWatchKey(),this._lastPowerWatchKey=this._computePowerWatchKey()}catch(l){if(n!==this._fetchSeq)return;this._error=B(l),this._retryAfterMs=Date.now()+15e3}finally{n===this._fetchSeq&&(this._loading=!1)}}_lbl(t,e){return this._data?.labels?.[t]??e}_openMoreInfo(t){this.dispatchEvent(new CustomEvent("hass-more-info",{bubbles:!0,composed:!0,detail:{entityId:t}}))}async _callExclusionService(t,e){this._hass&&(typeof this._hass.callService=="function"?await this._hass.callService("kraut_control","set_actuator_exclusion",e,{entity_id:t}):await this._hass.callWS({type:"call_service",domain:"kraut_control",service:"set_actuator_exclusion",service_data:e,target:{entity_id:t}}))}async _setExclusion(t,e,r,s=!1){let o=this._data?.status_entity_id||this._config.entity;if(!this._hass||!o||this._busyIds.has(t))return;let n=new Set(this._busyIds);n.add(t),this._busyIds=n,this._actionError=null,this._openMenuId=null;let l={actuator_entity_id:t,excluded:e};e&&typeof r=="number"&&(l.duration_minutes=r,s&&(l.extend=!0));try{await this._callExclusionService(o,l),e&&s&&ot(this._lbl("extended_toast","Pause extended."),{host:this,kind:"success"}),await this._maybeRefresh(!0)}catch(c){this._actionError=B(c)}finally{let c=new Set(this._busyIds);c.delete(t),this._busyIds=c}}async _resumeAllInScope(){let t=this._data?.status_entity_id||this._config.entity,e=this._data?.devices??[];if(!this._hass||!t||this._resumingAll)return;let r=e.filter(n=>n.excluded||n.control_state==="manual_hold").map(n=>n.actuator_id);if(r.length===0)return;this._resumingAll=!0,this._actionError=null,this._openMenuId=null;let s=new Set(this._busyIds);for(let n of r)s.add(n);this._busyIds=s;let o=0;try{for(let n of r)await this._callExclusionService(t,{actuator_entity_id:n,excluded:!1}),o+=1;o>0&&ot(this._lbl("resumed_all_toast","Resumed {count} paused device(s).").replace("{count}",String(o)),{host:this,kind:"success"}),await this._maybeRefresh(!0)}catch(n){this._actionError=B(n),o>0&&await this._maybeRefresh(!0)}finally{let n=new Set(this._busyIds);for(let l of r)n.delete(l);this._busyIds=n,this._resumingAll=!1}}_toggleMenu(t,e){if(this._openMenuId===t&&this._openMenuMode===e){this._openMenuId=null;return}this._openMenuId=t,this._openMenuMode=e}_renderDurationMenu(t,e){let r=this._openMenuMode==="extend";return p`
       <div class="ac-menu" data-menu-mode="${this._openMenuMode}">
         <button
           type="button"
@@ -4910,11 +5533,11 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
           ${this._lbl("cancel_btn","Cancel")}
         </button>
       </div>
-    `}_renderDeviceRow(t,e){let r=!!e?.isSubrow,s=t.excluded,o=t.control_state==="manual_hold",l=t.control_state==="unavailable"||t.control_state==="mode_conflict",n=s||o,c=["ac-row"];r&&c.push("is-subrow"),s?c.push("is-excluded"):o?c.push("is-hold"):l&&c.push("is-fault");let u=this._busyIds.has(t.actuator_id)||this._resumingAll,d=this._openMenuId===t.actuator_id,h=d&&this._openMenuMode==="pause",g=d&&this._openMenuMode==="extend",_=["ac-icon"];l?_.push("is-fault"):n?_.push("is-paused"):t.actual_is_on||_.push("is-off");let v=["ac-dot"];l?v.push("is-fault"):n?v.push("is-paused"):t.actual_is_on&&(v.push("is-on"),t.control_state==="active"&&v.push("is-pulse"));let y=f;if(s){let P=qr(t.excluded_until,this._nowMs),C=P?this._lbl("paused_remaining","Paused \xB7 {duration}").replace("{duration}",P):this._lbl("paused_indefinite","Paused \xB7 Manual");y=p`<span class="ac-ctrl-pill">⏸ ${C}</span>`}else if(o){let P=qr(t.manual_hold_until,this._nowMs),C=P?this._lbl("hold_remaining","Hold \xB7 {duration}").replace("{duration}",P):t.control_state_label;y=p`<span class="ac-ctrl-pill">✋ ${C}</span>`}let L=ha(t),E=typeof t.power_w=="number",M=!e?.hideSharedReason||n||l,b=!!(t.priority&&(!e?.hideSharedPrio||l)),$=this._lbl("pause_btn","Pause"),T=this._lbl("resume_btn","Resume"),k=this._lbl("extend_btn","Extend pause");return p`
+    `}_renderDeviceRow(t,e){let r=!!e?.isSubrow,s=t.excluded,o=t.control_state==="manual_hold",n=t.control_state==="unavailable"||t.control_state==="mode_conflict",l=s||o,c=["ac-row"];r&&c.push("is-subrow"),s?c.push("is-excluded"):o?c.push("is-hold"):n&&c.push("is-fault");let h=this._busyIds.has(t.actuator_id)||this._resumingAll,d=this._openMenuId===t.actuator_id,u=d&&this._openMenuMode==="pause",g=d&&this._openMenuMode==="extend",f=["ac-icon"];n?f.push("is-fault"):l?f.push("is-paused"):t.actual_is_on||f.push("is-off");let b=["ac-dot"];n?b.push("is-fault"):l?b.push("is-paused"):t.actual_is_on&&(b.push("is-on"),t.control_state==="active"&&b.push("is-pulse"));let v=m;if(s){let F=ii(t.excluded_until,this._nowMs),C=F?this._lbl("paused_remaining","Paused \xB7 {duration}").replace("{duration}",F):this._lbl("paused_indefinite","Paused \xB7 Manual");v=p`<span class="ac-ctrl-pill">⏸ ${C}</span>`}else if(o){let F=ii(t.manual_hold_until,this._nowMs),C=F?this._lbl("hold_remaining","Hold \xB7 {duration}").replace("{duration}",F):t.control_state_label;v=p`<span class="ac-ctrl-pill">✋ ${C}</span>`}let L=Na(t),I=typeof t.power_w=="number",T=!e?.hideSharedReason||l||n,x=!!(t.priority&&(!e?.hideSharedPrio||n)),k=this._lbl("pause_btn","Pause"),A=this._lbl("resume_btn","Resume"),S=this._lbl("extend_btn","Extend pause");return p`
       <div
         class="${c.join(" ")}"
         data-actuator-id="${t.actuator_id}"
-        style="--ac-icon-color: ${Vr(t.role)};"
+        style="--ac-icon-color: ${ai(t.role)};"
       >
         <button
           type="button"
@@ -4922,53 +5545,53 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
           @click=${()=>this._openMoreInfo(t.actuator_id)}
           title="${t.actuator_id}"
         >
-          ${r?f:p`<ha-icon
-                class="${_.join(" ")}"
+          ${r?m:p`<ha-icon
+                class="${f.join(" ")}"
                 icon="${t.icon}"
               ></ha-icon>`}
           <div class="ac-ident-text">
             <div class="ac-name">${t.name}</div>
-            ${r?f:p`<div class="ac-sub">${t.role_label}</div>`}
+            ${r?m:p`<div class="ac-sub">${t.role_label}</div>`}
           </div>
         </button>
 
         <div class="ac-meta">
           <div class="ac-status-cell">
-            <span class="${v.join(" ")}" aria-hidden="true"></span>
+            <span class="${b.join(" ")}" aria-hidden="true"></span>
             <span class="ac-val-actual">${L.primary}</span>
             ${L.diverging&&L.target?p`
                   <span class="ac-arrow" aria-hidden="true">→</span>
                   <span class="ac-val-target">${L.target}</span>
-                `:f}
-            ${L.hint?p`<span class="ac-val-hint">${L.hint}</span>`:f}
+                `:m}
+            ${L.hint?p`<span class="ac-val-hint">${L.hint}</span>`:m}
           </div>
 
-          <div class="ac-power-cell ${E?"":"is-empty"}">
-            ${E?`${t.power_w} W`:"\u2014"}
+          <div class="ac-power-cell ${I?"":"is-empty"}">
+            ${I?`${t.power_w} W`:"\u2014"}
           </div>
 
           <div class="ac-reason-cell">
-            ${y}
-            ${M?p`<span>${t.reason_label}</span>`:f}
+            ${v}
+            ${T?p`<span>${t.reason_label}</span>`:m}
           </div>
 
           <div class="ac-prio-cell">
-            ${b?p`
-                  <span class="ac-prio ${Zr(t.priority)}">
+            ${x?p`
+                  <span class="ac-prio ${si(t.priority)}">
                     ${t.priority}
                   </span>
-                `:f}
+                `:m}
           </div>
         </div>
 
         <div class="ac-actions">
-          ${n?p`
+          ${l?p`
                 <button
                   type="button"
                   class="ac-icon-btn ac-extend-btn"
-                  ?disabled=${u}
-                  aria-label="${k}"
-                  title="${k}"
+                  ?disabled=${h}
+                  aria-label="${S}"
+                  title="${S}"
                   aria-expanded=${g?"true":"false"}
                   @click=${()=>this._toggleMenu(t.actuator_id,"extend")}
                 >
@@ -4977,9 +5600,9 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                 <button
                   type="button"
                   class="ac-icon-btn is-resume ac-resume-btn"
-                  ?disabled=${u}
-                  aria-label="${T}"
-                  title="${T}"
+                  ?disabled=${h}
+                  aria-label="${A}"
+                  title="${A}"
                   @click=${()=>this._setExclusion(t.actuator_id,!1)}
                 >
                   <ha-icon icon="mdi:play"></ha-icon>
@@ -4988,10 +5611,10 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                 <button
                   type="button"
                   class="ac-icon-btn ac-pause-btn"
-                  ?disabled=${u}
-                  aria-label="${$}"
-                  title="${$}"
-                  aria-expanded=${h?"true":"false"}
+                  ?disabled=${h}
+                  aria-label="${k}"
+                  title="${k}"
+                  aria-expanded=${u?"true":"false"}
                   @click=${()=>this._toggleMenu(t.actuator_id,"pause")}
                 >
                   <ha-icon icon="mdi:pause"></ha-icon>
@@ -4999,13 +5622,13 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
               `}
         </div>
 
-        ${d?this._renderDurationMenu(t,u):f}
+        ${d?this._renderDurationMenu(t,h):m}
       </div>
-    `}_renderRoleGroup(t){let e=t.devices.some(l=>l.actual_is_on),r=t.devices.some(l=>l.control_state==="unavailable"||l.control_state==="mode_conflict"),s=t.devices.every(l=>l.excluded||l.control_state==="manual_hold"),o=["ac-icon"];return r?o.push("is-fault"):s?o.push("is-paused"):e||o.push("is-off"),p`
+    `}_renderRoleGroup(t){let e=t.devices.some(n=>n.actual_is_on),r=t.devices.some(n=>n.control_state==="unavailable"||n.control_state==="mode_conflict"),s=t.devices.every(n=>n.excluded||n.control_state==="manual_hold"),o=["ac-icon"];return r?o.push("is-fault"):s?o.push("is-paused"):e||o.push("is-off"),p`
       <div class="ac-group" data-role-group="${t.role}">
         <div
           class="ac-group-head"
-          style="--ac-icon-color: ${Vr(t.role)};"
+          style="--ac-icon-color: ${ai(t.role)};"
         >
           <div class="ac-group-ident">
             <ha-icon
@@ -5015,16 +5638,16 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
             <span class="ac-group-title">${t.roleLabel}</span>
             <span class="ac-group-count">${t.devices.length}</span>
           </div>
-          ${t.sharedReason?p`<div class="ac-group-reason">${t.sharedReason}</div>`:f}
+          ${t.sharedReason?p`<div class="ac-group-reason">${t.sharedReason}</div>`:m}
           ${t.sharedPriority?p`
                 <div class="ac-group-prio">
-                  <span class="ac-prio ${Zr(t.sharedPriority)}">
+                  <span class="ac-prio ${si(t.sharedPriority)}">
                     ${t.sharedPriority}
                   </span>
                 </div>
-              `:f}
+              `:m}
         </div>
-        ${t.devices.map(l=>this._renderDeviceRow(l,{isSubrow:!0,hideSharedReason:!!t.sharedReason,hideSharedPrio:!!t.sharedPriority}))}
+        ${t.devices.map(n=>this._renderDeviceRow(n,{isSubrow:!0,hideSharedReason:!!t.sharedReason,hideSharedPrio:!!t.sharedPriority}))}
       </div>
     `}render(){if(this._error)return p`
         <ha-card>
@@ -5042,7 +5665,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
             ${this._data.empty_message||"No active KrautControl growbox found."}
           </div>
         </ha-card>
-      `;let t=this._data,e=this._config.show_header!==!1,r=Array.isArray(t.devices)?t.devices:[],s=t.excluded_count??0,o=t.manual_hold_count??0,l=s+o,n=ga(r);return p`
+      `;let t=this._data,e=this._config.show_header!==!1,r=Array.isArray(t.devices)?t.devices:[],s=t.excluded_count??0,o=t.manual_hold_count??0,n=s+o,l=za(r);return p`
       <ha-card>
         <div class="ac-wrap">
           ${e?p`
@@ -5050,24 +5673,24 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                   <div class="ac-title">
                     ⚙️ ${this._lbl("heading","Regulated Devices")}
                   </div>
-                  ${t.growbox?p`<span class="ac-badge">${t.growbox}</span>`:f}
+                  ${t.growbox?p`<span class="ac-badge">${t.growbox}</span>`:m}
                 </div>
-              `:f}
+              `:m}
 
-          ${l>0?p`
+          ${n>0?p`
                 <div class="ac-summary-bar">
                   ${s>0?p`
                         <span class="ac-badge is-amber">
                           ⏸
                           ${this._lbl("summary_excluded","{count} paused").replace("{count}",String(s))}
                         </span>
-                      `:f}
+                      `:m}
                   ${o>0?p`
                         <span class="ac-badge is-amber">
                           ✋
                           ${this._lbl("summary_holds","{count} manual hold").replace("{count}",String(o))}
                         </span>
-                      `:f}
+                      `:m}
                   <button
                     type="button"
                     class="ac-resume-all-btn"
@@ -5078,18 +5701,18 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                     ${this._lbl("resume_all_btn","Resume all")}
                   </button>
                 </div>
-              `:f}
+              `:m}
 
           ${s>0?p`
                 <div class="ac-safety-note">
                   🛡️
                   ${this._lbl("p0_safety_note","P0 emergency cutoffs (water leak, \u2265 43 \xB0C over-temp) remain active even while paused.")}
                 </div>
-              `:f}
+              `:m}
 
           ${this._actionError?p`<div class="ac-error" role="alert">
                 ${this._actionError}
-              </div>`:f}
+              </div>`:m}
 
           ${r.length===0?p`
                 <div class="ac-hint">
@@ -5118,23 +5741,23 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                   </div>
                 </div>
 
-                ${n.map(c=>p`
+                ${l.map(c=>p`
                     <div
                       class="ac-scope-section"
                       data-scope="${c.scope}"
                     >
                       ${c.showHeading?p`<div class="ac-scope-heading">
                             ${c.scopeLabel}
-                          </div>`:f}
+                          </div>`:m}
                       <div class="ac-list">
-                        ${c.items.map(u=>u.kind==="group"?this._renderRoleGroup(u):this._renderDeviceRow(u.device))}
+                        ${c.items.map(h=>h.kind==="group"?this._renderRoleGroup(h):this._renderDeviceRow(h.device))}
                       </div>
                     </div>
                   `)}
               `}
         </div>
       </ha-card>
-    `}};H("kraut-control-actuators-card",Ie);X({type:"kraut-control-actuators-card",name:"KrautControl Regulated Devices",description:"Live overview of all regulated growbox, irrigation, and Lung-Room actuators with capability-honest actual/target state, reason, P0\u2013P4 priority, role grouping, and 1-click pause/extend controls.",preview:!0});var _a=4,ba=64,Jr=300,va=2e4,Xr={note:"#607d8b",watering_feeding:"#039be5",training:"#8e24aa",defoliation:"#43a047",transplant:"#8d6e63",ipm:"#fb8c00",milestone:"#fbc02d"};function je(a,i){if(!a)return"";let t=Date.parse(a);if(!Number.isFinite(t))return a.slice(0,16).replace("T"," ");try{return new Intl.DateTimeFormat(i||"en",{month:"short",day:"2-digit",hour:"2-digit",minute:"2-digit"}).format(new Date(t))}catch{return a.slice(0,16).replace("T"," ")}}function te(a){let i=[];return typeof a.canopy_temp_c=="number"&&Number.isFinite(a.canopy_temp_c)&&i.push(`${a.canopy_temp_c.toFixed(1)} \xB0C`),typeof a.canopy_rh_pct=="number"&&Number.isFinite(a.canopy_rh_pct)&&i.push(`${Math.round(a.canopy_rh_pct)}% RH`),typeof a.leaf_vpd_kpa=="number"&&Number.isFinite(a.leaf_vpd_kpa)&&i.push(`${a.leaf_vpd_kpa.toFixed(2)} kPa`),i.join(" \xB7 ")}var Fe=class extends z{constructor(){super();this._hass=null;this._loading=!1;this._fetchSeq=0;this._lastSignature="";this._retryAfterMs=0;this._objectUrls=new Map;this._mediaExpiry=new Map;this._retriedPaths=new Set;this._fetchQueue=[];this._queuedPaths=new Set;this._inFlightPaths=new Set;this._mediaGeneration=0;this._visiblePaths=new Set;this._intersectionObserver=null;this._observedElementPaths=new WeakMap;this._lightboxTrigger=null;this._onKeyDownBound=t=>{t.key==="Escape"&&this._lightbox?(t.preventDefault(),this._closeLightbox()):t.key==="ArrowLeft"&&this._lightbox?.snapshotIndex!=null?(t.preventDefault(),this._stepLightbox(-1)):t.key==="ArrowRight"&&this._lightbox?.snapshotIndex!=null&&(t.preventDefault(),this._stepLightbox(1))};this._config={},this._payload=null,this._selectedRunId=null,this._category="note",this._noteText="",this._photoMode="none",this._filter="all",this._newestFirst=!0,this._submitting=!1,this._downloading=!1,this._feedbackText="",this._feedbackKind="",this._error=null,this._mediaUrls={},this._lightbox=null}static{this.styles=[tt,Rt,_t,dt,D`
+    `}};q("kraut-control-actuators-card",Ke);rt({type:"kraut-control-actuators-card",name:"KrautControl Regulated Devices",description:"Live overview of all regulated growbox, irrigation, and Lung-Room actuators with capability-honest actual/target state, reason, P0\u2013P4 priority, role grouping, and 1-click pause/extend controls.",preview:!0});var Ka=4,Ua=64,li=300,Ba=2e4,ci={note:"#607d8b",watering_feeding:"#039be5",training:"#8e24aa",defoliation:"#43a047",transplant:"#8d6e63",ipm:"#fb8c00",milestone:"#fbc02d"};function Ue(a,i){if(!a)return"";let t=Date.parse(a);if(!Number.isFinite(t))return a.slice(0,16).replace("T"," ");try{return new Intl.DateTimeFormat(i||"en",{month:"short",day:"2-digit",hour:"2-digit",minute:"2-digit"}).format(new Date(t))}catch{return a.slice(0,16).replace("T"," ")}}function ne(a){let i=[];return typeof a.canopy_temp_c=="number"&&Number.isFinite(a.canopy_temp_c)&&i.push(`${a.canopy_temp_c.toFixed(1)} \xB0C`),typeof a.canopy_rh_pct=="number"&&Number.isFinite(a.canopy_rh_pct)&&i.push(`${Math.round(a.canopy_rh_pct)}% RH`),typeof a.leaf_vpd_kpa=="number"&&Number.isFinite(a.leaf_vpd_kpa)&&i.push(`${a.leaf_vpd_kpa.toFixed(2)} kPa`),i.join(" \xB7 ")}var Be=class extends U{constructor(){super();this._hass=null;this._loading=!1;this._fetchSeq=0;this._lastSignature="";this._retryAfterMs=0;this._objectUrls=new Map;this._mediaExpiry=new Map;this._retriedPaths=new Set;this._fetchQueue=[];this._queuedPaths=new Set;this._inFlightPaths=new Set;this._mediaGeneration=0;this._visiblePaths=new Set;this._intersectionObserver=null;this._observedElementPaths=new WeakMap;this._lightboxTrigger=null;this._onKeyDownBound=t=>{t.key==="Escape"&&this._lightbox?(t.preventDefault(),this._closeLightbox()):t.key==="ArrowLeft"&&this._lightbox?.snapshotIndex!=null?(t.preventDefault(),this._stepLightbox(-1)):t.key==="ArrowRight"&&this._lightbox?.snapshotIndex!=null&&(t.preventDefault(),this._stepLightbox(1))};this._config={},this._payload=null,this._selectedRunId=null,this._category="note",this._noteText="",this._photoMode="none",this._filter="all",this._newestFirst=!0,this._submitting=!1,this._downloading=!1,this._feedbackText="",this._feedbackKind="",this._error=null,this._mediaUrls={},this._lightbox=null}static{this.styles=[it,It,xt,dt,K`
     ha-card {
       padding: 14px 16px;
       color: var(--primary-text-color);
@@ -5578,20 +6201,20 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
       outline: var(--kc-focus-ring);
       outline-offset: 2px;
     }
-  `]}static{this.properties={_config:{state:!0},_payload:{state:!0},_selectedRunId:{state:!0},_category:{state:!0},_noteText:{state:!0},_photoMode:{state:!0},_filter:{state:!0},_newestFirst:{state:!0},_submitting:{state:!0},_downloading:{state:!0},_feedbackText:{state:!0},_feedbackKind:{state:!0},_error:{state:!0},_mediaUrls:{state:!0},_lightbox:{state:!0}}}static getStubConfig(){return{type:"custom:kraut-control-journal-card"}}connectedCallback(){super.connectedCallback(),typeof window<"u"&&window.addEventListener("keydown",this._onKeyDownBound),this._payload?.found&&this.updateComplete.then(()=>{this.isConnected&&this._observeOrHydrateMedia()})}updated(){this.isConnected&&this._payload?.found&&this._observeOrHydrateMedia()}disconnectedCallback(){super.disconnectedCallback(),typeof window<"u"&&window.removeEventListener("keydown",this._onKeyDownBound),this._teardownMediaLoader()}_teardownMediaLoader(){this._mediaGeneration+=1,this._fetchQueue.length=0,this._queuedPaths.clear(),this._inFlightPaths.clear(),this._retriedPaths.clear(),this._visiblePaths.clear(),this._intersectionObserver&&(this._intersectionObserver.disconnect(),this._intersectionObserver=null),this._observedElementPaths=new WeakMap,this._revokeObjectUrls()}_revokeObjectUrls(){if(this._objectUrls.size===0)return;let t={...this._mediaUrls};for(let[e,r]of this._objectUrls.entries())typeof URL<"u"&&typeof URL.revokeObjectURL=="function"&&URL.revokeObjectURL(r),t[e]===r&&delete t[e],this._mediaExpiry.delete(e);this._objectUrls.clear(),this._mediaUrls=t}setConfig(t){this._config=t||{},this._lastSignature="",this._retryAfterMs=0,this._hass&&this._loadJournal(void 0,!0)}set hass(t){if(this._hass=t,!t)return;let e=this._stateSignature(t);(e!==this._lastSignature||!this._payload&&!this._loading&&Date.now()>=this._retryAfterMs)&&(this._lastSignature=e,this._loadJournal())}get hass(){return this._hass}getCardSize(){return 6}getGridOptions(){return{columns:"full",rows:"auto",min_columns:6}}_resolvedLang(){return this._config.language||this._hass?.locale?.language||this._hass?.language||"en"}_stateSignature(t){let e=this._resolvedLang(),r=this._payload?.status_entity_id||this._config.entity||"",s=this._payload?.phase_entity_id||"",o=r&&t.states?.[r]?.state||"",l=s&&t.states?.[s]?.state||"";return`${e}|${this._selectedRunId||""}|${o}|${l}`}async _loadJournal(t,e=!1){if(!this._hass||typeof this._hass.callWS!="function"||!e&&this._loading&&t===void 0)return;let r=++this._fetchSeq;this._loading=!0;try{let s={type:"kraut_control/journal",language:this._resolvedLang()};this._config.growbox&&(s.growbox=this._config.growbox),this._config.entity&&(s.entity_id=this._config.entity);let o=t!==void 0?t:this._selectedRunId;o&&(s.run_id=o);let l=await this._hass.callWS(s);if(r!==this._fetchSeq)return;let n=this._payload?.selected_run?.run_id||null,c=l.selected_run?.run_id||null;n&&c&&n!==c&&this._teardownMediaLoader(),this._payload=l,this._error=null,this._retryAfterMs=0,l.found&&l.selected_run&&(this._selectedRunId=l.selected_run.run_id,!l.can_capture_snapshot_now&&this._photoMode==="capture"&&(this._photoMode="none"),!l.has_latest_snapshot&&this._photoMode==="latest"&&(this._photoMode="none"),typeof IntersectionObserver!="function"&&this._hydrateMediaUrls(l)),this._hass&&(this._lastSignature=this._stateSignature(this._hass))}catch(s){if(r!==this._fetchSeq)return;this._error=O(s),this._retryAfterMs=Date.now()+15e3}finally{r===this._fetchSeq&&(this._loading=!1)}}_isMediaFresh(t){if(!this._mediaUrls[t])return!1;let e=this._mediaExpiry.get(t);return e===void 0||Date.now()<e-va}_touchObjectUrl(t){let e=this._objectUrls.get(t);e!==void 0&&(this._objectUrls.delete(t),this._objectUrls.set(t,e))}_storeObjectUrl(t,e){let r=this._objectUrls.get(t);r&&(typeof URL<"u"&&typeof URL.revokeObjectURL=="function"&&URL.revokeObjectURL(r),this._objectUrls.delete(t)),this._objectUrls.set(t,e);let s={...this._mediaUrls,[t]:e},o=this._lightbox?.path??null;for(;this._objectUrls.size>ba;){let l=null;for(let c of this._objectUrls.keys())if(c!==t&&c!==o&&!this._visiblePaths.has(c)){l=c;break}if(l===null){for(let c of this._objectUrls.keys())if(c!==t&&c!==o){l=c;break}}if(l===null)break;let n=this._objectUrls.get(l);this._objectUrls.delete(l),n&&typeof URL<"u"&&typeof URL.revokeObjectURL=="function"&&URL.revokeObjectURL(n),s[l]===n&&delete s[l],this._mediaExpiry.delete(l)}this._mediaExpiry.delete(t),this._retriedPaths.delete(t),this._mediaUrls=s}_ensureIntersectionObserver(){return typeof IntersectionObserver!="function"?null:(this._intersectionObserver||(this._intersectionObserver=new IntersectionObserver(t=>{for(let e of t){let r=e.target.getAttribute("data-media-path");r&&(e.isIntersecting?(this._visiblePaths.add(r),this._enqueueMediaFetch(r)):this._visiblePaths.delete(r))}},{root:null,rootMargin:"200px 0px"})),this._intersectionObserver)}_observeOrHydrateMedia(){if(!this.isConnected||!this._payload?.found)return;let t=this._ensureIntersectionObserver();if(!t){this._hydrateMediaUrls(this._payload);return}let e=this.shadowRoot?.querySelectorAll("[data-media-path]");if(e)for(let r of e){let s=r.getAttribute("data-media-path");if(!s)continue;let o=this._observedElementPaths.get(r);o!==s&&(o!==void 0&&t.unobserve(r),this._observedElementPaths.set(r,s),t.observe(r))}}_hydrateMediaUrls(t){let e=new Set;for(let r of t.snapshots||[])r.image_url&&e.add(r.image_url);for(let r of t.timeline||[])r.image_url&&e.add(r.image_url);for(let r of e)this._enqueueMediaFetch(r)}_enqueueMediaFetch(t,e){if(!this._hass||!this.isConnected||!t)return;let r=!!e?.priority;if(!!!e?.forceRefresh&&this._isMediaFresh(t)){this._touchObjectUrl(t);return}if(!this._inFlightPaths.has(t)){if(this._queuedPaths.has(t)){if(r){let o=this._fetchQueue.indexOf(t);o>0&&(this._fetchQueue.splice(o,1),this._fetchQueue.unshift(t))}return}this._queuedPaths.add(t),r?this._fetchQueue.unshift(t):this._fetchQueue.push(t),this._drainFetchQueue()}}_drainFetchQueue(){if(!(!this._hass||!this.isConnected))for(;this._inFlightPaths.size<_a&&this._fetchQueue.length>0;){let t=this._fetchQueue.shift();if(this._queuedPaths.delete(t),this._inFlightPaths.has(t))continue;this._inFlightPaths.add(t);let e=this._mediaGeneration;this._fetchMediaPath(t,e).finally(()=>{this._inFlightPaths.delete(t),e===this._mediaGeneration&&this.isConnected&&this._drainFetchQueue()})}}async _fetchMediaPath(t,e){if(!this._hass||e!==this._mediaGeneration||!this.isConnected)return null;try{if(typeof this._hass.fetchWithAuth=="function"){let r=await this._hass.fetchWithAuth(t);if(!r.ok||e!==this._mediaGeneration||!this.isConnected||typeof URL>"u"||typeof URL.createObjectURL!="function")return null;let s=await r.blob();if(e!==this._mediaGeneration||!this.isConnected)return null;let o=URL.createObjectURL(s);return e!==this._mediaGeneration||!this.isConnected?(typeof URL.revokeObjectURL=="function"&&URL.revokeObjectURL(o),null):(this._storeObjectUrl(t,o),o)}if(typeof this._hass.callWS=="function"){let r=await this._hass.callWS({type:"auth/sign_path",path:t,expires:Jr});if(e===this._mediaGeneration&&this.isConnected&&r&&typeof r.path=="string"&&r.path)return this._mediaExpiry.set(t,Date.now()+Jr*1e3),this._retriedPaths.delete(t),this._mediaUrls={...this._mediaUrls,[t]:r.path},r.path}return null}catch{return null}}_onImageError(t){!t||this._retriedPaths.has(t)||(this._retriedPaths.add(t),this._enqueueMediaFetch(t,{priority:!0,forceRefresh:!0}))}_onRunSwitch(t){let r=t.target?.value||null;this._selectedRunId=r,this._feedbackText="",this._feedbackKind="",this._teardownMediaLoader(),this._loadJournal(r,!0)}async _onSubmitEntry(t){t.preventDefault();let e=this._payload,r=e?.status_entity_id||this._config.entity,s=this._noteText.trim(),o=e?.labels||{};if(!(!this._hass||!r||!s||this._submitting)){this._submitting=!0,this._feedbackText="",this._feedbackKind="";try{let l=await this._hass.callWS({type:"call_service",domain:"kraut_control",service:"add_journal_entry",target:{entity_id:r},service_data:{text:s,category:this._category,attach_snapshot:this._photoMode==="capture",use_latest_snapshot:this._photoMode==="latest"},return_response:!0}),c=(l?.response??l??{}).entry??{},u=String(c.snapshot_status||"");if(this._noteText="",this._photoMode="none",u==="dark_period_flowering_guard"){let d=o.saved_photo_blocked_flower||"Entry saved \u2014 live photo blocked during flowering dark period.";this._feedbackText=d,this._feedbackKind="is-warn",ot(d,{host:this,kind:"warning",durationMs:5500})}else if(u==="dark_period_guard"){let d=o.saved_photo_blocked_dark||"Entry saved \u2014 live photo skipped during lights-off.";this._feedbackText=d,this._feedbackKind="is-warn",ot(d,{host:this,kind:"warning",durationMs:5500})}else if(u==="captured"){let d=o.saved_with_photo||"Entry & photo saved.";this._feedbackText="",this._feedbackKind="",ot(d,{host:this,kind:"success"})}else{let d=o.saved_ok||"Entry saved.";this._feedbackText="",this._feedbackKind="",ot(d,{host:this,kind:"success"})}await this._loadJournal(e?.runs?.[0]?.run_id||null,!0)}catch(l){let n=O(l);this._feedbackText=`${o.save_error||"Could not save entry:"} ${n}`,this._feedbackKind="is-error"}finally{this._submitting=!1}}}async _onDownloadReport(t){let e=this._payload,r=e?.status_entity_id||this._config.entity,s=e?.selected_run,o=e?.labels||{};if(!(!this._hass||!r||!s||this._downloading)){this._downloading=!0,this._feedbackText=o.downloading||"Preparing report\u2026",this._feedbackKind="";try{let l=s.status==="active"?"current":s.run_id,n=await ve(this._hass,{entityId:r,growboxName:e.growbox||"Growbox",runSelection:l,format:t}),c=(o.downloaded||"Downloaded {filename}").replace("{filename}",n.filename);this._feedbackText="",this._feedbackKind="",ot(c,{host:this,kind:"success"})}catch(l){let n=O(l);this._feedbackText=`${o.download_error||"Download failed:"} ${n}`,this._feedbackKind="is-error"}finally{this._downloading=!1}}}_setLightbox(t){if(!this._lightbox){let e=this.shadowRoot?.activeElement||(typeof document<"u"?document.activeElement:null);this._lightboxTrigger=e}this._lightbox=t,this.updateComplete.then(()=>{this.shadowRoot?.querySelector('[data-close-lightbox="true"]')?.focus?.()})}_closeLightbox(){this._lightbox=null;let t=this._lightboxTrigger;this._lightboxTrigger=null,t&&typeof t.focus=="function"&&this.updateComplete.then(()=>t.focus())}_openSnapshotLightbox(t){let r=(this._payload?.snapshots||[])[t];if(!r||!r.image_url)return;this._enqueueMediaFetch(r.image_url,{priority:!0});let o=(this._payload?.labels||{}).day_prefix||"Day",l=te(r),n=je(r.captured_at,this._resolvedLang());this._setLightbox({path:r.image_url,title:`${o} ${r.run_day} \xB7 ${r.phase_label}`,subtitle:[n,l].filter(Boolean).join(" \xB7 "),snapshotIndex:t})}_openPhotoUrlLightbox(t){if(!t.image_url)return;let r=(this._payload?.snapshots||[]).findIndex(c=>c.image_url===t.image_url);if(r>=0){this._openSnapshotLightbox(r);return}this._enqueueMediaFetch(t.image_url,{priority:!0});let o=(this._payload?.labels||{}).day_prefix||"Day",l=te(t),n=je(t.timestamp_utc,this._resolvedLang());this._setLightbox({path:t.image_url,title:`${o} ${t.run_day??1} \xB7 ${t.phase_label}`,subtitle:[n,l].filter(Boolean).join(" \xB7 "),snapshotIndex:null})}_openTimelapseLightbox(t){if(!t.timelapse_url)return;this._enqueueMediaFetch(t.timelapse_url,{priority:!0});let e=this._payload?.labels||{};this._setLightbox({path:t.timelapse_url,title:`${e.timelapse_title||"Run Timelapse"} \xB7 ${t.run_id}`,subtitle:`${t.snapshot_count} ${e.photos_unit||"photos"}`,snapshotIndex:null})}_stepLightbox(t){let e=this._lightbox,r=this._payload?.snapshots||[];if(!e||e.snapshotIndex==null||r.length<2)return;let s=(e.snapshotIndex+t+r.length)%r.length;this._openSnapshotLightbox(s)}_runOptionLabel(t,e){let r=t.status==="active"?e.status_active||"Active":e.status_completed||"Archived",s=t.run_name?` \u2014 ${t.run_name}`:"";return`${t.run_id}${s} (${r} \xB7 ${t.total_days} d)`}_renderComposer(t,e){let r=t.categories||[],s=!!t.can_capture_snapshot_now,o=!!t.has_camera,l=!!t.has_latest_snapshot,n=t.status_entity_id||this._config.entity,c=this._submitting||!this._noteText.trim()||!n;return p`
+  `]}static{this.properties={_config:{state:!0},_payload:{state:!0},_selectedRunId:{state:!0},_category:{state:!0},_noteText:{state:!0},_photoMode:{state:!0},_filter:{state:!0},_newestFirst:{state:!0},_submitting:{state:!0},_downloading:{state:!0},_feedbackText:{state:!0},_feedbackKind:{state:!0},_error:{state:!0},_mediaUrls:{state:!0},_lightbox:{state:!0}}}static getStubConfig(){return{type:"custom:kraut-control-journal-card"}}connectedCallback(){super.connectedCallback(),typeof window<"u"&&window.addEventListener("keydown",this._onKeyDownBound),this._payload?.found&&this.updateComplete.then(()=>{this.isConnected&&this._observeOrHydrateMedia()})}updated(){this.isConnected&&this._payload?.found&&this._observeOrHydrateMedia()}disconnectedCallback(){super.disconnectedCallback(),typeof window<"u"&&window.removeEventListener("keydown",this._onKeyDownBound),this._teardownMediaLoader()}_teardownMediaLoader(){this._mediaGeneration+=1,this._fetchQueue.length=0,this._queuedPaths.clear(),this._inFlightPaths.clear(),this._retriedPaths.clear(),this._visiblePaths.clear(),this._intersectionObserver&&(this._intersectionObserver.disconnect(),this._intersectionObserver=null),this._observedElementPaths=new WeakMap,this._revokeObjectUrls()}_revokeObjectUrls(){if(this._objectUrls.size===0)return;let t={...this._mediaUrls};for(let[e,r]of this._objectUrls.entries())typeof URL<"u"&&typeof URL.revokeObjectURL=="function"&&URL.revokeObjectURL(r),t[e]===r&&delete t[e],this._mediaExpiry.delete(e);this._objectUrls.clear(),this._mediaUrls=t}setConfig(t){this._config=t||{},this._lastSignature="",this._retryAfterMs=0,this._hass&&this._loadJournal(void 0,!0)}set hass(t){if(this._hass=t,!t)return;let e=this._stateSignature(t);(e!==this._lastSignature||!this._payload&&!this._loading&&Date.now()>=this._retryAfterMs)&&(this._lastSignature=e,this._loadJournal())}get hass(){return this._hass}getCardSize(){return 6}getGridOptions(){return{columns:"full",rows:"auto",min_columns:6}}_resolvedLang(){return this._config.language||this._hass?.locale?.language||this._hass?.language||"en"}_stateSignature(t){let e=this._resolvedLang(),r=this._payload?.status_entity_id||this._config.entity||"",s=this._payload?.phase_entity_id||"",o=r&&t.states?.[r]?.state||"",n=s&&t.states?.[s]?.state||"";return`${e}|${this._selectedRunId||""}|${o}|${n}`}async _loadJournal(t,e=!1){if(!this._hass||typeof this._hass.callWS!="function"||!e&&this._loading&&t===void 0)return;let r=++this._fetchSeq;this._loading=!0;try{let s={type:"kraut_control/journal",language:this._resolvedLang()};this._config.growbox&&(s.growbox=this._config.growbox),this._config.entity&&(s.entity_id=this._config.entity);let o=t!==void 0?t:this._selectedRunId;o&&(s.run_id=o);let n=await this._hass.callWS(s);if(r!==this._fetchSeq)return;let l=this._payload?.selected_run?.run_id||null,c=n.selected_run?.run_id||null;l&&c&&l!==c&&this._teardownMediaLoader(),this._payload=n,this._error=null,this._retryAfterMs=0,n.found&&n.selected_run&&(this._selectedRunId=n.selected_run.run_id,!n.can_capture_snapshot_now&&this._photoMode==="capture"&&(this._photoMode="none"),!n.has_latest_snapshot&&this._photoMode==="latest"&&(this._photoMode="none"),typeof IntersectionObserver!="function"&&this._hydrateMediaUrls(n)),this._hass&&(this._lastSignature=this._stateSignature(this._hass))}catch(s){if(r!==this._fetchSeq)return;this._error=B(s),this._retryAfterMs=Date.now()+15e3}finally{r===this._fetchSeq&&(this._loading=!1)}}_isMediaFresh(t){if(!this._mediaUrls[t])return!1;let e=this._mediaExpiry.get(t);return e===void 0||Date.now()<e-Ba}_touchObjectUrl(t){let e=this._objectUrls.get(t);e!==void 0&&(this._objectUrls.delete(t),this._objectUrls.set(t,e))}_storeObjectUrl(t,e){let r=this._objectUrls.get(t);r&&(typeof URL<"u"&&typeof URL.revokeObjectURL=="function"&&URL.revokeObjectURL(r),this._objectUrls.delete(t)),this._objectUrls.set(t,e);let s={...this._mediaUrls,[t]:e},o=this._lightbox?.path??null;for(;this._objectUrls.size>Ua;){let n=null;for(let c of this._objectUrls.keys())if(c!==t&&c!==o&&!this._visiblePaths.has(c)){n=c;break}if(n===null){for(let c of this._objectUrls.keys())if(c!==t&&c!==o){n=c;break}}if(n===null)break;let l=this._objectUrls.get(n);this._objectUrls.delete(n),l&&typeof URL<"u"&&typeof URL.revokeObjectURL=="function"&&URL.revokeObjectURL(l),s[n]===l&&delete s[n],this._mediaExpiry.delete(n)}this._mediaExpiry.delete(t),this._retriedPaths.delete(t),this._mediaUrls=s}_ensureIntersectionObserver(){return typeof IntersectionObserver!="function"?null:(this._intersectionObserver||(this._intersectionObserver=new IntersectionObserver(t=>{for(let e of t){let r=e.target.getAttribute("data-media-path");r&&(e.isIntersecting?(this._visiblePaths.add(r),this._enqueueMediaFetch(r)):this._visiblePaths.delete(r))}},{root:null,rootMargin:"200px 0px"})),this._intersectionObserver)}_observeOrHydrateMedia(){if(!this.isConnected||!this._payload?.found)return;let t=this._ensureIntersectionObserver();if(!t){this._hydrateMediaUrls(this._payload);return}let e=this.shadowRoot?.querySelectorAll("[data-media-path]");if(e)for(let r of e){let s=r.getAttribute("data-media-path");if(!s)continue;let o=this._observedElementPaths.get(r);o!==s&&(o!==void 0&&t.unobserve(r),this._observedElementPaths.set(r,s),t.observe(r))}}_hydrateMediaUrls(t){let e=new Set;for(let r of t.snapshots||[])r.image_url&&e.add(r.image_url);for(let r of t.timeline||[])r.image_url&&e.add(r.image_url);for(let r of e)this._enqueueMediaFetch(r)}_enqueueMediaFetch(t,e){if(!this._hass||!this.isConnected||!t)return;let r=!!e?.priority;if(!!!e?.forceRefresh&&this._isMediaFresh(t)){this._touchObjectUrl(t);return}if(!this._inFlightPaths.has(t)){if(this._queuedPaths.has(t)){if(r){let o=this._fetchQueue.indexOf(t);o>0&&(this._fetchQueue.splice(o,1),this._fetchQueue.unshift(t))}return}this._queuedPaths.add(t),r?this._fetchQueue.unshift(t):this._fetchQueue.push(t),this._drainFetchQueue()}}_drainFetchQueue(){if(!(!this._hass||!this.isConnected))for(;this._inFlightPaths.size<Ka&&this._fetchQueue.length>0;){let t=this._fetchQueue.shift();if(this._queuedPaths.delete(t),this._inFlightPaths.has(t))continue;this._inFlightPaths.add(t);let e=this._mediaGeneration;this._fetchMediaPath(t,e).finally(()=>{this._inFlightPaths.delete(t),e===this._mediaGeneration&&this.isConnected&&this._drainFetchQueue()})}}async _fetchMediaPath(t,e){if(!this._hass||e!==this._mediaGeneration||!this.isConnected)return null;try{if(typeof this._hass.fetchWithAuth=="function"){let r=await this._hass.fetchWithAuth(t);if(!r.ok||e!==this._mediaGeneration||!this.isConnected||typeof URL>"u"||typeof URL.createObjectURL!="function")return null;let s=await r.blob();if(e!==this._mediaGeneration||!this.isConnected)return null;let o=URL.createObjectURL(s);return e!==this._mediaGeneration||!this.isConnected?(typeof URL.revokeObjectURL=="function"&&URL.revokeObjectURL(o),null):(this._storeObjectUrl(t,o),o)}if(typeof this._hass.callWS=="function"){let r=await this._hass.callWS({type:"auth/sign_path",path:t,expires:li});if(e===this._mediaGeneration&&this.isConnected&&r&&typeof r.path=="string"&&r.path)return this._mediaExpiry.set(t,Date.now()+li*1e3),this._retriedPaths.delete(t),this._mediaUrls={...this._mediaUrls,[t]:r.path},r.path}return null}catch{return null}}_onImageError(t){!t||this._retriedPaths.has(t)||(this._retriedPaths.add(t),this._enqueueMediaFetch(t,{priority:!0,forceRefresh:!0}))}_onRunSwitch(t){let r=t.target?.value||null;this._selectedRunId=r,this._feedbackText="",this._feedbackKind="",this._teardownMediaLoader(),this._loadJournal(r,!0)}async _onSubmitEntry(t){t.preventDefault();let e=this._payload,r=e?.status_entity_id||this._config.entity,s=this._noteText.trim(),o=e?.labels||{};if(!(!this._hass||!r||!s||this._submitting)){this._submitting=!0,this._feedbackText="",this._feedbackKind="";try{let n=await this._hass.callWS({type:"call_service",domain:"kraut_control",service:"add_journal_entry",target:{entity_id:r},service_data:{text:s,category:this._category,attach_snapshot:this._photoMode==="capture",use_latest_snapshot:this._photoMode==="latest"},return_response:!0}),c=(n?.response??n??{}).entry??{},h=String(c.snapshot_status||"");if(this._noteText="",this._photoMode="none",h==="dark_period_flowering_guard"){let d=o.saved_photo_blocked_flower||"Entry saved \u2014 live photo blocked during flowering dark period.";this._feedbackText=d,this._feedbackKind="is-warn",ot(d,{host:this,kind:"warning",durationMs:5500})}else if(h==="dark_period_guard"){let d=o.saved_photo_blocked_dark||"Entry saved \u2014 live photo skipped during lights-off.";this._feedbackText=d,this._feedbackKind="is-warn",ot(d,{host:this,kind:"warning",durationMs:5500})}else if(h==="captured"){let d=o.saved_with_photo||"Entry & photo saved.";this._feedbackText="",this._feedbackKind="",ot(d,{host:this,kind:"success"})}else{let d=o.saved_ok||"Entry saved.";this._feedbackText="",this._feedbackKind="",ot(d,{host:this,kind:"success"})}await this._loadJournal(e?.runs?.[0]?.run_id||null,!0)}catch(n){let l=B(n);this._feedbackText=`${o.save_error||"Could not save entry:"} ${l}`,this._feedbackKind="is-error"}finally{this._submitting=!1}}}async _onDownloadReport(t){let e=this._payload,r=e?.status_entity_id||this._config.entity,s=e?.selected_run,o=e?.labels||{};if(!(!this._hass||!r||!s||this._downloading)){this._downloading=!0,this._feedbackText=o.downloading||"Preparing report\u2026",this._feedbackKind="";try{let n=s.status==="active"?"current":s.run_id,l=await Ce(this._hass,{entityId:r,growboxName:e.growbox||"Growbox",runSelection:n,format:t}),c=(o.downloaded||"Downloaded {filename}").replace("{filename}",l.filename);this._feedbackText="",this._feedbackKind="",ot(c,{host:this,kind:"success"})}catch(n){let l=B(n);this._feedbackText=`${o.download_error||"Download failed:"} ${l}`,this._feedbackKind="is-error"}finally{this._downloading=!1}}}_setLightbox(t){if(!this._lightbox){let e=this.shadowRoot?.activeElement||(typeof document<"u"?document.activeElement:null);this._lightboxTrigger=e}this._lightbox=t,this.updateComplete.then(()=>{this.shadowRoot?.querySelector('[data-close-lightbox="true"]')?.focus?.()})}_closeLightbox(){this._lightbox=null;let t=this._lightboxTrigger;this._lightboxTrigger=null,t&&typeof t.focus=="function"&&this.updateComplete.then(()=>t.focus())}_openSnapshotLightbox(t){let r=(this._payload?.snapshots||[])[t];if(!r||!r.image_url)return;this._enqueueMediaFetch(r.image_url,{priority:!0});let o=(this._payload?.labels||{}).day_prefix||"Day",n=ne(r),l=Ue(r.captured_at,this._resolvedLang());this._setLightbox({path:r.image_url,title:`${o} ${r.run_day} \xB7 ${r.phase_label}`,subtitle:[l,n].filter(Boolean).join(" \xB7 "),snapshotIndex:t})}_openPhotoUrlLightbox(t){if(!t.image_url)return;let r=(this._payload?.snapshots||[]).findIndex(c=>c.image_url===t.image_url);if(r>=0){this._openSnapshotLightbox(r);return}this._enqueueMediaFetch(t.image_url,{priority:!0});let o=(this._payload?.labels||{}).day_prefix||"Day",n=ne(t),l=Ue(t.timestamp_utc,this._resolvedLang());this._setLightbox({path:t.image_url,title:`${o} ${t.run_day??1} \xB7 ${t.phase_label}`,subtitle:[l,n].filter(Boolean).join(" \xB7 "),snapshotIndex:null})}_openTimelapseLightbox(t){if(!t.timelapse_url)return;this._enqueueMediaFetch(t.timelapse_url,{priority:!0});let e=this._payload?.labels||{};this._setLightbox({path:t.timelapse_url,title:`${e.timelapse_title||"Run Timelapse"} \xB7 ${t.run_id}`,subtitle:`${t.snapshot_count} ${e.photos_unit||"photos"}`,snapshotIndex:null})}_stepLightbox(t){let e=this._lightbox,r=this._payload?.snapshots||[];if(!e||e.snapshotIndex==null||r.length<2)return;let s=(e.snapshotIndex+t+r.length)%r.length;this._openSnapshotLightbox(s)}_runOptionLabel(t,e){let r=t.status==="active"?e.status_active||"Active":e.status_completed||"Archived",s=t.run_name?` \u2014 ${t.run_name}`:"";return`${t.run_id}${s} (${r} \xB7 ${t.total_days} d)`}_renderComposer(t,e){let r=t.categories||[],s=!!t.can_capture_snapshot_now,o=!!t.has_camera,n=!!t.has_latest_snapshot,l=t.status_entity_id||this._config.entity,c=this._submitting||!this._noteText.trim()||!l;return p`
       <form class="jr-composer" @submit=${this._onSubmitEntry}>
         <div class="jr-cat-pills" role="group" aria-label=${e.category_label||"Category"}>
-          ${r.map(u=>{let d=Xr[u.id]||"#607d8b",h=this._category===u.id;return p`
+          ${r.map(h=>{let d=ci[h.id]||"#607d8b",u=this._category===h.id;return p`
               <button
                 type="button"
-                class="jr-cat-pill ${h?"is-selected":""}"
+                class="jr-cat-pill ${u?"is-selected":""}"
                 style="--cat-color: ${d}"
-                data-journal-cat=${u.id}
-                aria-pressed=${h?"true":"false"}
-                @click=${()=>{this._category=u.id}}
+                data-journal-cat=${h.id}
+                aria-pressed=${u?"true":"false"}
+                @click=${()=>{this._category=h.id}}
               >
                 <span class="jr-dot"></span>
-                ${u.label}
+                ${h.label}
               </button>
             `})}
         </div>
@@ -5603,7 +6226,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
           maxlength="1000"
           placeholder=${e.note_placeholder||"Add a quick grow note (feeding, training, observation)\u2026"}
           .value=${this._noteText}
-          @input=${u=>{this._noteText=u.target?.value||""}}
+          @input=${h=>{this._noteText=h.target?.value||""}}
         ></textarea>
 
         <div class="jr-composer-foot">
@@ -5623,8 +6246,8 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                       🌙
                       ${t.dark_period_light_leak_guard?e.dark_guard_flowering||"Flowering dark period \u2014 live camera photo blocked":e.dark_guard_night||"Lights off \u2014 live photo disabled"}
                     </span>
-                  `:f}
-            ${l?p`
+                  `:m}
+            ${n?p`
                   <button
                     type="button"
                     class="jr-chip-btn ${this._photoMode==="latest"?"is-active":""}"
@@ -5634,7 +6257,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                   >
                     🖼 ${e.link_latest_photo||"Link latest snapshot"}
                   </button>
-                `:f}
+                `:m}
           </div>
 
           <button type="submit" class="jr-submit-btn" ?disabled=${c}>
@@ -5642,7 +6265,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
           </button>
         </div>
       </form>
-    `}_renderGallery(t,e,r){if(!e.length&&!t.timelapse_url)return f;let s=r.day_prefix||"Day";return p`
+    `}_renderGallery(t,e,r){if(!e.length&&!t.timelapse_url)return m;let s=r.day_prefix||"Day";return p`
       <div class="jr-gallery-wrap">
         <div class="jr-subhead">
           <span>📷 ${r.photos_heading||"Photo Timeline"} (${e.length})</span>
@@ -5655,43 +6278,43 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                 >
                   ▶ ${r.play_timelapse||"Play Timelapse GIF"}
                 </button>
-              `:f}
+              `:m}
         </div>
         ${e.length?p`
               <div class="jr-strip">
-                ${e.map((o,l)=>{let n=o.image_url?this._mediaUrls[o.image_url]:null,c=te(o);return p`
+                ${e.map((o,n)=>{let l=o.image_url?this._mediaUrls[o.image_url]:null,c=ne(o);return p`
                     <button
                       type="button"
                       class="jr-thumb-card"
-                      data-snap-idx=${String(l)}
-                      data-media-path=${o.image_url||f}
-                      @click=${()=>this._openSnapshotLightbox(l)}
+                      data-snap-idx=${String(n)}
+                      data-media-path=${o.image_url||m}
+                      @click=${()=>this._openSnapshotLightbox(n)}
                     >
-                      ${n?p`<img
+                      ${l?p`<img
                             class="jr-thumb-img"
-                            src=${n}
+                            src=${l}
                             alt=${`${s} ${o.run_day} ${o.phase_label}`}
                             @error=${()=>this._onImageError(o.image_url)}
                           />`:p`<div class="jr-thumb-placeholder">📷 …</div>`}
                       <div class="jr-thumb-meta">
                         <strong>${s} ${o.run_day}</strong> · ${o.phase_label}
                       </div>
-                      ${c?p`<div class="jr-thumb-meta">${c}</div>`:f}
+                      ${c?p`<div class="jr-thumb-meta">${c}</div>`:m}
                     </button>
                   `})}
               </div>
-            `:f}
+            `:m}
       </div>
-    `}_renderTimelineItem(t,e){let r=this._resolvedLang(),s=je(t.timestamp_utc,r),o=e.day_prefix||"Day",l=te(t),n=t.image_url?this._mediaUrls[t.image_url]:null;if(t.kind==="phase"){let u=t.duration_days!=null?`${t.duration_days} ${e.days_unit||"d"}`:e.phase_ongoing||"ongoing";return p`
+    `}_renderTimelineItem(t,e){let r=this._resolvedLang(),s=Ue(t.timestamp_utc,r),o=e.day_prefix||"Day",n=ne(t),l=t.image_url?this._mediaUrls[t.image_url]:null;if(t.kind==="phase"){let h=t.duration_days!=null?`${t.duration_days} ${e.days_unit||"d"}`:e.phase_ongoing||"ongoing";return p`
         <div class="jr-item is-phase" data-timeline-kind="phase">
           <div class="jr-item-body">
             <div class="jr-item-top">
-              <span class="jr-badge">🌱 ${t.phase_label} · ${u}</span>
+              <span class="jr-badge">🌱 ${t.phase_label} · ${h}</span>
               <span>${s}</span>
             </div>
             ${t.custom_recipe_name?p`<div class="jr-climate-line">
                   ${e.recipe_label||"Recipe"}: ${t.custom_recipe_name}
-                </div>`:f}
+                </div>`:m}
           </div>
         </div>
       `}if(t.kind==="snapshot")return p`
@@ -5703,7 +6326,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
               </span>
               <span>${s}</span>
             </div>
-            ${l?p`<div class="jr-climate-line">${l}</div>`:f}
+            ${n?p`<div class="jr-climate-line">${n}</div>`:m}
           </div>
           ${t.image_url?p`
                 <button
@@ -5713,15 +6336,15 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                   aria-label=${e.open_photo||"Open photo"}
                   @click=${()=>this._openPhotoUrlLightbox(t)}
                 >
-                  ${n?p`<img
-                        src=${n}
+                  ${l?p`<img
+                        src=${l}
                         alt=${t.phase_label}
                         @error=${()=>this._onImageError(t.image_url)}
                       />`:p`<span>📷</span>`}
                 </button>
-              `:f}
+              `:m}
         </div>
-      `;let c=Xr[t.category||"note"]||"#607d8b";return p`
+      `;let c=ci[t.category||"note"]||"#607d8b";return p`
       <div
         class="jr-item is-journal"
         style="--cat-color: ${c}"
@@ -5737,7 +6360,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
             <span>${s}</span>
           </div>
           <div class="jr-item-text">${t.text}</div>
-          ${l?p`<div class="jr-climate-line">${l}</div>`:f}
+          ${n?p`<div class="jr-climate-line">${n}</div>`:m}
         </div>
         ${t.image_url?p`
               <button
@@ -5747,15 +6370,15 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                 aria-label=${e.open_photo||"Open photo"}
                 @click=${()=>this._openPhotoUrlLightbox(t)}
               >
-                ${n?p`<img
-                      src=${n}
+                ${l?p`<img
+                      src=${l}
                       alt=${t.phase_label}
                       @error=${()=>this._onImageError(t.image_url)}
                     />`:p`<span>📷</span>`}
               </button>
-            `:f}
+            `:m}
       </div>
-    `}_renderLightbox(t){let e=this._lightbox;if(!e)return f;let r=this._payload?.snapshots||[],s=e.snapshotIndex!=null&&r.length>1;return p`
+    `}_renderLightbox(t){let e=this._lightbox;if(!e)return m;let r=this._payload?.snapshots||[],s=e.snapshotIndex!=null&&r.length>1;return p`
       <div
         class="jr-lightbox-backdrop"
         role="dialog"
@@ -5767,7 +6390,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
           <div class="jr-lightbox-head">
             <div>
               <div class="jr-lightbox-title" id="jr-lb-title">${e.title}</div>
-              ${e.subtitle?p`<div class="jr-lightbox-sub">${e.subtitle}</div>`:f}
+              ${e.subtitle?p`<div class="jr-lightbox-sub">${e.subtitle}</div>`:m}
             </div>
             <button
               type="button"
@@ -5805,7 +6428,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                     ${t.next||"Next"} →
                   </button>
                 </div>
-              `:f}
+              `:m}
         </div>
       </div>
     `}render(){let t=this._payload,e=t?.labels||{},r=this._config.show_header!==!1;if(this._error)return p`<ha-card><div class="jr-empty" role="alert">${this._error}</div></ha-card>`;if(!t)return p`<ha-card><div class="jr-empty">${e.loading||"Loading journal\u2026"}</div></ha-card>`;if(!t.found||!t.selected_run)return p`
@@ -5814,7 +6437,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
             ${t.empty_message||e.empty_no_growbox||"No loaded KrautControl growbox found."}
           </div>
         </ha-card>
-      `;let s=t.selected_run,o=t.runs||[s],l=t.timeline||[],n=this._filter==="all"?l:l.filter(d=>d.kind===this._filter),c=this._newestFirst?n:[...n].reverse(),u=this._downloading||!(t.status_entity_id||this._config.entity);return p`
+      `;let s=t.selected_run,o=t.runs||[s],n=t.timeline||[],l=this._filter==="all"?n:n.filter(d=>d.kind===this._filter),c=this._newestFirst?l:[...l].reverse(),h=this._downloading||!(t.status_entity_id||this._config.entity);return p`
       <ha-card>
         ${r?p`
               <div class="jr-header">
@@ -5822,7 +6445,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                   📓 ${e.title||"Grow Journal & Timeline"} · ${t.growbox}
                 </div>
               </div>
-            `:f}
+            `:m}
 
         <div class="jr-toolbar">
           <select
@@ -5844,7 +6467,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
               type="button"
               class="jr-chip-btn"
               data-journal-export="markdown"
-              ?disabled=${u}
+              ?disabled=${h}
               @click=${()=>this._onDownloadReport("markdown")}
             >
               ⬇ MD
@@ -5853,7 +6476,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
               type="button"
               class="jr-chip-btn"
               data-journal-export="json"
-              ?disabled=${u}
+              ?disabled=${h}
               @click=${()=>this._onDownloadReport("json")}
             >
               ⬇ JSON
@@ -5862,7 +6485,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
               type="button"
               class="jr-chip-btn"
               data-journal-export="csv"
-              ?disabled=${u}
+              ?disabled=${h}
               @click=${()=>this._onDownloadReport("csv")}
             >
               ⬇ CSV
@@ -5875,14 +6498,14 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
             ${s.status==="active"?`\u25CF ${s.active_phase_label||e.status_active||"Active"}`:`\u2713 ${e.status_completed||"Archived"}`}
           </span>
           <span class="jr-kpi">${e.day_prefix||"Day"} ${s.total_days}</span>
-          ${s.flower_days>0?p`<span class="jr-kpi">🌸 ${s.flower_days} ${e.days_unit||"d"}</span>`:f}
+          ${s.flower_days>0?p`<span class="jr-kpi">🌸 ${s.flower_days} ${e.days_unit||"d"}</span>`:m}
           <span class="jr-kpi">⚡ ${s.total_energy_kwh} kWh</span>
-          ${s.average_stability_score!=null?p`<span class="jr-kpi">🛡 ${s.average_stability_score}%</span>`:f}
+          ${s.average_stability_score!=null?p`<span class="jr-kpi">🛡 ${s.average_stability_score}%</span>`:m}
           <span class="jr-kpi">📝 ${s.journal_count}</span>
           <span class="jr-kpi">📷 ${s.snapshot_count}</span>
         </div>
 
-        ${s.status==="active"?this._renderComposer(t,e):f}
+        ${s.status==="active"?this._renderComposer(t,e):m}
 
         ${this._feedbackText&&(this._feedbackKind==="is-error"||this._feedbackKind==="is-warn")?p`<div
               class="jr-feedback kc-alert ${this._feedbackKind}"
@@ -5899,17 +6522,17 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
               </button>
             </div>`:this._feedbackText?p`<div class="jr-feedback ${this._feedbackKind}" role="status">
                 ${this._feedbackText}
-              </div>`:f}
+              </div>`:m}
 
         ${s.notes?p`<div class="jr-run-notes">
               <strong>${e.closing_notes||"Closing notes"}:</strong> ${s.notes}
-            </div>`:f}
+            </div>`:m}
 
         ${this._renderGallery(s,t.snapshots||[],e)}
 
         <div class="jr-filters">
           <div class="jr-filter-pills">
-            ${[["all",e.filter_all||"All"],["journal",e.filter_notes||"Notes"],["phase",e.filter_phases||"Phases"],["snapshot",e.filter_photos||"Photos"]].map(([d,h])=>p`
+            ${[["all",e.filter_all||"All"],["journal",e.filter_notes||"Notes"],["phase",e.filter_phases||"Phases"],["snapshot",e.filter_photos||"Photos"]].map(([d,u])=>p`
                 <button
                   type="button"
                   class="jr-chip-btn ${this._filter===d?"is-active":""}"
@@ -5917,7 +6540,7 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
                   aria-pressed=${this._filter===d?"true":"false"}
                   @click=${()=>{this._filter=d}}
                 >
-                  ${h}
+                  ${u}
                 </button>
               `)}
           </div>
@@ -5939,4 +6562,4 @@ function H(a,i){typeof customElements<"u"&&!customElements.get(a)&&customElement
             `:p`<div class="jr-empty">${e.empty_timeline||"No journal entries or milestones yet."}</div>`}
       </ha-card>
       ${this._renderLightbox(e)}
-    `}};H("kraut-control-journal-card",Fe);X({type:"kraut-control-journal-card",name:"KrautControl Grow Journal & Photo Timeline",description:"Run switcher, quick-add grow notes with automatic climate context, authenticated camera snapshot gallery, timelapse viewer, and 1-click report downloads.",preview:!0});
+    `}};q("kraut-control-journal-card",Be);rt({type:"kraut-control-journal-card",name:"KrautControl Grow Journal & Photo Timeline",description:"Run switcher, quick-add grow notes with automatic climate context, authenticated camera snapshot gallery, timelapse viewer, and 1-click report downloads.",preview:!0});

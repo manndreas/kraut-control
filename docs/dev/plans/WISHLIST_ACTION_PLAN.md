@@ -30,7 +30,7 @@ Dieses Dokument bündelt **alle Fragen, Beobachtungen und Vorschläge** aus der 
 | **W-03** | Cockpit | Redundanter Growbox-Name vor „Cockpit“ | `XS` | `Niedrig` | `Mittel` | `P3` | Ja |
 | **W-04** | Luftstrom & Klima | Abluft und Umluft sauber gruppieren & Labels kürzen | `S` | `Niedrig` | `Mittel` | `P3` | Ja |
 | **W-05** | Blätterdach & VPD | Nutzen von Taupunkt vs. Taupunktabstand (Spread) | `XS` | `Niedrig` | `Mittel` | `P3` | Ja |
-| **W-06** | Blätterdach & VPD | Echte Temp-/rF-/VPD-Graphen (1 Tab-Card mit Live-Pills & Idealbereich) | `L` | `Mittel` | `Hoch` | `P5` | Nein |
+| **W-06** | Blätterdach & VPD | Echte Temp-/rF-/VPD-Graphen (1 Tab-Card mit Live-Pills & Idealbereich) | `L` | `Mittel` | `Hoch` | `P5` | Ja |
 | **W-07** | Beleuchtung / Guide | „Pre-Dark-Purge“ erklären, Tooltips + Glossar-Suche & Ausbau | `M` | `Niedrig` | `Hoch` | `P2` / `P7` | Ja |
 | **W-08** | Beleuchtung | Sonnenauf-/untergang als Farbverlauf im Balken | `XS` | `Niedrig` | `Mittel` | `P2` | Ja |
 | **W-09** | Beleuchtung | Zu kleine Fonts im 24h-Lichtzyklus-SVG & Chips | `S` | `Niedrig` | `Hoch` | `P2` | Ja |
@@ -976,13 +976,13 @@ Die Pakete sind so geschnitten, dass jedes Paket einen **eigenen, kompakt review
 
 **Ziel:** Aussagekräftige 24h-/7d-Verlaufsdiagramme für Leaf-VPD, Temperatur und Luftfeuchte mit eingezeichnetem grünen Zielband und Nacht-Schattierung.
 
-- [ ] **W-06:** Neue zero-dependency Lit-SVG-Card `custom:kraut-control-climate-chart-card`:
+- [x] **W-06:** Neue zero-dependency Lit-SVG-Card `custom:kraut-control-climate-chart-card`:
   - Lädt `24h`-History (`history/history_during_period`, kompatibel mit komprimiertem `s`/`lu`- und Standard-Format + Downsampling) und `7d`-Statistiken (`recorder/statistics_during_period`), inkl. sauberem Leerzustand ohne `recorder`.
   - Zeigt grünes aktuelles Zielband (bei Temp getrennt nach Tag/Nacht!), Dunkelphasen-Hintergrund, rote Schimmel-/AKF-Obergrenze und interaktiven Hover-/Touch-Tooltip.
   - **1 kompakte Card mit Metrik-Tabs inkl. Live-Werten** (`Blatt-VPD 1,25 kPa` | `Temp 25,4 °C` | `rF 54 %`) + Zeitraum (`6h | 24h | 7d`).
   - Integration in *Blätterdach & Blatt-VPD* direkt unterhalb der **bestehenden Leaf-VPD-Gauge** (ersetzt die 3 namenlosen Standard-Sparklines) + verfügbar im Lovelace Card Picker.
 
-- **Geschätzter Gesamtaufwand `P5`:** `L` · **Risiko:** `Mittel` · **Nutzen:** `Hoch` · **Status:** `Offen`
+- **Geschätzter Gesamtaufwand `P5`:** `L` · **Risiko:** `Mittel` · **Nutzen:** `Hoch` · **Status:** `Umgesetzt`
 
 ---
 

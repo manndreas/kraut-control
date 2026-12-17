@@ -695,5 +695,34 @@
       "locked_pulse_watchdog": "Impuls-Watchdog ausgelöst",
       "locked_no_moisture_response": "kein Bodenfeuchte-Anstieg nach Bewässerung"
     }
+  },
+  "climate_chart": {
+    "heading": "Klimaverlauf",
+    "tab_vpd": "Blatt-VPD",
+    "tab_temp": "Temp",
+    "tab_rh": "rF",
+    "range_6h": "6h",
+    "range_24h": "24h",
+    "range_7d": "7d",
+    "legend_target_band": "Aktuelles Zielband",
+    "legend_day_night_band": "Aktuelles Zielband (Tag / Nacht)",
+    "legend_dark_period": "Dunkelphase",
+    "legend_hard_max_rh": "Schimmel-Grenze",
+    "legend_akf_max_rh": "Schimmel- / AKF-Grenze",
+    "legend_min_max": "Min–Max-Spanne",
+    "tooltip_day": "Tag",
+    "tooltip_night": "Nacht",
+    "tooltip_target": "Ziel",
+    "tooltip_min_max": "Spanne",
+    "target_prefix": "Ziel",
+    "day_short": "Tag",
+    "night_short": "Nacht",
+    "status_in_range": "Im Zielband",
+    "status_above": "Über Ziel",
+    "status_below": "Unter Ziel",
+    "no_history": "Noch keine Verlaufsdaten — warte auf Recorder-Messwerte.",
+    "recorder_unavailable": "Verlauf nicht verfügbar — aktiviere die Home-Assistant-Recorder-Integration für Klimagrafiken.",
+    "loading": "Lade Klimaverlauf…",
+    "no_sensors": "Keine Zelt-Klimasensoren konfiguriert."
   }
 }

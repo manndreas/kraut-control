@@ -1445,3 +1445,140 @@ async def test_p4_capability_honest_formatting_composite_kwl_and_extend_pause(
     assert (
         sibling.runtime_data.coordinator.stored_state.excluded_actuators["fan.wt_kwl"] == room_ext
     )
+
+
+async def test_p5_climate_targets_ws_and_dark_intervals(hass: HomeAssistant) -> None:
+    """Verify W-06 climate_targets WS endpoint, DST-safe dark intervals, and edge modes."""
+    from datetime import UTC, datetime, time
+    from zoneinfo import ZoneInfo
+
+    from custom_components.kraut_control.const import WS_TYPE_CLIMATE_TARGETS
+    from custom_components.kraut_control.frontend import build_climate_targets_response
+    from custom_components.kraut_control.frontend.widgets import _compute_dark_intervals_utc
+
+    # 1. Pure DST-safe dark-interval builder: normal, overnight wrap, continuous_dark, continuous_light
+    berlin = ZoneInfo("Europe/Berlin")
+    # Spring-forward DST transition week (2026-03-29 in Europe/Berlin)
+    now_local = datetime(2026, 3, 30, 12, 0, tzinfo=berlin)
+    now_utc = now_local.astimezone(UTC)
+
+    normal_iv = _compute_dark_intervals_utc(
+        now_utc=now_utc,
+        local_dt=now_local,
+        lights_on_time=time(6, 0),
+        hours_on=18.0,
+        lock_light_off=False,
+        lookback_days=3,
+    )
+    assert len(normal_iv) >= 3
+    for start_s, end_s in normal_iv:
+        assert datetime.fromisoformat(end_s) > datetime.fromisoformat(start_s)
+
+    # Overnight wrap (10:00 -> 04:00)
+    overnight_iv = _compute_dark_intervals_utc(
+        now_utc=now_utc,
+        local_dt=now_local,
+        lights_on_time=time(10, 0),
+        hours_on=18.0,
+        lock_light_off=False,
+        lookback_days=2,
+    )
+    assert len(overnight_iv) >= 2
+
+    # Continuous dark (drying / 0/24)
+    dark_iv = _compute_dark_intervals_utc(
+        now_utc=now_utc,
+        local_dt=now_local,
+        lights_on_time=time(6, 0),
+        hours_on=0.0,
+        lock_light_off=True,
+        lookback_days=2,
+    )
+    assert len(dark_iv) == 1
+
+    # Continuous light (24/0)
+    light_iv = _compute_dark_intervals_utc(
+        now_utc=now_utc,
+        local_dt=now_local,
+        lights_on_time=time(6, 0),
+        hours_on=24.0,
+        lock_light_off=False,
+        lookback_days=2,
+    )
+    assert light_iv == []
+
+    # Edge: DST spring-forward short 23h day with 23.5h lights_on -> next_on_utc <= off_utc skipped cleanly
+    short_dst_iv = _compute_dark_intervals_utc(
+        now_utc=now_utc,
+        local_dt=now_local,
+        lights_on_time=time(1, 0),
+        hours_on=23.5,
+        lock_light_off=False,
+        lookback_days=2,
+    )
+    assert isinstance(short_dst_iv, list)
+
+    # 2. Missing entry returns clean not-found payload (both with and without growbox name)
+    empty_res = build_climate_targets_response(hass, language="de")
+    assert empty_res["found"] is False
+    assert "heading" in empty_res["labels"]
+
+    missing_res = build_climate_targets_response(hass, growbox="Ghost Tent", language="de")
+    assert missing_res["found"] is False
+    assert "Ghost Tent" in missing_res["empty_message"]
+
+    # 3. Live growbox + WS handler registration
+    entry = await _setup_widget_tent(hass, name="Chart Tent")
+    coord = entry.runtime_data.coordinator
+    ws_handlers = hass.data["websocket_api"]
+    assert WS_TYPE_CLIMATE_TARGETS in ws_handlers
+    ws_handler, _ = ws_handlers[WS_TYPE_CLIMATE_TARGETS]
+
+    conn = MagicMock()
+    ws_handler(
+        hass,
+        conn,
+        {"id": 105, "type": WS_TYPE_CLIMATE_TARGETS, "growbox": "Chart Tent", "language": "de"},
+    )
+    res = conn.send_result.call_args[0][1]
+    assert res["found"] is True
+    assert res["growbox"] == "Chart Tent"
+    assert res["entities"]["vpd"] is not None
+    assert res["entities"]["temp"] is not None
+    assert res["entities"]["rh"] is not None
+    assert res["targets"]["vpd_kpa"] is not None
+    assert len(res["targets"]["day_temp_c"]) == 2
+    assert len(res["targets"]["night_temp_c"]) == 2
+    assert len(res["targets"]["rh_pct"]) == 2
+    assert res["targets"]["hard_max_rh_pct"] > 0
+    assert res["photoperiod"]["mode"] == "normal"
+    assert isinstance(res["dark_intervals"], list)
+    assert res["labels"]["tab_vpd"] == "Blatt-VPD"
+
+    # 4. Curing phase -> continuous_dark mode & vpd_kpa is None
+    await coord.async_select_phase_option("curing")
+    await hass.async_block_till_done()
+    curing_res = build_climate_targets_response(hass, growbox="Chart Tent", language="en")
+    assert curing_res["found"] is True
+    assert curing_res["photoperiod"]["mode"] == "continuous_dark"
+    assert curing_res["targets"]["vpd_kpa"] is None
+    assert len(curing_res["dark_intervals"]) == 1
+
+    # 5. Continuous light (24/0) via autoflower 24h override -> continuous_light mode
+    from custom_components.kraut_control.const import (
+        CONF_AUTOFLOWER_HOURS_ON,
+        CONF_GENETICS_TYPE,
+    )
+
+    hass.config_entries.async_update_entry(
+        entry,
+        data={**entry.data, CONF_GENETICS_TYPE: "autoflower"},
+        options={**entry.options, CONF_AUTOFLOWER_HOURS_ON: 24.0},
+    )
+    await hass.async_block_till_done()
+    await entry.runtime_data.coordinator.async_select_phase_option("early_veg")
+    await hass.async_block_till_done()
+    cont_res = build_climate_targets_response(hass, growbox="Chart Tent", language="en")
+    assert cont_res["found"] is True
+    assert cont_res["photoperiod"]["mode"] == "continuous_light"
+    assert cont_res["dark_intervals"] == []

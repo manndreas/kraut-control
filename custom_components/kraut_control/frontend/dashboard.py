@@ -965,7 +965,7 @@ def build_section_config(
         built = _build_cockpit_section(entity_reg, entry, name=name, labels=labels, show_name=True)
     elif section_key == "canopy":
         built = _build_canopy_physics_section(
-            entity_reg, entry, labels=labels, language=resolved_lang
+            entity_reg, entry, name=name, labels=labels, language=resolved_lang
         )
     elif section_key == "lighting":
         built = _build_lighting_section(
@@ -1763,10 +1763,11 @@ def _build_canopy_physics_section(
     entity_reg: er.EntityRegistry,
     entry: KrautControlConfigEntry,
     *,
+    name: str,
     labels: dict[str, str],
     language: str,
 ) -> dict[str, Any]:
-    """Build Section 2: Canopy Physics, Target-Annotated Leaf VPD & 24 h Trend Graphs."""
+    """Build Section 2: Canopy Physics, Target-Annotated Leaf VPD & Climate History Chart (W-06)."""
     eff_targets = _entry_effective_targets(entry)
     canopy_heading: dict[str, Any] = {
         "type": "heading",
@@ -1823,35 +1824,20 @@ def _build_canopy_physics_section(
             gauge_card["name"] = f"{vpd_name} ({band_text})"
         canopy_cards.append(gauge_card)
 
-    for spark_key, label_key in (
-        ("canopy_temperature", "tile_temp"),
-        ("canopy_humidity", "tile_humidity"),
-    ):
-        if (s_item := _lookup_entity_entry(entity_reg, entry.entry_id, spark_key)) is not None:
-            sensor_card: dict[str, Any] = {
-                "type": "sensor",
-                "entity": s_item.entity_id,
-                "graph": "line",
-                "hours_to_show": 24,
-                "detail": 2,
-                "grid_options": {"columns": 6, "rows": 2},
+    has_chart_sensor = any(
+        _lookup_entity_entry(entity_reg, entry.entry_id, key) is not None
+        for key in ("leaf_vpd", "canopy_temperature", "canopy_humidity")
+    )
+    if has_chart_sensor:
+        canopy_cards.append(
+            {
+                "type": "custom:kraut-control-climate-chart-card",
+                "growbox": name,
+                "language": language,
+                "show_header": False,
+                "grid_options": {"columns": "full", "rows": "auto"},
             }
-            if (s_name := _short_entity_name(s_item, label_override=labels[label_key])) is not None:
-                sensor_card["name"] = s_name
-            canopy_cards.append(sensor_card)
-
-    if vpd_item is not None and vpd_band is not None:
-        vpd_sensor_card: dict[str, Any] = {
-            "type": "sensor",
-            "entity": vpd_item.entity_id,
-            "graph": "line",
-            "hours_to_show": 24,
-            "detail": 2,
-            "grid_options": {"columns": "full", "rows": 2},
-        }
-        if (vpd_name := _short_entity_name(vpd_item)) is not None:
-            vpd_sensor_card["name"] = vpd_name
-        canopy_cards.append(vpd_sensor_card)
+        )
 
     return {"type": "grid", "cards": canopy_cards}
 
@@ -2651,7 +2637,9 @@ def _build_growbox_view(
 
     candidate_sections: list[dict[str, Any] | None] = [
         _build_cockpit_section(entity_reg, entry, name=name, labels=labels, show_name=False),
-        _build_canopy_physics_section(entity_reg, entry, labels=labels, language=language),
+        _build_canopy_physics_section(
+            entity_reg, entry, name=name, labels=labels, language=language
+        ),
         {"type": "grid", "cards": col3_cards},
         _build_irrigation_section(entity_reg, entry, labels=labels),
         _build_drying_and_curing_section(entity_reg, entry, labels=labels),

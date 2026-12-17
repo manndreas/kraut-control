@@ -843,3 +843,62 @@ export interface NavSummaryPayload {
   labels?: Record<string, string>;
   empty_message?: string;
 }
+
+export type ClimateChartMetric = "vpd" | "temp" | "rh";
+export type ClimateChartRange = "6h" | "24h" | "7d";
+
+export interface ClimateTimeInterval {
+  startMs: number;
+  endMs: number;
+}
+
+export interface ClimateChartPoint {
+  t: number;
+  v: number;
+  min?: number;
+  max?: number;
+}
+
+export interface ClimateTargetsBandConfig {
+  vpd_kpa: NumberBand | null;
+  day_temp_c: NumberBand;
+  night_temp_c: NumberBand;
+  rh_pct: NumberBand;
+  hard_max_rh_pct: number;
+  akf_cap_active?: boolean;
+}
+
+export interface ClimateTargetsPhotoperiod {
+  mode: "normal" | "continuous_light" | "continuous_dark";
+  is_lights_on: boolean;
+  lights_on_minutes: number;
+  hours_on: number;
+  tz_offset_minutes?: number;
+}
+
+export interface ClimateTargetsPayload {
+  found: boolean;
+  language: string;
+  entry_id?: string;
+  growbox?: string;
+  phase?: string;
+  phase_label?: string;
+  entities?: {
+    vpd?: string | null;
+    temp?: string | null;
+    rh?: string | null;
+    status?: string | null;
+    phase?: string | null;
+  };
+  live?: {
+    vpd_kpa?: number | null;
+    temp_c?: number | null;
+    rh_pct?: number | null;
+  };
+  targets?: ClimateTargetsBandConfig;
+  photoperiod?: ClimateTargetsPhotoperiod;
+  dark_intervals?: Array<readonly [string, string]>;
+  server_now_utc?: string;
+  labels?: Record<string, string>;
+  empty_message?: string;
+}

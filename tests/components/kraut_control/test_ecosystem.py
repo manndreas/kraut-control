@@ -2317,7 +2317,15 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
     assert st_obj.attributes["status_reason"] != ""
     assert by_entity[("tile", "select.growbox_andi_operating_mode")]["name"] == "Custom Mode"
     assert by_entity[("gauge", "sensor.growbox_andi_leaf_vpd")]["name"] == "Leaf VPD (1.20–1.40)"
-    assert by_entity[("sensor", "sensor.growbox_andi_canopy_temperature")]["name"] == "Temperature"
+    # W-06: Climate history chart replaces the 3 unnamed standard sensor sparklines below Leaf VPD gauge
+    canopy_cards = tent_view["sections"][1]["cards"]
+    assert all(c.get("type") != "sensor" for c in canopy_cards)
+    chart_cards = [
+        c for c in canopy_cards if c.get("type") == "custom:kraut-control-climate-chart-card"
+    ]
+    assert len(chart_cards) == 1
+    assert chart_cards[0]["growbox"] == "Growbox Andi"
+    assert chart_cards[0]["show_header"] is False
 
     # W-60: growbox_climate moved to Devices & Control subview with clear temporary offset framing
     assert ("tile", "climate.growbox_andi_climate") not in by_entity

@@ -30,6 +30,7 @@ from ..const import (
     FRONTEND_STATIC_URL,
     WS_TYPE_ACTUATOR_OVERVIEW,
     WS_TYPE_AI_UPLOAD_PHOTO,
+    WS_TYPE_CLIMATE_TARGETS,
     WS_TYPE_DASHBOARD_CONFIG,
     WS_TYPE_FIELD_GUIDE_CONFIG,
     WS_TYPE_JOURNAL,
@@ -50,6 +51,7 @@ from .dashboard import (
 from .snapshots_view import KrautControlSnapshotView
 from .widgets import (
     build_actuator_overview_response,
+    build_climate_targets_response,
     build_journal_response,
     build_light_cycle_response,
     build_nav_summary_response,
@@ -62,6 +64,7 @@ __all__ = [
     "async_setup_frontend",
     "async_sync_sidebar_dashboard",
     "build_actuator_overview_response",
+    "build_climate_targets_response",
     "build_dashboard_config",
     "build_field_guide_payload",
     "build_journal_response",
@@ -227,6 +230,19 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
         websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
             {
                 vol.Required("type"): WS_TYPE_NAV_SUMMARY,
+                vol.Optional("language"): str,
+                vol.Optional("growbox"): str,
+                vol.Optional("entity_id"): str,
+            }
+        ),
+    )
+    websocket_api.async_register_command(
+        hass,
+        WS_TYPE_CLIMATE_TARGETS,
+        _ws_handle_climate_targets,
+        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+            {
+                vol.Required("type"): WS_TYPE_CLIMATE_TARGETS,
                 vol.Optional("language"): str,
                 vol.Optional("growbox"): str,
                 vol.Optional("entity_id"): str,
@@ -564,6 +580,24 @@ def _ws_handle_nav_summary(
     connection.send_result(
         msg["id"],
         build_nav_summary_response(
+            hass,
+            language=_clean_opt_str(msg.get("language")),
+            growbox=_clean_opt_str(msg.get("growbox")),
+            entity_id=_clean_opt_str(msg.get("entity_id")),
+        ),
+    )
+
+
+@callback
+def _ws_handle_climate_targets(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Serve live target bands and photoperiod windows for ``climate-chart-card``."""
+    connection.send_result(
+        msg["id"],
+        build_climate_targets_response(
             hass,
             language=_clean_opt_str(msg.get("language")),
             growbox=_clean_opt_str(msg.get("growbox")),
