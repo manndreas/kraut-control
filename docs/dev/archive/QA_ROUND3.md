@@ -15,7 +15,7 @@ Vergangene Runden (`#1–#26`) liegen im Archiv unter [QA.md](./QA.md).
 
 ### Ursache im Code (und Befund aus der Live-Instanz)
 
-Die Zwickmühle entsteht, weil [`_external_entity_tile()`](../../../custom_components/kraut_control/frontend/dashboard.py) (Zeilen 911–924) dieselbe Kurzname-Logik (`_short_entity_name()`) verwendet wie `_tile_if_present()` für KrautControls eigene Entities:
+Die Zwickmühle entsteht, weil [`_external_entity_tile()`](../../../custom_components/kraut_control/frontend/dashboard/__init__.py) (Zeilen 911–924) dieselbe Kurzname-Logik (`_short_entity_name()`) verwendet wie `_tile_if_present()` für KrautControls eigene Entities:
 
 - **Bei eigenen KrautControl-Entities (`_tile_if_present`):** Alle gehören zum selben Growbox-/Lung-Room-/Zonen-Gerät (`Growbox Andi`), dessen Name bereits in der Tab- bzw. Sektionsüberschrift steht. Hier ist das Weglassen des Gerätenamens genau richtig.
 - **Bei externen Hardware-Entities (`_external_entity_tile`):** Externe Integrationen mit `has_entity_name = True` (z. B. AC Infinity UIS, Shelly, Zigbee, ESPHome, Meltem) legen die Geräteidentität im **Gerätenamen** ab (`Abluft`, `Umluft Unten`, `Umluft Oben`, `Schlafzimmerfenster`) und im Entity-Namen nur die Unterfunktion (`Einschaltstufe`, `Schalter`, `Output 1`, `Kontakt`).
@@ -161,7 +161,7 @@ Kein Kandidat für `IDEAS.md`: Oszillation bleibt schlicht mechanisch eingeschal
 
 **Antwort:**
 
-**Absolut richtig — das ist ein klarer, systemischer Grid-Alignment-Bug in [`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py).**
+**Absolut richtig — das ist ein klarer, systemischer Grid-Alignment-Bug in [`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard/__init__.py).**
 
 ### Ursache im Screenshot (`dashboard-tent-dark.png`) und weitere betroffene Stellen
 
@@ -181,7 +181,7 @@ In Home Assistants 12-Spalten-`sections`-Grid fließt jedes `6`-Spalten-Tile dir
 
 ### Empfohlene strukturelle Lösung
 
-Statt manuell einzelne `columns`-Werte zu flicken, führen wir in [`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py) eine **explizite Zeilen-/Paar-Ausrichtung** ein:
+Statt manuell einzelne `columns`-Werte zu flicken, führen wir in [`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard/__init__.py) eine **explizite Zeilen-/Paar-Ausrichtung** ein:
 
 1. **Semantische Paare & Singletons definieren (`_pack_tile_groups` Helper):**
    - Zusammengehörige Paare immer gemeinsam platzieren (`6 + 6`, oder `"full"` falls nur eine Hälfte existiert):
@@ -221,7 +221,7 @@ Statt manuell einzelne `columns`-Werte zu flicken, führen wir in [`frontend/das
 
 1. **Stufe 1 (`S` — größter Hebel): Lovelace *Section-Strategy* & *View-Strategy* (`custom:kraut-control`)**
    - Home Assistant unterstützt neben Dashboard-Strategies nativ **Section-Strategies** (`ll-strategy-section-kraut-control`, für einzelne Sektionen in beliebigen `sections`-Dashboards) und **View-Strategies** (`ll-strategy-view-kraut-control`, für einzelne Tabs im eigenen Haupt-Dashboard).
-   - Weil [`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py) bereits sauber in modulare Builder zerlegt ist (`_build_cockpit_section`, `_build_canopy_physics_section`, `_build_lighting_and_airflow_section`, `_build_lung_room_summary_section`, `_build_irrigation_section`, `_build_drying_and_curing_section`, `_build_run_telemetry_section`, `_build_field_guide_tip_section`, `_build_activity_log_section`), reichen ~`30 Zeilen` JS + optionale WebSocket-Parameter (`view`, `section`, `growbox`):
+   - Weil [`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard/__init__.py) bereits sauber in modulare Builder zerlegt ist (`_build_cockpit_section`, `_build_canopy_physics_section`, `_build_lighting_and_airflow_section`, `_build_lung_room_summary_section`, `_build_irrigation_section`, `_build_drying_and_curing_section`, `_build_run_telemetry_section`, `_build_field_guide_tip_section`, `_build_activity_log_section`), reichen ~`30 Zeilen` JS + optionale WebSocket-Parameter (`view`, `section`, `growbox`):
 
      ```yaml
      strategy:
@@ -259,7 +259,7 @@ Alle drei Beobachtungen treffen **echte Bugs** im Zusammenspiel aus `engine/cont
 - **Fehlende Übersetzungen für Headline-`reason_key`s:**
   [`sensor.py`](../../../custom_components/kraut_control/sensor.py) übersetzt `status_reason` per `t_or(lang, f"logbook.reasons.{reason_key}", reason_key)`. Die Keys aus `_resolve_headline_status()` in [`engine/controller.py`](../../../custom_components/kraut_control/engine/controller.py) (u. a. `vpd_and_climate_in_target_band`, `mold_ceiling_guard`, `active_cooling_engaged`, `active_heating_engaged`, `pre_lights_off_moisture_purge`, `lung_room_window_open`, `manual_actuator_hold_active`, `appliance_tank_likely_empty`) fehlen aber in `locale/{de,en}.json` → Fallback gibt den rohen Python-Key aus. Dasselbe gilt für rohe `fault_reasons` auf der Ausfall-Kachel.
 - **Rohe Entity-IDs bei Manual Override:**
-  [`sensor.py`](../../../custom_components/kraut_control/sensor.py) schreibt rohe `actuator_id`s (`light.andi_growbox_growlight`) in `manual_override_actuators`, und [`dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py) zeigt genau dieses Attribut direkt als `state_content` an.
+  [`sensor.py`](../../../custom_components/kraut_control/sensor.py) schreibt rohe `actuator_id`s (`light.andi_growbox_growlight`) in `manual_override_actuators`, und [`dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard/__init__.py) zeigt genau dieses Attribut direkt als `state_content` an.
 - **Fix:**
   - Alle `reason_key`s und `fault_reasons` vollständig in `locale/{de,en}.json` pflegen **+ Pytest-Guard**, der künftig jeden unübersetzten Key fehlschlagen lässt.
   - Ein eigenes menschenlesbares Attribut (z. B. `manual_override_names` mit `friendly_name`s wie `Steckdose Growlight`) für die Dashboard-Kachel verwenden, während `manual_override_actuators` die stabilen Entity-IDs für Automationen behält.
@@ -275,7 +275,7 @@ Alle drei Beobachtungen treffen **echte Bugs** im Zusammenspiel aus `engine/cont
 
 ### 3. Warum das Icon trotz identischem Status einmal grün und einmal rot ist
 
-- **Doppelter Design-Bug in [`_entry_status_color_and_content()`](../../../custom_components/kraut_control/frontend/dashboard.py) (Zeilen 737–771):**
+- **Doppelter Design-Bug in [`_entry_status_color_and_content()`](../../../custom_components/kraut_control/frontend/dashboard/__init__.py) (Zeilen 737–771):**
   1. Die Funktion übersteuert `color = "green"` auf `"red"`, sobald parallel `device_fault_reasons`, `condensation_risk` oder `rF > max_rh` aktiv ist — obwohl der Status selbst weiter `Optimal` lautet (*rotes Häkchen + „Optimal“*).
   2. Noch gravierender: `card["color"]` und `card["state_content"]` werden in Python **einmalig beim Laden der Dashboard-View** statisch eingefroren. Wird die Seite in einem Moment geladen, in dem kurz ein Fehler aktiv war, bleibt die Kachel rot, selbst wenn der Status längst wieder normal ist — bis zum nächsten kompletten Browser-Reload. (Dasselbe Einfrieren passiert bei `state_content` nach Ende eines `manual_override`.)
 - **Fix (100 % echtzeitfähig ohne Custom-JS):**
@@ -547,7 +547,7 @@ Kein Rich-Text-CMS, keine GB-schwere Medienverwaltung für manuelle Smartphone-R
 
 **Nein — das ist unnötige Dopplung und sogar thematisch an der falschen Stelle.**
 
-### Aktueller Stand in [`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py)
+### Aktueller Stand in [`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard/__init__.py)
 
 1. **`dew_point` (Taupunkt):** Erscheint als Heading-Badge in **Blätterdach & Blatt-VPD** (Zeile 1321) **und** noch einmal als eigenes Tile in **Durchgang & Energie** (Zeile 1748).
 2. **`daily_light_integral` (DLI):** Erscheint als Heading-Badge in **Licht & Luftstrom** (Zeile 1502) **und** noch einmal als eigenes Tile in **Durchgang & Energie** (Zeile 1747).
@@ -586,7 +586,7 @@ Kein Rich-Text-CMS, keine GB-schwere Medienverwaltung für manuelle Smartphone-R
 ### Warum Weglassen genau richtig ist
 
 - Seit `v0.10.0` existiert oben in der Tab-Leiste ohnehin der eigene **Lung-Room-Tab** mit vollständigem Raumklima, Verlauf, Fensterkontakten, Hardware, Limits und Aktivitätslog.
-- [`_build_lung_room_summary_section()`](../../../custom_components/kraut_control/frontend/dashboard.py) (Zeilen 1507–1562) belegt auf dem Growbox-Tab eine eigene Grid-Sektion nur für `Raum-Status` + `Δ Feuchte (g/m³)` — letzteres ist ein reiner Experten-Diagnosewert, der im Zelt-Cockpit kaum Mehrwert bietet und im 3-Spalten-Layout oft Platz/Balance kostet.
+- [`_build_lung_room_summary_section()`](../../../custom_components/kraut_control/frontend/dashboard/__init__.py) (Zeilen 1507–1562) belegt auf dem Growbox-Tab eine eigene Grid-Sektion nur für `Raum-Status` + `Δ Feuchte (g/m³)` — letzteres ist ein reiner Experten-Diagnosewert, der im Zelt-Cockpit kaum Mehrwert bietet und im 3-Spalten-Layout oft Platz/Balance kostet.
 
 ### Einzige Sicherheits-Ausnahme beim Entfernen
 
@@ -834,7 +834,7 @@ Das Frontend liegt aktuell bei **`4.288 Zeilen`** Vanilla-JS über 9 Dateien (`k
 
 **Ja — das ist zu 100 % exakt derselbe Bug aus Frage #1!**
 
-- In [`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py) (Zeile 1006) werden die Fenster-/Türkontakte über genau dasselbe [`_external_entity_tile()`](../../../custom_components/kraut_control/frontend/dashboard.py) (Zeilen 911–924) erzeugt wie die Zelt-Aktoren (`Abluft Einschaltstufe`) und die Raum-Hardware (`Meltem` usw.).
+- In [`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard/__init__.py) (Zeile 1006) werden die Fenster-/Türkontakte über genau dasselbe [`_external_entity_tile()`](../../../custom_components/kraut_control/frontend/dashboard/__init__.py) (Zeilen 911–924) erzeugt wie die Zelt-Aktoren (`Abluft Einschaltstufe`) und die Raum-Hardware (`Meltem` usw.).
 - Weil `_external_entity_tile()` dort `_short_entity_name()` aufruft, wird bei allen drei Kontaktsensoren der Gerätename (z. B. *Balkontür*, *Fenster links*, *Fenster rechts*) abgeschnitten, sodass dreimal identisch **„Kontakt“** übrig bleibt.
 - **Ein einziger Fix löst beides (und alle weiteren externen Geräte) gleichzeitig:** In `_external_entity_tile()` das `card["name"]`-Override entfernen → Home Assistant zeigt automatisch für jede externe Entity ihren vollständigen `friendly_name` (`<Gerät> <Entity>`), während KrautControls eigene Entities (`_tile_if_present`) weiter kurz bleiben.
 - *(Schönes Detail im Screenshot nebenbei: Bei 3 Kontakten entsteht unten auch wieder eine einzelne 6-Spalten-Kachel — passt direkt zum Grid-Alignment aus Frage #5 — und oben rechts ist das doppelte `↔ 1,39 g/m³`-Badge aus Frage #15 zu sehen.)*
@@ -851,7 +851,7 @@ Das Frontend liegt aktuell bei **`4.288 Zeilen`** Vanilla-JS über 9 Dateien (`k
 
 **Ja, trivialer 2-Zeilen-Fix (`S`)!**
 
-- Beide `logbook`-Karten in [`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py) (Lung-Room-Tab Zeile 1121 und Growbox-Tab Zeile 1949) sind aktuell hart auf **`"grid_options": {"columns": "full", "rows": 4}`** (~`220 px`) begrenzt — dadurch passen nach Abzug des Datums-Headers nur ~`2–3` Einträge hinein.
+- Beide `logbook`-Karten in [`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard/__init__.py) (Lung-Room-Tab Zeile 1121 und Growbox-Tab Zeile 1949) sind aktuell hart auf **`"grid_options": {"columns": "full", "rows": 4}`** (~`220 px`) begrenzt — dadurch passen nach Abzug des Datums-Headers nur ~`2–3` Einträge hinein.
 - **Empfehlung:** Auf **`"rows": 7`** oder **`"rows": 8`** (~`400–450 px`) erhöhen. Das zeigt direkt `6–8` Einträge auf einen Blick, harmoniert im 3-Spalten-Layout gut mit der Höhe der Nachbarsektionen und bleibt bei vielen Events sauber scrollbar (besser als `"rows": "auto"`, das bei Logbook-Karten leicht zu niedrig oder endlos lang wird).
 
 ---
@@ -983,7 +983,7 @@ Das Frontend liegt aktuell bei **`4.288 Zeilen`** Vanilla-JS über 9 Dateien (`k
 
 ### Warum das aktuell überladen wirkt
 
-In [`_build_lighting_and_airflow_section()`](../../../custom_components/kraut_control/frontend/dashboard.py) (Zeilen 1419–1505) stecken derzeit vier verschiedene Themen in einer einzigen Sektion: externe Aktoren (Lampe, Abluft, Umluft, Befeuchter, Entfeuchter, Heizung, Kühlung), Licht-Modus/Max-Licht, Abluft-/Umluft-Limits und Pflege-/Nachtruhe-Schalter — was zudem das Grid-Alignment (Frage #5) durcheinandergebracht hat.
+In [`_build_lighting_and_airflow_section()`](../../../custom_components/kraut_control/frontend/dashboard/__init__.py) (Zeilen 1419–1505) stecken derzeit vier verschiedene Themen in einer einzigen Sektion: externe Aktoren (Lampe, Abluft, Umluft, Befeuchter, Entfeuchter, Heizung, Kühlung), Licht-Modus/Max-Licht, Abluft-/Umluft-Limits und Pflege-/Nachtruhe-Schalter — was zudem das Grid-Alignment (Frage #5) durcheinandergebracht hat.
 
 ### Saubere Aufteilung in zwei eigenständige Sektionen
 
@@ -1082,7 +1082,7 @@ In [`_build_lighting_and_airflow_section()`](../../../custom_components/kraut_co
 
 ### Warum der Hybrid-Ansatz für KrautControl deutlich besser passt
 
-1. **Keine der aktuellen Dashboard-Schwächen liegt an Lovelace selbst:** Alle Schmerzpunkte aus dieser Runde (fehlende Gerätenamen #1/#25, Min/Max-Alignment #5, eingefrorene Status-Farbe #7, doppelte Metriken #15, Logbook-Höhe #26, Light/Airflow-Split #31) lassen sich direkt und dauerhaft in [`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py) lösen.
+1. **Keine der aktuellen Dashboard-Schwächen liegt an Lovelace selbst:** Alle Schmerzpunkte aus dieser Runde (fehlende Gerätenamen #1/#25, Min/Max-Alignment #5, eingefrorene Status-Farbe #7, doppelte Metriken #15, Logbook-Höhe #26, Light/Airflow-Split #31) lassen sich direkt und dauerhaft in [`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard/__init__.py) lösen.
 2. **Kein Nachbau von HA-Core-Komponenten:** Mit Lovelace bekommst du native Themes, `more-info`-Dialoge, Sparklines, `climate`-Controls, Logbook, `picture-entity`, `custom:webrtc-camera`, Companion-App-Verhalten und `export_dashboard_yaml` kostenlos — in einem eigenen HTML-Panel müsste man all das selbst bauen und bei HA-Updates nachpflegen.
 3. **Volle Modularität für eigene Dashboards (Frage #6):** Ein monolithisches `panel_custom` lässt sich nicht als Einzelbaustein in ein bestehendes HA-Dashboard einbetten. Der Hybrid-Ansatz erlaubt dagegen sowohl das fertige KrautControl-Dashboard *als auch* einzelne Sektionen und Custom Cards in eigenen Dashboards.
 4. **95 % der gestalterischen Freiheit genau dort, wo sie zählt:** Für die wirklich spezialisierten Ansichten reichen 4–5 fokussierte Custom Cards (perspektivisch in **TypeScript + Lit**, vgl. Frage #24):

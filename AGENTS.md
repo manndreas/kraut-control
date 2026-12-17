@@ -97,7 +97,7 @@ When you change… update all of these together:
 | Change | Also update |
 | --- | --- |
 | Any UI string / error message | `strings.json` and `translations/{en,de}.json` (`en.json` must equal `strings.json`; `test_strings.py`); for runtime Logbook / Dashboard / Advisor / Guide strings, update `locale/{en,de}.json` and `locale/field_guide/{en,de}.json` (`test_i18n.py`) |
-| New or changed entity | Capability gating, `strings.json` + translations, `icons.json`, `docs/CONTROLS.md`, dashboard (`frontend/dashboard.py`) if user-visible |
+| New or changed entity | Capability gating, `strings.json` + translations, `icons.json`, `docs/CONTROLS.md`, dashboard (`frontend/dashboard/`) if user-visible |
 | New or changed service action | `services.yaml`, `services.py`, strings + translations, `icons.json`, `docs/CONTROLS.md` |
 | Trigger or condition | `trigger.py` / `condition.py`, `triggers.yaml` / `conditions.yaml`, strings + translations, `docs/AUTOMATION_EXAMPLES.md`, blueprint if safety-relevant |
 | Phase or substrate profile (`engine/profiles.py`) | Field Guide tables in `docs/guide/{en,de}/`, `FALLBACK_PHASES` / `FALLBACK_SUBSTRATES` in `frontend/src/field_guide/fallbacks.ts` (`test_field_guide.py` checks sync) + `npm run build`, `docs/PHASES_AND_VPD.md`, `docs/IRRIGATION.md` |

@@ -20,7 +20,7 @@ Dokumentation der schrittweisen Q&A-Runde zur Home-Assistant-Integration `kraut_
    Wer im Field Guide nachschlägt (z. B. bei Blatt-Symptomen oder beim Prüfen der Zielwerte), will wissen, ob das eigene Zelt überhaupt nach Standard läuft. Wenn vor Wochen ein Temperatur-Offset (`+2 °C`), ein VPD-Offset, ein eigenes Phasen-Rezept (`phase_recipe`), eine andere Autoflower-Photoperiode (`20/4`) oder eigene Bewässerungspulse eingestellt wurden, macht ein direkter Vergleich *Empfehlung vs. aktiv konfiguriert* solche Abweichungen sofort sichtbar.
 2. **Schließt eine reale Lücke im aktuellen Stand:**
    - **Growbox-Cockpit ([`build_phase_tip_markdown`](../../../custom_components/kraut_control/frontend/field_guide.py)):** Zeigt in der Kopfzeile bereits die effektiven Zielwerte (`effective_targets`), kennzeichnet aber nicht, dass/wo sie vom Standardprofil abweichen — während die Bullet-Tipps darunter noch feste Standardzahlen nennen.
-   - **Field-Guide-Tab ([`build_field_guide_view`](../../../custom_components/kraut_control/frontend/field_guide.py) & [`kraut-control-field-guide-card.js`](../../../frontend/src/cards/field-guide-card.ts)):** Zeigt trotz `Aktiv · <Zelt>`-Badge derzeit nur die eingebauten `PHASE_PROFILES` / `SUBSTRATE_PROFILES` (ohne Offsets, Custom Recipes oder abweichende Bewässerungspulse). Zudem werden `autoflower_hours_on`, `carbon_filter_installed` und `propagation_dome_used` aktuell in [`dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py) nur vom ersten konfigurierten Zelt (`first_entry`) übernommen.
+   - **Field-Guide-Tab ([`build_field_guide_view`](../../../custom_components/kraut_control/frontend/field_guide.py) & [`kraut-control-field-guide-card.js`](../../../frontend/src/cards/field-guide-card.ts)):** Zeigt trotz `Aktiv · <Zelt>`-Badge derzeit nur die eingebauten `PHASE_PROFILES` / `SUBSTRATE_PROFILES` (ohne Offsets, Custom Recipes oder abweichende Bewässerungspulse). Zudem werden `autoflower_hours_on`, `carbon_filter_installed` und `propagation_dome_used` aktuell in [`dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard/__init__.py) nur vom ersten konfigurierten Zelt (`first_entry`) übernommen.
 3. **Kein Rauschen bei Standard-Setups (Progressive Disclosure):**
    Da die Zusatzanzeige nur erscheint, wenn ein Wert wirklich abweicht, bleibt die Ansicht für Standard-Nutzer komplett unverändert und aufgeräumt.
 
@@ -41,7 +41,7 @@ Dokumentation der schrittweisen Q&A-Runde zur Home-Assistant-Integration `kraut_
 ### Empfohlene Umsetzung (Kurzskizze)
 
 - **Cockpit-Tipp ([`build_phase_tip_markdown`](../../../custom_components/kraut_control/frontend/field_guide.py)):** Effektive Ziele mit dem Basis-`PhaseProfile` vergleichen; bei Abweichung kompakt anzeigen (z. B. aktive Werte + Hinweis auf den Standardwert / das aktive Custom Recipe).
-- **Field-Guide-Tab ([`dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py) + [`kraut-control-field-guide-card.js`](../../../frontend/src/cards/field-guide-card.ts)):** `active_entries` für alle Zelte (auch bei 1 Zelt) um tatsächlich abweichende Zielwerte inkl. Ursache anreichern und im *Targets*-Tab nur dann eine kompakte Gegenüberstellung anzeigen, wenn mindestens eine Abweichung vorliegt.
+- **Field-Guide-Tab ([`dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard/__init__.py) + [`kraut-control-field-guide-card.js`](../../../frontend/src/cards/field-guide-card.ts)):** `active_entries` für alle Zelte (auch bei 1 Zelt) um tatsächlich abweichende Zielwerte inkl. Ursache anreichern und im *Targets*-Tab nur dann eine kompakte Gegenüberstellung anzeigen, wenn mindestens eine Abweichung vorliegt.
 
 ---
 
@@ -135,7 +135,7 @@ Aktuell taucht „60/60“ an vielen Stellen direkt in der Home-Assistant-UI auf
 Im aktuellen Stand gibt es drei konkrete Engstellen für WebRTC-Setups:
 
 1. **Nur `camera.*` / `image.*`-Entities auswählbar ([`flow_helpers.py`](../../../custom_components/kraut_control/flow_helpers.py)):** Wer `AlexxIT/WebRTC` (`custom:webrtc-camera`) direkt mit einer `rtsp://`-URL oder einem `go2rtc`-Streamnamen ohne HA-Kamera-Entity nutzt, kann gar nichts auswählen.
-2. **Hart verdrahtetes `picture-entity` mit `camera_view: "auto"` ([`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py)):**
+2. **Hart verdrahtetes `picture-entity` mit `camera_view: "auto"` ([`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard/__init__.py)):**
    - `camera_view: "auto"` zeigt in Home Assistant standardmäßig nur periodische Standbilder — das eingebaute HA-Core-WebRTC startet erst bei `camera_view: "live"`.
    - Wer zwingend `custom:webrtc-camera` braucht (z. B. wegen H.265/HEVC, MSE-Fallback, speziellem `go2rtc`-Routing oder direkter Stream-URL), kann diese Karte aktuell nicht über die Dashboard-Strategy nutzen.
 3. **Snapshots verlangen `camera.async_get_image()` ([`snapshots.py`](../../../custom_components/kraut_control/snapshots.py)):** Stream-only-Kameras ohne konfigurierte Still-Image-URL liefern dort keinen JPEG-Frame, sodass tägliche Snapshots und Timelapse-GIFs scheitern.
@@ -150,7 +150,7 @@ Falls `go2rtc` (als Add-on, in HA Core oder via `AlexxIT/WebRTC`) im Einsatz ist
 ### Saubere Lösungen in KrautControl (empfohlene Erweiterungen)
 
 1. **`camera_view` konfigurierbar machen (`auto` vs. `live`):**
-   Kleinster Eingriff in [`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py) & OptionsFlow: In der Zelt-Detailansicht optional `camera_view: "live"` erlauben (in der Multi-Tent-Übersicht ggf. weiter `auto` zum Bandbreitensparen). Damit funktioniert Home Assistants natives Core-WebRTC direkt out of the box.
+   Kleinster Eingriff in [`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard/__init__.py) & OptionsFlow: In der Zelt-Detailansicht optional `camera_view: "live"` erlauben (in der Multi-Tent-Übersicht ggf. weiter `auto` zum Bandbreitensparen). Damit funktioniert Home Assistants natives Core-WebRTC direkt out of the box.
 2. **Optionalen Karten-Typ `custom:webrtc-camera` unterstützen:**
    In den Kamera-Optionen optional auswählbar machen:
    - *Standard (`picture-entity`)* wie bisher, **oder**
@@ -513,7 +513,7 @@ Trotz des Namens „Stabilität“ misst `_update_counters` in [`engine/controll
 - **Feuchte-/VPD-Abzug:** `120` Punkte pro `kPa` Blatt-VPD außerhalb des Phasen-Zielbands (im *Curing* ohne VPD stattdessen `4` Punkte pro `% rF`).
 - **Kombination & Glättung:** `max(temp, vpd) + 0.35 * min(temp, vpd)` ergibt den `instant_score` (`100 %`, sobald beide im Optimalband liegen). Per exponentiellem gleitenden Durchschnitt (`0.9 * alt + 0.1 * neu`, Halbwertszeit ca. 3–4 Min. bei 30 s-Ticks) wird daraus `stability_score_ema`.
 - **Langzeit-Durchschnitt inklusive:** Parallel wird `run_stability_sum_hours / run_stability_hours` (zeitgewichtet ohne Tending-Pausen) für Run-Berichte und `last_run_stability_score` mitgeführt.
-- **Bereits prominent integriert:** Als Entity (`sensor.<name>_stability_score` in [`sensor.py`](../../../custom_components/kraut_control/sensor.py)), als Badge direkt im Canopy-Header und als Telemetrie-Tile in [`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py).
+- **Bereits prominent integriert:** Als Entity (`sensor.<name>_stability_score` in [`sensor.py`](../../../custom_components/kraut_control/sensor.py)), als Badge direkt im Canopy-Header und als Telemetrie-Tile in [`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard/__init__.py).
 
 ### 2. Warum keine zweite Score-Entity sinnvoll ist
 
@@ -544,13 +544,13 @@ Trotz des Namens „Stabilität“ misst `_update_counters` in [`engine/controll
 ### 1. Was heute schon da ist — und wo die aktuellen Grenzen liegen
 
 - **Targets-Tab:** Zeigt bereits eine Abweichungs-Box (`deviations-box`) für konfigurierte Zielwerte (Offsets, Custom Recipes, Autoflower-Stunden, Pulsdauer, Curing-Burp), aber **keine Live-Messwerte**.
-- **Calculators-Tab:** Hat den Button *„Live-Zeltwerte laden“* — allerdings aktuell nur als **eingefrorenen Snapshot** aus [`dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py) (`_entry_live_telemetry`) beim Laden der View und **nur für das erste Zelt (`first_entry`)**.
+- **Calculators-Tab:** Hat den Button *„Live-Zeltwerte laden“* — allerdings aktuell nur als **eingefrorenen Snapshot** aus [`dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard/__init__.py) (`_entry_live_telemetry`) beim Laden der View und **nur für das erste Zelt (`first_entry`)**.
 - **Diagnostics-Tab:** Rein statisch — kennt die aktuellen Zeltwerte nicht.
 - **Cockpit-Phasen-Tipp ([`build_phase_tip_markdown`](../../../custom_components/kraut_control/frontend/field_guide.py)):** Zeigt effektive Zielwerte und Abweichungen (dort fehlen aber aktuell noch `day_leaf_offset_c`, `irrigation_pulses` und `curing_burp_thresholds`, die im Targets-Tab schon angezeigt werden).
 
 ### 2. Der wichtigste Architektur-Hebel: Entity-IDs + Zelt-Umschalter statt statischer Snapshots
 
-Statt in Python Momentaufnahmen (`live_telemetry`) einzufrieren, übergibt [`dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py) pro Growbox die **Entity-IDs** der relevanten Sensoren (Canopy-Temp, rF, Blatt-VPD, Taupunktabstand, DLI, Phase, Stabilität sowie optional PPFD, Substrat-VWC, EC, pH, Wassertemp., Trocknungs-Gleichgewicht und Curing-Glas-rF) an die JS-Card.
+Statt in Python Momentaufnahmen (`live_telemetry`) einzufrieren, übergibt [`dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard/__init__.py) pro Growbox die **Entity-IDs** der relevanten Sensoren (Canopy-Temp, rF, Blatt-VPD, Taupunktabstand, DLI, Phase, Stabilität sowie optional PPFD, Substrat-VWC, EC, pH, Wassertemp., Trocknungs-Gleichgewicht und Curing-Glas-rF) an die JS-Card.
 
 - Die Card liest die Werte live aus `this._hass.states` (immer aktuell ohne Browser-Reload).
 - Bei `>= 2` Zelten erlaubt ein kleiner **Zelt-Umschalter** im Card-Header, jedes beliebige Zelt als Live-Kontext auszuwählen (nicht mehr nur `first_entry`).
@@ -622,7 +622,7 @@ Statt in Python Momentaufnahmen (`live_telemetry`) einzufrieren, übergibt [`das
 
 ### 1. Aktueller Stand: Noch nicht — aber die Architektur ist bereits perfekt darauf vorbereitet
 
-- **Heute gibt es noch kein Activity Log:** Weder eine `logbook.py`-Plattform, noch eigene `hass.bus`-Events, noch eine Protokoll-Card im Dashboard ([`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py)).
+- **Heute gibt es noch kein Activity Log:** Weder eine `logbook.py`-Plattform, noch eigene `hass.bus`-Events, noch eine Protokoll-Card im Dashboard ([`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard/__init__.py)).
 - Sichtbar sind bisher nur grobe Zustandswechsel von `sensor.<name>_status` (z. B. `optimal → dehumidifying`) sowie die Standard-HA-Logbucheinträge auf einzelnen Zielgeräten (z. B. *„Rollo geschlossen“*), aber **ohne** die eigentliche KrautControl-Begründung (*warum* geschaltet wurde).
 - **Alle Daten sind im Code aber schon vorhanden:**
   - Jeder `ActuatorCommand` ([`engine/models.py`](../../../custom_components/kraut_control/engine/models.py)) liefert bereits `role`, `actuator_id`, `turn_on`, `level_pct`, `priority` (`P0–P4`) und einen sprechenden, deterministischen `reason_key` (z. B. `solar_heat_gain_shading`, `mold_guard_purge`, `pre_dark_purge`, `arbiter_throttle_for_humidification`, `vpd_humidifying`, `passive_exhaust_modulation`, `emergency_thermal_purge`).
@@ -734,7 +734,7 @@ In [`docs/guide/en/README.md`](../../guide/en/README.md) und [`docs/guide/de/REA
 
 ### 1. Was heute im Dashboard und in der Engine noch suboptimal ist
 
-- **Wiederholung bei Multi-Tent:** In [`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py) rendert heute **jeder** Growbox-Tab eine komplette *Lung Room*-Section mit Status, Schimmel-Alarm und 6 Raum-Sensoren. Teilen sich 2–3 Zelte denselben Lung Room, wiederholt sich derselbe Raum-Block in jedem einzelnen Zelt-Tab.
+- **Wiederholung bei Multi-Tent:** In [`frontend/dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard/__init__.py) rendert heute **jeder** Growbox-Tab eine komplette *Lung Room*-Section mit Status, Schimmel-Alarm und 6 Raum-Sensoren. Teilen sich 2–3 Zelte denselben Lung Room, wiederholt sich derselbe Raum-Block in jedem einzelnen Zelt-Tab.
 - **Raum-Aktoren und Raum-Einstellungen fehlen im Dashboard:** Die eigentlichen Raumgeräte (KWL / Raumlüftung, Raum-Entfeuchter, Raum-Befeuchter, Raum-Klima, Sonnenschutz-Rollos) sowie die Raum-Grenzwerte (`max_room_rh_pct`, `min_room_temp_c`, `max_room_temp_c`) tauchen heute gar nicht als bedienbare Tiles/Regler im Dashboard auf, sondern sind tief im Subentry-Konfigurationsdialog versteckt.
 - **KWL Min./Max.-Lüftergeschwindigkeit existiert heute noch gar nicht:** In [`number.py`](../../../custom_components/kraut_control/number.py) gibt es Min./Max.-Regler bisher nur für Zelt-Abluft und Zelt-Umluft. In `_build_lung_room_demand` ([`engine/controller.py`](../../../custom_components/kraut_control/engine/controller.py)) sind die KWL-Stufen aktuell fest verdrahtet (`0 %` beim Drosseln, `75 %` beim Kühlen/Entfeuchten, `100 %` bei `room_mold_breach`). Gerade für Wohnraum-KWLs (z. B. Meltem) sind ein **Mindest-Durchsatz** (hygienische Grundlüftung statt komplett `0 %`) und ein **Komfort-Maximum** (Geräuschgrenze tagsüber/nachts) im Alltag extrem wertvoll.
 
@@ -949,7 +949,7 @@ Zusätzlich zu den ~8–10 fehlenden Klassikern bringt eine knappe 1-Zeilen-Rubr
 ### 1. Warum *lokale* JSON-Assets besser sind als Inline-Text oder Remote-CDNs
 
 - **Warum nicht alles direkt in JS/Python einbetten?**
-  Aktuell sind `en` und `de` hart in [`dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard.py), [`field_guide.py`](../../../custom_components/kraut_control/frontend/field_guide.py) und [`kraut-control-field-guide-card.js`](../../../frontend/src/cards/field-guide-card.ts) kodiert. Bei 10 Sprachen (`ar, de, en, es, fr, it, pl, pt, tr, uk`) würde die JS-Card von ~`75 KB` auf `300+ KB` anschwellen — und jeder Browser würde 9 ungenutzte Sprachen mitladen.
+  Aktuell sind `en` und `de` hart in [`dashboard.py`](../../../custom_components/kraut_control/frontend/dashboard/__init__.py), [`field_guide.py`](../../../custom_components/kraut_control/frontend/field_guide.py) und [`kraut-control-field-guide-card.js`](../../../frontend/src/cards/field-guide-card.ts) kodiert. Bei 10 Sprachen (`ar, de, en, es, fr, it, pl, pt, tr, uk`) würde die JS-Card von ~`75 KB` auf `300+ KB` anschwellen — und jeder Browser würde 9 ungenutzte Sprachen mitladen.
 - **Warum keine Remote-Assets (z. B. von GitHub Raw / CDN nachladen)?**
   Das würde das Kernversprechen **„100 % lokal & offline“** brechen und in abgeschotteten Smart-Home-VLANs oder bei GitHub-Störungen fehlschlagen.
 - **Warum nicht in Home Assistants `strings.json` / `translations/*.json` stopfen?**
