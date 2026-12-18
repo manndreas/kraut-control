@@ -151,14 +151,17 @@ export const JOURNAL_CARD_STYLES = css`
 
   .jr-meta-inline ha-icon {
     --mdc-icon-size: 14px;
+    opacity: 0.78;
   }
 
   .jr-genetics-inline ha-icon {
     color: #10b981;
+    opacity: 1;
   }
 
   .jr-genetics-inline.is-auto ha-icon {
     color: #8b5cf6;
+    opacity: 1;
   }
 
   .jr-run-facts {
@@ -1345,7 +1348,7 @@ export const JOURNAL_CARD_STYLES = css`
       display: grid;
       grid-template-columns: 36px minmax(0, 1fr) auto;
       column-gap: 10px;
-      row-gap: 4px;
+      row-gap: 2px;
       align-items: start;
     }
     .jr-item:not(.is-phase):not(.is-editing) .jr-item-icon {
@@ -1356,6 +1359,9 @@ export const JOURNAL_CARD_STYLES = css`
       grid-column: 2;
       grid-row: 1;
     }
+    .jr-item:not(.is-phase):not(.is-editing):not(:has(.jr-inline-photo)) .jr-item-body {
+      grid-column: 2 / -1;
+    }
     .jr-item:not(.is-phase):not(.is-editing) .jr-inline-photo {
       grid-column: 3;
       grid-row: 1;
@@ -1363,17 +1369,13 @@ export const JOURNAL_CARD_STYLES = css`
       height: 54px;
       align-self: center;
     }
-    .jr-item:not(.is-phase):not(.is-editing):has(.jr-inline-photo) .jr-item-actions {
-      grid-column: 3;
+    .jr-item:not(.is-phase):not(.is-editing) .jr-item-actions {
+      grid-column: 2 / -1;
       grid-row: 2;
       flex-direction: row;
       justify-content: flex-end;
       width: auto;
       gap: 4px;
-    }
-    .jr-item:not(.is-phase):not(.is-editing):not(:has(.jr-inline-photo)) .jr-item-actions {
-      grid-column: 3;
-      grid-row: 1;
     }
   }
 

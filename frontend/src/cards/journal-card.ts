@@ -1591,19 +1591,33 @@ export class KrautControlJournalCard extends LitElement {
     if (run.cultivar) {
       identityItems.push(
         html`<span class="jr-meta-inline">
-          <strong>${run.cultivar}</strong>${run.breeder ? html` (${run.breeder})` : nothing}
+          <ha-icon icon="mdi:seed-outline" aria-hidden="true"></ha-icon>
+          <span><strong>${run.cultivar}</strong>${run.breeder ? html` (${run.breeder})` : nothing}</span>
         </span>`,
       );
     } else if (run.breeder) {
-      identityItems.push(html`<span class="jr-meta-inline">${run.breeder}</span>`);
+      identityItems.push(
+        html`<span class="jr-meta-inline">
+          <ha-icon icon="mdi:seed-outline" aria-hidden="true"></ha-icon>
+          <span>${run.breeder}</span>
+        </span>`,
+      );
     }
     if (typeof run.plant_count === "number" && run.plant_count > 0) {
       identityItems.push(
-        html`<span class="jr-meta-inline jr-tabular">${run.plant_count} ${L.plants_unit}</span>`,
+        html`<span class="jr-meta-inline jr-tabular">
+          <ha-icon icon="mdi:sprout-outline" aria-hidden="true"></ha-icon>
+          <span>${run.plant_count} ${L.plants_unit}</span>
+        </span>`,
       );
     }
     if (run.substrate_note) {
-      identityItems.push(html`<span class="jr-meta-inline">${run.substrate_note}</span>`);
+      identityItems.push(
+        html`<span class="jr-meta-inline">
+          <ha-icon icon="mdi:pot-outline" aria-hidden="true"></ha-icon>
+          <span>${run.substrate_note}</span>
+        </span>`,
+      );
     }
 
     const dayFactLabel =

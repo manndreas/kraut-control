@@ -33,8 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now** (with dark-period guard tooltip), **Edit run**, and a dedicated
   contextual **Export** drawer (`This run` / `All runs` scope + Markdown, JSON,
   and ZIP); replaced the bordered KPI pill wall with a calm two-line flat run
-  summary strip (grouping cultivar + breeder and run days + flower days) fused
-  with a sleek `10px` pill-segmented WCAG-compliant phase progress bar and flat
+  summary strip (with semantic `mdi:seed-outline`, `mdi:sprout-outline`, and
+  `mdi:pot-outline` icons grouping cultivar + breeder, plant count, substrate,
+  and run days + flower days) fused with a sleek `10px` pill-segmented WCAG-compliant phase progress bar and flat
   clickable phase legend; moved the collapsible monthly calendar (anchored to
   the latest active month with a dot legend) alongside the search/category
   filter and sort controls next to unified segmented tabs
