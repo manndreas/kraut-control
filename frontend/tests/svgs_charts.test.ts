@@ -97,7 +97,21 @@ test("SVG chart helpers render valid accessible charts for all 4 visualizations"
     });
     assert.ok(svg.includes("<svg ") && svg.includes("</svg>"), `metric ${metric}`);
     assert.ok(svg.includes('role="img"'));
+    assert.ok(svg.includes("targets-chart-scroll"));
+    assert.ok(svg.includes("Frühe Blüte"), `compound phase label preserved for ${metric}`);
+    assert.ok(svg.includes('data-selected-phase-col="true"'));
   }
+
+  const enPhaseSvg = renderPhaseProfileChartSvg({
+    phases: FALLBACK_PHASES,
+    metric: "vpd",
+    lang: "en",
+    sep: ".",
+    activePhase: "early_flower",
+    live: makeLive({ vpd: 1.3 }),
+    t: enLocale.ui,
+  });
+  assert.ok(enPhaseSvg.includes("Early Flower"));
 
   const vpdMap = renderVpdHeatmapSvg({
     airTemp: 25,
@@ -179,7 +193,8 @@ test("SVG chart helpers render valid accessible charts for all 4 visualizations"
     t: deLocale.ui,
   });
   assert.ok(vwcChart.includes("<svg ") && vwcChart.includes("54,5% VWC"));
-  assert.ok(vwcChart.includes("Zone 1") && vwcChart.includes("Zone 2"));
+  assert.ok(vwcChart.includes("Zone 1 (54,5%)") && vwcChart.includes("Zone 2 (49,0%)"));
+  assert.ok(vwcChart.includes("vwc-live-dot"));
   assert.ok(vwcChart.includes("#9c27b0"));
 });
 

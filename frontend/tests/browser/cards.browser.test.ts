@@ -1059,6 +1059,45 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
     wrapper.style.width = "360px";
     await nextFrame(card);
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    // Targets tab: zero-clipping desktop tables (820px), responsive 2-col stacked rows (360px),
+    // HTML+SVG VWC corridors without scroll, clickable more-info chips, and collapsible 60/60 checklist
+    wrapper.style.width = "820px";
+    card.shadowRoot?.getElementById("tab-targets")?.click();
+    await nextFrame(card);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+    for (const tw of card.shadowRoot?.querySelectorAll<HTMLElement>(".targets-table-wrap") || []) {
+      expect(tw.scrollWidth).toBeLessThanOrEqual(tw.clientWidth + 1);
+    }
+    const targetsChecklist = card.shadowRoot?.querySelector<HTMLDetailsElement>(
+      "details.targets-checklist",
+    );
+    expect(targetsChecklist).not.toBeNull();
+    expect(targetsChecklist!.open).toBe(false);
+    let targetsMoreInfo = "";
+    card.addEventListener("hass-more-info", (ev) => {
+      targetsMoreInfo = (ev as CustomEvent<{ entityId: string }>).detail.entityId;
+    });
+    card.shadowRoot?.querySelector<HTMLButtonElement>("tr.row-active button.live-inline")?.click();
+    expect(targetsMoreInfo.length).toBeGreaterThan(0);
+
+    // 360px mobile: stacked 2-col rows with hidden thead, zero table scroll, zero card overflow
+    wrapper.style.width = "360px";
+    await nextFrame(card);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+    const phaseThead = card.shadowRoot?.querySelector<HTMLElement>(".targets-phase-table thead");
+    expect(getComputedStyle(phaseThead!).display).toBe("none");
+    const activeRow = card.shadowRoot?.querySelector<HTMLElement>(
+      ".targets-phase-table tbody tr.row-active",
+    );
+    expect(getComputedStyle(activeRow!).display).toBe("grid");
+    expect(getComputedStyle(activeRow!).gridTemplateColumns.split(" ").length).toBe(2);
+    for (const tw of card.shadowRoot?.querySelectorAll<HTMLElement>(".targets-table-wrap") || []) {
+      expect(tw.scrollWidth).toBeLessThanOrEqual(tw.clientWidth + 1);
+    }
+    const vwcBox = card.shadowRoot?.querySelector<HTMLElement>(".vwc-chart-box");
+    expect(vwcBox).not.toBeNull();
+    expect(vwcBox!.scrollWidth).toBeLessThanOrEqual(vwcBox!.clientWidth + 1);
   } finally {
     wrapper.remove();
     globalThis.fetch = origFetch;

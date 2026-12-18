@@ -41,10 +41,21 @@ function _clamp(val: number, lo: number, hi: number): number {
 }
 
 function _shortPhaseLabel(name: string): string {
-  const base = String(name || "")
-    .split("/")[0]
+  const noParen = String(name || "")
     .split("(")[0]
     .trim();
+  const parts = noParen
+    .split("/")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  let base = parts[0] || "";
+  // Preserve shared trailing noun for compound names like "Early / Mid Flower" -> "Early Flower".
+  if (parts.length >= 2 && !base.includes(" ")) {
+    const secondWords = parts[1].split(/\s+/);
+    if (secondWords.length >= 2) {
+      base = `${base} ${secondWords[secondWords.length - 1]}`;
+    }
+  }
   return base.length > 13 ? `${base.slice(0, 12)}…` : base;
 }
 
@@ -87,11 +98,11 @@ export function renderPhaseProfileChartSvg({
   if (list.length === 0) return "";
 
   const W = 640;
-  const H = 204;
-  const padL = 44;
+  const H = 190;
+  const padL = 42;
   const padR = 16;
   const padT = 16;
-  const padB = 40;
+  const padB = 30;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
   const stepX = plotW / list.length;
@@ -123,7 +134,7 @@ export function renderPhaseProfileChartSvg({
       const y = yAt(tick).toFixed(1);
       return `
         <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--divider-color, rgba(127,127,127,0.22))" stroke-width="1" />
-        <text x="${padL - 6}" y="${(Number(y) + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--secondary-text-color, #888)">${esc(fmtNum(tick, sep, metric === "vpd" ? 1 : 0))}</text>
+        <text x="${padL - 6}" y="${(Number(y) + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--secondary-text-color, #888)">${esc(fmtNum(tick, sep, metric === "vpd" ? 1 : 0))}</text>
       `;
     })
     .join("");
@@ -142,7 +153,8 @@ export function renderPhaseProfileChartSvg({
       if (!activeSet.has(p.phase)) return "";
       const x = (padL + stepX * i + 2).toFixed(1);
       const w = Math.max(4, stepX - 4).toFixed(1);
-      return `<rect x="${x}" y="${padT}" width="${w}" height="${plotH}" rx="6" fill="var(--primary-color, #03a9f4)" fill-opacity="0.11" />`;
+      const selAttr = p.phase === activePhase ? ' data-selected-phase-col="true"' : "";
+      return `<rect x="${x}" y="${padT}" width="${w}" height="${plotH}" rx="6" fill="var(--primary-color, #03a9f4)" fill-opacity="0.11" data-active-phase-col="true"${selAttr} />`;
     })
     .join("");
 
@@ -290,22 +302,32 @@ export function renderPhaseProfileChartSvg({
       const dx = (pos - (group.length - 1) / 2) * spread;
       const cx = xAt(pt.phaseIdx) + dx;
       const cy = yAt(pt.val);
-      const valStr = `${fmtNum(pt.val, sep, spec.dec)} ${spec.unit}`;
+      const valStr =
+        spec.unit === "%"
+          ? `${fmtNum(pt.val, sep, spec.dec)}%`
+          : `${fmtNum(pt.val, sep, spec.dec)} ${spec.unit}`;
       const preferBelow = cy < padT + 22 || (group.length > 1 && pos % 2 === 1);
       const labelY = preferBelow
-        ? Math.min(padT + plotH - 4, cy + 16)
-        : Math.max(padT + 10, cy - 10);
+        ? Math.min(padT + plotH - 4, cy + 17)
+        : Math.max(padT + 11, cy - 11);
+      // Opaque card-bg halo behind value labels prevents dashed cap lines from striking through text.
+      const tagW = Math.max(38, valStr.length * 6.2 + 8);
+      const tagH = 14;
+      const pillX = _clamp(cx - tagW / 2, padL - 2, W - padR - tagW + 2);
+      const pillY = labelY - 10.5;
       liveMarkerSvg += `
         <g>
           <title>${esc(pt.name)}: ${esc(valStr)}</title>
-          <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="6" fill="var(--ha-card-background, var(--card-background-color, #fff))" stroke="${pt.color}" stroke-width="2.5" />
-          <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="2.6" fill="${pt.color}" />
-          <text x="${cx.toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--primary-text-color, #222)">${esc(valStr)}</text>
+          <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="7.4" fill="var(--ha-card-background, var(--card-background-color, #fff))" fill-opacity="0.92" />
+          <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="5.6" fill="var(--ha-card-background, var(--card-background-color, #fff))" stroke="${pt.color}" stroke-width="2.4" />
+          <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="2.5" fill="${pt.color}" />
+          <rect x="${pillX.toFixed(1)}" y="${pillY.toFixed(1)}" width="${tagW.toFixed(1)}" height="${tagH}" rx="3.5" fill="var(--ha-card-background, var(--card-background-color, #fff))" fill-opacity="0.93" />
+          <text x="${(pillX + tagW / 2).toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--primary-text-color, #222)">${esc(valStr)}</text>
         </g>
       `;
       legendItems.push({
         color: pt.color,
-        label: pt.name,
+        label: `${pt.name} (${valStr})`,
         dot: true,
       });
     });
@@ -316,7 +338,7 @@ export function renderPhaseProfileChartSvg({
       const fullName = p.names?.[lang] || p.names?.en || p.phase;
       const shortName = _shortPhaseLabel(fullName);
       const isAct = activeSet.has(p.phase);
-      return `<text x="${xAt(i).toFixed(1)}" y="${H - 22}" text-anchor="middle" font-size="10" font-weight="${isAct ? "700" : "500"}" fill="${isAct ? "var(--primary-text-color, #222)" : "var(--secondary-text-color, #888)"}"><title>${esc(fullName)}</title>${esc(shortName)}</text>`;
+      return `<text x="${xAt(i).toFixed(1)}" y="${H - 12}" text-anchor="middle" font-size="10.5" font-weight="${isAct ? "700" : "500"}" fill="${isAct ? "var(--primary-text-color, #222)" : "var(--secondary-text-color, #888)"}"><title>${esc(fullName)}</title>${esc(shortName)}</text>`;
     })
     .join("");
 
@@ -331,18 +353,29 @@ export function renderPhaseProfileChartSvg({
     )
     .join("");
 
-  const ariaTitle = `${t.chart_phase_title || "Phase targets"} (${spec.unit})`;
+  const ariaParts = [`${t.chart_phase_title || "Phase targets"} (${spec.unit})`];
+  for (const pt of livePoints) {
+    const valStr =
+      spec.unit === "%"
+        ? `${fmtNum(pt.val, sep, spec.dec)}%`
+        : `${fmtNum(pt.val, sep, spec.dec)} ${spec.unit}`;
+    ariaParts.push(`${pt.name}: ${valStr}`);
+  }
 
   return `
-    <div class="chart-box">
-      <svg class="guide-svg-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(ariaTitle)}">
-        ${gridLines}
-        ${colHighlights}
-        ${seriesSvg}
-        ${liveMarkerSvg}
-        ${xLabels}
-        <text x="${padL}" y="11" font-size="10" font-weight="600" fill="var(--secondary-text-color, #888)">${esc(spec.unit)}</text>
-      </svg>
+    <div class="chart-box phase-chart-box">
+      <div class="calc-chart-head phase-chart-head">
+        <span class="calc-chart-title">${esc(spec.unit)}</span>
+      </div>
+      <div class="targets-chart-scroll">
+        <svg class="guide-svg-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(ariaParts.join(" · "))}">
+          ${gridLines}
+          ${colHighlights}
+          ${seriesSvg}
+          ${liveMarkerSvg}
+          ${xLabels}
+        </svg>
+      </div>
       <div class="chart-legend">${legendHtml}</div>
     </div>
   `;
@@ -791,16 +824,6 @@ export function renderSubstrateVwcChartSvg({
   const list = Array.isArray(substrates) ? substrates : [];
   if (list.length === 0) return "";
 
-  const W = 640;
-  const rowH = 30;
-  const padL = 152;
-  const padR = 20;
-  const padT = 14;
-  const padB = 24;
-  const H = padT + list.length * rowH + padB;
-  const plotW = W - padL - padR;
-  const xAt = (v: number): number => padL + (_clamp(v, 0, 100) / 100) * plotW;
-
   const activeSet = new Set<string>();
   if (Array.isArray(activeEntries) && activeEntries.length > 0) {
     for (const e of activeEntries) {
@@ -813,59 +836,66 @@ export function renderSubstrateVwcChartSvg({
   }
 
   const zones = Array.isArray(liveZones) ? liveZones : [];
-  const gridTicks = [0, 25, 50, 75, 100]
-    .map((tick) => {
-      const x = xAt(tick).toFixed(1);
-      return `
-        <line x1="${x}" y1="${padT}" x2="${x}" y2="${H - padB}" stroke="var(--divider-color, rgba(127,127,127,0.2))" stroke-width="1" />
-        <text x="${x}" y="${H - 8}" text-anchor="middle" font-size="9.5" fill="var(--secondary-text-color, #888)">${tick}%</text>
-      `;
-    })
-    .join("");
-
+  const vegLabel = t.chart_vwc_veg || "Veg VWC";
+  const flwLabel = t.chart_vwc_flower || "Flower VWC";
   const zoneLegendItems: LegendItem[] = [];
+  const ariaParts = [t.chart_vwc_title || "Substrate VWC corridors"];
   let zoneColorIdx = 0;
-  const rowsSvg = list
-    .map((s, idx) => {
-      const y = padT + idx * rowH;
+
+  const rowsHtml = list
+    .map((s) => {
       const isAct = activeSet.has(s.substrate);
       const name = s.names?.[lang] || s.names?.en || s.substrate;
       const veg = Array.isArray(s.veg_vwc_pct) ? s.veg_vwc_pct : ([0, 0] as const);
       const flw = Array.isArray(s.flower_vwc_pct) ? s.flower_vwc_pct : ([0, 0] as const);
-      const vegX1 = xAt(veg[0]);
-      const vegW = Math.max(4, xAt(veg[1]) - vegX1);
-      const flwX1 = xAt(flw[0]);
-      const flwW = Math.max(4, xAt(flw[1]) - flwX1);
+      const vegX1 = _clamp(veg[0], 0, 100);
+      const vegW = Math.max(1.5, _clamp(veg[1], 0, 100) - vegX1);
+      const flwX1 = _clamp(flw[0], 0, 100);
+      const flwW = Math.max(1.5, _clamp(flw[1], 0, 100) - flwX1);
+      const vegStr = `${fmtNum(veg[0], sep)}–${fmtNum(veg[1], sep)}%`;
+      const flwStr = `${fmtNum(flw[0], sep)}–${fmtNum(flw[1], sep)}%`;
 
       const matchingLive = zones.filter(
         (z): z is LiveZoneReading & { vwc: number } =>
           z.substrate === s.substrate && typeof z.vwc === "number" && Number.isFinite(z.vwc),
       );
-      const dots = matchingLive
+      const dotsHtml = matchingLive
         .map((z, pos) => {
           const color = _seriesColor(zoneColorIdx++);
           const label = z.label || z.name || t.chart_live_marker || "Live";
-          zoneLegendItems.push({ color, label, dot: true });
-          const cx = xAt(z.vwc).toFixed(1);
+          const vwcStr = `${fmtNum(z.vwc, sep, 1)}%`;
+          zoneLegendItems.push({ color, label: `${label} (${vwcStr})`, dot: true });
+          ariaParts.push(`${label}: ${vwcStr} VWC`);
+          const leftPct = _clamp(z.vwc, 0, 100).toFixed(1);
           const dy = matchingLive.length > 1 ? (pos - (matchingLive.length - 1) / 2) * 5 : 0;
-          const cy = (y + rowH / 2 + dy).toFixed(1);
-          return `<circle cx="${cx}" cy="${cy}" r="5" fill="var(--ha-card-background, var(--card-background-color, #fff))" stroke="${color}" stroke-width="2.2"><title>${esc(label)}: ${esc(fmtNum(z.vwc, sep, 1))}% VWC</title></circle>`;
+          return `<span class="vwc-live-dot" style="--dot-color: ${color}; left: ${leftPct}%; top: calc(50% + ${dy}px);" title="${esc(label)}: ${esc(vwcStr)} VWC"></span>`;
         })
         .join("");
 
       return `
-        ${isAct ? `<rect x="2" y="${y + 2}" width="${W - 4}" height="${rowH - 4}" rx="6" fill="var(--primary-color, #03a9f4)" fill-opacity="0.09" />` : ""}
-        <text x="${padL - 8}" y="${y + 18}" text-anchor="end" font-size="10.5" font-weight="${isAct ? "700" : "500"}" fill="${isAct ? "var(--primary-text-color, #222)" : "var(--secondary-text-color, #666)"}">${esc(name)}</text>
-        <rect x="${vegX1.toFixed(1)}" y="${y + 6}" width="${vegW.toFixed(1)}" height="8" rx="3" fill="rgba(76, 175, 80, 0.52)" stroke="rgba(56, 142, 60, 0.85)" stroke-width="1"><title>${esc(t.chart_vwc_veg || "Veg VWC")}: ${esc(fmtNum(veg[0], sep))}–${esc(fmtNum(veg[1], sep))}%</title></rect>
-        <rect x="${flwX1.toFixed(1)}" y="${y + 16}" width="${flwW.toFixed(1)}" height="8" rx="3" fill="rgba(255, 152, 0, 0.52)" stroke="rgba(230, 126, 0, 0.85)" stroke-width="1"><title>${esc(t.chart_vwc_flower || "Flower VWC")}: ${esc(fmtNum(flw[0], sep))}–${esc(fmtNum(flw[1], sep))}%</title></rect>
-        ${dots}
+        <div class="vwc-row ${isAct ? "is-active" : ""}">
+          <div class="vwc-row-label">
+            <span class="vwc-sub-name">${esc(name)}</span>
+            <span class="vwc-sub-ranges">${esc(vegStr)} / ${esc(flwStr)}</span>
+          </div>
+          <div class="vwc-track-wrap">
+            <svg class="vwc-track-svg" viewBox="0 0 100 22" preserveAspectRatio="none" aria-hidden="true">
+              <line x1="25" y1="0" x2="25" y2="22" stroke="var(--divider-color, rgba(127,127,127,0.22))" stroke-width="1" vector-effect="non-scaling-stroke" />
+              <line x1="50" y1="0" x2="50" y2="22" stroke="var(--divider-color, rgba(127,127,127,0.22))" stroke-width="1" vector-effect="non-scaling-stroke" />
+              <line x1="75" y1="0" x2="75" y2="22" stroke="var(--divider-color, rgba(127,127,127,0.22))" stroke-width="1" vector-effect="non-scaling-stroke" />
+              <rect x="${vegX1.toFixed(1)}" y="2" width="${vegW.toFixed(1)}" height="8" rx="0.8" ry="2.5" fill="rgba(76, 175, 80, 0.52)" stroke="rgba(56, 142, 60, 0.85)" stroke-width="1" vector-effect="non-scaling-stroke"><title>${esc(vegLabel)}: ${esc(vegStr)}</title></rect>
+              <rect x="${flwX1.toFixed(1)}" y="12" width="${flwW.toFixed(1)}" height="8" rx="0.8" ry="2.5" fill="rgba(255, 152, 0, 0.52)" stroke="rgba(230, 126, 0, 0.85)" stroke-width="1" vector-effect="non-scaling-stroke"><title>${esc(flwLabel)}: ${esc(flwStr)}</title></rect>
+            </svg>
+            ${dotsHtml}
+          </div>
+        </div>
       `;
     })
     .join("");
 
   const legend: LegendItem[] = [
-    { color: "rgba(76, 175, 80, 0.72)", label: t.chart_vwc_veg || "Veg VWC" },
-    { color: "rgba(255, 152, 0, 0.72)", label: t.chart_vwc_flower || "Flower VWC" },
+    { color: "rgba(76, 175, 80, 0.72)", label: vegLabel },
+    { color: "rgba(255, 152, 0, 0.72)", label: flwLabel },
     ...zoneLegendItems,
   ];
   const legendHtml = legend
@@ -876,11 +906,22 @@ export function renderSubstrateVwcChartSvg({
     .join("");
 
   return `
-    <div class="chart-box">
-      <svg class="guide-svg-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(t.chart_vwc_title || "Substrate VWC corridors")}">
-        ${gridTicks}
-        ${rowsSvg}
-      </svg>
+    <div class="chart-box vwc-chart-box" role="img" aria-label="${esc(ariaParts.join(" · "))}">
+      <div class="calc-chart-head">
+        <span class="calc-chart-title">${esc(t.chart_vwc_title || "Substrate VWC corridors")}</span>
+        <span class="vwc-axis-unit">0–100% VWC</span>
+      </div>
+      <div class="vwc-rows">${rowsHtml}</div>
+      <div class="vwc-axis-row" aria-hidden="true">
+        <span class="vwc-axis-spacer"></span>
+        <div class="vwc-axis">
+          <span class="vwc-tick is-start" style="left: 0%;">0%</span>
+          <span class="vwc-tick" style="left: 25%;">25%</span>
+          <span class="vwc-tick" style="left: 50%;">50%</span>
+          <span class="vwc-tick" style="left: 75%;">75%</span>
+          <span class="vwc-tick is-end" style="left: 100%;">100%</span>
+        </div>
+      </div>
       <div class="chart-legend">${legendHtml}</div>
     </div>
   `;

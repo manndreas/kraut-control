@@ -1284,10 +1284,42 @@ test("Targets tab renders multi-tent deviations, live inline chips, substrate zo
   assert.ok(root.textContent?.includes("Coco Bed"));
   assert.ok(root.textContent?.includes("Jar A"));
 
-  // Live RH 64 exceeds max_rh_pct 60 -> badge-danger
+  // Live RH 64 exceeds max_rh_pct 60 -> badge-danger, and clickable live chips open more-info
   assert.ok(root.querySelector("tr.row-active .live-inline.badge-danger"));
   assert.ok(root.textContent?.includes("1.22 kPa"));
   assert.ok(root.textContent?.includes("820"));
+  const openedEntities: string[] = [];
+  card.addEventListener("hass-more-info", (ev) => {
+    openedEntities.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
+  });
+  mustEl<HTMLButtonElement>(
+    root.querySelector('tr.row-active button.live-inline[data-entity-id="sensor.main_rh"]'),
+    "clickable live RH chip",
+  ).click();
+  mustEl<HTMLButtonElement>(
+    root.querySelector('[data-live-slot="targets-extra"] button[data-entity-id="sensor.jar_a_rh"]'),
+    "clickable extra live jar chip",
+  ).click();
+  assert.deepEqual(openedEntities, ["sensor.main_rh", "sensor.jar_a_rh"]);
+
+  // 60/60 checklist collapses during early_flower, toggles open on click, and stays open across live ticks
+  const checklist = mustEl<HTMLDetailsElement>(
+    root.querySelector("details.targets-checklist"),
+    "60/60 checklist details",
+  );
+  assert.equal(checklist.open, false);
+  mustEl<HTMLElement>(checklist.querySelector("summary"), "checklist summary").click();
+  await card.updateComplete;
+  assert.equal(checklist.open, true);
+  card.hass = {
+    ...card.hass,
+    states: {
+      ...card.hass.states,
+      "sensor.main_temp": { state: "25.3", attributes: {} },
+    },
+  };
+  await card.updateComplete;
+  assert.equal(checklist.open, true);
 
   for (const metric of ["temp", "rh", "dli", "vpd"] as const) {
     const btn = mustEl<HTMLButtonElement>(
@@ -1323,6 +1355,11 @@ test("Targets tab renders multi-tent deviations, live inline chips, substrate zo
   await card.updateComplete;
   assert.ok(root.textContent?.includes("0.95 kPa"));
   assert.ok(root.textContent?.includes("450"));
+  // Switching tent resets manual checklist toggle override back to phase-based default (closed in early_veg)
+  assert.equal(
+    mustEl<HTMLDetailsElement>(root.querySelector("details.targets-checklist"), "checklist").open,
+    false,
+  );
 
   // Confirm live-signature diff tracks zone sensors
   card.hass = {
@@ -1339,7 +1376,7 @@ test("Targets tab renders multi-tent deviations, live inline chips, substrate zo
     language: "en",
     locale_base_url: "/kraut_control_static/field_guide_locale",
     initial_tab: "targets",
-    active_phase: "early_veg",
+    active_phase: "drying",
     active_substrate: "standard_soil",
     phases: [...FALLBACK_PHASES],
     substrates: [...FALLBACK_SUBSTRATES],
@@ -1348,6 +1385,13 @@ test("Targets tab renders multi-tent deviations, live inline chips, substrate zo
   await settle(card);
   assert.equal(root.querySelector(".deviations-box"), null);
   assert.ok(root.querySelectorAll("tr.row-active").length >= 2);
+  // Drying phase auto-opens and highlights the 60/60 checklist
+  const dryingChecklist = mustEl<HTMLDetailsElement>(
+    root.querySelector("details.targets-checklist"),
+    "drying checklist",
+  );
+  assert.equal(dryingChecklist.open, true);
+  assert.ok(dryingChecklist.classList.contains("is-active"));
 
   card.remove();
 });

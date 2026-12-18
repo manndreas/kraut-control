@@ -170,6 +170,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     _aiRev: { state: true },
     _aiSourcesOpen: { state: true },
     _aiCopied: { state: true },
+    _checklistOpenOverride: { state: true },
   };
 
   static getStubConfig(): FieldGuideConfig {
@@ -230,6 +231,7 @@ export class KrautControlFieldGuideCard extends LitElement {
   declare private _aiRev: number;
   declare private _aiSourcesOpen: boolean;
   declare private _aiCopied: boolean;
+  declare private _checklistOpenOverride: boolean | null;
 
   constructor() {
     super();
@@ -266,6 +268,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._aiRev = 0;
     this._aiSourcesOpen = false;
     this._aiCopied = false;
+    this._checklistOpenOverride = null;
     this._restoreSessionState();
   }
 
@@ -1178,6 +1181,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._selectedTentIdx = idx;
     this._calcDirty = false;
     this._aiSourcesOpen = false;
+    this._checklistOpenOverride = null;
     this._clearAiCopyState();
     const nextCtx = this._activeTent();
     if (!this._geneticsManual && nextCtx?.genetics) {
@@ -1317,6 +1321,37 @@ export class KrautControlFieldGuideCard extends LitElement {
     if (changed.has("_zoneId") || changed.has("_symptomId")) {
       this._scrollActiveSymIntoView();
     }
+    if (
+      this._tab === "targets" &&
+      (changed.has("_tab") ||
+        changed.has("_loadedLang") ||
+        changed.has("_selectedTentIdx") ||
+        changed.has("_phaseChartMetric"))
+    ) {
+      this._centerActivePhaseChart();
+    }
+  }
+
+  private _centerActivePhaseChart(): void {
+    const scroller = this.shadowRoot?.querySelector<HTMLElement>(".targets-chart-scroll");
+    if (!scroller || scroller.scrollWidth <= scroller.clientWidth + 2) return;
+    const col =
+      scroller.querySelector<SVGGraphicsElement>('[data-selected-phase-col="true"]') ||
+      scroller.querySelector<SVGGraphicsElement>('[data-active-phase-col="true"]');
+    if (!col) return;
+    const scrollerRect = scroller.getBoundingClientRect();
+    const colRect = col.getBoundingClientRect();
+    if (colRect.width <= 0) return;
+    const colCenterInScroller =
+      colRect.left - scrollerRect.left + scroller.scrollLeft + colRect.width / 2;
+    const targetLeft = Math.max(
+      0,
+      Math.min(
+        scroller.scrollWidth - scroller.clientWidth,
+        colCenterInScroller - scroller.clientWidth / 2,
+      ),
+    );
+    scroller.scrollLeft = targetLeft;
   }
 
   protected override render(): TemplateResult {
@@ -1561,6 +1596,8 @@ export class KrautControlFieldGuideCard extends LitElement {
         },
       });
     } else if (activeTab === "targets") {
+      const effectivePhase = activeCtx?.phase || this._config.active_phase || null;
+      const defaultChecklistOpen = effectivePhase === "drying" || effectivePhase === "curing";
       bodyTpl = renderTargetsTab({
         loc,
         lang,
@@ -1573,6 +1610,7 @@ export class KrautControlFieldGuideCard extends LitElement {
         live,
         liveEntries: this._allLiveEntries(),
         allLiveZones: this._allLiveZones(),
+        checklistOpen: this._checklistOpenOverride ?? defaultChecklistOpen,
         callbacks: {
           onSelectPhaseMetric: (metric) => {
             this._phaseChartMetric = metric;
@@ -1582,6 +1620,12 @@ export class KrautControlFieldGuideCard extends LitElement {
             this._genetics = gen;
             this._geneticsManual = true;
             this._persistSessionState();
+          },
+          onOpenEntity: (entityId) => {
+            dispatchMoreInfo(this, entityId);
+          },
+          onToggleChecklist: (open) => {
+            this._checklistOpenOverride = open;
           },
         },
       });

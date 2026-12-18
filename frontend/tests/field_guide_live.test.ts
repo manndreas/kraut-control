@@ -319,6 +319,7 @@ describe("renderTargetsExtraLiveBar", () => {
 
     const el = renderToDiv(renderTargetsExtraLiveBar(ctx, live, ui, ","));
     assert.ok(el.textContent?.includes("Drying Tent:"));
+    assert.ok(el.querySelector('.targets-extra-head ha-icon[icon="mdi:pulse"]'));
     assert.ok(el.textContent?.includes("3,5 °C"));
     assert.ok(el.textContent?.includes("Coco 1 · VWC"));
     assert.ok(el.textContent?.includes("54,2%"));
@@ -329,24 +330,69 @@ describe("renderTargetsExtraLiveBar", () => {
     assert.ok(el.textContent?.includes("1,65 mS/cm"));
     assert.ok(el.textContent?.includes("20,0 °C"));
     assert.ok(el.textContent?.includes(ui.live_eq_ready));
+    assert.ok(!el.textContent?.includes("✓"));
+    assert.ok(el.querySelector('ha-icon[icon="mdi:check-circle-outline"]'));
     assert.ok(el.textContent?.includes("Jar A"));
     assert.ok(el.textContent?.includes("66,0%"));
     assert.ok(el.textContent?.includes("Jar B"));
     assert.ok(!el.textContent?.includes("Jar Empty"));
 
-    const badges = Array.from(el.querySelectorAll(".badge")).map((b) => b.className);
-    assert.ok(badges.includes("badge badge-ok"));
-    assert.ok(badges.includes("badge badge-danger"));
-    assert.ok(badges.includes("badge badge-soft"));
+    const tones = Array.from(el.querySelectorAll(".targets-extra-item")).map((b) =>
+      b.getAttribute("data-tone"),
+    );
+    assert.ok(tones.includes("is-ok"));
+    assert.ok(tones.includes("is-danger"));
+    assert.ok(tones.includes("is-soft"));
 
     const titles = Array.from(el.querySelectorAll(".targets-extra-item")).map((n) =>
       n.getAttribute("title"),
     );
     assert.ok(titles.includes(ui.live_burp_due));
     assert.ok(titles.includes(ui.live_jar_ok));
+
+    // Clickable entity drill-down via onOpenEntity callback
+    const opened: string[] = [];
+    const clickableEl = renderToDiv(
+      renderTargetsExtraLiveBar(
+        {
+          ...ctx,
+          entities: {
+            dp_spread: "sensor.dry_dp",
+            drying_eq: "binary_sensor.dry_eq",
+            zones: [
+              {
+                name: "Coco 1",
+                substrate: "coco_rockwool",
+                vwc: "sensor.coco1_vwc",
+                ph: "sensor.coco1_ph",
+                ec: "sensor.coco1_ec",
+                water_temp: "sensor.coco1_h2o",
+              },
+            ],
+            jars: [{ name: "Jar A", rh: "sensor.jar_a_rh", burp_threshold: 64 }],
+          },
+        },
+        live,
+        ui,
+        ",",
+        (entityId) => opened.push(entityId),
+      ),
+    );
+    const jarBtn = clickableEl.querySelector<HTMLButtonElement>(
+      'button.targets-extra-item[data-entity-id="sensor.jar_a_rh"]',
+    );
+    assert.ok(jarBtn);
+    assert.ok(jarBtn.querySelector('ha-icon[icon="mdi:open-in-new"]'));
+    jarBtn.click();
+    const dpBtn = clickableEl.querySelector<HTMLButtonElement>(
+      'button.targets-extra-item[data-entity-id="sensor.dry_dp"]',
+    );
+    assert.ok(dpBtn);
+    dpBtn.click();
+    assert.deepEqual(opened, ["sensor.jar_a_rh", "sensor.dry_dp"]);
   });
 
-  it("renders warn and danger dew-point spread badges and pending drying equilibrium", () => {
+  it("renders warn and danger dew-point spread chips and pending drying equilibrium", () => {
     const warnEl = renderToDiv(
       renderTargetsExtraLiveBar(
         { name: "Tent", phase: "drying" },
@@ -355,9 +401,12 @@ describe("renderTargetsExtraLiveBar", () => {
         ".",
       ),
     );
-    const warnBadges = Array.from(warnEl.querySelectorAll(".badge")).map((b) => b.className);
-    assert.ok(warnBadges.includes("badge badge-warn"));
-    assert.ok(warnBadges.includes("badge badge-soft"));
+    const warnTones = Array.from(warnEl.querySelectorAll(".targets-extra-item")).map((b) =>
+      b.getAttribute("data-tone"),
+    );
+    assert.ok(warnTones.includes("is-warn"));
+    assert.ok(warnTones.includes("is-soft"));
+    assert.ok(warnEl.querySelector('ha-icon[icon="mdi:alert-outline"]'));
     assert.ok(warnEl.textContent?.includes(ui.live_eq_pending));
 
     const dangerEl = renderToDiv(
@@ -368,8 +417,11 @@ describe("renderTargetsExtraLiveBar", () => {
         ".",
       ),
     );
-    const dangerBadges = Array.from(dangerEl.querySelectorAll(".badge")).map((b) => b.className);
-    assert.ok(dangerBadges.includes("badge badge-danger"));
+    const dangerTones = Array.from(dangerEl.querySelectorAll(".targets-extra-item")).map((b) =>
+      b.getAttribute("data-tone"),
+    );
+    assert.ok(dangerTones.includes("is-danger"));
+    assert.ok(dangerEl.querySelector('ha-icon[icon="mdi:alert-circle-outline"]'));
     assert.ok(!dangerEl.textContent?.includes("60/60"));
   });
 });

@@ -275,6 +275,8 @@ export interface FieldGuideUiStrings {
   deviations_rec: string;
   targets_genetics_photo: string;
   targets_genetics_auto: string;
+  targets_veg_short?: string;
+  targets_flower_short?: string;
   targets_phases: string;
   targets_substrates: string;
   targets_akf_note: string;

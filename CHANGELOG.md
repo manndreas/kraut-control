@@ -23,6 +23,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Redesigned Field Guide Targets & Substrates Tab (`field-guide-card` Tab 4):**
+  Overhauled the Phase & Substrate Targets workspace for HA-native consistency,
+  zero desktop clipping, and full `360px` mobile legibility: upgraded the
+  deviations callout with a `3px` warning left-accent bar, `mdi:tune-variant`
+  icon, hairline-separated rows, and clean `tabular-nums` values (removing raw
+  monospace `<code>` blocks); switched both the phase-chart metric selector and
+  the genetics toggle to `.kc-segmented` tracks with concise `Photoperiod (12/12)`
+  labels; fixed the Phase Progression SVG chart's truncated `"Early"` / `"Frühe"`
+  X-axis label (`Early Flower` / `Frühe Blüte`), added opaque card-surface value
+  halos so the dashed Max RH cap line never strikes through live readings,
+  added contrasting outer marker halos, and wrapped narrow viewports in an
+  auto-centered horizontal scroll container so SVG text never shrinks below
+  readable sizes; fixed `820px` desktop Phase table clipping (`942px` -> fits
+  natively inside `788px` with zero scroll) by stacking active tent badges and
+  day/night temperatures cleanly; added responsive Option A 2-column stacked
+  phase and substrate rows below `640px` (zero horizontal table scrolling on
+  mobile and 1-column HA sections); upgraded inline Phase live chips and the
+  supplementary live strip (`renderTargetsExtraLiveBar`) to WCAG-AA
+  `--primary-text-color` chips with semantic MDI icons, clickable HA `more-info`
+  drill-downs, and removed the raw `✓` checkmark from `live_eq_ready`; rebuilt
+  the Substrate VWC corridor chart with crisp `>= 12px` HTML labels, fixed-height
+  SVG range bars, circular live zone markers, and numeric live values in the
+  legend; repositioned the AKF footnote directly beneath the Phase table; and
+  turned the 60/60 Drying & Curing checklist into a context-aware collapsible
+  `<details>` card (auto-open in Drying/Curing, compact 1-line disclosure in
+  Veg/Flower) with numbered 3-step rows.
 - **Redesigned Field Guide Calculators Tab (`field-guide-card` Tab 3):**
   Overhauled all four interactive grow calculators (PPFD ↔ DLI, Leaf VPD &
   Dew Point, Night-Spike & Intake, EC / PPM & RO Mix) to align with Home
