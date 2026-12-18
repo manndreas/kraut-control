@@ -543,9 +543,10 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
     assert isinstance(st_obj.attributes.get("status_reason"), str)
     assert st_obj.attributes["status_reason"] != ""
     assert by_entity[("tile", "select.growbox_andi_operating_mode")]["name"] == "Custom Mode"
-    assert by_entity[("gauge", "sensor.growbox_andi_leaf_vpd")]["name"] == "Leaf VPD (1.20–1.40)"
-    # Climate history chart replaces the 3 unnamed standard sensor sparklines below Leaf VPD gauge
+    # Climate history chart integrates the horizontal target Bullet-Gauge directly, omitting
+    # both the separate semicircular Leaf VPD gauge and unnamed standard sensor sparklines
     canopy_cards = tent_view["sections"][1]["cards"]
+    assert all(c.get("type") != "gauge" for c in canopy_cards)
     assert all(c.get("type") != "sensor" for c in canopy_cards)
     chart_cards = [
         c for c in canopy_cards if c.get("type") == "custom:kraut-control-climate-chart-card"

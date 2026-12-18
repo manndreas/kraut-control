@@ -662,6 +662,117 @@ test("kraut-control-status-card renders integrated Tier-1 alerts, timers, and ze
   wrapper.remove();
 });
 
+test("kraut-control-climate-chart-card renders Bullet-Gauge, segmented ranges, tooltips, and zero overflow at 412px and 360px in Chromium", async () => {
+  const nowMs = Date.now();
+  const h = 3_600_000;
+  const wrapper = document.createElement("div");
+  wrapper.style.width = "560px";
+  const card = new KrautControlClimateChartCard();
+  card.setConfig({
+    growbox: "Blütezelt",
+    language: "de",
+    show_header: true,
+    default_metric: "rh",
+  });
+  wrapper.appendChild(card);
+  document.body.appendChild(wrapper);
+
+  card.hass = {
+    language: "de",
+    locale: { language: "de" },
+    states: {
+      "sensor.browser_vpd": { state: "1.28" },
+      "sensor.browser_temp": { state: "25.4" },
+      "sensor.browser_rh": { state: "58.0" },
+      "sensor.browser_status": { state: "optimal", attributes: { is_lights_on: true } },
+      "select.browser_phase": { state: "early_flower" },
+    },
+    callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+      if (msg.type === "kraut_control/climate_targets") {
+        const payload: ClimateTargetsPayload = {
+          found: true,
+          language: "de",
+          entry_id: "cc-b1",
+          growbox: "Blütezelt",
+          phase: "early_flower",
+          phase_label: "Frühe Blüte",
+          entities: {
+            vpd: "sensor.browser_vpd",
+            temp: "sensor.browser_temp",
+            rh: "sensor.browser_rh",
+            status: "sensor.browser_status",
+            phase: "select.browser_phase",
+          },
+          live: { vpd_kpa: 1.28, temp_c: 25.4, rh_pct: 58.0 },
+          targets: {
+            vpd_kpa: [1.0, 1.35],
+            day_temp_c: [24.0, 26.5],
+            night_temp_c: [19.5, 21.5],
+            rh_pct: [45.0, 55.0],
+            hard_max_rh_pct: 60.0,
+            akf_cap_active: true,
+          },
+          photoperiod: {
+            mode: "normal",
+            is_lights_on: true,
+            lights_on_minutes: 360,
+            hours_on: 12,
+            tz_offset_minutes: 60,
+          },
+          dark_intervals: [
+            [new Date(nowMs - 18 * h).toISOString(), new Date(nowMs - 6 * h).toISOString()],
+          ],
+          server_now_utc: new Date(nowMs).toISOString(),
+        };
+        return payload as T;
+      }
+      const eid = ((msg.entity_ids as string[] | undefined) ?? ["sensor.browser_rh"])[0];
+      return {
+        [eid]: [
+          { s: "49.0", lu: (nowMs - 16 * h) / 1000 },
+          { s: "61.5", lu: (nowMs - 9 * h) / 1000 },
+          { s: "58.0", lu: (nowMs - 30_000) / 1000 },
+        ],
+      } as T;
+    },
+  };
+
+  const plotSvg = await waitForShadow<SVGSVGElement>(card, "svg.cc-plot-svg");
+  const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
+  expect(haCard).not.toBeNull();
+  expect(getComputedStyle(haCard!).display).toBe("block");
+  expect(getComputedStyle(haCard!).overflow).toBe("visible");
+  expect(plotSvg.getBoundingClientRect().height).toBeGreaterThanOrEqual(160);
+  expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+  // Horizontal Bullet-Gauge renders target band, AKF ceiling tick, and clamped live needle
+  const bullet = card.shadowRoot?.querySelector<HTMLElement>(".cc-bullet");
+  const needle = card.shadowRoot?.querySelector<HTMLElement>(".cc-bullet-needle");
+  expect(bullet).not.toBeNull();
+  expect(needle).not.toBeNull();
+  expect(bullet!.getBoundingClientRect().width).toBeGreaterThan(200);
+  expect(card.shadowRoot?.querySelector(".cc-bullet-ceil-tick")).not.toBeNull();
+
+  // Toolbar sensor drill-down dispatches composed hass-more-info
+  let moreInfoId = "";
+  card.addEventListener("hass-more-info", (ev) => {
+    moreInfoId = (ev as CustomEvent<{ entityId: string }>).detail.entityId;
+  });
+  card.shadowRoot?.querySelector<HTMLButtonElement>(".cc-more-info-btn")?.click();
+  expect(moreInfoId).toBe("sensor.browser_rh");
+
+  // 412px 1-column HA section width & 360px mobile maintain zero horizontal overflow
+  wrapper.style.width = "412px";
+  await nextFrame(card);
+  expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+  wrapper.style.width = "360px";
+  await nextFrame(card);
+  expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+  wrapper.remove();
+});
+
 test("kraut-control-field-guide-card responds to @container width, renders SVGs, and blocks Markdown XSS in Chromium", async () => {
   window.sessionStorage?.clear?.();
   const origFetch = globalThis.fetch;

@@ -589,6 +589,14 @@ class ClimateTargetsLive(TypedDict):
     rh_pct: NotRequired[float | None]
 
 
+class ClimateTargetsUnavailable(TypedDict):
+    """Per-metric unavailability flags in ``ClimateTargetsPayload``."""
+
+    vpd: NotRequired[bool]
+    temp: NotRequired[bool]
+    rh: NotRequired[bool]
+
+
 class ClimateTargetsBandConfig(TypedDict):
     """Target bands rendered on ``climate-chart-card``."""
 
@@ -621,6 +629,7 @@ class ClimateTargetsPayload(TypedDict):
     phase_label: NotRequired[str]
     entities: NotRequired[ClimateTargetsEntities]
     live: NotRequired[ClimateTargetsLive]
+    unavailable: NotRequired[ClimateTargetsUnavailable]
     targets: NotRequired[ClimateTargetsBandConfig]
     photoperiod: NotRequired[ClimateTargetsPhotoperiod]
     dark_intervals: NotRequired[list[tuple[str, str]]]

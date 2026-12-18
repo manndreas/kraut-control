@@ -62,6 +62,7 @@ export type {
   ClimateTargetsLive,
   ClimateTargetsPayload,
   ClimateTargetsPhotoperiod,
+  ClimateTargetsUnavailable,
   DeviationLocaleItem,
   DeviationRecord,
   FieldGuideConfig,

@@ -761,28 +761,6 @@
                 'type': 'heading',
               }),
               dict({
-                'entity': 'sensor.snapshot_growbox_leaf_vpd',
-                'max': 2.2,
-                'min': 0.2,
-                'name': 'Leaf VPD (1.20–1.40)',
-                'needle': True,
-                'segments': list([
-                  dict({
-                    'color': '#42a5f5',
-                    'from': 0.2,
-                  }),
-                  dict({
-                    'color': '#66bb6a',
-                    'from': 1.2,
-                  }),
-                  dict({
-                    'color': '#ffa726',
-                    'from': 1.4,
-                  }),
-                ]),
-                'type': 'gauge',
-              }),
-              dict({
                 'grid_options': dict({
                   'columns': 'full',
                   'rows': 'auto',

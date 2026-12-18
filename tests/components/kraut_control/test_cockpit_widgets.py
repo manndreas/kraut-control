@@ -1568,6 +1568,15 @@ async def test_climate_targets_ws_and_dark_intervals(hass: HomeAssistant) -> Non
     assert cont_res["found"] is True
     assert cont_res["photoperiod"]["mode"] == "continuous_light"
     assert cont_res["dark_intervals"] == []
+    assert cont_res["unavailable"] == {"vpd": False, "temp": False, "rh": False}
+
+    # Unavailable entity states surface honest unavailability flags without leaking stale live floats
+    temp_eid = cont_res["entities"]["temp"]
+    assert isinstance(temp_eid, str)
+    hass.states.async_set(temp_eid, "unavailable")
+    unavail_res = build_climate_targets_response(hass, growbox="Chart Tent", language="en")
+    assert unavail_res["unavailable"]["temp"] is True
+    assert unavail_res["live"]["temp_c"] is None
 
 
 async def test_r10_switched_dimmer_uis_widgets_light_cycle_and_numeric_guards(

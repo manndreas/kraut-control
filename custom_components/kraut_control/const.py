@@ -416,6 +416,7 @@ WS_TYPE_SUBSCRIBE_ACTUATOR_OVERVIEW: Final = "kraut_control/subscribe_actuator_o
 WS_TYPE_SUBSCRIBE_NAV_SUMMARY: Final = "kraut_control/subscribe_nav_summary"
 WS_TYPE_SUBSCRIBE_JOURNAL: Final = "kraut_control/subscribe_journal"
 WS_TYPE_SUBSCRIBE_LIGHT_CYCLE: Final = "kraut_control/subscribe_light_cycle"
+WS_TYPE_SUBSCRIBE_CLIMATE_TARGETS: Final = "kraut_control/subscribe_climate_targets"
 SIGNAL_FRONTEND_UPDATE: Final = f"{DOMAIN}_frontend_update"
 API_SNAPSHOTS_BASE_URL: Final = "/api/kraut_control/snapshots"
 API_EXPORT_ZIP_BASE_URL: Final = "/api/kraut_control/export_zip"

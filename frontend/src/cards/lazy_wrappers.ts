@@ -223,8 +223,8 @@ export function registerAllLazyCards(): void {
       type: "kraut-control-climate-chart-card",
       name: "KrautControl Climate History",
       description:
-        "Interactive Leaf VPD, Temperature, and Humidity trend chart with green target bands and dark-period shading.",
-      preview: false,
+        "Interactive Leaf VPD, Temperature, and Humidity trend chart with horizontal target bullet-gauge, green target bands, and dark-period shading.",
+      preview: true,
       documentationURL: "https://github.com/hahn-andreas/kraut-control/blob/main/docs/DASHBOARD.md",
     },
     stubConfig: () => ({
@@ -234,7 +234,7 @@ export function registerAllLazyCards(): void {
       show_header: true,
     }),
     cardSize: 4,
-    gridOptions: { columns: 12, rows: "auto" },
+    gridOptions: { columns: "full", rows: "auto" },
     load: async () => (await import("./climate-chart-card.ts")).KrautControlClimateChartCard,
   });
 

@@ -23,6 +23,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Redesigned Climate History Card with Integrated Target Bullet-Gauge & Live
+  Push:** Overhauled `custom:kraut-control-climate-chart-card` into a 4-tier
+  Home Assistant–native layout (`KC_CARD_CHROME_STYLES` + `KC_SEGMENTED_STYLES`)
+  with a horizontal target Bullet-Gauge (blue/green/amber zones, RH mold/carbon
+  ceiling marker, and edge-clamped live halo needle across Leaf VPD,
+  Temperature, and Humidity — replacing the separate semicircular Leaf VPD
+  `gauge` card in the Canopy dashboard section), accessible shape+color status
+  icons (`✓`/`↑`/`↓`/`!`), honest `unavailable` live sensor telemetry and
+  top-first exception banners, observed `6h`/`24h`/`7d` window min–max spans,
+  clickable Home Assistant `more-info` drill-downs for sensors and growth phase,
+  zero-CLS card and plot loading skeletons, error recovery with Retry,
+  pixel-aligned X-axis ticks, 100% MDI crosshair tooltip icons, `Home`/`End` and
+  `Shift+Arrow` keyboard scrubbing, `<kc-tooltip>` agronomic hints, and instant
+  WebSocket push updates via `kraut_control/subscribe_climate_targets`.
 - **Redesigned 24h Light Cycle Card & Unavailable Light Telemetry:** Overhauled
   `custom:kraut-control-light-cycle-card` with top-priority active safety,
   schedule-mismatch, and purge alert banners, honest `unavailable` grow-light

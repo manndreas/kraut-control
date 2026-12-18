@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   classifyMetricStatus,
+  computeBulletGauge,
+  computeSeriesBounds,
   computeYDomain,
   downsampleSeries,
   findNearestPointIndex,
@@ -14,6 +16,7 @@ import {
   isTimestampDark,
   MAX_DOWNSAMPLE_BUCKETS,
   METRIC_COLORS,
+  METRIC_ICONS,
   PLOT_H,
   PLOT_W,
   parseFiniteState,
@@ -21,7 +24,9 @@ import {
   parseStatisticsSeries,
   RANGE_HOURS,
   resolveDarkIntervals,
+  resolveLiveMetricReading,
   resolveYTickDecimals,
+  STATUS_ICONS,
   splitLightAndDarkSegments,
   toEpochMs,
 } from "../src/climate_chart/series.ts";
@@ -435,7 +440,115 @@ describe("climate_chart/series Y-domain, lookup, status & formatting", () => {
 
     expect(classifyMetricStatus(45, "rh", TARGETS)).toBe("below");
     expect(classifyMetricStatus(58, "rh", TARGETS)).toBe("in_range");
-    expect(classifyMetricStatus(72, "rh", TARGETS)).toBe("above");
+    expect(classifyMetricStatus(68, "rh", TARGETS)).toBe("above");
+    expect(classifyMetricStatus(72, "rh", TARGETS)).toBe("above_ceiling");
+    expect(classifyMetricStatus(58, "rh", TARGETS, true, true)).toBe("unavailable");
+    expect(METRIC_ICONS.vpd).toBe("mdi:leaf-circle-outline");
+    expect(STATUS_ICONS.above_ceiling).toBe("mdi:alert-circle");
+  });
+
+  it("resolves live metric readings honestly, computes series bounds, and builds bullet-gauge geometry", () => {
+    const meta: ClimateTargetsPayload = {
+      found: true,
+      language: "de",
+      entities: {
+        vpd: "sensor.vpd",
+        temp: "sensor.temp",
+        rh: "sensor.rh",
+      },
+      live: { vpd_kpa: 1.12, temp_c: 24.5, rh_pct: 55 },
+      unavailable: { vpd: false, temp: true, rh: false },
+      targets: TARGETS,
+    };
+
+    // Explicit HA "unavailable" / "unknown" state never falls back to stale meta.live
+    expect(
+      resolveLiveMetricReading("vpd", { "sensor.vpd": { state: "unavailable" } }, meta),
+    ).toEqual({ value: null, unavailable: true });
+    expect(resolveLiveMetricReading("rh", { "sensor.rh": { state: "unknown" } }, meta)).toEqual({
+      value: null,
+      unavailable: true,
+    });
+    // Valid live HA state wins over payload fallback
+    expect(resolveLiveMetricReading("vpd", { "sensor.vpd": { state: "1.26" } }, meta)).toEqual({
+      value: 1.26,
+      unavailable: false,
+    });
+    // Backend unavailable flag applies when state object is absent
+    expect(resolveLiveMetricReading("temp", {}, meta)).toEqual({
+      value: null,
+      unavailable: true,
+    });
+    // Fallback to meta.live when state is absent and not flagged unavailable
+    expect(resolveLiveMetricReading("rh", undefined, meta)).toEqual({
+      value: 55,
+      unavailable: false,
+    });
+    expect(
+      resolveLiveMetricReading("temp", undefined, {
+        found: true,
+        language: "en",
+        live: { temp_c: 22.4 },
+      }),
+    ).toEqual({ value: 22.4, unavailable: false });
+    expect(resolveLiveMetricReading("vpd", undefined, { found: true, language: "en" })).toEqual({
+      value: null,
+      unavailable: false,
+    });
+    expect(resolveLiveMetricReading("vpd", undefined, null)).toEqual({
+      value: null,
+      unavailable: false,
+    });
+
+    // Series bounds incorporate 7d min/max envelopes when present
+    expect(computeSeriesBounds([])).toBeNull();
+    expect(computeSeriesBounds([{ t: 1, v: Number.NaN }])).toBeNull();
+    expect(
+      computeSeriesBounds([
+        { t: 1, v: 55, min: 48, max: 62 },
+        { t: 2, v: 52 },
+      ]),
+    ).toEqual({ min: 48, max: 62 });
+
+    // Bullet-gauge geometry across VPD, Temp (day/night), RH (with ceiling), unavailable, and null bands
+    expect(computeBulletGauge("vpd", 1.1, null)).toBeNull();
+    expect(computeBulletGauge("vpd", 1.1, { ...TARGETS, vpd_kpa: null })).toBeNull();
+    expect(computeBulletGauge("vpd", 1.1, { ...TARGETS, vpd_kpa: [1.5, 1.0] })).toBeNull();
+
+    const vpdGauge = computeBulletGauge("vpd", 1.1, TARGETS, true, false)!;
+    expect(vpdGauge.status).toBe("in_range");
+    expect(vpdGauge.needlePct).not.toBeNull();
+    expect(vpdGauge.needlePct!).toBeGreaterThanOrEqual(vpdGauge.lowPct);
+    expect(vpdGauge.needlePct!).toBeLessThanOrEqual(vpdGauge.highPct);
+    expect(vpdGauge.ceilingPct).toBeNull();
+
+    // Extreme outlier expands bullet scale smoothly so needle stays in [0, 100]
+    const vpdExtreme = computeBulletGauge("vpd", 3.1, TARGETS, true, false)!;
+    expect(vpdExtreme.max).toBeGreaterThanOrEqual(3.1);
+    expect(vpdExtreme.needlePct!).toBeLessThanOrEqual(100);
+
+    const tempNightGauge = computeBulletGauge("temp", 14.0, TARGETS, false, false)!;
+    expect(tempNightGauge.targetLow).toBe(18);
+    expect(tempNightGauge.targetHigh).toBe(21);
+    expect(tempNightGauge.status).toBe("below");
+
+    const rhGauge = computeBulletGauge("rh", 74, TARGETS, true, false)!;
+    expect(rhGauge.status).toBe("above_ceiling");
+    expect(rhGauge.ceilingVal).toBe(70);
+    expect(rhGauge.ceilingPct).not.toBeNull();
+
+    const rhNoFiniteCeil = computeBulletGauge(
+      "rh",
+      55,
+      { ...TARGETS, hard_max_rh_pct: Number.NaN },
+      true,
+      false,
+    )!;
+    expect(rhNoFiniteCeil.ceilingVal).toBeNull();
+
+    const unavailGauge = computeBulletGauge("vpd", 1.1, TARGETS, true, true)!;
+    expect(unavailGauge.status).toBe("unavailable");
+    expect(unavailGauge.needlePct).toBeNull();
   });
 
   it("detects recorder-unavailable errors and formats values, bands, and timestamps", () => {

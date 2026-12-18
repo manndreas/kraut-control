@@ -512,6 +512,12 @@ export interface ClimateTargetsLive {
   rh_pct?: number | null;
 }
 
+export interface ClimateTargetsUnavailable {
+  vpd?: boolean;
+  temp?: boolean;
+  rh?: boolean;
+}
+
 export interface ClimateTargetsBandConfig {
   vpd_kpa: NumberBand | null;
   day_temp_c: NumberBand;
@@ -538,6 +544,7 @@ export interface ClimateTargetsPayload {
   phase_label?: string;
   entities?: ClimateTargetsEntities;
   live?: ClimateTargetsLive;
+  unavailable?: ClimateTargetsUnavailable;
   targets?: ClimateTargetsBandConfig;
   photoperiod?: ClimateTargetsPhotoperiod;
   dark_intervals?: Array<readonly [string, string]>;

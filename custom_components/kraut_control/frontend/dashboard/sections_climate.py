@@ -7,7 +7,6 @@ from typing import Any
 from homeassistant.helpers import entity_registry as er
 
 from ...const import CONF_GROW_LIGHT
-from ...i18n import format_band
 from ...models import KrautControlConfigEntry
 from .common import (
     _NUMERIC_INPUT_FEATURE,
@@ -19,7 +18,6 @@ from .common import (
     _lookup_entity_id,
     _pack_tile_pair,
     _pack_variable_tiles,
-    _short_entity_name,
     _tile_if_present,
 )
 from .guide_context import _entry_effective_targets
@@ -119,31 +117,6 @@ def _build_canopy_physics_section(
             }
         ]
     canopy_cards: list[dict[str, Any]] = [canopy_heading]
-
-    vpd_item = _lookup_entity_entry(entity_reg, entry.entry_id, "leaf_vpd")
-    vpd_band = eff_targets.target_leaf_vpd_kpa
-    if vpd_item is not None and vpd_band is not None:
-        # Keep HA gauge segment boundaries strictly ascending with visible low/target/high arcs
-        # even for tight or extreme custom recipe VPD bands (min=0.2 kPa).
-        low_seg = max(0.25, round(vpd_band.low, 2))
-        high_seg = max(low_seg + 0.05, round(vpd_band.high, 2))
-        gauge_max = max(2.2, round(high_seg + 0.4, 2))
-        band_text = format_band(vpd_band.low, vpd_band.high, language, decimals=2)
-        gauge_card: dict[str, Any] = {
-            "type": "gauge",
-            "entity": vpd_item.entity_id,
-            "min": 0.2,
-            "max": gauge_max,
-            "needle": True,
-            "segments": [
-                {"from": 0.2, "color": "#42a5f5"},
-                {"from": low_seg, "color": "#66bb6a"},
-                {"from": high_seg, "color": "#ffa726"},
-            ],
-        }
-        if (vpd_name := _short_entity_name(vpd_item)) is not None:
-            gauge_card["name"] = f"{vpd_name} ({band_text})"
-        canopy_cards.append(gauge_card)
 
     has_chart_sensor = any(
         _lookup_entity_entry(entity_reg, entry.entry_id, key) is not None
