@@ -30,7 +30,16 @@ import { renderDiagnosticsTab } from "../field_guide/tabs/diagnostics.ts";
 import { renderSetupTab } from "../field_guide/tabs/setup.ts";
 import { renderTargetsTab } from "../field_guide/tabs/targets.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
-import { KC_SELECT_STYLES, KC_TOKENS } from "../styles/tokens.ts";
+import {
+  KC_ALERT_STYLES,
+  KC_BUTTON_STYLES,
+  KC_CARD_CHROME_STYLES,
+  KC_DIVIDER_LIST_STYLES,
+  KC_INPUT_STYLES,
+  KC_SEGMENTED_STYLES,
+  KC_SELECT_STYLES,
+  KC_TOKENS,
+} from "../styles/tokens.ts";
 import type {
   AiAnalysisResult,
   CalculatorInputs,
@@ -74,6 +83,32 @@ const _VALID_TABS: readonly FieldGuideTabKey[] = [
   "setup",
 ];
 
+const _TAB_ICONS: Record<FieldGuideTabKey, string> = {
+  diagnostics: "mdi:stethoscope",
+  ai_check: "mdi:creation",
+  calculators: "mdi:calculator-variant-outline",
+  targets: "mdi:target",
+  setup: "mdi:wrench-outline",
+  chapters: "mdi:book-open-page-variant-outline",
+};
+
+const _PRE_LOCALE_TEXT = {
+  de: {
+    loading: "Kraut-Praxis-Guide wird geladen…",
+    loadError: "Praxis-Guide-Übersetzungen konnten nicht geladen werden",
+    retry: "Erneut versuchen",
+    scrollLeft: "Tabs nach links scrollen",
+    scrollRight: "Tabs nach rechts scrollen",
+  },
+  en: {
+    loading: "Loading Kraut Field Guide…",
+    loadError: "Failed to load Field Guide translations",
+    retry: "Retry",
+    scrollLeft: "Scroll tabs left",
+    scrollRight: "Scroll tabs right",
+  },
+} as const;
+
 function _normalizeKey(raw: string): string {
   return raw
     .trim()
@@ -83,7 +118,17 @@ function _normalizeKey(raw: string): string {
 }
 
 export class KrautControlFieldGuideCard extends LitElement {
-  static override styles = [KC_TOKENS, KC_SELECT_STYLES, FIELD_GUIDE_STYLES];
+  static override styles = [
+    KC_TOKENS,
+    KC_CARD_CHROME_STYLES,
+    KC_BUTTON_STYLES,
+    KC_SEGMENTED_STYLES,
+    KC_SELECT_STYLES,
+    KC_INPUT_STYLES,
+    KC_ALERT_STYLES,
+    KC_DIVIDER_LIST_STYLES,
+    FIELD_GUIDE_STYLES,
+  ];
 
   static override properties = {
     _config: { state: true },
@@ -128,7 +173,6 @@ export class KrautControlFieldGuideCard extends LitElement {
 
   private _rawConfig: FieldGuideConfig = {};
   private _hass: HomeAssistant | null = null;
-  private _langManual = false;
   private _geneticsManual = false;
   private _restoredTabFromSession = false;
   private _aiStateByTent: Record<string, TentAiState> = {};
@@ -139,6 +183,8 @@ export class KrautControlFieldGuideCard extends LitElement {
   private _hydrateSeq = 0;
   private _disconnected = false;
   private _failedLocaleKeys = new Set<string>();
+  private _tabResizeObserver: ResizeObserver | null = null;
+  private _observedTabBar: HTMLElement | null = null;
 
   declare private _config: FieldGuideConfig;
   declare private _lang: string;
@@ -255,10 +301,6 @@ export class KrautControlFieldGuideCard extends LitElement {
         this._symptomId = saved.symptomId;
       }
       if (typeof saved.search === "string") this._search = saved.search;
-      if (saved.langManual && typeof saved.lang === "string" && saved.lang) {
-        this._lang = saved.lang;
-        this._langManual = true;
-      }
       if (
         saved.geneticsManual &&
         (saved.genetics === "photoperiod" || saved.genetics === "autoflower")
@@ -358,8 +400,6 @@ export class KrautControlFieldGuideCard extends LitElement {
         zoneId: this._zoneId,
         symptomId: this._symptomId,
         search: this._search,
-        lang: this._lang,
-        langManual: this._langManual,
         genetics: this._genetics,
         geneticsManual: this._geneticsManual,
         phaseChartMetric: this._phaseChartMetric,
@@ -567,8 +607,10 @@ export class KrautControlFieldGuideCard extends LitElement {
 
   private _applyEffectiveConfig(config: FieldGuideConfig): void {
     this._config = config;
-    if (!this._langManual && config.language) {
-      this._lang = this._normalizeLang(config.language);
+    const haLang = this._hass?.locale?.language || this._hass?.language;
+    const effectiveLang = haLang || config.language;
+    if (effectiveLang) {
+      this._lang = this._normalizeLang(effectiveLang);
     }
     // Honor explicit YAML initial_tab, but let a restored session tab beat the "diagnostics"
     // stub default from getStubConfig() while ignoring backend-hydrated initial_tab values.
@@ -666,6 +708,9 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._disconnected = true;
     this._hydrateSeq += 1;
     this._hydrating = false;
+    this._tabResizeObserver?.disconnect();
+    this._tabResizeObserver = null;
+    this._observedTabBar = null;
     super.disconnectedCallback();
   }
 
@@ -735,19 +780,17 @@ export class KrautControlFieldGuideCard extends LitElement {
     if (!this._hydrated && !this._hydrateFailed && !this._hydrating && !this._disconnected) {
       void this._hydrateFromBackend();
     }
-    if (!this._langManual && hass) {
-      const raw = hass.locale?.language || hass.language;
-      if (raw) {
-        const detected = this._normalizeLang(raw);
-        if (detected !== this._lang) {
-          this._lang = detected;
-          if (!this._calcDirty) {
-            this._syncLiveIntoCalculators();
-          }
-          this._ensureLocale(this._lang);
-          this._lastLiveSig = this._computeLiveSignature(hass);
-          return;
+    const raw = hass.locale?.language || hass.language;
+    if (raw) {
+      const detected = this._normalizeLang(raw);
+      if (detected !== this._lang) {
+        this._lang = detected;
+        if (!this._calcDirty) {
+          this._syncLiveIntoCalculators();
         }
+        this._ensureLocale(this._lang);
+        this._lastLiveSig = this._computeLiveSignature(hass);
+        return;
       }
     }
     const nextSig = this._computeLiveSignature(hass);
@@ -1100,6 +1143,59 @@ export class KrautControlFieldGuideCard extends LitElement {
     }
   }
 
+  private _updateTabScrollHints(): void {
+    const wrap = this.shadowRoot?.querySelector<HTMLElement>(".fg-tab-bar-wrap");
+    const bar = this.shadowRoot?.querySelector<HTMLElement>(".tab-bar");
+    if (!wrap || !bar) return;
+    const maxScroll = Math.max(0, bar.scrollWidth - bar.clientWidth);
+    wrap.classList.toggle("can-scroll-left", bar.scrollLeft > 2);
+    wrap.classList.toggle("can-scroll-right", maxScroll > 2 && bar.scrollLeft < maxScroll - 2);
+  }
+
+  private _scrollTabBarBy(direction: -1 | 1): void {
+    const bar = this.shadowRoot?.querySelector<HTMLElement>(".tab-bar");
+    if (!bar) return;
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    const step = Math.max(140, Math.round(bar.clientWidth * 0.65));
+    if (typeof bar.scrollBy === "function") {
+      bar.scrollBy({ left: direction * step, behavior: reduced ? "auto" : "smooth" });
+    } else {
+      bar.scrollLeft += direction * step;
+    }
+    this._updateTabScrollHints();
+  }
+
+  private _scrollActiveTabIntoView(): void {
+    const btn = this.shadowRoot?.getElementById(`tab-${this._tab}`);
+    if (!btn || typeof btn.scrollIntoView !== "function") return;
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    btn.scrollIntoView({
+      behavior: reduced ? "auto" : "smooth",
+      inline: "nearest",
+      block: "nearest",
+    });
+  }
+
+  protected override updated(changed: Map<string, unknown>): void {
+    const bar = this.shadowRoot?.querySelector<HTMLElement>(".tab-bar") ?? null;
+    if (bar !== this._observedTabBar) {
+      this._tabResizeObserver?.disconnect();
+      this._observedTabBar = bar;
+      if (bar && typeof ResizeObserver === "function") {
+        this._tabResizeObserver = new ResizeObserver(() => this._updateTabScrollHints());
+        this._tabResizeObserver.observe(bar);
+      }
+    }
+    this._updateTabScrollHints();
+    if (changed.has("_tab")) {
+      this._scrollActiveTabIntoView();
+    }
+  }
+
   protected override render(): TemplateResult {
     // Reference reactive counters so Lit tracks AI/live state changes.
     void this._liveTick;
@@ -1107,24 +1203,50 @@ export class KrautControlFieldGuideCard extends LitElement {
 
     const loc = this._localeData();
     if (!loc) {
+      const pre = this._lang === "de" ? _PRE_LOCALE_TEXT.de : _PRE_LOCALE_TEXT.en;
       if (this._localeError) {
         return html`
           <ha-card>
-            <div class="hint" role="alert">
-              Failed to load Field Guide translations (${this._localeError}).
+            <div class="kc-error-box" role="alert">
+              <span class="kc-error-msg">
+                <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
+                <span>${pre.loadError} (${this._localeError}).</span>
+              </span>
               <button
                 type="button"
-                class="mini-btn"
-                style="margin-left:8px"
+                class="kc-retry-btn"
                 @click=${() => this._ensureLocale(this._lang, true)}
               >
-                Retry
+                <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
+                <span>${pre.retry}</span>
               </button>
             </div>
           </ha-card>
         `;
       }
-      return html`<ha-card><div class="hint">Loading Kraut Field Guide…</div></ha-card>`;
+      return html`
+        <ha-card>
+          <div
+            class="kc-skeleton fg-skeleton"
+            role="status"
+            aria-busy="true"
+            aria-label=${pre.loading}
+          >
+            <div class="kc-skel-row">
+              <div class="kc-skel-box" style="width:172px;height:20px"></div>
+              <div class="kc-skel-box" style="width:128px;height:34px"></div>
+            </div>
+            <div class="fg-skel-tabs">
+              <div class="kc-skel-box" style="width:86px;height:24px"></div>
+              <div class="kc-skel-box" style="width:82px;height:24px"></div>
+              <div class="kc-skel-box" style="width:80px;height:24px"></div>
+              <div class="kc-skel-box" style="width:88px;height:24px"></div>
+            </div>
+            <div class="kc-skel-box" style="width:42%;height:14px"></div>
+            <div class="kc-skel-box fg-skel-panel"></div>
+          </div>
+        </ha-card>
+      `;
     }
 
     const lang = this._lang;
@@ -1308,88 +1430,89 @@ export class KrautControlFieldGuideCard extends LitElement {
     }
 
     const contexts = this._tentContexts();
+    const pre = lang === "de" ? _PRE_LOCALE_TEXT.de : _PRE_LOCALE_TEXT.en;
 
     return html`
       <ha-card>
-        <div class="header">
-          <div>
-            <div class="title">${t.title}</div>
-            <div class="subtitle">${t.subtitle}</div>
+        <div class="fg-header">
+          <div class="kc-card-title fg-title">
+            <ha-icon icon="mdi:book-open-variant" aria-hidden="true"></ha-icon>
+            <span>${t.title}</span>
           </div>
-          <div class="header-controls">
-            ${
-              contexts.length >= 2
-                ? html`
-                  <select
-                    id="sel-tent"
-                    class="tent-select kc-select"
-                    aria-label=${t.tent_selector_label}
-                    .value=${String(this._selectedTentIdx)}
-                    @change=${this._onTentSelectChange}
-                  >
-                    ${contexts.map(
-                      (c, idx) => html`
-                        <option
-                          value=${idx}
-                          ?selected=${idx === this._selectedTentIdx}
-                        >
-                          ${c.name}
-                        </option>
-                      `,
-                    )}
-                  </select>
-                `
-                : nothing
-            }
-            <div
-              class="lang-switch"
-              role="group"
-              aria-label=${t.lang_selector_label || "Language"}
-            >
-              ${this._availableLocales().map(
-                (code) => html`
-                  <button
-                    type="button"
-                    class="lang-btn ${lang === code ? "active" : ""}"
-                    aria-pressed=${lang === code ? "true" : "false"}
-                    data-lang=${code}
-                    @click=${() => {
-                      this._lang = code;
-                      this._langManual = true;
-                      this._ensureLocale(code);
-                      this._persistSessionState();
-                    }}
-                  >
-                    ${code.toUpperCase()}
-                  </button>
-                `,
-              )}
-            </div>
-          </div>
+          ${
+            contexts.length >= 2
+              ? html`
+                <select
+                  id="sel-tent"
+                  class="tent-select kc-select"
+                  aria-label=${t.tent_selector_label}
+                  .value=${String(this._selectedTentIdx)}
+                  @change=${this._onTentSelectChange}
+                >
+                  ${contexts.map(
+                    (c, idx) => html`
+                      <option
+                        value=${idx}
+                        ?selected=${idx === this._selectedTentIdx}
+                      >
+                        ${c.name}
+                      </option>
+                    `,
+                  )}
+                </select>
+              `
+              : nothing
+          }
         </div>
-        <div class="tab-bar" role="tablist" aria-label=${t.title}>
-          ${tabKeys.map((key) => {
-            const active = activeTab === key;
-            return html`
-              <button
-                type="button"
-                class="tab-btn ${active ? "active" : ""}"
-                id=${`tab-${key}`}
-                role="tab"
-                aria-selected=${active ? "true" : "false"}
-                aria-controls=${`panel-${key}`}
-                tabindex=${active ? "0" : "-1"}
-                data-tab=${key}
-                @click=${() => {
-                  this._tab = key;
-                  this._persistSessionState();
-                }}
-                @keydown=${this._onTabKeydown}
-              >
-                ${t.tabs[key]}
-              </button>
-            `;
-          })}
+        <div class="fg-tab-bar-wrap">
+          <button
+            type="button"
+            class="fg-tab-scroll fg-tab-scroll-left"
+            tabindex="-1"
+            aria-label=${pre.scrollLeft}
+            @click=${() => this._scrollTabBarBy(-1)}
+          >
+            <ha-icon icon="mdi:chevron-left" aria-hidden="true"></ha-icon>
+          </button>
+          <div
+            class="tab-bar"
+            role="tablist"
+            aria-label=${t.title}
+            @scroll=${this._updateTabScrollHints}
+          >
+            ${tabKeys.map((key) => {
+              const active = activeTab === key;
+              return html`
+                <button
+                  type="button"
+                  class="tab-btn ${active ? "active" : ""}"
+                  id=${`tab-${key}`}
+                  role="tab"
+                  aria-selected=${active ? "true" : "false"}
+                  aria-controls=${`panel-${key}`}
+                  tabindex=${active ? "0" : "-1"}
+                  data-tab=${key}
+                  @click=${() => {
+                    this._tab = key;
+                    this._persistSessionState();
+                  }}
+                  @keydown=${this._onTabKeydown}
+                >
+                  <ha-icon icon=${_TAB_ICONS[key]} aria-hidden="true"></ha-icon>
+                  <span>${t.tabs[key]}</span>
+                </button>
+              `;
+            })}
+          </div>
+          <button
+            type="button"
+            class="fg-tab-scroll fg-tab-scroll-right"
+            tabindex="-1"
+            aria-label=${pre.scrollRight}
+            @click=${() => this._scrollTabBarBy(1)}
+          >
+            <ha-icon icon="mdi:chevron-right" aria-hidden="true"></ha-icon>
+          </button>
         </div>
         <div
           id=${`panel-${activeTab}`}
@@ -1399,22 +1522,26 @@ export class KrautControlFieldGuideCard extends LitElement {
           ${bodyTpl}
         </div>
         <div class="card-footer">
-          <span>${t.footer_prefix}</span>
-          <a
-            class="footer-link"
-            href="https://github.com/sponsors/manndreas"
-            target="_blank"
-            rel="noopener noreferrer"
-            >${t.footer_sponsors}</a
-          >
-          <span>·</span>
-          <a
-            class="footer-link"
-            href="https://ko-fi.com/manndreas"
-            target="_blank"
-            rel="noopener noreferrer"
-            >${t.footer_kofi}</a
-          >
+          <span class="fg-footer-text">${t.footer_prefix}</span>
+          <span class="fg-footer-links">
+            <a
+              class="footer-link"
+              href="https://github.com/sponsors/manndreas"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span>${t.footer_sponsors}</span><ha-icon icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
+            </a>
+            <span class="fg-footer-sep" aria-hidden="true">·</span>
+            <a
+              class="footer-link"
+              href="https://ko-fi.com/manndreas"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span>${t.footer_kofi}</span><ha-icon icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
+            </a>
+          </span>
         </div>
       </ha-card>
     `;

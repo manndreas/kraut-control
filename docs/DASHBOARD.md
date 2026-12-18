@@ -68,7 +68,8 @@ hashed card chunks on demand):
   progression charts), **My Setup & Advisor** (`T0`–`T4` color-coded setup
   tiers and data-driven hardware advice), and **Handbook & Glossary**
   (single-column 11-chapter guide + 80-term bilingual, fault-tolerant searchable
-  glossary with category pills and live `EN | DE` toggle).
+  glossary with category pills), automatically following Home Assistant's
+  configured language.
 
 ## Zero-Setup Sidebar Dashboard (Default)
 

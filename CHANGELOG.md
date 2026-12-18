@@ -23,6 +23,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Redesigned Field Guide Shell (`field-guide-card`):** Aligned the outer
+  chrome of `custom:kraut-control-field-guide-card` with Home Assistant's native
+  visual language by wiring all shared `tokens.ts` primitives
+  (`KC_CARD_CHROME_STYLES`, `KC_BUTTON_STYLES`, `KC_SEGMENTED_STYLES`,
+  `KC_SELECT_STYLES`, `KC_INPUT_STYLES`, `KC_ALERT_STYLES`,
+  `KC_DIVIDER_LIST_STYLES`) and `overflow: visible` on `ha-card`; simplified the
+  header to a `20px` `mdi:book-open-variant` icon + title + multi-tent selector
+  (removing the marketing subtitle and redundant manual language switcher so the
+  card always follows Home Assistant's active language); replaced the six
+  high-contrast-failing pill tabs and raw `✨` emoji with an HA-native underline
+  tab bar (`ha-tab-group` style, WCAG AAA text contrast, uniform `17px` MDI
+  icons on all 6 tabs, and single-row horizontal scrolling with subtle left/right
+  scroll chevrons on narrow/mobile `360px` viewports); upgraded loading and
+  locale-error fallbacks to a localized zero-CLS `.kc-skeleton` and
+  `.kc-error-box` with Retry; and polished footer links with wrap-safe
+  `mdi:open-in-new` icons.
 - **Redesigned Grow Journal & Photo Timeline (`journal-card`) Card:** Overhauled
   `custom:kraut-control-journal-card` to eliminate visual clutter and align with
   Home Assistant's native visual language (`KC_CARD_CHROME_STYLES`,

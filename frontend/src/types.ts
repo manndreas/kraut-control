@@ -157,9 +157,7 @@ export interface GlossaryItem {
 
 export interface FieldGuideUiStrings {
   title: string;
-  subtitle: string;
   tent_selector_label: string;
-  lang_selector_label?: string;
   tabs: Record<string, string>;
   footer_prefix: string;
   footer_sponsors: string;

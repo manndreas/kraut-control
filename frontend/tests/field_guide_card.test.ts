@@ -183,7 +183,9 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
     mustEl(root.querySelector("[data-search-count]"), "search count").textContent?.includes("/ 80"),
   );
 
-  // hass.locale auto-detection switches to DE until overridden by manual language click
+  // hass.locale auto-detection follows HA's live language with no manual switcher
+  assert.equal(root.querySelector(".lang-switch"), null);
+  assert.equal(root.querySelector(".subtitle"), null);
   card.hass = {
     ...card.hass!,
     locale: { language: "de-DE" },
@@ -191,14 +193,19 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   await settle(card);
   assert.ok(root.textContent?.includes("Kraut-Praxis-Guide"));
 
-  mustEl<HTMLButtonElement>(root.querySelector('[data-lang="en"]'), "lang en").click();
+  card.hass = {
+    ...card.hass!,
+    locale: { language: "en-US" },
+  };
   await settle(card);
   assert.ok(root.textContent?.includes("Kraut Field Guide"));
 
-  mustEl<HTMLButtonElement>(root.querySelector('[data-lang="de"]'), "lang de").click();
+  card.hass = {
+    ...card.hass!,
+    locale: { language: "de-DE" },
+  };
   await settle(card);
   assert.ok(root.textContent?.includes("Kraut-Praxis-Guide"));
-  assert.ok(root.innerHTML.includes('aria-label="Sprache"'));
   assert.ok(root.innerHTML.includes('role="tabpanel"'));
   assert.ok(root.innerHTML.includes('aria-controls="panel-chapters"'));
 
@@ -424,7 +431,10 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   assert.equal(root.querySelector(".setup-download-bar"), null);
   assert.ok(setupHtml.includes("Boden-Wasserlecksensor"));
 
-  mustEl<HTMLButtonElement>(root.querySelector('[data-lang="en"]'), "lang en").click();
+  card.hass = {
+    ...(card.hass || { states: {}, callWS: async () => ({}) as never }),
+    locale: { language: "en" },
+  };
   mustEl<HTMLButtonElement>(root.getElementById("tab-targets"), "#tab-targets").click();
   await settle(card);
   mustEl<HTMLButtonElement>(
@@ -804,8 +814,11 @@ test("Kraut-Guide: glossary alphabetical sort, category pills, hyphen/umlaut sea
     mustEl(root.querySelector("[data-search-count]"), "count").textContent?.includes("11 / 80"),
   );
 
-  // Switching language EN preserves category index filter
-  mustEl<HTMLButtonElement>(root.querySelector('[data-lang="en"]'), "lang en").click();
+  // Switching HA language to EN preserves category index filter
+  card.hass = {
+    ...(card.hass || { states: {}, callWS: async () => ({}) as never }),
+    locale: { language: "en" },
+  };
   await settle(card);
   assert.equal(root.querySelectorAll("[data-glossary-term]").length, 11);
   assert.ok(root.querySelector('[data-glossary-term="Control Tiers (T0–T4)"]'));
@@ -998,8 +1011,11 @@ test("Setup Advisor tab renders all tiers, priorities, importance icons, stages,
   ).click();
   assert.deepEqual(scrolledWith, { behavior: "smooth", block: "center" });
 
-  // Switch to DE so report 1 falls back to i18n.en and report 3 falls back to top-level fields
-  mustEl<HTMLButtonElement>(root.querySelector('[data-lang="de"]'), "lang de").click();
+  // Switch HA language to DE so report 1 falls back to i18n.en and report 3 falls back to top-level fields
+  card.hass = {
+    ...(card.hass || { states: {}, callWS: async () => ({}) as never }),
+    locale: { language: "de" },
+  };
   await settle(card);
   assert.ok(root.textContent?.includes("Full Autopilot"));
   assert.ok(root.textContent?.includes("BLE sensor"));
@@ -1687,7 +1703,6 @@ test("Diagnostics tab switches zones and symptoms, renders live overlays, hides 
         ai_photo_badge: "",
         diag_ask_ai_btn: "",
         glossary_cat_all: "",
-        lang_selector_label: "",
         setup_tiers: undefined,
         setup_legend_title: "",
         setup_col_importance: "",
@@ -2015,8 +2030,6 @@ test("Field Guide card handles keyboard navigation, sizing APIs, session restore
       zoneId: "unknown_zone",
       symptomId: "unknown_symptom",
       search: "VPD",
-      lang: "en",
-      langManual: true,
       genetics: "autoflower",
       geneticsManual: true,
       dliMode: "dli_to_ppfd",
@@ -2367,4 +2380,177 @@ test("R14 regressions: disconnect cleanup, reconnect recovery, clamped sessionSt
   assert.equal(card.hass, null);
 
   card.remove();
+});
+
+test("Field Guide shell renders HA-native header, MDI underline tabs, scroll chevrons, skeleton, and localized error box", async () => {
+  window.sessionStorage?.clear?.();
+  const origFetch = globalThis.fetch;
+  const origRO = globalThis.ResizeObserver;
+  let roObserved = 0;
+  let roDisconnected = 0;
+  const roHolder: { cb: (() => void) | null } = { cb: null };
+  globalThis.ResizeObserver = class MockResizeObserver {
+    constructor(cb: () => void) {
+      roHolder.cb = cb;
+    }
+    observe(): void {
+      roObserved += 1;
+    }
+    disconnect(): void {
+      roDisconnected += 1;
+    }
+    unobserve(): void {}
+  } as unknown as typeof ResizeObserver;
+
+  try {
+    // 1. Loading skeleton (DE) with aria-busy before locale resolves
+    const fetchHolder: { resolve: ((res: Response) => void) | null } = { resolve: null };
+    globalThis.fetch = (async () =>
+      new Promise<Response>((resolve) => {
+        fetchHolder.resolve = resolve;
+      })) as typeof fetch;
+
+    const loadCard = new KrautControlFieldGuideCard();
+    loadCard.setConfig({
+      language: "de",
+      locale_base_url: "/__shell_test_loading",
+      phases: [...FALLBACK_PHASES],
+      substrates: [...FALLBACK_SUBSTRATES],
+    });
+    document.body.appendChild(loadCard);
+    await loadCard.updateComplete;
+    const skel = loadCard.shadowRoot?.querySelector<HTMLElement>(".kc-skeleton");
+    assert.ok(skel, "expected .kc-skeleton while locale is loading");
+    assert.equal(skel.getAttribute("aria-busy"), "true");
+    assert.ok(skel.getAttribute("aria-label")?.includes("Kraut-Praxis-Guide"));
+    loadCard.remove();
+    fetchHolder.resolve?.({ ok: false, status: 500, json: async () => ({}) } as Response);
+
+    // 2. Locale error box in DE with mdi:alert-outline and .kc-retry-btn
+    globalThis.fetch = (async () => ({
+      ok: false,
+      status: 503,
+      json: async () => ({}),
+    })) as unknown as typeof fetch;
+
+    const errCard = new KrautControlFieldGuideCard();
+    errCard.setConfig({
+      language: "de",
+      locale_base_url: "/__shell_test_error_de",
+      phases: [...FALLBACK_PHASES],
+      substrates: [...FALLBACK_SUBSTRATES],
+    });
+    document.body.appendChild(errCard);
+    await new Promise((r) => setTimeout(r, 25));
+    await errCard.updateComplete;
+    const errBox = errCard.shadowRoot?.querySelector<HTMLElement>('.kc-error-box[role="alert"]');
+    assert.ok(errBox, "expected .kc-error-box on locale load error");
+    assert.ok(errBox.textContent?.includes("Praxis-Guide-Übersetzungen"));
+    assert.ok(errBox.querySelector('ha-icon[icon="mdi:alert-outline"]'));
+    const retryBtn = errBox.querySelector<HTMLButtonElement>(".kc-retry-btn");
+    assert.ok(retryBtn);
+    assert.ok(retryBtn.textContent?.includes("Erneut versuchen"));
+    errCard.remove();
+
+    // 3. Loaded shell: MDI header icon, 6 MDI underline tabs without raw emojis, scroll chevrons, footer links
+    globalThis.fetch = origFetch;
+    const card = new KrautControlFieldGuideCard();
+    card.setConfig({
+      language: "de",
+      locale_base_url: "/kraut_control_static/field_guide_locale",
+      phases: [...FALLBACK_PHASES],
+      substrates: [...FALLBACK_SUBSTRATES],
+      tent_contexts: [
+        {
+          entry_id: "t1",
+          name: "Zelt 1",
+          phase: "early_flower",
+          ai_task_entity: "ai_task.local",
+          entities: { status: "sensor.t1_status" },
+        },
+        {
+          entry_id: "t2",
+          name: "Zelt 2",
+          phase: "early_veg",
+          entities: { status: "sensor.t2_status" },
+        },
+      ],
+      setup_advisor: [
+        {
+          growbox: "Zelt 1",
+          observed_hours: 72,
+          warmup_hours: 48,
+          capabilities: [],
+          recommendations: [],
+        },
+      ],
+    });
+    document.body.appendChild(card);
+    await settle(card);
+
+    const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+    assert.ok(root.querySelector('.fg-title ha-icon[icon="mdi:book-open-variant"]'));
+    assert.equal(root.querySelector(".subtitle"), null);
+    assert.equal(root.querySelector(".lang-switch"), null);
+
+    const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>(".tab-btn"));
+    assert.equal(tabs.length, 6);
+    for (const tab of tabs) {
+      assert.ok(tab.querySelector("ha-icon"), `expected MDI icon on ${tab.id}`);
+      assert.ok(!tab.textContent?.includes("✨"), `unexpected raw emoji in ${tab.id}`);
+    }
+
+    // Footer external links include mdi:open-in-new
+    const footerIcons = root.querySelectorAll(
+      '.card-footer .footer-link ha-icon[icon="mdi:open-in-new"]',
+    );
+    assert.equal(footerIcons.length, 2);
+
+    // Tab scroll overflow & chevron buttons (scrollBy + fallback scrollLeft)
+    assert.ok(roObserved >= 1, "expected ResizeObserver attached to .tab-bar");
+    const wrap = mustEl<HTMLElement>(root.querySelector(".fg-tab-bar-wrap"), ".fg-tab-bar-wrap");
+    const bar = mustEl<HTMLElement>(root.querySelector(".tab-bar"), ".tab-bar");
+    Object.defineProperty(bar, "scrollWidth", { value: 640, configurable: true });
+    Object.defineProperty(bar, "clientWidth", { value: 320, configurable: true });
+    bar.scrollLeft = 0;
+    roHolder.cb?.();
+    assert.equal(wrap.classList.contains("can-scroll-left"), false);
+    assert.equal(wrap.classList.contains("can-scroll-right"), true);
+
+    let scrollByCalls = 0;
+    bar.scrollBy = (opts?: ScrollToOptions | number) => {
+      scrollByCalls += 1;
+      if (opts && typeof opts === "object" && typeof opts.left === "number") {
+        bar.scrollLeft += opts.left;
+      }
+    };
+    mustEl<HTMLButtonElement>(root.querySelector(".fg-tab-scroll-right"), "scroll right").click();
+    assert.equal(scrollByCalls, 1);
+    assert.equal(wrap.classList.contains("can-scroll-left"), true);
+
+    // Fallback path when scrollBy is unavailable
+    (bar as unknown as { scrollBy?: unknown }).scrollBy = undefined;
+    const beforeLeft = bar.scrollLeft;
+    mustEl<HTMLButtonElement>(root.querySelector(".fg-tab-scroll-left"), "scroll left").click();
+    assert.ok(bar.scrollLeft < beforeLeft);
+
+    // Switching tabs calls scrollIntoView on the newly active tab
+    const chaptersTab = mustEl<HTMLButtonElement>(
+      root.getElementById("tab-chapters"),
+      "tab-chapters",
+    );
+    let tabScrolled = false;
+    chaptersTab.scrollIntoView = () => {
+      tabScrolled = true;
+    };
+    chaptersTab.click();
+    await card.updateComplete;
+    assert.equal(tabScrolled, true);
+
+    card.remove();
+    assert.ok(roDisconnected >= 1, "expected ResizeObserver disconnected on card removal");
+  } finally {
+    globalThis.fetch = origFetch;
+    globalThis.ResizeObserver = origRO;
+  }
 });

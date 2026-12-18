@@ -12,84 +12,161 @@ export const FIELD_GUIDE_STYLES = css`
     display: block;
     box-sizing: border-box;
     container-type: inline-size;
-    padding: 16px;
+    position: relative;
+    overflow: visible;
+    padding: 14px 16px 13px;
     color: var(--primary-text-color);
-    background: var(--ha-card-background, var(--card-background-color, #fff));
+    background: var(--kc-surface-card);
   }
-  .header {
+  .fg-header {
     display: flex;
     justify-content: space-between;
-    align-items: flex-start;
-    gap: 12px;
+    align-items: center;
+    gap: 10px 12px;
     flex-wrap: wrap;
-    margin-bottom: 12px;
+    margin-bottom: 8px;
   }
-  .title {
-    font-size: var(--kc-hero-title-size, 1.25rem);
-    font-weight: 600;
-    line-height: 1.25;
+  .fg-title {
+    font-size: var(--kc-card-title-size, 1rem);
   }
-  .subtitle {
-    font-size: var(--kc-font-m, 0.875rem);
-    color: var(--secondary-text-color);
-    margin-top: 2px;
+  .tent-select {
+    font-weight: 500;
+    max-width: 100%;
+    min-width: 0;
   }
-  .lang-switch {
+  @container (max-width: 520px) {
+    .tent-select {
+      width: 100%;
+    }
+  }
+  .fg-tab-bar-wrap {
+    position: relative;
+    margin-bottom: 14px;
+    border-bottom: 1px solid var(--kc-divider);
+  }
+  .fg-tab-scroll {
+    appearance: none;
+    position: absolute;
+    top: 0;
+    bottom: 1px;
+    z-index: 2;
     display: inline-flex;
-    border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.3));
-    border-radius: 999px;
-    overflow: hidden;
-  }
-  .lang-btn {
-    border: 0;
-    background: transparent;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    padding: 0;
+    border: none;
     color: var(--secondary-text-color);
-    padding: 6px 12px;
-    min-height: 36px;
-    font-size: var(--kc-font-s, 0.8125rem);
-    font-weight: 600;
     cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+    --mdc-icon-size: 18px;
+    transition: opacity 0.15s ease, color 0.15s ease;
   }
-  .lang-btn.active {
-    background: var(--primary-color, #03a9f4);
-    color: var(--text-primary-color, #fff);
+  .fg-tab-scroll-left {
+    left: 0;
+    justify-content: flex-start;
+    padding-left: 2px;
+    background: linear-gradient(to right, var(--kc-surface-card) 62%, transparent);
   }
-  button:focus-visible,
-  select:focus-visible,
-  input:focus-visible,
-  a:focus-visible,
-  summary:focus-visible {
-    outline: 2px solid var(--primary-color, #03a9f4);
-    outline-offset: 2px;
+  .fg-tab-scroll-right {
+    right: 0;
+    justify-content: flex-end;
+    padding-right: 2px;
+    background: linear-gradient(to left, var(--kc-surface-card) 62%, transparent);
+  }
+  .fg-tab-bar-wrap.can-scroll-left .fg-tab-scroll-left,
+  .fg-tab-bar-wrap.can-scroll-right .fg-tab-scroll-right {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .fg-tab-scroll:hover {
+    color: var(--primary-text-color);
   }
   .tab-bar {
     display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-    border-bottom: 1px solid var(--divider-color, rgba(127, 127, 127, 0.25));
-    padding-bottom: 10px;
-    margin-bottom: 14px;
+    align-items: stretch;
+    gap: 2px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+    margin-bottom: -1px;
+    padding: 2px 0 0;
+  }
+  .tab-bar::-webkit-scrollbar {
+    display: none;
   }
   .tab-btn {
-    border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.3));
+    appearance: none;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    flex: 0 0 auto;
+    white-space: nowrap;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: var(--kc-radius-s, 6px) var(--kc-radius-s, 6px) 0 0;
     background: transparent;
-    color: var(--primary-text-color);
-    border-radius: 999px;
-    padding: 8px 14px;
-    min-height: 36px;
+    color: var(--secondary-text-color);
+    padding: 8px 12px 9px;
+    min-height: 40px;
+    font-family: inherit;
     font-size: var(--kc-font-m, 0.875rem);
     font-weight: 500;
+    line-height: 1.25;
     cursor: pointer;
-    transition: background 0.15s ease, border-color 0.15s ease;
+    scroll-snap-align: start;
+    --mdc-icon-size: 17px;
+    transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+  }
+  @container (max-width: 520px) {
+    .tab-btn {
+      padding: 8px 10px 9px;
+      gap: 5px;
+    }
+  }
+  .tab-btn ha-icon {
+    color: var(--secondary-text-color);
+    flex-shrink: 0;
+    transition: color 0.15s ease;
   }
   .tab-btn:hover:not(.active) {
-    border-color: var(--primary-color, #03a9f4);
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 8%, transparent);
+    color: var(--primary-text-color);
+    background: var(--kc-hover-bg);
+  }
+  .tab-btn:hover:not(.active) ha-icon {
+    color: var(--primary-text-color);
   }
   .tab-btn.active {
-    background: var(--primary-color, #03a9f4);
-    border-color: var(--primary-color, #03a9f4);
-    color: var(--text-primary-color, #fff);
+    color: var(--primary-text-color);
+    font-weight: 600;
+    border-bottom-color: var(--primary-color, #03a9f4);
+  }
+  .tab-btn.active ha-icon {
+    color: var(--primary-color, #03a9f4);
+  }
+  .tab-btn:focus-visible {
+    outline: var(--kc-focus-ring);
+    outline-offset: -2px;
+  }
+  .fg-skeleton {
+    gap: 12px;
+  }
+  .fg-skel-tabs {
+    display: flex;
+    gap: 8px;
+    overflow: hidden;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--kc-divider);
+  }
+  .fg-skel-panel {
+    width: 100%;
+    height: 180px;
+    border-radius: var(--kc-radius-l, 12px);
   }
   .step-label {
     font-size: var(--kc-font-m, 0.875rem);
@@ -592,30 +669,47 @@ export const FIELD_GUIDE_STYLES = css`
   .card-footer {
     margin-top: 14px;
     padding-top: 10px;
-    border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2));
-    font-size: var(--kc-font-s, 0.8125rem);
+    border-top: 1px solid var(--kc-divider);
+    font-size: var(--kc-font-xs);
+    line-height: var(--kc-lh-normal);
     color: var(--secondary-text-color);
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 4px 8px;
     align-items: center;
   }
+  .fg-footer-links {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
   .footer-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
     color: var(--secondary-text-color);
-    text-decoration: underline;
-    text-underline-offset: 2px;
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+    --mdc-icon-size: 12px;
+    transition: color 0.15s ease;
+  }
+  .footer-link ha-icon {
+    opacity: 0.65;
+    transition: opacity 0.15s ease, color 0.15s ease;
   }
   .footer-link:hover {
     color: var(--primary-color, #03a9f4);
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
-  .header-controls {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
+  .footer-link:hover ha-icon {
+    opacity: 1;
+    color: var(--primary-color, #03a9f4);
   }
-  .tent-select {
-    font-weight: 600;
+  .fg-footer-sep {
+    opacity: 0.5;
   }
   .live-diag-box {
     margin: 6px 0 8px;
@@ -1089,7 +1183,11 @@ export const FIELD_GUIDE_STYLES = css`
     border-radius: 0;
   }
   @media (prefers-reduced-motion: reduce) {
+    .fg-tab-scroll,
     .tab-btn,
+    .tab-btn ha-icon,
+    .footer-link,
+    .footer-link ha-icon,
     .pill,
     .mini-btn,
     .mix-seg-tap,

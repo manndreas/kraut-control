@@ -925,7 +925,16 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
 
     const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
     expect(haCard).not.toBeNull();
+    expect(getComputedStyle(haCard!).overflow).toBe("visible");
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+    expect(card.shadowRoot?.querySelector(".lang-switch")).toBeNull();
+    expect(card.shadowRoot?.querySelector(".subtitle")).toBeNull();
+    expect(
+      card.shadowRoot?.querySelector('.fg-title ha-icon[icon="mdi:book-open-variant"]'),
+    ).not.toBeNull();
+    const tabWrap = card.shadowRoot?.querySelector<HTMLElement>(".fg-tab-bar-wrap");
+    expect(tabWrap).not.toBeNull();
+    expect(tabWrap!.classList.contains("can-scroll-right")).toBe(false);
 
     card.shadowRoot?.getElementById("tab-calculators")?.click();
     await nextFrame(card);
@@ -945,6 +954,10 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
     wrapper.style.width = "360px";
     await nextFrame(card);
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+    // At 360px, underline tab bar stays single-row and exposes right scroll cue
+    const tabBar = card.shadowRoot?.querySelector<HTMLElement>(".tab-bar");
+    expect(tabBar!.getBoundingClientRect().height).toBeLessThanOrEqual(46);
+    expect(tabWrap!.classList.contains("can-scroll-right")).toBe(true);
 
     // NUL-sentinel Markdown XSS payload must not produce executable onclick attributes
     wrapper.style.width = "820px";

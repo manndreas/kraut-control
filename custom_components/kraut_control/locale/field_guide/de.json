@@ -5,11 +5,9 @@
   "glossary_file": "glossar.md",
   "ui": {
     "title": "Kraut-Praxis-Guide",
-    "subtitle": "Wissenschaftlich fundierte Indoor-Anbau-Referenz",
-    "lang_selector_label": "Sprache",
     "tabs": {
       "diagnostics": "Diagnose",
-      "ai_check": "✨ KI-Check",
+      "ai_check": "KI-Check",
       "calculators": "Rechner",
       "targets": "Zielwerte",
       "chapters": "Handbuch",

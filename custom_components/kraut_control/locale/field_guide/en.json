@@ -5,11 +5,9 @@
   "glossary_file": "glossary.md",
   "ui": {
     "title": "Kraut Field Guide",
-    "subtitle": "Science-backed indoor cultivation reference",
-    "lang_selector_label": "Language",
     "tabs": {
       "diagnostics": "Diagnostics",
-      "ai_check": "✨ AI Check",
+      "ai_check": "AI Check",
       "calculators": "Calculators",
       "targets": "Targets",
       "chapters": "Handbook",
