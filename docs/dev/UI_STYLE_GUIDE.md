@@ -65,6 +65,15 @@ ha-card {
 }
 ```
 
+> [!TIP]
+> **Tile-adjacent compact cards** (e.g., `status-card`, `nav-card`) that sit
+> directly above or beside native Home Assistant `tile` cards should mirror
+> `hui-tile-card` geometry so icon circles, left text edges, and type weights
+> align seamlessly: `padding: 10px 12px`, `36×36px` icon circle (`20px` icon),
+> `10px` icon-to-text gap, primary title at `var(--kc-font-m, 0.875rem)` /
+> `var(--ha-font-weight-medium, 500)`, and secondary copy at
+> `var(--kc-font-xs, 0.78rem)`.
+
 When a pattern (e.g., card header, top alert banner, clickable entity chip,
 skeleton loader, or error-with-retry box) is shared by two or more cards,
 promote it into [tokens.ts](../../frontend/src/styles/tokens.ts) instead of

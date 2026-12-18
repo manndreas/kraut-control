@@ -17,7 +17,7 @@ export const STATUS_CARD_STYLES = css`
     position: relative;
     /* Keep visible so <kc-tooltip> popovers are never clipped by the card bounds. */
     overflow: visible;
-    padding: 14px 16px 13px;
+    padding: 10px 12px;
     color: var(--primary-text-color);
     background: var(--kc-surface-card);
   }
@@ -27,9 +27,9 @@ export const STATUS_CARD_STYLES = css`
     content: "";
     position: absolute;
     left: 0;
-    top: 8px;
-    bottom: 8px;
-    width: 3.5px;
+    top: 9px;
+    bottom: 9px;
+    width: 3px;
     border-radius: 0 3px 3px 0;
     background: var(--kc-status-accent, var(--kc-divider));
     pointer-events: none;
@@ -62,7 +62,7 @@ export const STATUS_CARD_STYLES = css`
     display: flex;
     flex-direction: column;
     gap: 6px;
-    margin-bottom: 12px;
+    margin-bottom: 10px;
   }
 
   .st-alert-item {
@@ -72,8 +72,8 @@ export const STATUS_CARD_STYLES = css`
     font-family: inherit;
     display: flex;
     align-items: flex-start;
-    gap: 9px;
-    padding: 8px 10px;
+    gap: 8px;
+    padding: 7px 10px;
     border-radius: var(--kc-radius-s, 6px);
     border: 1px solid color-mix(in srgb, var(--st-alert-color) 34%, transparent);
     border-left: 3px solid var(--st-alert-color);
@@ -144,12 +144,12 @@ export const STATUS_CARD_STYLES = css`
     color: var(--primary-color, #03a9f4);
   }
 
-  /* Tier 2 — Primary Controller Status */
+  /* Tier 2 — Primary Controller Status (matched to native HA tile metrics) */
   .st-main {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 10px;
+    gap: 8px;
   }
 
   .st-primary-btn {
@@ -158,9 +158,9 @@ export const STATUS_CARD_STYLES = css`
     min-width: 0;
     display: flex;
     align-items: flex-start;
-    gap: 12px;
-    padding: 4px 6px 4px 2px;
-    margin: -4px 0 -4px -2px;
+    gap: 10px;
+    padding: 2px 6px 2px 0;
+    margin: -2px 0 -2px 0;
     border: none;
     border-radius: var(--kc-radius-m, 10px);
     background: transparent;
@@ -176,22 +176,21 @@ export const STATUS_CARD_STYLES = css`
   }
 
   .st-icon-wrap {
-    flex: 0 0 38px;
-    width: 38px;
-    height: 38px;
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
     border-radius: 50%;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     color: var(--kc-status-accent);
-    background: color-mix(in srgb, var(--kc-status-accent) 14%, transparent);
-    --mdc-icon-size: 21px;
+    background: color-mix(in srgb, var(--kc-status-accent) 16%, transparent);
+    --mdc-icon-size: 20px;
   }
 
   .st-text-col {
     flex: 1 1 auto;
     min-width: 0;
-    padding-top: 1px;
   }
 
   .st-title-line {
@@ -203,17 +202,18 @@ export const STATUS_CARD_STYLES = css`
   }
 
   .st-state-title {
-    font-size: var(--kc-font-l, 1rem);
-    font-weight: 600;
-    line-height: var(--kc-lh-tight);
+    font-size: var(--kc-font-m, 0.875rem);
+    font-weight: var(--ha-font-weight-medium, 500);
+    line-height: 1.38;
+    letter-spacing: 0.01em;
     color: var(--primary-text-color);
     overflow-wrap: anywhere;
   }
 
   .st-drill-icon {
-    --mdc-icon-size: 12px;
+    --mdc-icon-size: 11px;
     color: var(--secondary-text-color);
-    opacity: 0.5;
+    opacity: 0.42;
     flex-shrink: 0;
     transition: opacity 0.15s ease, color 0.15s ease;
   }
@@ -224,9 +224,10 @@ export const STATUS_CARD_STYLES = css`
   }
 
   .st-reason {
-    margin-top: 3px;
-    font-size: var(--kc-font-m, 0.875rem);
-    line-height: var(--kc-lh-normal);
+    margin-top: 1px;
+    font-size: var(--kc-font-xs, 0.78rem);
+    font-weight: 400;
+    line-height: 1.4;
     color: var(--secondary-text-color);
     white-space: normal;
     overflow-wrap: anywhere;
@@ -237,7 +238,7 @@ export const STATUS_CARD_STYLES = css`
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding-top: 2px;
+    padding-top: 1px;
   }
 
   /* WCAG AA Priority Pill: primary-text-color + colored dot & subtle border */
@@ -443,12 +444,12 @@ export const STATUS_CARD_STYLES = css`
   .st-skel-wrap {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
   }
 
   .st-skel-circle {
-    width: 38px;
-    height: 38px;
+    width: 36px;
+    height: 36px;
     border-radius: 50%;
     flex-shrink: 0;
   }
@@ -457,21 +458,15 @@ export const STATUS_CARD_STYLES = css`
     flex: 1 1 auto;
     display: flex;
     flex-direction: column;
-    gap: 7px;
+    gap: 6px;
   }
 
   @container (max-width: 400px) {
     ha-card {
-      padding: 12px 14px 12px;
+      padding: 10px 10px 10px 11px;
     }
     .st-main {
-      gap: 8px;
-    }
-    .st-icon-wrap {
-      flex: 0 0 34px;
-      width: 34px;
-      height: 34px;
-      --mdc-icon-size: 19px;
+      gap: 6px;
     }
   }
 
