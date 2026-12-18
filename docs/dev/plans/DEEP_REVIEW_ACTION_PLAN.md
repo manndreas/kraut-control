@@ -1,6 +1,6 @@
 # KrautControl — Aktionsplan für vollständige Code- & Integrations-Reviews
 
-> **Projektstand:** `v0.11.0` + `[Unreleased]` (nach Coordinator-Modularisierung, WS-Push-Subscriptions, Code-Splitting-Bundle, Typed WS-Contracts & Biome/Vitest/uv-Toolchain)
+> **Projektstand:** `v0.12.0` (vollständiges `R1`–`R16` Review abgeschlossen)
 > **Arbeitsbranch:** `feat/wishlist-ux-overhaul` (lokale Commits pro Slice, kein Push, nach jedem Schritt Freigabe abwarten)
 > **Umfang:** ~59.000 LOC Produktivcode (Python + TypeScript/Lit, ohne Build-Artefakte), ~45.000 LOC Tests (Python ~28.800 + Vitest/Browser ~16.150), ~10.500 LOC Doku/Field Guide, ~7.700 LOC Übersetzungen/Locales
 > **Ziel:** Jeden einzelnen Aspekt der Integration systematisch, tiefgehend und ohne Kontext-Überlastung reviewen, Findings priorisieren und sauber mit Regressionstests umsetzen.
