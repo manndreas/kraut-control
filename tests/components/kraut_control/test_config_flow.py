@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import probatio as vol
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant import config_entries
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
@@ -346,7 +347,9 @@ async def test_optional_entity_lists_cleared_without_placeholder_default(
     assert CONF_CIRCULATION_FANS not in tent.data
 
 
-async def test_config_flow_last_step_flags_and_reconfigure_safety(hass: HomeAssistant) -> None:
+async def test_config_flow_last_step_flags_and_reconfigure_safety(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
     """Verify multi-step last_step flags, flowering inspection-light clear, and corrupt fallback."""
     from datetime import UTC, datetime, timedelta
 
@@ -356,6 +359,9 @@ async def test_config_flow_last_step_flags_and_reconfigure_safety(hass: HomeAssi
         CONFIG_ENTRY_MINOR_VERSION,
         CONFIG_ENTRY_VERSION,
     )
+
+    # Freeze during the 08:00-20:00 local dark window for create_growbox_entry (lights_on 20:00).
+    freezer.move_to("2026-06-15T18:00:00Z")
 
     s1 = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
