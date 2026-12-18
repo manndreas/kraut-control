@@ -102,12 +102,14 @@ your first growbox is set up — no YAML copy-pasting required.
   container-level **Burp needed** alerts surface directly inside the dedicated
   **Irrigation & Root-Zone** and **Drying & Curing** cards so your screen stays
   clean during normal operation.
-- The **Run & Lifecycle** section (in each growbox's **Grow Journal** subview
-  sidebar) includes confirmation-protected **Finish run (Drying)**, **Finish
-  drying (Curing)**, and **Start new run** buttons with phase-aware visibility,
-  while authenticated 1-click `Markdown`, `JSON`, and `ZIP` report downloads
-  live directly inside the **Grow Journal** export drawer without exposing
-  public files under `www/`.
+- The **Run & Maintenance** card (in each growbox's **Grow Journal** subview
+  sidebar) consolidates run/phase days, **Current** vs. **Run average** climate
+  stability, energy & electricity cost projections, humidity-weighted **Carbon
+  filter (AKF)** wear with guarded reset, and inline-confirmed **Finish
+  (Drying)**, **Finish (Curing)**, and **New run** lifecycle actions, while
+  authenticated 1-click `Markdown`, `JSON`, and `ZIP` report downloads live
+  directly inside the **Grow Journal** export drawer without exposing public
+  files under `www/`.
 - If you prefer to hide the automatic sidebar entry, toggle **Show KrautControl
   dashboard in Home Assistant sidebar** off under **Configure → Control, Leaf
   VPD & Quiet Hours** (with multiple growboxes, disable it on all growboxes to
@@ -171,7 +173,7 @@ sections:
 
 ## Option C — Standalone Self-Hydrating Cards (Lovelace Card Picker)
 
-All ten Lit custom cards register themselves in Home Assistant's visual **Add
+All eleven Lit custom cards register themselves in Home Assistant's visual **Add
 Card** picker (`window.customCards`) and hydrate their live configuration
 automatically via WebSocket:
 
@@ -280,6 +282,21 @@ automatically via WebSocket:
   ```yaml
   type: custom:kraut-control-curing-card
   growbox: Drying Tent 60/60     # optional when only 1 growbox is configured
+  show_header: true              # optional (default: true)
+  ```
+
+- **KrautControl Run, Energy & Maintenance (`custom:kraut-control-run-card`):**
+  Consolidated Grow Journal sidebar card combining active run/phase days,
+  **Current** vs. **Run average** climate stability with limiting-factor
+  feedback, live wattage and run/lifetime energy + electricity cost forecast
+  (with 24h warmup status), humidity-weighted **Carbon filter (AKF)** wear bar
+  with guarded `kraut_control.reset_carbon_filter_wear` reset, and
+  inline-confirmed lifecycle transitions (**Finish (Drying)**, **Finish
+  (Curing)**, **New run**):
+
+  ```yaml
+  type: custom:kraut-control-run-card
+  growbox: Flower Tent 1         # optional when only 1 growbox is configured
   show_header: true              # optional (default: true)
   ```
 

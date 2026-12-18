@@ -360,4 +360,22 @@ export function registerAllLazyCards(): void {
     gridOptions: { columns: "full", rows: "auto" },
     load: async () => (await import("./curing-card.ts")).KrautControlCuringCard,
   });
+
+  registerLazyCard({
+    tagName: "kraut-control-run-card",
+    card: {
+      type: "kraut-control-run-card",
+      name: "KrautControl Run, Energy & Maintenance",
+      description:
+        "Consolidated run progress, Current vs. Run Avg climate stability, energy & electricity cost projection, carbon filter (AKF) wear bar with reset, and guarded lifecycle actions.",
+      preview: true,
+    },
+    stubConfig: () => ({
+      type: "custom:kraut-control-run-card",
+      show_header: true,
+    }),
+    cardSize: 4,
+    gridOptions: { columns: "full", rows: "auto" },
+    load: async () => (await import("./run-card.ts")).KrautControlRunCard,
+  });
 }

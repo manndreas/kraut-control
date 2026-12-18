@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Run, Energy & Maintenance Card (`custom:kraut-control-run-card`) & Carbon
+  Filter Reset Action:** Consolidated the Grow Journal sidebar's separate
+  **Run & Lifecycle** and **Energy & Cost** tile stacks into one Home
+  Assistant–native card displaying active run/phase days, **Current** vs. **Run
+  average** climate stability with limiting-factor context, live power and
+  electricity cost projections (including transparent 24-hour warmup feedback),
+  a humidity-weighted **Carbon filter (AKF)** wear bar (`8,000 h` reference)
+  with live wear-rate indicator and guarded reset backed by the new
+  `kraut_control.reset_carbon_filter_wear` action, plus inline-confirmed
+  **Finish (Drying)**, **Finish (Curing)**, and **New run** lifecycle controls.
 - **Drying & Curing Card (`custom:kraut-control-curing-card`):** Replaced the
   multi-tile drying equilibrium and per-jar stack with a unified Home
   Assistant–native harvest card featuring Drying `60/60` day and 24-hour

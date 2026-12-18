@@ -19,6 +19,7 @@ import { KrautControlJournalCard } from "../../src/cards/journal-card.ts";
 import { KrautControlLightCycleCard } from "../../src/cards/light-cycle-card.ts";
 import { KrautControlNavCard } from "../../src/cards/nav-card.ts";
 import { KrautControlPhaseTipCard } from "../../src/cards/phase-tip-card.ts";
+import { KrautControlRunCard } from "../../src/cards/run-card.ts";
 import { KrautControlStatusCard } from "../../src/cards/status-card.ts";
 import type {
   ActuatorOverviewPayload,
@@ -30,6 +31,7 @@ import type {
   LightCyclePayload,
   NavSummaryPayload,
   PhaseTipPayload,
+  RunOverviewPayload,
 } from "../../src/types.ts";
 
 async function nextFrame(el?: { updateComplete?: Promise<boolean> } | null): Promise<void> {
@@ -1709,6 +1711,108 @@ test("kraut-control-curing-card renders 60/60 equilibrium, RH bullet gauges, bur
     wrapper.style.width = "360px";
     await nextFrame(card);
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+  } finally {
+    wrapper.remove();
+  }
+});
+
+test("kraut-control-run-card renders stability, energy, AKF bar, and inline confirm with zero overflow at 360px", async () => {
+  const payload: RunOverviewPayload = {
+    found: true,
+    language: "de",
+    entry_id: "e_run",
+    growbox: "Blütezelt 1",
+    run_id: "run-4",
+    run_number: 4,
+    run_name: "Winter Run #4",
+    phase: "late_flower",
+    phase_label: "Späte Blüte",
+    phase_day: 14,
+    run_day: 85,
+    genetics_type: "photoperiod",
+    stability_current_pct: 87.5,
+    stability_run_avg_pct: 88.9,
+    stability_level: "good",
+    limiting_factor: "optimal",
+    energy: {
+      live_power_w: 342,
+      live_power_entity_id: "sensor.tent_1_power",
+      run_energy_kwh: 184.6,
+      lifetime_energy_kwh: 612.4,
+      run_cost: 59.07,
+      projected_cost: 68.92,
+      projected_total_kwh: 215.4,
+      avg_daily_cost: 0.79,
+      assumed_remaining_days: 12,
+      warmup_complete: true,
+      warmup_remaining_hours: 0,
+      currency: "EUR",
+      tariff_per_kwh: 0.32,
+      run_energy_entity_id: "sensor.run_e",
+      lifetime_energy_entity_id: "sensor.tot_e",
+      run_cost_entity_id: "sensor.run_c",
+      projected_cost_entity_id: "sensor.proj_c",
+    },
+    carbon_filter: {
+      wear_hours: 6800,
+      max_hours: 8000,
+      wear_pct: 85.0,
+      status: "warning",
+      current_multiplier: 1.25,
+      canopy_rh_pct: 65.0,
+      entity_id: null,
+    },
+    entities: {
+      status: "sensor.t1_status",
+      growth_phase: "select.t1_phase",
+      phase_day: "sensor.t1_pday",
+      run_day: "sensor.t1_rday",
+      stability_score: "sensor.t1_stab",
+    },
+  };
+
+  const wrapper = document.createElement("div");
+  wrapper.style.width = "372px";
+  const card = new KrautControlRunCard();
+  card.setConfig({ growbox: "Blütezelt 1", language: "de", show_header: false });
+  wrapper.appendChild(card);
+  document.body.appendChild(wrapper);
+
+  try {
+    card.hass = {
+      language: "de",
+      locale: { language: "de" },
+      states: {},
+      callWS: async <T>() => payload as unknown as T,
+    };
+    await waitForShadow(card, ".run-akf-track");
+
+    const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
+    expect(haCard).not.toBeNull();
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    // Real AKF bar geometry & inline confirmation interaction
+    const track = card.shadowRoot?.querySelector<HTMLElement>(".run-akf-track");
+    expect(track!.getBoundingClientRect().width).toBeGreaterThan(100);
+
+    const finishBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-lifecycle-action="finish_drying"]',
+    );
+    expect(finishBtn).not.toBeNull();
+    finishBtn!.click();
+    await nextFrame(card);
+    expect(card.shadowRoot?.querySelector('[data-confirm-action="finish_drying"]')).not.toBeNull();
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    // 360px mobile baseline with open confirmation bar: zero horizontal overflow
+    wrapper.style.width = "360px";
+    await nextFrame(card);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    // Escape closes confirm bar
+    haCard!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await nextFrame(card);
+    expect(card.shadowRoot?.querySelector('[data-confirm-action="finish_drying"]')).toBeNull();
   } finally {
     wrapper.remove();
   }

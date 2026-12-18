@@ -67,6 +67,7 @@ from .const import (
     SERVICE_EXPORT_DASHBOARD_CONFIG,
     SERVICE_EXPORT_RUN_DATA,
     SERVICE_FINISH_RUN,
+    SERVICE_RESET_CARBON_FILTER_WEAR,
     SERVICE_SET_ACTUATOR_EXCLUSION,
     SERVICE_SET_PHASE_DAY,
     SERVICE_START_NEW_RUN,
@@ -285,6 +286,8 @@ _DELETE_SNAPSHOT_FIELDS: VolDictType = {
     vol.Optional(ATTR_RUN_ID): cv.string,
 }
 DELETE_SNAPSHOT_SCHEMA: Final = vol.Schema(_DELETE_SNAPSHOT_FIELDS)
+
+RESET_CARBON_FILTER_WEAR_SCHEMA: Final = vol.Schema({**cv.TARGET_SERVICE_FIELDS})
 
 
 def _loaded_coordinators(hass: HomeAssistant) -> dict[str, KrautControlCoordinator]:
@@ -993,6 +996,11 @@ async def _handle_delete_snapshot(hass: HomeAssistant, call: ServiceCall) -> Ser
     return response
 
 
+async def _handle_reset_carbon_filter_wear(hass: HomeAssistant, call: ServiceCall) -> None:
+    for coord in _resolve_target_coordinators(hass, call):
+        await coord.async_reset_carbon_filter_wear()
+
+
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
     """Register domain-level KrautControl service actions idempotently."""
@@ -1085,4 +1093,10 @@ def async_setup_services(hass: HomeAssistant) -> None:
         partial(_handle_delete_journal_entry, hass),
         schema=DELETE_JOURNAL_ENTRY_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_RESET_CARBON_FILTER_WEAR,
+        partial(_handle_reset_carbon_filter_wear, hass),
+        schema=RESET_CARBON_FILTER_WEAR_SCHEMA,
     )

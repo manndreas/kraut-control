@@ -50,6 +50,17 @@ type CuringJarRhStatus = Literal[
     "unavailable",
 ]
 type CuringMetricCheckStatus = Literal["ok", "low", "high", "unavailable"]
+type RunStabilityLevel = Literal["good", "warn", "poor"]
+type RunLimitingFactor = Literal[
+    "optimal",
+    "temperature",
+    "vpd",
+    "humidity",
+    "mold_risk",
+    "humidity_ceiling",
+    "sensor_unavailable",
+]
+type RunCarbonFilterStatus = Literal["ok", "warning", "replace"]
 
 
 class PhaseReference(TypedDict):
@@ -816,5 +827,76 @@ class CuringOverviewPayload(TypedDict):
     drying: NotRequired[CuringDryingPayload | None]
     containers: list[CuringContainerPayload]
     burp_needed_count: NotRequired[int]
+    labels: NotRequired[dict[str, str]]
+    empty_message: NotRequired[str]
+
+
+class RunEnergyPayload(TypedDict):
+    """Run & lifetime energy and electricity cost projection inside ``RunOverviewPayload``."""
+
+    live_power_w: float | None
+    live_power_entity_id: NotRequired[str | None]
+    run_energy_kwh: float
+    lifetime_energy_kwh: float
+    run_cost: float
+    projected_cost: float | None
+    projected_total_kwh: float | None
+    avg_daily_cost: float | None
+    assumed_remaining_days: int
+    warmup_complete: bool
+    warmup_remaining_hours: float
+    currency: str
+    tariff_per_kwh: float
+    run_energy_entity_id: NotRequired[str | None]
+    lifetime_energy_entity_id: NotRequired[str | None]
+    run_cost_entity_id: NotRequired[str | None]
+    projected_cost_entity_id: NotRequired[str | None]
+
+
+class RunCarbonFilterPayload(TypedDict):
+    """Humidity-weighted activated-carbon filter wear telemetry."""
+
+    wear_hours: float
+    max_hours: float
+    wear_pct: float
+    status: RunCarbonFilterStatus
+    current_multiplier: float
+    canopy_rh_pct: float | None
+    entity_id: NotRequired[str | None]
+
+
+class RunOverviewEntities(TypedDict):
+    """Home Assistant entity IDs linked to the run overview card."""
+
+    status: NotRequired[str | None]
+    growth_phase: NotRequired[str | None]
+    phase_day: NotRequired[str | None]
+    run_day: NotRequired[str | None]
+    stability_score: NotRequired[str | None]
+
+
+class RunOverviewPayload(TypedDict):
+    """Payload for ``kraut_control/run_overview``."""
+
+    found: bool
+    language: str
+    entry_id: NotRequired[str]
+    growbox: NotRequired[str]
+    run_id: NotRequired[str]
+    run_number: NotRequired[int]
+    run_name: NotRequired[str]
+    phase: NotRequired[str]
+    phase_label: NotRequired[str]
+    phase_day: NotRequired[int]
+    run_day: NotRequired[int]
+    genetics_type: NotRequired[str]
+    stability_current_pct: NotRequired[float]
+    stability_run_avg_pct: NotRequired[float | None]
+    stability_level: NotRequired[RunStabilityLevel]
+    limiting_factor: NotRequired[RunLimitingFactor]
+    energy: NotRequired[RunEnergyPayload | None]
+    carbon_filter: NotRequired[RunCarbonFilterPayload | None]
+    entities: NotRequired[RunOverviewEntities]
+    server_now_utc: NotRequired[str]
     labels: NotRequired[dict[str, str]]
     empty_message: NotRequired[str]

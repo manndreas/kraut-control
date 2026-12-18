@@ -864,6 +864,18 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             await self.store.async_save(self.stored_state)
         await self.async_refresh()
 
+    async def async_reset_carbon_filter_wear(self) -> float:
+        """Reset weighted activated-carbon filter wear hours to 0 after filter replacement."""
+        async with self._tick_lock:
+            previous_hours = round(max(0.0, self.stored_state.counters.carbon_filter_wear_hours), 1)
+            self.stored_state.counters = replace(
+                self.stored_state.counters,
+                carbon_filter_wear_hours=0.0,
+            )
+            await self.store.async_save(self.stored_state)
+        await self.async_refresh()
+        return previous_hours
+
     async def async_sync_reconfigured_state(
         self,
         *,

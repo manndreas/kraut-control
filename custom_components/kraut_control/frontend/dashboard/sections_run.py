@@ -11,10 +11,7 @@ from ...const import (
     CONF_POWER_SENSOR,
     CONF_ROOM_NAME,
     DEFAULT_NAME,
-    DOMAIN,
     FIELD_GUIDE_VIEW_PATH,
-    SERVICE_FINISH_RUN,
-    SERVICE_START_NEW_RUN,
 )
 from ...identifiers import config_entry_unique_id
 from ...models import KrautControlConfigEntry
@@ -92,98 +89,12 @@ def _build_drying_and_curing_section(
 
 
 def _build_run_lifecycle_section(
-    entity_reg: er.EntityRegistry,
-    entry: KrautControlConfigEntry,
     *,
     name: str,
     labels: dict[str, str],
-) -> dict[str, Any] | None:
-    """Build Run Progress & Confirmation-Protected Lifecycle section."""
-    lifecycle_cards: list[dict[str, Any]] = []
-    lifecycle_cards.extend(
-        _pack_tile_pair(
-            [
-                *_tile_if_present(entity_reg, entry.entry_id, "phase_day"),
-                *_tile_if_present(entity_reg, entry.entry_id, "run_day"),
-            ]
-        )
-    )
-    lifecycle_cards.extend(
-        _tile_if_present(
-            entity_reg,
-            entry.entry_id,
-            "stability_score",
-            columns="full",
-            label_override=labels["tile_stability"],
-        )
-    )
-    if (phase_eid := _lookup_entity_id(entity_reg, entry.entry_id, "growth_phase")) is not None:
-        # Mutually exclusive finish actions keep at most one finish button beside Start New (6+6).
-        lifecycle_cards.extend(
-            [
-                {
-                    "type": "button",
-                    "name": labels["btn_finish_drying"],
-                    "icon": "mdi:flag-checkered",
-                    "icon_height": "24px",
-                    "show_state": False,
-                    "grid_options": {"columns": 6, "rows": "auto"},
-                    "visibility": [
-                        {
-                            "condition": "state",
-                            "entity": phase_eid,
-                            "state_not": ["drying", "curing"],
-                        }
-                    ],
-                    "tap_action": {
-                        "action": "perform-action",
-                        "perform_action": f"{DOMAIN}.{SERVICE_FINISH_RUN}",
-                        "target": {"entity_id": phase_eid},
-                        "data": {"next_phase": "drying"},
-                        "confirmation": {"text": labels["confirm_finish_drying"].format(name=name)},
-                    },
-                },
-                {
-                    "type": "button",
-                    "name": labels["btn_finish_curing"],
-                    "icon": "mdi:bottle-tonic-outline",
-                    "icon_height": "24px",
-                    "show_state": False,
-                    "grid_options": {"columns": 6, "rows": "auto"},
-                    "visibility": [
-                        {
-                            "condition": "state",
-                            "entity": phase_eid,
-                            "state": "drying",
-                        }
-                    ],
-                    "tap_action": {
-                        "action": "perform-action",
-                        "perform_action": f"{DOMAIN}.{SERVICE_FINISH_RUN}",
-                        "target": {"entity_id": phase_eid},
-                        "data": {"next_phase": "curing"},
-                        "confirmation": {"text": labels["confirm_finish_curing"].format(name=name)},
-                    },
-                },
-                {
-                    "type": "button",
-                    "name": labels["btn_start_new"],
-                    "icon": "mdi:sprout-outline",
-                    "icon_height": "24px",
-                    "show_state": False,
-                    "grid_options": {"columns": 6, "rows": "auto"},
-                    "tap_action": {
-                        "action": "perform-action",
-                        "perform_action": f"{DOMAIN}.{SERVICE_START_NEW_RUN}",
-                        "target": {"entity_id": phase_eid},
-                        "data": {"initial_phase": "seedling"},
-                        "confirmation": {"text": labels["confirm_start_new"].format(name=name)},
-                    },
-                },
-            ]
-        )
-    if not lifecycle_cards:
-        return None
+    language: str,
+) -> dict[str, Any]:
+    """Build consolidated Run, Energy & Maintenance section."""
     return {
         "type": "grid",
         "cards": [
@@ -193,7 +104,13 @@ def _build_run_lifecycle_section(
                 "heading_style": "title",
                 "icon": "mdi:chart-box-outline",
             },
-            *lifecycle_cards,
+            {
+                "type": "custom:kraut-control-run-card",
+                "growbox": name,
+                "language": language,
+                "show_header": False,
+                "grid_options": {"columns": "full", "rows": "auto"},
+            },
         ],
     }
 

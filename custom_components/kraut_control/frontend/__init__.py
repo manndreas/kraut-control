@@ -40,6 +40,7 @@ from ..const import (
     WS_TYPE_LIGHT_CYCLE,
     WS_TYPE_NAV_SUMMARY,
     WS_TYPE_PHASE_TIP,
+    WS_TYPE_RUN_OVERVIEW,
 )
 from ..media_source import store_ephemeral_ai_photo
 from .dashboard import (
@@ -62,6 +63,7 @@ from .widgets import (
     build_journal_response,
     build_light_cycle_response,
     build_nav_summary_response,
+    build_run_overview_response,
     resolve_active_timelapse_rel_path,
 )
 
@@ -82,6 +84,7 @@ __all__ = [
     "build_light_cycle_response",
     "build_nav_summary_response",
     "build_phase_tip_response",
+    "build_run_overview_response",
     "build_section_config",
     "build_view_config",
     "export_dashboard_yaml",
@@ -283,6 +286,19 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
         websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
             {
                 vol.Required("type"): WS_TYPE_CURING_OVERVIEW,
+                vol.Optional("language"): str,
+                vol.Optional("growbox"): str,
+                vol.Optional("entity_id"): str,
+            }
+        ),
+    )
+    websocket_api.async_register_command(
+        hass,
+        WS_TYPE_RUN_OVERVIEW,
+        _ws_handle_run_overview,
+        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+            {
+                vol.Required("type"): WS_TYPE_RUN_OVERVIEW,
                 vol.Optional("language"): str,
                 vol.Optional("growbox"): str,
                 vol.Optional("entity_id"): str,
@@ -692,6 +708,24 @@ def _ws_handle_curing_overview(
     connection.send_result(
         msg["id"],
         build_curing_overview_response(
+            hass,
+            language=_clean_opt_str(msg.get("language")),
+            growbox=_clean_opt_str(msg.get("growbox")),
+            entity_id=_clean_opt_str(msg.get("entity_id")),
+        ),
+    )
+
+
+@callback
+def _ws_handle_run_overview(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Serve live run, energy/cost, and carbon-filter telemetry for ``run-card``."""
+    connection.send_result(
+        msg["id"],
+        build_run_overview_response(
             hass,
             language=_clean_opt_str(msg.get("language")),
             growbox=_clean_opt_str(msg.get("growbox")),

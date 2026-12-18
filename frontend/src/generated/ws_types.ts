@@ -34,6 +34,12 @@ export type CuringJarRhStatus = "burp_needed" | "elevated" | "in_band" | "dry" |
 
 export type CuringMetricCheckStatus = "ok" | "low" | "high" | "unavailable";
 
+export type RunStabilityLevel = "good" | "warn" | "poor";
+
+export type RunLimitingFactor = "optimal" | "temperature" | "vpd" | "humidity" | "mold_risk" | "humidity_ceiling" | "sensor_unavailable";
+
+export type RunCarbonFilterStatus = "ok" | "warning" | "replace";
+
 export interface PhaseReference {
   phase: string;
   names?: Record<string, string>;
@@ -704,6 +710,69 @@ export interface CuringOverviewPayload {
   drying?: CuringDryingPayload | null;
   containers: CuringContainerPayload[];
   burp_needed_count?: number;
+  labels?: Record<string, string>;
+  empty_message?: string;
+}
+
+export interface RunEnergyPayload {
+  live_power_w: number | null;
+  live_power_entity_id?: string | null;
+  run_energy_kwh: number;
+  lifetime_energy_kwh: number;
+  run_cost: number;
+  projected_cost: number | null;
+  projected_total_kwh: number | null;
+  avg_daily_cost: number | null;
+  assumed_remaining_days: number;
+  warmup_complete: boolean;
+  warmup_remaining_hours: number;
+  currency: string;
+  tariff_per_kwh: number;
+  run_energy_entity_id?: string | null;
+  lifetime_energy_entity_id?: string | null;
+  run_cost_entity_id?: string | null;
+  projected_cost_entity_id?: string | null;
+}
+
+export interface RunCarbonFilterPayload {
+  wear_hours: number;
+  max_hours: number;
+  wear_pct: number;
+  status: RunCarbonFilterStatus;
+  current_multiplier: number;
+  canopy_rh_pct: number | null;
+  entity_id?: string | null;
+}
+
+export interface RunOverviewEntities {
+  status?: string | null;
+  growth_phase?: string | null;
+  phase_day?: string | null;
+  run_day?: string | null;
+  stability_score?: string | null;
+}
+
+export interface RunOverviewPayload {
+  found: boolean;
+  language: string;
+  entry_id?: string;
+  growbox?: string;
+  run_id?: string;
+  run_number?: number;
+  run_name?: string;
+  phase?: string;
+  phase_label?: string;
+  phase_day?: number;
+  run_day?: number;
+  genetics_type?: string;
+  stability_current_pct?: number;
+  stability_run_avg_pct?: number | null;
+  stability_level?: RunStabilityLevel;
+  limiting_factor?: RunLimitingFactor;
+  energy?: RunEnergyPayload | null;
+  carbon_filter?: RunCarbonFilterPayload | null;
+  entities?: RunOverviewEntities;
+  server_now_utc?: string;
   labels?: Record<string, string>;
   empty_message?: string;
 }

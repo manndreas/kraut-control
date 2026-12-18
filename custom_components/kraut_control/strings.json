@@ -1534,6 +1534,10 @@
           "description": "Optional run ID containing the entry (defaults to searching active then archived runs)."
         }
       }
+    },
+    "reset_carbon_filter_wear": {
+      "name": "Reset carbon filter wear",
+      "description": "Resets the humidity-weighted activated-carbon filter wear counter to 0 hours after installing a new filter."
     }
   },
   "triggers": {

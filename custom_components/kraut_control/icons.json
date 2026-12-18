@@ -322,6 +322,9 @@
     "finish_run": {
       "service": "mdi:flag-checkered"
     },
+    "reset_carbon_filter_wear": {
+      "service": "mdi:air-filter"
+    },
     "set_actuator_exclusion": {
       "service": "mdi:pause-circle-outline"
     },

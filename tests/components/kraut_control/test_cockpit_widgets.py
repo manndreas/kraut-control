@@ -2621,3 +2621,235 @@ async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> Non
     assert sent[0][0] == 88
     assert sent[0][1]["found"] is True
     assert len(sent[0][1]["containers"]) == 3
+
+
+async def test_run_overview_widget_ws_and_akf_reset_service(hass: HomeAssistant) -> None:
+    """Verify run overview widget, energy/cost forecast, AKF wear bar, WS, and AKF reset."""
+    from dataclasses import replace
+
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components.kraut_control.const import (
+        CONF_CARBON_FILTER_INSTALLED,
+        CONF_ELECTRICITY_PRICE_PER_KWH,
+        CONF_EXHAUST_FAN,
+        CONF_GENETICS_TYPE,
+        CONF_HUMIDITY_SENSORS,
+        CONF_INITIAL_PHASE,
+        CONF_OPERATING_MODE,
+        CONF_POWER_SENSOR,
+        CONF_TEMP_SENSORS,
+        DOMAIN,
+        SERVICE_RESET_CARBON_FILTER_WEAR,
+        WS_TYPE_RUN_OVERVIEW,
+    )
+    from custom_components.kraut_control.engine import (
+        ActuatorRole,
+        ActuatorStateSnapshot,
+        GeneticsType,
+        GrowthPhase,
+        StabilityBreakdown,
+    )
+    from custom_components.kraut_control.frontend import build_run_overview_response
+    from custom_components.kraut_control.frontend.widgets.run_overview import (
+        _classify_akf_status,
+        _classify_stability_level,
+        _days_since,
+        _resolve_live_power_w,
+    )
+
+    # Pure helper branch coverage
+    assert _days_since(None, dt_util.utcnow()) == 1
+    assert _classify_stability_level(90.0) == "good"
+    assert _classify_stability_level(75.0) == "warn"
+    assert _classify_stability_level(62.0) == "poor"
+    assert _classify_akf_status(40.0) == "ok"
+    assert _classify_akf_status(85.0) == "warning"
+    assert _classify_akf_status(97.0) == "replace"
+    assert _resolve_live_power_w(hass, power_sensor_eid=None, data=None) is None
+
+    # Not-found response
+    missing = build_run_overview_response(hass, growbox="Ghost Run Tent", language="de")
+    assert missing["found"] is False
+
+    hass.states.async_set("sensor.run_w_t", "24.5")
+    hass.states.async_set("sensor.run_w_h", "65.0")
+    hass.states.async_set("fan.run_w_ex", "on", {"percentage": 45})
+    hass.states.async_set("sensor.run_w_power", "310")
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Run Widget Tent",
+        data={
+            "name": "Run Widget Tent",
+            CONF_TEMP_SENSORS: ["sensor.run_w_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.run_w_h"],
+            CONF_EXHAUST_FAN: "fan.run_w_ex",
+            CONF_CARBON_FILTER_INSTALLED: True,
+            CONF_GENETICS_TYPE: GeneticsType.AUTOFLOWER.value,
+            CONF_INITIAL_PHASE: GrowthPhase.EARLY_FLOWER.value,
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        options={
+            CONF_POWER_SENSOR: "sensor.run_w_power",
+            CONF_ELECTRICITY_PRICE_PER_KWH: 0.35,
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    now_utc = dt_util.utcnow()
+    coord.stored_state.current_run_name = "Summer Auto #2"
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        run_started_at=now_utc - timedelta(days=30),
+        phase_started_at=now_utc - timedelta(days=10),
+        energy_kwh_current_run=95.5,
+        lifetime_energy_kwh=240.0,
+        carbon_filter_wear_hours=6800.0,
+        stability_score_ema=88.5,
+        run_stability_sum_hours=65000.0,
+        run_stability_hours=720.0,
+    )
+    await coord.async_refresh()
+
+    res = build_run_overview_response(hass, growbox="Run Widget Tent", language="en")
+    assert res["found"] is True
+    assert res["run_name"] == "Summer Auto #2"
+    assert res["genetics_type"] == "autoflower"
+    assert res["run_day"] >= 30
+    assert res["phase_day"] >= 10
+    assert res["stability_run_avg_pct"] == 90.3
+    assert res["energy"] is not None
+    assert res["energy"]["live_power_w"] == 310.0
+    assert res["energy"]["run_energy_kwh"] == 95.5
+    assert res["energy"]["lifetime_energy_kwh"] == 240.0
+    assert res["energy"]["warmup_complete"] is True
+    assert res["energy"]["projected_cost"] is not None
+    assert res["carbon_filter"] is not None
+    assert res["carbon_filter"]["wear_hours"] == 6800.0
+    assert res["carbon_filter"]["wear_pct"] == 85.0
+    assert res["carbon_filter"]["status"] == "warning"
+    assert res["carbon_filter"]["current_multiplier"] > 1.0
+    # Disabled-by-default AKF sensor is omitted from clickable entity_id until enabled
+    assert res["carbon_filter"]["entity_id"] is None
+
+    # Enabling AKF entity exposes clickable entity_id
+    ent_reg = er.async_get(hass)
+    akf_eid = "sensor.run_widget_tent_carbon_filter_weighted_wear"
+    ent_reg.async_update_entity(akf_eid, disabled_by=None)
+    res_enabled = build_run_overview_response(hass, growbox="Run Widget Tent", language="en")
+    assert res_enabled["carbon_filter"]["entity_id"] == akf_eid
+
+    # Exercise actuator power summation fallback (when CONF_POWER_SENSOR is absent) + limiting_factor
+    hass.config_entries.async_update_entry(entry, options={CONF_ELECTRICITY_PRICE_PER_KWH: 0.35})
+    await hass.async_block_till_done()
+    coord = entry.runtime_data.coordinator
+    orig_data = coord.data
+    act1 = ActuatorStateSnapshot(
+        actuator_id="fan.run_w_ex",
+        role=ActuatorRole.EXHAUST_FAN,
+        is_on=True,
+        power_w=42.0,
+        power_sensor_id="sensor.shared_w",
+    )
+    act2 = ActuatorStateSnapshot(
+        actuator_id="fan.dup_ex",
+        role=ActuatorRole.CIRCULATION_FAN,
+        is_on=True,
+        power_w=42.0,
+        power_sensor_id="sensor.shared_w",
+    )
+    act3 = ActuatorStateSnapshot(
+        actuator_id="light.aux",
+        role=ActuatorRole.GROW_LIGHT,
+        is_on=True,
+        power_w=None,
+    )
+    coord.data = replace(
+        orig_data,
+        snapshot=replace(orig_data.snapshot, actuators=(act1, act2, act3)),
+        result=replace(
+            orig_data.result,
+            stability_breakdown=StabilityBreakdown(
+                instant_score=72.0,
+                temp_penalty=0.0,
+                vpd_penalty=28.0,
+                mold_penalty=0.0,
+                limiting_factor="vpd",
+            ),
+        ),
+    )
+    dedup_res = build_run_overview_response(hass, growbox="Run Widget Tent", language="de")
+    assert dedup_res["energy"]["live_power_w"] == 42.0
+    assert dedup_res["limiting_factor"] == "vpd"
+
+    # Unavailable power sensor falls back cleanly to actuator sum
+    hass.states.async_set("sensor.offline_w", STATE_UNAVAILABLE)
+    assert _resolve_live_power_w(hass, power_sensor_eid="sensor.offline_w", data=coord.data) == 42.0
+
+    # Minimal tent without power sensor or AKF omits both optional blocks cleanly
+    bare_entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Bare Run Tent",
+        data={
+            "name": "Bare Run Tent",
+            CONF_TEMP_SENSORS: ["sensor.run_w_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.run_w_h"],
+            CONF_INITIAL_PHASE: GrowthPhase.EARLY_VEG.value,
+            CONF_OPERATING_MODE: "autopilot",
+        },
+    )
+    bare_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(bare_entry.entry_id)
+    await hass.async_block_till_done()
+    bare_res = build_run_overview_response(hass, growbox="Bare Run Tent", language="en")
+    assert bare_res["found"] is True
+    assert bare_res["energy"] is None
+    assert bare_res["carbon_filter"] is None
+
+    # Cold start (coord.data is None) + default run_name fallback
+    coord.stored_state.current_run_name = None
+    coord.data = None
+    try:
+        cold_res = build_run_overview_response(hass, growbox="Run Widget Tent", language="de")
+        assert cold_res["found"] is True
+        assert cold_res["run_name"] == "Durchgang #1"
+    finally:
+        coord.data = orig_data
+
+    # Service kraut_control.reset_carbon_filter_wear resets AKF counter to 0.0 and persists
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_RESET_CARBON_FILTER_WEAR,
+        {"entity_id": "select.run_widget_tent_growth_phase"},
+        blocking=True,
+    )
+    after_reset = build_run_overview_response(hass, growbox="Run Widget Tent", language="en")
+    assert after_reset["carbon_filter"]["wear_hours"] == 0.0
+    assert after_reset["carbon_filter"]["status"] == "ok"
+
+    # Direct one-shot WS handler returns payload
+    ws_handlers = hass.data["websocket_api"]
+    handler, schema = ws_handlers[WS_TYPE_RUN_OVERVIEW]
+    sent: list[tuple[int, dict[str, Any]]] = []
+
+    class _RunConn:
+        def send_result(self, msg_id: int, payload: dict[str, Any]) -> None:
+            sent.append((msg_id, payload))
+
+    validated = schema(
+        {
+            "id": 91,
+            "type": WS_TYPE_RUN_OVERVIEW,
+            "growbox": "Run Widget Tent",
+            "language": "en",
+        }
+    )
+    handler(hass, _RunConn(), validated)
+    assert len(sent) == 1
+    assert sent[0][0] == 91
+    assert sent[0][1]["found"] is True
+    assert sent[0][1]["carbon_filter"]["wear_hours"] == 0.0

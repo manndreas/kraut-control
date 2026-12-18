@@ -361,6 +361,13 @@ Updates `run_name`, `cultivar`, `breeder`, `genetics_type`, `plant_count`,
 `substrate_note`, or `dry_yield_grams` (with automatic `g/kWh` efficiency
 calculation) on the active run or any archived run.
 
+### `kraut_control.reset_carbon_filter_wear`
+
+Resets the humidity-weighted activated-carbon filter (AKF) wear counter back to
+`0.0 h` and persists the reset in `Store` after installing a replacement filter.
+
+- **Target:** Growbox entity, device, area, floor, or label
+
 ### `kraut_control.export_dashboard_config`
 
 Returns the complete Python-generated Lovelace `sections` dashboard

@@ -1028,26 +1028,34 @@ async def test_dashboard_12col_grid_alignment_and_lung_room_layout(
         "grid_options": {"columns": "full", "rows": "auto"},
     }
 
-    # Journal subview: wide column_span=2 log + sidebar splitting Run Lifecycle & Energy
+    # Journal subview: wide column_span=2 log + sidebar consolidating Run, Energy & Maintenance
     assert t1_journal["sections"][0]["column_span"] == 2
     journal_sidebar_cards = t1_journal["sections"][1]["cards"]
     sidebar_headings = [
         c.get("heading") for c in journal_sidebar_cards if c.get("type") == "heading"
     ]
-    assert "Durchgang & Lebenszyklus" in sidebar_headings
-    assert "Energie & Kosten" in sidebar_headings
+    assert "Durchgang & Wartung" in sidebar_headings
+    assert "Energie & Kosten" not in sidebar_headings
+    run_cards = [
+        c for c in journal_sidebar_cards if c.get("type") == "custom:kraut-control-run-card"
+    ]
+    assert len(run_cards) == 1
+    assert run_cards[0]["growbox"] == "Flower Box"
+    assert run_cards[0]["show_header"] is False
+    assert run_cards[0]["grid_options"]["columns"] == "full"
+
+    # Standalone section: energy remains backwards-compatible for custom YAML dashboards
+    from custom_components.kraut_control.frontend import build_section_config
+
+    energy_sec = build_section_config(hass, section="energy", growbox="Flower Box", language="de")
+    assert energy_sec["cards"][0]["heading"] == "Energie & Kosten"
     _assert_pair_aligned(
-        journal_sidebar_cards,
-        "sensor.flower_box_phase_day",
-        "sensor.flower_box_grow_run_day",
-    )
-    _assert_pair_aligned(
-        journal_sidebar_cards,
+        energy_sec["cards"],
         "sensor.flower_box_grow_run_energy",
         "sensor.flower_box_lifetime_energy",
     )
     _assert_pair_aligned(
-        journal_sidebar_cards,
+        energy_sec["cards"],
         "sensor.flower_box_grow_run_electricity_cost",
         "sensor.flower_box_projected_run_electricity_cost",
     )

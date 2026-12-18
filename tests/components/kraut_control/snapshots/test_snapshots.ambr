@@ -1014,174 +1014,20 @@
                 'type': 'custom:kraut-control-phase-tip-card',
               }),
               dict({
-                'heading': 'Run & Lifecycle',
+                'heading': 'Run & Maintenance',
                 'heading_style': 'title',
                 'icon': 'mdi:chart-box-outline',
                 'type': 'heading',
               }),
               dict({
-                'entity': 'sensor.snapshot_growbox_phase_day',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Phase day',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'sensor.snapshot_growbox_grow_run_day',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Grow run day',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'sensor.snapshot_growbox_climate_stability_score',
                 'grid_options': dict({
                   'columns': 'full',
                   'rows': 'auto',
                 }),
-                'name': 'Current stability',
-                'type': 'tile',
-              }),
-              dict({
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'icon': 'mdi:flag-checkered',
-                'icon_height': '24px',
-                'name': 'Finish run (Drying)',
-                'show_state': False,
-                'tap_action': dict({
-                  'action': 'perform-action',
-                  'confirmation': dict({
-                    'text': 'Finish active grow run in Snapshot Growbox, archive its summary, and switch to 60/60 Drying?',
-                  }),
-                  'data': dict({
-                    'next_phase': 'drying',
-                  }),
-                  'perform_action': 'kraut_control.finish_run',
-                  'target': dict({
-                    'entity_id': 'select.snapshot_growbox_growth_phase',
-                  }),
-                }),
-                'type': 'button',
-                'visibility': list([
-                  dict({
-                    'condition': 'state',
-                    'entity': 'select.snapshot_growbox_growth_phase',
-                    'state_not': list([
-                      'drying',
-                      'curing',
-                    ]),
-                  }),
-                ]),
-              }),
-              dict({
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'icon': 'mdi:bottle-tonic-outline',
-                'icon_height': '24px',
-                'name': 'Finish drying (Curing)',
-                'show_state': False,
-                'tap_action': dict({
-                  'action': 'perform-action',
-                  'confirmation': dict({
-                    'text': 'Record drying duration for Snapshot Growbox, move to Curing, and switch the growbox to Standby?',
-                  }),
-                  'data': dict({
-                    'next_phase': 'curing',
-                  }),
-                  'perform_action': 'kraut_control.finish_run',
-                  'target': dict({
-                    'entity_id': 'select.snapshot_growbox_growth_phase',
-                  }),
-                }),
-                'type': 'button',
-                'visibility': list([
-                  dict({
-                    'condition': 'state',
-                    'entity': 'select.snapshot_growbox_growth_phase',
-                    'state': 'drying',
-                  }),
-                ]),
-              }),
-              dict({
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'icon': 'mdi:sprout-outline',
-                'icon_height': '24px',
-                'name': 'Start new run',
-                'show_state': False,
-                'tap_action': dict({
-                  'action': 'perform-action',
-                  'confirmation': dict({
-                    'text': 'Start a fresh grow run in Snapshot Growbox at Seedling Day 1? Active cultivation telemetry is archived automatically and drying metrics are preserved.',
-                  }),
-                  'data': dict({
-                    'initial_phase': 'seedling',
-                  }),
-                  'perform_action': 'kraut_control.start_new_run',
-                  'target': dict({
-                    'entity_id': 'select.snapshot_growbox_growth_phase',
-                  }),
-                }),
-                'type': 'button',
-              }),
-              dict({
-                'badges': list([
-                  dict({
-                    'entity': 'sensor.snap_power',
-                    'type': 'entity',
-                  }),
-                ]),
-                'heading': 'Energy & Cost',
-                'heading_style': 'title',
-                'icon': 'mdi:lightning-bolt-outline',
-                'type': 'heading',
-              }),
-              dict({
-                'entity': 'sensor.snapshot_growbox_grow_run_energy',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Run energy',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'sensor.snapshot_growbox_lifetime_energy',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Total energy',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'sensor.snapshot_growbox_grow_run_electricity_cost',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Run cost',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'sensor.snapshot_growbox_projected_run_electricity_cost',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Forecast (avg)',
-                'type': 'tile',
+                'growbox': 'Snapshot Growbox',
+                'language': 'en',
+                'show_header': False,
+                'type': 'custom:kraut-control-run-card',
               }),
               dict({
                 'heading': 'Activity',

@@ -20,7 +20,7 @@
 | **Step 3** | Remove `report-download-card` & Lazy-Split `field-guide-card` Tabs | `[x] Done` | `feat/dashboard-ux-v2` |
 | **Step 4** | New Card: Irrigation & Root-Zone (`kraut-control-irrigation-card`) | `[x] Done` | `feat/dashboard-ux-v2` |
 | **Step 5** | New Card: Drying & Curing (`kraut-control-curing-card`) | `[x] Done` | `feat/dashboard-ux-v2` |
-| **Step 6** | New Card: Run, Energy & Maintenance (`kraut-control-run-card`) | `[ ] Pending` | `feat/dashboard-ux-v2` |
+| **Step 6** | New Card: Run, Energy & Maintenance (`kraut-control-run-card`) | `[x] Done` | `feat/dashboard-ux-v2` |
 | **Step 7** | New Card: Growbox Overview (`kraut-control-overview-card`) | `[ ] Pending` | `feat/dashboard-ux-v2` |
 | **Step 8** | Final Screenshots, Docs Sync, Changelog & PR to `main` | `[ ] Pending` | `feat/dashboard-ux-v2` |
 
@@ -157,20 +157,23 @@ section on lit growboxes):
 
 ### Step 6 — New Card: Run, Energy & Maintenance (`kraut-control-run-card`)
 
-Consolidate scattered run telemetry, energy/cost metrics, and filter maintenance
-into one coherent card:
+Consolidate the Grow Journal sidebar's separate **Run & Lifecycle** and
+**Energy & Cost** tile stacks into one coherent card (while preserving
+standalone `section: energy` backwards compatibility):
 
-- **Run & phase summary:** Active run name/day, phase day, clearly labeled
-  `Run Avg` vs. `24h` climate stability, and quick navigation link to `Phase Tip`
-  / `Grow Journal`.
-- **Energy & cost block:** `Run energy`, `Total energy`, `Run cost`, and
-  `Projected cost` (when power/tariff sensors are configured) with live power
-  context.
-- **Carbon filter (AKF) wear bar:** Visual wear-hours progress bar with warning
-  threshold so filter replacement is never hidden in raw entity attributes.
-- **Guarded lifecycle actions:** Clean confirmation-protected controls for
-  `Finish drying`, `Finish curing`, and `Start new run` (replacing standalone
-  raw button cards).
+- **Run & stability summary:** Active run name, clickable run/phase day, phase
+  badge, and clearly separated **Current** vs. **Run average** climate stability
+  with limiting-factor context.
+- **Energy & cost block:** Live power wattage pill plus clickable `Run energy`,
+  `Lifetime`, `Run cost`, and `Forecast` tiles (with daily burn rate / remaining
+  days and transparent 24-hour warmup status).
+- **Carbon filter (AKF) wear bar:** Humidity-weighted wear-hours progress bar
+  (`8,000 h` reference, warning at `80%`, replace alert at `95%`), live
+  high-RH wear multiplier hint, and inline-confirmed **Replaced** reset backed
+  by `kraut_control.reset_carbon_filter_wear`.
+- **Guarded lifecycle actions:** Unified inline confirmation bar (`Escape`
+  cancels, toast feedback) for **Finish (Drying)**, **Finish (Curing)**, and
+  **New run**.
 
 ### Step 7 — New Card: Growbox Overview (`kraut-control-overview-card`)
 

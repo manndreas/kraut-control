@@ -102,7 +102,7 @@ _SECTION_BUILDERS: Final[dict[str, _SectionBuilder]] = {
         ctx.entry, name=ctx.name, labels=ctx.labels, language=ctx.language
     ),
     "telemetry": lambda ctx: _build_run_lifecycle_section(
-        ctx.entity_reg, ctx.entry, name=ctx.name, labels=ctx.labels
+        name=ctx.name, labels=ctx.labels, language=ctx.language
     ),
     "energy": lambda ctx: _build_energy_section(ctx.entity_reg, ctx.entry, labels=ctx.labels),
     "journal": lambda ctx: _build_journal_section(
@@ -298,8 +298,7 @@ def _build_growbox_journal_subview(
     sidebar_cards: list[dict[str, Any]] = []
     for sub_sec in (
         _build_field_guide_tip_section(entry, language=language),
-        _build_run_lifecycle_section(entity_reg, entry, name=name, labels=labels),
-        _build_energy_section(entity_reg, entry, labels=labels),
+        _build_run_lifecycle_section(name=name, labels=labels, language=language),
         _build_activity_log_section(
             entity_reg,
             entry,
