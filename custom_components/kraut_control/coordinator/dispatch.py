@@ -26,6 +26,8 @@ if TYPE_CHECKING:
 def command_rank(cmd: ActuatorCommand) -> tuple[int, int, int]:
     """Return comparison key where lower wins on a shared entity (P0/P1 safety, then ON > OFF)."""
     is_emerg = cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+    # Collapse P2-P4 to bucket 10 so active ON demand beats idle OFF on a shared multi-role
+    # entity, while P0/P1 safety cutoffs (buckets 0/1) always outrank normal ON commands.
     return (int(cmd.priority) if is_emerg else 10, 0 if cmd.turn_on else 1, int(cmd.priority))
 
 
@@ -64,6 +66,8 @@ def select_winning_irrigation_commands(
             cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
             or rt.result.state.locked_status is not None
         )
+        # Non-Autopilot modes still dispatch manual pulses, pulse-end shutoffs (avoiding
+        # stuck-open valves), and P0/P1 or lockout safety cutoffs.
         if not (
             is_autopilot
             or rt.result.status is IrrigationZoneStatus.MANUAL_PULSE
@@ -89,6 +93,7 @@ async def async_dispatch_tent_command(
     adapter = coordinator.adapters.get(cmd.actuator_id)
     if adapter is None:
         return
+    # Skip if any watched entity of a multi-entity adapter was won by another role.
     if any(winning_by_entity.get(eid) is not cmd for eid in adapter.watched_entity_ids):
         return
     log_full, before_dispatch = build_command_before_dispatch(
@@ -102,10 +107,13 @@ async def async_dispatch_tent_command(
         now_utc=now_utc,
         before_dispatch=before_dispatch,
     )
+    # Clear hold-release tag on coalesce too, but only advance debouncer on real dispatch.
     if apply_res.dispatched or apply_res.coalesced:
         coordinator._pending_hold_release_log.discard(cmd.actuator_id)
     if apply_res.dispatched and log_full:
         coordinator._activity_debouncer.record_logged_command(cmd)
+    # Keep _last_applied_command aligned on sibling adapters sharing an entity so their
+    # convergence and fault checks do not treat the winning role's state as drift.
     if apply_res.dispatched or apply_res.coalesced:
         watched_set = set(adapter.watched_entity_ids)
         for other in coordinator.adapters.values():
@@ -181,6 +189,8 @@ async def async_dispatch_tick_commands(
         for cmd in result.commands
         if not cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
     ]
+    # Safety-critical dispatch order: P0/P1 irrigation valve cutoffs first (flood/leak),
+    # then P0/P1 tent cutoffs, then normal tent climate commands, then normal watering pulses.
     for item in high_irr:
         await async_dispatch_irrigation_entry(
             coordinator, item, now_utc=now_utc, prev_by_actuator=prev_by_actuator

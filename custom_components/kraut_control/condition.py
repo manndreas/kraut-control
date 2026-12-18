@@ -13,6 +13,8 @@ from .automation import (
 )
 
 
+# All conditions set _primary_entities_only = False because HA's default (True) excludes
+# EntityCategory.DIAGNOSTIC binary sensors used by KrautControl.
 class CondensationRiskCondition(EntityStateConditionBase):
     """Check whether a growbox or lung room currently reports condensation / mold risk."""
 
@@ -91,6 +93,7 @@ class CuringBurpNeededCondition(EntityStateConditionBase):
 class DryingEquilibriumCondition(EntityStateConditionBase):
     """Check whether a drying tent currently reports 24h steady-state jar readiness."""
 
+    # Readiness indicator without device_class=PROBLEM, so match any binary_sensor.
     _domain_specs = ANY_BINARY_SENSOR_SPECS
     _states = {STATE_ON}
     _primary_entities_only = False

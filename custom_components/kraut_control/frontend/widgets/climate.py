@@ -40,6 +40,7 @@ def _compute_dark_intervals_utc(
     tz = local_dt.tzinfo or UTC
     base_date = local_dt.date()
     intervals: list[list[str]] = []
+    # Pad by 1 day on each end to catch dark spans crossing local/UTC midnight boundaries.
     for day_offset in range(-lookback_days - 1, 2):
         day = base_date + timedelta(days=day_offset)
         on_utc = datetime.combine(day, lights_on_time, tzinfo=tz).astimezone(UTC)
@@ -47,6 +48,7 @@ def _compute_dark_intervals_utc(
         next_on_utc = datetime.combine(
             day + timedelta(days=1), lights_on_time, tzinfo=tz
         ).astimezone(UTC)
+        # On a 23h spring-forward DST day, elapsed hours_on can meet or pass next lights-on.
         if next_on_utc <= off_utc:
             continue
         clipped_start = max(off_utc, window_start)

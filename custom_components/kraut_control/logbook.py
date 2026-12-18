@@ -33,7 +33,7 @@ from .identifiers import (
     subentry_device_identifier,
 )
 
-# Continuous actuator roles subject to >= 10% delta / reason-change debouncing
+# Continuous roles debounced by delta and reason change to avoid Recorder spam
 _CONTINUOUS_ROLES: Final[frozenset[ActuatorRole]] = frozenset(
     {
         ActuatorRole.EXHAUST_FAN,
@@ -135,7 +135,6 @@ class ActivityDebouncer:
         if cmd.reason_key != prev.reason_key:
             return True
 
-        # Otherwise require a meaningful >= 10% level delta
         if cmd.level_pct is not None and prev.level_pct is not None:
             return abs(cmd.level_pct - prev.level_pct) >= self._min_delta_pct
 
@@ -175,6 +174,7 @@ def command_state_transition(
     prev_snap: ActuatorStateSnapshot | None,
 ) -> tuple[str | int | None, str | int]:
     """Compute compact ``(from_state, to_state)`` values for an actuator command."""
+    # Shading covers invert on/off semantics: active (turn_on=True) deploys/closes the shade.
     if cmd.role is ActuatorRole.SHADING_COVER:
         to_st: str | int = "closed" if cmd.turn_on else "opened"
         from_st: str | int | None = (
@@ -339,6 +339,7 @@ def _role_label(lang: str, role: str | None) -> str:
 
 
 def _reason_label(lang: str, reason_key: str) -> str:
+    # Strip optional ":detail" qualifiers; translations are keyed only by the base prefix.
     base_key = reason_key.split(":", 1)[0]
     return t_or(lang, f"logbook.reasons.{base_key}", base_key.replace("_", " "))
 
@@ -383,6 +384,7 @@ def _format_actuator_message(data: dict[str, Any], *, lang: str) -> str:
         elif from_manual_hold:
             held_label = t(lang, "logbook.templates.manually_held")
             base = f"{subject} ({held_label}) → {_format_level(to_state)}"
+            # Avoid repeating "after manual hold" in the trailing parenthetical below.
             annotate_after_hold = False
         else:
             base = f"{subject} → {_format_level(to_state)}"

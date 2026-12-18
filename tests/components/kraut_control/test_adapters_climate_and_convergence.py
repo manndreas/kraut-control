@@ -1,4 +1,4 @@
-"""Tests for climate adapters, unit conversions, quantized/binary convergence, and cold-boot typing."""
+"""Tests for climate adapters, unit conversion, quantized convergence, and cold-boot typing."""
 
 from __future__ import annotations
 
@@ -116,7 +116,7 @@ async def test_quantized_and_binary_adapter_convergence(
         )
     ).coalesced is True
 
-    # 3) Number adapter with coarse step=1.0 (0..10): 25% -> 2.0 converges on repeat
+    # 3) Number adapter with coarse step=1.0 (0..10): 24% -> 2.0 converges on repeat
     hass.states.async_set("number.ec_fan", "2.0", {"min": 0.0, "max": 10.0, "step": 1.0})
     num_fan = NumberActuatorAdapter(
         hass,
@@ -168,7 +168,7 @@ async def test_quantized_and_binary_adapter_convergence(
         )
     ).coalesced is True
 
-    # 5) AC Infinity UIS at 25% (step 2 = 20%) converges on repeat without EEPROM spam!
+    # 5) AC Infinity UIS at 25% (step 2 = 20%) converges on repeat without EEPROM write spam
     hass.states.async_set("number.uis_conv", "2", {"min": 0, "max": 10})
     hass.states.async_set("select.uis_conv_mode", "On")
     uis_conv = AcInfinityUisAdapter(
@@ -330,7 +330,7 @@ async def test_climate_mode_mismatch_dry_safety_and_shared_entity_ids(
     )
     assert set(shared_built) == {"climate.split", "cooler:climate.split"}
 
-    # Convergence edge branches: unavailable/bad-float states never falsely coalesce
+    # Convergence branches: COOL within temp deadband, DRY ignoring RH%, and OFF
     hass.states.async_set("climate.split", "cool", {"temperature": 23.0})
     assert (
         await clim_split.async_apply(
@@ -450,7 +450,7 @@ async def test_power_unit_normalization_shared_climate_roles_and_fahrenheit_unit
 async def test_humidifier_cover_valve_and_nullable_number_convergence(
     hass: HomeAssistant,
 ) -> None:
-    """Verify humidifier clamping/modes, binary & positioned cover/valve, and nullable number bounds."""
+    """Verify humidifier clamping/modes, cover/valve convergence, and nullable number bounds."""
     calls = register_recording_services(
         hass,
         {
@@ -525,7 +525,7 @@ async def test_humidifier_cover_valve_and_nullable_number_convergence(
         )
     ).coalesced is True
 
-    # 4) Cover & Valve convergence for binary & positioned variants + nullable Number attributes
+    # Cover & Valve convergence for binary & positioned variants + nullable Number bounds
     hass.states.async_set("cover.bin", "closed", {"supported_features": 0})
     cov_bin = CoverActuatorAdapter(
         hass,
@@ -620,7 +620,7 @@ async def test_humidifier_cover_valve_and_nullable_number_convergence(
 async def test_uis_lowercase_options_and_room_ventilation_hardening(
     hass: HomeAssistant,
 ) -> None:
-    """Verify AcInfinityUisAdapter lowercase option resolution and RoomVentilationAdapter hardening."""
+    """Verify UIS lowercase option resolution and RoomVentilationAdapter hardening."""
     calls = register_recording_services(
         hass,
         {
@@ -632,7 +632,7 @@ async def test_uis_lowercase_options_and_room_ventilation_hardening(
     now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
     no_guard = WriteGuardConfig(min_command_interval_s=0.0)
 
-    # AcInfinityUisAdapter lowercase option resolution & RoomVentilationAdapter hardening
+    # AcInfinityUisAdapter lowercase option resolution ("off"/"on"/"auto")
     hass.states.async_set("number.uis_lc", "0", {"min": 0, "max": 10})
     hass.states.async_set("select.uis_lc_mode", "off", {"options": ["off", "on", "auto"]})
     uis_lc = AcInfinityUisAdapter(
@@ -680,7 +680,7 @@ async def test_uis_lowercase_options_and_room_ventilation_hardening(
     assert calls[-1].data["option"] == "eco"
     assert rv_custom.has_transient_snapshot is False
 
-    # Dual-fan convergence checks BOTH fans and APPLY_BASELINE_PRESET updates both fans
+    # Dual-fan convergence checks BOTH supply and extract fans
     hass.states.async_set(
         "fan.hrv_a",
         "on",
@@ -881,7 +881,7 @@ async def test_stepped_fans_climate_bounds_hvac_modes_standby_options_and_transi
         entity_id="climate.trv",
         write_guard=no_guard,
     )
-    # Missing temperature attribute when TARGET_TEMPERATURE is supported is NOT converged -> dispatches clamped!
+    # Missing temperature attr with TARGET_TEMPERATURE is not converged -> dispatches clamped
     r_clamp = await trv.async_apply(
         ActuatorCommand("climate.trv", ActuatorRole.HEATER, True, level_pct=12.0),
         now_utc=now,
@@ -929,7 +929,7 @@ async def test_stepped_fans_climate_bounds_hvac_modes_standby_options_and_transi
     assert r_unsup_off.dispatched is False
     assert r_unsup_off.reason == "unsupported_hvac_mode"
 
-    # 4) Rate-limiter allows preset_mode flips (heat -> cool) and P2 tending overrides immediately
+    # 4) Rate-limiter allows preset_mode flips (heat -> cool) immediately inside the interval
     hass.states.async_set("climate.split_rl", HVACMode.OFF)
     split_rl = ClimateActuatorAdapter(
         hass,
@@ -1004,7 +1004,7 @@ async def test_stepped_fans_climate_bounds_hvac_modes_standby_options_and_transi
     assert calls[-1].service == "turn_on"
     rv_fallback.clear_transient_snapshot()
 
-    # 6) Transitional valve/cover echoes ("opening"/"closing") do NOT trigger false Manual Hold!
+    # 6) Transitional valve echo ("opening") past echo window does NOT trigger Manual Hold
     tracker = ManualOverrideTracker(
         hass, hold_minutes=30.0, echo_suppression_seconds=3.0, monotonic_fn=lambda: clock[0]
     )
@@ -1054,7 +1054,7 @@ async def test_climate_cold_boot_typing_dual_mode_and_safe_setback(
     hass.services.async_register("climate", "set_temperature", _set_temp)
     hass.services.async_register("climate", "set_hvac_mode", _noop)
 
-    # 1) Safety check: heat-only TRV without HVACMode.OFF NEVER gets 30 °C setback even if role=COOLER
+    # 1) Safety: heat-only TRV without OFF never gets 30 °C setback even if role=COOLER
     hass.states.async_set(
         "climate.trv_heat_only",
         "heat",
@@ -1101,7 +1101,7 @@ async def test_climate_cold_boot_typing_dual_mode_and_safe_setback(
     )
     assert trv_heater.read_snapshot(now_utc=now).is_on is False
 
-    # 2) Dual-mode adapter reports is_on=True for BOTH heat and cool, and uses safe setback direction
+    # 2) Dual-mode adapter reports is_on=True for heat & cool and picks safe setback direction
     hass.states.async_set(
         "climate.split_ac",
         "heat",
@@ -1217,7 +1217,7 @@ async def test_climate_cold_boot_typing_dual_mode_and_safe_setback(
     # State is None at cold boot -> registry capabilities still resolve heat-only (True, False)!
     assert resolve_climate_capabilities(hass, "climate.cold_room_trv") == (True, False)
 
-    # Dynamic sync: starts unknown (None state, no registry caps) -> later live state arrives heat-only
+    # Dynamic sync: starts unknown (no state/registry caps) -> live state later arrives heat-only
     arbiter = LungRoomDomainCoordinator.async_get(hass)
     sub = ConfigSubentry(
         data=MappingProxyType(
@@ -1267,7 +1267,7 @@ async def test_climate_cold_boot_typing_dual_mode_and_safe_setback(
 async def test_r3_number_step_floor_climate_step_deadband_nan_and_select_case(
     hass: HomeAssistant,
 ) -> None:
-    """Verify R3-03, R3-04, and R3-09a (step >= 1 floor, climate step deadband, NaN safety, select case)."""
+    """Verify R3-03/04/09a: step floor, climate step deadband, NaN safety, and select case."""
     from homeassistant.components.climate import ClimateEntityFeature
     from homeassistant.components.cover import CoverEntityFeature
     from homeassistant.components.humidifier import HumidifierEntityFeature

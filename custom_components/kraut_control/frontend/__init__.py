@@ -106,6 +106,7 @@ class KrautControlLovelaceDashboard(LovelaceConfig):
     @override
     def mode(self) -> str:
         """Return Lovelace configuration mode."""
+        # MODE_YAML makes HA treat the Python-backed dashboard as read-only in the UI.
         return MODE_YAML
 
     @override
@@ -133,7 +134,7 @@ class KrautControlLovelaceDashboard(LovelaceConfig):
 
 
 async def async_setup_frontend(hass: HomeAssistant) -> None:
-    """Register the dashboard WebSocket command and static ES-module path once."""
+    """Register WebSocket commands, HTTP views, and static frontend assets once."""
     if hass.data.get(_REGISTERED_KEY):
         return
     hass.data[_REGISTERED_KEY] = True
@@ -261,6 +262,8 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
     if getattr(hass, "http", None) is not None:
         hass.http.register_view(KrautControlSnapshotView())
         hass.http.register_view(KrautControlExportZipView())
+        # Entrypoint JS and locales disable HTTP caching (cache-busted via ?v=); chunks are
+        # content-hashed so immutable caching is safe. Field-guide URL aliases the same bundle.
         await hass.http.async_register_static_paths(
             [
                 StaticPathConfig(
@@ -286,6 +289,7 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
             ]
         )
 
+    # Only present when HA's frontend component is loaded; ?v= busts the unhashed entry JS.
     if DATA_EXTRA_MODULE_URL in hass.data:
         manifest_version = await hass.async_add_executor_job(_read_manifest_version)
         add_extra_js_url(hass, f"{FRONTEND_STATIC_URL}?v={manifest_version}")
@@ -302,6 +306,8 @@ async def async_sync_sidebar_dashboard(
         return
 
     lovelace_data = hass.data[LOVELACE_DATA]
+    # Keep an enabled unloading entry while UNLOAD_IN_PROGRESS so config reloads do not
+    # tear down and flicker the sidebar panel; removals and disables still exclude it.
     candidate_entries = [
         entry
         for entry in hass.config_entries.async_entries(DOMAIN)
@@ -330,6 +336,7 @@ async def async_sync_sidebar_dashboard(
 
     existing = lovelace_data.dashboards.get(DASHBOARD_URL_PATH)
     if want_sidebar:
+        # Never clobber a user-defined Lovelace dashboard or foreign panel at this URL path.
         if existing is not None and not isinstance(existing, KrautControlLovelaceDashboard):
             return
         if existing is None and frontend.async_panel_exists(hass, DASHBOARD_URL_PATH):
@@ -342,6 +349,7 @@ async def async_sync_sidebar_dashboard(
                 if isinstance(current, KrautControlLovelaceDashboard):
                     current.notify_updated()
 
+            # Defer until panel sync finishes; re-check in case teardown won the same turn.
             hass.loop.call_soon(_notify_if_still_registered)
         else:
             lovelace_data.dashboards[DASHBOARD_URL_PATH] = KrautControlLovelaceDashboard(
@@ -459,6 +467,8 @@ async def _ws_handle_ai_upload_photo(
     msg: dict[str, Any],
 ) -> None:
     """Store a temporary user photo in memory for one ``analyze_growbox`` call."""
+    # Reject oversized base64 / data-URI payloads before allocating or decoding in executor
+    # (+16 for base64 padding/whitespace, +128 for an optional data:<mime>;base64, prefix).
     max_encoded = ((AI_UPLOAD_MAX_BYTES * 4) // 3) + 16
     raw_in = msg.get("data")
     if not isinstance(raw_in, str) or len(raw_in) > max_encoded + 128:
@@ -487,6 +497,7 @@ async def _ws_handle_ai_upload_photo(
             "Invalid base64 image payload.",
         )
         return
+    # Bind the ephemeral photo to the uploading HA user so other users cannot reference it.
     ws_user = getattr(connection, "user", None)
     owner_id = str(ws_user.id) if ws_user is not None and getattr(ws_user, "id", None) else None
     try:
@@ -568,6 +579,7 @@ async def _ws_handle_journal(
         growbox=growbox,
         entity_id=entity_id,
     )
+    # Probe timelapse existence off the event loop before the sync response builder runs.
     if rel_path is not None:
         tl_file = Path(hass.config.path(EXPORT_DIR_NAME, rel_path))
         active_tl_exists = await hass.async_add_executor_job(_file_exists, tl_file)

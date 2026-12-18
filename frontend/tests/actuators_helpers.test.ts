@@ -51,11 +51,9 @@ describe("actuators/helpers", () => {
     expect(formatRemainingUntil("2026-06-14T11:55:00.000Z", now)).toBe("1 min");
     expect(formatRemainingUntil("2026-06-14T12:18:00.000Z", now)).toBe("18 min");
 
-    // Exact hours and hours + minutes
     expect(formatRemainingUntil("2026-06-14T14:00:00.000Z", now)).toBe("2 h");
     expect(formatRemainingUntil("2026-06-14T13:42:00.000Z", now)).toBe("1 h 42 min");
 
-    // Exact days and days + remaining hours
     expect(formatRemainingUntil("2026-06-16T12:00:00.000Z", now)).toBe("2 d");
     expect(formatRemainingUntil("2026-06-15T14:00:00.000Z", now)).toBe("1 d 2 h");
   });
@@ -76,7 +74,6 @@ describe("actuators/helpers", () => {
   });
 
   it("formats device status display for unavailable, diverging, and converged states", () => {
-    // Unavailable hides target & hint
     expect(
       formatDeviceStatusDisplay(
         makeDevice({
@@ -88,7 +85,6 @@ describe("actuators/helpers", () => {
       ),
     ).toEqual({ primary: "Unavailable", target: null, hint: null, diverging: false });
 
-    // Explicit diverging state
     expect(
       formatDeviceStatusDisplay(
         makeDevice({
@@ -154,7 +150,6 @@ describe("actuators/helpers", () => {
   it("groups devices by scope and role with shared reason/priority detection", () => {
     expect(groupActuatorDevices([])).toEqual([]);
 
-    // Single scope -> showHeading is false
     const singleScope = groupActuatorDevices([
       makeDevice({
         actuator_id: "fan.circ_1",
@@ -189,7 +184,7 @@ describe("actuators/helpers", () => {
     });
     expect(singleScope[0].items[1].kind).toBe("single");
 
-    // Multi-scope -> showHeading is true, plus fallbacks for empty scope/role/labels and differing reason/priority
+    // Multi-scope enables headings; empty scope/role fall back to "tent"/role; mixed reasons clear
     const multiScope = groupActuatorDevices([
       makeDevice({
         actuator_id: "switch.a",

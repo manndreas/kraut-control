@@ -28,6 +28,7 @@ def _load_catalogs() -> dict[str, dict[str, Any]]:
     return catalogs
 
 
+# Loaded once at import to avoid blocking file I/O on the HA event loop.
 _CATALOGS: Final[dict[str, dict[str, Any]]] = _load_catalogs()
 SUPPORTED_LOCALES: Final[tuple[str, ...]] = (
     DEFAULT_LOCALE,
@@ -94,7 +95,7 @@ def t_section(language: str | None, key: str) -> dict[str, Any]:
 
 
 def format_number(value: float, language: str | None, *, decimals: int | None = None) -> str:
-    """Format ``value`` without banker's-rounding distortion using the locale decimal mark."""
+    """Format ``value`` with the locale decimal mark, dropping trailing ``.0`` when unfixed."""
     if decimals is not None:
         text = f"{value:.{decimals}f}"
     else:

@@ -148,6 +148,7 @@ export class KrautControlTooltip extends LitElement {
   private _syncViewportShift(): void {
     const bubble = this.shadowRoot?.getElementById("kc-tip-bubble");
     if (!bubble) return;
+    // Reset shift before measuring so repeated opens/text updates don't compound offsets.
     bubble.style.setProperty("--kc-tip-shift", "0px");
     if (!this._open || typeof window === "undefined" || !window.innerWidth) return;
     const rect = bubble.getBoundingClientRect();
@@ -166,6 +167,7 @@ export class KrautControlTooltip extends LitElement {
     }
   }
 
+  // Use `composedPath()` because `ev.target` is retargeted across Shadow DOM boundaries.
   private readonly _onDocPointerDown = (ev: Event): void => {
     const path = typeof ev.composedPath === "function" ? ev.composedPath() : [];
     if (!path.includes(this)) {
@@ -183,6 +185,8 @@ export class KrautControlTooltip extends LitElement {
   private _addGlobalListeners(): void {
     if (this._outsideListening || typeof document === "undefined") return;
     this._outsideListening = true;
+    // Capture phase catches outside clicks even if inner controls stop propagation,
+    // and lets Escape dismiss this tooltip before an enclosing HA dialog closes.
     document.addEventListener("pointerdown", this._onDocPointerDown, true);
     document.addEventListener("keydown", this._onKeyDown, true);
   }
@@ -227,6 +231,7 @@ export class KrautControlTooltip extends LitElement {
   }
 
   private _onToggleClick(ev: Event): void {
+    // Prevent tooltip toggles inside clickable rows or `<summary>` headers from triggering them.
     ev.stopPropagation();
     if (this._pinned && this._open) {
       this._close();
@@ -238,6 +243,7 @@ export class KrautControlTooltip extends LitElement {
 
   private _onTriggerKeyDown(ev: KeyboardEvent): void {
     if (ev.key === "Enter" || ev.key === " ") {
+      // Stop keyboard activation from bubbling to enclosing interactive rows/headers.
       ev.stopPropagation();
     }
   }

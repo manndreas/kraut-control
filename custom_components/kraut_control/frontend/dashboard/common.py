@@ -108,6 +108,7 @@ def _build_shared_room_status_eids(
     entity_reg: er.EntityRegistry,
     loaded_entries: list[KrautControlConfigEntry],
 ) -> dict[str, list[str]]:
+    """Group all tents' ``lung_room_status`` entity IDs by normalized room key for logbooks."""
     shared_room_status_eids: dict[str, list[str]] = {}
     for entry in loaded_entries:
         if (lung_sub := entry.runtime_data.coordinator.lung_room_subentry) is None:
@@ -141,6 +142,8 @@ def _build_entry_paths(
     has_lung_rooms: bool,
     show_guide_tab: bool,
 ) -> dict[str, str]:
+    # Reserve built-in tab slugs and check each tent's main/-journal/-devices triple together
+    # so user tent names (e.g. "Overview") never collide with generated Lovelace paths.
     used_paths: set[str] = set()
     if len(loaded_entries) >= 2:
         used_paths.add("overview")
@@ -182,6 +185,7 @@ def _fallback_grid_section(markdown: str) -> dict[str, Any]:
 
 @contextmanager
 def _scoped_entity_registry_cache() -> Iterator[None]:
+    """Cache entity-registry lookups per build; ContextVar isolates concurrent/nested builds."""
     token = _ENTITY_REG_CACHE.set({})
     try:
         yield
@@ -197,6 +201,8 @@ def _lookup_entity_entry(
     subentry_id: str | None = None,
 ) -> er.RegistryEntry | None:
     uid = entity_unique_id(entry_id, key, subentry_id=subentry_id)
+    # Key by registry instance ID to avoid stale hits; skip disabled entities so users can hide
+    # individual dashboard tiles via Home Assistant's entity registry.
     cache = _ENTITY_REG_CACHE.get()
     if cache is not None:
         cache_key = (id(entity_reg), entry_id)
@@ -231,6 +237,7 @@ def _short_entity_name(
     *,
     label_override: str | None = None,
 ) -> str | None:
+    # Honor user renames (item.name) over compact overrides; original_name omits device prefixes.
     if isinstance(item.name, str) and item.name.strip():
         return item.name.strip()
     if label_override is not None:
@@ -339,6 +346,7 @@ def _button_tile_if_present(
     }
     if confirmation_text is not None:
         press_action["confirmation"] = {"text": confirmation_text}
+    # Override default more-info tap behavior; copy dicts to avoid YAML anchors on export.
     card["hide_state"] = True
     card["tap_action"] = dict(press_action)
     card["icon_tap_action"] = dict(press_action)
@@ -376,6 +384,7 @@ def _build_camera_card(
     cam_id = _camera_entity_id(entry)
     if cam_id is None:
         return None
+    # Force "auto" snapshots on overview to avoid N simultaneous live camera streams.
     cam_view = (
         CAMERA_VIEW_AUTO
         if is_overview

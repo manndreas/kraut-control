@@ -138,6 +138,8 @@ export function renderZoneSilhouetteSvg(zoneId: string): string {
 }
 
 export function renderSymptomSvg(symptomId: string): string {
+  // Sanitize and scope <defs> gradient IDs per symptom so unsafeSVG stays injection-safe and
+  // multi-symptom overview sheets (tools/generate_guide_svgs.mjs) do not collide on IDs.
   const safeId = String(symptomId || "").replace(/[^a-z0-9_-]/gi, "");
   const g = `fg-${safeId}`;
   let inner = "";

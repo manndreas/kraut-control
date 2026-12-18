@@ -47,6 +47,8 @@ function resolveAvailableSections(ctx: TentContext): string[] {
 }
 
 function resolveSelectedSections(available: readonly string[], ai: TentAiState): string[] {
+  // null means "not customized yet" (select all), distinct from [] (explicitly none);
+  // filtering against available also drops sections unsupported by the active tent.
   if (ai.selectedSections === null) {
     return [...available];
   }
@@ -310,6 +312,7 @@ export function renderAiCheckTab({
               const input = ev.target as HTMLInputElement | null;
               if (input?.files && input.files.length > 0) {
                 callbacks.onAddAiPhotos(input.files);
+                // Reset so re-picking the same file after removal still fires change.
                 input.value = "";
               }
             }}
@@ -322,6 +325,7 @@ export function renderAiCheckTab({
             ?disabled=${photoLimitReached || aiState.busy}
             @click=${(ev: Event) => {
               const btn = ev.currentTarget as HTMLElement | null;
+              // Resolve via getRootNode() because #in-ai-photos lives inside Lit's Shadow DOM.
               const root = btn?.getRootNode() as ShadowRoot | Document | null;
               const fileInput = root?.getElementById("in-ai-photos") as HTMLInputElement | null;
               fileInput?.click();

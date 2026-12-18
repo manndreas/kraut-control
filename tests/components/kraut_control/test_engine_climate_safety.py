@@ -1,4 +1,4 @@
-"""Deterministic tests for the 5-tier climate safety stack, hysteresis, cycle guards, watchdogs, and simulator."""
+"""Tests for the 5-tier climate safety stack, hysteresis, cycle guards, and simulator."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ from ._helpers import full_actuators
 
 
 def test_controller_p0_p1_emergencies_tending_drying_and_cycle_guards() -> None:
-    """Exercise leak lockout, thermal shutoff, tending pause, min on/off guards, and 60/60 drying."""
+    """Exercise leak lockout, thermal cutoff, tending pause, cycle guards, and 60/60 drying."""
     now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
     targets = resolve_effective_targets(GrowthPhase.LATE_FLOWER)
 
@@ -134,7 +134,7 @@ def test_controller_p0_p1_emergencies_tending_drying_and_cycle_guards() -> None:
     )
     assert empty_res.status is ControllerStatus.FAULT_EMPTY_TANK
 
-    # 4) Connoisseur 60/60 Drying: anti-case-hardening circulation lock, heat-trap block, & 24h equilibrium
+    # 4) 60/60 Drying: anti-case-hardening circ cap, dehum heat-trap block, & 24h equilibrium
     drying_targets = resolve_effective_targets(GrowthPhase.DRYING)
     dry_res = evaluate_tick(
         TickSnapshot(
@@ -257,7 +257,7 @@ def test_overheating_cooling_override_bare_tent_status_and_overnight_dli_rollove
     )
     assert dry_bare.counters.drying_equilibrium_hours == pytest.approx(10.1)
 
-    # 3) Overnight photoperiod (lights_on_time=20:00): DLI survives midnight 00:00 and resets at 20:00!
+    # 3) Overnight photoperiod (lights_on=20:00): DLI survives midnight and resets at 20:00
     cfg_overnight = ControllerConfig(lights_on_time=time(20, 0))
     t_mid = datetime(2026, 12, 11, 0, 1, tzinfo=UTC)
     across_midnight = evaluate_tick(
@@ -297,7 +297,7 @@ def test_overheating_cooling_override_bare_tent_status_and_overnight_dli_rollove
 
 
 def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety() -> None:
-    """Verify cycle-guard mutual exclusion, P0/P1 emergency overrides, light guards, & drying blip."""
+    """Verify cycle-guard mutual exclusion, P0/P1 overrides, light guards, & drying blip."""
     now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
     targets = resolve_effective_targets(GrowthPhase.LATE_FLOWER)
     recent = now - timedelta(seconds=30)
@@ -471,8 +471,8 @@ def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety()
     assert len(stby_leak.commands) == 1
     assert stby_leak.commands[0].turn_on is False
 
-    # 5) Transition-boundary light tick & manual hold on light do not raise false wattage alarms,
-    # and CO2 injection pauses when tent door is open
+    # 5) Transition-boundary light tick (10s after lights-on) does not raise false wattage alarms,
+    # and CO2 injection pauses while tent door is open.
     boundary_res = evaluate_tick(
         TickSnapshot(
             now_utc=now,
@@ -566,7 +566,7 @@ def test_no_humidification_when_rh_exceeds_target_band() -> None:
 def test_stability_score_breakdown_mold_penalty_and_dropout_freeze() -> None:
     """Verify breakdown attributes, RH-ceiling / condensation penalties, and dropout EMA freeze."""
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
-    late_flower = resolve_effective_targets(GrowthPhase.LATE_FLOWER)  # day 22-24°C, max RH 50%
+    late_flower = resolve_effective_targets(GrowthPhase.LATE_FLOWER)  # day 22-24 °C, max RH 52%
 
     # 1) Optimal conditions -> 100 instant_score, limiting_factor="optimal"
     res_opt = evaluate_tick(
@@ -695,7 +695,7 @@ def test_advisor_mode_still_emits_p0_emergency_cutoffs() -> None:
         ActuatorStateSnapshot("valve.bed", ActuatorRole.IRRIGATION_VALVE, True),
     )
 
-    # 1) Critical over-temperature (>= 43 °C) -> P0 light & heater shutoffs emitted, cooler stays untouched
+    # 1) Critical over-temp (>= 43 °C): P0 light & heater cutoffs fire; cooler stays untouched
     hot_adv = evaluate_tick(
         TickSnapshot(
             now_utc=now,
@@ -1051,7 +1051,7 @@ def test_actuator_power_loss_watchdogs() -> None:
     recent_change = now - timedelta(seconds=30)
     veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
 
-    # 1) Low-speed EC circulation fan drawing 1.2 W must NOT false-alarm; 0.2 W exhaust DOES fault
+    # 1) Low-speed EC circulation fan drawing 1.2 W must NOT false-alarm; 0.1 W exhaust DOES fault
     res_fans = evaluate_tick(
         TickSnapshot(
             now_utc=now,
@@ -1159,7 +1159,7 @@ def test_actuator_power_loss_watchdogs() -> None:
     assert "heater_no_power:switch.heater_dead" in heat_codes
     assert "heater_no_power:switch.heater_standby" not in heat_codes
 
-    # 3) Cooler + Lung-Room power faults (covers excluded, commanded-off excluded)
+    # 3) Lung-Room power faults (shading covers and commanded-off actuators excluded)
     room_events = evaluate_actuator_power_faults(
         (
             ActuatorStateSnapshot(
@@ -1322,7 +1322,7 @@ def test_r1_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion()
     assert no_sensors.status is ControllerStatus.OUT_OF_RANGE
     assert no_sensors.reason_key == "sensor_degraded"
 
-    # R1-03d: Cold + mildly humid tent without heater throttles exhaust to retain heat -> no fake DEHUMIDIFYING
+    # R1-03d: Cold+humid tent without heater throttles exhaust -> must not report DEHUMIDIFYING
     cold_humid_bare = evaluate_tick(
         TickSnapshot(
             now_utc=now,
@@ -1336,7 +1336,7 @@ def test_r1_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion()
     )
     assert cold_humid_bare.status is ControllerStatus.OUT_OF_RANGE
 
-    # R1-04: Tent without exhaust fan (or excluded exhaust) engages dehumidifier & cooler immediately
+    # R1-04: Missing or excluded exhaust engages dehumidifier and cooler immediately
     no_exh_dehum = evaluate_tick(
         TickSnapshot(
             now_utc=now,
@@ -1372,7 +1372,7 @@ def test_r1_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion()
             now_utc=now,
             local_time=time(12, 0),
             operating_mode=OperatingMode.AUTOPILOT,
-            targets=drying,  # target RH 55-60%, VPD 0.75-1.05; 20 °C / 61.5% -> VPD ~0.90 (in band!)
+            targets=drying,  # RH 55-60%, VPD 0.75-1.05; 20 °C/61.5% -> VPD ~0.90 (in band)
             growbox=ZoneEnvironment(ZoneKind.GROWBOX, 20.0, 61.5),
             lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 18.0, 45.0),
             counters=PersistentCounters(

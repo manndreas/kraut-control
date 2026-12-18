@@ -1,4 +1,4 @@
-"""Deterministic tests for photoperiod windows, PPFD/DLI ramps, dark-period guards, inspection light, and light modes."""
+"""Tests for photoperiod windows, PPFD/DLI ramps, dark-period guards, and light modes."""
 
 from __future__ import annotations
 
@@ -236,8 +236,8 @@ def test_grow_light_phase_preset_and_ppfd_target_slew_and_shadow_clamp() -> None
     assert l_cmd.level_pct == pytest.approx(35.0)
     assert l_cmd.reason_key == "phase_light_preset"
 
-    # PPFD_TARGET: inside band -> holds 40%; low PPFD -> slews up <= 2%; high -> slews down <= 2%;
-    # shaded sensor (10 µmol) in Seedling (35% default) clamps at 35 + 25 = 60%, never 100%!
+    # PPFD_TARGET: in-band holds 40%; out-of-band slews <= 2%/tick; occluded sensor
+    # (<= 10 µmol/m²/s while already lit) holds current 60% instead of ramping upward.
     win_mid = evaluate_photoperiod_window(time(12, 0), lights_on_time=time(6, 0), hours_on=18.0)
     band = seedling_targets.target_ppfd_umol
     assert band is not None
@@ -299,7 +299,7 @@ def test_grow_light_phase_preset_and_ppfd_target_slew_and_shadow_clamp() -> None
 
 
 def test_circulation_quiet_hours_mold_override_and_inspection_status() -> None:
-    """Verify circulation quiet-hours caps, P1 mold override, inspection status, and drying floor."""
+    """Verify circulation quiet-hours caps, P1 mold override, inspection, and drying floor."""
     now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
     flower_targets = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
 
@@ -665,7 +665,7 @@ def test_ppfd_ramps_thermal_quantization_inspection_and_drying_quiet() -> None:
     )
     assert t_insp_ppfd.counters.ppfd_target_dim_pct == pytest.approx(saved_target)
 
-    # 5) INSPECTION_LIGHT outranks P3 cooling/dehumidifying, still yields to P1 mold_risk
+    # 5) INSPECTION_LIGHT outranks P3 cooling/dehumidifying status
     t_insp_cool = evaluate_tick(
         TickSnapshot(
             now_utc=now + timedelta(hours=6),
@@ -790,8 +790,8 @@ def test_ppfd_ceiling_occlusion_shared_power_standby_stability_and_arbiter_setpo
     )
     assert short_dec.reason_key == "sunset_ramp"
 
-    # 2) Inspection light expiring in dark period & <90s switch lag & shared power sensor:
-    # zero false grow_light_stuck_on, zero false empty_tank, and deduplicated kWh!
+    # 2) Inspection light expiring in dark period & shared power sensor:
+    # zero false grow_light_stuck_on, zero false empty_tank, and deduplicated kWh.
     insp_exp = evaluate_tick(
         TickSnapshot(
             now_utc=now,
@@ -1005,7 +1005,7 @@ def test_advisor_power_faults_standby_photo_quiet_early_returns_and_dst() -> Non
     )
     assert not any(ev.code.startswith("heater_no_power") for ev in adv_res.safety_events)
 
-    # 2) Standby dark-period inspection light sets is_lights_on=True while photoperiod window stays dark
+    # 2) Standby dark-period inspection sets is_lights_on=True while photoperiod stays dark
     stby_snap = TickSnapshot(
         now_utc=now,
         local_time=time(2, 0),

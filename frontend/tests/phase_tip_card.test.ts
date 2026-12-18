@@ -141,7 +141,6 @@ test("Phase Tip card sizing, hass getter/setter, waiting/loading/empty/error sta
     assert.deepEqual(card.getGridOptions(), { columns: 12, rows: "auto" });
     assert.equal(card.hass, null);
 
-    // Waiting state before hass is set
     await settle(card);
     assert.ok(card.shadowRoot!.textContent!.includes("Waiting for KrautControl…"));
 
@@ -152,7 +151,7 @@ test("Phase Tip card sizing, hass getter/setter, waiting/loading/empty/error sta
     await settle(card);
     assert.ok(card.shadowRoot!.textContent!.includes("Waiting for KrautControl…"));
 
-    // Loading state while WS call is in-flight, and setConfig after hass passes entity_id
+    // Loading state while WS call is in-flight
     let resolvePending!: (val: PhaseTipPayload) => void;
     const sentMsgs: Array<Record<string, unknown>> = [];
     const loadingHass: HomeAssistant = {
@@ -197,7 +196,7 @@ test("Phase Tip card sizing, hass getter/setter, waiting/loading/empty/error sta
     await settle(card);
     assert.ok(card.shadowRoot!.textContent!.includes("No active KrautControl growbox found."));
 
-    // Error state + 15s cooldown + recovery after cooldown expires (fresh card so _data starts null)
+    // Error + 15s cooldown + recovery (fresh card so _data starts null)
     const errCard = document.createElement("kraut-control-phase-tip-card") as InstanceType<
       typeof KrautControlPhaseTipCard
     >;
@@ -298,7 +297,7 @@ test("Phase Tip card supports show_header toggle, multiple deviations, German lo
       },
     };
 
-    // German locale, no growbox badge, 2 deviations (joined with ·), unsafe javascript: URL blocked
+    // German locale: 2 deviations joined with ·, no growbox badge, unsafe URL blocked
     card.setConfig({ language: "de", show_header: true });
     card.hass = hass;
     await settle(card);

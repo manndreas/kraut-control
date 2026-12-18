@@ -65,6 +65,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry[Any]) -> b
         )
         return False
 
+    # All v1.x schema changes are additive/normalizing, so one idempotent pass upgrades all.
     if entry.version == 1 and entry.minor_version < CONFIG_ENTRY_MINOR_VERSION:
         _LOGGER.info(
             "Migrating KrautControl config entry '%s' from version %s.%s to %s.%s",
@@ -120,6 +121,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry[Any]) -> b
         if raw_fmt is not None and str(raw_fmt) not in EXPORT_FORMATS:
             options[CONF_AUTO_EXPORT_FORMAT] = DEFAULT_AUTO_EXPORT_FORMAT
 
+        # Preserve existing unique_id across renames (ADR-4); backfill only when missing.
         new_unique_id = entry.unique_id or config_entry_unique_id(name)
         hass.config_entries.async_update_entry(
             entry,

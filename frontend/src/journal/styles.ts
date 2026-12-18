@@ -461,6 +461,7 @@ export const JOURNAL_CARD_STYLES = css`
     cursor: pointer;
     transition: transform 0.12s ease;
   }
+  /* Expand invisible touch/click hit target beyond the 12px dot without enlarging it visually */
   .jr-marker-btn::after {
     content: "";
     position: absolute;

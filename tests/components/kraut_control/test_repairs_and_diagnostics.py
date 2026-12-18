@@ -1,4 +1,4 @@
-"""Tests for Repair flows, custom triggers and conditions, diagnostics redaction, and system health."""
+"""Tests for Repair flows, triggers, conditions, diagnostics redaction, and system health."""
 
 from __future__ import annotations
 
@@ -97,7 +97,6 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     hass: HomeAssistant,
 ) -> None:
     """Verify interactive Repair flows, custom triggers/conditions, diagnostics, and health."""
-    # System health with 0 loaded growboxes
     reg_mock = MagicMock()
     async_register(hass, reg_mock)
     reg_mock.async_register_info.assert_called_once()
@@ -170,7 +169,7 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     )
     await hass.async_block_till_done()
 
-    # Single-tent dashboard: Growbox + 2 subviews (-journal, -devices) + Lung Room tab + Field Guide (= 5 views)
+    # Single-tent dashboard: Growbox + 2 subviews + Lung Room + Field Guide = 5 views
     single_dash = build_dashboard_config(hass)
     assert len(single_dash["views"]) == 5
     assert single_dash["views"][1]["subview"] is True
@@ -181,10 +180,9 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     assert single_dash["views"][2]["back_path"] == "repair_tent"
     assert single_dash["views"][3]["path"] == "lung-rooms"
     assert single_dash["views"][4]["path"] == "field-guide"
-    # Main tab stays compact: Cockpit + Canopy + Col3(Lighting/Airflow/Nav) + Irrigation + Drying/Curing = 5 sections
+    # Main tab stays compact: Cockpit, Canopy, Col3, Irrigation, Drying/Curing = 5 sections
     assert len(single_dash["views"][0]["sections"]) == 5
 
-    # Redacted diagnostics hides outdoor_weather_entity!
     diag = await async_get_config_entry_diagnostics(hass, entry)
     assert diag["entry"]["options"][CONF_OUTDOOR_WEATHER_ENTITY] == REDACTED
     assert "runtime" in diag
@@ -193,7 +191,7 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     coord = entry.runtime_data.coordinator
     entry.runtime_data.startup_grace._started_monotonic = -1000.0
 
-    # Trigger 1) missing sensor (remove sensor.t1), 2) UIS VPD conflict, 3) empty tank, 4) leak lockout!
+    # Trigger missing sensor, UIS conflict, and leak lockout; seed 0.5W for empty-tank warmup
     hass.states.async_remove("sensor.t1")
     hass.states.async_set("sensor.replacement_t1", "24.2")
     hass.states.async_set("humidifier.hum", "on")
@@ -211,13 +209,11 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     assert issue_reg.async_get_issue(DOMAIN, uis_id) is not None
     assert issue_reg.async_get_issue(DOMAIN, lock_id) is not None
 
-    # System health reflects active lockout & degraded sensor zone!
     health = await system_health_info(hass)
     assert health["loaded_growboxes"] == 1
     assert "Pot A" in health["active_safety_lockouts"]
     assert "Repair Tent" in health["degraded_sensor_zones"]
 
-    # Execute Interactive Repair Flow 1: Rebind missing sensor.t1 -> sensor.replacement_t1!
     fix1 = await async_create_fix_flow(
         hass,
         missing_id,
@@ -233,7 +229,6 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     await hass.async_block_till_done()
     assert entry.data[CONF_TEMP_SENSORS] == ["sensor.replacement_t1"]
 
-    # Also test rebinding a subentry sensor (sensor.z1_vwc -> sensor.z1_vwc_new)
     hass.states.async_set("sensor.z1_vwc_new", "48.0")
     fix_sub = await async_create_fix_flow(
         hass,
@@ -245,13 +240,11 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     await fix_sub.async_step_init({CONF_REPLACEMENT_ENTITY: "sensor.z1_vwc_new"})
     await hass.async_block_till_done()
 
-    # Abort branch when entry is missing
     fix1_bad = await async_create_fix_flow(hass, missing_id, {"entry_id": "missing"})
     assert isinstance(fix1_bad, RebindMissingEntityRepairFlow)
     fix1_bad.hass = hass
     assert (await fix1_bad.async_step_init(None)).get("type") is not None
 
-    # Execute Interactive Repair Flow 2: AC Infinity mode conflict
     fix2 = await async_create_fix_flow(
         hass,
         uis_id,
@@ -262,7 +255,6 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     assert (await fix2.async_step_init(None)).get("type") is not None
     assert (await fix2.async_step_init({})).get("type") is not None
 
-    # Execute Interactive Repair Flow 3: Irrigation lockout reset + verify empty_tank issue
     hass.states.async_set("binary_sensor.leak", "off")
     fix3 = await async_create_fix_flow(
         hass,
@@ -274,7 +266,7 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     assert (await fix3.async_step_init(None)).get("type") is not None
     assert (await fix3.async_step_init({})).get("type") is not None
 
-    # With leak cleared and humidifier drawing 0.5W after warmup, empty_tank issue is created!
+    # Exercise empty-tank warmup path after clearing leak (0.5W draw after 2 min)
     hass.states.async_set("sensor.h1", "30.0")
     entry.runtime_data.override_tracker.clear_hold()
     from homeassistant.util import dt as dt_util
@@ -292,7 +284,6 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     fix4 = await async_create_fix_flow(hass, f"{ISSUE_EMPTY_TANK_PREFIX}{entry.entry_id}", None)
     assert fix4 is not None
 
-    # Custom Triggers & Conditions registration + proper TriggerConfig / ConditionConfig filtering
     triggers = await async_get_triggers(hass)
     conditions = await async_get_conditions(hass)
     assert set(triggers) == {
@@ -354,7 +345,7 @@ async def test_device_targeted_automations_frontend_loader_area_service_and_sub6
         u.startswith("/kraut_control_static/kraut-control-strategy.js?v=") for u in url_mgr.urls
     )
 
-    # 2) Dashboard view path collision guard when a tent is named "Overview" (1 overview + 2*3 tent views + 1 guide = 8)
+    # 2) Path collision guard for tent named "Overview" (1 overview + 2*3 tent + 1 guide = 8)
     t_over1 = await create_tent(hass, "Overview", with_uis=True)
     t_over2 = await create_tent(hass, "Tent Two")
     dash = build_dashboard_config(hass)
@@ -395,8 +386,7 @@ async def test_device_targeted_automations_frontend_loader_area_service_and_sub6
     new_life = float(hass.states.get("sensor.overview_lifetime_energy").state)  # type: ignore[union-attr]
     assert new_life == pytest.approx(base_life + 0.00016, abs=1.1e-4)
 
-    # 5) AC Infinity Repair Flow uses tracked context (does NOT lock fan in Manual Hold!)
-    # and removing an entry cleans up any open Repair issues!
+    # 5) AC Infinity Repair Flow uses tracked context so it does not trigger Manual Hold
     if not hass.services.has_service("select", "select_option"):
 
         async def _apply_select(call: Any) -> None:
@@ -619,7 +609,7 @@ async def test_floor_label_targets_ulid_path_dedup_repairs_and_none_data_guards(
     await coord2.async_refresh()
     life_before_reset = float(hass.states.get("sensor.label_tent_lifetime_energy").state)  # type: ignore[union-attr]
     await coord2.async_start_new_run()
-    # Immediately after start_new_run, new run energy must start at 0.0 (not +0.1 kWh from prior 10m!)
+    # New run energy starts at 0.0, not +0.1 kWh carried over from the prior 10 min
     assert coord2.data.result.counters.energy_kwh_current_run == pytest.approx(0.0)
     # Simulate downward reset where 0.25 kWh already accrued before sensor read
     life_ent = hass.data["entity_components"]["sensor"].get_entity(
@@ -809,7 +799,6 @@ async def test_repairs_cross_domain_rebind_optional_unbind_errors_and_localizati
         "binary_sensor.keep_win"
     ]
 
-    # Required entity form has no remove_entity toggle
     f_req = RebindMissingEntityRepairFlow(
         {"entry_id": entry.entry_id, "missing_entity_id": "sensor.t_req"}
     )
@@ -872,7 +861,7 @@ async def test_repairs_cross_domain_rebind_optional_unbind_errors_and_localizati
 async def test_r7_repairs_diagnostics_health_and_drying_condition(
     hass: HomeAssistant,
 ) -> None:
-    """Verify R7 fixes across repairs, XB-03 UIS switched dimmer, diagnostics, health, & conditions."""
+    """Verify R7 fixes: repairs, UIS switched dimmer, diagnostics, health, and conditions."""
     from homeassistant.data_entry_flow import FlowResultType
     from homeassistant.helpers.condition import async_from_config as async_cond_from_config
     from pytest_homeassistant.common import MockConfigEntry
@@ -967,7 +956,7 @@ async def test_r7_repairs_diagnostics_health_and_drying_condition(
     # Sibling only has sensor.rt_shared -> cannot unbind even though primary has two temp sensors!
     assert _can_unbind_entity(unknown_key_entry, "sensor.rt_shared", hass=hass) is False
 
-    # RebindMissingEntityRepairFlow rejects invalid/wrong-domain/self replacements and clears sibling issue
+    # Reject invalid/wrong-domain/self replacements; valid rebind clears sibling issue too
     issue_reg = ir.async_get(hass)
     sib_issue_id = f"{ISSUE_MISSING_ENTITY_PREFIX}{sibling_guard.entry_id}_sensor.rt_shared"
     ir.async_create_issue(
@@ -993,7 +982,7 @@ async def test_r7_repairs_diagnostics_health_and_drying_condition(
     assert ok_rebind.get("type") is FlowResultType.CREATE_ENTRY
     assert issue_reg.async_get_issue(DOMAIN, sib_issue_id) is None
 
-    # 2) R7-04: AcInfinityConflictRepairFlow rejects missing mode_entity_id, missing service, & TimeoutError
+    # 2) R7-04: AcInfinityConflictRepairFlow handles missing entity/service & TimeoutError
     f_no_mode = AcInfinityConflictRepairFlow({"entry_id": unknown_key_entry.entry_id})
     f_no_mode.hass = hass
     res_no_mode = await f_no_mode.async_step_init({})
@@ -1014,7 +1003,7 @@ async def test_r7_repairs_diagnostics_health_and_drying_condition(
     res_timeout = await f_no_srv.async_step_init({})
     assert res_timeout.get("errors") == {"base": "mode_switch_failed"}
 
-    # 3) R7-01: Unloaded IrrigationLockoutRepairFlow blocks active leak/empty tank & resets daily cap
+    # 3) R7-01: Unloaded IrrigationLockoutRepairFlow blocks active hazards & resets daily cap
     u_store = KrautControlStore(hass, unknown_key_entry.entry_id)
     u_state = await u_store.async_load()
     u_state.irrigation_zones["sub_irr_u"] = IrrigationZonePersistentState(
@@ -1054,8 +1043,7 @@ async def test_r7_repairs_diagnostics_health_and_drying_condition(
     assert reloaded_u.irrigation_zones["sub_irr_u"].locked_status is None
     assert reloaded_u.irrigation_zones["sub_irr_u"].daily_runtime_seconds == 0.0
 
-    # 4) Loaded tent: R7-01 loaded lockout form error, R7-03 (XB-03) SwitchedDimmer UIS repair,
-    #    R7-06 diagnostics runtime redaction + _json_safe, R7-09 P0 health & DryingEquilibriumCondition
+    # 4) Loaded tent setup for R7-01, R7-03, R7-06, and R7-09
     hass.states.async_set("binary_sensor.leak", "off")
     hass.states.async_set("valve.r7_z1", "closed", {"supported_features": 0})
     hass.states.async_set("sensor.r7_vwc", "45.0")

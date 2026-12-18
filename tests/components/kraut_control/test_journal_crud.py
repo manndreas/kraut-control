@@ -1,4 +1,4 @@
-"""Comprehensive tests for RunMetadata, Journal CRUD, Delete Snapshot, 4x/day scheduling, ZIP & CSV removal."""
+"""Tests for RunMetadata, journal CRUD, snapshot deletion, 4x/day slots, and ZIP export."""
 
 from __future__ import annotations
 
@@ -193,7 +193,6 @@ async def _invoke_zip_view(
 
 def test_store_run_metadata_v17_compat_and_yield_efficiency() -> None:
     """Verify v1.7 -> v1.8 store migration, RunMetadata roundtrip, g/kWh, and archive sync."""
-    # Yield efficiency math edge cases
     assert compute_yield_grams_per_kwh(180.0, 120.0) == 1.5
     assert compute_yield_grams_per_kwh(None, 120.0) is None
     assert compute_yield_grams_per_kwh(180.0, 0.0) is None
@@ -295,7 +294,7 @@ def test_store_run_metadata_v17_compat_and_yield_efficiency() -> None:
     assert reloaded.last_run_summary is not None
     assert reloaded.last_run_summary.dry_yield_grams == 120.0
 
-    # Updating when only last_run_summary is populated and missing run returns False
+    # Solo last_run_summary backfills run_history on match; missing run_id returns False
     solo_state = StoredGrowboxState(run_history=[], last_run_summary=arch1)
     assert solo_state.update_archived_run(updated_arch1) is True
     assert len(solo_state.run_history) == 1
@@ -330,7 +329,6 @@ def test_4x_per_day_snapshot_slots_photoperiod_overnight_and_24_0() -> None:
         )
         assert slot == expected
         captured_24.append(slot)
-        # Re-checking same hour returns None
         assert (
             select_due_snapshot_slot(
                 snapshots_per_day=4,
@@ -428,7 +426,7 @@ async def test_migration_v14_to_v15_converts_csv_and_defensive_fallbacks(
     validated = schema({"dashboard_export": {}})
     assert validated["dashboard_export"][CONF_AUTO_EXPORT_FORMAT] == DEFAULT_AUTO_EXPORT_FORMAT
 
-    # Defensive fallback in async_maybe_auto_export
+    # Defensive fallback if an already-migrated entry still carries legacy "csv"
     stray_entry = MockConfigEntry(
         domain=DOMAIN,
         version=CONFIG_ENTRY_VERSION,
@@ -462,7 +460,6 @@ async def test_migration_v14_to_v15_converts_csv_and_defensive_fallbacks(
     assert saved is not None
     assert saved.endswith(".md")
 
-    # Service schema rejects format="csv"
     entry = await _setup_journal_tent(hass, name="No CSV Tent", with_camera=False)
     status_eid = _status_eid(hass, entry.entry_id)
     with pytest.raises(vol.Invalid):
@@ -511,7 +508,6 @@ async def test_run_metadata_genetics_yield_and_options_flow(
     assert resp["run"]["genetics_type"] == GeneticsType.AUTOFLOWER.value
     assert entry.data[CONF_GENETICS_TYPE] == GeneticsType.AUTOFLOWER.value
 
-    # Set some run energy so g/kWh is computed
     coord.stored_state.counters = replace(
         coord.stored_state.counters,
         energy_kwh_current_run=100.0,
@@ -592,7 +588,6 @@ async def test_run_metadata_genetics_yield_and_options_flow(
     assert coord.stored_state.last_run_summary is not None
     assert coord.stored_state.last_run_summary.dry_yield_grams == 200.0
 
-    # Unknown run_id raises ServiceValidationError
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(
             DOMAIN,
@@ -601,7 +596,6 @@ async def test_run_metadata_genetics_yield_and_options_flow(
             blocking=True,
         )
 
-    # Export JSON, Markdown, and widgets.py expose metadata & g/kWh
     exp = await async_build_growbox_export(
         hass,
         entry,
@@ -663,7 +657,7 @@ async def test_run_metadata_genetics_yield_and_options_flow(
     assert coord.stored_state.last_run_summary is not None
     assert coord.stored_state.last_run_summary.dry_yield_grams == 142.5
 
-    # Offline OptionsFlow path (unloaded entry) also persists genetics & dry yield
+    # Offline OptionsFlow path (unloaded entry) also persists genetics
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
     entry.runtime_data = None
@@ -691,7 +685,7 @@ async def test_run_metadata_genetics_yield_and_options_flow(
 async def test_journal_timestamp_parsing_history_pickers_and_bounds(
     hass: HomeAssistant,
 ) -> None:
-    """Verify journal timestamp parsing, history/LTS pickers, context resolution, and entry bounds."""
+    """Verify journal timestamp parsing, history/LTS pickers, context resolution, and bounds."""
     assert parse_journal_timestamp(None) is None
     assert parse_journal_timestamp("   ") is None
     naive_dt = datetime(2026, 6, 10, 12, 0)
@@ -868,7 +862,6 @@ async def test_journal_backdating_recorder_backfill_and_active_crud(
     assert back_entry["leaf_vpd_kpa"] == 1.05
     assert back_entry["snapshot_status"] == "skipped_backdated"
 
-    # Out-of-bounds timestamps rejected cleanly
     with (
         patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=now),
         pytest.raises(ServiceValidationError),
@@ -898,7 +891,6 @@ async def test_journal_backdating_recorder_backfill_and_active_crud(
             blocking=True,
         )
 
-    # 2) Add a live note and verify chronological sort
     with patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=now):
         live_resp = await hass.services.async_call(
             DOMAIN,
@@ -913,7 +905,7 @@ async def test_journal_backdating_recorder_backfill_and_active_crud(
         "Current flower note",
     ]
 
-    # 3) Update journal entry (text, category, timestamp into early_flower, clear snapshot_path)
+    # Moving timestamp without Recorder clears stale climate backfill and updates phase
     moved_ts = flower_start + timedelta(days=2)
     with (
         patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=now),
@@ -942,7 +934,6 @@ async def test_journal_backdating_recorder_backfill_and_active_crud(
     assert upd_resp["entry"]["category"] == "defoliation"
     assert upd_resp["entry"]["canopy_temp_c"] is None
 
-    # Empty text & unknown entry_id validation
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(
             DOMAIN,
@@ -958,7 +949,6 @@ async def test_journal_backdating_recorder_backfill_and_active_crud(
             blocking=True,
         )
 
-    # 4) Delete active journal entry
     del_resp = await hass.services.async_call(
         DOMAIN,
         SERVICE_DELETE_JOURNAL_ENTRY,
@@ -974,7 +964,7 @@ async def test_journal_crud_on_archived_runs_syncs_summary(
     hass: HomeAssistant,
     tmp_path: Path,
 ) -> None:
-    """Verify add, update, and delete on archived runs sync both run_history and last_run_summary."""
+    """Verify archived-run journal add/update/delete sync run_history and last_run_summary."""
     hass.config.config_dir = str(tmp_path)
     entry = await _setup_journal_tent(hass, name="Journal Archive Tent")
     status_eid = _status_eid(hass, entry.entry_id)
@@ -999,7 +989,6 @@ async def test_journal_crud_on_archived_runs_syncs_summary(
         PhaseRecord(phase=GrowthPhase.EARLY_FLOWER.value, started_at=flower_start),
     ]
 
-    # Archive run-001, start run-002, then add/edit/delete journal note on archived run-001!
     with patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=now):
         await coord.async_finish_run(next_phase=GrowthPhase.CURING)
         await coord.async_start_new_run(initial_phase=GrowthPhase.SEEDLING)
@@ -1052,7 +1041,6 @@ async def test_journal_crud_on_archived_runs_syncs_summary(
     assert all(j.entry_id != arch_entry_id for j in coord.stored_state.last_run_summary.journal)
     assert all(j.entry_id != arch_entry_id for j in coord.stored_state.run_history[0].journal)
 
-    # Unknown archived run_id rejected
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(
             DOMAIN,
@@ -1089,7 +1077,6 @@ async def test_delete_snapshot_and_streaming_zip_export(
         snap2 = await coord.async_capture_snapshot(slot_key="manual")
         snap3 = await coord.async_capture_snapshot(slot_key="manual")
         assert snap1 is not None and snap2 is not None and snap3 is not None
-        # Link snap1 to a journal entry
         j_entry, _, _ = await coord.async_add_journal_entry(
             text="Linked photo note",
             use_latest_snapshot=False,
@@ -1134,7 +1121,7 @@ async def test_delete_snapshot_and_streaming_zip_export(
         assert "timelapse.gif" in names
         photo_names = [n for n in names if n.startswith("photos/")]
         assert len(photo_names) == 3
-        # JPEGs & GIF use ZIP_STORED; report.md/json use ZIP_DEFLATED
+        # Already-compressed media use ZIP_STORED; text reports use ZIP_DEFLATED
         assert zf.getinfo("report.md").compress_type == zipfile.ZIP_DEFLATED
         assert zf.getinfo("timelapse.gif").compress_type == zipfile.ZIP_STORED
         assert zf.getinfo(photo_names[0]).compress_type == zipfile.ZIP_STORED
@@ -1144,7 +1131,6 @@ async def test_delete_snapshot_and_streaming_zip_export(
         parsed_json = json.loads(zf.read("report.json").decode("utf-8"))
         assert parsed_json["growbox"]["name"] == "Zip Snap Tent"
 
-    # ZIP endpoint error codes (unknown entry, bad selection, unknown run)
     st_404, _, _ = await _invoke_zip_view(hass, "no-such-entry", "current")
     assert st_404 == 404
     st_400, _, _ = await _invoke_zip_view(hass, entry.entry_id, "../etc")
@@ -1152,7 +1138,7 @@ async def test_delete_snapshot_and_streaming_zip_export(
     st_run_404, _, _ = await _invoke_zip_view(hass, entry.entry_id, "run-999")
     assert st_run_404 == 404
 
-    # 2) Delete snap1 on active run -> unlinks journal ref, deletes JPEG, regenerates timelapse (>=2 left)
+    # 2) Delete snap1 -> unlinks journal ref, removes JPEG, rebuilds timelapse (>=2 left)
     del_resp = await hass.services.async_call(
         DOMAIN,
         SERVICE_DELETE_SNAPSHOT,
@@ -1175,7 +1161,7 @@ async def test_delete_snapshot_and_streaming_zip_export(
     resp_404 = await snap_view.get(req_404, entry.entry_id, snap1.file_path)  # type: ignore[arg-type]
     assert resp_404.status == 404
 
-    # 3) Archive run-001 (with snap2 & snap3), start run-002, then test multi-run ZIP ("all")
+    # 3) Multi-run ZIP ("all") namespaces archived media per run
     await coord.async_finish_run(next_phase=GrowthPhase.CURING)
     await coord.async_start_new_run(initial_phase=GrowthPhase.SEEDLING)
     st_all, _, zip_all_bytes = await _invoke_zip_view(hass, entry.entry_id, "all")
@@ -1244,7 +1230,6 @@ async def test_delete_snapshot_and_streaming_zip_export(
     assert dup_plan["snapshots/b/same.jpg"] == "photos/same_2.jpg"
     assert len(dup_files) == 2
 
-    # Direct tempfile write cleanup on write error
     with (
         patch("zipfile.ZipFile.writestr", side_effect=OSError("disk full")),
         pytest.raises(OSError),
@@ -1266,14 +1251,13 @@ async def test_journal_recorder_backfill_edge_cases_and_lts_short_circuit(
     hass: HomeAssistant,
     tmp_path: Path,
 ) -> None:
-    """Cover journal parsing, Recorder exception fallbacks, raw/hour LTS short-circuits, and solo metadata."""
+    """Cover journal parsing, Recorder fallbacks, LTS short-circuits, and solo metadata."""
     from custom_components.kraut_control.journal import _parse_numeric_state
     from custom_components.kraut_control.run_lifecycle import apply_update_run_metadata
 
     hass.config.config_dir = str(tmp_path)
     entry = await _setup_journal_tent(hass, name="Backfill Edge Tent", with_camera=True)
 
-    # journal.py parsing & Recorder exception branches
     aware_dt = datetime(2026, 6, 10, 12, 0, tzinfo=UTC)
     assert parse_journal_timestamp(aware_dt) == aware_dt
     assert _parse_numeric_state(True) is None
@@ -1384,13 +1368,12 @@ async def test_archived_snapshot_deletion_timelapse_regen_and_zip_plan(
     hass: HomeAssistant,
     tmp_path: Path,
 ) -> None:
-    """Cover snapshot error paths, archived auto-discovery deletion, timelapse regen, and ZIP dedup."""
+    """Cover snapshot errors, archived auto-discovery delete, timelapse regen, and ZIP dedup."""
     hass.config.config_dir = str(tmp_path)
     entry = await _setup_journal_tent(hass, name="Edge Tent", with_camera=True)
     status_eid = _status_eid(hass, entry.entry_id)
     coord = entry.runtime_data.coordinator
 
-    # snapshots.py error / edge branches
     export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
     assert delete_snapshot_file_safe(export_dir, "") is False
     assert delete_snapshot_file_safe(export_dir, "other_dir/not_a_snapshot.jpg") is False
@@ -1406,8 +1389,6 @@ async def test_archived_snapshot_deletion_timelapse_regen_and_zip_plan(
     with patch.object(Path, "unlink", side_effect=OSError("locked")):
         assert delete_snapshot_file_safe(export_dir, "snapshots/edge_tent/run_001/err.jpg") is False
 
-    # 3) Archived run snapshots + timelapse regeneration (>= 2 left), journal unlinking,
-    #    and auto-discovery when run_id is omitted
     day_ts = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     with (
         patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=day_ts),
@@ -1436,7 +1417,7 @@ async def test_archived_snapshot_deletion_timelapse_regen_and_zip_plan(
     await coord.async_finish_run(next_phase=GrowthPhase.CURING)
     await coord.async_start_new_run(initial_phase=GrowthPhase.SEEDLING)
 
-    # Add archived journal entry with attach_snapshot=True (skipped_backdated) & use_latest_snapshot=True (reused_latest)
+    # Archived runs skip live camera capture but allow reusing the run's latest snapshot
     resp_skip = await hass.services.async_call(
         DOMAIN,
         SERVICE_ADD_JOURNAL_ENTRY,
@@ -1482,7 +1463,6 @@ async def test_archived_snapshot_deletion_timelapse_regen_and_zip_plan(
     assert del_auto["snapshot"]["unlinked_journal_entries"] == 1
     assert del_auto["snapshot"]["timelapse_path"] == tl_rel
 
-    # Missing entry/snapshot error paths for explicit active & archived run_ids
     with pytest.raises(ServiceValidationError):
         await coord.async_delete_journal_entry(entry_id="missing", run_id="current")
     with pytest.raises(ServiceValidationError):
@@ -1492,7 +1472,7 @@ async def test_archived_snapshot_deletion_timelapse_regen_and_zip_plan(
     with pytest.raises(ServiceValidationError):
         await coord.async_delete_snapshot(file_path="snapshots/none.jpg")
 
-    # 4) export_zip_view duplicate 3x basenames + journal-linked snapshot + non-dict run guard
+    # Duplicate 3x basenames disambiguate and journal-linked snapshots are included
     plan3, files3 = _build_media_archive_plan(
         growbox_name="Edge Tent",
         runs=[
@@ -1523,7 +1503,7 @@ async def test_journal_category_only_edit_breeder_markdown_and_light_cycle_genet
     hass: HomeAssistant,
     tmp_path: Path,
 ) -> None:
-    """Verify category-only journal edits, breeder Markdown rows, and live genetics badge payload."""
+    """Verify category-only journal edits, breeder Markdown rows, and live genetics badge."""
     from custom_components.kraut_control.frontend.widgets import build_light_cycle_response
 
     hass.config.config_dir = str(tmp_path)
@@ -1531,7 +1511,6 @@ async def test_journal_category_only_edit_breeder_markdown_and_light_cycle_genet
     coord = entry.runtime_data.coordinator
     aware_dt = datetime(2026, 6, 10, 12, 0, tzinfo=UTC)
 
-    # Update journal entry keeping text & timestamp unchanged (category-only edit)
     live_entry, _, _ = await coord.async_add_journal_entry(text="Keep this text")
     upd_same, _ = await coord.async_update_journal_entry(
         entry_id=live_entry.entry_id,
@@ -1541,7 +1520,6 @@ async def test_journal_category_only_edit_breeder_markdown_and_light_cycle_genet
     assert upd_same.text == "Keep this text"
     assert upd_same.category == "ipm"
 
-    # Markdown export includes breeder when present
     md_breeder = format_export_markdown(
         [
             {
@@ -1567,7 +1545,6 @@ async def test_journal_category_only_edit_breeder_markdown_and_light_cycle_genet
     )
     assert "| Breeder | Sensi Seeds |" in md_breeder
 
-    # Light Cycle widget payload exposes live genetics_type for badge rendering
     lc_before = build_light_cycle_response(hass, growbox="Edge Tent", language="de")
     assert lc_before["found"] is True
     assert lc_before["genetics_type"] == "photoperiod"
@@ -1600,7 +1577,6 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
     coord = entry.runtime_data.coordinator
     export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
 
-    # Prepare two valid snapshots on disk for run-001
     run_start = datetime(2026, 6, 1, 10, 0, tzinfo=UTC)
     now = datetime(2026, 6, 20, 12, 0, tzinfo=UTC)
     coord.stored_state.counters = dc_replace(
@@ -1663,7 +1639,7 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
             )
         assert err_info.value.translation_key == "snapshot_not_found"
 
-    # Legitimate snapshot from same run and clearing to "" are allowed
+    # Legitimate snapshot from the same run is allowed
     upd_ok, _ = await coord.async_update_journal_entry(
         entry_id=j1.entry_id,
         snapshot_path=snap_rel_1,
@@ -1696,7 +1672,7 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
             timestamp=moved_ts.isoformat(),
         )
     assert upd_race.text == "Concurrent edit"
-    assert upd_race.snapshot_path is None  # Concurrent unlink was preserved, not clobbered!
+    assert upd_race.snapshot_path is None  # Concurrent unlink preserved, not clobbered
 
     # R8-04 (b): Run change during journal snapshot capture cleans up orphan JPEG & marks status
     orphan_rel = "snapshots/r8_sec_tent/run_001/day019_orphan.jpg"
@@ -1734,7 +1710,7 @@ async def test_r8_journal_snapshot_security_post_harvest_concurrency_and_http_ca
     assert snap_status == "discarded_run_changed"
     assert not orphan_disk.exists()
 
-    # Reset run_counter back to 1 and finish_run -> DRYING so run-001 is archived while active ID is run-001
+    # Post-harvest DRYING state: run-001 is archived while current_run_id stays run-001
     coord.stored_state.run_counter = 1
     coord.stored_state.current_run_journal = [upd_race]
     coord.stored_state.current_run_snapshots = [snap1, snap2]

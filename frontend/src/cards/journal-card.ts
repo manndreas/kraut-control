@@ -137,6 +137,7 @@ export class KrautControlJournalCard extends LitElement {
     getHass: () => this._hass,
     isConnected: () => this.isConnected,
     getShadowRoot: () => this.shadowRoot,
+    // Pin the currently open Lightbox image against LRU Blob-URL eviction.
     getProtectedPath: () => this._lightbox?.path ?? null,
     getMediaUrls: () => this._mediaUrls,
     setMediaUrls: (urls) => {
@@ -148,6 +149,7 @@ export class KrautControlJournalCard extends LitElement {
     if (!this._lightbox) return;
     if (ev.key === "Escape") {
       ev.preventDefault();
+      // First Escape cancels delete confirmation instead of dismissing the entire Lightbox.
       if (this._confirmLightboxDelete) {
         this._confirmLightboxDelete = false;
         return;
@@ -255,6 +257,7 @@ export class KrautControlJournalCard extends LitElement {
     if (typeof window !== "undefined") {
       window.addEventListener("keydown", this._onKeyDownBound);
     }
+    // HA view switches detach/re-attach existing card instances; re-attach media observers.
     if (this._payload?.found) {
       void this.updateComplete.then(() => {
         if (this.isConnected) {
@@ -275,6 +278,7 @@ export class KrautControlJournalCard extends LitElement {
     if (typeof window !== "undefined") {
       window.removeEventListener("keydown", this._onKeyDownBound);
     }
+    // Cancel in-flight fetches, clear push state, and revoke Blob URLs on detach.
     this._fetchSeq += 1;
     this._loading = false;
     this._lastPushKey = "";
@@ -297,6 +301,7 @@ export class KrautControlJournalCard extends LitElement {
 
   set hass(hass: HomeAssistant | null) {
     this._hass = hass;
+    // Mirror disconnect teardown when hass is cleared before detach (e.g. HA teardown or tests).
     if (!hass) {
       this._fetchSeq += 1;
       this._loading = false;
@@ -336,6 +341,7 @@ export class KrautControlJournalCard extends LitElement {
     return resolveCardLabels(JOURNAL_CARD_I18N, this._resolvedLang(), this._payload?.labels);
   }
 
+  // Gate reloads on growbox-relevant fields; HA replaces the hass object on every entity update.
   private _stateSignature(hass: HomeAssistant): string {
     const lang = this._resolvedLang();
     const statusEid = this._payload?.status_entity_id || this._config.entity || "";
@@ -380,6 +386,7 @@ export class KrautControlJournalCard extends LitElement {
     this._lightboxTrigger = null;
   }
 
+  // Reconcile local UI state against fresh push payloads (e.g. deletions from another client).
   private _reconcileUiState(payload: JournalPayload, run: JournalRunSummary): void {
     const macro = this._getMacroTimeline(payload, run);
     const timeline = payload.timeline || [];
@@ -420,6 +427,7 @@ export class KrautControlJournalCard extends LitElement {
     }
     if (this._lightbox) {
       const lb = this._lightbox;
+      // Re-index open Lightbox when snapshots shift so ArrowLeft/ArrowRight stay anchored.
       if (lb.snapshotIndex != null) {
         const nextIdx = snapshots.findIndex(
           (snap) =>
@@ -458,6 +466,7 @@ export class KrautControlJournalCard extends LitElement {
     this._retryAfterMs = 0;
     if (payload.found && payload.selected_run) {
       this._selectedRunId = payload.selected_run.run_id;
+      // Only re-anchor the calendar on initial load or run switch so user browsing persists.
       if (!prevRunId || prevRunId !== nextRunId) {
         this._syncCalendarAnchor(payload.selected_run);
       }
@@ -468,10 +477,12 @@ export class KrautControlJournalCard extends LitElement {
         this._photoMode = "none";
       }
       this._reconcileUiState(payload, payload.selected_run);
+      // Eager fallback without IntersectionObserver; otherwise updated() hooks lazy loading.
       if (typeof IntersectionObserver !== "function") {
         this._hydrateMediaUrls(payload);
       }
     }
+    // Sync signature after applying payload so the next hass tick skips a redundant load.
     if (this._hass) {
       this._lastSignature = this._stateSignature(this._hass);
     }
@@ -484,6 +495,7 @@ export class KrautControlJournalCard extends LitElement {
     const activeRunId =
       this._payload?.runs?.find((item) => item.status === "active")?.run_id ||
       (this._payload?.selected_run?.status === "active" ? this._payload.selected_run.run_id : null);
+    // Omit run_id when viewing the active run so the push stream follows future run rollovers.
     const targetRunId = rawRunId && activeRunId && rawRunId === activeRunId ? null : rawRunId;
     const params: Record<string, unknown> = { language: lang };
     if (this._config.growbox) params.growbox = this._config.growbox;
@@ -495,6 +507,7 @@ export class KrautControlJournalCard extends LitElement {
     this._lastPushKey = key;
     this._lastPushConnection = conn;
     this._wsSub.sync(this._hass, key, params);
+    // Only force-refresh when sync() did not already resubscribe, avoiding duplicate fetches.
     if (force && !changed) {
       await this._wsSub.refresh();
     }
@@ -513,6 +526,7 @@ export class KrautControlJournalCard extends LitElement {
     if (!force && this._loading && runIdOverride === undefined) {
       return;
     }
+    // Sequence guard drops stale responses if a newer load or disconnect occurred mid-flight.
     const seq = ++this._fetchSeq;
     this._loading = true;
     try {
@@ -558,6 +572,7 @@ export class KrautControlJournalCard extends LitElement {
     this._mediaLoader.onImageError(path);
   }
 
+  // Guard post-await UI updates so responses for a switched-away run do not clobber active state.
   private _isActiveMutationTarget(runId: string): boolean {
     return this.isConnected && (this._selectedRunId === null || this._selectedRunId === runId);
   }
@@ -873,6 +888,7 @@ export class KrautControlJournalCard extends LitElement {
     this._feedbackText = L.downloading;
     this._feedbackKind = "";
     try {
+      // "all" only applies with multiple runs; backend expects "current" for an active single run.
       const isAll = this._exportScope === "all" && (payload?.runs?.length ?? 0) > 1;
       const scope = isAll ? "all" : run.status === "active" ? "current" : run.run_id;
       let filename: string;
@@ -915,6 +931,7 @@ export class KrautControlJournalCard extends LitElement {
   }
 
   private _setLightbox(media: LightboxMedia): void {
+    // Save trigger only on initial open; check shadowRoot first due to Shadow DOM retargeting.
     if (!this._lightbox) {
       const active =
         (this.shadowRoot?.activeElement as HTMLElement | null) ||
@@ -945,6 +962,7 @@ export class KrautControlJournalCard extends LitElement {
     }
     const first = focusables[0];
     const last = focusables[focusables.length - 1];
+    // Must read shadowRoot.activeElement; document.activeElement stops at the custom element host.
     const active = this.shadowRoot?.activeElement as HTMLElement | null;
     if (ev.shiftKey) {
       if (!active || active === first || !dialog.contains(active)) {
@@ -962,6 +980,7 @@ export class KrautControlJournalCard extends LitElement {
     this._confirmLightboxDelete = false;
     const prev = this._lightboxTrigger;
     this._lightboxTrigger = null;
+    // Restore focus after dialog unmount, falling back if the original trigger was deleted.
     void this.updateComplete.then(() => {
       if (prev?.isConnected && typeof prev.focus === "function") {
         prev.focus();
@@ -1058,6 +1077,7 @@ export class KrautControlJournalCard extends LitElement {
   }
 
   private _shiftCalendarMonth(delta: number): void {
+    // Anchor to day 1 so shifting from month-end (e.g. Jan 31) avoids JS Date month rollover.
     const d = new Date(this._calendarYear, this._calendarMonth0 + delta, 1);
     this._calendarYear = d.getFullYear();
     this._calendarMonth0 = d.getMonth();
@@ -1315,6 +1335,7 @@ export class KrautControlJournalCard extends LitElement {
       }
       return true;
     });
+    // Backend delivers timeline items newest-first.
     const ordered = this._newestFirst ? filtered : [...filtered].reverse();
 
     const exportDisabled = this._downloading || !(payload.status_entity_id || this._config.entity);

@@ -6,6 +6,7 @@ export const AI_MAX_PHOTOS = 3;
 export const AI_MAX_IMAGE_EDGE_PX = 1600;
 export const AI_JPEG_QUALITY = 0.84;
 export const AI_RETRY_JPEG_QUALITY = 0.68;
+// Matches the backend kraut_control/ai_upload_photo 2 MB decoded-image cap.
 export const AI_MAX_FALLBACK_BYTES = 2 * 1024 * 1024;
 
 const ALLOWED_FALLBACK_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -49,6 +50,7 @@ export function computeScaledDimensions(
 
 function bytesToBase64(bytes: Uint8Array): string {
   const chunks: string[] = [];
+  // Process in 32 KB chunks to avoid call-stack overflow from spreading large buffers.
   const step = 0x8000;
   for (let i = 0; i < bytes.length; i += step) {
     chunks.push(String.fromCharCode(...bytes.subarray(i, i + step)));
@@ -108,6 +110,7 @@ export async function resizeImageFileToJpegBase64(
     throw new Error("Image file is empty.");
   }
   const declaredType = (file.type || "").toLowerCase();
+  // Block non-images and SVG (can carry active script payloads) before decoding or fallback.
   if (declaredType && (!declaredType.startsWith("image/") || declaredType === "image/svg+xml")) {
     throw new Error(`Unsupported file type (${file.type}).`);
   }
@@ -142,6 +145,7 @@ export async function resizeImageFileToJpegBase64(
           const encodeAt = (q: number): PreparedPhotoPayload | null => {
             const jpegUrl = canvas?.toDataURL("image/jpeg", q) || "";
             const parsed = extractBase64FromDataUrl(jpegUrl);
+            // Reject silent PNG fallbacks from headless/minimal canvases that lack JPEG encoding.
             if (parsed.base64 && parsed.mimeType === "image/jpeg") {
               return {
                 base64: parsed.base64,
@@ -173,6 +177,7 @@ export async function resizeImageFileToJpegBase64(
       if (objectUrl && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
         URL.revokeObjectURL(objectUrl);
       }
+      // Zero canvas dimensions so iOS/WebKit releases GPU backing-store memory immediately.
       if (canvas) {
         canvas.width = 0;
         canvas.height = 0;
@@ -180,6 +185,7 @@ export async function resizeImageFileToJpegBase64(
     }
   }
 
+  // Do not fall back to raw bytes if even the downscaled/retried JPEG exceeded the 2 MB cap.
   if (canvasTooLarge || file.size > AI_MAX_FALLBACK_BYTES) {
     throw new Error("Image exceeds the 2 MB upload limit.");
   }

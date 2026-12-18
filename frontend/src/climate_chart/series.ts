@@ -193,6 +193,7 @@ export function downsampleSeries(
       if (points[i].v < points[minIdx].v) minIdx = i;
       if (points[i].v > points[maxIdx].v) maxIdx = i;
     }
+    // Emit bucket extrema in chronological order to preserve monotonic timestamps.
     if (minIdx === maxIdx) {
       out.push(points[minIdx]);
     } else if (minIdx < maxIdx) {
@@ -247,6 +248,7 @@ function mergeDarkIntervals(intervals: readonly ClimateTimeInterval[]): ClimateT
   for (let i = 1; i < sorted.length; i++) {
     const prev = merged[merged.length - 1];
     const curr = sorted[i];
+    // 1s tolerance bridges rounding gaps between server intervals and extrapolated tail.
     if (curr.startMs <= prev.endMs + 1000) {
       prev.endMs = Math.max(prev.endMs, curr.endMs);
     } else {
@@ -256,7 +258,10 @@ function mergeDarkIntervals(intervals: readonly ClimateTimeInterval[]): ClimateT
   return merged;
 }
 
-/** Resolve dark-period intervals within `[startMs, endMs]` (DST-safe from server payload, with pure fallback). */
+/**
+ * Resolve dark-period intervals within `[startMs, endMs]` (DST-safe from server payload,
+ * with a pure photoperiod fallback).
+ */
 export function resolveDarkIntervals(
   startMs: number,
   endMs: number,
@@ -293,7 +298,9 @@ export function resolveDarkIntervals(
   return computePhotoperiodDarkIntervals(startMs, endMs, photo);
 }
 
-/** Partition `[startMs, endMs]` into alternating light & dark segments for day/night target bands. */
+/**
+ * Partition `[startMs, endMs]` into alternating light & dark segments for day/night target bands.
+ */
 export function splitLightAndDarkSegments(
   startMs: number,
   endMs: number,
@@ -344,7 +351,9 @@ function niceStep(rawStep: number): number {
   return nice * pow;
 }
 
-/** Compute clean Y-axis domain & ticks encompassing the series, target bands, and hard RH ceiling. */
+/**
+ * Compute clean Y-axis domain & ticks covering the series, target bands, and hard RH ceiling.
+ */
 export function computeYDomain(
   metric: ClimateChartMetric,
   points: readonly ClimateChartPoint[],
@@ -381,6 +390,7 @@ export function computeYDomain(
   let lo = Math.min(...vals);
   let hi = Math.max(...vals);
 
+  // Enforce a minimum vertical span so flat readings don't zoom into sensor noise.
   const minSpan = metric === "vpd" ? 0.6 : metric === "temp" ? 6 : 20;
   if (hi - lo < minSpan) {
     const mid = (lo + hi) / 2;
@@ -409,6 +419,7 @@ export function computeYDomain(
 
   const ticks: number[] = [];
   const decimals = metric === "vpd" ? 2 : 1;
+  // Small epsilon prevents floating-point drift from dropping the upper tick.
   for (let t = niceMin; t <= niceMax + step * 0.001; t += step) {
     const rounded = Number(t.toFixed(decimals));
     if (ticks.length === 0 || ticks[ticks.length - 1] !== rounded) {

@@ -8,6 +8,8 @@ from typing import Any
 
 import pytest
 
+# Capture the real socket class before pytest-socket patches it so Windows asyncio
+# socketpair() loopback initialization is not blocked during test setup.
 if sys.platform == "win32":
     _real_socket = socket.socket
     _real_socketpair = socket.socketpair

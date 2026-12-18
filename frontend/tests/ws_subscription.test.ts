@@ -73,7 +73,6 @@ test("WsSubscriptionController subscribes via subscribeMessage, pushes updates, 
   await Promise.resolve();
   assert.equal(subscribeCalls, 1);
 
-  // Server push arrives immediately
   pushCb!({ count: 2 });
   assert.deepEqual(received, [{ count: 1 }, { count: 2 }]);
 
@@ -91,7 +90,6 @@ test("WsSubscriptionController subscribes via subscribeMessage, pushes updates, 
   pushCb!({ count: 999 });
   assert.equal(received.length, 3);
 
-  // Reconnect re-establishes subscription
   sub.hostConnected();
   await Promise.resolve();
   await Promise.resolve();
@@ -266,7 +264,6 @@ test("WsSubscriptionController handles null hass, same-ref sync, disconnected sy
   sub.hostConnected();
   assert.equal(subscribeCalls, 1);
 
-  // Explicit refresh() succeeds and triggers host.requestUpdate()
   const updatesBefore = host.updateCount;
   await sub.refresh();
   assert.deepEqual(received, [{ n: 42 }]);
@@ -319,7 +316,7 @@ test("WsSubscriptionController handles null hass, same-ref sync, disconnected sy
   await Promise.resolve();
   await sub.refresh();
 
-  // Stale subscribeMessage resolving AFTER disconnect immediately invokes its unsub (even if unsub throws)
+  // Stale subscribeMessage resolving after disconnect immediately unsubscribes (tolerates throw)
   let resolveStaleSub!: (unsub: () => void) => void;
   let staleUnsubCalled = 0;
   const staleSubHass: HomeAssistant = {
@@ -510,7 +507,7 @@ test("WsSubscriptionController resubscribes on connection change, avoids in-flig
   pushB!({ v: 77 });
   assert.deepEqual(received, [{ v: 77 }]);
 
-  // 3) Failing subscribeMessage + fallback callWS applies cooldown so repeated hass ticks don't storm WS
+  // 3) Subscribe failure + callWS fallback applies 15s cooldown against hass-tick WS storms
   let fakeNow = 100_000;
   const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => fakeNow);
   try {

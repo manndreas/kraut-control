@@ -260,31 +260,27 @@ test("Lit Journal card submits quick-add notes, hydrates signed photos, filters 
   await settle(card);
 
   const root = card.shadowRoot!;
-  // Signed image URLs hydrated via auth/sign_path
   const thumbs = root.querySelectorAll(".jr-thumb-img");
   assert.equal(thumbs.length, 2);
   assert.ok((thumbs[0].getAttribute("src") || "").includes("authSig=test-token"));
 
-  // Timeline shows all 3 items; filtering to Notes shows 1
   assert.equal(root.querySelectorAll(".jr-item").length, 3);
   const notesFilter = root.querySelector('button[data-filter="journal"]') as HTMLButtonElement;
   notesFilter.click();
   await settle(card);
   assert.equal(root.querySelectorAll(".jr-item").length, 1);
 
-  // Reset filter to All & toggle sort order
   (root.querySelector('button[data-filter="all"]') as HTMLButtonElement).click();
   (root.querySelector('button[data-toggle-sort="true"]') as HTMLButtonElement).click();
   await settle(card);
   assert.equal(root.querySelectorAll(".jr-item").length, 3);
 
-  // Composer is collapsed by default; clicking "+ New entry" expands it
+  // Composer starts collapsed by default
   assert.equal(root.querySelector("form.jr-composer"), null);
   (root.querySelector('button[data-toggle-composer="true"]') as HTMLButtonElement).click();
   await settle(card);
   assert.ok(root.querySelector("form.jr-composer"));
 
-  // Select category 'training', toggle live photo, enter note, and submit
   (root.querySelector('button[data-journal-cat="training"]') as HTMLButtonElement).click();
   (root.querySelector('button[data-photo-mode="capture"]') as HTMLButtonElement).click();
   const textarea = root.querySelector("#jr-note-input") as HTMLTextAreaElement;
@@ -318,11 +314,9 @@ test("Lit Journal card submits quick-add notes, hydrates signed photos, filters 
     dismissFallbackToast();
   }
 
-  // Run selector uses shared .kc-select styling
   const runSel = root.querySelector("#jr-run-select");
   assert.ok(runSel?.classList.contains("kc-select"));
 
-  // Open photo lightbox & close it
   (root.querySelector('button[data-snap-idx="0"]') as HTMLButtonElement).click();
   await settle(card);
   assert.ok(root.querySelector(".jr-lightbox-dialog"));
@@ -330,7 +324,7 @@ test("Lit Journal card submits quick-add notes, hydrates signed photos, filters 
   await settle(card);
   assert.equal(root.querySelector(".jr-lightbox-dialog"), null);
 
-  // Switch to archived run-001 -> hides quick-add composer, shows closing notes & timelapse button
+  // Archived run keeps composer collapsed and reveals closing notes + timelapse button
   const select = root.querySelector("#jr-run-select") as HTMLSelectElement;
   select.value = "run-001";
   select.dispatchEvent(new Event("change"));
@@ -379,16 +373,14 @@ test("Lit Journal card enforces flowering dark-period guard in composer UI", asy
   assert.equal(snapNowBtn.disabled, true);
   assert.ok(root.querySelector("kc-tooltip"));
 
-  // Expand collapsed composer to verify dark-period guard inside composer
   (root.querySelector('button[data-toggle-composer="true"]') as HTMLButtonElement).click();
   await settle(card);
   // Live photo capture button must NOT be rendered during dark period
   assert.equal(root.querySelector('button[data-photo-mode="capture"]'), null);
-  // Flowering dark-period guard notice IS shown
   const guard = root.querySelector('[data-dark-guard="true"]');
   assert.ok(guard);
   assert.ok((guard.textContent || "").includes("Flowering dark period"));
-  // Link latest snapshot button remains available
+  // Attaching an existing snapshot remains allowed during dark period
   assert.ok(root.querySelector('button[data-photo-mode="latest"]'));
 
   card.remove();
@@ -453,7 +445,7 @@ test("Lit Journal card handles fetchWithAuth disconnect/reconnect, config.langua
     assert.ok(rehydratedImg);
     assert.ok(!revoked.includes(rehydratedImg.getAttribute("src") || ""));
 
-    // Opening lightbox + Escape closes cleanly with preventDefault
+    // Escape closes lightbox and calls preventDefault
     const thumbBtn = card.shadowRoot!.querySelector<HTMLButtonElement>("[data-snap-idx='0']")!;
     thumbBtn.click();
     await settle(card);
@@ -485,7 +477,6 @@ test("Lit Journal card prefers fetchWithAuth over auth/sign_path, uses Intersect
     revoked.push(u);
   };
 
-  // Controllable IntersectionObserver mock
   const observed = new Set<Element>();
   let ioCallback: IntersectionObserverCallback | null = null;
   class MockIntersectionObserver implements IntersectionObserver {
@@ -571,12 +562,12 @@ test("Lit Journal card prefers fetchWithAuth over auth/sign_path, uses Intersect
     card.hass = hass;
     await settle(card);
 
-    // 1) Before any thumbnail intersects, zero images are fetched and auth/sign_path is never called
+    // 1) Before intersection, no images are fetched and auth/sign_path is never called
     assert.equal(observed.size, 70);
     assert.equal(fetchedPaths.length, 0);
     assert.equal(signPathCalls, 0);
 
-    // 2) Trigger intersection for all 70 thumbnails (first 10 leave viewport, remaining stay visible)
+    // 2) Intersect all 70 thumbnails (first 10 later leave viewport, rest stay visible)
     const entries = Array.from(observed).map((target, idx) => ({
       target,
       isIntersecting: true,
@@ -609,7 +600,7 @@ test("Lit Journal card prefers fetchWithAuth over auth/sign_path, uses Intersect
     }
     await settle(card);
 
-    // 3) auth/sign_path was NEVER called; concurrency stayed <= 4; LRU evicted >= 6 oldest ObjectURLs
+    // 3) auth/sign_path unused, concurrency capped, and LRU evicted excess ObjectURLs
     assert.equal(signPathCalls, 0);
     assert.equal(fetchedPaths.length, 70);
     assert.ok(
@@ -841,7 +832,7 @@ test("Lit Journal UI: edit run metadata, backdating, note CRUD, snapshot capture
     await settle(card);
 
     const root = card.shadowRoot!;
-    // 1) Genetics badge, yield & g/kWh efficiency, and metadata line visible even with show_header: false
+    // 1) Run badges and metadata stay visible even when show_header is false
     const genBadge = root.querySelector('[data-genetics-badge="true"]');
     assert.ok(genBadge?.textContent?.includes("Photoperiod"));
     assert.ok(
@@ -862,7 +853,6 @@ test("Lit Journal UI: edit run metadata, backdating, note CRUD, snapshot capture
     await settle(card);
     assert.equal(root.querySelectorAll(".jr-item").length, 3);
 
-    // Open collapsible monthly calendar & select Day 14 via day chip
     (root.querySelector('[data-toggle-calendar="true"]') as HTMLButtonElement).click();
     await settle(card);
     assert.ok(root.querySelector('[data-calendar-grid="true"]'));
@@ -1073,7 +1063,7 @@ test("Lit Journal handles sparse payloads, default labels, empty macro timeline,
     await settle(card);
     assert.ok(wsCalls.some((c) => c.service === "export_run_data"));
 
-    // Open composer on archived run with finished_at: null -> uses started_at fallback & default labels
+    // Archived run with finished_at: null falls back to started_at and default labels
     (root.querySelector('[data-toggle-composer="true"]') as HTMLButtonElement).click();
     await settle(card);
     const noteTa = root.querySelector("#jr-note-input") as HTMLTextAreaElement;
@@ -1084,7 +1074,7 @@ test("Lit Journal handles sparse payloads, default labels, empty macro timeline,
     );
     await settle(card);
 
-    // Now load a rich sparse-labels payload with invalid started_at, milestone day, bare entries, and no-image snapshot
+    // Sparse-labels payload: invalid started_at, milestone day, bare entries, imageless snap
     const todayKey = new Date().toISOString().slice(0, 10);
     currentPayload = {
       found: true,
@@ -1182,7 +1172,7 @@ test("Lit Journal handles sparse payloads, default labels, empty macro timeline,
     card.setConfig({ entity: "sensor.fallback_tent" });
     await settle(card);
 
-    // Milestone marker, day-strip dot, calendar milestone dot, and day summary with imageless snapshot
+    // Milestone indicator renders on macro timeline, day strip, and calendar grid
     assert.ok(root.querySelector(".jr-marker-btn.is-milestone"));
     assert.ok(root.querySelector(".jr-day-strip .jr-mini-dot.is-milestone"));
     (root.querySelector('[data-toggle-calendar="true"]') as HTMLButtonElement).click();
@@ -1196,10 +1186,9 @@ test("Lit Journal handles sparse payloads, default labels, empty macro timeline,
     (root.querySelector('[data-clear-day-filter="true"]') as HTMLButtonElement).click();
     await settle(card);
 
-    // Gallery also renders placeholder for imageless snapshot
     assert.ok(root.querySelector(".jr-gallery-wrap .jr-thumb-placeholder"));
 
-    // Open composer -> exercises dark_guard_flowering fallback label & unknown category fallback color
+    // Composer falls back to default dark-guard label and unknown-category color
     (root.querySelector('[data-toggle-composer="true"]') as HTMLButtonElement).click();
     await settle(card);
     assert.ok(
@@ -1363,14 +1352,14 @@ test("Lit Journal guards re-entrant in-flight actions and syncs push subscriptio
     assert.equal(serviceCalls.filter((s) => s === "update_journal_entry").length, 1);
     await flushPending();
 
-    // 4) In-flight Snapshot capture shows "Capturing…" and blocks duplicate click
+    // 4) In-flight Snapshot capture shows "Capturing…" while pending
     const snapBtn = root.querySelector('[data-capture-snapshot="true"]') as HTMLButtonElement;
     snapBtn.click();
     await settle(card);
     assert.ok((snapBtn.textContent || "").includes("Capturing"));
     await flushPending();
 
-    // 5) In-flight Download blocks duplicate download
+    // 5) In-flight Download shows "Preparing…" feedback while pending
     const mdBtn = root.querySelector('[data-journal-export="markdown"]') as HTMLButtonElement;
     mdBtn.click();
     await settle(card);
@@ -1397,7 +1386,6 @@ test("Lit Journal card handles WS push subscriptions, card lifecycle/config, emp
   assert.equal(card.getCardSize(), 6);
   assert.deepEqual(card.getGridOptions(), { columns: "full", rows: "auto", min_columns: 6 });
 
-  // Null hass is a safe no-op
   card.hass = null;
   assert.equal(card.hass, null);
 
@@ -1452,12 +1440,11 @@ test("Lit Journal card handles WS push subscriptions, card lifecycle/config, emp
     pushCb?.(payload);
   };
 
-  // Push initial payload -> renders card
   emitPush(makeJournalPayload());
   await settle(card);
   assert.ok(card.shadowRoot!.querySelector("#jr-run-select"));
 
-  // Open composer and select photoMode = "capture", then push payload disabling live capture -> resets photoMode
+  // Push disabling live capture resets active photoMode="capture"
   (
     card.shadowRoot!.querySelector('button[data-toggle-composer="true"]') as HTMLButtonElement
   ).click();
@@ -1480,7 +1467,7 @@ test("Lit Journal card handles WS push subscriptions, card lifecycle/config, emp
     }),
   );
   await settle(card);
-  // Capture button is gone; select "latest" then push has_latest_snapshot: false -> resets photoMode
+  // Push disabling has_latest_snapshot resets active photoMode="latest"
   (card.shadowRoot!.querySelector('button[data-photo-mode="latest"]') as HTMLButtonElement).click();
   await settle(card);
   assert.equal(
@@ -1691,7 +1678,6 @@ test("Lit Journal lightbox supports Prev/Next buttons, ArrowLeft/ArrowRight, bac
   await settle(card);
   assert.ok((root.querySelector(".jr-lightbox-nav")?.textContent || "").includes("2 / 2"));
 
-  // Click Previous & Next buttons inside lightbox nav
   const navButtons = root.querySelectorAll<HTMLButtonElement>(".jr-lightbox-nav button");
   assert.equal(navButtons.length, 2);
   navButtons[0].click(); // prev -> 1 / 2
@@ -1701,7 +1687,6 @@ test("Lit Journal lightbox supports Prev/Next buttons, ArrowLeft/ArrowRight, bac
   await settle(card);
   assert.ok((root.querySelector(".jr-lightbox-nav")?.textContent || "").includes("2 / 2"));
 
-  // ArrowLeft & ArrowRight keyboard navigation
   const leftEv = new KeyboardEvent("keydown", { key: "ArrowLeft", cancelable: true });
   window.dispatchEvent(leftEv);
   await settle(card);
@@ -1714,7 +1699,6 @@ test("Lit Journal lightbox supports Prev/Next buttons, ArrowLeft/ArrowRight, bac
   assert.equal(rightEv.defaultPrevented, true);
   assert.ok((root.querySelector(".jr-lightbox-nav")?.textContent || "").includes("2 / 2"));
 
-  // Toggle lightbox delete confirm and then click Cancel
   (root.querySelector('[data-lightbox-delete="true"]') as HTMLButtonElement).click();
   await settle(card);
   assert.ok(root.querySelector('[data-confirm-lightbox-delete="true"]'));
@@ -1725,13 +1709,11 @@ test("Lit Journal lightbox supports Prev/Next buttons, ArrowLeft/ArrowRight, bac
   await settle(card);
   assert.equal(root.querySelector('[data-confirm-lightbox-delete="true"]'), null);
 
-  // Trigger error on lightbox <img>
   const lbImg = root.querySelector(".jr-lightbox-stage img") as HTMLImageElement;
   assert.ok(lbImg);
   lbImg.dispatchEvent(new Event("error"));
   await settle(card);
 
-  // Clicking backdrop closes lightbox
   const backdrop = root.querySelector(".jr-lightbox-backdrop") as HTMLElement;
   backdrop.click();
   await settle(card);
@@ -1748,7 +1730,6 @@ test("Lit Journal lightbox supports Prev/Next buttons, ArrowLeft/ArrowRight, bac
   (root.querySelector('[data-close-lightbox="true"]') as HTMLButtonElement).click();
   await settle(card);
 
-  // Open lightbox via snapshot timeline row inline photo
   const snapInlineBtn = root.querySelector(
     '[data-timeline-kind="snapshot"] .jr-inline-photo',
   ) as HTMLButtonElement;
@@ -1805,7 +1786,7 @@ test("Lit Journal edit-run panel edits all fields, closes cleanly, handles error
   await settle(card);
   const root = card.shadowRoot!;
 
-  // No genetics badge, no gallery, no macro timeline when empty, active fallback label shown
+  // Minimal run hides genetics badge/gallery and shows default Active + empty-timeline copy
   assert.equal(root.querySelector('[data-genetics-badge="true"]'), null);
   assert.equal(root.querySelector(".jr-gallery-wrap"), null);
   assert.ok((root.querySelector(".jr-kpi.is-active-run")?.textContent || "").includes("Active"));
@@ -1832,7 +1813,6 @@ test("Lit Journal edit-run panel edits all fields, closes cleanly, handles error
   genSel.dispatchEvent(new Event("change"));
   await settle(card);
 
-  // Submit -> fails first time -> renders dismissible alert -> click dismiss button
   const form = root.querySelector('[data-edit-run-panel="true"]') as HTMLFormElement;
   form.dispatchEvent(new Event("submit", { cancelable: true }));
   await settle(card);
@@ -1845,7 +1825,7 @@ test("Lit Journal edit-run panel edits all fields, closes cleanly, handles error
   await settle(card);
   assert.equal(root.querySelector(".jr-feedback"), null);
 
-  // Close Edit Run panel via panel close icon button, then reopen and toggle closed via toolbar button
+  // Panel closes via both its own close button and the toolbar toggle
   (root.querySelector('[data-edit-run-panel="true"] .jr-icon-btn') as HTMLButtonElement).click();
   await settle(card);
   assert.equal(root.querySelector('[data-edit-run-panel="true"]'), null);
@@ -1856,7 +1836,6 @@ test("Lit Journal edit-run panel edits all fields, closes cleanly, handles error
   await settle(card);
   assert.equal(root.querySelector('[data-edit-run-panel="true"]'), null);
 
-  // Verify Autoflower and custom genetics badges
   failSave = false;
   currentPayload = makeJournalPayload({
     selected_run: { ...minimalRun, genetics_type: "autoflower" },
@@ -1935,7 +1914,7 @@ test("Lit Journal composer handles night-guard notice, latest photo toggle, arch
   await settle(card);
   const root = card.shadowRoot!;
 
-  // Gallery renders even with 0 snapshots when active + has_camera, with non-flowering night tooltip
+  // Gallery header stays mounted with 0 snapshots when active + camera, showing night tooltip
   assert.ok(root.querySelector(".jr-gallery-wrap"));
   assert.equal(root.querySelector(".jr-gallery-wrap .jr-strip"), null);
   assert.ok(
@@ -1944,7 +1923,6 @@ test("Lit Journal composer handles night-guard notice, latest photo toggle, arch
     ),
   );
 
-  // Open composer -> verify non-flowering night guard notice & toggle latest photo ON then OFF
   const compToggle = root.querySelector('[data-toggle-composer="true"]') as HTMLButtonElement;
   compToggle.click();
   await settle(card);
@@ -1975,7 +1953,6 @@ test("Lit Journal composer handles night-guard notice, latest photo toggle, arch
   await settle(card);
   assert.ok(root.querySelector("form.jr-composer"));
 
-  // Close composer via close button & toggle button
   (root.querySelector("form.jr-composer .jr-icon-btn") as HTMLButtonElement).click();
   await settle(card);
   assert.equal(root.querySelector("form.jr-composer"), null);
@@ -2121,7 +2098,6 @@ test("Lit Journal timeline item CRUD errors/cancels, snapshot row delete, custom
   await settle(card);
   const root = card.shadowRoot!;
 
-  // Custom recipe line rendered on phase item
   assert.ok((root.querySelector(".is-phase")?.textContent || "").includes("Coco Heavy Veg"));
 
   // Inline entry edit: change category, change timestamp, toggle off via pencil button
@@ -2133,11 +2109,10 @@ test("Lit Journal timeline item CRUD errors/cancels, snapshot row delete, custom
   editTs.value = "2026-06-14T15:30";
   editTs.dispatchEvent(new Event("input"));
   await settle(card);
-  editBtn.click(); // toggle off
+  editBtn.click();
   await settle(card);
   assert.equal(root.querySelector('[data-edit-entry-form="abc"]'), null);
 
-  // Re-open edit -> click Cancel button
   editBtn.click();
   await settle(card);
   (
@@ -2148,7 +2123,7 @@ test("Lit Journal timeline item CRUD errors/cancels, snapshot row delete, custom
   await settle(card);
   assert.equal(root.querySelector('[data-edit-entry-form="abc"]'), null);
 
-  // Re-open edit -> empty whitespace submit ignored -> valid text submit errors
+  // Whitespace-only edit submit is ignored; valid submit surfaces WS error
   editBtn.click();
   await settle(card);
   const editArea = root.querySelector('[data-edit-text="abc"]') as HTMLTextAreaElement;
@@ -2227,7 +2202,6 @@ test("Lit Journal timeline item CRUD errors/cancels, snapshot row delete, custom
   await settle(card);
   assert.equal(root.querySelector(`[data-confirm-delete-snapshot="${snapFp}"]`), null);
 
-  // Snapshot now capture error
   (root.querySelector('[data-capture-snapshot="true"]') as HTMLButtonElement).click();
   await settle(card);
   assert.ok(
@@ -2280,7 +2254,6 @@ test("Lit Journal macro timeline markers, legend pills, calendar month navigatio
   await settle(card);
   const root = card.shadowRoot!;
 
-  // Click legend phase pill twice to toggle phase filter on & off
   const legendPill = root.querySelector('[data-legend-phase="seedling"]') as HTMLButtonElement;
   assert.ok(legendPill);
   legendPill.click();
@@ -2296,7 +2269,6 @@ test("Lit Journal macro timeline markers, legend pills, calendar month navigatio
   day14Marker.click();
   await settle(card);
 
-  // Day summary shows climate stats and snapshot strip thumbnail
   const summary = root.querySelector('[data-day-summary="true"]');
   assert.ok(summary);
   assert.ok((summary.textContent || "").includes("25.0"));
@@ -2315,7 +2287,6 @@ test("Lit Journal macro timeline markers, legend pills, calendar month navigatio
   await settle(card);
   assert.equal(root.querySelector('[data-day-summary="true"]'), null);
 
-  // Open calendar -> click active calendar day -> navigate prev & next month
   (root.querySelector('[data-toggle-calendar="true"]') as HTMLButtonElement).click();
   await settle(card);
   const calDay14 = root.querySelector('[data-cal-day="2026-06-14"]') as HTMLButtonElement;
@@ -2401,7 +2372,6 @@ test("Lit Journal exports Markdown, JSON, fallback ZIP URLs, scope toggling, and
     await settle(card);
     const root = card.shadowRoot!;
 
-    // Export Markdown & JSON for active run
     (root.querySelector('[data-journal-export="markdown"]') as HTMLButtonElement).click();
     await settle(card);
     (root.querySelector('[data-journal-export="json"]') as HTMLButtonElement).click();
@@ -2411,7 +2381,7 @@ test("Lit Journal exports Markdown, JSON, fallback ZIP URLs, scope toggling, and
     assert.equal((exportCalls[0].service_data as Record<string, unknown>).format, "markdown");
     assert.equal((exportCalls[1].service_data as Record<string, unknown>).format, "json");
 
-    // Fallback ZIP URL for single run & all runs, plus toggling export scope back to "run"
+    // Fallback ZIP URLs derived from entry_id for single-run and all-runs scope
     (root.querySelector('[data-journal-export="zip"]') as HTMLButtonElement).click();
     await settle(card);
     assert.ok(fetchedUrls.includes("/api/kraut_control/export_zip/entry-1/run-002"));
@@ -2438,7 +2408,6 @@ test("Lit Journal exports Markdown, JSON, fallback ZIP URLs, scope toggling, and
     assert.ok(archExport);
     assert.equal((archExport.service_data as Record<string, unknown>).run_selection, "run-001");
 
-    // Download error renders alert feedback
     failExport = true;
     (root.querySelector('[data-journal-export="json"]') as HTMLButtonElement).click();
     await settle(card);
@@ -2605,7 +2574,6 @@ test("Lit Journal reconciles day filter, lightbox index, inline edit, and run-sw
     assert.equal(root.querySelectorAll('[data-timeline-kind="journal"]').length, 1);
     assert.ok((root.textContent || "").includes("Entry on day 12"));
 
-    // Restore basePayload and open lightbox on snap2 (index 1)
     pushCb!(basePayload);
     await settle(card);
     (root.querySelector('[data-snap-idx="1"]') as HTMLButtonElement).click();
@@ -2638,7 +2606,7 @@ test("Lit Journal reconciles day filter, lightbox index, inline edit, and run-sw
     assert.equal(shiftTabEv.defaultPrevented, true);
     assert.equal(root.activeElement, focusables[focusables.length - 1]);
 
-    // Escape closes delete confirmation first, then lightbox on second Escape
+    // Escape dismisses delete confirmation without closing the lightbox
     (root.querySelector('[data-lightbox-delete="true"]') as HTMLButtonElement).click();
     await settle(card);
     assert.ok(root.querySelector('[data-confirm-lightbox-delete="true"]'));

@@ -62,6 +62,7 @@ def build_nav_summary_response(
     seen_eids: set[str] = set()
     for adapter in coord.adapters.values():
         devices_total += 1
+        # Include all watched/aux entities so the nav card's fallback watch-key tracks them.
         for eid in adapter.watched_entity_ids:
             if eid not in seen_eids:
                 seen_eids.add(eid)
@@ -73,6 +74,8 @@ def build_nav_summary_response(
             and adapter.has_controller_mode_conflict()
         )
         hold_active = snap.manual_hold_until is not None and snap.manual_hold_until > now_utc
+        # Paused counts independently of fault/active (a held device can still be on or faulted);
+        # faults suppress devices_active so unavailable devices are not counted as running.
         if snap.excluded or hold_active:
             devices_paused += 1
         if is_unavail or mode_conflict:

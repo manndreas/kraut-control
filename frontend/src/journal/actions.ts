@@ -26,6 +26,7 @@ function parseClampedNumber(
   raw: string,
   opts: { min: number; max: number; integer?: boolean },
 ): number {
+  // Accept European decimal commas (e.g. "120,5"); blank/invalid inputs clear to 0.
   const cleaned = raw.trim().replace(",", ".");
   if (!cleaned) return 0;
   const parsed = Number(cleaned);
@@ -65,6 +66,8 @@ export async function addJournalEntryService(
   },
 ): Promise<{ snapshotStatus: string; isoTimestamp: string | null }> {
   const isoTs = datetimeLocalToIso(opts.noteTimestamp);
+  // Never attach live camera snapshots to backdated or archived entries; omit run_id for
+  // active runs so the backend resolves the current run automatically.
   const isBackdatedOrArchived = opts.isArchivedRun || Boolean(isoTs);
   const serviceData: Record<string, unknown> = {
     text: opts.text,
@@ -79,6 +82,7 @@ export async function addJournalEntryService(
     serviceData.run_id = opts.runId;
   }
   const resp = await callKrautService(hass, "add_journal_entry", entityId, serviceData);
+  // HA WS call_service wraps return_response payloads under `.response`; mocks may return flat.
   const inner = (resp?.response ?? resp ?? {}) as Record<string, unknown>;
   const entryObj = (inner.entry ?? {}) as Record<string, unknown>;
   return {
@@ -120,6 +124,7 @@ export async function deleteJournalEntryService(
 }
 
 export async function captureSnapshotService(hass: HomeAssistant, entityId: string): Promise<void> {
+  // Invariant #4: manual UI captures must never bypass the flowering dark-period guard.
   await callKrautService(hass, "capture_snapshot", entityId, { allow_dark: false });
 }
 

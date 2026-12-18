@@ -219,7 +219,6 @@ test("Lit Light Cycle card hydrates via WS and renders 24h SVG, flowering guard,
   assert.ok(root.textContent!.includes("Blüte-Dunkelphasen-Schutz"));
   assert.ok(root.textContent!.includes("Nachtruhe"));
 
-  // Phase changes to drying -> card automatically refetches and shows 0/24 message
   el.hass = {
     ...hass,
     states: {
@@ -407,7 +406,6 @@ test("formatLightLiveReadout formats read-only grow-light state & live wattage",
     await settle(el);
     assert.equal(wsCalls, 1);
 
-    // Meaningful wattage change refreshes readout live
     watt = 112.0;
     el.hass = makeHass("112.0");
     await settle(el);
@@ -452,7 +450,7 @@ test("Lit Light Cycle card renders visible Genetics badge in header and dashboar
   >;
   document.body.appendChild(el);
   try {
-    // Header mode -> single genetics badge in .lc-header
+    // Header mode: single genetics badge (no duplicate in chip row)
     el.setConfig({ growbox: "Auto Tent", show_header: true });
     el.hass = hass;
     await settle(el);
@@ -461,7 +459,7 @@ test("Lit Light Cycle card renders visible Genetics badge in header and dashboar
     assert.ok(headerBadges[0].textContent?.includes("Autoflower"));
     assert.ok(headerBadges[0].classList.contains("is-auto"));
 
-    // Dashboard (show_header: false) mode -> single genetics badge in .lc-badges
+    // Dashboard mode (show_header: false): single genetics badge in chips
     el.setConfig({ growbox: "Auto Tent", show_header: false });
     await settle(el);
     const chipBadges = el.shadowRoot!.querySelectorAll('[data-genetics-badge="true"]');
@@ -492,7 +490,6 @@ test("Lit Light Cycle card handles push subscriptions, error fallback, layout AP
   >;
   document.body.appendChild(el);
   try {
-    // Waiting state before hass is set
     await settle(el);
     assert.ok(el.shadowRoot!.textContent!.includes("Waiting for KrautControl"));
     assert.equal(el.hass, null);
@@ -503,7 +500,6 @@ test("Lit Light Cycle card handles push subscriptions, error fallback, layout AP
     el.hass = { language: "en", states: {} } as unknown as HomeAssistant;
     el.hass = null;
 
-    // Push subscription with growbox + entity
     const hass: HomeAssistant = {
       language: "en",
       states: {},
@@ -536,7 +532,7 @@ test("Lit Light Cycle card handles push subscriptions, error fallback, layout AP
     assert.ok(el.shadowRoot!.querySelector('clipPath[id="lc-clip-default"]'));
     assert.equal(el.shadowRoot!.querySelector(".lc-tent-badge"), null);
 
-    // Push live update to near end of day (>92% -> is-end alignment) and not-found states
+    // Near end of day (> 92% -> is-end alignment), then not-found fallback states
     pushCb!({ ...basePayload, server_local_minutes: 1410 });
     await settle(el);
     assert.ok(el.shadowRoot!.querySelector(".lc-now-lbl.is-end"));
@@ -549,7 +545,6 @@ test("Lit Light Cycle card handles push subscriptions, error fallback, layout AP
     await settle(el);
     assert.ok(el.shadowRoot!.textContent!.includes("No active KrautControl growbox found."));
 
-    // Subscribe error + fallback error triggers onError
     el.setConfig(undefined as unknown as Record<string, never>);
     el.hass = {
       language: "en",
@@ -670,7 +665,6 @@ test("Lit Light Cycle card renders all status badges, asymmetric ramps, dim suff
         "mdi:sun-clock-outline",
     );
 
-    // Dashboard mode (show_header: false) renders photoperiod genetics chip
     el.setConfig({ entity: "sensor.custom_status", show_header: false });
     await settle(el);
     assert.ok(
@@ -738,7 +732,6 @@ test("Lit Light Cycle card periodic timer refetches after transition boundary an
           lights_off_time: "18:00",
           lights_on_minutes: 360,
           lights_off_minutes: 1080,
-          // Transition occurs 45 seconds from start
           next_transition_utc: new Date(startMs + 45_000).toISOString(),
           next_transition_local: "18:00",
           next_transition_action: "off",
@@ -818,7 +811,6 @@ test("Lit Light Cycle card refreshes transition boundary in push mode, tears dow
     >;
     document.body.appendChild(el);
 
-    // German pre-load fallback
     el.setConfig({ language: "de" });
     await vi.advanceTimersByTimeAsync(10);
     await el.updateComplete;
@@ -865,7 +857,7 @@ test("Lit Light Cycle card refreshes transition boundary in push mode, tears dow
     await vi.advanceTimersByTimeAsync(10);
     await el.updateComplete;
 
-    // Sanitized clipPath ID
+    // Unsafe chars in entry_id ("bad id/1") are stripped from SVG clipPath ID
     assert.ok(el.shadowRoot!.querySelector('clipPath[id="lc-clip-badid1"]'));
     assert.equal(refreshCalls, 0);
 
@@ -873,7 +865,6 @@ test("Lit Light Cycle card refreshes transition boundary in push mode, tears dow
     await vi.advanceTimersByTimeAsync(60_000);
     assert.equal(refreshCalls, 1);
 
-    // Setting hass = null tears down push subscription
     assert.equal(unsubCalls, 0);
     el.hass = null;
     assert.equal(unsubCalls, 1);

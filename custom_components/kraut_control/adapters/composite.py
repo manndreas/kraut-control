@@ -116,6 +116,8 @@ class AcInfinityUisAdapter(HardwareAdapter):
             1,
         )
 
+        # UIS controllers retain the last speed setpoint in number.* even when mode is Off,
+        # so mode=Off overrides the numeric reading as 0% output.
         if self._mode_entity_id is not None:
             mode_state = self._hass.states.get(self._mode_entity_id)
             if (
@@ -127,6 +129,7 @@ class AcInfinityUisAdapter(HardwareAdapter):
         return pct > 0.0, pct, speed_state.last_changed
 
     def _resolve_mode_option(self, mode_state: State | None, preferred: str) -> str:
+        """Match ``preferred`` case-insensitively against the entity's live ``options`` list."""
         if mode_state is not None:
             raw_opts = mode_state.attributes.get("options")
             if isinstance(raw_opts, (list, tuple)):
@@ -181,6 +184,8 @@ class AcInfinityUisAdapter(HardwareAdapter):
         level = _finite_num(command.level_pct)
         want_off = not command.turn_on or (level is not None and level <= 0.0)
         is_p0_cutoff = command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and want_off
+        # Refuse to fight an autonomous UIS controller loop unless takeover is enabled,
+        # except for P0 life/flood safety cutoffs which always force shutdown.
         if (
             self.has_controller_mode_conflict()
             and not self._auto_takeover_mode
@@ -199,6 +204,8 @@ class AcInfinityUisAdapter(HardwareAdapter):
         if want_off:
             ctx = self._new_context()
             mode_err: Exception | None = None
+            # Best-effort mode=Off before zeroing speed: if the select call fails, still drive
+            # speed to min_level so shutdown (including P0 cutoffs) is never aborted.
             if self._mode_entity_id is not None:
                 mode_state = self._hass.states.get(self._mode_entity_id)
                 off_opt = self._resolve_mode_option(mode_state, self._off_mode_option)
@@ -231,12 +238,14 @@ class AcInfinityUisAdapter(HardwareAdapter):
 
         raw_pct = 100.0 if level is None else min(100.0, max(1.0, level))
         pct = max(self._min_dim_percent, raw_pct)
+        # Floor ON requests at min_level + 1 so low percentages never round down to step 0 (off).
         step_level = max(
             round(min_level) + 1,
             min(round(max_level), round(min_level + (pct / 100.0) * (max_level - min_level))),
         )
         ctx = self._new_context()
 
+        # Switch mode to On before writing speed so the UIS controller applies the new level.
         if self._mode_entity_id is not None:
             mode_state = self._hass.states.get(self._mode_entity_id)
             if mode_state is None or (
@@ -281,6 +290,8 @@ class SwitchedDimmerAdapter(HardwareAdapter):
         self._power_switch_entity_id = power_switch_entity_id
         self._dimmer_adapter = dimmer_adapter
         super().__init__(hass, **kwargs)
+        # Share tracker after super().__init__() so inner_dimmer emits echo windows without
+        # double-registering its own convergence check (factory passes override_tracker=None).
         self._dimmer_adapter._override_tracker = self._override_tracker
 
     @property
@@ -320,6 +331,7 @@ class SwitchedDimmerAdapter(HardwareAdapter):
             return False
         level = _finite_num(command.level_pct)
         want_off = not command.turn_on or (level is not None and level <= 0.0)
+        # When off, relay state is authoritative; the unpowered dimmer may cache old levels.
         if want_off:
             return sw_state.state != STATE_ON
         if sw_state.state != STATE_ON:
@@ -330,6 +342,7 @@ class SwitchedDimmerAdapter(HardwareAdapter):
         level = _finite_num(command.level_pct)
         want_off = not command.turn_on or (level is not None and level <= 0.0)
         is_p0_cutoff = command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and want_off
+        # Check inner UIS mode conflict before toggling the mains relay (except P0 cutoffs).
         if (
             isinstance(self._dimmer_adapter, AcInfinityUisAdapter)
             and self._dimmer_adapter.has_controller_mode_conflict()
@@ -341,6 +354,8 @@ class SwitchedDimmerAdapter(HardwareAdapter):
                 mode_conflict=True,
                 reason="ac_infinity_autonomous_mode_conflict",
             )
+        # Track expected on/off only on the relay; the inner dimmer reports numeric/mode states
+        # and may emit uncontextualized echoes when power-cycled, so suppress any state briefly.
         ctx = self._new_context(
             expected_state=STATE_OFF if want_off else STATE_ON,
             entity_ids=(self._power_switch_entity_id,),
@@ -353,6 +368,7 @@ class SwitchedDimmerAdapter(HardwareAdapter):
         self._dimmer_adapter._active_dispatch_context = ctx
         try:
             if want_off:
+                # Best-effort dimmer off first, then always open the mains relay.
                 dim_err: Exception | None = None
                 dim_on, dim_pct, _ = self._dimmer_adapter._read_hardware_state()
                 if dim_on or (dim_pct is not None and dim_pct > 0.0):

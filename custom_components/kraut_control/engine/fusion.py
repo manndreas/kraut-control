@@ -77,6 +77,8 @@ def fuse_sensor_samples(
         )
 
     surviving = plausible
+    # Median outlier rejection needs >=3 sensors (2 sensors have no majority); keep all if
+    # none survive (e.g. bimodal split) rather than blinding the controller.
     if len(plausible) >= 3 and max_outlier_deviation is not None and max_outlier_deviation > 0.0:
         med = median(val for _, val in plausible)
         inliers = [(s, val) for s, val in plausible if abs(val - med) <= max_outlier_deviation]
@@ -132,6 +134,7 @@ def fuse_zone_environment(
     leak_detected: bool = False,
 ) -> tuple[ZoneEnvironment, FusedChannelResult, FusedChannelResult]:
     """Fuse raw temperature, humidity, and optional IR leaf probes into a ``ZoneEnvironment``."""
+    # WORST_CASE takes upper extremes because high temp (heat stress) and high RH (mold) dominate.
     temp_result = fuse_sensor_samples(
         temperature_samples,
         strategy=strategy,

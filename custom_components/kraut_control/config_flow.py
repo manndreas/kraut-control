@@ -132,6 +132,8 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
                     min(365, _safe_int(entry.data.get(CONF_PHASE_DAY), DEFAULT_PHASE_DAY)),
                 )
             )
+            # Snapshot live state (which diverges from entry.data mid-run) so step 3
+            # only mutates persisted runtime state when the user changes these fields.
             self._reconfigure_baseline = (
                 live_state.operating_mode.value,
                 live_state.active_phase.value,
@@ -176,6 +178,7 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Step 2 of 3: Core tent actuators and mid-run photoperiod anchor."""
         if user_input is not None:
+            # Cleared optional selectors are omitted by HA; drop old values first.
             for opt_key in (
                 "grow_light",
                 "grow_light_power_switch",
@@ -207,8 +210,9 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
         self,
         user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
-        """Step 3 of 3: Climate helpers and initial operating mode (`Autopilot` / `Advisor`)."""
+        """Step 3 of 3: Optional climate appliances and initial operating mode."""
         if user_input is not None:
+            # Cleared optional selectors are omitted by HA; drop old values first.
             for opt_key in ("humidifier", "dehumidifier", "heater", "cooler"):
                 self._draft.pop(opt_key, None)
             self._draft.update({k: v for k, v in user_input.items() if v not in ("", None)})
@@ -224,10 +228,12 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
                     and entry.title == name
                     and entry.unique_id == new_uid
                 )
+                # HA skips reload when entry fields are unchanged; push store edits live.
                 if store_changed and entry_unchanged:
                     runtime = getattr(entry, "runtime_data", None)
                     if runtime is not None:
                         await runtime.coordinator.async_refresh()
+                # Loaded entries already reload via _async_reload_entry; avoid double reload.
                 if entry.update_listeners:
                     return self.async_update_and_abort(
                         entry,

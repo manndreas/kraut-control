@@ -212,7 +212,6 @@ test("kraut-control-journal-card responds to @container width, zero overflow, an
   expect(card.shadowRoot?.textContent || "").toContain("Canopy looks healthy in real Chromium.");
   expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
 
-  // Open Edit Run panel and verify 2-column @container grid on desktop
   const editRunBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
     '[data-toggle-edit-run="true"]',
   );
@@ -222,7 +221,6 @@ test("kraut-control-journal-card responds to @container width, zero overflow, an
   expect(formGrid).not.toBeNull();
   expect(getComputedStyle(formGrid!).gridTemplateColumns.split(" ").length).toBe(2);
 
-  // Open Calendar and switch to mobile 360px width -> zero horizontal overflow & 1-column form
   card.shadowRoot?.querySelector<HTMLButtonElement>('[data-toggle-calendar="true"]')?.click();
   await nextFrame(card);
   wrapper.style.width = "360px";
@@ -231,7 +229,6 @@ test("kraut-control-journal-card responds to @container width, zero overflow, an
   expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
   expect(getComputedStyle(formGrid!).gridTemplateColumns.split(" ").length).toBe(1);
 
-  // Open Lightbox -> verify focus trap & Escape close in real Chromium
   const thumbBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-snap-idx="0"]');
   expect(thumbBtn).not.toBeNull();
   thumbBtn!.click();
@@ -395,7 +392,6 @@ test("kraut-control-actuators-card desktop 680px grid and mobile 360px layout ha
   expect(getComputedStyle(head!).display).toBe("grid");
   expect(wrap!.scrollWidth).toBeLessThanOrEqual(wrap!.clientWidth + 1);
 
-  // Mobile layout (< 680px) hides table head and stays overflow-free
   wrapper.style.width = "360px";
   await nextFrame(card);
   expect(getComputedStyle(head!).display).toBe("none");
@@ -536,7 +532,6 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
     expect(haCard).not.toBeNull();
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
 
-    // Switch to Calculators tab -> 2-column @container grid at 820px, 1-column at 520px & 360px
     card.shadowRoot?.getElementById("tab-calculators")?.click();
     await nextFrame(card);
     const calcSplit = card.shadowRoot?.querySelector<HTMLElement>(".calc-split");
@@ -546,18 +541,17 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
     expect(dliSvg).not.toBeNull();
     expect(dliSvg!.getBoundingClientRect().width).toBeGreaterThan(200);
 
-    // Narrow desktop column (560px) triggers @container (max-width: 680px) -> 1 column, zero overflow
+    // 560px crosses @container (max-width: 680px) -> collapses to 1 column
     wrapper.style.width = "560px";
     await nextFrame(card);
     expect(getComputedStyle(calcSplit!).gridTemplateColumns.split(" ").length).toBe(1);
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
 
-    // Mobile 360px width stays overflow-free
     wrapper.style.width = "360px";
     await nextFrame(card);
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
 
-    // Switch to AI Check tab, run analysis with NUL-sentinel XSS payload -> zero executable onclick attrs
+    // NUL-sentinel Markdown XSS payload must not produce executable onclick attributes
     wrapper.style.width = "820px";
     card.shadowRoot?.getElementById("tab-ai_check")?.click();
     await nextFrame(card);

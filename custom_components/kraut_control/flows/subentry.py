@@ -193,6 +193,7 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
                 unique_id=_subentry_unique_id(SUBENTRY_TYPE_LUNG_ROOM, room_name),
             )
 
+        # Resolve only the sentinel option via translations; sibling tokens use dynamic labels.
         translations = await translation.async_get_translations(
             self.hass,
             self.hass.config.language,
@@ -301,6 +302,7 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
                 self._draft = cleaned
                 if self._needs_standby_baseline_step(cleaned):
                     return await self.async_step_standby_baseline()
+                # Sync siblings before finishing so renames stay linked by old_room_key.
                 _sync_shared_lung_room_siblings(
                     self.hass,
                     source_entry_id=entry.entry_id,
@@ -395,6 +397,7 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
         room_name: str,
     ) -> dict[str, Any]:
         cleaned = dict(existing)
+        # Cleared optional selectors are omitted by HA; drop old values first.
         for key in _LUNG_ROOM_OPTIONAL_ENTITIES:
             cleaned.pop(key, None)
         cleaned.update({k: v for k, v in flat_input.items() if v not in ("", None)})
@@ -654,6 +657,7 @@ def _has_duplicate_subentry_name(
             continue
         if sub.unique_id == typed_uid:
             return True
+        # Match legacy subentries created before unique_id was prefixed with subentry_type.
         if sub.subentry_type == subentry_type and sub.unique_id == raw_slug:
             return True
     return False
@@ -713,6 +717,7 @@ def _finish_subentry_reconfigure(
     kwargs: dict[str, Any] = {"title": title, "data": data}
     if unique_id is not None:
         kwargs["unique_id"] = unique_id
+    # Loaded entries already reload via _async_reload_entry; avoid double reload.
     if entry.update_listeners:
         return flow.async_update_and_abort(entry, subentry, **kwargs)
     return flow.async_update_reload_and_abort(
@@ -741,6 +746,7 @@ def _has_conflicting_lung_room_name(
             other_key = config_entry_unique_id(
                 str(other_sub.data.get(CONF_ROOM_NAME, other_sub.title))
             )
+            # Ignore sibling tents that already share the Lung Room being reconfigured.
             if ignore_room_key is not None and other_key == ignore_room_key:
                 continue
             if other_key == new_key:
@@ -786,6 +792,7 @@ def _validate_lung_room_input(
     elif min_vent > max_vent:
         errors["base"] = "invalid_ventilation_range"
 
+    # Negative pressure requires a dedicated extract fan distinct from the main ventilation.
     if flat_input.get(CONF_ODOR_NEGATIVE_PRESSURE_ENABLED):
         vent_id = str(flat_input.get(CONF_ROOM_VENTILATION_ENTITY) or "").strip()
         extract_id = str(flat_input.get(CONF_ROOM_EXTRACT_FAN) or "").strip()
@@ -801,6 +808,7 @@ def _merge_irrigation_zone_input(
 ) -> dict[str, Any]:
     """Flatten irrigation zone sections while preserving schedule defaults when omitted."""
     flat = _flatten_subentry_sections(user_input, _IRRIGATION_ZONE_SECTIONS)
+    # HA omits untouched collapsed sections; seed from existing values before applying flat.
     merged: dict[str, Any] = {
         key: _safe_int(existing.get(key), default)
         for key, default in _IRRIGATION_SCHEDULE_DEFAULTS.items()
@@ -815,6 +823,7 @@ def _merge_phase_recipe_input(
 ) -> dict[str, Any]:
     """Flatten phase recipe sections while preserving target defaults when omitted."""
     flat = _flatten_subentry_sections(user_input, _PHASE_RECIPE_SECTIONS)
+    # HA omits untouched collapsed sections; seed from existing values before applying flat.
     merged: dict[str, Any] = {
         key: _safe_float(existing.get(key), default)
         for key, default in _PHASE_RECIPE_NUMERIC_DEFAULTS.items()
@@ -838,6 +847,7 @@ def _validate_irrigation_zone(user_input: dict[str, Any]) -> dict[str, str]:
     pulse = _safe_int(user_input.get(CONF_PULSE_SECONDS), 1)
     watchdog = _safe_int(user_input.get(CONF_MAX_PULSE_WATCHDOG_SECONDS), 1)
     daily_cap = _safe_int(user_input.get(CONF_DAILY_MAX_SECONDS), 1)
+    # Safety invariants: a normal pulse must fit inside both the watchdog and daily cap.
     if watchdog < pulse:
         errors["base"] = "watchdog_below_pulse"
     elif daily_cap < pulse:

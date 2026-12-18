@@ -122,7 +122,8 @@ export class KrautControlLightCycleCard extends LitElement {
     if (this._timerId === null) {
       this._timerId = setInterval(() => {
         this._nowMs = Date.now();
-        // Refresh from backend if we just crossed the scheduled transition
+        // Force a refresh once past the scheduled switch (+2s grace for backend tick);
+        // 60s same-target cooldown prevents hammering if next_transition_utc lags behind.
         const nextUtc = this._data?.next_transition_utc;
         if (
           nextUtc &&
@@ -146,6 +147,7 @@ export class KrautControlLightCycleCard extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    // Invalidate any in-flight fallback callWS response after disconnect.
     this._fetchSeq += 1;
     if (this._timerId !== null) {
       clearInterval(this._timerId);
@@ -209,6 +211,7 @@ export class KrautControlLightCycleCard extends LitElement {
       ? `${lightState.state}:${String(lightState.attributes?.brightness ?? "")}`
       : "";
     const rawPower = powerEid && states ? states[powerEid]?.state : undefined;
+    // Quantize watts so sub-watt sensor jitter does not trigger fallback WS refetches.
     const stPower = quantizePowerState(rawPower);
     return `${lang}|${growbox}|${cfgEntity}|${stPhase}|${stStatus}|${stLights}|${stTrans}|${stQuiet}|${stLight}|${stPower}`;
   }
@@ -261,6 +264,8 @@ export class KrautControlLightCycleCard extends LitElement {
       this._fetchedAtMs = arrivedMs;
       this._nowMs = arrivedMs;
       this._retryAfterMs = 0;
+      // Recompute after _data arrives: the initial fetch didn't yet know entity IDs
+      // from the payload, so keeping the pre-fetch key would trigger a redundant call.
       this._lastFetchKey = this._computeWatchKey();
     } catch (err) {
       if (seq !== this._fetchSeq) return;
@@ -287,6 +292,7 @@ export class KrautControlLightCycleCard extends LitElement {
     const nowX = minToX(liveMin);
     const nowPct = Math.max(0, Math.min(100, (nowX / 600) * 100));
     const nowText = formatHHMM(liveMin);
+    // Flip label alignment near 00:00/24:00 edges so centered text stays within the track.
     const nowAlignCls = nowPct < 8 ? "is-start" : nowPct > 92 ? "is-end" : "";
     const rampLabel = this._lbl("ramp_label");
 
@@ -367,6 +373,7 @@ export class KrautControlLightCycleCard extends LitElement {
                 const naturalW = xEnd - minToX(seg.startMin);
                 const maxAvailW = xEnd - BAR_X;
                 const w = Math.min(maxAvailW, Math.max(MIN_RAMP_VISUAL_W, naturalW));
+                // Anchor widened ramp to lights-off edge so short ramps stay flush with dark.
                 const x = Math.max(BAR_X, xEnd - w);
                 const winText = `${formatHHMM(seg.startMin)}–${formatHHMM(seg.endMin)}`;
                 return svg`<rect x="${x}" y="${BAR_Y}" width="${w}" height="${BAR_H}" fill="url(#lc-sunset-grad)"><title>${rampLabel}: ${winText}</title></rect>`;

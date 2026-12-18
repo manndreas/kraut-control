@@ -44,6 +44,7 @@ export function renderTimelineItem(props: TimelineItemProps): TemplateResult {
   const ts = formatJournalTimestamp(item.timestamp_utc, lang);
   const dayPrefix = L.day_prefix;
   const climate = formatClimateContext(item);
+  // Thumbnail buttons expose data-media-path so JournalMediaLoader can lazy-hydrate mediaUrls.
   const thumbSrc = item.image_url ? props.mediaUrls[item.image_url] : null;
 
   if (item.kind === "phase") {

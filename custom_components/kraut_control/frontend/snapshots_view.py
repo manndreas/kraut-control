@@ -59,11 +59,13 @@ def collect_entry_allowed_snapshot_paths(entry: KrautControlConfigEntry) -> set[
     for j_entry in state.current_run_journal:
         _add(j_entry.snapshot_path)
 
+    # Allow the deterministic active-run timelapse path even if not stored on state.
     gb_name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
     gb_slug = slugify(gb_name) or "growbox"
     cur_run_slug = slugify(state.current_run_id) or "run"
     _add(f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{cur_run_slug}/timelapse.gif")
 
+    # Include last_run_summary in case history was trimmed or migrated without duplicating it.
     archived = list(state.run_history)
     if state.last_run_summary is not None and state.last_run_summary not in archived:
         archived.append(state.last_run_summary)
@@ -121,6 +123,7 @@ def _read_verified_snapshot_file(
     base_dir = export_dir.resolve()
     snapshots_root = (base_dir / SNAPSHOTS_SUBDIR_NAME).resolve()
     raw_target = base_dir / clean_rel
+    # Reject symlinks before resolving, then verify containment inside snapshots_root.
     if raw_target.is_symlink():
         return None
     target = raw_target.resolve()
@@ -128,6 +131,7 @@ def _read_verified_snapshot_file(
         return None
     try:
         st = target.stat()
+        # Nanosecond mtime + size invalidates cached timelapses regenerated in place.
         etag = f'"{st.st_mtime_ns:x}-{st.st_size:x}"'
         if _etag_matches(if_none_match, etag):
             return None, mime_type, etag
@@ -151,6 +155,8 @@ class KrautControlSnapshotView(HomeAssistantView):
     ) -> web.Response:
         """Return an authenticated snapshot or timelapse belonging strictly to ``entry_id``."""
         hass: HomeAssistant = request.app[KEY_HASS]
+        # Return uniform 404 across invalid path, unknown entry, and non-allowlisted file
+        # so callers cannot probe entry IDs or filesystem layout.
         clean_rel = _normalize_relative_path(file_path)
         if clean_rel is None:
             return web.Response(status=404, text="Not found")
@@ -178,6 +184,7 @@ class KrautControlSnapshotView(HomeAssistantView):
 
         data, content_type, etag = loaded
         headers = {
+            # private prevents shared/proxy caching of HA-authenticated media.
             "Cache-Control": "private, max-age=300",
             "ETag": etag,
             "X-Content-Type-Options": "nosniff",

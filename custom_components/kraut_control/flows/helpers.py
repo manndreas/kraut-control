@@ -147,6 +147,7 @@ def build_step_actuators_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             ),
         ]
     )
+    # Accept both nested section dicts (re-render) and flat stored entry.data.
     raw_adv_light = defaults.get(SECTION_ADVANCED_LIGHT)
     adv_light_defaults: Mapping[str, Any] = (
         raw_adv_light if isinstance(raw_adv_light, Mapping) else defaults

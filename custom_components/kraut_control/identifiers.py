@@ -40,6 +40,7 @@ def config_entry_unique_id(name: str) -> str:
     if not stripped:
         return "growbox"
     normalized = slugify(stripped)
+    # HA slugify() returns "unknown" for punctuation/emoji-only input; map both to fallback.
     return "growbox" if normalized in ("", "unknown") else normalized
 
 

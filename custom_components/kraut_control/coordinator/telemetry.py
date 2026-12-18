@@ -125,6 +125,7 @@ def _collect_lung_room_and_referenced_faults(
     if domain_arbiter.has_config_mismatch(room_key):
         acc.add_reason("lung_room_config_mismatch")
 
+    # Skip entities already recorded under specific sensor/lung-room faults to avoid duplicates.
     for eid in sorted(collect_referenced_sensor_entities(entry)):
         if eid not in acc.affected and _is_entity_unavailable(hass, eid):
             acc.add("sensor_unavailable", eid)
@@ -158,6 +159,8 @@ def _collect_safety_event_faults(
             if (ppfd_eid := _opt_str(entry.options.get(CONF_PPFD_SENSOR))) is not None:
                 acc.add_entity(ppfd_eid)
             continue
+        # Targeted power/failure events use "<code>:<actuator_id>"; partition on the first ":"
+        # because target_id may itself carry a role prefix (e.g. "heater:climate.x").
         base_code, _, target_id = ev.code.partition(":")
         if base_code in _TARGETED_SAFETY_FAULT_CODES:
             acc.add_reason(base_code)
@@ -180,6 +183,7 @@ def collect_device_faults(
     room_power_fault_entities: tuple[str, ...] = (),
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Collect active device/sensor outage reasons and affected entity IDs."""
+    # Suppress cold-boot unavailable/unknown noise until integrations finish initializing.
     if in_startup_grace:
         return (), ()
 
@@ -326,6 +330,8 @@ def _emit_manual_hold_events(
     logged_holds: set[str],
     now_utc: datetime,
 ) -> set[str]:
+    # Reset debouncer history on hold start/end so the first autopilot command after a
+    # manual hold expires always logs even if within the continuous delta threshold.
     for changed_id in logged_holds ^ set(active_holds):
         activity_debouncer.forget(changed_id)
     for act_id, hold_until in active_holds.items():

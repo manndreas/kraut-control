@@ -74,6 +74,7 @@ class _SectionBuildContext:
 
 _SectionBuilder = Callable[[_SectionBuildContext], dict[str, Any] | None]
 
+# Keys are part of the public `ll-strategy-section-kraut-control` YAML/UI contract.
 _SECTION_BUILDERS: Final[dict[str, _SectionBuilder]] = {
     "cockpit": lambda ctx: _build_cockpit_section(
         ctx.entity_reg, ctx.entry, name=ctx.name, labels=ctx.labels, show_name=True
@@ -338,12 +339,8 @@ def build_dashboard_config(
 ) -> dict[str, Any]:
     """Generate a complete Home Assistant ``sections`` Lovelace configuration.
 
-    Produces:
-    - A **Multi-Tent Overview** tab whenever ``>= 2`` growboxes are loaded.
-    - One capability-tailored ``sections`` tab per loaded growbox using native
-      Home Assistant cards (``heading`` with badges, interactive ``tile``s,
-      conditional alert ``visibility``, ``gauge``, decoupled ``sensor``
-      sparklines, live linked actuators, and optional ``picture-entity``).
+    Produces an Overview tab (when ``>= 2`` growboxes are loaded), per-growbox main
+    tabs with Journal and Devices subviews, plus optional Lung Rooms and Field Guide tabs.
     """
     resolved_lang = normalize_language(language) if language else _language_for_hass(hass)
     labels: dict[str, str] = t_section(resolved_lang, "dashboard")
@@ -479,6 +476,7 @@ def build_view_config(
     entity_reg = er.async_get(hass)
 
     with _scoped_entity_registry_cache():
+        # Handle field_guide before the empty-entries check: it works standalone with 0 growboxes.
         if view_key == "field_guide":
             if loaded_entries:
                 ordered = list(loaded_entries)
@@ -498,6 +496,7 @@ def build_view_config(
             for entry in loaded_entries
         )
         show_guide_tab = any(_show_field_guide_for_entry(entry) for entry in loaded_entries)
+        # Compute full dashboard paths so nav/back links match build_dashboard_config's URLs.
         entry_paths = _build_entry_paths(
             loaded_entries,
             has_lung_rooms=has_lung_rooms,
@@ -579,6 +578,7 @@ def build_section_config(
     entity_reg = er.async_get(hass)
 
     with _scoped_entity_registry_cache():
+        # Handle field_guide before the empty-entries check: it works standalone with 0 growboxes.
         if section_key == "field_guide":
             return {
                 "type": "grid",

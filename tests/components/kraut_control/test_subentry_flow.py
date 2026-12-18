@@ -1,4 +1,4 @@
-"""Tests for all 4 ConfigSubentryFlows: Lung Room sharing, Irrigation Zones, Phase Recipes, and Curing Containers."""
+"""Tests for ConfigSubentryFlows: Lung Room, Irrigation, Phase Recipes, and Curing."""
 
 from __future__ import annotations
 
@@ -152,7 +152,7 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
     assert dup.get("type") is FlowResultType.ABORT
     assert dup.get("reason") == "already_configured"
 
-    # Tent B: gets 1-click "Share existing Lung Room" prompt and links Basement Lung Room!
+    # Tent B gets the 1-click "Share existing Lung Room" prompt and links Basement Lung Room
     sub_a = next(iter(tent_a.subentries.values()))
     share_init = await hass.config_entries.subentries.async_init(
         (tent_b.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
@@ -292,7 +292,7 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
     assert ok_rec.get("type") is FlowResultType.ABORT
     assert ok_rec.get("reason") == "reconfigure_successful"
     await hass.async_block_till_done()
-    # Shared Lung Room sibling Tent B automatically synced to max_room_rh_pct + comfort + KWL!
+    # Shared Lung Room sibling Tent B automatically synced to updated limits and ventilation
     synced_sub_b = next(iter(tent_b.subentries.values()))
     assert synced_sub_b.data[CONF_MAX_ROOM_RH_PCT] == 58.0
     assert synced_sub_b.data[CONF_MIN_ROOM_TEMP_C] == 20.0
@@ -300,7 +300,7 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
     assert synced_sub_b.data[CONF_MIN_ROOM_VENTILATION_PCT] == 15.0
     assert synced_sub_b.data[CONF_MAX_ROOM_VENTILATION_PCT] == 65.0
 
-    # Live CONFIG Lung-Room number entities update in-place & sync across shared siblings!
+    # Live Lung-Room number entities clamp crossed bounds (0.5 C temp gap) and sync siblings
     await hass.services.async_call(
         "number",
         "set_value",
@@ -344,7 +344,7 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
     assert synced_sub_b2.data[CONF_MIN_ROOM_TEMP_C] == 21.5
     assert synced_sub_b2.data[CONF_MAX_ROOM_TEMP_C] == 22.0
 
-    # Shared Lung Room is deduplicated across Tent A & Tent B (2 distinct rooms -> 6 balanced sections, not 9)
+    # Shared Lung Room deduplicates across Tent A & Tent B (2 rooms -> 6 sections, not 9)
     from custom_components.kraut_control.frontend import build_dashboard_config
 
     shared_dash = build_dashboard_config(hass)
@@ -707,7 +707,6 @@ async def test_subentry_duplicate_name_guards_and_dynamic_defaults(
     """Verify subentry duplicate name errors (user + reconfigure) and dynamic Zone/Jar defaults."""
     af_entry = await _create_autoflower_tent(hass)
 
-    # Subentry duplicate name detection (user + reconfigure) & dynamic default ("Zone 2", "Jar 2")
     z1_init = await hass.config_entries.subentries.async_init(
         (af_entry.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
         context={"source": config_entries.SOURCE_USER},
@@ -793,7 +792,7 @@ async def test_subentry_duplicate_name_guards_and_dynamic_defaults(
     )
     assert z2_rec_dup.get("errors") == {CONF_ZONE_NAME: "name_already_exists"}
 
-    # Phase recipe & curing container duplicate checks + cross-type name reuse allowed cleanly!
+    # Phase recipe & curing container duplicate checks (cross-type name reuse stays allowed)
     r1 = await hass.config_entries.subentries.async_init(
         (af_entry.entry_id, SUBENTRY_TYPE_PHASE_RECIPE),
         context={"source": config_entries.SOURCE_USER},
@@ -956,7 +955,7 @@ async def test_subentry_duplicate_name_guards_and_dynamic_defaults(
 async def test_reconfigure_phase_revert_and_flower_day_clamping(
     hass: HomeAssistant,
 ) -> None:
-    """Verify reconfigure phase revert refreshes live coordinator and flower-day bounds clamp safely."""
+    """Verify reconfigure phase revert refreshes coordinator and flower-day bounds clamp safely."""
     from datetime import UTC, datetime, timedelta
 
     from custom_components.kraut_control.engine import GrowthPhase
@@ -994,7 +993,7 @@ async def test_reconfigure_phase_revert_and_flower_day_clamping(
     await hass.async_block_till_done()
     assert coord.data.snapshot.targets.phase is GrowthPhase.EARLY_VEG
 
-    # 4) Flower-day bounce does NOT double-count +1 day, and set_phase_day keeps run_start <= flower_start
+    # Flower-day bounce out of flower and back must not double-count +1 day
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     st = StoredGrowboxState(active_phase=GrowthPhase.EARLY_FLOWER)
     st.flower_started_at = now - timedelta(days=20, hours=4)
@@ -1299,7 +1298,7 @@ async def test_lung_room_collision_vent_range_standby_cleanup_and_reconfigure_er
     sub_a = next(iter(tent_a.subentries.values()))
     assert sub_a.data[CONF_STANDBY_BASELINE_PRESET] == "medium"
 
-    # 2) Tent B chooses "new room" -> colliding name "Basement" is rejected!
+    # 2) Tent B chooses "new room" -> colliding name "Basement" is rejected
     lr_b = await hass.config_entries.subentries.async_init(
         (tent_b.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
         context={"source": config_entries.SOURCE_USER},
@@ -1319,7 +1318,6 @@ async def test_lung_room_collision_vent_range_standby_cleanup_and_reconfigure_er
     )
     assert dup_room.get("errors") == {CONF_ROOM_NAME: "name_already_exists"}
 
-    # Tent B creates distinct room "Office" cleanly
     await hass.config_entries.subentries.async_configure(
         str(lr_b["flow_id"]),
         {
@@ -1415,7 +1413,7 @@ async def test_lung_room_collision_vent_range_standby_cleanup_and_reconfigure_er
     sig_clean, *_ = arbiter._parse_room_config_signature("basement", sub_a)
     assert sig_legacy == sig_clean
 
-    # 5) Irrigation reconfigure keeps cleared soil_moisture_sensor cleared on error & rejects empty actuator
+    # 5) Irrigation reconfigure keeps cleared moisture sensor on error & rejects empty actuator
     from custom_components.kraut_control.flows.subentry import _validate_irrigation_zone
 
     assert _validate_irrigation_zone(

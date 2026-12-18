@@ -90,7 +90,7 @@ from custom_components.kraut_control.store import StoredGrowboxState
 
 
 def test_engine_tracks_unmet_demand_hours_and_store_roundtrip() -> None:
-    """Verify engine accumulates unmet climate demand hours (excluding tending) and persists."""
+    """Verify engine accumulates unmet climate demand hours and persists them in Store."""
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     prev = PersistentCounters(last_tick_utc=now - timedelta(minutes=10))
     flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
@@ -114,7 +114,7 @@ def test_engine_tracks_unmet_demand_hours_and_store_roundtrip() -> None:
     assert ud.unmet_cooling_hours > 0.1
     assert ud.unmet_heating_hours == 0.0
 
-    # Store v1.4 roundtrip + v1.3 backwards-compatibility (missing unmet_demand defaults cleanly)
+    # Store roundtrip + pre-v1.4 backwards-compatibility (missing unmet_demand defaults cleanly)
     state = StoredGrowboxState(counters=res.counters)
     raw = state.to_dict()
     reloaded = StoredGrowboxState.from_dict(raw)
@@ -145,7 +145,7 @@ def test_capability_matrix_tiers_and_recommendations_across_scenarios(
         {"supported_features": int(FanEntityFeature.SET_SPEED)},
     )
 
-    # 1) Minimal setup with interval irrigation & NO leak sensor -> immediate P0 advice during warmup
+    # 1) Minimal setup with interval irrigation & no leak sensor -> P0 advice during warmup
     minimal = MockConfigEntry(
         domain=DOMAIN,
         version=CONFIG_ENTRY_VERSION,
@@ -589,7 +589,7 @@ async def test_diagnostics_redaction_export_filenames_and_trv_hvac_modes(
     assert caps_trv["heating"].tier == TIER_VARIABLE
     assert caps_trv["cooling"].tier == TIER_NONE
 
-    # Climate with no hvac_modes attribute still falls back cleanly
+    # Missing hvac_modes falls back to assuming cooling capability
     hass.states.async_set("climate.radiator_trv", "heat", {})
     caps_fallback = {c.key: c for c in build_capability_matrix(hass, entry)}
     assert caps_fallback["cooling"].tier == TIER_VARIABLE
@@ -802,8 +802,8 @@ def test_setup_advisor_two_axis_tiers_drying_phase_stages_and_72h_coupling(
     )
     assert rep_starter.setup_stage == STAGE_STARTER
 
-    # 3) Precision tent (0-100 PWM LED = T4, 10-step UIS exhaust = T3) after 72h with no cooling/heat
-    #    bottlenecks -> STAGE_PRECISION, sorted by importance, and room_ok on unneeded situational rows
+    # 3) Precision tent (0-100 PWM LED = T4, 10-step UIS exhaust = T3) after 72h with no
+    #    heat/cooling bottlenecks -> STAGE_PRECISION, importance-sorted, unneeded rows room_ok
     prec_entry = MockConfigEntry(
         domain=DOMAIN,
         version=CONFIG_ENTRY_VERSION,
@@ -834,7 +834,6 @@ def test_setup_advisor_two_axis_tiers_drying_phase_stages_and_72h_coupling(
     assert by_key["dehumidification"].recommendation_code == "add_dehumidifier"
     assert by_key["heating"].advisor_status == ADVISOR_STATUS_ROOM_OK
     assert by_key["cooling"].advisor_status == ADVISOR_STATUS_ROOM_OK
-    # Verify importance ordering: core -> high -> situational -> optional
     imp_seq = [c.importance for c in rep_prec.capabilities]
     assert imp_seq == [
         IMPORTANCE_CORE,
@@ -858,7 +857,7 @@ def test_setup_advisor_two_axis_tiers_drying_phase_stages_and_72h_coupling(
     assert "T3 · Mehrstufig" in md
     assert "Für deinen Raum nicht nötig ✓" in md
 
-    # 4) Drying tent WITHOUT grow light or irrigation -> marked not_needed at bottom, still STAGE_FULL!
+    # 4) Drying tent without light/irrigation -> not_needed at bottom, still STAGE_FULL
     dry_entry = MockConfigEntry(
         domain=DOMAIN,
         version=CONFIG_ENTRY_VERSION,
@@ -930,7 +929,7 @@ def test_r9_setup_advisor_cold_boot_drying_cooling_and_hardware_completeness(
     dev_reg = dr.async_get(hass)
     ent_reg = er.async_get(hass)
 
-    # Heat-only TRV that is currently unavailable -> registry capabilities still know it's heat-only!
+    # Unavailable heat-only TRV: entity registry capabilities still mark it heat-only
     ent_reg.async_get_or_create(
         "climate",
         "ext_hw",
@@ -1122,7 +1121,7 @@ def test_r9_setup_advisor_cold_boot_drying_cooling_and_hardware_completeness(
     assert veg_caps["lung_room"].advisor_status != ADVISOR_STATUS_ROOM_OK
     assert veg_caps["heating"].advisor_status == ADVISOR_STATUS_ROOM_OK
 
-    # R9-03: warmup_hours=0 with observed_hours=0 is NOT warmup_complete; unmet > observed clamps <= 100%
+    # R9-03: observed_hours=0 is never warmup_complete (even warmup=0); ratio clamps <= 100%
     rep_zero = evaluate_setup_advisor(
         hass,
         dry_hot_entry,

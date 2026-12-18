@@ -102,7 +102,7 @@ def test_numeric_binary_ppfd_power_and_outdoor_readers(hass: HomeAssistant) -> N
 
 
 def test_r4_telemetry_canopy_placement_and_non_finite_lux_factor(hass: HomeAssistant) -> None:
-    """Verify R4-09: leading blank sensor does not drop CANOPY placement & NaN lux factor is safe."""
+    """R4-09: leading blank sensor keeps CANOPY placement and NaN lux factor stays safe."""
     from custom_components.kraut_control.engine import SensorPlacement
 
     hass.states.async_set("sensor.canopy_t", "24.0", {"unit_of_measurement": "°C"})

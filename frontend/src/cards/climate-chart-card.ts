@@ -160,6 +160,7 @@ export class KrautControlClimateChartCard extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    // Invalidate in-flight metadata and history WS responses after disconnect.
     this._metaSeq += 1;
     this._seriesSeq += 1;
     if (this._timerId !== null) {
@@ -298,6 +299,7 @@ export class KrautControlClimateChartCard extends LitElement {
       if (seq !== this._metaSeq) return;
       this._meta = payload;
       this._retryAfterMs = 0;
+      // Recompute keys with newly-discovered entity IDs to avoid an immediate redundant fetch.
       this._lastMetaKey = this._computeMetaKey();
       this._lastLiveKey = this._computeLiveKey();
 
@@ -343,6 +345,7 @@ export class KrautControlClimateChartCard extends LitElement {
       return;
     }
     this._lastSeriesKey = seriesKey;
+    // Clear stale points on metric/range switch, but keep them during background refreshes.
     if (keyChanged) {
       this._series = [];
     }
@@ -425,6 +428,7 @@ export class KrautControlClimateChartCard extends LitElement {
     if (liveVal !== null && pts.length > 0) {
       const lastPt = pts[pts.length - 1];
       const nowMs = Math.max(this._windowEndMs, lastPt.t);
+      // Extend the curve to "now" with the live reading if history lags by >15s.
       if (nowMs - lastPt.t > 15_000) {
         pts.push({ t: nowMs, v: liveVal });
       }
@@ -541,7 +545,7 @@ export class KrautControlClimateChartCard extends LitElement {
     const darkIntervals = resolveDarkIntervals(startMs, endMs, meta);
     const lightDarkSegs = splitLightAndDarkSegments(startMs, endMs, darkIntervals);
 
-    // Build target band rectangles (split day/night for temperature!)
+    // Temp targets differ between day and night, so split bands along dark intervals.
     const targetRects: Array<{
       x: number;
       w: number;
@@ -586,7 +590,6 @@ export class KrautControlClimateChartCard extends LitElement {
       }
     }
 
-    // Build SVG line, gradient area, and optional 7d min/max envelope
     const linePath = points
       .map((pt, idx) => `${idx === 0 ? "M" : "L"}${xOf(pt.t).toFixed(1)},${yOf(pt.v).toFixed(1)}`)
       .join(" ");
@@ -635,7 +638,6 @@ export class KrautControlClimateChartCard extends LitElement {
             : targets.day_temp_c;
     const tooltipOnLeft = hoverX > PLOT_W * 0.55;
 
-    // 5 evenly spaced X-axis labels
     const xLabels: string[] = [];
     const xCount = 5;
     for (let i = 0; i < xCount; i++) {
@@ -652,6 +654,8 @@ export class KrautControlClimateChartCard extends LitElement {
       (targets.day_temp_c[0] !== targets.night_temp_c[0] ||
         targets.day_temp_c[1] !== targets.night_temp_c[1]);
 
+    // The SVG uses preserveAspectRatio="none" to fill any card width, so axis labels
+    // and circular point markers are rendered as HTML overlays to prevent distortion.
     return html`
       <div class="cc-chart-shell" style="--cc-accent:${accent}">
         <div class="cc-y-axis" aria-hidden="true">

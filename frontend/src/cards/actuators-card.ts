@@ -64,6 +64,7 @@ export {
   roleAccentColor,
 };
 
+// Throttle power-only fallback refetches; core state changes still refresh immediately.
 const _POWER_REFRESH_THROTTLE_MS = 2500;
 const _PERIODIC_REFRESH_MS = 30000;
 
@@ -150,6 +151,7 @@ export class KrautControlActuatorsCard extends LitElement {
     );
   }
 
+  // Close the duration menu if an external update flipped the row's pause/hold state.
   private _reconcileOpenMenu(): void {
     if (!this._openMenuId) return;
     const dev = this._data?.devices?.find((d) => d.actuator_id === this._openMenuId);
@@ -170,6 +172,8 @@ export class KrautControlActuatorsCard extends LitElement {
     super.connectedCallback();
     if (this._timerId === null) {
       this._timerId = setInterval(() => {
+        // Only tick _nowMs when countdown badges exist to avoid idle 30s re-renders;
+        // when push is inactive/dropped, also retry subscription or fallback poll.
         if (this._hasExpiringTimers()) {
           this._nowMs = Date.now();
         }
@@ -193,6 +197,7 @@ export class KrautControlActuatorsCard extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    // Invalidate in-flight fallback callWS responses after disconnect.
     this._fetchSeq += 1;
     if (this._timerId !== null) {
       clearInterval(this._timerId);
@@ -301,6 +306,7 @@ export class KrautControlActuatorsCard extends LitElement {
     return parts.join("|");
   }
 
+  // Returns null when push WS is unavailable; awaits forced refresh so callers hold busy state.
   private _syncPushSubscription(force: boolean): Promise<void> | null {
     if (!this._hass?.connection?.subscribeMessage) return null;
     const lang = this._resolvedLang();
@@ -381,6 +387,7 @@ export class KrautControlActuatorsCard extends LitElement {
       this._nowMs = Date.now();
       this._retryAfterMs = 0;
       this._reconcileOpenMenu();
+      // Recompute watch keys against the new payload's entity IDs to prevent an immediate refetch.
       this._lastCoreWatchKey = this._computeCoreWatchKey();
       this._lastPowerWatchKey = this._computePowerWatchKey();
     } catch (err) {
@@ -410,6 +417,7 @@ export class KrautControlActuatorsCard extends LitElement {
     serviceData: Record<string, unknown>,
   ): Promise<void> {
     if (!this._hass) return;
+    // Prefer hass.callService; fall back to raw call_service WS for minimal hass stubs.
     if (typeof this._hass.callService === "function") {
       await this._hass.callService("kraut_control", "set_actuator_exclusion", serviceData, {
         entity_id: statusEid,
@@ -433,6 +441,7 @@ export class KrautControlActuatorsCard extends LitElement {
   ): Promise<void> {
     const statusEid = this._data?.status_entity_id || this._config.entity;
     if (!this._hass || !statusEid || this._resumingAll || this._busyIds.has(actuatorId)) return;
+    // Clone Set so Lit's reference equality check detects the state change.
     const nextBusy = new Set(this._busyIds);
     nextBusy.add(actuatorId);
     this._busyIds = nextBusy;
@@ -501,6 +510,7 @@ export class KrautControlActuatorsCard extends LitElement {
       await this._maybeRefresh(true);
     } catch (err) {
       this._actionError = extractHaErrorMessage(err);
+      // Still refresh on partial failure so already-resumed rows reflect backend state.
       if (resumed > 0) {
         await this._maybeRefresh(true);
       }
@@ -595,7 +605,6 @@ export class KrautControlActuatorsCard extends LitElement {
     const pauseMenuOpen = menuOpen && this._openMenuMode === "pause";
     const extendMenuOpen = menuOpen && this._openMenuMode === "extend";
 
-    // Icon class & role accent color
     const iconClasses = ["ac-icon"];
     if (isFault) iconClasses.push("is-fault");
     else if (isPausedOrHold) iconClasses.push("is-paused");
@@ -626,6 +635,7 @@ export class KrautControlActuatorsCard extends LitElement {
 
     const status = formatDeviceStatusDisplay(dev);
     const hasPower = typeof dev.power_w === "number";
+    // Group headers hoist shared reason/priority, but paused/faulted subrows still show theirs.
     const showReason = !opts?.hideSharedReason || isPausedOrHold || isFault;
     const showPrio = Boolean(dev.priority && (!opts?.hideSharedPrio || isFault));
 
@@ -640,6 +650,7 @@ export class KrautControlActuatorsCard extends LitElement {
         style="--ac-icon-color: ${roleAccentColor(dev.role)};"
         @keydown=${(e: KeyboardEvent) => {
           if (e.key === "Escape" && menuOpen) {
+            // Keep Escape from bubbling out to close an enclosing HA modal.
             e.stopPropagation();
             this._openMenuId = null;
           }

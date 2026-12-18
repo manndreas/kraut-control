@@ -45,7 +45,9 @@ export interface ScopeSection {
   items: GroupedDeviceItem[];
 }
 
-/** Format remaining duration until an ISO UTC timestamp cleanly (e.g. ``18 min``, ``1 h 42 min``, ``1 d 2 h``). */
+/**
+ * Format remaining duration until an ISO UTC timestamp (e.g. `18 min`, `1 h 42 min`, `1 d 2 h`).
+ */
 export function formatRemainingUntil(isoUntil: string | null, nowMs: number): string | null {
   if (!isoUntil) return null;
   const targetMs = Date.parse(isoUntil);
@@ -106,6 +108,7 @@ export function formatDeviceStatusDisplay(dev: ActuatorOverviewDevice): DeviceSt
       ? dev.is_converged
       : !hasTarget || dev.actual_label === dev.target_label;
 
+  // Guard against identical labels even when backend `is_converged` is false (rounding noise).
   if (hasTarget && !converged && dev.actual_label !== dev.target_label) {
     return {
       primary: dev.actual_label,
@@ -122,7 +125,9 @@ export function formatDeviceStatusDisplay(dev: ActuatorOverviewDevice): DeviceSt
   };
 }
 
-/** Group actuators by scope (heading only when multi-scope) and by role when >= 2 share a role. */
+/**
+ * Group actuators by scope (heading only when multi-scope) and by role when >= 2 share a role.
+ */
 export function groupActuatorDevices(devices: ActuatorOverviewDevice[]): ScopeSection[] {
   const scopeOrder: string[] = [];
   const byScope = new Map<string, { label: string; devs: ActuatorOverviewDevice[] }>();

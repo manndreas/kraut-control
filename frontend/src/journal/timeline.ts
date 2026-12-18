@@ -45,6 +45,7 @@ export function toLocalDateKey(iso: string | null | undefined): string {
 export function formatShortDate(dateKey: string, lang: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
   if (!m) return dateKey;
+  // Anchor at local noon (not UTC or local 00:00) to avoid TZ and DST midnight day shifts.
   const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0);
   try {
     return new Intl.DateTimeFormat(lang || "en", {
@@ -58,6 +59,7 @@ export function formatShortDate(dateKey: string, lang: string): string {
 
 /** Format month + year label for the calendar header (e.g. ``June 2026``). */
 export function formatCalendarMonthLabel(year: number, month0: number, lang: string): string {
+  // Anchor at local noon so midnight DST transitions cannot shift the formatted month.
   const d = new Date(year, month0, 1, 12, 0, 0);
   try {
     return new Intl.DateTimeFormat(lang || "en", {
@@ -101,6 +103,7 @@ export function datetimeLocalToIso(value: string | null | undefined): string | n
     const minute = Number(dtMatch[5]);
     const second = dtMatch[6] ? Number(dtMatch[6]) : 0;
     const d = new Date(year, month - 1, day, hour, minute, second, 0);
+    // Reject JS Date rollover (e.g. Feb 31) and nonexistent spring-forward DST local times.
     if (
       d.getFullYear() !== year ||
       d.getMonth() !== month - 1 ||
@@ -114,6 +117,7 @@ export function datetimeLocalToIso(value: string | null | undefined): string | n
     return d.toISOString();
   }
 
+  // Parse date-only inputs in local time (Date.parse treats YYYY-MM-DD as UTC midnight).
   const dateMatch = _LOCAL_DATE_RE.exec(raw);
   if (dateMatch) {
     const year = Number(dateMatch[1]);
@@ -126,6 +130,7 @@ export function datetimeLocalToIso(value: string | null | undefined): string | n
     return d.toISOString();
   }
 
+  // Only defer to Date.parse when an explicit offset/Z is present; reject ambiguous inputs.
   if (_EXPLICIT_TZ_RE.test(raw)) {
     const ms = Date.parse(raw);
     if (Number.isFinite(ms)) {
@@ -221,7 +226,7 @@ export function buildMacroTimeline(
       ? nowMs
       : Number.NaN;
 
-  // Fall back to earliest/latest timestamp across phases & timeline items if run metadata is sparse
+  // Collect all event timestamps to fill missing run bounds and cover backdated/late events.
   const allTimestamps: number[] = [];
   for (const ph of safePhases) {
     const s = Date.parse(ph.started_at);
@@ -252,6 +257,7 @@ export function buildMacroTimeline(
     const minEvent = Math.min(...allTimestamps);
     if (minEvent < startMs) startMs = minEvent;
   }
+  // Floor span at 1 day so brand-new or single-event runs avoid zero-width division.
   const spanMs = Math.max(DAY_MS, endMs - startMs);
   const totalDays = Math.max(1, run.total_days || Math.ceil(spanMs / DAY_MS));
 
@@ -298,7 +304,8 @@ export function buildMacroTimeline(
   });
 
   const totalWeight = rawWeights.reduce((acc, w) => acc + w.weight, 0) || 1;
-  // Enforce a small readable minimum segment width (6%) when <= 8 phases so short phases stay clickable
+  // Floor segment widths (6% for <= 8 phases, else 3%) so brief phases stay clickable,
+  // then re-normalize to 100%.
   const minWidth = rawWeights.length <= 8 ? 6 : 3;
   const rawPcts = rawWeights.map((w) => Math.max(minWidth, (w.weight / totalWeight) * 100));
   const pctSum = rawPcts.reduce((a, b) => a + b, 0) || 100;
@@ -375,6 +382,7 @@ export function buildMacroTimeline(
       accMap.set(dateKey, acc);
     } else {
       if (tsMs < acc.firstTsMs) acc.firstTsMs = tsMs;
+      // Prefer backend-provided run_day over a timestamp-derived estimate for the same day.
       if (hasExplicit && !acc.hasExplicitRunDay) {
         acc.runDay = runDayHint;
         acc.hasExplicitRunDay = true;
@@ -449,7 +457,7 @@ export function buildMacroTimeline(
     } else if (item.kind === "phase") {
       acc.hasPhaseChange = true;
     } else if (item.kind === "snapshot") {
-      // Only add climate if not already captured from `snapshots` array
+      // Reuse snap: key so snapshots present in both arrays are not double-counted.
       const snapKey = item.file_path ? `snap:${item.file_path}` : `tl:${item.id}`;
       recordClimate(acc, snapKey, item.canopy_temp_c, item.canopy_rh_pct, item.leaf_vpd_kpa);
     }
@@ -461,6 +469,7 @@ export function buildMacroTimeline(
   const sortedAcc = [...accMap.values()].sort((a, b) => a.dateKey.localeCompare(b.dateKey));
   for (const acc of sortedAcc) {
     const rawPct = ((acc.firstTsMs - startMs) / spanMs) * 100;
+    // Clamp to [2%, 98%] so translateX(-50%) marker dots do not clip at the bar edges.
     const positionPct = Math.max(2, Math.min(98, rawPct));
     const tStats = computeStats(acc.temps);
     const rStats = computeStats(acc.rhs);

@@ -52,6 +52,7 @@ export function readLiveTent(
   if (!ctx) return null;
   const e = ctx.entities || {};
   const snap = ctx.snapshot || {};
+  // Prefer live HA entity states; fall back to hydration-time ctx.snapshot when unavailable.
   const temp =
     readNumEntity(hass, e.temp) ??
     (Number.isFinite(snap.air_temp_c) ? Number(snap.air_temp_c) : null);
@@ -85,6 +86,7 @@ export function readLiveTent(
     : Number.isFinite(ctx.night_leaf_offset_c)
       ? Number(ctx.night_leaf_offset_c)
       : 0.0;
+  // Discard snapshot leaf_offset_c if lights switched since hydration; use configured day/night.
   const lightsTransitioned =
     typeof attrLightsOn === "boolean" &&
     typeof ctx.is_lights_on === "boolean" &&
@@ -93,6 +95,7 @@ export function readLiveTent(
     !lightsTransitioned && Number.isFinite(snap.leaf_offset_c)
       ? Number(snap.leaf_offset_c)
       : cfgLeafOffset;
+  // Derive dew-point spread client-side when no dedicated dp_spread entity is configured.
   const effectiveDpSpread =
     dpSpread !== null
       ? dpSpread
@@ -218,6 +221,7 @@ export function renderTargetsExtraLiveBar(
         title: "",
       });
     }
+    // Root-zone water >22 °C lowers dissolved O₂ (Pythium risk); <18 °C slows nutrient uptake.
     if (z.waterTemp !== null) {
       items.push({
         label: `${z.name} · H₂O`,

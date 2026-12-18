@@ -26,6 +26,7 @@ from ..const import (
 )
 
 _MAX_TRACKED_CONTEXT_IDS = 256
+# Cap hold duration at 1 year (365d) to prevent timedelta overflow from extreme config values.
 _MAX_HOLD_MINUTES = 525_600.0
 _CONTROL_ATTRIBUTES = (
     "brightness",
@@ -68,6 +69,8 @@ class StartupGraceTracker:
     def async_start(self) -> None:
         """Start tracking Home Assistant startup or entry-reload stabilization."""
         self.async_stop()
+        # On entry reload HA is already running; on cold boot wait for HA_STARTED so the grace
+        # window starts only after core/integration startup completes.
         if self._hass.is_running:
             self._started_monotonic = self._monotonic()
             return
@@ -192,6 +195,7 @@ class ManualOverrideTracker:
     ) -> Context:
         """Create and register a ``Context`` for an outgoing KrautControl service call."""
         ctx = Context()
+        # Pop manually before append so _issued_context_set stays in sync with the bounded deque.
         if len(self._issued_context_queue) == _MAX_TRACKED_CONTEXT_IDS:
             evicted = self._issued_context_queue.popleft()
             self._issued_context_set.discard(evicted)
@@ -363,6 +367,7 @@ class ManualOverrideTracker:
             return
 
         ctx = event.context
+        # Check parent_id too: child events from integrations/templates link our context as parent.
         if ctx.id in self._issued_context_set or (
             ctx.parent_id is not None and ctx.parent_id in self._issued_context_set
         ):
@@ -373,6 +378,7 @@ class ManualOverrideTracker:
         new_state: State | None = data.get("new_state")
         if old_state is None or new_state is None:
             return
+        # Ignore offline/recovery flaps (unknown/unavailable) so radio dropouts don't latch holds.
         if old_state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE) or new_state.state in (
             STATE_UNKNOWN,
             STATE_UNAVAILABLE,
@@ -382,6 +388,8 @@ class ManualOverrideTracker:
             return
 
         entity_id = data["entity_id"]
+        # Authentic UI user actions (user_id set) always latch holds immediately; only hardware
+        # or integration events without user_id are subject to startup/echo suppression.
         if ctx.user_id is None and self._should_ignore_non_user_event(
             entity_id, new_state, now_mono=self._monotonic()
         ):
@@ -393,6 +401,8 @@ class ManualOverrideTracker:
         for actuator_id in self._entity_to_actuators.get(entity_id, ()):
             if self.is_excluded(actuator_id, now_utc=now_utc):
                 continue
+            # Late hardware echoes outside the echo window still match our last commanded state;
+            # skip latching a hold when the actuator is already converged (unless user_id is set).
             if ctx.user_id is None:
                 check_fn = self._convergence_checks.get(actuator_id)
                 if check_fn is not None and check_fn():
@@ -411,6 +421,7 @@ def _sanitize_duration(value: float, *, maximum: float | None = None) -> float:
 
 
 def _attr_equal(old_val: Any, new_val: Any) -> bool:
+    # Treat NaN == NaN so repeated NaN attributes do not trigger spurious manual holds.
     if (
         isinstance(old_val, float)
         and isinstance(new_val, float)

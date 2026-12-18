@@ -286,6 +286,7 @@ def _build_run_lifecycle_section(
         )
     )
     if (phase_eid := _lookup_entity_id(entity_reg, entry.entry_id, "growth_phase")) is not None:
+        # Mutually exclusive finish actions keep at most one finish button beside Start New (6+6).
         lifecycle_cards.extend(
             [
                 {

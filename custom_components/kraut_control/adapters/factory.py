@@ -84,6 +84,7 @@ def create_entity_adapter(
     if domain == "switch":
         return SwitchActuatorAdapter(hass, entity_id=entity_id, **common)
     if domain == "number":
+        # min_dim_percent is the LED driver dropout floor, so apply it only to grow lights.
         dim_floor = min_dim_percent if role is ActuatorRole.GROW_LIGHT else 0.0
         return NumberActuatorAdapter(
             hass,
@@ -106,6 +107,7 @@ def create_entity_adapter(
     raise ValueError(msg)
 
 
+# AC Infinity entity IDs inherit the HA UI language at creation (EN/DE), so match both.
 _SPEED_SUFFIXES = (
     "_on_power_level",
     "_on_power",
@@ -162,6 +164,8 @@ def _collect_uis_mode_candidates(
             continue
         state = hass.states.get(sibling.entity_id)
         raw_opts = state.attributes.get("options") if state is not None else None
+        # Prefer live options inspection; fall back to platform/suffix heuristic during boot
+        # before the select entity has published its options attribute.
         if isinstance(raw_opts, (list, tuple)) and raw_opts:
             norm_opts = {str(opt).strip().lower() for opt in raw_opts}
             if "on" in norm_opts and "off" in norm_opts and norm_opts & UIS_CONFLICTING_MODES:
@@ -221,6 +225,8 @@ def discover_uis_mode_select(hass: HomeAssistant, speed_entity_id: str) -> str |
         if len(port_matched) == 1:
             return port_matched[0]
 
+    # Only fall back to the sole candidate on single-port devices to avoid cross-wiring
+    # ports on multi-port UIS controllers.
     if len(candidates) == 1 and number_siblings <= 1:
         return candidates[0].entity_id
     return None
@@ -294,6 +300,7 @@ def _create_tent_actuator_adapter(
 def _discover_shared_power_ids(
     owner_power_pairs: Iterable[tuple[str, str | None]],
 ) -> set[str]:
+    """Return power sensor entity IDs referenced by 2+ actuators (e.g. shared power strip)."""
     power_owners: dict[str, set[str]] = {}
     for owner_key, pid in owner_power_pairs:
         if pid is not None:
@@ -321,6 +328,7 @@ def _build_grow_light_adapter(
             entity_id=light_id,
             role=ActuatorRole.GROW_LIGHT,
             actuator_id=light_id,
+            # Let SwitchedDimmerAdapter own override registration so convergence checks the relay.
             override_tracker=None,
             min_dim_percent=min_dim,
         )
@@ -373,6 +381,7 @@ def build_tent_adapters(
     heater_id = _optional_str(data.get(CONF_HEATER))
     cooler_id = _optional_str(data.get(CONF_COOLER))
 
+    # Prefer the mains relay's power sensor over the dimmer's when a power switch is paired.
     light_power = _optional_str(options.get(CONF_POWER_SENSOR)) or (
         (
             discover_device_power_sensor(hass, light_power_switch)
@@ -432,6 +441,8 @@ def build_tent_adapters(
 
     if exhaust_id is not None:
         exhaust_mode = _optional_str(data.get(CONF_EXHAUST_MODE_SELECT))
+        # Drop exhaust power when it duplicates the light's sensor to avoid misattributing
+        # lamp wattage to exhaust diagnostics.
         exhaust_power = (
             None
             if (light_id is not None and raw_exhaust_power == light_power)
@@ -449,6 +460,7 @@ def build_tent_adapters(
 
     for fan_id in circ_ids:
         fan_power = circ_powers[fan_id]
+        # Disambiguate with a role prefix when multiple roles bind the same HA entity.
         act_id = (
             fan_id if fan_id not in adapters else f"{ActuatorRole.CIRCULATION_FAN.value}:{fan_id}"
         )
@@ -484,6 +496,8 @@ def build_tent_adapters(
     # Irrigation actuators execute crisp short pulses -> 0s rate-limit guard
     pulse_guard = WriteGuardConfig(min_command_interval_s=0.0)
     for irr_act_id, pump_power in irr_entries:
+        # Multiple zones can share one pump entity; keep an existing adapter unless a later
+        # zone provides a power sensor.
         if irr_act_id in adapters and pump_power is None:
             continue
         adapters[irr_act_id] = create_entity_adapter(

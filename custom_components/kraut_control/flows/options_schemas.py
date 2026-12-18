@@ -152,6 +152,7 @@ def build_options_tuning_schema(
             )
         ),
     }
+    # Photoperiod tents derive light hours from the active phase; hide the autoflower knob.
     if genetics_type != GeneticsType.PHOTOPERIOD.value:
         fields[
             vol.Required(
@@ -553,6 +554,7 @@ def build_options_auxiliary_sensors_schema(defaults: Mapping[str, Any]) -> vol.S
             mode=selector.NumberSelectorMode.BOX,
         )
     )
+    # Use suggested_value instead of default so clearing the box unsets nominal PPFD.
     nom_key = (
         vol.Optional(
             CONF_NOMINAL_PPFD_UMOL,
@@ -586,6 +588,7 @@ def build_options_camera_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     )
     raw_view = str(defaults.get(CONF_CAMERA_VIEW) or "")
     safe_view = raw_view if raw_view in CAMERA_VIEW_OPTIONS else DEFAULT_CAMERA_VIEW
+    # SelectSelector requires string option keys, while options store this count as int.
     raw_per_day = str(
         defaults.get(CONF_CAMERA_SNAPSHOTS_PER_DAY)
         if defaults.get(CONF_CAMERA_SNAPSHOTS_PER_DAY) is not None

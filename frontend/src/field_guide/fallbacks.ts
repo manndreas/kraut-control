@@ -6,6 +6,8 @@
 
 import type { PhaseReference, SubstrateReference } from "../types.ts";
 
+// Keep this array literal strict JSON (no inline comments): test_field_guide.py parses it.
+// Seedling target_rh_pct caps at 68% (unclipped 72%) to protect carbon filters above ~70% RH.
 export const FALLBACK_PHASES: readonly PhaseReference[] = [
   {
     phase: "seedling",
@@ -237,6 +239,7 @@ export const FALLBACK_SUBSTRATES: readonly SubstrateReference[] = [
 
 export type SymptomLiveGroup = "light_heat" | "nutrients_vpd" | "mold" | "roots" | "pests";
 
+// Keys match triage_zones[].symptoms[].id in locale JSONs (unmapped IDs fall back to light_heat).
 export const SYMPTOM_LIVE_GROUPS: Readonly<Record<string, SymptomLiveGroup>> = {
   light_stress: "light_heat",
   foxtailing: "light_heat",

@@ -3,8 +3,8 @@
  * Generate unified Light/Dark-safe botanical & scientific SVG diagrams under
  * docs/images/guide/ for all handbook chapters (Ch. 00–10).
  *
- * Overview posters (Ch. 05 & Ch. 07) pull directly from
- * frontend/src/field_guide/svgs.ts (Single Source of Truth).
+ * Pulls symptom art, psychrometrics, and phase/substrate targets directly from
+ * frontend/src/field_guide/ (Single Source of Truth).
  */
 
 import fs from "node:fs";
@@ -68,6 +68,8 @@ ${body}
 `;
 }
 
+// Strip outer <svg> and substitute exact HA CSS-var strings from `svgs.ts` with static colors;
+// standalone SVG <img> embeds cannot resolve Lovelace custom properties.
 function extractInner(svgMarkup) {
   const m = svgMarkup.match(/<svg[^>]*>([\s\S]*)<\/svg>/);
   if (!m) throw new Error("Failed to extract inner SVG");
@@ -330,12 +332,11 @@ function buildCh02PpfdDli() {
   const xOf = (ppfd) => px0 + (ppfd / maxPpfd) * pw;
   const yOf = (dli) => py0 - (dli / maxDli) * ph;
 
-  // DLI lines: DLI = PPFD * hours * 0.0036
+  // 0.0036 = 3600 s/h * 1e-6 mol/µmol converts PPFD * hours into DLI (mol/m²/d).
   const line18End = Math.min(maxDli, maxPpfd * 18 * 0.0036);
   const line18Ppfd = line18End / (18 * 0.0036);
   const line12End = maxPpfd * 12 * 0.0036;
 
-  // PPFD 3x3 grid heatmap (left panel)
   const gridVals = [
     [620, 780, 620],
     [790, 950, 790],
@@ -1067,7 +1068,6 @@ function buildCh10ControlTheory() {
     })
     .join("");
 
-  // Right Panel: Lights-Off Temperature Drop & Dew-Point Spread Diagram
   const gx = 468;
   const gy = 316;
   const gw = 330;

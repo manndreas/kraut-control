@@ -56,6 +56,7 @@ def _convert_annotation(node: ast.expr) -> str:
             return " | ".join(_convert_annotation(e) for e in elts)
         if base == "list":
             inner = _convert_annotation(sl)
+            # Use Array<T> for unions/compound types to avoid TS precedence bugs (e.g. T | U[]).
             return f"Array<{inner}>" if ("|" in inner or " " in inner) else f"{inner}[]"
         if base == "dict" and isinstance(sl, ast.Tuple) and len(sl.elts) == 2:
             k = _convert_annotation(sl.elts[0])
@@ -66,6 +67,7 @@ def _convert_annotation(node: ast.expr) -> str:
             inner = ", ".join(_convert_annotation(e) for e in elts)
             return f"readonly [{inner}]"
         if base == "NotRequired":
+            # Optionality (?) is emitted on the field name; unwrap to the inner value type here.
             return _convert_annotation(sl)
 
     raise ValueError(f"Unsupported schema annotation AST: {ast.dump(node)}")

@@ -123,9 +123,12 @@ class CounterUpdateInput:
     last_door_open: datetime | None
     ppfd_target_dim_pct: float | None
     thermal_shutoff_latched: bool
+    # Positional order: (dehum, hum, heat, cool), produced by climate_plan.
     unmet_flags: tuple[bool, bool, bool, bool] = (False, False, False, False)
 
 
+# (zone, role) -> (min_watts, settle_s, code_base, message_key). Growbox lights and
+# humidifier/dehumidifier are excluded here because dedicated guards handle them.
 _ACTUATOR_POWER_FAULT_POLICIES: Final[
     Mapping[tuple[ZoneKind, ActuatorRole], tuple[float, float, str, str]]
 ] = MappingProxyType(
@@ -212,6 +215,7 @@ def debounced_contact_open(
     """Return ``(is_sustained_open, wakeup_deadline_utc)`` for a door/window contact."""
     if zone is None or not zone.contact_open:
         return False, None
+    # Fail-safe: missing open timestamp treats an open contact as immediately sustained.
     if delay_seconds <= 0.0 or zone.contact_open_since_utc is None:
         return True, None
     deadline = zone.contact_open_since_utc + timedelta(seconds=delay_seconds)
@@ -344,6 +348,8 @@ def resolve_headline_status(
         a.manual_hold_until is not None and a.manual_hold_until > s.snapshot.now_utc
         for a in s.snapshot.actuators
     )
+    # First-match precedence: P0 emergencies -> P1 mold -> P2 faults/holds -> P3 active/passive
+    # climate actions -> pre-dark purge -> window pause -> P3 out-of-range -> optimal.
     rules: tuple[tuple[bool, ControllerStatus, str, PriorityTier], ...] = (
         (
             s.leak_detected,
@@ -506,6 +512,8 @@ def compute_stability_breakdown(
     rh_excess = max(0.0, grow_metrics.relative_humidity_pct - snapshot.targets.effective_max_rh_pct)
     mold_penalty = rh_excess * 5.0 + (35.0 if grow_metrics.condensation_risk else 0.0)
 
+    # Discount secondary/tertiary penalties because temp, VPD, and mold risk are psychrometrically
+    # coupled; summing them raw would double-penalize a single root cause.
     penalties = sorted((temp_penalty, vpd_penalty, mold_penalty), reverse=True)
     combined_penalty = penalties[0] + 0.35 * penalties[1] + 0.25 * penalties[2]
     instant_score = round(max(0.0, 100.0 - combined_penalty), 2)
@@ -529,6 +537,7 @@ def compute_stability_breakdown(
 
 
 def _integrate_tick_dli(snapshot: TickSnapshot, inp: CounterUpdateInput) -> float:
+    """Integrate DLI for one tick, splitting partial ticks across lights-on and lights-off."""
     base_dli = (
         0.0
         if (
@@ -559,6 +568,7 @@ def _integrate_tick_dli(snapshot: TickSnapshot, inp: CounterUpdateInput) -> floa
         and inp.elapsed_into_dark_s is not None
         and 0.0 < inp.elapsed_into_dark_s < inp.dt_seconds
     ):
+        # Credit the lit fraction of a tick that straddled the lights-off boundary.
         dli_dt_seconds = inp.dt_seconds - inp.elapsed_into_dark_s
         dli_is_lit = True
         dli_level_pct = (
@@ -582,6 +592,7 @@ def _integrate_tick_dli(snapshot: TickSnapshot, inp: CounterUpdateInput) -> floa
 
 
 def _compute_delta_kwh(actuators: tuple[ActuatorStateSnapshot, ...], dt_hours: float) -> float:
+    """Integrate tick energy (kWh), deduplicating actuators that share one power sensor."""
     seen_power_sensors: set[str] = set()
     total_watts = 0.0
     for act in actuators:
@@ -603,6 +614,7 @@ def _update_drying_equilibrium(
     active_moisture_intervention: bool,
     dt_hours: float,
 ) -> float:
+    """Track passive jar-RH hold hours during Drying; reset on active intervention or >+2% RH."""
     if phase is not GrowthPhase.DRYING:
         return 0.0
     if grow_metrics is None:
@@ -662,6 +674,7 @@ def update_counters(
     run_stab_sum = prev.run_stability_sum_hours
     run_stab_hours = prev.run_stability_hours
     unmet = prev.unmet_demand
+    # Exclude tending/standby ticks so open-door maintenance does not skew run averages or demand.
     if not inp.tending_active and dt_hours > 0.0 and breakdown.instant_score is not None:
         run_stab_sum = round(run_stab_sum + breakdown.instant_score * dt_hours, 4)
         run_stab_hours = round(run_stab_hours + dt_hours, 4)

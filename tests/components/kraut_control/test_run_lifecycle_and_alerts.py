@@ -94,7 +94,7 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
     tent1 = await create_tent(hass, "Bloom Tent")
     tent2 = await create_tent(hass, "Veg Tent")
 
-    # WebSocket handler returns Multi-Tent Overview + 2*(main + journal + devices) + Field Guide (= 8 views!)
+    # Overview + 2*(main + journal + devices) + Field Guide = 8 views
     ws_handlers = hass.data["websocket_api"]
     ws_handler, _ = ws_handlers[WS_TYPE_DASHBOARD_CONFIG]
     mock_conn = MagicMock()
@@ -104,7 +104,6 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
     assert ws_payload["views"][0]["path"] == "overview"
     assert ws_payload["views"][-1]["path"] == "field-guide"
 
-    # Export service in YAML and JSON modes
     yaml_resp = await hass.services.async_call(
         DOMAIN,
         SERVICE_EXPORT_DASHBOARD_CONFIG,
@@ -125,7 +124,7 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
     assert json_resp is not None
     assert json_resp["format"] == "json"
 
-    # Accumulate run energy, verify lifetime_energy & run_electricity_cost, then finish_run!
+    # 125 kWh at default 0.32/kWh -> ~40.0 run electricity cost
     coord1 = tent1.runtime_data.coordinator
     coord1.stored_state.counters = coord1.stored_state.counters.__class__(
         run_started_at=datetime.now(tz=UTC) - timedelta(days=60),
@@ -163,7 +162,7 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
     assert proj_t2.state == "unknown"
     assert proj_t2.attributes["warmup_complete"] is False
 
-    # Autoflower genetics branch on projected run cost sensor
+    # Autoflower genetics uses a shorter remaining-days estimate (26d vs 35d)
     hass.config_entries.async_update_entry(
         tent2, data={**tent2.data, CONF_GENETICS_TYPE: "autoflower"}
     )
@@ -181,7 +180,7 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
     assert proj_t2_auto.attributes["genetics"] == "autoflower"
     assert proj_t2_auto.attributes["assumed_remaining_days"] == 26
 
-    # Target by entity_id: set_phase_day -> 30, then finish_run -> drying
+    # Target set_phase_day by entity_id and finish_run(curing) by device_id
     await hass.services.async_call(
         DOMAIN,
         SERVICE_SET_PHASE_DAY,
@@ -206,13 +205,13 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
         },
         blocking=True,
     )
-    # Run energy reset to 0, previous run archived in cost sensor attributes, lifetime preserved!
+    # Previous run is archived in cost attributes while lifetime energy is preserved
     cost_after = hass.states.get("sensor.bloom_tent_grow_run_electricity_cost")
     assert cost_after is not None
     assert cost_after.attributes["last_run_energy_kwh"] >= 125.0
     assert float(hass.states.get("sensor.bloom_tent_lifetime_energy").state) >= 125.0  # type: ignore[union-attr]
 
-    # Start new run while current run has non-zero energy -> archives summary automatically!
+    # Start new run with non-zero energy to exercise auto-archive on reset
     coord1.stored_state.counters = coord1.stored_state.counters.__class__(
         run_started_at=datetime.now(tz=UTC) - timedelta(days=10),
         phase_started_at=datetime.now(tz=UTC) - timedelta(days=5),
@@ -229,7 +228,6 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
     )
     assert hass.states.get("select.bloom_tent_growth_phase").state == "early_veg"  # type: ignore[union-attr]
 
-    # Invalid target raises translated ServiceValidationError
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(
             DOMAIN,
@@ -253,7 +251,6 @@ async def test_drying_safe_run_lifecycle_and_standby_auto_resume(
     coord = tent.runtime_data.coordinator
     now = datetime.now(tz=UTC)
 
-    # Start a named cultivation run and transition phases to build a multi-segment phase timeline
     await hass.services.async_call(
         DOMAIN,
         SERVICE_START_NEW_RUN,
@@ -268,12 +265,10 @@ async def test_drying_safe_run_lifecycle_and_standby_auto_resume(
     assert coord.stored_state.current_run_name == "Amnesia Haze #1"
     assert int(hass.states.get("sensor.export_tent_phase_day").state) == 14  # type: ignore[union-attr]
 
-    # Transition to late_flower -> closes early_flower phase segment in phase_history
     await coord.async_select_phase_option("late_flower")
     assert len(coord.stored_state.current_run_phase_history) == 2
     assert coord.stored_state.current_run_phase_history[0].ended_at is not None
 
-    # Accumulate 145 kWh and finish into Drying with harvest notes + disk export
     coord.stored_state.counters = coord.stored_state.counters.__class__(
         run_started_at=now - timedelta(days=88),
         phase_started_at=now - timedelta(days=20),
@@ -309,7 +304,7 @@ async def test_drying_safe_run_lifecycle_and_standby_auto_resume(
     assert run_day_state.attributes["archived_runs_count"] >= 1
     assert run_day_state.attributes["last_run_export_path"] == archived.export_path
 
-    # Simulate 9 days of drying (6.5 kWh), then finish_run(curing) -> enriches drying without clobber!
+    # 8d elapsed = 9 inclusive drying days; finish_run(curing) enriches without overwriting
     coord.stored_state.counters = coord.stored_state.counters.__class__(
         run_started_at=now - timedelta(days=8),
         phase_started_at=now - timedelta(days=8),
@@ -517,7 +512,6 @@ async def test_export_run_data_recorder_lts_formats_and_edge_cases(
         assert "Amnesia Haze #1" in run_names
         assert "Advisor Test Run" in run_names
 
-    # Invalid run_id raises translated ServiceValidationError
     with pytest.raises(ServiceValidationError):
         await _call_export(
             {
@@ -526,9 +520,7 @@ async def test_export_run_data_recorder_lts_formats_and_edge_cases(
             }
         )
 
-    # Edge cases: subentry metrics (lung room + irrigation), current/latest/run_id selection,
-    # include_statistics=False, JSON/Markdown file saving, Recorder error fallback, curing notes,
-    # and resilient auto-export failure handling
+    # Add lung-room and irrigation subentries to test subentry metric discovery in exports
     hass.states.async_set("sensor.exp_room_t", "20.5")
     hass.states.async_set("sensor.exp_room_h", "49.0")
     hass.states.async_set("valve.exp_pot", "closed", {"supported_features": 0})
@@ -572,7 +564,7 @@ async def test_export_run_data_recorder_lts_formats_and_edge_cases(
     await hass.async_block_till_done()
     coord = tent.runtime_data.coordinator
 
-    # Export current active run by keyword and by explicit current_run_id, with include_statistics=False
+    # Active run export by "current" keyword and explicit current_run_id
     cur_resp = await _call_export(
         {
             ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
@@ -674,7 +666,7 @@ async def test_export_run_data_recorder_lts_formats_and_edge_cases(
     )
     assert "run-001" in str(legacy_exp["markdown"])
 
-    # Auto-export filesystem error is logged and does not break finish_run, and curing->curing appends notes
+    # Auto-export OSError must not abort finish_run; curing->curing appends notes
     with patch(
         "custom_components.kraut_control.run_lifecycle.async_save_export_file",
         side_effect=OSError("disk full"),
@@ -960,7 +952,6 @@ async def test_device_fault_and_condensation_blueprint_alerts(
         for c in notify_calls
     )
 
-    # Restore exhaust fan -> device_fault clears
     hass.states.async_set(
         "fan.bp_exhaust",
         "on",
@@ -1001,8 +992,7 @@ async def test_device_fault_branches_and_dark_period_light_leak_alert(
     entry.runtime_data.startup_grace._started_monotonic = -1000.0
     await coord.async_refresh()
 
-    # C) Cover remaining device_fault branches: sensor_degraded, lung room sensor/actuator,
-    # auxiliary sensor_unavailable, empty_tank, grow_light_no_power, grow_light_stuck_on
+    # C) Multi-entity outage: sensor_degraded, lung-room, and auxiliary sensor faults
     hass.states.async_set("sensor.bp_t", STATE_UNAVAILABLE)
     hass.states.async_set("sensor.bp_rt", STATE_UNAVAILABLE)
     hass.states.async_set("switch.bp_room_dehum", STATE_UNAVAILABLE)
@@ -1017,7 +1007,7 @@ async def test_device_fault_branches_and_dark_period_light_leak_alert(
         "sensor_unavailable",
     }
 
-    # Restore sensors and test empty_tank + grow_light_no_power
+    # Wire 0W power sensors and advance 2m past debounce for empty_tank + grow_light_no_power
     hass.states.async_set("sensor.bp_t", "24.0")
     hass.states.async_set("sensor.bp_rt", "21.0")
     hass.states.async_set("switch.bp_room_dehum", "off")
@@ -1047,7 +1037,7 @@ async def test_device_fault_branches_and_dark_period_light_leak_alert(
     await coord.async_select_phase_option("early_flower")
     hass.states.async_set("sensor.bp_power", "0.0")
     hass.states.async_set("light.bp_led", "off")
-    # Move lights_on_time to 18:00 so 12:00 local is inside the 12/12 flowering dark period
+    # Move lights_on_time to 18:00 so 09:02 local falls inside the 12/12 flowering dark period
     hass.config_entries.async_update_entry(
         entry,
         data={**entry.data, CONF_LIGHTS_ON_TIME: "18:00:00"},
@@ -1159,8 +1149,8 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
     coord = tent.runtime_data.coordinator
     now = datetime.now(tz=UTC)
 
-    # 1) Archive Run #1 normally, then grow Run #2, switch to 'drying' via dropdown (NOT finish_run),
-    # and call start_new_run -> Run #2 MUST be archived (Run #1 untouched)!
+    # 1) Switching to drying via dropdown (not finish_run) must still archive Run Two
+    # without clobbering Run One
     coord.stored_state.current_run_name = "Run One"
     await coord.async_finish_run(
         next_phase=coord.stored_state.active_phase.__class__("drying"),
@@ -1175,10 +1165,9 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
         energy_kwh_current_run=190.0,
         last_tick_utc=now - timedelta(seconds=30),
     )
-    # Grower switches Growth Phase dropdown to drying instead of calling finish_run
     await coord.async_select_phase_option("drying")
     assert len(coord.stored_state.run_history) == 1
-    # 8 days later, grower clicks Finish Run (curing) -> archives Run Two without clobbering Run One!
+    # Finishing into curing archives Run Two without clobbering Run One
     await coord.async_finish_run(
         next_phase=coord.stored_state.active_phase.__class__("curing"),
     )
@@ -1191,7 +1180,7 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
     assert coord.stored_state.run_history[1].run_name == "Run Two"
     assert coord.stored_state.run_history[1].drying_days is not None
 
-    # Also test dropdown -> drying -> start_new_run directly on Run Three
+    # Direct dropdown -> drying -> start_new_run also archives Run Three
     coord.stored_state.counters = coord.stored_state.counters.__class__(
         run_started_at=now - timedelta(days=20),
         phase_started_at=now - timedelta(days=10),
@@ -1204,7 +1193,7 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
     )
     assert len(coord.stored_state.run_history) == 3
 
-    # Expire startup grace -> occluded PPFD sensor (2.0 µmol while LED is on) surfaces in device_fault!
+    # Expire startup grace: 2.0 µmol PPFD while LED is on triggers ppfd_sensor_occluded
     tent.runtime_data.startup_grace._started_monotonic = -1000.0
     await coord.async_update_option_value(OPT_VPD_OFFSET_KPA, 0.1)
     assert "ppfd_sensor_occluded" in coord.data.device_fault_reasons
@@ -1248,7 +1237,7 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
     await hass.async_block_till_done()
     assert tent.runtime_data.override_tracker.is_on_hold("fan.exh_dsync") is True
 
-    # 5) German dashboard localization + status_tile_color coverage + Advisor state_content
+    # 5) German dashboard localization, advisor resume_entity, and status_tile_color
     orig_lang = hass.config.language
     try:
         hass.config.language = "de"
@@ -1445,7 +1434,7 @@ async def test_r7_ai_blueprint_execution_and_service_validation_hardening(
         )
     assert bad_ai_err.value.translation_key == "invalid_ai_task_entity"
 
-    # R7-07 (c): media-source://camera/ during non-flowering dark period uses non-flowering error key
+    # R7-07 (c): media-source://camera/ in non-flowering dark uses non-flowering error key
     hass.config_entries.async_update_entry(
         tent,
         options={**tent.options, CONF_AI_TASK_ENTITY: "ai_task.grow_ollama"},
@@ -1683,7 +1672,7 @@ async def test_r8_post_harvest_merge_yield_efficiency_and_export_hardening(
         )
     assert tl_payload["runs"][0]["timelapse_path"] is None
 
-    # R8-09: _write_unique_text_file rejects path traversal and _async_query_period_statistics ignores NaN/Inf/bool
+    # R8-09: Reject path traversal on export write and NaN/Inf/bool in Recorder stats
     with pytest.raises(ValueError, match="outside export directory"):
         _write_unique_text_file(tmp_path / "exports", "../escape", "json", "{}")
 

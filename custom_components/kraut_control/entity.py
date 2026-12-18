@@ -38,6 +38,7 @@ def subentry_device_info(
 ) -> DeviceInfo:
     """Return a child ``DeviceInfo`` linked to the parent growbox device via ``via_device_id``."""
     entry = coordinator.entry
+    # Register the parent device eagerly so via_device_id resolves even if subentries load first.
     parent = dr.async_get(coordinator.hass).async_get_or_create(
         config_entry_id=entry.entry_id,
         identifiers={growbox_device_identifier(entry.entry_id)},

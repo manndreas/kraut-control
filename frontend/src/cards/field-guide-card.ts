@@ -57,6 +57,7 @@ const DEFAULT_DOCS_BASE = "https://github.com/manndreas/kraut-control/blob/main/
 const DEFAULT_HARDWARE_RECIPES_URL =
   "https://github.com/manndreas/kraut-control/blob/main/docs/HARDWARE_RECIPES.md";
 const DEFAULT_LOCALE_BASE = "/kraut_control_static/field_guide_locale";
+// Forward the bundle's cache-busting query string (?v=...) to static locale JSON fetches.
 const _VERSION_QUERY =
   typeof import.meta !== "undefined" && import.meta.url ? new URL(import.meta.url).search : "";
 
@@ -330,6 +331,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     try {
       const storage = typeof window !== "undefined" ? window.sessionStorage : null;
       if (!storage?.setItem) return;
+      // Exclude ephemeral base64 photo drafts so sessionStorage stays well below quota.
       const aiSafe: Record<
         string,
         {
@@ -415,6 +417,7 @@ export class KrautControlFieldGuideCard extends LitElement {
       current.add(sectionKey);
     }
     const next = available.filter((sec) => current.has(sec));
+    // Null means "use backend defaults (all sections)" so newly added sections stay enabled.
     ai.selectedSections = next.length === available.length ? null : next;
     this._persistSessionState();
     this._aiRev += 1;
@@ -431,6 +434,7 @@ export class KrautControlFieldGuideCard extends LitElement {
       if (this._disconnected || ai.busy || ai.photos.length >= AI_MAX_PHOTOS) break;
       try {
         const prepared = await resizeImageFileToJpegBase64(file);
+        // Re-check after async resize in case disconnect, AI run, or concurrent drops occurred.
         if (this._disconnected || ai.busy || ai.photos.length >= AI_MAX_PHOTOS) break;
         ai.photos.push({
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -503,6 +507,7 @@ export class KrautControlFieldGuideCard extends LitElement {
       this._failedLocaleKeys.delete(key);
       return;
     }
+    // Block repeated auto-fetches from willUpdate/render after a failure until manual retry.
     if (!forceRetry && this._failedLocaleKeys.has(key)) {
       return;
     }
@@ -565,6 +570,8 @@ export class KrautControlFieldGuideCard extends LitElement {
     if (!this._langManual && config.language) {
       this._lang = this._normalizeLang(config.language);
     }
+    // Honor explicit YAML initial_tab, but let a restored session tab beat the "diagnostics"
+    // stub default from getStubConfig() while ignoring backend-hydrated initial_tab values.
     if (
       config.initial_tab &&
       _VALID_TABS.includes(config.initial_tab) &&
@@ -600,6 +607,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     if (!this._hass || typeof this._hass.callWS !== "function" || this._hydrated) {
       return;
     }
+    // Sequence token invalidates stale WS responses across setConfig() or disconnect cycles.
     const seq = ++this._hydrateSeq;
     this._hydrating = true;
     try {
@@ -619,6 +627,7 @@ export class KrautControlFieldGuideCard extends LitElement {
       this._hydrated = true;
       this._hydrateFailed = false;
       if (hydrated && typeof hydrated === "object") {
+        // Explicit YAML fields override hydrated backend defaults; omitted fields fall back.
         const merged: FieldGuideConfig = {
           ...hydrated,
           ...this._rawConfig,
@@ -677,6 +686,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     }
   }
 
+  // Flat signature of only card-relevant entities so set hass skips unrelated HA state ticks.
   private _computeLiveSignature(hass: HomeAssistant | null): string {
     if (!hass?.states) return "";
     const parts: string[] = [];
@@ -721,6 +731,7 @@ export class KrautControlFieldGuideCard extends LitElement {
       this._lastLiveSig = "";
       return;
     }
+    // Skip retries on every hass tick after a failed WS hydration; reconnect/setConfig resets it.
     if (!this._hydrated && !this._hydrateFailed && !this._hydrating && !this._disconnected) {
       void this._hydrateFromBackend();
     }
@@ -781,6 +792,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     const loc = this._localeData();
     const docsLang = loc?.docs_lang || this._lang;
     const rawBase = String(this._config.docs_base_url || DEFAULT_DOCS_BASE).replace(/\/+$/, "");
+    // Restrict custom docs_base_url to http(s) to block javascript:/data: injection from YAML.
     const base = /^https?:\/\//i.test(rawBase) ? rawBase : DEFAULT_DOCS_BASE;
     return `${base}/${docsLang}/${file}`;
   }
@@ -1013,6 +1025,7 @@ export class KrautControlFieldGuideCard extends LitElement {
         availableSections: this._availableAiSections(ctx),
         photos: photosToUpload,
       });
+      // Remove only the photos submitted in this run; retain drafts on error for easy retry.
       ai.photos = ai.photos.filter((p) => !uploadedPhotoIds.has(p.id));
     } catch (err) {
       ai.error = extractHaErrorMessage(err);

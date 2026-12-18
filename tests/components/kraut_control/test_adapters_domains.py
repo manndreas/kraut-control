@@ -1,4 +1,4 @@
-"""Tests for StartupGraceTracker, ManualOverrideTracker, adapter factory, and standard entity-domain adapters."""
+"""Tests for grace/override trackers, adapter factory, and standard entity-domain adapters."""
 
 from __future__ import annotations
 
@@ -84,7 +84,7 @@ async def test_startup_grace_tracker_boot_and_running_states(hass: HomeAssistant
     assert grace_running.in_grace_period(now_monotonic=110.0) is True
     assert grace_running.in_grace_period(now_monotonic=140.0) is False
 
-    # Stopping an unstarted listener unsubscribes cleanly
+    # Stopping before EVENT_HOMEASSISTANT_STARTED fires unsubscribes cleanly
     hass.set_state(CoreState.not_running)
     grace2 = StartupGraceTracker(hass, grace_seconds=30.0, monotonic_fn=lambda: clock[0])
     grace2.async_start()
@@ -96,7 +96,7 @@ async def test_startup_grace_tracker_boot_and_running_states(hass: HomeAssistant
 async def test_manual_override_tracker_context_noise_and_echo_filtering(
     hass: HomeAssistant,
 ) -> None:
-    """External user edits trigger Manual Hold while KrautControl calls, echoes, and W noise do not."""
+    """External edits trigger Manual Hold; own calls, echoes, and power noise do not."""
     clock = [50.0]
     tracker = ManualOverrideTracker(
         hass,
@@ -210,7 +210,6 @@ async def test_write_coalescing_rate_limiting_and_safety_override(hass: HomeAssi
     assert res_same.coalesced is True
     assert len(calls) == 0
 
-    # New target 70% dispatches
     res_70 = await adapter.async_apply(
         ActuatorCommand("fan.tent", ActuatorRole.EXHAUST_FAN, True, level_pct=70.0),
         now_utc=now,
@@ -434,7 +433,7 @@ async def test_all_nine_standard_entity_domain_adapters(hass: HomeAssistant) -> 
     )
     assert calls[-1].service == "turn_off"
 
-    # 7) Climate (cooler, dehumidifier dry mode, heater, off)
+    # 7) Climate (cooler and off)
     hass.states.async_set("climate.ac", HVACMode.OFF)
     clim = ClimateActuatorAdapter(
         hass,
@@ -684,7 +683,6 @@ async def test_adapter_unavailable_fallbacks_presets_and_edge_branches(
     )
     hass.states.async_set("select.mode", "turbo_custom")
     assert sel.read_snapshot(now_utc=now).level_pct == 100.0
-    # Already converged on preset "turbo_custom"
     conv = await sel.async_apply(
         ActuatorCommand(
             "select.mode",
@@ -825,7 +823,7 @@ async def test_adapter_unavailable_fallbacks_presets_and_edge_branches(
     )
     assert calls[-1].data["option"] == "low"
 
-    # Single fan with PRESET_MODE + off/preset/on restore
+    # Single fan with PRESET_MODE restore and standby baseline
     hass.states.async_set(
         "fan.rv_preset",
         "on",

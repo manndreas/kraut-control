@@ -91,6 +91,7 @@ def _select_runs_for_export(
             return [_archived_run_to_dict(archived_runs[-1], currency=currency)]
         return [current_run_dict]
     if selection == RUN_SELECTION_ALL:
+        # Post-harvest, current_run_id may already be archived; merge media instead of duping.
         cur_id_lower = state.current_run_id.lower()
         archived_dicts = [_archived_run_to_dict(run, currency=currency) for run in archived_runs]
         matching_idx = next(
@@ -248,6 +249,7 @@ async def async_build_growbox_export(
         },
         "run_selection": selection,
         "statistics_available": statistics_available,
+        # Standardize export reports on English for portable, deterministic output.
         "setup_advisor": advisor_report.to_dict(lang="en"),
         "runs": selected_runs,
     }
@@ -551,6 +553,7 @@ def _write_unique_text_file(export_dir: Path, base_name: str, ext: str, content:
     suffix = 1
     while True:
         filename = f"{base_name}.{ext}" if suffix == 1 else f"{base_name}_{suffix}.{ext}"
+        # Guard against path traversal and use exclusive create ("x") to avoid races.
         candidate = (base_dir / filename).resolve()
         if not candidate.is_relative_to(base_dir):
             msg = f"Refusing export write outside export directory: {filename}"
@@ -564,6 +567,7 @@ def _write_unique_text_file(export_dir: Path, base_name: str, ext: str, content:
 
 
 def _archived_runs_for_state(state: StoredGrowboxState) -> list[LastRunSummary]:
+    # Fall back to last_run_summary for legacy stores predating multi-run run_history.
     if state.run_history:
         return list(state.run_history)
     if state.last_run_summary is not None:
@@ -801,6 +805,7 @@ async def _async_query_period_statistics(
         for row in rows:
             entry_row: dict[str, Any] = {}
             raw_start = row.get("start")
+            # LTS "start" is a float epoch on newer HA versions and datetime on older ones.
             if (
                 isinstance(raw_start, (int, float))
                 and not isinstance(raw_start, bool)

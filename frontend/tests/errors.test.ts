@@ -4,7 +4,6 @@ import { test } from "vitest";
 import { extractHaErrorMessage } from "../src/errors.ts";
 
 test("extractHaErrorMessage unwraps Home Assistant WS objects, Errors, and fallbacks", () => {
-  // Standard Error instances
   assert.equal(extractHaErrorMessage(new Error("boom")), "boom");
   assert.equal(extractHaErrorMessage(new TypeError("")), "TypeError");
   const namelessErr = new Error("   ");
@@ -38,12 +37,10 @@ test("extractHaErrorMessage unwraps Home Assistant WS objects, Errors, and fallb
   assert.equal(extractHaErrorMessage({ code: "   " }), '{"code":"   "}');
   assert.equal(extractHaErrorMessage({ detail: 42 }), '{"detail":42}');
 
-  // Circular object falls back cleanly
   const circular: Record<string, unknown> = {};
   circular.self = circular;
   assert.equal(extractHaErrorMessage(circular, "Fallback"), "Fallback");
 
-  // Primitives and empty values
   assert.equal(extractHaErrorMessage("  plain error  "), "plain error");
   assert.equal(extractHaErrorMessage("   "), "Unknown error");
   assert.equal(extractHaErrorMessage(null), "Unknown error");

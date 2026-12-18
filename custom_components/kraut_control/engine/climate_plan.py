@@ -37,6 +37,7 @@ from .psychrometrics import (
 )
 from .tick_status import HeadlineSignals, TickContext, by_role, resolve_headline_status
 
+# Exhaust PI gains: % fan per °C or kPa error; integral cap yields at most +40% steady-state boost.
 _KP_TEMP: Final = 16.0
 _KP_VPD_LOW: Final = 90.0
 _KI_EXHAUST: Final = 2.0
@@ -131,6 +132,8 @@ def append_light_power_and_dark_guards(
             <= (now - primary_light.last_changed_at).total_seconds()
             < DEFAULT_LIGHT_POWER_SETTLE_SECONDS
         )
+        # Omit wattage during holds, transitions, settle delay, or inspection dim so smart-plug
+        # lag or low dim wattage does not trigger false burnt-lamp or stuck-relay faults.
         if (
             not light_held
             and not just_transitioned
@@ -167,6 +170,7 @@ def _guarded_binary_command(
     final_on = desired_on
     final_reason = reason_key
 
+    # P0/P1 safety commands bypass cycle guards; only P2+ commands honor min-on/min-off timers.
     if (
         not priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
         and actuator.last_changed_at is not None
@@ -204,6 +208,7 @@ def _guarded_appliance_command(
     empty_tank_reason: str | None = None,
 ) -> ActuatorCommand:
     """Emit empty-tank shutoff or cycle-guarded binary command for a climate appliance."""
+    # Bypass min-on cycle guard on empty-tank faults to stop dry-running elements immediately.
     if empty_tank_reason is not None and act.actuator_id in empty_tank_ids:
         return ActuatorCommand(
             actuator_id=act.actuator_id,
@@ -306,6 +311,7 @@ def _build_tending_plan(
             window_open=ctx.debounced_lung_window_open,
         ),
         active_moisture_intervention=False,
+        # Positional order (dehum, hum, heat, cool) is unpacked in tick_status.update_counters.
         unmet_flags=(False, False, False, False),
     )
 
@@ -351,6 +357,8 @@ def _evaluate_climate_needs(ctx: TickContext, *, has_exhaust: bool) -> _ClimateN
                 )
             )
 
+    # Engage P1 thermal override even during lights-off or without grow lights, so quiet-hours
+    # fan caps are lifted whenever tent temperature exceeds the thermal dimming threshold.
     high_temp_override = ctx.light_decision.thermal_dimming_active or (
         t_tent is not None
         and not ctx.light_decision.thermal_shutoff_active
@@ -385,6 +393,7 @@ def _evaluate_climate_needs(ctx: TickContext, *, has_exhaust: bool) -> _ClimateN
         )
     )
 
+    # Without lung-room sensors (feasibility is None), assume exhaust can help rather than stall.
     can_vent_cool = (
         False
         if not has_exhaust
@@ -459,6 +468,8 @@ def _compute_exhaust_plan(
         if ctx.dt_seconds > 0.0
         else 1.0
     )
+    # Freeze integral when ventilation lacks authority or exhaust is held (anti-windup);
+    # decay exponentially plus linear tail drain once cooling/drying demand clears.
     if proportional > 0.0 and can_integrate and not exhaust_held:
         raw_err = max(
             needs.temp_err if needs.can_vent_cool else 0.0,
@@ -535,6 +546,7 @@ def _select_exhaust_setpoint(
             PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
             "pre_dark_purge",
         )
+    # Retain heat/moisture at odor baseline before P3 venting so exhaust does not fight heating.
     if (needs.need_heating and not needs.mold_risk) or (
         needs.need_humidifying and not needs.need_cooling and not needs.need_drying
     ):
@@ -572,6 +584,8 @@ def _compute_circulation_commands(
         else max(effective_min_circ, raw_max_circ)
     )
 
+    # Drying caps airflow to avoid case-hardening buds; mold_risk still enforces minimum
+    # anti-stagnation breeze to prevent botrytis pockets.
     if targets.phase is GrowthPhase.DRYING or not targets.allow_circulation_humidity_boost:
         drying_cap = min(raw_max_circ, cfg.drying_circulation_pct)
         if in_quiet and not mold_risk:
@@ -584,6 +598,7 @@ def _compute_circulation_commands(
     elif mold_risk:
         circ_pct = round(max(effective_min_circ, raw_max_circ), 1)
         circ_reason = "humidity_spike_canopy_boost"
+    # +3% RH hysteresis prevents hunting between baseline and canopy boost on sensor noise.
     elif rh_tent is not None and rh_tent > targets.target_rh_pct.high + 3.0:
         circ_pct = round(comfort_max_circ, 1)
         circ_reason = "humidity_spike_canopy_boost"
@@ -617,6 +632,7 @@ def _opposing_blocks_start(
     """Return True if an opposing actuator remains ON (via cycle guard or P3 hold/exclusion)."""
     if any(c.turn_on for c in cmds):
         return True
+    # P3 avoids fighting manually held/excluded opposing appliances; P0/P1 safety still engages.
     if requester_prio.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
         return False
     return any(
@@ -753,6 +769,7 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         max(min_exhaust, min(max_exhaust, cfg.quiet_max_fan_pct)) if in_quiet else max_exhaust
     )
 
+    # P0 emergencies override tending pauses so leak lockouts and thermal purges stay active.
     if (
         ctx.tending_active
         and not ctx.light_decision.thermal_shutoff_active
@@ -781,10 +798,13 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         )
     )
 
+    # Stage passive exhaust first; engage cooler (>=85% cap) or dehum (>=75% cap) only when
+    # venting is unavailable or near saturation (mold_risk bypasses dehum staging).
     want_cooler = needs.need_cooling and (
         not needs.can_vent_cool or desired_exhaust >= effective_fan_cap * 0.85
     )
     want_heater = needs.need_heating and not want_cooler
+    # Block non-emergency dehumidification if compressor waste heat would breach ceiling + 0.8 °C.
     dehum_heat_blocked = (
         needs.t_tent is not None
         and not needs.mold_risk
@@ -798,6 +818,7 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         and not dehum_heat_blocked
         and not ctx.light_decision.thermal_shutoff_active
     )
+    # Suspend misting and CO2 dosing (>15% above baseline exhaust) so airflow does not waste them.
     want_hum = needs.need_humidifying and not want_dehum and desired_exhaust <= (min_exhaust + 15.0)
     want_co2 = (
         ctx.light_decision.turn_on
@@ -807,6 +828,8 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         and desired_exhaust <= (min_exhaust + 15.0)
     )
 
+    # Elevate OFF commands to P0/P1 during safety events so _guarded_binary_command bypasses
+    # min-on cycle guards and kills opposing heat/moisture sources immediately.
     hum_prio = (
         PriorityTier.P1_CROP_AND_MOLD_GUARD
         if (needs.mold_risk and not want_hum)
@@ -911,6 +934,7 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
     actual_heater_on = any(c.turn_on for c in heater_cmds)
     actual_dehum_on = any(c.turn_on for c in dehum_cmds)
     actual_hum_on = any(c.turn_on for c in hum_cmds)
+    # Do not report passive cooling/drying when exhaust is held at baseline to retain heat/RH.
     exhaust_retaining = exhaust_reason == "retain_heat_or_moisture"
 
     status, reason, prio = resolve_headline_status(
@@ -944,6 +968,7 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         pi_integral=round(pi_integral, 4),
         lung_demand=lung_demand,
         active_moisture_intervention=actual_hum_on or actual_dehum_on,
+        # Positional order (dehum, hum, heat, cool) is unpacked in tick_status.update_counters.
         unmet_flags=(
             (needs.drying_saturated or needs.mold_risk) and not actual_dehum_on,
             needs.need_humidifying and not actual_hum_on,

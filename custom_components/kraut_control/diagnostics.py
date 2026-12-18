@@ -26,7 +26,7 @@ TO_REDACT: set[str] = {
 
 
 def _json_safe(value: Any) -> Any:
-    """Recursively convert dataclasses, enums, sets, tuples, and datetimes for JSON export."""
+    """Recursively convert enums, times, sets, and non-finite floats for JSON export."""
     if isinstance(value, Enum):
         return value.value
     if isinstance(value, (datetime, time)):
@@ -48,6 +48,7 @@ async def async_get_config_entry_diagnostics(
 ) -> dict[str, Any]:
     """Return a redacted diagnostics bundle for a KrautControl growbox."""
     del hass
+    # Guard against unloaded or failed entries where runtime_data is unset.
     runtime_data: KrautControlRuntimeData | None = getattr(entry, "runtime_data", None)
 
     subentries = [

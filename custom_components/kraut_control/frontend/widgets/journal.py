@@ -146,6 +146,7 @@ def _serialize_timeline_items(
         )
 
     for idx, snap in enumerate(snapshots):
+        # Omit snapshots already embedded in a journal card to avoid timeline duplicates.
         if snap.file_path in linked_snapshot_paths:
             continue
         items.append(
@@ -177,6 +178,7 @@ def resolve_active_timelapse_rel_path(
     entity_id: str | None = None,
 ) -> str | None:
     """Return the relative export path of the active run's ``timelapse.gif``, if resolved."""
+    # Kept separate from build_journal_response so async WS handlers can stat off-loop.
     entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
     if entry is None:
         return None
@@ -348,6 +350,7 @@ def build_journal_response(
     )
 
     archived_list: list[LastRunSummary] = list(state.run_history)
+    # Legacy fallback for persisted states created before multi-run run_history existed.
     if not archived_list and state.last_run_summary is not None:
         archived_list = [state.last_run_summary]
 
@@ -377,6 +380,7 @@ def build_journal_response(
     else:
         selected_summary = active_summary
         selected_phases = state.current_run_phase_history
+        # Synthesize an initial milestone for runs predating phase_history tracking.
         if not selected_phases and state.counters.phase_started_at is not None:
             selected_phases = [
                 PhaseRecord(

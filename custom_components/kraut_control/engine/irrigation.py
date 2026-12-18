@@ -215,6 +215,8 @@ def _evaluate_safety_lockouts(
     )
 
     # Layer 3: Max-Pulse Runtime Watchdog (P0 — catches stuck relays / missed ticks)
+    # When watchdog <= pulse_seconds, add 5s grace so normal tick completion finishes cleanly
+    # instead of tripping P0 lockout on the completion tick (0s watchdog stays immediate).
     effective_watchdog_s = (
         safe_watchdog_s
         if safe_watchdog_s > safe_pulse_s
@@ -248,6 +250,8 @@ def _evaluate_safety_lockouts(
         and elapsed_pulse_s >= 0.0
         and elapsed_pulse_s >= target_pulse_dur
     )
+    # 5s completion tolerance absorbs tick jitter for a pulse already bounded to remaining budget;
+    # 0.5s absorbs float rounding outside completion without allowing overruns.
     cap_tolerance = 5.0 if pulse_completing_now else 0.5
     if (
         state.locked_status is IrrigationZoneStatus.LOCKED_DAILY_CAP
@@ -337,6 +341,7 @@ def _evaluate_safety_lockouts(
         )
 
     # Layer 2: Dry-Run & Empty-Reservoir Lockout (P2 — float switch or low pump W)
+    # 5s startup grace lets smart-plug power sensors report load before checking dry-run watts.
     low_pump_wattage_dry_run = (
         elapsed_pulse_s is not None
         and elapsed_pulse_s >= 5.0
@@ -504,7 +509,7 @@ def _evaluate_active_pulse(
             next_transition_utc=end_at,
         )
 
-    # Pulse completed! Enter soak if Moisture Autopilot, otherwise return to IDLE
+    # Manual and interval pulses finish to IDLE; Moisture Autopilot enters soak.
     if state.pulse_is_manual or config.mode is IrrigationMode.INTERVAL:
         done_state = IrrigationZonePersistentState(
             daily_runtime_seconds=daily_s,
@@ -573,6 +578,7 @@ def _evaluate_soak_window(
         return None, active_baseline, active_pulses
 
     if now_utc < state.soak_until:
+        # Clamp soak_until against backward NTP jumps or shortened substrate soak profiles.
         max_soak_s = max(0.0, soak_minutes) * 60.0
         effective_soak_until = (
             now_utc + timedelta(seconds=max_soak_s)
@@ -689,7 +695,7 @@ def evaluate_irrigation_zone(
 
     nutrient_drift = _check_reservoir_telemetry(config, clean_telemetry, events)
 
-    # Accumulate actual pump runtime into reboot-persisted daily budget
+    # Accumulate runtime into daily budget even for external/stuck-relay valve activations.
     was_running = state.pulse_started_at is not None or clean_telemetry.actuator_is_on
     daily_s = round(
         _non_negative_finite(state.daily_runtime_seconds)
@@ -821,7 +827,7 @@ def evaluate_irrigation_zone(
     if soak_res is not None:
         return soak_res
 
-    # Crop-Steering Daytime Guard (P1 post-lights-on & pre-lights-off cutoff)
+    # Crop-steering daytime window: enforce post-lights-on ramp & pre-lights-off dryback cutoff.
     in_steering_window = (
         photoperiod.is_lights_on
         and photoperiod.minutes_into_period >= sub_profile.post_lights_on_delay_minutes
@@ -964,6 +970,8 @@ def evaluate_irrigation_zone(
             next_transition_utc=end_at,
         )
 
+    # Keep delta-VWC baseline & pulse count if moisture sensor drops out so intermittent
+    # sensor loss cannot silently reset Layer 5 unresponsive-pulse detection.
     preserved_baseline = active_baseline if clean_telemetry.soil_moisture_vwc_pct is None else None
     preserved_pulses = active_pulses if clean_telemetry.soil_moisture_vwc_pct is None else 0
     return IrrigationZoneResult(
@@ -993,6 +1001,7 @@ def _check_reservoir_telemetry(
     telemetry: IrrigationZoneTelemetry,
     events: list[SafetyEvent],
 ) -> bool:
+    """Emit advisory P2 drift events for out-of-range EC/pH/water temp without locking out."""
     drift = False
     if telemetry.ec_ms_cm is not None and not (
         config.min_ec_ms_cm <= telemetry.ec_ms_cm <= config.max_ec_ms_cm

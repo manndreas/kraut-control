@@ -66,6 +66,7 @@ def is_time_in_window(current: time, start: time, end: time) -> bool:
     cur_m = time_to_minutes(current)
     start_m = time_to_minutes(start)
     end_m = time_to_minutes(end)
+    # Equal start and end denotes an always-active 24h window rather than an empty one.
     if start_m == end_m:
         return True
     if start_m < end_m:
@@ -109,6 +110,7 @@ def evaluate_photoperiod_window(
     local_dt: datetime | None = None,
 ) -> PhotoperiodWindow:
     """Reconcile photoperiod state (reboot-safe and DST-aware when ``local_dt`` is supplied)."""
+    # Return full-day sentinel durations for 0/24 and 24/0 so ramps and purges never trigger.
     if lock_light_off or hours_on <= 0.0:
         return PhotoperiodWindow(
             is_lights_on=False,
@@ -133,6 +135,7 @@ def evaluate_photoperiod_window(
             local_dt, lights_on_time
         )
         elapsed_since_on = max(0.0, (now_utc - anchor_utc).total_seconds() / 60.0)
+        # Add on_duration in UTC from local anchor so DST transitions preserve exact light hours.
         off_utc = anchor_utc + timedelta(minutes=on_duration_m)
         if off_utc >= next_on_utc:
             # On a 23h DST spring-forward day with hours_on > 23h, lights stay on into the
@@ -234,6 +237,7 @@ def _compute_ppfd_closed_loop_ceiling(
     current_light_pct: float | None,
     ppfd_target_dim_pct: float | None,
 ) -> tuple[float, bool]:
+    # Prefer persisted target over live level; never seed from live level mid-ramp.
     if ppfd_target_dim_pct is not None:
         seed = ppfd_target_dim_pct
     elif not in_ramp and current_light_pct is not None and current_light_pct > 0.0:
@@ -244,6 +248,8 @@ def _compute_ppfd_closed_loop_ceiling(
     already_lit = (current_light_pct is not None and current_light_pct >= floor) or (
         ppfd_target_dim_pct is not None and ppfd_target_dim_pct >= floor
     )
+    # Near-zero PPFD while already lit at steady state indicates sensor occlusion (leaf/hand);
+    # hold ceiling instead of ramping to 100% and bleaching the canopy.
     if (
         not freeze_ppfd_loop
         and not in_ramp
@@ -253,6 +259,7 @@ def _compute_ppfd_closed_loop_ceiling(
         and 0.0 <= measured_ppfd_umol <= DEFAULT_PPFD_OCCLUSION_FLOOR_UMOL
     ):
         return round(base, 2), True
+    # Freeze loop during ramps, thermal dimming, or tending so transient dips don't wind up base.
     if (
         freeze_ppfd_loop
         or in_ramp
@@ -266,6 +273,7 @@ def _compute_ppfd_closed_loop_ceiling(
     err_ppfd = target_ppfd_band.signed_error(measured_ppfd_umol)
     if err_ppfd == 0.0:
         return round(base, 2), False
+    # Proportional slew clamped to [0.5%, max_slew]: avoids stalling near edge or overshooting.
     step_mag = min(
         DEFAULT_LIGHT_SLEW_PCT_PER_TICK,
         max(0.5, (abs(err_ppfd) / max(20.0, target_ppfd_band.midpoint)) * 10.0),
@@ -302,6 +310,7 @@ def compute_light_schedule_decision(
         ppfd_target_dim_pct if intensity_mode is LightIntensityMode.PPFD_TARGET else None
     )
 
+    # P0 thermal cutoff overrides all modes; once latched, require hysteresis cooling to clear.
     shutoff_threshold_c = (
         thermal_critical_shutoff_c - max(0.0, thermal_shutoff_recovery_hysteresis_c)
         if thermal_shutoff_latched
@@ -320,6 +329,7 @@ def compute_light_schedule_decision(
     floor = min(100.0, max(1.0, min_dim_percent))
     hard_ceiling = min(100.0, max(floor, max_dim_percent))
 
+    # Inspection light (P2) runs before dark/drying lock so tending works safely under P0 guard.
     if inspection_dim_pct is not None and inspection_dim_pct > 0.0:
         level = min(hard_ceiling, max(floor, inspection_dim_pct))
         return LightScheduleDecision(
@@ -331,6 +341,7 @@ def compute_light_schedule_decision(
         )
 
     if lock_light_off or not window.is_lights_on or hours_on <= 0.0:
+        # Clear learned PPFD target on drying/curing lock, but preserve it across normal nights.
         return LightScheduleDecision(
             turn_on=False,
             level_pct=0.0,
@@ -378,6 +389,7 @@ def compute_light_schedule_decision(
     else:
         ceiling = hard_ceiling
 
+    # Ramps start at driver dead-zone floor; overlapping short-day ramps take the lower curve.
     level = ceiling
     if hours_on < 24.0:
         in_sunrise = (
@@ -405,6 +417,7 @@ def compute_light_schedule_decision(
             level = sunset_lvl
             reason = "sunset_ramp"
 
+    # P1 thermal derating linearly caps toward floor and never raises light above an active ramp.
     if thermal_dim_active and canopy_temp_c is not None:
         span = thermal_critical_shutoff_c - thermal_dim_start_c
         over = min(span, canopy_temp_c - thermal_dim_start_c)
@@ -457,6 +470,7 @@ def integrate_dli_step(
         and math.isfinite(nominal_ppfd_umol)
         and nominal_ppfd_umol > 0.0
     ):
+        # None means a non-dimmable relay at 100% nominal output; non-finite input fails to 0.
         if dim_level_pct is None or not math.isfinite(dim_level_pct):
             scale = 1.0 if dim_level_pct is None else 0.0
         else:
@@ -486,6 +500,7 @@ def evaluate_light_and_dark_guards(
     events: list[SafetyEvent] = []
 
     if observed_power_w is not None:
+        # Scale fault wattage floor when dimmed (down to 1.5 W) to prevent false ramp alarms.
         effective_min_watts = (
             min(
                 lamp_fault_min_watts,
@@ -502,6 +517,7 @@ def evaluate_light_and_dark_guards(
                     message_key="grow_light_zero_wattage_while_scheduled_on",
                 )
             )
+        # Shared power sensors carry other loads at night and cannot isolate a stuck lamp relay.
         elif (
             not scheduled_on
             and not power_sensor_shared
@@ -515,6 +531,7 @@ def evaluate_light_and_dark_guards(
                 )
             )
 
+    # Prefer explicit in_dark_period so daytime thermal cutoffs do not trigger dark-leak alerts.
     is_dark = (not scheduled_on) if in_dark_period is None else in_dark_period
     if is_dark and dark_period_light_leak_guard and tent_door_open and not maintenance_pause_active:
         events.append(

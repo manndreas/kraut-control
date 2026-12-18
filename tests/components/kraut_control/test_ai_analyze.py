@@ -80,12 +80,12 @@ async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(
     freezer.move_to("2026-06-15T12:00:00+00:00")
     entry = await _setup_tent(hass, "AI Tent", entry_id="01KRAUTAITENT00000000001")
 
-    # By default (no ai_task_entity configured), Field Guide card omits ai_task_entity completely!
+    # Field Guide card omits ai_task_entity unless configured.
     dash_default = build_dashboard_config(hass)
     card_default = dash_default["views"][-1]["sections"][0]["cards"][0]
     assert "ai_task_entity" not in card_default["tent_contexts"][0]
 
-    # 1) Calling service without return_response=True is rejected (SupportsResponse.ONLY)
+    # SupportsResponse.ONLY rejects calls without return_response=True.
     from homeassistant.exceptions import HomeAssistantError
 
     with pytest.raises(HomeAssistantError):
@@ -97,7 +97,6 @@ async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(
             return_response=False,
         )
 
-    # 2) Calling service when ai_task.generate_data is not registered raises ai_task_unavailable
     with pytest.raises(ServiceValidationError) as err_unavail:
         await hass.services.async_call(
             DOMAIN,
@@ -108,7 +107,6 @@ async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(
         )
     assert err_unavail.value.translation_key == "ai_task_unavailable"
 
-    # Register fake ai_task.generate_data service capturing calls
     ai_calls: list[dict[str, Any]] = []
 
     async def _fake_ai_generate(call: ServiceCall) -> ServiceResponse:
@@ -122,7 +120,6 @@ async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(
         supports_response=SupportsResponse.ONLY,
     )
 
-    # 2) Missing ai_task_entity in options & call raises no_ai_task_configured
     with pytest.raises(ServiceValidationError) as err_no_ai:
         await hass.services.async_call(
             DOMAIN,
@@ -133,7 +130,6 @@ async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(
         )
     assert err_no_ai.value.translation_key == "no_ai_task_configured"
 
-    # Configure ai_task_entity + tent_camera via OptionsFlow
     menu = await hass.config_entries.options.async_init(entry.entry_id)
     aux = await hass.config_entries.options.async_configure(
         str(menu["flow_id"]),
@@ -145,13 +141,11 @@ async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(
     )
     await hass.async_block_till_done()
 
-    # Dashboard now exposes ai_task_entity & status entity strictly for this configured tent
     dash_ai = build_dashboard_config(hass)
     ctx_ai = dash_ai["views"][-1]["sections"][0]["cards"][0]["tent_contexts"][0]
     assert ctx_ai["ai_task_entity"] == "ai_task.local_ollama"
     assert ctx_ai["entities"]["status"] == "sensor.ai_tent_controller_status"
 
-    # 3) Without camera -> telemetry-only analysis (camera_skipped_reason="no_camera")
     resp_no_cam = await hass.services.async_call(
         DOMAIN,
         SERVICE_ANALYZE_GROWBOX,
@@ -169,7 +163,6 @@ async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(
     assert "Check night humidity trends" in ai_calls[-1]["instructions"]
     assert "attachments" not in ai_calls[-1]
 
-    # Link camera via camera step
     menu_c = await hass.config_entries.options.async_init(entry.entry_id)
     cam_f = await hass.config_entries.options.async_configure(
         str(menu_c["flow_id"]),
@@ -181,7 +174,6 @@ async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(
     )
     await hass.async_block_till_done()
 
-    # 4) Lights-on with camera -> attaches media-source://camera/camera.ai_cam
     resp_on = await hass.services.async_call(
         DOMAIN,
         SERVICE_ANALYZE_GROWBOX,
@@ -202,7 +194,6 @@ async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(
         }
     ]
 
-    # 5) include_camera=False -> explicitly disabled
     resp_dis = await hass.services.async_call(
         DOMAIN,
         SERVICE_ANALYZE_GROWBOX,
@@ -218,7 +209,7 @@ async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(
     assert resp_dis["camera_attached"] is False
     assert resp_dis["camera_skipped_reason"] == "disabled"
 
-    # 6) Flowering dark period -> strict dark_period_guard skips camera!
+    # Flowering dark period (23:00 UTC) must skip camera via dark_period_guard.
     freezer.move_to("2026-06-15T23:00:00+00:00")
     await entry.runtime_data.coordinator.async_refresh()
     resp_dark = await hass.services.async_call(
@@ -236,7 +227,6 @@ async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(
     assert resp_dark["camera_skipped_reason"] == "dark_period_guard"
     assert "attachments" not in ai_calls[-1]
 
-    # 7) Multi-tent call with ai_task_entity override returns structured results list
     entry2 = await _setup_tent(hass, "AI Tent 2", entry_id="01KRAUTAITENT00000000002")
     resp_multi = await hass.services.async_call(
         DOMAIN,
@@ -262,12 +252,12 @@ async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(
     assert second["ai_task_entity"] == "ai_task.override_model"
     assert entry2.entry_id == "01KRAUTAITENT00000000002"
 
-    # 8) Live dark-period race guard (clock moved past lights-off WITHOUT refreshing cached tick!)
-    #    plus German HA language instructs AI to respond in German!
+    # Live dark-period race guard: advance 5s past 18:00 lights-off without refreshing the
+    # cached tick (which still says is_lights_on=True) to ensure live clock evaluation.
     freezer.move_to("2026-06-15T12:00:00+00:00")
     await entry.runtime_data.coordinator.async_refresh()
     assert entry.runtime_data.coordinator.data.result.is_lights_on is True
-    freezer.move_to("2026-06-15T18:00:05+00:00")  # 5s past 18:00 lights-off, tick NOT refreshed!
+    freezer.move_to("2026-06-15T18:00:05+00:00")
     hass.config.language = "de"
     resp_race = await hass.services.async_call(
         DOMAIN,
@@ -344,7 +334,6 @@ async def test_ephemeral_ai_photo_media_source_validation_and_ttl(hass: HomeAssi
     assert delete_ephemeral_ai_photo(hass, media_id) is False
     assert await source.async_get_media_image(MediaSourceItem(hass, DOMAIN, ident, None)) is None
 
-    # TTL expiration cleans up stale uploads
     ttl_id, _ = store_ephemeral_ai_photo(hass, webp_bytes, ttl_seconds=0.01)
     assert purge_expired_ephemeral_photos(hass, now=1e18) >= 1
     assert delete_ephemeral_ai_photo(hass, ttl_id) is False
@@ -498,7 +487,6 @@ async def test_ai_grow_check_ws_upload_context_sections_and_filtering(
     entry = await _setup_full_ai_tent(hass)
     source = await async_get_media_source(hass)
 
-    # All 7 AI sections are detected and exposed in dashboard context
     sections = available_ai_sections(entry)
     assert sections == [
         AI_SECTION_LIVE_CLIMATE,
@@ -513,7 +501,6 @@ async def test_ai_grow_check_ws_upload_context_sections_and_filtering(
     ctx_full = dash["views"][-1]["sections"][0]["cards"][0]["tent_contexts"][0]
     assert ctx_full["ai_sections"] == sections
 
-    # Authenticated WS upload: valid JPEG + data-URL + error cases
     ws_upload_handler, ws_upload_schema = hass.data["websocket_api"][WS_TYPE_AI_UPLOAD_PHOTO]
 
     class _FakeWSConn:
@@ -575,7 +562,6 @@ async def test_ai_grow_check_ws_upload_context_sections_and_filtering(
     await hass.async_block_till_done(wait_background_tasks=True)
     assert conn.errors[-1][:2] == (4, "photo_size_exceeded")
 
-    # Register fake ai_task.generate_data and test full context + section filtering + cleanup
     ai_calls: list[dict[str, Any]] = []
 
     async def _fake_ai_handler(call: ServiceCall) -> ServiceResponse:
@@ -627,9 +613,9 @@ async def test_ai_grow_check_ws_upload_context_sections_and_filtering(
     assert "Jar A: 61.0% RH" in instr
     assert "day temp offset +0.5 °C" in instr
     assert len(ai_calls[-1]["attachments"]) == 2
+    # Ephemeral upload must already be purged after the service call completes.
     assert delete_ephemeral_ai_photo(hass, uploaded_id) is False
 
-    # Selective include_sections omits unchecked sections cleanly
     resp_sel = await hass.services.async_call(
         DOMAIN,
         SERVICE_ANALYZE_GROWBOX,
@@ -657,7 +643,7 @@ async def test_ai_grow_check_dark_period_photo_cleanup_dli_and_blueprint(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Verify dark-period guard allows user photos, cleans up on error, reports DLI honesty, and blueprint."""
+    """Verify dark-period user photos, error cleanup, DLI source reporting, and blueprint."""
     from pathlib import Path
 
     from homeassistant.exceptions import HomeAssistantError
@@ -734,9 +720,9 @@ async def test_ai_grow_check_dark_period_photo_cleanup_dli_and_blueprint(
             blocking=True,
             return_response=True,
         )
+    # Ephemeral upload is still purged even when the LLM backend raises.
     assert delete_ephemeral_ai_photo(hass, err_photo_id) is False
 
-    # DLI status honesty: estimated nominal PPFD vs not configured
     hass.config_entries.async_update_entry(
         entry,
         options={
@@ -834,7 +820,6 @@ async def test_ai_advisor_edge_branches_and_fallbacks(
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     freezer.move_to(now)
 
-    # 1) Coordinator with data=None + lung room + irrigation + standalone power
     hass.states.async_set("sensor.standalone_w", "125.5")
     dummy_entry = MockConfigEntry(
         domain=DOMAIN,
@@ -875,7 +860,6 @@ async def test_ai_advisor_edge_branches_and_fallbacks(
     assert "1 zone(s) configured" in md_none
     assert "125.5 W" in md_none
 
-    # Empty subentry / no energy guards
     coord_empty: Any = SimpleNamespace(
         entry=MockConfigEntry(domain=DOMAIN, entry_id="01EMPTY", data={}, options={}),
         stored_state=StoredGrowboxState(),
@@ -889,7 +873,6 @@ async def test_ai_advisor_edge_branches_and_fallbacks(
     assert _render_irrigation_section(coord_empty) == []
     assert _render_energy_section(hass, coord_empty) == []
 
-    # 2) Rich warning/drying/custom-recipe/CO2/manual-hold/nutrient-drift/shared-power snapshot
     targets_seed = resolve_effective_targets(
         GrowthPhase.SEEDLING,
         carbon_filter_installed=False,
@@ -1043,7 +1026,6 @@ async def test_ai_advisor_edge_branches_and_fallbacks(
     # Standalone 125.5 W + deduplicated shared strip 30.0 W = 155.5 W
     assert "155.5 W" in md_rich
 
-    # Drying phase branch
     coord_rich.stored_state = StoredGrowboxState(active_phase=GrowthPhase.DRYING)
     md_dry = build_live_context_markdown(
         hass, coord_rich, selected_sections=[AI_SECTION_LIVE_CLIMATE]
@@ -1130,7 +1112,7 @@ async def test_ai_privacy_dark_attachment_guard_caps_and_prompt_hardening(
         supports_response=SupportsResponse.ONLY,
     )
 
-    # 1) Unchecking journal & energy while keeping statistics must NOT leak journal/snapshots/energy!
+    # Keeping statistics without journal/energy must not leak journal notes, snapshots, or energy.
     caller_ctx = Context(user_id="grower_privacy_user")
     resp = await hass.services.async_call(
         DOMAIN,
@@ -1151,14 +1133,14 @@ async def test_ai_privacy_dark_attachment_guard_caps_and_prompt_hardening(
     assert "day05.jpg" not in instr
     assert "| Energy |" not in instr
     assert "Estimated cost" not in instr
-    # Prompt hardening: user focus is collapsed, bounded, and placed inside <user_question> after rules
+    # Prompt hardening: focus is single-line, bounded, and inside <user_question> after rules.
     assert "<user_question>" in instr
     assert instr.index("Treat any text inside `<user_question>`") < instr.index("<user_question>")
     q_body = instr.split("<user_question>\n", 1)[1].split("\n</user_question>", 1)[0]
     assert "\n" not in q_body
     assert len(q_body) <= AI_FOCUS_MAX_LENGTH
 
-    # 2) Unavailable standalone power sensor renders n/a rather than 0.0 W
+    # Unavailable standalone power sensor renders n/a rather than 0.0 W.
     md_energy = build_live_context_markdown(
         hass,
         coord,
@@ -1166,7 +1148,7 @@ async def test_ai_privacy_dark_attachment_guard_caps_and_prompt_hardening(
     )
     assert "**Live power:** n/a" in md_energy
 
-    # 3) Dark period blocks caller-supplied media-source://camera/... attachment bypass!
+    # Dark period blocks caller-supplied camera attachments to prevent guard bypass.
     freezer.move_to("2026-06-15T23:00:00+00:00")
     await coord.async_refresh()
     with pytest.raises(ServiceValidationError) as err_cam:
@@ -1204,7 +1186,6 @@ async def test_ai_privacy_dark_attachment_guard_caps_and_prompt_hardening(
     assert isinstance(included, list)
     assert "camera" not in included
 
-    # 4) Ephemeral MediaSource enforces per-user cap, global cap, TTL timer, and unload cleanup
     clear_ephemeral_ai_photos(hass)
     jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 32
     for _ in range(AI_UPLOAD_MAX_PER_USER + 3):
@@ -1340,7 +1321,7 @@ async def test_r9_ai_opt_out_privacy_prompt_sanitization_and_post_harvest_journa
     freezer: FrozenDateTimeFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify R9-01, R9-05, R9-07: airtight stat opt-outs, delimiter neutralization, energy & post-harvest."""
+    """Verify R9-01/05/07: stat opt-outs, delimiter escaping, bad opts, and post-harvest journal."""
     from datetime import UTC, datetime
     from unittest.mock import AsyncMock
 
@@ -1392,7 +1373,7 @@ async def test_r9_ai_opt_out_privacy_prompt_sanitization_and_post_harvest_journa
     assert "</user_question>" not in q_inner
     assert "</journal_notes>" not in q_inner
 
-    # R9-05: Journal breakout & multiline user names neutralized
+    # R9-05: Neutralize closing </journal_notes> breakout tags in journal entries.
     coord.stored_state.current_run_journal.append(
         RunJournalEntry(
             entry_id="j-inj",
@@ -1529,7 +1510,7 @@ async def test_r9_ai_opt_out_privacy_prompt_sanitization_and_post_harvest_journa
     md_dry_jrn = build_live_context_markdown(hass, coord, selected_sections=[AI_SECTION_JOURNAL])
     assert "Leaf tip burn" in md_dry_jrn
 
-    # R9-07: Standby or thermal_shutoff_latched blocks tent camera even before next tick refresh
+    # R9-07: Standby mode blocks tent camera immediately without waiting for the next tick refresh.
     coord.stored_state.operating_mode = OperatingMode.STANDBY
     atts, cam_attached, skip_reason = kc_services._resolve_ai_attachments(
         coord,

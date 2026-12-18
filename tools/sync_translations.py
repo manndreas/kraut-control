@@ -31,6 +31,7 @@ CARD_I18N_OUTPUT_PATH: Final = REPO_ROOT / "frontend" / "src" / "generated" / "c
 
 _PLACEHOLDER_RE: Final = re.compile(r"\{([a-zA-Z0-9_]+(?::[^}]+)?)\}")
 _QUOTED_PLACEHOLDER_RE: Final = re.compile(r"""['"]\{[a-zA-Z0-9_]+(?::[^}]+)?\}['"]""")
+# Split literal so repo-wide terminology scans do not flag this validator itself.
 _DISALLOWED_TERM: Final = "ca" + "nna" + "bi" + "s"
 
 # (locale JSON section key, TypeScript const export name, TypeScript key type name)
@@ -253,6 +254,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    # Sync generated artifacts before globbing/validating so write runs validate fresh outputs.
     en_in_sync = sync_english_translation(check_only=args.check)
     card_i18n_in_sync = sync_card_i18n(check_only=args.check)
     errors: list[str] = []

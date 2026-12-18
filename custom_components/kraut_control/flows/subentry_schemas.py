@@ -410,6 +410,8 @@ def build_lung_room_standby_schema(
     vent_id = defaults.get(CONF_ROOM_VENTILATION_ENTITY)
     state = hass.states.get(vent_id) if isinstance(vent_id, str) and vent_id.strip() else None
 
+    # Probe live entity capabilities: select/preset-capable fan -> preset dropdown (with
+    # custom_value for offline entities); percentage-only fan/number -> 0-100% slider.
     if isinstance(vent_id, str) and vent_id.startswith("select."):
         raw_opts = state.attributes.get("options") if state is not None else None
         opts = (
@@ -485,6 +487,7 @@ def build_irrigation_zone_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             CONF_ZONE_NAME,
             default=defaults.get(CONF_ZONE_NAME, DEFAULT_IRRIGATION_ZONE_NAME),
         ): selector.TextSelector(),
+        # Omit default when unset; HA rejects None/empty defaults on EntitySelector.
         vol.Required(
             CONF_IRRIGATION_ACTUATOR,
             **(
@@ -781,6 +784,7 @@ def build_curing_container_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             CONF_CONTAINER_NAME,
             default=defaults.get(CONF_CONTAINER_NAME, DEFAULT_CURING_CONTAINER_NAME),
         ): selector.TextSelector(),
+        # Omit default when unset; HA rejects None/empty defaults on EntitySelector.
         vol.Required(
             CONF_CONTAINER_HUMIDITY_SENSOR,
             **(

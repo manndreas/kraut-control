@@ -146,6 +146,7 @@ async def async_capture_snapshot(
         lock_light_off=targets.lock_light_off,
         local_dt=local_dt,
     )
+    # Flowering dark-period guard is unconditional so camera IR/LEDs cannot disrupt dark hours.
     if not photo_win.is_lights_on:
         if targets.dark_period_light_leak_guard:
             msg = "dark_period_flowering_snapshot_blocked"
@@ -173,6 +174,7 @@ async def async_capture_snapshot(
     )
     if record is None:
         return None
+    # Camera I/O runs unlocked; discard the file if the active run rolled over mid-capture.
     orphan_path: str | None = None
     async with coordinator.tick_lock:
         if coordinator.stored_state.current_run_id != expected_run_id:
@@ -280,6 +282,7 @@ def locate_journal_entry(
         for idx, item in enumerate(coordinator.stored_state.current_run_journal):
             if item.entry_id == entry_id:
                 return True, None, idx, item
+        # After harvest, current_run_id can match an archived run until a new run starts.
         if req_run == "current" or (
             req_run == cur_run_lower and coordinator.find_archived_run(req_run) is None
         ):
@@ -477,6 +480,7 @@ async def async_add_journal_entry(
         "current",
         cur_run_lower,
     )
+    # Post-harvest entries may share current_run_id with the archive; route by timestamp.
     if (
         not route_to_archived
         and req_run_id is not None
@@ -499,6 +503,7 @@ async def async_add_journal_entry(
             use_latest_snapshot=use_latest_snapshot,
         )
 
+    # 120s grace absorbs UI submit lag so "now" entries use live telemetry and fresh photos.
     is_backdated = parsed_ts is not None and abs((now_utc - parsed_ts).total_seconds()) > 120.0
     entry_ts = parsed_ts if parsed_ts is not None else now_utc
     if parsed_ts is not None:
@@ -547,6 +552,7 @@ async def async_add_journal_entry(
             vpd_kpa=vpd_kpa,
         )
 
+    # Backfill and camera I/O ran unlocked; re-sync context and drop photo on run rollover.
     discarded_snap_path: str | None = None
     async with coordinator.tick_lock:
         if coordinator.stored_state.current_run_id != expected_run_id:
@@ -663,6 +669,7 @@ def _validate_updated_snapshot_path(
             translation_key="snapshot_not_found",
             translation_placeholders={"file_path": clean or raw_snapshot_path.strip()},
         )
+    # Restrict links to this run's snapshots (plus any existing link) to block cross-run paths.
     allowed = {s.file_path for s in run_snapshots}
     if existing_snapshot_path is not None:
         allowed.add(existing_snapshot_path)
@@ -717,6 +724,7 @@ async def async_update_journal_entry(
             )
             ts_update = (parsed_ts, *resolved_ts_ctx)
 
+    # Re-locate under tick_lock since unlocked Recorder backfill may overlap state changes.
     async with coordinator.tick_lock:
         cur_is_active, cur_arch, cur_idx, cur_existing = locate_journal_entry(
             coordinator,
@@ -821,6 +829,7 @@ def _delete_snapshot_from_state(
                 timelapse_rel_path_for_run(gb_name, stored.current_run_id),
                 unlinked,
             )
+        # Post-harvest current_run_id may also exist in archive; fall through if archived.
         if req_run == "current" or (
             req_run == cur_run_lower and coordinator.find_archived_run(req_run) is None
         ):
@@ -877,6 +886,7 @@ async def _async_sync_timelapse_after_delete(
         if existing_tl_path is not None:
             await async_delete_snapshot_file(coordinator.hass, existing_tl_path)
         return None
+    # Only rebuild an already-existing timelapse; never create a new one during deletion.
     if existing_tl_path is None or not await async_snapshot_file_exists(
         coordinator.hass, existing_tl_path
     ):
@@ -887,6 +897,7 @@ async def _async_sync_timelapse_after_delete(
         run_id=target_run_id,
         snapshot_rel_paths=remaining_paths,
     )
+    # Remove stale timelapse path if growbox rename changed its canonical slug.
     if final_tl_path is not None and final_tl_path != existing_tl_path:
         await async_delete_snapshot_file(coordinator.hass, existing_tl_path)
     if not target_is_active:
@@ -918,6 +929,7 @@ async def async_delete_snapshot(
     gb_name = coordinator.growbox_display_name()
     req_run = run_id.strip().lower() if isinstance(run_id, str) and run_id.strip() else None
 
+    # Persist state removal under lock first so state never points to an unlinked file.
     async with coordinator.tick_lock:
         (
             target_is_active,

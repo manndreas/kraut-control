@@ -59,7 +59,6 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
     store = KrautControlStore(hass, "entry_123")
     assert store.key == f"{DOMAIN}.entry_123"
 
-    # Empty store initializes clean defaults
     initial = await store.async_load(
         default_phase=GrowthPhase.LATE_FLOWER,
         default_mode=OperatingMode.ADVISOR,
@@ -169,7 +168,7 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
 async def test_config_entry_migration_v1_1_to_v1_2_and_future_guard(
     hass: HomeAssistant,
 ) -> None:
-    """Verify legacy 1.1 skeleton entries migrate cleanly to 1.2 while v2+ rejects downgrade."""
+    """Verify legacy 1.1 skeleton entries migrate to current version while v2+ rejects downgrade."""
     legacy = MockConfigEntry(
         domain=DOMAIN,
         version=1,

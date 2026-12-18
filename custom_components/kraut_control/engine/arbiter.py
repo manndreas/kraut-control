@@ -88,6 +88,7 @@ def _resolve_opposing_demands(
 ) -> tuple[bool, bool, PriorityTier]:
     """Resolve mutually exclusive competing demands by priority and phase sensitivity."""
     if primary and secondary:
+        # Inputs are pre-sorted by _demand_rank; ties favor primary (dehum/cool) as the safer side.
         if _demand_rank(primary[0]) <= _demand_rank(secondary[0]):
             return True, False, primary[0].priority
         return False, True, secondary[0].priority
@@ -134,6 +135,7 @@ def _resolve_axis_command_meta(
     if is_active:
         return active_prio, active_reason
     if opposing_p1_prio is not None:
+        # Propagate opposing P1 priority onto OFF so dispatch can override lower-tier holds.
         return opposing_p1_prio, "mutual_exclusion_guard"
     if quiet_paused:
         return PriorityTier.P4_COMFORT_AND_EFFICIENCY, "arbiter_quiet_hours_paused"
@@ -171,6 +173,7 @@ def _build_moisture_commands(
                 actuator_id=targets.dehumidifier_id,
                 role=ActuatorRole.DEHUMIDIFIER,
                 turn_on=run_dehum,
+                # Target 5% below mold ceiling (30% floor) to avoid short-cycling at threshold.
                 level_pct=round(max(30.0, effective_max_rh - 5.0), 1) if run_dehum else None,
                 priority=dehum_prio,
                 reason_key=dehum_reason,
@@ -183,6 +186,7 @@ def _build_moisture_commands(
             resolved_hum = (
                 raw_hum_target if raw_hum_target is not None else min(effective_max_rh - 3.0, 55.0)
             )
+            # Cap humidifier >= 2% below effective_max_rh so it never overshoots into mold guard.
             hum_level = round(min(effective_max_rh - 2.0, max(30.0, resolved_hum)), 1)
         hum_prio, hum_reason = _resolve_axis_command_meta(
             is_active=run_hum,
@@ -221,6 +225,7 @@ def _build_thermal_commands(
     heat_target_temp = heat_demands[0].target_room_temp_c if (run_heat and heat_demands) else None
     effective_min_temp = max(d.min_room_temp_c for d in active)
     effective_max_temp = min(d.max_room_temp_c for d in active)
+    # Apply the opposite bound only when limits overlap; disjoint bounds keep the safer side.
     if cool_target_temp is not None:
         clamped_cool = max(effective_min_temp, cool_target_temp)
         if effective_min_temp <= effective_max_temp:
@@ -232,6 +237,7 @@ def _build_thermal_commands(
             clamped_heat = max(effective_min_temp, clamped_heat)
         heat_target_temp = round(clamped_heat, 1)
 
+    # Shared heat-pump/AC climate entity: emit one command with explicit cool/heat preset_mode.
     if targets.cooler_id is not None and targets.cooler_id == targets.heater_id:
         if run_cool:
             commands.append(
@@ -344,6 +350,7 @@ def _apply_odor_negative_pressure(
 ) -> tuple[float, float]:
     """Compute bounded ``(supply_pct, extract_pct)`` guaranteeing ``supply <= extract <= ceiling``."""
     extract_pct = round(min(ceiling, max(0.0, base_supply_pct + offset)), 1)
+    # Derive supply from capped extract so negative pressure holds even at the ceiling.
     supply_pct = round(max(0.0, extract_pct - offset), 1)
     return supply_pct, extract_pct
 
@@ -421,6 +428,7 @@ def _build_ventilation_commands(
                     )
                 )
 
+        # On equal speed, prefer higher authority ceiling and uncapped status over quiet-capped.
         best_pct, ceiling, best_quiet_capped = max(
             evaluated_boosts,
             key=lambda item: (item[0], item[1], not item[2]),
@@ -561,6 +569,8 @@ def arbitrate_lung_room(
       preventing conflicting humidify + dehumidify activation.
     """
     active = [d for d in demands if d.operating_mode is OperatingMode.AUTOPILOT]
+    # Fall back to all demands when standby so telemetry still reports strictest RH/quiet limits;
+    # window_open always spans all demands because a shared room window affects every tent.
     rh_source = active if active else demands
     effective_max_rh = (
         min(d.max_room_rh_pct for d in rh_source) if rh_source else DEFAULT_LUNG_ROOM_MAX_RH_PCT
@@ -581,6 +591,7 @@ def arbitrate_lung_room(
             status=(LungRoomStatus.PAUSED_WINDOW_OPEN if window_open else LungRoomStatus.STANDBY),
         )
 
+    # growbox_id tie-breaker guarantees deterministic arbitration regardless of input order.
     ranked = sorted(active, key=lambda d: (*_demand_rank(d), d.growbox_id))
     leader = ranked[0]
 
@@ -620,6 +631,7 @@ def arbitrate_lung_room(
     hum_quiet_paused = False
     cool_quiet_paused = False
     heat_quiet_paused = False
+    # Quiet hours only pause P2-P4 appliance runs; P0/P1 safety and mold breaches always run.
     if quiet_pause_appliances:
         if run_dehum and not any(
             d.room_mold_breach or d.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
@@ -724,6 +736,8 @@ def _deduplicate_commands(commands: Sequence[ActuatorCommand]) -> tuple[Actuator
         if prev is None:
             by_id[cmd.actuator_id] = cmd
             continue
+        # P0/P1 non-idle OFF cutoffs beat lower-tier turn_on commands on shared entity IDs;
+        # otherwise an active turn_on wins over an idle OFF from another role.
         prev_safety_cutoff = (
             not prev.turn_on
             and prev.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)

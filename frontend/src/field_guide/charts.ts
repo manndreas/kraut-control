@@ -4,6 +4,9 @@
  * 2. Interactive 2D Leaf-VPD heatmap (Air Temp x RH at selected leaf offset) with crosshair
  * 3. DLI target-zone bar & Night-Spike / Air-Exchange (g/m³) visualizers
  * 4. Substrate VWC dryback corridor chart (Veg vs. Flower) with live zone markers
+ *
+ * Security: renderers return raw SVG/HTML strings for `unsafeHTML`, so all dynamic text and
+ * attributes must pass through `esc()`.
  */
 
 import type {
@@ -278,6 +281,7 @@ export function renderPhaseProfileChartSvg({
     grp.push(pt);
     byPhaseIdx.set(pt.phaseIdx, grp);
   }
+  // Spread multi-tent markers horizontally within a shared phase column and stagger labels.
   for (const group of byPhaseIdx.values()) {
     const spread = Math.min(16, (stepX - 10) / Math.max(1, group.length));
     group.forEach((pt, pos) => {
@@ -382,6 +386,7 @@ export function renderVpdHeatmapSvg({
   const cellW = plotW / cols;
   const cellH = plotH / rows;
 
+  // Thresholds match vpdStatus()/moldStatus() in physics.ts; spread < 2 °C forces red mold zone.
   const zoneFill = (vpd: number, spread: number): string => {
     if (vpd < 0.4 || spread < 2.0) return "rgba(244, 67, 54, 0.34)";
     if (vpd <= 0.8) return "rgba(33, 150, 243, 0.32)";
@@ -398,6 +403,7 @@ export function renderVpdHeatmapSvg({
       const m = calcMetrics(cellT, cellRh, leafOffset);
       const x = (padL + c * cellW).toFixed(1);
       const y = (padT + r * cellH).toFixed(1);
+      // Overlap cells by 0.4 px to eliminate anti-aliased hairline seams at fractional DPI.
       cells += `<rect x="${x}" y="${y}" width="${(cellW + 0.4).toFixed(1)}" height="${(cellH + 0.4).toFixed(1)}" fill="${zoneFill(m.leafVpd, m.spreadC)}" />`;
     }
   }
@@ -488,6 +494,7 @@ export interface DliChartArgs {
   t?: Partial<FieldGuideUiStrings>;
 }
 
+// Unique per-render clipPath IDs prevent SVG reference collisions across multiple card instances.
 let _dliClipSeq = 0;
 
 /**
@@ -599,6 +606,7 @@ export function renderNightSpikeChartSvg({
   const barAreaH = baseY - topY;
 
   const yRh = (v: number): number => baseY - (_clamp(v, 0, 100) / 100) * barAreaH;
+  // Thresholds match nightSpikeStatus() and intakeStatus() in physics.ts; floor AH axis at 20.
   const nightColor =
     nightRh >= 75
       ? "rgba(244, 67, 54, 0.72)"

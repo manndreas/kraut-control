@@ -104,6 +104,7 @@ export function renderTargetsTab({
   });
 
   const tgt = activeCtx?.targets || {};
+  // Strict === false so unknown/missing light state defaults to day targets.
   const activeTempBand =
     live?.isLightsOn === false && tgt.night_temp_c ? tgt.night_temp_c : tgt.day_temp_c;
 
@@ -228,6 +229,7 @@ export function renderTargetsTab({
               const dli = p.dli_mol_m2_d
                 ? `${fmtNum(p.dli_mol_m2_d[0], sep)}–${fmtNum(p.dli_mol_m2_d[1], sep)}`
                 : "—";
+              // Derive PPFD (µmol/m²/s) from DLI (mol/m²/d) for custom autoflower hours.
               const autoPpfdFallback: readonly [number, number] | null =
                 isAuto && !p.ppfd_auto && p.dli_mol_m2_d && autoHrs > 0
                   ? [
@@ -258,6 +260,8 @@ export function renderTargetsTab({
                     `
                   : nothing;
 
+              // Hard RH ceiling (AKF/mold cap) forces danger immediately,
+              // bypassing the ±5% warn tolerance band.
               const liveRhChip =
                 isSelectedTentPhase && live && live.rh !== null
                   ? html`

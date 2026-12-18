@@ -123,6 +123,8 @@ export function showToast(message: string, options: ToastOptions = {}): void {
     });
   };
 
+  // Connected nodes bubble `composed: true` up to `<home-assistant>` / `window`;
+  // only fall back to `window` if host is absent/disconnected to avoid double toasts.
   let dispatchedToWindow = false;
   const host = options.host;
   if (host && typeof host.dispatchEvent === "function") {

@@ -10,6 +10,7 @@ import type {
   HomeAssistant,
 } from "../types.ts";
 
+// Shared deadline covering all sequential photo uploads plus vision-LLM inference latency.
 export const AI_ANALYSIS_TIMEOUT_MS = 120_000;
 
 export interface RunAiAnalysisOptions {
@@ -81,6 +82,7 @@ export async function runGrowboxAiAnalysis(
   if (opts.focus.trim()) {
     svcData.focus = opts.focus.trim();
   }
+  // Omit section flags when null so backend defaults apply; mirror legacy boolean flags too.
   if (opts.selectedSections !== null) {
     const picked = new Set(opts.selectedSections);
     const selected = opts.availableSections.filter((sec) => picked.has(sec));
@@ -106,5 +108,6 @@ export async function runGrowboxAiAnalysis(
     deadline - Date.now(),
     timeoutMsg,
   );
+  // HA call_service with return_response wraps payloads in resp.response (flat in mocks/older HA).
   return resp?.response || resp || null;
 }

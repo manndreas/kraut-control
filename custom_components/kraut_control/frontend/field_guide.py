@@ -91,12 +91,14 @@ def normalize_guide_language(language: str | None) -> str:
 
 def chapter_file(chapter_key: str, language: str) -> str:
     """Return localized Markdown filename for ``chapter_key``."""
+    # Validate against CHAPTERS so unknown keys fail fast with KeyError.
     _ = _CHAPTER_MAP[chapter_key]
     return t(language, f"guide.chapters.{chapter_key}.file")
 
 
 def chapter_title(chapter_key: str, language: str) -> str:
     """Return localized chapter title for ``chapter_key``."""
+    # Validate against CHAPTERS so unknown keys fail fast with KeyError.
     _ = _CHAPTER_MAP[chapter_key]
     return t(language, f"guide.chapters.{chapter_key}.title")
 
@@ -157,6 +159,7 @@ def serialize_phase_reference(
                 "autoflower_h": eff_auto.hours_on,
                 "day_temp_c": [prof.day_temp_c.low, prof.day_temp_c.high],
                 "night_temp_c": [prof.night_temp_c.low, prof.night_temp_c.high],
+                # Expose both AKF-clipped and raw profile RH bands so the UI can flag the cap.
                 "target_rh_pct": [eff_photo.target_rh_pct.low, eff_photo.target_rh_pct.high],
                 "unclipped_rh_pct": [prof.target_rh_pct.low, prof.target_rh_pct.high],
                 "akf_rh_cap_active": eff_photo.akf_rh_cap_active,
@@ -400,6 +403,7 @@ def compute_tent_guide_deviations(
             )
         )
 
+    # Use functools.partial (not lambdas) inside these loops to avoid late-binding capture.
     for zone_name, sub_type, pulse_s in irrigation_pulses:
         std_pulse = float(SUBSTRATE_PROFILES[sub_type].pulse_seconds)
         if round(pulse_s, 1) != std_pulse:

@@ -77,6 +77,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry) -> bool:
     """Set up a KrautControl growbox from a ConfigEntry."""
+    # Idempotent; HA tests or direct entry setup can bypass async_setup.
     async_setup_services(hass)
     await async_setup_frontend(hass)
     default_phase = _safe_phase(entry.data.get(CONF_INITIAL_PHASE))
@@ -85,6 +86,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
     store = KrautControlStore(hass, entry.entry_id)
     state = await store.async_load(default_phase=default_phase, default_mode=default_mode)
 
+    # Seed start timestamps and phase history on first boot or pre-history upgrade.
     if state.counters.run_started_at is None or state.counters.phase_started_at is None:
         phase_day = max(1, int(entry.data.get(CONF_PHASE_DAY, DEFAULT_PHASE_DAY)))
         now = dt_util.utcnow()
@@ -153,6 +155,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
         domain_arbiter=domain_arbiter,
     )
     try:
+        # Hydrate state before attaching listeners so initial sync cannot trigger false holds.
         await coordinator.async_config_entry_first_refresh()
 
         def _on_hold_refresh() -> None:
@@ -177,12 +180,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
             adapters=adapters,
             coordinator=coordinator,
         )
+        # Prune orphaned capability entities before platforms register active ones.
         cleanup_orphaned_capability_entities(hass, entry, coordinator)
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
         await async_sync_sidebar_dashboard(hass)
         async_notify_frontend_update(hass, entry_id=entry.entry_id)
+        # Register reload listener last so setup mutations cannot trigger a reload.
         entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
     except BaseException:
+        # Catch BaseException (incl. CancelledError/ConfigEntryNotReady) to avoid leaking hooks.
         override_tracker.set_on_hold_changed(None)
         domain_arbiter.set_member_refresh_callback(coordinator.room_key, entry.entry_id, None)
         override_tracker.async_stop()
@@ -197,6 +203,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: KrautControlConfigEntry
     if unload_ok:
         runtime_data: KrautControlRuntimeData | None = getattr(entry, "runtime_data", None)
         if runtime_data is not None:
+            # Detach callbacks and flush holds/exclusions before teardown drops debounced saves.
             runtime_data.override_tracker.set_on_hold_changed(None)
             runtime_data.coordinator.domain_arbiter.set_member_refresh_callback(
                 runtime_data.coordinator.room_key,
@@ -215,6 +222,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: KrautControlConfigEntry
             await runtime_data.store.async_save(runtime_data.state)
             await runtime_data.coordinator.async_shutdown_entry()
             runtime_data.override_tracker.async_stop()
+        # Pass unloading_entry_id because HA has not yet transitioned this entry out of LOADED.
         await async_sync_sidebar_dashboard(hass, unloading_entry_id=entry.entry_id)
         async_notify_frontend_update(hass, entry_id=entry.entry_id)
         remaining_loaded = any(

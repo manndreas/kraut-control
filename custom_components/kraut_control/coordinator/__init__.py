@@ -249,12 +249,14 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self._room_key: str | None = None
         self._unsub_critical: CALLBACK_TYPE | None = None
         self._unsub_pulse_timer: CALLBACK_TYPE | None = None
+        # Non-reentrant: mutating helpers must release _tick_lock before awaiting async_refresh().
         self._tick_lock = asyncio.Lock()
         self._suppress_reload_count = 0
         self._last_snapshot_failure_utc: datetime | None = None
         self._activity_debouncer = ActivityDebouncer()
         self._logged_safety_codes: set[str] = set()
         self._logged_irrigation_safety_codes: set[tuple[str, str]] = set()
+        # Seed from persisted holds so HA restarts do not re-emit duplicate Logbook alerts.
         self._logged_manual_holds: set[str] = set(state.manual_holds)
         self._pending_hold_release_log: set[str] = set()
 
@@ -266,6 +268,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 override_tracker,
             )
             now_init = dt_util.utcnow()
+            # If a sibling already owns this room, adopt live arbiter exclusions and prune
+            # stale persisted ones; only seed the arbiter from disk on cold first registration.
             if self._domain_arbiter.has_other_registered_entries(self._room_key, entry.entry_id):
                 room_ad = self._domain_arbiter.room_adapters(self._room_key)
                 live_room_excl = self._domain_arbiter.active_room_exclusions(
@@ -375,7 +379,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         return self.stored_state.active_phase.value
 
     def async_start_listeners(self) -> None:
-        """Subscribe to immediate critical binary sensors (tent door, leak, windows)."""
+        """Subscribe to immediate critical binary sensors (door, leak, reservoir, windows)."""
         self.async_stop_listeners()
         watched: list[str] = []
         for key in (CONF_TENT_DOOR_SENSOR, CONF_LEAK_SENSOR):
@@ -675,6 +679,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         """Update ``entry.data[CONF_GENETICS_TYPE]`` in-place without triggering entry reload."""
         if str(self.entry.data.get(CONF_GENETICS_TYPE, "")) == genetics_type:
             return
+        # Increment before async_update_entry (HA fires listeners synchronously) and roll back
+        # if unchanged so a leftover token never swallows a later real reload.
         self.suppress_next_reload()
         changed = self.hass.config_entries.async_update_entry(
             self.entry,
@@ -685,12 +691,14 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
     async def async_update_option_value(self, key: str, value: Any) -> None:
         """Persist a ``CONFIG`` number/switch adjustment into ``entry.options`` without reload."""
+        # Same pre-increment / no-op rollback pattern as _sync_active_entry_genetics.
         self._suppress_reload_count += 1
         new_opts = compute_clamped_option_update(self.entry.options, key, value)
         changed = self.hass.config_entries.async_update_entry(self.entry, options=new_opts)
         if not changed:
             self._suppress_reload_count = max(0, self._suppress_reload_count - 1)
         await self.async_refresh()
+        # Sidebar dashboard charts embed VPD and temperature target bands derived from offsets.
         if key in (OPT_VPD_OFFSET_KPA, OPT_DAY_TEMP_OFFSET_C, OPT_NIGHT_TEMP_OFFSET_C):
             await async_sync_sidebar_dashboard(self.hass)
 
@@ -739,6 +747,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                         "reason": block_reason,
                     },
                 )
+            # Clear any manual hold on the valve so this explicit user pulse is not blocked.
             if (act_id := _opt_str(sub.data.get(CONF_IRRIGATION_ACTUATOR))) is not None:
                 self.override_tracker.clear_hold(act_id)
             self.stored_state.irrigation_zones[subentry_id] = replace(
@@ -780,6 +789,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                     translation_key="irrigation_lockout_condition_active",
                     translation_placeholders={"growbox": growbox_name, "zone": zone_name},
                 )
+            # Only zero daily runtime when clearing a daily-cap lockout (else it would re-trip
+            # immediately); preserve actual daily budget spent when clearing other lockouts.
             reset_daily_cap = prev.locked_status is IrrigationZoneStatus.LOCKED_DAILY_CAP
             self.stored_state.irrigation_zones[subentry_id] = IrrigationZonePersistentState(
                 daily_runtime_seconds=0.0 if reset_daily_cap else prev.daily_runtime_seconds,
@@ -804,6 +815,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         """Archive any active run (without clobbering post-harvest archives) and start a fresh run."""
         now = dt_util.utcnow()
         async with self._tick_lock:
+            # Capture pre-reset demand/phase before apply_start_new_run clears them for export.
             prev_unmet_demand = self.stored_state.counters.unmet_demand
             prev_phase = self.stored_state.active_phase
             archived_summary = apply_start_new_run(
@@ -886,6 +898,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         """Finish the active cultivation run, archive telemetry, and enter Drying or Curing."""
         now = dt_util.utcnow()
         async with self._tick_lock:
+            # Capture pre-reset demand/phase before apply_finish_run switches to post-harvest.
             prev_unmet_demand = self.stored_state.counters.unmet_demand
             prev_phase = self.stored_state.active_phase
             summary = apply_finish_run(
@@ -957,6 +970,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 self._sync_active_entry_genetics(new_entry_genetics)
             await self.store.async_save(self.stored_state)
 
+        # Genetics changes alter photoperiod/dark-period rules; other metadata only needs UI sync.
         if is_active and new_entry_genetics is not None:
             await self.async_refresh()
         else:
@@ -1181,6 +1195,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         needs_immediate_save = self._rollover_daily_budget_if_needed(local_dt.date().isoformat())
 
         prev_tick_utc = self.stored_state.counters.last_tick_utc
+        # Cap at 600s and clamp >= 0 so host sleep or clock jumps never spike kWh/runtime.
         dt_seconds = (
             min(600.0, max(0.0, (now_utc - prev_tick_utc).total_seconds()))
             if prev_tick_utc is not None
@@ -1263,6 +1278,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                     ),
                 )
 
+        # Snapshot zone states before in-place evaluation for save diffing and pulse-end shutoffs.
         prev_zone_states = dict(self.stored_state.irrigation_zones)
         irrigation_runtimes, next_irr_wakeup = self._evaluate_all_irrigation_zones(
             now_utc=now_utc,
@@ -1294,6 +1310,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         prev_holds = dict(self.stored_state.manual_holds)
         new_holds = self.override_tracker.active_holds(now_utc=now_utc)
         self.stored_state.manual_holds = new_holds
+        # Forget expired holds from the debouncer so the next autopilot command logs and is
+        # tagged as resuming from manual hold.
         for expired_id in self._logged_manual_holds - set(new_holds):
             self._activity_debouncer.forget(expired_id)
             self._pending_hold_release_log.add(expired_id)
@@ -1321,6 +1339,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         ):
             self.stored_state.maintenance_pause_until = None
             needs_immediate_save = True
+        # Auto-cancel inspection light on dark-period guard or P0 lockout so it cannot turn
+        # lighting back on automatically if the lockout clears before the timer expires.
         if self.stored_state.inspection_light_until is not None and (
             self.stored_state.inspection_light_until <= now_utc
             or (targets.dark_period_light_leak_guard and not photo_win.is_lights_on)
@@ -1342,6 +1362,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         ):
             needs_immediate_save = True
 
+        # Persist state before dispatching commands so pulse start times/lockouts survive crashes.
         if needs_immediate_save:
             await self.store.async_save(self.stored_state)
         else:
@@ -1553,7 +1574,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         )
 
     def _schedule_pulse_wakeup(self, next_utc: datetime | None) -> None:
-        """Schedule an exact point-in-time refresh so short watering pulses end on the second."""
+        """Schedule a point-in-time refresh for sub-tick pulse or contact-delay deadlines."""
         if self._unsub_pulse_timer is not None:
             self._unsub_pulse_timer()
             self._unsub_pulse_timer = None
@@ -1565,6 +1586,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             self._unsub_pulse_timer = None
             self.hass.async_create_task(self.async_refresh())
 
+        # 500ms floor prevents tight zero-delay refresh loops if next_utc already passed.
         min_fire = dt_util.utcnow() + timedelta(milliseconds=500)
         self._unsub_pulse_timer = async_track_point_in_utc_time(
             self.hass,

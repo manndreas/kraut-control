@@ -105,6 +105,8 @@ export function shouldShowResumeAction(
 ): boolean {
   if (!resumeEntity || !stateObj) return false;
   if (_RESUMABLE_STATES.has(stateObj.state)) return true;
+  // Also check attributes because higher-priority states (e.g. active cooling) can mask
+  // concurrent pauses, manual holds, or per-device exclusions.
   const attrs = stateObj.attributes ?? {};
   if (
     attrs.maintenance_pause_active === true ||
@@ -124,6 +126,7 @@ export class KrautControlStatusCard extends LitElement {
     css`
       ha-card {
         position: relative;
+        /* Keep visible so <kc-tooltip> popovers are not clipped by the card bounds. */
         overflow: visible;
         padding: 12px 14px 12px 16px;
         color: var(--primary-text-color);
@@ -393,6 +396,8 @@ export class KrautControlStatusCard extends LitElement {
     return this._config.entity || this._resolvedEntity || null;
   }
 
+  // `_hass` is intentionally non-reactive; derive `_stateSig` from only the watched entity's
+  // displayed fields so unrelated HA state ticks do not trigger re-renders.
   private _syncStateSignature(): void {
     const lang = this._resolvedLang();
     const eid = this._entityId();
@@ -417,6 +422,8 @@ export class KrautControlStatusCard extends LitElement {
     }
   }
 
+  // Auto-discover `status_entity_id` when `entity` is omitted from config; backs off 15 s on
+  // miss/error so rapid `hass` ticks do not spam WebSocket calls.
   private async _hydrateEntity(): Promise<void> {
     if (!this._hass || typeof this._hass.callWS !== "function" || this._hydrating) {
       return;
@@ -496,6 +503,7 @@ export class KrautControlStatusCard extends LitElement {
     if (typeof this._hass?.formatEntityState === "function") {
       try {
         const formatted = this._hass.formatEntityState(stateObj);
+        // HA returns the raw state key when translations are unavailable; fall back locally.
         if (formatted && formatted !== stateObj.state) {
           return formatted;
         }

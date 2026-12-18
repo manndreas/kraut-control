@@ -33,6 +33,7 @@ const _REGEX_PRECEDING_KEYWORDS = new Set([
   "do",
 ]);
 
+// Distinguish regex literals from division so regex bodies cannot confuse template scanning.
 function _canStartRegex(codeBefore) {
   let k = codeBefore.length - 1;
   while (k >= 0 && /\s/.test(codeBefore[k])) k -= 1;
@@ -72,7 +73,7 @@ function _minifyCssSegment(segment) {
   while (i < n) {
     const ch = segment[i];
     if (ch === "/" && segment[i + 1] === "*") {
-      // Let flushPlain strip block comments cleanly
+      // Consume whole comment so quotes or `url(` inside it cannot trigger string scanning.
       const end = segment.indexOf("*/", i + 2);
       if (end === -1) {
         plain += segment.slice(i);
@@ -214,6 +215,7 @@ export function minifyLitTemplates(source) {
       else if (ch === "]") inClass = false;
       i += 1;
       if (ch === "/" && !inClass) break;
+      // Regexes cannot span newlines; bail out to bound any `_canStartRegex` false positive.
       if (ch === "\n") break;
     }
     while (i < n && /[A-Za-z]/.test(source[i])) {
@@ -295,7 +297,6 @@ export function minifyLitTemplates(source) {
     while (i < n) {
       const ch = source[i];
 
-      // Line comments
       if (ch === "/" && source[i + 1] === "/") {
         const end = source.indexOf("\n", i + 2);
         if (end === -1) {
@@ -308,7 +309,6 @@ export function minifyLitTemplates(source) {
         continue;
       }
 
-      // Block comments
       if (ch === "/" && source[i + 1] === "*") {
         const end = source.indexOf("*/", i + 2);
         if (end === -1) {
@@ -321,19 +321,17 @@ export function minifyLitTemplates(source) {
         continue;
       }
 
-      // String literals
       if (ch === "'" || ch === '"') {
         buf += scanString(ch);
         continue;
       }
 
-      // Regex literals
       if (ch === "/" && _canStartRegex(buf)) {
         buf += scanRegex();
         continue;
       }
 
-      // Tagged Lit template literals (`css\`...\`` or `html\`...\``)
+      // Match bare `css\`` / `html\`` tags only (ignore member access or prefixed identifiers).
       const prev = i > 0 ? source[i - 1] : " ";
       const isBoundary = !/[A-Za-z0-9_$.]/.test(prev);
       if (isBoundary && source.startsWith("css`", i)) {
@@ -345,7 +343,6 @@ export function minifyLitTemplates(source) {
         continue;
       }
 
-      // Plain (or other tagged) template literals
       if (ch === "`") {
         buf += scanPlainTemplate();
         continue;
@@ -390,6 +387,7 @@ const litTemplateMinifyPlugin = {
 };
 
 export async function runBuild() {
+  // Wipe prior content-hashed chunks so stale files never linger in the bundle dir.
   fs.rmSync(outdir, { recursive: true, force: true });
 
   const result = await build({
@@ -424,6 +422,7 @@ export async function runBuild() {
   );
 }
 
+// Only auto-run when invoked as CLI; unit tests import `minifyLitTemplates` directly.
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   await runBuild();
 }

@@ -30,6 +30,8 @@ def filter_kraut_binary_entities(
     unique_id_suffix: str | tuple[str, ...],
 ) -> set[str]:
     """Keep only KrautControl binary sensors matching ``unique_id_suffix``."""
+    # Match immutable unique_id suffixes (from identifiers.entity_unique_id) so user-renamed
+    # entity_ids remain matched across both growbox and subentry devices.
     registry = er.async_get(hass)
     return {
         entity_id

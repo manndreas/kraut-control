@@ -243,6 +243,7 @@ class StoredGrowboxState:
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize runtime state into a JSON-compatible dictionary."""
+        # Mirror last_run_summary and current_run_name for compatibility with older v1.x stores.
         latest_summary = self.last_run_summary or (
             self.run_history[-1] if self.run_history else None
         )
@@ -361,6 +362,7 @@ class StoredGrowboxState:
 
         raw_run_name = _optional_str(raw.get("current_run_name"))
         parsed_meta = _run_metadata_from_dict(raw.get("current_run_metadata"))
+        # Prefer current_run_metadata.run_name over legacy top-level current_run_name.
         resolved_run_name = (
             parsed_meta.run_name if parsed_meta.run_name is not None else raw_run_name
         )
@@ -396,6 +398,7 @@ class KrautControlStore:
     """Atomic, versioned ``Store`` wrapper scoped to a single growbox ``ConfigEntry``."""
 
     def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
+        # Minor bumps skip HA's _async_migrate_func; from_dict() handles schema drift safely.
         self._store: Store[dict[str, Any]] = Store(
             hass,
             STORAGE_VERSION,
@@ -433,6 +436,7 @@ class KrautControlStore:
         delay: float = DEFAULT_STORAGE_SAVE_DELAY_SECONDS,
     ) -> None:
         """Schedule a debounced atomic save for routine coordinator ticks."""
+        # Pass bound to_dict callable so HA serializes latest state at flush time, not now.
         self._store.async_delay_save(state.to_dict, delay=delay)
 
     async def async_remove(self) -> None:
@@ -460,6 +464,7 @@ def _iso_to_dt(value: Any) -> datetime | None:
     parsed = dt_util.parse_datetime(value)
     if parsed is None:
         return None
+    # Treat legacy naive timestamps as UTC so all in-memory datetimes stay tz-aware.
     return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
 
 
@@ -793,6 +798,7 @@ def _zone_state_from_dict(raw: dict[str, Any]) -> IrrigationZonePersistentState:
             parsed_lock = IrrigationZoneStatus(raw_lock)
         except ValueError:
             parsed_lock = None
+        # Ignore non-lock statuses so corrupt JSON cannot wedge a zone in an invalid lock.
         if parsed_lock in _LOCKED_ZONE_STATUSES:
             locked = parsed_lock
 
@@ -825,6 +831,7 @@ def _parse_persistent_counters(raw: dict[str, Any]) -> PersistentCounters:
         )
 
     raw_ppfd_dim = _optional_float(raw.get("ppfd_target_dim_pct"))
+    # Clamp floor to 1% so a persisted 0% cannot lock the PPFD closed-loop dimmer off.
     ppfd_dim = min(100.0, max(1.0, raw_ppfd_dim)) if raw_ppfd_dim is not None else None
 
     raw_unmet = raw.get("unmet_demand")
@@ -880,6 +887,7 @@ def _parse_run_collections(
             run_history = run_history[-MAX_RUN_HISTORY:]
 
     last_run = _run_summary_from_dict(raw.get("last_run_summary"), fallback_number=1)
+    # Reconcile pre-run_history stores (only last_run_summary) and vice versa.
     if not run_history and last_run is not None:
         run_history = [last_run]
     elif run_history and last_run is None:
@@ -953,6 +961,7 @@ def _parse_runtime_maps(
         for act_id, raw_until in raw_excluded.items():
             if not isinstance(act_id, str) or not act_id:
                 continue
+            # None means indefinite exclusion (unlike manual_holds, which require an expiry).
             if raw_until is None:
                 excluded_map[act_id] = None
             elif (parsed_excl := _iso_to_dt(raw_until)) is not None:

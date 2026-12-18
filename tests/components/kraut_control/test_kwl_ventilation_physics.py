@@ -196,7 +196,7 @@ def _make_lung_tick(
 
 
 def test_controller_wrg_winter_drying_and_frost_and_summer_cooling() -> None:
-    """WRG allows winter drying at 0 °C, blocks at -8 °C frost / unheated chill, blocks summer cooling."""
+    """WRG enables winter drying at 0 °C, blocks frost/unheated chill, and blocks summer cooling."""
     # 1) Winter 0 °C outdoor, room right at 18 °C min temp, tent needs drying
     res_none = evaluate_tick(
         _make_lung_tick(recovery_type=VentilationRecoveryType.NONE),
@@ -299,7 +299,7 @@ def test_controller_wrg_winter_drying_and_frost_and_summer_cooling() -> None:
     assert res_heated.lung_room_demand is not None
     assert res_heated.lung_room_demand.desired_ventilation_pct == 75.0
 
-    # 4) Summer cooling: hot tent + warm room (28 °C), cool outdoor (16 °C), VPD/RH in band (only req_cool)
+    # 4) Summer cooling: hot tent/room (28 °C), cool outdoor (16 °C), VPD/RH in band
     res_cool_none = evaluate_tick(
         _make_lung_tick(
             phase=GrowthPhase.EARLY_FLOWER,
@@ -435,7 +435,7 @@ def test_arbiter_odor_negative_pressure_phases_and_bounds() -> None:
     assert mold_res.commands[0].level_pct == 90.0
     assert mold_res.commands[0].secondary_level_pct == 100.0
 
-    # 6) Humidification throttle with min_vent=20% -> 20% / 30%; with min_vent=0% -> off
+    # 6) Humidification throttle preserves negative pressure offset (20% / 30%)
     throttle_res = arbitrate_lung_room(
         [
             LungRoomDemand(
@@ -521,7 +521,6 @@ async def test_room_ventilation_adapter_asymmetric_dispatch_and_convergence(
     assert ("fan", "set_percentage", {"entity_id": "fan.kwl_supply", "percentage": 20}) in calls
     assert ("fan", "set_percentage", {"entity_id": "fan.kwl_extract", "percentage": 30}) in calls
 
-    # Once extract reaches 30%, adapter reports converged
     hass.states.async_set(
         "fan.kwl_extract",
         STATE_ON,
@@ -655,7 +654,6 @@ async def test_lung_room_subentry_validation_sharing_and_widgets(
     assert err_res["type"] == "form"
     assert err_res["errors"]["base"] == "extract_fan_required"
 
-    # 2) Succeeds with separate extract fan
     ok_res = await hass.config_entries.subentries.async_configure(
         init_res["flow_id"],
         {
@@ -715,7 +713,6 @@ async def test_lung_room_subentry_validation_sharing_and_widgets(
     assert kwl_row["target_label"] == "In 20% · Out 30%"
     assert "odor negative pressure" in kwl_row["reason_label"].lower()
 
-    # Verify DE label also exists and matches
     de_reasons = t_section("de", "logbook")["reasons"]
     assert "arbiter_odor_negative_pressure" in de_reasons
 

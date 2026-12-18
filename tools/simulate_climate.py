@@ -45,8 +45,10 @@ class SimulationSummary:
 
 
 def _rh_from_ah(temp_c: float, ah_g_m3: float) -> float:
+    # Inverse of absolute_humidity_g_m3: 2166.74 = (M_w / R) * 1000 in (g*K)/(m^3*kPa).
     ea_kpa = (ah_g_m3 * (temp_c + 273.15)) / 2166.74
     es_kpa = saturation_vapor_pressure_kpa(temp_c)
+    # Clamp to [1, 100]% to stay in the valid psychrometric domain (avoids log(0) in dew point).
     return min(100.0, max(1.0, (ea_kpa / es_kpa) * 100.0))
 
 
@@ -186,6 +188,7 @@ def run_simulation(
         transpiration_g_m3_min = 0.32 if light_pct > 0.0 else 0.09
         hum_add = 0.55 if act_state["hum.tent"].is_on else 0.0
         dehum_remove = -0.65 if act_state["dehum.tent"].is_on else 0.0
+        # Floor at 2.0 g/m^3 so aggressive dehumidification or large step_seconds cannot go <= 0.
         tent_ah = max(
             2.0,
             tent_ah

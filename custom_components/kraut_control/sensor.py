@@ -107,6 +107,7 @@ def _manual_hold_max_until(data: GrowboxCoordinatorData) -> datetime | None:
 def _days_since(start: datetime | None, now: datetime) -> int:
     if start is None:
         return 1
+    # 1-indexed day counter (day 1 starts at t=0; clamped against backward clock skew).
     return max(1, int((now - start).total_seconds() // 86400) + 1)
 
 
@@ -189,6 +190,7 @@ def _status_extra_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any
     maint_until = coord.stored_state.maintenance_pause_until
     maint_active = maint_until is not None and maint_until > now
     insp_until = coord.stored_state.inspection_light_until
+    # Report inspection light inactive in read-only Advisor mode or under Tier-1 emergencies.
     insp_active = (
         insp_until is not None
         and insp_until > now
@@ -336,7 +338,7 @@ def _lung_room_moisture_delta(data: GrowboxCoordinatorData) -> float | None:
 
 
 GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
-    # Primary headline ENUM status (zero decimal churn in Recorder!)
+    # Primary ENUM status (discrete state transitions avoid Recorder churn).
     KrautControlSensorDescription(
         key="status",
         translation_key="status",
@@ -345,7 +347,6 @@ GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
         value_fn=lambda d: d.result.status.value,
         coord_attrs_fn=_status_extra_attributes,
     ),
-    # Primary live Leaf VPD
     KrautControlSensorDescription(
         key="leaf_vpd",
         translation_key="leaf_vpd",
@@ -357,7 +358,6 @@ GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
             d.result.growbox_metrics.leaf_vpd_kpa if d.result.growbox_metrics is not None else None
         ),
     ),
-    # Fused canopy temperature & humidity
     KrautControlSensorDescription(
         key="canopy_temperature",
         translation_key="canopy_temperature",
@@ -400,7 +400,6 @@ GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
         value_fn=lambda d: d.result.next_light_transition_utc,
         extra_attrs_fn=_next_light_transition_attributes,
     ),
-    # Run & phase day counters + diagnostics
     KrautControlSensorDescription(
         key="phase_day",
         translation_key="phase_day",
@@ -467,7 +466,6 @@ GROWBOX_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
         value_fn=lambda d: d.result.counters.stability_score_ema,
         extra_attrs_fn=_stability_score_attributes,
     ),
-    # Capability-gated DLI, AKF wear, and run energy
     KrautControlSensorDescription(
         key="daily_light_integral",
         translation_key="daily_light_integral",
@@ -680,6 +678,7 @@ class KrautControlSensor(KrautControlEntity, SensorEntity):
     """Standard declarative sensor backed by ``KrautControlCoordinator``."""
 
     entity_description: KrautControlSensorDescription
+    # Keep volatile/localized status attributes out of HA Recorder DB writes.
     _unrecorded_attributes = frozenset({MATCH_ALL})
 
     def __init__(
@@ -742,6 +741,8 @@ class KrautControlLifetimeEnergySensor(KrautControlEntity, RestoreSensor):
     def _sync_accumulated_kwh(self) -> None:
         counters = self.coordinator.data.result.counters
         current_run = counters.energy_kwh_current_run
+        # Roll new-run resets (current_run < _last_seen_run_kwh) into the monotonic total so
+        # HA Energy Dashboard TOTAL_INCREASING statistics never dip on run archival.
         if current_run >= self._last_seen_run_kwh:
             self._restored_total_kwh += current_run - self._last_seen_run_kwh
         elif current_run > 0.0:
@@ -860,6 +861,7 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
 
     _attr_translation_key = "projected_run_electricity_cost"
     _attr_device_class = SensorDeviceClass.MONETARY
+    # HA restricts MONETARY state_class to TOTAL or None; fluctuating forecasts cannot be TOTAL.
     _attr_state_class = None
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_suggested_display_precision = 2

@@ -98,6 +98,7 @@ def _is_grow_light_dimmable(hass: HomeAssistant, entity_id: str | None) -> bool:
     if entity_id.startswith(("number.", "select.")):
         return True
     if entity_id.startswith("light."):
+        # Treat light.* as dimmable unless HA explicitly reports only onoff/unknown modes.
         state = hass.states.get(entity_id)
         if state is None:
             return True

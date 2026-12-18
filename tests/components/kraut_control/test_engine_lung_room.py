@@ -1,4 +1,4 @@
-"""Deterministic tests for multi-tent Lung-Room arbitration, KWL ventilation bounds, quiet hours, and assist reconciliation."""
+"""Tests for multi-tent Lung-Room arbitration, KWL bounds, quiet hours, and assist."""
 
 from __future__ import annotations
 
@@ -232,7 +232,7 @@ def test_split_authority_saturation_pre_dark_purge_co2_tending_and_arbiter_dedup
     assert cool_sat_res.lung_room_demand.request_dehumidify is False
 
     # 2) Pre-dark purge (17:50 with 06:00-18:00 schedule):
-    # Strong cooling (30.5 °C) must not be capped at 70%, and P1 thermal override (38 °C) outranks P2!
+    # Strong cooling (30.5 °C) isn't capped at 70%, and P1 thermal override (38 °C) outranks P2
     pre_dark_warm = evaluate_tick(
         TickSnapshot(
             now_utc=now,
@@ -441,7 +441,7 @@ def test_lung_room_comfort_temperature_guardrails_and_arbiter_clamping() -> None
     assert res_mold.lung_room_demand.room_mold_breach is True
     assert res_mold.lung_room_demand.desired_ventilation_pct == pytest.approx(100.0)
 
-    # 4) Bedroom at 22.5 °C (>= 22.0 °C ceiling) suppresses active room heating; at 20.5 °C clamps <= 22.0
+    # 4) Room >= 22.0 °C ceiling blocks active heating; at 20.5 °C target clamps <= 22.0 °C
     res_heat_blocked = evaluate_tick(
         TickSnapshot(
             now_utc=now,
@@ -582,7 +582,7 @@ def test_lung_room_kwl_ventilation_bounds_and_p1_mold_override() -> None:
 
 
 def test_lung_room_quiet_hours_and_p1_mold_override() -> None:
-    """Verify Lung-Room quiet hours cap KWL, pause noisy appliances, hold covers, and yield to P1."""
+    """Verify Lung-Room quiet hours cap KWL, pause appliances, hold covers, and yield to P1."""
     now = datetime(2026, 7, 15, 23, 30, tzinfo=UTC)
     veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
 
@@ -758,7 +758,7 @@ def test_reconcile_lung_room_assist_status_reasons_and_unmet_demand() -> None:
         dehumidifier_id="switch.room_dehum",
     )
 
-    # 1) Cold tent without tent heater + Lung Room actively heating -> HEATING & unmet_heating not incremented
+    # 1) Cold tent without heater + room actively heating -> HEATING & unmet_heating preserved
     snap_cold = TickSnapshot(
         now_utc=now,
         local_time=time(12, 0),
@@ -788,7 +788,7 @@ def test_reconcile_lung_room_assist_status_reasons_and_unmet_demand() -> None:
     assert rec_heat.reason_key == "lung_room_heating_assist"
     assert rec_heat.counters.unmet_demand.unmet_heating_hours == pytest.approx(1.0)
 
-    # 2) Same cold tent when room heater is paused -> honest OUT_OF_RANGE + paused reason + unmet stays incremented
+    # 2) Same cold tent with paused room heater -> OUT_OF_RANGE + paused reason + unmet accrues
     rec_paused = reconcile_lung_room_assist(
         raw_cold,
         snapshot=snap_cold,
@@ -836,7 +836,7 @@ def test_reconcile_lung_room_assist_status_reasons_and_unmet_demand() -> None:
     assert rec_tlim.status is ControllerStatus.OUT_OF_RANGE
     assert rec_tlim.reason_key == "out_of_range_lung_room_temp_limit"
 
-    # 5) Dry seedling tent + Lung Room actively humidifying -> HUMIDIFYING & unmet_humidify preserved
+    # 5) Dry seedling + room actively humidifying -> HUMIDIFYING & unmet_humidify preserved
     snap_dry = TickSnapshot(
         now_utc=now,
         local_time=time(12, 0),
@@ -1032,7 +1032,7 @@ def test_r2_arbiter_priority_safety_thermal_p1_quiet_isolation_and_vent_assist()
     assert dedup_rev[0].priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
 
     # R2-04 (2 & 3): P1 cooling emits P1 mutual_exclusion_guard OFF on separate heater,
-    # while idle moisture actuators stay at P3 (never leaking leader's P1 onto unrelated idle devices)
+    # while idle moisture actuators stay at P3 (never leaking leader's P1 onto idle devices)
     sep_targets = SharedLungRoomTargets(
         dehumidifier_id="switch.room_dehum",
         humidifier_id="switch.room_hum",
@@ -1063,7 +1063,7 @@ def test_r2_arbiter_priority_safety_thermal_p1_quiet_isolation_and_vent_assist()
     assert by_id["switch.room_hum"].priority is PriorityTier.P3_AGRONOMIC_TARGET
     assert by_id["switch.room_hum"].reason_key == "idle"
 
-    # R2-05: Tent thermal override (> 31 °C) escalates LungRoomDemand to P1 and overrides quiet hours
+    # R2-05: Tent thermal override (> 31 °C) escalates demand to P1 and overrides quiet hours
     veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
     hot_tick = evaluate_tick(
         TickSnapshot(
@@ -1096,7 +1096,7 @@ def test_r2_arbiter_priority_safety_thermal_p1_quiet_isolation_and_vent_assist()
     assert hot_cmds["climate.room_ac"].turn_on is True
     assert hot_cmds["fan.kwl"].level_pct == pytest.approx(75.0)
 
-    # R2-07: P3 tent's 75% boost must NOT ride another tent's P1 45% override above 45% during quiet hours
+    # R2-07: P3 tent's 75% boost must not piggyback on another tent's P1 45% quiet override
     mixed_quiet = arbitrate_lung_room(
         (
             LungRoomDemand(
@@ -1158,7 +1158,7 @@ def test_r2_arbiter_priority_safety_thermal_p1_quiet_isolation_and_vent_assist()
     )
     assert low_rh_arb.commands[0].level_pct == pytest.approx(30.0)
 
-    # R2-06 (1): MOLD_GUARD in Lung Room must NOT mask thermal unassisted reasons (too_cold -> temp_limit)
+    # R2-06 (1): Lung-Room MOLD_GUARD must not mask thermal unassisted reasons (too_cold)
     snap_cold_lim = TickSnapshot(
         now_utc=now,
         local_time=time(12, 0),
@@ -1190,7 +1190,7 @@ def test_r2_arbiter_priority_safety_thermal_p1_quiet_isolation_and_vent_assist()
     )
     assert rec_cold_lim.reason_key == "out_of_range_lung_room_temp_limit"
 
-    # R2-06 (2): Active ROOM_VENTILATION boost counts as Lung-Room dehum assist & rolls back unmet_demand
+    # R2-06 (2): Active KWL ventilation boost counts as dehum assist & rolls back unmet_demand
     flower = resolve_effective_targets(GrowthPhase.LATE_FLOWER)
     snap_humid = TickSnapshot(
         now_utc=now,

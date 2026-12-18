@@ -117,6 +117,8 @@ class FanActuatorAdapter(HardwareAdapter):
             target_pct = round(min(100.0, max(1.0, level)))
             step = _finite_num(state.attributes.get("percentage_step"))
             deadband = self._write_guard.level_deadband_pct
+            # Stepped fans quantize set_percentage to the nearest step; widen deadband to half a
+            # step so quantized reports do not re-trigger dispatch on every tick.
             if step is not None and step > 0.0:
                 deadband = max(deadband, step / 2.0)
             return raw_pct is not None and abs(raw_pct - target_pct) <= deadband
@@ -149,6 +151,7 @@ class FanActuatorAdapter(HardwareAdapter):
             return AdapterWriteResult(dispatched=True)
 
         if level is not None and (features & FanEntityFeature.SET_SPEED):
+            # HA fan.set_percentage treats 0% as turn_off, so active commands floor at 1%.
             pct = round(min(100.0, max(1.0, level)))
             await self._hass.services.async_call(
                 "fan",
@@ -209,6 +212,7 @@ class LightActuatorAdapter(HardwareAdapter):
             return state.state != STATE_ON
         if state.state != STATE_ON:
             return False
+        # HA determines dimming support from supported_color_modes (non-onoff/unknown modes).
         raw_modes = state.attributes.get("supported_color_modes")
         color_modes = raw_modes if isinstance(raw_modes, (list, tuple, set, frozenset)) else ()
         supports_dimming = any(mode not in ("onoff", "unknown") for mode in color_modes)
@@ -218,6 +222,7 @@ class LightActuatorAdapter(HardwareAdapter):
                 return False
             current_pct = (raw_brightness / 255.0) * 100.0
             target_pct = round(apply_min_dim_floor(level, min_dim_percent=self._min_dim_percent))
+            # HA 8-bit brightness (0..255) adds rounding error; floor deadband at 1%.
             return abs(current_pct - target_pct) <= max(1.0, self._write_guard.level_deadband_pct)
         return True
 
@@ -281,6 +286,7 @@ class NumberActuatorAdapter(HardwareAdapter):
         min_v = _attr_float(state, "min", 0.0)
         max_v = _attr_float(state, "max", 100.0)
         step = _attr_float(state, "step", 1.0)
+        # Guard against malformed entity metadata (max <= min or step <= 0) before dividing.
         return min_v, max(min_v + 1e-6, max_v), max(1e-6, step)
 
     def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
@@ -310,6 +316,7 @@ class NumberActuatorAdapter(HardwareAdapter):
         )
         raw_target = min_v + (effective_pct / 100.0) * (max_v - min_v)
         steps = round((raw_target - min_v) / step)
+        # Active commands must not snap down to min_v (off) if at least one step fits.
         if steps < 1 and min_v + step <= max_v:
             steps = 1
         return min(max_v, max(min_v, round(min_v + steps * step, 4)))
@@ -429,6 +436,8 @@ class SelectActuatorAdapter(HardwareAdapter):
             preferred = tuple(o for o in self._active_options if o in candidates)
             if preferred:
                 return preferred
+        # Exclude autonomous modes (auto/schedule) from the speed ladder unless no others exist,
+        # and sort purely numeric options numerically so level_pct scales monotonically.
         non_auto = [o for o in candidates if o.strip().lower() not in _AUTO_OPTION_TOKENS]
         pool = non_auto if non_auto else candidates
         parsed = [_numeric_option_value(o) for o in pool]
@@ -441,6 +450,7 @@ class SelectActuatorAdapter(HardwareAdapter):
         return tuple(pool)
 
     def _target_option(self, state: State | None, command: ActuatorCommand) -> str | None:
+        # Without live state options, avoid guessing defaults that HA select_option would reject.
         if state is None and command.preset_mode is None:
             return None
         off_opt, active_opts = self._resolve_options(state)
@@ -457,6 +467,7 @@ class SelectActuatorAdapter(HardwareAdapter):
                             return str(opt)
             return command.preset_mode
         if level is not None and active_opts:
+            # Map (0%, 100%] into ceiling buckets; 0.01 floor keeps tiny levels at index 0.
             scaled = min(1.0, max(0.01, level / 100.0))
             idx = min(len(active_opts) - 1, math.ceil(scaled * len(active_opts)) - 1)
             return active_opts[idx]
@@ -563,6 +574,8 @@ class HumidifierActuatorAdapter(HardwareAdapter):
         state = self._hass.states.get(self._entity_id)
         features = _supported_features(state)
 
+        # Order matters: many humidifier integrations ignore set_humidity/set_mode while off;
+        # reusing ctx keeps all follow-up state updates in one override-tracker echo window.
         await self._hass.services.async_call(
             "humidifier",
             SERVICE_TURN_ON,
@@ -631,6 +644,7 @@ class ClimateActuatorAdapter(HardwareAdapter):
         return HVACMode.HEAT
 
     def _to_ha_temp(self, temp_c: float) -> float:
+        # Engine commands carry climate target temps in °C; HA services expect configured units.
         if self._hass.config.units.temperature_unit == UnitOfTemperature.FAHRENHEIT:
             return round(
                 TemperatureConverter.convert(
@@ -706,6 +720,8 @@ class ClimateActuatorAdapter(HardwareAdapter):
                     return HVACMode.HEAT
                 if last_cmd is not None and last_cmd.role is ActuatorRole.COOLER:
                     return HVACMode.COOL
+                # Dual-mode entity in neutral state: return None rather than risk writing a
+                # setback in the wrong thermal direction (e.g. 15 °C while cooling).
                 return None
         return HVACMode.HEAT if self._role is ActuatorRole.HEATER else HVACMode.COOL
 
@@ -716,6 +732,7 @@ class ClimateActuatorAdapter(HardwareAdapter):
         command: ActuatorCommand | None = None,
     ) -> float | None:
         """Return an idle setback setpoint when HVACMode.OFF is unsupported on a TRV/AC."""
+        # Require explicit TARGET_TEMPERATURE support before using setback as a fallback for OFF.
         if (
             state is None
             or self._role not in (ActuatorRole.HEATER, ActuatorRole.COOLER)
@@ -752,6 +769,8 @@ class ClimateActuatorAdapter(HardwareAdapter):
                 and state.state in (HVACMode.HEAT_COOL, HVACMode.AUTO)
             )
         raw_temp = _finite_num(state.attributes.get("temperature"))
+        # Without HVACMode.OFF, units stay in heat/cool while idling at setback temperature;
+        # report is_on=False once within deadband of the setback so the engine sees them idle.
         if (
             is_on
             and raw_temp is not None
@@ -810,6 +829,7 @@ class ClimateActuatorAdapter(HardwareAdapter):
                 )
                 return AdapterWriteResult(dispatched=True)
             if (setback := self._idle_setback_ha_temp(state, command=command)) is not None:
+                # Omit expected_state: setback changes target temperature, not the HVAC mode state.
                 await self._hass.services.async_call(
                     "climate",
                     "set_temperature",
@@ -824,6 +844,7 @@ class ClimateActuatorAdapter(HardwareAdapter):
         if not self._supports_hvac_mode(state, hvac_mode):
             return AdapterWriteResult(dispatched=False, reason="unsupported_hvac_mode")
 
+        # Order matters: switch HVAC mode before set_temperature, sharing one echo-window ctx.
         ctx = self._new_context(expected_state=hvac_mode)
         await self._hass.services.async_call(
             "climate",
@@ -896,6 +917,8 @@ class ValveActuatorAdapter(HardwareAdapter):
         features = _supported_features(state)
         level = _finite_num(command.level_pct)
 
+        # Accept transitional opening/closing states in expected_state so slow motorized valves
+        # do not trigger false manual-override holds while moving.
         if not command.turn_on or (level is not None and level <= 0.0):
             await self._hass.services.async_call(
                 "valve",
@@ -988,6 +1011,8 @@ class CoverActuatorAdapter(HardwareAdapter):
             return AdapterWriteResult(dispatched=True)
 
         if level is not None and (features & CoverEntityFeature.SET_POSITION):
+            # Invert shading % to HA open position (0=closed, 100=open) and omit expected_state
+            # because partial moves stay "open" or transition in either direction.
             open_pos = round(100.0 - min(100.0, max(0.0, level)))
             await self._hass.services.async_call(
                 "cover",

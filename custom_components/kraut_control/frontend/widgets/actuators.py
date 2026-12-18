@@ -102,6 +102,7 @@ def _variable_if_feature(
     if state is None:
         return missing_default
     has_feature = bool(_entity_features(state) & feature_flag)
+    # Some integrations omit supported_features flags while still reporting position/percentage.
     if attr_fallback is not None:
         has_feature = has_feature or (state.attributes.get(attr_fallback) is not None)
     return "variable" if has_feature else "binary"
@@ -198,6 +199,7 @@ def _format_actual_state(
     if is_unavailable:
         return labels["state_unavailable"]
     cap = capability if capability is not None else _adapter_capability_kind(hass, adapter)
+    # Engine models shading engagement as on=closed / off=open.
     if adapter.role is ActuatorRole.SHADING_COVER:
         base = labels["state_closed"] if is_on else labels["state_open"]
         if cap == "variable" and is_on and level_pct is not None:
@@ -215,6 +217,7 @@ def _format_actual_state(
         if level_pct is not None:
             return f"{round(level_pct, 1):g} °C"
         return labels["state_on"]
+    # AC Infinity UIS uses 0-10 discrete steps; prefer the raw entity step over pct / 10.
     if (uis_speed_eid := _uis_speed_entity_id(adapter)) is not None and level_pct is not None:
         st = hass.states.get(uis_speed_eid)
         if st is not None:
@@ -270,6 +273,8 @@ def _is_adapter_unavailable(hass: HomeAssistant, adapter: HardwareAdapter) -> bo
 
 
 def _command_rank(cmd: ActuatorCommand) -> tuple[int, int, int]:
+    # P0/P1 safety commands always win; otherwise prefer active ON over idle OFF
+    # on shared/dual-mode actuators, breaking ties by priority tier.
     is_emerg = cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
     return (int(cmd.priority) if is_emerg else 10, 0 if cmd.turn_on else 1, int(cmd.priority))
 
@@ -296,6 +301,7 @@ def _resolve_control_state(
     mode_conflict: bool,
     operating_mode: str,
 ) -> str:
+    # Precedence: user overrides (excluded/hold) > hardware faults > operating mode.
     if excluded:
         return "excluded"
     if hold_active:
@@ -322,6 +328,7 @@ def _resolve_reason_label(
     if is_unavailable:
         return t_or(lang, "logbook.reasons.actuator_unavailable", "actuator_unavailable")
     if reason_key:
+        # Engine reason keys may append ":<detail>" suffixes; translate only the base key.
         base_reason = reason_key.split(":", 1)[0]
         return t_or(lang, f"logbook.reasons.{base_reason}", base_reason.replace("_", " "))
     if operating_mode == "standby":
@@ -496,6 +503,7 @@ def _serialize_device_row(
         capability=capability,
     )
     target_hint: str | None = None
+    # For on/off (de)humidifiers, surface the engine's RH target as a hint alongside "On".
     if (
         capability == "binary"
         and cmd is not None
@@ -535,6 +543,7 @@ def _serialize_device_row(
         target_supply_pct = vent_info.target_supply_pct
         target_extract_pct = vent_info.target_extract_pct
 
+    # Avoid showing a "diverged" indicator when idle or already flagged unavailable.
     is_converged = True if (cmd is None or is_unavail) else adapter.is_converged_with(cmd)
 
     return {
@@ -631,6 +640,7 @@ def build_actuator_overview_response(
     tent_cmds: dict[str, ActuatorCommand] = {}
     room_cmds: dict[str, ActuatorCommand] = {}
     if data is not None:
+        # Prefer planned_commands so Advisor/Standby rows still display intended targets.
         _collect_ranked_commands(data.result.planned_commands or data.result.commands, tent_cmds)
         _collect_ranked_commands(
             (rt.result.command for rt in data.irrigation_zones.values()),
@@ -689,6 +699,8 @@ def build_actuator_overview_response(
     )
     if clean_scope in ("all", "lung_room"):
         room_scope_label = lung_room_name or card_labels["scope_lung_room"]
+        # Shared lung-room actuators stay active if any linked tent is in autopilot;
+        # only fall back to advisor/standby when arbitration reports all tents idle.
         if data is not None and data.room_arbitration is not None:
             room_operating_mode = (
                 OperatingMode.AUTOPILOT.value

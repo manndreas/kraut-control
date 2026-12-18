@@ -56,6 +56,7 @@ from .common import (
 _VALID_GENETICS: Final[dict[str, GeneticsType]] = {g.value: g for g in GeneticsType}
 _VALID_SUBSTRATES: Final[dict[str, SubstrateType]] = {s.value: s for s in SubstrateType}
 
+# Slot names are an implicit contract with the frontend field-guide card JS.
 _TENT_GUIDE_ENTITY_SLOTS: Final[tuple[tuple[str, str], ...]] = (
     ("status", "status"),
     ("temp", "canopy_temperature"),
@@ -171,6 +172,7 @@ def _entry_live_telemetry(entry: KrautControlConfigEntry) -> dict[str, float] | 
     if gb.temperature_c is not None and gb.leaf_temperature_c is not None:
         live["leaf_offset_c"] = round(gb.leaf_temperature_c - gb.temperature_c, 1)
     else:
+        # Without live leaf temp, mirror the controller's configured day/night offset.
         offset_key = (
             CONF_DAY_LEAF_TEMP_OFFSET_C
             if coord.data.result.is_lights_on
@@ -182,6 +184,7 @@ def _entry_live_telemetry(entry: KrautControlConfigEntry) -> dict[str, float] | 
             else DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C
         )
         live["leaf_offset_c"] = round(safe_float(entry.options.get(offset_key), offset_default), 1)
+    # Omit dark-period 0 PPFD so the guide's DLI/PPFD calculator isn't seeded with zero.
     if gb.ppfd_umol is not None and gb.ppfd_umol > 0.0:
         live["ppfd"] = round(gb.ppfd_umol)
     if snap.targets.hours_on > 0.0:
@@ -354,6 +357,7 @@ def _build_field_guide_kwargs(
         if devs:
             item["deviations"] = devs
         built_entries.append(item)
+    # Omit the summary banner for a single growbox with no deviations to avoid redundant clutter.
     active_entries: list[dict[str, Any]] | None = (
         built_entries if (len(guide_entries) >= 2 or any_deviations) else None
     )
@@ -408,6 +412,7 @@ def build_field_guide_payload(
     loaded_entries = _loaded_entries(hass)
     if not loaded_entries:
         return build_field_guide_card_config(language=resolved_lang)
+    # Promote the requested growbox to index 0 (default focus) while keeping other tents switchable.
     ordered = list(loaded_entries)
     if growbox and (matched := _resolve_entry(ordered, growbox)) is not None:
         ordered.remove(matched)
