@@ -1798,3 +1798,108 @@ async def test_r10_shared_lung_room_operating_mode_truthfulness(
         if c.get("type") == "custom:kraut-control-actuators-card"
     )
     assert act_card["growbox"] == "Active Box"
+
+
+async def test_widget_unavailable_and_optional_status_tile_branches(
+    hass: HomeAssistant,
+) -> None:
+    """Cover unavailable telemetry, missing light adapter, and disabled status-card sub-entities."""
+    from custom_components.kraut_control.frontend.dashboard.common import (
+        _build_status_alert_configs,
+        _build_status_tiles,
+    )
+    from custom_components.kraut_control.frontend.widgets.climate import (
+        _is_entity_unavailable,
+        build_climate_targets_response,
+    )
+    from custom_components.kraut_control.frontend.widgets.light_cycle import (
+        _read_light_telemetry,
+    )
+
+    assert _is_entity_unavailable(hass, None) is False
+
+    entry = await _setup_widget_tent(
+        hass,
+        name="Edge Branch Tent",
+        with_light=True,
+        with_irrigation=True,
+        with_lung_room=False,
+    )
+    coord = entry.runtime_data.coordinator
+    now_utc = dt_util.utcnow()
+
+    # Light telemetry: missing adapter falls back to HA state machine; lamp off -> 0.0%.
+    light_eid = str(entry.data[CONF_GROW_LIGHT])
+    hass.states.async_set(light_eid, STATE_UNAVAILABLE)
+    assert _read_light_telemetry(hass, {}, light_eid, now_utc) == (
+        None,
+        True,
+        None,
+        None,
+        None,
+    )
+    hass.states.async_set(light_eid, "off")
+    off_tel = _read_light_telemetry(hass, coord.adapters, light_eid, now_utc)
+    assert off_tel[0] is False
+    assert off_tel[1] is False
+    assert off_tel[2] == 0.0
+
+    # Climate targets: unavailable VPD & RH mask live readings; coord.data=None leaves live None.
+    entity_reg = er.async_get(hass)
+    vpd_eid = entity_reg.async_get_entity_id(
+        "sensor", DOMAIN, entity_unique_id(entry.entry_id, "leaf_vpd")
+    )
+    rh_eid = entity_reg.async_get_entity_id(
+        "sensor", DOMAIN, entity_unique_id(entry.entry_id, "canopy_humidity")
+    )
+    assert vpd_eid is not None and rh_eid is not None
+    hass.states.async_set(vpd_eid, STATE_UNAVAILABLE)
+    hass.states.async_set(rh_eid, STATE_UNAVAILABLE)
+    clim_unavail = build_climate_targets_response(hass, growbox="Edge Branch Tent", language="en")
+    assert clim_unavail["unavailable"]["vpd"] is True
+    assert clim_unavail["unavailable"]["rh"] is True
+    assert clim_unavail["live"]["vpd_kpa"] is None
+    assert clim_unavail["live"]["rh_pct"] is None
+
+    saved_data = coord.data
+    coord.data = None
+    try:
+        clim_no_data = build_climate_targets_response(
+            hass, growbox="Edge Branch Tent", language="en"
+        )
+        assert clim_no_data["live"] == {"vpd_kpa": None, "temp_c": None, "rh_pct": None}
+    finally:
+        coord.data = saved_data
+
+    # Status card builder: blank irrigation zone label omits alert context; disabling optional
+    # resume/timer/alert entities cleanly omits those optional status-card config keys.
+    irr_sub = coord.irrigation_zone_subentries[0]
+    hass.config_entries.async_update_subentry(
+        entry, irr_sub, title="   ", data={**irr_sub.data, CONF_ZONE_NAME: "   "}
+    )
+    alerts_blank = _build_status_alert_configs(entity_reg, entry)
+    lock_alert = next(a for a in alerts_blank if a["kind"] == "irrigation_lockout")
+    assert "context" not in lock_alert
+
+    for platform, key, sid in (
+        ("button", "resume_autopilot", None),
+        ("sensor", "maintenance_pause_ends_at", None),
+        ("sensor", "manual_hold_ends_at", None),
+        ("binary_sensor", "dark_period_light_leak", None),
+        ("binary_sensor", "device_fault", None),
+        ("binary_sensor", "sensor_degraded", None),
+        ("binary_sensor", "condensation_risk", None),
+        ("binary_sensor", "irrigation_lockout", irr_sub.subentry_id),
+    ):
+        eid = entity_reg.async_get_entity_id(
+            platform, DOMAIN, entity_unique_id(entry.entry_id, key, subentry_id=sid)
+        )
+        if eid is not None:
+            entity_reg.async_update_entity(eid, disabled_by=er.RegistryEntryDisabler.USER)
+
+    tiles = _build_status_tiles(entity_reg, entry)
+    assert len(tiles) == 1
+    assert "resume_entity" not in tiles[0]
+    assert "maintenance_pause_ends_entity" not in tiles[0]
+    assert "manual_hold_ends_entity" not in tiles[0]
+    assert "alerts" not in tiles[0]
