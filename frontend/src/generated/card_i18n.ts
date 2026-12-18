@@ -719,10 +719,17 @@ export const REPORT_DOWNLOAD_I18N = {
     "scope_all": "All runs (archive + current)",
     "btn_markdown": "Markdown",
     "btn_json": "JSON",
+    "btn_zip": "ZIP",
+    "zip_tooltip": "ZIP bundle with Markdown, JSON, photos & timelapse",
     "busy": "Preparing report…",
     "done": "Downloaded {filename}",
     "error": "Download failed:",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "loading": "Loading growbox export…",
+    "waiting": "Waiting for KrautControl…",
+    "empty_growbox": "No active KrautControl growbox found.",
+    "hydrate_error": "Could not load growbox:",
+    "retry": "Retry"
   },
   "de": {
     "title": "Grow-Bericht herunterladen",
@@ -732,10 +739,17 @@ export const REPORT_DOWNLOAD_I18N = {
     "scope_all": "Alle Durchgänge (Archiv + aktuell)",
     "btn_markdown": "Markdown",
     "btn_json": "JSON",
+    "btn_zip": "ZIP",
+    "zip_tooltip": "ZIP-Paket inkl. Markdown, JSON, Fotos & Timelapse",
     "busy": "Bericht wird erstellt…",
     "done": "Heruntergeladen: {filename}",
     "error": "Download fehlgeschlagen:",
-    "dismiss": "Schließen"
+    "dismiss": "Schließen",
+    "loading": "Growbox-Export wird geladen…",
+    "waiting": "Warte auf KrautControl…",
+    "empty_growbox": "Keine aktive KrautControl-Growbox gefunden.",
+    "hydrate_error": "Growbox konnte nicht geladen werden:",
+    "retry": "Erneut versuchen"
   }
 } as const;
 export type ReportDownloadI18nKey = keyof typeof REPORT_DOWNLOAD_I18N.en;

@@ -331,12 +331,12 @@ export function registerAllLazyCards(): void {
       type: "kraut-control-report-download-card",
       name: "KrautControl Grow Report Download",
       description:
-        "Authenticated 1-click browser downloads for interim and finished grow reports (Markdown, JSON).",
+        "Authenticated 1-click browser downloads for interim and finished grow reports (Markdown, JSON, ZIP).",
       preview: true,
     },
     stubConfig: () => ({ type: "custom:kraut-control-report-download-card" }),
     cardSize: 2,
-    gridOptions: { columns: "full", rows: "auto", min_columns: 6 },
+    gridOptions: { columns: "full", rows: "auto" },
     load: async () => (await import("../report_download.ts")).KrautControlReportDownloadCard,
   });
 }

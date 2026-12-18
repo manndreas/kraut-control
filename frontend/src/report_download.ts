@@ -11,7 +11,13 @@ import { resolveCardLabels } from "./cards/shared.ts";
 import { extractHaErrorMessage } from "./errors.ts";
 import { REPORT_DOWNLOAD_I18N, type ReportDownloadI18nKey } from "./generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "./registry.ts";
-import { KC_ALERT_STYLES, KC_SELECT_STYLES, KC_TOKENS } from "./styles/tokens.ts";
+import {
+  KC_ALERT_STYLES,
+  KC_BUTTON_STYLES,
+  KC_CARD_CHROME_STYLES,
+  KC_SELECT_STYLES,
+  KC_TOKENS,
+} from "./styles/tokens.ts";
 import { showToast } from "./toast.ts";
 import type { HomeAssistant, PhaseTipPayload, ReportFormat, ReportRunSelection } from "./types.ts";
 
@@ -258,74 +264,174 @@ export async function downloadGrowReport(
 export interface ReportDownloadCardConfig {
   type?: string;
   entity?: string;
+  entry_id?: string;
   growbox?: string;
   name?: string;
   language?: string;
+  show_header?: boolean;
 }
+
+export type ReportDownloadFormat = ReportFormat | "zip";
+
+const _API_EXPORT_ZIP_BASE = "/api/kraut_control/export_zip";
 
 export class KrautControlReportDownloadCard extends LitElement {
   static override styles = [
     KC_TOKENS,
+    KC_CARD_CHROME_STYLES,
+    KC_BUTTON_STYLES,
     KC_SELECT_STYLES,
     KC_ALERT_STYLES,
     css`
       ha-card {
-        padding: 14px 16px;
+        display: block;
+        container-type: inline-size;
+        container-name: dl-card;
+        position: relative;
+        overflow: visible;
+        padding: 14px 16px 13px;
         color: var(--primary-text-color);
         background: var(--kc-surface-card);
       }
-      .dl-head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        flex-wrap: wrap;
-        gap: 8px;
-        margin-bottom: 10px;
-      }
-      .dl-title {
-        font-size: var(--kc-card-title-size, 1rem);
-        font-weight: 600;
-        color: var(--primary-text-color);
-      }
+
       .dl-controls {
         display: flex;
-        align-items: center;
-        flex-wrap: wrap;
+        flex-direction: column;
         gap: 8px;
       }
+
       .dl-select {
-        flex: 1 1 190px;
+        width: 100%;
+        min-width: 0;
       }
+
       .dl-btn-group {
         display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
       }
+
       .dl-btn {
-        border: 1px solid var(--kc-border-strong);
-        background: var(--kc-surface-subtle);
-        color: var(--primary-text-color);
-        border-radius: var(--kc-radius-pill);
-        padding: 7px 14px;
+        flex: 1 1 auto;
+        min-width: 0;
         min-height: 40px;
-        font-family: inherit;
+        padding: 6px 12px;
         font-size: var(--kc-font-s);
-        font-weight: 600;
-        cursor: pointer;
-        transition: border-color 0.15s ease, color 0.15s ease;
+        white-space: nowrap;
+        --mdc-icon-size: 17px;
       }
-      .dl-btn:hover:not(:disabled) {
-        border-color: var(--primary-color, #03a9f4);
-        color: var(--primary-color, #03a9f4);
+
+      .dl-btn-primary {
+        flex: 1.28 1 auto;
       }
-      .dl-btn:disabled {
-        opacity: 0.55;
+
+      .dl-controls.is-busy .dl-btn:disabled,
+      .dl-controls.is-busy .kc-select:disabled {
         cursor: wait;
       }
-      .dl-status {
-        margin-top: 8px;
-        font-size: var(--kc-font-s);
-        color: var(--secondary-text-color);
+
+      .dl-btn-spin {
+        animation: dl-spin 0.9s linear infinite;
+      }
+
+      @keyframes dl-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .dl-btn-spin {
+          animation: none;
+        }
+      }
+
+      .dl-alert-body {
+        display: flex;
+        align-items: flex-start;
+        gap: 7px;
+        min-width: 0;
+      }
+
+      .dl-alert-body ha-icon {
+        --mdc-icon-size: 18px;
+        color: var(--error-color, #e53935);
+        flex-shrink: 0;
+        margin-top: 1px;
+      }
+
+      .dl-skel-select {
+        height: 40px;
+        width: 100%;
+        border-radius: var(--kc-radius-m, 10px);
+      }
+
+      .dl-skel-btns {
+        display: flex;
+        gap: 8px;
+      }
+
+      .dl-skel-btn {
+        height: 40px;
+        flex: 1 1 0;
+        border-radius: var(--kc-radius-pill);
+      }
+
+      .dl-sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+
+      @container dl-card (min-width: 520px) {
+        .dl-controls:not(.has-zip) {
+          flex-direction: row;
+          align-items: center;
+        }
+
+        .dl-controls:not(.has-zip) .dl-select {
+          flex: 1 1 240px;
+          width: auto;
+        }
+
+        .dl-controls:not(.has-zip) .dl-btn-group {
+          flex: 0 0 auto;
+          width: auto;
+        }
+
+        .dl-controls:not(.has-zip) .dl-btn {
+          flex: 0 0 auto;
+          padding: 6px 14px;
+        }
+      }
+
+      @container dl-card (min-width: 600px) {
+        .dl-controls.has-zip {
+          flex-direction: row;
+          align-items: center;
+        }
+
+        .dl-controls.has-zip .dl-select {
+          flex: 1 1 250px;
+          width: auto;
+        }
+
+        .dl-controls.has-zip .dl-btn-group {
+          flex: 0 0 auto;
+          width: auto;
+        }
+
+        .dl-controls.has-zip .dl-btn {
+          flex: 0 0 auto;
+          padding: 6px 14px;
+        }
       }
     `,
   ];
@@ -334,10 +440,16 @@ export class KrautControlReportDownloadCard extends LitElement {
     _config: { state: true },
     _scope: { state: true },
     _busy: { state: true },
+    _busyFormat: { state: true },
     _statusText: { state: true },
     _statusKind: { state: true },
     _resolvedEntity: { state: true },
+    _resolvedEntryId: { state: true },
     _resolvedName: { state: true },
+    _hydrating: { state: true },
+    _hydrateNotFound: { state: true },
+    _emptyMessage: { state: true },
+    _hydrateError: { state: true },
     _langKey: { state: true },
   };
 
@@ -346,7 +458,6 @@ export class KrautControlReportDownloadCard extends LitElement {
   }
 
   private _hass: HomeAssistant | null = null;
-  private _hydrating = false;
   // Monotonic token to discard stale `_hydrateEntity` responses after unmount or `setConfig`.
   private _hydrateSeq = 0;
   private _hydrateAttemptedKey = "";
@@ -355,10 +466,16 @@ export class KrautControlReportDownloadCard extends LitElement {
   declare private _config: ReportDownloadCardConfig;
   declare private _scope: ReportRunSelection;
   declare private _busy: boolean;
+  declare private _busyFormat: ReportDownloadFormat | null;
   declare private _statusText: string;
   declare private _statusKind: "" | "is-ok" | "is-error";
   declare private _resolvedEntity: string | null;
+  declare private _resolvedEntryId: string | null;
   declare private _resolvedName: string | null;
+  declare private _hydrating: boolean;
+  declare private _hydrateNotFound: boolean;
+  declare private _emptyMessage: string;
+  declare private _hydrateError: string;
   declare private _langKey: string;
 
   constructor() {
@@ -366,10 +483,16 @@ export class KrautControlReportDownloadCard extends LitElement {
     this._config = {};
     this._scope = "current";
     this._busy = false;
+    this._busyFormat = null;
     this._statusText = "";
     this._statusKind = "";
     this._resolvedEntity = null;
+    this._resolvedEntryId = null;
     this._resolvedName = null;
+    this._hydrating = false;
+    this._hydrateNotFound = false;
+    this._emptyMessage = "";
+    this._hydrateError = "";
     this._langKey = "en";
   }
 
@@ -382,10 +505,16 @@ export class KrautControlReportDownloadCard extends LitElement {
   setConfig(config: ReportDownloadCardConfig): void {
     this._config = config || {};
     this._resolvedEntity = this._config.entity || null;
+    this._resolvedEntryId = this._config.entry_id || null;
     this._resolvedName = this._config.name || this._config.growbox || null;
     this._langKey = this._resolvedLang();
     this._hydrateSeq += 1;
     this._hydrating = false;
+    this._hydrateNotFound = false;
+    this._emptyMessage = "";
+    this._hydrateError = "";
+    this._statusText = "";
+    this._statusKind = "";
     this._hydrateAttemptedKey = "";
     this._hydrateRetryAfterMs = 0;
     if (!this._resolvedEntity && this._hass) {
@@ -417,21 +546,24 @@ export class KrautControlReportDownloadCard extends LitElement {
     return 2;
   }
 
-  getGridOptions(): { columns: string; rows: string; min_columns: number } {
-    return { columns: "full", rows: "auto", min_columns: 6 };
+  getGridOptions(): { columns: string; rows: string } {
+    return { columns: "full", rows: "auto" };
   }
 
   private _resolvedLang(): string {
     return this._config.language || this._hass?.locale?.language || this._hass?.language || "en";
   }
 
-  // Reuse `phase_tip` to auto-discover `status_entity_id` when no explicit `entity` is configured.
+  // Reuse `phase_tip` to auto-discover `status_entity_id` and `entry_id` when no explicit `entity` is configured.
   private async _hydrateEntity(): Promise<void> {
     if (!this._hass || typeof this._hass.callWS !== "function" || this._hydrating) {
       return;
     }
     const seq = ++this._hydrateSeq;
     this._hydrating = true;
+    this._hydrateError = "";
+    this._hydrateNotFound = false;
+    this._emptyMessage = "";
     this._hydrateAttemptedKey = `${this._config.growbox || ""}|${this._resolvedLang()}`;
     try {
       const msg: Record<string, unknown> = {
@@ -446,15 +578,20 @@ export class KrautControlReportDownloadCard extends LitElement {
       if (res?.found && res.status_entity_id) {
         this._resolvedEntity = res.status_entity_id;
         this._hydrateRetryAfterMs = 0;
+        if (!this._resolvedEntryId && res.entry_id) {
+          this._resolvedEntryId = res.entry_id;
+        }
         if (!this._resolvedName && res.growbox) {
           this._resolvedName = res.growbox;
         }
       } else {
+        this._hydrateNotFound = true;
+        this._emptyMessage = res?.empty_message || "";
         this._hydrateRetryAfterMs = Date.now() + 15000;
       }
-    } catch {
+    } catch (err) {
       if (seq !== this._hydrateSeq) return;
-      // Leave card idle when integration is not loaded yet; back off before retrying.
+      this._hydrateError = extractHaErrorMessage(err);
       this._hydrateRetryAfterMs = Date.now() + 15000;
     } finally {
       if (seq === this._hydrateSeq) {
@@ -463,23 +600,47 @@ export class KrautControlReportDownloadCard extends LitElement {
     }
   }
 
-  private async _handleDownload(format: ReportFormat): Promise<void> {
+  private _onRetryHydrate(): void {
+    this._hydrateRetryAfterMs = 0;
+    this._hydrateAttemptedKey = "";
+    void this._hydrateEntity();
+  }
+
+  private _dismissError(): void {
+    this._statusText = "";
+    this._statusKind = "";
+  }
+
+  private async _handleDownload(format: ReportDownloadFormat): Promise<void> {
     const entityId = this._config.entity || this._resolvedEntity;
-    if (this._busy || !this._hass || !entityId) return;
+    const entryId = this._config.entry_id || this._resolvedEntryId;
+    if (this._busy || !this._hass) return;
+    if (format === "zip") {
+      if (!entryId) return;
+    } else if (!entityId) {
+      return;
+    }
     const t = reportI18n(this._resolvedLang());
+    const growboxName = this._config.name || this._resolvedName || "Growbox";
     this._busy = true;
-    this._statusText = t.busy;
+    this._busyFormat = format;
+    this._statusText = "";
     this._statusKind = "";
     try {
-      const res = await downloadGrowReport(this._hass, {
-        entityId,
-        growboxName: this._config.name || this._resolvedName || "Growbox",
-        runSelection: this._scope,
-        format,
-      });
+      const res =
+        format === "zip"
+          ? await downloadGrowZip(this._hass, {
+              url: `${_API_EXPORT_ZIP_BASE}/${encodeURIComponent(entryId as string)}/${encodeURIComponent(this._scope)}`,
+              growboxName,
+              runSelection: this._scope,
+            })
+          : await downloadGrowReport(this._hass, {
+              entityId: entityId as string,
+              growboxName,
+              runSelection: this._scope,
+              format,
+            });
       const doneMsg = t.done.replace("{filename}", res.filename);
-      this._statusText = "";
-      this._statusKind = "";
       showToast(doneMsg, { host: this, kind: "success" });
     } catch (err) {
       const message = extractHaErrorMessage(err);
@@ -487,6 +648,7 @@ export class KrautControlReportDownloadCard extends LitElement {
       this._statusKind = "is-error";
     } finally {
       this._busy = false;
+      this._busyFormat = null;
     }
   }
 
@@ -498,21 +660,107 @@ export class KrautControlReportDownloadCard extends LitElement {
     }
   }
 
+  private _renderHeader(t: ReportLocaleStrings): TemplateResult | typeof nothing {
+    if (this._config.show_header === false) return nothing;
+    const growboxName = this._config.name || this._resolvedName;
+    return html`
+      <div class="kc-card-header">
+        <div class="kc-card-title">
+          <ha-icon icon="mdi:file-download-outline" aria-hidden="true"></ha-icon>
+          <span>${t.title}</span>
+        </div>
+        ${
+          growboxName
+            ? html`<div class="kc-card-header-badges">
+              <span class="kc-badge">${growboxName}</span>
+            </div>`
+            : nothing
+        }
+      </div>
+    `;
+  }
+
+  private _renderFormatButton(
+    format: ReportDownloadFormat,
+    icon: string,
+    label: string,
+    extraClass: string,
+    title?: string,
+  ): TemplateResult {
+    const isThisBusy = this._busy && this._busyFormat === format;
+    return html`
+      <button
+        type="button"
+        class="dl-btn ${extraClass}"
+        data-report-format=${format}
+        title=${title || nothing}
+        ?disabled=${this._busy}
+        aria-busy=${isThisBusy ? "true" : "false"}
+        @click=${() => this._handleDownload(format)}
+      >
+        <ha-icon
+          icon=${isThisBusy ? "mdi:loading" : icon}
+          class=${isThisBusy ? "dl-btn-spin" : ""}
+          aria-hidden="true"
+        ></ha-icon>
+        <span>${label}</span>
+      </button>
+    `;
+  }
+
   protected override render(): TemplateResult {
     const t = reportI18n(this._langKey);
     const hasEntity = Boolean(this._config.entity || this._resolvedEntity);
-    const disabled = this._busy || !hasEntity;
+    const entryId = this._config.entry_id || this._resolvedEntryId;
+    const canZip = Boolean(entryId && typeof this._hass?.fetchWithAuth === "function");
+
+    if (!hasEntity) {
+      let body: TemplateResult;
+      if (this._hydrating) {
+        body = html`
+          <div class="kc-skeleton" aria-busy="true" aria-label=${t.loading}>
+            <div class="kc-skel-box dl-skel-select"></div>
+            <div class="dl-skel-btns">
+              <div class="kc-skel-box dl-skel-btn"></div>
+              <div class="kc-skel-box dl-skel-btn"></div>
+              <div class="kc-skel-box dl-skel-btn"></div>
+            </div>
+          </div>
+        `;
+      } else if (this._hydrateError) {
+        body = html`
+          <div class="kc-error-box" role="alert">
+            <div class="kc-error-msg">
+              <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
+              <span>${t.hydrate_error} ${this._hydrateError}</span>
+            </div>
+            <button type="button" class="kc-retry-btn" @click=${this._onRetryHydrate}>
+              <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
+              <span>${t.retry}</span>
+            </button>
+          </div>
+        `;
+      } else {
+        const emptyText = this._hydrateNotFound ? this._emptyMessage || t.empty_growbox : t.waiting;
+        body = html`
+          <div class="kc-empty-state" role="status">
+            <ha-icon icon="mdi:information-outline" aria-hidden="true"></ha-icon>
+            <span>${emptyText}</span>
+          </div>
+        `;
+      }
+      return html`<ha-card>${this._renderHeader(t)}${body}</ha-card>`;
+    }
+
     return html`
       <ha-card>
-        <div class="dl-head">
-          <div class="dl-title">⬇ ${t.title}</div>
-        </div>
-        <div class="dl-controls">
+        ${this._renderHeader(t)}
+        <div class="dl-controls ${canZip ? "has-zip" : ""} ${this._busy ? "is-busy" : ""}">
           <select
             id="sel-report-scope"
             class="dl-select kc-select"
             aria-label=${t.scope_label}
-            ?disabled=${disabled}
+            ?disabled=${this._busy}
             .value=${this._scope}
             @change=${this._onScopeChange}
           >
@@ -527,45 +775,50 @@ export class KrautControlReportDownloadCard extends LitElement {
             </option>
           </select>
           <div class="dl-btn-group">
-            <button
-              type="button"
-              class="dl-btn"
-              data-report-format="markdown"
-              ?disabled=${disabled}
-              @click=${() => this._handleDownload("markdown")}
-            >
-              ⬇ ${t.btn_markdown}
-            </button>
-            <button
-              type="button"
-              class="dl-btn"
-              data-report-format="json"
-              ?disabled=${disabled}
-              @click=${() => this._handleDownload("json")}
-            >
-              ⬇ ${t.btn_json}
-            </button>
+            ${this._renderFormatButton(
+              "markdown",
+              "mdi:language-markdown-outline",
+              t.btn_markdown,
+              "dl-btn-primary kc-btn-tonal",
+            )}
+            ${this._renderFormatButton("json", "mdi:code-json", t.btn_json, "kc-btn-secondary")}
+            ${
+              canZip
+                ? this._renderFormatButton(
+                    "zip",
+                    "mdi:folder-zip-outline",
+                    t.btn_zip,
+                    "kc-btn-secondary",
+                    t.zip_tooltip,
+                  )
+                : nothing
+            }
           </div>
         </div>
         ${
+          this._busy
+            ? html`<span class="dl-sr-only dl-status" role="status" aria-live="polite"
+              >${t.busy}</span
+            >`
+            : nothing
+        }
+        ${
           this._statusText && this._statusKind === "is-error"
             ? html`<div class="kc-alert is-error" role="alert">
-              <span>${this._statusText}</span>
+              <div class="dl-alert-body">
+                <ha-icon icon="mdi:alert-circle-outline" aria-hidden="true"></ha-icon>
+                <span>${this._statusText}</span>
+              </div>
               <button
                 type="button"
                 class="kc-alert-dismiss"
                 aria-label=${t.dismiss}
-                @click=${() => {
-                  this._statusText = "";
-                  this._statusKind = "";
-                }}
+                @click=${this._dismissError}
               >
-                ✕
+                <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
               </button>
             </div>`
-            : this._statusText
-              ? html`<div class="dl-status" role="status">${this._statusText}</div>`
-              : nothing
+            : nothing
         }
       </ha-card>
     `;
@@ -578,6 +831,6 @@ registerCustomCard({
   type: "kraut-control-report-download-card",
   name: "KrautControl Grow Report Download",
   description:
-    "Authenticated 1-click browser downloads for interim and finished grow reports (Markdown, JSON).",
+    "Authenticated 1-click browser downloads for interim and finished grow reports (Markdown, JSON, ZIP).",
   preview: true,
 });

@@ -237,8 +237,9 @@ automatically via WebSocket:
   ```
 
 - **KrautControl Grow Report Download (`custom:kraut-control-report-download-card`):**
-  Authenticated 1-click browser downloads (`Markdown`, `JSON`) for any
-  growbox (`growbox` or `entity` optional when only 1 growbox exists).
+  Authenticated 1-click browser downloads (`Markdown`, `JSON`, and `ZIP` bundle
+  with photos & timelapse) for any growbox (`growbox`, `entity`, and
+  `show_header` optional when only 1 growbox exists).
 
 ## Option D — Export Editable YAML / JSON (Zero JS Resource Needed)
 

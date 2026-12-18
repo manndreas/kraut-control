@@ -23,6 +23,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Redesigned Grow Report Download (`report-download-card`) Card:** Aligned
+  standalone `custom:kraut-control-report-download-card` with Home Assistant's
+  native visual language (`KC_CARD_CHROME_STYLES`, `KC_BUTTON_STYLES`,
+  `KC_SELECT_STYLES`, `KC_ALERT_STYLES`) by replacing raw Unicode arrows and
+  dismiss symbols with 100% MDI `<ha-icon>` glyphs, adding optional
+  `show_header` support with a resolved growbox badge for multi-tent
+  dashboards, adding 1-click authenticated **ZIP** bundle downloads
+  (Markdown + JSON + photos & timelapse) alongside primary tonal **Markdown**
+  and secondary **JSON** actions, making narrow (`< 600px` / `412px` / `360px`)
+  button rows align flush with the scope selector while wide cards sit in a
+  single crisp row, replacing layout-shifting busy text with an inline button
+  spinner (`mdi:loading`) + screen-reader status announcement, updating
+  `getGridOptions()` to `{ columns: "full", rows: "auto" }`, and adding
+  zero-CLS `.kc-skeleton` loading, `.kc-empty-state` not-found/waiting, and
+  `.kc-error-box` with immediate Retry recovery.
 - **Redesigned Regulated Devices (`actuators-card`) Card:** Aligned
   `custom:kraut-control-actuators-card` with Home Assistant's native visual
   language (`KC_CARD_CHROME_STYLES`, `KC_BUTTON_STYLES`, `KC_ALERT_STYLES`) by

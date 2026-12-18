@@ -906,10 +906,17 @@
     "scope_all": "All runs (archive + current)",
     "btn_markdown": "Markdown",
     "btn_json": "JSON",
+    "btn_zip": "ZIP",
+    "zip_tooltip": "ZIP bundle with Markdown, JSON, photos & timelapse",
     "busy": "Preparing report…",
     "done": "Downloaded {filename}",
     "error": "Download failed:",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "loading": "Loading growbox export…",
+    "waiting": "Waiting for KrautControl…",
+    "empty_growbox": "No active KrautControl growbox found.",
+    "hydrate_error": "Could not load growbox:",
+    "retry": "Retry"
   },
   "phase_tip_card": {
     "loading": "Loading KrautControl phase tip…",

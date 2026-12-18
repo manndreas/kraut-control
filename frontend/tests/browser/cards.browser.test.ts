@@ -18,6 +18,7 @@ import { KrautControlLightCycleCard } from "../../src/cards/light-cycle-card.ts"
 import { KrautControlNavCard } from "../../src/cards/nav-card.ts";
 import { KrautControlPhaseTipCard } from "../../src/cards/phase-tip-card.ts";
 import { KrautControlStatusCard } from "../../src/cards/status-card.ts";
+import { KrautControlReportDownloadCard } from "../../src/report_download.ts";
 import type {
   ActuatorOverviewPayload,
   ClimateTargetsPayload,
@@ -1023,6 +1024,77 @@ test("kraut-control-nav-card matches exact 56px HA tile metrics, zero-CLS skelet
     wrapper.style.width = "360px";
     await nextFrame(card);
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+  } finally {
+    wrapper.remove();
+  }
+});
+
+test("kraut-control-report-download-card adapts cleanly across 680px/412px/360px with ZIP support and resilient states in real Chromium", async () => {
+  const wrapper = document.createElement("div");
+  wrapper.style.width = "680px";
+  const card = new KrautControlReportDownloadCard();
+  card.setConfig({ growbox: "Blütezelt 1", language: "de" });
+  wrapper.appendChild(card);
+  document.body.appendChild(wrapper);
+
+  try {
+    // 1. Loading skeleton renders while auto-discovery is pending
+    let resolvePayload: ((v: PhaseTipPayload) => void) | null = null;
+    card.hass = {
+      locale: { language: "de" },
+      fetchWithAuth: async () => new Response(new Blob(["ZIP"]), { status: 200 }),
+      callWS: <T>() =>
+        new Promise<T>((resolve) => {
+          resolvePayload = (v) => resolve(v as T);
+        }),
+    };
+    await waitForShadow(card, '.kc-skeleton[aria-busy="true"]');
+
+    const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
+    expect(haCard).not.toBeNull();
+    expect(getComputedStyle(haCard!).display).toBe("block");
+    expect(getComputedStyle(haCard!).overflow).toBe("visible");
+
+    // 2. Hydrated with entry_id + fetchWithAuth -> Markdown, JSON, and ZIP buttons
+    resolvePayload!({
+      found: true,
+      language: "de",
+      entry_id: "entry_browser_1",
+      growbox: "Blütezelt 1",
+      status_entity_id: "sensor.blutezelt_1_controller_status",
+      heading: "Phase",
+    });
+    const zipBtn = await waitForShadow<HTMLButtonElement>(card, '[data-report-format="zip"]');
+    const mdBtn = card.shadowRoot!.querySelector<HTMLButtonElement>(
+      '[data-report-format="markdown"]',
+    )!;
+    const jsonBtn = card.shadowRoot!.querySelector<HTMLButtonElement>(
+      '[data-report-format="json"]',
+    )!;
+    const selectEl = card.shadowRoot!.querySelector<HTMLSelectElement>("#sel-report-scope")!;
+
+    // At 680px (>= 600px container), select and buttons sit cleanly on a single row
+    expect(
+      Math.abs(selectEl.getBoundingClientRect().top - mdBtn.getBoundingClientRect().top),
+    ).toBeLessThanOrEqual(2);
+    expect(mdBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(40);
+    expect(jsonBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(40);
+    expect(zipBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(40);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+    expect(card.shadowRoot?.querySelector(".kc-badge")?.textContent?.trim()).toBe("Blütezelt 1");
+
+    // At 412px (1-col HA section) and 360px (mobile), controls stack with buttons flush to select width
+    for (const width of ["412px", "360px"]) {
+      wrapper.style.width = width;
+      await nextFrame(card);
+      const selRect = selectEl.getBoundingClientRect();
+      const mdRect = mdBtn.getBoundingClientRect();
+      const zipRect = zipBtn.getBoundingClientRect();
+      expect(mdRect.top).toBeGreaterThan(selRect.bottom);
+      expect(Math.abs(mdRect.left - selRect.left)).toBeLessThanOrEqual(1);
+      expect(Math.abs(zipRect.right - selRect.right)).toBeLessThanOrEqual(1);
+      expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+    }
   } finally {
     wrapper.remove();
   }

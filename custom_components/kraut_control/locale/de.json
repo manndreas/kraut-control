@@ -906,10 +906,17 @@
     "scope_all": "Alle Durchgänge (Archiv + aktuell)",
     "btn_markdown": "Markdown",
     "btn_json": "JSON",
+    "btn_zip": "ZIP",
+    "zip_tooltip": "ZIP-Paket inkl. Markdown, JSON, Fotos & Timelapse",
     "busy": "Bericht wird erstellt…",
     "done": "Heruntergeladen: {filename}",
     "error": "Download fehlgeschlagen:",
-    "dismiss": "Schließen"
+    "dismiss": "Schließen",
+    "loading": "Growbox-Export wird geladen…",
+    "waiting": "Warte auf KrautControl…",
+    "empty_growbox": "Keine aktive KrautControl-Growbox gefunden.",
+    "hydrate_error": "Growbox konnte nicht geladen werden:",
+    "retry": "Erneut versuchen"
   },
   "phase_tip_card": {
     "loading": "KrautControl-Phasentipp wird geladen…",
