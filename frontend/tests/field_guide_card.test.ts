@@ -2300,6 +2300,18 @@ test("Chapters & Glossary tab switches modes, resets category pills, and handles
   // No raw "↗" arrow symbols anywhere in redesigned Chapters & Glossary markup
   assert.ok(!root.innerHTML.includes("↗"));
   assert.equal(root.querySelector("[data-search-clear]"), null);
+  assert.equal(
+    root.querySelector('[data-chapter-num="00"] .chapter-icon-wrap ha-icon')?.getAttribute("icon"),
+    "mdi:floor-plan",
+  );
+  assert.equal(
+    root.querySelector('[data-chapter-num="03"] .chapter-icon-wrap ha-icon')?.getAttribute("icon"),
+    "mdi:thermometer-water",
+  );
+  assert.equal(
+    root.querySelector('[data-chapter-num="10"] .chapter-icon-wrap ha-icon')?.getAttribute("icon"),
+    "mdi:function-variant",
+  );
 
   searchInput.value = "zzznonexistentchapter999";
   searchInput.dispatchEvent(new Event("input"));

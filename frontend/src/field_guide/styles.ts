@@ -1943,35 +1943,52 @@ export const FIELD_GUIDE_STYLES = css`
   }
   .chapter-row {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: 32px minmax(0, 1fr) auto;
     grid-template-areas:
-      "num title link"
+      "icon title link"
       ". points points";
     align-items: center;
-    column-gap: 10px;
-    row-gap: 5px;
+    column-gap: 12px;
+    row-gap: 4px;
   }
-  .chapter-num {
-    grid-area: num;
+  .chapter-icon-wrap {
+    grid-area: icon;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 28px;
-    height: 24px;
-    padding: 0 5px;
+    width: 32px;
+    height: 32px;
     box-sizing: border-box;
-    border-radius: var(--kc-radius-s);
-    border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 32%, var(--kc-divider));
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 14%, var(--kc-surface-card));
-    color: var(--primary-text-color);
-    font-size: var(--kc-font-xs);
+    border-radius: 50%;
+    border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 24%, var(--kc-divider));
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 12%, var(--kc-surface-card));
+    color: var(--primary-color, #03a9f4);
+    flex-shrink: 0;
+    --mdc-icon-size: 18px;
+  }
+  .chapter-heading {
+    grid-area: title;
+    display: inline-flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0 5px;
+    min-width: 0;
+  }
+  .chapter-num {
+    font-size: var(--kc-font-s);
     font-weight: 700;
     font-variant-numeric: tabular-nums;
-    line-height: 1;
+    line-height: var(--kc-lh-tight);
+    color: var(--secondary-text-color);
+    flex-shrink: 0;
+  }
+  .chapter-sep {
+    font-size: var(--kc-font-s);
+    color: var(--secondary-text-color);
+    opacity: 0.55;
     flex-shrink: 0;
   }
   .chapter-title {
-    grid-area: title;
     font-size: var(--kc-font-subhead);
     font-weight: 600;
     line-height: var(--kc-lh-tight);
@@ -2003,13 +2020,18 @@ export const FIELD_GUIDE_STYLES = css`
   }
   @container (max-width: 520px) {
     .chapter-row {
-      grid-template-columns: auto minmax(0, 1fr);
+      grid-template-columns: 30px minmax(0, 1fr);
       grid-template-areas:
-        "num title"
+        "icon title"
         "points points"
         "link link";
-      column-gap: 8px;
+      column-gap: 10px;
       row-gap: 6px;
+    }
+    .chapter-icon-wrap {
+      width: 30px;
+      height: 30px;
+      --mdc-icon-size: 17px;
     }
     .chapter-points {
       margin-top: 0;

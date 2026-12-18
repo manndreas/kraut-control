@@ -35,8 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   category filters into slim HA-native pill chips that collapse into a
   single-row horizontally scrollable strip with fade/chevron cues and automatic
   scroll-into-view below `560px` (eliminating the 5-row mobile button wall);
-  upgraded `.chapter-num` badges from low-contrast white-on-cyan (`2.66:1`) to
-  WCAG 2.1 AA tonal badges (`> 9:1` in Light and Dark Mode); restructured
+  replaced low-contrast white-on-cyan `.chapter-num` boxes (`2.66:1`) with
+  thematic `32×32px` HA tonal MDI icon badges per chapter (`00`–`10`) paired
+  with a subtle tabular chapter number prefix (`03 ·`); restructured
   chapter and glossary rows via CSS Grid so mobile chapter links sit cleanly
   below bullet points (instead of interrupting titles and copy), glossary
   category badges appear only in the `"All"` view (hidden when a specific

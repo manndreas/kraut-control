@@ -125,6 +125,24 @@ export function countHandbookMatches({
   return { matched: matched.length, total: chapters.length };
 }
 
+const CHAPTER_ICONS: Record<string, string> = {
+  "00": "mdi:floor-plan",
+  "01": "mdi:dna",
+  "02": "mdi:white-balance-sunny",
+  "03": "mdi:thermometer-water",
+  "04": "mdi:pot-outline",
+  "05": "mdi:flask-outline",
+  "06": "mdi:content-cut",
+  "07": "mdi:shield-bug-outline",
+  "08": "mdi:jar-outline",
+  "09": "mdi:microscope",
+  "10": "mdi:function-variant",
+};
+
+function chapterIcon(num: string): string {
+  return CHAPTER_ICONS[num] || "mdi:book-open-page-variant-outline";
+}
+
 function glossarySourceInfo(
   file: string,
   term: string,
@@ -275,8 +293,14 @@ export function renderChaptersTab({
         ? matched.map(
             (ch) => html`
               <article class="chapter-row" data-chapter-num=${ch.num}>
-                <span class="chapter-num">${ch.num}</span>
-                <strong class="chapter-title">${ch.title}</strong>
+                <span class="chapter-icon-wrap" aria-hidden="true">
+                  <ha-icon icon=${chapterIcon(ch.num)}></ha-icon>
+                </span>
+                <span class="chapter-heading">
+                  <span class="chapter-num">${ch.num}</span>
+                  <span class="chapter-sep" aria-hidden="true">·</span>
+                  <strong class="chapter-title">${ch.title}</strong>
+                </span>
                 <a
                   class="hb-ext-link chapter-link"
                   href=${docsUrl(ch.file)}
