@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Botanical SVG Redesign (Field Guide, Handbook & README):** Redesigned all
+  27 Field Guide symptom illustrations and 5 plant-zone silhouettes with a
+  unified botanical leaf generator (strictly interior veins and overlays, plus
+  tuned dark-mode contrast) and closed multi-bract flower cones. Harmonized
+  margins, typography, alignment, and footer spacing across all 12 handbook
+  chapter diagrams (`Ch. 00`–`Ch. 10`) and updated the light/dark README
+  architecture diagrams with aligned cards and the new botanical leaf emblem.
+
 ## [0.12.0] - 2026-12-18
 
 ### Added
