@@ -342,4 +342,22 @@ export function registerAllLazyCards(): void {
     gridOptions: { columns: "full", rows: "auto" },
     load: async () => (await import("./irrigation-card.ts")).KrautControlIrrigationCard,
   });
+
+  registerLazyCard({
+    tagName: "kraut-control-curing-card",
+    card: {
+      type: "kraut-control-curing-card",
+      name: "KrautControl Drying & Curing",
+      description:
+        "Drying 60/60 equilibrium readiness progress, live target-band checks, curing jar 58–62% RH gauges with burp-threshold alerts, and 1-tap Grow Journal burp logging.",
+      preview: true,
+    },
+    stubConfig: () => ({
+      type: "custom:kraut-control-curing-card",
+      show_header: true,
+    }),
+    cardSize: 3,
+    gridOptions: { columns: "full", rows: "auto" },
+    load: async () => (await import("./curing-card.ts")).KrautControlCuringCard,
+  });
 }

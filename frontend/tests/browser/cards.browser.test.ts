@@ -12,6 +12,7 @@ import "../../src/components/tooltip.ts";
 import enFieldGuideLocale from "../../../custom_components/kraut_control/locale/field_guide/en.json";
 import { KrautControlActuatorsCard } from "../../src/cards/actuators-card.ts";
 import { KrautControlClimateChartCard } from "../../src/cards/climate-chart-card.ts";
+import { KrautControlCuringCard } from "../../src/cards/curing-card.ts";
 import { KrautControlFieldGuideCard } from "../../src/cards/field-guide-card.ts";
 import { KrautControlIrrigationCard } from "../../src/cards/irrigation-card.ts";
 import { KrautControlJournalCard } from "../../src/cards/journal-card.ts";
@@ -22,6 +23,7 @@ import { KrautControlStatusCard } from "../../src/cards/status-card.ts";
 import type {
   ActuatorOverviewPayload,
   ClimateTargetsPayload,
+  CuringOverviewPayload,
   HomeAssistant,
   IrrigationOverviewPayload,
   JournalPayload,
@@ -1577,6 +1579,134 @@ test("kraut-control-irrigation-card renders VWC bullet gauge, drift chips, inlin
     // 360px mobile baseline: zero horizontal overflow (including open confirm bar)
     wrapper.style.width = "360px";
     waterBtn!.click();
+    await nextFrame(card);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+  } finally {
+    wrapper.remove();
+  }
+});
+
+test("kraut-control-curing-card renders 60/60 equilibrium, RH bullet gauges, burp badge, and 1-tap log with zero overflow at 360px", async () => {
+  const payload: CuringOverviewPayload = {
+    found: true,
+    language: "de",
+    entry_id: "e_dry",
+    growbox: "Trockenzelt 60/60",
+    phase: "drying",
+    phase_label: "Trocknung (60/60)",
+    phase_day: 4,
+    operating_mode: "autopilot",
+    status_entity_id: "sensor.trockenzelt_status",
+    server_now_utc: "2026-12-18T20:00:00+00:00",
+    drying: {
+      is_drying_phase: true,
+      drying_day: 4,
+      typical_days_band: [10, 14],
+      equilibrium_hours: 14.5,
+      equilibrium_target_hours: 24.0,
+      equilibrium_pct: 60.4,
+      equilibrium_ready: false,
+      equilibrium_state: "holding",
+      equilibrium_rh_band: [58, 62],
+      active_moisture_intervention: false,
+      canopy_rh_pct: 59.5,
+      temp_check: {
+        value: 19.2,
+        band: [18, 20],
+        unit: "°C",
+        status: "ok",
+        entity_id: "sensor.dry_temp",
+      },
+      rh_check: {
+        value: 59.5,
+        band: [55, 60],
+        unit: "%",
+        status: "ok",
+        entity_id: "sensor.dry_rh",
+      },
+      equilibrium_entity_id: "binary_sensor.dry_eq",
+    },
+    containers: [
+      {
+        container_id: "jar1",
+        name: "Glas 1 — Headbuds",
+        humidity_pct: 65.2,
+        temperature_c: 19.4,
+        has_temp_sensor: true,
+        target_rh_band: [58, 62],
+        burp_alert_rh_pct: 64.0,
+        burp_needed: true,
+        rh_status: "burp_needed",
+        entities: {
+          humidity: "sensor.jar1_rh",
+          burp_needed: "binary_sensor.jar1_burp",
+          temperature: "sensor.jar1_temp",
+        },
+      },
+      {
+        container_id: "jar2",
+        name: "Glas 2 — Popcorn",
+        humidity_pct: 60.4,
+        temperature_c: null,
+        has_temp_sensor: false,
+        target_rh_band: [58, 62],
+        burp_alert_rh_pct: 64.0,
+        burp_needed: false,
+        rh_status: "in_band",
+        entities: {
+          humidity: "sensor.jar2_rh",
+          burp_needed: "binary_sensor.jar2_burp",
+          temperature: null,
+        },
+      },
+    ],
+    burp_needed_count: 1,
+  };
+
+  const loggedCalls: Array<Record<string, unknown>> = [];
+  const wrapper = document.createElement("div");
+  wrapper.style.width = "372px";
+  const card = new KrautControlCuringCard();
+  card.setConfig({ growbox: "Trockenzelt 60/60", language: "de", show_header: false });
+  wrapper.appendChild(card);
+  document.body.appendChild(wrapper);
+
+  try {
+    card.hass = {
+      language: "de",
+      locale: { language: "de" },
+      states: {},
+      callWS: async <T>() => payload as unknown as T,
+      callService: async (_domain, _service, data) => {
+        loggedCalls.push(data ?? {});
+      },
+    };
+    await waitForShadow(card, ".cur-gauge-needle");
+
+    const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
+    expect(haCard).not.toBeNull();
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    // Real bullet-gauge track, burp tick, and needle geometry
+    const track = card.shadowRoot?.querySelector<HTMLElement>(".cur-gauge-track");
+    const burpTick = card.shadowRoot?.querySelector<HTMLElement>(".cur-gauge-burp-tick");
+    const needle = card.shadowRoot?.querySelector<HTMLElement>(".cur-gauge-needle");
+    expect(track!.getBoundingClientRect().width).toBeGreaterThan(200);
+    expect(burpTick!.getBoundingClientRect().height).toBeGreaterThanOrEqual(10);
+    expect(needle!.getBoundingClientRect().width).toBeGreaterThanOrEqual(10);
+
+    // Burp alert badge and 1-tap log button work cleanly
+    expect(card.shadowRoot?.querySelector('[data-jar-status-pill="jar1"].is-error')).not.toBeNull();
+    const logBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-log-burp="true"]');
+    expect(logBtn).not.toBeNull();
+    expect(logBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(34);
+    logBtn!.click();
+    await nextFrame(card);
+    expect(loggedCalls.length).toBe(1);
+    expect(String(loggedCalls[0].text)).toContain("Glas 1 — Headbuds");
+
+    // 360px mobile baseline: zero horizontal overflow
+    wrapper.style.width = "360px";
     await nextFrame(card);
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
   } finally {

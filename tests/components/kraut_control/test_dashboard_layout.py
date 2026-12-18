@@ -10,6 +10,7 @@ import pytest
 from homeassistant import config_entries
 from homeassistant.const import ATTR_ENTITY_ID, CONF_NAME
 from homeassistant.core import HomeAssistant
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
     CONF_BURP_ALERT_RH_PCT,
@@ -629,13 +630,16 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
         if ctype in ("tile", "gauge", "sensor", "thermostat"):
             assert not str(card.get("name", "")).startswith("Growbox Andi")
 
-    subtitles = [
-        c.get("heading")
-        for c in all_cards
-        if c.get("type") == "heading" and c.get("heading_style") == "subtitle"
-    ]
-    assert "Jar Alpha" in subtitles
-    assert "Jar Beta" in subtitles
+    from custom_components.kraut_control.frontend import build_curing_overview_response
+
+    curing_cards = [c for c in all_cards if c.get("type") == "custom:kraut-control-curing-card"]
+    assert len(curing_cards) == 1
+    assert curing_cards[0]["growbox"] == "Growbox Andi"
+    assert curing_cards[0]["show_header"] is False
+    curing_data = build_curing_overview_response(hass, growbox="Growbox Andi", language="en")
+    jar_names = [jar["name"] for jar in curing_data["containers"]]
+    assert "Jar Alpha" in jar_names
+    assert "Jar Beta" in jar_names
 
     assert await hass.config_entries.async_unload(t1.entry_id)
     assert await hass.config_entries.async_unload(t2.entry_id)
@@ -1138,7 +1142,7 @@ async def test_r10_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
     ]
     assert [c["grid_options"]["columns"] for c in t1_ov_tiles_1] == ["full"]
 
-    # R10-08 (4): curing jar tiles use columns="full"
+    # Step 5: drying_curing section uses full-width custom:kraut-control-curing-card
     hass.states.async_set("sensor.r10_jar_rh", "61.0")
     jar_flow = await hass.config_entries.subentries.async_init(
         (t1.entry_id, SUBENTRY_TYPE_CURING_CONTAINER),
@@ -1156,14 +1160,36 @@ async def test_r10_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
     cure_sec = build_section_config(
         hass, section="drying_curing", growbox="Flower Box", language="en"
     )
-    jar_tiles = [
-        c
-        for c in cure_sec["cards"]
-        if isinstance(c.get("entity"), str)
-        and ("r10_jar" in c["entity"] or "curing" in c["entity"])
-    ]
-    assert len(jar_tiles) >= 2
-    assert all(c["grid_options"]["columns"] == "full" for c in jar_tiles)
+    assert cure_sec["cards"][0]["type"] == "heading"
+    assert cure_sec["cards"][1]["type"] == "custom:kraut-control-curing-card"
+    assert cure_sec["cards"][1]["growbox"] == "Flower Box"
+    assert cure_sec["cards"][1]["show_header"] is False
+    assert cure_sec["cards"][1]["grid_options"]["columns"] == "full"
+
+    # Dedicated drying tent without grow light promotes Drying & Curing into Column 3 above Airflow
+    hass.states.async_set("sensor.dry_col3_t", "19.0")
+    hass.states.async_set("sensor.dry_col3_h", "59.0")
+    hass.states.async_set("fan.dry_col3_ex", "on", {"percentage": 35})
+    dry_entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Dry Col3 Tent",
+        data={
+            "name": "Dry Col3 Tent",
+            CONF_TEMP_SENSORS: ["sensor.dry_col3_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.dry_col3_h"],
+            CONF_EXHAUST_FAN: "fan.dry_col3_ex",
+            CONF_INITIAL_PHASE: "drying",
+            CONF_OPERATING_MODE: "autopilot",
+        },
+    )
+    dry_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(dry_entry.entry_id)
+    await hass.async_block_till_done()
+    dry_view = build_view_config(hass, view="growbox", growbox="Dry Col3 Tent", language="en")
+    assert len(dry_view["sections"]) == 3
+    col3_types = [c["type"] for c in dry_view["sections"][2]["cards"]]
+    assert "custom:kraut-control-curing-card" in col3_types
+    assert col3_types.index("custom:kraut-control-curing-card") < col3_types.index("tile")
 
     # R10-07: phase_tip uses live effective_targets() when coord.data is None and tolerates
     # None numeric options without crashing.

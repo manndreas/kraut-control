@@ -946,40 +946,14 @@
                 'type': 'heading',
               }),
               dict({
-                'color': 'green',
-                'entity': 'binary_sensor.snapshot_growbox_drying_equilibrium_reached',
                 'grid_options': dict({
                   'columns': 'full',
                   'rows': 'auto',
                 }),
-                'name': 'Drying equilibrium reached',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'sensor.cure_jar_1_jar_humidity',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'name': 'Jar humidity',
-                'type': 'tile',
-              }),
-              dict({
-                'color': 'amber',
-                'entity': 'binary_sensor.cure_jar_1_burp_jar_needed',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'name': 'Burp jar needed',
-                'type': 'tile',
-                'visibility': list([
-                  dict({
-                    'condition': 'state',
-                    'entity': 'binary_sensor.cure_jar_1_burp_jar_needed',
-                    'state': 'on',
-                  }),
-                ]),
+                'growbox': 'Snapshot Growbox',
+                'language': 'en',
+                'show_header': False,
+                'type': 'custom:kraut-control-curing-card',
               }),
             ]),
             'type': 'grid',

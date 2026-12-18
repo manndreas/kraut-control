@@ -19,7 +19,7 @@
 | **Step 2** | Cockpit Mode & Phase Guardrails (`Betriebsmodus` & `Wachstumsphase`) | `[x] Done` | `feat/dashboard-ux-v2` |
 | **Step 3** | Remove `report-download-card` & Lazy-Split `field-guide-card` Tabs | `[x] Done` | `feat/dashboard-ux-v2` |
 | **Step 4** | New Card: Irrigation & Root-Zone (`kraut-control-irrigation-card`) | `[x] Done` | `feat/dashboard-ux-v2` |
-| **Step 5** | New Card: Drying & Curing (`kraut-control-curing-card`) | `[ ] Pending` | `feat/dashboard-ux-v2` |
+| **Step 5** | New Card: Drying & Curing (`kraut-control-curing-card`) | `[x] Done` | `feat/dashboard-ux-v2` |
 | **Step 6** | New Card: Run, Energy & Maintenance (`kraut-control-run-card`) | `[ ] Pending` | `feat/dashboard-ux-v2` |
 | **Step 7** | New Card: Growbox Overview (`kraut-control-overview-card`) | `[ ] Pending` | `feat/dashboard-ux-v2` |
 | **Step 8** | Final Screenshots, Docs Sync, Changelog & PR to `main` | `[ ] Pending` | `feat/dashboard-ux-v2` |
@@ -138,16 +138,22 @@ configured irrigation zones:
 ### Step 5 — New Card: Drying & Curing (`kraut-control-curing-card`)
 
 Purpose-built harvest-phase card shown automatically when the active phase is
-`drying` / `curing` or curing containers are configured:
+`drying` / `curing` or curing containers are configured (promoted into Column 3
+above **Airflow** on dedicated drying tents without a grow light; standalone
+section on lit growboxes):
 
-- **Drying 60/60 equilibrium block:** Drying-day counter, `drying_equilibrium_ready`
-  status indicator, and concise target-band readiness feedback (filling the
-  visual gap in drying tents where the Lighting section is hidden).
-- **Curing jar list:** Per-container rows with **58–62 % RH** target-band bar,
-  live humidity readout, prominent WCAG AA **`Burp needed`** alert badge, and
-  optional 1-tap journal note ("Jars burped").
-- **Full integration:** Widget payload + reactive entity reads, standalone
-  self-hydration, EN/DE i18n, unit & browser tests.
+- **Drying 60/60 equilibrium block:** Drying-day counter (`Day X · 10–14 d`),
+  24-hour passive `drying_equilibrium_hours` progress bar with engine readiness
+  status (`ready` / `holding` / `paused_intervention` / `waiting_rh`), and 2
+  compact clickable `60/60` Temp/RH target-band check chips.
+- **Curing jar list:** Per-container rows with focused `45–75%` RH bullet
+  gauges (`58–62% RH` sweet spot + `burp_alert_rh_pct` threshold marker),
+  clickable live humidity & optional temperature probes, high-contrast WCAG AA
+  **`Burp needed`** alert pills, `< 55%` stall hint, and 1-tap footer **`Log
+  burp`** Grow Journal action.
+- **Full integration:** Thin-JS / Fat-Python widget payload + WebSocket push
+  subscription (`WsSubscriptionController`), lazy chunk wrapper, standalone
+  self-hydration, EN/DE i18n, unit & Chromium browser tests.
 
 ### Step 6 — New Card: Run, Energy & Maintenance (`kraut-control-run-card`)
 

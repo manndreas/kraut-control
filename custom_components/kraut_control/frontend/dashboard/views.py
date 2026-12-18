@@ -99,7 +99,7 @@ _SECTION_BUILDERS: Final[dict[str, _SectionBuilder]] = {
         ctx.entry, name=ctx.name, labels=ctx.labels, language=ctx.language
     ),
     "drying_curing": lambda ctx: _build_drying_and_curing_section(
-        ctx.entity_reg, ctx.entry, labels=ctx.labels
+        ctx.entry, name=ctx.name, labels=ctx.labels, language=ctx.language
     ),
     "telemetry": lambda ctx: _build_run_lifecycle_section(
         ctx.entity_reg, ctx.entry, name=ctx.name, labels=ctx.labels
@@ -225,13 +225,22 @@ def _build_growbox_view(
 
     # Column 3 combines Lighting + compact Airflow so standard growboxes fill
     # 3 balanced desktop columns, while Subview Navigation sits prominently in Cockpit.
+    # Dedicated drying/curing tents without a grow light promote Drying & Curing into
+    # Column 3 above Airflow so the hidden Lighting slot stays balanced.
     col3_cards: list[dict[str, Any]] = []
-    if (
-        lighting_sec := _build_lighting_section(
-            entity_reg, entry, name=name, labels=labels, language=language
-        )
-    ) is not None:
+    lighting_sec = _build_lighting_section(
+        entity_reg, entry, name=name, labels=labels, language=language
+    )
+    drying_curing_sec = _build_drying_and_curing_section(
+        entry, name=name, labels=labels, language=language
+    )
+    if lighting_sec is not None:
         col3_cards.extend(lighting_sec["cards"])
+        standalone_drying_sec = drying_curing_sec
+    else:
+        if drying_curing_sec is not None:
+            col3_cards.extend(drying_curing_sec["cards"])
+        standalone_drying_sec = None
     if (airflow_sec := _build_airflow_section(entity_reg, entry, labels=labels)) is not None:
         col3_cards.extend(airflow_sec["cards"])
 
@@ -258,7 +267,7 @@ def _build_growbox_view(
         ),
         {"type": "grid", "cards": col3_cards} if col3_cards else None,
         _build_irrigation_section(entry, name=name, labels=labels, language=language),
-        _build_drying_and_curing_section(entity_reg, entry, labels=labels),
+        standalone_drying_sec,
     ]
     return {
         "type": "sections",

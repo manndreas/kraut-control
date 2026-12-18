@@ -2346,3 +2346,278 @@ async def test_irrigation_overview_widget_and_ws_handler(hass: HomeAssistant) ->
     assert sent[0][0] == 77
     assert sent[0][1]["found"] is True
     assert len(sent[0][1]["zones"]) == 2
+
+
+async def test_curing_overview_widget_and_ws_handler(hass: HomeAssistant) -> None:
+    """Verify drying 60/60 equilibrium states, multi-jar classification, cold start, and WS."""
+    from dataclasses import replace
+
+    from custom_components.kraut_control.const import (
+        CONF_BURP_ALERT_RH_PCT,
+        CONF_CONTAINER_HUMIDITY_SENSOR,
+        CONF_CONTAINER_NAME,
+        CONF_CONTAINER_TEMP_SENSOR,
+        CONF_DEHUMIDIFIER,
+        CONF_HUMIDITY_SENSORS,
+        CONF_INITIAL_PHASE,
+        CONF_OPERATING_MODE,
+        CONF_TEMP_SENSORS,
+        DOMAIN,
+        SUBENTRY_TYPE_CURING_CONTAINER,
+        WS_TYPE_CURING_OVERVIEW,
+    )
+    from custom_components.kraut_control.engine import (
+        ActuatorRole,
+        ActuatorStateSnapshot,
+        GrowthPhase,
+    )
+    from custom_components.kraut_control.frontend import build_curing_overview_response
+    from custom_components.kraut_control.frontend.widgets.curing import (
+        _classify_climate_check,
+        _classify_jar_rh_status,
+        _days_since,
+    )
+
+    # Pure helper branch coverage
+    assert _days_since(None, dt_util.utcnow()) == 1
+    assert (
+        _classify_climate_check(value=None, low=18.0, high=20.0, unit="°C", entity_id=None)[
+            "status"
+        ]
+        == "unavailable"
+    )
+    assert (
+        _classify_climate_check(value=16.5, low=18.0, high=20.0, unit="°C", entity_id=None)[
+            "status"
+        ]
+        == "low"
+    )
+    assert (
+        _classify_climate_check(value=22.0, low=18.0, high=20.0, unit="°C", entity_id=None)[
+            "status"
+        ]
+        == "high"
+    )
+    assert (
+        _classify_climate_check(value=19.0, low=18.0, high=20.0, unit="°C", entity_id=None)[
+            "status"
+        ]
+        == "ok"
+    )
+    assert (
+        _classify_jar_rh_status(
+            humidity_pct=None,
+            target_low=58.0,
+            target_high=62.0,
+            burp_alert_rh_pct=64.0,
+            burp_needed=False,
+        )
+        == "unavailable"
+    )
+    assert (
+        _classify_jar_rh_status(
+            humidity_pct=63.0,
+            target_low=58.0,
+            target_high=62.0,
+            burp_alert_rh_pct=64.0,
+            burp_needed=False,
+        )
+        == "elevated"
+    )
+    assert (
+        _classify_jar_rh_status(
+            humidity_pct=56.5,
+            target_low=58.0,
+            target_high=62.0,
+            burp_alert_rh_pct=64.0,
+            burp_needed=False,
+        )
+        == "dry"
+    )
+    assert (
+        _classify_jar_rh_status(
+            humidity_pct=52.0,
+            target_low=58.0,
+            target_high=62.0,
+            burp_alert_rh_pct=64.0,
+            burp_needed=False,
+        )
+        == "too_dry"
+    )
+
+    # Not-found response
+    missing = build_curing_overview_response(hass, growbox="Ghost Drying Tent", language="en")
+    assert missing["found"] is False
+    assert missing["containers"] == []
+
+    hass.states.async_set("sensor.cur_t", "19.2")
+    hass.states.async_set("sensor.cur_h", "59.8")
+    hass.states.async_set("switch.cur_dehum", "off")
+    hass.states.async_set("sensor.jar1_rh", "65.5")
+    hass.states.async_set("sensor.jar1_temp", "19.4")
+    hass.states.async_set("sensor.jar2_rh", "60.2")
+    hass.states.async_set("sensor.jar3_rh", "53.8")
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Dry Cure Widget Tent",
+        data={
+            "name": "Dry Cure Widget Tent",
+            CONF_TEMP_SENSORS: ["sensor.cur_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.cur_h"],
+            CONF_DEHUMIDIFIER: "switch.cur_dehum",
+            CONF_INITIAL_PHASE: GrowthPhase.DRYING.value,
+            CONF_OPERATING_MODE: "autopilot",
+        },
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_CURING_CONTAINER,
+                "title": "Jar 1 Top",
+                "unique_id": None,
+                "data": {
+                    CONF_CONTAINER_NAME: "Jar 1 Top",
+                    CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar1_rh",
+                    CONF_CONTAINER_TEMP_SENSOR: "sensor.jar1_temp",
+                    CONF_BURP_ALERT_RH_PCT: 64.0,
+                },
+            },
+            {
+                "subentry_type": SUBENTRY_TYPE_CURING_CONTAINER,
+                "title": "Jar 2 Mid",
+                "unique_id": None,
+                "data": {
+                    CONF_CONTAINER_NAME: "Jar 2 Mid",
+                    CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar2_rh",
+                    CONF_BURP_ALERT_RH_PCT: 64.0,
+                },
+            },
+            {
+                "subentry_type": SUBENTRY_TYPE_CURING_CONTAINER,
+                "title": "Grove Bag Dry",
+                "unique_id": None,
+                "data": {
+                    CONF_CONTAINER_NAME: "Grove Bag Dry",
+                    CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar3_rh",
+                    CONF_BURP_ALERT_RH_PCT: 64.0,
+                },
+            },
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # 1) Drying phase holding in 58-62% + 3 jars with burp_needed / in_band / too_dry
+    res = build_curing_overview_response(hass, growbox="Dry Cure Widget Tent", language="en")
+    assert res["found"] is True
+    assert res["phase"] == "drying"
+    assert res["burp_needed_count"] == 1
+    assert res["drying"] is not None
+    assert res["drying"]["equilibrium_state"] == "holding"
+    assert res["drying"]["temp_check"]["status"] == "ok"
+    assert res["drying"]["rh_check"]["status"] == "ok"
+    assert [c["rh_status"] for c in res["containers"]] == ["burp_needed", "in_band", "too_dry"]
+    assert res["containers"][0]["has_temp_sensor"] is True
+    assert res["containers"][0]["temperature_c"] == 19.4
+    assert res["containers"][1]["has_temp_sensor"] is False
+    assert res["containers"][1]["temperature_c"] is None
+
+    # 2) Exercise remaining equilibrium states: ready, paused_intervention, waiting_rh, unavailable
+    coord = entry.runtime_data.coordinator
+    orig_data = coord.data
+
+    coord.data = replace(
+        orig_data,
+        result=replace(
+            orig_data.result,
+            drying_equilibrium_reached=True,
+            counters=replace(orig_data.result.counters, drying_equilibrium_hours=24.0),
+        ),
+    )
+    ready_res = build_curing_overview_response(hass, growbox="Dry Cure Widget Tent", language="de")
+    assert ready_res["drying"]["equilibrium_state"] == "ready"
+    assert ready_res["drying"]["equilibrium_pct"] == 100.0
+
+    # Paused due to active dehumidifier intervention
+    active_dehum = ActuatorStateSnapshot(
+        actuator_id="switch.cur_dehum",
+        role=ActuatorRole.DEHUMIDIFIER,
+        is_on=True,
+    )
+    coord.data = replace(
+        orig_data,
+        snapshot=replace(orig_data.snapshot, actuators=(active_dehum,)),
+    )
+    paused_res = build_curing_overview_response(hass, growbox="Dry Cure Widget Tent", language="en")
+    assert paused_res["drying"]["equilibrium_state"] == "paused_intervention"
+    assert paused_res["drying"]["active_moisture_intervention"] is True
+
+    # Waiting for passive RH (outside 58-62%)
+    coord.data = replace(
+        orig_data,
+        result=replace(
+            orig_data.result,
+            growbox_metrics=replace(orig_data.result.growbox_metrics, relative_humidity_pct=67.0),
+        ),
+    )
+    wait_res = build_curing_overview_response(hass, growbox="Dry Cure Widget Tent", language="en")
+    assert wait_res["drying"]["equilibrium_state"] == "waiting_rh"
+
+    # Unavailable canopy sensor
+    coord.data = replace(
+        orig_data,
+        result=replace(orig_data.result, growbox_metrics=None),
+    )
+    unavail_res = build_curing_overview_response(
+        hass, growbox="Dry Cure Widget Tent", language="en"
+    )
+    assert unavail_res["drying"]["equilibrium_state"] == "unavailable"
+
+    # Cold start (coord.data is None) falls back cleanly to live HA states + stored counters
+    coord.data = None
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters, drying_equilibrium_hours=12.0
+    )
+    try:
+        cold_res = build_curing_overview_response(
+            hass, growbox="Dry Cure Widget Tent", language="en"
+        )
+        assert cold_res["found"] is True
+        assert cold_res["drying"]["equilibrium_hours"] == 12.0
+        assert cold_res["containers"][0]["burp_needed"] is True
+    finally:
+        coord.data = orig_data
+
+    # Non-drying phase (e.g., curing) hides the drying 60/60 equilibrium block
+    coord.stored_state.active_phase = GrowthPhase.CURING
+    try:
+        curing_res = build_curing_overview_response(
+            hass, growbox="Dry Cure Widget Tent", language="en"
+        )
+        assert curing_res["drying"] is None
+        assert len(curing_res["containers"]) == 3
+    finally:
+        coord.stored_state.active_phase = GrowthPhase.DRYING
+
+    # 3) Direct one-shot WS handler returns the same payload
+    ws_handlers = hass.data["websocket_api"]
+    handler, schema = ws_handlers[WS_TYPE_CURING_OVERVIEW]
+    sent: list[tuple[int, dict[str, Any]]] = []
+
+    class _CuringConn:
+        def send_result(self, msg_id: int, payload: dict[str, Any]) -> None:
+            sent.append((msg_id, payload))
+
+    validated = schema(
+        {
+            "id": 88,
+            "type": WS_TYPE_CURING_OVERVIEW,
+            "growbox": "Dry Cure Widget Tent",
+            "language": "en",
+        }
+    )
+    handler(hass, _CuringConn(), validated)
+    assert len(sent) == 1
+    assert sent[0][0] == 88
+    assert sent[0][1]["found"] is True
+    assert len(sent[0][1]["containers"]) == 3

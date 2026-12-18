@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Drying & Curing Card (`custom:kraut-control-curing-card`):** Replaced the
+  multi-tile drying equilibrium and per-jar stack with a unified Home
+  Assistant–native harvest card featuring Drying `60/60` day and 24-hour
+  passive equilibrium progress, live temperature/humidity target-band check
+  chips, focused `58–62% RH` curing container bullet gauges with burp-threshold
+  markers and high-contrast **Burp needed** alert pills, optional clickable jar
+  temperature probes, 1-tap Grow Journal burp logging, real-time WebSocket push
+  updates, and automatic Column 3 promotion in dedicated drying tents without a
+  grow light.
 - **Irrigation & Root-Zone Card (`custom:kraut-control-irrigation-card`):**
   Replaced the multi-tile per-zone irrigation stack with one compact,
   Home Assistant–native multi-zone card featuring a dynamically padded

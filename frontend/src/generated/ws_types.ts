@@ -28,6 +28,12 @@ export type IrrigationVwcStatus = "in_band" | "dry" | "wet" | "unavailable" | "n
 
 export type IrrigationMetricStatus = "ok" | "low" | "high" | "unavailable";
 
+export type CuringEquilibriumState = "ready" | "holding" | "paused_intervention" | "waiting_rh" | "unavailable";
+
+export type CuringJarRhStatus = "burp_needed" | "elevated" | "in_band" | "dry" | "too_dry" | "unavailable";
+
+export type CuringMetricCheckStatus = "ok" | "low" | "high" | "unavailable";
+
 export interface PhaseReference {
   phase: string;
   names?: Record<string, string>;
@@ -636,6 +642,68 @@ export interface IrrigationOverviewPayload {
   operating_mode?: string;
   server_now_utc?: string;
   zones: IrrigationZonePayload[];
+  labels?: Record<string, string>;
+  empty_message?: string;
+}
+
+export interface CuringClimateCheck {
+  value: number | null;
+  band: NumberBand;
+  unit: string;
+  status: CuringMetricCheckStatus;
+  entity_id?: string | null;
+}
+
+export interface CuringDryingPayload {
+  is_drying_phase: boolean;
+  drying_day: number;
+  typical_days_band: NumberBand;
+  equilibrium_hours: number;
+  equilibrium_target_hours: number;
+  equilibrium_pct: number;
+  equilibrium_ready: boolean;
+  equilibrium_state: CuringEquilibriumState;
+  equilibrium_rh_band: NumberBand;
+  active_moisture_intervention: boolean;
+  canopy_rh_pct: number | null;
+  temp_check: CuringClimateCheck;
+  rh_check: CuringClimateCheck;
+  equilibrium_entity_id?: string | null;
+}
+
+export interface CuringContainerEntities {
+  humidity?: string | null;
+  burp_needed?: string | null;
+  temperature?: string | null;
+}
+
+export interface CuringContainerPayload {
+  container_id: string;
+  name: string;
+  humidity_pct: number | null;
+  temperature_c: number | null;
+  has_temp_sensor: boolean;
+  target_rh_band: NumberBand;
+  burp_alert_rh_pct: number;
+  burp_needed: boolean;
+  rh_status: CuringJarRhStatus;
+  entities: CuringContainerEntities;
+}
+
+export interface CuringOverviewPayload {
+  found: boolean;
+  language: string;
+  entry_id?: string;
+  growbox?: string;
+  phase?: string;
+  phase_label?: string;
+  phase_day?: number;
+  operating_mode?: string;
+  status_entity_id?: string | null;
+  server_now_utc?: string;
+  drying?: CuringDryingPayload | null;
+  containers: CuringContainerPayload[];
+  burp_needed_count?: number;
   labels?: Record<string, string>;
   empty_message?: string;
 }

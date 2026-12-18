@@ -60,67 +60,35 @@ def _build_irrigation_section(
 
 
 def _build_drying_and_curing_section(
-    entity_reg: er.EntityRegistry,
     entry: KrautControlConfigEntry,
     *,
+    name: str,
     labels: dict[str, str],
+    language: str,
 ) -> dict[str, Any] | None:
-    """Build Drying & Curing Containers section when jars exist or phase is drying/curing."""
+    """Build Drying & Curing section when jars exist or phase is drying/curing."""
     coord = entry.runtime_data.coordinator
     jars = coord.curing_container_subentries
     if not jars and coord.stored_state.active_phase.value not in ("drying", "curing"):
         return None
-    cure_cards: list[dict[str, Any]] = [
-        {
-            "type": "heading",
-            "heading": labels["drying_curing"],
-            "heading_style": "title",
-            "icon": "mdi:bottle-tonic-outline",
-        },
-        *_tile_if_present(
-            entity_reg,
-            entry.entry_id,
-            "drying_equilibrium_ready",
-            color="green",
-            columns="full",
-        ),
-    ]
-    for jar_sub in jars:
-        jsid = jar_sub.subentry_id
-        if len(jars) > 1:
-            cure_cards.append(
-                {
-                    "type": "heading",
-                    "heading": jar_sub.title,
-                    "heading_style": "subtitle",
-                }
-            )
-        cure_cards.extend(
-            _tile_if_present(
-                entity_reg,
-                entry.entry_id,
-                "curing_jar_humidity",
-                subentry_id=jsid,
-                columns="full",
-            )
-        )
-        if (
-            burp_eid := _lookup_entity_id(
-                entity_reg, entry.entry_id, "curing_burp_needed", subentry_id=jsid
-            )
-        ) is not None:
-            cure_cards.extend(
-                _tile_if_present(
-                    entity_reg,
-                    entry.entry_id,
-                    "curing_burp_needed",
-                    subentry_id=jsid,
-                    color="amber",
-                    columns="full",
-                    visibility=[{"condition": "state", "entity": burp_eid, "state": "on"}],
-                )
-            )
-    return {"type": "grid", "cards": cure_cards}
+    return {
+        "type": "grid",
+        "cards": [
+            {
+                "type": "heading",
+                "heading": labels["drying_curing"],
+                "heading_style": "title",
+                "icon": "mdi:bottle-tonic-outline",
+            },
+            {
+                "type": "custom:kraut-control-curing-card",
+                "growbox": name,
+                "language": language,
+                "show_header": False,
+                "grid_options": {"columns": "full", "rows": "auto"},
+            },
+        ],
+    }
 
 
 def _build_run_lifecycle_section(

@@ -32,6 +32,7 @@ from ..const import (
     WS_TYPE_ACTUATOR_OVERVIEW,
     WS_TYPE_AI_UPLOAD_PHOTO,
     WS_TYPE_CLIMATE_TARGETS,
+    WS_TYPE_CURING_OVERVIEW,
     WS_TYPE_DASHBOARD_CONFIG,
     WS_TYPE_FIELD_GUIDE_CONFIG,
     WS_TYPE_IRRIGATION_OVERVIEW,
@@ -56,6 +57,7 @@ from .subscriptions import async_notify_frontend_update, register_subscription_c
 from .widgets import (
     build_actuator_overview_response,
     build_climate_targets_response,
+    build_curing_overview_response,
     build_irrigation_overview_response,
     build_journal_response,
     build_light_cycle_response,
@@ -72,6 +74,7 @@ __all__ = [
     "async_sync_sidebar_dashboard",
     "build_actuator_overview_response",
     "build_climate_targets_response",
+    "build_curing_overview_response",
     "build_dashboard_config",
     "build_field_guide_payload",
     "build_irrigation_overview_response",
@@ -267,6 +270,19 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
         websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
             {
                 vol.Required("type"): WS_TYPE_IRRIGATION_OVERVIEW,
+                vol.Optional("language"): str,
+                vol.Optional("growbox"): str,
+                vol.Optional("entity_id"): str,
+            }
+        ),
+    )
+    websocket_api.async_register_command(
+        hass,
+        WS_TYPE_CURING_OVERVIEW,
+        _ws_handle_curing_overview,
+        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+            {
+                vol.Required("type"): WS_TYPE_CURING_OVERVIEW,
                 vol.Optional("language"): str,
                 vol.Optional("growbox"): str,
                 vol.Optional("entity_id"): str,
@@ -658,6 +674,24 @@ def _ws_handle_irrigation_overview(
     connection.send_result(
         msg["id"],
         build_irrigation_overview_response(
+            hass,
+            language=_clean_opt_str(msg.get("language")),
+            growbox=_clean_opt_str(msg.get("growbox")),
+            entity_id=_clean_opt_str(msg.get("entity_id")),
+        ),
+    )
+
+
+@callback
+def _ws_handle_curing_overview(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Serve live drying 60/60 & curing jar telemetry for ``curing-card``."""
+    connection.send_result(
+        msg["id"],
+        build_curing_overview_response(
             hass,
             language=_clean_opt_str(msg.get("language")),
             growbox=_clean_opt_str(msg.get("growbox")),

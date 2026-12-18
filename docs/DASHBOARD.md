@@ -98,9 +98,10 @@ your first growbox is set up — no YAML copy-pasting required.
   sensor fault**, **Sensor fusion degraded**, **Condensation risk**, **Lung-Room
   mold risk**, and **Irrigation lockout**) and live pause/hold/inspection
   countdowns render directly inside the **Controller Status** card alongside
-  **Resume autopilot**, while zone-level **Irrigation lockout reset**,
-  **Reservoir drift**, and **Curing burp** tiles use native Lovelace conditional
-  `visibility` so your screen stays clean during normal operation.
+  **Resume autopilot**, while zone-level **Irrigation lockout / drift** and
+  container-level **Burp needed** alerts surface directly inside the dedicated
+  **Irrigation & Root-Zone** and **Drying & Curing** cards so your screen stays
+  clean during normal operation.
 - The **Run & Lifecycle** section (in each growbox's **Grow Journal** subview
   sidebar) includes confirmation-protected **Finish run (Drying)**, **Finish
   drying (Curing)**, and **Start new run** buttons with phase-aware visibility,
@@ -170,7 +171,7 @@ sections:
 
 ## Option C — Standalone Self-Hydrating Cards (Lovelace Card Picker)
 
-All nine Lit custom cards register themselves in Home Assistant's visual **Add
+All ten Lit custom cards register themselves in Home Assistant's visual **Add
 Card** picker (`window.customCards`) and hydrate their live configuration
 automatically via WebSocket:
 
@@ -263,6 +264,22 @@ automatically via WebSocket:
   ```yaml
   type: custom:kraut-control-irrigation-card
   growbox: Flower Tent 1         # optional when only 1 growbox is configured
+  show_header: true              # optional (default: true)
+  ```
+
+- **KrautControl Drying & Curing (`custom:kraut-control-curing-card`):**
+  Harvest-stage overview shown automatically during `drying` / `curing` or when
+  curing containers are configured (automatically promoted into Column 3 above
+  **Airflow** on dedicated drying tents without a grow light). Displays Drying
+  `60/60` day count, 24-hour passive equilibrium progress with engine status
+  feedback, clickable live `60/60` Temp/RH target-band chips, per-container
+  `58–62% RH` bullet gauges with burp-threshold markers and WCAG AA **Burp
+  needed** pills, optional jar temperature probes, and 1-tap Grow Journal burp
+  logging:
+
+  ```yaml
+  type: custom:kraut-control-curing-card
+  growbox: Drying Tent 60/60     # optional when only 1 growbox is configured
   show_header: true              # optional (default: true)
   ```
 

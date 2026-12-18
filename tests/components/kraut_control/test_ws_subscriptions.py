@@ -20,6 +20,7 @@ from custom_components.kraut_control.const import (
     SNAPSHOTS_SUBDIR_NAME,
     WS_TYPE_SUBSCRIBE_ACTUATOR_OVERVIEW,
     WS_TYPE_SUBSCRIBE_CLIMATE_TARGETS,
+    WS_TYPE_SUBSCRIBE_CURING_OVERVIEW,
     WS_TYPE_SUBSCRIBE_IRRIGATION_OVERVIEW,
     WS_TYPE_SUBSCRIBE_JOURNAL,
     WS_TYPE_SUBSCRIBE_LIGHT_CYCLE,
@@ -73,7 +74,7 @@ async def test_ws_push_subscriptions_deliver_initial_coalesced_and_filtered_upda
     ws_handlers = hass.data["websocket_api"]
     conn = _FakeWsConnection()
 
-    # 1) Subscribe to all 6 reactive widget streams for Tent A (validating schemas too)
+    # 1) Subscribe to all 7 reactive widget streams for Tent A (validating schemas too)
     streams: tuple[tuple[int, str, dict[str, Any]], ...] = (
         (1, WS_TYPE_SUBSCRIBE_NAV_SUMMARY, {}),
         (2, WS_TYPE_SUBSCRIBE_ACTUATOR_OVERVIEW, {"scope": "tent"}),
@@ -81,6 +82,7 @@ async def test_ws_push_subscriptions_deliver_initial_coalesced_and_filtered_upda
         (4, WS_TYPE_SUBSCRIBE_LIGHT_CYCLE, {}),
         (5, WS_TYPE_SUBSCRIBE_CLIMATE_TARGETS, {}),
         (6, WS_TYPE_SUBSCRIBE_IRRIGATION_OVERVIEW, {}),
+        (7, WS_TYPE_SUBSCRIBE_CURING_OVERVIEW, {}),
     )
     for msg_id, ws_type, extra in streams:
         handler, schema = ws_handlers[ws_type]
@@ -94,11 +96,11 @@ async def test_ws_push_subscriptions_deliver_initial_coalesced_and_filtered_upda
         validated = schema(raw_msg)
         handler(hass, conn, validated)
     await hass.async_block_till_done(wait_background_tasks=True)
-    await _wait_until(lambda: len(conn.messages) == 6)
+    await _wait_until(lambda: len(conn.messages) == 7)
 
-    assert len(conn.results) == 6
-    assert len(conn.messages) == 6
-    assert set(conn.subscriptions.keys()) == {1, 2, 3, 4, 5, 6}
+    assert len(conn.results) == 7
+    assert len(conn.messages) == 7
+    assert set(conn.subscriptions.keys()) == {1, 2, 3, 4, 5, 6, 7}
     for msg in conn.messages:
         assert msg["type"] == "event"
         assert msg["event"]["found"] is True
@@ -116,11 +118,11 @@ async def test_ws_push_subscriptions_deliver_initial_coalesced_and_filtered_upda
     await coord1.async_add_journal_entry(text="Push note", category="note")
     async_notify_frontend_update(hass, entry_id=entry1.entry_id)
     async_notify_frontend_update(hass, entry_id=entry1.entry_id)
-    await _wait_until(lambda: len(conn.messages) == 6)
+    await _wait_until(lambda: len(conn.messages) == 7)
     await hass.async_block_till_done(wait_background_tasks=True)
 
     pushed_by_id = {m["id"]: m["event"] for m in conn.messages}
-    assert set(pushed_by_id.keys()) == {1, 2, 3, 4, 5, 6}
+    assert set(pushed_by_id.keys()) == {1, 2, 3, 4, 5, 6, 7}
     assert pushed_by_id[1]["journal_count"] == 1
     assert pushed_by_id[3]["runs"][0]["journal_count"] == 1
     conn.messages.clear()
