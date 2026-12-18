@@ -494,10 +494,18 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     assert journal_sub["back_path"] == dash_de["views"][0]["path"]
     sidebar_cards = journal_sub["sections"][1]["cards"]
     assert sidebar_cards[0]["heading"] == "Kraut-Guide · Phasen-Tipp"
-    tip_md = sidebar_cards[1]["content"]
+    assert sidebar_cards[1]["type"] == "custom:kraut-control-phase-tip-card"
+    assert sidebar_cards[1]["growbox"] == "Field Guide"
+    assert sidebar_cards[1]["show_header"] is False
     assert any(c.get("heading") == "Aktivität" for c in sidebar_cards)
-    assert "65–68% rF" in tip_md
-    assert "(Clone Boost)" in tip_md
+    live_tip = build_phase_tip_response(hass, growbox="Field Guide", language="de")
+    assert live_tip["found"] is True
+    assert live_tip["custom_recipe_name"] == "Clone Boost"
+    assert "65–68% rF" in live_tip["markdown"]
+    assert "(Clone Boost)" in live_tip["markdown"]
+    target_keys = [item["key"] for item in live_tip["targets"]]
+    assert target_keys == ["temp", "rh", "vpd", "dli"]
+    assert "65–68% rF" in live_tip["targets"][1]["value"]
 
     entry2 = MockConfigEntry(
         domain=DOMAIN,
@@ -1258,6 +1266,22 @@ async def test_r9_field_guide_phase_tip_effective_targets_safe_floats_and_vpd_no
     first_line = md_safe.splitlines()[0]
     assert "Custom Cure" in first_line
     assert "Jar 1" in md_safe
+
+    # Lit phase where day_temp == night_temp omits redundant night/dark detail on temp target
+    from custom_components.kraut_control.frontend.field_guide import build_phase_tip_payload
+
+    flat_veg = _dc_replace(
+        resolve_effective_targets(GrowthPhase.EARLY_VEG),
+        night_temp_c=resolve_effective_targets(GrowthPhase.EARLY_VEG).day_temp_c,
+    )
+    flat_payload = build_phase_tip_payload(
+        GrowthPhase.EARLY_VEG,
+        genetics=GeneticsType.PHOTOPERIOD,
+        substrates=[],
+        language="en",
+        effective_targets=flat_veg,
+    )
+    assert "detail" not in flat_payload["targets"][0]
 
     # R9-04: build_phase_tip_response uses coord.effective_targets() even when coord.data is None
     #        and tolerates None numeric options without crashing

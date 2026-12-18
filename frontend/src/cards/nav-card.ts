@@ -15,7 +15,16 @@ import { NAV_CARD_I18N, type NavCardI18nKey } from "../generated/card_i18n.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
 import { KC_ALERT_STYLES, KC_DIVIDER_LIST_STYLES, KC_TOKENS } from "../styles/tokens.ts";
 import type { HomeAssistant, NavSummaryPayload } from "../types.ts";
-import { resolveCardLabels, resolveCardLang, tCard, unrefTimer } from "./shared.ts";
+import {
+  navigateToLovelacePath,
+  resolveCardLabels,
+  resolveCardLang,
+  resolveNavigationPath,
+  tCard,
+  unrefTimer,
+} from "./shared.ts";
+
+export { resolveNavigationPath };
 
 export interface NavCardConfig {
   type?: string;
@@ -30,29 +39,6 @@ export interface NavCardConfig {
 // Fallback poll interval for photo/note counts (not HA entity states) when WS push is absent;
 // becomes a no-op whenever `_wsSub` holds an active subscription.
 const _BG_REFRESH_MS = 60_000;
-
-/**
- * Resolve a relative Lovelace view path (e.g. `growbox-andi-journal`) against
- * the active dashboard URL (`/kraut-control/growbox-andi` -> `/kraut-control/growbox-andi-journal`).
- */
-export function resolveNavigationPath(currentPathname: string, targetPath: string): string {
-  const cleanTarget = targetPath.trim();
-  if (!cleanTarget) return currentPathname || "/";
-  if (cleanTarget.startsWith("/")) {
-    // Collapse leading `//...` so protocol-relative paths never trigger pushState SecurityError
-    return `/${cleanTarget.replace(/^\/+/, "")}`;
-  }
-  const trimmed = (currentPathname || "").replace(/\/+$/, "");
-  const segments = trimmed.split("/").filter(Boolean);
-  // Lovelace view URLs are `/<dashboard>/<view>` (replace view) or `/<dashboard>` (append view).
-  if (segments.length >= 2) {
-    return `/${segments.slice(0, -1).join("/")}/${cleanTarget}`;
-  }
-  if (segments.length === 1) {
-    return `/${segments[0]}/${cleanTarget}`;
-  }
-  return `/${cleanTarget}`;
-}
 
 /** Format the live subtitle for the Journal & History navigation row. */
 export function formatJournalNavSubtitle(data: NavSummaryPayload, lang?: string): string {
@@ -450,13 +436,7 @@ export class KrautControlNavCard extends LitElement {
 
   // Trigger Home Assistant's client-side SPA router without a full page reload.
   private _navigate(targetPath: string | undefined): void {
-    if (!targetPath) return;
-    if (typeof window === "undefined") return;
-    const resolved = resolveNavigationPath(window.location?.pathname ?? "", targetPath);
-    if (window.history && typeof window.history.pushState === "function") {
-      window.history.pushState(null, "", resolved);
-    }
-    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+    navigateToLovelacePath(targetPath);
   }
 
   protected override render(): TemplateResult {

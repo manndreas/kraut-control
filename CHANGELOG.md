@@ -7,8 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Home Assistant–First UI & UX Style Guide & Shared Card Chrome:** Added
+  `docs/dev/UI_STYLE_GUIDE.md` defining the shared 4-tier card hierarchy,
+  WCAG 2.1 AA Light/Dark contrast rules, MDI-only iconography, `360px` mobile
+  overflow baselines, and reusable `KC_CARD_CHROME_STYLES` primitives (header
+  bar, skeleton loader, empty state, and error-with-retry box) in
+  `frontend/src/styles/tokens.ts`.
+
 ### Changed
 
+- **Redesigned 24h Light Cycle Card & Unavailable Light Telemetry:** Overhauled
+  `custom:kraut-control-light-cycle-card` with top-priority active safety,
+  schedule-mismatch, and purge alert banners, honest `unavailable` grow-light
+  telemetry (`actual_light_unavailable`), a fixed-height 24h photoperiod bar
+  with a high-contrast halo marker, dedicated Pre-Dark Purge and Quiet Hours
+  sub-tracks, pixel-aligned hour ticks, interactive hover/touch/keyboard
+  scrubbing, clickable Home Assistant `more-info` controls, pulsing skeleton
+  loading, an error Retry button, optically aligned `<kc-tooltip>` triggers,
+  and 100% MDI vector icons.
+- **Redesigned Live Phase Tip Card & Live Dashboard Section:** Overhauled
+  `custom:kraut-control-phase-tip-card` with responsive structured target tiles
+  (day/night temperature, target & max RH, leaf VPD, DLI/PPFD), safe inline
+  Markdown rendering across phase and substrate tips, a highlighted "When to
+  advance" milestone strip, structured deviation rows, dedicated substrate VWC
+  guidance, clickable `more-info` phase switching, in-app Field Guide
+  navigation alongside external chapter links, skeleton loading, and Retry
+  recovery. Upgraded the auto-generated dashboard's Phase Tip section from a
+  static Markdown card to the live-updating
+  `custom:kraut-control-phase-tip-card`.
 - **Release-Tag-Pinned Documentation Links:** Field Guide chapter, glossary,
   phase-tip, and Setup Advisor GitHub links now pin to the installed
   integration's release tag (`v<version>` from `manifest.json`, falling back to

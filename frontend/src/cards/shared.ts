@@ -113,3 +113,37 @@ export function dispatchMoreInfo(host: EventTarget, entityId: string): void {
     }),
   );
 }
+
+/**
+ * Resolve a relative Lovelace view path (e.g. `field-guide` or `growbox-andi-journal`)
+ * against the active dashboard URL (`/kraut-control/growbox-andi` -> `/kraut-control/field-guide`).
+ */
+export function resolveNavigationPath(currentPathname: string, targetPath: string): string {
+  const cleanTarget = targetPath.trim();
+  if (!cleanTarget) return currentPathname || "/";
+  if (cleanTarget.startsWith("/")) {
+    // Collapse leading `//...` so protocol-relative paths never trigger pushState SecurityError
+    return `/${cleanTarget.replace(/^\/+/, "")}`;
+  }
+  const trimmed = (currentPathname || "").replace(/\/+$/, "");
+  const segments = trimmed.split("/").filter(Boolean);
+  // Lovelace view URLs are `/<dashboard>/<view>` (replace view) or `/<dashboard>` (append view).
+  if (segments.length >= 2) {
+    return `/${segments.slice(0, -1).join("/")}/${cleanTarget}`;
+  }
+  if (segments.length === 1) {
+    return `/${segments[0]}/${cleanTarget}`;
+  }
+  return `/${cleanTarget}`;
+}
+
+/** Trigger Home Assistant's client-side SPA router without a full page reload. */
+export function navigateToLovelacePath(targetPath: string | undefined): void {
+  if (!targetPath) return;
+  if (typeof window === "undefined") return;
+  const resolved = resolveNavigationPath(window.location?.pathname ?? "", targetPath);
+  if (window.history && typeof window.history.pushState === "function") {
+    window.history.pushState(null, "", resolved);
+  }
+  window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+}

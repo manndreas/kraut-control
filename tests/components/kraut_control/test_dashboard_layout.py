@@ -1176,8 +1176,16 @@ async def test_r10_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
     )
     t1.runtime_data.coordinator.data = None
     tip_sec = build_section_config(hass, section="phase_tip", growbox="Flower Box", language="en")
-    assert tip_sec["cards"][1]["type"] == "markdown"
-    assert tip_sec["cards"][1]["content"]
+    assert tip_sec["cards"][1]["type"] == "custom:kraut-control-phase-tip-card"
+    assert tip_sec["cards"][1]["growbox"] == "Flower Box"
+    assert tip_sec["cards"][1]["show_header"] is False
+    # Also verify live WS phase_tip payload handles coord.data is None + None options cleanly
+    from custom_components.kraut_control.frontend import build_phase_tip_response
+
+    tip_payload = build_phase_tip_response(hass, growbox="Flower Box", language="en")
+    assert tip_payload["found"] is True
+    assert tip_payload["targets"]
+    assert tip_payload["markdown"]
 
     # R10-09: EntityRegistry cache stays clean outside build_view_config/build_section_config
     assert _ENTITY_REG_CACHE.get() is None

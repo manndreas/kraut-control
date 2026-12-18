@@ -468,9 +468,35 @@ def build_phase_tip_payload(
     phase_title = f"{base_title} ({clean_recipe})" if clean_recipe else base_title
 
     rh_unit = t(lang, "format.rh_unit")
-    target_parts: list[str] = [
-        f"{format_band(targets.day_temp_c.low, targets.day_temp_c.high, lang)} °C",
-        f"{format_band(targets.target_rh_pct.low, targets.target_rh_pct.high, lang)}% {rh_unit}",
+    day_temp_str = f"{format_band(targets.day_temp_c.low, targets.day_temp_c.high, lang)} °C"
+    rh_str = (
+        f"{format_band(targets.target_rh_pct.low, targets.target_rh_pct.high, lang)}% {rh_unit}"
+    )
+    target_parts: list[str] = [day_temp_str, rh_str]
+    temp_target: dict[str, str] = {
+        "key": "temp",
+        "label": t(lang, "guide.ui.target_temp"),
+        "value": day_temp_str,
+    }
+    if (round(targets.night_temp_c.low, 2), round(targets.night_temp_c.high, 2)) != (
+        round(targets.day_temp_c.low, 2),
+        round(targets.day_temp_c.high, 2),
+    ):
+        night_band = format_band(targets.night_temp_c.low, targets.night_temp_c.high, lang)
+        temp_target["detail"] = f"{t(lang, 'guide.ui.night_prefix')} {night_band} °C"
+    elif targets.hours_on <= 0:
+        temp_target["detail"] = t(lang, "guide.ui.dark_24h")
+    structured_targets: list[dict[str, str]] = [
+        temp_target,
+        {
+            "key": "rh",
+            "label": t(lang, "guide.ui.target_rh"),
+            "value": rh_str,
+            "detail": (
+                f"{t(lang, 'guide.ui.max_prefix')} "
+                f"{format_number(targets.effective_max_rh_pct, lang)}% {rh_unit}"
+            ),
+        },
     ]
     if targets.target_leaf_vpd_kpa is not None:
         vpd_band = format_band(
@@ -480,6 +506,13 @@ def build_phase_tip_payload(
             decimals=2,
         )
         target_parts.append(f"VPD {vpd_band} kPa")
+        structured_targets.append(
+            {
+                "key": "vpd",
+                "label": t(lang, "guide.ui.target_vpd"),
+                "value": f"{vpd_band} kPa",
+            }
+        )
     if targets.target_dli_mol_m2_d is not None and targets.target_ppfd_umol is not None:
         dli_band = format_band(
             targets.target_dli_mol_m2_d.low,
@@ -489,6 +522,14 @@ def build_phase_tip_payload(
         ppfd_lo = round(targets.target_ppfd_umol.low)
         ppfd_hi = round(targets.target_ppfd_umol.high)
         target_parts.append(f"DLI {dli_band} ({ppfd_lo}–{ppfd_hi} µmol/m²/s)")
+        structured_targets.append(
+            {
+                "key": "dli",
+                "label": t(lang, "guide.ui.target_dli"),
+                "value": f"{dli_band} mol/m²/d",
+                "detail": f"{ppfd_lo}–{ppfd_hi} µmol/m²/s",
+            }
+        )
 
     deviations_raw = compute_tent_guide_deviations(
         phase,
@@ -566,8 +607,10 @@ def build_phase_tip_payload(
         "language": lang,
         "heading": cockpit_guide_heading(lang),
         "phase_title": phase_title,
+        "custom_recipe_name": clean_recipe,
         "targets_label": targets_label,
         "targets_summary": targets_summary,
+        "targets": structured_targets,
         "deviates_label": deviates_label,
         "rec_short": rec_short,
         "deviations": deviations,

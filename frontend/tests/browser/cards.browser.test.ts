@@ -15,12 +15,14 @@ import { KrautControlClimateChartCard } from "../../src/cards/climate-chart-card
 import { KrautControlFieldGuideCard } from "../../src/cards/field-guide-card.ts";
 import { KrautControlJournalCard } from "../../src/cards/journal-card.ts";
 import { KrautControlLightCycleCard } from "../../src/cards/light-cycle-card.ts";
+import { KrautControlPhaseTipCard } from "../../src/cards/phase-tip-card.ts";
 import type {
   ActuatorOverviewPayload,
   ClimateTargetsPayload,
   HomeAssistant,
   JournalPayload,
   LightCyclePayload,
+  PhaseTipPayload,
 } from "../../src/types.ts";
 
 async function nextFrame(el?: { updateComplete?: Promise<boolean> } | null): Promise<void> {
@@ -474,6 +476,90 @@ test("kraut-control-light-cycle-card renders 24h SVG geometry and aligned live m
   expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
   expect(svg!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
   expect(card.shadowRoot?.querySelectorAll(".lc-subtrack").length).toBe(2);
+
+  wrapper.remove();
+});
+
+test("kraut-control-phase-tip-card adapts target grid via @container, renders inline Markdown safely, and has zero overflow at 360px", async () => {
+  const payload: PhaseTipPayload = {
+    found: true,
+    language: "de",
+    entry_id: "e1",
+    growbox: "Blütezelt",
+    phase: "late_flower",
+    phase_entity_id: "select.blutezelt_growth_phase",
+    heading: "Kraut-Guide · Phasen-Tipp",
+    phase_title: "Späte Blüte (Terpen-Finish)",
+    custom_recipe_name: "Terpen-Finish",
+    targets_label: "Ziele",
+    targets_summary: "21–23 °C · 40–45% rF · VPD 1,35–1,55 kPa",
+    targets: [
+      { key: "temp", label: "Temperatur", value: "21–23 °C", detail: "Nacht 17–19 °C" },
+      { key: "rh", label: "Ziel-rF", value: "40–45% rF", detail: "Max 52% rF" },
+      { key: "vpd", label: "Blatt-VPD", value: "1,35–1,55 kPa" },
+      { key: "dli", label: "DLI", value: "35–42 mol/m²/d", detail: "810–972 µmol/m²/s" },
+    ],
+    deviates_label: "Abweichend von der Empfehlung",
+    rec_short: "Empf.",
+    deviations: [
+      {
+        label: "Tag-Temp",
+        configured: "21–23 °C",
+        recommended: "22–24 °C",
+        source: "Rezept: Terpen-Finish",
+      },
+    ],
+    tips: [
+      "Botrytis-Schutz: rF bei `42–48%` auf den **Brakteen** halten (<img src=x onerror=alert(1)>).",
+      "**Wann weiter:** **Grow abschließen (Trocknung)** auslösen.",
+    ],
+    substrate_tips: [
+      {
+        label: "Substrat",
+        name: "Coco / Steinwolle",
+        vwc_band: "50–68",
+        tip: "Nährlösung bei `pH 5,6–6,2` geben.",
+      },
+    ],
+    field_guide_path: "field-guide",
+    chapter_label: "Vollständiges Kapitel lesen: 08 — Ernte",
+    chapter_url: "https://example.invalid/ch08.md",
+  };
+
+  const wrapper = document.createElement("div");
+  wrapper.style.width = "680px";
+  const card = new KrautControlPhaseTipCard();
+  card.setConfig({ growbox: "Blütezelt", show_header: true, language: "de" });
+  wrapper.appendChild(card);
+  document.body.appendChild(wrapper);
+  card.hass = {
+    language: "de",
+    states: {},
+    callWS: async <T>() => payload as unknown as T,
+  };
+
+  const grid = await waitForShadow<HTMLElement>(card, ".pt-targets-grid");
+  const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
+  expect(haCard).not.toBeNull();
+  expect(getComputedStyle(grid).gridTemplateColumns.split(" ").length).toBe(4);
+  expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+  expect(card.shadowRoot?.textContent || "").not.toContain("**Wann weiter:**");
+  expect(card.shadowRoot?.textContent || "").not.toContain("`42–48%`");
+  expect(card.shadowRoot?.querySelector("img")).toBeNull();
+
+  // Clickable Phase pill dispatches composed hass-more-info
+  let moreInfoId = "";
+  card.addEventListener("hass-more-info", (ev) => {
+    moreInfoId = (ev as CustomEvent<{ entityId: string }>).detail.entityId;
+  });
+  card.shadowRoot?.querySelector<HTMLButtonElement>(".pt-phase-btn")?.click();
+  expect(moreInfoId).toBe("select.blutezelt_growth_phase");
+
+  // 360px mobile collapses target grid to 2 columns with zero horizontal overflow
+  wrapper.style.width = "360px";
+  await nextFrame(card);
+  expect(getComputedStyle(grid).gridTemplateColumns.split(" ").length).toBe(2);
+  expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
 
   wrapper.remove();
 });

@@ -214,6 +214,13 @@ export interface FieldGuideConfig {
   grid_options?: Record<string, string | number>;
 }
 
+export interface PhaseTipTarget {
+  key: "temp" | "rh" | "vpd" | "dli";
+  label: string;
+  value: string;
+  detail?: string;
+}
+
 export interface PhaseTipDeviation {
   label: string;
   configured: string;
@@ -238,8 +245,10 @@ export interface PhaseTipPayload {
   status_entity_id?: string | null;
   heading: string;
   phase_title?: string;
+  custom_recipe_name?: string | null;
   targets_label?: string;
   targets_summary?: string;
+  targets?: PhaseTipTarget[];
   deviates_label?: string;
   rec_short?: string;
   deviations?: PhaseTipDeviation[];

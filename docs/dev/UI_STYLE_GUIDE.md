@@ -50,6 +50,7 @@ Every Lit card MUST include `KC_TOKENS` as the first entry in
 | `KC_SELECT_STYLES` | `tokens.ts` | Touch-friendly `40px` `<select>` dropdowns (`.kc-select`) |
 | `KC_DIVIDER_LIST_STYLES` | `tokens.ts` | Flat divider-separated rows (`.kc-divider-list` / `.kc-divider-item`) — no box-in-box border soup |
 | `KC_ALERT_STYLES` | `tokens.ts` | Inline error & warning banners (`.kc-alert`) |
+| `KC_CARD_CHROME_STYLES` | `tokens.ts` | Shared optional header bar (`.kc-card-header`), pulsing skeleton (`.kc-skeleton`), empty state (`.kc-empty-state`), and error-with-retry box (`.kc-error-box`) |
 
 ### `ha-card` Baseline
 

@@ -4,21 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
+from homeassistant.const import CONF_NAME
 from homeassistant.helpers import entity_registry as er
 
 from ...const import (
-    CONF_AUTOFLOWER_HOURS_ON,
-    CONF_CARBON_FILTER_INSTALLED,
-    CONF_DAY_LEAF_TEMP_OFFSET_C,
-    CONF_NIGHT_LEAF_TEMP_OFFSET_C,
     CONF_POWER_SENSOR,
-    CONF_PROPAGATION_DOME_USED,
     CONF_ROOM_NAME,
     CONF_ZONE_NAME,
-    DEFAULT_AUTOFLOWER_HOURS_ON,
-    DEFAULT_CARBON_FILTER_INSTALLED,
-    DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
-    DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
+    DEFAULT_NAME,
     DOMAIN,
     FIELD_GUIDE_VIEW_PATH,
     SERVICE_FINISH_RUN,
@@ -26,8 +19,7 @@ from ...const import (
 )
 from ...identifiers import config_entry_unique_id
 from ...models import KrautControlConfigEntry
-from ...telemetry import safe_float
-from ..field_guide import build_phase_tip_markdown, cockpit_guide_heading
+from ..field_guide import cockpit_guide_heading
 from .common import (
     _LOGBOOK_ROWS,
     _button_tile_if_present,
@@ -35,14 +27,7 @@ from .common import (
     _pack_tile_pair,
     _tile_if_present,
 )
-from .guide_context import (
-    _entry_curing_burps,
-    _entry_custom_recipe_name,
-    _entry_genetics,
-    _entry_irrigation_pulses,
-    _entry_substrates,
-    _show_field_guide_for_entry,
-)
+from .guide_context import _show_field_guide_for_entry
 
 
 def _build_irrigation_zone_cards(
@@ -464,11 +449,10 @@ def _build_field_guide_tip_section(
     language: str,
     force: bool = False,
 ) -> dict[str, Any] | None:
-    """Build contextual Field Guide Phase Tip card when enabled or explicitly requested."""
+    """Build contextual live Field Guide Phase Tip section when enabled or requested."""
     if not force and not _show_field_guide_for_entry(entry):
         return None
-    coord = entry.runtime_data.coordinator
-    eff_targets = coord.effective_targets()
+    name = str(entry.data.get(CONF_NAME, entry.title or DEFAULT_NAME))
     return {
         "type": "grid",
         "cards": [
@@ -483,38 +467,11 @@ def _build_field_guide_tip_section(
                 },
             },
             {
-                "type": "markdown",
-                "content": build_phase_tip_markdown(
-                    coord.stored_state.active_phase,
-                    genetics=_entry_genetics(entry),
-                    substrates=_entry_substrates(entry),
-                    language=language,
-                    effective_targets=eff_targets,
-                    custom_recipe_name=_entry_custom_recipe_name(entry),
-                    autoflower_hours_on=safe_float(
-                        entry.options.get(CONF_AUTOFLOWER_HOURS_ON),
-                        DEFAULT_AUTOFLOWER_HOURS_ON,
-                    ),
-                    carbon_filter_installed=bool(
-                        entry.data.get(
-                            CONF_CARBON_FILTER_INSTALLED,
-                            DEFAULT_CARBON_FILTER_INSTALLED,
-                        )
-                    ),
-                    propagation_dome_used=bool(
-                        entry.options.get(CONF_PROPAGATION_DOME_USED, False)
-                    ),
-                    day_leaf_offset_c=safe_float(
-                        entry.options.get(CONF_DAY_LEAF_TEMP_OFFSET_C),
-                        DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
-                    ),
-                    night_leaf_offset_c=safe_float(
-                        entry.options.get(CONF_NIGHT_LEAF_TEMP_OFFSET_C),
-                        DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
-                    ),
-                    irrigation_pulses=_entry_irrigation_pulses(entry),
-                    curing_burp_thresholds=_entry_curing_burps(entry),
-                ),
+                "type": "custom:kraut-control-phase-tip-card",
+                "growbox": name,
+                "language": language,
+                "show_header": False,
+                "grid_options": {"columns": "full", "rows": "auto"},
             },
         ],
     }

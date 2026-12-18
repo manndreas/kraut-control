@@ -195,3 +195,173 @@ export const KC_ALERT_STYLES = css`
     background: rgba(127, 127, 127, 0.16);
   }
 `;
+
+/**
+ * Shared HA-native card chrome & resilient state primitives:
+ * - Optional card header bar (`.kc-card-header`, `.kc-card-title`, `.kc-card-header-badges`, `.kc-badge`)
+ * - Pulsing loading skeleton (`.kc-skeleton`, `.kc-skel-row`, `.kc-skel-box`)
+ * - Calm empty/waiting state (`.kc-empty-state`)
+ * - Error box with explicit Retry button (`.kc-error-box`, `.kc-error-msg`, `.kc-retry-btn`)
+ */
+export const KC_CARD_CHROME_STYLES = css`
+  .kc-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--kc-divider);
+  }
+
+  .kc-card-title {
+    font-size: var(--kc-card-title-size, 1rem);
+    font-weight: 600;
+    line-height: var(--kc-lh-tight, 1.28);
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--primary-text-color);
+    min-width: 0;
+  }
+
+  .kc-card-title ha-icon {
+    --mdc-icon-size: 20px;
+    color: var(--primary-color, #03a9f4);
+    flex-shrink: 0;
+  }
+
+  .kc-card-header-badges {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .kc-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 9px;
+    border-radius: var(--kc-radius-pill);
+    font-size: var(--kc-font-xs);
+    font-weight: 600;
+    line-height: 1.3;
+    background: var(--kc-surface-subtle);
+    color: var(--secondary-text-color);
+    border: 1px solid var(--kc-divider);
+  }
+
+  .kc-skeleton {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .kc-skel-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .kc-skel-box {
+    height: 16px;
+    border-radius: var(--kc-radius-s, 6px);
+    background: var(--kc-surface-subtle);
+    animation: kc-pulse 1.5s ease-in-out infinite;
+  }
+
+  @keyframes kc-pulse {
+    0%,
+    100% {
+      opacity: 0.55;
+    }
+    50% {
+      opacity: 1;
+    }
+  }
+
+  .kc-empty-state {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: var(--kc-font-m);
+    line-height: var(--kc-lh-normal);
+    color: var(--secondary-text-color);
+  }
+
+  .kc-empty-state ha-icon {
+    --mdc-icon-size: 18px;
+    color: var(--secondary-text-color);
+    flex-shrink: 0;
+    opacity: 0.8;
+  }
+
+  .kc-error-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 8px 10px;
+    border-radius: var(--kc-radius-s, 6px);
+    background: color-mix(in srgb, var(--error-color, #e53935) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--error-color, #e53935) 40%, transparent);
+    border-left: 3px solid var(--error-color, #e53935);
+    font-size: var(--kc-font-s);
+    line-height: var(--kc-lh-normal);
+    color: var(--primary-text-color);
+  }
+
+  .kc-error-msg {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+
+  .kc-error-msg ha-icon {
+    --mdc-icon-size: 18px;
+    color: var(--error-color, #e53935);
+    flex-shrink: 0;
+  }
+
+  .kc-retry-btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    min-height: 30px;
+    border-radius: var(--kc-radius-s, 6px);
+    border: 1px solid var(--kc-border-strong);
+    background: var(--kc-surface-card);
+    color: var(--primary-text-color);
+    font-family: inherit;
+    font-size: var(--kc-font-xs);
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: border-color 0.15s ease, color 0.15s ease;
+  }
+
+  .kc-retry-btn ha-icon {
+    --mdc-icon-size: 14px;
+  }
+
+  .kc-retry-btn:hover {
+    border-color: var(--primary-color, #03a9f4);
+    color: var(--primary-color, #03a9f4);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .kc-skel-box {
+      animation: none;
+    }
+    .kc-retry-btn {
+      transition: none;
+    }
+  }
+`;

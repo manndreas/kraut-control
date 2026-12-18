@@ -613,7 +613,14 @@
       "substrate_label": "Substrate",
       "read_full": "Read full chapter",
       "deviates_label": "Customized vs. recommendation",
-      "rec_short": "rec."
+      "rec_short": "rec.",
+      "target_temp": "Temperature",
+      "target_rh": "Target RH",
+      "target_vpd": "Leaf VPD",
+      "target_dli": "DLI",
+      "night_prefix": "Night",
+      "max_prefix": "Max",
+      "dark_24h": "0/24 dark"
     },
     "chapters": {
       "planning": {
@@ -850,6 +857,11 @@
   "phase_tip_card": {
     "loading": "Loading KrautControl phase tip…",
     "waiting": "Waiting for KrautControl…",
-    "empty_growbox": "No active KrautControl growbox found."
+    "empty_growbox": "No active KrautControl growbox found.",
+    "retry": "Retry",
+    "open_field_guide": "Open Field Guide",
+    "open_phase_details": "Change growth phase",
+    "change_phase": "Phase",
+    "advance_heading": "When to advance"
   }
 }

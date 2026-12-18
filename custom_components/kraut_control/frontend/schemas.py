@@ -259,6 +259,15 @@ class FieldGuideConfig(TypedDict):
     grid_options: NotRequired[dict[str, str | int]]
 
 
+class PhaseTipTarget(TypedDict):
+    """Single structured target metric in ``PhaseTipPayload``."""
+
+    key: Literal["temp", "rh", "vpd", "dli"]
+    label: str
+    value: str
+    detail: NotRequired[str]
+
+
 class PhaseTipDeviation(TypedDict):
     """Single target deviation row in ``PhaseTipPayload``."""
 
@@ -289,8 +298,10 @@ class PhaseTipPayload(TypedDict):
     status_entity_id: NotRequired[str | None]
     heading: str
     phase_title: NotRequired[str]
+    custom_recipe_name: NotRequired[str | None]
     targets_label: NotRequired[str]
     targets_summary: NotRequired[str]
+    targets: NotRequired[list[PhaseTipTarget]]
     deviates_label: NotRequired[str]
     rec_short: NotRequired[str]
     deviations: NotRequired[list[PhaseTipDeviation]]

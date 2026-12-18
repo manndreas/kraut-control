@@ -83,6 +83,7 @@ export type {
   PhaseTipDeviation,
   PhaseTipPayload,
   PhaseTipSubstrateNote,
+  PhaseTipTarget,
   SetupAdvisorLocaleData,
   SetupAdvisorReport,
   SetupCapabilityItem,
