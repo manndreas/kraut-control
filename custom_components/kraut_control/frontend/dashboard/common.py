@@ -18,6 +18,7 @@ from ...const import (
     CONF_CAMERA_VIEW,
     CONF_ROOM_NAME,
     CONF_TENT_CAMERA,
+    CONF_ZONE_NAME,
     DEFAULT_CAMERA_VIEW,
     DEFAULT_NAME,
     DOMAIN,
@@ -400,50 +401,27 @@ def _build_camera_card(
     }
 
 
-def _build_status_tiles(
-    entity_reg: er.EntityRegistry,
-    entry_id: str,
-) -> list[dict[str, Any]]:
-    """Build the multi-line reactive controller status card."""
-    status_eid = _lookup_entity_id(entity_reg, entry_id, "status")
-    if status_eid is None:
-        return []
-    card: dict[str, Any] = {
-        "type": "custom:kraut-control-status-card",
-        "entity": status_eid,
-        "grid_options": {"columns": "full", "rows": "auto"},
-    }
-    if (resume_eid := _lookup_entity_id(entity_reg, entry_id, "resume_autopilot")) is not None:
-        card["resume_entity"] = resume_eid
-    return [card]
-
-
-def _build_tent_alert_tiles(
+def _build_status_alert_configs(
     entity_reg: er.EntityRegistry,
     entry: KrautControlConfigEntry,
-    *,
-    include_irrigation: bool = False,
 ) -> list[dict[str, Any]]:
-    """Build conditional P0/P1 safety & diagnostic alert tiles (0 px when healthy)."""
+    """Build reactive P0/P1 problem alert configs embedded inside the status card."""
     alerts: list[dict[str, Any]] = []
-    for key, color, st_content in (
-        ("dark_period_light_leak", "red", None),
-        ("device_fault", "red", ["state", "fault_summary"]),
-        ("sensor_degraded", "orange", None),
-        ("condensation_risk", "red", None),
+    for key, severity, detail_attr in (
+        ("dark_period_light_leak", "error", None),
+        ("device_fault", "error", "fault_summary"),
+        ("sensor_degraded", "warning", None),
+        ("condensation_risk", "error", None),
     ):
         if (eid := _lookup_entity_id(entity_reg, entry.entry_id, key)) is not None:
-            alerts.extend(
-                _tile_if_present(
-                    entity_reg,
-                    entry.entry_id,
-                    key,
-                    color=color,
-                    columns="full",
-                    state_content=st_content,
-                    visibility=[{"condition": "state", "entity": eid, "state": "on"}],
-                )
-            )
+            alert: dict[str, Any] = {
+                "entity": eid,
+                "kind": key,
+                "severity": severity,
+            }
+            if detail_attr is not None:
+                alert["detail_attribute"] = detail_attr
+            alerts.append(alert)
     if (lung_sub := entry.runtime_data.coordinator.lung_room_subentry) is not None and (
         room_mold_eid := _lookup_entity_id(
             entity_reg,
@@ -452,41 +430,61 @@ def _build_tent_alert_tiles(
             subentry_id=lung_sub.subentry_id,
         )
     ) is not None:
-        alerts.extend(
-            _tile_if_present(
-                entity_reg,
-                entry.entry_id,
-                "lung_room_mold_risk",
-                subentry_id=lung_sub.subentry_id,
-                color="red",
-                columns="full",
-                visibility=[{"condition": "state", "entity": room_mold_eid, "state": "on"}],
-                tap_action={
-                    "action": "navigate",
-                    "navigation_path": LUNG_ROOMS_VIEW_PATH,
-                },
-            )
+        alerts.append(
+            {
+                "entity": room_mold_eid,
+                "kind": "lung_room_mold_risk",
+                "severity": "error",
+                "navigation_path": LUNG_ROOMS_VIEW_PATH,
+            }
         )
-    if include_irrigation:
-        for irr_sub in entry.runtime_data.coordinator.irrigation_zone_subentries:
-            sid = irr_sub.subentry_id
-            if (
-                lock_eid := _lookup_entity_id(
-                    entity_reg, entry.entry_id, "irrigation_lockout", subentry_id=sid
-                )
-            ) is not None:
-                alerts.extend(
-                    _tile_if_present(
-                        entity_reg,
-                        entry.entry_id,
-                        "irrigation_lockout",
-                        subentry_id=sid,
-                        color="red",
-                        columns="full",
-                        visibility=[{"condition": "state", "entity": lock_eid, "state": "on"}],
-                    )
-                )
+    for irr_sub in entry.runtime_data.coordinator.irrigation_zone_subentries:
+        sid = irr_sub.subentry_id
+        if (
+            lock_eid := _lookup_entity_id(
+                entity_reg, entry.entry_id, "irrigation_lockout", subentry_id=sid
+            )
+        ) is not None:
+            zone_label = str(irr_sub.data.get(CONF_ZONE_NAME, irr_sub.title)).strip()
+            lock_alert: dict[str, Any] = {
+                "entity": lock_eid,
+                "kind": "irrigation_lockout",
+                "severity": "error",
+            }
+            if zone_label:
+                lock_alert["context"] = zone_label
+            alerts.append(lock_alert)
     return alerts
+
+
+def _build_status_tiles(
+    entity_reg: er.EntityRegistry,
+    entry: KrautControlConfigEntry,
+) -> list[dict[str, Any]]:
+    """Build the reactive controller status card with integrated alerts and timers."""
+    status_eid = _lookup_entity_id(entity_reg, entry.entry_id, "status")
+    if status_eid is None:
+        return []
+    card: dict[str, Any] = {
+        "type": "custom:kraut-control-status-card",
+        "entity": status_eid,
+        "grid_options": {"columns": "full", "rows": "auto"},
+    }
+    if (
+        resume_eid := _lookup_entity_id(entity_reg, entry.entry_id, "resume_autopilot")
+    ) is not None:
+        card["resume_entity"] = resume_eid
+    if (
+        maint_end_eid := _lookup_entity_id(entity_reg, entry.entry_id, "maintenance_pause_ends_at")
+    ) is not None:
+        card["maintenance_pause_ends_entity"] = maint_end_eid
+    if (
+        hold_end_eid := _lookup_entity_id(entity_reg, entry.entry_id, "manual_hold_ends_at")
+    ) is not None:
+        card["manual_hold_ends_entity"] = hold_end_eid
+    if alerts := _build_status_alert_configs(entity_reg, entry):
+        card["alerts"] = alerts
+    return [card]
 
 
 def _external_entity_tile(

@@ -13,7 +13,6 @@ from .common import (
     _NUMERIC_INPUT_FEATURE,
     _build_camera_card,
     _build_status_tiles,
-    _build_tent_alert_tiles,
     _button_tile_if_present,
     _heading_badges,
     _lookup_entity_entry,
@@ -45,48 +44,7 @@ def _build_cockpit_section(
         cockpit_heading["badges"] = day_badges
 
     control_cards: list[dict[str, Any]] = [cockpit_heading]
-    control_cards.extend(_build_tent_alert_tiles(entity_reg, entry))
-    control_cards.extend(_build_status_tiles(entity_reg, entry.entry_id))
-
-    # Countdown timers are "unknown" when idle, so hide them during normal operation.
-    if (
-        maint_end_eid := _lookup_entity_id(entity_reg, entry.entry_id, "maintenance_pause_ends_at")
-    ) is not None:
-        control_cards.extend(
-            _tile_if_present(
-                entity_reg,
-                entry.entry_id,
-                "maintenance_pause_ends_at",
-                color="amber",
-                columns="full",
-                visibility=[
-                    {
-                        "condition": "state",
-                        "entity": maint_end_eid,
-                        "state_not": ["unknown", "unavailable"],
-                    }
-                ],
-            )
-        )
-    if (
-        hold_end_eid := _lookup_entity_id(entity_reg, entry.entry_id, "manual_hold_ends_at")
-    ) is not None:
-        control_cards.extend(
-            _tile_if_present(
-                entity_reg,
-                entry.entry_id,
-                "manual_hold_ends_at",
-                color="orange",
-                columns="full",
-                visibility=[
-                    {
-                        "condition": "state",
-                        "entity": hold_end_eid,
-                        "state_not": ["unknown", "unavailable"],
-                    }
-                ],
-            )
-        )
+    control_cards.extend(_build_status_tiles(entity_reg, entry))
     control_cards.extend(
         _pack_tile_pair(
             [

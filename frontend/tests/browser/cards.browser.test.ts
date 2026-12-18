@@ -16,6 +16,7 @@ import { KrautControlFieldGuideCard } from "../../src/cards/field-guide-card.ts"
 import { KrautControlJournalCard } from "../../src/cards/journal-card.ts";
 import { KrautControlLightCycleCard } from "../../src/cards/light-cycle-card.ts";
 import { KrautControlPhaseTipCard } from "../../src/cards/phase-tip-card.ts";
+import { KrautControlStatusCard } from "../../src/cards/status-card.ts";
 import type {
   ActuatorOverviewPayload,
   ClimateTargetsPayload,
@@ -560,6 +561,80 @@ test("kraut-control-phase-tip-card adapts target grid via @container, renders in
   await nextFrame(card);
   expect(getComputedStyle(grid).gridTemplateColumns.split(" ").length).toBe(2);
   expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+  wrapper.remove();
+});
+
+test("kraut-control-status-card renders integrated Tier-1 alerts, timers, and zero overflow at 360px in Chromium", async () => {
+  const futureIso = new Date(Date.now() + 14 * 60_000).toISOString();
+  const wrapper = document.createElement("div");
+  wrapper.style.width = "560px";
+  const card = new KrautControlStatusCard();
+  card.setConfig({
+    entity: "sensor.browser_tent_status",
+    resume_entity: "button.browser_tent_resume",
+    maintenance_pause_ends_entity: "sensor.browser_tent_maint_ends",
+    language: "de",
+    alerts: [
+      {
+        entity: "binary_sensor.browser_tent_fault",
+        kind: "device_fault",
+        severity: "error",
+        detail_attribute: "fault_summary",
+      },
+      {
+        entity: "binary_sensor.browser_room_mold",
+        kind: "lung_room_mold_risk",
+        severity: "error",
+        navigation_path: "lung-rooms",
+      },
+    ],
+  });
+  wrapper.appendChild(card);
+  document.body.appendChild(wrapper);
+  card.hass = {
+    language: "de",
+    locale: { language: "de" },
+    states: {
+      "sensor.browser_tent_status": {
+        state: "out_of_range",
+        attributes: {
+          status_reason:
+            "Zu feucht · Entfeuchter läuft auf Maximalstufe, Blatt-Taupunktabstand kritisch",
+          active_priority: "P1_MOLD_GUARD",
+          maintenance_pause_active: true,
+          excluded_actuators_count: 1,
+          excluded_actuator_names: ["Steckdose Umluft"],
+        },
+      },
+      "sensor.browser_tent_maint_ends": { state: futureIso },
+      "binary_sensor.browser_tent_fault": {
+        state: "on",
+        attributes: {
+          fault_summary: "Abluftventilator nicht verfügbar, Luftbefeuchter-Tank leer",
+        },
+      },
+      "binary_sensor.browser_room_mold": { state: "on", attributes: {} },
+    },
+    callWS: async <T>() => ({}) as T,
+  };
+
+  const haCard = await waitForShadow<HTMLElement>(card, "ha-card.tone-red");
+  expect(card.shadowRoot?.querySelectorAll(".st-alert-item").length).toBe(2);
+  expect(haCard.scrollWidth).toBeLessThanOrEqual(haCard.clientWidth + 1);
+
+  // Clicking primary button dispatches composed hass-more-info
+  let moreInfoId = "";
+  card.addEventListener("hass-more-info", (ev) => {
+    moreInfoId = (ev as CustomEvent<{ entityId: string }>).detail.entityId;
+  });
+  card.shadowRoot?.querySelector<HTMLButtonElement>(".st-primary-btn")?.click();
+  expect(moreInfoId).toBe("sensor.browser_tent_status");
+
+  // 360px mobile keeps zero horizontal overflow with stacked alerts, timer, paused chip & resume
+  wrapper.style.width = "360px";
+  await nextFrame(card);
+  expect(haCard.scrollWidth).toBeLessThanOrEqual(haCard.clientWidth + 1);
 
   wrapper.remove();
 });

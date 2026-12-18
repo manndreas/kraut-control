@@ -165,33 +165,42 @@ export const KC_ALERT_STYLES = css`
   }
 
   .kc-alert.is-error {
-    border-color: color-mix(in srgb, var(--error-color, #e53935) 45%, transparent);
-    background: color-mix(in srgb, var(--error-color, #e53935) 10%, transparent);
-    color: var(--error-color, #d9534f);
+    border-color: color-mix(in srgb, var(--error-color, #e53935) 42%, transparent);
+    border-left: 3px solid var(--error-color, #e53935);
+    background: color-mix(in srgb, var(--error-color, #e53935) 11%, transparent);
+    color: var(--primary-text-color);
   }
 
   .kc-alert.is-warn {
-    border-color: color-mix(in srgb, var(--warning-color, #ff9800) 48%, transparent);
+    border-color: color-mix(in srgb, var(--warning-color, #ff9800) 45%, transparent);
+    border-left: 3px solid var(--warning-color, #ff9800);
     background: color-mix(in srgb, var(--warning-color, #ff9800) 11%, transparent);
     color: var(--primary-text-color);
   }
 
   .kc-alert-dismiss {
     appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    min-height: 28px;
     background: transparent;
     border: none;
-    color: inherit;
+    color: var(--secondary-text-color);
     font-size: 0.9rem;
     line-height: 1;
-    padding: 2px 4px;
+    padding: 4px;
+    margin: -4px -4px -4px 0;
     cursor: pointer;
-    border-radius: 4px;
-    opacity: 0.78;
+    border-radius: var(--kc-radius-s, 6px);
+    --mdc-icon-size: 16px;
     flex-shrink: 0;
+    transition: background-color 0.15s ease, color 0.15s ease;
   }
 
   .kc-alert-dismiss:hover {
-    opacity: 1;
+    color: var(--primary-text-color);
     background: rgba(127, 127, 127, 0.16);
   }
 `;

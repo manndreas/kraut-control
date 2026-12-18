@@ -60,6 +60,12 @@ export default defineConfig({
           functions: 95,
           lines: 98,
         },
+        "frontend/src/status/helpers.ts": {
+          statements: 96,
+          branches: 92,
+          functions: 95,
+          lines: 98,
+        },
         "frontend/src/journal/{actions,formatters,media_loader,timeline}.ts": {
           statements: 96,
           branches: 92,

@@ -24,7 +24,6 @@ from .common import (
     _build_entry_paths,
     _build_shared_room_status_eids,
     _build_status_tiles,
-    _build_tent_alert_tiles,
     _fallback_grid_section,
     _heading_badges,
     _language_for_hass,
@@ -149,8 +148,7 @@ def _build_multi_tent_overview_view(
             heading_card["badges"] = badges
 
         cards: list[dict[str, Any]] = [heading_card]
-        cards.extend(_build_status_tiles(entity_reg, entry.entry_id))
-        cards.extend(_build_tent_alert_tiles(entity_reg, entry, include_irrigation=True))
+        cards.extend(_build_status_tiles(entity_reg, entry))
         climate_tiles: list[dict[str, Any]] = []
         for key, label_key in (
             ("canopy_temperature", "tile_temp"),

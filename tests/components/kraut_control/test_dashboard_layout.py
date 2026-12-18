@@ -575,9 +575,19 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
         for c in sec["cards"]
         if isinstance(c.get("entity"), str)
     }
-    assert "binary_sensor.growbox_andi_condensation_mold_risk" in overview_entities
-    assert "binary_sensor.growbox_andi_device_or_sensor_fault" in overview_entities
-    assert "binary_sensor.growbox_andi_sensor_fusion_degraded" in overview_entities
+    # Integrated problem alerts live inside the overview status cards (zero separate HA tiles)
+    overview_status_cards = [
+        c
+        for sec in dash["views"][0]["sections"]
+        for c in sec["cards"]
+        if c.get("type") == "custom:kraut-control-status-card"
+    ]
+    assert len(overview_status_cards) == 2
+    t1_overview_alerts = {a["entity"] for a in overview_status_cards[0].get("alerts", [])}
+    assert "binary_sensor.growbox_andi_condensation_mold_risk" in t1_overview_alerts
+    assert "binary_sensor.growbox_andi_device_or_sensor_fault" in t1_overview_alerts
+    assert "binary_sensor.growbox_andi_sensor_fusion_degraded" in t1_overview_alerts
+    assert "binary_sensor.growbox_andi_device_or_sensor_fault" not in overview_entities
 
     # Curing phase hides Leaf VPD gauge & sparkline (no target VPD band in curing)
     await t2.runtime_data.coordinator.async_select_phase_option("curing")
@@ -601,22 +611,18 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
     st_card = status_cards[0]
     assert st_card["type"] == "custom:kraut-control-status-card"
     assert st_card["resume_entity"] == "button.growbox_andi_resume_autopilot"
+    assert st_card["maintenance_pause_ends_entity"] == "sensor.growbox_andi_maintenance_pause_ends"
+    assert st_card["manual_hold_ends_entity"] == "sensor.growbox_andi_manual_hold_ends"
     assert st_card["grid_options"] == {"columns": "full", "rows": "auto"}
 
-    overview_status_cards = [
-        c
-        for sec in dash["views"][0]["sections"]
-        for c in sec["cards"]
-        if c.get("type") == "custom:kraut-control-status-card"
-    ]
-    assert len(overview_status_cards) == 2
-
-    fault_tile = next(
-        c
-        for c in dash["views"][1]["sections"][0]["cards"]
-        if c.get("entity") == "binary_sensor.growbox_andi_device_or_sensor_fault"
+    fault_alert = next(
+        a
+        for a in st_card.get("alerts", [])
+        if a["entity"] == "binary_sensor.growbox_andi_device_or_sensor_fault"
     )
-    assert fault_tile["state_content"] == ["state", "fault_summary"]
+    assert fault_alert["kind"] == "device_fault"
+    assert fault_alert["severity"] == "error"
+    assert fault_alert["detail_attribute"] == "fault_summary"
 
     for (ctype, _eid), card in by_entity.items():
         if ctype in ("tile", "gauge", "sensor", "thermostat"):
@@ -928,21 +934,23 @@ async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
     t2_cockpit_pos = _simulate_section_rows(t2_view["sections"][0]["cards"])
     assert t2_cockpit_pos["button.dry_box_maintenance_pause_30_min"][2] == 12
 
-    # 4) Conditional Lung Room mold alert in Cockpit with navigation to lung-rooms
+    # 4) Integrated Lung Room mold alert inside Cockpit status card with navigation to lung-rooms
     t1_cockpit_cards = t1_view["sections"][0]["cards"]
-    room_mold_alert = next(
-        c
-        for c in t1_cockpit_cards
-        if c.get("entity") == "binary_sensor.andis_room_room_mold_condensation_risk"
+    t1_status_card = next(
+        c for c in t1_cockpit_cards if c.get("type") == "custom:kraut-control-status-card"
     )
-    assert room_mold_alert["visibility"] == [
-        {
-            "condition": "state",
-            "entity": "binary_sensor.andis_room_room_mold_condensation_risk",
-            "state": "on",
-        }
-    ]
-    assert room_mold_alert["tap_action"] == {"action": "navigate", "navigation_path": "lung-rooms"}
+    room_mold_alert = next(
+        a
+        for a in t1_status_card.get("alerts", [])
+        if a["entity"] == "binary_sensor.andis_room_room_mold_condensation_risk"
+    )
+    assert room_mold_alert["kind"] == "lung_room_mold_risk"
+    assert room_mold_alert["severity"] == "error"
+    assert room_mold_alert["navigation_path"] == "lung-rooms"
+    assert all(
+        c.get("entity") != "binary_sensor.andis_room_room_mold_condensation_risk"
+        for c in t1_cockpit_cards
+    )
 
     # 5) Zero duplicates & context-sensitive dew-point spread badge (ΔT)
     t1_json = str(t1_view)

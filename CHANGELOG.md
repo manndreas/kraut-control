@@ -37,6 +37,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   recovery. Upgraded the auto-generated dashboard's Phase Tip section from a
   static Markdown card to the live-updating
   `custom:kraut-control-phase-tip-card`.
+- **Redesigned Controller Status Card with Integrated Problem Alerts & Timers:**
+  Overhauled `custom:kraut-control-status-card` into a focused 3-tier layout
+  integrating active P0/P1 problem alerts (`dark_period_light_leak`,
+  `device_fault` with full multi-line `fault_summary`, `sensor_degraded`,
+  `condensation_risk`, `lung_room_mold_risk` with `lung-rooms` navigation, and
+  `irrigation_lockout` across both Cockpit and Multi-Tent Overview) plus live
+  countdown chips for maintenance pause, manual hold, and inspection light
+  timers — replacing the separate conditional HA alert and timer tiles around
+  the status card while keeping zero extra WebSocket traffic. Fixed WCAG 2.1 AA
+  contrast on `P0`–`P4` priority badges and shared `.kc-alert.is-error` banners
+  (`frontend/src/styles/tokens.ts`), unified duplicate keyboard focus stops into
+  one primary drill-down button, replaced touch-inaccessible HTML `title`
+  tooltips on paused devices with `<kc-tooltip>`, added skeleton/empty/error +
+  Retry states, and added real-Chromium `360px` zero-overflow browser tests.
 - **Release-Tag-Pinned Documentation Links:** Field Guide chapter, glossary,
   phase-tip, and Setup Advisor GitHub links now pin to the installed
   integration's release tag (`v<version>` from `manifest.json`, falling back to
