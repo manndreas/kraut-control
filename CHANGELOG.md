@@ -23,6 +23,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Redesigned Field Guide AI Check Tab (`field-guide-card` Tab 2):**
+  Overhauled the read-only AI Grow Check workspace to match Home Assistant's
+  native UI language and fix desktop/mobile layout defects: removed the outer
+  `.panel-card` border soup and duplicated title/tent headers in favor of a flat
+  context bar with an accessible `Read-Only` pill and `<kc-tooltip>` privacy
+  explanation; replaced the cramped single-line focus input (previously squeezed
+  to `~103px` on `360px` mobile and clipping preset sentences on desktop) with a
+  full-width 2-row `.kc-textarea` supporting `Enter` submit, `Shift+Enter`
+  newlines, and a clear-focus action; fixed Light-Mode WCAG AA contrast on
+  active prompt chips, added toggle-off deselection (`aria-pressed`), and tagged
+  dynamic symptom chips with `mdi:stethoscope`; replaced the clipped floating
+  sources dropdown (which overflowed the card bottom and neighbor cards) with an
+  in-flow collapsible 2-column/1-column disclosure drawer with `Select all`
+  reset and `Escape` dismiss; unified toolbar actions with `.kc-btn-secondary`
+  and `.kc-btn-tonal` (`100%` MDI icons, zero system emojis); added an inline
+  loading skeleton (`aria-busy="true"`), `.kc-error-box` with explicit Retry,
+  calm `.kc-empty-state` setup guidance, ephemeral-photo privacy note, copy &
+  clear result actions, and refined `--kc-font-m` / `tabular-nums` Markdown
+  typography.
 - **Redesigned Field Guide Diagnostics Tab (`field-guide-card` Tab 1):**
   Overhauled the leaf-symptom & pest triage workspace to match Home Assistant's
   native UI language: unified Step 1 into a single-row `.kc-segmented` zone bar

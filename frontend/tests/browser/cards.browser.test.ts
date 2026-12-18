@@ -992,9 +992,34 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
     expect(tabBar!.getBoundingClientRect().height).toBeLessThanOrEqual(46);
     expect(tabWrap!.classList.contains("can-scroll-right")).toBe(true);
 
-    // NUL-sentinel Markdown XSS payload must not produce executable onclick attributes
+    // AI Check tab: full-width multiline textarea, in-flow inline sources drawer (zero clipping),
+    // and NUL-sentinel Markdown XSS safety across desktop (820px) and mobile (360px)
     wrapper.style.width = "820px";
     card.shadowRoot?.getElementById("tab-ai_check")?.click();
+    await nextFrame(card);
+    const sourcesBtn = card.shadowRoot?.getElementById(
+      "btn-ai-sources",
+    ) as HTMLButtonElement | null;
+    expect(sourcesBtn).not.toBeNull();
+    sourcesBtn!.click();
+    await nextFrame(card);
+    const sourcesDrawer = card.shadowRoot?.getElementById("ai-sources-drawer");
+    const sourcesGrid = card.shadowRoot?.querySelector<HTMLElement>(".ai-sources-grid");
+    expect(sourcesDrawer).not.toBeNull();
+    expect(getComputedStyle(sourcesGrid!).gridTemplateColumns.split(" ").length).toBe(2);
+    expect(sourcesDrawer!.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      haCard!.getBoundingClientRect().bottom + 1,
+    );
+
+    wrapper.style.width = "360px";
+    await nextFrame(card);
+    const focusTextarea = card.shadowRoot?.getElementById("in-ai-focus");
+    expect(focusTextarea).not.toBeNull();
+    expect(focusTextarea!.getBoundingClientRect().width).toBeGreaterThanOrEqual(300);
+    expect(getComputedStyle(sourcesGrid!).gridTemplateColumns.split(" ").length).toBe(1);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+
+    wrapper.style.width = "820px";
     await nextFrame(card);
     await card._runAiCheck();
     await nextFrame(card);
@@ -1006,6 +1031,9 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
       expect(a.hasAttribute("onclick")).toBe(false);
       expect(a.getAttribute("href")?.startsWith("https://")).toBe(true);
     }
+    wrapper.style.width = "360px";
+    await nextFrame(card);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
   } finally {
     wrapper.remove();
     globalThis.fetch = origFetch;

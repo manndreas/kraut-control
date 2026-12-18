@@ -13,6 +13,7 @@
 
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 
+import "../components/tooltip.ts";
 import { extractHaErrorMessage } from "../errors.ts";
 import { runGrowboxAiAnalysis } from "../field_guide/ai_client.ts";
 import { FALLBACK_PHASES, FALLBACK_SUBSTRATES } from "../field_guide/fallbacks.ts";
@@ -30,7 +31,6 @@ import { renderDiagnosticsTab } from "../field_guide/tabs/diagnostics.ts";
 import { renderSetupTab } from "../field_guide/tabs/setup.ts";
 import { renderTargetsTab } from "../field_guide/tabs/targets.ts";
 import { defineElementOnce, registerCustomCard } from "../registry.ts";
-import { dispatchMoreInfo } from "./shared.ts";
 import {
   KC_ALERT_STYLES,
   KC_BUTTON_STYLES,
@@ -168,6 +168,8 @@ export class KrautControlFieldGuideCard extends LitElement {
     _calcDirty: { state: true },
     _liveTick: { state: true },
     _aiRev: { state: true },
+    _aiSourcesOpen: { state: true },
+    _aiCopied: { state: true },
   };
 
   static getStubConfig(): FieldGuideConfig {
@@ -193,6 +195,7 @@ export class KrautControlFieldGuideCard extends LitElement {
   private _observedTabBar: HTMLElement | null = null;
   private _symResizeObserver: ResizeObserver | null = null;
   private _observedSymList: HTMLElement | null = null;
+  private _aiCopyTimer: ReturnType<typeof setTimeout> | null = null;
 
   declare private _config: FieldGuideConfig;
   declare private _lang: string;
@@ -225,6 +228,8 @@ export class KrautControlFieldGuideCard extends LitElement {
   declare private _calcDirty: boolean;
   declare private _liveTick: number;
   declare private _aiRev: number;
+  declare private _aiSourcesOpen: boolean;
+  declare private _aiCopied: boolean;
 
   constructor() {
     super();
@@ -259,6 +264,8 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._calcDirty = false;
     this._liveTick = 0;
     this._aiRev = 0;
+    this._aiSourcesOpen = false;
+    this._aiCopied = false;
     this._restoreSessionState();
   }
 
@@ -510,6 +517,51 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._aiRev += 1;
   }
 
+  private _clearAiCopyState(): void {
+    if (this._aiCopyTimer !== null) {
+      clearTimeout(this._aiCopyTimer);
+      this._aiCopyTimer = null;
+    }
+    this._aiCopied = false;
+  }
+
+  private _copyAiResult(ctx: TentContext): void {
+    const text = this._aiState(ctx).result?.analysis?.trim();
+    if (!text) return;
+    const clipboard = typeof navigator !== "undefined" ? navigator.clipboard : null;
+    if (clipboard && typeof clipboard.writeText === "function") {
+      void clipboard.writeText(text).catch(() => {
+        // Ignore clipboard permission errors in restricted contexts.
+      });
+    }
+    this._clearAiCopyState();
+    this._aiCopied = true;
+    this._aiCopyTimer = setTimeout(() => {
+      this._aiCopyTimer = null;
+      if (!this._disconnected) {
+        this._aiCopied = false;
+      }
+    }, 2000);
+  }
+
+  private _clearAiResult(ctx: TentContext): void {
+    const ai = this._aiState(ctx);
+    if (ai.busy) return;
+    ai.result = null;
+    ai.error = null;
+    this._clearAiCopyState();
+    this._persistSessionState();
+    this._aiRev += 1;
+  }
+
+  private _resetAiSections(ctx: TentContext): void {
+    const ai = this._aiState(ctx);
+    if (ai.busy) return;
+    ai.selectedSections = null;
+    this._persistSessionState();
+    this._aiRev += 1;
+  }
+
   private _availableLocales(): string[] {
     if (
       Array.isArray(this._config.available_locales) &&
@@ -722,6 +774,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._symResizeObserver?.disconnect();
     this._symResizeObserver = null;
     this._observedSymList = null;
+    this._clearAiCopyState();
     super.disconnectedCallback();
   }
 
@@ -1066,6 +1119,8 @@ export class KrautControlFieldGuideCard extends LitElement {
     if (!ctx?.entities?.status || !this._hass) return;
     const ai = this._aiState(ctx);
     if (ai.busy) return;
+    this._aiSourcesOpen = false;
+    this._clearAiCopyState();
     const photosToUpload = [...ai.photos];
     const uploadedPhotoIds = new Set(photosToUpload.map((p) => p.id));
     ai.busy = true;
@@ -1106,6 +1161,8 @@ export class KrautControlFieldGuideCard extends LitElement {
     ev.preventDefault();
     const nextTab = keys[nextIdx];
     this._tab = nextTab;
+    this._aiSourcesOpen = false;
+    this._clearAiCopyState();
     this._persistSessionState();
     void this.updateComplete.then(() => {
       const btn = this.shadowRoot?.getElementById(`tab-${nextTab}`);
@@ -1120,6 +1177,8 @@ export class KrautControlFieldGuideCard extends LitElement {
     if (!Number.isInteger(idx) || idx < 0) return;
     this._selectedTentIdx = idx;
     this._calcDirty = false;
+    this._aiSourcesOpen = false;
+    this._clearAiCopyState();
     const nextCtx = this._activeTent();
     if (!this._geneticsManual && nextCtx?.genetics) {
       this._genetics = nextCtx.genetics === "autoflower" ? "autoflower" : "photoperiod";
@@ -1367,6 +1426,8 @@ export class KrautControlFieldGuideCard extends LitElement {
         activeCtx,
         aiState: activeCtx ? this._aiState(activeCtx) : null,
         activeSymptom: this._activeSymptom(loc),
+        sourcesOpen: this._aiSourcesOpen,
+        copied: this._aiCopied,
         callbacks: {
           onAiFocusInput: (val) => {
             const ctx = this._activeTent();
@@ -1379,7 +1440,28 @@ export class KrautControlFieldGuideCard extends LitElement {
           onSelectAiPrompt: (promptText) => {
             const ctx = this._activeTent();
             if (ctx) {
-              this._aiState(ctx).focus = promptText;
+              const ai = this._aiState(ctx);
+              if (ai.busy) return;
+              const isSame = ai.focus.trim() === promptText.trim();
+              ai.focus = isSame ? "" : promptText;
+              this._persistSessionState();
+              this._aiRev += 1;
+              if (!isSame) {
+                void this.updateComplete.then(() => {
+                  const input = this.shadowRoot?.getElementById("in-ai-focus");
+                  if (input && typeof input.focus === "function") {
+                    input.focus();
+                  }
+                });
+              }
+            }
+          },
+          onClearAiFocus: () => {
+            const ctx = this._activeTent();
+            if (ctx) {
+              const ai = this._aiState(ctx);
+              if (ai.busy) return;
+              ai.focus = "";
               this._persistSessionState();
               this._aiRev += 1;
               void this.updateComplete.then(() => {
@@ -1390,10 +1472,26 @@ export class KrautControlFieldGuideCard extends LitElement {
               });
             }
           },
+          onToggleAiSourcesOpen: () => {
+            this._aiSourcesOpen = !this._aiSourcesOpen;
+          },
+          onCloseAiSources: () => {
+            this._aiSourcesOpen = false;
+            void this.updateComplete.then(() => {
+              const btn = this.shadowRoot?.getElementById("btn-ai-sources");
+              if (btn instanceof HTMLElement) btn.focus();
+            });
+          },
           onToggleAiSection: (sectionKey) => {
             const ctx = this._activeTent();
             if (ctx) {
               this._toggleAiSection(ctx, sectionKey);
+            }
+          },
+          onResetAiSections: () => {
+            const ctx = this._activeTent();
+            if (ctx) {
+              this._resetAiSections(ctx);
             }
           },
           onAddAiPhotos: (files) => {
@@ -1410,6 +1508,18 @@ export class KrautControlFieldGuideCard extends LitElement {
           },
           onRunAiCheck: () => {
             void this._runAiCheck();
+          },
+          onCopyAiResult: () => {
+            const ctx = this._activeTent();
+            if (ctx) {
+              this._copyAiResult(ctx);
+            }
+          },
+          onClearAiResult: () => {
+            const ctx = this._activeTent();
+            if (ctx) {
+              this._clearAiResult(ctx);
+            }
           },
         },
       });
@@ -1571,6 +1681,8 @@ export class KrautControlFieldGuideCard extends LitElement {
                   data-tab=${key}
                   @click=${() => {
                     this._tab = key;
+                    this._aiSourcesOpen = false;
+                    this._clearAiCopyState();
                     this._persistSessionState();
                   }}
                   @keydown=${this._onTabKeydown}

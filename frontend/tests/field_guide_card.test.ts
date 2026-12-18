@@ -584,10 +584,12 @@ test("AI Grow Check 2.0 renders prompt chips, data-source multiselect, photo upl
   );
   assert.ok(prefilledFocus.value.includes("Stickstoff-Mangel"));
 
-  const panelHead = mustEl<HTMLElement>(root.querySelector(".ai-panel-head"), ".ai-panel-head");
-  assert.ok(panelHead.textContent?.includes("KI-Grow-Check"));
-  assert.ok(panelHead.textContent?.includes("Nur Lesen"));
-  assert.ok(!panelHead.textContent?.includes("Optionaler"));
+  const contextBar = mustEl<HTMLElement>(root.querySelector(".ai-context-bar"), ".ai-context-bar");
+  assert.ok(contextBar.textContent?.includes("Schnell-Prompts"));
+  assert.ok(contextBar.textContent?.includes("Nur Lesen"));
+  assert.ok(contextBar.querySelector("kc-tooltip"));
+  assert.ok(!root.innerHTML.includes("✨"));
+  assert.ok(!root.innerHTML.includes("📷"));
 
   assert.ok(root.querySelector('[data-ai-chip="overall"]'));
   assert.ok(root.querySelector('[data-ai-chip="climate"]'));
@@ -596,26 +598,72 @@ test("AI Grow Check 2.0 renders prompt chips, data-source multiselect, photo upl
   assert.ok(root.querySelector('[data-ai-chip="energy"]'));
   const symChip = root.querySelector('[data-ai-chip^="symptom_"]') as HTMLButtonElement | null;
   assert.ok(symChip);
+  assert.ok(symChip.querySelector('ha-icon[icon="mdi:stethoscope"]'));
 
-  // Prompt chips only prefill #in-ai-focus and must not trigger a backend WS call
-  mustEl<HTMLButtonElement>(root.querySelector('[data-ai-chip="climate"]'), "climate chip").click();
+  // Prompt chips only prefill #in-ai-focus (and toggle off on second click) without backend WS call
+  const climateChip = mustEl<HTMLButtonElement>(
+    root.querySelector('[data-ai-chip="climate"]'),
+    "climate chip",
+  );
+  climateChip.click();
   await card.updateComplete;
-  const focusInput = mustEl<HTMLInputElement>(root.getElementById("in-ai-focus"), "#in-ai-focus");
+  const focusInput = mustEl<HTMLTextAreaElement>(
+    root.getElementById("in-ai-focus"),
+    "#in-ai-focus",
+  );
   assert.ok(focusInput.value.includes("Blatt-VPD"));
+  assert.equal(climateChip.getAttribute("aria-pressed"), "true");
   assert.equal(wsCalls.length, 0);
 
-  const summaryEl = mustEl<HTMLElement>(
-    root.querySelector("#ai-sources-dropdown summary"),
-    "sources summary",
+  // Clicking the active chip toggles it off and clears focus; clicking again restores it
+  climateChip.click();
+  await card.updateComplete;
+  assert.equal(focusInput.value, "");
+  assert.equal(climateChip.getAttribute("aria-pressed"), "false");
+  climateChip.click();
+  await card.updateComplete;
+  assert.ok(focusInput.value.includes("Blatt-VPD"));
+  // Clear-focus icon button clears textarea
+  mustEl<HTMLButtonElement>(
+    root.querySelector("[data-ai-clear-focus]"),
+    "clear focus button",
+  ).click();
+  await card.updateComplete;
+  assert.equal(focusInput.value, "");
+  climateChip.click();
+  await card.updateComplete;
+
+  const sourcesBtn = mustEl<HTMLButtonElement>(
+    root.getElementById("btn-ai-sources"),
+    "#btn-ai-sources",
   );
-  assert.ok(summaryEl.textContent?.includes("6/6"));
+  assert.ok(sourcesBtn.textContent?.includes("6/6"));
+  assert.equal(sourcesBtn.getAttribute("aria-expanded"), "false");
+  assert.equal(root.getElementById("ai-sources-drawer"), null);
+  sourcesBtn.click();
+  await card.updateComplete;
+  assert.equal(sourcesBtn.getAttribute("aria-expanded"), "true");
+  assert.ok(root.getElementById("ai-sources-drawer"));
   const camBox = mustEl<HTMLInputElement>(
     root.querySelector('input[data-ai-section="camera"]'),
     "camera checkbox",
   );
   camBox.click();
   await card.updateComplete;
-  assert.ok(summaryEl.textContent?.includes("5/6"));
+  assert.ok(sourcesBtn.textContent?.includes("5/6"));
+  // Reset-all button restores all sections cleanly, then toggle camera off again for submit check
+  mustEl<HTMLButtonElement>(
+    root.querySelector("[data-ai-sources-reset]"),
+    "sources reset button",
+  ).click();
+  await card.updateComplete;
+  assert.ok(sourcesBtn.textContent?.includes("6/6"));
+  mustEl<HTMLInputElement>(
+    root.querySelector('input[data-ai-section="camera"]'),
+    "camera checkbox",
+  ).click();
+  await card.updateComplete;
+  assert.ok(sourcesBtn.textContent?.includes("5/6"));
 
   const jpegBlob = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10])], "leaf1.jpg", {
     type: "image/jpeg",
@@ -659,7 +707,39 @@ test("AI Grow Check 2.0 renders prompt chips, data-source multiselect, photo upl
   assert.ok(aiMd.querySelector("strong")?.textContent?.includes("VPD:"));
   assert.equal(aiMd.querySelector("script"), null);
   assert.ok(root.querySelector(".ai-result-box")?.textContent?.includes("+1 Foto(s)"));
+  assert.ok(!root.querySelector(".ai-result-box")?.innerHTML.includes("📷"));
   assert.equal(root.querySelectorAll(".ai-photo-thumb").length, 0);
+  // Running AI check auto-closes the inline sources drawer
+  assert.equal(root.getElementById("ai-sources-drawer"), null);
+
+  // Copy & Clear result actions
+  let copiedText = "";
+  const origClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: {
+      writeText: async (txt: string) => {
+        copiedText = txt;
+      },
+    },
+  });
+  try {
+    const copyBtn = mustEl<HTMLButtonElement>(
+      root.querySelector("[data-ai-copy]"),
+      "copy result button",
+    );
+    copyBtn.click();
+    await card.updateComplete;
+    assert.ok(copiedText.includes("Klima-Check"));
+    assert.ok(copyBtn.classList.contains("is-copied"));
+    mustEl<HTMLButtonElement>(root.querySelector("[data-ai-clear]"), "clear result button").click();
+    await card.updateComplete;
+    assert.equal(root.querySelector(".ai-result-box"), null);
+  } finally {
+    if (origClipboard) {
+      Object.defineProperty(navigator, "clipboard", origClipboard);
+    }
+  }
 
   // Switching to Dry Tent shows 60/60 drying chip and hides leaf_photo/energy chips
   const tentSel = mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent");
@@ -1344,9 +1424,15 @@ test("AI Check tab handles focus input, form submit, photo button/limit/errors, 
   await settle(card);
 
   const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
-  // Curing phase renders drying chip and default 3 sections
+  // Curing phase renders drying chip and default 3 sections inside inline drawer
   assert.ok(root.querySelector('[data-ai-chip="drying"]'));
-  assert.ok(root.querySelector("#ai-sources-dropdown summary")?.textContent?.includes("3/3"));
+  const sourcesBtn = mustEl<HTMLButtonElement>(
+    root.getElementById("btn-ai-sources"),
+    "#btn-ai-sources",
+  );
+  assert.ok(sourcesBtn.textContent?.includes("3/3"));
+  sourcesBtn.click();
+  await card.updateComplete;
 
   const hwBox = mustEl<HTMLInputElement>(
     root.querySelector('input[data-ai-section="hardware"]'),
@@ -1354,16 +1440,29 @@ test("AI Check tab handles focus input, form submit, photo button/limit/errors, 
   );
   hwBox.click();
   await card.updateComplete;
-  assert.ok(root.querySelector("#ai-sources-dropdown summary")?.textContent?.includes("2/3"));
+  assert.ok(sourcesBtn.textContent?.includes("2/3"));
   hwBox.click();
   await card.updateComplete;
-  assert.ok(root.querySelector("#ai-sources-dropdown summary")?.textContent?.includes("3/3"));
+  assert.ok(sourcesBtn.textContent?.includes("3/3"));
+  mustEl<HTMLButtonElement>(root.querySelector(".ai-sources-close"), "sources close btn").click();
+  await card.updateComplete;
+  assert.equal(root.getElementById("ai-sources-drawer"), null);
 
-  const focusInput = mustEl<HTMLInputElement>(root.getElementById("in-ai-focus"), "#in-ai-focus");
+  const focusInput = mustEl<HTMLTextAreaElement>(
+    root.getElementById("in-ai-focus"),
+    "#in-ai-focus",
+  );
   focusInput.value = "Check cure humidity";
   focusInput.dispatchEvent(new Event("input"));
   await card.updateComplete;
   assert.equal(focusInput.value, "Check cure humidity");
+  // Shift+Enter keeps multiline editing without triggering submit
+  const wsBeforeShiftEnter = wsCallCount;
+  focusInput.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, cancelable: true }),
+  );
+  await card.updateComplete;
+  assert.equal(wsCallCount, wsBeforeShiftEnter);
 
   const fileInput = mustEl<HTMLInputElement>(root.getElementById("in-ai-photos"), "#in-ai-photos");
   let fileInputClicked = false;
@@ -1420,11 +1519,22 @@ test("AI Check tab handles focus input, form submit, photo button/limit/errors, 
   assert.ok(root.querySelector(".ai-result-box"));
 
   mode = "error";
-  form.dispatchEvent(new Event("submit", { cancelable: true }));
+  focusInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
   await settle(card);
-  assert.ok(root.querySelector('[role="alert"]')?.textContent?.includes("AI backend timeout"));
+  assert.ok(
+    root.querySelector('.kc-error-box[role="alert"]')?.textContent?.includes("AI backend timeout"),
+  );
+  // Retry button re-runs the AI check cleanly
+  mode = "empty";
+  mustEl<HTMLButtonElement>(root.querySelector("[data-ai-retry]"), "ai retry btn").click();
+  await settle(card);
+  assert.ok(root.querySelector(".ai-result-box"));
+  assert.equal(
+    mustEl<HTMLButtonElement>(root.querySelector("[data-ai-copy]"), "empty copy btn").disabled,
+    true,
+  );
 
-  // Busy guard: while a run is in flight, duplicate runs and photo removal are ignored
+  // Busy guard: while a run is in flight, loading skeleton renders and duplicate runs/photo removal are ignored
   Object.defineProperty(fileInput, "files", { value: [makeJpg("busy.jpg")], configurable: true });
   fileInput.dispatchEvent(new Event("change"));
   await new Promise((r) => setTimeout(r, 30));
@@ -1435,8 +1545,13 @@ test("AI Check tab handles focus input, form submit, photo button/limit/errors, 
   const beforeCalls = wsCallCount;
   const runPromise = card._runAiCheck();
   await card.updateComplete;
+  assert.ok(root.querySelector('.ai-loading-box[aria-busy="true"]'));
   assert.equal(
     mustEl<HTMLButtonElement>(root.getElementById("btn-run-ai"), "#btn-run-ai").disabled,
+    true,
+  );
+  assert.equal(
+    mustEl<HTMLTextAreaElement>(root.getElementById("in-ai-focus"), "#in-ai-focus").disabled,
     true,
   );
   await card._runAiCheck();
@@ -1833,6 +1948,8 @@ test("Diagnostics tab switches zones and symptoms, renders live overlays, hides 
     mustEl<HTMLButtonElement>(r1.getElementById("tab-ai_check"), "c1 ai tab").click();
     await c1.updateComplete;
     assert.equal(r1.querySelector(".ai-chips-row"), null);
+    mustEl<HTMLButtonElement>(r1.getElementById("btn-ai-sources"), "c1 sources btn").click();
+    await c1.updateComplete;
     mustEl<HTMLInputElement>(
       r1.querySelector('input[data-ai-section="hardware"]'),
       "c1 hw box",
@@ -2380,17 +2497,21 @@ test("R14 regressions: disconnect cleanup, reconnect recovery, clamped sessionSt
   assert.ok(root.textContent?.includes("20/4"));
   assert.ok(root.textContent?.includes("556–694"), "Expected 20h auto PPFD fallback 556–694");
 
-  // AI Check tab: Escape closes open #ai-sources-dropdown and corrupt session result was discarded
+  // AI Check tab: Escape closes open inline #ai-sources-drawer and corrupt session result was discarded
   mustEl<HTMLButtonElement>(root.getElementById("tab-ai_check"), "#tab-ai_check").click();
   await card.updateComplete;
   assert.equal(root.querySelector(".ai-md"), null);
-  const details = mustEl<HTMLDetailsElement>(
-    root.getElementById("ai-sources-dropdown"),
-    "ai-sources-dropdown",
+  const sourcesToggle = mustEl<HTMLButtonElement>(
+    root.getElementById("btn-ai-sources"),
+    "btn-ai-sources",
   );
-  details.open = true;
-  details.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
-  assert.equal(details.open, false);
+  sourcesToggle.click();
+  await card.updateComplete;
+  const drawer = mustEl<HTMLElement>(root.getElementById("ai-sources-drawer"), "ai-sources-drawer");
+  drawer.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+  await card.updateComplete;
+  assert.equal(root.getElementById("ai-sources-drawer"), null);
+  assert.equal(sourcesToggle.getAttribute("aria-expanded"), "false");
 
   const firstChip = root.querySelector<HTMLButtonElement>(".ai-chip");
   assert.ok(firstChip);
