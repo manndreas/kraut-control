@@ -23,6 +23,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Redesigned Field Guide My Setup Tab (`field-guide-card` Tab 5):** Overhauled
+  the 2-axis My Setup & Hardware Advisor tab for Home Assistant–native visual
+  clarity, top-first urgency, WCAG 2.1 AA contrast, and zero `360px` overflow:
+  scoped multi-tent reports to follow the global card-header tent selector
+  (`#sel-tent`) when 2+ tents are present (falling back cleanly to all reports
+  in standalone configs); elevated evidence-based upgrade recommendations and
+  warmup/all-good callouts above the capability matrix with a single `3px`
+  severity left-accent bar, two-line recommendation titles/reasons, a visual
+  warmup progress bar (`role="progressbar"`), and a wrap-safe All-Good banner
+  fixing the `360px` card overflow caused by a `nowrap` `.badge`; added a brief
+  highlight pulse when jumping to a recommendation from a bottleneck row;
+  replaced hand-rolled inline importance SVGs and raw `✓`/`↓`/`↗` symbols with
+  100% MDI `<ha-icon>` indicators, WCAG-AA `--primary-text-color` labels/badges,
+  and wrap-safe external footer links (`mdi:open-in-new`); fixed the `6px`
+  details indent misalignment and the CSS specificity bug that greyed out active
+  bottleneck rows; added a responsive, zero-scroll CSS grid row layout for the
+  capability matrix below `640px` (hiding empty `—` details on mobile); moved
+  the T0–T4 control-tier legend into a lightweight flat strip below the matrix;
+  and added clean singular/plural recommendation counts (`1 recommendation` vs.
+  `N recommendations` in EN/DE).
 - **Redesigned Field Guide Targets & Substrates Tab (`field-guide-card` Tab 4):**
   Overhauled the Phase & Substrate Targets workspace for HA-native consistency,
   zero desktop clipping, and full `360px` mobile legibility: upgraded the

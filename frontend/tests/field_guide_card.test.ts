@@ -415,7 +415,7 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   mustEl<HTMLButtonElement>(root.getElementById("tab-setup"), "#tab-setup").click();
   await card.updateComplete;
   const setupHtml = root.innerHTML;
-  assert.ok(setupHtml.includes("Mein Setup &amp; Hardware-Empfehlungen"));
+  assert.ok(setupHtml.includes("Flower Tent"));
   assert.ok(setupHtml.includes('class="tier-legend"'));
   assert.ok(setupHtml.includes("Präzisions-Autopilot"));
   assert.ok(setupHtml.includes("T4 · Stufenlos / Regelkreis"));
@@ -425,8 +425,12 @@ test("Lit Field Guide card renders EN/DE, guards DOM churn, auto-syncs calculato
   assert.ok(setupHtml.includes('data-imp-icon="core"'));
   assert.ok(setupHtml.includes('data-imp-icon="situational"'));
   assert.ok(!setupHtml.includes("★ Kern"));
-  assert.ok(setupHtml.includes("Für deinen Raum nicht nötig ✓"));
+  assert.ok(setupHtml.includes("Für deinen Raum nicht nötig"));
+  assert.ok(!setupHtml.includes("✓"));
+  assert.ok(!setupHtml.includes("↓"));
+  assert.ok(!setupHtml.includes("↗"));
   assert.ok(setupHtml.includes('data-scroll-rec="rec-0-add_leak_sensor"'));
+  assert.ok(root.querySelector('.setup-warmup-box [role="progressbar"]'));
   // Duplicate report download bar removed from My Setup
   assert.equal(root.querySelector(".setup-download-bar"), null);
   assert.ok(setupHtml.includes("Boden-Wasserlecksensor"));
@@ -1057,10 +1061,10 @@ test("Setup Advisor tab renders all tiers, priorities, importance icons, stages,
 
   const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
   assert.equal(root.querySelectorAll(".setup-report").length, 3);
-  assert.ok(root.querySelector('[data-imp-icon="high"]'));
-  assert.ok(root.querySelector('[data-imp-icon="optional"]'));
-  assert.ok(root.querySelector('[data-imp-icon="not_needed"]'));
-  assert.ok(root.querySelector('[data-imp-icon="core"]'));
+  assert.ok(root.querySelector('ha-icon[data-imp-icon="high"]'));
+  assert.ok(root.querySelector('ha-icon[data-imp-icon="optional"]'));
+  assert.ok(root.querySelector('ha-icon[data-imp-icon="not_needed"]'));
+  assert.ok(root.querySelector('ha-icon[data-imp-icon="core"]'));
   assert.ok(root.querySelector(".badge-tier-3"));
   assert.ok(root.querySelector(".badge-tier-2"));
   assert.ok(root.querySelector(".badge-warn"));
@@ -1071,11 +1075,27 @@ test("Setup Advisor tab renders all tiers, priorities, importance icons, stages,
   assert.ok(root.textContent?.includes("Full Autopilot"));
   assert.ok(root.textContent?.includes("Starter"));
   assert.ok(root.textContent?.includes("Dry Box"));
+  // Recommendations sit above the capability table; flat tier legend sits below reports
+  const firstReport = mustEl<HTMLElement>(root.querySelector(".setup-report"), ".setup-report");
+  const recBox = mustEl<HTMLElement>(firstReport.querySelector(".setup-rec-box"), ".setup-rec-box");
+  const setupTable = mustEl<HTMLElement>(firstReport.querySelector(".setup-table"), ".setup-table");
+  assert.ok(Boolean(recBox.compareDocumentPosition(setupTable) & Node.DOCUMENT_POSITION_FOLLOWING));
+  const tierLegend = mustEl<HTMLElement>(root.querySelector(".tier-legend"), ".tier-legend");
+  assert.ok(
+    Boolean(firstReport.compareDocumentPosition(tierLegend) & Node.DOCUMENT_POSITION_FOLLOWING),
+  );
+  // Warmup progressbar reports percentage cleanly
+  const prog = mustEl<HTMLElement>(
+    root.querySelector('.setup-warmup-box [role="progressbar"]'),
+    "warmup progressbar",
+  );
+  assert.equal(prog.getAttribute("aria-valuenow"), "26");
 
   // Non-http hardware_recipes_url must not render the recipes link
   const footerLinks = Array.from(root.querySelectorAll<HTMLAnchorElement>(".result-footer a"));
   assert.equal(footerLinks.length, 1);
   assert.ok(footerLinks[0].href.includes("00-"));
+  assert.ok(footerLinks[0].querySelector(".setup-link-tail"));
 
   const recTarget = mustEl<HTMLElement>(
     root.getElementById("rec-0-upgrade_fan"),
@@ -1089,7 +1109,9 @@ test("Setup Advisor tab renders all tiers, priorities, importance icons, stages,
     root.querySelector('[data-scroll-rec="rec-0-upgrade_fan"]'),
     "scroll rec button",
   ).click();
+  await card.updateComplete;
   assert.deepEqual(scrolledWith, { behavior: "smooth", block: "center" });
+  assert.ok(recTarget.classList.contains("is-highlighted"));
 
   // Switch HA language to DE so report 1 falls back to i18n.en and report 3 falls back to top-level fields
   card.hass = {
@@ -1099,6 +1121,93 @@ test("Setup Advisor tab renders all tiers, priorities, importance icons, stages,
   await settle(card);
   assert.ok(root.textContent?.includes("Full Autopilot"));
   assert.ok(root.textContent?.includes("BLE sensor"));
+
+  // With 2+ tent_contexts, Tab 5 follows the global #sel-tent dropdown
+  card.setConfig({
+    language: "en",
+    available_locales: ["en", "de"],
+    locale_base_url: "/kraut_control_static/field_guide_locale",
+    initial_tab: "setup",
+    phases: [...FALLBACK_PHASES],
+    substrates: [...FALLBACK_SUBSTRATES],
+    tent_contexts: [
+      { entry_id: "t1", name: "Main Tent", phase: "early_flower" },
+      { entry_id: "t2", name: "Veg Tent", phase: "early_veg" },
+    ],
+    setup_advisor: [
+      {
+        growbox: "Main Tent",
+        setup_stage: "precision",
+        observed_hours: 96,
+        warmup_hours: 72,
+        warmup_complete: true,
+        capabilities: [],
+        recommendations: [
+          { code: "add_leak_sensor", priority: "P0", title: "Leak sensor", reason: "Flood cutoff" },
+        ],
+      },
+      {
+        growbox: "Veg Tent",
+        setup_stage: "starter",
+        observed_hours: 18.5,
+        warmup_hours: 72,
+        warmup_complete: false,
+        capabilities: [],
+        recommendations: [],
+      },
+    ],
+  });
+  await settle(card);
+  assert.equal(root.querySelectorAll(".setup-report").length, 1);
+  assert.ok(root.querySelector(".setup-report-title")?.textContent?.includes("Main Tent"));
+  assert.ok(root.textContent?.includes("1 Empfehlung"));
+  const tentSel = mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent");
+  tentSel.value = "1";
+  tentSel.dispatchEvent(new Event("change"));
+  await card.updateComplete;
+  assert.equal(root.querySelectorAll(".setup-report").length, 1);
+  assert.ok(root.querySelector(".setup-report-title")?.textContent?.includes("Veg Tent"));
+  assert.ok(root.querySelector(".setup-warmup-box"));
+
+  // Unmatched activeTentName falls back cleanly to all reports
+  card.setConfig({
+    language: "en",
+    available_locales: ["en", "de"],
+    locale_base_url: "/kraut_control_static/field_guide_locale",
+    initial_tab: "setup",
+    phases: [...FALLBACK_PHASES],
+    substrates: [...FALLBACK_SUBSTRATES],
+    tent_contexts: [
+      { entry_id: "t1", name: "Unknown Tent", phase: "early_flower" },
+      { entry_id: "t2", name: "Other Tent", phase: "early_veg" },
+    ],
+    setup_advisor: [
+      {
+        growbox: "Main Tent",
+        setup_stage: "precision",
+        observed_hours: 96,
+        warmup_hours: 72,
+        warmup_complete: true,
+        capabilities: [],
+        recommendations: [
+          { code: "tip_1", priority: "P2", title: "Tip 1", reason: "Reason 1" },
+          { code: "tip_2", priority: "P3", title: "Tip 2", reason: "Reason 2" },
+        ],
+      },
+      {
+        growbox: "Veg Tent",
+        setup_stage: "starter",
+        observed_hours: 0,
+        warmup_hours: 72,
+        warmup_complete: false,
+        capabilities: [],
+        recommendations: [],
+      },
+    ],
+  });
+  await settle(card);
+  assert.equal(root.querySelectorAll(".setup-report").length, 2);
+  assert.ok(root.querySelector(".setup-rec-box.is-info"));
 
   card.remove();
 });

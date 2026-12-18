@@ -901,6 +901,110 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
             dli: "sensor.fg_dli",
           },
         },
+        {
+          entry_id: "fg-e2",
+          name: "Browser Dry Tent",
+          phase: "drying",
+          genetics: "photoperiod",
+          is_lights_on: false,
+        },
+      ],
+      setup_advisor: [
+        {
+          growbox: "Browser Flower Tent",
+          setup_stage: "precision",
+          observed_hours: 96,
+          warmup_hours: 72,
+          warmup_complete: true,
+          i18n: {
+            en: {
+              setup_stage_label: "Precision Autopilot",
+              capabilities: [
+                {
+                  subsystem: "light",
+                  label: "Grow light",
+                  tier: "variable",
+                  tier_code: "T4",
+                  tier_label: "Variable / Loop",
+                  importance: "core",
+                  importance_label: "Core",
+                  advisor_status: "",
+                  detail: "0 W power relay, PPFD sensor",
+                },
+                {
+                  subsystem: "dehumidification",
+                  label: "Dehumidification",
+                  tier: "none",
+                  tier_code: "T0",
+                  tier_label: "Not configured",
+                  importance: "high",
+                  importance_label: "High",
+                  advisor_status: "bottleneck",
+                  recommendation_code: "add_dehumidifier",
+                  detail: "",
+                },
+                {
+                  subsystem: "heating",
+                  label: "Heating",
+                  tier: "none",
+                  tier_code: "T0",
+                  tier_label: "Not configured",
+                  importance: "situational",
+                  importance_label: "Situational",
+                  advisor_status: "room_ok",
+                  advisor_status_label: "Not needed for your room ✓",
+                  detail: "",
+                },
+                {
+                  subsystem: "cooling",
+                  label: "Cooling",
+                  tier: "none",
+                  tier_code: "T0",
+                  tier_label: "Not configured",
+                  importance: "situational",
+                  importance_label: "Situational",
+                  advisor_status: "",
+                  detail: "",
+                },
+              ],
+              recommendations: [
+                {
+                  code: "add_dehumidifier",
+                  priority: "P1",
+                  title: "Dehumidifier (Lung Room)",
+                  reason: "Humidity exceeded target for 18.4% of the last 96 h.",
+                },
+              ],
+            },
+          },
+        },
+        {
+          growbox: "Browser Dry Tent",
+          setup_stage: "full",
+          observed_hours: 120,
+          warmup_hours: 72,
+          warmup_complete: true,
+          i18n: {
+            en: {
+              setup_stage_label: "Full Autopilot",
+              capabilities: [
+                {
+                  subsystem: "light",
+                  label: "Grow light",
+                  tier: "none",
+                  tier_code: "T0",
+                  tier_label: "Not configured",
+                  importance: "not_needed",
+                  importance_label: "Not needed",
+                  advisor_status: "not_needed",
+                  advisor_status_label: "Not needed for this phase",
+                  detail: "",
+                },
+              ],
+              recommendations: [],
+            },
+          },
+        },
       ],
     });
     wrapper.appendChild(card);
@@ -1105,6 +1209,53 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
     const vwcBox = card.shadowRoot?.querySelector<HTMLElement>(".vwc-chart-box");
     expect(vwcBox).not.toBeNull();
     expect(vwcBox!.scrollWidth).toBeLessThanOrEqual(vwcBox!.clientWidth + 1);
+
+    // Setup tab: follows #sel-tent, top-first recommendations, zero-scroll 820px & 360px layout,
+    // and wrap-safe All-Good banner (no badge overflow at 360px)
+    wrapper.style.width = "820px";
+    card.shadowRoot?.getElementById("tab-setup")?.click();
+    await nextFrame(card);
+    expect(card.shadowRoot?.querySelectorAll(".setup-report").length).toBe(1);
+    expect(card.shadowRoot?.querySelector(".setup-report-title")?.textContent).toContain(
+      "Browser Flower Tent",
+    );
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+    const setupWrap = card.shadowRoot?.querySelector<HTMLElement>(".setup-table-wrap");
+    expect(setupWrap).not.toBeNull();
+    expect(setupWrap!.scrollWidth).toBeLessThanOrEqual(setupWrap!.clientWidth + 1);
+    const recBoxEl = card.shadowRoot?.querySelector<HTMLElement>(".setup-rec-box");
+    const setupTableEl = card.shadowRoot?.querySelector<HTMLElement>(".setup-table");
+    expect(recBoxEl).not.toBeNull();
+    expect(setupTableEl).not.toBeNull();
+    expect(recBoxEl!.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      setupTableEl!.getBoundingClientRect().top + 1,
+    );
+
+    wrapper.style.width = "360px";
+    await nextFrame(card);
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+    expect(setupWrap!.scrollWidth).toBeLessThanOrEqual(setupWrap!.clientWidth + 1);
+    const setupThead = card.shadowRoot?.querySelector<HTMLElement>(".setup-table thead");
+    expect(getComputedStyle(setupThead!).display).toBe("none");
+    const firstSetupRow = card.shadowRoot?.querySelector<HTMLElement>(".setup-table tbody tr");
+    expect(getComputedStyle(firstSetupRow!).display).toBe("grid");
+    const emptySetupDetail = card.shadowRoot?.querySelector<HTMLElement>(
+      ".setup-table td.setup-detail-cell.is-empty",
+    );
+    expect(emptySetupDetail).not.toBeNull();
+    expect(getComputedStyle(emptySetupDetail!).display).toBe("none");
+    const setupLinkTail = card.shadowRoot?.querySelector<HTMLElement>(".setup-link-tail");
+    expect(setupLinkTail).not.toBeNull();
+    expect(getComputedStyle(setupLinkTail!).whiteSpace).toBe("nowrap");
+
+    // Switch #sel-tent to Browser Dry Tent -> All-Good banner fits 360px with zero overflow
+    const tentSelect = card.shadowRoot?.getElementById("sel-tent") as HTMLSelectElement | null;
+    expect(tentSelect).not.toBeNull();
+    tentSelect!.value = "1";
+    tentSelect!.dispatchEvent(new Event("change"));
+    await nextFrame(card);
+    expect(card.shadowRoot?.querySelector(".setup-ok-box")).not.toBeNull();
+    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
   } finally {
     wrapper.remove();
     globalThis.fetch = origFetch;

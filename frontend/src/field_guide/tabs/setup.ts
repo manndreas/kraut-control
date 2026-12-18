@@ -2,7 +2,7 @@
  * Lit template renderer for the 2-axis My Setup & Hardware Advisor tab.
  */
 
-import { html, nothing, svg, type TemplateResult } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
 
 import type {
   FieldGuideLocale,
@@ -20,6 +20,8 @@ export interface SetupTabArgs {
   loc: FieldGuideLocale;
   lang: string;
   reports: readonly SetupAdvisorReport[];
+  activeTentName?: string | null;
+  highlightedRecId?: string | null;
   recipesUrl: string;
   docsUrl: (file: string) => string;
   callbacks: SetupTabCallbacks;
@@ -57,7 +59,7 @@ function setupStageBadgeClass(stage: string | undefined): string {
 
 /**
  * Strip legacy leading Unicode symbols (`★`, `●`, `◐`, `○`, `—`) so labels
- * render cleanly beside our uniform 14x14 inline SVG icons.
+ * render cleanly beside uniform MDI icons.
  */
 export function cleanImportanceLabel(raw: string | undefined): string {
   return (
@@ -67,74 +69,70 @@ export function cleanImportanceLabel(raw: string | undefined): string {
   );
 }
 
+/**
+ * Strip legacy trailing checkmarks or directional arrows (`✓`, `✔`, `↓`, `↑`)
+ * when paired with native MDI `<ha-icon>` indicators in the card UI.
+ */
+export function cleanStatusLabel(raw: string | undefined): string {
+  return String(raw || "")
+    .replace(/\s*[✓✔↓↑]+\s*$/u, "")
+    .trim();
+}
+
+/**
+ * Scope multi-tent setup reports to the selected header tent when matched,
+ * falling back cleanly to all reports for single-tent or standalone configs.
+ */
+export function resolveVisibleSetupReports(
+  reports: readonly SetupAdvisorReport[],
+  activeTentName: string | null | undefined,
+): readonly SetupAdvisorReport[] {
+  if (!activeTentName || reports.length <= 1) {
+    return reports;
+  }
+  const needle = activeTentName.trim().toLowerCase();
+  if (!needle) {
+    return reports;
+  }
+  const match = reports.find(
+    (rep) =>
+      String(rep.growbox || "")
+        .trim()
+        .toLowerCase() === needle,
+  );
+  return match ? [match] : reports;
+}
+
 function renderImportanceIcon(importance: string | undefined): TemplateResult {
   if (importance === "core") {
-    return html`
-      <svg
-        class="imp-icon"
-        width="14"
-        height="14"
-        viewBox="0 0 16 16"
-        aria-hidden="true"
-        data-imp-icon="core"
-      >
-        ${svg`<path d="M8 1.6l1.9 3.85 4.25.62-3.08 3 .73 4.23L8 11.3l-3.8 2 .73-4.23-3.08-3 4.25-.62z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" />`}
-      </svg>
-    `;
+    return html`<ha-icon class="imp-icon" icon="mdi:star" data-imp-icon="core" aria-hidden="true"></ha-icon>`;
   }
   if (importance === "high") {
-    return html`
-      <svg
-        class="imp-icon"
-        width="14"
-        height="14"
-        viewBox="0 0 16 16"
-        aria-hidden="true"
-        data-imp-icon="high"
-      >
-        ${svg`<circle cx="8" cy="8" r="5" fill="currentColor" stroke="currentColor" stroke-width="1.8" />`}
-      </svg>
-    `;
+    return html`<ha-icon class="imp-icon" icon="mdi:circle" data-imp-icon="high" aria-hidden="true"></ha-icon>`;
   }
   if (importance === "situational") {
-    return html`
-      <svg
-        class="imp-icon"
-        width="14"
-        height="14"
-        viewBox="0 0 16 16"
-        aria-hidden="true"
-        data-imp-icon="situational"
-      >
-        ${svg`<circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.8" /><path d="M8 3a5 5 0 0 0 0 10z" fill="currentColor" />`}
-      </svg>
-    `;
+    return html`<ha-icon class="imp-icon" icon="mdi:circle-half-full" data-imp-icon="situational" aria-hidden="true"></ha-icon>`;
   }
   if (importance === "not_needed") {
-    return html`
-      <svg
-        class="imp-icon"
-        width="14"
-        height="14"
-        viewBox="0 0 16 16"
-        aria-hidden="true"
-        data-imp-icon="not_needed"
-      >
-        ${svg`<line x1="3.5" y1="8" x2="12.5" y2="8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />`}
-      </svg>
-    `;
+    return html`<ha-icon class="imp-icon" icon="mdi:minus" data-imp-icon="not_needed" aria-hidden="true"></ha-icon>`;
   }
+  return html`<ha-icon class="imp-icon" icon="mdi:circle-outline" data-imp-icon="optional" aria-hidden="true"></ha-icon>`;
+}
+
+/**
+ * Wrap-safe external link binding the final word and `mdi:open-in-new` icon
+ * together so 2-line wraps on narrow screens never orphan the trailing icon.
+ */
+function renderExternalLink(href: string, icon: string, label: string): TemplateResult {
+  const trimmed = label.trim();
+  const splitIdx = trimmed.lastIndexOf(" ");
+  const head = splitIdx > 0 ? `${trimmed.slice(0, splitIdx)} ` : "";
+  const tail = splitIdx > 0 ? trimmed.slice(splitIdx + 1) : trimmed;
   return html`
-    <svg
-      class="imp-icon"
-      width="14"
-      height="14"
-      viewBox="0 0 16 16"
-      aria-hidden="true"
-      data-imp-icon="optional"
-    >
-      ${svg`<circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.8" />`}
-    </svg>
+    <a class="setup-ext-link" href=${href} target="_blank" rel="noopener noreferrer">
+      <ha-icon class="setup-link-icon" icon=${icon} aria-hidden="true"></ha-icon>
+      ${head}<span class="setup-link-tail">${tail}<ha-icon class="setup-ext-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon></span>
+    </a>
   `;
 }
 
@@ -142,14 +140,16 @@ export function renderSetupTab({
   loc,
   lang,
   reports,
+  activeTentName,
+  highlightedRecId,
   recipesUrl,
   docsUrl,
   callbacks,
 }: SetupTabArgs): TemplateResult {
   const t = loc.ui;
   const sep = loc.decimal_sep || ".";
-  const list = Array.isArray(reports) ? reports : [];
-  const multi = list.length > 1;
+  const allReports = Array.isArray(reports) ? reports : [];
+  const list = resolveVisibleSetupReports(allReports, activeTentName);
   const ch00File =
     (Array.isArray(loc.chapters) && loc.chapters[0]?.file) || "00-planning-and-setup-basics.md";
 
@@ -161,211 +161,339 @@ export function renderSetupTab({
     { code: "T3", tier: "stepped", label: tierLabels.stepped || "Stepped" },
     { code: "T4", tier: "variable", label: tierLabels.variable || "Variable / Loop" },
   ];
+  const seeRecLabel = cleanStatusLabel(t.setup_row_see_rec) || "See recommendation";
 
   return html`
-    <div class="section-block">
-      ${multi ? html`<div class="panel-title">${t.setup_title}</div>` : nothing}
+    <div class="section-block setup-workspace">
+      ${
+        list.length === 0
+          ? html`
+            <div class="kc-empty-state">
+              <ha-icon icon="mdi:wrench-outline" aria-hidden="true"></ha-icon>
+              <span>${t.setup_empty || "No setup analysis available yet."}</span>
+            </div>
+          `
+          : list.map((rep, repIdx) => {
+              const i18nData = rep.i18n?.[lang] || rep.i18n?.en || rep;
+              const caps: readonly SetupCapabilityItem[] = Array.isArray(i18nData.capabilities)
+                ? i18nData.capabilities
+                : [];
+              const recs: readonly SetupRecommendationItem[] = Array.isArray(
+                i18nData.recommendations,
+              )
+                ? i18nData.recommendations
+                : [];
+              const obsNum = Math.max(0, Number(rep.observed_hours || 0));
+              const warmNum = Number(rep.warmup_hours || 72);
+              const warmPct =
+                warmNum > 0 ? Math.min(100, Math.max(0, Math.round((obsNum / warmNum) * 100))) : 0;
+              const obsStr = fmtNum(obsNum, sep, 1);
+              const obsIntStr = fmtNum(obsNum, sep, 0);
+              const warmStr = fmtNum(warmNum, sep, 0);
+
+              const recPriorityByCode = new Map<string, string>();
+              for (const rec of recs) {
+                if (rec.code) {
+                  recPriorityByCode.set(rec.code, rec.priority || "");
+                }
+              }
+              const hasP0 = recs.some((r) => r.priority === "P0");
+              const hasP1 = recs.some((r) => r.priority === "P1");
+              const recTone = hasP0 ? "is-danger" : hasP1 ? "is-warn" : "is-info";
+              const recHeadIcon = hasP0
+                ? "mdi:alert-circle-outline"
+                : hasP1
+                  ? "mdi:alert-outline"
+                  : "mdi:lightbulb-on-outline";
+
+              let statusBadge: TemplateResult;
+              if (recs.length > 0) {
+                const recsText =
+                  recs.length === 1 && t.setup_status_rec_one
+                    ? t.setup_status_rec_one
+                    : t.setup_status_recs.replace("{count}", String(recs.length));
+                statusBadge = html`
+                  <span class="setup-pill ${hasP0 ? "badge-danger" : "badge-warn"}">
+                    <ha-icon
+                      icon=${hasP0 ? "mdi:alert-circle-outline" : "mdi:alert-outline"}
+                      aria-hidden="true"
+                    ></ha-icon>
+                    <span>${recsText}</span>
+                  </span>
+                `;
+              } else if (!rep.warmup_complete) {
+                statusBadge = html`
+                  <span class="setup-pill badge-soft">
+                    <ha-icon icon="mdi:progress-clock" aria-hidden="true"></ha-icon>
+                    <span>
+                      ${t.setup_status_warmup
+                        .replace("{observed}", obsStr)
+                        .replace("{warmup}", warmStr)}
+                    </span>
+                  </span>
+                `;
+              } else {
+                statusBadge = html`
+                  <span class="setup-pill badge-ok">
+                    <ha-icon icon="mdi:check-circle-outline" aria-hidden="true"></ha-icon>
+                    <span>${cleanStatusLabel(t.setup_status_ok) || "Optimal"}</span>
+                  </span>
+                `;
+              }
+
+              const headingText = rep.growbox || t.setup_title;
+
+              return html`
+                <div class="setup-report">
+                  <div class="setup-report-head">
+                    <div class="setup-report-title">
+                      <ha-icon icon="mdi:tune-variant" aria-hidden="true"></ha-icon>
+                      <span>${headingText}</span>
+                    </div>
+                    <div class="setup-header-badges">
+                      ${
+                        i18nData.setup_stage_label
+                          ? html`
+                            <span
+                              class="setup-pill setup-stage-pill ${setupStageBadgeClass(rep.setup_stage)}"
+                            >
+                              <span class="setup-tier-dot" aria-hidden="true"></span>
+                              <span>${i18nData.setup_stage_label}</span>
+                            </span>
+                          `
+                          : nothing
+                      }
+                      ${statusBadge}
+                    </div>
+                  </div>
+
+                  ${
+                    recs.length > 0
+                      ? html`
+                        <div class="setup-callout setup-rec-box ${recTone}">
+                          <div class="setup-callout-head">
+                            <ha-icon icon=${recHeadIcon} aria-hidden="true"></ha-icon>
+                            <span>${t.setup_rec_heading}</span>
+                          </div>
+                          <ul class="setup-rec-list">
+                            ${recs.map((r) => {
+                              const recId = `rec-${repIdx}-${r.code || ""}`;
+                              const isHighlighted = highlightedRecId === recId;
+                              return html`
+                                <li
+                                  class="setup-rec-item ${isHighlighted ? "is-highlighted" : ""}"
+                                  id=${recId}
+                                >
+                                  <span
+                                    class="setup-prio-badge ${setupPriorityBadgeClass(r.priority)}"
+                                  >
+                                    ${r.priority || ""}
+                                  </span>
+                                  <div class="setup-rec-body">
+                                    ${
+                                      r.title
+                                        ? html`<div class="setup-rec-title">${r.title}</div>`
+                                        : nothing
+                                    }
+                                    ${
+                                      r.reason
+                                        ? html`<div class="setup-rec-reason">${r.reason}</div>`
+                                        : nothing
+                                    }
+                                  </div>
+                                </li>
+                              `;
+                            })}
+                          </ul>
+                        </div>
+                      `
+                      : nothing
+                  }
+
+                  ${
+                    !rep.warmup_complete
+                      ? html`
+                        <div class="setup-callout setup-warmup-box">
+                          <div class="setup-warmup-head">
+                            <div class="setup-callout-head">
+                              <ha-icon icon="mdi:progress-clock" aria-hidden="true"></ha-icon>
+                              <span>${t.setup_warmup_title || t.setup_status_warmup}</span>
+                            </div>
+                            <span class="setup-warmup-stat">
+                              ${obsStr} / ${warmStr} h (${warmPct}%)
+                            </span>
+                          </div>
+                          <div
+                            class="setup-progress-track"
+                            role="progressbar"
+                            aria-valuenow=${warmPct}
+                            aria-valuemin="0"
+                            aria-valuemax="100"
+                          >
+                            <div class="setup-progress-fill" style=${`width:${warmPct}%`}></div>
+                          </div>
+                          <div class="setup-callout-note">
+                            ${t.setup_warmup_note
+                              .replace("{observed}", obsStr)
+                              .replaceAll("{warmup}", warmStr)}
+                          </div>
+                        </div>
+                      `
+                      : recs.length === 0
+                        ? html`
+                          <div class="setup-callout setup-ok-box">
+                            <ha-icon icon="mdi:check-circle-outline" aria-hidden="true"></ha-icon>
+                            <span class="setup-ok-text">
+                              ${cleanStatusLabel(t.setup_all_good.replace("{observed}", obsIntStr))}
+                            </span>
+                          </div>
+                        `
+                        : nothing
+                  }
+
+                  <div class="table-wrap setup-table-wrap">
+                    <table class="setup-table">
+                      <thead>
+                        <tr>
+                          <th>${t.setup_col_importance || "Importance"}</th>
+                          <th>${t.setup_col_subsystem}</th>
+                          <th>${t.setup_col_tier}</th>
+                          <th>${t.setup_col_details}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        ${caps.map((c) => {
+                          const isConfigured = Boolean(c.tier && c.tier !== "none");
+                          const isNotNeeded = c.importance === "not_needed" && !isConfigured;
+                          const isBottleneck =
+                            c.advisor_status === "bottleneck" && Boolean(c.recommendation_code);
+                          const isP0Bottleneck =
+                            isBottleneck &&
+                            recPriorityByCode.get(c.recommendation_code || "") === "P0";
+                          const tierPrefix = c.tier_code ? `${c.tier_code} · ` : "";
+                          const impLabel = cleanImportanceLabel(c.importance_label);
+
+                          let rowStatus: TemplateResult | typeof nothing = nothing;
+                          if (isBottleneck && c.recommendation_code) {
+                            const targetId = `rec-${repIdx}-${c.recommendation_code}`;
+                            rowStatus = html`
+                              <button
+                                type="button"
+                                class="setup-rec-link ${isP0Bottleneck ? "is-danger" : ""}"
+                                data-scroll-rec=${targetId}
+                                @click=${() => callbacks.onScrollToRecommendation(targetId)}
+                              >
+                                <ha-icon icon="mdi:arrow-up" aria-hidden="true"></ha-icon>
+                                <span>${seeRecLabel}</span>
+                              </button>
+                            `;
+                          } else if (c.advisor_status === "room_ok" && c.advisor_status_label) {
+                            rowStatus = html`
+                              <span class="setup-row-status setup-row-ok">
+                                <ha-icon
+                                  icon="mdi:check-circle-outline"
+                                  aria-hidden="true"
+                                ></ha-icon>
+                                <span>${cleanStatusLabel(c.advisor_status_label)}</span>
+                              </span>
+                            `;
+                          } else if (c.advisor_status === "not_needed" && c.advisor_status_label) {
+                            rowStatus = html`
+                              <span class="setup-row-note">${c.advisor_status_label}</span>
+                            `;
+                          }
+
+                          const hasDetails = Boolean(c.detail || rowStatus !== nothing);
+                          const rowClasses = [
+                            isBottleneck ? "setup-row-bottleneck" : "",
+                            isP0Bottleneck ? "is-danger" : "",
+                            isNotNeeded ? "setup-row-not-needed" : "",
+                            !isConfigured && !isBottleneck ? "setup-row-muted" : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" ");
+
+                          return html`
+                            <tr class=${rowClasses}>
+                              <td class="setup-imp-cell ${setupImportanceClass(c.importance)}">
+                                <span class="setup-imp-wrap">
+                                  ${renderImportanceIcon(c.importance)}
+                                  <span class="setup-imp-label">${impLabel}</span>
+                                </span>
+                              </td>
+                              <td class="setup-sub-cell">
+                                <strong class="setup-sub-name">
+                                  ${c.label || c.subsystem || ""}
+                                </strong>
+                              </td>
+                              <td class="setup-tier-cell">
+                                ${
+                                  isNotNeeded
+                                    ? html`
+                                      <span class="setup-tier-badge badge-tier-0 is-not-needed">
+                                        <span>${impLabel}</span>
+                                      </span>
+                                    `
+                                    : html`
+                                      <span
+                                        class="setup-tier-badge ${setupTierBadgeClass(c.tier)}"
+                                      >
+                                        <span class="setup-tier-dot" aria-hidden="true"></span>
+                                        <span>${`${tierPrefix}${c.tier_label || c.tier || ""}`}</span>
+                                      </span>
+                                    `
+                                }
+                              </td>
+                              <td class="setup-detail-cell ${hasDetails ? "" : "is-empty"}">
+                                ${
+                                  hasDetails
+                                    ? html`
+                                      <div class="setup-detail-wrap">
+                                        ${
+                                          c.detail
+                                            ? html`<span class="setup-detail-text">${c.detail}</span>`
+                                            : nothing
+                                        }
+                                        ${rowStatus}
+                                      </div>
+                                    `
+                                    : html`<span class="setup-detail-empty" aria-hidden="true">—</span>`
+                                }
+                              </td>
+                            </tr>
+                          `;
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              `;
+            })
+      }
+
       <div class="tier-legend" aria-label=${t.setup_legend_title || "Control tiers"}>
-        <span class="tier-legend-title">
-          ${t.setup_legend_title || "Control tiers:"}
-        </span>
+        <span class="tier-legend-title">${t.setup_legend_title || "Control tiers:"}</span>
         ${tierLegendItems.map(
           (item) => html`
             <span class="tier-legend-item">
-              <span class="badge ${setupTierBadgeClass(item.tier)}">${item.code}</span>
-              ${item.label}
+              <span
+                class="setup-tier-dot ${setupTierBadgeClass(item.tier)}"
+                aria-hidden="true"
+              ></span>
+              <span class="tier-legend-code">${item.code}</span>
+              <span>${item.label}</span>
             </span>
           `,
         )}
       </div>
 
-      ${list.map((rep, repIdx) => {
-        const i18nData = rep.i18n?.[lang] || rep.i18n?.en || rep;
-        const caps: readonly SetupCapabilityItem[] = Array.isArray(i18nData.capabilities)
-          ? i18nData.capabilities
-          : [];
-        const recs: readonly SetupRecommendationItem[] = Array.isArray(i18nData.recommendations)
-          ? i18nData.recommendations
-          : [];
-        const obsStr = fmtNum(Number(rep.observed_hours || 0), sep, 1);
-        const obsIntStr = fmtNum(Number(rep.observed_hours || 0), sep, 0);
-        const warmStr = fmtNum(Number(rep.warmup_hours || 72), sep, 0);
-
-        let statusBadge: TemplateResult;
-        if (recs.length > 0) {
-          statusBadge = html`<span class="badge badge-warn">
-            ${t.setup_status_recs.replace("{count}", String(recs.length))}
-          </span>`;
-        } else if (!rep.warmup_complete) {
-          statusBadge = html`<span class="badge badge-soft">
-            ${t.setup_status_warmup.replace("{observed}", obsStr).replace("{warmup}", warmStr)}
-          </span>`;
-        } else {
-          statusBadge = html`<span class="badge badge-ok">${t.setup_status_ok}</span>`;
-        }
-
-        const headingText = multi ? rep.growbox : t.setup_title;
-
-        return html`
-          <div class="setup-report">
-            <div class="targets-bar">
-              <div class="panel-title" style="margin-bottom: 0;">${headingText}</div>
-              <div class="setup-header-badges">
-                ${
-                  i18nData.setup_stage_label
-                    ? html`<span class="badge ${setupStageBadgeClass(rep.setup_stage)}">
-                      ${i18nData.setup_stage_label}
-                    </span>`
-                    : nothing
-                }
-                ${statusBadge}
-              </div>
-            </div>
-
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>${t.setup_col_importance || "Importance"}</th>
-                    <th>${t.setup_col_subsystem}</th>
-                    <th>${t.setup_col_tier}</th>
-                    <th>${t.setup_col_details}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${caps.map((c) => {
-                    const isConfigured = Boolean(c.tier && c.tier !== "none");
-                    const isNotNeeded = c.importance === "not_needed" && !isConfigured;
-                    const tierPrefix = c.tier_code ? `${c.tier_code} · ` : "";
-                    const impLabel = cleanImportanceLabel(c.importance_label);
-
-                    let rowStatus: TemplateResult | typeof nothing = nothing;
-                    if (c.advisor_status === "bottleneck" && c.recommendation_code) {
-                      const targetId = `rec-${repIdx}-${c.recommendation_code}`;
-                      rowStatus = html`<button
-                        type="button"
-                        class="setup-rec-link"
-                        data-scroll-rec=${targetId}
-                        @click=${() => callbacks.onScrollToRecommendation(targetId)}
-                      >
-                        ${t.setup_row_see_rec || "See recommendation ↓"}
-                      </button>`;
-                    } else if (c.advisor_status === "room_ok" && c.advisor_status_label) {
-                      rowStatus = html`<span class="setup-row-status setup-row-ok">
-                        ${c.advisor_status_label}
-                      </span>`;
-                    } else if (c.advisor_status === "not_needed" && c.advisor_status_label) {
-                      rowStatus = html`<span class="hint">
-                        ${c.advisor_status_label}
-                      </span>`;
-                    }
-
-                    return html`
-                      <tr class=${isConfigured ? "" : "setup-row-muted"}>
-                        <td class="setup-imp-cell ${setupImportanceClass(c.importance)}">
-                          <span class="setup-imp-wrap">
-                            ${renderImportanceIcon(c.importance)}
-                            <span>${impLabel}</span>
-                          </span>
-                        </td>
-                        <td><strong>${c.label || c.subsystem || ""}</strong></td>
-                        <td>
-                          ${
-                            isNotNeeded
-                              ? html`<span class="badge badge-tier-0">
-                                ${impLabel}
-                              </span>`
-                              : html`<span class="badge ${setupTierBadgeClass(c.tier)}">
-                                ${`${tierPrefix}${c.tier_label || c.tier || ""}`}
-                              </span>`
-                          }
-                        </td>
-                        <td class="setup-detail-cell">
-                          ${
-                            c.detail || rowStatus !== nothing
-                              ? html`${c.detail || ""}${rowStatus}`
-                              : html`<span class="hint">—</span>`
-                          }
-                        </td>
-                      </tr>
-                    `;
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            ${
-              recs.length > 0
-                ? html`
-                  <div class="panel-card" style="margin-top: 12px;">
-                    <div class="panel-title">${t.setup_rec_heading}</div>
-                    <ul class="setup-rec-list">
-                      ${recs.map(
-                        (r) => html`
-                          <li
-                            class="setup-rec-item"
-                            id=${`rec-${repIdx}-${r.code || ""}`}
-                          >
-                            <span class="badge ${setupPriorityBadgeClass(r.priority)}">
-                              ${r.priority || ""}
-                            </span>
-                            <div>
-                              <strong>${r.title || ""}:</strong>
-                              <span>${r.reason || ""}</span>
-                            </div>
-                          </li>
-                        `,
-                      )}
-                    </ul>
-                  </div>
-                `
-                : nothing
-            }
-
-            ${
-              !rep.warmup_complete
-                ? html`
-                  <div class="checklist-box">
-                    <span class="hint">
-                      ${t.setup_warmup_note
-                        .replace("{observed}", obsStr)
-                        .replaceAll("{warmup}", warmStr)}
-                    </span>
-                  </div>
-                `
-                : recs.length === 0
-                  ? html`
-                    <div class="checklist-box">
-                      <span class="badge badge-ok">
-                        ${t.setup_all_good.replace("{observed}", obsIntStr)}
-                      </span>
-                    </div>
-                  `
-                  : nothing
-            }
-          </div>
-        `;
-      })}
-
-      <div class="result-footer">
+      <div class="result-footer setup-footer">
         ${
           /^https?:\/\//i.test(recipesUrl)
-            ? html`<a
-              class="link-btn"
-              href=${recipesUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              >${t.setup_recipes_link} ↗</a
-            >`
+            ? renderExternalLink(recipesUrl, "mdi:tools", t.setup_recipes_link)
             : nothing
         }
-        <a
-          class="link-btn"
-          href=${docsUrl(ch00File)}
-          target="_blank"
-          rel="noopener noreferrer"
-          >${t.setup_ch00_link} ↗</a
-        >
+        ${renderExternalLink(docsUrl(ch00File), "mdi:book-open-outline", t.setup_ch00_link)}
       </div>
     </div>
   `;

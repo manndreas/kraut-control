@@ -171,6 +171,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     _aiSourcesOpen: { state: true },
     _aiCopied: { state: true },
     _checklistOpenOverride: { state: true },
+    _highlightedRecId: { state: true },
   };
 
   static getStubConfig(): FieldGuideConfig {
@@ -197,6 +198,7 @@ export class KrautControlFieldGuideCard extends LitElement {
   private _symResizeObserver: ResizeObserver | null = null;
   private _observedSymList: HTMLElement | null = null;
   private _aiCopyTimer: ReturnType<typeof setTimeout> | null = null;
+  private _recHighlightTimer: ReturnType<typeof setTimeout> | null = null;
 
   declare private _config: FieldGuideConfig;
   declare private _lang: string;
@@ -232,6 +234,7 @@ export class KrautControlFieldGuideCard extends LitElement {
   declare private _aiSourcesOpen: boolean;
   declare private _aiCopied: boolean;
   declare private _checklistOpenOverride: boolean | null;
+  declare private _highlightedRecId: string | null;
 
   constructor() {
     super();
@@ -269,6 +272,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._aiSourcesOpen = false;
     this._aiCopied = false;
     this._checklistOpenOverride = null;
+    this._highlightedRecId = null;
     this._restoreSessionState();
   }
 
@@ -518,6 +522,25 @@ export class KrautControlFieldGuideCard extends LitElement {
     if (ai.busy) return;
     ai.photos = ai.photos.filter((p) => p.id !== photoId);
     this._aiRev += 1;
+  }
+
+  private _clearRecHighlight(): void {
+    if (this._recHighlightTimer !== null) {
+      clearTimeout(this._recHighlightTimer);
+      this._recHighlightTimer = null;
+    }
+    this._highlightedRecId = null;
+  }
+
+  private _highlightRecommendation(elementId: string): void {
+    this._clearRecHighlight();
+    this._highlightedRecId = elementId;
+    this._recHighlightTimer = setTimeout(() => {
+      this._recHighlightTimer = null;
+      if (!this._disconnected) {
+        this._highlightedRecId = null;
+      }
+    }, 1800);
   }
 
   private _clearAiCopyState(): void {
@@ -778,6 +801,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._symResizeObserver = null;
     this._observedSymList = null;
     this._clearAiCopyState();
+    this._clearRecHighlight();
     super.disconnectedCallback();
   }
 
@@ -1183,6 +1207,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._aiSourcesOpen = false;
     this._checklistOpenOverride = null;
     this._clearAiCopyState();
+    this._clearRecHighlight();
     const nextCtx = this._activeTent();
     if (!this._geneticsManual && nextCtx?.genetics) {
       this._genetics = nextCtx.genetics === "autoflower" ? "autoflower" : "photoperiod";
@@ -1630,10 +1655,13 @@ export class KrautControlFieldGuideCard extends LitElement {
         },
       });
     } else if (activeTab === "setup") {
+      const contexts = this._tentContexts();
       bodyTpl = renderSetupTab({
         loc,
         lang,
         reports: this._config.setup_advisor || [],
+        activeTentName: contexts.length >= 2 ? (activeCtx?.name ?? null) : null,
+        highlightedRecId: this._highlightedRecId,
         recipesUrl: this._config.hardware_recipes_url || DEFAULT_HARDWARE_RECIPES_URL,
         docsUrl: (file) => this._docsUrl(file),
         callbacks: {
@@ -1644,6 +1672,7 @@ export class KrautControlFieldGuideCard extends LitElement {
             this.shadowRoot
               ?.getElementById(elementId)
               ?.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth", block: "center" });
+            this._highlightRecommendation(elementId);
           },
         },
       });
@@ -1737,6 +1766,7 @@ export class KrautControlFieldGuideCard extends LitElement {
                     this._tab = key;
                     this._aiSourcesOpen = false;
                     this._clearAiCopyState();
+                    this._clearRecHighlight();
                     this._persistSessionState();
                   }}
                   @keydown=${this._onTabKeydown}

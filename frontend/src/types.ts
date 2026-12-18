@@ -346,13 +346,16 @@ export interface FieldGuideUiStrings {
   setup_title: string;
   setup_legend_title?: string;
   setup_tiers?: Record<string, string>;
+  setup_status_rec_one?: string;
   setup_status_recs: string;
   setup_status_warmup: string;
   setup_status_ok: string;
   setup_row_see_rec?: string;
   setup_rec_heading: string;
+  setup_warmup_title?: string;
   setup_warmup_note: string;
   setup_all_good: string;
+  setup_empty?: string;
   setup_col_importance?: string;
   setup_col_subsystem: string;
   setup_col_tier: string;
