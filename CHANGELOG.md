@@ -23,6 +23,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Redesigned Field Guide Calculators Tab (`field-guide-card` Tab 3):**
+  Overhauled all four interactive grow calculators (PPFD ↔ DLI, Leaf VPD &
+  Dew Point, Night-Spike & Intake, EC / PPM & RO Mix) to align with Home
+  Assistant's native visual language and fix visual/layout bugs: removed the
+  nested `.panel-card` box-in-box container in favor of a flat workspace;
+  replaced the four emoji-prefixed sub-navigation pills with a 1-row desktop /
+  2×2 mobile `.kc-segmented` switcher using 100% MDI `<ha-icon>` glyphs; added
+  a zero-CLS live-sync vs. simulation status bar (`Synced with live sensors` /
+  `Simulation active` + `mdi:restore` Reset action); introduced HA-native
+  range sliders with `tabular-nums`, deduplicated labels, PPFD unit formatting,
+  primary-metric tile hierarchy, and `<kc-tooltip>` guidance for White-LED Lux
+  and Leaf-Temp Offset; moved DLI direction to `.kc-segmented` and anchored
+  photoperiod presets (`12h / 18h / 20h`) directly beneath the photoperiod
+  slider; added a daytime tent basis banner with an inline `Edit` jump-link to
+  VPD inside the Night-Spike calculator; added PPM scale subtitles
+  (`US · Hanna`, `EU · Eutech`, `AU · Truncheon`) and a Tap/RO mix color
+  legend; replaced overflowing `nowrap` badges with wrap-safe, WCAG-AA
+  `.calc-status-pill` chips carrying semantic MDI icons (fixing the `360px`
+  mobile overflow bug); and upgraded the DLI, 2D VPD heatmap, and Night-Spike
+  charts with crisp HTML headers, corrected `Simulation` vs. `Target band` vs.
+  dashed `Live` legends, contrast halos, collision-free `70%` RH reference
+  labeling, and data-rich `aria-label` summaries.
 - **Redesigned Field Guide AI Check Tab (`field-guide-card` Tab 2):**
   Overhauled the read-only AI Grow Check workspace to match Home Assistant's
   native UI language and fix desktop/mobile layout defects: removed the outer

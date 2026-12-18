@@ -110,6 +110,8 @@ test("SVG chart helpers render valid accessible charts for all 4 visualizations"
   });
   assert.ok(vpdMap.includes("<svg ") && vpdMap.includes("kPa"));
   assert.ok(vpdMap.includes("Blütezelt 1"));
+  assert.ok(vpdMap.includes("Simulation"));
+  assert.ok(vpdMap.includes("chart-swatch-ring"));
 
   const dliBar = renderDliChartSvg({
     dli: 42.5,
@@ -121,6 +123,8 @@ test("SVG chart helpers render valid accessible charts for all 4 visualizations"
   });
   assert.ok(dliBar.includes("<svg ") && dliBar.includes("42,5 mol/m²/d"));
   assert.ok(dliBar.includes("Blütezelt 1"));
+  assert.ok(dliBar.includes("chart-swatch-outline"));
+  assert.ok(dliBar.includes("chart-swatch-ring"));
 
   const multiPhase = renderPhaseProfileChartSvg({
     phases: FALLBACK_PHASES,
@@ -280,6 +284,11 @@ test("chart helpers cover empty inputs, default labels, activeEntries, threshold
 
   const dliLiveDefault = renderDliChartSvg({ dli: 25, liveDli: 20 });
   assert.ok(dliLiveDefault.includes("Live"));
+  assert.ok(dliLiveDefault.includes("Simulation"));
+  assert.ok(dliLiveDefault.includes("chart-swatch-ring"));
+  const dliTargetOnly = renderDliChartSvg({ dli: 38, targetBand: [35, 45] });
+  assert.ok(dliTargetOnly.includes("Target band (35–45)"));
+  assert.ok(dliTargetOnly.includes("chart-swatch-outline"));
 
   // Night spike chart: all 3 nightRh color tiers & all 3 deltaAh color tiers + default labels
   const nightDanger = renderNightSpikeChartSvg({

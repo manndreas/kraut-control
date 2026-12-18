@@ -971,6 +971,10 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
     await nextFrame(card);
     card.shadowRoot?.getElementById("tab-calculators")?.click();
     await nextFrame(card);
+    expect(card.shadowRoot?.querySelector(".panel-card")).toBeNull();
+    const calcSubnav = card.shadowRoot?.querySelector<HTMLElement>(".calc-subnav");
+    expect(calcSubnav).not.toBeNull();
+    expect(getComputedStyle(calcSubnav!).gridTemplateColumns.split(" ").length).toBe(4);
     const calcSplit = card.shadowRoot?.querySelector<HTMLElement>(".calc-split");
     expect(calcSplit).not.toBeNull();
     expect(getComputedStyle(calcSplit!).gridTemplateColumns.split(" ").length).toBe(2);
@@ -978,15 +982,36 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
     expect(dliSvg).not.toBeNull();
     expect(dliSvg!.getBoundingClientRect().width).toBeGreaterThan(200);
 
-    // 560px crosses @container (max-width: 680px) -> collapses to 1 column
+    // 560px crosses @container (max-width: 680px) -> collapses to 1 column & 2x2 calculator subnav
     wrapper.style.width = "560px";
     await nextFrame(card);
     expect(getComputedStyle(calcSplit!).gridTemplateColumns.split(" ").length).toBe(1);
+    expect(getComputedStyle(calcSubnav!).gridTemplateColumns.split(" ").length).toBe(2);
     expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
 
+    // 360px mobile: zero overflow & zero badge overflow across all 4 calculators + zero-CLS live bar
     wrapper.style.width = "360px";
     await nextFrame(card);
-    expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+    const liveBar = card.shadowRoot?.querySelector<HTMLElement>("[data-calc-live-bar]");
+    const syncedHeight = liveBar ? liveBar.getBoundingClientRect().height : 0;
+    const ppfdSlider = card.shadowRoot?.getElementById("in-ppfd") as HTMLInputElement | null;
+    if (ppfdSlider) {
+      ppfdSlider.value = "940";
+      ppfdSlider.dispatchEvent(new Event("input"));
+      await nextFrame(card);
+    }
+    const simHeight = liveBar ? liveBar.getBoundingClientRect().height : 0;
+    expect(Math.abs(simHeight - syncedHeight)).toBeLessThanOrEqual(2);
+    for (const kind of ["dli", "vpd", "night", "ec"] as const) {
+      card.shadowRoot?.querySelector<HTMLButtonElement>(`[data-calc="${kind}"]`)?.click();
+      await nextFrame(card);
+      expect(haCard!.scrollWidth).toBeLessThanOrEqual(haCard!.clientWidth + 1);
+      const haRight = haCard!.getBoundingClientRect().right;
+      for (const pill of card.shadowRoot?.querySelectorAll<HTMLElement>(".calc-status-pill") ||
+        []) {
+        expect(pill.getBoundingClientRect().right).toBeLessThanOrEqual(haRight + 1);
+      }
+    }
     // At 360px, underline tab bar stays single-row and exposes right scroll cue
     const tabBar = card.shadowRoot?.querySelector<HTMLElement>(".tab-bar");
     expect(tabBar!.getBoundingClientRect().height).toBeLessThanOrEqual(46);

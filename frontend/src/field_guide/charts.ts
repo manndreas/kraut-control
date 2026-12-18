@@ -53,6 +53,8 @@ interface LegendItem {
   label: string;
   dot?: boolean;
   dashed?: boolean;
+  ring?: boolean;
+  outline?: boolean;
 }
 
 export interface PhaseProfileChartArgs {
@@ -369,11 +371,11 @@ export function renderVpdHeatmapSvg({
   t = {},
 }: VpdHeatmapChartArgs): string {
   const W = 360;
-  const H = 176;
-  const padL = 36;
-  const padR = 10;
-  const padT = 12;
-  const padB = 28;
+  const H = 180;
+  const padL = 40;
+  const padR = 12;
+  const padT = 10;
+  const padB = 26;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
 
@@ -416,17 +418,18 @@ export function renderVpdHeatmapSvg({
   const xTicks = [14, 18, 22, 26, 30, 34]
     .map(
       (tv) =>
-        `<text x="${xOfT(tv).toFixed(1)}" y="${H - 12}" text-anchor="middle" font-size="9.5" fill="var(--secondary-text-color, #888)">${tv}°</text>`,
+        `<text x="${xOfT(tv).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10.5" fill="var(--secondary-text-color, #888)">${tv}°</text>`,
     )
     .join("");
   const yTicks = [30, 50, 70, 85]
     .map(
       (rv) =>
-        `<text x="${padL - 5}" y="${(yOfRh(rv) + 3).toFixed(1)}" text-anchor="end" font-size="9.5" fill="var(--secondary-text-color, #888)">${rv}%</text>`,
+        `<text x="${padL - 6}" y="${(yOfRh(rv) + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--secondary-text-color, #888)">${rv}%</text>`,
     )
     .join("");
 
   const liveLabel = tentName || t.chart_live_marker || "Live";
+  const simLabel = t.chart_sim_marker || "Simulation";
   let liveDot = "";
   const liveTemp = live?.temp;
   const liveRh = live?.rh;
@@ -438,45 +441,74 @@ export function renderVpdHeatmapSvg({
   if (hasLivePoint) {
     const lx = xOfT(liveTemp).toFixed(1);
     const ly = yOfRh(liveRh).toFixed(1);
-    liveDot = `<circle cx="${lx}" cy="${ly}" r="4.5" fill="none" stroke="var(--primary-text-color, #222)" stroke-width="1.8" stroke-dasharray="2 1.5"><title>${esc(liveLabel)}: ${esc(fmtNum(liveTemp, sep, 1))} °C / ${esc(fmtNum(liveRh, sep, 0))}%</title></circle>`;
+    const liveTip = `${liveLabel}: ${fmtNum(liveTemp, sep, 1)} °C / ${fmtNum(liveRh, sep, 0)}%`;
+    liveDot = `
+      <g>
+        <title>${esc(liveTip)}</title>
+        <circle cx="${lx}" cy="${ly}" r="5.5" fill="none" stroke="var(--ha-card-background, var(--card-background-color, #fff))" stroke-width="3.6" />
+        <circle cx="${lx}" cy="${ly}" r="5.5" fill="none" stroke="var(--primary-text-color, #222)" stroke-width="1.9" stroke-dasharray="2 1.5" />
+      </g>
+    `;
   }
 
   const cx = xOfT(airTemp);
   const cy = yOfRh(rh);
   const cur = calcMetrics(airTemp, rh, leafOffset);
   const tagText = `${fmtNum(cur.leafVpd, sep, 2)} kPa`;
-  const pillW = 54;
-  const pillX = cx + 8 + pillW > W - padR ? cx - 8 - pillW : cx + 8;
-  const pillY = _clamp(cy - 9, padT + 2, padT + plotH - 18);
+  const pillW = 58;
+  const pillH = 18;
+  const pillX = cx + 9 + pillW > W - padR ? cx - 9 - pillW : cx + 9;
+  const pillY = _clamp(cy - pillH / 2, padT + 2, padT + plotH - pillH - 2);
 
-  const legendItems: LegendItem[] = [
-    { color: "rgba(244, 67, 54, 0.55)", label: t.chart_vpd_low || "<0.4" },
-    { color: "rgba(33, 150, 243, 0.55)", label: t.chart_vpd_seedling || "0.4–0.8" },
-    { color: "rgba(76, 175, 80, 0.6)", label: t.chart_vpd_veg || "0.8–1.2" },
-    { color: "rgba(0, 150, 136, 0.62)", label: t.chart_vpd_flower || "1.2–1.6" },
-    { color: "rgba(255, 152, 0, 0.6)", label: t.chart_vpd_high || ">1.6" },
+  const zoneLegendItems: LegendItem[] = [
+    { color: "rgba(244, 67, 54, 0.62)", label: t.chart_vpd_low || "<0.4" },
+    { color: "rgba(33, 150, 243, 0.62)", label: t.chart_vpd_seedling || "0.4–0.8" },
+    { color: "rgba(76, 175, 80, 0.66)", label: t.chart_vpd_veg || "0.8–1.2" },
+    { color: "rgba(0, 150, 136, 0.68)", label: t.chart_vpd_flower || "1.2–1.6" },
+    { color: "rgba(255, 152, 0, 0.66)", label: t.chart_vpd_high || ">1.6" },
+  ];
+  const markerLegendItems: LegendItem[] = [
+    { color: "var(--primary-color, #03a9f4)", label: simLabel, dot: true },
     ...(hasLivePoint
-      ? [{ color: "var(--primary-color, #03a9f4)", label: liveLabel, dot: true }]
+      ? [{ color: "var(--primary-text-color, #222)", label: liveLabel, ring: true }]
       : []),
   ];
-  const legend = legendItems
-    .map(
-      (item) =>
-        `<span class="chart-legend-item"><span class="chart-swatch ${item.dot ? "chart-swatch-dot" : ""}" style="--swatch: ${item.color};"></span>${esc(item.label)}</span>`,
-    )
-    .join("");
+  const renderSwatch = (item: LegendItem): string => {
+    const cls = item.ring
+      ? "chart-swatch chart-swatch-ring"
+      : item.outline
+        ? "chart-swatch chart-swatch-outline"
+        : item.dot
+          ? "chart-swatch chart-swatch-dot"
+          : "chart-swatch";
+    return `<span class="chart-legend-item"><span class="${cls}" style="--swatch: ${item.color};"></span>${esc(item.label)}</span>`;
+  };
+  const legend = [...zoneLegendItems, ...markerLegendItems].map(renderSwatch).join("");
+
+  const title = t.chart_vpd_map_title || "Leaf VPD map";
+  const ariaParts = [
+    `${title}: ${tagText} (${fmtNum(airTemp, sep, 1)} °C, ${fmtNum(rh, sep, 0)}%)`,
+  ];
+  if (hasLivePoint) {
+    ariaParts.push(`${liveLabel}: ${fmtNum(liveTemp, sep, 1)} °C, ${fmtNum(liveRh, sep, 0)}%`);
+  }
 
   return `
     <div class="chart-box chart-box-compact">
-      <svg class="guide-svg-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(t.chart_vpd_map_title || "Leaf VPD map")}">
+      <div class="calc-chart-head">
+        <span class="calc-chart-title">${esc(title)}</span>
+        <span class="calc-chart-val">${esc(tagText)}</span>
+      </div>
+      <svg class="guide-svg-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(ariaParts.join(" · "))}">
         <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" rx="4" fill="none" stroke="var(--divider-color, rgba(127,127,127,0.3))" />
         ${cells}
-        <line x1="${cx.toFixed(1)}" y1="${padT}" x2="${cx.toFixed(1)}" y2="${padT + plotH}" stroke="var(--primary-text-color, #222)" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="3 2" />
-        <line x1="${padL}" y1="${cy.toFixed(1)}" x2="${padL + plotW}" y2="${cy.toFixed(1)}" stroke="var(--primary-text-color, #222)" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="3 2" />
+        <line x1="${cx.toFixed(1)}" y1="${padT}" x2="${cx.toFixed(1)}" y2="${padT + plotH}" stroke="var(--primary-text-color, #222)" stroke-opacity="0.5" stroke-width="1" stroke-dasharray="3 2" />
+        <line x1="${padL}" y1="${cy.toFixed(1)}" x2="${padL + plotW}" y2="${cy.toFixed(1)}" stroke="var(--primary-text-color, #222)" stroke-opacity="0.5" stroke-width="1" stroke-dasharray="3 2" />
         ${liveDot}
-        <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="5" fill="var(--ha-card-background, var(--card-background-color, #fff))" stroke="var(--primary-color, #03a9f4)" stroke-width="2.4" />
-        <rect x="${pillX.toFixed(1)}" y="${pillY.toFixed(1)}" width="${pillW}" height="16" rx="4" fill="var(--ha-card-background, var(--card-background-color, #fff))" fill-opacity="0.92" stroke="var(--divider-color, rgba(127,127,127,0.35))" stroke-width="0.8" />
-        <text x="${(pillX + pillW / 2).toFixed(1)}" y="${(pillY + 11.5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--primary-text-color, #222)">${esc(tagText)}</text>
+        <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="5.8" fill="var(--ha-card-background, var(--card-background-color, #fff))" stroke="var(--primary-color, #03a9f4)" stroke-width="2.4" />
+        <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="2.2" fill="var(--primary-color, #03a9f4)" />
+        <rect x="${pillX.toFixed(1)}" y="${pillY.toFixed(1)}" width="${pillW}" height="${pillH}" rx="4" fill="var(--ha-card-background, var(--card-background-color, #fff))" fill-opacity="0.94" stroke="var(--divider-color, rgba(127,127,127,0.4))" stroke-width="0.9" />
+        <text x="${(pillX + pillW / 2).toFixed(1)}" y="${(pillY + 12.5).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--primary-text-color, #222)">${esc(tagText)}</text>
         ${xTicks}
         ${yTicks}
       </svg>
@@ -509,21 +541,21 @@ export function renderDliChartSvg({
   t = {},
 }: DliChartArgs): string {
   const W = 360;
-  const H = 68;
+  const H = 56;
   const padL = 10;
   const padR = 10;
-  const barY = 24;
-  const barH = 16;
+  const barY = 12;
+  const barH = 18;
   const plotW = W - padL - padR;
   const maxDli = 60;
   const xAt = (v: number): number => padL + (_clamp(v, 0, maxDli) / maxDli) * plotW;
 
   const zones = [
-    { from: 0, to: 12, color: "rgba(33, 150, 243, 0.25)", label: "<12" },
-    { from: 12, to: 18, color: "rgba(33, 150, 243, 0.42)", label: "12–18" },
-    { from: 18, to: 40, color: "rgba(76, 175, 80, 0.42)", label: "18–40" },
-    { from: 40, to: 50, color: "rgba(0, 150, 136, 0.48)", label: "40–50" },
-    { from: 50, to: 60, color: "rgba(255, 152, 0, 0.45)", label: "50+" },
+    { from: 0, to: 12, color: "rgba(33, 150, 243, 0.28)", label: "<12" },
+    { from: 12, to: 18, color: "rgba(33, 150, 243, 0.45)", label: "12–18" },
+    { from: 18, to: 40, color: "rgba(76, 175, 80, 0.45)", label: "18–40" },
+    { from: 40, to: 50, color: "rgba(0, 150, 136, 0.52)", label: "40–50" },
+    { from: 50, to: 60, color: "rgba(255, 152, 0, 0.48)", label: "50+" },
   ];
 
   const rects = zones
@@ -534,45 +566,92 @@ export function renderDliChartSvg({
     })
     .join("");
 
+  const hasTargetBand = Array.isArray(targetBand) && targetBand.length >= 2;
   let tentHighlight = "";
-  if (Array.isArray(targetBand) && targetBand.length >= 2) {
+  let bandStr = "";
+  if (hasTargetBand) {
     const tx1 = xAt(targetBand[0]);
     const tx2 = xAt(targetBand[1]);
-    tentHighlight = `<rect x="${tx1.toFixed(1)}" y="${barY - 2}" width="${Math.max(4, tx2 - tx1).toFixed(1)}" height="${barH + 4}" rx="3" fill="none" stroke="var(--primary-color, #03a9f4)" stroke-width="2" />`;
+    bandStr = `${fmtNum(targetBand[0], sep, 0)}–${fmtNum(targetBand[1], sep, 0)}`;
+    tentHighlight = `<rect x="${tx1.toFixed(1)}" y="${barY - 3}" width="${Math.max(4, tx2 - tx1).toFixed(1)}" height="${barH + 6}" rx="4" fill="none" stroke="var(--primary-color, #03a9f4)" stroke-width="2" />`;
   }
 
   const liveLabel = tentName || t.chart_live_marker || "Live";
+  const simLabel = t.chart_sim_marker || "Simulation";
   let liveMark = "";
   const hasLiveDli = typeof liveDli === "number" && Number.isFinite(liveDli);
   if (hasLiveDli) {
-    const lx = xAt(liveDli);
-    liveMark = `<circle cx="${lx.toFixed(1)}" cy="${barY + barH / 2}" r="4" fill="none" stroke="var(--primary-text-color, #222)" stroke-width="1.6"><title>${esc(liveLabel)}: ${esc(fmtNum(liveDli, sep, 1))} mol/m²/d</title></circle>`;
+    const lx = xAt(liveDli).toFixed(1);
+    const ly = (barY + barH / 2).toFixed(1);
+    liveMark = `
+      <g>
+        <title>${esc(liveLabel)}: ${esc(fmtNum(liveDli, sep, 1))} mol/m²/d</title>
+        <circle cx="${lx}" cy="${ly}" r="5" fill="none" stroke="var(--ha-card-background, var(--card-background-color, #fff))" stroke-width="3.6" />
+        <circle cx="${lx}" cy="${ly}" r="5" fill="none" stroke="var(--primary-text-color, #222)" stroke-width="1.9" stroke-dasharray="2 1.5" />
+      </g>
+    `;
   }
 
   const mx = xAt(dli);
   const valStr = `${fmtNum(dli, sep, 1)} mol/m²/d`;
-  const dliLegend = hasLiveDli
-    ? `<div class="chart-legend"><span class="chart-legend-item"><span class="chart-swatch chart-swatch-dot" style="--swatch: var(--primary-color, #03a9f4);"></span>${esc(liveLabel)}</span></div>`
-    : "";
+
+  let dliLegend = "";
+  if (hasTargetBand || hasLiveDli) {
+    const items: LegendItem[] = [
+      { color: "var(--primary-color, #03a9f4)", label: simLabel, dot: true },
+    ];
+    if (hasTargetBand) {
+      items.push({
+        color: "var(--primary-color, #03a9f4)",
+        label: `${t.chart_target_band || "Target band"} (${bandStr})`,
+        outline: true,
+      });
+    }
+    if (hasLiveDli) {
+      items.push({
+        color: "var(--primary-text-color, #222)",
+        label: `${liveLabel} (${fmtNum(liveDli, sep, 1)})`,
+        ring: true,
+      });
+    }
+    dliLegend = `<div class="chart-legend">${items
+      .map((item) => {
+        const cls = item.ring
+          ? "chart-swatch chart-swatch-ring"
+          : item.outline
+            ? "chart-swatch chart-swatch-outline"
+            : "chart-swatch chart-swatch-dot";
+        return `<span class="chart-legend-item"><span class="${cls}" style="--swatch: ${item.color};"></span>${esc(item.label)}</span>`;
+      })
+      .join("")}</div>`;
+  }
 
   const clipId = `dli-bar-clip-${++_dliClipSeq}`;
+  const title = t.chart_dli_band_title || "DLI target band";
+  const ariaParts = [`${title}: ${valStr}`];
+  if (hasTargetBand) ariaParts.push(`${t.chart_target_band || "Target band"} ${bandStr}`);
+  if (hasLiveDli) ariaParts.push(`${liveLabel} ${fmtNum(liveDli, sep, 1)} mol/m²/d`);
 
   return `
     <div class="chart-box chart-box-compact">
-      <svg class="guide-svg-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(t.chart_dli_band_title || "DLI target band")}">
+      <div class="calc-chart-head">
+        <span class="calc-chart-title">${esc(title)}</span>
+        <span class="calc-chart-val">${esc(valStr)}</span>
+      </div>
+      <svg class="guide-svg-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(ariaParts.join(" · "))}">
         <clipPath id="${clipId}"><rect x="${padL}" y="${barY}" width="${plotW}" height="${barH}" rx="6" /></clipPath>
         <g clip-path="url(#${clipId})">${rects}</g>
         ${zones
           .map((z) => {
             const cx = (xAt(z.from) + xAt(z.to)) / 2;
-            return `<text x="${cx.toFixed(1)}" y="${barY + barH + 14}" text-anchor="middle" font-size="9" fill="var(--secondary-text-color, #888)">${esc(z.label)}</text>`;
+            return `<text x="${cx.toFixed(1)}" y="${barY + barH + 16}" text-anchor="middle" font-size="10.5" fill="var(--secondary-text-color, #888)">${esc(z.label)}</text>`;
           })
           .join("")}
         ${tentHighlight}
         ${liveMark}
-        <line x1="${mx.toFixed(1)}" y1="${barY - 5}" x2="${mx.toFixed(1)}" y2="${barY + barH + 2}" stroke="var(--primary-text-color, #222)" stroke-width="2" />
-        <circle cx="${mx.toFixed(1)}" cy="${barY + barH / 2}" r="4.5" fill="var(--primary-color, #03a9f4)" stroke="var(--ha-card-background, var(--card-background-color, #fff))" stroke-width="1.5" />
-        <text x="${_clamp(mx, padL + 38, W - padR - 38).toFixed(1)}" y="14" text-anchor="middle" font-size="10" font-weight="700" fill="var(--primary-text-color, #222)">${esc(valStr)}</text>
+        <line x1="${mx.toFixed(1)}" y1="${barY - 6}" x2="${mx.toFixed(1)}" y2="${barY + barH + 4}" stroke="var(--ha-card-background, var(--card-background-color, #fff))" stroke-width="4" stroke-linecap="round" />
+        <line x1="${mx.toFixed(1)}" y1="${barY - 5}" x2="${mx.toFixed(1)}" y2="${barY + barH + 3}" stroke="var(--primary-text-color, #222)" stroke-width="2" stroke-linecap="round" />
+        <circle cx="${mx.toFixed(1)}" cy="${barY + barH / 2}" r="5" fill="var(--primary-color, #03a9f4)" stroke="var(--ha-card-background, var(--card-background-color, #fff))" stroke-width="2" />
       </svg>
       ${dliLegend}
     </div>
@@ -600,9 +679,9 @@ export function renderNightSpikeChartSvg({
   t = {},
 }: NightSpikeChartArgs): string {
   const W = 360;
-  const H = 104;
-  const topY = 18;
-  const baseY = 82;
+  const H = 116;
+  const topY = 20;
+  const baseY = 92;
   const barAreaH = baseY - topY;
 
   const yRh = (v: number): number => baseY - (_clamp(v, 0, 100) / 100) * barAreaH;
@@ -625,32 +704,63 @@ export function renderNightSpikeChartSvg({
         ? "rgba(255, 152, 0, 0.72)"
         : "rgba(244, 67, 54, 0.72)";
 
-  const dayH = Math.max(2, baseY - yRh(dayRh));
-  const nightH = Math.max(2, baseY - yRh(nightRh));
-  const tentH = Math.max(2, baseY - yAh(tentAh));
-  const roomH = Math.max(2, baseY - yAh(roomAh));
+  const dayY = yRh(dayRh);
+  const nightY = yRh(nightRh);
+  const tentY = yAh(tentAh);
+  const roomY = yAh(roomAh);
+  const dayH = Math.max(2, baseY - dayY);
+  const nightH = Math.max(2, baseY - nightY);
+  const tentH = Math.max(2, baseY - tentY);
+  const roomH = Math.max(2, baseY - roomY);
+
+  const dayStr = `${fmtNum(dayRh, sep, 0)}%`;
+  const nightStr = `${fmtNum(nightRh, sep, 0)}%`;
+  const tentStr = fmtNum(tentAh, sep, 1);
+  const roomStr = fmtNum(roomAh, sep, 1);
+  const rhPanelTitle = t.chart_night_rh_panel || "RH Spike (%)";
+  const ahPanelTitle = t.chart_ah_panel || "Abs. Humidity (g/m³)";
+  const dayLbl = t.chart_day_short || "Day";
+  const nightLbl = t.chart_night_short || "Night";
+  const tentLbl = t.chart_tent_short || "Tent";
+  const roomLbl = t.chart_room_short || "Room";
+  const ariaLabel = `${t.chart_night_title || "Night RH spike and absolute humidity"}: ${dayLbl} ${dayStr}, ${nightLbl} ${nightStr}, ${tentLbl} ${tentStr} g/m³, ${roomLbl} ${roomStr} g/m³`;
+
+  // Opaque card-bg halo behind left-panel value labels prevents the dashed 70% reference
+  // line from ever striking through the digits when a bar sits near 55–68% RH.
+  const rhValueTag = (cx: number, barTop: number, label: string): string => {
+    const ty = Math.max(13, barTop - 5);
+    return `
+      <rect x="${(cx - 18).toFixed(1)}" y="${(ty - 10.5).toFixed(1)}" width="36" height="13.5" rx="3" fill="var(--ha-card-background, var(--card-background-color, #fff))" fill-opacity="0.92" />
+      <text x="${cx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--primary-text-color, #222)">${esc(label)}</text>
+    `;
+  };
 
   return `
     <div class="chart-box chart-box-compact">
-      <svg class="guide-svg-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(t.chart_night_title || "Night RH spike and absolute humidity")}">
-        <line x1="180" y1="8" x2="180" y2="96" stroke="var(--divider-color, rgba(127,127,127,0.22))" stroke-width="1" />
-        <text x="90" y="12" text-anchor="middle" font-size="9.5" font-weight="600" fill="var(--secondary-text-color, #888)">${esc(t.chart_night_rh_panel || "RH Spike (%)")}</text>
-        <line x1="18" y1="${y70.toFixed(1)}" x2="164" y2="${y70.toFixed(1)}" stroke="rgba(244, 67, 54, 0.7)" stroke-width="1.2" stroke-dasharray="3 2" />
-        <text x="164" y="${(y70 - 3).toFixed(1)}" text-anchor="end" font-size="8.5" fill="rgba(244, 67, 54, 0.85)">70%</text>
-        <rect x="34" y="${yRh(dayRh).toFixed(1)}" width="36" height="${dayH.toFixed(1)}" rx="4" fill="rgba(33, 150, 243, 0.55)" />
-        <text x="52" y="${(yRh(dayRh) - 4).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--primary-text-color, #222)">${esc(fmtNum(dayRh, sep, 0))}%</text>
-        <text x="52" y="96" text-anchor="middle" font-size="9" fill="var(--secondary-text-color, #888)">${esc(t.chart_day_short || "Day")}</text>
-        <rect x="98" y="${yRh(nightRh).toFixed(1)}" width="36" height="${nightH.toFixed(1)}" rx="4" fill="${nightColor}" />
-        <text x="116" y="${(yRh(nightRh) - 4).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--primary-text-color, #222)">${esc(fmtNum(nightRh, sep, 0))}%</text>
-        <text x="116" y="96" text-anchor="middle" font-size="9" fill="var(--secondary-text-color, #888)">${esc(t.chart_night_short || "Night")}</text>
+      <div class="calc-night-chart-heads">
+        <span class="calc-chart-title">${esc(rhPanelTitle)}</span>
+        <span class="calc-chart-title">${esc(ahPanelTitle)}</span>
+      </div>
+      <svg class="guide-svg-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(ariaLabel)}">
+        <line x1="180" y1="6" x2="180" y2="108" stroke="var(--divider-color, rgba(127,127,127,0.22))" stroke-width="1" />
+        <line x1="10" y1="${y70.toFixed(1)}" x2="172" y2="${y70.toFixed(1)}" stroke="rgba(244, 67, 54, 0.72)" stroke-width="1.3" stroke-dasharray="3 2" />
+        <text x="172" y="${(y70 - 4).toFixed(1)}" text-anchor="end" font-size="9.5" font-weight="600" fill="rgba(244, 67, 54, 0.9)">70%</text>
 
-        <text x="270" y="12" text-anchor="middle" font-size="9.5" font-weight="600" fill="var(--secondary-text-color, #888)">${esc(t.chart_ah_panel || "Abs. Humidity (g/m³)")}</text>
-        <rect x="214" y="${yAh(tentAh).toFixed(1)}" width="36" height="${tentH.toFixed(1)}" rx="4" fill="rgba(33, 150, 243, 0.55)" />
-        <text x="232" y="${(yAh(tentAh) - 4).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--primary-text-color, #222)">${esc(fmtNum(tentAh, sep, 1))}</text>
-        <text x="232" y="96" text-anchor="middle" font-size="9" fill="var(--secondary-text-color, #888)">${esc(t.chart_tent_short || "Tent")}</text>
-        <rect x="278" y="${yAh(roomAh).toFixed(1)}" width="36" height="${roomH.toFixed(1)}" rx="4" fill="${roomColor}" />
-        <text x="296" y="${(yAh(roomAh) - 4).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--primary-text-color, #222)">${esc(fmtNum(roomAh, sep, 1))}</text>
-        <text x="296" y="96" text-anchor="middle" font-size="9" fill="var(--secondary-text-color, #888)">${esc(t.chart_room_short || "Room")}</text>
+        <rect x="28" y="${dayY.toFixed(1)}" width="38" height="${dayH.toFixed(1)}" rx="4" fill="rgba(33, 150, 243, 0.58)" />
+        ${rhValueTag(47, dayY, dayStr)}
+        <text x="47" y="108" text-anchor="middle" font-size="10.5" fill="var(--secondary-text-color, #888)">${esc(dayLbl)}</text>
+
+        <rect x="94" y="${nightY.toFixed(1)}" width="38" height="${nightH.toFixed(1)}" rx="4" fill="${nightColor}" />
+        ${rhValueTag(113, nightY, nightStr)}
+        <text x="113" y="108" text-anchor="middle" font-size="10.5" fill="var(--secondary-text-color, #888)">${esc(nightLbl)}</text>
+
+        <rect x="218" y="${tentY.toFixed(1)}" width="38" height="${tentH.toFixed(1)}" rx="4" fill="rgba(33, 150, 243, 0.58)" />
+        <text x="237" y="${Math.max(13, tentY - 5).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--primary-text-color, #222)">${esc(tentStr)}</text>
+        <text x="237" y="108" text-anchor="middle" font-size="10.5" fill="var(--secondary-text-color, #888)">${esc(tentLbl)}</text>
+
+        <rect x="284" y="${roomY.toFixed(1)}" width="38" height="${roomH.toFixed(1)}" rx="4" fill="${roomColor}" />
+        <text x="303" y="${Math.max(13, roomY - 5).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--primary-text-color, #222)">${esc(roomStr)}</text>
+        <text x="303" y="108" text-anchor="middle" font-size="10.5" fill="var(--secondary-text-color, #888)">${esc(roomLbl)}</text>
       </svg>
     </div>
   `;

@@ -1548,6 +1548,16 @@ export class KrautControlFieldGuideCard extends LitElement {
             this._persistSessionState();
           },
           onResetLive: () => this._resetCalculatorsToLive(),
+          onEditDayBasis: () => {
+            this._calcKind = "vpd";
+            this._persistSessionState();
+            void this.updateComplete.then(() => {
+              const input = this.shadowRoot?.getElementById("in-air-temp");
+              if (input && typeof input.focus === "function") {
+                input.focus();
+              }
+            });
+          },
         },
       });
     } else if (activeTab === "targets") {

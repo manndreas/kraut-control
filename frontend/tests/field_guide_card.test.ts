@@ -1648,13 +1648,29 @@ test("Calculators tab handles DLI reverse mode, hour presets, all 13 sliders, ed
     await card.updateComplete;
   };
 
+  // Zero emojis / raw unicode glyphs in calculator chrome; flat workspace + segmented subnav
+  assert.equal(root.querySelector(".panel-card"), null);
+  assert.ok(root.querySelector(".kc-segmented.calc-subnav"));
+  for (const emoji of ["☀️", "🌡️", "🌙", "💧", "↺", "✓"]) {
+    assert.ok(!root.innerHTML.includes(emoji), `Unexpected glyph ${emoji} in Calculators tab`);
+  }
+  assert.ok(root.querySelector('[data-calc="dli"] ha-icon[icon="mdi:white-balance-sunny"]'));
+  assert.ok(root.querySelector("[data-calc-live-bar] .calc-live-state.is-synced"));
+  assert.equal(root.getElementById("btn-reset-live"), null);
+
   assert.equal(mustEl<HTMLInputElement>(root.getElementById("in-ppfd"), "#in-ppfd").value, "710");
+  assert.ok(root.getElementById("out-ppfd")?.textContent?.includes("µmol/m²/s"));
   assert.equal(mustEl<HTMLInputElement>(root.getElementById("in-hours"), "#in-hours").value, "18");
+  assert.ok(root.querySelector(".metric-tile.is-primary #out-dli"));
+  assert.ok(root.querySelector(".calc-tip-label kc-tooltip"));
+  assert.ok(root.querySelector("#out-dli-badge.calc-status-pill ha-icon"));
 
   mustEl<HTMLButtonElement>(root.querySelector('[data-hours="20"]'), "preset 20h").click();
   await card.updateComplete;
   assert.equal(mustEl<HTMLInputElement>(root.getElementById("in-hours"), "#in-hours").value, "20");
+  assert.ok(root.querySelector("[data-calc-live-bar] .calc-live-state.is-sim"));
   assert.ok(root.getElementById("btn-reset-live"));
+  assert.ok(root.querySelector('#btn-reset-live ha-icon[icon="mdi:restore"]'));
 
   await setSlider("in-hours", "16");
   assert.equal(mustEl<HTMLInputElement>(root.getElementById("in-hours"), "#in-hours").value, "16");
@@ -1686,25 +1702,44 @@ test("Calculators tab handles DLI reverse mode, hour presets, all 13 sliders, ed
   await card.updateComplete;
   assert.ok(root.getElementById("in-ppfd"));
 
-  // VPD tab: no tent target badge when vpd_kpa target is omitted
+  // VPD tab: no tent target badge when vpd_kpa target is omitted; leaf-offset tooltip present
   mustEl<HTMLButtonElement>(root.querySelector('[data-calc="vpd"]'), "vpd pill").click();
   await card.updateComplete;
   assert.equal(root.getElementById("out-vpd-tent-badge"), null);
+  assert.ok(root.querySelector(".calc-tip-label kc-tooltip"));
   await setSlider("in-rh", "62");
   await setSlider("in-leaf-offset", "0.5");
   assert.ok(root.getElementById("out-leaf-offset")?.textContent?.includes("+0.5"));
 
-  // Night tab: adjust nightTemp, roomTemp, roomRh so room AH > tent AH (negative deltaAh)
+  // Night tab: displays daytime tent basis banner with jump-to-VPD action + adjust night sliders
   mustEl<HTMLButtonElement>(root.querySelector('[data-calc="night"]'), "night pill").click();
+  await card.updateComplete;
+  const nightBasis = mustEl<HTMLElement>(
+    root.querySelector("[data-night-basis]"),
+    "[data-night-basis]",
+  );
+  assert.ok(nightBasis.textContent?.includes("24.5 °C"));
+  assert.ok(nightBasis.textContent?.includes("62%"));
+  mustEl<HTMLButtonElement>(
+    root.querySelector('[data-calc-jump="vpd"]'),
+    "night basis edit link",
+  ).click();
+  await card.updateComplete;
+  assert.ok(root.querySelector('[data-calc-panel="vpd"]'));
+  mustEl<HTMLButtonElement>(root.querySelector('[data-calc="night"]'), "night pill again").click();
   await card.updateComplete;
   await setSlider("in-night-temp", "18.5");
   await setSlider("in-room-temp", "28");
   await setSlider("in-room-rh", "80");
   assert.ok(root.getElementById("out-delta-ah")?.textContent?.includes("-"));
 
-  // EC tab: adjust all 4 EC sliders including extreme ratios where tapPct < 18 and roPct < 18
+  // EC tab: PPM scale subtitles, mix-ratio legend, and extreme ratios where tapPct < 18 and roPct < 18
   mustEl<HTMLButtonElement>(root.querySelector('[data-calc="ec"]'), "ec pill").click();
   await card.updateComplete;
+  assert.ok(root.textContent?.includes("US · Hanna"));
+  assert.ok(root.textContent?.includes("EU · Eutech"));
+  assert.ok(root.textContent?.includes("AU · Truncheon"));
+  assert.ok(root.querySelector(".mix-ratio-legend"));
   await setSlider("in-ec", "2.1");
   await setSlider("in-mix-l", "25");
   // tapEc = 1.5, baseEc = 0.05 -> tapPct ~ 3% (< 18%)
