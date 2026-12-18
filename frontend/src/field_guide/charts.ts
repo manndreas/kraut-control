@@ -565,7 +565,7 @@ export function renderDliChartSvg({
         ${zones
           .map((z) => {
             const cx = (xAt(z.from) + xAt(z.to)) / 2;
-            return `<text x="${cx.toFixed(1)}" y="${barY + barH + 14}" text-anchor="middle" font-size="9" fill="var(--secondary-text-color, #888)">${z.label}</text>`;
+            return `<text x="${cx.toFixed(1)}" y="${barY + barH + 14}" text-anchor="middle" font-size="9" fill="var(--secondary-text-color, #888)">${esc(z.label)}</text>`;
           })
           .join("")}
         ${tentHighlight}

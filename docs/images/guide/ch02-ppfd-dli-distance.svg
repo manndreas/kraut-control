@@ -1,84 +1,96 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 398" width="840" height="398" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="PPFD Distribution, LED Distance &amp; Daily Light Integral (Ch. 02)">
-  
-  <rect x="0.75" y="0.75" width="838.5" height="396.5" rx="14" fill="#ffffff" stroke="#c7d8ca" stroke-width="1.5"/>
-  <path d="M14 1.5 H826 Q838.5 1.5 838.5 14 V58 H1.5 V14 Q1.5 1.5 14 1.5 Z" fill="#eef5f0"/>
-  <line x1="1.5" y1="58" x2="838.5" y2="58" stroke="#dce7de" stroke-width="1"/>
-  <text x="20" y="28" font-size="16" font-weight="700" fill="#1a2d1f">PPFD Distribution, LED Distance &amp; Daily Light Integral (Ch. 02)</text>
-  <text x="20" y="47" font-size="11.5" fill="#4d6352">Matching instantaneous canopy PPFD (µmol/m²/s) and photoperiod (18 h vs. 12 h) to daily photon budget (DLI).</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 414" width="840" height="414" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="PPFD Distribution, LED Distance &amp; Daily Light Integral (Ch. 02)">
+  <defs>
+    <linearGradient id="c2-glow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f7c948" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#f7c948" stop-opacity="0.02"/>
+    </linearGradient>
+  </defs>
+  <rect x="0.75" y="0.75" width="838.5" height="412.5" rx="14" fill="#ffffff" stroke="#c7d8ca" stroke-width="1.5"/>
+  <path d="M14 1.5 H826 Q838.5 1.5 838.5 14 V60 H1.5 V14 Q1.5 1.5 14 1.5 Z" fill="#eef5f0"/>
+  <line x1="1.5" y1="60" x2="838.5" y2="60" stroke="#dce7de" stroke-width="1"/>
+  <text x="20" y="27" font-size="16" font-weight="700" fill="#1a2d1f">PPFD Distribution, LED Distance &amp; Daily Light Integral (Ch. 02)</text>
+  <text x="20" y="46" font-size="11.5" fill="#4d6352">Matching instantaneous canopy PPFD (µmol/m²/s) and photoperiod (18 h vs. 12 h) to daily photon budget (DLI).</text>
 
   <!-- Left Panel: LED Height & Canopy PPFD Map -->
-  <rect x="24" y="76" width="320" height="296" rx="10" fill="#f5f9f6" stroke="#dce7de" stroke-width="1.2"/>
-  <text x="184" y="98" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1a2d1f">LED Hanging Height &amp; PPFD Map</text>
-  <text x="184" y="114" text-anchor="middle" font-size="10" fill="#4d6352">µmol/m²/s at canopy · center hotspot vs. edges</text>
+  <rect x="20" y="76" width="324" height="300" rx="10" fill="#f5f9f6" stroke="#dce7de" stroke-width="1.2"/>
+  <text x="182" y="98" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1a2d1f">LED Hanging Height &amp; PPFD Map</text>
+  <text x="182" y="114" text-anchor="middle" font-size="10" fill="#4d6352">µmol/m²/s at canopy · center hotspot vs. edges</text>
 
-  <rect x="74" y="128" width="220" height="14" rx="4" fill="#3a454d"/>
-  <rect x="86" y="139" width="196" height="3.5" fill="#f7c948"/>
-  <path d="M184 146 V184" stroke="#c98212" stroke-width="1.8" stroke-dasharray="3 2"/>
-  <text x="242" y="169" font-size="10.5" font-weight="700" fill="#c98212">30–45 cm</text>
-  <text x="122" y="169" text-anchor="middle" font-size="9.5" fill="#4d6352">Closer = higher peak</text>
+  <polygon points="84,144 280,144 312,194 52,194" fill="url(#c2-glow)"/>
+  <rect x="72" y="130" width="220" height="14" rx="4" fill="#3a454d"/>
+  <rect x="84" y="141" width="196" height="3.5" rx="1" fill="#f7c948"/>
+  <path d="M182 148 V188" stroke="#c98212" stroke-width="1.8" stroke-dasharray="3 2"/>
+  <text x="196" y="171" font-size="10" font-weight="700" fill="#c98212">30–45 cm</text>
+  <text x="116" y="171" text-anchor="middle" font-size="10" fill="#4d6352">Closer = higher peak</text>
 
-  <rect x="44" y="192" width="86" height="40" rx="6" fill="#fdf0ba" stroke="#d9b13b" stroke-width="1"/>
-        <text x="87" y="216" text-anchor="middle" font-size="12" font-weight="700" fill="#4f3905">620</text><rect x="136" y="192" width="86" height="40" rx="6" fill="#fae184" stroke="#d9b13b" stroke-width="1"/>
-        <text x="179" y="216" text-anchor="middle" font-size="12" font-weight="700" fill="#4f3905">780</text><rect x="228" y="192" width="86" height="40" rx="6" fill="#fdf0ba" stroke="#d9b13b" stroke-width="1"/>
-        <text x="271" y="216" text-anchor="middle" font-size="12" font-weight="700" fill="#4f3905">620</text><rect x="44" y="238" width="86" height="40" rx="6" fill="#fae184" stroke="#d9b13b" stroke-width="1"/>
-        <text x="87" y="262" text-anchor="middle" font-size="12" font-weight="700" fill="#4f3905">790</text><rect x="136" y="238" width="86" height="40" rx="6" fill="#f7c948" stroke="#d9b13b" stroke-width="1"/>
-        <text x="179" y="262" text-anchor="middle" font-size="12" font-weight="700" fill="#4f3905">950</text><rect x="228" y="238" width="86" height="40" rx="6" fill="#fae184" stroke="#d9b13b" stroke-width="1"/>
-        <text x="271" y="262" text-anchor="middle" font-size="12" font-weight="700" fill="#4f3905">790</text><rect x="44" y="284" width="86" height="40" rx="6" fill="#fdf0ba" stroke="#d9b13b" stroke-width="1"/>
-        <text x="87" y="308" text-anchor="middle" font-size="12" font-weight="700" fill="#4f3905">630</text><rect x="136" y="284" width="86" height="40" rx="6" fill="#fae184" stroke="#d9b13b" stroke-width="1"/>
-        <text x="179" y="308" text-anchor="middle" font-size="12" font-weight="700" fill="#4f3905">780</text><rect x="228" y="284" width="86" height="40" rx="6" fill="#fdf0ba" stroke="#d9b13b" stroke-width="1"/>
-        <text x="271" y="308" text-anchor="middle" font-size="12" font-weight="700" fill="#4f3905">630</text>
+  <rect x="44" y="194" width="88" height="40" rx="6" fill="#fdf0ba" stroke="#d9b13b" stroke-width="1"/>
+        <text x="88" y="218.5" text-anchor="middle" font-size="12" font-weight="700" fill="#4f3905">620</text><rect x="138" y="194" width="88" height="40" rx="6" fill="#fae184" stroke="#d9b13b" stroke-width="1"/>
+        <text x="182" y="218.5" text-anchor="middle" font-size="12" font-weight="700" fill="#4f3905">780</text><rect x="232" y="194" width="88" height="40" rx="6" fill="#fdf0ba" stroke="#d9b13b" stroke-width="1"/>
+        <text x="276" y="218.5" text-anchor="middle" font-size="12" font-weight="700" fill="#4f3905">620</text><rect x="44" y="240" width="88" height="40" rx="6" fill="#fae184" stroke="#d9b13b" stroke-width="1"/>
+        <text x="88" y="264.5" text-anchor="middle" font-size="12" font-weight="700" fill="#4f3905">790</text><rect x="138" y="240" width="88" height="40" rx="6" fill="#f7c948" stroke="#d9b13b" stroke-width="1"/>
+        <text x="182" y="264.5" text-anchor="middle" font-size="12" font-weight="700" fill="#4f3905">950</text><rect x="232" y="240" width="88" height="40" rx="6" fill="#fae184" stroke="#d9b13b" stroke-width="1"/>
+        <text x="276" y="264.5" text-anchor="middle" font-size="12" font-weight="700" fill="#4f3905">790</text><rect x="44" y="286" width="88" height="40" rx="6" fill="#fdf0ba" stroke="#d9b13b" stroke-width="1"/>
+        <text x="88" y="310.5" text-anchor="middle" font-size="12" font-weight="700" fill="#4f3905">630</text><rect x="138" y="286" width="88" height="40" rx="6" fill="#fae184" stroke="#d9b13b" stroke-width="1"/>
+        <text x="182" y="310.5" text-anchor="middle" font-size="12" font-weight="700" fill="#4f3905">780</text><rect x="232" y="286" width="88" height="40" rx="6" fill="#fdf0ba" stroke="#d9b13b" stroke-width="1"/>
+        <text x="276" y="310.5" text-anchor="middle" font-size="12" font-weight="700" fill="#4f3905">630</text>
 
-  <text x="184" y="346" text-anchor="middle" font-size="10" fill="#4d6352">Flat canopy + calibrated 100% PPFD or PAR sensor</text>
-  <text x="184" y="361" text-anchor="middle" font-size="10" fill="#257a40">KrautControl auto-dims at ≥ 31 °C (P1 thermal guard)</text>
+  <text x="182" y="348" text-anchor="middle" font-size="10" fill="#4d6352">Flat canopy + calibrated 100% PPFD or PAR sensor</text>
+  <text x="182" y="363" text-anchor="middle" font-size="10" font-weight="600" fill="#257a40">KrautControl auto-dims at ≥ 31 °C (P1 thermal guard)</text>
 
   <!-- Right Panel: DLI vs PPFD Chart -->
-  <rect x="372" y="76" width="446" height="296" rx="10" fill="#ffffff" stroke="#dce7de" stroke-width="1.2"/>
-  <text x="595" y="96" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1a2d1f">DLI = PPFD × Hours × 0.0036</text>
+  <rect x="360" y="76" width="460" height="300" rx="10" fill="#ffffff" stroke="#dce7de" stroke-width="1.2"/>
+  <text x="590" y="98" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1a2d1f">DLI = PPFD × Hours × 0.0036</text>
 
   <!-- Shaded Target Bands -->
-  <rect x="438" y="266.3" width="360" height="21.2" fill="#e3f3e6"/>
-  <rect x="438" y="188.5" width="360" height="70.8" fill="#d3edd9"/>
-  <rect x="438" y="153.1" width="360" height="35.4" fill="#fef2d6"/>
-  <rect x="438" y="100.0" width="360" height="53.1" fill="#fce8e6"/>
+  <rect x="426" y="272.5" width="374" height="20.5" fill="#e3f3e6"/>
+  <rect x="426" y="197.4" width="374" height="68.3" fill="#d3edd9"/>
+  <rect x="426" y="163.2" width="374" height="34.2" fill="#fef2d6"/>
+  <rect x="426" y="112.0" width="374" height="51.2" fill="#fce8e6"/>
 
-  <!-- Band labels right side -->
-  <text x="792" y="278.7" text-anchor="end" font-size="9.5" font-weight="600" fill="#257a40">Seedling 12–18</text>
-  <text x="792" y="227.4" text-anchor="end" font-size="9.5" font-weight="600" fill="#257a40">Veg 20–40</text>
-  <text x="792" y="174.3" text-anchor="end" font-size="9.5" font-weight="700" fill="#c98212">Peak Flower 40–50</text>
-  <text x="792" y="128.3" text-anchor="end" font-size="9.5" font-weight="600" fill="#c23b3b">&gt; 50 (CO₂ / stress)</text>
+  <!-- Band labels placed cleanly in uncluttered zones -->
+  <text x="792" y="285.2" text-anchor="end" font-size="9.5" font-weight="600" fill="#257a40">Seedling 12–18</text>
+  <text x="792" y="254.8" text-anchor="end" font-size="9.5" font-weight="600" fill="#257a40">Veg 20–40</text>
+  <text x="434" y="184.4" text-anchor="start" font-size="9.5" font-weight="700" fill="#c98212">Peak Flower 40–50</text>
+  <text x="434" y="141.0" text-anchor="start" font-size="9.5" font-weight="600" fill="#c23b3b">&gt; 50 (CO₂ / stress)</text>
 
   <!-- Axes -->
-  <line x1="438" y1="100" x2="438" y2="330" stroke="#1a2d1f" stroke-width="1.3"/>
-  <line x1="438" y1="330" x2="798" y2="330" stroke="#1a2d1f" stroke-width="1.3"/>
+  <line x1="426" y1="112" x2="426" y2="334" stroke="#1a2d1f" stroke-width="1.3"/>
+  <line x1="426" y1="334" x2="800" y2="334" stroke="#1a2d1f" stroke-width="1.3"/>
 
   <!-- X ticks -->
-  <line x1="438.0" y1="330" x2="438.0" y2="334" stroke="#1a2d1f" stroke-width="1"/>
-         <text x="438.0" y="346" text-anchor="middle" font-size="9.5" fill="#4d6352">0</text><line x1="503.5" y1="330" x2="503.5" y2="334" stroke="#1a2d1f" stroke-width="1"/>
-         <text x="503.5" y="346" text-anchor="middle" font-size="9.5" fill="#4d6352">200</text><line x1="568.9" y1="330" x2="568.9" y2="334" stroke="#1a2d1f" stroke-width="1"/>
-         <text x="568.9" y="346" text-anchor="middle" font-size="9.5" fill="#4d6352">400</text><line x1="634.4" y1="330" x2="634.4" y2="334" stroke="#1a2d1f" stroke-width="1"/>
-         <text x="634.4" y="346" text-anchor="middle" font-size="9.5" fill="#4d6352">600</text><line x1="699.8" y1="330" x2="699.8" y2="334" stroke="#1a2d1f" stroke-width="1"/>
-         <text x="699.8" y="346" text-anchor="middle" font-size="9.5" fill="#4d6352">800</text><line x1="765.3" y1="330" x2="765.3" y2="334" stroke="#1a2d1f" stroke-width="1"/>
-         <text x="765.3" y="346" text-anchor="middle" font-size="9.5" fill="#4d6352">1000</text>
-  <text x="618" y="362" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1a2d1f">Canopy PPFD (µmol/m²/s)</text>
+  <line x1="426.0" y1="334" x2="426.0" y2="338" stroke="#1a2d1f" stroke-width="1"/>
+         <text x="426.0" y="350" text-anchor="middle" font-size="10" fill="#4d6352">0</text><line x1="494.0" y1="334" x2="494.0" y2="338" stroke="#1a2d1f" stroke-width="1"/>
+         <text x="494.0" y="350" text-anchor="middle" font-size="10" fill="#4d6352">200</text><line x1="562.0" y1="334" x2="562.0" y2="338" stroke="#1a2d1f" stroke-width="1"/>
+         <text x="562.0" y="350" text-anchor="middle" font-size="10" fill="#4d6352">400</text><line x1="630.0" y1="334" x2="630.0" y2="338" stroke="#1a2d1f" stroke-width="1"/>
+         <text x="630.0" y="350" text-anchor="middle" font-size="10" fill="#4d6352">600</text><line x1="698.0" y1="334" x2="698.0" y2="338" stroke="#1a2d1f" stroke-width="1"/>
+         <text x="698.0" y="350" text-anchor="middle" font-size="10" fill="#4d6352">800</text><line x1="766.0" y1="334" x2="766.0" y2="338" stroke="#1a2d1f" stroke-width="1"/>
+         <text x="766.0" y="350" text-anchor="middle" font-size="10" fill="#4d6352">1000</text>
+  <text x="613" y="366" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1a2d1f">Canopy PPFD (µmol/m²/s)</text>
 
   <!-- Y ticks -->
-  <line x1="434" y1="330.0" x2="438" y2="330.0" stroke="#1a2d1f" stroke-width="1"/>
-         <text x="430" y="333.5" text-anchor="end" font-size="9.5" fill="#4d6352">0</text><line x1="434" y1="276.9" x2="438" y2="276.9" stroke="#1a2d1f" stroke-width="1"/>
-         <text x="430" y="280.4" text-anchor="end" font-size="9.5" fill="#4d6352">15</text><line x1="434" y1="223.8" x2="438" y2="223.8" stroke="#1a2d1f" stroke-width="1"/>
-         <text x="430" y="227.3" text-anchor="end" font-size="9.5" fill="#4d6352">30</text><line x1="434" y1="170.8" x2="438" y2="170.8" stroke="#1a2d1f" stroke-width="1"/>
-         <text x="430" y="174.3" text-anchor="end" font-size="9.5" fill="#4d6352">45</text><line x1="434" y1="117.7" x2="438" y2="117.7" stroke="#1a2d1f" stroke-width="1"/>
-         <text x="430" y="121.2" text-anchor="end" font-size="9.5" fill="#4d6352">60</text>
-  <text x="394" y="215" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1a2d1f" transform="rotate(-90 394 215)">DLI (mol/m²/d)</text>
+  <line x1="422" y1="334.0" x2="426" y2="334.0" stroke="#1a2d1f" stroke-width="1"/>
+         <text x="418" y="337.5" text-anchor="end" font-size="10" fill="#4d6352">0</text><line x1="422" y1="282.8" x2="426" y2="282.8" stroke="#1a2d1f" stroke-width="1"/>
+         <text x="418" y="286.3" text-anchor="end" font-size="10" fill="#4d6352">15</text><line x1="422" y1="231.5" x2="426" y2="231.5" stroke="#1a2d1f" stroke-width="1"/>
+         <text x="418" y="235.0" text-anchor="end" font-size="10" fill="#4d6352">30</text><line x1="422" y1="180.3" x2="426" y2="180.3" stroke="#1a2d1f" stroke-width="1"/>
+         <text x="418" y="183.8" text-anchor="end" font-size="10" fill="#4d6352">45</text><line x1="422" y1="129.1" x2="426" y2="129.1" stroke="#1a2d1f" stroke-width="1"/>
+         <text x="418" y="132.6" text-anchor="end" font-size="10" fill="#4d6352">60</text>
+  <text x="382" y="223" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1a2d1f" transform="rotate(-90 382 223)">DLI (mol/m²/d)</text>
 
   <!-- 18h & 12h lines -->
-  <line x1="438" y1="330" x2="766.3" y2="100.0" stroke="#257a40" stroke-width="2.6"/>
-  <text x="614.7" y="198.2" font-size="10.5" font-weight="700" fill="#257a40">18 h/d (Veg / Auto)</text>
+  <line x1="426" y1="334" x2="767.0" y2="112.0" stroke="#257a40" stroke-width="2.6"/>
+  <rect x="626.0" y="132.1" width="118" height="16" rx="4" fill="#ffffff" fill-opacity="0.92" stroke="#257a40" stroke-width="0.8"/>
+  <text x="685.0" y="143.3" text-anchor="middle" font-size="9.5" font-weight="700" fill="#257a40">18 h/d (Veg / Auto)</text>
 
-  <line x1="438" y1="330" x2="798.0" y2="161.9" stroke="#6c4899" stroke-width="2.6"/>
-  <text x="703.1" y="221.2" font-size="10.5" font-weight="700" fill="#6c4899">12 h/d (Flower)</text>
+  <line x1="426" y1="334" x2="800.0" y2="171.7" stroke="#6c4899" stroke-width="2.6"/>
+  <rect x="631.1" y="253.6" width="96" height="16" rx="4" fill="#ffffff" fill-opacity="0.92" stroke="#6c4899" stroke-width="0.8"/>
+  <text x="679.1" y="264.8" text-anchor="middle" font-size="9.5" font-weight="700" fill="#6c4899">12 h/d (Flower)</text>
 
-  <!-- Highlight example: 950 PPFD @ 12h = 41 DLI -->
-  <circle cx="748.9" cy="184.8" r="4.5" fill="#6c4899" stroke="#fff" stroke-width="1.5"/>
+  <!-- Matching annotated operating-point examples on BOTH curves -->
+  <circle cx="596.0" cy="223.3" r="4.3" fill="#257a40" stroke="#ffffff" stroke-width="1.6"/>
+  <text x="587.0" y="217.3" text-anchor="end" font-size="9.2" font-weight="700" fill="#257a40">500 → 32 DLI</text>
+
+  <circle cx="749.0" cy="193.8" r="4.3" fill="#6c4899" stroke="#ffffff" stroke-width="1.6"/>
+  <text x="741.0" y="186.8" text-anchor="end" font-size="9.2" font-weight="700" fill="#6c4899">950 → 41 DLI</text>
   
-  <text x="20" y="387" font-size="10" fill="#6d8272">KrautControl Field Guide · Open botanical &amp; physics reference (100% local deterministic targets).</text>
+  <text x="20" y="400" font-size="10" fill="#6d8272">KrautControl Field Guide · Open botanical &amp; physics reference (100% local deterministic targets).</text>
 </svg>

@@ -1,107 +1,249 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 416" width="840" height="416" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="Growbox Architecture &amp; Coupled Lung-Room Airflow (Ch. 00)">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 432" width="840" height="432" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="Growbox Architecture &amp; Coupled Lung-Room Airflow (Ch. 00)">
   <defs>
     <marker id="arr-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1 L9 5 L0 9 Z" fill="#2274b5"/></marker>
-    <marker id="arr-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1 L9 5 L0 9 Z" fill="#257a40"/></marker>
+    <marker id="arr-t" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1 L9 5 L0 9 Z" fill="#1a807d"/></marker>
     <marker id="arr-o" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1 L9 5 L0 9 Z" fill="#d45d1e"/></marker>
     <linearGradient id="led-beam" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#f7d154" stop-opacity="0.34"/>
       <stop offset="100%" stop-color="#f7d154" stop-opacity="0.02"/>
     </linearGradient>
+    <linearGradient id="pot-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#785b45"/>
+      <stop offset="100%" stop-color="#523d2d"/>
+    </linearGradient>
   </defs>
-  <rect x="0.75" y="0.75" width="838.5" height="414.5" rx="14" fill="#ffffff" stroke="#c7d8ca" stroke-width="1.5"/>
-  <path d="M14 1.5 H826 Q838.5 1.5 838.5 14 V58 H1.5 V14 Q1.5 1.5 14 1.5 Z" fill="#eef5f0"/>
-  <line x1="1.5" y1="58" x2="838.5" y2="58" stroke="#dce7de" stroke-width="1"/>
-  <text x="20" y="28" font-size="16" font-weight="700" fill="#1a2d1f">Growbox Architecture &amp; Coupled Lung-Room Airflow (Ch. 00)</text>
-  <text x="20" y="47" font-size="11.5" fill="#4d6352">Passive bottom intake, shaded canopy probes, oscillating air mixing, and top-mounted AKF + EC exhaust.</text>
+  <rect x="0.75" y="0.75" width="838.5" height="430.5" rx="14" fill="#ffffff" stroke="#c7d8ca" stroke-width="1.5"/>
+  <path d="M14 1.5 H826 Q838.5 1.5 838.5 14 V60 H1.5 V14 Q1.5 1.5 14 1.5 Z" fill="#eef5f0"/>
+  <line x1="1.5" y1="60" x2="838.5" y2="60" stroke="#dce7de" stroke-width="1"/>
+  <text x="20" y="27" font-size="16" font-weight="700" fill="#1a2d1f">Growbox Architecture &amp; Coupled Lung-Room Airflow (Ch. 00)</text>
+  <text x="20" y="46" font-size="11.5" fill="#4d6352">Passive bottom intake, shaded canopy probes, oscillating air mixing, and top-mounted AKF + EC exhaust.</text>
 
   <!-- Lung Room Left -->
-  <rect x="20" y="76" width="196" height="314" rx="12" fill="#e1f0fb" stroke="#9ec5e3" stroke-width="1.4" stroke-dasharray="5 3"/>
-  <text x="118" y="99" text-anchor="middle" font-size="13" font-weight="700" fill="#2274b5">Lung Room (Intake)</text>
-  <text x="118" y="116" text-anchor="middle" font-size="10.5" fill="#4d6352">T_room · RH_room · AH (g/m³)</text>
+  <rect x="20" y="76" width="196" height="318" rx="12" fill="#e1f0fb" stroke="#9ec5e3" stroke-width="1.4" stroke-dasharray="5 3"/>
+  <text x="118" y="99" text-anchor="middle" font-size="12.5" font-weight="700" fill="#2274b5">Lung Room (Intake)</text>
+  <text x="118" y="116" text-anchor="middle" font-size="10" fill="#4d6352">T_room · RH_room · AH (g/m³)</text>
 
-  <rect x="38" y="138" width="160" height="58" rx="8" fill="#ffffff" stroke="#b5d3eb" stroke-width="1.1"/>
-  <text x="118" y="158" text-anchor="middle" font-size="11" font-weight="700" fill="#1a2d1f">Dehumidifier / KWL</text>
-  <text x="118" y="174" text-anchor="middle" font-size="10" fill="#4d6352">RH ≤ 62% mold ceiling</text>
-  <text x="118" y="188" text-anchor="middle" font-size="10" fill="#2274b5">Pre-conditions intake air</text>
+  <rect x="34" y="132" width="168" height="60" rx="8" fill="#ffffff" stroke="#b5d3eb" stroke-width="1.1"/>
+  <text x="118" y="152" text-anchor="middle" font-size="11" font-weight="700" fill="#1a2d1f">Dehumidifier / KWL</text>
+  <text x="118" y="168" text-anchor="middle" font-size="10" fill="#4d6352">RH ≤ 62% mold ceiling</text>
+  <text x="118" y="183" text-anchor="middle" font-size="10" fill="#2274b5">Pre-conditions intake air</text>
 
-  <rect x="38" y="214" width="160" height="46" rx="8" fill="#ffffff" stroke="#b5d3eb" stroke-width="1.1"/>
-  <text x="118" y="233" text-anchor="middle" font-size="11" font-weight="700" fill="#1a2d1f">Room Sensor + Window</text>
-  <text x="118" y="249" text-anchor="middle" font-size="10" fill="#4d6352">ΔAH = AH_tent − AH_room</text>
+  <rect x="34" y="204" width="168" height="48" rx="8" fill="#ffffff" stroke="#b5d3eb" stroke-width="1.1"/>
+  <text x="118" y="224" text-anchor="middle" font-size="11" font-weight="700" fill="#1a2d1f">Room Sensor + Window</text>
+  <text x="118" y="240" text-anchor="middle" font-size="10" fill="#4d6352">ΔAH = AH_tent − AH_room</text>
 
-  <!-- Passive Intake Arrow -->
-  <path d="M134 344 H270" stroke="#2274b5" stroke-width="2.8" fill="none" marker-end="url(#arr-b)"/>
-  <text x="118" y="330" text-anchor="middle" font-size="10.5" font-weight="700" fill="#2274b5">Passive Intake</text>
-  <text x="118" y="346" text-anchor="middle" font-size="9.5" fill="#4d6352">Light-trapped bottom vent</text>
-  <text x="118" y="362" text-anchor="middle" font-size="9.5" fill="#4d6352">Negative pressure (−ΔP)</text>
+  <rect x="34" y="264" width="168" height="60" rx="8" fill="#ffffff" stroke="#9ec5e3" stroke-width="1.1"/>
+  <text x="118" y="284" text-anchor="middle" font-size="11" font-weight="700" fill="#2274b5">Passive Intake</text>
+  <text x="118" y="300" text-anchor="middle" font-size="10" fill="#4d6352">Light-trapped bottom vent</text>
+  <text x="118" y="315" text-anchor="middle" font-size="10" fill="#4d6352">Negative pressure (−ΔP)</text>
 
   <!-- Growbox Cross-Section Center -->
-  <rect x="252" y="76" width="330" height="314" rx="10" fill="#fafcfa" stroke="#2d4433" stroke-width="2.6"/>
-  <text x="417" y="96" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1a2d1f">Growbox (Negative Pressure)</text>
+  <rect x="248" y="76" width="328" height="318" rx="10" fill="#fafcfa" stroke="#2d4433" stroke-width="2.4"/>
+  <text x="412" y="97" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1a2d1f">Growbox (Negative Pressure)</text>
+
+  <!-- Passive Intake Arrow cleanly at bottom vent below text -->
+  <rect x="243" y="347" width="10" height="22" rx="2" fill="#e1f0fb" stroke="#2274b5" stroke-width="1.2"/>
+  <path d="M192 358 H292" stroke="#2274b5" stroke-width="2.6" fill="none" marker-end="url(#arr-b)"/>
 
   <!-- Top AKF + Inline EC Fan -->
-  <rect x="274" y="108" width="104" height="34" rx="8" fill="#44524a" stroke="#243029" stroke-width="1.3"/>
-  <text x="326" y="129" text-anchor="middle" font-size="11" font-weight="700" fill="#ffffff">AKF (Carbon)</text>
-  <rect x="394" y="106" width="84" height="38" rx="8" fill="#dff0e4" stroke="#257a40" stroke-width="1.5"/>
-  <text x="436" y="123" text-anchor="middle" font-size="10.5" font-weight="700" fill="#257a40">EC Exhaust</text>
-  <text x="436" y="137" text-anchor="middle" font-size="9.5" fill="#4d6352">25–100% PWM</text>
-  <line x1="378" y1="125" x2="392" y2="125" stroke="#2d4433" stroke-width="3"/>
+  <rect x="266" y="104" width="104" height="34" rx="8" fill="#3f4d45" stroke="#243029" stroke-width="1.3"/>
+  <text x="318" y="125" text-anchor="middle" font-size="11" font-weight="700" fill="#ffffff">AKF (Carbon)</text>
+  <rect x="384" y="102" width="92" height="38" rx="8" fill="#dff0e4" stroke="#257a40" stroke-width="1.4"/>
+  <text x="430" y="119" text-anchor="middle" font-size="11" font-weight="700" fill="#257a40">EC Exhaust</text>
+  <text x="430" y="133" text-anchor="middle" font-size="9.5" fill="#4d6352">25–100% PWM</text>
+  <line x1="370" y1="121" x2="383" y2="121" stroke="#2d4433" stroke-width="3"/>
 
   <!-- Exhaust Duct Out Right -->
-  <path d="M478 125 H626" stroke="#d45d1e" stroke-width="3" fill="none" marker-end="url(#arr-o)"/>
-  <rect x="634" y="96" width="186" height="60" rx="10" fill="#fef4de" stroke="#e3b768" stroke-width="1.3"/>
-  <text x="727" y="118" text-anchor="middle" font-size="12" font-weight="700" fill="#d45d1e">Warm / Humid Exhaust</text>
-  <text x="727" y="134" text-anchor="middle" font-size="10" fill="#4d6352">Vented outside or to</text>
-  <text x="727" y="147" text-anchor="middle" font-size="10" fill="#4d6352">filtered room extraction</text>
+  <path d="M476 121 H614" stroke="#d45d1e" stroke-width="2.8" fill="none" marker-end="url(#arr-o)"/>
+  <rect x="624" y="76" width="196" height="76" rx="10" fill="#fef4de" stroke="#e3b768" stroke-width="1.3"/>
+  <text x="722" y="101" text-anchor="middle" font-size="12.5" font-weight="700" fill="#d45d1e">Warm / Humid Exhaust</text>
+  <text x="722" y="120" text-anchor="middle" font-size="10" fill="#4d6352">Vented outside or to</text>
+  <text x="722" y="135" text-anchor="middle" font-size="10" fill="#4d6352">filtered room extraction</text>
 
   <!-- LED Light Bar + Cone -->
-  <polygon points="312,174 522,174 560,290 274,290" fill="url(#led-beam)"/>
-  <rect x="308" y="162" width="218" height="13" rx="4" fill="#3a454d" stroke="#1e272e" stroke-width="1.2"/>
-  <rect x="318" y="172" width="198" height="3" fill="#f5c43d"/>
-  <text x="417" y="156" text-anchor="middle" font-size="10" font-weight="700" fill="#c98212">Dimmable LED · 30–50 cm · PPFD / DLI</text>
+  <polygon points="311,180 513,180 551,296 273,296" fill="url(#led-beam)"/>
+  <rect x="307" y="168" width="210" height="12" rx="4" fill="#3a454d" stroke="#1e272e" stroke-width="1.2"/>
+  <rect x="317" y="177" width="190" height="3" rx="1" fill="#f5c43d"/>
+  <rect x="309" y="149" width="206" height="15" rx="4" fill="#fafcfa" opacity="0.92"/>
+  <text x="412" y="160" text-anchor="middle" font-size="10" font-weight="700" fill="#c98212">Dimmable LED · 30–50 cm · PPFD / DLI</text>
 
-  <!-- Circulation Fans (2 levels) -->
-  <circle cx="278" cy="240" r="13" fill="#def2f1" stroke="#1a807d" stroke-width="1.4"/>
-  <text x="278" y="243.5" text-anchor="middle" font-size="8.5" font-weight="700" fill="#1a807d">FAN</text>
-  <path d="M294 240 Q355 228 410 242" stroke="#1a807d" stroke-width="1.8" stroke-dasharray="4 3" fill="none" marker-end="url(#arr-g)"/>
+  <!-- Upward Thermal/Moisture Convection Arrows routed cleanly around LED bar -->
+  <path d="M289 226 Q280 186 291 148" stroke="#d45d1e" stroke-width="1.8" stroke-dasharray="3 2.5" fill="none" marker-end="url(#arr-o)"/>
+  <path d="M538 198 Q549 162 484 136" stroke="#d45d1e" stroke-width="1.8" stroke-dasharray="3 2.5" fill="none" marker-end="url(#arr-o)"/>
 
-  <circle cx="554" cy="282" r="13" fill="#def2f1" stroke="#1a807d" stroke-width="1.4"/>
-  <text x="554" y="285.5" text-anchor="middle" font-size="8.5" font-weight="700" fill="#1a807d">FAN</text>
-  <path d="M538 282 Q475 294 420 282" stroke="#1a807d" stroke-width="1.8" stroke-dasharray="4 3" fill="none" marker-end="url(#arr-g)"/>
+  <!-- Botanical Canopy Plant + Tapered Pot -->
+  <path d="M343 336 L351 384 Q352 386 355 386 H469 Q472 386 473 384 L481 336 Z" fill="url(#pot-grad)" stroke="#3d2c20" stroke-width="1.4" stroke-linejoin="round"/>
+  <rect x="339" y="332" width="146" height="6" rx="2.5" fill="#82634b" stroke="#3d2c20" stroke-width="1.2"/>
+  <text x="412" y="366" text-anchor="middle" font-size="10.5" font-weight="700" fill="#f7f1eb">Root Zone · VWC / Drip</text>
 
-  <!-- Canopy Plant Silhouette -->
-  <path d="M352 332 L360 384 H474 L482 332 Z" fill="#6b513e" stroke="#423023" stroke-width="1.5"/>
-  <text x="417" y="363" text-anchor="middle" font-size="10.5" font-weight="700" fill="#f5efe9">Root Zone · VWC / Drip</text>
-  <path d="M417 332 L417 260 M417 310 L368 272 M417 310 L466 272" stroke="#225e2c" stroke-width="3" stroke-linecap="round"/>
-  <g fill="#398c4a" stroke="#1e5428" stroke-width="1.2">
-    <ellipse cx="417" cy="248" rx="22" ry="18"/>
-    <ellipse cx="364" cy="264" rx="24" ry="15"/>
-    <ellipse cx="470" cy="264" rx="24" ry="15"/>
-    <ellipse cx="390" cy="286" rx="24" ry="13"/>
-    <ellipse cx="444" cy="286" rx="24" ry="13"/>
+  <!-- Main stem, branches & lower fan-leaf petioles -->
+  <path d="M412 332 V254 M412 314 L369 282 M412 314 L455 282 M412 296 L389 270 M412 296 L435 270" stroke="#225c2b" stroke-width="2.8" stroke-linecap="round"/>
+  <path d="M412 322 Q393 316 373 306 M412 322 Q431 316 451 306" stroke="#225c2b" stroke-width="1.9" stroke-linecap="round" fill="none"/>
+  <g transform="translate(371, 304) rotate(-34) scale(0.95)">
+    <path d="M0 4 C-4 -2 -5 -10 0 -18 C5 -10 4 -2 0 4 Z" fill="#398a47" stroke="#1e5227" stroke-width="1.05" stroke-linejoin="round"/>
+    <path d="M-1 4 C-8 0 -14 -5 -16 -12 C-9 -10 -4 -4 -1 4 Z" fill="#398a47" stroke="#1e5227" stroke-width="1.0" stroke-linejoin="round"/>
+    <path d="M1 4 C8 0 14 -5 16 -12 C9 -10 4 -4 1 4 Z" fill="#398a47" stroke="#1e5227" stroke-width="1.0" stroke-linejoin="round"/>
+    <path d="M-1 5 C-8 5 -14 3 -18 -2 C-12 -2 -6 0 -1 5 Z" fill="#378544" stroke="#1e5227" stroke-width="0.95" stroke-linejoin="round"/>
+    <path d="M1 5 C8 5 14 3 18 -2 C12 -2 6 0 1 5 Z" fill="#378544" stroke="#1e5227" stroke-width="0.95" stroke-linejoin="round"/>
+  </g>
+  <g transform="translate(453, 304) rotate(34) scale(0.95)">
+    <path d="M0 4 C-4 -2 -5 -10 0 -18 C5 -10 4 -2 0 4 Z" fill="#398a47" stroke="#1e5227" stroke-width="1.05" stroke-linejoin="round"/>
+    <path d="M-1 4 C-8 0 -14 -5 -16 -12 C-9 -10 -4 -4 -1 4 Z" fill="#398a47" stroke="#1e5227" stroke-width="1.0" stroke-linejoin="round"/>
+    <path d="M1 4 C8 0 14 -5 16 -12 C9 -10 4 -4 1 4 Z" fill="#398a47" stroke="#1e5227" stroke-width="1.0" stroke-linejoin="round"/>
+    <path d="M-1 5 C-8 5 -14 3 -18 -2 C-12 -2 -6 0 -1 5 Z" fill="#378544" stroke="#1e5227" stroke-width="0.95" stroke-linejoin="round"/>
+    <path d="M1 5 C8 5 14 3 18 -2 C12 -2 6 0 1 5 Z" fill="#378544" stroke="#1e5227" stroke-width="0.95" stroke-linejoin="round"/>
+  </g>
+  <g transform="translate(412, 292) rotate(0) scale(1.02)">
+    <path d="M0 4 C-4 -2 -5 -10 0 -18 C5 -10 4 -2 0 4 Z" fill="#439951" stroke="#1e5227" stroke-width="1.05" stroke-linejoin="round"/>
+    <path d="M-1 4 C-8 0 -14 -5 -16 -12 C-9 -10 -4 -4 -1 4 Z" fill="#439951" stroke="#1e5227" stroke-width="1.0" stroke-linejoin="round"/>
+    <path d="M1 4 C8 0 14 -5 16 -12 C9 -10 4 -4 1 4 Z" fill="#439951" stroke="#1e5227" stroke-width="1.0" stroke-linejoin="round"/>
+    <path d="M-1 5 C-8 5 -14 3 -18 -2 C-12 -2 -6 0 -1 5 Z" fill="#378544" stroke="#1e5227" stroke-width="0.95" stroke-linejoin="round"/>
+    <path d="M1 5 C8 5 14 3 18 -2 C12 -2 6 0 1 5 Z" fill="#378544" stroke="#1e5227" stroke-width="0.95" stroke-linejoin="round"/>
+  </g>
+  <g transform="translate(367, 277) scale(0.88)">
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(-3.5, 9.2) rotate(-58)" fill="#2f7a3b" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(3.5, 9.2) rotate(58)" fill="#2a7036" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(-4.5, 1.5) rotate(-46)" fill="#398c46" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(4.5, 1.5) rotate(46)" fill="#338240" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <g stroke="#d97720" stroke-width="0.95" stroke-linecap="round" fill="none">
+      <path d="M0 -16.2 Q-2.0 -19.6 -4.6 -20.3"/>
+      <path d="M0 -16.0 Q2.4 -18.8 4.8 -18.4"/>
+      <path d="M-4.6 -8.0 Q-7.8 -10.0 -10.0 -9.3"/>
+      <path d="M4.8 -7.8 Q8.0 -9.5 10.0 -8.5"/>
+      <path d="M-7.2 1.0 Q-10.2 0.2 -11.6 1.5"/>
+      <path d="M7.2 1.4 Q10.2 0.6 11.4 1.9"/>
+    </g>
+    <g stroke="#215c2a" stroke-width="0.78" stroke-linejoin="round">
+      <path d="M-0.5 11.0 C-7.8 11.0 -10.2 5.6 -8.4 -0.6 C-6.8 -5.4 -2.5 -6.6 0 -3.0 Z" fill="#3b8f48"/>
+      <path d="M0.5 11.0 C7.8 11.0 10.2 5.6 8.4 -0.6 C6.8 -5.4 2.5 -6.6 0 -3.0 Z" fill="#348340"/>
+      <path d="M-0.5 3.2 C-6.6 2.4 -8.0 -3.5 -5.8 -9.2 C-4.0 -13.2 -0.8 -13.2 0.8 -8.8 Z" fill="#4aa357"/>
+      <path d="M0.5 3.2 C6.6 2.4 8.0 -3.5 5.8 -9.2 C4.0 -13.2 0.8 -13.2 -0.8 -8.8 Z" fill="#41964d"/>
+      <path d="M0 11.2 C-5.0 11.2 -6.0 5.2 -3.6 -0.2 C-1.8 -4.4 1.8 -4.4 3.6 -0.2 C6.0 5.2 5.0 11.2 0 11.2 Z" fill="#4ca658"/>
+      <path d="M0 -17.6 C3.6 -13.8 4.8 -8.0 3.0 -3.4 C1.4 0.2 -1.4 0.2 -3.0 -3.4 C-4.8 -8.0 -3.6 -13.8 0 -17.6 Z" fill="#64bf70"/>
+    </g>
+  </g>
+  <g transform="translate(457, 277) scale(0.88)">
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(-3.5, 9.2) rotate(-58)" fill="#2f7a3b" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(3.5, 9.2) rotate(58)" fill="#2a7036" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(-4.5, 1.5) rotate(-46)" fill="#398c46" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(4.5, 1.5) rotate(46)" fill="#338240" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <g stroke="#d97720" stroke-width="0.95" stroke-linecap="round" fill="none">
+      <path d="M0 -16.2 Q-2.0 -19.6 -4.6 -20.3"/>
+      <path d="M0 -16.0 Q2.4 -18.8 4.8 -18.4"/>
+      <path d="M-4.6 -8.0 Q-7.8 -10.0 -10.0 -9.3"/>
+      <path d="M4.8 -7.8 Q8.0 -9.5 10.0 -8.5"/>
+      <path d="M-7.2 1.0 Q-10.2 0.2 -11.6 1.5"/>
+      <path d="M7.2 1.4 Q10.2 0.6 11.4 1.9"/>
+    </g>
+    <g stroke="#215c2a" stroke-width="0.78" stroke-linejoin="round">
+      <path d="M-0.5 11.0 C-7.8 11.0 -10.2 5.6 -8.4 -0.6 C-6.8 -5.4 -2.5 -6.6 0 -3.0 Z" fill="#3b8f48"/>
+      <path d="M0.5 11.0 C7.8 11.0 10.2 5.6 8.4 -0.6 C6.8 -5.4 2.5 -6.6 0 -3.0 Z" fill="#348340"/>
+      <path d="M-0.5 3.2 C-6.6 2.4 -8.0 -3.5 -5.8 -9.2 C-4.0 -13.2 -0.8 -13.2 0.8 -8.8 Z" fill="#4aa357"/>
+      <path d="M0.5 3.2 C6.6 2.4 8.0 -3.5 5.8 -9.2 C4.0 -13.2 0.8 -13.2 -0.8 -8.8 Z" fill="#41964d"/>
+      <path d="M0 11.2 C-5.0 11.2 -6.0 5.2 -3.6 -0.2 C-1.8 -4.4 1.8 -4.4 3.6 -0.2 C6.0 5.2 5.0 11.2 0 11.2 Z" fill="#4ca658"/>
+      <path d="M0 -17.6 C3.6 -13.8 4.8 -8.0 3.0 -3.4 C1.4 0.2 -1.4 0.2 -3.0 -3.4 C-4.8 -8.0 -3.6 -13.8 0 -17.6 Z" fill="#64bf70"/>
+    </g>
+  </g>
+  <g transform="translate(389, 261) scale(0.82)">
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(-3.5, 9.2) rotate(-58)" fill="#2f7a3b" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(3.5, 9.2) rotate(58)" fill="#2a7036" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(-4.5, 1.5) rotate(-46)" fill="#398c46" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(4.5, 1.5) rotate(46)" fill="#338240" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <g stroke="#d97720" stroke-width="0.95" stroke-linecap="round" fill="none">
+      <path d="M0 -16.2 Q-2.0 -19.6 -4.6 -20.3"/>
+      <path d="M0 -16.0 Q2.4 -18.8 4.8 -18.4"/>
+      <path d="M-4.6 -8.0 Q-7.8 -10.0 -10.0 -9.3"/>
+      <path d="M4.8 -7.8 Q8.0 -9.5 10.0 -8.5"/>
+      <path d="M-7.2 1.0 Q-10.2 0.2 -11.6 1.5"/>
+      <path d="M7.2 1.4 Q10.2 0.6 11.4 1.9"/>
+    </g>
+    <g stroke="#215c2a" stroke-width="0.78" stroke-linejoin="round">
+      <path d="M-0.5 11.0 C-7.8 11.0 -10.2 5.6 -8.4 -0.6 C-6.8 -5.4 -2.5 -6.6 0 -3.0 Z" fill="#3b8f48"/>
+      <path d="M0.5 11.0 C7.8 11.0 10.2 5.6 8.4 -0.6 C6.8 -5.4 2.5 -6.6 0 -3.0 Z" fill="#348340"/>
+      <path d="M-0.5 3.2 C-6.6 2.4 -8.0 -3.5 -5.8 -9.2 C-4.0 -13.2 -0.8 -13.2 0.8 -8.8 Z" fill="#4aa357"/>
+      <path d="M0.5 3.2 C6.6 2.4 8.0 -3.5 5.8 -9.2 C4.0 -13.2 0.8 -13.2 -0.8 -8.8 Z" fill="#41964d"/>
+      <path d="M0 11.2 C-5.0 11.2 -6.0 5.2 -3.6 -0.2 C-1.8 -4.4 1.8 -4.4 3.6 -0.2 C6.0 5.2 5.0 11.2 0 11.2 Z" fill="#4ca658"/>
+      <path d="M0 -17.6 C3.6 -13.8 4.8 -8.0 3.0 -3.4 C1.4 0.2 -1.4 0.2 -3.0 -3.4 C-4.8 -8.0 -3.6 -13.8 0 -17.6 Z" fill="#64bf70"/>
+    </g>
+  </g>
+  <g transform="translate(435, 261) scale(0.82)">
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(-3.5, 9.2) rotate(-58)" fill="#2f7a3b" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(3.5, 9.2) rotate(58)" fill="#2a7036" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(-4.5, 1.5) rotate(-46)" fill="#398c46" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(4.5, 1.5) rotate(46)" fill="#338240" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <g stroke="#d97720" stroke-width="0.95" stroke-linecap="round" fill="none">
+      <path d="M0 -16.2 Q-2.0 -19.6 -4.6 -20.3"/>
+      <path d="M0 -16.0 Q2.4 -18.8 4.8 -18.4"/>
+      <path d="M-4.6 -8.0 Q-7.8 -10.0 -10.0 -9.3"/>
+      <path d="M4.8 -7.8 Q8.0 -9.5 10.0 -8.5"/>
+      <path d="M-7.2 1.0 Q-10.2 0.2 -11.6 1.5"/>
+      <path d="M7.2 1.4 Q10.2 0.6 11.4 1.9"/>
+    </g>
+    <g stroke="#215c2a" stroke-width="0.78" stroke-linejoin="round">
+      <path d="M-0.5 11.0 C-7.8 11.0 -10.2 5.6 -8.4 -0.6 C-6.8 -5.4 -2.5 -6.6 0 -3.0 Z" fill="#3b8f48"/>
+      <path d="M0.5 11.0 C7.8 11.0 10.2 5.6 8.4 -0.6 C6.8 -5.4 2.5 -6.6 0 -3.0 Z" fill="#348340"/>
+      <path d="M-0.5 3.2 C-6.6 2.4 -8.0 -3.5 -5.8 -9.2 C-4.0 -13.2 -0.8 -13.2 0.8 -8.8 Z" fill="#4aa357"/>
+      <path d="M0.5 3.2 C6.6 2.4 8.0 -3.5 5.8 -9.2 C4.0 -13.2 0.8 -13.2 -0.8 -8.8 Z" fill="#41964d"/>
+      <path d="M0 11.2 C-5.0 11.2 -6.0 5.2 -3.6 -0.2 C-1.8 -4.4 1.8 -4.4 3.6 -0.2 C6.0 5.2 5.0 11.2 0 11.2 Z" fill="#4ca658"/>
+      <path d="M0 -17.6 C3.6 -13.8 4.8 -8.0 3.0 -3.4 C1.4 0.2 -1.4 0.2 -3.0 -3.4 C-4.8 -8.0 -3.6 -13.8 0 -17.6 Z" fill="#64bf70"/>
+    </g>
+  </g>
+  <g transform="translate(412, 247) scale(1)">
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(-3.5, 9.2) rotate(-58)" fill="#2f7a3b" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q2.38 -3.19 2.94 -5.51 L2.13 -6.09 Q2.66 -8.41 2.30 -10.44 L1.46 -10.73 Q0.90 -12.76 0 -14.50 Q-0.90 -12.76 -1.46 -10.73 L-2.30 -10.44 Q-2.66 -8.41 -2.13 -6.09 L-2.94 -5.51 Q-2.38 -3.19 0 0 Z" transform="translate(3.5, 9.2) rotate(58)" fill="#2a7036" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(-4.5, 1.5) rotate(-46)" fill="#398c46" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M0 0 Q1.87 -2.53 2.31 -4.37 L1.67 -4.83 Q2.09 -6.67 1.80 -8.28 L1.14 -8.51 Q0.70 -10.12 0 -11.50 Q-0.70 -10.12 -1.14 -8.51 L-1.80 -8.28 Q-2.09 -6.67 -1.67 -4.83 L-2.31 -4.37 Q-1.87 -2.53 0 0 Z" transform="translate(4.5, 1.5) rotate(46)" fill="#338240" stroke="#194a21" stroke-width="0.85" stroke-linejoin="round"/>
+    <g stroke="#d97720" stroke-width="0.95" stroke-linecap="round" fill="none">
+      <path d="M0 -16.2 Q-2.0 -19.6 -4.6 -20.3"/>
+      <path d="M0 -16.0 Q2.4 -18.8 4.8 -18.4"/>
+      <path d="M-4.6 -8.0 Q-7.8 -10.0 -10.0 -9.3"/>
+      <path d="M4.8 -7.8 Q8.0 -9.5 10.0 -8.5"/>
+      <path d="M-7.2 1.0 Q-10.2 0.2 -11.6 1.5"/>
+      <path d="M7.2 1.4 Q10.2 0.6 11.4 1.9"/>
+    </g>
+    <g stroke="#215c2a" stroke-width="0.78" stroke-linejoin="round">
+      <path d="M-0.5 11.0 C-7.8 11.0 -10.2 5.6 -8.4 -0.6 C-6.8 -5.4 -2.5 -6.6 0 -3.0 Z" fill="#3b8f48"/>
+      <path d="M0.5 11.0 C7.8 11.0 10.2 5.6 8.4 -0.6 C6.8 -5.4 2.5 -6.6 0 -3.0 Z" fill="#348340"/>
+      <path d="M-0.5 3.2 C-6.6 2.4 -8.0 -3.5 -5.8 -9.2 C-4.0 -13.2 -0.8 -13.2 0.8 -8.8 Z" fill="#4aa357"/>
+      <path d="M0.5 3.2 C6.6 2.4 8.0 -3.5 5.8 -9.2 C4.0 -13.2 0.8 -13.2 -0.8 -8.8 Z" fill="#41964d"/>
+      <path d="M0 11.2 C-5.0 11.2 -6.0 5.2 -3.6 -0.2 C-1.8 -4.4 1.8 -4.4 3.6 -0.2 C6.0 5.2 5.0 11.2 0 11.2 Z" fill="#4ca658"/>
+      <path d="M0 -17.6 C3.6 -13.8 4.8 -8.0 3.0 -3.4 C1.4 0.2 -1.4 0.2 -3.0 -3.4 C-4.8 -8.0 -3.6 -13.8 0 -17.6 Z" fill="#64bf70"/>
+    </g>
   </g>
 
-  <!-- Shaded Canopy Sensor Badge -->
-  <rect x="488" y="206" width="84" height="32" rx="6" fill="#ffffff" stroke="#257a40" stroke-width="1.3"/>
-  <text x="530" y="220" text-anchor="middle" font-size="9.5" font-weight="700" fill="#257a40">Canopy Sensor</text>
-  <text x="530" y="232" text-anchor="middle" font-size="8.5" fill="#4d6352">Shaded · Leaf VPD</text>
+  <!-- Circulation Fans rendered AFTER plant so both arrowheads stay 100% unobstructed -->
+  <circle cx="274" cy="252" r="13" fill="#def2f1" stroke="#1a807d" stroke-width="1.4"/>
+  <text x="274" y="255.5" text-anchor="middle" font-size="8.5" font-weight="700" fill="#1a807d">FAN</text>
+  <path d="M290 252 Q332 243 370 252" stroke="#1a807d" stroke-width="1.7" stroke-dasharray="4 3" fill="none" marker-end="url(#arr-t)"/>
 
-  <!-- Upward Thermal/Moisture Convection Arrows -->
-  <path d="M336 226 Q332 186 326 150" stroke="#d45d1e" stroke-width="1.9" stroke-dasharray="3 2.5" fill="none" marker-end="url(#arr-o)"/>
-  <path d="M492 226 Q470 186 446 150" stroke="#d45d1e" stroke-width="1.9" stroke-dasharray="3 2.5" fill="none" marker-end="url(#arr-o)"/>
+  <circle cx="550" cy="308" r="13" fill="#def2f1" stroke="#1a807d" stroke-width="1.4"/>
+  <text x="550" y="311.5" text-anchor="middle" font-size="8.5" font-weight="700" fill="#1a807d">FAN</text>
+  <path d="M534 308 Q506 316 476 309" stroke="#1a807d" stroke-width="1.7" stroke-dasharray="4 3" fill="none" marker-end="url(#arr-t)"/>
+
+  <!-- Shaded Canopy Sensor Badge (cleanly right of canopy) -->
+  <rect x="478" y="206" width="88" height="36" rx="6" fill="#ffffff" stroke="#257a40" stroke-width="1.3"/>
+  <text x="522" y="222" text-anchor="middle" font-size="10" font-weight="700" fill="#257a40">Canopy Sensor</text>
+  <text x="522" y="235" text-anchor="middle" font-size="9.5" fill="#4d6352">Shaded · Leaf VPD</text>
 
   <!-- Right Side Safety & Sensor Legend Card -->
-  <rect x="634" y="178" width="186" height="212" rx="10" fill="#f5f9f6" stroke="#c7d8ca" stroke-width="1.2"/>
-  <text x="648" y="201" font-size="12" font-weight="700" fill="#1a2d1f">Key Setup Principles</text>
-  <text x="648" y="223" font-size="10.5" fill="#4d6352">1. Bottom intake → top AKF</text>
-  <text x="648" y="237" font-size="9.5" fill="#6d8272">   follows natural warm air rise</text>
-  <text x="648" y="259" font-size="10.5" fill="#4d6352">2. Gentle oscillating airflow</text>
-  <text x="648" y="273" font-size="9.5" fill="#6d8272">   breaks humid leaf micro-layer</text>
-  <text x="648" y="295" font-size="10.5" fill="#4d6352">3. Shaded canopy sensor</text>
-  <text x="648" y="309" font-size="9.5" fill="#6d8272">   no direct LED radiation bias</text>
-  <text x="648" y="331" font-size="10.5" fill="#4d6352">4. AKF cap ≤ 68% RH</text>
-  <text x="648" y="345" font-size="9.5" fill="#6d8272">   preserves activated carbon</text>
-  <text x="648" y="367" font-size="10.5" fill="#4d6352">5. Floor leak sensor (P0)</text>
-  <text x="648" y="381" font-size="9.5" fill="#6d8272">   instant pump cutoff on spill</text>
+  <rect x="624" y="166" width="196" height="228" rx="10" fill="#f5f9f6" stroke="#c7d8ca" stroke-width="1.2"/>
+  <text x="638" y="191" font-size="12.5" font-weight="700" fill="#1a2d1f">Key Setup Principles</text>
   
-  <text x="20" y="405" font-size="10" fill="#6d8272">KrautControl Field Guide · Open botanical &amp; physics reference (100% local deterministic targets).</text>
+  <text x="638" y="216" font-size="10.5" font-weight="700" fill="#1a2d1f">1.</text>
+  <text x="653" y="216" font-size="10.5" font-weight="600" fill="#1a2d1f">Bottom intake → top AKF</text>
+  <text x="653" y="230" font-size="9.5" fill="#6d8272">follows natural warm air rise</text>
+  <text x="638" y="254" font-size="10.5" font-weight="700" fill="#1a2d1f">2.</text>
+  <text x="653" y="254" font-size="10.5" font-weight="600" fill="#1a2d1f">Gentle oscillating airflow</text>
+  <text x="653" y="268" font-size="9.5" fill="#6d8272">breaks humid leaf micro-layer</text>
+  <text x="638" y="292" font-size="10.5" font-weight="700" fill="#1a2d1f">3.</text>
+  <text x="653" y="292" font-size="10.5" font-weight="600" fill="#1a2d1f">Shaded canopy sensor</text>
+  <text x="653" y="306" font-size="9.5" fill="#6d8272">no direct LED radiation bias</text>
+  <text x="638" y="330" font-size="10.5" font-weight="700" fill="#1a2d1f">4.</text>
+  <text x="653" y="330" font-size="10.5" font-weight="600" fill="#1a2d1f">AKF cap ≤ 68% RH</text>
+  <text x="653" y="344" font-size="9.5" fill="#6d8272">preserves activated carbon</text>
+  <text x="638" y="368" font-size="10.5" font-weight="700" fill="#1a2d1f">5.</text>
+  <text x="653" y="368" font-size="10.5" font-weight="600" fill="#1a2d1f">Floor leak sensor (P0)</text>
+  <text x="653" y="382" font-size="9.5" fill="#6d8272">instant pump cutoff on spill</text>
+  
+  <text x="20" y="418" font-size="10" fill="#6d8272">KrautControl Field Guide · Open botanical &amp; physics reference (100% local deterministic targets).</text>
 </svg>
